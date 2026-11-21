@@ -50,13 +50,13 @@ fn rule1_an_input_read_through_one_value_is_kept_as_that_value() {
         samples: w(&[2, 4]),
         k: 2.0,
     });
-    assert_eq!(*g.settle().out(), 6.0);
+    assert_eq!(g.settle().out(), 6.0);
     // other samples with the same mean: nothing to do
     g.set_samples(w(&[1, 5]));
     assert!(!g.is_stale());
     g.set_samples(w(&[4, 4]));
     assert!(g.is_stale());
-    assert_eq!(*g.settle().out(), 8.0);
+    assert_eq!(g.settle().out(), 8.0);
 }
 
 // ---------------------------------------------------------------- rule 2
@@ -81,15 +81,15 @@ fn rule2_an_input_proven_at_the_door_is_kept_at_its_narrow_type() {
         "{fields}"
     );
     let mut g = clamp::Clamp::new(clamp::ClampInputs { n: -5 }).unwrap();
-    assert_eq!(*g.settle().value(), -5);
+    assert_eq!(g.settle().value(), -5);
     assert!(g.set_n(300).is_err());
     assert!(!g.is_stale());
     g.set_n(7).unwrap();
     // a setter does not move the settled outputs
-    assert_eq!(*g.settled().unwrap().value(), -5);
+    assert_eq!(g.settled().unwrap().value(), -5);
     let s = g.settle();
     assert!(s.value_changed());
-    assert_eq!(*s.value(), 7);
+    assert_eq!(s.value(), 7);
     assert!(!g.settle().value_changed());
 }
 
@@ -116,13 +116,13 @@ fn rule6_a_kept_field_is_not_kept_twice() {
     assert!(fields.contains("carry : bool"), "{fields}");
     let mut g = smooth::Smooth::new(smooth::SmoothInputs { x: 4.0, avg: 0.0 });
     // before the first settle, `avg` is what Rust gave
-    assert_eq!(*g.avg(), 0.0);
-    assert_eq!(*g.settle().out(), 2.0);
-    assert_eq!(*g.avg(), 2.0);
+    assert_eq!(g.avg(), 0.0);
+    assert_eq!(g.settle().out(), 2.0);
+    assert_eq!(g.avg(), 2.0);
     // the settle after takes `next`
     assert!(g.is_stale());
-    assert_eq!(*g.settle().out(), 3.0);
-    assert_eq!(*g.settle().out(), 3.5);
+    assert_eq!(g.settle().out(), 3.0);
+    assert_eq!(g.settle().out(), 3.5);
 }
 
 mod acc {
@@ -151,9 +151,9 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
         total: i64::MAX - 1,
     });
     g.settle();
-    assert_eq!(*g.total(), i64::MAX);
+    assert_eq!(g.total(), i64::MAX);
     g.settle();
-    assert_eq!(*g.total(), 0);
+    assert_eq!(g.total(), 0);
 }
 
 #[test]
@@ -161,11 +161,11 @@ fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
     let code = expand("room: { w: Int32, h: Int32, left: w % h }; export room;");
     assert!(code.contains("(w) . wrapping_rem (h)"), "{code}");
     let mut g = acc::Room::new(acc::RoomInputs { w: i32::MIN, h: -1 }).unwrap();
-    assert_eq!(*g.settle().left(), 0);
+    assert_eq!(g.settle().left(), 0);
     g.set_w(-7);
-    assert_eq!(*g.settle().left(), 0);
+    assert_eq!(g.settle().left(), 0);
     g.set_h(4).unwrap();
-    assert_eq!(*g.settle().left(), -3);
+    assert_eq!(g.settle().left(), -3);
 }
 
 // ---------------------------------------------------------------- Q18: `_` in export paths
@@ -195,7 +195,7 @@ fn q18_an_underscore_in_an_export_path_is_the_members_store() {
         xs: PoolVec::from_members([1u16, 2]),
         ys: graph::graph_std::VecList::from_vec(vec![5, 6, 7]),
     });
-    assert_eq!(*g.settle().n(), 5);
+    assert_eq!(g.settle().n(), 5);
 }
 
 // ---------------------------------------------------------------- rule 5: a choice of numbers is `const`
@@ -220,7 +220,7 @@ fn rule5_a_struct_of_plain_copy_choices_is_const() {
             step: Step::Inc(Inc { x: 3 }),
         });
         g.set_step(Step::Dbl(Dbl { x: 4 }));
-        *g.settle().out()
+        g.settle().out()
     };
     assert_eq!(OUT, 8);
     let mut g = Run::new(RunInputs {
@@ -248,7 +248,7 @@ mod defaults {
 fn the_inputs_and_plain_stores_have_a_default() {
     use defaults::*;
     let mut g = D::new(Default::default());
-    assert_eq!(*g.settle().total(), 0);
+    assert_eq!(g.settle().total(), 0);
     let l: Label = Default::default();
     assert_eq!(l.at, Point { x: 0, y: 0 });
 }

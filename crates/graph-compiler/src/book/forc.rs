@@ -152,16 +152,27 @@ impl Ev {
             );
         }
         let mut m = HashMap::new();
+        // whether every member fits the pattern: then the lists made are as long as those
+        // walked; otherwise they may be shorter, and are any lists that end
+        let mut all_fit = true;
         match &pattern.kind {
             ast::PatternKind::Any => {}
             ast::PatternKind::Name(n) if !self.is_top_level_name(&n.name, env)? => {
                 m.insert(n.name.clone(), V::Any);
             }
             _ => {
-                return unsupported(
-                    span,
-                    "a pattern that chooses members, when walking a set of lists",
-                )
+                // the pattern taken over the set of the members (`[k, v]` over `[Str, Str]`):
+                // each name is the set of what it names in a member
+                let member = self.res_member_set(&src).unwrap_or(V::Any);
+                let mut binds = Vec::new();
+                let fit = self.walk(&member, pattern, env, &mut binds, true)?;
+                if fit == Fit::No {
+                    return Ok(super::lists::empty_list());
+                }
+                all_fit = fit == Fit::Yes;
+                for (k, v) in binds {
+                    m.insert(k, v);
+                }
             }
         }
         let env2 = push(env, Frame::Local(m));
@@ -176,9 +187,20 @@ impl Ev {
             },
             _ => None,
         };
+        let (source, source_name) = if all_fit {
+            (src, source_name)
+        } else {
+            match self.lib_by_name.get("Finite").copied() {
+                Some(i) => {
+                    let v = self.name_value(i)?;
+                    (self.top_ref(v), Some("Finite".to_string()))
+                }
+                None => (V::Any, None),
+            }
+        };
         Ok(V::ListSet(Rc::new(ListSetV {
             source_name,
-            source: src,
+            source,
             member,
         })))
     }
@@ -329,6 +351,38 @@ impl Ev {
                 let t = *t;
                 return self.map_of_pairs(t, &member, span);
             }
+        }
+        // pairs of a set of lists (a definition, `{ [k, v] for [k, v] in [[Str, Float64] for _
+        // in Finite] }`): the maps they may give, a value not known yet
+        if let V::ListSet(ls) = &pairs {
+            let member = ls.member.clone();
+            let d = self.to_desc(&pairs);
+            let t = self.fresh_sym(d);
+            // as a set: every map the pairs give (a map not known yet, a symbol of its own,
+            // read where a field holds it), and `NotUnique`
+            let set_of = |ev: &mut Ev, v: V| -> V {
+                match v {
+                    V::Map(m) => {
+                        let d = ev.cx.term_desc[m.term as usize].clone();
+                        let t = ev.fresh_sym(d);
+                        V::Map(Rc::new(super::maps::MapV {
+                            term: t,
+                            key: m.key.clone(),
+                            value: m.value.clone(),
+                            known: m.known.clone(),
+                        }))
+                    }
+                    other => other,
+                }
+            };
+            return Ok(match self.map_of_pairs(t, &member, span)? {
+                V::Choice(_, a, b) => {
+                    let a = set_of(self, (*a).clone());
+                    let b = set_of(self, (*b).clone());
+                    V::union(vec![a, b])
+                }
+                other => set_of(self, other),
+            });
         }
         let Some(items) = self.list_items(&pairs, span)? else {
             return match self.list_ends(&pairs)? {

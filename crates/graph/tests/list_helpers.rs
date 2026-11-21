@@ -92,15 +92,27 @@ fn enumerated_and_pairs_run_on_lists_from_rust() {
     assert!(s.rises().is_empty());
 }
 
-// `zip` of lists that arrive needs a range whose end arrives too, which has no run-time
-// step yet: refused, not wrong.
+// `zip` of lists that arrive: a range whose end arrives (the shorter length), each position
+// known to be below both lengths.
+mod zipped {
+    graph::graph! {
+        z: { xs: [Int32 for _ in Finite], ys: [Int32 for _ in Finite],
+             sums: [x + y for [x, y] in (zip & { left: xs, right: ys }).value] };
+        export z;
+    }
+}
+
 #[test]
-fn zip_on_lists_from_rust_is_not_built_yet() {
-    let src = "s: { xs: [Int32 for _ in Finite], e: (zip & { left: xs, right: xs }).value };\nexport s;\n";
-    let c = graph_compiler::book::lower::compile_str(src).expect("builds");
-    let notes = c.book.map(|b| b.notes).unwrap_or_default();
-    assert!(
-        notes.iter().any(|n| n.contains("E-UNSUPPORTED")),
-        "{notes:?}"
-    );
+fn zip_runs_on_lists_from_rust() {
+    use graph::graph_std::VecList;
+    use zipped::*;
+    let mut g = Z::new(ZInputs {
+        xs: VecList::from(vec![3, 1, 4]),
+        ys: VecList::from(vec![10, 20]),
+    });
+    let z: Vec<i64> = g.settle().sums().iter().map(|x| *x as i64).collect();
+    assert_eq!(z, [13, 21]);
+    g.set_ys(VecList::from(vec![1, 1, 1, 1]));
+    let z: Vec<i64> = g.settle().sums().iter().map(|x| *x as i64).collect();
+    assert_eq!(z, [4, 2, 5]);
 }

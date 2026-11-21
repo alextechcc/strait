@@ -33,9 +33,9 @@ fn pace_runs_with_the_amounts_from_rust() {
         distance_amount: 12.5,
         taken_amount: 0.25,
     });
-    assert_eq!(*g.settle().speed_amount(), 50.0);
+    assert_eq!(g.settle().speed_amount(), 50.0);
     g.set_taken_amount(0.5);
-    assert_eq!(*g.settle().speed_amount(), 25.0);
+    assert_eq!(g.settle().speed_amount(), 25.0);
 }
 
 #[test]
@@ -78,7 +78,7 @@ fn a_static_conversion_is_one_multiplication() {
         "{f}"
     );
     assert!(
-        f.contains("fn value (& self) -> & f64"),
+        f.contains("fn value (& self) -> f64"),
         "the output is a plain number: {f}"
     );
     // its `Graph` impl says neither giving it inputs nor settling can fail

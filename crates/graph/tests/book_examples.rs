@@ -370,16 +370,16 @@ mod run_time {
 fn s6_what_arrives_while_the_program_runs() {
     use run_time::*;
     let mut c = Clamp::new(ClampInputs { n: 300 });
-    assert_eq!(*c.settle().value(), 127);
+    assert_eq!(c.settle().value(), 127);
     c.set_n(-5);
-    assert_eq!(*c.settle().value(), -5);
+    assert_eq!(c.settle().value(), -5);
 
     let mut r = Run::new(RunInputs {
         step: Step::Dbl(Dbl { x: 21 }),
     });
-    assert_eq!(*r.settle().out(), 42);
+    assert_eq!(r.settle().out(), 42);
     r.set_step(Step::Inc(Inc { x: 21 }));
-    assert_eq!(*r.settle().out(), 22);
+    assert_eq!(r.settle().out(), 22);
 }
 
 mod warmer {
@@ -397,10 +397,10 @@ mod warmer {
 fn s6_warmer_runs() {
     use warmer::*;
     let mut w = Warmer::new(WarmerInputs { t: 20.0, by: 1.5 }).unwrap();
-    assert_eq!(*w.settle().value(), 21.5);
+    assert_eq!(w.settle().value(), 21.5);
     w.set_by(-400.0);
     assert_eq!(
-        *w.settle().value(),
+        w.settle().value(),
         20.0,
         "below absolute zero: the old value stays"
     );

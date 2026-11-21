@@ -1235,6 +1235,9 @@ Finite: List;
 list ends, and its `len` is a whole number. `Finite` is another name for `List`, kept for
 the places that want to say so.
 
+The library also names `Html: { html: Str };`, any struct with an `html` text: a REPL shows
+a value known to be in it as the page it is (section 13).
+
 `[]` is short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. A struct you
 write out with `first` and `rest` is a list when you say which shape it is, at each level:
 

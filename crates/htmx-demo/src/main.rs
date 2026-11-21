@@ -75,7 +75,7 @@ const ALL: [AnyUnit; 11] = [
 fn names_of(u: AnyUnit) -> (String, String, String) {
     let mut g = Names::new(NamesInputs { u });
     let s = g.settle();
-    (s.short().clone(), s.long().clone(), s.dim().clone())
+    (s.short().to_string(), s.long().to_string(), s.dim().to_string())
 }
 
 // ------------------------------------------------------------------------------ the page
@@ -160,7 +160,7 @@ impl State {
                 self.answer.set_from(self.from);
                 self.answer.set_into(self.into);
                 let s = self.answer.settle();
-                if *s.same_dim() {
+                if s.same_dim() {
                     p("result", format!("{x} {fs} = {:.4} {is}", s.converted()))
                 } else {
                     p(

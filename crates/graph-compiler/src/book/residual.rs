@@ -257,7 +257,7 @@ impl Ev {
         }
     }
 
-    fn res_list(&mut self, t: TermId, member: V) -> R<V> {
+    pub(crate) fn res_list(&mut self, t: TermId, member: V) -> R<V> {
         let source = self.finite_set()?;
         Ok(V::Res(
             t,
@@ -333,6 +333,51 @@ impl Ev {
                 // the member is known to be kept here
                 if let Some(t) = ev.fit_term(fit) {
                     ev.cx.learn(t, true, false);
+                }
+                // a member of a range that ends while the program runs is below its end
+                if let Term::Prim(Op::List(ListOp::Range), r) = ev.cx.terms[coll as usize].clone() {
+                    let b = ev.cx.d_bool.clone();
+                    let from = ev.cx.term(Term::Prim(Op::Le, vec![r[0], ps[0]]), b.clone());
+                    ev.cx.learn(from, true, false);
+                    // below the end, and below what the end is at most (the smaller of two
+                    // numbers is at most each)
+                    let mut ends = vec![r[1]];
+                    if let Term::Select(c, x, y) = ev.cx.terms[r[1] as usize].clone() {
+                        // `c` (or `c == true`) is `x <= y`, `x < y`: the end is the smaller
+                        let strip = |ev: &Self, mut t: TermId| {
+                            while let Term::Cast(u) = ev.cx.terms[t as usize] {
+                                t = u;
+                            }
+                            t
+                        };
+                        let mut c = c;
+                        if let Term::Prim(Op::Eq, v) = ev.cx.terms[c as usize].clone() {
+                            if v.len() == 2 && ev.cx.term_const_bool(v[1]) == Some(true) {
+                                c = v[0];
+                            }
+                        }
+                        if let Term::Prim(Op::Le | Op::Lt, v) = ev.cx.terms[c as usize].clone() {
+                            if v.len() == 2
+                                && strip(ev, v[0]) == strip(ev, x)
+                                && strip(ev, v[1]) == strip(ev, y)
+                            {
+                                ends.extend([x, y]);
+                            }
+                        }
+                    }
+                    // (a number seen at a narrower set is the same number)
+                    let mut all = Vec::new();
+                    for mut e in ends {
+                        all.push(e);
+                        while let Term::Cast(y) = ev.cx.terms[e as usize] {
+                            e = y;
+                            all.push(e);
+                        }
+                    }
+                    for e in all {
+                        let below = ev.cx.term(Term::Prim(Op::Lt, vec![ps[0], e]), b.clone());
+                        ev.cx.learn(below, true, false);
+                    }
                 }
                 let env2 = push(env, Frame::Local(names));
                 ev.eval(&f.body, &env2)
@@ -986,7 +1031,11 @@ impl Ev {
                     span,
                 );
                 match r {
-                    Ok((t, _)) => t,
+                    Ok((t, _)) => {
+                        let lits = def.lit_keys();
+                        self.call_texts.insert(t, (lits, given.clone()));
+                        t
+                    }
                     Err(_) => {
                         // the body has no run-time form: what is known is the declared set
                         // (kept, so it is not worked out again)

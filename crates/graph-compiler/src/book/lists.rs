@@ -566,10 +566,7 @@ impl Ev {
         };
         let to = self.need(to, span)?;
         let V::Val(Value::Num(z)) = &to else {
-            return unsupported(
-                span,
-                "a range whose end is not a number known when compiling",
-            );
+            return self.range_residual(a.clone(), &to, span);
         };
         let mut items = Vec::new();
         let mut x: Rat = a.clone();
@@ -581,6 +578,32 @@ impl Ev {
             }
         }
         Ok(list_of(items))
+    }
+
+    /// `from..to` where `to` arrives while the program runs: a list worked out then. Each
+    /// member is known to be at least `from` and below `to` (a `for` over it learns both).
+    fn range_residual(&mut self, a: Rat, to: &V, span: Span) -> R<V> {
+        use crate::value::ListOp;
+        use crate::{Desc, Op, Term};
+        if !crate::value::is_whole(&a) {
+            return unsupported(span, "a range whose start is not a whole number");
+        }
+        let z = self.materialize(to, span)?;
+        let zd = self.cx.term_desc[z as usize].clone();
+        let hi = match &*zd {
+            Desc::Range { hi: Some(h), whole: true, .. } => h.clone() - rat(1),
+            _ => {
+                return unsupported(
+                    span,
+                    "a range whose end is not known to be a whole number with an upper bound",
+                )
+            }
+        };
+        let at = self.cx.const_term(Value::Num(a.clone()));
+        let md = crate::value::range(Some(a.clone()), Some(hi), true);
+        let d = Rc::new(Desc::VecT(vec![], Some(md.clone())));
+        let t = self.cx.term(Term::Prim(Op::List(ListOp::Range), vec![at, z]), d);
+        self.res_list(t, V::Ty(md))
     }
 
     /// `in xs`: every member of the list (section 8). A set is never listed out: it is the

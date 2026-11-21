@@ -8,6 +8,8 @@ description = "A web REPL for the language: compile time, run time, the steps le
 cargo-graph = { path = "../cargo-graph" }
 graph-compiler.workspace = true
 graph-syntax.workspace = true
+# the HTML library's renderer, for a list of its nodes in the Runtime pane
+graph-html = { path = "../graph-html" }
 serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]

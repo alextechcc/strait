@@ -95,12 +95,12 @@ fn the_kept_fields_carry_over() {
         last: 0.0,
         alarm: false,
     });
-    let p0 = *g.settle().p();
+    let p0 = g.settle().p();
     g.set_samples(window(&[3000]));
     let s = g.settle();
     // the second settle sees the first one's pressure as `last`: no change
     assert!(s.rate().abs() < 1e-9);
-    assert!(*s.p() == p0);
+    assert!(s.p() == p0);
 }
 
 // ---------------------------------------------------------------- does not build

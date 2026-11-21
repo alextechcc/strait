@@ -151,6 +151,10 @@ pub struct TreeNode {
     pub html: Option<String>,
     /// Whether it is a field its struct gives a set for (not one computed from others).
     pub given: bool,
+    /// For a set: the editor it takes (a list's rows, a struct's fields, …).
+    pub shape: Option<InputShape>,
+    /// For a list of the HTML library's nodes (`Open | Text | Close`): the nodes.
+    pub nodes: Option<Vec<HtmlNode>>,
     /// For a set (a value not known yet): where an editor starts, written in the language
     /// (Rust's `Default` of its store when that is in the set, else the least member that
     /// can be named), and whether it is the `Default`. `None`: pick a value.
@@ -224,10 +228,249 @@ impl Ev {
                 _ => None,
             })
             .collect();
+        let mut shapes = vec![None; a.nodes.len()];
         for (i, v) in sets {
             defaults[i] = self.default_of(&v, 0, span);
+            if a.given.contains(&i) {
+                let sh = self.input_shape(&v, 0, span);
+                if defaults[i].is_none() {
+                    defaults[i] = sh.start().map(|t| (t, false));
+                }
+                shapes[i] = Some(sh);
+            }
         }
-        Ok(tree_of(&a, root, vec![], &shown, &html, &defaults))
+        // lists of the HTML library's nodes
+        let mut nodes = vec![None; a.nodes.len()];
+        for i in 0..a.nodes.len() {
+            if let Shape::Many { list: true, value, .. } = &a.nodes[i] {
+                let value = value.clone();
+                nodes[i] = self.html_nodes(&value, span);
+            }
+        }
+        Ok(tree_of(&a, root, vec![], &shown, &html, &defaults, &shapes, &nodes))
+    }
+
+    /// The nodes of a list of the HTML library's `Open | Text | Close` (told apart by their
+    /// field `node`), when every member is one and known.
+    fn html_nodes(&mut self, v: &V, span: Span) -> Option<Vec<HtmlNode>> {
+        let items = self.list_items(v, span).ok()??;
+        if items.is_empty() {
+            return None;
+        }
+        let text = |ev: &mut Self, sv: &std::rc::Rc<StructV>, f: &str| -> Option<String> {
+            match ev.field(sv, f, span) {
+                Ok(V::Val(Value::Str(t))) => Some(t.to_string()),
+                _ => None,
+            }
+        };
+        let mut out = Vec::new();
+        for x in items {
+            let V::Struct(sv) = x else { return None };
+            if !sv.has("node") {
+                return None;
+            }
+            match text(self, &sv, "node")?.as_str() {
+                "open" => {
+                    let kind = text(self, &sv, "kind")?;
+                    let attrs_v = self.field(&sv, "attrs", span).ok()?;
+                    let mut attrs = Vec::new();
+                    for a in self.list_items(&attrs_v, span).ok()?? {
+                        let V::Struct(asv) = a else { return None };
+                        attrs.push((text(self, &asv, "name")?, text(self, &asv, "value")?));
+                    }
+                    out.push(HtmlNode::Open { kind, attrs });
+                }
+                "text" => out.push(HtmlNode::Text(text(self, &sv, "words")?)),
+                "close" => out.push(HtmlNode::Close),
+                _ => return None,
+            }
+        }
+        Some(out)
+    }
+
+    /// The editor a value in `s` takes: a list's rows, a struct's fields, a choice, a map's
+    /// pairs, a set's members, or a value typed in the language.
+    pub fn input_shape(&mut self, s: &V, depth: u32, span: Span) -> InputShape {
+        let text = |ev: &mut Self, s: &V| InputShape::Text {
+            set: ev.set_text(s, 0),
+            start: ev.default_of(s, 0, span).map(|(t, _)| t),
+        };
+        if depth > 6 {
+            return text(self, s);
+        }
+        match s {
+            V::Res(_, x) => {
+                let x = (**x).clone();
+                self.input_shape(&x, depth, span)
+            }
+            V::Lazy(i) => match self.resolve_lazy(*i) {
+                Ok(Some(x)) => self.input_shape(&x, depth, span),
+                _ => text(self, s),
+            },
+            // one of two, chosen while the program runs: the same as either
+            V::Choice(_, a, b) => {
+                let mut alts = Vec::new();
+                for x in [a, b] {
+                    match &**x {
+                        V::Union(xs) => alts.extend(xs.iter().cloned()),
+                        other => alts.push(other.clone()),
+                    }
+                }
+                let u = V::Union(std::rc::Rc::new(alts));
+                self.input_shape(&u, depth, span)
+            }
+            V::Union(alts) => {
+                let mut alts: Vec<V> = alts.iter().cloned().collect();
+                for a in alts.iter_mut() {
+                    if let V::Lazy(i) = a {
+                        if let Ok(Some(x)) = self.resolve_lazy(*i) {
+                            *a = x;
+                        }
+                    }
+                }
+                let tag = |x: &V| matches!(x, V::Val(Value::Tag(..)));
+                let names: Vec<String> = alts
+                    .iter()
+                    .filter_map(|a| match a {
+                        V::Val(x @ Value::Tag(..)) => Some(fmt_value(x)),
+                        _ => None,
+                    })
+                    .collect();
+                if alts.iter().all(tag) {
+                    if names.len() == 2 && names.contains(&"true".into()) && names.contains(&"false".into()) {
+                        return InputShape::Bool;
+                    }
+                    return InputShape::Tags(names);
+                }
+                if names.iter().any(|n| n == "None") {
+                    let rest: Vec<V> = alts
+                        .into_iter()
+                        .filter(|a| !matches!(a, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None"))
+                        .collect();
+                    let inner = V::union(rest);
+                    return InputShape::Optional(Box::new(self.input_shape(&inner, depth + 1, span)));
+                }
+                if alts.iter().all(|a| matches!(a, V::Struct(_))) {
+                    let tell = self.telling_field(&alts, span);
+                    return InputShape::Choice {
+                        alts: alts.iter().map(|a| self.input_shape(a, depth + 1, span)).collect(),
+                        tell,
+                    };
+                }
+                text(self, s)
+            }
+            V::ListSet(_) | V::Inter(_) if self.res_member_set(s).is_some() => {
+                let member = self.res_member_set(s).unwrap_or(V::Any);
+                // the longest list the set holds (`len: <= N`, a pool's capacity), up to 64
+                let mut max: Option<usize> = None;
+                let parts: Vec<V> = match s {
+                    V::Inter(ps) => ps.iter().filter(|p| matches!(p, V::Struct(_))).cloned().collect(),
+                    other => vec![other.clone()],
+                };
+                for p in parts {
+                    let Ok(len) = self.get_field(p, "len", span) else { continue };
+                    let len = match len {
+                        V::Res(_, x) => (*x).clone(),
+                        other => other,
+                    };
+                    if let crate::value::Desc::Range { hi: Some(hi), .. } = &*self.to_desc(&len) {
+                        if let Some(n) = num_traits::ToPrimitive::to_usize(&hi.floor().to_integer()) {
+                            if n <= 1 << 16 {
+                                max = Some(max.map_or(n, |m| m.min(n)));
+                            }
+                        }
+                    }
+                }
+                InputShape::List { member: Box::new(self.input_shape(&member, depth + 1, span)), max }
+            }
+            V::Map(m) => {
+                let (k, v) = (m.key.clone(), m.value.clone());
+                let none_valued = matches!(&v, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None");
+                if none_valued {
+                    InputShape::SetData { member: Box::new(self.input_shape(&k, depth + 1, span)) }
+                } else {
+                    InputShape::Map {
+                        key: Box::new(self.input_shape(&k, depth + 1, span)),
+                        value: Box::new(self.input_shape(&v, depth + 1, span)),
+                    }
+                }
+            }
+            V::Struct(sv) => {
+                let sv = sv.clone();
+                let name = self.struct_name(&sv);
+                let mut fields = Vec::new();
+                for f in data_fields(&sv) {
+                    if !self.field_is_input(&sv, &f) {
+                        continue;
+                    }
+                    let x = match self.field(&sv, &f, span) {
+                        Ok(x) => x,
+                        Err(_) => continue,
+                    };
+                    // a field already one value is not given again
+                    if matches!(x, V::Val(_)) {
+                        continue;
+                    }
+                    fields.push((f, self.input_shape(&x, depth + 1, span)));
+                }
+                InputShape::Struct { name, fields }
+            }
+            _ => text(self, s),
+        }
+    }
+
+    /// The field that tells a choice's structs apart: one each of them gives a value, a
+    /// different one each (book section 5: "give each alternative a field that differs"),
+    /// with those values written. `None`: the structs cannot be told apart, and a value
+    /// given to the choice may be more than one of them.
+    fn telling_field(&mut self, alts: &[V], span: Span) -> Option<(String, Vec<String>)> {
+        let svs: Vec<std::rc::Rc<StructV>> = alts
+            .iter()
+            .filter_map(|a| match a {
+                V::Struct(sv) => Some(sv.clone()),
+                _ => None,
+            })
+            .collect();
+        let first = svs.first()?.clone();
+        'fields: for f in data_fields(&first) {
+            let mut vals: Vec<String> = Vec::new();
+            for sv in &svs {
+                if !sv.has(&f) {
+                    continue 'fields;
+                }
+                match self.field(sv, &f, span) {
+                    Ok(V::Val(x)) => {
+                        let t = fmt_value(&x);
+                        if vals.contains(&t) {
+                            continue 'fields;
+                        }
+                        vals.push(t);
+                    }
+                    _ => continue 'fields,
+                }
+            }
+            return Some((f, vals));
+        }
+        None
+    }
+
+    /// The top-level name of the program a struct set is, when it is one (`Circle`).
+    fn struct_name(&mut self, sv: &StructV) -> Option<String> {
+        let keys = sv.lit_keys();
+        let names: Vec<(String, usize)> = self.by_name.iter().map(|(n, i)| (n.clone(), *i)).collect();
+        let mut found: Vec<String> = Vec::new();
+        for (n, i) in names {
+            if !n.chars().next().is_some_and(|c| c.is_uppercase()) {
+                continue;
+            }
+            if let Ok(V::Struct(d)) = self.name_value(i) {
+                if d.lit_keys() == keys {
+                    found.push(n);
+                }
+            }
+        }
+        found.sort();
+        found.into_iter().next()
     }
 
     /// Where an editor of a value in `s` starts: Rust's `Default` of its store when it is
@@ -482,6 +725,8 @@ fn tree_of(
     shown: &[bool],
     html: &[Option<String>],
     defaults: &[Option<(String, bool)>],
+    shapes: &[Option<InputShape>],
+    nodes: &[Option<Vec<HtmlNode>>],
 ) -> TreeNode {
     let (kind, more, children) = match &a.nodes[i] {
         Shape::Leaf { unknown: Some(_), .. } => ("set", 0, vec![]),
@@ -497,7 +742,7 @@ fn tree_of(
                             let label = name.clone().unwrap_or_else(|| k.to_string());
                             let mut p = path.clone();
                             p.push(label.clone());
-                            (label, tree_of(a, *x, p, shown, html, defaults))
+                            (label, tree_of(a, *x, p, shown, html, defaults, shapes, nodes))
                         })
                         .collect();
                     (kind, *more, ch)
@@ -516,10 +761,91 @@ fn tree_of(
         html: html.get(i).cloned().flatten(),
         default: defaults.get(i).cloned().flatten(),
         given: a.given.contains(&i),
+        shape: shapes.get(i).cloned().flatten(),
+        nodes: nodes.get(i).cloned().flatten(),
     }
 }
 
 /// A struct's own `repr`, when it gives one: the reason `{:?}` does not use the view.
 pub fn gives_repr(v: &V) -> bool {
     matches!(v, V::Struct(sv) if sv.has("repr"))
+}
+
+/// A node of the HTML library (`html.graph`): an element's opening, words, or a closing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum HtmlNode {
+    Open { kind: String, attrs: Vec<(String, String)> },
+    Text(String),
+    Close,
+}
+
+/// The editor a value given to a struct takes (the web REPL's Runtime pane). What it makes
+/// is written in the language: a list `[a, b]`, a struct `Name & { f: v }`, a map
+/// `{ [k, v] for [k, v] in [[k1, v1]] }`, a set held as data `{ [m, None] for m in [m1] }`.
+#[derive(Clone, Debug, PartialEq)]
+pub enum InputShape {
+    /// A value typed in the language, in this set, starting here.
+    Text { set: String, start: Option<String> },
+    Bool,
+    /// One of these tags.
+    Tags(Vec<String>),
+    /// `T | None`.
+    Optional(Box<InputShape>),
+    /// Rows of members, at most `max` of them.
+    List { member: Box<InputShape>, max: Option<usize> },
+    /// Each field its own editor; `name` is the struct's name in the program, if it has one.
+    Struct { name: Option<String>, fields: Vec<(String, InputShape)> },
+    /// One of these structs; `tell` is the field that tells them apart and its value in
+    /// each (`None`: they cannot be told apart).
+    Choice { alts: Vec<InputShape>, tell: Option<(String, Vec<String>)> },
+    /// Name and value rows.
+    Map { key: Box<InputShape>, value: Box<InputShape> },
+    /// Members, each once.
+    SetData { member: Box<InputShape> },
+}
+
+impl InputShape {
+    /// Where an editor of this shape starts, written in the language (`None`: a value must
+    /// be picked).
+    pub fn start(&self) -> Option<String> {
+        match self {
+            InputShape::Text { start, .. } => start.clone(),
+            InputShape::Bool => Some("false".into()),
+            InputShape::Tags(t) => t.first().cloned(),
+            InputShape::Optional(_) => Some("None".into()),
+            InputShape::List { .. } => Some("[]".into()),
+            InputShape::Struct { name, fields } => {
+                let mut parts = Vec::new();
+                for (f, s) in fields {
+                    parts.push(format!("{f}: {}", s.start()?));
+                }
+                let body = if parts.is_empty() { "{}".to_string() } else { format!("{{ {} }}", parts.join(", ")) };
+                Some(match name {
+                    Some(n) => format!("{n} & {body}"),
+                    None => body,
+                })
+            }
+            // the first alternative, with the field that tells it apart, so that it is only
+            // that one
+            InputShape::Choice { alts, tell } => {
+                let first = alts.first()?;
+                let InputShape::Struct { name, fields } = first else { return first.start() };
+                let mut parts = Vec::new();
+                if let Some((f, vals)) = tell {
+                    parts.push(format!("{f}: {}", vals.first()?));
+                }
+                for (f, s) in fields {
+                    parts.push(format!("{f}: {}", s.start()?));
+                }
+                let body = format!("{{ {} }}", parts.join(", "));
+                Some(match name {
+                    Some(n) => format!("{n} & {body}"),
+                    None => body,
+                })
+            }
+            // the map and the set with no names (a `for` in braces over no pairs)
+            InputShape::Map { .. } => Some("{ [k, v] for [k, v] in [] }".into()),
+            InputShape::SetData { .. } => Some("{ [m, None] for m in [] }".into()),
+        }
+    }
 }

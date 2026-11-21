@@ -28,15 +28,15 @@ fn library_fields_of_values_not_known_run() {
         n: -7,
     });
     let s = g.settle();
-    assert_eq!(s.shout().as_str(), "A,BB,CCC");
-    assert_eq!(s.label().as_str(), "A,BB,CCC has  -7");
-    assert_eq!(*s.half(), -4);
-    assert_eq!(*s.up(), -3);
-    assert_eq!(*s.count(), 3);
+    assert_eq!(s.shout(), "A,BB,CCC");
+    assert_eq!(s.label(), "A,BB,CCC has  -7");
+    assert_eq!(s.half(), -4);
+    assert_eq!(s.up(), -3);
+    assert_eq!(s.count(), 3);
     g.set_n(7);
     let s = g.settle();
-    assert_eq!(*s.half(), 3);
-    assert_eq!(*s.up(), 4);
+    assert_eq!(s.half(), 3);
+    assert_eq!(s.up(), 4);
 }
 
 // ---------------------------------------------------------------- for on a list not known
@@ -71,7 +71,7 @@ fn for_on_a_list_not_known_runs() {
     assert_eq!(sizes, [1, 3, 2, 4]);
     let order: Vec<_> = s.order().iter().map(|x| *x as i64).collect();
     assert_eq!(order, [1, 2, 3, 4]);
-    assert_eq!(*s.total() as i64, 10);
+    assert_eq!(s.total() as i64, 10);
 }
 
 // ---------------------------------------------------------------- a struct that combines with itself
@@ -93,9 +93,9 @@ mod tri {
 fn struct_combining_with_itself_runs() {
     use tri::*;
     let mut g = Tri::new(TriInputs { n: 4 });
-    assert_eq!(*g.settle().unwrap().value() as i64, 10);
+    assert_eq!(g.settle().unwrap().value() as i64, 10);
     g.set_n(100);
-    assert_eq!(*g.settle().unwrap().value() as i64, 5050);
+    assert_eq!(g.settle().unwrap().value() as i64, 5050);
 }
 
 // ---------------------------------------------------------------- regexes on texts that arrive
@@ -126,9 +126,9 @@ fn regex_on_a_text_from_rust() {
     let mut g = Words::new(WordsInputs { t: "hello".into() });
     {
         let s = g.settle();
-        assert!(*s.ok());
-        assert_eq!(s.kind().as_str(), "letters");
-        assert_eq!(*s.first() as i64, 2);
+        assert!(s.ok());
+        assert_eq!(s.kind(), "letters");
+        assert_eq!(s.first() as i64, 2);
     }
     for (t, ok, kind, first) in [
         ("123", false, "digits", 2),
@@ -139,9 +139,9 @@ fn regex_on_a_text_from_rust() {
     ] {
         g.set_t(t.to_string());
         let s = g.settle();
-        assert_eq!(*s.ok(), ok, "{t:?}");
-        assert_eq!(s.kind().as_str(), kind, "{t:?}");
-        assert_eq!(*s.first() as i64, first, "{t:?}");
+        assert_eq!(s.ok(), ok, "{t:?}");
+        assert_eq!(s.kind(), kind, "{t:?}");
+        assert_eq!(s.first() as i64, first, "{t:?}");
     }
 }
 
@@ -169,8 +169,8 @@ fn a_set_made_from_a_list_from_rust() {
         names: VecList::from(vec!["ann".to_string(), "bo".into(), "ann".into(), "cy".into()]),
     });
     let s = g.settle();
-    assert_eq!(*s.count() as i64, 3);
-    assert!(*s.ann());
+    assert_eq!(s.count() as i64, 3);
+    assert!(s.ann());
     let loud: Vec<String> = s.loud().iter().cloned().collect();
     assert_eq!(loud, ["ANN", "BO", "CY"]);
 }
@@ -206,23 +206,23 @@ fn a_map_whose_names_arrive_while_the_program_runs() {
     let mut g = Conv::new(ConvInputs { line: "usd eur yen eur".into(), key: "yen".into() });
     {
         let s = g.settle();
-        assert_eq!(*s.usd() as i64, 3);
-        assert_eq!(*s.some() as i64, 3);
-        assert_eq!(*s.n() as i64, 3); // "eur" twice with one value: one name
-        assert_eq!(*s.km() as i64, 2); // `km` is a known field, not stored
+        assert_eq!(s.usd() as i64, 3);
+        assert_eq!(s.some() as i64, 3);
+        assert_eq!(s.n() as i64, 3); // "eur" twice with one value: one name
+        assert_eq!(s.km() as i64, 2); // `km` is a known field, not stored
     }
     g.set_key("nope".to_string());
-    assert_eq!(*g.settle().some() as i64, 0); // Missing
+    assert_eq!(g.settle().some() as i64, 0); // Missing
     g.set_line("km usd".to_string());
     let s = g.settle();
-    assert_eq!(*s.km() as i64, 2); // "km" arrives with 2: the same value
-    assert_eq!(*s.clash() as i64, 99); // "usd" arrives with 3, the known field says 9
-    assert_eq!(*s.both() as i64, 1); // no `eur`: not a `Pair`
+    assert_eq!(s.km() as i64, 2); // "km" arrives with 2: the same value
+    assert_eq!(s.clash() as i64, 99); // "usd" arrives with 3, the known field says 9
+    assert_eq!(s.both() as i64, 1); // no `eur`: not a `Pair`
     g.set_line("eur".to_string());
     let s = g.settle();
-    assert_eq!(*s.clash() as i64, 9);
+    assert_eq!(s.clash() as i64, 9);
     g.set_line("usd eur".to_string());
-    assert_eq!(*g.settle().both() as i64, 6); // a `Pair`: 3 + 3
+    assert_eq!(g.settle().both() as i64, 6); // a `Pair`: 3 + 3
 }
 
 // ---------------------------------------------------------------- the book's `incoming` / `rates`
@@ -248,13 +248,13 @@ fn incoming_pairs_from_rust_make_a_map() {
     let mut g = Conv::new(ConvInputs {
         incoming: VecList::from(vec![("usd".to_string(), 3), ("eur".into(), 4)]),
     });
-    assert_eq!(*g.settle().usd(), 3);
+    assert_eq!(g.settle().usd(), 3);
     g.set_incoming(VecList::from(vec![("eur".to_string(), 4)]));
-    assert_eq!(*g.settle().usd(), 0);
+    assert_eq!(g.settle().usd(), 0);
     g.set_incoming(VecList::from(vec![("usd".to_string(), 1), ("usd".into(), 2)]));
-    assert_eq!(*g.settle().usd(), -1);
+    assert_eq!(g.settle().usd(), -1);
     g.set_incoming(VecList::from(vec![("usd".to_string(), 5), ("usd".into(), 5)]));
-    assert_eq!(*g.settle().usd(), 5);
+    assert_eq!(g.settle().usd(), 5);
 }
 
 // ---------------------------------------------------------------- more than one `in` part at run time
@@ -278,7 +278,7 @@ fn for_with_several_in_parts_over_lists_from_rust() {
     let s = g.settle();
     let words: Vec<String> = s.words().iter().cloned().collect();
     assert_eq!(words, ["AB", "DE", "FG"]);
-    assert_eq!(*s.count() as i64, 3);
+    assert_eq!(s.count() as i64, 3);
 }
 
 // ---------------------------------------------------------------- a quotient by a divisor from Rust
@@ -296,9 +296,9 @@ fn floor_ceil_and_float_of_a_quotient_by_a_run_time_divisor() {
     let mut g = Q::new(QInputs { a: -7, b: 2 }).unwrap();
     {
         let s = g.settle();
-        assert_eq!((*s.f() as i64, *s.c() as i64, *s.x()), (-4, -3, -3.5));
+        assert_eq!((s.f() as i64, s.c() as i64, s.x()), (-4, -3, -3.5));
     }
     g.set_a(7);
     let s = g.settle();
-    assert_eq!((*s.f() as i64, *s.c() as i64, *s.x()), (3, 4, 3.5));
+    assert_eq!((s.f() as i64, s.c() as i64, s.x()), (3, 4, 3.5));
 }

@@ -864,3 +864,20 @@ comparing each expansion with its target.
   summed in the narrowest exact type over its slice; `enumerated` and `pairs` work on lists from
   Rust (`zip` not yet); the generator no longer finds the list store by the name `List`.
   Ratios: pace 0.92, Step 0.75, scale 0.97, clamp 1.15, monitor 1.16, page 1.68. 772 pass.
+
+## Web REPL redesign (live)
+
+The web REPL (`crates/graph-web`, new page `src/page2.html`; the old one at `/classic`) is now a
+notebook: plain highlighted code cells, results only under expressions, any cell editable with
+the whole program re-run; Runtime, Visualizer and Rust panes on the right (resizable, foldable,
+movable; tabs on a phone); the Runtime pane is the whole program's tree of values written as
+newlang, inputs starting at their Rust default and editable in place with live recompute;
+`Html: { html: Str }` values render in a sandboxed frame patched in place (a small DOM morph
+written into the page: no DOM-diffing library was available offline); clicking a Visualizer step
+opens its value in the tree; an Examples menu types examples into cells. Two evaluator gaps that
+blocked the reactive page example were fixed (`get` with a name not known when compiling; taking
+pairs apart while walking a set of lists): it now renders. Tests: `crates/graph-web/tests/
+notebook.rs`, `page_example.rs`.
+- Web REPL row editors (operators agent): lists (add/remove/reorder, capped by a `len: <= N` bound), nested structs field by field, a choice of structs as a dropdown with its fields, `T | None` toggles, maps and sets (waiting on the evaluator for map fields not known yet); a list of graph-html nodes renders as its page. Note: in the Runtime pane every lowercase top-level value gets inputs (a naming heuristic of the web page only). Found: the reactive page example made rustc crash (stack overflow in the macro) — being fixed.
+- Generator round 6: getters return `Copy` values by value and texts as `&str`; the page's users map is a std `HashMap` built once, the 'name came twice' flag folded into it, one lookup per name, `html` joined from `top`/`side`/`talk`, comments stored once (page 1.54x its target); `zip` works on lists from Rust (a run-time range whose members are known to be in bounds — general, not by name). 756 pass + graph-web 29.
+- Map fields: a field holding a map whose names arrive while the program runs works (e.g. `m: Rates`), taking a given map checked name by name; may be `NotUnique`, so it is matched first. The reactive page crash could not be reproduced (most likely a half-applied edit by one agent while another built); a test now compiles the page with an 8 MiB stack, as rustc gives a macro. 785 pass, 0 fail.

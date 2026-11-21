@@ -70,12 +70,15 @@ first: ranked[0];
 const INPUTS: &str = "tag Small;
 tag Large;
 Item: { name: Str, qty: Int32 & >= 1 };
+Circle: { kind: \"circle\", r: Float64 };
+Square: { kind: \"square\", side: Float64 };
 
 order: {
     id:     Int32 & > 0,
     code:   Str & r\"[A-Z]{3}\",
     note:   Str | None,
     size:   Small | Large,
+    shape:  Circle | Square,
     rush:   Bool,
     items:  [Item for _ in Finite] & { len: <= 4 },
     count:  items.len,

@@ -81,7 +81,11 @@ fn fields_of_a_struct_with_no_value_do_not_build() {
         "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns: Span & { lo: 9, hi: 2 };\nk: s.fields;",
         "k",
     );
-    shows("p: { x: 1, y: 2 };\nnames: [k for [k, _] in p.fields];", "names", "[\"x\", \"y\"]");
+    shows(
+        "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p.fields];",
+        "names",
+        "[\"x\", \"y\"]",
+    );
 }
 
 // #13: a file included under two names is in each
@@ -211,4 +215,56 @@ fn what_is_left_writes_kind_tests_as_language() {
     assert!(!left.contains("TagIs"), "{left}");
     // it is the language: it reads back
     builds("t: { a: Rational | Float64, d: match (a is Rational) { true => 1, false => 2 } };");
+}
+
+// The reactive page in the notebook (book section 15): a definition walks a set of lists
+// with a pattern that takes each member apart, and reads `get` with a name that is any of a
+// set; both are worked out as sets, for values not known yet.
+#[test]
+fn a_definition_takes_pairs_apart_from_a_set_of_lists() {
+    let t = "T: { ps: [[Str, Int32] for _ in Finite], ks: [k for [k, _] in ps], big: [k for [k, n & > 3] in ps] };\n";
+    // (the compiler does not see that every member fits `[k, _]`, so the length is any)
+    assert_eq!(type_of(t, "T.ks"), "[Str for _ in Finite]");
+    assert_eq!(type_of(t, "T.big"), "[Str for _ in Finite]");
+    shows(
+        &format!("{t}v: (T & {{ ps: [[\"a\", 5], [\"b\", 1]] }}).big;"),
+        "v",
+        "[\"a\"]",
+    );
+}
+
+#[test]
+fn get_with_a_name_that_is_any_of_a_set() {
+    let g = "G: { m: { x: 1, y: \"a\" }, at: Str, v: (get & { from: m, at }).value };\n";
+    assert_eq!(type_of(g, "G.v"), "1 | \"a\" | Missing");
+    shows(&format!("{g}r: (G & {{ at: \"y\" }}).v;"), "r", "\"a\"");
+    shows(&format!("{g}r: (G & {{ at: \"z\" }}).v;"), "r", "Missing");
+}
+
+// A field that holds a map not known yet (a definition's input, given later in the REPL):
+// the set of maps the pairs give, and a map given to it is that map, checked
+#[test]
+fn a_field_that_holds_a_map_takes_a_given_map() {
+    let src = "Rates: { [k, v] for [k, v] in [[Str, Float64] for _ in Finite] };\n\
+               s: { m: Rates & {}, eur: (get & { from: m, at: \"eur\" }).value };\n";
+    builds(src);
+    shows(
+        &format!("{src}r: (s & {{ m: {{ eur: 1.5.float }} }}).eur;"),
+        "r",
+        "1.5.float",
+    );
+    shows(
+        &format!("{src}r: (s & {{ m: {{ usd: 2.0.float }} }}).eur;"),
+        "r",
+        "Missing",
+    );
+    does_not_build(&format!("{src}bad: s & {{ m: {{ eur: \"x\" }} }};"));
+    // pairs that may give one name twice: `NotUnique` is among what it may be
+    let t = "Rates: { [k, v] for [k, v] in [[Str, Float64] for _ in Finite] };\n\
+             t: { m: Rates, n: match m { NotUnique => 0, x => 1 } };\n";
+    shows(
+        &format!("{t}u: (t & {{ m: {{ a: 1.0.float }} }}).n;"),
+        "u",
+        "1",
+    );
 }

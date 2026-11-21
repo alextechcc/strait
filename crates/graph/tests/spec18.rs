@@ -182,7 +182,7 @@ mod units {
 #[test]
 fn s18_3() {
     let mut g = units::KmToM::new(units::KmToMInputs { d: 2.5 });
-    assert_eq!(*g.settle().value(), 2500.0);
+    assert_eq!(g.settle().value(), 2500.0);
 }
 
 mod flows {
@@ -198,7 +198,7 @@ fn s18_4() {
     g.settle();
     g.set_a(4.0);
     let s = g.settle();
-    assert_eq!((*s.double(), *s.triple()), (8.0, 3.0));
+    assert_eq!((s.double(), s.triple()), (8.0, 3.0));
     assert!(s.double_changed());
     assert!(!s.triple_changed());
 }
@@ -225,16 +225,16 @@ mod numbers {
 fn s18_5() {
     let (a, b) = (i32::MAX, 1);
     // OPEN_QUESTIONS #11: the sum of two Int32s is an `Int`; today it is given an i64
-    let v: i64 = *numbers::sum::F::new(numbers::sum::FInputs { a, b })
+    let v: i64 = numbers::sum::F::new(numbers::sum::FInputs { a, b })
         .settle()
         .value();
     assert_eq!(v, 2147483648);
     // was `check`: whether the sum fits is a `match`
-    let v: i32 = *numbers::narrowed::F::new(numbers::narrowed::FInputs { a, b })
+    let v: i32 = numbers::narrowed::F::new(numbers::narrowed::FInputs { a, b })
         .settle()
         .value();
     assert_eq!(v, 0);
-    let v: i32 = *numbers::narrowed::F::new(numbers::narrowed::FInputs { a: 2, b: 3 })
+    let v: i32 = numbers::narrowed::F::new(numbers::narrowed::FInputs { a: 2, b: 3 })
         .settle()
         .value();
     assert_eq!(v, 5);

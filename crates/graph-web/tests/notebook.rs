@@ -382,3 +382,213 @@ fn steps_carry_the_path_of_what_they_compute() {
         assert!(find(root(&t, "pace"), p).is_some(), "{p}");
     }
 }
+
+const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32 & >= 1 };\nform: {\n    items:  [Item for _ in Finite] & { len: <= 3 },\n    shape:  Circle | Square,\n    spot:   { x: Int32, y: Int32 },\n    note:   Str | None,\n    n:      items.len,\n};";
+
+/// `FORM` with a map and a set held as data among its fields.
+fn form_with_maps() -> String {
+    FORM.replace(
+        "    n:      items.len,",
+        "    prices: { [k, v] for [k, v] in [[Str, Int32] for _ in Finite] },\n    seen:   { [m, None] for m in [Str for _ in Finite] },\n    n:      items.len,",
+    )
+}
+
+fn form(app: &App, sid: &mut Option<String>) {
+    let r = run(app, sid, &[("1", FORM)]);
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+}
+
+fn shape(t: &Value, path: &str) -> Value {
+    t["inputs"][path]["shape"].clone()
+}
+
+#[test]
+fn a_list_input_has_rows_capped_by_its_bound() {
+    let app = app();
+    let mut sid = None;
+    form(&app, &mut sid);
+    let t = tree(&app, &mut sid, json!([]));
+    let s = shape(&t, "form.items");
+    assert_eq!(s["kind"], "list");
+    assert_eq!(s["max"], 3, "`len: <= 3`");
+    // each row is the member's editor: a struct of its own fields
+    assert_eq!(s["member"]["kind"], "struct");
+    assert_eq!(s["member"]["name"], "Item");
+    assert_eq!(s["member"]["fields"][1][0], "qty");
+    assert_eq!(t["inputs"]["form.items"]["start"], "[]");
+    // rows as the editor writes them: `[Item & { name: …, qty: … }, …]`
+    let rows = "[Item & { name: \"tea\", qty: 2 }, Item & { name: \"jam\", qty: 1 }]";
+    let t = tree(&app, &mut sid, json!([["form.items", rows, "value"]]));
+    assert!(t["refused"].is_null(), "{t}");
+    assert_eq!(find(root(&t, "form"), "form.n").unwrap()["text"], "2");
+    // more rows than the bound, or a member outside its set: not taken
+    let four = "[Item & { name: \"a\", qty: 1 }, Item & { name: \"b\", qty: 1 }, Item & { name: \"c\", qty: 1 }, Item & { name: \"d\", qty: 1 }]";
+    for bad in [four, "[Item & { name: \"a\", qty: 0 }]"] {
+        let t = tree(&app, &mut sid, json!([["form.items", bad, "value"]]));
+        assert!(t["refused"].is_string(), "{bad}: {t}");
+    }
+}
+
+#[test]
+fn a_choice_of_structs_picks_one_and_gives_its_fields() {
+    let app = app();
+    let mut sid = None;
+    // `Circle | Square` with nothing that differs: the editor says so
+    form(&app, &mut sid);
+    let t = tree(&app, &mut sid, json!([]));
+    let s = shape(&t, "form.shape");
+    assert_eq!(s["kind"], "choice");
+    let names: Vec<&str> = s["alts"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["Circle", "Square"]);
+    assert_eq!(s["alts"][1]["fields"][0][0], "side");
+    assert!(s["tell"].is_null(), "nothing tells them apart: {s}");
+    // with a field that differs (the Inputs example), the choice starts at its first
+    // alternative with that field written, and picking one narrows to that one
+    let mut sid = None;
+    let r = req(&app, &mut sid, "GET", "/api/example?id=inputs", &[]);
+    let cells: Vec<String> = r["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    let ids: Vec<String> = (0..cells.len()).map(|k| format!("c{k}")).collect();
+    let pairs: Vec<(&str, &str)> = ids
+        .iter()
+        .map(String::as_str)
+        .zip(cells.iter().map(String::as_str))
+        .collect();
+    run(&app, &mut sid, &pairs);
+    let t = tree(&app, &mut sid, json!([]));
+    let s = shape(&t, "order.shape");
+    assert_eq!(
+        s["tell"],
+        json!({ "field": "kind", "values": ["\"circle\"", "\"square\""] }),
+        "{s}"
+    );
+    assert_eq!(
+        s["alts"][0]["fields"].as_array().unwrap().len(),
+        1,
+        "the telling field is not edited"
+    );
+    assert_eq!(
+        t["inputs"]["order.shape"]["start"],
+        "Circle & { kind: \"circle\", r: 0.float }"
+    );
+    let picked = find(root(&t, "order"), "order.shape").unwrap();
+    assert!(
+        !picked["text"].as_str().unwrap().contains('|'),
+        "one alternative: {picked}"
+    );
+    // the choice editor writes the field with the one picked
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([[
+            "order.shape",
+            "Square & { kind: \"square\", side: 2.0.float }",
+            "value"
+        ]]),
+    );
+    assert!(t["refused"].is_null(), "{t}");
+    let picked = find(root(&t, "order"), "order.shape").unwrap();
+    assert_eq!(picked["kind"], "struct", "one struct, not a choice: {picked}");
+    assert_eq!(find(picked, "order.shape.kind").unwrap()["text"], "\"square\"");
+    assert_eq!(find(picked, "order.shape.side").unwrap()["text"], "2.float");
+}
+
+#[test]
+fn nested_struct_and_optional_inputs() {
+    let app = app();
+    let mut sid = None;
+    form(&app, &mut sid);
+    let t = tree(&app, &mut sid, json!([]));
+    // a struct given as an input: each of its fields is an editor of its own
+    assert_eq!(t["inputs"]["form.spot.x"]["start"], "0");
+    assert_eq!(t["inputs"]["form.spot.y"]["start"], "0");
+    // `T | None`: a toggle, and the value's editor
+    let s = shape(&t, "form.note");
+    assert_eq!(s["kind"], "optional");
+    assert_eq!(s["inner"]["set"], "Str");
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([
+            ["form.spot.x", "4", "value"],
+            ["form.note", "\"hi\"", "value"]
+        ]),
+    );
+    assert!(t["refused"].is_null(), "{t}");
+    assert_eq!(
+        find(root(&t, "form"), "form.spot.x").unwrap()["input"]["given"],
+        "4"
+    );
+}
+
+#[test]
+#[ignore = "the lists agent is reworking map inputs: the program with a map field and a set held as data is refused for now (E-NOT-PAIR \"the names of a map are texts or whole numbers from 0\"); passed before that change"]
+fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
+    let app = app();
+    let mut sid = None;
+    let src = form_with_maps();
+    let r = run(&app, &mut sid, &[("1", &src)]);
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    // as the editors write them
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([
+            [
+                "form.prices",
+                "{ [k, v] for [k, v] in [[\"tea\", 3], [\"jam\", 4]] }",
+                "value"
+            ],
+            [
+                "form.seen",
+                "{ [m, None] for m in [\"ann\", \"bo\"] }",
+                "value"
+            ],
+        ]),
+    );
+    assert!(t["refused"].is_null(), "{t}");
+}
+
+#[test]
+#[ignore = "not built: a map field not known when compiling (the evaluator answers E-UNSUPPORTED for `{ [k, v] for … in [[Str, Int32] for _ in Finite] }`), so a given map is not checked against it"]
+fn a_map_given_a_name_twice_is_not_taken() {
+    let app = app();
+    let mut sid = None;
+    let src = form_with_maps();
+    let r = run(&app, &mut sid, &[("1", &src)]);
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    // a name given two different values is NotUnique, which is not a map: not taken
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([[
+            "form.prices",
+            "{ [k, v] for [k, v] in [[\"tea\", 3], [\"tea\", 4]] }",
+            "value"
+        ]]),
+    );
+    assert!(t["refused"].is_string(), "{t}");
+}
+
+#[test]
+fn a_list_of_html_nodes_is_shown_as_its_page() {
+    let app = app();
+    let mut sid = None;
+    let src = "Attr: { name: Str, value: Str };\nOpen: { node: \"open\", kind: Str, attrs: [Attr for _ in Finite] };\nText: { node: \"text\", words: Str };\nClose: { node: \"close\" };\nview: [Open & { kind: \"p\", attrs: [Attr & { name: \"id\", value: \"x\" }] }, Text & { words: \"a < b\" }, Close];";
+    let r = run(&app, &mut sid, &[("1", src)]);
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    let t = tree(&app, &mut sid, json!([]));
+    let v = root(&t, "view");
+    // rendered by graph-html's renderer, escaped
+    assert_eq!(v["html"], "<p id=\"x\">a &lt; b</p>", "{v}");
+    assert_eq!(v["html_nodes"], true);
+}

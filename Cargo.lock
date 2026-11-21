@@ -208,6 +208,7 @@ version = "0.1.0"
 dependencies = [
  "cargo-graph",
  "graph-compiler",
+ "graph-html",
  "graph-syntax",
  "libc",
  "serde_json",

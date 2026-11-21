@@ -235,6 +235,18 @@ impl Ev {
                 let y = self.map_get(b, at, span)?;
                 Ok(self.choice(*c, x, y))
             }
+            // a set of values: what `get` gives from each that is a struct (`from: {}`), so a
+            // tag among them (`NotUnique`) gives nothing
+            V::Union(alts) => {
+                let mut out = Vec::new();
+                for a in alts.iter() {
+                    if matches!(a, V::Val(_)) {
+                        continue;
+                    }
+                    out.push(self.map_get(a, at, span)?);
+                }
+                Ok(V::union(out))
+            }
             V::Map(m) => {
                 // the names that arrive
                 let rest = match self.term_of(at) {
@@ -246,7 +258,12 @@ impl Ev {
                         let v = self.view(at_t, m.value.clone())?;
                         self.choice(has, v, missing)
                     }
-                    None => return unsupported(span, "`get` with this name"),
+                    // a name that is any of a set (a definition worked out for values not
+                    // known): any value of the map, or `Missing`
+                    None => {
+                        let v = m.value.clone();
+                        V::union(vec![v, missing.clone()])
+                    }
                 };
                 // the known fields: worked out when compiling
                 self.known_get(&m.known, at, rest, span)
@@ -288,7 +305,8 @@ impl Ev {
                 Some(false) => acc,
                 None => match self.term_of(&c) {
                     Some(t) => self.choice(t, v.clone(), acc),
-                    None => return unsupported(span, "`get` with this name"),
+                    // a name that is any of a set: this field's value, or what is after it
+                    None => V::union(vec![v.clone(), acc]),
                 },
             };
         }
@@ -321,6 +339,23 @@ impl Ev {
         if all_known {
             if fields.is_empty() {
                 return Ok(V::Map(m.clone()));
+            }
+            // a map that is an input (a field of a struct, or a value not known yet, not one
+            // made from pairs): given a struct of known values, that struct is the map, when
+            // each of its names and values is in the map's sets
+            if matches!(
+                self.cx.terms[m.term as usize],
+                Term::Field(..) | Term::Sym(_)
+            ) {
+                for (f, v) in &known {
+                    let name = super::forc::field_name_value(f);
+                    if self.fits(&name, &m.key, span)? == Fit::No
+                        || self.fits(v, &m.value, span)? == Fit::No
+                    {
+                        return Ok(V::Never);
+                    }
+                }
+                return Ok(V::Struct(sv.clone()));
             }
             let b = self.cx.d_bool.clone();
             let mut agree = self.cx.const_bool(true);

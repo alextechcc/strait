@@ -57,16 +57,16 @@ fn the_page_shows_each_user_by_name() {
     let mut p = page();
     let s = p.settle();
     assert_eq!(
-        s.top().as_str(),
+        s.top(),
         "<header>Signed in as <span class=\"user\">Ann</span></header>"
     );
     assert_eq!(
-        s.side().as_str(),
+        s.side(),
         "<aside class=\"profile\">Profile: <span class=\"user\">Ann</span></aside>"
     );
     // each comment's author looked up by id; an unknown id is shown as it is; text escaped
     assert_eq!(
-        s.talk().as_str(),
+        s.talk(),
         "<ul class=\"comments\">\
          <li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>\
          <li><span class=\"user\">Ann</span>Thanks.</li>\

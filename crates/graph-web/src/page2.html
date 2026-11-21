@@ -71,6 +71,9 @@
   .tree input.v, .tree select.v { padding:0 4px; border:1px solid var(--line); border-radius:4px; background:var(--bg); color:var(--fg); min-width:4ch; }
   .tree input.v.pick { border-style:dashed; }
   .tree input.v.bad { border-color:var(--warn); }
+  .tree .sed { display:inline-block; vertical-align:top; }
+  .tree .sed.badbox { outline:1px solid var(--warn); }
+  .tree .srow button.tiny, .tree .slist > button { padding:0 5px; font-size:11px; }
   .note { color:var(--muted); font-size:12px; font-family:system-ui, sans-serif; margin-left:6px; }
   .bad { color:var(--warn); }
   details.loaded summary { color:var(--muted); cursor:pointer; }
@@ -470,6 +473,8 @@ function morph(from, to, doc) {
   for (const a of Array.from(to.attributes)) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);
   // a page shown in the tree keeps its frame: only its attributes change
   if (from.classList && from.classList.contains("pagebox") && from.querySelector("iframe")) return;
+  // a structured editor keeps its rows and what is typed in them
+  if (from.classList && from.classList.contains("sed") && from.firstChild) return;
   const byId = {}; for (const c of Array.from(from.childNodes)) if (c.id) byId[c.id] = c;
   let cur = from.firstChild;
   for (const t of Array.from(to.childNodes)) {
@@ -505,11 +510,12 @@ function drawTree(focusPath) {
   // frame keeps its scroll and nodes, and is patched below)
   const next = $("tree").cloneNode(false); next.innerHTML = html;
   morph($("tree"), next, document);
-  $("tree").querySelectorAll("input.v").forEach(i => { if (i !== document.activeElement) i.value = i.getAttribute("value") ?? ""; });
+  $("tree").querySelectorAll("input.v[data-in]").forEach(i => { if (i !== document.activeElement) i.value = i.getAttribute("value") ?? ""; });
   for (const p in texts) if (lastTexts[p] !== undefined && lastTexts[p] !== texts[p]) { const row = rowOf(p); if (row) row.classList.add("changed"); }
   lastTexts = texts;
   $("tree").querySelectorAll(".tg").forEach(t => t.onclick = () => { const p = t.dataset.p; treeOpen[p] = !isOpen(p, t.dataset.o === "1"); store.set("graph.open", treeOpen); drawTree(); });
   $("tree").querySelectorAll("[data-in]").forEach(bindInput);
+  $("tree").querySelectorAll(".sed").forEach(mountEditor);
   $("tree").querySelectorAll("[data-none]").forEach(el => el.onchange = () => {
     const p = el.dataset.none; treeGiven = treeGiven.filter(g => g[0] !== p);
     treeGiven.push([p, el.value === "None" ? "None" : (treeData.inputs[p].set || "").split(" | ")[0] === "Str" ? '""' : "0", "value"]);
@@ -517,6 +523,8 @@ function drawTree(focusPath) {
   });
   $("tree").querySelectorAll(".pagebox").forEach(b => showPage(b, b.dataset.html));
   if (lastRefused && lastRefused.path) {
+    const sed = $("tree").querySelector(`.sed[data-sed="${CSS.escape(lastRefused.path)}"]`);
+    if (sed) { sed.classList.add("badbox"); sed.title = lastRefused.why; sed.insertAdjacentHTML("afterend", `<span class="note bad">not taken: ${esc(lastRefused.why)}</span>`); }
     const el = $("tree").querySelector(`[data-in="${CSS.escape(lastRefused.path)}"]`);
     if (el) { el.classList.add("bad"); el.title = lastRefused.why; if (lastRefused.text != null) el.value = lastRefused.text;
       el.insertAdjacentHTML("afterend", `<span class="note bad">not taken: ${esc(lastRefused.why)}</span>`); }
@@ -548,6 +556,12 @@ function editor(n) {
   const i = n.input, p = n.path, val = i.given ?? i.start ?? "";
   const kindTxt = i.set || i.kind || n.text;
   const note = i.pick ? `<span class="note">pick a value: ${esc(kindTxt)}</span>` : (i.given == null ? `<span class="note">${i.rust_default ? "Default" : "least member"} · ${esc(kindTxt)}</span>` : `<span class="note">${esc(kindTxt)}</span>`);
+  // lists, structs, choices of structs, maps and sets held as data: an editor of rows and
+  // fields, mounted after the tree is drawn
+  const sh = i.shape;
+  if (sh && ["list", "struct", "choice", "map", "set"].includes(sh.kind) || (sh && sh.kind === "optional" && sh.inner.kind !== "text")) {
+    return `<span class="sed" data-sed="${esc(p)}"></span>${note}`;
+  }
   if (i.kind === "Bool" || kindTxt === "true | false" || kindTxt === "Bool") return `<select class="v" data-in="${esc(p)}" data-kind="Bool"><option${val === "false" ? " selected" : ""}>false</option><option${val === "true" ? " selected" : ""}>true</option></select>${note}`;
   // a choice of tags (`A | B | C`): a list to pick from
   const alts = kindTxt.split(" | ").map(x => x.trim());
@@ -560,6 +574,101 @@ function editor(n) {
   }
   const w = Math.max(4, Math.min(40, String(val).length + 2));
   return `<input class="v${i.pick ? " pick" : ""}" data-in="${esc(p)}" data-kind="${esc(i.kind)}" value="${esc(val)}" style="width:${w}ch" spellcheck="false" autocapitalize="off" autocorrect="off" title="${esc(kindTxt)}">${note}`;
+}
+// ---- structured editors: each makes the value it holds as the language writes it
+const editors = {};
+function mountEditor(box) {
+  if (box.firstChild) return;
+  const p = box.dataset.sed, i = treeData.inputs[p];
+  if (!editors[p] || editors[p].shapeKey !== JSON.stringify(i.shape)) {
+    editors[p] = make(i.shape, () => sendEditor(p));
+    editors[p].shapeKey = JSON.stringify(i.shape);
+  }
+  box.appendChild(editors[p].el);
+}
+function sendEditor(p) {
+  const e = editors[p], bad = e.check ? e.check() : null;
+  const box = document.querySelector(`.sed[data-sed="${CSS.escape(p)}"]`);
+  if (box) box.title = bad || "";
+  if (bad) { if (box) box.classList.add("badbox"); return; }
+  if (box) box.classList.remove("badbox");
+  lastEdited = p;
+  treeGiven = treeGiven.filter(g => g[0] !== p); treeGiven.push([p, e.text(), "value"]);
+  clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 300);
+}
+const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
+function make(sh, changed) {
+  switch (sh.kind) {
+    case "bool": case "tags": {
+      const sel = h("select", "v"); (sh.kind === "bool" ? ["false", "true"] : sh.tags).forEach(t => sel.add(new Option(t)));
+      sel.onchange = changed; return { el:sel, text:() => sel.value };
+    }
+    case "optional": {
+      const wrap = h("span"), sel = h("select", "v"); sel.add(new Option("None")); sel.add(new Option("a value"));
+      const inner = make(sh.inner, changed); inner.el.hidden = true;
+      sel.onchange = () => { inner.el.hidden = sel.value === "None"; changed(); };
+      wrap.append(sel, " ", inner.el);
+      return { el:wrap, text:() => sel.value === "None" ? "None" : inner.text(), check:() => sel.value === "None" ? null : inner.check && inner.check() };
+    }
+    case "struct": {
+      const wrap = h("span", "sstruct"), fs = sh.fields.map(([f, s]) => [f, make(s, changed)]);
+      wrap.append(h("span", "k-op", "{"));
+      for (const [f, e] of fs) { const row = h("div", "n"); row.append(h("span", "k-fld", esc(f)), ": ", e.el, ","); wrap.append(row); }
+      wrap.append(h("span", "k-op", "}"));
+      return { el:wrap, text:() => (sh.name ? sh.name + " & " : "") + (fs.length ? "{ " + fs.map(([f, e]) => `${f}: ${e.text()}`).join(", ") + " }" : "{}"),
+               check:() => fs.map(([, e]) => e.check && e.check()).find(x => x) || null };
+    }
+    case "choice": {
+      const wrap = h("span"), sel = h("select", "v"), slot = h("span");
+      const alts = sh.alts.map((a, k) => { sel.add(new Option(a.name || "alternative " + (k + 1), k)); return null; });
+      let cur = null;
+      const pick = () => { cur = make(sh.alts[+sel.value], changed); slot.replaceChildren(cur.el); };
+      sel.onchange = () => { pick(); changed(); }; pick();
+      wrap.append(sel, " ", slot);
+      // the field that tells the alternatives apart is written with the one picked, so the
+      // value is only that one (book section 5)
+      if (!sh.tell) wrap.append(h("div", "note", "these shapes can't be told apart — give each a field that differs"));
+      const text = () => {
+        const t = cur.text();
+        if (!sh.tell) return t;
+        const f = `${sh.tell.field}: ${sh.tell.values[+sel.value]}`;
+        return t.endsWith("{}") ? t.slice(0, -2) + `{ ${f} }` : t.replace(/\{ /, `{ ${f}, `);
+      };
+      return { el:wrap, text, check:() => cur.check && cur.check() };
+    }
+    case "list": case "set": case "map": {
+      const wrap = h("span", "slist"), rows = [], body = h("div"), add = h("button", "", "+ " + (sh.kind === "map" ? "pair" : "member"));
+      const redraw = () => {
+        body.replaceChildren(...rows.map((r, k) => {
+          const row = h("div", "n srow");
+          if (sh.kind === "map") row.append(r.k.el, h("span", "k-op", " → "), r.v.el); else row.append(r.v.el);
+          const b = (t, f, dis) => { const x = h("button", "tiny", t); x.disabled = dis; x.onclick = () => { f(); redraw(); changed(); }; return x; };
+          row.append(" ", b("↑", () => rows.splice(k - 1, 0, ...rows.splice(k, 1)), k === 0), b("↓", () => rows.splice(k + 1, 0, ...rows.splice(k, 1)), k === rows.length - 1), b("✕", () => rows.splice(k, 1), false));
+          return row;
+        }));
+        add.disabled = sh.max != null && rows.length >= sh.max;
+        add.title = add.disabled ? `at most ${sh.max}` : "";
+      };
+      add.onclick = () => { rows.push(sh.kind === "map" ? { k:make(sh.key, changed), v:make(sh.value, changed) } : { v:make(sh.member || sh.member, changed) }); redraw(); changed(); };
+      wrap.append(h("span", "k-op", sh.kind === "list" ? "[" : "{"), body, add, h("span", "k-op", sh.kind === "list" ? "]" : "}"));
+      redraw();
+      const items = () => rows.map(r => r.v.text());
+      return { el:wrap,
+        text:() => sh.kind === "list" ? "[" + items().join(", ") + "]"
+          : sh.kind === "set" ? "{ [m, None] for m in [" + items().join(", ") + "] }"
+          : "{ [k, v] for [k, v] in [" + rows.map(r => `[${r.k.text()}, ${r.v.text()}]`).join(", ") + "] }",
+        check:() => {
+          if (sh.kind === "set") { const t = items(); if (new Set(t).size !== t.length) return "a member is there twice: a set holds each once"; }
+          return rows.map(r => (r.v.check && r.v.check()) || (r.k && r.k.check && r.k.check())).find(x => x) || null;
+        } };
+    }
+    default: {
+      const inp = h("input", "v"); inp.value = sh.start ?? ""; inp.placeholder = sh.set || ""; inp.spellcheck = false;
+      inp.style.width = Math.max(6, (inp.value || inp.placeholder).length + 2) + "ch"; inp.title = sh.set || "";
+      inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 250); };
+      return { el:inp, text:() => inp.value.trim() || (sh.start ?? "") };
+    }
+  }
 }
 function bindInput(el) {
   const change = () => {

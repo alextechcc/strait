@@ -85,8 +85,9 @@ pub enum ListOp {
     Enumerated,
     /// Each member with the one after it, `[[a, b], [b, c], …]`.
     Pairs,
-    /// The members of two lists side by side, as long as the shorter.
-    Zip,
+    /// `from..to` with `to` not known when compiling: the whole numbers from one to before
+    /// the other.
+    Range,
 }
 
 #[derive(Clone)]

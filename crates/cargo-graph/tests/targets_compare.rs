@@ -126,7 +126,7 @@ fn monitor_against_its_target() {
 
 #[test]
 fn page_against_its_target() {
-    check("page", &example("reactive_page", "page.graph"), 1.69);
+    check("page", &example("reactive_page", "page.graph"), 1.55);
 }
 
 #[test]

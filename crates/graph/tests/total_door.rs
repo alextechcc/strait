@@ -13,7 +13,7 @@ mod clamp {
 #[test]
 fn rule4_clamp_from_rust() {
     let mut g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).expect("5 is an Int8");
-    assert_eq!(*g.settle().value(), 5);
+    assert_eq!(g.settle().value(), 5);
     assert!(clamp::Clamp::new(clamp::ClampInputs { n: 300 }).is_err());
     assert!(clamp::Clamp::new(clamp::ClampInputs { n: -128 }).is_ok());
     assert!(clamp::Clamp::new(clamp::ClampInputs { n: -129 }).is_err());
@@ -30,7 +30,7 @@ mod room {
 fn rule4_room_with_h_zero_is_refused() {
     assert!(room::Room::new(room::RoomInputs { w: 7, h: 0 }).is_err());
     let mut g = room::Room::new(room::RoomInputs { w: 7, h: 2 }).unwrap();
-    assert_eq!(*g.settle().left(), 1);
+    assert_eq!(g.settle().left(), 1);
 }
 
 mod both {
@@ -51,19 +51,19 @@ fn rule4_a_condition_and_a_computed_emptiness_together() {
         "the empty field"
     );
     let mut g = both::S::new(both::SInputs { n: 5 }).unwrap();
-    assert_eq!(*g.settle().small(), 5);
+    assert_eq!(g.settle().small(), 5);
 }
 
 #[test]
 fn rule4_a_setter_that_would_empty_the_struct_is_refused_and_keeps_the_old_value() {
     let mut g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).unwrap();
     assert!(g.set_n(300).is_err());
-    assert_eq!(*g.settle().value(), 5);
+    assert_eq!(g.settle().value(), 5);
     g.set_n(-7).unwrap();
-    assert_eq!(*g.settle().value(), -7);
+    assert_eq!(g.settle().value(), -7);
     let mut r = room::Room::new(room::RoomInputs { w: 7, h: 3 }).unwrap();
     assert!(r.set_h(0).is_err());
-    assert_eq!(*r.settle().left(), 1);
+    assert_eq!(r.settle().left(), 1);
 }
 
 mod clamped {
@@ -82,9 +82,9 @@ mod clamped {
 fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
     // `new` returns the struct itself, not a `Result`
     let mut g: clamped::Clamp = clamped::Clamp::new(clamped::ClampInputs { n: 300 });
-    assert_eq!(*g.settle().value(), 127);
+    assert_eq!(g.settle().value(), 127);
     g.set_n(-1000);
-    assert_eq!(*g.settle().value(), -128);
+    assert_eq!(g.settle().value(), -128);
 }
 
 #[test]

@@ -90,6 +90,14 @@ struct Gen<'c> {
     subst: Vec<(TermId, TokenStream)>,
     /// Locals of a template that are references to a part of a member given by reference.
     ref_slots: BTreeSet<TermId>,
+    /// Maps only ever looked up in, kept as Rust's `HashMap`.
+    hash_maps: BTreeSet<TermId>,
+    /// The outputs of the struct being written that are a `format`.
+    out_formats: BTreeSet<TermId>,
+    /// Flags known to read `false` (folded into the map they guard).
+    false_terms: BTreeSet<TermId>,
+    /// Maps made empty when a name comes with two values.
+    cleared_maps: BTreeSet<TermId>,
     /// The known lists written as constants, by their members.
     known_lists: Vec<(String, Ident)>,
     /// Plain templates whose inputs (not `Copy`) are given by reference: a loop's body.
@@ -147,6 +155,12 @@ impl<'c> Gen<'c> {
     fn repr(&mut self, t: TermId) -> G<Repr> {
         let d = self.cx.term_desc[t as usize].clone();
         let r = diag(self.cx.repr_of(&d, self.span));
+        // a map only ever looked up in: Rust's `HashMap`
+        if self.hash_maps.contains(&t) {
+            if let Ok(Repr::Map(k, v)) = r {
+                return Ok(Repr::HashMap(k, v));
+            }
+        }
         if r.is_err() && std::env::var_os("GRAPH_DEBUG").is_some() {
             let kids: Vec<_> = self.cx.terms[t as usize]
                 .children()
@@ -196,6 +210,10 @@ impl<'c> Gen<'c> {
             Repr::Map(k, v) => {
                 let (k, v) = (self.ty(k), self.ty(v));
                 quote!(#rt::Map<#k, #v>)
+            }
+            Repr::HashMap(k, v) => {
+                let (k, v) = (self.ty(k), self.ty(v));
+                quote!(::std::collections::HashMap<#k, #v>)
             }
             Repr::Extern(i) => self.cx.extern_tys[*i].tokens.clone(),
         }
@@ -554,11 +572,11 @@ impl<'c> Gen<'c> {
             }
             // a map's value at a proven key, read where the map keeps it
             Term::Prim(Op::MapAt, a)
-                if matches!(self.repr(a[0])?, Repr::Map(_, ref vr) if **vr == self.repr(t)?)
+                if matches!(self.repr(a[0])?, Repr::Map(_, ref vr) | Repr::HashMap(_, ref vr) if **vr == self.repr(t)?)
                     && !(cx.plan.slots.contains(&t) && cx.tpl.is_none()) =>
             {
                 let m = self.expr_ref(a[0], cx)?;
-                let Repr::Map(kr, _) = self.repr(a[0])? else {
+                let (Repr::Map(kr, _) | Repr::HashMap(kr, _)) = self.repr(a[0])? else {
                     unreachable!()
                 };
                 let k = if self.repr(a[1])? == *kr {
@@ -707,6 +725,12 @@ impl<'c> Gen<'c> {
         if let Some((_, e)) = self.subst.iter().find(|(x, _)| *x == t) {
             return Ok(e.clone());
         }
+        // `flag or x` with the flag folded into a map: `x`
+        if let Term::Select(c, _, b) = self.cx.terms[t as usize] {
+            if self.false_terms.contains(&c) && (root || !cx.plan.slots.contains(&t)) {
+                return self.expr(b, cx, root);
+            }
+        }
         if let Some(j) = cx.leaves.iter().position(|x| *x == t) {
             let c = format_ident!("c{}", j);
             let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
@@ -748,6 +772,19 @@ impl<'c> Gen<'c> {
                 self.subst.pop();
                 let some = some?;
                 Ok(quote!((match #pe.#m(#qe) { Some(__t) => #some, None => #be })))
+            }
+            // the same replacements of a looked-up text or another: one lookup, replaced as
+            // it is written
+            Term::Select(c, a, b)
+                if r == Repr::Str
+                    && self.lookup_miss(c).is_some()
+                    && matches!((self.replace_chain(a), self.replace_chain(b)),
+                        (Some((_, pa)), Some((_, pb))) if pa == pb) =>
+            {
+                match self.display_arg(t, false, cx)? {
+                    Some(m) => Ok(quote!(#m.to_string())),
+                    None => bug("a looked-up text"),
+                }
             }
             Term::Select(c, a, b) => {
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
@@ -797,7 +834,7 @@ impl<'c> Gen<'c> {
             Term::KeyIn(m, k) => {
                 let (me, mr) = (self.expr_ref(m, cx)?, self.repr(m)?);
                 match &mr {
-                    Repr::Map(kr, _) => {
+                    Repr::Map(kr, _) | Repr::HashMap(kr, _) => {
                         let ke = self.const_expr(&k, kr)?;
                         Ok(quote!(#me.contains_key(&#ke)))
                     }
@@ -1326,6 +1363,18 @@ impl<'c> Gen<'c> {
                     let x = self.expr_as(a[1], &el, cx)?;
                     return Ok(quote!({ let __x = #x; #v.iter().any(|__m| *__m == __x) }));
                 }
+                // the whole numbers from one to before another
+                if op == L::Range {
+                    let Repr::Vector(el) = r else {
+                        return bug("a range that is not a list");
+                    };
+                    let et = self.ty(el);
+                    let ct = Repr::Int(IntTy::I128);
+                    let (a0, z) = (self.expr_as(a[0], &ct, cx)?, self.expr_as(a[1], &ct, cx)?);
+                    return Ok(quote!(#rt::Vector::from(
+                        (#a0..#z).map(|__i| __i as #et).collect::<::std::vec::Vec<#et>>()
+                    )));
+                }
                 // a map from `[name, value]` pairs, or whether no name has two values: the
                 // pairs walked where they are (a copy of a list made member by member is the
                 // list)
@@ -1338,28 +1387,65 @@ impl<'c> Gen<'c> {
                             return bug("pairs that are not tuples");
                         };
                         let (kt, vt) = (self.ty(&rs[0]), self.ty(&rs[1]));
-                        return Ok(if op == L::ToMap {
-                            quote!({
-                                let mut __m: #rt::Map<#kt, #vt> = #rt::Map::new();
-                                for __p in #it {
-                                    __m = __m.insert(__p.0.clone(), __p.1.clone());
-                                }
-                                __m
-                            })
-                        } else {
-                            quote!({
-                                let mut __m: ::std::collections::HashMap<&#kt, &#vt> =
-                                    ::std::collections::HashMap::new();
-                                let mut __ok = true;
-                                for __p in #it {
-                                    if *__m.entry(&__p.0).or_insert(&__p.1) != &__p.1 {
-                                        __ok = false;
-                                        break;
-                                    }
-                                }
-                                __ok
-                            })
+                        let cleared = self.cleared_maps.iter().any(|m| {
+                            matches!(&self.cx.terms[*m as usize],
+                                Term::Prim(Op::List(L::ToMap), b) if b.as_slice() == a)
                         });
+                        return Ok(
+                            if op == L::ToMap && matches!(r, Repr::HashMap(..)) && cleared {
+                                // a name given two values: nobody is known
+                                quote!({
+                                    let __it = #it;
+                                    let mut __m: ::std::collections::HashMap<#kt, #vt> =
+                                        ::std::collections::HashMap::with_capacity(__it.size_hint().0);
+                                    for __p in __it {
+                                        match __m.entry(__p.0.clone()) {
+                                            ::std::collections::hash_map::Entry::Vacant(__e) => {
+                                                __e.insert(__p.1.clone());
+                                            }
+                                            ::std::collections::hash_map::Entry::Occupied(__e) => {
+                                                if *__e.get() != __p.1 {
+                                                    __m.clear();
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                    __m
+                                })
+                            } else if op == L::ToMap && matches!(r, Repr::HashMap(..)) {
+                                quote!({
+                                    let __it = #it;
+                                    let mut __m: ::std::collections::HashMap<#kt, #vt> =
+                                        ::std::collections::HashMap::with_capacity(__it.size_hint().0);
+                                    for __p in __it {
+                                        __m.insert(__p.0.clone(), __p.1.clone());
+                                    }
+                                    __m
+                                })
+                            } else if op == L::ToMap {
+                                quote!({
+                                    let mut __m: #rt::Map<#kt, #vt> = #rt::Map::new();
+                                    for __p in #it {
+                                        __m = __m.insert(__p.0.clone(), __p.1.clone());
+                                    }
+                                    __m
+                                })
+                            } else {
+                                quote!({
+                                    let mut __m: ::std::collections::HashMap<&#kt, &#vt> =
+                                        ::std::collections::HashMap::new();
+                                    let mut __ok = true;
+                                    for __p in #it {
+                                        if *__m.entry(&__p.0).or_insert(&__p.1) != &__p.1 {
+                                            __ok = false;
+                                            break;
+                                        }
+                                    }
+                                    __ok
+                                })
+                            },
+                        );
                     }
                 }
                 // each list input as a run-time vector, with the type of its elements
@@ -1386,8 +1472,18 @@ impl<'c> Gen<'c> {
                     }
                 };
                 Ok(match op {
-                    L::Contains => return bug("contains handled above"),
+                    L::Contains | L::Range => return bug("handled above"),
                     // a map from `[name, value]` pairs, and whether no name has two values
+                    L::ToMap if matches!(r, Repr::HashMap(..)) => {
+                        let mt = self.ty(r);
+                        quote!({
+                            let mut __m: #mt = ::std::collections::HashMap::new();
+                            for __p in #x.iter() {
+                                __m.insert(__p.0.clone(), __p.1.clone());
+                            }
+                            __m
+                        })
+                    }
                     L::ToMap => {
                         let Repr::Map(..) = r else {
                             return bug("pairs to a non-map");
@@ -1438,7 +1534,7 @@ impl<'c> Gen<'c> {
                     L::Sum => quote!(#x.iter().map(|v| *v as #tt).sum::<#tt>()),
                     // each member with its position, or with the one after it, or beside the
                     // member of another list: one walk, into a list of pairs
-                    L::Enumerated | L::Pairs | L::Zip => {
+                    L::Enumerated | L::Pairs => {
                         let Repr::Vector(pr) = r else {
                             return bug("pairs that are not a list");
                         };
@@ -1447,7 +1543,6 @@ impl<'c> Gen<'c> {
                         };
                         let (a0, a1) = (self.ty(&ps[0]), self.ty(&ps[1]));
                         let (ps0, ps1) = (ps[0].clone(), ps[1].clone());
-                        let el2 = xs.get(1).map(|x| x.1.clone()).unwrap_or(el.clone());
                         let body = match op {
                             L::Enumerated => {
                                 let m = self.coerce(quote!(__m.clone()), el, &ps1)?;
@@ -1458,12 +1553,7 @@ impl<'c> Gen<'c> {
                                 let b = self.coerce(quote!(__b.clone()), el, &ps1)?;
                                 quote!(#x.iter().zip(#x.iter().skip(1)).map(|(__a, __b)| (#a, #b)))
                             }
-                            _ => {
-                                let y = &xs[1].0;
-                                let a = self.coerce(quote!(__a.clone()), el, &ps0)?;
-                                let b = self.coerce(quote!(__b.clone()), &el2, &ps1)?;
-                                quote!(#x.iter().zip(#y.iter()).map(|(__a, __b)| (#a, #b)))
-                            }
+                            _ => unreachable!(),
                         };
                         quote!(#rt::Vector::from(#body.collect::<::std::vec::Vec<(#a0, #a1)>>()))
                     }
@@ -1509,9 +1599,11 @@ impl<'c> Gen<'c> {
                 let Term::Const(Value::Str(text)) = &self.cx.terms[a[0] as usize] else {
                     return bug("format without its text");
                 };
-                let text = text.to_string();
+                // an output written out by `format` already is written here as itself, not
+                // again from its parts
+                let (text, holes) = self.refold_format(&text.to_string(), &a[1..], a);
                 let mut xs = Vec::new();
-                for t in &a[1..] {
+                for t in &holes {
                     // a replaced text, a text, or a slot, written without a copy
                     if !cx.plan.slots.contains(t) || cx.tpl.is_some() {
                         if let Some(m) = self.display_arg(*t, false, cx)? {
@@ -1544,7 +1636,12 @@ impl<'c> Gen<'c> {
                     Repr::Tuple(_) => r.clone(),
                     other => return bug(format!("indexing {other:?}")),
                 };
-                let v = self.expr_as(a[0], &Repr::Vector(Box::new(el.clone())), cx)?;
+                // the list read where it is when it is a run-time vector already
+                let v = if reprs[0] == Repr::Vector(Box::new(el.clone())) {
+                    self.expr_ref(a[0], cx)?
+                } else {
+                    self.expr_as(a[0], &Repr::Vector(Box::new(el.clone())), cx)?
+                };
                 let i = self.expr(a[1], cx, false)?;
                 self.coerce(
                     quote!(#v.get(#i as usize).expect("position proven in range").clone()),
@@ -1555,7 +1652,7 @@ impl<'c> Gen<'c> {
             Op::MapAt | Op::Has => {
                 let m = self.expr_ref(a[0], cx)?;
                 match &reprs[0] {
-                    Repr::Map(kr, vr) => {
+                    Repr::Map(kr, vr) | Repr::HashMap(kr, vr) => {
                         // the key looked up where it is kept
                         let k = if reprs[1] == **kr {
                             self.expr_ref(a[1], cx)?
@@ -1920,11 +2017,47 @@ impl<'c> Gen<'c> {
             roots.push(root);
             out_reprs.push(or);
         }
-        let p = plan(self.cx, &roots, &BTreeSet::new());
+        self.out_formats = roots
+            .iter()
+            .copied()
+            .filter(|r| matches!(self.cx.terms[*r as usize], Term::Prim(Op::Format, _)))
+            .collect();
+        let mut p = plan(self.cx, &roots, &BTreeSet::new());
         if p.cyclic {
             return bug(
                 "a value needed only under a condition that itself depends on that value lazily",
             );
+        }
+        // a `format` that writes outputs written by `format` reads them: worked out after them
+        let mut changed_reads = false;
+        for t in p.order.clone() {
+            let r: BTreeSet<TermId> = self.slot_reads(t, &p).into_iter().collect();
+            if r != p.reads_slots[&t] {
+                p.reads_slots.insert(t, r);
+                changed_reads = true;
+            }
+        }
+        if changed_reads {
+            let mut done: BTreeSet<TermId> = BTreeSet::new();
+            let mut order = Vec::new();
+            let mut left = p.order.clone();
+            while !left.is_empty() {
+                let before = left.len();
+                left.retain(|t| {
+                    let ready = p.reads_slots[t]
+                        .iter()
+                        .all(|x| done.contains(x) || !p.slots.contains(x) || x == t);
+                    if ready {
+                        done.insert(*t);
+                        order.push(*t);
+                    }
+                    !ready
+                });
+                if left.len() == before {
+                    order.extend(left.drain(..));
+                }
+            }
+            p.order = order;
         }
         // the struct's fields: each input by its own name, each output's slot by the
         // output's, other slots by their term; nothing clashes
@@ -2041,8 +2174,8 @@ impl<'c> Gen<'c> {
         let root_set: BTreeSet<TermId> = roots.iter().copied().collect();
         let mut readers: BTreeMap<TermId, Vec<TermId>> = BTreeMap::new();
         for t in &p.order {
-            for x in &p.reads_slots[t] {
-                readers.entry(*x).or_default().push(*t);
+            for x in self.slot_reads(*t, &p) {
+                readers.entry(x).or_default().push(*t);
             }
         }
         let mut host_of: BTreeMap<TermId, TermId> = BTreeMap::new();
@@ -2420,7 +2553,8 @@ impl<'c> Gen<'c> {
                         !dead.contains(r)
                             && match eff_reads.get(r) {
                                 Some(er) => er.1.contains(t),
-                                None => p.reads_slots[r].contains(t),
+                                // (a hosted value's reads are its host's)
+                                None => !host_of.contains_key(r) && p.reads_slots[r].contains(t),
                             }
                     });
                     if !read {
@@ -3008,10 +3142,19 @@ impl<'c> Gen<'c> {
                         inits.push(quote!(#carry_f: false));
                         finish.push(quote!(self.#carry_f = true;));
                     }
-                    methods.push(quote! {
-                        /// This kept field's value at the next settle.
-                        pub #constness fn #user(&self) -> &#pt {
-                            if self.#carry_f { &self.#slot } else { &self.#pf }
+                    methods.push(if Self::is_copy(&pr) {
+                        quote! {
+                            /// This kept field's value at the next settle.
+                            pub #constness fn #user(&self) -> #pt {
+                                if self.#carry_f { self.#slot } else { self.#pf }
+                            }
+                        }
+                    } else {
+                        quote! {
+                            /// This kept field's value at the next settle.
+                            pub #constness fn #user(&self) -> &#pt {
+                                if self.#carry_f { &self.#slot } else { &self.#pf }
+                            }
                         }
                     });
                     let differs = self.differs_tokens(&pr, quote!(self.#slot), quote!(self.#pf))?;
@@ -3039,10 +3182,19 @@ impl<'c> Gen<'c> {
                         (true, false) => quote!(#nf: #pf.clone()),
                         (false, _) => quote!(#nf: inputs.#user),
                     });
-                    methods.push(quote! {
-                        /// This kept field's value at the next settle.
-                        pub fn #user(&self) -> &#pt {
-                            &self.#nf
+                    methods.push(if copy {
+                        quote! {
+                            /// This kept field's value at the next settle.
+                            pub fn #user(&self) -> #pt {
+                                self.#nf
+                            }
+                        }
+                    } else {
+                        quote! {
+                            /// This kept field's value at the next settle.
+                            pub fn #user(&self) -> &#pt {
+                                &self.#nf
+                            }
                         }
                     });
                     let differs = self.differs_tokens(&pr, quote!(self.#nf), quote!(self.#pf))?;
@@ -3345,19 +3497,32 @@ impl<'c> Gen<'c> {
             let ty = self.ty(&out_reprs[o]);
             out_fields.push(quote!(pub #g: #ty));
             let slot = self.slot_names[&roots[o]].clone();
-            if Self::is_copy(&out_reprs[o]) && !self.slot_opt.contains(&roots[o]) {
-                out_inits.push(quote!(#g: self.g.#slot));
-            } else {
-                out_inits.push(quote!(#g: self.#g().clone()));
-            }
-            let read = if self.slot_opt.contains(&roots[o]) {
-                quote!(self.g.#slot.as_ref().expect("output settled"))
-            } else {
-                quote!(&self.g.#slot)
+            let opt = self.slot_opt.contains(&roots[o]);
+            let copy = Self::is_copy(&out_reprs[o]);
+            out_inits.push(match (copy, opt) {
+                (true, false) => quote!(#g: self.g.#slot),
+                (true, true) => quote!(#g: self.g.#slot.expect("output settled")),
+                (false, false) => quote!(#g: self.g.#slot.clone()),
+                (false, true) => quote!(#g: self.g.#slot.clone().expect("output settled")),
+            });
+            // a `Copy` value by value, a text as a `&str`, anything else by reference
+            let (ret, read) = match (copy, out_reprs[o] == Repr::Str, opt) {
+                (true, _, false) => (quote!(#ty), quote!(self.g.#slot)),
+                (true, _, true) => (quote!(#ty), quote!(self.g.#slot.expect("output settled"))),
+                (false, true, false) => (quote!(&str), quote!(self.g.#slot.as_str())),
+                (false, true, true) => (
+                    quote!(&str),
+                    quote!(self.g.#slot.as_deref().expect("output settled")),
+                ),
+                (false, false, false) => (quote!(&#ty), quote!(&self.g.#slot)),
+                (false, false, true) => (
+                    quote!(&#ty),
+                    quote!(self.g.#slot.as_ref().expect("output settled")),
+                ),
             };
             let c = &changed[o];
             getters.push(quote! {
-                pub #constness fn #g(&self) -> &#ty {
+                pub #constness fn #g(&self) -> #ret {
                     #read
                 }
                 /// Whether this output changed in the last settle.
@@ -3771,10 +3936,26 @@ impl<'c> Gen<'c> {
         };
         let mut caps = Vec::new();
         let mut cap_names = Vec::new();
+        let inner = self.cx.templates[tpl].captured.clone();
         for (j, a) in args[1..].iter().enumerate() {
             let n = format_ident!("__cap{}", j);
             let ar = self.repr(*a)?;
-            if plain && !Self::is_copy(&ar) {
+            // a value the body reads at another Rust type (a list kept by a store, read as a
+            // run-time vector): made at that type once, given by reference
+            let cr = match inner.get(j) {
+                Some(c) => self.repr(*c)?,
+                None => ar.clone(),
+            };
+            if self.false_terms.contains(a) {
+                // a flag folded into the map it guards
+                caps.push(quote!(let #n = false;));
+                cap_names.push(quote!(#n));
+            } else if plain && !Self::is_copy(&ar) && cr != ar {
+                let v = format_ident!("__cap{}_v", j);
+                let e = self.expr_as(*a, &cr, cx)?;
+                caps.push(quote!(let #v = #e; let #n = &#v;));
+                cap_names.push(quote!(#n));
+            } else if plain && !Self::is_copy(&ar) {
                 let e = self.expr_ref(*a, cx)?;
                 caps.push(quote!(let #n = #e;));
                 cap_names.push(quote!(#n));
@@ -3851,13 +4032,55 @@ impl<'c> Gen<'c> {
             return Ok(None);
         };
         let b = if self.repr(base)? == Repr::Str {
-            self.expr_ref(base, cx)?
+            self.text_ref(base, cx)?
         } else {
             let e = self.expr(base, cx, false)?;
             quote!(&#e)
         };
         let ps = pairs.iter().map(|(c, w)| quote!((#c, #w)));
         Ok(Some(quote!(::graph_std::text::CharMap(#b, &[#(#ps),*]))))
+    }
+
+    /// `m has no k` (the flag folded into `m`, if any): `(m, k)`.
+    fn lookup_miss(&self, mut c: TermId) -> Option<(TermId, TermId)> {
+        if let Term::Select(f, t, x) = self.cx.terms[c as usize] {
+            if self.false_terms.contains(&f) && self.cx.term_const_bool(t) == Some(true) {
+                c = x;
+            }
+        }
+        let Term::Select(h, f, t) = self.cx.terms[c as usize] else {
+            return None;
+        };
+        if self.cx.term_const_bool(f) != Some(false) || self.cx.term_const_bool(t) != Some(true) {
+            return None;
+        }
+        match &self.cx.terms[h as usize] {
+            Term::Prim(Op::Has, a) if a.len() == 2 => Some((a[0], a[1])),
+            _ => None,
+        }
+    }
+
+    /// A text read where it is (`&str`-like): `if m has no k { d } else { m[k] }` is one
+    /// lookup, `m.get(k).unwrap_or(d)`.
+    fn text_ref(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
+        if !cx.plan.slots.contains(&t) || cx.tpl.is_some() {
+            if let Term::Select(c, d, v) = self.cx.terms[t as usize] {
+                if let Some((m, k)) = self.lookup_miss(c) {
+                    if matches!(&self.cx.terms[v as usize], Term::Prim(Op::MapAt, a) if a[0] == m && a[1] == k)
+                        && self.repr(d)? == Repr::Str
+                        && self.repr(v)? == Repr::Str
+                    {
+                        let (me, ke, de) = (
+                            self.expr_ref(m, cx)?,
+                            self.expr_ref(k, cx)?,
+                            self.text_ref(d, cx)?,
+                        );
+                        return Ok(quote!(#me.get(#ke).unwrap_or(#de)));
+                    }
+                }
+            }
+        }
+        self.expr_ref(t, cx)
     }
 
     /// A text written out by `format` with its characters replaced as it is written: one
@@ -3879,6 +4102,28 @@ impl<'c> Gen<'c> {
                 && (!cx.plan.slots.contains(&a) || cx.tpl.is_some())
                 && (!cx.plan.slots.contains(&b) || cx.tpl.is_some())
             {
+                // the same replacements on both sides: one text, then replaced
+                if let (Some((ba, pa)), Some((bb, pb))) =
+                    (self.replace_chain(a), self.replace_chain(b))
+                {
+                    if pa == pb {
+                        if let Some((m, k)) = self.lookup_miss(c) {
+                            if matches!(&self.cx.terms[bb as usize], Term::Prim(Op::MapAt, x) if x[0] == m && x[1] == k)
+                                && self.repr(ba)? == Repr::Str
+                            {
+                                let (me, ke, de) = (
+                                    self.expr_ref(m, cx)?,
+                                    self.expr_ref(k, cx)?,
+                                    self.text_ref(ba, cx)?,
+                                );
+                                let ps = pa.iter().map(|(c, w)| quote!((#c, #w)));
+                                return Ok(Some(
+                                    quote!(::graph_std::text::CharMap(#me.get(#ke).unwrap_or(#de), &[#(#ps),*])),
+                                ));
+                            }
+                        }
+                    }
+                }
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
                 let (Some(ae), Some(be)) = (
                     self.display_arg(a, true, cx)?,
@@ -4124,7 +4369,7 @@ impl<'c> Gen<'c> {
         host_of: &BTreeMap<TermId, TermId>,
         cx: &Ctx,
     ) -> G<Option<TokenStream>> {
-        let Ok(Repr::Map(_, vr)) = self.repr(m) else {
+        let Ok(Repr::Map(_, vr) | Repr::HashMap(_, vr)) = self.repr(m) else {
             return Ok(None);
         };
         if matches!(*vr, Repr::F64 | Repr::F32) {
@@ -4342,7 +4587,7 @@ impl<'c> Gen<'c> {
         }
         match r {
             Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str => true,
-            Repr::Vector(_) | Repr::Map(..) => true,
+            Repr::Vector(_) | Repr::Map(..) | Repr::HashMap(..) => true,
             Repr::Tuple(rs) => rs.len() <= 12 && rs.iter().all(|x| self.has_default(x, depth + 1)),
             Repr::Extern(id) => {
                 let Some(info) = self.stores.get(id).cloned() else {
@@ -4370,6 +4615,260 @@ impl<'c> Gen<'c> {
             }
             _ => false,
         }
+    }
+
+    /// The maps made from pairs that are only ever looked up in, by key (in the struct, or
+    /// in a loop's body that is given them and does not recurse): kept as Rust's `HashMap`,
+    /// built once, never walked in order. `roots` are what the program gives Rust (never one
+    /// of them: Rust sees the set's own form).
+    fn choose_hash_maps(&mut self, roots: &BTreeSet<TermId>) {
+        let n = self.cx.terms.len();
+        let mut parents: Vec<Vec<TermId>> = vec![Vec::new(); n];
+        for i in 0..n {
+            for c in self.cx.terms[i].children() {
+                parents[c as usize].push(i as TermId);
+            }
+        }
+        // a value of a map, and the values inside loops it is given as
+        fn only_looked_up(
+            g: &Gen,
+            t: TermId,
+            parents: &[Vec<TermId>],
+            roots: &BTreeSet<TermId>,
+            out: &mut Vec<TermId>,
+        ) -> bool {
+            if roots.contains(&t) || out.contains(&t) {
+                return !roots.contains(&t);
+            }
+            out.push(t);
+            parents[t as usize]
+                .iter()
+                .all(|p| match &g.cx.terms[*p as usize] {
+                    Term::Prim(Op::Has | Op::MapAt, a) => a.len() == 2 && a[0] == t && a[1] != t,
+                    Term::Each(_, tpl, args) if args[0] != t && !g.tpl_recurses(*tpl) => {
+                        let cap = &g.cx.templates[*tpl].captured;
+                        args.iter()
+                            .skip(1)
+                            .enumerate()
+                            .filter(|(_, a)| **a == t)
+                            .all(|(j, _)| {
+                                cap.get(j)
+                                    .is_some_and(|c| only_looked_up(g, *c, parents, roots, out))
+                            })
+                    }
+                    _ => false,
+                })
+        }
+        for i in 0..n {
+            let t = i as TermId;
+            if !matches!(
+                self.cx.terms[i],
+                Term::Prim(Op::List(graph_compiler::value::ListOp::ToMap), _)
+            ) {
+                continue;
+            }
+            let mut found = Vec::new();
+            if only_looked_up(self, t, &parents, roots, &mut found) {
+                self.hash_maps.extend(found);
+            }
+        }
+        self.fold_unique_flags(&parents, roots);
+    }
+
+    /// `match { [k, v] for [k, v] in xs } { NotUnique => {}, m => m }` is written as a flag
+    /// (`not unique`) and a map, each lookup asking `flag or not m has k`. When every use of
+    /// the flag is such a test, the map is made empty when a name comes with two values, and
+    /// the flag is not worked out: one value, one lookup.
+    fn fold_unique_flags(&mut self, parents: &[Vec<TermId>], roots: &BTreeSet<TermId>) {
+        use graph_compiler::value::ListOp as L;
+        let n = self.cx.terms.len();
+        let is_not = |g: &Gen, t: TermId, x: TermId| {
+            matches!(g.cx.terms[t as usize], Term::Select(c, f, tr)
+                if c == x && g.cx.term_const_bool(f) == Some(false)
+                    && g.cx.term_const_bool(tr) == Some(true))
+        };
+        // every use of `f` is `f or not (m has k)`, here or in a loop given both
+        fn uses_ok(
+            g: &Gen,
+            f: TermId,
+            m: TermId,
+            parents: &[Vec<TermId>],
+            roots: &BTreeSet<TermId>,
+            is_not: &dyn Fn(&Gen, TermId, TermId) -> bool,
+            out: &mut Vec<TermId>,
+        ) -> bool {
+            if roots.contains(&f) {
+                return false;
+            }
+            if out.contains(&f) {
+                return true;
+            }
+            out.push(f);
+            parents[f as usize].iter().all(|p| match g.cx.terms[*p as usize].clone() {
+                Term::Select(c, t, x) if c == f && g.cx.term_const_bool(t) == Some(true) => {
+                    matches!(g.cx.terms[x as usize], Term::Select(h, _, _)
+                        if is_not(g, x, h)
+                            && matches!(&g.cx.terms[h as usize], Term::Prim(Op::Has, a) if a[0] == m))
+                }
+                Term::Each(_, tpl, args) if args[0] != f => {
+                    let cap = &g.cx.templates[tpl].captured;
+                    let (Some(jf), Some(jm)) = (
+                        args.iter().skip(1).position(|a| *a == f),
+                        args.iter().skip(1).position(|a| *a == m),
+                    ) else {
+                        return false;
+                    };
+                    match (cap.get(jf), cap.get(jm)) {
+                        (Some(cf), Some(cm)) => {
+                            uses_ok(g, *cf, *cm, parents, roots, is_not, out)
+                        }
+                        _ => false,
+                    }
+                }
+                _ => false,
+            })
+        }
+        for i in 0..n {
+            let Term::Prim(Op::List(L::ToMap), a) = self.cx.terms[i].clone() else {
+                continue;
+            };
+            let m = i as TermId;
+            if !self.hash_maps.contains(&m) {
+                continue;
+            }
+            // the flag of the same pairs
+            for u in 0..n {
+                if !matches!(&self.cx.terms[u], Term::Prim(Op::List(L::UniqueKeys), b) if *b == a) {
+                    continue;
+                }
+                for f in parents[u].clone() {
+                    if !is_not(self, f, u as TermId) {
+                        continue;
+                    }
+                    let mut fs = Vec::new();
+                    if uses_ok(self, f, m, parents, roots, &is_not, &mut fs) {
+                        self.false_terms.extend(fs);
+                        self.cleared_maps.insert(m);
+                    }
+                }
+            }
+        }
+    }
+
+    /// The values a value reads (as `plan` says), but a `format` that writes an output that
+    /// is a `format` reads that output, not its parts.
+    fn slot_reads(&self, t: TermId, p: &Plan) -> Vec<TermId> {
+        let Term::Prim(Op::Format, a) = &self.cx.terms[t as usize] else {
+            return p.reads_slots[&t].iter().copied().collect();
+        };
+        let Term::Const(Value::Str(text)) = &self.cx.terms[a[0] as usize] else {
+            return p.reads_slots[&t].iter().copied().collect();
+        };
+        let (_, holes) = self.refold_format(text, &a[1..], a);
+        if holes == a[1..] {
+            return p.reads_slots[&t].iter().copied().collect();
+        }
+        let mut out = BTreeSet::new();
+        let mut stack = holes;
+        let mut seen = BTreeSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if p.slots.contains(&x) {
+                out.insert(x);
+                continue;
+            }
+            stack.extend(self.cx.terms[x as usize].children());
+        }
+        out.into_iter().collect()
+    }
+
+    /// A `format` that holds, word for word, the text and holes of an output that is a
+    /// `format` itself (the compiler joins a hole written by `format` into the one around
+    /// it): that output in one hole instead.
+    fn refold_format(&self, text: &str, holes: &[TermId], me: &[TermId]) -> (String, Vec<TermId>) {
+        // the pieces of text between holes, and each hole's `{…}`
+        fn split(text: &str) -> (Vec<String>, Vec<String>) {
+            let (mut pieces, mut specs, mut cur) = (Vec::new(), Vec::new(), String::new());
+            let cs: Vec<char> = text.chars().collect();
+            let mut i = 0;
+            while i < cs.len() {
+                match (cs[i], cs.get(i + 1)) {
+                    ('{', Some('{')) | ('}', Some('}')) => {
+                        cur.push(cs[i]);
+                        cur.push(cs[i]);
+                        i += 2;
+                    }
+                    ('{', _) => {
+                        let mut spec = String::from("{");
+                        i += 1;
+                        while i < cs.len() && cs[i] != '}' {
+                            spec.push(cs[i]);
+                            i += 1;
+                        }
+                        spec.push('}');
+                        i += 1;
+                        pieces.push(std::mem::take(&mut cur));
+                        specs.push(spec);
+                    }
+                    (c, _) => {
+                        cur.push(c);
+                        i += 1;
+                    }
+                }
+            }
+            pieces.push(cur);
+            (pieces, specs)
+        }
+        let (mut ps, mut ss) = split(text);
+        let mut hs: Vec<TermId> = holes.to_vec();
+        let mut outs: Vec<TermId> = self.out_formats.iter().copied().collect();
+        // the longest first
+        outs.sort_by_key(|o| std::cmp::Reverse(self.cx.terms[*o as usize].children().len()));
+        for o in outs {
+            let Term::Prim(Op::Format, b) = &self.cx.terms[o as usize] else {
+                continue;
+            };
+            if b.as_slice() == me {
+                continue;
+            }
+            let Term::Const(Value::Str(t2)) = &self.cx.terms[b[0] as usize] else {
+                continue;
+            };
+            let (qs, qspecs) = split(t2);
+            let h2 = &b[1..];
+            let k = h2.len();
+            if k == 0 || k > hs.len() {
+                continue;
+            }
+            let mut j = 0;
+            while j + k <= hs.len() {
+                let fits = hs[j..j + k] == *h2
+                    && ss[j..j + k] == qspecs[..]
+                    && ps[j].ends_with(&qs[0])
+                    && (1..k).all(|i| ps[j + i] == qs[i])
+                    && ps[j + k].starts_with(&qs[k]);
+                if !fits {
+                    j += 1;
+                    continue;
+                }
+                let before = ps[j][..ps[j].len() - qs[0].len()].to_string();
+                let after = ps[j + k][qs[k].len()..].to_string();
+                ps.splice(j..=j + k, [before, after]);
+                ss.splice(j..j + k, ["{}".to_string()]);
+                hs.splice(j..j + k, [o]);
+                j += 1;
+            }
+        }
+        let mut out = String::new();
+        for (i, p) in ps.iter().enumerate() {
+            out.push_str(p);
+            if let Some(sp) = ss.get(i) {
+                out.push_str(sp);
+            }
+        }
+        (out, hs)
     }
 
     /// Whether working out `r` reads the value `x` once: `x` is named once in its work (up to
@@ -4574,6 +5073,10 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         fixed_cond: None,
         subst: Vec::new(),
         ref_slots: BTreeSet::new(),
+        hash_maps: BTreeSet::new(),
+        out_formats: BTreeSet::new(),
+        false_terms: BTreeSet::new(),
+        cleared_maps: BTreeSet::new(),
         known_lists: Vec::new(),
         ref_tpls: BTreeSet::new(),
         tpl_slot_opt: BTreeSet::new(),
@@ -4624,6 +5127,16 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         keyed.extend(g.store_items(b)?);
         keyed.extend(plain_items(b));
     }
+    // maps only looked up in are `HashMap`s (never one Rust is given)
+    let out_terms: BTreeSet<TermId> = exports
+        .iter()
+        .filter_map(|e| match e {
+            Export::Graph(ge) => Some(ge.outputs.iter().map(|o| o.term).collect::<Vec<_>>()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    g.choose_hash_maps(&out_terms);
     for e in &exports {
         match e {
             Export::Const {

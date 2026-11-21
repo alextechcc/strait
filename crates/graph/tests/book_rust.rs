@@ -20,13 +20,13 @@ fn scale_runs_and_recomputes_only_what_changed() {
     let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
     {
         let s = g.settle();
-        assert_eq!(*s.double(), 2.0);
-        assert_eq!(*s.triple(), 3.0);
+        assert_eq!(s.double(), 2.0);
+        assert_eq!(s.triple(), 3.0);
     }
     g.set_a(4.0);
     let s = g.settle(); // only `double` is recomputed
     assert!(s.double_changed() && !s.triple_changed());
-    assert_eq!(*s.double(), 8.0);
+    assert_eq!(s.double(), 8.0);
 }
 
 // ---------------------------------------------------------------- constants
@@ -122,9 +122,9 @@ fn extern_fixes_the_store() {
     let mut g = Tilt::new(TiltInputs {
         r: Reading([1, 2, 3]),
     });
-    assert_eq!(*g.settle().total(), 6);
+    assert_eq!(g.settle().total(), 6);
     g.set_r(Reading([10, 20, 30]));
-    assert_eq!(*g.settle().total(), 60);
+    assert_eq!(g.settle().total(), 60);
 }
 
 // ---------------------------------------------------------------- one of several
@@ -148,9 +148,9 @@ fn a_choice_of_structs_is_an_enum() {
     let mut g = Run::new(RunInputs {
         step: Step::Inc(Inc { x: 3 }),
     });
-    assert_eq!(*g.settle().out(), 4);
+    assert_eq!(g.settle().out(), 4);
     g.set_step(Step::Dbl(Dbl { x: 3 }));
-    assert_eq!(*g.settle().out(), 6);
+    assert_eq!(g.settle().out(), 6);
     // the stores the compiler chose are plain: an enum of plain structs
     assert!(matches!(Step::Inc(Inc { x: 1 }), Step::Inc(Inc { x: 1 })));
 }
@@ -228,7 +228,7 @@ fn an_input_with_a_condition_is_tested_when_given() {
     use checked::*;
     assert!(Positive::new(PositiveInputs { n: 0 }).is_err());
     let mut g = Positive::new(PositiveInputs { n: 5 }).expect("5 is above 0");
-    assert_eq!(*g.settle().twice(), 10);
+    assert_eq!(g.settle().twice(), 10);
     assert!(g.set_n(-1).is_err());
 }
 
@@ -296,7 +296,7 @@ fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_not_known() 
         leg_km: 10.0,
         hours: 4.0,
     });
-    assert_eq!(*g.settle().speed_per_hour(), 2.5);
+    assert_eq!(g.settle().speed_per_hour(), 2.5);
 }
 
 #[test]
@@ -325,11 +325,11 @@ mod clamp {
 fn a_match_on_a_value_from_rust_is_tested_while_running() {
     use clamp::*;
     let mut g = Clamp::new(ClampInputs { n: 5 });
-    assert_eq!(*g.settle().value(), 5);
+    assert_eq!(g.settle().value(), 5);
     g.set_n(1000);
-    assert_eq!(*g.settle().value(), 127);
+    assert_eq!(g.settle().value(), 127);
     g.set_n(-1000);
-    assert_eq!(*g.settle().value(), -128);
+    assert_eq!(g.settle().value(), -128);
 }
 
 #[test]
@@ -366,18 +366,18 @@ fn kept_fields_are_what_next_said_at_the_settle_before() {
     let mut g = Acc::new(AccInputs { step: 2, total: 1 });
     {
         let s = g.settle();
-        assert_eq!(*s.total(), 3); // next.total
-        assert!(!*s.big());
+        assert_eq!(s.total(), 3); // next.total
+        assert!(!s.big());
     }
-    assert_eq!(*g.total(), 3);
+    assert_eq!(g.total(), 3);
     {
         let s = g.settle();
-        assert_eq!(*s.total(), 5);
+        assert_eq!(s.total(), 5);
     }
     g.set_step(10);
     let s = g.settle();
-    assert_eq!(*s.total(), 15);
-    assert!(*s.big());
+    assert_eq!(s.total(), 15);
+    assert!(s.big());
 }
 
 // ---------------------------------------------------------------- Rust functions and types
@@ -410,7 +410,7 @@ mod rust_items {
 fn a_rust_function_is_a_struct_with_of_and_value() {
     use rust_items::*;
     let mut g = Tri::new(TriInputs { a: 3.0, b: 4.0 });
-    assert_eq!(*g.settle().c(), 5.0);
+    assert_eq!(g.settle().c(), 5.0);
 }
 
 #[test]
@@ -419,7 +419,7 @@ fn a_rust_type_with_no_definition_is_carried() {
     let mut g = Held::new(HeldInputs { t: crate::Token(7) });
     let s = g.settle();
     assert_eq!(*s.same(), crate::Token(7));
-    assert_eq!(*s.id(), 7);
+    assert_eq!(s.id(), 7);
 }
 
 // ---------------------------------------------------------------- list stores
@@ -462,11 +462,11 @@ fn a_list_from_rust_is_kept_by_the_list_store() {
     });
     {
         let s = g.settle();
-        assert_eq!(*s.n(), 3);
+        assert_eq!(s.n(), 3);
     }
     g.set_xs(VecList::from(vec![]));
     let s = g.settle();
-    assert_eq!(*s.n(), 0);
+    assert_eq!(s.n(), 0);
 }
 
 #[test]
@@ -474,7 +474,7 @@ fn a_set_of_lists_with_its_own_store() {
     use graph::graph_std::{ListStore, PoolVec};
     let ys: PoolVec<i32, 4> = PoolVec::from_members([1, 2]);
     let mut g = lists::Pool::new(lists::PoolInputs { ys });
-    assert_eq!(*g.settle().m(), 2);
+    assert_eq!(g.settle().m(), 2);
 }
 
 #[test]
@@ -502,7 +502,7 @@ fn a_list_from_rust_walked_and_summed_and_a_list_given_back() {
         got: VecList::from(vec![3, 1, 2]),
     });
     let s = g.settle();
-    assert_eq!(*s.total() as i64, 6);
+    assert_eq!(s.total() as i64, 6);
     // lists worked out while running are given to Rust in the store of `List`
     let d: &VecList<_> = s.doubled();
     assert_eq!(d.iter().map(|x| *x as i64).collect::<Vec<_>>(), [6, 2, 4]);
@@ -535,9 +535,9 @@ mod maybe {
 fn t_or_none_is_an_option() {
     use maybe::*;
     let mut g = Maybe::new(MaybeInputs { x: Some(5) });
-    assert_eq!(*g.settle().y(), 5);
+    assert_eq!(g.settle().y(), 5);
     g.set_x(None);
-    assert_eq!(*g.settle().y(), 0);
+    assert_eq!(g.settle().y(), 0);
     let mut z = Zero::new(ZeroInputs { n: 0 });
     assert_eq!(*z.settle().v(), None);
     z.set_n(3);
@@ -559,9 +559,9 @@ fn an_input_that_is_one_of_some_known_structs_is_an_enum() {
     let mut g = Pick::new(PickInputs {
         which: PickWhich::A,
     });
-    assert_eq!(*g.settle().out(), 1);
+    assert_eq!(g.settle().out(), 1);
     g.set_which(PickWhich::B);
-    assert_eq!(*g.settle().out(), 2);
+    assert_eq!(g.settle().out(), 2);
 }
 
 // ---------------------------------------------------------------- tests when Rust gives a value
@@ -585,7 +585,7 @@ fn a_float_bound_is_tested_when_given() {
     use doors::*;
     assert!(Warm::new(WarmInputs { t: -300.0 }).is_err());
     let mut g = Warm::new(WarmInputs { t: 20.0 }).expect("above absolute zero");
-    assert_eq!(*g.settle().twice(), 40.0);
+    assert_eq!(g.settle().twice(), 40.0);
     assert!(g.set_t(-274.0).is_err());
 }
 
@@ -600,7 +600,7 @@ fn a_stored_field_with_a_narrower_set_is_tested_when_given() {
         p: P { x: 2, y: 3 },
     })
     .expect("x above 0");
-    assert_eq!(*g.settle().s(), 5);
+    assert_eq!(g.settle().s(), 5);
 }
 
 #[test]
@@ -615,7 +615,7 @@ fn the_members_of_a_list_are_tested_when_given() {
         xs: VecList::from(vec![1, 2]),
     })
     .expect("all above 0");
-    assert_eq!(*g.settle().n(), 2);
+    assert_eq!(g.settle().n(), 2);
 }
 
 // ---------------------------------------------------------------- lists at the edge of Rust
@@ -641,8 +641,8 @@ mod edge {
 fn rust_functions_take_and_give_lists_in_the_list_store() {
     let mut g = edge::E::new(edge::EInputs { n: 4 });
     let s = g.settle();
-    assert_eq!(*s.k(), 4);
-    assert_eq!(*s.t(), 12);
+    assert_eq!(s.k(), 4);
+    assert_eq!(s.t(), 12);
     assert_eq!(s.xs().iter().copied().collect::<Vec<_>>(), [0, 2, 4, 6]);
 }
 
@@ -665,13 +665,13 @@ fn lists_of_texts_and_structs_in_the_list_store() {
         ws: VecList::from(vec!["a".to_string(), "bc".to_string()]),
     });
     let s = g.settle();
-    assert_eq!(*s.n(), 2);
+    assert_eq!(s.n(), 2);
     assert_eq!(s.loud().iter().cloned().collect::<Vec<_>>(), ["A", "BC"]);
     let mut p = Points::new(PointsInputs {
         ps: VecList::from(vec![Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }]),
     });
     let s = p.settle();
-    assert_eq!(*s.n(), 2);
+    assert_eq!(s.n(), 2);
     assert_eq!(s.xs().iter().copied().collect::<Vec<_>>(), [1, 3]);
 }
 
@@ -706,9 +706,9 @@ mod choose {
 fn an_output_that_is_a_choice_of_structs_is_their_enum() {
     use choose::*;
     let mut g = Pick::new(PickInputs { n: 4, big: true });
-    assert_eq!(*g.settle().step(), Step::Inc(Inc { x: 4 }));
+    assert_eq!(g.settle().step(), Step::Inc(Inc { x: 4 }));
     g.set_big(false);
-    assert_eq!(*g.settle().step(), Step::Dbl(Dbl { x: 4 }));
+    assert_eq!(g.settle().step(), Step::Dbl(Dbl { x: 4 }));
 }
 
 // ---------------------------------------------------------------- exact against float
@@ -766,9 +766,9 @@ mod succ {
 #[test]
 fn a_match_on_an_input_that_may_be_none() {
     let mut g = succ::Succ::new(succ::SuccInputs { o: Some(4) });
-    assert_eq!(*g.settle().value(), 5);
+    assert_eq!(g.settle().value(), 5);
     g.set_o(None);
-    assert_eq!(*g.settle().value(), 0);
+    assert_eq!(g.settle().value(), 0);
 }
 
 mod units_in {
@@ -789,9 +789,9 @@ fn an_input_that_is_one_of_some_known_values() {
         unit: DistUnit::Km,
         amount: 1.5,
     });
-    assert_eq!(*g.settle().metres(), 1500.0);
+    assert_eq!(g.settle().metres(), 1500.0);
     g.set_unit(DistUnit::M);
-    assert_eq!(*g.settle().metres(), 1.5);
+    assert_eq!(g.settle().metres(), 1.5);
 }
 
 mod anon {
@@ -808,9 +808,9 @@ fn an_input_that_is_a_choice_of_unnamed_structs() {
     let mut g = Shape::new(ShapeInputs {
         s: ShapeS::V0(ShapeS0 { side: 3 }),
     });
-    assert_eq!(*g.settle().area(), 9);
+    assert_eq!(g.settle().area(), 9);
     g.set_s(ShapeS::V1(ShapeS1 { w: 2, h: 5 }));
-    assert_eq!(*g.settle().area(), 10);
+    assert_eq!(g.settle().area(), 10);
 }
 
 mod texts {
@@ -833,7 +833,7 @@ fn a_struct_store_keeps_texts() {
             age: 30,
         },
     });
-    assert_eq!(g.settle().line().as_str(), "Ann is 30");
+    assert_eq!(g.settle().line(), "Ann is 30");
     // a known value with a text is a constant, its text in fixed memory
     const ANN: Person = ann;
     assert_eq!(ANN.name, "Ann");
@@ -861,13 +861,13 @@ fn library_fields_of_values_from_rust() {
     });
     {
         let s = g.settle();
-        assert_eq!(*s.f(), 2.5);
-        assert_eq!(*s.down(), -2.0);
-        assert_eq!(*s.near(), -2.0);
-        assert_eq!(s.shown().as_str(), "-1.5.float and \"2.5\"");
+        assert_eq!(s.f(), 2.5);
+        assert_eq!(s.down(), -2.0);
+        assert_eq!(s.near(), -2.0);
+        assert_eq!(s.shown(), "-1.5.float and \"2.5\"");
     }
     g.set_t("two".to_string());
-    assert_eq!(*g.settle().f(), -1.0);
+    assert_eq!(g.settle().f(), -1.0);
 }
 
 // ---------------------------------------------------------------- sets made from lists
@@ -892,7 +892,7 @@ fn a_known_set_made_from_a_list_is_a_constant_set() {
     assert!(listed::small.contains(&3));
     assert!(listed::vowels.is_well_formed());
     let mut g = listed::Check::new(listed::CheckInputs { c: "i".into() });
-    assert!(*g.settle().v());
+    assert!(g.settle().v());
 }
 
 #[test]
@@ -902,9 +902,9 @@ fn membership_of_a_set_made_from_a_list_from_rust() {
         names: VecList::from(vec!["ann".to_string(), "bo".to_string()]),
         who: "bo".into(),
     });
-    assert!(*g.settle().ok());
+    assert!(g.settle().ok());
     g.set_who("cy".to_string());
-    assert!(!*g.settle().ok());
+    assert!(!g.settle().ok());
 }
 
 // ---------------------------------------------------------------- everything known is folded
@@ -1150,16 +1150,16 @@ fn an_integer_against_an_exact_constant_that_is_not_whole() {
     use review1::*;
     let mut g = C::new(CInputs { n: 2 });
     let s = g.settle();
-    assert!(*s.w() && *s.le() && !*s.ge());
-    assert_eq!(*s.arm(), 1);
+    assert!(s.w() && s.le() && !s.ge());
+    assert_eq!(s.arm(), 1);
     g.set_n(3);
     let s = g.settle();
-    assert!(!*s.w() && !*s.le() && *s.ge());
-    assert_eq!(*s.arm(), 0);
+    assert!(!s.w() && !s.le() && s.ge());
+    assert_eq!(s.arm(), 0);
     g.set_n(-2);
-    assert!(*g.settle().ng());
+    assert!(g.settle().ng());
     g.set_n(-3);
-    assert!(!*g.settle().ng());
+    assert!(!g.settle().ng());
 }
 
 #[test]
@@ -1167,25 +1167,25 @@ fn an_integer_against_a_float_while_running_exactly() {
     use review1::*;
     let mut g = Mix::new(MixInputs { a: 2, f: 2.5 });
     let s = g.settle();
-    assert!(*s.le() && *s.lt() && !*s.gt());
+    assert!(s.le() && s.lt() && !s.gt());
     g.set_f(2.0);
     let s = g.settle();
-    assert!(*s.le() && !*s.lt());
+    assert!(s.le() && !s.lt());
     g.set_f(f64::NAN);
     let s = g.settle();
-    assert!(!*s.le() && !*s.lt() && !*s.gt());
+    assert!(!s.le() && !s.lt() && !s.gt());
     g.set_a(i32::MAX);
     g.set_f(1e300);
-    assert!(*g.settle().lt());
+    assert!(g.settle().lt());
 }
 
 #[test]
 fn remainder_and_quotient_never_overflow() {
     use review1::*;
     let mut g = Remq::new(RemqInputs { a: i32::MIN, b: -1 });
-    assert_eq!(*g.settle().s(), 0);
+    assert_eq!(g.settle().s(), 0);
     g.set_b(7);
-    assert_eq!(*g.settle().s() as i64, (i32::MIN % 7) as i64);
+    assert_eq!(g.settle().s() as i64, (i32::MIN % 7) as i64);
 }
 
 /// The Rust of `pace`, all of it, laid out one item per line: the two inputs, the speed and
@@ -1224,7 +1224,7 @@ pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every 
 pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let distance_amount = self . distance_amount ; let taken_amount = self . taken_amount ; let speed_amount = Self :: __speed_amount (distance_amount , taken_amount) ; self . speed_amount_changed = self . speed_amount . to_bits () != speed_amount . to_bits () ; self . speed_amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = r" The last successful settle, if the struct has not trapped since."]
 pub const fn settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { Some (PaceSettled { g : self }) } } # [allow (non_snake_case , clippy :: all)]
 impl < 'a > PaceSettled < 'a > {
-pub const fn speed_amount (& self) -> & f64 { & self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
+pub const fn speed_amount (& self) -> f64 { self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
 pub const fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."]
 pub const fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , :: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok) ; 
 "##;

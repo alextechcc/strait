@@ -165,6 +165,10 @@ pub struct Ev {
     pub field_cycles: u64,
     /// The sets that mention themselves being unfolded by `view` (by their alternatives).
     pub expanding_sets: Vec<usize>,
+    /// For each template of a struct that combines with itself: the literals of its
+    /// definition and the fields it is given, in order, so that what is left writes the
+    /// step as the struct given its fields (`left.rs`).
+    pub call_texts: HashMap<usize, (Vec<usize>, Vec<String>)>,
 }
 
 impl Drop for Ev {
@@ -230,6 +234,7 @@ impl Ev {
             alt_sets: HashMap::new(),
             field_cycles: 0,
             expanding_sets: Vec::new(),
+            call_texts: HashMap::new(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;
@@ -1081,6 +1086,25 @@ impl Ev {
     /// given as a set, or something a set is used as where a value is needed.
     pub fn make_member(&mut self, s: V, o: Origin) -> R<V> {
         Ok(match s {
+            // a set of maps (a definition: its term a symbol of its own): this value's map,
+            // read from where it is
+            V::Map(m) if matches!(self.cx.terms[m.term as usize], Term::Sym(_)) => {
+                let d = self.cx.term_desc[m.term as usize].clone();
+                let t = self.origin_term(&o, d);
+                V::Map(Rc::new(super::maps::MapV {
+                    term: t,
+                    key: m.key.clone(),
+                    value: m.value.clone(),
+                    known: m.known.clone(),
+                }))
+            }
+            V::Union(alts) if alts.iter().any(|a| matches!(a, V::Map(_))) => {
+                let mut out = Vec::new();
+                for a in alts.iter() {
+                    out.push(self.make_member(a.clone(), o.clone())?);
+                }
+                V::union(out)
+            }
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never | V::Map(_) => s,
             // a set that mentions itself, met again inside its own member: that part is a
             // member of the set, said by its name (unfolding it again would not end)

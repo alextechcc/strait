@@ -85,6 +85,9 @@ pub enum Repr {
     Tuple(Vec<Repr>),
     Vector(Box<Repr>),
     Map(Box<Repr>, Box<Repr>),
+    /// A map only ever looked up in (never walked, never written out): Rust's `HashMap`.
+    /// Chosen by the generator for one value, never by a set.
+    HashMap(Box<Repr>, Box<Repr>),
     Extern(usize),
 }
 
@@ -268,7 +271,7 @@ impl Cx {
                 Rc::new(Desc::VecT(ps, None))
             }
             Repr::Vector(e) => Rc::new(Desc::VecT(vec![], Some(self.natural(e, span)?))),
-            Repr::Map(k, v) => {
+            Repr::Map(k, v) | Repr::HashMap(k, v) => {
                 let pair = (self.natural(k, span)?, self.natural(v, span)?);
                 Rc::new(Desc::MapT(MapTy {
                     entries: BTreeMap::new(),

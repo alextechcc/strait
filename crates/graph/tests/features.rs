@@ -58,11 +58,11 @@ mod kept {
 #[test]
 fn kept_state_is_what_next_said() {
     let mut g = kept::Main::new(kept::MainInputs { step: 2, count: 0 });
-    assert_eq!(*g.settle().count(), 2);
-    assert_eq!(*g.settle().count(), 4);
+    assert_eq!(g.settle().count(), 2);
+    assert_eq!(g.settle().count(), 4);
     let s = g.settle();
-    assert_eq!(*s.count(), 6);
-    assert!(*s.big());
+    assert_eq!(s.count(), 6);
+    assert!(s.big());
 }
 
 // ---------------------------------------------------------------- sources
@@ -181,11 +181,11 @@ fn collections() {
     {
         let s = g.settle();
         assert_eq!(s.scaled().as_slice(), [3, 15, 60]);
-        assert_eq!(*s.total(), 75);
-        assert_eq!(*s.count(), 2);
+        assert_eq!(s.total(), 75);
+        assert_eq!(s.count(), 2);
     }
     g.set_xs(vec![1, 5, 20, 4]);
-    assert_eq!(*g.settle().total(), 87);
+    assert_eq!(g.settle().total(), 87);
 }
 
 #[test]
@@ -224,9 +224,9 @@ fn options() {
     makes_rust(SUCC, "succ");
     // `Int32 | None` is an `Option<i32>` (section 12)
     let mut g = options::Succ::new(options::SuccInputs { o: Some(4) });
-    assert_eq!(*g.settle().value(), 5);
+    assert_eq!(g.settle().value(), 5);
     g.set_o(None);
-    assert_eq!(*g.settle().value(), 0);
+    assert_eq!(g.settle().value(), 0);
 }
 
 #[test]
@@ -375,7 +375,7 @@ fn events_are_tested_at_the_door() {
         levels: vec![4, 5].into(),
     })
     .unwrap();
-    assert_eq!(*g.settle().value(), 9);
+    assert_eq!(g.settle().value(), 9);
 }
 
 // ---------------------------------------------------------------- any graph through the trait
@@ -399,7 +399,7 @@ mod generic {
         assert_eq!(once::<Area>(AreaInputs { a: 2.0, b: 3.0 }).value, 6.0);
         // this graph cannot trap and its inputs cannot be refused: no Result anywhere
         let mut g = Area::new(AreaInputs { a: 1.0, b: 1.0 });
-        let v: f64 = *g.settle().value();
+        let v: f64 = g.settle().value();
         assert_eq!(v, 1.0);
     }
 }
@@ -432,7 +432,7 @@ mod twice {
 #[test]
 fn a_struct_is_used_inside_another_at_run_time() {
     use twice::*;
-    assert_eq!(*Twice::new(TwiceInputs { x: 1, y: 2 }).settle().value(), 6);
+    assert_eq!(Twice::new(TwiceInputs { x: 1, y: 2 }).settle().value(), 6);
 }
 
 // ---------------------------------------------------------------- lists: rest patterns, member tests, lengths
@@ -546,7 +546,7 @@ fn types_come_in_any_order() {
     let mut g = Inner::new(InnerInputs {
         b: B { a: A { v: 9 } },
     });
-    assert_eq!(*g.settle().value(), 9);
+    assert_eq!(g.settle().value(), 9);
 }
 
 mod rust_functions {
@@ -560,7 +560,7 @@ mod rust_functions {
 #[test]
 fn rust_functions_are_used() {
     let mut g = rust_functions::Count::new(rust_functions::CountInputs { k: 4 });
-    assert_eq!(*g.settle().value(), 4);
+    assert_eq!(g.settle().value(), 4);
 }
 
 // ---------------------------------------------------------------- structs given structs

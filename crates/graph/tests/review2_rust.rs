@@ -25,14 +25,14 @@ fn texts_and_bools_are_ordered() {
             b: b.into(),
         });
         let s = g.settle();
-        assert_eq!((*s.lt(), *s.le()), (a < b, a <= b), "{a} {b}");
+        assert_eq!((s.lt(), s.le()), (a < b, a <= b), "{a} {b}");
     }
     for x in [false, true] {
         for y in [false, true] {
             let mut g = order::B::new(order::BInputs { x, y });
             let s = g.settle();
             assert_eq!(
-                (*s.lt(), *s.le(), *s.lt_true()),
+                (s.lt(), s.le(), s.lt_true()),
                 (x < y, x <= y, !x),
                 "{x} {y}"
             );
@@ -40,7 +40,7 @@ fn texts_and_bools_are_ordered() {
     }
     for (s, early) in [("apple", true), ("zoo", false), ("m", false)] {
         let mut g = order::M::new(order::MInputs { s: s.into() });
-        assert_eq!(*g.settle().early(), early, "{s}");
+        assert_eq!(g.settle().early(), early, "{s}");
     }
 }
 
@@ -58,11 +58,11 @@ mod cond {
 fn conditions_are_tested_at_the_door() {
     assert!(cond::S::new(cond::SInputs { n: 60 }).is_err());
     let mut g = cond::S::new(cond::SInputs { n: 10 }).expect("10 * 2 < 100");
-    assert_eq!(*g.settle().out(), 20);
+    assert_eq!(g.settle().out(), 20);
     assert!(g.set_n(60).is_err());
-    assert_eq!(*g.settle().out(), 20, "a refused value is not taken");
+    assert_eq!(g.settle().out(), 20, "a refused value is not taken");
     g.set_n(49).unwrap();
-    assert_eq!(*g.settle().out(), 98);
+    assert_eq!(g.settle().out(), 98);
 
     assert!(cond::Two::new(cond::TwoInputs { n: 5, m: 1 }).is_err());
     let mut g = cond::Two::new(cond::TwoInputs { n: 1, m: 5 }).unwrap();
@@ -70,7 +70,7 @@ fn conditions_are_tested_at_the_door() {
     assert!(g.set_m(0).is_err());
     g.set_m(9).unwrap();
     g.set_n(8).unwrap();
-    assert_eq!(*g.settle().out(), 17);
+    assert_eq!(g.settle().out(), 17);
 }
 
 // #7: what a list input's set says of its length is tested at the door
@@ -94,7 +94,7 @@ fn a_lists_length_is_tested_at_the_door() {
         xs: VecList::from(vec![7, 8]),
     })
     .unwrap();
-    assert_eq!(*g.settle().out(), 2);
+    assert_eq!(g.settle().out(), 2);
     assert!(g.set_xs(VecList::from(vec![1, 2, 3])).is_err());
     assert!(lens::M::new(lens::MInputs {
         xs: VecList::from(vec![])
@@ -108,7 +108,7 @@ fn a_lists_length_is_tested_at_the_door() {
         xs: VecList::from(vec![1, 2]),
     })
     .unwrap();
-    assert_eq!(*g.settle().n(), 2);
+    assert_eq!(g.settle().n(), 2);
 }
 
 // #13: a list of structs filtered as the program runs
@@ -157,7 +157,7 @@ fn a_pool_needs_no_length_test() {
     let pool = |n: u16| PoolVec::<u16, 8>::from_members(0..n);
     // `new` cannot fail: its inputs' sets say nothing a `Window` store does not
     let mut g: pooled::W = pooled::W::new(pooled::WInputs { xs: pool(5) });
-    assert_eq!(*g.settle().n(), 5);
+    assert_eq!(g.settle().n(), 5);
 }
 
 // a value that may be outside the set it is needed in does not build: no narrowing `as`
@@ -203,6 +203,6 @@ fn a_kept_field_proven_to_fit_runs() {
         step: 1,
     })
     .unwrap();
-    assert_eq!(*g.settle().total(), i32::MAX);
-    assert_eq!(*g.settle().total(), 0, "past `Int32`, the match gives 0");
+    assert_eq!(g.settle().total(), i32::MAX);
+    assert_eq!(g.settle().total(), 0, "past `Int32`, the match gives 0");
 }

@@ -333,9 +333,9 @@ mod bound_types {
 fn a_rust_type_keeps_a_set() {
     use bound_types::*;
     let mut g = Along::new(AlongInputs { p: Point { x: 1.0, y: 2.0 }, up: true });
-    assert_eq!(*g.settle().value(), 2.0);
+    assert_eq!(g.settle().value(), 2.0);
     g.set_up(false);
-    assert_eq!(*g.settle().value(), 1.0);
+    assert_eq!(g.settle().value(), 1.0);
 }
 
 // ---------------------------------------------------------------- types are sets of data
@@ -383,11 +383,11 @@ fn types_are_data() {
     use data_types::*;
     assert!(Again::new(AgainInputs { p: Above5 { value: 3 } }).is_err(), "3 is not above 5: refused when given");
     let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } }).unwrap();
-    assert_eq!(*g.settle().value(), 9);
+    assert_eq!(g.settle().value(), 9);
     let mut g = Moved::new(MovedInputs { p: Above5 { value: 9 }, d: 1 }).unwrap();
-    assert_eq!(*g.settle().value(), 10);
+    assert_eq!(g.settle().value(), 10);
     g.set_d(-9);
-    assert_eq!(*g.settle().value(), 9, "0 is not above 5, so the old value stays");
+    assert_eq!(g.settle().value(), 9, "0 is not above 5, so the old value stays");
 }
 
 mod struct_output {
@@ -404,7 +404,7 @@ fn a_struct_output_is_its_store() {
     use struct_output::*;
     let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } }).unwrap();
     // a struct output gives Rust its fields that are not known, by path
-    assert_eq!(*g.settle().value_value(), 9);
+    assert_eq!(g.settle().value_value(), 9);
 }
 
 mod pick {
@@ -427,9 +427,9 @@ mod pick {
 #[test]
 fn pick_a_shape_at_run_time() {
     let mut g = pick::Pick::new(pick::PickInputs { big: true, size: 2.0 });
-    assert_eq!(*g.settle().value(), 12.0);
+    assert_eq!(g.settle().value(), 12.0);
     g.set_big(false);
-    assert_eq!(*g.settle().value(), 4.0);
+    assert_eq!(g.settle().value(), 4.0);
 }
 
 #[test]
@@ -463,9 +463,9 @@ mod everything_has_a_type {
 #[test]
 fn types_are_sets_to_match_on_at_run_time() {
     let mut g = everything_has_a_type::F::new(everything_has_a_type::FInputs { n: 300 });
-    assert!(!*g.settle().small());
+    assert!(!g.settle().small());
     g.set_n(3);
-    assert!(*g.settle().small());
+    assert!(g.settle().small());
 }
 
 // ---------------------------------------------------------------- sameness
@@ -556,9 +556,9 @@ fn stored_as_which_of_them() {
     // `run` reads the `value` of the struct given, whose `x` comes with it (the earlier
     // test gave `x` separately, to a struct that was only behaviour)
     let mut g = Run::new(RunInputs { op: Op::Inc(Inc { x: 5 }) });
-    assert_eq!(*g.settle().out(), 6);
+    assert_eq!(g.settle().out(), 6);
     g.set_op(Op::Dbl(Dbl { x: 5 }));
-    assert_eq!(*g.settle().out(), 10);
+    assert_eq!(g.settle().out(), 10);
 }
 
 #[test]

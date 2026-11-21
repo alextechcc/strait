@@ -436,6 +436,14 @@ fn tree_json(n: &graph_compiler::book::view::TreeNode, at: &str, inputs: &HashMa
     if let Some(h) = &n.html {
         v["html"] = json!(h);
     }
+    // a list of the HTML library's nodes is shown as the page they make
+    if let Some(nodes) = &n.nodes {
+        v["html"] = json!(render_nodes(nodes));
+        v["html_nodes"] = json!(true);
+    }
+    if let Some(sh) = &n.shape {
+        v["shape"] = shape_json(sh);
+    }
     if let Some(i) = inputs.get(&path) {
         v["input"] = i.clone();
     }
@@ -443,6 +451,50 @@ fn tree_json(n: &graph_compiler::book::view::TreeNode, at: &str, inputs: &HashMa
         v["default"] = json!({ "text": d, "rust_default": plain });
     }
     v
+}
+
+/// A list of the HTML library's nodes as HTML, by graph-html's own renderer.
+pub fn render_nodes(nodes: &[graph_compiler::book::view::HtmlNode]) -> String {
+    use graph_compiler::book::view::HtmlNode as H;
+    let ns: Vec<graph_html::Node> = nodes
+        .iter()
+        .map(|n| match n {
+            H::Open { kind, attrs } => graph_html::Node::Open(graph_html::Open {
+                kind: kind.clone(),
+                attrs: attrs
+                    .iter()
+                    .map(|(name, value)| graph_html::Attr { name: name.clone(), value: value.clone() })
+                    .collect::<Vec<_>>()
+                    .into(),
+            }),
+            H::Text(t) => graph_html::Node::Text(graph_html::Text(t.clone())),
+            H::Close => graph_html::Node::Close(graph_html::Close),
+        })
+        .collect();
+    graph_html::render(&ns)
+}
+
+/// The editor of an input, as JSON for the page.
+fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
+    use graph_compiler::book::view::InputShape as S;
+    match s {
+        S::Text { set, start } => json!({ "kind": "text", "set": set, "start": start }),
+        S::Bool => json!({ "kind": "bool" }),
+        S::Tags(t) => json!({ "kind": "tags", "tags": t }),
+        S::Optional(x) => json!({ "kind": "optional", "inner": shape_json(x) }),
+        S::List { member, max } => json!({ "kind": "list", "member": shape_json(member), "max": max }),
+        S::Struct { name, fields } => json!({
+            "kind": "struct", "name": name,
+            "fields": fields.iter().map(|(f, x)| json!([f, shape_json(x)])).collect::<Vec<_>>(),
+        }),
+        S::Choice { alts, tell } => json!({
+            "kind": "choice",
+            "alts": alts.iter().map(shape_json).collect::<Vec<_>>(),
+            "tell": tell.as_ref().map(|(f, vals)| json!({ "field": f, "values": vals })),
+        }),
+        S::Map { key, value } => json!({ "kind": "map", "key": shape_json(key), "value": shape_json(value) }),
+        S::SetData { member } => json!({ "kind": "set", "member": shape_json(member) }),
+    }
 }
 
 /// The Runtime pane: every name of the program as a tree of values, with the values given
@@ -468,25 +520,42 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value) -
     // reads yet), with where it starts
     let mut starts: HashMap<String, (String, bool)> = HashMap::new();
     let mut set_text: HashMap<String, String> = HashMap::new();
+    let mut shapes: HashMap<String, Value> = HashMap::new();
     if let Ok(p0) = compile(src, Files::Refused) {
-        type Found = Vec<(String, Option<(String, bool)>, String)>;
+        type Found = Vec<(String, Option<(String, bool)>, String, Option<Value>)>;
         fn sets(n: &graph_compiler::book::view::TreeNode, at: &str, out: &mut Found) {
             // a field of a member of a list is part of that list's value, given with it
             if n.kind == "set" && n.given && !n.path.is_empty()
                 && !n.path.iter().any(|x| x.chars().all(|c| c.is_ascii_digit()))
             {
-                out.push((format!("{at}.{}", n.path.join(".")), n.default.clone(), n.text.clone()));
+                out.push((
+                    format!("{at}.{}", n.path.join(".")),
+                    n.default.clone(),
+                    n.text.clone(),
+                    n.shape.as_ref().map(shape_json),
+                ));
             }
             for (_, c) in &n.children {
                 sets(c, at, out);
+            }
+        }
+        // and the values of the program (names not written as sets, `form`, not `Item`)
+        // that Rust cannot run yet (a field of a kind with no store, such as a map): what
+        // they wait for is given here all the same
+        for n in names {
+            if !runners.contains(n) && n.chars().next().is_some_and(|c| c.is_lowercase()) {
+                runners.push(n.clone());
             }
         }
         for r in &runners {
             if let Ok(t) = p0.tree(r, 6, 50) {
                 let mut found = Vec::new();
                 sets(&t, r, &mut found);
-                for (path, d, text) in found {
+                for (path, d, text, shape) in found {
                     set_text.insert(path.clone(), text);
+                    if let Some(sh) = shape {
+                        shapes.insert(path.clone(), sh);
+                    }
                     if !inputs.iter().any(|(p, _, _)| *p == path) {
                         inputs.push((path.clone(), "value".into(), false));
                     }
@@ -607,7 +676,7 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value) -
             };
             (
                 path.clone(),
-                json!({ "kind": kind, "kept": kept, "given": given, "start": start, "rust_default": rust_default, "set": set_text.get(path),
+                json!({ "kind": kind, "kept": kept, "given": given, "start": start, "rust_default": rust_default, "set": set_text.get(path), "shape": shapes.get(path),
                         "pick": given.is_none() && start.is_none(), "next": next }),
             )
         })

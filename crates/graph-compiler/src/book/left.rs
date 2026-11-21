@@ -117,6 +117,8 @@ struct Writer<'a> {
     span: Span,
     /// The full path of the field each term computes (the `path` of its step).
     computes: HashMap<TermId, String>,
+    /// The names given to the members a walk writes (`[m * 2 for m in xs]`), by template.
+    params: HashMap<(usize, usize), String>,
 }
 
 fn err_text(e: BookError) -> BookError {
@@ -384,10 +386,7 @@ impl Writer<'_> {
                 (Op::ToF32, [x]) => format!("{}.float32", self.term(*x, 9)),
                 (Op::Len, [x]) => format!("{}.len", self.term(*x, 9)),
                 (Op::Abs, [x]) => format!("{}.abs", self.term(*x, 9)),
-                (op, args) => {
-                    let a: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
-                    format!("{}({})", format!("{op:?}").to_lowercase(), a.join(", "))
-                }
+                (op, args) => self.prim(op, &args, prec),
             },
             Term::Select(c, a, b) => {
                 let (c, a, b) = (self.term(c, 0), self.term(a, 0), self.term(b, 0));
@@ -434,8 +433,179 @@ impl Writer<'_> {
                     a.join(", ")
                 )
             }
-            Term::Sym(_) | Term::Port(_) | Term::Param(..) => "_".into(),
-            other => format!("{other:?}").chars().take(24).collect(),
+            Term::Param(tpl, i) => match self.params.get(&(tpl, i)) {
+                Some(n) => n.clone(),
+                None => "_".into(),
+            },
+            Term::Sym(_) | Term::Port(_) => "_".into(),
+            Term::KeyIn(x, k) => {
+                let k = match k {
+                    Value::Kw(n) => n.to_string(),
+                    other => fmt_value(&other),
+                };
+                format!("({} is {{ {k}: _ }})", self.term(x, 9))
+            }
+            Term::Same(a, b) => format!(
+                "(same & {{ a: {}, b: {} }}).value",
+                self.term(a, 0),
+                self.term(b, 0)
+            ),
+            Term::MkRecord(es) => {
+                // positions 0, 1, … are a list; names are a struct
+                let positions = es
+                    .iter()
+                    .enumerate()
+                    .all(|(i, (k, _))| matches!(k, Value::Num(r) if *r == crate::value::rat(i as i64)));
+                let parts: Vec<String> = es
+                    .iter()
+                    .map(|(k, v)| {
+                        let v = self.term(*v, 0);
+                        if positions {
+                            v
+                        } else {
+                            match k {
+                                Value::Kw(n) => format!("{n}: {v}"),
+                                other => format!("{}: {v}", fmt_value(other)),
+                            }
+                        }
+                    })
+                    .collect();
+                if positions {
+                    format!("[{}]", parts.join(", "))
+                } else {
+                    format!("{{ {} }}", parts.join(", "))
+                }
+            }
+            Term::Each(kind, tpl, args) => self.each(kind, tpl, &args),
+            Term::Call(tpl, args) => self.call(tpl, &args),
+        }
+    }
+
+    /// A name for the member a walk's template reads, not used by an enclosing walk.
+    fn member_name(&mut self, tpl: usize) -> String {
+        if let Some(n) = self.params.get(&(tpl, 0)) {
+            return n.clone();
+        }
+        let taken: Vec<String> = self.params.values().cloned().collect();
+        let n = ["m", "n", "o", "p", "q"]
+            .iter()
+            .map(|s| s.to_string())
+            .find(|s| !taken.contains(s))
+            .unwrap_or_else(|| format!("m{tpl}"));
+        self.params.insert((tpl, 0), n.clone());
+        n
+    }
+
+    /// A walk that runs as the program runs, as the `for` it is (section 7).
+    fn each(&mut self, kind: crate::cx::EachKind, tpl: usize, args: &[TermId]) -> String {
+        use crate::cx::EachKind as K;
+        let (Some(coll), Some(body)) = (args.first(), self.ev.cx.templates[tpl].body) else {
+            return "…".into();
+        };
+        let m = self.member_name(tpl);
+        let coll = self.term(*coll, 0);
+        let body_text = self.term(body, 0);
+        self.params.remove(&(tpl, 0));
+        match kind {
+            K::Map => format!("[{body_text} for {m} in {coll}]"),
+            K::Filter => format!("[{m} for {m} in {coll}, {body_text}: true]"),
+            K::All => format!("([{m} for {m} in {coll}, {body_text}: false] == [])"),
+            K::FlatMap => format!("[x for {m} in {coll}, x in {body_text}]"),
+        }
+    }
+
+    /// A struct that combines with itself, worked out as the program runs: the struct given
+    /// its fields, and the field read (section 8).
+    fn call(&mut self, tpl: usize, args: &[TermId]) -> String {
+        let field = self.ev.cx.templates[tpl].name.clone();
+        let (name, given) = match self.ev.call_texts.get(&tpl).cloned() {
+            Some((keys, given)) => (self.struct_name(&keys), given),
+            None => (None, vec![]),
+        };
+        let parts: Vec<String> = given
+            .iter()
+            .zip(args.iter())
+            .map(|(g, a)| format!("{g}: {}", self.term(*a, 0)))
+            .collect();
+        match name {
+            Some(n) => format!("({n} & {{ {} }}).{field}", parts.join(", ")),
+            None => format!("(… & {{ {} }}).{field}", parts.join(", ")),
+        }
+    }
+
+    /// The name of the definition made of these literals, when there is one.
+    fn struct_name(&mut self, keys: &[usize]) -> Option<String> {
+        for d in self.ev.defs.clone() {
+            if let super::eval::DefState::Done(V::Struct(sv)) = &*d.state.borrow() {
+                if sv.lit_keys() == keys {
+                    return Some(d.name.clone());
+                }
+            }
+        }
+        None
+    }
+
+    /// A step of the library's stores (section 10), written as what the language says.
+    fn prim(&mut self, op: Op, args: &[TermId], prec: u8) -> String {
+        use crate::value::{ListOp, TextOp};
+        let a: Vec<String> = args.iter().map(|x| self.term(*x, 9)).collect();
+        let a0: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
+        let get = |m: &str, k: &str| format!("(get & {{ from: {m}, at: {k} }}).value");
+        let paren = |s: String| if prec > 0 { format!("({s})") } else { s };
+        match (op, a.as_slice()) {
+            (Op::Quot, [x, y]) => format!("({x} / {y}).floor"),
+            (Op::IsWhole, [x]) => format!("({x} is Int)"),
+            (Op::Len | Op::TextLen, [x]) => format!("{x}.len"),
+            (Op::Has, [_, _]) => format!("not ({} is Missing)", get(&a0[0], &a0[1])),
+            (Op::Index, [x, _]) => format!("{x}[{}]", a0[1]),
+            (Op::MapAt, [_, _]) => get(&a0[0], &a0[1]),
+            (Op::Push, [x, _]) => format!("[..{x}, {}]", a0[1]),
+            (Op::Concat, [x, y]) => format!("[..{x}, ..{y}]"),
+            (Op::Assoc, [m, _, _]) => format!(
+                "{{ [k, v] for [k, v] in [..{m}.fields, [{}, {}]] }}",
+                a0[1], a0[2]
+            ),
+            (Op::Keys, [m]) => format!("[k for [k, _] in {m}.fields]"),
+            (Op::Text(TextOp::Split), [_, _]) => {
+                format!("(split & {{ text: {}, by: {} }}).parts", a0[0], a0[1])
+            }
+            (Op::Text(TextOp::Join), [_, _]) => {
+                format!("(join & {{ parts: {}, by: {} }}).text", a0[0], a0[1])
+            }
+            (Op::Text(TextOp::Trim), [x]) => format!("{x}.trim"),
+            (Op::Text(TextOp::Upper), [x]) => format!("{x}.upper"),
+            (Op::Text(TextOp::Lower), [x]) => format!("{x}.lower"),
+            (Op::Text(TextOp::Chars), [x]) => format!("{x}.chars"),
+            (Op::Text(TextOp::Replace), [_, _, _]) => format!(
+                "(replace & {{ text: {}, this: {}, with: {} }}).text_after",
+                a0[0], a0[1], a0[2]
+            ),
+            (Op::Text(TextOp::Matches), [x, _]) => {
+                let re = match &self.ev.cx.terms[args[1] as usize] {
+                    Term::Const(Value::Str(r)) => format!("r\"{r}\""),
+                    _ => a0[1].clone(),
+                };
+                paren(format!("{x} is {re}"))
+            }
+            (Op::List(ListOp::Sum), [x]) => format!("{x}.sum"),
+            (Op::List(ListOp::Sort), [x]) => format!("{x}.sorted"),
+            (Op::List(ListOp::Enumerated), [x]) => format!("{x}.enumerated"),
+            (Op::List(ListOp::Pairs), [x]) => format!("{x}.pairs"),
+            (Op::List(ListOp::Distinct), [_]) => format!("(in {}).members", a0[0]),
+            (Op::List(ListOp::Contains), [_, _]) => paren(format!("{} is in {}", a0[1], a0[0])),
+            (Op::List(ListOp::ToMap), [_]) => format!("{{ [k, v] for [k, v] in {} }}", a0[0]),
+            (Op::List(ListOp::UniqueKeys), [_]) => format!(
+                "not ({{ [k, v] for [k, v] in {} }} is NotUnique)",
+                a0[0]
+            ),
+            (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
+            (Op::Format, [_, ..]) => format!(
+                "(format & {{ text: {}, with: [{}] }}).value",
+                a0[0],
+                a0[1..].join(", ")
+            ),
+            // the operators the term writer writes itself, given the wrong number of inputs
+            _ => "…".into(),
         }
     }
 
@@ -650,6 +820,7 @@ impl BookProgram {
             paths: HashMap::new(),
             span: Span::call_site(),
             computes: HashMap::new(),
+            params: HashMap::new(),
         };
         if let Some(i) = inst {
             // every term that is a path of fields of the value is written as that path
@@ -752,6 +923,7 @@ impl BookProgram {
             paths: HashMap::new(),
             span: Span::call_site(),
             computes,
+            params: HashMap::new(),
         };
         if let Some(i) = inst {
             let n = w.ev.cx.terms.len();
@@ -777,3 +949,77 @@ impl BookProgram {
 
 #[allow(dead_code)]
 fn _unused(_: BTreeMap<(), ()>) {}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::value::{ListOp, TextOp};
+
+    /// Every step of the stores, with how many inputs it takes. The `match` has no `_`, so a
+    /// new step does not build until it is listed here, and so written as language.
+    fn every_op() -> Vec<(Op, usize)> {
+        let all = [
+            Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Quot, Op::Rem, Op::Neg, Op::Abs, Op::Lt,
+            Op::Le, Op::Eq, Op::Not, Op::IsWhole, Op::ToF64, Op::ToF32, Op::Len, Op::Has,
+            Op::Index, Op::MapAt, Op::Push, Op::Concat, Op::Assoc, Op::Keys, Op::TextLen,
+            Op::Text(TextOp::Split), Op::Text(TextOp::Join), Op::Text(TextOp::Trim),
+            Op::Text(TextOp::Upper), Op::Text(TextOp::Lower), Op::Text(TextOp::Replace),
+            Op::Text(TextOp::Chars), Op::Text(TextOp::Matches), Op::List(ListOp::Sum),
+            Op::List(ListOp::Sort), Op::List(ListOp::Distinct), Op::List(ListOp::Contains),
+            Op::List(ListOp::ToMap), Op::List(ListOp::UniqueKeys), Op::List(ListOp::Enumerated),
+            Op::List(ListOp::Pairs), Op::List(ListOp::Range), Op::Format,
+        ];
+        all.into_iter()
+            .map(|op| {
+                let n = match op {
+                    Op::Neg | Op::Abs | Op::Not | Op::IsWhole | Op::ToF64 | Op::ToF32
+                    | Op::Len | Op::Keys | Op::TextLen => 1,
+                    Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Quot | Op::Rem | Op::Lt
+                    | Op::Le | Op::Eq | Op::Has | Op::Index | Op::MapAt | Op::Push
+                    | Op::Concat | Op::Format => 2,
+                    Op::Assoc => 3,
+                    Op::Text(t) => match t {
+                        TextOp::Trim | TextOp::Upper | TextOp::Lower | TextOp::Chars => 1,
+                        TextOp::Split | TextOp::Join | TextOp::Matches => 2,
+                        TextOp::Replace => 3,
+                    },
+                    Op::List(l) => match l {
+                        ListOp::Sum | ListOp::Sort | ListOp::Distinct | ListOp::ToMap
+                        | ListOp::UniqueKeys | ListOp::Enumerated | ListOp::Pairs => 1,
+                        ListOp::Contains | ListOp::Range => 2,
+                    },
+                };
+                (op, n)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn every_step_is_written_as_language() {
+        let p = super::super::compile_book("x: 1;").unwrap();
+        let mut ev = p.ev.borrow_mut();
+        let inputs: Vec<TermId> = (0..3)
+            .map(|i| ev.cx.const_term(Value::Str(std::rc::Rc::from(format!("a{i}").as_str()))))
+            .collect();
+        let mut w = Writer {
+            ev: &mut ev,
+            src: "",
+            consts: vec![],
+            paths: HashMap::new(),
+            span: Span::call_site(),
+            computes: HashMap::new(),
+            params: HashMap::new(),
+        };
+        for (op, n) in every_op() {
+            let t = w
+                .ev
+                .cx
+                .term(Term::Prim(op, inputs[..n].to_vec()), crate::types::any());
+            let text = w.term(t, 0);
+            assert!(!text.contains('…'), "{op:?} has no language form: {text}");
+            for bad in ["(\"a0\", ", "Prim", "list(", "text("] {
+                assert!(!text.contains(bad), "{op:?} is written {text}");
+            }
+        }
+    }
+}
