@@ -74,6 +74,8 @@ pub enum TextOp {
     Substring,
     ParseInt,
     ParseFloat,
+    /// Whether the whole text matches a regex (the second input, a constant).
+    Matches,
 }
 
 /// The list functions that are not written in the language (`list::sum`, ...).
@@ -83,6 +85,14 @@ pub enum ListOp {
     Sort,
     SortBy,
     Collect,
+    /// The distinct members of a list, in the order they first come (a set made with `in`).
+    Distinct,
+    /// Whether a list has a member equal to a value.
+    Contains,
+    /// The map of a list of `[name, value]` pairs.
+    ToMap,
+    /// Whether no name of a list of `[name, value]` pairs comes with two different values.
+    UniqueKeys,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]

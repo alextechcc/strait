@@ -487,14 +487,14 @@ fn computed_field_may_be_empty_for_some_inputs() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #2"]
-fn empty_computed_field_leaves_the_given_ones_readable() {
-    // "Nothing is wrong with the definition itself."
-    shows(
-        "S: { n: Int32, small: Int8 & n };\nx: (S & { n: 300 }).n;",
-        "x",
-        "300",
-    );
+fn a_struct_with_an_empty_computed_field_is_never() {
+    // OPEN_QUESTIONS #2, decided: "A struct with an empty field is empty" (section 3). Given
+    // 300, `small` is `never`, so the whole struct is, and reading its `n` does not build
+    // either. (This test was `empty_computed_field_leaves_the_given_ones_readable`, which
+    // expected 300.)
+    fails("S: { n: Int32, small: Int8 & n };\nx: (S & { n: 300 }).n;", "x");
+    // "Nothing is wrong with the definition itself": given 5, both fields are there
+    shows("S: { n: Int32, small: Int8 & n };\nx: (S & { n: 5 }).n;", "x", "5");
 }
 
 // Combining
@@ -555,7 +555,6 @@ fn value_that_does_not_fit_leaves_nothing() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #2"]
 fn struct_with_a_field_that_does_not_fit_is_never() {
     // "Room & { w: "wide" } is never": the whole struct, so not even h can be read.
     fails(
@@ -841,7 +840,6 @@ fn condition_that_fails_is_never() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #2"]
 fn struct_whose_condition_fails_has_no_fields_to_read() {
     fails(&format!("{SPAN}s: Span & {{ lo: 9, hi: 2 }};"), "s.lo");
 }
@@ -925,7 +923,6 @@ fn length_is_ordinary_narrowing() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #2"]
 fn lists_of_different_lengths_leave_nothing_at_all() {
     // "leaves nothing": not even the first member.
     fails("x: [10, 20] & [10, 20, 30];", "x.first");
@@ -1620,4 +1617,82 @@ fn bare_name_of_a_field_around_the_arm_is_a_new_name() {
         "x",
         "5",
     );
+}
+
+// ---------------------------------------------------------------------------------------
+// Regexes (section 2) and `is` (section 5)
+// ---------------------------------------------------------------------------------------
+
+const WORD: &str = "Word: Str & r\"[a-z]+\";\n";
+
+#[test]
+fn regex_is_the_set_of_texts_it_matches() {
+    shows(&format!("{WORD}w: Word & \"abc\";"), "w", "\"abc\"");
+    fails(&format!("{WORD}w: Word & \"Abc\";"), "w");
+    // the whole text, not a part of it
+    fails(&format!("{WORD}w: Word & \"abc1\";"), "w");
+}
+
+#[test]
+fn regex_as_match_arms_on_a_known_text() {
+    shows(
+        "k: match \"hello\" { r\"h.*\" => 1, r\"[0-9]+\" => 2, _ => 3 };",
+        "k",
+        "1",
+    );
+}
+
+#[test]
+fn regex_asks_only_about_something_known_to_be_a_text() {
+    does_not_build("S: { t: Int32 | Str, ok: t is r\"a\" };");
+    builds("S: { t: Int32 | Str, ok: match t { s & Str => s is r\"a\", _ => false } };");
+}
+
+#[test]
+fn regex_arms_that_overlap_do_not_build() {
+    // "ab" matches both
+    does_not_build("S: { t: Str, k: match t { r\"a.*\" => 1, r\".*b\" => 2, _ => 3 } };");
+    builds("S: { t: Str, k: match t { r\"a.*\" => 1, r\"b.*\" => 2, _ => 3 } };");
+}
+
+#[test]
+fn regex_arms_must_cover_every_text() {
+    builds("S: { t: Str, k: match t { r\"(?s).*\" => 1 } };");
+    // `.` does not match a new line
+    does_not_build("S: { t: Str, k: match t { r\".*\" => 1 } };");
+    // "" is in neither
+    does_not_build("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };");
+    builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2, \"\" => 3 } };");
+}
+
+#[test]
+fn a_text_value_narrowed_by_a_regex_arm() {
+    builds("S: { t: Str, w: Word & match t { x & Word => x, _ => \"none\" } };\nWord: Str & r\"[a-z]+\";");
+}
+
+#[test]
+fn is_asks_whether_a_value_fits_a_pattern() {
+    let src = "Adult: Int & >= 18;\nage: 30;\nname: \"ann\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"blue\";\n";
+    holds(&format!("{src}ok: age is Adult;"), "ok");
+    holds(&format!("{src}ok: name is r\"[a-z]+\";"), "ok");
+    holds(&format!("{src}ok: n is < 4;"), "ok");
+    shows(&format!("{src}ok: c is in colours;"), "ok", "false");
+    holds(&format!("{src}ok: [1, 2] is [_, _];"), "ok");
+    shows(&format!("{src}ok: [1, 2] is [_];"), "ok", "false");
+}
+
+#[test]
+fn is_binds_as_the_comparisons_do() {
+    holds("n: 3;\nok: n is < 4 and n is > 1;", "ok");
+    holds("n: 3;\nok: not n is 4;", "ok");
+}
+
+#[test]
+fn is_is_reserved() {
+    rejected("is: 3;");
+}
+
+#[test]
+fn is_on_a_value_not_known_is_a_run_time_bool() {
+    assert_eq!(type_of("S: { n: Int32, small: n is < 4 };", "S.small"), "true | false");
 }

@@ -1,0 +1,129 @@
+//! The reactive page (`examples/reactive_page/page.graph`): a component given its database
+//! once, with `&`, passed down a tree of views; run from Rust, it recomputes only what reads
+//! what changed, and nothing it leaves for run time could have been worked out while
+//! compiling.
+
+use graph::graph_std::VecList;
+
+graph::graph! {
+    include "examples/reactive_page/page.graph";
+}
+
+/// The page's nodes as graph-html's, to write them out with its renderer.
+fn html_of(ns: &VecList<Node>) -> String {
+    let nodes: Vec<graph_html::Node> = ns
+        .iter()
+        .map(|n| match n {
+            Node::Open(o) => graph_html::Node::Open(graph_html::Open {
+                kind: o.kind.to_string(),
+                attrs: o
+                    .attrs
+                    .iter()
+                    .map(|a| graph_html::Attr {
+                        name: a.name.to_string(),
+                        value: a.value.to_string(),
+                    })
+                    .collect(),
+            }),
+            Node::Text(t) => graph_html::Node::Text(graph_html::Text(t.words.to_string())),
+            Node::Close(_) => graph_html::Node::Close(graph_html::Close),
+        })
+        .collect();
+    graph_html::render(&nodes)
+}
+
+fn pairs(xs: &[(&str, &str)]) -> VecList<(String, String)> {
+    VecList::from(
+        xs.iter()
+            .map(|(a, b)| (a.to_string(), b.to_string()))
+            .collect::<Vec<_>>(),
+    )
+}
+
+fn page() -> Page {
+    Page::new(PageInputs {
+        users: pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]),
+        comments: pairs(&[
+            ("u2", "Nice <b>page</b>!"),
+            ("u1", "Thanks."),
+            ("u9", "Who am I?"),
+        ]),
+        selected: "u1".into(),
+    })
+}
+
+#[test]
+fn the_page_shows_each_user_by_name() {
+    let mut p = page();
+    let s = p.settle();
+    assert_eq!(
+        s.top().as_str(),
+        "<header>Signed in as <span class=\"user\">Ann</span></header>"
+    );
+    assert_eq!(
+        s.side().as_str(),
+        "<aside class=\"profile\">Profile: <span class=\"user\">Ann</span></aside>"
+    );
+    // each comment's author looked up by id; an unknown id is shown as it is; text escaped
+    assert_eq!(
+        s.talk().as_str(),
+        "<ul class=\"comments\">\
+         <li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>\
+         <li><span class=\"user\">Ann</span>Thanks.</li>\
+         <li><span class=\"user missing\">u9</span>Who am I?</li></ul>"
+    );
+    assert!(s.html().starts_with("<main><header>"));
+    // the header and the sidebar as lists of nodes, written out by graph-html's renderer: the
+    // same HTML
+    assert_eq!(html_of(s.top_nodes()), *s.top());
+    assert_eq!(html_of(s.side_nodes()), *s.side());
+}
+
+#[test]
+fn settle_recomputes_only_what_reads_what_changed() {
+    let mut p = page();
+    p.settle();
+    // a user with no comment and not selected: nothing shown changes
+    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
+    {
+        let s = p.settle();
+        assert!(!s.top_changed() && !s.side_changed() && !s.talk_changed() && !s.html_changed());
+    }
+    // the author of a comment: the comments change, the header does not
+    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
+    {
+        let s = p.settle();
+        assert!(s.talk_changed() && s.html_changed());
+        assert!(!s.top_changed() && !s.side_changed());
+        assert!(s.talk().contains("Bob"));
+    }
+    // another user selected: the header and the sidebar change, the comments do not
+    p.set_selected("u2");
+    let s = p.settle();
+    assert!(s.top_changed() && s.side_changed() && s.html_changed());
+    assert!(!s.talk_changed());
+    assert!(s.top().contains("Bob"));
+}
+
+#[test]
+fn an_id_given_twice_with_two_names_leaves_nobody_known() {
+    let mut p = page();
+    p.set_users(pairs(&[("u1", "Ann"), ("u1", "Annie")]));
+    let s = p.settle();
+    assert!(s.top().contains("user missing"));
+}
+
+#[test]
+fn nothing_left_for_run_time_could_have_been_worked_out_while_compiling() {
+    let src = include_str!("../examples/reactive_page/page.graph").to_string();
+    let steps = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
+            graph_codegen::constant_steps(ts).expect("builds")
+        })
+        .unwrap()
+        .join()
+        .unwrap();
+    assert_eq!(steps, Vec::<String>::new());
+}

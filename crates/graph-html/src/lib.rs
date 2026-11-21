@@ -2,10 +2,11 @@
 //!
 //! The UI and its state live in a graph. What crosses to Rust is as plain as HTML itself:
 //! a view is a list of [`Node`]s in document order, and what comes back from the page is
-//! an [`Event`]. This crate holds those types (the graph side, `html.graph`, declares
-//! them and binds them to these with `#[rust(...)]`), turns a view into HTML, and serves
-//! it with [htmx](https://htmx.org): an element posts its event, the graph settles, and
-//! the element named as the target is replaced by its new self.
+//! an [`Event`]. This crate holds those types (the graph side, `html.graph`, defines the
+//! same shapes in the book's notation; binding them to these types with `extern` waits for
+//! stores of lists of structs), turns a view into HTML, and serves it with
+//! [htmx](https://htmx.org): an element posts its event, the program settles, and the
+//! element named as the target is replaced by its new self.
 
 use graph_runtime::Vector;
 use std::io::{BufRead, BufReader, Read, Write};

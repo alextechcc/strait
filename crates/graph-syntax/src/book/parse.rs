@@ -35,7 +35,7 @@ fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
 
 /// The words that belong to the language and cannot be names (section 2).
 pub const RESERVED: &[&str] = &[
-    "match", "for", "in", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
+    "match", "for", "in", "is", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
     "any", "never", "type", "if", "then", "else", "where", "impl", "static",
 ];
 
@@ -532,13 +532,53 @@ impl Parser {
         } else {
             self.range()?
         };
-        while let Some((op, n)) = self.compare_op() {
-            let os = self.span();
-            self.pos += n;
-            let r = self.range()?;
-            e = Self::binary(BinOp::Compare(op), os, e, r);
+        loop {
+            if let Some((op, n)) = self.compare_op() {
+                let os = self.span();
+                self.pos += n;
+                let r = self.range()?;
+                e = Self::binary(BinOp::Compare(op), os, e, r);
+            } else if self.eat_word("is") {
+                // `x is P`: any pattern, read at the rank of the comparisons
+                let p = self.is_pattern()?;
+                let span = join(e.span, p.span);
+                e = mk(
+                    ExprKind::Is {
+                        value: Box::new(e),
+                        pattern: Box::new(to_pattern(p)),
+                    },
+                    span,
+                );
+            } else {
+                break;
+            }
         }
         Ok(e)
+    }
+
+    /// The pattern after `is`: a bound (`< 4`), `in xs`, or a value at the rank above the
+    /// comparisons.
+    fn is_pattern(&mut self) -> R<Expr> {
+        let s = self.span();
+        if let Some((op, n)) = self.compare_op() {
+            self.pos += n;
+            let v = self.range()?;
+            let span = join(s, v.span);
+            return Ok(mk(
+                ExprKind::Bound {
+                    op,
+                    op_span: s,
+                    value: Box::new(v),
+                },
+                span,
+            ));
+        }
+        if self.eat_word("in") {
+            let v = self.range()?;
+            let span = join(s, v.span);
+            return Ok(mk(ExprKind::In(Box::new(v)), span));
+        }
+        self.range()
     }
 
     fn range(&mut self) -> R<Expr> {
@@ -760,6 +800,10 @@ impl Parser {
                 if let Some(n) = number_literal(&s, span)? {
                     self.pos += 1;
                     return Ok(mk(ExprKind::Number(n), span));
+                }
+                if let Some(r) = regex_literal(&s) {
+                    self.pos += 1;
+                    return Ok(mk(ExprKind::Regex(r), span));
                 }
                 if let Some(t) = text_literal(&s, span)? {
                     self.pos += 1;
@@ -1149,6 +1193,15 @@ fn number_literal(s: &str, span: Span) -> R<Option<BigRational>> {
 }
 
 /// Text in double quotes (or a raw string). `None` when the literal is not text.
+/// `r"…"` (or `r#"…"#`): a regex, its text as written. `None` when the literal is not one.
+fn regex_literal(s: &str) -> Option<String> {
+    if s.starts_with("r\"") || s.starts_with("r#") {
+        let hashes = s[1..].bytes().take_while(|c| *c == b'#').count();
+        return Some(s[2 + hashes..s.len() - 1 - hashes].to_string());
+    }
+    None
+}
+
 fn text_literal(s: &str, span: Span) -> R<Option<String>> {
     if s.starts_with('"') {
         return Ok(Some(crate::unescape(&s[1..s.len() - 1], span)?));

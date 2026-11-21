@@ -1,0 +1,266 @@
+//! Regexes as sets of texts (book section 2: `r"[a-z]+"` is the texts the regex matches, the
+//! whole text, in Rust's regex syntax) and `x is P` (section 5).
+//!
+//! A known text is tested when compiling. A text that arrives while the program runs gets a
+//! run-time test (`Op::Text(TextOp::Matches)`, the runtime's `text::matches`).
+//!
+//! What the compiler sees about two sets of texts is decided exactly, with automata: each set
+//! of texts (a regex, a text written out, `Str`, and unions of them) is a DFA over the bytes of
+//! UTF-8 (`regex-automata`), and "nothing is in both" and "every member of one is in the
+//! other" are questions about the reachable pairs of states of two DFAs. `Str` is the regex
+//! `(?s).*`, which is every valid UTF-8 text and nothing else, so texts that are not UTF-8
+//! never count.
+
+use super::eval::{err, Ev, R};
+use super::val::*;
+use crate::cx::{Op, Term};
+use crate::value::{Desc, TextOp, Value};
+use graph_syntax::book as ast;
+use proc_macro2::Span;
+use regex_automata::dfa::{dense, Automaton};
+use regex_automata::util::primitives::StateID;
+use regex_automata::util::start;
+use regex_automata::Anchored;
+use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
+
+/// A regex as a set of texts.
+pub struct RegexV {
+    /// As written between the quotes.
+    pub src: String,
+    /// Matching the whole text.
+    pub re: regex::Regex,
+}
+
+/// The most pairs of states looked at before the compiler gives up deciding.
+const MAX_PAIRS: usize = 200_000;
+
+/// A set of texts as a regex, when it is one the compiler can write so.
+fn text_pattern(v: &V) -> Option<String> {
+    match v {
+        V::Regex(r) => Some(format!("(?:{})", r.src)),
+        V::Val(Value::Str(s)) => Some(regex::escape(s)),
+        V::Ty(d) if matches!(**d, Desc::Str) => Some("(?s:.*)".into()),
+        V::Res(_, s) => text_pattern(s),
+        V::Listed(l) if !matches!(l.list, V::Res(..)) => text_pattern(&l.members),
+        V::Union(xs) => {
+            let parts: Option<Vec<String>> = xs.iter().map(text_pattern).collect();
+            Some(format!("(?:{})", parts?.join("|")))
+        }
+        _ => None,
+    }
+}
+
+fn has_regex(v: &V) -> bool {
+    match v {
+        V::Regex(_) => true,
+        V::Res(_, s) => has_regex(s),
+        V::Union(xs) | V::Inter(xs) => xs.iter().any(has_regex),
+        _ => false,
+    }
+}
+
+/// An anchored DFA matching the whole text.
+fn dfa(pat: &str) -> Option<dense::DFA<Vec<u32>>> {
+    dense::Builder::new()
+        .configure(
+            dense::Config::new()
+                .start_kind(regex_automata::dfa::StartKind::Anchored)
+                .dfa_size_limit(Some(64 << 20))
+                .determinize_size_limit(Some(64 << 20)),
+        )
+        .build(&format!("^(?:{pat})$"))
+        .ok()
+}
+
+/// Whether some text is accepted as `want` asks of (in `a`, in `b`). `None` when the
+/// automata are too large to look through.
+fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
+    let (da, db) = (dfa(a)?, dfa(b)?);
+    let cfg = start::Config::new().anchored(Anchored::Yes);
+    let (sa, sb) = (da.start_state(&cfg).ok()?, db.start_state(&cfg).ok()?);
+    let acc = |d: &dense::DFA<Vec<u32>>, s: StateID| d.is_match_state(d.next_eoi_state(s));
+    let mut seen: HashSet<(StateID, StateID)> = HashSet::new();
+    let mut todo = vec![(sa, sb)];
+    seen.insert((sa, sb));
+    while let Some((x, y)) = todo.pop() {
+        if want(acc(&da, x), acc(&db, y)) {
+            return Some(true);
+        }
+        // a dead state accepts nothing from here on: stop when `want` then cannot hold
+        let (dx, dy) = (da.is_dead_state(x), db.is_dead_state(y));
+        if (dx && !want(false, true) && !want(false, false))
+            || (dy && !want(true, false) && !want(false, false))
+        {
+            continue;
+        }
+        for byte in 0..=255u8 {
+            let p = (da.next_state(x, byte), db.next_state(y, byte));
+            if seen.insert(p) {
+                if seen.len() > MAX_PAIRS {
+                    return None;
+                }
+                todo.push(p);
+            }
+        }
+    }
+    Some(false)
+}
+
+impl Ev {
+    /// `r"…"`: the regex, checked when compiling.
+    pub fn regex_value(&mut self, src: &str, span: Span) -> R<V> {
+        if let Some(v) = self.regex_cache.get(src) {
+            return Ok(v.clone());
+        }
+        let re = match regex::Regex::new(&format!("^(?:{src})$")) {
+            Ok(r) => r,
+            Err(e) => return err("E-REGEX", span, format!("this regex does not read: {e}")),
+        };
+        let v = V::Regex(Rc::new(RegexV {
+            src: src.to_string(),
+            re,
+        }));
+        self.regex_cache.insert(src.to_string(), v.clone());
+        Ok(v)
+    }
+
+    /// Whether `v` is in the regex `r` (a bound on texts, section 2): asked only of
+    /// something known to be a text.
+    pub fn fits_regex(&mut self, v: &V, r: &Rc<RegexV>, span: Span) -> R<Fit> {
+        match v {
+            V::Val(Value::Str(s)) => Ok(if r.re.is_match(s) { Fit::Yes } else { Fit::No }),
+            // a value known to be something else: like a bound, nothing answers (section 9)
+            V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => Ok(Fit::No),
+            V::Res(t, s) => {
+                if text_pattern(s).is_none() && !self.includes(s, &V::Ty(Rc::new(Desc::Str)))? {
+                    return err(
+                        "E-NOT-TEXT",
+                        span,
+                        "a regex asks only about something known to be a text: narrow this with a `match` first",
+                    );
+                }
+                let whole = V::Regex(r.clone());
+                if self.includes(s, &whole)? {
+                    return Ok(Fit::Yes);
+                }
+                if self.disjoint(s, &whole)? {
+                    return Ok(Fit::No);
+                }
+                let pat = self.cx.const_term(Value::Str(Rc::from(r.src.as_str())));
+                let b = self.cx.d_bool.clone();
+                let c = self
+                    .cx
+                    .term(Term::Prim(Op::Text(TextOp::Matches), vec![*t, pat]), b);
+                Ok(match self.cx.term_const_bool(c) {
+                    Some(true) => Fit::Yes,
+                    Some(false) => Fit::No,
+                    None => Fit::Test(c),
+                })
+            }
+            _ => Ok(Fit::Partly),
+        }
+    }
+
+    /// For two sets of texts at least one of which has a regex in it: whether the compiler
+    /// sees that nothing is in both, decided with automata. `None` when these are not sets
+    /// of texts it can write as regexes.
+    pub fn regex_disjoint(&mut self, a: &V, b: &V) -> Option<bool> {
+        if !has_regex(a) && !has_regex(b) {
+            return None;
+        }
+        let (p, q) = (text_pattern(a)?, text_pattern(b)?);
+        exists(&p, &q, |x, y| x && y).map(|some| !some)
+    }
+
+    /// Whether every member of `s` is in `c`, for sets of texts with a regex in them.
+    pub fn regex_includes(&mut self, s: &V, c: &V) -> Option<bool> {
+        if !has_regex(s) && !has_regex(c) {
+            return None;
+        }
+        let (p, q) = (text_pattern(s)?, text_pattern(c)?);
+        exists(&p, &q, |x, y| x && !y).map(|some| !some)
+    }
+
+    /// Whether the arms of a `match` cover every text the value could be, when the value is
+    /// a text and the arms are sets of texts (section 5: "The arms must cover everything"):
+    /// their union must match every member of the value's set.
+    pub fn text_arms_cover(&mut self, sv: &V, arms: &[&ast::Arm], env: &Env) -> R<bool> {
+        let subject = match sv {
+            V::Res(_, s) => (**s).clone(),
+            _ => return Ok(false),
+        };
+        let mut sets = Vec::new();
+        for a in arms {
+            let s = match &a.pattern.kind {
+                ast::PatternKind::Test(e) => self.eval(e, env)?,
+                ast::PatternKind::Name(n) if self.is_top_level_name(&n.name, env)? => {
+                    self.lookup(n, env)?
+                }
+                _ => return Ok(false),
+            };
+            sets.push(s);
+        }
+        let union = V::Union(Rc::new(sets));
+        if !has_regex(&union) {
+            return Ok(false);
+        }
+        Ok(self.regex_includes(&subject, &union) == Some(true))
+    }
+
+    /// `x is P` (section 5): `match x { P => true, _ => false }`.
+    pub fn eval_is(
+        &mut self,
+        e: &ast::Expr,
+        value: &ast::Expr,
+        pattern: &ast::Pattern,
+        env: &Env,
+    ) -> R<V> {
+        // a pattern that fits anything (`_`, or a name that makes a new name)
+        let any = match &pattern.kind {
+            ast::PatternKind::Any => true,
+            ast::PatternKind::Name(n) => !self.is_top_level_name(&n.name, env)?,
+            _ => false,
+        };
+        if any {
+            let v = self.eval(value, env)?;
+            let v = self.need(v, value.span)?;
+            return Ok(if v.is_never() {
+                V::Never
+            } else {
+                V::Val(self.cx.bool_val(true))
+            });
+        }
+        let key = e as *const ast::Expr as usize;
+        let arms = match self.is_arms.get(&key) {
+            Some(a) => a.clone(),
+            None => {
+                let mk = |b: bool, span: Span| ast::Expr {
+                    kind: ast::ExprKind::Bool(b),
+                    span,
+                };
+                let arms = Rc::new(vec![
+                    ast::Arm {
+                        pattern: pattern.clone(),
+                        result: mk(true, e.span),
+                        span: e.span,
+                    },
+                    ast::Arm {
+                        pattern: ast::Pattern {
+                            kind: ast::PatternKind::Any,
+                            span: e.span,
+                        },
+                        result: mk(false, e.span),
+                        span: e.span,
+                    },
+                ]);
+                self.is_arms.insert(key, arms.clone());
+                arms
+            }
+        };
+        self.eval_match(value, &arms, env, e.span)
+    }
+}
+
+/// The regexes read so far, by their text (each is compiled once).
+pub type RegexCache = HashMap<String, V>;

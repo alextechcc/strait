@@ -25,18 +25,24 @@
 pub mod eval;
 pub mod externs;
 pub mod forc;
+pub mod include;
 pub mod left;
 pub mod library;
 pub mod lists;
+pub mod maps;
+pub mod regex;
 pub mod residual;
 pub mod lower;
 pub mod matching;
 pub mod ops;
 pub mod opfields;
 pub mod sets;
+pub mod strict;
 pub mod show;
 pub mod val;
 
+#[cfg(test)]
+mod library_tests;
 #[cfg(test)]
 mod tests;
 
@@ -96,6 +102,8 @@ pub fn compile_parsed_with(
     setup: impl FnOnce(&mut Ev) -> Result<(), BookError>,
 ) -> Result<BookProgram, BookError> {
     left::clear_origins();
+    // `include` (section 12): the files' statements, in place
+    let program = &include::expand(program, None)?;
     let mut ev = Ev::new(program)?;
     setup(&mut ev)?;
     for i in 0..ev.n_user {
@@ -126,7 +134,12 @@ pub fn compile_parsed_with(
     let mut seen = HashSet::new();
     for i in 0..ev.n_user {
         let v = ev.name_value(i)?;
-        ev.check(&v, 0, &mut seen)?;
+        // what is not built yet for values not known is not a reason in the book: it is
+        // reported where such a value is used, not for the definition itself
+        match ev.check(&v, 0, &mut seen) {
+            Err(e) if e.code == "E-UNSUPPORTED" => {}
+            other => other?,
+        }
     }
     for d in ev.defs[..ev.n_user].to_vec() {
         let st = d.state.borrow();

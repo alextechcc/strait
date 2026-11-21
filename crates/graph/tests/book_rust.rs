@@ -147,8 +147,17 @@ fn a_choice_of_structs_is_an_enum() {
 }
 
 fn expand(src: &str) -> String {
-    let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
-    graph_codegen::book_expand(ts, None).to_string()
+    // as `rustc` runs the macro: on a thread with a large stack (the units program goes deep)
+    let src = src.to_string();
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
+            graph_codegen::book_expand(ts, None).to_string()
+        })
+        .unwrap()
+        .join()
+        .unwrap()
 }
 
 #[test]
@@ -475,26 +484,586 @@ fn a_list_from_rust_walked_and_summed_and_a_list_given_back() {
     assert_eq!(o.iter().map(|x| *x as i64).collect::<Vec<_>>(), [1, 2, 3]);
 }
 
-#[test]
-#[ignore]
-fn zz_probe() {
-    for src in [
-        "m: { x: Int32 | None, y: match x { n & Int32 => n, _ => 0 } };",
-        "tag Fast; tag Slow; Mode: Fast | Slow; s: { fast: Bool, mode: match fast { true => Fast, false => Slow } };",
-        "a: { k: \"a\", v: 1 }; b: { k: \"b\", v: 2 }; s: { which: a | b, out: which.v };",
-        "Inc: { kind: \"inc\", x: Int32, result: x + 1 }; Dbl: { kind: \"dbl\", x: Int32, result: x * 2 }; s: { n: Int32, big: Bool, step: match big { true => Inc & { x: n }, false => Dbl & { x: n } } };",
-        "s: { n: Int32, v: match n { 0 => None, m => m } };",
-        "Celsius: Float64 & >= -273.15; s: { t: Celsius, u: t * 2.0 };",
-        "P: { x: Int32 & > 0, y: Int32 }; s: { p: P, q: p.x + p.y };",
-        "s: { xs: [Int32 & > 0 for _ in Finite], n: xs.sum };",
-        "s: { n: Int32, xs: [n, n] };",
-        "s: { t: Str, f: t.float };",
-        "s: { x: Float64, f: x.floor };",
-        "s: { x: Int32, r: (format & { text: \"{:?}\", with: [x] }).value };",
-    ] {
-        let code = expand(src);
-        let e = code.find("compile_error").map(|i| &code[i..(i + 250).min(code.len())]);
-        let notes = code.find("__graph_notes").map(|i| &code[i..(i + 300).min(code.len())]);
-        println!("PROBE {src}\n  err {e:?}\n  notes {notes:?}");
+// ---------------------------------------------------------------- values or tags
+
+mod maybe {
+    graph::graph_book! {
+        tag Fast;
+        tag Slow;
+        Mode:   Fast | Slow;
+        maybe:  { x: Int32 | None, y: Int32 & match x { n & Int32 => n, _ => 0 } };
+        zero:   { n: Int32, v: match n { 0 => None, m => m } };
+        speedy: { fast: Bool, mode: match fast { true => Fast, _ => Slow } };
+        a:      { k: "a", v: 1 };
+        b:      { k: "b", v: 2 };
+        pick:   { which: a | b, out: which.v };
     }
+}
+
+#[test]
+fn t_or_none_is_an_option() {
+    use maybe::*;
+    let mut g = Maybe::new(MaybeInputs { x: Some(5) });
+    assert_eq!(*g.settle().y(), 5);
+    g.set_x(None);
+    assert_eq!(*g.settle().y(), 0);
+    let mut z = Zero::new(ZeroInputs { n: 0 });
+    assert_eq!(*z.settle().v(), None);
+    z.set_n(3);
+    assert_eq!(*z.settle().v(), Some(3));
+}
+
+#[test]
+fn an_output_that_is_one_of_some_tags_is_an_enum() {
+    use maybe::*;
+    let mut g = Speedy::new(SpeedyInputs { fast: true });
+    assert_eq!(*g.settle().mode(), Mode::Fast);
+    g.set_fast(false);
+    assert_eq!(*g.settle().mode(), Mode::Slow);
+}
+
+#[test]
+fn an_input_that_is_one_of_some_known_structs_is_an_enum() {
+    use maybe::*;
+    let mut g = Pick::new(PickInputs {
+        which: PickWhich::A,
+    });
+    assert_eq!(*g.settle().out(), 1);
+    g.set_which(PickWhich::B);
+    assert_eq!(*g.settle().out(), 2);
+}
+
+// ---------------------------------------------------------------- tests when Rust gives a value
+
+mod doors {
+    graph::graph_book! {
+        Celsius: Float64 & >= -273.15;
+        warm:    { t: Celsius, twice: t * 2.0 };
+        P:       { x: Int32 & > 0, y: Int32 };
+        pt:      { p: P, s: p.x + p.y };
+        pos:     { xs: [Int32 & > 0 for _ in Finite], n: xs.len };
+    }
+}
+
+#[test]
+fn a_float_bound_is_tested_when_given() {
+    use doors::*;
+    assert!(Warm::new(WarmInputs { t: -300.0 }).is_err());
+    let mut g = Warm::new(WarmInputs { t: 20.0 }).expect("above absolute zero");
+    assert_eq!(*g.settle().twice(), 40.0);
+    assert!(g.set_t(-274.0).is_err());
+}
+
+#[test]
+fn a_stored_field_with_a_narrower_set_is_tested_when_given() {
+    use doors::*;
+    assert!(Pt::new(PtInputs {
+        p: P { x: 0, y: 1 }
+    })
+    .is_err());
+    let mut g = Pt::new(PtInputs {
+        p: P { x: 2, y: 3 },
+    })
+    .expect("x above 0");
+    assert_eq!(*g.settle().s(), 5);
+}
+
+#[test]
+fn the_members_of_a_list_are_tested_when_given() {
+    use doors::*;
+    use graph::graph_std::VecList;
+    assert!(Pos::new(PosInputs {
+        xs: VecList::from(vec![1, 0])
+    })
+    .is_err());
+    let mut g = Pos::new(PosInputs {
+        xs: VecList::from(vec![1, 2]),
+    })
+    .expect("all above 0");
+    assert_eq!(*g.settle().n(), 2);
+}
+
+// ---------------------------------------------------------------- lists at the edge of Rust
+
+pub fn evens(n: i32) -> graph::graph_std::VecList<i32> {
+    graph::graph_std::VecList::from((0..n).map(|i| i * 2).collect::<Vec<_>>())
+}
+
+pub fn total(xs: &graph::graph_std::VecList<i32>) -> i64 {
+    xs.iter().map(|x| *x as i64).sum()
+}
+
+mod edge {
+    graph::graph_book! {
+        extern evens: fn (Int32) => [Int32 for _ in Finite] = crate::evens;
+        extern total: fn ([Int32 for _ in Finite]) => Int64 = crate::total;
+        e: { n: Int32, xs: (evens & { of: [n] }).value, k: xs.len, t: (total & { of: [xs] }).value };
+    }
+}
+
+#[test]
+fn rust_functions_take_and_give_lists_in_the_list_store() {
+    let mut g = edge::E::new(edge::EInputs { n: 4 });
+    let s = g.settle();
+    assert_eq!(*s.k(), 4);
+    assert_eq!(*s.t(), 12);
+    assert_eq!(s.xs().iter().copied().collect::<Vec<_>>(), [0, 2, 4, 6]);
+}
+
+mod lists_of_more {
+    graph::graph_book! {
+        Pt:     { x: Int32, y: Int32 };
+        words:  { ws: [Str for _ in Finite], n: ws.len, loud: [w.upper for w in ws] };
+        points: { ps: [Pt for _ in Finite], xs: [p.x for p in ps], n: ps.len };
+    }
+}
+
+#[test]
+fn lists_of_texts_and_structs_in_the_list_store() {
+    use graph::graph_std::VecList;
+    use lists_of_more::*;
+    let mut g = Words::new(WordsInputs {
+        ws: VecList::from(vec!["a".to_string(), "bc".to_string()]),
+    });
+    let s = g.settle();
+    assert_eq!(*s.n(), 2);
+    assert_eq!(s.loud().iter().cloned().collect::<Vec<_>>(), ["A", "BC"]);
+    let mut p = Points::new(PointsInputs {
+        ps: VecList::from(vec![Pt { x: 1, y: 2 }, Pt { x: 3, y: 4 }]),
+    });
+    let s = p.settle();
+    assert_eq!(*s.n(), 2);
+    assert_eq!(s.xs().iter().copied().collect::<Vec<_>>(), [1, 3]);
+}
+
+mod written {
+    graph::graph_book! {
+        twice: { n: Int32, xs: [n, n * 2] };
+    }
+}
+
+#[test]
+fn a_list_written_out_of_values_from_rust() {
+    let mut g = written::Twice::new(written::TwiceInputs { n: 3 });
+    let s = g.settle();
+    assert_eq!(s.xs().iter().map(|x| *x as i64).collect::<Vec<_>>(), [3, 6]);
+}
+
+mod choose {
+    graph::graph_book! {
+        Inc:  { kind: "inc", x: Int32, result: x + 1 };
+        Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
+        Step: Inc | Dbl;
+        pick: { n: Int32, big: Bool, step: match big { true => Inc & { x: n }, _ => Dbl & { x: n } } };
+    }
+}
+
+#[test]
+fn an_output_that_is_a_choice_of_structs_is_their_enum() {
+    use choose::*;
+    let mut g = Pick::new(PickInputs { n: 4, big: true });
+    assert_eq!(*g.settle().step(), Step::Inc(Inc { x: 4 }));
+    g.set_big(false);
+    assert_eq!(*g.settle().step(), Step::Dbl(Dbl { x: 4 }));
+}
+
+// ---------------------------------------------------------------- exact against float
+
+#[test]
+fn an_exact_bound_is_compared_with_a_float_exactly() {
+    use graph_compiler::value::{f64_to_rat, rat};
+    let c = rat(-5463) / rat(20); // -273.15, exactly
+    let n = -273.15f64; // the nearest float, which is not -273.15
+    let below = f64::from_bits(n.to_bits() + 1); // one float further from zero
+    let above = f64::from_bits(n.to_bits() - 1); // one float nearer to zero
+    for t in [
+        n,
+        below,
+        above,
+        -273.0,
+        -274.0,
+        f64::NAN,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+    ] {
+        let exact = !t.is_nan()
+            && (t.is_infinite() && t > 0.0 || !t.is_infinite() && f64_to_rat(t).unwrap() >= c);
+        let given = doors::Warm::new(doors::WarmInputs { t }).is_ok();
+        assert_eq!(given, exact, "t = {t:e}");
+    }
+}
+
+// ---------------------------------------------------------------- names
+
+mod clash {
+    graph::graph! {
+        tag High;
+        tag Low;
+        Grade: High | Low;
+        grade: { mark: Int32, value: match mark > 50 { true => High, _ => Low } };
+    }
+}
+
+#[test]
+fn a_struct_rust_runs_and_a_set_with_the_same_rust_name() {
+    // `Grade` is the set's; the struct `grade` keeps its name as written
+    let mut g = clash::grade::new(clash::gradeInputs { mark: 70 });
+    assert_eq!(*g.settle().value(), clash::Grade::High);
+}
+
+mod succ {
+    graph::graph! {
+        succ: { o: Int32 | None, value: Int64 & match o { None => 0, v => v + 1 } };
+    }
+}
+
+#[test]
+fn a_match_on_an_input_that_may_be_none() {
+    let mut g = succ::Succ::new(succ::SuccInputs { o: Some(4) });
+    assert_eq!(*g.settle().value(), 5);
+    g.set_o(None);
+    assert_eq!(*g.settle().value(), 0);
+}
+
+mod units_in {
+    graph::graph! {
+        Dims: { m: Int32, s: Int32 };
+        m:    { dims: Dims & { m: 1, s: 0 }, scale: 1 };
+        km:   { dims: Dims & { m: 1, s: 0 }, scale: 1000 };
+        dist: { unit: in [m, km], amount: Float64, metres: amount * unit.scale.float };
+        few:  { k: in [1, 2, 5], twice: k * 2 };
+    }
+}
+
+#[test]
+fn an_input_that_is_one_of_some_known_values() {
+    use units_in::*;
+    let mut g = Dist::new(DistInputs {
+        unit: DistUnit::Km,
+        amount: 1.5,
+    });
+    assert_eq!(*g.settle().metres(), 1500.0);
+    g.set_unit(DistUnit::M);
+    assert_eq!(*g.settle().metres(), 1.5);
+}
+
+mod anon {
+    graph::graph! {
+        shape: { s: { kind: "sq", side: Int32, area: side * side } | { kind: "rect", w: Int32, h: Int32, area: w * h },
+                 area: s.area };
+    }
+}
+
+#[test]
+fn an_input_that_is_a_choice_of_unnamed_structs() {
+    use anon::*;
+    let mut g = Shape::new(ShapeInputs {
+        s: ShapeS::V0(ShapeS0 { side: 3 }),
+    });
+    assert_eq!(*g.settle().area(), 9);
+    g.set_s(ShapeS::V1(ShapeS1 { w: 2, h: 5 }));
+    assert_eq!(*g.settle().area(), 10);
+}
+
+mod texts {
+    graph::graph! {
+        Person: { name: Str, age: Int32 };
+        ann:    Person & { name: "Ann", age: 30 };
+        greet:  { p: Person, line: (format & { text: "{} is {}", with: [p.name, p.age] }).value };
+    }
+}
+
+#[test]
+fn a_struct_store_keeps_texts() {
+    use texts::*;
+    let mut g = Greet::new(GreetInputs {
+        p: Person {
+            name: "Ann".into(),
+            age: 30,
+        },
+    });
+    assert_eq!(g.settle().line().as_str(), "Ann is 30");
+    // a known value with a text is a constant, its text in fixed memory
+    const ANN: Person = ann;
+    assert_eq!(ANN.name, "Ann");
+    assert!(matches!(ANN.name, std::borrow::Cow::Borrowed(_)));
+}
+
+// ---------------------------------------------------------------- the library's fields while running
+
+mod lib_running {
+    graph::graph! {
+        nums: { t: Str, x: Float64,
+                f: Float64 & match t.float { v & Float64 => v, _ => -1.float },
+                down: x.floor, near: x.round,
+                shown: (format & { text: "{:?} and {:?}", with: [x, t] }).value };
+    }
+}
+
+#[test]
+fn library_fields_of_values_from_rust() {
+    use lib_running::*;
+    let mut g = Nums::new(NumsInputs {
+        t: "2.5".into(),
+        x: -1.5,
+    });
+    {
+        let s = g.settle();
+        assert_eq!(*s.f(), 2.5);
+        assert_eq!(*s.down(), -2.0);
+        assert_eq!(*s.near(), -2.0);
+        assert_eq!(s.shown().as_str(), "-1.5.float and \"2.5\"");
+    }
+    g.set_t("two".to_string());
+    assert_eq!(*g.settle().f(), -1.0);
+}
+
+// ---------------------------------------------------------------- sets made from lists
+
+mod listed {
+    graph::graph! {
+        vowels: in ["a", "e", "i", "e"];
+        small:  in [5, 2, 3];
+        check:  { c: Str, v: match c { _ & vowels => true, _ => false } };
+        member: { names: [Str for _ in Finite], who: Str, ok: match who { _ & in names => true, _ => false } };
+    }
+}
+
+#[test]
+fn a_known_set_made_from_a_list_is_a_constant_set() {
+    assert!(listed::vowels.contains(&"e"));
+    assert!(!listed::vowels.contains(&"o"));
+    assert!(listed::small.contains(&3));
+    assert!(listed::vowels.is_well_formed());
+    let mut g = listed::Check::new(listed::CheckInputs { c: "i".into() });
+    assert!(*g.settle().v());
+}
+
+#[test]
+fn membership_of_a_set_made_from_a_list_from_rust() {
+    use graph::graph_std::VecList;
+    let mut g = listed::Member::new(listed::MemberInputs {
+        names: VecList::from(vec!["ann".to_string(), "bo".to_string()]),
+        who: "bo".into(),
+    });
+    assert!(*g.settle().ok());
+    g.set_who("cy".to_string());
+    assert!(!*g.settle().ok());
+}
+
+// ---------------------------------------------------------------- everything known is folded
+
+fn constant_steps(src: &str) -> Vec<String> {
+    let src = src.to_string();
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
+            graph_codegen::constant_steps(ts).expect("builds")
+        })
+        .unwrap()
+        .join()
+        .unwrap()
+}
+
+/// A literal converted while the program runs, such as `(2i32 as i64)`.
+fn converted_literals(code: &str) -> Vec<String> {
+    let toks: Vec<&str> = code.split_whitespace().collect();
+    let mut out = Vec::new();
+    for w in toks.windows(4) {
+        let lit = w[1].trim_start_matches('-');
+        let is_lit = lit.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && [
+                "i8", "i16", "i32", "i64", "u8", "u16", "u32", "u64", "f32", "f64",
+            ]
+            .iter()
+            .any(|s| lit.ends_with(s));
+        if w[0] == "(" && is_lit && w[2] == "as" {
+            out.push(w.join(" "));
+        }
+    }
+    out
+}
+
+const STEP_RUN: &str = r#"
+    Inc:  { kind: "inc", x: Int32, result: x + 1 };
+    Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
+    Step: Inc | Dbl;
+    run:  { step: Step, out: step.result };
+"#;
+const SCALE: &str = "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };";
+const ACC: &str = "acc: { step: Int32, total: Int64, grown: total + step,
+    next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } }, big: next.total > 5 };";
+
+#[test]
+fn no_run_time_step_reads_only_constants() {
+    for src in [STEP_RUN, SCALE, ACC] {
+        assert_eq!(constant_steps(src), Vec::<String>::new(), "{src}");
+        let code = expand(src);
+        assert_eq!(converted_literals(&code), Vec::<String>::new(), "{src}");
+    }
+}
+
+#[test]
+fn pace_has_no_run_time_step_over_constants() {
+    let src = units_with(
+        "pace: { distance: Kilometres & { amount: Float64 },
+                 taken:    Hours & { amount: Float64 },
+                 speed:    distance / taken };",
+    );
+    assert_eq!(constant_steps(&src), Vec::<String>::new());
+}
+
+// ---------------------------------------------------------------- maps
+
+mod maps {
+    graph::graph! {
+        rates: { pairs: [[Str, Int32] for _ in Finite], m: { [k, v] for [k, v] in pairs } };
+        seen:  { names: [Str for _ in Finite], set: { [n, None] for n in names } };
+    }
+}
+
+#[test]
+fn maps_whose_names_arrive_from_rust() {
+    use graph::graph_std::VecList;
+    use maps::*;
+    let pair = |k: &str, v: i32| (k.to_string(), v);
+    let mut g = Rates::new(RatesInputs {
+        pairs: VecList::from(vec![pair("a", 1), pair("b", 2), pair("a", 1)]),
+    });
+    match g.settle().m() {
+        RatesM::Value(m) => {
+            assert_eq!(m.value(&"b".to_string()), Some(&2));
+            assert_eq!(m.len(), 2);
+        }
+        other => panic!("{other:?}"),
+    }
+    g.set_pairs(VecList::from(vec![pair("a", 1), pair("a", 3)]));
+    assert_eq!(*g.settle().m(), RatesM::NotUnique);
+    // a set held as data: the library's set store
+    let mut s = Seen::new(SeenInputs {
+        names: VecList::from(vec!["ann".to_string(), "bo".to_string(), "ann".to_string()]),
+    });
+    match s.settle().set() {
+        SeenSet::Value(names) => assert!(names.contains(&"bo".to_string())),
+        other => panic!("{other:?}"),
+    }
+}
+
+// ---------------------------------------------------------------- pools, kept state, events
+
+mod pooled {
+    graph::graph! {
+        Window:  [UInt16 for _ in Finite] & { len: <= 8 };
+        extern Window = graph_std::PoolVec<u16, 8>;
+        Event:   { level: Str, message: Str };
+        Events:  [Event for _ in Finite] & { len: <= 2 };
+        extern Events = graph_std::PoolVec<Event, 2>;
+        limit: 80.float;
+        mon: {
+            samples: Window,
+            avg: Float64, last: Float64, alarm: Bool,
+            p: samples.sum.float / samples.len.float,
+            smooth: avg + (p - avg) * 0.25,
+            rate: p - last,
+            high: smooth > limit,
+            events: Events & match [high, alarm] {
+                [true, false] => [Event & { level: "warn", message: (format & { text: "pressure {:.1} kPa is above {} kPa", with: [smooth, limit] }).value }],
+                [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
+                _ => [],
+            },
+            next: { avg: smooth, last: p, alarm: high },
+        };
+    }
+}
+
+#[test]
+fn events_in_a_pool_once_per_crossing() {
+    use graph::graph_std::{ListStore, ListView, PoolVec};
+    use pooled::*;
+    let w = |xs: &[u16]| PoolVec::<u16, 8>::from_members(xs.iter().copied());
+    let mut g = Mon::new(MonInputs {
+        samples: w(&[50]),
+        avg: 50.0,
+        last: 50.0,
+        alarm: false,
+    });
+    let mut log = Vec::new();
+    for r in [
+        &[50u16][..],
+        &[200, 200],
+        &[200],
+        &[200],
+        &[200],
+        &[200],
+        &[10],
+        &[10],
+        &[10],
+        &[10],
+        &[10],
+    ] {
+        g.set_samples(w(r));
+        let s = g.settle();
+        for e in s.events().view().iter() {
+            log.push(e.level.to_string());
+        }
+    }
+    assert_eq!(log, ["warn", "info"]);
+}
+
+// ---------------------------------------------------------------- lists of structs made while running
+
+mod nodes {
+    graph::graph! {
+        Attr:  { name: Str, value: Str };
+        Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+        Text:  { node: "text", words: Str };
+        Close: { node: "close", kind: Str };
+        Node:  Open | Text | Close;
+        s: { names: [Str for _ in Finite], cls: Str,
+             out: [Text & { words: n } for n in names],
+             el: [Open & { kind: "p", attrs: [{ name: "class", value: cls }] }, Text & { words: cls }, Close & { kind: "p" }] };
+    }
+}
+
+#[test]
+fn structs_made_while_running_are_kept_by_their_stores() {
+    use graph::graph_std::VecList;
+    use nodes::*;
+    let mut g = S::new(SInputs {
+        names: VecList::from(vec!["a".to_string(), "b".to_string()]),
+        cls: "big".into(),
+    });
+    let s = g.settle();
+    let out: Vec<String> = s.out().iter().map(|t| t.words.to_string()).collect();
+    assert_eq!(out, ["a", "b"]);
+    let el = s.el().as_slice();
+    assert_eq!(el.len(), 3);
+    match &el[0] {
+        Node::Open(o) => {
+            assert_eq!(o.kind, "p");
+            assert_eq!(o.attrs.as_slice()[0].value, "big");
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(matches!(&el[1], Node::Text(t) if t.words == "big"));
+    assert!(matches!(&el[2], Node::Close(c) if c.kind == "p"));
+}
+
+mod widened {
+    graph::graph! {
+        s: { b: Bool, x: Str, out: match b { true => ["a", x], _ => ["b", x] } };
+    }
+}
+
+#[test]
+fn lists_that_differ_in_known_members_are_kept_as_their_sets() {
+    let mut g = widened::S::new(widened::SInputs {
+        b: false,
+        x: "y".into(),
+    });
+    assert_eq!(
+        g.settle().out().as_slice(),
+        ["b".to_string(), "y".to_string()]
+    );
 }

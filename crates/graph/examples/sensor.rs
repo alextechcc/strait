@@ -1,0 +1,50 @@
+//! A sensor pipeline: raw ADC counts from Rust, a calibrated, smoothed pressure, and log
+//! events when it crosses a limit. The program is `sensor/sensor.graph`, built on a copy of
+//! the units case study (`sensor/units.graph`).
+//!
+//!     cargo run -p graph --example sensor
+
+use graph::graph_std::{ListStore, ListView, PoolVec};
+
+graph::graph! {
+    include "examples/sensor/sensor.graph";
+}
+
+fn main() {
+    // the window of raw samples Rust reads from the converter at each settle
+    let window = |xs: &[u16]| PoolVec::<u16, 8>::from_members(xs.iter().copied());
+    let readings: [&[u16]; 12] = [
+        &[2110, 2114, 2109], // about 50 kPa
+        &[2112, 2108],
+        &[3900, 3910, 3895, 3905], // a jump: about 97 kPa
+        &[3905, 3900],
+        &[3910],
+        &[3902, 3899, 3904],
+        &[3900],
+        &[1500, 1490], // falling back: about 29 kPa
+        &[1495],
+        &[1500, 1505, 1498],
+        &[1497],
+        &[1502],
+    ];
+    let mut g = Monitor::new(MonitorInputs {
+        samples: window(readings[0]),
+        avg: 50.0,
+        last: 50.0,
+        alarm: false,
+    });
+    for (i, r) in readings.iter().enumerate() {
+        g.set_samples(window(r));
+        let s = g.settle();
+        println!(
+            "settle {i:>2}: {:>3} samples  p = {:6.2} kPa  smooth = {:6.2} kPa  rate = {:+7.2} kPa",
+            r.len(),
+            s.p(),
+            s.smooth(),
+            s.rate()
+        );
+        for e in s.events().view().iter() {
+            println!("          event [{}] {}", e.level, e.message);
+        }
+    }
+}

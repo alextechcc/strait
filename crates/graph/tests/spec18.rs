@@ -63,7 +63,7 @@ mod report {
         RUNS.with(|r| r.replace([0; 3]))
     }
 
-    pub fn summarize(orders: &graph::Vector<Order>, rates: &Rates) -> Totals {
+    pub fn summarize(orders: &graph::graph_std::VecList<Order>, rates: &Rates) -> Totals {
         bump(0);
         orders.iter().map(|o| o.amount).sum::<i64>() * rates
     }
@@ -78,33 +78,64 @@ mod report {
 
 }
 
-const REPORT: &str = "extern Order = crate::report::Order;
-extern Rates = crate::report::Rates;
-extern Style = crate::report::Style;
-extern Totals = crate::report::Totals;
-extern Table = crate::report::Table;
-extern Alerts = crate::report::Alerts;
-extern summarize: fn ([Order for _ in Finite], Rates) => Totals = crate::report::summarize;
-extern render_table: fn (Totals, Style) => Table = crate::report::render_table;
-extern find_alerts: fn (Totals) => Alerts = crate::report::find_alerts;
-report: {
-    orders: [Order for _ in Finite], rates: Rates, style: Style,
-    totals: (summarize & { of: [orders, rates] }).value,
-    table:  (render_table & { of: [totals, style] }).value,
-    alerts: (find_alerts & { of: [totals] }).value,
-};";
+mod report_graph {
+    graph::graph! {
+        extern Order = crate::report::Order;
+        extern Rates = crate::report::Rates;
+        extern Style = crate::report::Style;
+        extern Totals = crate::report::Totals;
+        extern Table = crate::report::Table;
+        extern Alerts = crate::report::Alerts;
+        extern summarize: fn ([Order for _ in Finite], Rates) => Totals = crate::report::summarize;
+        extern render_table: fn (Totals, Style) => Table = crate::report::render_table;
+        extern find_alerts: fn (Totals) => Alerts = crate::report::find_alerts;
+        report: {
+            orders: [Order for _ in Finite], rates: Rates, style: Style,
+            totals: (summarize & { of: [orders, rates] }).value,
+            table:  (render_table & { of: [totals, style] }).value,
+            alerts: (find_alerts & { of: [totals] }).value,
+        };
+    }
+}
 
 #[test]
-#[ignore = "not built: a list of an `extern` type with no definition as an input (`[Order for _ in Finite]`)"]
 fn s18_2() {
-    let code = expand(REPORT);
-    assert!(!code.contains("compile_error"), "{code}");
-    // Run (as in spec18.rs): orders [20, 30], rates 1, style "plain" gives table
-    // "plain:50", alerts false, each Rust function run once; settling again runs nothing;
-    // a different style runs render_table only; an equal style runs nothing; a third
-    // order of 70 runs everything and gives alerts true; orders with equal totals stop the
-    // change at summarize.
-    let _ = report::take;
+    use report::{take, Order};
+    use report_graph::*;
+    let orders = vec![Order { amount: 20, comment: "a" }, Order { amount: 30, comment: "b" }];
+    let mut g = Report::new(ReportInputs { orders: orders.clone().into(), rates: 1, style: "plain" });
+    assert!(g.is_stale());
+    {
+        let s = g.settle();
+        assert_eq!(s.table(), "plain:50");
+        assert!(!*s.alerts());
+        assert!(s.table_changed() && s.alerts_changed());
+    }
+    assert_eq!(take(), [1, 1, 1]);
+    assert!(!g.is_stale());
+    g.settle();
+    assert_eq!(take(), [0, 0, 0], "nothing is set");
+    g.set_style("bold");
+    {
+        let s = g.settle();
+        assert_eq!(s.table(), "bold:50");
+        assert!(s.table_changed() && !s.alerts_changed());
+    }
+    assert_eq!(take(), [0, 1, 0], "a different style runs render_table only");
+    g.set_style("bold");
+    g.settle();
+    assert_eq!(take(), [0, 0, 0], "an equal style runs nothing");
+    let mut more = orders.clone();
+    more.push(Order { amount: 70, comment: "c" });
+    g.set_orders(more);
+    assert!(*g.settle().alerts());
+    assert_eq!(take(), [1, 1, 1], "different totals run everything");
+    let mut same_total = orders.clone();
+    same_total[0].amount = 90;
+    same_total[1].comment = "edited";
+    g.set_orders(same_total);
+    g.settle();
+    assert_eq!(take(), [1, 0, 0], "equal totals stop the change at summarize");
 }
 
 mod units {
@@ -190,15 +221,24 @@ fn s18_5_wrap_and_division() {
     // 7 / 0 gives 0; -7 / 2 floored is -4 (the earlier `quot` gave -3).
 }
 
-#[test]
-#[ignore = "not built: an output that is one of some tags (`Grade: High | Low`) as a Rust `enum` (section 12)"]
-fn s18_6() {
-    let code = expand(
-        "Percent: Int32 & >= 0 & <= 100;
+mod grader {
+    // (the struct is `grader`, as the earlier `export grade as Grader`: a struct `grade`
+    // would be the Rust type `Grade`, the name of the set of tags)
+    graph::graph! {
+        Percent: Int32 & >= 0 & <= 100;
         tag High; tag Low;
         Grade: High | Low;
-        grade: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };",
-    );
-    assert!(!code.contains("compile_error") && !code.contains("`grade`: E-"), "{code}");
-    // Run: p 101 is refused by `new`; p 70 gives High; `set_p(-1)` is refused; p 10 gives Low.
+        grader: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };
+    }
+}
+
+#[test]
+fn s18_6() {
+    use grader::*;
+    assert!(Grader::new(GraderInputs { p: 101 }).is_err());
+    let mut g = Grader::new(GraderInputs { p: 70 }).unwrap();
+    assert_eq!(*g.settle().value(), Grade::High);
+    assert!(g.set_p(-1).is_err());
+    g.set_p(10).unwrap();
+    assert_eq!(*g.settle().value(), Grade::Low);
 }

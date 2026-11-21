@@ -299,7 +299,13 @@ impl Ev {
         }
         // decided as the program runs
         if default.is_none() {
-            let covered = self.covered(&tests, &fits)?;
+            let mut covered = self.covered(&tests, &fits)?;
+            if !covered {
+                // arms that are sets of texts: their union must match every text the value
+                // could be, decided with automata (`regex.rs`)
+                let ra: Vec<&ast::Arm> = others.iter().map(|i| &arms[*i]).collect();
+                covered = self.text_arms_cover(&sv, &ra, env)?;
+            }
             if !covered {
                 return err(
                     "E-MATCH",

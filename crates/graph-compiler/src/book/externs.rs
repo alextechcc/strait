@@ -27,7 +27,7 @@ use std::rc::Rc;
 enum Item {
     /// A Rust function: its index in `Cx::extern_fns`, the struct literal it is, and the set
     /// of its `value`.
-    Fn(usize, &'static ast::Expr, V),
+    Fn(usize, &'static ast::Expr, V, Vec<V>),
     /// A Rust type with no definition in the program.
     Ty(Rc<Desc>),
 }
@@ -70,9 +70,11 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
     for e in fns {
         let sp = e.span;
         let mut inputs = Vec::new();
+        let mut in_sets = Vec::new();
         for a in &e.inputs {
             let v = ev.eval(a, &file)?;
             inputs.push(ev.to_desc(&v));
+            in_sets.push(v);
         }
         let out = ev.eval(&e.output, &file)?;
         let result = ev.to_desc(&out);
@@ -124,7 +126,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
         let lit: &'static ast::Expr = Box::leak(Box::new(lit));
         ITEMS.with(|m| {
             m.borrow_mut()
-                .insert(e.name.name.clone(), Item::Fn(i, lit, out))
+                .insert(e.name.name.clone(), Item::Fn(i, lit, out, in_sets))
         });
     }
     Ok(())
@@ -138,7 +140,7 @@ impl Ev {
         };
         Ok(Some(match item {
             Item::Ty(d) => V::Ty(d),
-            Item::Fn(i, lit, _) => {
+            Item::Fn(i, lit, _, _) => {
                 let ast::ExprKind::Struct { entries } = &lit.kind else {
                     unreachable!()
                 };
@@ -161,7 +163,7 @@ impl Ev {
     pub fn extern_value(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> R<V> {
         let name = self.cx.extern_fns[i].name.clone();
         let out = ITEMS.with(|m| match m.borrow().get(&name) {
-            Some(Item::Fn(_, _, out)) => Some(out.clone()),
+            Some(Item::Fn(_, _, out, _)) => Some(out.clone()),
             _ => None,
         });
         let Some(out) = out else {
@@ -218,4 +220,41 @@ pub fn compile_book_with_externs(src: &str) -> Result<super::BookProgram, super:
     let mut bp = super::compile_parsed_with(&stripped, |ev| register(ev, &fns, &tys))?;
     bp.source = src.to_string();
     Ok(bp)
+}
+
+/// The sets a Rust function's inputs and result are said to be in (for the Rust boundary,
+/// which gives lists and values-or-tags their stores).
+pub fn fn_sets(name: &str) -> Option<(Vec<V>, V)> {
+    ITEMS.with(|m| match m.borrow().get(name) {
+        Some(Item::Fn(_, _, out, ins)) => Some((ins.clone(), out.clone())),
+        _ => None,
+    })
+}
+
+impl Ev {
+    /// A Rust function the library's provided part uses as the program runs (`f64::floor`,
+    /// `graph_std::text::parse_float`, …), registered once: what is computed is still the
+    /// library field's meaning (section 10), Rust only does the work.
+    pub fn library_rust_fn(
+        &mut self,
+        name: &str,
+        path: &str,
+        inputs: Vec<Rc<Desc>>,
+        result: Rc<Desc>,
+    ) -> usize {
+        if let Some(i) = self.cx.extern_fns.iter().position(|f| f.name == name) {
+            return i;
+        }
+        let tokens: TokenStream = path.parse().expect("a Rust path");
+        self.cx.extern_fns.push(ExternFn {
+            name: name.to_string(),
+            path: path.to_string(),
+            tokens,
+            inputs,
+            result,
+            dependent: None,
+            span: Span::call_site(),
+        });
+        self.cx.extern_fns.len() - 1
+    }
 }

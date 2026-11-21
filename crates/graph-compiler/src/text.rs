@@ -80,11 +80,12 @@ impl Cx {
                 T::Substring => Value::str(&rt::substring(s(0), n(1), n(2))),
                 T::ParseInt => self.known_optional(rt::parse_int(s(0)).map(Value::int)),
                 T::ParseFloat => self.known_optional(rt::parse_float(s(0)).map(Value::F64)),
+                T::Matches => return Ok(self.known_bool(rt::matches(s(0), s(1)))),
             };
             return Ok(AV::Known(v));
         }
         let d = match op {
-            T::Lt | T::Le | T::Contains | T::StartsWith | T::EndsWith => self.d_bool.clone(),
+            T::Lt | T::Le | T::Contains | T::StartsWith | T::EndsWith | T::Matches => self.d_bool.clone(),
             T::Find => self.optional(d_pos),
             T::Split | T::Chars => d_list,
             T::ParseInt => self.optional(range(Some(rat(i64::MIN)), Some(rat(i64::MAX)), true)),
@@ -427,6 +428,9 @@ impl Cx {
                 }
                 (list_of(ed), if op == ListOp::SortBy { vec![t, kt] } else { vec![t] })
             }
+            ListOp::Distinct => (list_of(ed), vec![t]),
+            ListOp::ToMap | ListOp::UniqueKeys => return err("E-NOT-APPLICABLE", span, "not a list function of this notation"),
+            ListOp::Contains => return err("E-NOT-APPLICABLE", span, "`contains` is not a list function of this notation"),
             ListOp::Collect => {
                 let ms = match &*ed {
                     Desc::Union(ms) => ms.clone(),

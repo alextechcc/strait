@@ -140,11 +140,11 @@ fn s18_3_units_is_one_multiplication() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #2: `to`'s condition fails, and its field `value` is still read"]
 fn s18_3_units_of_other_dimensions_do_not_build() {
-    // the condition of `to` does not hold, so `value` is empty where it is needed
+    // the condition of `to` does not hold, so `to & { … }` is empty (OPEN_QUESTIONS #2,
+    // decided), and so is `km_to_m` given a `d`: `two` does not build
     let src = format!("{} two: (km_to_m & {{ d: 2.5.float }}).value;", units("Time"));
-    assert_eq!(show(&src, "two"), "ERR E-NEVER");
+    assert_eq!(code(&src), "E-NEVER");
 }
 
 #[test]
@@ -195,13 +195,14 @@ fn s18_5_wrap_into_a_sized_set() {
 }
 
 #[test]
-#[ignore = "not built: an output that is one of some tags (`Grade: High | Low`) as a Rust `enum` (section 12)"]
 fn s18_6_an_input_with_a_condition_is_tested_at_the_door() {
     let c = ok("Percent: Int32 & >= 0 & <= 100;
         tag High; tag Low;
         Grade: High | Low;
-        grade: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };");
-    let g = graph(&c, "Grade");
+        grader: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };");
+    // (the struct is `grader`: a struct `grade` would be the Rust type `Grade`, the name of
+    // the set of tags)
+    let g = graph(&c, "Grader");
     assert_eq!(g.doors.len(), 1);
 }
 
@@ -243,9 +244,9 @@ fn errors() {
 }
 
 #[test]
-#[ignore = "not built: `..` before something that is not a struct is refused as not built, not as an error of the program"]
 fn copying_a_number_does_not_build() {
-    assert_eq!(code("x: { a: 1, ..3 };"), "E-NEVER");
+    // was E-NOT-A-MAP: a number is not a struct, so it has no fields to copy
+    assert_eq!(code("x: { a: 1, ..3 };"), "E-NO-FIELD");
 }
 
 #[test]
@@ -325,4 +326,20 @@ fn exponents_and_numbers_too_large_for_a_float() {
     for text in ["2.5e-3", "1e300", "5e-324", "1.7976931348623157e308"] {
         ok(&format!("f: {{ x: Float64, value: x * {text} }};"));
     }
+}
+
+/// A guard on the compiler's speed: the units case study (section 11) is worked out in well
+/// under a second. (A slip once made it take 15 to 35 seconds: an error message that wrote
+/// out a struct, working out every field, on a path where the error is passed over.)
+#[test]
+fn the_units_library_compiles_quickly() {
+    let units = include_str!("../../graph/examples/units_book/units.graph");
+    let t = std::time::Instant::now();
+    compile_book(units).unwrap_or_else(|e| panic!("{e}"));
+    let book = t.elapsed();
+    let t = std::time::Instant::now();
+    lowered(units).unwrap_or_else(|d| panic!("{}: {}", d.code, d.msg));
+    let lower = t.elapsed();
+    assert!(book.as_secs_f64() < 2.0, "compile_book took {book:?}");
+    assert!(lower.as_secs_f64() < 2.0, "lowering took {lower:?}");
 }

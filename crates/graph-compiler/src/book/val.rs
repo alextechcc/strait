@@ -54,6 +54,13 @@ pub enum V {
     /// `in xs` for a list that does not end (section 8): never listed out; asking whether
     /// something is in it walks the list until it finds it.
     Members(Rc<V>),
+    /// `r"…"`: the texts a regex matches, the whole text (section 2).
+    Regex(Rc<super::regex::RegexV>),
+    /// `in xs` for a list that ends (section 8): a set that can be listed. As a set it is
+    /// `members`; `for` walks it and `len` counts it from `list`.
+    Listed(Rc<ListedV>),
+    /// A map whose field names arrive while the program runs (section 10).
+    Map(Rc<super::maps::MapV>),
 }
 
 impl V {
@@ -118,7 +125,7 @@ impl V {
     pub fn is_value(&self) -> bool {
         match self {
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never => true,
-            V::Struct(_) | V::Gen(..) => true,
+            V::Struct(_) | V::Gen(..) | V::Map(_) => true,
             V::List(l) => {
                 l.items.iter().all(|i| i.is_value()) && l.tail.as_ref().is_none_or(|t| t.is_value())
             }
@@ -179,6 +186,15 @@ impl<T> Clone for AstRef<T> {
     fn clone(&self) -> Self {
         AstRef(self.0)
     }
+}
+
+/// A set made with `in` from a list that ends.
+pub struct ListedV {
+    /// The list it was made from (known, or a list that arrives while the program runs).
+    pub list: V,
+    /// The set: the members of the list (for a list not known when compiling, the set its
+    /// members are in).
+    pub members: V,
 }
 
 pub struct ListSetV {

@@ -237,6 +237,8 @@ pub enum ExprKind {
     Number(BigRational),
     /// Text in double quotes.
     Text(String),
+    /// `r"[a-z]+"`: the texts the regex matches, the whole text (Rust's regex syntax).
+    Regex(String),
     /// `true` or `false`.
     Bool(bool),
     /// A name.
@@ -276,6 +278,12 @@ pub enum ExprKind {
     },
     /// `in xs`: every member of the list `xs`.
     In(Box<Expr>),
+    /// `x is P`: whether `x` fits the pattern `P`, a Bool (short for
+    /// `match x { P => true, _ => false }`).
+    Is {
+        value: Box<Expr>,
+        pattern: Box<Pattern>,
+    },
     /// `left op right`.
     Binary {
         op: BinOp,

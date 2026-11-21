@@ -330,3 +330,229 @@ book's meaning:
   name; `:left name` and `:steps name` show what is left; a Rust function or a store that is
   your own Rust type is answered "waiting for its Rust". Tests in `crates/cargo-graph/tests/repl.rs`.
 - Whole workspace: 521 pass, 0 fail, 87 ignored.
+
+### The switch: `graph!` now runs the book's language
+
+- `graph!` runs the new pipeline; `graph_book!` is a deprecated alias for now.
+- Old test files deleted, each replaced test for test by its book-notation version (logged
+  above): `crates/graph/tests/book.rs` (replaced by `book_examples.rs`), `features.rs`,
+  `library.rs`, `spec18.rs`, `units.rs`, `crates/graph-compiler/tests/spec.rs` (the new versions
+  took over the old names), and `geometry.graph` was rewritten in the book's notation.
+- `crates/graph/examples/units.rs` (old notation) deleted; `crates/graph/examples/units_book.rs`
+  now runs `pace` through `graph!` (`cargo run -p graph --example units_book`). Since `include`
+  is not built yet, the units library is written out inside it, and a test checks that copy
+  equals `examples/units_book/units.graph`.
+- `crates/graph-html/html.graph` rewritten in the book's notation (tags that carried a value
+  became structs told apart by a field).
+- `crates/htmx-demo` is only partly moved: the units and the conversion are in the language;
+  keeping state, events, reading the typed number and building the page are now plain Rust,
+  because these are not built yet in the new pipeline: `include`, list-of-events inputs
+  (question 11), kept fields holding a choice of structs, outputs that are choices of structs,
+  `.float`/`format` of run-time values, outputs that are lists of structs. Its two tests pass with
+  the same HTML as before; the "graph of `trip`" drawing was dropped from the page.
+- README rewritten for the language as built now.
+- Old compiler code that nothing reaches any more (to be removed in the review rounds):
+  `graph-compiler` `eval.rs`, `structs.rs`, `reflect.rs`, `text.rs`, `format.rs` (and mostly
+  `prelude.rs`, `ident.rs`, `graph.rs`); `graph-syntax` `surface.rs` and the old parser;
+  `graph-codegen`'s old `expand`.
+- Whole workspace: 468 pass, 0 fail, 88 ignored (fewer passing than before because the old
+  pipeline's own tests are gone; every old test lives on in its new form, passing or ignored
+  with a reason).
+
+### Decision: regexes as sets of texts
+
+You decided (live) that a regex is a pattern: `r"[a-z]+"` is the set of texts it matches
+(whole text, Rust's regex syntax), used with `&` and in `match` arms like any set; there is no
+separate true/false form (write a `match`). Like a bound, it asks only about something known to
+be a text. Written into section 2 (the pattern table and a short paragraph with
+`Word: Str & r"[a-z]+";`). To be built: parser, evaluator (known texts tested when compiling;
+overlap and coverage of regex arms decided exactly by checking whether two regexes can match a
+common text), and a run-time regex test in the generated Rust.
+- Also decided (live): `x is P` gives a Bool, short for `match x { P => true, _ => false }`; any pattern may follow; `is` is a reserved word and binds as the comparisons do. Written into section 2 (reserved words) and section 5 (after the match rules).
+
+### The library written in the language (lists agent, round 4)
+
+Your rule: a field is provided by the compiler only if the language cannot state it. Moved into
+`library.graph`, written in the language: a list's `sum`, `min`, `max`, `reversed`, `sorted`,
+`repr` (as fields of the `List` definition), a struct's `keys`, and the library structs `join`,
+`split`, `replace`, `same`, `get`. Where Rust answers faster (a `Vec`'s length; `split` on a text
+arriving while the program runs), that is a store answer, and tests check it agrees with the
+written definition. What stays provided, and why:
+
+| Provided | Why the language cannot state it |
+| --- | --- |
+| a number's `abs` `floor` `ceil` `round` `float` `float32` and operator fields | a number is not a struct, and a written field cannot name the value it belongs to; the float ones need float formats the language does not describe |
+| a text's `trim` `upper` `lower` `chars` `len` `int` `float` | tables of characters and digit values; a text is not a struct |
+| `repr`/`display` of numbers, texts, Bools; `repr` of tags; `format` | text made from a number needs Rust's `format!` |
+| a struct's `fields` | the language has no way to list a value's fields |
+| `type`, `graph` | what the compiler knows about a value |
+| a Rust function's `value` | it is Rust |
+
+New open question 33.
+
+### Decision: sets held as data are plain sets
+
+You decided (live) that a set held as data (for example unique users) is a plain set, the same
+kind of thing as a type: `users: in names;`, membership `"ann" is users`. Written into the book:
+section 8 now says a set made with `in` from a list that ends can be listed — `for` walks it,
+each member once, in the order members first come in the list (my choice of order, so walking
+is repeatable), and it has a `len`; other sets (`Int32`, a regex) are only asked whether
+something fits. Section 7 lets `for` walk such a set. Section 10's "map whose values are all
+`None`" passage is replaced, the `HashSet` store row now says "sets made from a list", and the
+table of fields gives such a set `len`.
+
+### Regex patterns and `x is P` built (lists agent, round 5)
+
+- `r"…"` is a set of texts (whole-text match); known texts are tested when compiling, texts from
+  Rust get a run-time regex test in the generated Rust. Whether two regex arms can both fit, and
+  whether arms cover every text, are decided exactly with automata (`regex-automata`), so
+  `r".*"` correctly does not cover texts with a newline and `r"(?s).*"` does.
+- `x is P` is a Bool, short for `match x { P => true, _ => false }`.
+- Whole workspace: 501 pass, 0 fail, 76 ignored.
+
+### Decision: maps with known fields (question 35)
+
+"Do the dynamic stuff dynamically and the const stuff constly": section 10 now says a map may
+have fields known when compiling (`{ unit: "km" } & rates`); those are worked out then and not
+stored, only the arriving names are kept in the map's store, and an arriving name equal to a
+known field must agree or the result is `NotUnique`. Principle for the code generator: write the
+Rust so everything known folds into constants.
+
+### Sets made from a list (lists agent, round 6) and Rust side round 5
+
+- `in xs` of a list that ends can be walked (each member once, first-appearance order), counted
+  (`len`) and tested (`is`), also for lists given by Rust (new run-time steps "distinct members"
+  and "contains"). Two tests that encoded the old "set held as data is a map of `None`" were
+  removed (`set_held_as_data`, `get_on_a_set_held_as_data`) and replaced by four tests of the
+  new form. Not built: giving such a set the `HashSet` store in Rust.
+- Rust side: an exact number compared with a float at run time is now compared exactly (the
+  constant is no longer rounded); a struct Rust runs whose UpperCamel name clashes with another
+  item keeps its name as written; a `match` on a `T | None` input compiles; inputs `in [m, km]` are
+  enums; choices of unnamed structs get stores; text fields in struct stores; `floor`/`ceil`/
+  `round` of floats, `.float`/`.int` of a text (`… | NotANumber`) and `{:?}` of run-time values.
+- The REPL answers `never` for a struct with an empty field (display only; the evaluator change
+  for question 2 waits for your confirmation).
+- Whole workspace: 512 pass, 0 fail, 76 ignored.
+- New open question 36.
+- Question 2, provisionally decided by you: a struct with an empty field is `never`. Book sections 3 and 6 reworded (diff against the copy before: the `small` bullet and the `clamp` passage). Being built; its consequences will be listed here.
+- Ignored-test sweep: 3 more pass (`options` now runs from Rust with `Some(4)` -> 5, `None` -> 0; text tests); 515 pass, 0 fail, 74 ignored; the remaining ignored tests are listed by reason for section 14.
+
+### Rust side, round 6
+
+- A known set made with `in` becomes a constant `graph_std::HashSetStore` built in `const` code;
+  map outputs are `HashMapStore<K, V>`; an output that is `Map | NotUnique` is an enum; a list of
+  pairs from Rust arrives as `VecList<(String, i32)>`.
+- Struct stores with text fields keep texts as `Cow<'static, str>`, so known values are
+  constants in fixed memory.
+- Const folding: constants are written at the type they are used at (no run-time conversions
+  left); a new audit `graph_codegen::constant_steps` lists any run-time step that reads no
+  input, and tests check `Step`/`run`, `scale`, a kept-field struct and `pace` have none.
+- Not built: a map given to a program by Rust (a source, question 11).
+- Whole workspace: 529 pass, 0 fail, 67 ignored.
+
+### Maps whose names arrive while the program runs (lists agent, round 7)
+
+- `book/maps.rs`: a `for` in braces over pairs not known when compiling gives the map or
+  `NotUnique`, decided as the program runs; `get` (also with a name not known), `keys`, `len`,
+  `fields`; a map with known fields (`{ km: 2 } & m`: the known field is not stored, and an
+  arriving `km` must agree or the result is `NotUnique`); matching a map against a struct
+  (`r & Rates` tests each name is there with a value of its field's set; inside the arm `r` is a
+  plain struct). Tested end to end through Rust.
+- Under the new "empty field" rule, two library helper fields (`join`'s `tail`, `insert`'s
+  `after`) were empty for some inputs; both were made total. `book_lists.rs` now takes 1.5 s
+  (was 0.15 s) because asking for a struct works out all its fields.
+
+### Question 2 built (operators agent): consequences
+
+- `{ n: Int32, small: Int8 & n }` given 300 is `never` as a whole (`.n` does not build);
+  `(trip + time).amount` no longer builds (it gave 13.4); `(Span & { lo: 9, hi: 2 }).lo` no longer
+  builds; four tests waiting on question 2 now pass; one test that encoded the old reading
+  (`empty_computed_field_leaves_the_given_ones_readable`) was replaced by
+  `a_struct_with_an_empty_computed_field_is_never`.
+- The library's `join` had a field that only worked because nothing worked it out on its own;
+  the rule found it, and it was rewritten.
+- NOT yet as the rule says: for a struct nested in a struct, only the inner struct's given
+  fields are checked (full checking made the units tests go from 0.2 s to 141 s). Put to you as
+  a choice (keep the shortcut / full and slow / full and made fast).
+- Whole workspace: 529 pass, 0 fail, 67 ignored.
+
+### Sensor case study (Rust side, round 7) — written, blocked by a slowdown
+
+- Written: `crates/graph/examples/sensor/` (a copy of the units library with volts, pascals and
+  a sensitivity unit added; the original is untouched), `crates/graph/examples/sensor.rs`,
+  `crates/graph/tests/sensor.rs`, and a draft book section. Raw ADC samples in a fixed pool of 8,
+  a calibration table folded into constants (channel 0 compiles to
+  `((count - 12) as f64) * 0.00080735595703125`), counts to volts to a pressure checked with
+  `Pressure &`, smoothing and edge-triggered events kept in a fixed pool of 2.
+- Not yet run end to end: the evaluator became 100–400 times slower on the units library around
+  19:00 (34 s instead of 0.1 s; the full sensor program runs out of memory). The example is behind
+  a `sensor` feature until that is fixed; being investigated now.
+- Two notation limits met: question 5 (a struct with conditions cannot be copied with `..`, so a
+  product of quantities cannot be added or converted) and the units library has no temperature
+  differences, so the example measures pressure instead.
+- Also: `Int8` … `UInt64` inputs now get their exact Rust type (`UInt16` is `u16`), as section
+  12's table says; lists of structs as outputs and from Rust.
+
+### Reactive page case study (lists agent, round 8)
+
+- `crates/graph/examples/reactive_page/` + `crates/graph/examples/reactive_page.rs`
+  (`cargo run -p graph --example reactive_page`) + `crates/graph/tests/reactive_page.rs`
+  (4 pass) + a draft book section. `profile: UserProfile & { db: … }` gives the database once near
+  the top; `profile` is passed through header, sidebar and comment list without any of them
+  mentioning `db`; each leaf supplies only the user id. As a struct Rust runs: renaming a user
+  who wrote nothing changes no output; renaming one who wrote a comment changes only the comment
+  list and the page; selecting a user changes only the header, sidebar and page. The generated
+  Rust builds the map once and each comment is one `format!` and one lookup.
+- The HTML is written out inside the language; graph-html's Rust renderer is not used yet (it
+  needs a run-time list of a choice of structs, not built).
+- The book's `incoming`/`rates` example now runs with `incoming` given by Rust.
+- Supporting changes: templates worked out again from another value are shared; `format` folds
+  known parts into its text; struct `&` no longer repeats pieces both sides have; text steps over
+  a run-time choice of known texts are worked out per branch.
+
+### The slowdown, found and fixed (operators agent)
+
+The 300-fold slowdown came from an error message: when a value could not become a run-time step,
+the message wrote the value out in full, which worked out every field of a struct (every
+quantity's operator fields) — and that error is raised and quietly passed over very often while
+checking definitions. The message now names only the kind of value. `compile_book` on the units
+library is back to 38 ms (was 34 s); a timing test guards it (`the_units_library_compiles_quickly`,
+under 2 s). The sensor example now builds in under a second. Whole workspace: 536 pass, 0 fail,
+67 ignored.
+
+### Sensor case study finished (Rust side, round 8) and both case studies in the book
+
+- The sensor example runs (`cargo run -p graph --example sensor`): twelve settles of readings
+  rising past 80 kPa and falling back; one warning when the smoothed pressure crosses the limit,
+  nothing while it stays above, one "back below" when it falls. All 7 sensor tests pass; the
+  feature gate is gone. The sum of a window kept in a fixed pool is taken in place (no copy to the
+  heap); event lists in a pool start from an array. Only `format`'s texts use the heap.
+- The two drafts were put into the book as new sections **14 (Case study: a sensor)** and **15
+  (Case study: a reactive page)**; "What is not built" is now section 16, and the book's
+  introduction and table of contents point to it.
+- Whole workspace: 543 pass, 0 fail, 67 ignored, in 8.5 s.
+- Two output blocks in the case studies (the sensor's printed run and the page's HTML) are marked `text` in the book, and the book-parse test skips `text` blocks. Whole workspace: 552 pass, 0 fail, 67 ignored. book_examples.rs: 35 pass, 9 ignored (open questions 1, 6, 7, 11, 18, and one placeholder).
+- Section 16 ("What is not built") rewritten to match what is built now.
+
+### Lists agent, round 9
+
+- A struct value can be a run-time record, and a choice between records a run-time choice; a
+  `for` with several `in` parts works over lists from Rust (new "flat map" step), tested end to
+  end. A self-combining struct with no run-time form is remembered, so it is not retried at
+  every use (`book_units` 0.22 s).
+- Records do not yet reach Rust as their generated structs (they arrive as tuples), and a list
+  of a choice of structs (graph-html's nodes) has no Rust form yet: given to the Rust side.
+- Whole workspace: 553 pass, 0 fail, 67 ignored.
+- `html.graph`: pattern names prefixed (so an including program's top-level names cannot capture them) and three `x: x` self-references fixed; its two remaining ignored tests pass. New open question 38 on this hazard.
+
+### Rust side, round 9 (last feature round)
+
+- Struct values made while the program runs go into their generated stores (`[Text & { words: n }
+  for n in names]` reaches Rust as `VecList<Text>`); a list of a choice of structs is kept by the
+  choice's store (`Node: Open | Text | Close` gives `VecList<Node>`); lists differing only in known
+  members are widened to their sets.
+- The reactive page now also outputs its header and sidebar as node lists, rendered by
+  graph-html's renderer (same HTML). The comment list and htmx-demo still wait on walking a
+  run-time list of lists of structs. `extern Node = graph_html::Node;` runs into Rust's orphan rule
+  (open question 39).
+- Whole workspace: 557 pass, 0 fail, 65 ignored, in 4.6 s.

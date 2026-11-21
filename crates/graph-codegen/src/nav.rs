@@ -25,14 +25,23 @@ pub struct SourceSpans {
 impl SourceSpans {
     pub fn field(&self, tag: &str, field: &str) -> Span {
         let at_tag = || self.tags.get(tag).copied().unwrap_or_else(Span::call_site);
-        self.fields.get(&(tag.to_string(), field.to_string())).copied().unwrap_or_else(at_tag)
+        self.fields
+            .get(&(tag.to_string(), field.to_string()))
+            .copied()
+            .unwrap_or_else(at_tag)
     }
     pub fn binder(&self, name: &str) -> Span {
-        self.binders.get(name).copied().unwrap_or_else(Span::call_site)
+        self.binders
+            .get(name)
+            .copied()
+            .unwrap_or_else(Span::call_site)
     }
     /// Where the outputs of a struct Rust runs are written (the new pipeline).
     pub fn add_outputs(&mut self, export: Span, keys: &[(String, Span)]) {
-        self.outputs.insert(format!("{export:?}"), (keys.iter().cloned().collect(), export));
+        self.outputs.insert(
+            format!("{export:?}"),
+            (keys.iter().cloned().collect(), export),
+        );
     }
     pub fn output(&self, export: Span, name: &str) -> Span {
         match self.outputs.get(&format!("{export:?}")) {
@@ -91,9 +100,13 @@ pub fn source_spans(items: &[Item]) -> SourceSpans {
     for item in items {
         if let Item::Export { name, as_name, .. } = item {
             let sp = as_name.as_ref().map_or(name.span, |n| n.span);
-            let keys = bodies.get(name.name.as_str()).map(|b| kw_entries(result_expr(b))).unwrap_or_default();
+            let keys = bodies
+                .get(name.name.as_str())
+                .map(|b| kw_entries(result_expr(b)))
+                .unwrap_or_default();
             let keys = keys.into_iter().map(|(k, s)| (k.to_string(), s)).collect();
-            out.outputs.insert(format!("{sp:?}"), (keys, out.binder(&name.name)));
+            out.outputs
+                .insert(format!("{sp:?}"), (keys, out.binder(&name.name)));
         }
     }
     out
@@ -143,13 +156,21 @@ pub(crate) fn respan_last(path: &TokenStream, span: Span) -> TokenStream {
 
 pub(crate) fn ident(name: &str, span: Span) -> Option<Ident> {
     // names that are not valid Rust identifiers have no anchor
-    if name == "_" || name == "self" || name == "Self" || name == "crate" || name == "super" {
+    // nor names that Rust reads as its own patterns in a `let`
+    if name == "_"
+        || name == "self"
+        || name == "Self"
+        || name == "crate"
+        || name == "super"
+        || matches!(name, "None" | "Some" | "Ok" | "Err")
+    {
         return None;
     }
     // plain where Rust allows it: a raw identifier is not found by find-references
     let prev = std::panic::take_hook();
     std::panic::set_hook(Box::new(|_| {}));
-    let r = std::panic::catch_unwind(|| Ident::new(name, span)).or_else(|_| std::panic::catch_unwind(|| Ident::new_raw(name, span)));
+    let r = std::panic::catch_unwind(|| Ident::new(name, span))
+        .or_else(|_| std::panic::catch_unwind(|| Ident::new_raw(name, span)));
     std::panic::set_hook(prev);
     r.ok()
 }
@@ -166,7 +187,10 @@ impl Nav<'_> {
         self.find(n).is_none() && !(self.is_prelude)(n)
     }
     fn decl(&mut self, n: &str, span: Span, out: &mut Vec<TokenStream>) {
-        self.scopes.last_mut().unwrap().insert(n.to_string(), Kind::Local);
+        self.scopes
+            .last_mut()
+            .unwrap()
+            .insert(n.to_string(), Kind::Local);
         if let Some(i) = ident(n, span) {
             out.push(quote!(let #i = ();));
         }
@@ -189,14 +213,20 @@ impl Nav<'_> {
             None => {
                 if let Some(p) = prelude_type(n).filter(|_| (self.is_prelude)(n)) {
                     let p = respan_last(&p, span);
-                    out.push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
+                    out.push(
+                        quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;),
+                    );
                 }
             }
         }
     }
     /// A keyword at `span` names the field `field` of the tag.
     fn field(&self, tag: &str, field: &str, span: Span, out: &mut Vec<TokenStream>) {
-        if self.tag_fields.get(tag).is_some_and(|fs| fs.iter().any(|f| f == field)) {
+        if self
+            .tag_fields
+            .get(tag)
+            .is_some_and(|fs| fs.iter().any(|f| f == field))
+        {
             if let Some(f) = ident(field, span) {
                 let s = nav_struct(tag);
                 out.push(quote!(let _ = |__x: &#s| { let _ = &__x.#f; };));
@@ -243,10 +273,15 @@ impl Nav<'_> {
         match &head.kind {
             ExprKind::Name(_) | ExprKind::Ascribe(..) => one(head).into_iter().collect(),
             ExprKind::Vector { elems, rest: None } => elems.iter().filter_map(one).collect(),
-            ExprKind::Map { entries, rest: None } => entries
+            ExprKind::Map {
+                entries,
+                rest: None,
+            } => entries
                 .iter()
                 .filter_map(|e| match e {
-                    Entry::Typed { name, .. } if self.unbound(&name.name) => Some((name.name.clone(), name.span)),
+                    Entry::Typed { name, .. } if self.unbound(&name.name) => {
+                        Some((name.name.clone(), name.span))
+                    }
                     _ => None,
                 })
                 .collect(),
@@ -372,8 +407,14 @@ impl Nav<'_> {
             }
             ExprKind::Pipeline(ops) => self.pipeline(ops, out),
             ExprKind::If(a, b, c) => [a, b, c].into_iter().for_each(|x| self.expr(x, out)),
-            ExprKind::Unary(_, a) | ExprKind::Question(a) | ExprKind::Bang(a) | ExprKind::Singleton(a) => self.expr(a, out),
-            ExprKind::Binary(_, a, b) | ExprKind::Ascribe(a, b) | ExprKind::FnType(a, b) | ExprKind::Where(a, b) => {
+            ExprKind::Unary(_, a)
+            | ExprKind::Question(a)
+            | ExprKind::Bang(a)
+            | ExprKind::Singleton(a) => self.expr(a, out),
+            ExprKind::Binary(_, a, b)
+            | ExprKind::Ascribe(a, b)
+            | ExprKind::FnType(a, b)
+            | ExprKind::Where(a, b) => {
                 self.expr(a, out);
                 self.expr(b, out)
             }
@@ -395,16 +436,28 @@ impl Nav<'_> {
 pub fn anchors(c: &Compiled, emitted: &std::collections::BTreeSet<String>) -> TokenStream {
     let prelude = c.unit_env.parent.clone();
     let is_prelude = |n: &str| prelude.as_ref().is_some_and(|p| c.cx.is_bound(n, p));
-    let mut nav = Nav { scopes: vec![HashMap::new()], tag_fields: HashMap::new(), is_prelude: &is_prelude };
+    let mut nav = Nav {
+        scopes: vec![HashMap::new()],
+        tag_fields: HashMap::new(),
+        is_prelude: &is_prelude,
+    };
     let mut out = Vec::new();
     // one hidden struct per tag with named fields, each field at the keyword declaring it
     for item in &c.items {
         if let Item::Tag(t) = item {
-            let fields = t.payload.iter().flat_map(kw_entries).filter_map(|(k, sp)| ident(k, sp).map(|i| (k.to_string(), i))).collect::<Vec<_>>();
+            let fields = t
+                .payload
+                .iter()
+                .flat_map(kw_entries)
+                .filter_map(|(k, sp)| ident(k, sp).map(|i| (k.to_string(), i)))
+                .collect::<Vec<_>>();
             if !fields.is_empty() {
                 let (s, ids) = (nav_struct(&t.name.name), fields.iter().map(|f| &f.1));
                 out.push(quote!(struct #s { #(#ids: (),)* }));
-                nav.tag_fields.insert(t.name.name.clone(), fields.into_iter().map(|f| f.0).collect());
+                nav.tag_fields.insert(
+                    t.name.name.clone(),
+                    fields.into_iter().map(|f| f.0).collect(),
+                );
             }
         }
     }
@@ -427,7 +480,9 @@ pub fn anchors(c: &Compiled, emitted: &std::collections::BTreeSet<String>) -> To
                 }
             }
             Item::ExternType { name, path } => {
-                let p = path.clone().unwrap_or_else(|| TokenTree::Ident(Ident::new(&name.name, name.span)).into());
+                let p = path
+                    .clone()
+                    .unwrap_or_else(|| TokenTree::Ident(Ident::new(&name.name, name.span)).into());
                 out.push({
                     let q = respan_last(&p, name.span);
                     quote!(let _: ::core::option::Option<#q> = ::core::option::Option::None;)
@@ -435,7 +490,9 @@ pub fn anchors(c: &Compiled, emitted: &std::collections::BTreeSet<String>) -> To
                 nav.scopes[0].insert(name.name.clone(), Kind::RustTy(p));
             }
             Item::ExternFn { name, path, .. } => {
-                let p = path.clone().unwrap_or_else(|| TokenTree::Ident(Ident::new(&name.name, name.span)).into());
+                let p = path
+                    .clone()
+                    .unwrap_or_else(|| TokenTree::Ident(Ident::new(&name.name, name.span)).into());
                 out.push({
                     let q = respan_last(&p, name.span);
                     quote!(let _ = &#q;)
@@ -450,7 +507,10 @@ pub fn anchors(c: &Compiled, emitted: &std::collections::BTreeSet<String>) -> To
     for item in &c.items {
         match item {
             Item::Tag(t) => {
-                t.payload.iter().chain(t.impls.iter()).for_each(|e| nav.expr(e, &mut out));
+                t.payload
+                    .iter()
+                    .chain(t.impls.iter())
+                    .for_each(|e| nav.expr(e, &mut out));
             }
             Item::ExternFn { ty, .. } => nav.expr(ty, &mut out),
             Item::Impl { ty, impls } => {

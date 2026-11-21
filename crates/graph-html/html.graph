@@ -1,127 +1,119 @@
-// The primitives of the UI library, mirroring HTML. A view is a list of nodes in document
-// order: an element is its opening node, its children, and a closing node. Include this
-// file; the Rust side of the library (the crate `graph-html`) renders the list.
+// The primitives of the UI library, mirroring HTML, in the book's notation (Language.md). A
+// view is a list of nodes in document order: an element is its opening node, its children,
+// and a closing node. The Rust side of the library (the crate `graph-html`) renders the list.
 //
-// The nodes are tags because the renderer needs named Rust types to match on. `Attr` and
-// `Open` carry a struct, `Text` carries its words, `Close` carries nothing. Each is bound
-// to the Rust type of the same name in `graph-html`.
+// A node is one of three structs, told apart by the field `node` (section 6). The Rust
+// types of the same names in `graph-html` are meant to keep them, named with `extern`
+// (section 12) once lists of structs have stores; see the crate's README section.
 
-#[rust(::graph_html::Attr)]  tag Attr { name: Str, value: Str };
-#[rust(::graph_html::Open)]  tag Open { kind: Str, attrs: [..Attr] };
-#[rust(::graph_html::Text)]  tag Text Str;
-#[rust(::graph_html::Close)] tag Close;
-#[rust(::graph_html::Node)]  Node: Open | Text | Close;
+Attr:  { name: Str, value: Str };
+Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+Text:  { node: "text", words: Str };
+Close: { node: "close" };
+Node:  Open | Text | Close;
 
 // What the page sends back: the name an element gave its event, and the element's value.
-#[rust(::graph_html::Event)] Event: { name: Str, value: Str };
+Event: { name: Str, value: Str };
 
-// An attribute: `{ name: "id", value: "app", ..attr }.is`.
-attr: { name: _, value: _, is: { of: { name: name, value: value }, ..Attr }.is };
+// An attribute is written as it is: `{ name: "id", value: "app" }`.
 
-// An element: `{ kind: "div", attrs: [an_attr], children: [child, child], ..el }.is`. Each
-// child is a list of nodes, and so is the element.
-el: {
-    kind: _, attrs: _, children: _,
-    opening: { of: { kind: kind, attrs: attrs }, ..Open }.is,
-    inside: { of: [children, [opening], { nodes: _, child: _, is: { of: [nodes, child], ..concat }.is }], ..fold }.is,
-    is: { of: [inside, Close], ..push }.is,
-};
-
-// Words on the page: `{ of: "hello", ..txt }.is`.
-txt: { of: _, is: [{ of: of, ..Text }.is] };
+// Words on the page: `(txt & { of: "hello" }).nodes`.
+txt: { of: Str, nodes: [Text & { words: of }] };
 
 // htmx: on `trigger`, post this element's value as the event `event`, and replace the
 // element whose id is `target` with its new self. The result is a list of attributes.
-on: { event: _, trigger: _, target: _, is: [
-    { name: "hx-post", value: "/event", ..attr }.is,
-    { name: "hx-vals", value: { of: ["{{\"event\":\"{}\"}}", event], ..format }.is, ..attr }.is,
-    { name: "hx-trigger", value: trigger, ..attr }.is,
-    { name: "hx-target", value: { of: ["#{}", target], ..format }.is, ..attr }.is,
-    { name: "hx-swap", value: "outerHTML", ..attr }.is,
+on: { event: Str, trigger: Str, target: Str, attrs: [
+    { name: "hx-post", value: "/event" },
+    { name: "hx-vals", value: (format & { text: "{{\"event\":\"{}\"}}", with: [event] }).value },
+    { name: "hx-trigger", value: trigger },
+    { name: "hx-target", value: (format & { text: "#{}", with: [target] }).value },
+    { name: "hx-swap", value: "outerHTML" },
 ] };
+
+// ---- elements ------------------------------------------------------------------------
+
+// An element: `(el & { element: "div", props: [an_attr], children: [child, child] }).nodes`.
+// Each child is a list of nodes, and so is the element. (The fields are not called `kind`
+// and `attrs`: inside `Open & { kind: …, attrs: … }` those names would mean the fields
+// being written, section 3.)
+el: {
+    element: Str, props: [Attr for _ in Finite], children: [[Node for _ in Finite] for _ in Finite],
+    opening: Open & { kind: element, attrs: props },
+    nodes: [el_n for el_part in [[opening], [el_m for el_child in children, el_m in el_child], [Close]], el_n in el_part],
+};
+
+// The names patterns make here (`el_n`, `gv_i`, …) have a prefix: a bare name in a pattern
+// that is also a top-level name of the program including this file would be a test against
+// that name (Rust's rule, section 4), so a short one such as `n` could be captured.
 
 // ---- the graph of a definition ---------------------------------------------------------
 // Nothing here is built into the compiler. How any value depends on the values that are
-// not known yet can be read as data, `v.graph`: a list of steps, each `{ op, text, reads }`,
-// where `reads` are the positions of earlier steps. A struct with fields not yet known is
-// such a value, so its `.graph` is its whole definition, with everything the compiler
-// could work out already folded away. The rest is ordinary code.
+// not known yet can be read as data, `v.graph` (section 6): a list of steps, each
+// `{ op, text, reads }`, where `reads` are the positions of earlier steps. The rest is
+// ordinary code.
 
-// The values a graph starts from: what it depends on that is not known yet, whether
-// because nobody has said yet or because it only arrives when the program runs.
-graph_inputs: { steps: _, is: {
-    of: [{ of: [steps, { s: _, is: s.op == "input" }], ..filter }.is, { s: _, is: s.text }],
-    ..map
-}.is };
+Step:  { op: Str, text: Str, reads: [Nat for _ in Finite] };
+Steps: [Step for _ in Finite];
 
-// How far each step is from the inputs: one more than the furthest thing it reads.
-graph_rows: { steps: _, is: { of: [steps, [], { rows: _, s: _, is: {
-    of: [rows, { of: [s.reads, 0, { far: _, r: _, is: { of: [far, { of: [rows, r], ..get }.is + 1], ..max }.is }], ..fold }.is],
-    ..push
-}.is }], ..fold }.is };
+// The values a graph starts from: what it depends on that is not known yet.
+graph_inputs: { steps: Steps, names: [gi_s.text for gi_s in steps, gi_s.op == "input": true] };
+
+// How far each step is from the inputs: one more than the furthest thing it reads. A list
+// that reads itself by position (section 8).
+graph_rows: { walked: Steps,
+    rows: [[0, ..[rows[gr_r] + 1 for gr_r in walked[gr_i].reads]].max for gr_i in 0..walked.len] };
 
 // The label a step is drawn with.
-graph_label: { s: _, is: match s.op {
-    "input" => s.text,
+graph_label: { s: Step, label: match s.op {
+    "input"    => s.text,
     "constant" => s.text,
     "add" => "+", "sub" => "−", "mul" => "×", "div" => "÷",
     "lt" => "<", "le" => "≤", "eq" => "=", "not" => "not",
-    "format" => { of: ["format {:?}", s.text], ..format }.is,
-    "field" => { of: [".{}", s.text], ..format }.is,
-    "is" => { of: ["is {}?", s.text], ..format }.is,
+    "format" => (format & { text: "format {:?}", with: [s.text] }).value,
+    "field"  => (format & { text: ".{}", with: [s.text] }).value,
+    "is"     => (format & { text: "is {}?", with: [s.text] }).value,
     "record" => "result",
-    other => other,
+    gl_other => gl_other,
 } };
 
-// A number as an attribute: `{ name: "x", n: 12, ..graph_number }.is`.
-graph_number: { name: _, n: _, is: { name: name, value: { of: ["{}", n], ..format }.is, ..attr }.is };
+// A number as an attribute. (Inside `{ name: … }` the name `name` would be that field
+// itself, section 3, so what is given has other names.)
+graph_number: { key: Str, number: Int, attr: { name: key, value: (format & { text: "{}", with: [number] }).value } };
 
 // The picture: a row for each distance from the inputs, a line for each thing read.
-// `{ steps: v.graph, ..graph_view }.is` is the list of nodes.
+// `(graph_view & { steps: v.graph }).nodes` is the list of nodes.
 graph_view: {
-    steps: _,
-    rows: { steps: steps, ..graph_rows }.is,
-    count: { of: steps, ..len }.is,
+    steps: Steps,
+    rows: (graph_rows & { walked: steps }).rows,
+    count: steps.len,
     // a step's place in its row: how many earlier steps share the row
-    column: { i: _, is: { of: [{ of: i, ..range }.is, 0, { n: _, j: _, is:
-        match ({ of: [rows, j], ..get }.is == { of: [rows, i], ..get }.is) { true => n + 1, false => n } }], ..fold }.is },
-    px: { i: _, is: 60 + { i: i, ..column }.is * 130 },
-    py: { i: _, is: 30 + { of: [rows, i], ..get }.is * 70 },
-    widest: { of: [{ of: count, ..range }.is, 0, { w: _, i: _, is: { of: [w, { i: i, ..column }.is], ..max }.is }], ..fold }.is,
-    deepest: { of: [rows, 0, { d: _, r: _, is: { of: [d, r], ..max }.is }], ..fold }.is,
+    column: [[gv_j for gv_j in 0..gv_i, rows[gv_j] == rows[gv_i]: true].len for gv_i in 0..count],
+    px: [60 + column[gv_i] * 130 for gv_i in 0..count],
+    py: [30 + rows[gv_i] * 70 for gv_i in 0..count],
+    widest: [0, ..column].max,
+    deepest: [0, ..rows].max,
+    num: { label: Str, at: Int, attr: (graph_number & { key: label, number: at }).attr },
     // lines first, so the boxes are drawn over them
-    lines: { of: [{ of: count, ..range }.is, { i: _, is: {
-        kind: "g", attrs: [],
-        children: { of: [{ of: [steps, i], ..get }.is.reads, { r: _, is: {
-            kind: "line",
-            attrs: [{ name: "x1", n: { i: r, ..px }.is, ..graph_number }.is, { name: "y1", n: { i: r, ..py }.is, ..graph_number }.is,
-                    { name: "x2", n: { i: i, ..px }.is, ..graph_number }.is, { name: "y2", n: { i: i, ..py }.is, ..graph_number }.is],
-            children: [],
-            ..el
-        }.is }], ..map }.is,
-        ..el
-    }.is }], ..map }.is,
-    boxes: { of: [{ of: count, ..range }.is, { i: _, is: {
-        kind: "g", attrs: [{ name: "class", value: { of: [steps, i], ..get }.is.op, ..attr }.is],
-        children: [
-            { kind: "rect",
-              attrs: [{ name: "x", n: { i: i, ..px }.is - 55, ..graph_number }.is, { name: "y", n: { i: i, ..py }.is - 16, ..graph_number }.is,
-                      { name: "width", value: "110", ..attr }.is, { name: "height", value: "32", ..attr }.is, { name: "rx", value: "6", ..attr }.is],
-              children: [],
-              ..el }.is,
-            { kind: "text",
-              attrs: [{ name: "x", n: { i: i, ..px }.is, ..graph_number }.is, { name: "y", n: { i: i, ..py }.is + 4, ..graph_number }.is],
-              children: [{ of: { s: { of: [steps, i], ..get }.is, ..graph_label }.is, ..txt }.is],
-              ..el }.is,
-        ],
-        ..el
-    }.is }], ..map }.is,
-    is: {
-        kind: "svg",
-        attrs: [{ name: "class", value: "graph", ..attr }.is,
-                { name: "viewBox", value: { of: ["0 0 {} {}", 120 + widest * 130, 60 + deepest * 70], ..format }.is, ..attr }.is,
-                { name: "role", value: "img", ..attr }.is],
-        children: { of: [lines, boxes], ..concat }.is,
-        ..el
-    }.is,
+    lines: [(el & { element: "g", props: [], children: [
+        (el & { element: "line", children: [], props: [
+            (num & { label: "x1", at: px[gv_r] }).attr, (num & { label: "y1", at: py[gv_r] }).attr,
+            (num & { label: "x2", at: px[gv_i] }).attr, (num & { label: "y2", at: py[gv_i] }).attr,
+        ] }).nodes for gv_r in steps[gv_i].reads
+    ] }).nodes for gv_i in 0..count],
+    boxes: [(el & { element: "g", props: [{ name: "class", value: steps[gv_i].op }], children: [
+        (el & { element: "rect", children: [], props: [
+            (num & { label: "x", at: px[gv_i] - 55 }).attr, (num & { label: "y", at: py[gv_i] - 16 }).attr,
+            { name: "width", value: "110" }, { name: "height", value: "32" }, { name: "rx", value: "6" },
+        ] }).nodes,
+        (el & { element: "text",
+                props: [(num & { label: "x", at: px[gv_i] }).attr, (num & { label: "y", at: py[gv_i] + 4 }).attr],
+                children: [(txt & { of: (graph_label & { s: steps[gv_i] }).label }).nodes] }).nodes,
+    ] }).nodes for gv_i in 0..count],
+    nodes: (el & {
+        element: "svg",
+        props: [{ name: "class", value: "graph" },
+                { name: "viewBox", value: (format & { text: "0 0 {} {}", with: [120 + widest * 130, 60 + deepest * 70] }).value },
+                { name: "role", value: "img" }],
+        children: [gv_c for gv_part in [lines, boxes], gv_c in gv_part],
+    }).nodes,
 };

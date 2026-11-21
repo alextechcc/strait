@@ -26,7 +26,8 @@ fn s2_statements() {
 #[test]
 fn s2_patterns() {
     let src = "Small: 1 | 2 | 3;\nAdult: Int & >= 18;\nTeen:  Int & >= 13 & < 20;\n\n\
-               primes: [2, 3, 5, 7];\nPrime:  in primes;          // the same set as 2 | 3 | 5 | 7\n";
+               primes: [2, 3, 5, 7];\nPrime:  in primes;          // the same set as 2 | 3 | 5 | 7\n\n\
+               Word:   Str & r\"[a-z]+\";    // the texts made only of a to z\n";
     builds(src);
     // Rust's rule: a bare name of the top level in an arm is a test
     let m = |e: &str| format!("{src}r: match {e};");
@@ -35,6 +36,8 @@ fn s2_patterns() {
     shows(&m("5 { Prime => true, _ => false }"), "r", "true");
     shows(&m("15 { Teen => true, _ => false }"), "r", "true");
     shows(&m("40 { Adult => true, _ => false }"), "r", "true");
+    shows(&m("\"abc\" { Word => true, _ => false }"), "r", "true");
+    shows(&m("\"aBc\" { Word => true, _ => false }"), "r", "false");
 }
 
 // ---------------------------------------------------------------- 3. Narrowing, combining and copying
@@ -88,7 +91,9 @@ fn s3_combining_and_copying() {
     shows(ROOM, "above", "{ x: 0, y: 5 }");
     shows(ROOM, "room2.area", "20");
     shows(&format!("{ROOM}v: (Room3 & {{ w: 2, h: 3, d: 4 }}).volume;"), "v", "24");
+    // a struct with an empty field is empty: every field of it fails
     fails(&format!("{ROOM}bad: Room & {{ w: \"wide\" }};"), "bad.w");
+    fails(&format!("{ROOM}bad: Room & {{ w: \"wide\", h: 2 }};"), "bad.h");
     // `..` checks nothing: the copy need not be a Room
     builds(&format!("{ROOM}big: {{ ..kitchen, area: \"big\" }};"));
 }
@@ -136,6 +141,14 @@ fn s3_conditions() {
     shows(src, "s.hi", "9");
     fails(&format!("{src}t: Span & {{ lo: 9, hi: 2 }};"), "t");
     shows(&format!("{src}w: (Window & {{ from: 1, to: 5 }}).to;"), "w", "5");
+}
+
+#[test]
+fn s3_a_struct_with_an_empty_field_is_empty() {
+    // section 3: given 300, nothing is both an `Int8` and 300, so the whole struct is `never`
+    let src = "S: { n: Int32, small: Int8 & n };\n";
+    shows(&format!("{src}x: (S & {{ n: 5 }}).small;"), "x", "5");
+    fails(&format!("{src}x: (S & {{ n: 300 }}).n;"), "x");
 }
 
 // ---------------------------------------------------------------- 4. Data structures
@@ -223,6 +236,16 @@ fn s5_match() {
     w("(describe & { v: 2.5 }).word", "something else");
 }
 
+#[test]
+fn s5_is() {
+    let src = "Adult: Int & >= 18;\nage: 30;\nname: \"bob\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"red\";\n\
+               adult: age is Adult;\nok:    name is r\"[a-z]+\";\nsmall: n is < 4;                   // the same as n < 4\nknown: c is in colours;\n";
+    for n in ["adult", "ok", "small", "known"] {
+        shows(src, n, "true");
+    }
+    shows(&src.replace("age: 30", "age: 12"), "adult", "false");
+}
+
 mod sign {
     graph::graph! {
         sign: { n: Int32, word: match n {
@@ -281,6 +304,8 @@ fn s5_arms_over_structs_failures_and_interfaces() {
 fn s6_clamp_needs_a_match() {
     // `value` may be never for an `n` from Rust, so where it is needed it does not build
     fails("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).value;", "v");
+    // and then the whole struct is `never` (section 3): its `n` cannot be read either
+    fails("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).n;", "v");
     shows("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 5 }).value;", "v", "5");
 }
 
@@ -312,19 +337,24 @@ fn s6_what_arrives_while_the_program_runs() {
     assert_eq!(*r.settle().out(), 22);
 }
 
-#[test]
-#[ignore = "not built: a float compared with an exact bound that is not whole (`Float64 & >= -273.15`) as the program runs"]
-fn s6_warmer_runs() {
-    let code = expand(
-        "Celsius: Float64 & >= -273.15;
+mod warmer {
+    graph::graph! {
+        Celsius: Float64 & >= -273.15;
         warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
             ok & Celsius => ok,
             _            => t,
-        } };",
-    );
-    assert!(!code.contains("compile_error"), "{code}");
-    // Run from Rust: `Warmer::new(WarmerInputs { t: 20.0, by: 1.5 })` gives a value of 21.5;
-    // `by: -400.0` leaves `t` (below absolute zero); `t: -300.0` is refused by `new`.
+        } };
+    }
+}
+
+#[test]
+fn s6_warmer_runs() {
+    use warmer::*;
+    let mut w = Warmer::new(WarmerInputs { t: 20.0, by: 1.5 }).unwrap();
+    assert_eq!(*w.settle().value(), 21.5);
+    w.set_by(-400.0);
+    assert_eq!(*w.settle().value(), 20.0, "below absolute zero: the old value stays");
+    assert!(Warmer::new(WarmerInputs { t: -300.0, by: 0.0 }).is_err());
 }
 
 #[test]
@@ -392,6 +422,13 @@ fn s8_sets_written_as_lists() {
 }
 
 #[test]
+fn s8_sets_that_can_be_listed() {
+    let src = "seen:  in [\"ann\", \"bo\", \"ann\"];     // \"ann\" | \"bo\"\ncount: seen.len;                    // 2\n";
+    shows(src, "count", "2");
+    shows(&format!("{src}each: [x for x in seen];"), "each", "[\"ann\", \"bo\"]");
+}
+
+#[test]
 fn s8_names_that_mention_themselves() {
     let src = "tag Leaf;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
                naturals: [0, ..[n + 1 for n in naturals]];      // 0, 1, 2, 3, …\n\
@@ -451,6 +488,21 @@ fn s10_fields_a_value_has() {
 }
 
 #[test]
+fn s10_sets_held_as_data() {
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nusers: in names;                     // \"ann\" | \"bo\"\n\
+               known: \"ann\" is users;               // true\ncount: users.len;                    // 2\n";
+    shows(src, "known", "true");
+    shows(src, "count", "2");
+}
+
+#[test]
+fn s10_a_map_with_known_fields() {
+    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { [k, v] for [k, v] in pairs };\nm: { unit: \"km\" } & rates;\n";
+    shows(&format!("{src}r: (get & {{ from: m, at: \"unit\" }}).value;"), "r", "\"km\"");
+    shows(&format!("{src}r: (get & {{ from: m, at: \"b\" }}).value;"), "r", "\"2\"");
+}
+
+#[test]
 #[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
 fn s10_wrap() {
     shows("sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;", "sum32", "-294967296");
@@ -471,7 +523,7 @@ fn s10_written_out_is_a_list() {
 fn s10_stores() {}
 
 #[test]
-#[ignore = "not built: maps made from pairs that arrive from Rust (`rates`, which may be `NotUnique`)"]
+#[ignore = "not built: a map made from pairs that arrive from Rust (`rates`): taking each pair apart (`[k, v]`) while walking a list not known when compiling"]
 fn s10_maps_from_rust() {
     builds(
         "incoming: [[Str, Float64] for _ in Finite];\n\
@@ -535,6 +587,115 @@ fn s12_counter() {
         };",
     );
     assert!(!code.contains("compile_error"), "{code}");
+}
+
+// ---------------------------------------------------------------- 13. Seeing what is left
+
+#[test]
+fn s13_repl_answers() {
+    // the questions of the REPL example, asked of the program
+    let src = "Adult: Int & >= 18;\nage: Adult;\nage: 30;\nr: age + 1;\n";
+    shows(src, "r", "31");
+    let src = format!(
+        "{UNITS}\ntrip:  Kilometres & {{ amount: 12.5 }};\ntime:  Hours & {{ amount: 1 / 4 }};\n\
+         a: (trip / time).amount;\nu: (trip / time).unit.short_name;\n"
+    );
+    shows(&src, "a", "50");
+    shows(&src, "u", "\"km/h\"");
+}
+
+#[test]
+fn s13_what_is_left_of_pace() {
+    // the program as what is left: `km_per_h` worked out, `speed` one division
+    let src = format!(
+        "{UNITS}\nkm_per_h: {{ dims: {{ m: 1, kg: 0, s: -1, A: 0, K: 0, mol: 0, cd: 0 }},\n\
+         scale: 5 / 18, offset: 0, short_name: \"km/h\" }};\n\
+         left: {{ distance: Kilometres & {{ amount: Float64 }}, taken: Hours & {{ amount: Float64 }},\n\
+         speed: Quantity & {{ unit: km_per_h, amount: distance.amount / taken.amount }} }};\n\
+         ok: (left & {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }}).speed.amount == 50;\n"
+    );
+    holds(&src, "ok");
+}
+
+// ---------------------------------------------------------------- 14 and 15. The case studies
+
+/// The code blocks of a section of the book that are programs (they start with a
+/// statement), as the book writes them.
+fn program_blocks(section: &str) -> Vec<String> {
+    let book = include_str!("../../../Language.md");
+    let start = book.find(&format!("\n## {section}")).expect("the section");
+    let rest = &book[start + 1..];
+    let end = rest[3..].find("\n## ").map(|i| i + 3).unwrap_or(rest.len());
+    let text = &rest[..end];
+    let mut blocks = Vec::new();
+    let mut cur: Option<String> = None;
+    for line in text.lines() {
+        if line.starts_with("```") {
+            match cur.take() {
+                Some(b) => blocks.push(b),
+                None => cur = Some(String::new()),
+            }
+            continue;
+        }
+        if let Some(b) = cur.as_mut() {
+            b.push_str(line);
+            b.push('\n');
+        }
+    }
+    blocks
+        .into_iter()
+        .filter(|b| {
+            let first = b.lines().find(|l| !l.trim().is_empty() && !l.trim().starts_with("//")).unwrap_or("");
+            let name: String = first.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            !name.is_empty() && first[name.len()..].starts_with(':')
+        })
+        .collect()
+}
+
+/// Asserts that every line of every program block of `section` is in `files`, which are
+/// the case study's program as the example keeps it.
+#[track_caller]
+fn blocks_are_in(section: &str, files: &[&str]) {
+    let blocks = program_blocks(section);
+    assert!(!blocks.is_empty(), "no program blocks in section {section}");
+    // lines compared with their spaces made one (the example may align columns otherwise)
+    let squeeze = |l: &str| l.split_whitespace().collect::<Vec<_>>().join(" ");
+    let have: Vec<String> = files.iter().flat_map(|f| f.lines().map(squeeze)).collect();
+    for b in &blocks {
+        for line in b.lines() {
+            // the code of the line, without a comment after it
+            let line = match line.find(" //") {
+                Some(i) if !line[..i].contains('"') || line[..i].matches('"').count() % 2 == 0 => &line[..i],
+                _ => line,
+            };
+            let line = squeeze(line);
+            if line.is_empty() || line.starts_with("//") {
+                continue;
+            }
+            assert!(have.iter().any(|h| h.contains(&line)), "section {section}: the example lacks the line `{line}`");
+        }
+    }
+}
+
+#[test]
+fn s14_the_sensor_is_the_example_and_builds() {
+    blocks_are_in(
+        "14.",
+        &[include_str!("../examples/sensor/units.graph"), include_str!("../examples/sensor/sensor.graph")],
+    );
+    // through the Rust boundary, which reads its `extern` lines as `graph!` does
+    if let Err(d) = graph_compiler::book::lower::compile_str("include \"examples/sensor/sensor.graph\";") {
+        panic!("{}: {}", d.code, d.msg);
+    }
+}
+
+#[test]
+fn s15_the_reactive_page_is_the_example_and_builds() {
+    blocks_are_in("15.", &[include_str!("../examples/reactive_page/page.graph")]);
+    // through the Rust boundary, which reads its `extern` lines as `graph!` does
+    if let Err(d) = graph_compiler::book::lower::compile_str("include \"examples/reactive_page/page.graph\";") {
+        panic!("{}: {}", d.code, d.msg);
+    }
 }
 
 fn expand(src: &str) -> String {

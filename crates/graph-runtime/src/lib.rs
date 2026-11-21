@@ -739,6 +739,21 @@ pub mod text {
         }
         s.split(sep).map(str::to_string).collect()
     }
+    /// Whether the whole text matches the regex (Rust's `regex` syntax). Each pattern is
+    /// compiled once per thread.
+    pub fn matches(s: &str, pattern: &str) -> bool {
+        thread_local! {
+            static CACHE: std::cell::RefCell<std::collections::HashMap<String, regex::Regex>> =
+                std::cell::RefCell::new(std::collections::HashMap::new());
+        }
+        CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            let re = c.entry(pattern.to_string()).or_insert_with(|| {
+                regex::Regex::new(&format!("^(?:{pattern})$")).expect("a regex checked when compiling")
+            });
+            re.is_match(s)
+        })
+    }
     pub fn chars(s: &str) -> Vec<String> {
         s.chars().map(String::from).collect()
     }

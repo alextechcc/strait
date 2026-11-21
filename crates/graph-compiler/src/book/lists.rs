@@ -545,10 +545,21 @@ impl Ev {
             V::List(_) | V::Gen(..) => match self.list_ends(&v)? {
                 Some(false) => Ok(V::Members(Rc::new(v.clone()))),
                 _ => match self.list_items(&v, span)? {
-                    Some(xs) => Ok(V::union(xs)),
+                    Some(xs) => Ok(V::Listed(Rc::new(ListedV {
+                        list: v.clone(),
+                        members: V::union(xs),
+                    }))),
                     None => unsupported(span, "`in` on a list whose members are not all known"),
                 },
             },
+            // a list that arrives from Rust, and ends: its members, a set that can be listed
+            V::Res(_, set) if self.res_member_set(set).is_some() => {
+                let members = self.res_member_set(set).unwrap();
+                Ok(V::Listed(Rc::new(ListedV {
+                    list: v.clone(),
+                    members,
+                })))
+            }
             V::Lazy(_) => err(
                 "E-NEVER",
                 span,
@@ -560,6 +571,94 @@ impl Ev {
                 "`in` on something that is not a list of known members",
             ),
         }
+    }
+
+    // ------------------------------------------------------------------ sets that can be listed
+
+    /// The members of a set made with `in` from a list that ends, each once, in the order
+    /// they first come in the list (section 8). For a list not known when compiling, a list
+    /// of its distinct members worked out as the program runs.
+    pub fn listed_members(&mut self, l: &ListedV, span: Span) -> R<V> {
+        if let V::Res(t, set) = &l.list {
+            let member = self.res_member_set(set).unwrap_or(V::Any);
+            let d = self.to_desc(&V::ListSet(Rc::new(ListSetV {
+                source: V::Any,
+                member: member.clone(),
+                source_name: None,
+            })));
+            let t1 = self.cx.term(
+                crate::cx::Term::Prim(
+                    crate::cx::Op::List(crate::value::ListOp::Distinct),
+                    vec![*t],
+                ),
+                d,
+            );
+            let source = match self.by_name.get("Finite").copied() {
+                Some(i) => {
+                    let v = self.name_value(i)?;
+                    self.top_ref(v)
+                }
+                None => V::Any,
+            };
+            return Ok(V::Res(
+                t1,
+                Rc::new(V::ListSet(Rc::new(ListSetV {
+                    source,
+                    member,
+                    source_name: Some("Finite".into()),
+                }))),
+            ));
+        }
+        let items = self.list_items(&l.list, span)?.unwrap_or_default();
+        let mut out: Vec<V> = Vec::new();
+        for x in items {
+            let mut seen = false;
+            for y in &out {
+                match self.known_same(&x, y, span)? {
+                    Some(true) => {
+                        seen = true;
+                        break;
+                    }
+                    Some(false) => {}
+                    None => {
+                        return unsupported(
+                            span,
+                            "listing a set whose members are not known when compiling to be the same or not",
+                        )
+                    }
+                }
+            }
+            if !seen {
+                out.push(x);
+            }
+        }
+        Ok(list_of(out))
+    }
+
+    /// Whether `v` is in a set made with `in` from a list not known when compiling: a
+    /// run-time test.
+    pub fn fits_listed_res(&mut self, v: &V, l: &ListedV, span: Span) -> R<Fit> {
+        let V::Res(t, _) = &l.list else {
+            let m = l.members.clone();
+            return self.fits(v, &m, span);
+        };
+        let m = l.members.clone();
+        let f = self.fits(v, &m, span)?;
+        if f == Fit::No {
+            return Ok(Fit::No);
+        }
+        let Some(x) = self.term_of(v) else {
+            return Ok(Fit::Partly);
+        };
+        let b = self.cx.d_bool.clone();
+        let c = self.cx.term(
+            crate::cx::Term::Prim(
+                crate::cx::Op::List(crate::value::ListOp::Contains),
+                vec![*t, x],
+            ),
+            b,
+        );
+        Ok(Fit::Test(c))
     }
 
     // ------------------------------------------------------------------ lists and sets
@@ -683,7 +782,13 @@ impl Ev {
                         return Ok(Some(*f));
                     }
                 }
-                let view = self.list_as_struct(v, span);
+                // the list as a struct: its own fields, and those every list has from the
+                // library's `List`
+                let view = match self.list_written_view(v, span) {
+                    Ok(Some(w)) => Ok(w),
+                    Ok(None) => self.list_as_struct(v, span),
+                    Err(e) => Err(e),
+                };
                 let r = view.and_then(|view| self.fits(&V::Struct(view), s, span));
                 if key.is_some() {
                     self.assuming.pop();

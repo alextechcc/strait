@@ -6,3 +6,6 @@ description = "A UI library for the graph language: HTML primitives, a renderer,
 
 [dependencies]
 graph-runtime.workspace = true
+
+[dev-dependencies]
+graph-compiler.workspace = true

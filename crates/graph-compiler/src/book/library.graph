@@ -1,28 +1,153 @@
-// The library (book section 10), written in the book's own notation. The evaluator reads
-// these statements after the program's own: a name the program defines hides the library's
-// name of the same spelling.
+// The library (book section 10), written in the book's own notation, as code a program could
+// have written. The evaluator reads these statements in a scope of their own: the program's
+// names are not seen here, and a name the program defines hides the library's name of the
+// same spelling from the program only.
 //
-// What cannot be said in the language is the library's provided part (`library.rs`): the
-// fields of numbers, texts, lists and structs (`floor`, `upper`, `sum`, `fields`, …), and the
-// fields marked "provided" below, which are worked out from the other fields of the same
-// value. The statements here still say what set each of those fields is in.
+// Only what the language cannot state is provided by the compiler (`library.rs`, "the
+// provided part"); each such field is listed there with the reason. Where a store answers a
+// field faster than its definition here (a list's `len` from the `Vec`, `split` of a text that
+// arrives while the program runs), the definition here is what the answer means, and a test
+// checks that the two agree.
+//
 // The library's tags (`None`, `Missing`, …) are kept with the operators, in `opfields.rs`.
+//
+// A struct with an empty field is empty (section 3), so a helper field here is written to
+// have a value for every input (`tail` of an empty list is `[]`).
 
-// Every list, and the lists that end (section 10, "Lists").
-List:   { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
+// ------------------------------------------------------------------ lists (section 10)
+
+// Every list, with the fields every list has. A list's own fields are `first`, `rest` and
+// `len`; the others are written from them. A field of a list value other than its own is
+// read from the alternative of this definition the list is in.
+//
+// `match len { … }` needs `len` to be a whole number, so a list that does not end has no
+// `sum`, `sorted` or `repr` (its `len` is no whole number, section 8). An empty list has no
+// `sum`, `min` or `max` (OPEN_QUESTIONS 17 asks about `[].sum`).
+List: { len: 0, reversed: [], sorted: [], repr: "[]" }
+    | { first: _, rest: List, len: rest.len + 1,
+        sum: match len {
+            1 => first,
+            _ => first + rest.sum,
+        },
+        min: match len {
+            1 => first,
+            _ => match first <= rest.min { true => first, false => rest.min },
+        },
+        max: match len {
+            1 => first,
+            _ => match first >= rest.max { true => first, false => rest.max },
+        },
+        // position i of the reversed list is position len - 1 - i of this one
+        reversed: match len {
+            _ => [match len - 1 - i { 0 => first, k => rest[k - 1] } for i in 0..len],
+        },
+        sorted: match len {
+            _ => (insert & { x: first, into: rest.sorted }).value,
+        },
+        repr: match len {
+            _ => (format & { text: "[{}]", with: [
+                    (join & { parts: [m.repr for m in [first, ..rest]], by: ", " }).text,
+                 ] }).value,
+        },
+      };
+
+// The lists that end.
 Finite: List & { len: Nat };
+
+// `x` put into a sorted list before the first member it is not after. Two members that are
+// `Unordered` (a float that is not a number) leave nothing (section 10, `sorted`).
+insert: { x: _, into: _, item: x, after: match into.len { 0 => [], _ => into.rest },
+    value: match into.len {
+    0 => [x],
+    _ => match x <= into.first {
+        true  => [x, ..into],
+        false => match into.first < x {
+            true  => [into.first, ..(insert & { x: item, into: after }).value],
+            false => never,
+        },
+    },
+} };
 
 // The store of every list, unless a program names another (section 10, "Stores"). The
 // evaluator does not read this line; the Rust boundary (`lower.rs`) does. The member's store
 // is added as the first type argument.
 extern List = graph_std::VecList;
 
-// What needs more than one value (section 10).
-split:   { text: Str, by: Str, parts: [Str for _ in Finite] };          // parts: provided
-join:    { parts: [Str for _ in Finite], by: Str, text: Str };          // text: provided
-replace: { text: Str, this: Str, with: Str, text_after: Str };          // text_after: provided
-format:  { text: Str, with: Finite, value: Str };                       // value: provided
-same:    { a: _, b: _, value: Bool };                                   // value: provided
-get:     { from: {}, at: _, value: _ };                                 // value: provided
+// ------------------------------------------------------------------ structs (section 10)
+
+// What every struct has besides its own fields. `fields` is provided: the language has no
+// way to list the fields of a value. `keys` is written from it.
+Struct: { fields: Finite, keys: [k for [k, _] in fields] };
+
+// ------------------------------------------------------------------ more than one value
+
+// `join` writes texts one after another with `format`.
+join: { parts: [Str for _ in Finite], by: Str, sep: by,
+    tail: match parts { [] => [], [_, ..more] => more },
+    text: match parts.len {
+        0 => "",
+        1 => parts.first,
+        _ => (format & { text: "{}{}{}", with: [
+                parts.first, by, (join & { parts: tail, by: sep }).text,
+             ] }).value,
+    } };
+
+// `split` looks for `by` among the characters of `text`, from the left, as Rust's `split`.
+split: { text: Str, by: Str, parts: match by {
+    "" => never,
+    _  => (split_from & { cs: text.chars, bs: by.chars, at: 0, start: 0 }).parts,
+} };
+
+// The parts of the characters `cs` cut at each `bs`, looking from position `at`, the part
+// being looked at starting at `start`.
+split_from: { cs: _, bs: _, at: Nat, start: Nat,
+    whole: cs, sep: bs, cut: at + bs.len, on: at + 1, begin: start,
+    piece: (join & { parts: cs[start..at], by: "" }).text,
+    last:  (join & { parts: cs[start..], by: "" }).text,
+    parts: match at + bs.len > cs.len {
+        true  => [last],
+        false => match cs[at..at + bs.len] == bs {
+            true  => [piece, ..(split_from & { cs: whole, bs: sep, at: cut, start: cut }).parts],
+            false => (split_from & { cs: whole, bs: sep, at: on, start: begin }).parts,
+        },
+    },
+};
+
+// `replace` is `split` and `join`.
+replace: { text: Str, this: Str, with: Str, original: text, old: this, new: with,
+    text_after: (join & { parts: (split & { text: original, by: old }).parts, by: new }).text };
+
+// `format` is provided: it is Rust's `format!`, and writing text from numbers is not
+// something the language can state.
+format: { text: Str, with: Finite, value: Str };
+
+// `same`: whether two values are the same, field by field.
+same: { a: _, b: _, left: a, right: b, value: match [a, b] {
+    [_ & Numeric, _ & Numeric] => a == b,
+    [_ & Str, _ & Str]         => a == b,
+    [_ & Bool, _ & Bool]       => a == b,
+    [_ & List, _ & List]       => match a.len == b.len {
+        false => false,
+        true  => match a.len {
+            0 => true,
+            _ => (same & { a: left.first, b: right.first }).value
+                 and (same & { a: left.rest, b: right.rest }).value,
+        },
+    },
+    other => match [a, b] {
+        [_ & {}, _ & {}] => (same & { a: left.fields, b: right.fields }).value,
+        // a tag is the same only as itself; two values of different kinds are not the same
+        pair => match a {
+            _ & (Numeric | Str | Bool | {}) => false,
+            one => a == b,
+        },
+    },
+} };
+
+// `get`: the field of `from` named `at`, or `Missing`.
+get: { from: {}, at: _, value: match [p for [k, p] in from.fields, k == at: true] {
+    []        => Missing,
+    [v, .._]  => v,
+} };
 
 // `wrap` and `saturate` wait for OPEN_QUESTIONS 1 (what `into: Int32` holds).

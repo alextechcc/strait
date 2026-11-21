@@ -45,6 +45,11 @@ impl Ev {
             }
             _ => {}
         }
+        // a set that can be listed: its members, each once, in the order they first come
+        let src = match src {
+            V::Listed(l) => self.listed_members(&l, span)?,
+            other => other,
+        };
         // a list that arrives while the program runs: walked as the program runs
         if let V::Res(t, set) = &src {
             if let Some(member) = self.res_member_set(set) {
@@ -103,6 +108,7 @@ impl Ev {
     ) -> R<V> {
         if matches!(src, V::Val(_) | V::Ty(_) | V::Cmp(..))
             || matches!(&src, V::Struct(sv) if !sv.has("len"))
+            || (!matches!(src, V::Lazy(_) | V::Any) && super::sets::may_hold_non_list(&src))
         {
             return err(
                 "E-NOT-LIST",
@@ -193,6 +199,10 @@ impl Ev {
                     None => {
                         let env2 = push(env, Frame::Local(names.clone()));
                         let l = self.eval(list, &env2)?;
+                        let l = match l {
+                            V::Listed(ls) => self.listed_members(&ls, *span)?,
+                            other => other,
+                        };
                         if !is_list_value(&l) {
                             return err(
                                 "E-NOT-LIST",
@@ -302,6 +312,13 @@ impl Ev {
     /// `{ e for p in xs, … }`: the struct the `[name, value]` pairs give, or `NotUnique`.
     pub fn eval_struct_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
         let pairs = self.eval_list_for(f, env, span)?;
+        // pairs that arrive while the program runs: a map, or `NotUnique` (section 10)
+        if let V::Res(t, set) = &pairs {
+            if let Some(member) = self.res_member_set(set) {
+                let t = *t;
+                return self.map_of_pairs(t, &member, span);
+            }
+        }
         let Some(items) = self.list_items(&pairs, span)? else {
             return match self.list_ends(&pairs)? {
                 Some(false) => err(

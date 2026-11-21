@@ -245,6 +245,9 @@ fn kmask(v: &V) -> u16 {
         V::Struct(_) | V::Rec(_) => M_STRUCT,
         V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST,
         V::Members(_) => M_ALL,
+        V::Regex(_) => M_STR,
+        V::Listed(l) => kmask(&l.members),
+        V::Map(_) => M_STRUCT,
         V::Union(xs) => xs.iter().fold(0, |a, x| a | kmask(x)),
         V::Inter(xs) => xs.iter().fold(M_ALL, |a, x| a & kmask(x)),
         V::Choice(_, a, b) => kmask(a) | kmask(b),
@@ -341,6 +344,21 @@ impl Ev {
                 union_of(vec![x, y])
             }
             V::Guarded(_, x) => self.to_desc(x),
+            V::Regex(_) => Rc::new(Desc::Str),
+            V::Listed(l) => {
+                let m = l.members.clone();
+                self.to_desc(&m)
+            }
+            V::Map(m) => {
+                let m = m.clone();
+                self.cx.term_desc[m.term as usize].clone()
+            }
+            // a list of a fixed length: a tuple
+            V::List(l) if l.tail.is_none() && !l.items.is_empty() && !v.is_value() => {
+                let l = l.clone();
+                let ds = l.items.iter().map(|x| self.to_desc(x)).collect();
+                Rc::new(Desc::VecT(ds, None))
+            }
             // a list that ends, of members of one set: a Rust `Vec` (section 12)
             V::ListSet(ls) => {
                 let ls = ls.clone();
@@ -410,6 +428,10 @@ impl Ev {
                 Some(self.cx.select(*c, x, y, d))
             }
             V::Struct(sv) => sv.inst.get(),
+            V::Map(m) => {
+                let m = m.clone();
+                self.map_term(&m)
+            }
             _ => None,
         }
     }
@@ -419,6 +441,15 @@ impl Ev {
     /// `a & b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
+        // a set that can be listed, with something else: as a set it is its members (what
+        // is left is no longer made with `in`, and is not listed)
+        if let Some(r) = self.meet_listed(&a, &b, span)? {
+            return Ok(r);
+        }
+        if let (Map(m), Struct(sv)) | (Struct(sv), Map(m)) = (&a, &b) {
+            let (m, sv) = (m.clone(), sv.clone());
+            return self.meet_map_struct(&m, &sv, span);
+        }
         if !matches!(a, Never | Any | Lazy(_) | Choice(..) | Guarded(..))
             && !matches!(b, Never | Any | Lazy(_) | Choice(..) | Guarded(..))
         {
@@ -471,7 +502,34 @@ impl Ev {
             }
             (Struct(a), Struct(b)) => {
                 let mut pieces = a.pieces.clone();
-                pieces.extend(b.pieces.iter().cloned());
+                // a piece both sides have (`show_user: UserProfile` given a value of
+                // `UserProfile & { … }`) is one statement, said once: two things with the
+                // same definition are the same thing (section 1)
+                for p in b.pieces.iter() {
+                    let dup = match p {
+                        Piece::Lit {
+                            lit, skip, env, group, ..
+                        } => a.pieces.iter().any(|q| match q {
+                            Piece::Lit {
+                                lit: l2,
+                                skip: s2,
+                                env: e2,
+                                group: g2,
+                                ..
+                            } => {
+                                l2.key == lit.key
+                                    && Rc::ptr_eq(e2, env)
+                                    && Rc::ptr_eq(g2, group)
+                                    && s2 == skip
+                            }
+                            _ => false,
+                        }),
+                        _ => false,
+                    };
+                    if !dup {
+                        pieces.push(p.clone());
+                    }
+                }
                 let inst = a.inst.get().or(b.inst.get());
                 Struct(StructV::new(pieces, inst))
             }
@@ -496,6 +554,10 @@ impl Ev {
 
     /// A value not known, now known to be in `s`.
     pub fn res_in(&mut self, t: TermId, s: V) -> R<V> {
+        if let V::Listed(l) = &s {
+            let m = l.members.clone();
+            return self.res_in(t, m);
+        }
         if structural(&s) || matches!(&s, V::Union(xs) if xs.iter().any(structural)) {
             return self.view(t, s);
         }
@@ -581,6 +643,9 @@ impl Ev {
     /// `&` of two sets with no one value.
     pub fn meet_sets(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
+        if let Some(r) = self.meet_listed(&a, &b, span)? {
+            return Ok(r);
+        }
         match (&a, &b) {
             (Never, _) | (_, Never) => return Ok(Never),
             (Any, _) => return Ok(b),
@@ -670,6 +735,15 @@ impl Ev {
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         use V::*;
+        // a set that can be listed is, as a set, its members
+        if let Listed(l) = s {
+            let l = l.clone();
+            return self.fits_listed_res(v, &l, span);
+        }
+        if let Listed(l) = v {
+            let m = l.members.clone();
+            return self.fits(&m, s, span);
+        }
         match s {
             Any => return Ok(Fit::Yes),
             Never => return Ok(if v.is_never() { Fit::Yes } else { Fit::No }),
@@ -754,6 +828,16 @@ impl Ev {
         if let Members(l) = s {
             let l = (**l).clone();
             return self.fits_members(v, &l, span);
+        }
+        if let Regex(r) = s {
+            let r = r.clone();
+            return self.fits_regex(v, &r, span);
+        }
+        if let Map(m) = v {
+            let m = m.clone();
+            if let Some(f) = self.fits_map(&m, s, span)? {
+                return Ok(f);
+            }
         }
         match (v, s) {
             (Val(x), Val(y)) => Ok(if same_value(x, y) { Fit::Yes } else { Fit::No }),
@@ -918,14 +1002,23 @@ impl Ev {
                 return Ok(acc);
             }
             List(l) => {
-                let k = self.cx.term(Term::TagIs(t, TagKey::Map), b.clone());
-                let mut acc = self.from_term(k);
+                // a value known to be a list needs no test of being one
+                let mut acc = if kmask(vs) == M_LIST {
+                    Fit::Yes
+                } else {
+                    let k = self.cx.term(Term::TagIs(t, TagKey::Map), b.clone());
+                    self.from_term(k)
+                };
                 let len_t = self.cx.term(
                     Term::Prim(Op::Len, vec![t]),
                     range(Some(Rat::zero()), None, true),
                 );
                 let n = self.cx.const_term(Value::int(l.items.len() as i64));
-                let len_ok = if l.tail.is_none() {
+                let len_ok = if l.tail.is_none() && l.items.is_empty() {
+                    // `len <= 0`, which is `len == 0` for a length, and whose opposite the
+                    // prover reads as `len >= 1`
+                    self.cx.term(Term::Prim(Op::Le, vec![len_t, n]), b.clone())
+                } else if l.tail.is_none() {
                     self.cx.term(Term::Prim(Op::Eq, vec![len_t, n]), b.clone())
                 } else {
                     self.cx.term(Term::Prim(Op::Le, vec![n, len_t]), b.clone())
@@ -966,6 +1059,16 @@ impl Ev {
         let mut acc: Vec<V> = Vec::new();
         self.lenient += 1;
         let r = (|| -> R<Vec<V>> {
+            // a field the library's provided part answers: that answer alone
+            for p in set.pieces.clone() {
+                if let Piece::Provided { name, op } = p {
+                    if name == f {
+                        if let Some(v) = self.provided_answer(op, this, Span::call_site())? {
+                            return Ok(vec![v]);
+                        }
+                    }
+                }
+            }
             for p in set.pieces.clone() {
                 match p {
                     Piece::Lit {
@@ -1009,12 +1112,7 @@ impl Ev {
                             acc.push(val);
                         }
                     }
-                    Piece::Provided { name, op } => {
-                        if name == f {
-                            let v = self.provided_field(op, this, Span::call_site())?;
-                            acc.push(v);
-                        }
-                    }
+                    Piece::Provided { .. } => {}
                 }
             }
             Ok(acc)
@@ -1171,6 +1269,18 @@ impl Ev {
     /// Whether the compiler can see that nothing is in both sets.
     pub fn disjoint(&mut self, a: &V, b: &V) -> R<bool> {
         use V::*;
+        if let Listed(l) = a {
+            let m = l.members.clone();
+            return self.disjoint(&m, b);
+        }
+        if let Listed(l) = b {
+            let m = l.members.clone();
+            return self.disjoint(a, &m);
+        }
+        // sets of texts with a regex: decided with automata
+        if let Some(d) = self.regex_disjoint(a, b) {
+            return Ok(d);
+        }
         // a list is a struct (section 4): a list value and a struct set or a set of lists are
         // apart when the list does not fit
         for (x, y) in [(a, b), (b, a)] {
@@ -1312,6 +1422,21 @@ impl Ev {
     /// Whether the compiler can see that every member of `s` is in `c`.
     pub fn includes(&mut self, s: &V, c: &V) -> R<bool> {
         use V::*;
+        if let Listed(l) = s {
+            let m = l.members.clone();
+            return self.includes(&m, c);
+        }
+        if let Listed(l) = c {
+            // the members of a list not known when compiling are fewer than its set
+            if matches!(l.list, Res(..)) {
+                return Ok(matches!(s, Never));
+            }
+            let m = l.members.clone();
+            return self.includes(s, &m);
+        }
+        if let Some(d) = self.regex_includes(s, c) {
+            return Ok(d);
+        }
         let span = Span::call_site();
         match (s, c) {
             (_, Any) | (Never, _) => return Ok(true),
@@ -1482,4 +1607,35 @@ pub fn value_in_desc(x: &Value, d: &Desc) -> bool {
         (Value::Str(_), Desc::Str) => true,
         _ => false,
     }
+}
+
+impl Ev {
+    /// `&` with a set made with `in` from a list (`V::Listed`) on one side.
+    fn meet_listed(&mut self, a: &V, b: &V, span: Span) -> R<Option<V>> {
+        let (l, other) = match (a, b) {
+            (V::Listed(l), o) | (o, V::Listed(l)) => (l.clone(), o.clone()),
+            _ => return Ok(None),
+        };
+        match &other {
+            V::Any | V::Lazy(_) => return Ok(Some(V::Listed(l))),
+            V::Never => return Ok(Some(V::Never)),
+            V::Listed(l2) if Rc::ptr_eq(&l, l2) => return Ok(Some(V::Listed(l))),
+            _ => {}
+        }
+        if other.is_value() {
+            return Ok(Some(match self.fits(&other, &V::Listed(l.clone()), span)? {
+                Fit::Yes | Fit::Partly => other,
+                Fit::No => V::Never,
+                Fit::Test(c) => guard(c, other),
+            }));
+        }
+        let m = l.members.clone();
+        Ok(Some(self.meet(m, other, span)?))
+    }
+}
+
+/// Whether a set may hold something that is neither a list nor a struct (so `for` cannot
+/// walk it as a set of lists).
+pub fn may_hold_non_list(v: &V) -> bool {
+    kmask(v) & !(M_LIST | M_STRUCT) != 0
 }

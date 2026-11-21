@@ -74,3 +74,23 @@ fn a_struct_with_fields_to_give_shows_what_is_left() {
     assert!(left.contains("area: w * h"), "{left}");
     assert!(left.contains("w: Int32"), "{left}");
 }
+
+#[test]
+fn an_empty_set_is_shown_as_never() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("lo: Int32 & > 3;"), "");
+    assert_eq!(r.line("lo & < 4"), "never");
+    // its value is needed here, so this is an error
+    assert!(
+        r.line("(lo & < 4) + 1").starts_with("error E-NEVER"),
+        "{}",
+        r.line("(lo & < 4) + 1")
+    );
+}
+
+#[test]
+fn a_struct_with_an_empty_field_is_never() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("s: { a: Int8 & > 100 & < 50, b: 1 };"), "");
+    assert_eq!(r.line("s"), "never");
+}

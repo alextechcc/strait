@@ -788,6 +788,7 @@ impl Cx {
         ts.extend(captured);
         let d = match kind {
             EachKind::Map => Rc::new(Desc::VecT(vec![], Some(rd))),
+            EachKind::FlatMap => rd,
             EachKind::Filter => Rc::new(Desc::VecT(vec![], Some(ed))),
             EachKind::MapValues => Rc::new(Desc::MapT(MapTy { entries: BTreeMap::new(), pairs: vec![(kd.unwrap(), rd)], closed: true })),
             EachKind::Fold | EachKind::FoldEntries | EachKind::All => rd,

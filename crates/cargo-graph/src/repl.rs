@@ -270,6 +270,16 @@ impl Repl {
         let rust = self.waits_for_rust(&parsed);
         match p.show(ANSWER) {
             Ok(v) if !rust => return v,
+            // a set may be empty (section 3): asked for, it is shown as what it is. Only where
+            // its value is needed (`(lo & < 4) + 1`) is it an error, and then the program does
+            // not build
+            Err(e) if e.code == "E-NEVER" && p.type_of(ANSWER).is_ok_and(|t| t == "never") => {
+                return "never".into()
+            }
+            // a struct with an empty field is itself empty (OPEN_QUESTIONS 2, as decided)
+            Err(e) if e.code == "E-NEVER" && e.message.starts_with("field `") => {
+                return "never".into()
+            }
             Ok(_) => {}
             Err(e) if e.code != "E-NOT-KNOWN" => {
                 // a name that waits for Rust is shown as waiting, not as an error

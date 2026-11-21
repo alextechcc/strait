@@ -41,6 +41,9 @@ mod map;
 #[cfg(feature = "alloc")]
 pub mod check;
 
+#[cfg(feature = "alloc")]
+pub mod text;
+
 /// The library's definitions (book section 10), one Rust item for each name, documented with
 /// its statement. Go-to-definition on a library name in a program (`List`, `split`) lands
 /// here; the statements are those the compiler reads (`library.graph` in `graph-compiler`).

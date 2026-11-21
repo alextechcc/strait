@@ -216,6 +216,15 @@ impl Ev {
                 Ok(Some(xs)) => self.set_text(&super::lists::list_of(xs), depth),
                 _ => "a list worked out a member at a time".into(),
             },
+            V::Regex(r) => format!("r\"{}\"", r.src),
+            V::Listed(l) => {
+                let m = l.members.clone();
+                self.set_text(&m, depth)
+            }
+            V::Map(m) => {
+                let (k, v) = (m.key.clone(), m.value.clone());
+                format!("a map of {} to {}", self.set_text(&k, depth + 1), self.set_text(&v, depth + 1))
+            }
             V::Members(l) => format!("in {}", self.set_text(&l.clone(), depth + 1)),
             V::ListSet(ls) => {
                 let ls = ls.clone();

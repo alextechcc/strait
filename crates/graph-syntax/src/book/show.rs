@@ -71,6 +71,15 @@ impl Display for Expr {
             ExprKind::Not(e) => write!(f, "(not {e})"),
             ExprKind::Bound { op, value, .. } => write!(f, "({} {value})", op.text()),
             ExprKind::In(e) => write!(f, "(in {e})"),
+            ExprKind::Regex(r) => {
+                // as many `#` as it takes for the text not to close the literal
+                let mut h = String::new();
+                while r.contains(&format!("\"{h}")) {
+                    h.push('#');
+                }
+                write!(f, "r{h}\"{r}\"{h}")
+            }
+            ExprKind::Is { value, pattern } => write!(f, "({value} is {pattern})"),
             ExprKind::Binary {
                 op, left, right, ..
             } => write!(f, "({left} {} {right})", op.text()),

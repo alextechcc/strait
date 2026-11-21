@@ -8,3 +8,4 @@ description = "A unit converter whose UI and state are a graph; rendered as HTML
 graph = { path = "../graph" }
 graph-runtime.workspace = true
 graph-html = { path = "../graph-html" }
+graph-std.workspace = true

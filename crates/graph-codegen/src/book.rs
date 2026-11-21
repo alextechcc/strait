@@ -26,6 +26,14 @@ pub enum InfoKind {
     Enum(Vec<(Ident, usize)>),
     /// A list store, with the set of its members (numbers, Bools or texts).
     List(Rc<Desc>),
+    /// `Option<T>`: `T | None`.
+    Option(Rc<Desc>),
+    /// A value or one of some tags: an enum with `Value(T)` and one variant per tag id.
+    Choice(Option<Rc<Desc>>, Vec<(String, usize)>),
+    /// One of some known structs: field-less variants.
+    Known(Vec<Ident>),
+    /// A map store (`HashMapStore`), or a set store (`HashSetStore`, no value).
+    Map(Option<Rc<Desc>>),
 }
 
 pub fn infos(b: &BookItems) -> BTreeMap<usize, StoreInfo> {
@@ -44,6 +52,12 @@ pub fn infos(b: &BookItems) -> BTreeMap<usize, StoreInfo> {
                     .collect(),
             ),
             StoreKind::List { elem } => InfoKind::List(elem.clone()),
+            StoreKind::Option { inner } => InfoKind::Option(inner.clone()),
+            StoreKind::Choice { value, tags } => InfoKind::Choice(value.clone(), tags.clone()),
+            StoreKind::Map { value, .. } => InfoKind::Map(value.clone()),
+            StoreKind::Known { alts } => {
+                InfoKind::Known(alts.iter().map(|(n, sp)| Ident::new(n, *sp)).collect())
+            }
         };
         out.insert(
             s.ty,
@@ -140,6 +154,7 @@ impl Gen<'_> {
                 let ty = self.cx.extern_tys[*id].tokens.clone();
                 Ok(quote!(<#ty as #gs::Store>::from_look(#look.#f)))
             }
+            None if *r == Repr::Str => Ok(quote!(#look.#f.to_string())),
             None => {
                 // a number or Bool: its look is the value; the evaluator's set may be narrower
                 let ty = self.ty(r);
@@ -163,12 +178,244 @@ impl Gen<'_> {
 
     /// A list kept by a store, copied into a run-time vector, and back (book section 10: a
     /// value moved to a field of another set is copied from one store to the other).
+    pub(crate) fn choice_value_repr(&mut self, r: &Repr) -> Option<Repr> {
+        match self.info_of_repr(r)? {
+            InfoKind::Option(d) | InfoKind::Choice(Some(d), _) => {
+                self.cx.repr_of(&d, self.span).ok()
+            }
+            _ => None,
+        }
+    }
+
+    fn info_of_repr(&self, r: &Repr) -> Option<InfoKind> {
+        let Repr::Extern(id) = r else { return None };
+        self.stores.get(id).map(|s| s.kind.clone())
+    }
+
+    /// A list written out, made by its store: `from_vec` for `List`'s own store (which keeps
+    /// any member), `ListStore::from_members` for any other.
+    pub(crate) fn make_list_value(
+        &mut self,
+        t: TermId,
+        es: &[(Value, TermId)],
+        cx: &Ctx,
+    ) -> G<TokenStream> {
+        let r = self.repr(t)?;
+        let ty = self.ty(&r);
+        let Some(el) = self.list_elem_repr(&r) else {
+            return bug("a list store with no members' type");
+        };
+        let mut parts = Vec::new();
+        for (_, e) in es {
+            parts.push(self.expr_as(*e, &el, cx)?);
+        }
+        let gs = gs();
+        if self.default_list_repr(&r) {
+            Ok(quote!(<#ty>::from_vec(::std::vec![#(#parts),*])))
+        } else {
+            // an array, not a `Vec`: a pool's members go straight into the pool
+            Ok(quote!(<#ty as #gs::ListStore>::from_members([#(#parts),*])))
+        }
+    }
+
+    /// A struct's value made from its stored fields, through its store (`Store::make`).
+    pub(crate) fn make_store_value(
+        &mut self,
+        t: TermId,
+        es: &[(Value, TermId)],
+        cx: &Ctx,
+    ) -> G<TokenStream> {
+        let r = self.repr(t)?;
+        let ty = self.ty(&r);
+        let Some(info) = self.store_of(t).cloned() else {
+            return bug("a struct with no store");
+        };
+        let parts = format_ident!("{}Parts", info.name);
+        let mut inits = Vec::new();
+        for (k, e) in es {
+            let Value::Kw(n) = k else {
+                return bug("a field that is not a name");
+            };
+            let f = Ident::new(n, Span::call_site());
+            let ex = self.expr(*e, cx, false)?;
+            inits.push(quote!(#f: ::core::convert::Into::into(#ex)));
+        }
+        let gs = gs();
+        Ok(quote!(<#ty as #gs::Store>::make(#parts { #(#inits,)* })))
+    }
+
+    /// Conversions to and from the stores of a value or some tags.
+    pub(crate) fn choice_coerce(
+        &mut self,
+        e: TokenStream,
+        from: &Repr,
+        to: &Repr,
+    ) -> Option<G<TokenStream>> {
+        match (self.info_of_repr(from), self.info_of_repr(to)) {
+            // a run-time map into the library's map store, or set store
+            (None, Some(InfoKind::Map(value))) if matches!(from, Repr::Map(..)) => {
+                let tt = self.ty(to);
+                if value.is_none() {
+                    Some(Ok(
+                        quote!(<#tt>::from_names((#e).iter().map(|(__k, _)| __k.clone()))),
+                    ))
+                } else {
+                    Some(Ok(
+                        quote!(<#tt>::from_entries((#e).iter().map(|(__k, __v)| (__k.clone(), __v.clone())))),
+                    ))
+                }
+            }
+            // an alternative's value into the store of the choice
+            (Some(InfoKind::Struct(_)), Some(InfoKind::Enum(alts))) => {
+                let Repr::Extern(fid) = from else { return None };
+                let (v, _) = alts.iter().find(|a| a.1 == *fid)?.clone();
+                let Repr::Extern(tid) = to else { return None };
+                let parts = format_ident!("{}Parts", self.stores.get(tid)?.name);
+                let tt = self.ty(to);
+                let gs = gs();
+                Some(Ok(quote!(<#tt as #gs::Store>::make(#parts::#v(#e)))))
+            }
+            // a Rust function's `Option` into a value or one tag (`Float64 | NotANumber`)
+            (Some(InfoKind::Option(_)), Some(InfoKind::Choice(Some(v), tags)))
+                if tags.len() == 1 =>
+            {
+                let vr = self.cx.repr_of(&v, self.span).ok()?;
+                let Repr::Extern(fid) = from else { return None };
+                let InfoKind::Option(inner) = self.stores.get(fid)?.kind.clone() else {
+                    return None;
+                };
+                let ir = self.cx.repr_of(&inner, self.span).ok()?;
+                let n = self.ty(to);
+                let tag = Ident::new(&tags[0].0, Span::call_site());
+                let c = match self.coerce(quote!(__x), &ir, &vr) {
+                    Ok(c) => c,
+                    Err(d) => return Some(Err(d)),
+                };
+                Some(Ok(
+                    quote!(match #e { ::core::option::Option::Some(__x) => #n::Value(#c), ::core::option::Option::None => #n::#tag }),
+                ))
+            }
+            (Some(InfoKind::Option(inner)), None) => {
+                let ir = self.cx.repr_of(&inner, self.span).ok()?;
+                let back = self.coerce(quote!(__o), &ir, to);
+                Some(back.map(|b| quote!({ let __o = (#e).expect("proven not None"); #b })))
+            }
+            (None, Some(InfoKind::Option(inner))) => {
+                if let Repr::Unit(_) = from {
+                    return Some(Ok(quote!({ let _ = #e; ::core::option::Option::None })));
+                }
+                let ir = self.cx.repr_of(&inner, self.span).ok()?;
+                let c = self.coerce(e, from, &ir);
+                Some(c.map(|c| quote!(::core::option::Option::Some(#c))))
+            }
+            (Some(InfoKind::Choice(Some(v), _)), None) => {
+                let vr = self.cx.repr_of(&v, self.span).ok()?;
+                let n = self.ty(from);
+                let back = self.coerce(quote!(__v), &vr, to);
+                Some(back.map(|b| quote!(match #e { #n::Value(__v) => #b, _ => unreachable!("proven to be the value") })))
+            }
+            (None, Some(InfoKind::Choice(value, tags))) => {
+                let n = self.ty(to);
+                if let Repr::Unit(k) = from {
+                    let (name, _) = tags.iter().find(|t| t.1 == *k)?;
+                    let i = Ident::new(name, Span::call_site());
+                    return Some(Ok(quote!({ let _ = #e; #n::#i })));
+                }
+                let vr = self.cx.repr_of(value.as_ref()?, self.span).ok()?;
+                let c = self.coerce(e, from, &vr);
+                Some(c.map(|c| quote!(#n::Value(#c))))
+            }
+            _ => None,
+        }
+    }
+
+    /// A known tag given where a value or one of some tags is kept.
+    pub(crate) fn tag_into_store(&mut self, v: &Value, to: &Repr) -> Option<TokenStream> {
+        let Value::Tag(k, None) = v else { return None };
+        match self.info_of_repr(to)? {
+            InfoKind::Option(_) if k.name == "None" => Some(quote!(::core::option::Option::None)),
+            InfoKind::Choice(_, tags) => {
+                let (name, _) = tags.iter().find(|t| t.1 == k.id)?;
+                let (n, i) = (self.ty(to), Ident::new(name, Span::call_site()));
+                Some(quote!(#n::#i))
+            }
+            _ => None,
+        }
+    }
+
+    /// `x` is the tag `key` (or a kind of value), when `x` is kept by one of these stores.
+    pub(crate) fn choice_tag_test(
+        &mut self,
+        x: TermId,
+        key: TagKey,
+        cx: &Ctx,
+    ) -> Option<G<TokenStream>> {
+        let xr = self.repr(x).ok()?;
+        let info = self.info_of_repr(&xr)?;
+        if !matches!(
+            info,
+            InfoKind::Option(_) | InfoKind::Choice(..) | InfoKind::Known(_)
+        ) {
+            return None;
+        }
+        let xe = match self.expr(x, cx, false) {
+            Ok(e) => e,
+            Err(d) => return Some(Err(d)),
+        };
+        let n = self.ty(&xr);
+        Some(Ok(match (info, key) {
+            (InfoKind::Option(_), TagKey::User(k)) if self.cx.tags[k].name == "None" => {
+                quote!((#xe).is_none())
+            }
+            (InfoKind::Option(_), TagKey::User(_)) => quote!(false),
+            (InfoKind::Option(_), _) => quote!((#xe).is_some()),
+            (InfoKind::Choice(_, tags), TagKey::User(k)) => match tags.iter().find(|t| t.1 == k) {
+                Some((name, _)) => {
+                    let i = Ident::new(name, Span::call_site());
+                    quote!(matches!(#xe, #n::#i))
+                }
+                None => quote!(false),
+            },
+            (InfoKind::Choice(Some(_), _), _) => quote!(matches!(#xe, #n::Value(_))),
+            (InfoKind::Choice(None, _), _) => quote!(false),
+            (InfoKind::Known(vars), TagKey::Alt(i)) => {
+                let v = vars.get(i)?.clone();
+                quote!(matches!(#xe, #n::#v))
+            }
+            _ => return None,
+        }))
+    }
+
+    /// `a == b` where one side is kept by a store of a value or some tags.
+    pub(crate) fn choice_eq(&mut self, a: TermId, b: TermId, cx: &Ctx) -> Option<G<TokenStream>> {
+        let ia = self.repr(a).ok().and_then(|r| self.info_of_repr(&r));
+        let ib = self.repr(b).ok().and_then(|r| self.info_of_repr(&r));
+        let (x, c) = match (ia, ib) {
+            (Some(InfoKind::Option(_) | InfoKind::Choice(..)), _) => (a, b),
+            (_, Some(InfoKind::Option(_) | InfoKind::Choice(..))) => (b, a),
+            _ => return None,
+        };
+        if let Term::Const(Value::Tag(k, None)) = self.cx.terms[c as usize].clone() {
+            return self.choice_tag_test(x, TagKey::User(k.id), cx);
+        }
+        let xr = self.repr(x).ok()?;
+        let r = (|| {
+            let xe = self.expr(x, cx, false)?;
+            let ce = self.expr_as(c, &xr, cx)?;
+            Ok(quote!((#xe == #ce)))
+        })();
+        Some(r)
+    }
+
     pub(crate) fn list_coerce(
         &mut self,
         e: TokenStream,
         from: &Repr,
         to: &Repr,
     ) -> Option<G<TokenStream>> {
+        if let Some(r) = self.choice_coerce(e.clone(), from, to) {
+            return Some(r);
+        }
         let gs = gs();
         let rt = rt();
         if let (Some(el), Repr::Vector(want)) = (self.list_elem_repr(from), to) {
@@ -178,8 +425,28 @@ impl Gen<'_> {
                 Err(d) => return Some(Err(d)),
             };
             let _ = rt;
+            // `List`'s own store also keeps texts and structs: read its members as they are
+            let walk = if self.default_list_repr(from) {
+                quote!(__l.iter().cloned())
+            } else {
+                quote!(#gs::ListView::iter(#gs::ListStore::view(&__l)))
+            };
             return Some(Ok(
-                quote!({ let __l = #e; #gs::ListView::iter(#gs::ListStore::view(&__l)).map(|__x| #inner).collect::<::std::vec::Vec<_>>().into_iter().collect::<#tt>() }),
+                quote!({ let __l = #e; #walk.map(|__x| #inner).collect::<::std::vec::Vec<_>>().into_iter().collect::<#tt>() }),
+            ));
+        }
+        if let (Repr::Tuple(have), Some(el)) = (from, self.list_elem_repr(to)) {
+            let tt = self.ty(to);
+            let mut parts = Vec::new();
+            for (i, h) in have.iter().enumerate() {
+                let idx = Literal::usize_unsuffixed(i);
+                match self.coerce(quote!(__t.#idx), h, &el) {
+                    Ok(p) => parts.push(p),
+                    Err(d) => return Some(Err(d)),
+                }
+            }
+            return Some(Ok(
+                quote!({ let __t = #e; <#tt>::from_vec(::std::vec![#(#parts),*]) }),
             ));
         }
         if let (Repr::Vector(have), Some(el)) = (from, self.list_elem_repr(to)) {
@@ -196,8 +463,30 @@ impl Gen<'_> {
     }
 
     /// `xs.len` and `xs[i]` of a list kept by a store: its view's quick answers.
+    /// Whether a list is kept by `List`'s own store (`VecList`), which keeps any member.
+    pub(crate) fn default_list_repr(&self, r: &Repr) -> bool {
+        matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| s.name == "List"))
+    }
+
+    /// `xs.sum` of a list kept by a store: walked where it is kept, nothing copied (a pool
+    /// stays a pool: no heap).
+    pub(crate) fn list_sum(&mut self, x: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
+        let (gs, xe, ty) = (gs(), self.expr(x, cx, false)?, self.ty(r));
+        let xr = self.repr(x)?;
+        if self.default_list_repr(&xr) {
+            return Ok(quote!((#xe).iter().map(|__v| *__v as #ty).sum::<#ty>()));
+        }
+        Ok(
+            quote!(#gs::ListView::iter(#gs::ListStore::view(&#xe)).map(|__v| __v as #ty).sum::<#ty>()),
+        )
+    }
+
     pub(crate) fn list_len(&mut self, x: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
         let (gs, xe, ty) = (gs(), self.expr(x, cx, false)?, self.ty(r));
+        let xr = self.repr(x)?;
+        if self.default_list_repr(&xr) {
+            return Ok(quote!(((#xe).len() as #ty)));
+        }
         Ok(quote!((#gs::ListView::len(#gs::ListStore::view(&#xe)) as #ty)))
     }
     pub(crate) fn list_at(&mut self, x: TermId, k: &Value, r: &Repr, cx: &Ctx) -> G<TokenStream> {
@@ -208,6 +497,15 @@ impl Gen<'_> {
             return bug("a position that is not a whole number");
         };
         let (gs, xe, ty) = (gs(), self.expr(x, cx, false)?, self.ty(r));
+        let xr = self.repr(x)?;
+        if self.default_list_repr(&xr) {
+            let el = self.list_elem_repr(&xr).ok_or_else(|| Diag {
+                code: "E-UNSUPPORTED",
+                msg: "a list's members".into(),
+                span: self.span,
+            })?;
+            return self.coerce(quote!((#xe).as_slice()[#i].clone()), &el, r);
+        }
         Ok(
             quote!((#gs::ListView::get(#gs::ListStore::view(&#xe), #i).expect("proven to be there") as #ty)),
         )
@@ -328,9 +626,46 @@ impl Gen<'_> {
                 StoreKind::Struct { fields } => {
                     let mut names = Vec::new();
                     let mut tys = Vec::new();
+                    // each field's look, how it is looked at, and how it is copied back in; a
+                    // text is looked at as a `&str` (a `String` is not a graph-std `Store`)
+                    let (mut look_tys, mut looks, mut backs) = (Vec::new(), Vec::new(), Vec::new());
+                    let mut lists = false;
+                    let mut texts = false;
                     for f in fields {
-                        names.push(Ident::new(&f.name, f.span));
-                        tys.push(self.field_ty(&f.desc, f.span)?);
+                        let n = Ident::new(&f.name, f.span);
+                        let text = matches!(self.cx.repr_of(&f.desc, f.span), Ok(Repr::Str));
+                        // a field kept by a list store owns memory too: not `Copy`, and read
+                        // out of a known value without dropping it (as a text is)
+                        if f.store.is_some_and(|i| {
+                            !matches!(
+                                b.stores[i].kind,
+                                StoreKind::Struct { .. }
+                                    | StoreKind::Enum { .. }
+                                    | StoreKind::Known { .. }
+                            )
+                        }) {
+                            texts = true;
+                            lists = true;
+                        }
+                        // a text is kept as a `Cow<'static, str>`: a known one is borrowed from
+                        // fixed memory, so the store's values can be built in `const` code
+                        let t = if text {
+                            quote!(::std::borrow::Cow<'static, str>)
+                        } else {
+                            self.field_ty(&f.desc, f.span)?
+                        };
+                        if text {
+                            texts = true;
+                            look_tys.push(quote!(&'a str));
+                            looks.push(quote!(::core::convert::AsRef::<str>::as_ref(&self.#n)));
+                            backs.push(quote!(::std::borrow::Cow::Owned(l.#n.to_string())));
+                        } else {
+                            look_tys.push(quote!(<#t as #gs::Store>::Look<'a>));
+                            looks.push(quote!(#gs::Store::look(&self.#n)));
+                            backs.push(quote!(<#t as #gs::Store>::from_look(l.#n)));
+                        }
+                        names.push(n);
+                        tys.push(t);
                     }
                     let life = if fields.is_empty() {
                         quote!(pub __look: ::core::marker::PhantomData<&'a ()>,)
@@ -342,36 +677,83 @@ impl Gen<'_> {
                     } else {
                         quote!()
                     };
+                    let copy = if texts { quote!() } else { quote!(Copy,) };
+                    // a list's look (a view) is not compared
+                    let look_eq = if lists { quote!() } else { quote!(PartialEq,) };
                     out.push(quote! {
                         /// A look at a value of this set, whichever store keeps it (graph-std `Store`).
-                        #[derive(Clone, Copy, Debug, PartialEq)]
+                        #[derive(Clone, Copy, Debug, #look_eq)]
                         #[allow(non_snake_case)]
-                        pub struct #look<'a> { #(pub #names: <#tys as #gs::Store>::Look<'a>,)* #life }
+                        pub struct #look<'a> { #(pub #names: #look_tys,)* #life }
                         /// What it takes to make a value of this set.
-                        #[derive(Clone, Copy, Debug, PartialEq)]
+                        #[derive(Clone, #copy Debug, PartialEq)]
                         #[allow(non_snake_case)]
                         pub struct #parts { #(pub #names: #tys,)* }
                     });
                     if s.ext.is_none() {
+                        // a known value is built in `const` code. With a text among its parts,
+                        // `Parts` has a destructor that `const` code may not run, so the parts
+                        // are read out of it without dropping it (each read once, moved)
+                        let known = if texts {
+                            quote! {
+                                impl<K: #gs::Known<Data = #parts>> #gs::FromKnown<K> for #name {
+                                    const VALUE: Self = {
+                                        let __d = ::core::mem::ManuallyDrop::new(K::DATA);
+                                        let __p = &__d as *const ::core::mem::ManuallyDrop<#parts> as *const #parts;
+                                        unsafe { #name { #(#names: ::core::ptr::read(&(*__p).#names),)* } }
+                                    };
+                                }
+                            }
+                        } else {
+                            quote! {
+                                impl<K: #gs::Known<Data = #parts>> #gs::FromKnown<K> for #name {
+                                    const VALUE: Self = #name { #(#names: K::DATA.#names,)* };
+                                }
+                            }
+                        };
                         out.push(quote! {
                             /// The default store: its given fields that are not known to one value.
-                            #[derive(Clone, Copy, Debug, PartialEq)]
+                            #[derive(Clone, #copy Debug, PartialEq)]
                             #[allow(non_snake_case)]
                             pub struct #name { #(pub #names: #tys,)* }
                             impl #gs::Store for #name {
                                 type Look<'a> = #look<'a>;
                                 type Parts = #parts;
-                                fn look(&self) -> #look<'_> { #look { #(#names: #gs::Store::look(&self.#names),)* #life_init } }
+                                fn look(&self) -> #look<'_> { #look { #(#names: #looks,)* #life_init } }
                                 fn make(p: #parts) -> Self { #name { #(#names: p.#names,)* } }
-                                fn from_look(l: #look<'_>) -> Self { #name { #(#names: <#tys as #gs::Store>::from_look(l.#names),)* } }
+                                fn from_look(l: #look<'_>) -> Self { #name { #(#names: #backs,)* } }
                             }
-                            impl<K: #gs::Known<Data = #parts>> #gs::FromKnown<K> for #name {
-                                const VALUE: Self = #name { #(#names: K::DATA.#names,)* };
-                            }
+                            #known
                         });
                     }
                 }
                 StoreKind::List { .. } => unreachable!(),
+                StoreKind::Option { .. } | StoreKind::Map { .. } => continue,
+                StoreKind::Choice { value, tags } => {
+                    let mut vars = Vec::new();
+                    if let Some(v) = value {
+                        let r = diag(self.cx.repr_of(v, s.span))?;
+                        let t = self.ty(&r);
+                        vars.push(quote!(Value(#t)));
+                    }
+                    for (n, _) in tags {
+                        let i = Ident::new(n, s.span);
+                        vars.push(quote!(#i));
+                    }
+                    out.push(quote! {
+                        /// A value or one of some tags (book section 12).
+                        #[derive(Clone, Debug, PartialEq)]
+                        pub enum #name { #(#vars,)* }
+                    });
+                }
+                StoreKind::Known { alts } => {
+                    let vars: Vec<Ident> = alts.iter().map(|(n, sp)| Ident::new(n, *sp)).collect();
+                    out.push(quote! {
+                        /// One of some known values: which one it is (book section 6).
+                        #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+                        pub enum #name { #(#vars,)* }
+                    });
+                }
                 StoreKind::Enum { alts } => {
                     let vars: Vec<Ident> =
                         alts.iter().map(|(n, sp, _)| Ident::new(n, *sp)).collect();
@@ -384,18 +766,35 @@ impl Gen<'_> {
                             })
                         })
                         .collect();
+                    // `Copy` and comparable looks only when every alternative's store is plain
+                    let mut plain = |i: usize| -> bool {
+                        match &b.stores[i].kind {
+                            StoreKind::Struct { fields } => fields.iter().all(|f| {
+                                f.store.is_none()
+                                    && !matches!(self.cx.repr_of(&f.desc, f.span), Ok(Repr::Str))
+                            }),
+                            _ => false,
+                        }
+                    };
+                    let all_plain = alts.iter().all(|(_, _, i)| plain(*i));
+                    let copy = if all_plain { quote!(Copy,) } else { quote!() };
+                    let look_eq = if all_plain {
+                        quote!(PartialEq,)
+                    } else {
+                        quote!()
+                    };
                     out.push(quote! {
                         /// A look at a value of this choice: which alternative, and a look at it.
-                        #[derive(Clone, Copy, Debug, PartialEq)]
+                        #[derive(Clone, Copy, Debug, #look_eq)]
                         pub enum #look<'a> { #(#vars(<#tys as #gs::Store>::Look<'a>),)* }
                         /// What it takes to make a value of this choice.
-                        #[derive(Clone, Copy, Debug, PartialEq)]
+                        #[derive(Clone, #copy Debug, PartialEq)]
                         pub enum #parts { #(#vars(#tys),)* }
                     });
                     if s.ext.is_none() {
                         out.push(quote! {
                             /// The default store of a choice: an `enum` of its alternatives' stores.
-                            #[derive(Clone, Copy, Debug, PartialEq)]
+                            #[derive(Clone, #copy Debug, PartialEq)]
                             pub enum #name { #(#vars(#tys),)* }
                             impl #gs::Store for #name {
                                 type Look<'a> = #look<'a>;
@@ -417,6 +816,44 @@ impl Gen<'_> {
                     };
                 });
             }
+        }
+        for k in &b.known_sets {
+            let name = Ident::new(&k.name, k.span);
+            let marker = format_ident!("__known_{}", k.name);
+            let (et, lits): (TokenStream, Vec<TokenStream>) = if matches!(*k.elem, Desc::Str) {
+                (
+                    quote!(&'static str),
+                    k.members
+                        .iter()
+                        .map(|m| match m {
+                            Value::Str(s) => {
+                                let s: &str = s;
+                                quote!(#s)
+                            }
+                            _ => quote!(),
+                        })
+                        .collect(),
+                )
+            } else {
+                let r = diag(self.cx.repr_of(&k.elem, k.span))?;
+                let mut ls = Vec::new();
+                for m in &k.members {
+                    ls.push(self.const_expr(m, &r)?);
+                }
+                (self.ty(&r), ls)
+            };
+            out.push(quote! {
+                #[doc(hidden)]
+                #[allow(non_camel_case_types)]
+                pub struct #marker;
+                impl #gs::Known for #marker {
+                    type Data = &'static [#et];
+                    const DATA: &'static [#et] = &[#(#lits),*];
+                }
+                /// A known set made from a list, kept by the library's set store in fixed memory.
+                #[allow(non_upper_case_globals)]
+                pub const #name: #gs::HashSetStore<#et> = const { <#gs::HashSetStore<#et> as #gs::FromKnown<#marker>>::VALUE };
+            });
         }
         for k in &b.knowns {
             let s = &b.stores[k.store];
@@ -457,7 +894,13 @@ impl Gen<'_> {
             let mut inits = Vec::new();
             for (f, v) in fields.iter().zip(&k.fields) {
                 let r = diag(self.cx.repr_of(&f.desc, f.span))?;
-                let e = self.const_expr(v, &r)?;
+                let e = match v {
+                    Value::Str(t) => {
+                        let t: &str = t;
+                        quote!(::std::borrow::Cow::Borrowed(#t))
+                    }
+                    _ => self.const_expr(v, &r)?,
+                };
                 let n = Ident::new(&f.name, f.span);
                 inits.push(quote!(#n: #e));
             }
@@ -503,6 +946,7 @@ pub fn nav(b: &BookItems) -> TokenStream {
         out: Vec::new(),
         rust_fns: Default::default(),
         rust_tys: Default::default(),
+        outer: Vec::new(),
         library: library_names().into_iter().map(|x| x.0).collect(),
     };
     let mut top = Vec::new();
@@ -532,7 +976,7 @@ pub fn nav(b: &BookItems) -> TokenStream {
                     .unwrap_or_else(|| Ident::new(&e.name.name, e.name.span).into_token_stream());
                 n.rust_fns.insert(e.name.name.clone(), p.clone());
                 let q = nav::respan_last(&p, e.name.span);
-                n.out.push(quote!(let _ = &#q;));
+                n.outer.push(quote!(let _ = &#q;));
                 for x in e.inputs.iter().chain(std::iter::once(&e.output)) {
                     n.expr(x);
                 }
@@ -551,7 +995,7 @@ pub fn nav(b: &BookItems) -> TokenStream {
     for (name, path) in &b.externs {
         if let Some(p) = path {
             let q = nav::respan_last(&p.tokens, p.span);
-            n.out
+            n.outer
                 .push(quote!(let _: ::core::option::Option<#q> = ::core::option::Option::None;));
         }
         n.usage(&name.name, name.span);
@@ -564,12 +1008,19 @@ pub fn nav(b: &BookItems) -> TokenStream {
     let out = n.out;
     // in a module of its own, so that the program's names as locals do not meet the Rust
     // items of the same names
+    // the Rust items named with `extern` are read where the program's own items are in
+    // scope (a path such as `graph_std::PoolVec<Event, 2>` names a generated `Event`)
+    let outer = n.outer;
     quote! {
         #[allow(warnings, clippy::all)]
         mod __graph_navigation {
             fn __graph_navigation() {
                 #(#out)*
             }
+        }
+        #[allow(warnings, clippy::all)]
+        fn __graph_rust_items() {
+            #(#outer)*
         }
     }
 }
@@ -582,11 +1033,14 @@ struct BookNav {
     rust_tys: std::collections::HashMap<String, TokenStream>,
     /// The library's names: a use lands on `graph_std::library`.
     library: Vec<String>,
+    /// Reads of Rust items named with `extern`, made outside the module of the locals.
+    outer: Vec<TokenStream>,
 }
 
 impl BookNav {
     fn known(&self, n: &str) -> bool {
         self.scopes.iter().any(|s| s.iter().any(|x| x == n))
+            || graph_compiler::book::opfields::LIBRARY_TAGS.contains(&n)
     }
     fn decl(&mut self, n: &str, span: Span) {
         self.scopes.last_mut().unwrap().push(n.to_string());
@@ -595,16 +1049,22 @@ impl BookNav {
         }
     }
     fn usage(&mut self, n: &str, span: Span) {
+        // the library's tags (`None`, `Missing`, …) have no item to go to
+        if graph_compiler::book::opfields::LIBRARY_TAGS.contains(&n)
+            && !self.scopes.iter().any(|s| s.iter().any(|x| x == n))
+        {
+            return;
+        }
         if self.known(n) {
             if let Some(i) = nav::ident(n, span) {
                 self.out.push(quote!(let _ = &#i;));
             }
         } else if let Some(p) = self.rust_fns.get(n) {
             let p = nav::respan_last(p, span);
-            self.out.push(quote!(let _ = &#p;));
+            self.outer.push(quote!(let _ = &#p;));
         } else if let Some(p) = self.rust_tys.get(n) {
             let p = nav::respan_last(p, span);
-            self.out
+            self.outer
                 .push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
         } else if self.library.iter().any(|x| x == n) {
             let i = Ident::new(n, span);
@@ -796,4 +1256,144 @@ pub fn library_anchors() -> TokenStream {
         });
     }
     quote!(#(#out)*)
+}
+
+/// The largest float at or below the exact number `c`, and whether it is `c` itself.
+fn float_floor(c: &graph_compiler::value::Rat, single: bool) -> (f64, bool) {
+    use graph_compiler::value::{f64_to_rat, rat_to_f64};
+    let exact = |f: f64| -> Option<graph_compiler::value::Rat> {
+        if single {
+            f64_to_rat(f as f32 as f64)
+        } else {
+            f64_to_rat(f)
+        }
+    };
+    let up = |f: f64| -> f64 {
+        if single {
+            let x = f as f32;
+            let b = x.to_bits();
+            let n = if x == 0.0 {
+                1
+            } else if x > 0.0 {
+                b + 1
+            } else {
+                b - 1
+            };
+            f32::from_bits(n) as f64
+        } else {
+            let b = f.to_bits();
+            let n = if f == 0.0 {
+                1
+            } else if f > 0.0 {
+                b + 1
+            } else {
+                b - 1
+            };
+            f64::from_bits(n)
+        }
+    };
+    let down = |f: f64| -> f64 {
+        if single {
+            let x = f as f32;
+            let b = x.to_bits();
+            let n = if x == 0.0 {
+                0x8000_0001
+            } else if x > 0.0 {
+                b - 1
+            } else {
+                b + 1
+            };
+            f32::from_bits(n) as f64
+        } else {
+            let b = f.to_bits();
+            let n = if f == 0.0 {
+                0x8000_0000_0000_0001
+            } else if f > 0.0 {
+                b - 1
+            } else {
+                b + 1
+            };
+            f64::from_bits(n)
+        }
+    };
+    let mut f = if single {
+        graph_compiler::value::rat_to_f32(c) as f64
+    } else {
+        rat_to_f64(c)
+    };
+    if f.is_infinite() {
+        let max = if single { f32::MAX as f64 } else { f64::MAX };
+        return if f > 0.0 {
+            (max, false)
+        } else {
+            (f64::NEG_INFINITY, false)
+        };
+    }
+    // step down while above `c`, then up while the next float is still at or below it
+    while exact(f).is_some_and(|e| e > *c) {
+        f = down(f);
+    }
+    loop {
+        let n = up(f);
+        if n.is_finite() && exact(n).is_some_and(|e| e <= *c) {
+            f = n;
+        } else {
+            break;
+        }
+    }
+    let is = exact(f).is_some_and(|e| e == *c);
+    (f, is)
+}
+
+/// `x op c` (or `c op x` with `const_left`) for a float `x` and an exact `c`, exactly.
+pub(crate) fn exact_float_compare(
+    op: Op,
+    x: TokenStream,
+    c: &graph_compiler::value::Rat,
+    const_left: bool,
+    single: bool,
+) -> TokenStream {
+    let (lo, is) = float_floor(c, single);
+    let lit = if lo == f64::NEG_INFINITY {
+        if single {
+            quote!(f32::NEG_INFINITY)
+        } else {
+            quote!(f64::NEG_INFINITY)
+        }
+    } else if single {
+        let f = lo as f32;
+        quote!(#f)
+    } else {
+        quote!(#lo)
+    };
+    match (op, const_left) {
+        // x <= c  <=>  x <= lo
+        (Op::Le, false) => quote!((#x <= #lit)),
+        // x < c   <=>  x < lo when lo is c, else x <= lo
+        (Op::Lt, false) => {
+            if is {
+                quote!((#x < #lit))
+            } else {
+                quote!((#x <= #lit))
+            }
+        }
+        // c <= x  <=>  x >= lo when lo is c, else x > lo
+        (Op::Le, true) => {
+            if is {
+                quote!((#x >= #lit))
+            } else {
+                quote!((#x > #lit))
+            }
+        }
+        // c < x   <=>  x > lo
+        (Op::Lt, true) => quote!((#x > #lit)),
+        // x == c: only when c is a float
+        (_, _) => {
+            if is {
+                quote!((#x == #lit))
+            } else {
+                quote!({ let _ = #x; false })
+            }
+        }
+    }
 }

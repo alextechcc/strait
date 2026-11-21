@@ -724,31 +724,64 @@ fn map_from_pairs_the_compiler_can_see() {
     );
 }
 
-const SEEN: &str = "\
+const USERS: &str = "\
 names: [\"ann\", \"bo\", \"ann\"];
-seen:  { [name, None] for name in names };
+users: in names;
 ";
 
 #[test]
-fn set_held_as_data() {
-    shows(SEEN, "seen", "{ ann: None, bo: None }");
+fn set_held_as_data_is_a_set() {
+    // "users: in names;  // \"ann\" | \"bo\""
+    assert_eq!(type_of(USERS, "users"), "\"ann\" | \"bo\"");
+    holds(&format!("{USERS}ok: \"ann\" is users;"), "ok");
+    shows(&format!("{USERS}ok: \"cy\" is users;"), "ok", "false");
+    shows(&format!("{USERS}count: users.len;"), "count", "2");
 }
 
 #[test]
-fn get_on_a_set_held_as_data() {
-    holds(
-        &format!("{SEEN}ok: (get & {{ from: seen, at: \"ann\" }}).value == None;"),
-        "ok",
-    );
-    holds(
-        &format!("{SEEN}ok: (get & {{ from: seen, at: \"cy\" }}).value == Missing;"),
-        "ok",
-    );
+fn a_set_made_from_a_list_that_ends_can_be_walked() {
+    // each member once, in the order they first come in the list
+    let src = "seen: in [\"cy\", \"ann\", \"bo\", \"ann\", \"cy\"];\n";
+    shows(&format!("{src}w: [s for s in seen];"), "w", "[\"cy\", \"ann\", \"bo\"]");
+    shows(&format!("{src}n: seen.len;"), "n", "3");
+    shows(&format!("{src}w: [[n, s] for n in in [1, 1, 2], s in seen, s == \"bo\": true];"), "w", "[[1, \"bo\"], [2, \"bo\"]]");
+}
+
+#[test]
+fn a_set_of_structs_made_from_a_list() {
+    let src = "p: { x: 1 };\nq: { x: 2 };\nps: in [p, q, p, { x: 1 }];\n";
+    shows(&format!("{src}n: ps.len;"), "n", "2");
+    shows(&format!("{src}xs: [m.x for m in ps];"), "xs", "[1, 2]");
+    holds(&format!("{src}ok: {{ x: 2 }} is ps;"), "ok");
+}
+
+#[test]
+fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
+    does_not_build("xs: [v for v in Int32];");
+    does_not_build("Word: Str & r\"[a-z]+\";\nxs: [w for w in Word];");
+    does_not_build("n: Int32.len;");
+    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\nN: in naturals;\nxs: [v for v in N];");
+    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\nN: in naturals;\nk: N.len;");
 }
 
 #[test]
 fn in_keys_is_the_set_of_names() {
-    let src = format!("{SEEN}Seen: in seen.keys;\n");
+    // a map's keys, with `in`: a set of the names
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in m.keys;\n";
     holds(&format!("{src}x: Seen & \"bo\";\nok: x == \"bo\";"), "ok");
     fails(&format!("{src}x: Seen & \"cy\";"), "x");
+}
+
+#[test]
+fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
+    let src = "s: { incoming: [[Str, Float64] for _ in Finite],\n     rates: { [k, v] for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get & { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
+    let t = type_of(src, "s.rates");
+    assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
+    assert_eq!(type_of(src, "s.use"), "0.float | Float64");
+}
+
+#[test]
+fn get_with_a_name_not_known_on_a_known_struct() {
+    let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get & { from: prices, at: k }).value };\n";
+    assert_eq!(type_of(src, "s.p"), "3 | 2 | Missing");
 }

@@ -9,6 +9,7 @@ graph-runtime.workspace = true
 graph-std.workspace = true
 
 [dev-dependencies]
+graph-html = { path = "../graph-html" }
 graph-codegen.workspace = true
 graph-compiler.workspace = true
 proc-macro2.workspace = true

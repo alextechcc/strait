@@ -5,9 +5,8 @@
 //!     cargo graph expand <file>      the Rust the macro would generate
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
 //!
-//! A `.rs` file is searched for `graph! { … }` (the older notation) and `graph_book! { … }`
-//! (the book's) invocations; any other file is one unit, read in the book's notation when it
-//! parses as that, and in the older notation otherwise.
+//! A `.rs` file is searched for `graph! { … }` invocations (and `graph_book! { … }`, its
+//! earlier name); any other file is one unit. Both are read in the book's notation.
 
 use graph_compiler::graph::plan;
 use graph_compiler::*;
@@ -30,8 +29,7 @@ fn units(ts: TokenStream, out: &mut Vec<(bool, TokenStream)>) {
                     None
                 };
             match name.as_deref() {
-                Some("graph") if g.delimiter() != Delimiter::None => out.push((false, g.stream())),
-                Some("graph_book") if g.delimiter() != Delimiter::None => {
+                Some("graph" | "graph_book") if g.delimiter() != Delimiter::None => {
                     out.push((true, g.stream()))
                 }
                 _ => units(g.stream(), out),
@@ -41,7 +39,7 @@ fn units(ts: TokenStream, out: &mut Vec<(bool, TokenStream)>) {
 }
 
 fn repl(files: &[String]) {
-    use std::io::{BufRead, Write};
+    use std::io::{BufRead, IsTerminal};
     let mut src = String::new();
     for f in files {
         match std::fs::read_to_string(f) {
@@ -62,20 +60,67 @@ fn repl(files: &[String]) {
             std::process::exit(1);
         }
     };
-    let stdin = std::io::stdin();
-    loop {
-        print!("> ");
-        let _ = std::io::stdout().flush();
-        let mut line = String::new();
-        match stdin.lock().read_line(&mut line) {
-            Ok(0) | Err(_) => break,
-            Ok(_) => {}
+    // piped input (scripts, tests): plain lines, no prompt editing
+    if !std::io::stdin().is_terminal() {
+        let stdin = std::io::stdin();
+        for line in stdin.lock().lines() {
+            let Ok(line) = line else { break };
+            let out = r.line(&line);
+            if !out.is_empty() {
+                println!("{out}");
+            }
         }
-        let out = r.line(&line);
-        if !out.is_empty() {
-            println!("{out}");
+        return;
+    }
+    // a terminal: line editing, history kept across sessions, Ctrl-R search (rustyline)
+    let mut ed = match rustyline::DefaultEditor::new() {
+        Ok(e) => e,
+        Err(e) => {
+            eprintln!("cannot start line editing: {e}");
+            std::process::exit(1);
+        }
+    };
+    let history = history_file();
+    if let Some(h) = &history {
+        let _ = ed.load_history(h);
+    }
+    loop {
+        match ed.readline("> ") {
+            Ok(line) => {
+                if !line.trim().is_empty() {
+                    let _ = ed.add_history_entry(line.as_str());
+                }
+                let out = r.line(&line);
+                if !out.is_empty() {
+                    println!("{out}");
+                }
+            }
+            // Ctrl-C drops the line being typed; Ctrl-D (end of input) leaves
+            Err(rustyline::error::ReadlineError::Interrupted) => continue,
+            Err(rustyline::error::ReadlineError::Eof) => break,
+            Err(e) => {
+                eprintln!("{e}");
+                break;
+            }
         }
     }
+    if let Some(h) = &history {
+        if let Some(dir) = h.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let _ = ed.save_history(h);
+    }
+}
+
+/// Where the REPL keeps its history: `$XDG_DATA_HOME/newlang/repl_history`, else
+/// `~/.local/share/newlang/repl_history`.
+fn history_file() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("XDG_DATA_HOME")
+        .map(std::path::PathBuf::from)
+        .or_else(|| {
+            std::env::var_os("HOME").map(|h| std::path::Path::new(&h).join(".local/share"))
+        })?;
+    Some(base.join("newlang").join("repl_history"))
 }
 
 fn pos(s: Span) -> String {
@@ -164,17 +209,12 @@ fn main() {
         if file.ends_with(".rs") {
             units(ts, &mut us);
         } else {
-            let book = graph_syntax::book::parse_program(ts.clone()).is_ok();
-            us.push((book, ts));
+            us.push((true, ts));
         }
         let dir = Path::new(file).parent().map(|p| p.to_path_buf());
         for (book, u) in us {
             let r = if book {
-                // a file that is not a `.rs` file may be in either notation: the book's first
-                match graph_compiler::book::lower::compile_tokens(u.clone(), dir.clone()) {
-                    Err(d) if !file.ends_with(".rs") => compile(u, dir.clone()).map_err(|_| d),
-                    other => other,
-                }
+                graph_compiler::book::lower::compile_tokens(u.clone(), dir.clone())
             } else {
                 compile(u, dir.clone())
             };

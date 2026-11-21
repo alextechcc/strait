@@ -12,3 +12,5 @@ num-traits.workspace = true
 num-integer.workspace = true
 stacker = "0.1"
 graph-runtime = { path = "../graph-runtime" }
+regex = "1"
+regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search", "unicode", "perf"] }

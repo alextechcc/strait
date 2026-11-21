@@ -97,7 +97,10 @@ where
     A::Name: Clone,
     B: MapStore<Name = A::Name, Value = A::Value>,
 {
-    B::from_unique_pairs(from.pairs().map(|(k, v)| (k.clone(), A::Value::from_look(v))))
+    B::from_unique_pairs(
+        from.pairs()
+            .map(|(k, v)| (k.clone(), A::Value::from_look(v))),
+    )
 }
 
 // ---------------------------------------------------------------- HashMapStore
@@ -126,6 +129,48 @@ impl<K, V> HashMapStore<K, V> {
     }
 }
 
+impl<K: Eq + Hash + Ord, V> HashMapStore<K, V> {
+    /// A map of these pairs, each name once (the program has checked: a map made from pairs
+    /// that is not `NotUnique`). Any names and values, `Store`s or not (a `String`).
+    pub fn from_entries<I: IntoIterator<Item = (K, V)>>(pairs: I) -> Self {
+        HashMapStore(MapRepr::Owned(pairs.into_iter().collect()))
+    }
+
+    /// The value of a name, or `None` for `Missing`.
+    pub fn value(&self, name: &K) -> Option<&V> {
+        match &self.0 {
+            MapRepr::Static(s) => s
+                .binary_search_by(|(k, _)| k.cmp(name))
+                .ok()
+                .map(|i| &s[i].1),
+            MapRepr::Owned(m) => m.get(name),
+        }
+    }
+
+    /// How many names.
+    pub fn len(&self) -> usize {
+        match &self.0 {
+            MapRepr::Static(s) => s.len(),
+            MapRepr::Owned(m) => m.len(),
+        }
+    }
+
+    /// Whether it has no names.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// The pairs, sorted by name (section 10: a map's `fields` are in name order).
+    pub fn entries(&self) -> std::vec::Vec<(&K, &V)> {
+        let mut v: std::vec::Vec<(&K, &V)> = match &self.0 {
+            MapRepr::Static(s) => s.iter().map(|(k, v)| (k, v)).collect(),
+            MapRepr::Owned(m) => m.iter().collect(),
+        };
+        v.sort_by(|a, b| a.0.cmp(b.0));
+        v
+    }
+}
+
 impl<K: Ord, V> HashMapStore<K, V> {
     /// Whether a known map's pairs are sorted by name with each name once, as
     /// [`from_static`](Self::from_static) needs. Always true for a `HashMap`.
@@ -143,19 +188,6 @@ impl<K: Clone, V: Clone> Clone for HashMapStore<K, V> {
             MapRepr::Static(s) => HashMapStore(MapRepr::Static(s)),
             MapRepr::Owned(m) => HashMapStore(MapRepr::Owned(m.clone())),
         }
-    }
-}
-
-impl<K: Store + Eq + Hash + Ord + Clone + fmt::Debug, V: Store + fmt::Debug> fmt::Debug
-    for HashMapStore<K, V>
-{
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut pairs: Vec<(&K, &V)> = match &self.0 {
-            MapRepr::Static(s) => s.iter().map(|(k, v)| (k, v)).collect(),
-            MapRepr::Owned(m) => m.iter().collect(),
-        };
-        pairs.sort_by(|a, b| a.0.cmp(b.0));
-        f.debug_map().entries(pairs).finish()
     }
 }
 
@@ -191,7 +223,10 @@ where
 
     fn get(&self, name: &K) -> Got<V::Look<'_>> {
         let found = match &self.0 {
-            MapRepr::Static(s) => s.binary_search_by(|(k, _)| k.cmp(name)).ok().map(|i| &s[i].1),
+            MapRepr::Static(s) => s
+                .binary_search_by(|(k, _)| k.cmp(name))
+                .ok()
+                .map(|i| &s[i].1),
             MapRepr::Owned(m) => m.get(name),
         };
         match found {
@@ -247,6 +282,21 @@ impl<K> HashSetStore<K> {
 }
 
 impl<K: Eq + Hash + Ord> HashSetStore<K> {
+    /// A set of these names (any names, `Store`s or not).
+    pub fn from_names<I: IntoIterator<Item = K>>(names: I) -> Self {
+        HashSetStore(SetRepr::Owned(names.into_iter().collect()))
+    }
+
+    /// The names, sorted.
+    pub fn names(&self) -> std::vec::Vec<&K> {
+        let mut v: std::vec::Vec<&K> = match &self.0 {
+            SetRepr::Static(s) => s.iter().collect(),
+            SetRepr::Owned(m) => m.iter().collect(),
+        };
+        v.sort();
+        v
+    }
+
     /// Whether the set has this name: whether `get` gives `None` rather than `Missing`.
     pub fn contains(&self, name: &K) -> bool {
         match &self.0 {
@@ -325,7 +375,10 @@ impl<K: Store + Eq + Hash + Ord + Clone + 'static> MapStore for HashSetStore<K> 
             SetRepr::Static(s) => (Some(s.iter()), None),
             SetRepr::Owned(m) => (None, Some(m.iter())),
         };
-        a.into_iter().flatten().chain(b.into_iter().flatten()).map(|k| (k, tag::None))
+        a.into_iter()
+            .flatten()
+            .chain(b.into_iter().flatten())
+            .map(|k| (k, tag::None))
     }
 
     fn from_unique_pairs<I: IntoIterator<Item = (K, tag::None)>>(pairs: I) -> Self {
@@ -344,4 +397,24 @@ impl<K: Store + Eq + Hash + Ord + Clone + 'static> MapStore for HashSetStore<K> 
 /// A known set: its names written out, sorted.
 impl<K: 'static, Kn: Known<Data = &'static [K]>> FromKnown<Kn> for HashSetStore<K> {
     const VALUE: Self = HashSetStore::from_static(Kn::DATA);
+}
+
+impl<K: Eq + Hash + Ord + fmt::Debug, V: fmt::Debug> fmt::Debug for HashMapStore<K, V> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_map().entries(self.entries()).finish()
+    }
+}
+
+/// Two maps are the same when they have the same names, each with the same value.
+impl<K: Eq + Hash + Ord, V: PartialEq> PartialEq for HashMapStore<K, V> {
+    fn eq(&self, other: &Self) -> bool {
+        self.entries() == other.entries()
+    }
+}
+
+/// Two sets are the same when they have the same names.
+impl<K: Eq + Hash + Ord> PartialEq for HashSetStore<K> {
+    fn eq(&self, other: &Self) -> bool {
+        self.names() == other.names()
+    }
 }

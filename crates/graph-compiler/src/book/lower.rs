@@ -38,6 +38,9 @@ use std::rc::Rc;
 pub struct BookItems {
     pub stores: Vec<StoreDef>,
     pub knowns: Vec<KnownDef>,
+    /// Known sets made with `in` from a list (`vowels: in ["a", "e"]`): constants of the
+    /// library's set store.
+    pub known_sets: Vec<KnownSet>,
     pub program: ast::Program,
     /// Names given a store with `extern`, with the path.
     pub externs: Vec<(ast::Name, Option<ast::RustPath>)>,
@@ -61,6 +64,7 @@ pub struct StoreDef {
     pub ty: usize,
 }
 
+#[derive(Clone)]
 pub enum StoreKind {
     /// A struct: its stored fields (given, not known to one value), each with its set.
     Struct { fields: Vec<StoredField> },
@@ -69,14 +73,39 @@ pub enum StoreKind {
     /// A list store (section 10): the library's `List` store, or one named with `extern`, with
     /// the set of its members (a number or Bool so far).
     List { elem: Rc<Desc> },
+    /// `T | None` (section 12): `Option<T>`.
+    Option { inner: Rc<Desc> },
+    /// A value or one of some tags, or a choice of tags (section 12): an `enum` with a
+    /// `Value(T)` variant when there is a value, and one variant for each tag (by its id).
+    Choice {
+        value: Option<Rc<Desc>>,
+        tags: Vec<(String, usize)>,
+    },
+    /// One of some known structs: an `enum` of field-less variants (which one it is).
+    Known { alts: Vec<(String, Span)> },
+    /// A map whose names arrive while the program runs (section 10): `HashMapStore<K, V>`,
+    /// or `HashSetStore<K>` for a set held as data (`value` is `None`).
+    Map {
+        key: Rc<Desc>,
+        value: Option<Rc<Desc>>,
+    },
 }
 
+#[derive(Clone)]
 pub struct StoredField {
     pub name: String,
     pub span: Span,
     pub desc: Rc<Desc>,
     /// For a field kept by a store of its own.
     pub store: Option<usize>,
+}
+
+/// A known set made from a list: its members, sorted, each once.
+pub struct KnownSet {
+    pub name: String,
+    pub span: Span,
+    pub elem: Rc<Desc>,
+    pub members: Vec<Value>,
 }
 
 /// A known value of a set that has a store: a constant built with the store's `const` code.
@@ -143,6 +172,8 @@ pub fn compile_str(src: &str) -> Result<Compiled, Diag> {
 }
 
 fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Result<Compiled, Diag> {
+    // `include` (section 12): the files' statements, in place, relative to the crate
+    let program = super::include::expand(&program, manifest_dir.as_deref()).map_err(book_diag)?;
     // `extern` items are read here; the evaluator sees the statements and tags.
     let mut externs = Vec::new();
     let mut ext_tys = Vec::new();
@@ -176,6 +207,7 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
         stores: vec![],
         store_by_keys: HashMap::new(),
         knowns: vec![],
+        known_sets: vec![],
         exports: vec![],
         notes: vec![],
         output_spans: vec![],
@@ -186,11 +218,17 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
         sym_paths: HashMap::new(),
         lib_ext: library_externs(),
         list_stores: HashMap::new(),
+        choice_stores: HashMap::new(),
+        sets: Sets::default(),
+        runner: String::new(),
+        cur_field: String::new(),
+        cur_list_set: None,
     };
     lw.run()?;
     let Lower {
         stores,
         knowns,
+        known_sets,
         exports,
         notes,
         output_spans,
@@ -210,6 +248,7 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
         book: Some(BookItems {
             stores,
             knowns,
+            known_sets,
             program,
             externs,
             notes,
@@ -233,6 +272,7 @@ struct Lower<'a> {
     /// The store of each struct definition, by the literals it is made of.
     store_by_keys: HashMap<Vec<usize>, usize>,
     knowns: Vec<KnownDef>,
+    known_sets: Vec<KnownSet>,
     exports: Vec<Export>,
     notes: Vec<String>,
     output_spans: Vec<(Span, Vec<(String, Span)>)>,
@@ -244,6 +284,15 @@ struct Lower<'a> {
     lib_ext: BTreeMap<String, ast::RustPath>,
     /// List stores made so far, by their Rust type.
     list_stores: HashMap<String, usize>,
+    /// Stores of values or tags made so far, by what they keep.
+    choice_stores: HashMap<String, usize>,
+    /// The sets given values are said to be in, for the tests made when Rust gives them.
+    sets: Sets,
+    /// The struct being run, and the output being written, for naming the stores made for them.
+    runner: String,
+    cur_field: String,
+    /// The set of lists, with a store of its own, the field being written is said to be in.
+    cur_list_set: Option<String>,
 }
 
 /// The `extern` lines of the library (`extern List = graph_std::VecList;`).
@@ -304,6 +353,42 @@ impl Lower<'_> {
     fn run(&mut self) -> Result<(), Diag> {
         // the program's own names (the library's follow them in `defs`)
         let n = self.ev.defs.iter().take_while(|d| !d.lib).count();
+        // a Rust function's lists and values-or-tags are kept by the stores Rust sees at the
+        // edge: the same as inputs and outputs (`VecList`, `Option`, …)
+        for i in 0..self.ev.cx.extern_fns.len() {
+            let name = self.ev.cx.extern_fns[i].name.clone();
+            // the library's text-to-number gives an `Option` in Rust
+            if name.starts_with("__text_") {
+                let inner = if name == "__text_float" {
+                    Rc::new(Desc::F64)
+                } else {
+                    let iv = crate::facts::sized_iv(64, true);
+                    crate::value::range(iv.lo, iv.hi, true)
+                };
+                let it = if name == "__text_float" { "f64" } else { "i64" };
+                let tokens: TokenStream = format!("::core::option::Option<{it}>").parse().unwrap();
+                let s = self.new_store(
+                    "Option".into(),
+                    Span::call_site(),
+                    StoreKind::Option { inner },
+                    Some(tokens),
+                );
+                self.ev.cx.extern_fns[i].result = self.store_desc(s);
+                continue;
+            }
+            let Some((ins, out)) = super::externs::fn_sets(&name) else {
+                continue;
+            };
+            let span = self.ev.cx.extern_fns[i].span;
+            for (j, v) in ins.iter().enumerate() {
+                if let Some(d) = self.edge_desc(v, &format!("{name}_{j}"), span)? {
+                    self.ev.cx.extern_fns[i].inputs[j] = d;
+                }
+            }
+            if let Some(d) = self.edge_desc(&out, &format!("{name}_value"), span)? {
+                self.ev.cx.extern_fns[i].result = d;
+            }
+        }
         let mut values = Vec::new();
         for i in 0..n {
             let v = self.ev.name_value(i).map_err(book_diag)?;
@@ -356,7 +441,15 @@ impl Lower<'_> {
                     continue;
                 }
                 let span = self.def_span(i);
-                let a = self.analyse(sv, span)?;
+                // a struct that cannot be looked at yet gets no Rust item (and a note), as in
+                // step 4; the others are still made
+                let a = match self.analyse(sv, span) {
+                    Ok(a) => a,
+                    Err(d) => {
+                        self.notes.push(format!("`{name}`: {}: {}", d.code, d.msg));
+                        continue;
+                    }
+                };
                 if a.computed.is_empty() && !a.given.is_empty() {
                     store_defs.insert(i);
                 }
@@ -434,6 +527,25 @@ impl Lower<'_> {
                     }
                 }
                 V::Struct(_) | V::Union(_) => {}
+                // a set made with `in` from a known list: a constant of the set store
+                V::Listed(l) if matches!(&l.list, V::List(xs) if xs.tail.is_none() && xs.items.iter().all(|x| matches!(x, V::Val(Value::Num(_)) | V::Val(Value::Str(_))))) => {
+                    let V::List(xs) = &l.list else { unreachable!() };
+                    let mut members: Vec<Value> = xs.items.iter().map(|x| if let V::Val(v) = x { v.clone() } else { unreachable!() }).collect();
+                    let texts = members.iter().all(|m| matches!(m, Value::Str(_)));
+                    let nums = members.iter().all(|m| matches!(m, Value::Num(r) if crate::value::is_whole(r)));
+                    if texts || nums {
+                        members.sort_by(|a, b| match (a, b) {
+                            (Value::Num(x), Value::Num(y)) => x.cmp(y),
+                            (Value::Str(x), Value::Str(y)) => x.cmp(y),
+                            _ => std::cmp::Ordering::Equal,
+                        });
+                        members.dedup_by(|a, b| super::ops::same_value(a, b));
+                        let elem = if texts { Rc::new(Desc::Str) } else { list_member_desc(self.ev, &V::union(xs.items.clone())) };
+                        self.known_sets.push(KnownSet { name, span, elem, members });
+                    } else {
+                        self.notes.push(format!("`{name}`: a set of members that are not whole numbers or texts has no Rust item yet"));
+                    }
+                }
                 V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))) => {
                     let l = l.clone();
                     self.known_list(i, &l, span)?;
@@ -518,6 +630,18 @@ impl Lower<'_> {
         for (f, g) in &a.given {
             let fspan = field_span(sv, f).unwrap_or(span);
             match g {
+                // a field that holds a list: kept by a list store
+                GivenField::Scalar(_) if a.given_vals.get(f).and_then(list_set_of).is_some() => {
+                    let ls = a.given_vals.get(f).and_then(list_set_of).unwrap();
+                    let st = self.list_store(&ls, fspan)?;
+                    let desc = self.store_desc(st);
+                    fields.push(StoredField {
+                        name: f.clone(),
+                        span: fspan,
+                        desc,
+                        store: Some(st),
+                    });
+                }
                 GivenField::Scalar(d) if self.ev.cx.repr_of(d, fspan).is_err() => {
                     self.notes.push(format!(
                         "`{name}`: its field `{f}` is in `{d}`, which has no Rust form, so the set has no store"
@@ -560,8 +684,18 @@ impl Lower<'_> {
             }
         }
         let ext = self.ext_tokens(&name);
+        let fnames: Vec<String> = fields
+            .iter()
+            .filter(|f| f.store.is_none())
+            .map(|f| f.name.clone())
+            .collect();
         let s = self.new_store(upper_camel(&name), span, StoreKind::Struct { fields }, ext);
         self.store_by_keys.insert(sv.lit_keys(), s);
+        for f in fnames {
+            if let Some(V::Res(_, set)) = a.given_vals.get(&f) {
+                self.sets.fields.insert((s, f), (**set).clone());
+            }
+        }
         Ok(Some(s))
     }
 
@@ -574,6 +708,7 @@ impl Lower<'_> {
             inst,
             this: fresh.clone(),
             given: vec![],
+            given_vals: HashMap::new(),
             known: vec![],
             computed: vec![],
         };
@@ -604,6 +739,7 @@ impl Lower<'_> {
                 Class::Known => a.known.push(f),
                 Class::GivenScalar(t) => {
                     let d = self.ev.cx.term_desc[t as usize].clone();
+                    a.given_vals.insert(f.clone(), v.clone());
                     a.given.push((f, GivenField::Scalar(d)));
                 }
                 Class::GivenStruct(keys) => a.given.push((f, GivenField::Struct(keys))),
@@ -620,6 +756,7 @@ impl Lower<'_> {
     /// A struct definition with computed fields left for run time: a Rust type that runs it.
     fn struct_item(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> Result<(), Diag> {
         let name = self.ev.defs[i].name.clone();
+        self.runner = name.clone();
         let a = self.analyse(sv, span)?;
         if a.computed.is_empty() {
             if a.given.is_empty() {
@@ -670,7 +807,32 @@ impl Lower<'_> {
             if f == "next" {
                 continue;
             }
-            self.flatten(vec![f.clone()], v, &mut outs, span, 0)?;
+            // a field said to be in a set of lists with a store of its own (`events: Events &
+            // …`): its lists are kept there
+            self.cur_list_set = None;
+            for st in field_statements_ast(&a.this, &f) {
+                for n in top_names(&st.right) {
+                    if self.ext.get(&n).is_some_and(|e| e.1.is_some()) {
+                        self.cur_list_set = Some(n);
+                    }
+                }
+            }
+            // a field that holds a struct with no Rust form (a component still waiting for
+            // some of its fields, such as `UserProfile & { db: … }`) is used by the other
+            // fields and is not an output of its own: noted, and left out
+            let is_struct = matches!(v, V::Struct(_));
+            let before = outs.len();
+            if let Err(d) = self.flatten(vec![f.clone()], v, &mut outs, span, 0) {
+                if !is_struct {
+                    return Err(d);
+                }
+                outs.truncate(before);
+                self.notes.push(format!(
+                    "`{name}.{f}` is not an output: {}: {}",
+                    d.code, d.msg
+                ));
+            }
+            self.cur_list_set = None;
         }
         if outs.is_empty() {
             // everything computed is known: nothing to run
@@ -698,8 +860,39 @@ impl Lower<'_> {
             self.port(&mut sub, &[k.clone()], g);
         }
         for (path, t) in outs {
+            self.cur_field = path.join("_");
             let nt = self.subst(&mut sub, t, &[], span)?;
+            // a given field of a computed struct is what Rust gave: not an output of its own
+            let is_kept = path.len() == 1 && kept.contains(&path[0]);
+            if path.len() > 1
+                && matches!(
+                    self.ev.cx.terms[strip_cast(&self.ev.cx, nt) as usize],
+                    Term::Port(_)
+                )
+                && !is_kept
+            {
+                continue;
+            }
             let mut desc = self.ev.cx.term_desc[nt as usize].clone();
+            // a list written out of run-time values: its members' set is that of them all
+            if let (Term::MkRecord(es), Desc::VecT(ds, None)) =
+                (self.ev.cx.terms[nt as usize].clone(), &*desc.clone())
+            {
+                if !es.is_empty() {
+                    let ed = crate::value::union_of(ds.clone());
+                    let ed = match self.ev.cx.repr_of(&ed, span) {
+                        Ok(r) => self.ev.cx.natural(&r, span).unwrap_or(ed),
+                        Err(_) => ed,
+                    };
+                    if let Some(s) = self.default_list_store(ed, span) {
+                        desc = self.store_desc(s);
+                    }
+                }
+            }
+            // a map is given to Rust in the library's map (or set) store
+            if let Some(d) = self.map_store_desc(&desc, span) {
+                desc = d;
+            }
             // a list worked out as the program runs is given to Rust in the store of `List`
             if let Ok(crate::graph::Repr::Vector(el)) = self.ev.cx.repr_of(&desc, span) {
                 if let Ok(ed) = self.ev.cx.natural(&el, span) {
@@ -735,8 +928,33 @@ impl Lower<'_> {
                 span: pspan,
             });
         }
+        // the Rust name: the name in UpperCamel, unless another item of the program has that
+        // name already (a set `Grade` beside a struct `grade`); then the name as written
+        let mut rust_name = upper_camel(&name);
+        let taken = |n: &str, me: &Self| {
+            me.stores.iter().any(|s| {
+                s.ext.is_none()
+                    && (s.name == n
+                        || format!("{}Look", s.name) == n
+                        || format!("{}Parts", s.name) == n)
+            }) || me
+                .exports
+                .iter()
+                .any(|e| matches!(e, Export::Graph(g) if g.rust_name == n))
+                || (0..me.ev.n_user).any(|i| me.ev.defs[i].name == n && me.ev.defs[i].name != name)
+        };
+        if rust_name != name
+            && ["", "Inputs", "Settled", "Outputs"]
+                .iter()
+                .any(|suf| taken(&format!("{rust_name}{suf}"), self))
+        {
+            self.notes.push(format!(
+                "`{name}`: its Rust type is `{name}`, since `{rust_name}` is another item's name"
+            ));
+            rust_name = name.clone();
+        }
         let mut ge = GraphExport {
-            rust_name: upper_camel(&name),
+            rust_name,
             ports,
             outputs,
             doors: vec![],
@@ -751,6 +969,16 @@ impl Lower<'_> {
             crate::cx::Stop::Diag(d) => d,
             _ => diag("E-BOOK", span, "a test of an input could not be made"),
         })?;
+        // what the evaluator's sets say beyond the descriptors: float bounds, a stored field's
+        // set, a list's members' set
+        for (i, (path, g)) in sub.ports.iter().enumerate() {
+            if ge.doors.iter().any(|d| d.0 == i) {
+                continue;
+            }
+            if let Some(tpl) = self.door(path, g, span)? {
+                ge.doors.push((i, tpl));
+            }
+        }
         // every input and output needs a Rust form (section 12's table)
         for p in &ge.ports {
             let d = p.ty.clone();
@@ -834,6 +1062,156 @@ impl Lower<'_> {
         Ok(())
     }
 
+    /// The test of a value Rust gives against the set it is said to be in, as a template whose
+    /// one parameter is the value; `None` when every value of its Rust type is in the set.
+    fn door(&mut self, path: &[String], g: &Given, span: Span) -> Result<Option<usize>, Diag> {
+        let pd = match g {
+            Given::Scalar(d) => d.clone(),
+            Given::Store(s) => self.store_desc(*s),
+        };
+        let b = self.ev.cx.d_bool.clone();
+        let name = format!("door_{}", path.join("_"));
+        // the door's index is taken first: a list's members' test is a template of its own
+        let tpl = self.ev.cx.templates.len();
+        self.ev.cx.templates.push(crate::cx::Template {
+            name,
+            params: vec![pd.clone()],
+            body: None,
+            result: b.clone(),
+            captured: vec![],
+        });
+        let param = self.ev.cx.term(Term::Param(tpl, 0), pd.clone());
+        let body = match g {
+            Given::Scalar(_) => match self.sets.paths.get(path).cloned() {
+                Some(set) => self.test_on(&pd, &set, param, span)?,
+                None => None,
+            },
+            Given::Store(s) => match self.stores[*s].kind.clone() {
+                StoreKind::Struct { fields } => {
+                    let mut acc: Option<TermId> = None;
+                    for f in fields.iter().filter(|f| f.store.is_none()) {
+                        let Some(set) = self.sets.fields.get(&(*s, f.name.clone())).cloned() else {
+                            continue;
+                        };
+                        let at = self
+                            .ev
+                            .cx
+                            .term(Term::Field(param, Value::kw(&f.name)), f.desc.clone());
+                        if let Some(c) = self.test_on(&f.desc, &set, at, span)? {
+                            acc = Some(match acc {
+                                Some(a) => self.ev.cx.and_term(a, c),
+                                None => c,
+                            });
+                        }
+                    }
+                    acc
+                }
+                StoreKind::List { elem } => match self.sets.members.get(s).cloned() {
+                    Some(set) => {
+                        let mtpl = self.ev.cx.templates.len();
+                        self.ev.cx.templates.push(crate::cx::Template {
+                            name: format!("member_{}", path.join("_")),
+                            params: vec![elem.clone()],
+                            body: None,
+                            result: b.clone(),
+                            captured: vec![],
+                        });
+                        let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
+                        match self.test_on(&elem, &set, mparam, span)? {
+                            Some(c) => {
+                                self.ev.cx.templates[mtpl].body = Some(c);
+                                Some(self.ev.cx.term(
+                                    Term::Each(crate::cx::EachKind::All, mtpl, vec![param]),
+                                    b.clone(),
+                                ))
+                            }
+                            None => None,
+                        }
+                    }
+                    None => None,
+                },
+                _ => None,
+            },
+        };
+        match body {
+            Some(c) => {
+                self.ev.cx.templates[tpl].body = Some(c);
+                Ok(Some(tpl))
+            }
+            // the template stays, unused: indices of later templates must not move
+            None => Ok(None),
+        }
+    }
+
+    /// The run-time test that `at`, a value of the Rust type for `d`, is in `set`.
+    fn test_on(
+        &mut self,
+        d: &Rc<Desc>,
+        set: &V,
+        at: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Diag> {
+        use crate::graph::{IntTy, Repr};
+        let Ok(r) = self.ev.cx.repr_of(d, span) else {
+            return Ok(None);
+        };
+        // every value of the Rust type, as the evaluator writes sets
+        let nat: V = match r {
+            Repr::Int(t) => {
+                let (bits, signed) = match t {
+                    IntTy::I8 => (8, true),
+                    IntTy::I16 => (16, true),
+                    IntTy::I32 => (32, true),
+                    IntTy::I64 => (64, true),
+                    IntTy::I128 => (128, true),
+                    IntTy::U8 => (8, false),
+                    IntTy::U16 => (16, false),
+                    IntTy::U32 => (32, false),
+                    IntTy::U64 => (64, false),
+                };
+                let iv = crate::facts::sized_iv(bits, signed);
+                V::Ty(crate::value::range(iv.lo, iv.hi, true))
+            }
+            Repr::F64 => V::Ty(Rc::new(Desc::F64)),
+            Repr::F32 => V::Ty(Rc::new(Desc::F32)),
+            Repr::Str => V::Ty(Rc::new(Desc::Str)),
+            _ => return Ok(None),
+        };
+        let nd = self.ev.to_desc(&nat);
+        let sym = self.ev.fresh_sym(nd);
+        let fit = self
+            .ev
+            .fits(&V::Res(sym, Rc::new(nat)), set, span)
+            .map_err(book_diag)?;
+        match fit {
+            Fit::Test(c) => Ok(Some(self.replace_term(c, sym, at))),
+            Fit::No => Err(diag(
+                "E-PORT-TYPE",
+                span,
+                "no value of the input's Rust type is in its set",
+            )),
+            _ => Ok(None),
+        }
+    }
+
+    /// `t` with `from` replaced by `to`.
+    fn replace_term(&mut self, t: TermId, from: TermId, to: TermId) -> TermId {
+        if t == from {
+            return to;
+        }
+        let term = self.ev.cx.terms[t as usize].clone();
+        let kids = term.children();
+        let nk: Vec<TermId> = kids
+            .iter()
+            .map(|k| self.replace_term(*k, from, to))
+            .collect();
+        if nk == kids {
+            return t;
+        }
+        let d = self.ev.cx.term_desc[t as usize].clone();
+        self.ev.cx.term(with_children(&term, &nk), d)
+    }
+
     /// A struct whose fields are all known: a constant of its store, when its set has one.
     fn known_struct(&mut self, name: &str, sv: &Rc<StructV>, span: Span) -> Result<(), Diag> {
         // the store of a definition this value is a narrowing of
@@ -891,17 +1269,44 @@ impl Lower<'_> {
             V::Val(_) => Ok(()),
             V::Res(..) | V::Choice(..) => {
                 if let V::Choice(..) = &v {
+                    if has_list(&v) {
+                        // a run-time choice of lists: one list store, filled in each arm
+                        let t = self.list_value(&v, span)?;
+                        outs.push((path, t));
+                        return Ok(());
+                    }
                     if has_struct(&v) {
-                        return Err(diag(
-                            "E-UNSUPPORTED",
-                            span,
-                            format!("not built yet: the output `{what}` is a run-time choice between structs"),
-                        ));
+                        // a choice of structs of named sets: the `enum` of their stores
+                        let t = self.store_value(&v, span)?;
+                        outs.push((path, t));
+                        return Ok(());
                     }
                 }
                 let Some(t) = self.ev.term_of(&v) else {
                     return Err(diag("E-UNSUPPORTED", span, format!("not built yet: the output `{what}`")));
                 };
+                outs.push((path, t));
+                Ok(())
+            }
+            // a list written out of values that arrive while the program runs (`[n, n]`)
+            // a list of structs (of named sets), or one the field says is of a set with a store
+            V::List(l) if l.tail.is_none() && (l.items.iter().any(|x| matches!(x, V::Struct(_))) || self.cur_list_set.is_some()) => {
+                let t = self.list_value(&v, span)?;
+                outs.push((path, t));
+                Ok(())
+            }
+            V::List(l) if l.tail.is_none() && !l.items.is_empty() && l.items.iter().all(|x| matches!(x, V::Val(_) | V::Res(..) | V::Choice(..))) => {
+                let mut es = Vec::new();
+                let mut ds = Vec::new();
+                for (i, x) in l.items.iter().enumerate() {
+                    let Some(t) = self.ev.term_of(x) else {
+                        return Err(diag("E-UNSUPPORTED", span, format!("not built yet: the output `{what}`")));
+                    };
+                    ds.push(self.ev.to_desc(x));
+                    es.push((Value::int(i as i64), t));
+                }
+                let d = Rc::new(Desc::VecT(ds, None));
+                let t = self.ev.cx.term(Term::MkRecord(es), d);
                 outs.push((path, t));
                 Ok(())
             }
@@ -964,7 +1369,24 @@ impl Lower<'_> {
                     out.insert(p, Given::Store(s));
                 }
                 Class::GivenScalar(t) => {
-                    out.insert(p, Given::Scalar(self.ev.cx.term_desc[t as usize].clone()));
+                    if let V::Res(_, set) = &v {
+                        self.sets.paths.insert(p.clone(), (**set).clone());
+                    }
+                    let d = self.ev.cx.term_desc[t as usize].clone();
+                    if self.ev.cx.repr_of(&d, span).is_err() {
+                        if let Some(s) = self.choice_store(&d, &p.join("_"), span) {
+                            out.insert(p, Given::Store(s));
+                            continue;
+                        }
+                    }
+                    out.insert(p, Given::Scalar(d));
+                }
+                Class::GivenChoice(keys) if self.store_of_keys(&keys).is_none() => {
+                    if let Some(s) = self.known_choice_store(&v, &keys, &p.join("_"), span) {
+                        out.insert(p, Given::Store(s));
+                    } else if let Some(s) = self.anon_choice_store(&v, &p.join("_"), span)? {
+                        out.insert(p, Given::Store(s));
+                    }
                 }
                 Class::GivenStruct(keys) | Class::GivenChoice(keys) => {
                     if let Some(s) = self.store_of_keys(&keys) {
@@ -1031,6 +1453,10 @@ impl Lower<'_> {
         if let Some(t) = sub.port_of.get(path) {
             return *t;
         }
+        let g = match g {
+            Given::Scalar(d) => Given::Scalar(self.sized_desc(&d)),
+            other => other,
+        };
         let k = sub.ports.len();
         let d = match &g {
             Given::Scalar(d) => d.clone(),
@@ -1117,7 +1543,11 @@ impl Lower<'_> {
                                 a
                             }
                             StoreKind::Struct { .. } => s,
-                            StoreKind::List { .. } => {
+                            StoreKind::List { .. }
+                            | StoreKind::Option { .. }
+                            | StoreKind::Choice { .. }
+                            | StoreKind::Known { .. }
+                            | StoreKind::Map { .. } => {
                                 return Err(diag(
                                     "E-UNSUPPORTED",
                                     span,
@@ -1198,12 +1628,247 @@ impl Lower<'_> {
         for k in &kids {
             nk.push(self.subst(sub, *k, arms, span)?);
         }
-        if nk == kids {
+        // a walk over a list kept by a store: its member is of the store's member set
+        if let Term::Each(_, tpl, _) = &term {
+            if let Some(elem) = nk.first().and_then(|l| self.list_elem(*l)) {
+                self.fix_template(*tpl, elem, span);
+            }
+            // a walk that makes structs: each made in its store
+            self.fix_record_template(*tpl, span);
+        }
+        // a struct value made while running: made in the store of its definition
+        if let Some(r) = self.record_into_store(t, &term, &nk) {
+            return Ok(r);
+        }
+        let nk = self.retype_vector_kids(&term, nk);
+        let nt = with_children(&term, &nk);
+        let nd = self.retype(&nt, desc.clone(), span);
+        if nk == kids && nd == desc {
             return Ok(t);
         }
-        let nt = with_children(&term, &nk);
-        let desc = self.retype(&nt, desc);
-        Ok(self.ev.cx.term(nt, desc))
+        Ok(self.ev.cx.term(nt, nd))
+    }
+
+    /// `t` seen at the set `d`: a known value is written at that set (no step is left for a
+    /// constant); anything else is viewed as it (`Term::Cast`).
+    fn fit_term(&mut self, t: TermId, d: Rc<Desc>) -> TermId {
+        match self.ev.cx.terms[t as usize].clone() {
+            Term::Const(v) if !matches!(*d, Desc::Extern(_)) => self.ev.cx.term(Term::Const(v), d),
+            _ => self.ev.cx.term(Term::Cast(t), d),
+        }
+    }
+
+    /// The store of a struct definition, by the literals a value of it is made of.
+    fn store_for_keys(&self, keys: &[usize]) -> Option<usize> {
+        if let Some(s) = self.store_by_keys.get(keys) {
+            return Some(*s);
+        }
+        self.store_by_keys
+            .iter()
+            .filter(|(k, _)| !k.is_empty() && k.iter().all(|x| keys.contains(x)))
+            .max_by_key(|(k, _)| k.len())
+            .map(|(_, s)| *s)
+    }
+
+    /// A record of a struct value (`MkRecord` of all its fields, `record_defs` naming its
+    /// definition) as a value of that definition's store: only its stored fields.
+    fn record_into_store(&mut self, orig: TermId, term: &Term, nk: &[TermId]) -> Option<TermId> {
+        let Term::MkRecord(es) = term else {
+            return None;
+        };
+        let keys = self.ev.record_defs.get(&orig)?.clone();
+        let s = self.store_for_keys(&keys)?;
+        let StoreKind::Struct { fields } = self.stores[s].kind.clone() else {
+            return None;
+        };
+        let mut out = Vec::new();
+        for f in &fields {
+            let i = es
+                .iter()
+                .position(|(k, _)| matches!(k, Value::Kw(n) if **n == f.name))?;
+            let t = nk[i];
+            let t = if self.ev.cx.term_desc[t as usize] == f.desc {
+                t
+            } else {
+                self.fit_term(t, f.desc.clone())
+            };
+            out.push((Value::kw(&f.name), t));
+        }
+        let d = self.store_desc(s);
+        let r = self.ev.cx.term(Term::MkRecord(out), d);
+        self.ev.record_defs.insert(r, keys);
+        Some(r)
+    }
+
+    /// The template of a walk whose body makes struct values: each made in its store, and the
+    /// template's result the store's set.
+    fn fix_record_template(&mut self, tpl: usize, span: Span) {
+        let Some(body) = self.ev.cx.templates[tpl].body else {
+            return;
+        };
+        let mut memo = HashMap::new();
+        let nb = self.rerecord(body, &mut memo, span);
+        if nb != body {
+            self.ev.cx.templates[tpl].body = Some(nb);
+            let d = self.ev.cx.term_desc[nb as usize].clone();
+            self.ev.cx.templates[tpl].result = d;
+        }
+    }
+
+    fn rerecord(&mut self, t: TermId, memo: &mut HashMap<TermId, TermId>, span: Span) -> TermId {
+        if let Some(r) = memo.get(&t) {
+            return *r;
+        }
+        let term = self.ev.cx.terms[t as usize].clone();
+        let desc = self.ev.cx.term_desc[t as usize].clone();
+        let kids = term.children();
+        let nk: Vec<TermId> = kids.iter().map(|c| self.rerecord(*c, memo, span)).collect();
+        let r = if let Some(r) = self.record_into_store(t, &term, &nk) {
+            r
+        } else {
+            let nk = self.retype_vector_kids(&term, nk);
+            let nt = with_children(&term, &nk);
+            let nd = self.retype(&nt, desc.clone(), span);
+            if nk == kids && nd == desc {
+                t
+            } else {
+                self.ev.cx.term(nt, nd)
+            }
+        };
+        memo.insert(t, r);
+        r
+    }
+
+    /// The set of the members of a list made while running, from what is pushed onto it: a
+    /// struct's store, or the `enum` store of a choice of them (`Node: Open | Text | Close`).
+    fn member_store_of(&self, a: &Rc<Desc>, b: &Rc<Desc>) -> Option<Rc<Desc>> {
+        let id = |d: &Rc<Desc>| match &**d {
+            Desc::Extern(e) => self.stores.iter().position(|s| s.ty == e.id),
+            _ => None,
+        };
+        let (x, y) = (id(a)?, id(b)?);
+        if x == y {
+            return Some(a.clone());
+        }
+        // the enum that has both (as alternatives, or as itself)
+        let alts_of = |s: usize| -> Vec<usize> {
+            match &self.stores[s].kind {
+                StoreKind::Enum { alts } => alts.iter().map(|a| a.2).collect(),
+                _ => vec![s],
+            }
+        };
+        let need: Vec<usize> = alts_of(x).into_iter().chain(alts_of(y)).collect();
+        let e = self.stores.iter().position(|s| matches!(&s.kind, StoreKind::Enum { alts } if need.iter().all(|n| alts.iter().any(|a| a.2 == *n))))?;
+        Some(self.store_desc(e))
+    }
+
+    /// `Push(list, member)` onto a list whose members are structs kept by stores: the list's
+    /// members are of the member's store (or the choice of them); the empty list it starts
+    /// from is of that set too.
+    fn retype_vector_kids(&mut self, term: &Term, nk: Vec<TermId>) -> Vec<TermId> {
+        let Term::Prim(crate::cx::Op::Push, _) = term else {
+            return nk;
+        };
+        let ed = self.ev.cx.term_desc[nk[1] as usize].clone();
+        if !matches!(*ed, Desc::Extern(_)) {
+            return nk;
+        }
+        let ld = self.ev.cx.term_desc[nk[0] as usize].clone();
+        let le = match &*ld {
+            Desc::VecT(_, Some(e)) => e.clone(),
+            _ => return nk,
+        };
+        let me = if matches!(*le, Desc::Extern(_)) {
+            self.member_store_of(&le, &ed).unwrap_or(ed.clone())
+        } else {
+            ed.clone()
+        };
+        let vd = Rc::new(Desc::VecT(vec![], Some(me)));
+        let mut nk = nk;
+        if let Term::Const(v) = self.ev.cx.terms[nk[0] as usize].clone() {
+            nk[0] = self.ev.cx.term(Term::Const(v), vd);
+        } else if ld != vd {
+            nk[0] = self.ev.cx.term(Term::Cast(nk[0]), vd);
+        }
+        nk
+    }
+
+    /// The template of a walk, with its member (its last parameter) of the set `elem`, and the
+    /// reads of fields of that member of the sets its store keeps them in.
+    fn fix_template(&mut self, tpl: usize, elem: Rc<Desc>, span: Span) {
+        let n = self.ev.cx.templates[tpl].params.len();
+        if n == 0 || self.ev.cx.templates[tpl].params[n - 1] == elem {
+            return;
+        }
+        if self
+            .ev
+            .cx
+            .repr_of(&self.ev.cx.templates[tpl].params[n - 1].clone(), span)
+            .is_ok()
+        {
+            return;
+        }
+        self.ev.cx.templates[tpl].params[n - 1] = elem.clone();
+        let Some(body) = self.ev.cx.templates[tpl].body else {
+            return;
+        };
+        let mut memo = HashMap::new();
+        let nb = self.retemplate(body, tpl, n - 1, &elem, &mut memo, span);
+        self.ev.cx.templates[tpl].body = Some(nb);
+    }
+
+    fn retemplate(
+        &mut self,
+        t: TermId,
+        tpl: usize,
+        k: usize,
+        elem: &Rc<Desc>,
+        memo: &mut HashMap<TermId, TermId>,
+        span: Span,
+    ) -> TermId {
+        if let Some(r) = memo.get(&t) {
+            return *r;
+        }
+        let term = self.ev.cx.terms[t as usize].clone();
+        let desc = self.ev.cx.term_desc[t as usize].clone();
+        let r = match &term {
+            Term::Param(a, b) if *a == tpl && *b == k => {
+                self.ev.cx.term(term.clone(), elem.clone())
+            }
+            _ => {
+                let kids = term.children();
+                let nk: Vec<TermId> = kids
+                    .iter()
+                    .map(|c| self.retemplate(*c, tpl, k, elem, memo, span))
+                    .collect();
+                let nt = with_children(&term, &nk);
+                // a field of a member kept by a struct's store: the set the store keeps it in
+                let mut nd = match &nt {
+                    Term::Field(x, Value::Kw(f)) => {
+                        let xd = self.ev.cx.term_desc[*x as usize].clone();
+                        let fd = self.stores.iter().find_map(|s| match (&s.kind, &*xd) {
+                            (StoreKind::Struct { fields }, Desc::Extern(e)) if e.id == s.ty => {
+                                fields
+                                    .iter()
+                                    .find(|g| g.name == **f)
+                                    .map(|g| g.desc.clone())
+                            }
+                            _ => None,
+                        });
+                        fd.unwrap_or(desc.clone())
+                    }
+                    _ => desc.clone(),
+                };
+                nd = self.retype(&nt, nd, span);
+                if nk == kids && nd == desc {
+                    t
+                } else {
+                    self.ev.cx.term(nt, nd)
+                }
+            }
+        };
+        memo.insert(t, r);
+        r
     }
 
     /// The members' set of a term kept by a list store.
@@ -1219,7 +1884,26 @@ impl Lower<'_> {
 
     /// What a read of a list kept by a store gives: the evaluator records the length and the
     /// members of a list not known as `_`; the store says what they are.
-    fn retype(&self, t: &Term, desc: Rc<Desc>) -> Rc<Desc> {
+    fn retype(&mut self, t: &Term, desc: Rc<Desc>, span: Span) -> Rc<Desc> {
+        // a list whose members differ only in known values (`[="a", Str] | [="b", Str]`): its
+        // members are kept as their sets (a text, a text)
+        let desc = if self.ev.cx.repr_of(&desc, span).is_err() {
+            let w = widen_desc(&desc);
+            if self.ev.cx.repr_of(&w, span).is_ok() {
+                w
+            } else {
+                desc
+            }
+        } else {
+            desc
+        };
+        // a value or one of some tags is kept by a store of its own
+        if !matches!(t, Term::Const(_)) && self.ev.cx.repr_of(&desc, span).is_err() {
+            let hint = self.cur_field.clone();
+            if let Some(s) = self.choice_store(&desc, &hint, span) {
+                return self.store_desc(s);
+            }
+        }
         match t {
             Term::Prim(crate::cx::Op::Len, a) if self.list_elem(a[0]).is_some() => {
                 crate::value::range(
@@ -1229,14 +1913,685 @@ impl Lower<'_> {
                 )
             }
             Term::Field(x, Value::Num(_)) => self.list_elem(*x).unwrap_or(desc),
+            // the library's text-to-number: a value or `NotANumber` for the program, an
+            // `Option` from Rust
+            Term::Extern(i, _) if self.ev.cx.extern_fns[*i].name.starts_with("__text_") => desc,
+            Term::Extern(i, _) => self.ev.cx.extern_fns[*i].result.clone(),
+            Term::Each(crate::cx::EachKind::Map, tpl, _) => {
+                let r = self.ev.cx.templates[*tpl].result.clone();
+                if matches!(*r, Desc::Extern(_)) {
+                    Rc::new(Desc::VecT(vec![], Some(r)))
+                } else {
+                    desc
+                }
+            }
+            Term::Prim(crate::cx::Op::Push, a) => {
+                let ld = self.ev.cx.term_desc[a[0] as usize].clone();
+                if matches!(&*ld, Desc::VecT(_, Some(e)) if matches!(**e, Desc::Extern(_))) {
+                    ld
+                } else {
+                    desc
+                }
+            }
+            Term::Select(_, a, b) => {
+                let (x, y) = (
+                    self.ev.cx.term_desc[*a as usize].clone(),
+                    self.ev.cx.term_desc[*b as usize].clone(),
+                );
+                if matches!(*x, Desc::Extern(_)) && matches!(*y, Desc::Extern(_)) {
+                    self.member_store_of(&x, &y).unwrap_or(desc)
+                } else {
+                    desc
+                }
+            }
             _ => desc,
         }
+    }
+
+    /// The store of a set that is a value or one of some tags (`Int32 | None`, `Fast | Slow`):
+    /// `Option<T>` for `T | None`, else an `enum`. Named after the program's name for the
+    /// set when it has one (`Mode`), else after where it is (`{runner}{field}`).
+    fn choice_store(&mut self, d: &Rc<Desc>, hint: &str, span: Span) -> Option<usize> {
+        let members: Vec<Rc<Desc>> = match &**d {
+            Desc::Union(ms) => ms.clone(),
+            _ => return None,
+        };
+        let mut values = Vec::new();
+        let mut tags: Vec<Rc<crate::value::TagDef>> = Vec::new();
+        for m in members {
+            match &*m {
+                Desc::Tag(k, None) if k.id > 1 => tags.push(k.clone()),
+                Desc::Single(Value::Tag(k, None)) if k.id > 1 => tags.push(k.clone()),
+                _ => values.push(m),
+            }
+        }
+        if tags.is_empty() {
+            return None;
+        }
+        let value = match values.len() {
+            0 => None,
+            1 => Some(values[0].clone()),
+            _ => Some(crate::value::union_of(values)),
+        };
+        let value = match value {
+            Some(v) => {
+                self.ev.cx.repr_of(&v, span).ok()?;
+                Some(self.map_store_desc(&v, span).unwrap_or(v))
+            }
+            None => None,
+        };
+        let key = format!(
+            "{:?} {:?}",
+            value.as_ref().map(|v| match &**v {
+                Desc::Extern(e) => e.path.clone(),
+                _ => v.to_string(),
+            }),
+            tags.iter().map(|t| t.id).collect::<Vec<_>>()
+        );
+        if let Some(s) = self.choice_stores.get(&key) {
+            return Some(*s);
+        }
+        let s = if tags.len() == 1 && tags[0].name == "None" && value.is_some() {
+            let inner = value.clone().unwrap();
+            let it = scalar_tokens(&mut self.ev.cx, &inner, span).or_else(|| match &*inner {
+                Desc::Str => "::std::string::String".parse().ok(),
+                _ => None,
+            })?;
+            let tokens: TokenStream = format!("::core::option::Option<{it}>").parse().ok()?;
+            self.new_store(
+                "Option".into(),
+                span,
+                StoreKind::Option { inner },
+                Some(tokens),
+            )
+        } else {
+            // the program's name for this set of tags, if it has one
+            let mut name = format!("{}{}", upper_camel(&self.runner), upper_camel(hint));
+            let mut nspan = span;
+            for i in 0..self.ev.n_user {
+                if let super::eval::DefState::Done(V::Union(xs)) = &*self.ev.defs[i].state.borrow()
+                {
+                    let ids: Vec<usize> = xs
+                        .iter()
+                        .filter_map(|x| match x {
+                            V::Val(Value::Tag(k, None)) => Some(k.id),
+                            _ => None,
+                        })
+                        .collect();
+                    if ids.len() == xs.len()
+                        && value.is_none()
+                        && ids.len() == tags.len()
+                        && tags.iter().all(|t| ids.contains(&t.id))
+                    {
+                        name = upper_camel(&self.ev.defs[i].name);
+                        nspan = self.def_span(i);
+                    }
+                }
+            }
+            if self.stores.iter().any(|x| x.name == name) && !self.choice_stores.contains_key(&key)
+            {
+                name = format!("{name}{}", self.stores.len());
+            }
+            let tags = tags.iter().map(|t| (t.name.clone(), t.id)).collect();
+            self.new_store(name, nspan, StoreKind::Choice { value, tags }, None)
+        };
+        self.choice_stores.insert(key, s);
+        Some(s)
+    }
+
+    /// The store of a given field that is a choice of structs not each a named definition:
+    /// a store for each alternative (`{Runner}{Field}{i}`) and the `enum` of them
+    /// (`{Runner}{Field}`), alternatives named `V0`, `V1`, … unless a definition names them.
+    fn anon_choice_store(&mut self, v: &V, hint: &str, span: Span) -> Result<Option<usize>, Diag> {
+        let mut leaves = Vec::new();
+        fn walk(v: &V, out: &mut Vec<Rc<StructV>>) {
+            match v {
+                V::Choice(_, a, b) => {
+                    walk(a, out);
+                    walk(b, out);
+                }
+                V::Struct(s) => out.push(s.clone()),
+                _ => {}
+            }
+        }
+        walk(v, &mut leaves);
+        if leaves.is_empty() {
+            return Ok(None);
+        }
+        let base = format!("{}{}", upper_camel(&self.runner), upper_camel(hint));
+        let mut alts = Vec::new();
+        for (j, l) in leaves.iter().enumerate() {
+            let s = match self.store_by_keys.get(&l.lit_keys()) {
+                Some(s) => *s,
+                None => {
+                    let a = self.analyse(l, span)?;
+                    let mut fields = Vec::new();
+                    for (f, g) in &a.given {
+                        match g {
+                            GivenField::Scalar(d) if self.ev.cx.repr_of(d, span).is_ok() => fields
+                                .push(StoredField {
+                                    name: f.clone(),
+                                    span: field_span(l, f).unwrap_or(span),
+                                    desc: d.clone(),
+                                    store: None,
+                                }),
+                            _ => return Ok(None),
+                        }
+                    }
+                    let s = self.new_store(
+                        format!("{base}{j}"),
+                        span,
+                        StoreKind::Struct { fields },
+                        None,
+                    );
+                    self.store_by_keys.insert(l.lit_keys(), s);
+                    s
+                }
+            };
+            alts.push((format!("V{j}"), span, s));
+        }
+        let e = self.new_store(base, span, StoreKind::Enum { alts }, None);
+        Ok(Some(e))
+    }
+
+    /// Whether every field of a struct (but its operator fields) is known.
+    fn known_struct_value(&mut self, sv: &Rc<StructV>, span: Span, depth: u32) -> bool {
+        if depth > 5 {
+            return false;
+        }
+        for f in sv.fields() {
+            if OPERATOR_FIELDS.contains(&f.as_str()) {
+                continue;
+            }
+            match self.ev.field(sv, &f, span) {
+                Ok(V::Val(_)) => {}
+                Ok(V::Struct(s2)) if self.known_struct_value(&s2, span, depth + 1) => {}
+                _ => return false,
+            }
+        }
+        true
+    }
+
+    /// The store of a given field that is one of some known structs: which one it is.
+    fn known_choice_store(
+        &mut self,
+        v: &V,
+        keys: &[usize],
+        hint: &str,
+        span: Span,
+    ) -> Option<usize> {
+        let mut leaves = Vec::new();
+        fn walk(v: &V, out: &mut Vec<Rc<StructV>>) {
+            match v {
+                V::Choice(_, a, b) => {
+                    walk(a, out);
+                    walk(b, out);
+                }
+                V::Struct(s) => out.push(s.clone()),
+                _ => {}
+            }
+        }
+        walk(v, &mut leaves);
+        let mut alts = Vec::new();
+        for (j, l) in leaves.iter().enumerate() {
+            if !self.known_struct_value(l, span, 0) {
+                return None;
+            }
+            let lk = l.lit_keys();
+            let d = (0..self.ev.n_user).find(|i| matches!(&*self.ev.defs[*i].state.borrow(), super::eval::DefState::Done(V::Struct(s)) if s.lit_keys() == lk));
+            alts.push(match d {
+                Some(i) => (upper_camel(&self.ev.defs[i].name), self.def_span(i)),
+                None => (format!("V{j}"), span),
+            });
+        }
+        let key = format!("known {keys:?}");
+        if let Some(s) = self.choice_stores.get(&key) {
+            return Some(*s);
+        }
+        let mut name = format!("{}{}", upper_camel(&self.runner), upper_camel(hint));
+        let mut nspan = span;
+        for i in 0..self.ev.n_user {
+            if let super::eval::DefState::Done(V::Union(xs)) = &*self.ev.defs[i].state.borrow() {
+                let mut ks: Vec<usize> = xs
+                    .iter()
+                    .flat_map(|x| match x {
+                        V::Struct(s) => s.lit_keys(),
+                        _ => vec![],
+                    })
+                    .collect();
+                ks.sort();
+                ks.dedup();
+                if ks == keys {
+                    name = upper_camel(&self.ev.defs[i].name);
+                    nspan = self.def_span(i);
+                }
+            }
+        }
+        let s = self.new_store(name, nspan, StoreKind::Known { alts }, None);
+        self.choice_stores.insert(key, s);
+        Some(s)
+    }
+
+    /// How a list keeps its members: a number or Bool as itself, a text as a `String`, a struct
+    /// or choice of a named set by its store, a Rust type with no definition as that type.
+    fn member_store(&mut self, m: &V, span: Span) -> Option<(Rc<Desc>, TokenStream)> {
+        let m = match m {
+            V::Res(_, s) => (**s).clone(),
+            other => other.clone(),
+        };
+        let keys = match &m {
+            V::Struct(sv) => Some(sv.lit_keys()),
+            V::Union(xs) if xs.iter().all(|x| matches!(x, V::Struct(_))) => {
+                let mut ks: Vec<usize> = xs
+                    .iter()
+                    .flat_map(|x| {
+                        if let V::Struct(s) = x {
+                            s.lit_keys()
+                        } else {
+                            vec![]
+                        }
+                    })
+                    .collect();
+                ks.sort();
+                ks.dedup();
+                Some(ks)
+            }
+            _ => None,
+        };
+        if let Some(keys) = keys {
+            let s = self.store_of_keys(&keys)?;
+            let d = self.store_desc(s);
+            let t = self.ev.cx.extern_tys[self.stores[s].ty].tokens.clone();
+            return Some((d, t));
+        }
+        // a list of fixed length (`[Str, Int32]`, a pair): a Rust tuple
+        if let V::List(l) = &m {
+            if l.tail.is_none() && !l.items.is_empty() {
+                let mut ds = Vec::new();
+                let mut ts = Vec::new();
+                for x in l.items.clone() {
+                    let (d, t) = self.member_store(&x, span)?;
+                    if matches!(*d, Desc::Extern(_)) {
+                        return None;
+                    }
+                    ds.push(d);
+                    ts.push(t.to_string());
+                }
+                let tokens: TokenStream = format!("({},)", ts.join(", ")).parse().ok()?;
+                return Some((Rc::new(Desc::VecT(ds, None)), tokens));
+            }
+        }
+        let d = widen_desc(&self.ev.to_desc(&m));
+        if let Desc::Extern(e) = &*d {
+            return Some((d.clone(), e.tokens.clone()));
+        }
+        if matches!(*d, Desc::Str) {
+            return Some((d, "::std::string::String".parse().ok()?));
+        }
+        let d = self.sized_desc(&d);
+        let t = scalar_tokens(&mut self.ev.cx, &d, span)?;
+        Some((d, t))
+    }
+
+    /// A value of a struct, or a run-time choice of structs, as a term kept by the stores of
+    /// their sets: each struct made from its stored fields (`Term::MkRecord`), the choice a
+    /// `Select` whose value is the `enum` of the alternatives' stores.
+    fn store_value(&mut self, v: &V, span: Span) -> Result<TermId, Diag> {
+        fn leaves(v: &V, out: &mut Vec<Rc<StructV>>) -> bool {
+            match v {
+                V::Choice(_, a, b) => leaves(a, out) && leaves(b, out),
+                V::Struct(s) => {
+                    out.push(s.clone());
+                    true
+                }
+                _ => false,
+            }
+        }
+        let mut ls = Vec::new();
+        if !leaves(v, &mut ls) {
+            return Err(diag(
+                "E-UNSUPPORTED",
+                span,
+                "not built yet: a run-time choice of structs and other values",
+            ));
+        }
+        // the store of each alternative: a struct definition it is made from
+        let mut alt_stores = Vec::new();
+        for l in &ls {
+            let keys = l.lit_keys();
+            let found = self
+                .store_by_keys
+                .iter()
+                .filter(|(k, _)| !k.is_empty() && k.iter().all(|x| keys.contains(x)))
+                .max_by_key(|(k, _)| k.len())
+                .map(|(_, s)| *s);
+            let Some(s) = found else {
+                return Err(diag("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs that are not of named sets with stores"));
+            };
+            alt_stores.push(s);
+        }
+        let enum_store = self.stores.iter().position(|st| match &st.kind {
+            StoreKind::Enum { alts } => alt_stores.iter().all(|a| alts.iter().any(|x| x.2 == *a)),
+            _ => false,
+        });
+        let Some(e) = enum_store else {
+            return Err(diag("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs with no named choice (`Step: Inc | Dbl`) for its store"));
+        };
+        let ed = self.store_desc(e);
+        self.make_choice_term(v, &ed, span)
+    }
+
+    fn make_choice_term(&mut self, v: &V, ed: &Rc<Desc>, span: Span) -> Result<TermId, Diag> {
+        match v {
+            V::Choice(c, a, b) => {
+                let x = self.make_choice_term(a, ed, span)?;
+                let y = self.make_choice_term(b, ed, span)?;
+                Ok(self.ev.cx.term(Term::Select(*c, x, y), ed.clone()))
+            }
+            V::Struct(sv) => {
+                // the store of its definition, or else the store the place expects (a struct
+                // written out, `{ name: "class", value: c }`, where an `Attr` is kept)
+                let expected = match &**ed {
+                    Desc::Extern(e) => self.stores.iter().position(|st| {
+                        st.ty == e.id && matches!(st.kind, StoreKind::Struct { .. })
+                    }),
+                    _ => None,
+                };
+                let Some(s) = self.store_for_keys(&sv.lit_keys()).or(expected) else {
+                    return Err(diag(
+                        "E-UNSUPPORTED",
+                        span,
+                        "not built yet: a struct given to Rust that is not of a set with a store",
+                    ));
+                };
+                let StoreKind::Struct { fields } = self.stores[s].kind.clone() else {
+                    return Err(diag(
+                        "E-UNSUPPORTED",
+                        span,
+                        "not built yet: this struct given to Rust",
+                    ));
+                };
+                let mut es = Vec::new();
+                for f in fields {
+                    let x = self.ev.field(sv, &f.name, span).map_err(book_diag)?;
+                    let list_elem = f.store.and_then(|st| match &self.stores[st].kind {
+                        StoreKind::List { elem } => Some(elem.clone()),
+                        _ => None,
+                    });
+                    let t = match &x {
+                        // a field that holds a list: the list made in its store
+                        V::List(_) if list_elem.is_some() => {
+                            let fd = f.desc.clone();
+                            self.list_term(&x, &fd, &list_elem.unwrap(), span)?
+                        }
+                        V::Struct(_) | V::Choice(..) if f.store.is_some() => {
+                            self.store_value(&x, span)?
+                        }
+                        _ => self.ev.term_of(&x).ok_or_else(|| {
+                            diag(
+                                "E-UNSUPPORTED",
+                                span,
+                                format!(
+                                    "not built yet: the field `{}` of a struct given to Rust",
+                                    f.name
+                                ),
+                            )
+                        })?,
+                    };
+                    // each field at the set its store keeps it in
+                    let t = if self.ev.cx.term_desc[t as usize] == f.desc {
+                        t
+                    } else {
+                        self.fit_term(t, f.desc.clone())
+                    };
+                    es.push((Value::kw(&f.name), t));
+                }
+                let d = self.store_desc(s);
+                Ok(self.ev.cx.term(Term::MkRecord(es), d))
+            }
+            _ => Err(diag(
+                "E-UNSUPPORTED",
+                span,
+                "not built yet: this value given to Rust",
+            )),
+        }
+    }
+
+    /// A list written out (or a run-time choice of such lists) as a value of a list store:
+    /// `MkRecord` of its members with the store as its set; a choice is a `Select`. The store
+    /// is the one of the set the field is said to be in, else the store of `List`.
+    fn list_value(&mut self, v: &V, span: Span) -> Result<TermId, Diag> {
+        // the members' set, from the first member of any arm
+        fn first_member(v: &V) -> Option<V> {
+            match v {
+                V::List(l) => l.items.first().cloned(),
+                V::Choice(_, a, b) => first_member(a).or_else(|| first_member(b)),
+                _ => None,
+            }
+        }
+        let Some(m) = first_member(v) else {
+            return Err(diag(
+                "E-UNSUPPORTED",
+                span,
+                "not built yet: a list output that is always empty",
+            ));
+        };
+        // every struct member, in every arm: one store, or the choice that has them all
+        fn struct_members(v: &V, out: &mut Vec<Rc<StructV>>) {
+            match v {
+                V::List(l) => l.items.iter().for_each(|x| {
+                    if let V::Struct(s) = x {
+                        out.push(s.clone())
+                    }
+                }),
+                V::Choice(_, a, b) => {
+                    struct_members(a, out);
+                    struct_members(b, out);
+                }
+                _ => {}
+            }
+        }
+        let (elem, et) = match &m {
+            V::Struct(_) => {
+                let mut ms = Vec::new();
+                struct_members(v, &mut ms);
+                let mut acc: Option<Rc<Desc>> = None;
+                for sv in ms {
+                    let Some(s) = self.store_for_keys(&sv.lit_keys()) else {
+                        return Err(diag("E-UNSUPPORTED", span, "not built yet: a list of structs that are not of a named set with a store"));
+                    };
+                    let d = self.store_desc(s);
+                    acc = Some(match acc {
+                        None => d,
+                        Some(a) => match self.member_store_of(&a, &d) {
+                            Some(x) => x,
+                            None => return Err(diag("E-UNSUPPORTED", span, "not built yet: a list of structs of different sets with no named choice of them (`Node: Open | Text | Close`)")),
+                        },
+                    });
+                }
+                let d = acc.unwrap();
+                let Desc::Extern(e) = &*d else { unreachable!() };
+                let t = e.tokens.clone();
+                (d.clone(), t)
+            }
+            other => match self.member_store(other, span) {
+                Some(x) => x,
+                None => {
+                    return Err(diag(
+                        "E-UNSUPPORTED",
+                        span,
+                        "not built yet: a list of members with no Rust form",
+                    ))
+                }
+            },
+        };
+        let store = match self
+            .cur_list_set
+            .clone()
+            .and_then(|n| self.ext.get(&n).cloned().map(|e| (n, e)))
+        {
+            Some((n, (_, Some(p)))) => {
+                let tokens = with_member(p.tokens.clone(), et);
+                let key = tokens.to_string();
+                match self.list_stores.get(&key) {
+                    Some(s) => *s,
+                    None => {
+                        let s = self.new_store(
+                            n,
+                            span,
+                            StoreKind::List { elem: elem.clone() },
+                            Some(tokens),
+                        );
+                        self.list_stores.insert(key, s);
+                        s
+                    }
+                }
+            }
+            _ => match self.default_list_store(elem.clone(), span) {
+                Some(s) => s,
+                None => {
+                    return Err(diag(
+                        "E-UNSUPPORTED",
+                        span,
+                        "not built yet: this list's store",
+                    ))
+                }
+            },
+        };
+        let d = self.store_desc(store);
+        self.list_term(v, &d, &elem, span)
+    }
+
+    fn list_term(
+        &mut self,
+        v: &V,
+        d: &Rc<Desc>,
+        elem: &Rc<Desc>,
+        span: Span,
+    ) -> Result<TermId, Diag> {
+        match v {
+            V::Choice(c, a, b) => {
+                let x = self.list_term(a, d, elem, span)?;
+                let y = self.list_term(b, d, elem, span)?;
+                Ok(self.ev.cx.term(Term::Select(*c, x, y), d.clone()))
+            }
+            V::List(l) if l.tail.is_none() => {
+                let mut es = Vec::new();
+                for (i, x) in l.items.iter().enumerate() {
+                    let t = match x {
+                        V::Struct(sv) => {
+                            // made in its own store; put into the choice's store by Rust
+                            let own = self
+                                .store_for_keys(&sv.lit_keys())
+                                .map(|s| self.store_desc(s))
+                                .unwrap_or(elem.clone());
+                            let t = self.make_choice_term(x, &own, span)?;
+                            if own == *elem {
+                                t
+                            } else {
+                                self.ev.cx.term(Term::Cast(t), elem.clone())
+                            }
+                        }
+                        _ => {
+                            let t = self.ev.term_of(x).ok_or_else(|| {
+                                diag(
+                                    "E-UNSUPPORTED",
+                                    span,
+                                    "not built yet: a member of a list given to Rust",
+                                )
+                            })?;
+                            if self.ev.cx.term_desc[t as usize] == *elem {
+                                t
+                            } else {
+                                self.fit_term(t, elem.clone())
+                            }
+                        }
+                    };
+                    es.push((Value::int(i as i64), t));
+                }
+                Ok(self.ev.cx.term(Term::MkRecord(es), d.clone()))
+            }
+            _ => Err(diag(
+                "E-UNSUPPORTED",
+                span,
+                "not built yet: a list given to Rust that is not written out",
+            )),
+        }
+    }
+
+    /// The store a set given to or by Rust is kept by, when it is not a plain number, text or
+    /// Bool: a list's store, or the store of a value or some tags.
+    fn edge_desc(&mut self, v: &V, hint: &str, span: Span) -> Result<Option<Rc<Desc>>, Diag> {
+        if let Some(ls) = list_set_of(v) {
+            let s = self.list_store(&ls, span)?;
+            return Ok(Some(self.store_desc(s)));
+        }
+        let d = self.ev.to_desc(v);
+        if self.ev.cx.repr_of(&d, span).is_err() {
+            if let Some(s) = self.choice_store(&d, hint, span) {
+                return Ok(Some(self.store_desc(s)));
+            }
+        }
+        Ok(None)
+    }
+
+    /// For a map of the residual layer (`Desc::MapT`): the library's store for it at the edge,
+    /// `HashMapStore<K, V>`, or `HashSetStore<K>` when every value is `None`.
+    fn map_store_desc(&mut self, d: &Rc<Desc>, span: Span) -> Option<Rc<Desc>> {
+        use crate::graph::Repr;
+        let Ok(Repr::Map(kr, vr)) = self.ev.cx.repr_of(d, span) else {
+            return None;
+        };
+        let Desc::MapT(mt) = &**d else { return None };
+        let (kd, vd) = mt.pairs.first()?.clone();
+        let ktok = self.repr_tokens(&kr)?;
+        let set = matches!(*vr, Repr::Unit(_));
+        let (tokens, value): (TokenStream, Option<Rc<Desc>>) = if set {
+            (
+                format!("::graph_std::HashSetStore<{ktok}>").parse().ok()?,
+                None,
+            )
+        } else {
+            let vtok = self.repr_tokens(&vr)?;
+            (
+                format!("::graph_std::HashMapStore<{ktok}, {vtok}>")
+                    .parse()
+                    .ok()?,
+                Some(vd),
+            )
+        };
+        let key = tokens.to_string();
+        if let Some(s) = self.choice_stores.get(&key) {
+            return Some(self.store_desc(*s));
+        }
+        let s = self.new_store(
+            "Map".into(),
+            span,
+            StoreKind::Map { key: kd, value },
+            Some(tokens),
+        );
+        self.choice_stores.insert(key, s);
+        Some(self.store_desc(s))
+    }
+
+    /// The Rust type of a number, Bool or text representation.
+    fn repr_tokens(&self, r: &crate::graph::Repr) -> Option<String> {
+        use crate::graph::Repr;
+        Some(match r {
+            Repr::Int(t) => t.name().to_string(),
+            Repr::F64 => "f64".into(),
+            Repr::F32 => "f32".into(),
+            Repr::Bool => "bool".into(),
+            Repr::Str => "::std::string::String".into(),
+            _ => return None,
+        })
     }
 
     /// The store of `List` for these members: the program's `extern List`, or the library's.
     fn default_list_store(&mut self, elem: Rc<Desc>, span: Span) -> Option<usize> {
         let et = match &*elem {
             Desc::Str => "::std::string::String".parse().ok()?,
+            Desc::Extern(e) => e.tokens.clone(),
             _ => scalar_tokens(&mut self.ev.cx, &elem, span)?,
         };
         let p = match self.ext.get("List").cloned() {
@@ -1257,12 +2612,11 @@ impl Lower<'_> {
     /// that this is (`Readings`), or else the store of `List` (the program's `extern List`, or
     /// the library's). A store named without type arguments gets the member's store as one.
     fn list_store(&mut self, ls: &Rc<ListSetV>, span: Span) -> Result<usize, Diag> {
-        let elem = self.ev.to_desc(&ls.member);
-        let Some(et) = scalar_tokens(&mut self.ev.cx, &elem, span) else {
+        let Some((elem, et)) = self.member_store(&ls.member, span) else {
             return Err(diag(
                 "E-UNSUPPORTED",
                 span,
-                "not built yet: a list of members that are not numbers or Bools, kept by a store",
+                "not built yet: a list of members with no Rust form, kept by a store",
             ));
         };
         let mut path: Option<(String, TokenStream)> = None;
@@ -1299,7 +2653,39 @@ impl Lower<'_> {
         }
         let s = self.new_store(name, span, StoreKind::List { elem }, Some(tokens));
         self.list_stores.insert(key, s);
+        self.sets.members.insert(s, ls.member.clone());
         Ok(s)
+    }
+
+    /// A range that is exactly one of `Int8` … `UInt64` as the residual layer names that set,
+    /// so that its Rust type is that size (`UInt16` is a `u16`, section 12).
+    fn sized_desc(&self, d: &Rc<Desc>) -> Rc<Desc> {
+        if let Desc::Range {
+            lo: Some(lo),
+            hi: Some(hi),
+            whole: true,
+        } = &**d
+        {
+            for (bits, signed) in [
+                (8, true),
+                (16, true),
+                (32, true),
+                (64, true),
+                (8, false),
+                (16, false),
+                (32, false),
+                (64, false),
+            ] {
+                let iv = crate::facts::sized_iv(bits, signed);
+                if iv.lo.as_ref() == Some(lo) && iv.hi.as_ref() == Some(hi) {
+                    let name = format!("{}Int{bits}", if signed { "" } else { "U" });
+                    if let Some((_, sd)) = self.ev.cx.sized.iter().find(|s| s.0 == name) {
+                        return sd.clone();
+                    }
+                }
+            }
+        }
+        d.clone()
     }
 
     /// The term `n` steps up a path of fields from `t`.
@@ -1373,10 +2759,20 @@ struct Subst {
     memo: HashMap<(TermId, Vec<(TermId, usize)>), TermId>,
 }
 
+/// The sets of what Rust gives: an input's own set, a stored field's set, a list's members'
+/// set. Where one says more than the Rust type, the value is tested when it is given.
+#[derive(Default)]
+struct Sets {
+    paths: HashMap<Vec<String>, V>,
+    fields: HashMap<(usize, String), V>,
+    members: HashMap<usize, V>,
+}
+
 struct Analysis {
     inst: TermId,
     this: Rc<StructV>,
     given: Vec<(String, GivenField)>,
+    given_vals: HashMap<String, V>,
     #[allow(dead_code)]
     known: Vec<String>,
     computed: Vec<(String, V)>,
@@ -1499,6 +2895,14 @@ impl Lower<'_> {
             }
             _ => false,
         }
+    }
+}
+
+fn has_list(v: &V) -> bool {
+    match v {
+        V::List(_) => true,
+        V::Choice(_, a, b) => has_list(a) || has_list(b),
+        _ => false,
     }
 }
 
@@ -1739,5 +3143,49 @@ pub(crate) fn expr_names(e: &ast::Expr, out: &mut Vec<String>) {
             }
         }
         _ => {}
+    }
+}
+
+/// A set with each known value in a list's positions widened to the set of its kind (a text
+/// to `Str`, a number to the range it is in), and a choice of lists of one length made one
+/// list of the choices at each position.
+fn widen_desc(d: &Rc<Desc>) -> Rc<Desc> {
+    match &**d {
+        Desc::Single(Value::Str(_)) => Rc::new(Desc::Str),
+        Desc::Single(Value::F64(_)) => Rc::new(Desc::F64),
+        Desc::Single(Value::F32(_)) => Rc::new(Desc::F32),
+        Desc::VecT(fixed, rest) => Rc::new(Desc::VecT(
+            fixed.iter().map(widen_desc).collect(),
+            rest.as_ref().map(widen_desc),
+        )),
+        Desc::Union(ms) => {
+            let ws: Vec<Rc<Desc>> = ms.iter().map(widen_desc).collect();
+            // lists of one length: one list of the positions' choices
+            let n = match &*ws[0] {
+                Desc::VecT(f, None) => Some(f.len()),
+                _ => None,
+            };
+            if let Some(n) = n {
+                if ws
+                    .iter()
+                    .all(|w| matches!(&**w, Desc::VecT(f, None) if f.len() == n))
+                {
+                    let mut pos = Vec::new();
+                    for i in 0..n {
+                        let at: Vec<Rc<Desc>> = ws
+                            .iter()
+                            .map(|w| match &**w {
+                                Desc::VecT(f, _) => f[i].clone(),
+                                _ => unreachable!(),
+                            })
+                            .collect();
+                        pos.push(widen_desc(&crate::value::union_of(at)));
+                    }
+                    return Rc::new(Desc::VecT(pos, None));
+                }
+            }
+            crate::value::union_of(ws)
+        }
+        _ => d.clone(),
     }
 }

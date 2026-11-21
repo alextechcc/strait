@@ -40,6 +40,12 @@ example, and the `into` of `wrap` and `saturate`.
 
 ## 2. When a field of a struct is empty, is the whole struct empty?
 
+**Decided by you (2026-11-20), provisionally: a struct is a set of values, so a struct with any
+empty field, given or computed, is empty (`never`)** — "unless it results in a bunch of
+consequences we hate". Section 3's `small` passage and section 6's `clamp` passage were
+reworded. The consequences found when building it are listed in the implementation log for
+you to judge. The text below is kept as the record of the question.
+
 "Empty" means the set with nothing in it, `never` (section 3). The book's examples point both
 ways.
 
@@ -589,3 +595,122 @@ and a struct has no name for itself; the shape that works is the operators' one:
 - **What "waiting" covers in the REPL.** A value worked out in the language from a set whose
   store is your own Rust type (`level.y` where `level` is a `Reading` kept by your type): built
   as answered normally; only names that need the Rust directly are shown as waiting.
+
+---
+
+## 33. The library written in the language: four points
+
+- **A name for "every struct".** To write `keys` in the language, the library needed a
+  definition that every struct meets; it is called `Struct` (`Struct: { fields: Finite, keys:
+  [k for [k, _] in fields] }`). The book has no such name (`{}` cannot be defined by a
+  statement). Keep `Struct`, choose another name, or keep `keys` provided?
+- **Empty separators.** As written in the language, `split` with an empty `by` and `replace`
+  with an empty `this` give `never`; Rust (used when the text arrives while the program runs)
+  gives the characters, or inserts between them. Should the written definition do what Rust
+  does, or should the run-time version refuse too?
+- **Helper fields are visible.** The written `join`, `split`, `replace` and `same` need helper
+  fields (`sep`, `tail`, …), because inside braces `{ by: by }` would be the field mentioning
+  itself. A program can read them, and they appear in `fields`. Accept that, or add a way to
+  keep a field private?
+- **Fields of numbers and texts** (`abs`, `trim`, …) stay provided: a field written in the
+  language cannot name the value it belongs to (a number is not a struct), so `abs` cannot be
+  written as a `match` on itself.
+
+---
+
+## 34. Regex and `is` details
+
+- **A regex asked about a known non-text.** `3 is r"a"` gives `false` (as a bound gives "not in
+  it"). The book says a regex "asks only about something known to be a text": should a known
+  number be refused instead?
+- **`x is y` where `y` makes a new name** (not a top-level name) is always `true` under Rust's
+  rule. Surprising; refuse it?
+- **Patterns with `&` or `|` after `is`** need parentheses: `x is (0 | 1)`, because `is` binds as
+  the comparisons do and `|`, `&` bind more loosely. Confirm.
+- **Regex features that automata cannot handle** (`\b`, look-around): the compiler cannot decide
+  overlap or coverage, so such arms need a default arm. Keep, or refuse those features?
+- **The Rust name of an enum for an output that is a value or some tags**: built as the program's
+  name for the set when it has one, otherwise the runner's name plus the field's.
+
+---
+
+## 35. A struct with some fields known and some arriving while the program runs (raised by you)
+
+**Decided by you (2026-11-20): "do the dynamic stuff dynamically and the const stuff constly."**
+Written into section 10: known fields are worked out when compiling and not stored; only the
+names that arrive are kept, in the map's store; a name that arrives and is also a known field
+must give the same value, or the result is `NotUnique` (my reading, reusing the existing rule
+for two pairs giving one name different values). Also a principle for the generated Rust: write
+it so Rust can fold everything known into constants.
+
+`{ unit: "km" } & { [k, v] for [k, v] in incoming }` with `incoming` given by Rust: as a set it is
+clear (structs whose `unit` is `"km"`, plus the fields that came in). But it has no Rust form in
+the book. The obvious one is a generated struct for the known fields plus a map of the others
+(`struct Thing { unit: …, extra: HashMapStore<String, f64> }`). To settle: if a name that arrives
+equals a known field (`"unit"` in `incoming`), is the result `NotUnique`, or `never`? Can the
+store of the extra part be fixed with `extern` separately? Or should mixing not be allowed (keep
+the map in a field of its own)?
+
+Note: a plain map whose names arrive while the program runs (section 10's `rates`) is not built
+yet either; it is queued (default store `graph_std::HashMapStore`, replaceable with `extern` on
+a named set of maps).
+
+---
+
+## 36. Which sets can be listed?
+
+Section 3 says a set does not remember how it was built (`Int8 | Int16` is the same set as
+`Int16`). Section 8 now says a set made with `in` from a list that ends can be listed (walked,
+counted) and keeps the order of first appearance. So `in ["a", "b"]` can be walked but `"a" | "b"`,
+the same set, cannot, and `(in xs) & Str` loses the ability. Built: only sets made with `in`
+can be listed. Options: keep that; or any finite union of known values can be listed (then `5`,
+a set of one, could be walked too); or the book says what survives `&`.
+
+Related: a field written `users: in names` holds one member of the set, not the set (a field
+holds a value; question 1). To use the set inside a struct, write it where it is used:
+`(in names).len`, `"ann" is in names`.
+
+
+---
+
+## 37. Passing a field down under the same name
+
+Inside braces a field's name means that field, so `comment & { viewer: viewer }` is the field
+mentioning itself, not "pass my `viewer` on". In a layered UI (the reactive page case study)
+every layer that passes a component down must therefore give it a new name, or reach it by a
+path. Options: (a) Rust's shorthand: `{ viewer }` in braces means `viewer:` the `viewer` of the
+scope around the braces; (b) keep renaming; (c) another notation for "the outer one".
+
+Related: a computed field holding a component still waiting for a field (like `profile`,
+waiting for `user_id`) has no Rust form, so it is left out of a runner's outputs with a note.
+Section 12 says every computed field is an output.
+
+---
+
+## 38. Rust's rule for pattern names across included files
+
+A library file uses `n` as a throwaway name in a pattern: `[n for n in nodes]`, or
+`match v { n => … }`. A program that includes the library also has a top-level `n: 5;`. Under
+Rust's rule (question 20), the library's `n` is now a top-level name, so the pattern becomes the
+test "equals 5": the walk keeps only members equal to 5, and the arm stops being the catch-all.
+Nothing in the library changed; the program merely chose a common name, and nothing reports it.
+Rust avoids this because a library's names live in its own module.
+
+Options: (a) a bare name in a pattern is tested against top-level names of the same file (and
+the files it includes) only; (b) `include` without `as` keeps each file's names apart for
+patterns; (c) keep it, and library writers prefix their pattern names (what `html.graph` does
+now); (d) something else.
+
+---
+
+## 39. A store from another crate (Rust's orphan rule)
+
+`extern Node = graph_html::Node;` asks for a Rust type from another crate to keep the values of
+the program's `Node`. A store must implement the library's `Store` trait using types the
+compiler generates for this program (how a `Node` is looked at and made). Rust forbids the
+user's crate from implementing a trait it does not own for a type it does not own, and
+`graph_html` cannot implement it either, since it does not know this program's generated types.
+Options: (a) the other crate compiles the same definitions itself and the program reuses its
+generated types instead of making its own; (b) the other crate exports those types and the
+compiler uses them when an `extern`'d crate has them; (c) keep a conversion written in Rust (what
+the reactive page example does now).

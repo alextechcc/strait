@@ -110,6 +110,9 @@ pub enum EachKind {
     FoldEntries,
     /// Whether a test holds for every element.
     All,
+    /// The lists the template gives for each element, one after another (a `for` with
+    /// more than one `in` part over lists that arrive while the program runs).
+    FlatMap,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]

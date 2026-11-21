@@ -116,8 +116,15 @@ pub struct Ev {
     /// A list value seen with the fields the library's `List` writes (`sum`, `sorted`, …),
     /// by (list, position): kept so each field is worked out once per list.
     pub list_views: HashMap<(usize, usize), (V, Rc<StructV>)>,
+    /// The regexes read so far (`regex.rs`).
+    pub regex_cache: super::regex::RegexCache,
+    /// The two arms each `x is P` stands for, by its place in the source.
+    pub is_arms: HashMap<usize, Rc<Vec<ast::Arm>>>,
     /// Templates of structs that combine with themselves, by (definition, field).
     pub self_tpls: HashMap<(Vec<usize>, String), usize>,
+    /// For each run-time record made from a struct value (`MkRecord`), the literals of the
+    /// struct's definition: how the Rust boundary finds the struct's store.
+    pub record_defs: HashMap<TermId, Vec<usize>>,
 }
 
 const MAX_DEPTH: u32 = 50_000;
@@ -154,7 +161,10 @@ impl Ev {
                 parent: None,
             }),
             list_views: HashMap::new(),
+            regex_cache: HashMap::new(),
+            is_arms: HashMap::new(),
             self_tpls: HashMap::new(),
+            record_defs: HashMap::new(),
         };
         for item in &program.items {
             match item {
@@ -383,7 +393,13 @@ impl Ev {
     /// The tag made by `here` at this place (or by `tag Name;`).
     pub fn here_value(&mut self, span: Span, name: &str) -> Value {
         let s = span.start();
-        let key = (s.line, s.column);
+        // The place is the position; the name is part of the key as well, since the
+        // statements of an included file read from text inside `graph!` all carry the
+        // position of the macro (see `include.rs`).
+        let named = name
+            .bytes()
+            .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
+        let key = (s.line, s.column ^ named.wrapping_shl(20));
         if let Some(v) = self.here.get(&key) {
             return v.clone();
         }
@@ -510,6 +526,8 @@ impl Ev {
         match &e.kind {
             K::Number(r) => Ok(V::Val(Value::Num(r.clone()))),
             K::Text(s) => Ok(V::Val(Value::Str(Rc::from(s.as_str())))),
+            K::Regex(r) => self.regex_value(r, e.span),
+            K::Is { value, pattern } => self.eval_is(e, value, pattern, env),
             K::Bool(b) => Ok(V::Val(self.cx.bool_val(*b))),
             K::Name(n) => self.lookup(n, env),
             K::Any => Ok(V::Any),
@@ -662,6 +680,8 @@ impl Ev {
                 && !matches!(st.right.kind, ast::ExprKind::Any))
             .then(|| n.name.clone())
         });
+        // the library writes the fields every value has (`library.graph`)
+        let reserved = reserved.filter(|_| !in_library(env));
         if let Some(r) = reserved {
             return err(
                 "E-RESERVED",
@@ -682,6 +702,15 @@ impl Ev {
                 V::Struct(sv) => sv,
                 V::Never => {
                     return self.empty_needed(c.span, "`..` copies a struct, and this set is empty")
+                }
+                // a number, a text, a Bool or a tag is not a struct (section 10): it has no
+                // fields to copy (section 3: "`..name` copies every field of that struct")
+                V::Val(_) => {
+                    return err(
+                        "E-NO-FIELD",
+                        c.span,
+                        "`..` copies the fields of a struct, and this value is not a struct",
+                    )
                 }
                 _ => {
                     return unsupported(
@@ -773,7 +802,7 @@ impl Ev {
     /// given as a set, or something a set is used as where a value is needed.
     pub fn make_member(&mut self, s: V, o: Origin) -> R<V> {
         Ok(match s {
-            V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never => s,
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never | V::Map(_) => s,
             V::Lazy(i) => match self.resolve_lazy(i)? {
                 Some(v) => self.make_member(v, o)?,
                 None => {
@@ -802,6 +831,8 @@ impl Ev {
     /// structs the run-time choice of which one it is.
     pub fn view(&mut self, t: TermId, s: V) -> R<V> {
         Ok(match s {
+            // a value of a set made with `in`: one of its members
+            V::Listed(l) => return self.view(t, l.members.clone()),
             V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t))),
             V::List(l) => {
                 let mut items = Vec::new();
@@ -934,6 +965,17 @@ impl Ev {
     /// The meet of the statements about `f`. With `others`, only those not being worked out
     /// now.
     fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        // a field the library's provided part answers (section 10): its answer, when there
+        // is one, is the field's value; otherwise the written statements are
+        for p in sv.pieces.clone() {
+            if let Piece::Provided { name, op } = p {
+                if name == f {
+                    if let Some(v) = self.provided_answer(op, sv, span)? {
+                        return Ok(v);
+                    }
+                }
+            }
+        }
         let mut acc = V::Any;
         let me = Rc::as_ptr(sv) as usize;
         for p in sv.pieces.clone() {
@@ -993,12 +1035,7 @@ impl Ev {
                         acc = self.meet(acc, val, span)?;
                     }
                 }
-                Piece::Provided { name, op } => {
-                    if name == f {
-                        let v = self.provided_field(op, sv, span)?;
-                        acc = self.meet(acc, v, span)?;
-                    }
-                }
+                Piece::Provided { .. } => {}
             }
         }
         Ok(acc)
@@ -1092,9 +1129,28 @@ impl Ev {
             return Ok(x);
         }
         match v {
+            // a set made with `in` from a list that ends: `len` counts its members (section 8)
+            V::Listed(l) if name == "len" => {
+                let ms = self.listed_members(&l, span)?;
+                self.get_field(ms, "len", span)
+            }
+            V::Listed(l) => self.get_field(l.members.clone(), name, span),
+            V::Map(m) => self.map_field(&m, name, span),
             V::Gen(g, off) => self.gen_field(&g, off, name, span),
-            V::Struct(sv) => self.field(&sv, name, span),
-            V::List(l) => self.list_field(&l, name, span),
+            // a struct with an empty field is empty (`strict.rs`)
+            V::Struct(sv) => self.read_struct_field(sv, name, span),
+            // a list with an empty member or rest is empty (`strict.rs`)
+            V::List(l) => match self.need_list(V::List(l), span)? {
+                V::List(l) => self.list_field(&l, name, span),
+                V::Guarded(c, x) => match &*x {
+                    V::List(l) => {
+                        let v = self.list_field(l, name, span)?;
+                        Ok(guard(c, v))
+                    }
+                    _ => Ok(V::Never),
+                },
+                _ => Ok(V::Never),
+            },
             V::Choice(c, a, b) => {
                 let x = self.get_field((*a).clone(), name, span)?;
                 let y = self.get_field((*b).clone(), name, span)?;
@@ -1313,8 +1369,10 @@ impl Ev {
                     "this may have no value: its set may be empty (narrow it with a `match`)",
                 )
             }
-            V::Val(_) | V::Res(..) | V::Choice(..) | V::Struct(_) => Ok(v),
-            V::List(_) if v.is_value() => Ok(v),
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Map(_) => Ok(v),
+            // a struct with an empty field is empty (`strict.rs`)
+            V::Struct(sv) => self.need_struct(sv, span),
+            V::List(_) if v.is_value() => self.need_list(v, span),
             other => self.make_member(other, Origin::Sym),
         }
     }
@@ -1361,4 +1419,16 @@ impl Default for V {
     fn default() -> V {
         V::Never
     }
+}
+
+/// Whether a scope is inside the library's own (`library.graph`).
+pub fn in_library(env: &Env) -> bool {
+    let mut cur = Some(env.clone());
+    while let Some(e) = cur {
+        if matches!(e.frame, Frame::Library) {
+            return true;
+        }
+        cur = e.parent.clone();
+    }
+    false
 }

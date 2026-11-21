@@ -102,11 +102,28 @@ fn a_match_passes_failures_up_while_compiling() {
     shows(&format!("{LIMITED}r: (add_limited & {{ a: 500, b: 1 }}).value;"), "r", "TooBig");
 }
 
+mod failures {
+    graph::graph! {
+        tag TooBig;
+        limit: { x: Int32, value: match x { > 100 => TooBig, v => v } };
+        add_limited: { a: Int32, b: Int32, value: match (limit & { x: a }).value {
+            TooBig => TooBig,
+            la     => match (limit & { x: b }).value { TooBig => TooBig, lb => la + lb },
+        } };
+    }
+}
+
 #[test]
-#[ignore = "not built: an output that is a value or a tag, as a Rust `enum` (section 12)"]
 fn a_match_passes_failures_up() {
-    makes_rust(LIMITED, "add_limited");
-    // Run: a 1, b 2 gives 3; b 500 gives TooBig; a 500, b 1 gives TooBig.
+    use failures::*;
+    // an output that is a value or a tag is an `enum` (section 12)
+    let mut g = AddLimited::new(AddLimitedInputs { a: 1, b: 2 });
+    assert_eq!(*g.settle().value(), AddLimitedValue::Value(3));
+    g.set_b(500);
+    assert_eq!(*g.settle().value(), AddLimitedValue::TooBig);
+    g.set_a(500);
+    g.set_b(1);
+    assert_eq!(*g.settle().value(), AddLimitedValue::TooBig);
 }
 
 // ---------------------------------------------------------------- lists walked with `for`
@@ -142,7 +159,7 @@ mod stats {
 #[test]
 fn collections() {
     use stats::*;
-    let mut g = Stats::new(StatsInputs { xs: vec![1, 5, 20].into(), k: 3 }).unwrap();
+    let mut g = Stats::new(StatsInputs { xs: vec![1, 5, 20].into(), k: 3 });
     {
         let s = g.settle();
         assert_eq!(s.scaled().as_slice(), [3, 15, 60]);
@@ -154,10 +171,9 @@ fn collections() {
 }
 
 #[test]
-#[ignore = "not built: working out again only the members that are new (the earlier test counted 3 template evaluations)"]
 fn collections_recompute_only_new_members() {
     use stats::*;
-    let mut g = Stats::new(StatsInputs { xs: vec![1, 5, 20].into(), k: 3 }).unwrap();
+    let mut g = Stats::new(StatsInputs { xs: vec![1, 5, 20].into(), k: 3 });
     g.settle();
     let before = g.template_evaluations();
     g.set_xs(vec![1, 5, 20, 4]);
@@ -177,11 +193,20 @@ fn options_while_compiling() {
     shows(&format!("{SUCC}r: (succ & {{ o: None }}).value;"), "r", "0");
 }
 
+mod options {
+    graph::graph! {
+        succ: { o: Int32 | None, value: Int64 & match o { None => 0, v => v + 1 } };
+    }
+}
+
 #[test]
-#[ignore = "not built: an input in `Int32 | None` as an `Option<i32>` (section 12)"]
 fn options() {
     makes_rust(SUCC, "succ");
-    // Run: o Some(4) gives 5; o None gives 0.
+    // `Int32 | None` is an `Option<i32>` (section 12)
+    let mut g = options::Succ::new(options::SuccInputs { o: Some(4) });
+    assert_eq!(*g.settle().value(), 5);
+    g.set_o(None);
+    assert_eq!(*g.settle().value(), 0);
 }
 
 #[test]
@@ -295,12 +320,19 @@ fn run_time_maps_and_ranges() {
 // ---------------------------------------------------------------- inputs tested at the door
 
 /// Was `Events` of `Level`; now a list input whose members must be `Level`s.
+mod levels {
+    graph::graph! {
+        Level: Int32 & >= 0;
+        sum: { levels: [Level for _ in Finite], value: levels.sum };
+    }
+}
+
 #[test]
-#[ignore = "not built: the members of a list input tested when the list is given"]
 fn events_are_tested_at_the_door() {
-    let code = expand("Level: Int32 & >= 0;\nsum: { levels: [Level for _ in Finite], value: levels.sum };");
-    assert!(code.contains("Mismatch"), "{code}");
-    // Run: `Sum::new(SumInputs { levels: vec![-1] })` is refused; [4, 5] gives 9.
+    // was `Events` of `Level`; now a list input whose members are tested when it is given
+    assert!(levels::Sum::new(levels::SumInputs { levels: vec![-1].into() }).is_err());
+    let mut g = levels::Sum::new(levels::SumInputs { levels: vec![4, 5].into() }).unwrap();
+    assert_eq!(*g.settle().value(), 9);
 }
 
 // ---------------------------------------------------------------- any graph through the trait
@@ -351,7 +383,7 @@ mod twice {
 #[test]
 fn a_struct_is_used_inside_another_at_run_time() {
     use twice::*;
-    assert_eq!(*Twice::new(TwiceInputs { x: 1, y: 2 }).unwrap().settle().value(), 6);
+    assert_eq!(*Twice::new(TwiceInputs { x: 1, y: 2 }).settle().value(), 6);
 }
 
 // ---------------------------------------------------------------- lists: rest patterns, member tests, lengths
@@ -372,7 +404,14 @@ ends: { xs: [Int32 for _ in Finite],
 };";
 
 #[test]
-#[ignore = "not built: taking apart a list not known when compiling (`[first, ..rest]` on a list input: `first` needs a list known not to be empty)"]
+fn taking_apart_a_list_input() {
+    let src = "g: { xs: [Int32 for _ in Finite], value: match xs { [] => -1, [first, ..rest] => first + rest.len } };\n";
+    shows(&format!("{src}r: (g & {{ xs: [5, 6, 7] }}).value;"), "r", "7");
+    shows(&format!("{src}r: (g & {{ xs: [] }}).value;"), "r", "-1");
+}
+
+#[test]
+#[ignore = "not built: whether a list not known when compiling is in a narrower set of lists (`ok & [Level for _ in Finite]`), member by member as the program runs"]
 fn rest_patterns_and_member_tests_while_compiling() {
     let t = |xs: &str, v: &str| shows(&format!("{VECTORS}r: (tail_levels & {{ xs: {xs} }}).value;"), "r", v);
     t("[]", "-1");
@@ -381,7 +420,7 @@ fn rest_patterns_and_member_tests_while_compiling() {
 }
 
 #[test]
-#[ignore = "not built: taking apart a list not known when compiling (`ys[0]` after `match xs.len { > 0 => … }`)"]
+#[ignore = "not built: a member of a list not known when compiling, read by position (`ys[0]` after `match xs.len { > 0 => … }`)"]
 fn lengths_while_compiling() {
     shows(&format!("{VECTORS}r: (ends & {{ xs: [5, 6] }}).value;"), "r", "12");
     shows(&format!("{VECTORS}r: (ends & {{ xs: [5] }}).value;"), "r", "12");
@@ -415,8 +454,8 @@ fn a_mapped_function_reads_a_source() {
 
 // ---------------------------------------------------------------- Rust functions, and types in any order
 
-pub fn first_n(n: i32) -> graph::Vector<i32> {
-    (0..n).collect()
+pub fn first_n(n: i32) -> graph::graph_std::VecList<i32> {
+    (0..n).collect::<Vec<_>>().into()
 }
 
 mod rust_functions_and_types {

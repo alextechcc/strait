@@ -196,7 +196,6 @@ fn length_plus_time_is_never() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #2"]
 fn length_plus_time_has_no_amount() {
     fails(&with("bad: trip + time;"), "bad.amount");
 }

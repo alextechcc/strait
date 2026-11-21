@@ -55,7 +55,7 @@ fn every_program_of_the_book_parses() {
     let mut parsed = 0;
     let mut skipped = Vec::new();
     for (line, info, text) in blocks() {
-        if info == "rust" {
+        if info == "rust" || info == "text" {
             continue;
         }
         if let Some((snip, why)) = NOT_PROGRAMS.iter().find(|(s, _)| text.contains(s)) {

@@ -1,159 +1,207 @@
-//! A unit converter. The whole application (what the page looks like, what it remembers,
-//! and what each event does to it) is the graph below. Rust only carries events in and
-//! HTML out: `graph-html` knows how to render the nodes and how to talk to htmx.
+//! A unit converter, rendered as HTML and driven by htmx.
 //!
-//! Run it with `cargo run -p htmx-demo` and open http://127.0.0.1:8080.
+//! The units and the conversion are the program below, in the book's notation
+//! (`Language.md`): each unit is a known struct, `AnyUnit` is the choice of them (an `enum` in
+//! Rust), and `answer` works out whether two units measure the same thing and the converted
+//! amount. The dimension check and every conversion factor are worked out by the compiler,
+//! for each pair of units; what runs is one multiplication.
+//!
+//! The earlier version of this demo kept the page, the state and the event handling in the
+//! program too. In the book's notation that needs parts the compiler does not build yet
+//! (see the README, "The UI demo"), so for now the Rust side keeps the state, reads a number
+//! from the text typed, and builds the page with `graph-html`. The book's notation for the
+//! page itself is `crates/graph-html/html.graph`.
+//!
+//! Run it with `cargo run -p htmx-demo` and open the address it prints.
 
-use graph::graph;
-use graph_html::{Event, Node};
+use graph_html::{Attr, Close, Event, Node, Open, Text};
 
-graph! {
-    include "../graph-html/html.graph";
-
+graph::graph! {
     // ---- units: an exact scale to the base unit, a dimension, and names -----------------
-    // A type declared as data: every unit is this struct with its four fields said, and
-    // the scale of every unit must be above zero.
-    Unit: { scale: > 0, dim: Str, short: Str, long: Str };
+    meter:      { short: "m",   long: "meters",      dim: "length", scale: 1 };
+    kilometer:  { short: "km",  long: "kilometers",  dim: "length", scale: 1000 };
+    centimeter: { short: "cm",  long: "centimeters", dim: "length", scale: 1 / 100 };
+    mile:       { short: "mi",  long: "miles",       dim: "length", scale: 1609.344 };
+    foot:       { short: "ft",  long: "feet",        dim: "length", scale: 0.3048 };
+    inch:       { short: "in",  long: "inches",      dim: "length", scale: 0.0254 };
+    second:     { short: "s",   long: "seconds",     dim: "time",   scale: 1 };
+    minute:     { short: "min", long: "minutes",     dim: "time",   scale: 60 };
+    hour:       { short: "h",   long: "hours",       dim: "time",   scale: 3600 };
+    kilogram:   { short: "kg",  long: "kilograms",   dim: "mass",   scale: 1 };
+    pound:      { short: "lb",  long: "pounds",      dim: "mass",   scale: 0.45359237 };
 
-    meter:      { scale: 1,          dim: "length", short: "m",   long: "meters",      ..Unit };
-    kilometer:  { scale: 1000,       dim: "length", short: "km",  long: "kilometers",  ..Unit };
-    centimeter: { scale: 1 / 100,    dim: "length", short: "cm",  long: "centimeters", ..Unit };
-    mile:       { scale: 1609.344,   dim: "length", short: "mi",  long: "miles",       ..Unit };
-    foot:       { scale: 0.3048,     dim: "length", short: "ft",  long: "feet",        ..Unit };
-    inch:       { scale: 0.0254,     dim: "length", short: "in",  long: "inches",      ..Unit };
-    second:     { scale: 1,          dim: "time",   short: "s",   long: "seconds",     ..Unit };
-    minute:     { scale: 60,         dim: "time",   short: "min", long: "minutes",     ..Unit };
-    hour:       { scale: 3600,       dim: "time",   short: "h",   long: "hours",       ..Unit };
-    kilogram:   { scale: 1,          dim: "mass",   short: "kg",  long: "kilograms",   ..Unit };
-    pound:      { scale: 0.45359237, dim: "mass",   short: "lb",  long: "pounds",      ..Unit };
+    // The units a value on the page can have: a choice of structs, an `enum` in Rust.
+    AnyUnit: meter | kilometer | centimeter | mile | foot | inch | second | minute | hour | kilogram | pound;
 
-    // The units a value on the page can have, in the order the page lists them, and the
-    // set of them: a type here, an enum in Rust.
-    all_units: [meter, kilometer, centimeter, mile, foot, inch, second, minute, hour, kilogram, pound];
-    AnyUnit: { of: all_units, ..one_of }.is;
-
-    // The unit with this short name, or `otherwise`.
-    unit_named: { short: Str, otherwise: AnyUnit, is: {
-        of: [all_units, otherwise, { found: _, u: _, is: match short == u.short { true => u, false => found } }],
-        ..fold
-    }.is };
+    // The names of a unit, for the page.
+    names: { u: AnyUnit, short: u.short, long: u.long, dim: u.dim };
 
     // ---- the answer -----------------------------------------------------------------------
-    // The dimension check and every conversion factor are worked out by the compiler, for
-    // each pair of units; what runs is one multiplication.
-    answer: { amount: Str, from: AnyUnit, into: AnyUnit,
-        is: match ({ of: { of: amount, ..text.trim }.is, ..text.parse_float }.is) {
-            { of: x, ..Some } => match from.dim == into.dim {
-                true => { kind: "p", attrs: [{ name: "class", value: "result", ..attr }.is], children: [{
-                    of: { of: ["{} {} = {:.4} {}", x, from.short, x * (from.scale / into.scale), into.short], ..format }.is,
-                    ..txt
-                }.is], ..el }.is,
-                false => { kind: "p", attrs: [{ name: "class", value: "result error", ..attr }.is], children: [{
-                    of: { of: ["{} measure {}, {} measure {}.", from.long, from.dim, into.long, into.dim], ..format }.is,
-                    ..txt
-                }.is], ..el }.is,
-            },
-            _ => { kind: "p", attrs: [{ name: "class", value: "result error", ..attr }.is],
-                      children: [{ of: "Enter a number.", ..txt }.is], ..el }.is,
-        },
+    answer: { amount: Float64, from: AnyUnit, into: AnyUnit,
+        same_dim:  from.dim == into.dim,
+        converted: amount * (from.scale / into.scale),
     };
+}
 
-    // ---- a definition, looked at instead of run ------------------------------------------
-    // How a value depends on what is not known yet can be read as data, `v.graph`, and a
-    // struct with fields not yet known is such a value. The drawing is ordinary code in
-    // html.graph. The unit arithmetic is gone from the picture: the compiler already folded
-    // it into one constant.
-    trip: {
-        km: Float64, hours: Float64,
-        speed: km / hours,
-        mph: speed * (kilometer.scale / mile.scale),
-        fast: speed > 100.0,
-    };
-    trip_graph: trip.graph;
+/// Every unit, in the order the page lists them.
+const ALL: [AnyUnit; 11] = [
+    AnyUnit::Meter(Meter {}),
+    AnyUnit::Kilometer(Kilometer {}),
+    AnyUnit::Centimeter(Centimeter {}),
+    AnyUnit::Mile(Mile {}),
+    AnyUnit::Foot(Foot {}),
+    AnyUnit::Inch(Inch {}),
+    AnyUnit::Second(Second {}),
+    AnyUnit::Minute(Minute {}),
+    AnyUnit::Hour(Hour {}),
+    AnyUnit::Kilogram(Kilogram {}),
+    AnyUnit::Pound(Pound {}),
+];
 
-    // ---- the view -------------------------------------------------------------------------
-    // A choice of unit: a `select` that sends its value as the event `event`.
-    unit_choice: { event: Str, chosen: AnyUnit, is: {
-        kind: "select",
-        attrs: [{ name: "name", value: "value", ..attr }.is, { name: "aria-label", value: event, ..attr }.is,
-                ..{ event: event, trigger: "change", target: "app", ..on }.is],
-        children: { of: [all_units, { u: _, is: {
-            kind: "option",
-            attrs: [{ name: "value", value: u.short, ..attr }.is,
-                    { name: "selected", value: match ({ of: [u, chosen], ..same }.is) { true => "true", false => "false" }, ..attr }.is],
-            children: [{ of: { of: ["{} ({})", u.long, u.short], ..format }.is, ..txt }.is],
-            ..el
-        }.is }], ..map }.is,
-        ..el
-    }.is };
+/// The names of a unit, read from the program.
+fn names_of(u: AnyUnit) -> (String, String, String) {
+    let mut g = Names::new(NamesInputs { u });
+    let s = g.settle();
+    (s.short().clone(), s.long().clone(), s.dim().clone())
+}
 
-    // ---- state: what the page remembers, and what an event does to it -------------------
-    // One event arrives per request. Each of `amount`, `from` and `into` is kept from settle
-    // to settle, and `next` says what each will be after this one.
-    converter: {
-        events: { of: Event, ..Events }.is,
-        amount: { of: [Str, "1"], ..Kept }.is,
-        from:   { of: [AnyUnit, kilometer], ..Kept }.is,
-        into:   { of: [AnyUnit, mile], ..Kept }.is,
-        next: match events {
-            [] => { amount: amount, from: from, into: into },
-            [e, ..] => {
-                amount: match e.name { "amount" => e.value, _ => amount },
-                from: match e.name {
-                    "from" => { short: e.value, otherwise: from, ..unit_named }.is,
-                    "swap" => into,
-                    _ => from,
-                },
-                into: match e.name {
-                    "into" => { short: e.value, otherwise: into, ..unit_named }.is,
-                    "swap" => from,
-                    _ => into,
-                },
-            },
-        },
-        view: [..Node],
-        view: { kind: "main", attrs: [{ name: "id", value: "app", ..attr }.is], children: [
-            { kind: "h1", attrs: [], children: [{ of: "Unit converter", ..txt }.is], ..el }.is,
-            { kind: "div", attrs: [{ name: "class", value: "row", ..attr }.is], children: [
-                // typing replaces only the answer, so the field keeps its focus
-                { kind: "input",
-                  attrs: [{ name: "name", value: "value", ..attr }.is, { name: "value", value: next.amount, ..attr }.is,
-                          { name: "inputmode", value: "decimal", ..attr }.is, { name: "aria-label", value: "amount", ..attr }.is,
-                          ..{ event: "amount", trigger: "input changed delay:150ms", target: "answer", ..on }.is],
-                  children: [], ..el }.is,
-                { event: "from", chosen: next.from, ..unit_choice }.is,
-                { kind: "button", attrs: { event: "swap", trigger: "click", target: "app", ..on }.is,
-                  children: [{ of: "⇄", ..txt }.is], ..el }.is,
-                { event: "into", chosen: next.into, ..unit_choice }.is,
-            ], ..el }.is,
-            { kind: "div", attrs: [{ name: "id", value: "answer", ..attr }.is],
-              children: [{ amount: next.amount, from: next.from, into: next.into, ..answer }.is], ..el }.is,
-            { kind: "p", attrs: [{ name: "class", value: "muted", ..attr }.is],
-              children: [{ of: "The page and its state are a pure graph; this HTML is its output.", ..txt }.is], ..el }.is,
-            { kind: "h2", attrs: [], children: [{ of: "A definition, looked at instead of run", ..txt }.is], ..el }.is,
-            { kind: "pre", attrs: [], children: [{
-                of: "trip: {\n    km: Float64, hours: Float64,\n    speed: km / hours,\n    mph: speed * (kilometer.scale / mile.scale),\n    fast: speed > 100.0,\n};",
-                ..txt
-            }.is], ..el }.is,
-            { steps: trip_graph, ..graph_view }.is,
-            { kind: "p", attrs: [{ name: "class", value: "muted", ..attr }.is], children: [{
-                of: { of: ["The picture has {} boxes. kilometer.scale / mile.scale is not one of them: the compiler folded it into the constant 0.6214.",
-                           { of: trip_graph, ..len }.is], ..format }.is,
-                ..txt
-            }.is], ..el }.is,
-        ], ..el }.is,
-    };
-    export converter as Converter;
+// ------------------------------------------------------------------------------ the page
+
+fn attr(name: &str, value: &str) -> Attr {
+    Attr { name: name.into(), value: value.into() }
+}
+
+fn el(kind: &str, attrs: Vec<Attr>, children: Vec<Vec<Node>>) -> Vec<Node> {
+    let mut out = vec![Node::Open(Open { kind: kind.into(), attrs: attrs.into_iter().collect() })];
+    out.extend(children.into_iter().flatten());
+    out.push(Node::Close(Close));
+    out
+}
+
+fn txt(s: &str) -> Vec<Node> {
+    vec![Node::Text(Text(s.into()))]
+}
+
+/// htmx: on `trigger`, post this element's value as the event `event`, and replace the
+/// element whose id is `target` with its new self.
+fn on(event: &str, trigger: &str, target: &str) -> Vec<Attr> {
+    vec![
+        attr("hx-post", "/event"),
+        attr("hx-vals", &format!("{{\"event\":\"{event}\"}}")),
+        attr("hx-trigger", trigger),
+        attr("hx-target", &format!("#{target}")),
+        attr("hx-swap", "outerHTML"),
+    ]
+}
+
+/// What the page remembers from one event to the next.
+struct State {
+    amount: String,
+    from: AnyUnit,
+    into: AnyUnit,
+    answer: Answer,
+}
+
+impl State {
+    fn new() -> State {
+        let (from, into) = (AnyUnit::Kilometer(Kilometer {}), AnyUnit::Mile(Mile {}));
+        State { amount: "1".into(), from, into, answer: Answer::new(AnswerInputs { amount: 1.0, from, into }) }
+    }
+
+    fn unit_named(short: &str) -> Option<AnyUnit> {
+        ALL.into_iter().find(|u| names_of(*u).0 == short)
+    }
+
+    fn apply(&mut self, e: &Event) {
+        match e.name.as_str() {
+            "amount" => self.amount = e.value.clone(),
+            "from" => self.from = Self::unit_named(&e.value).unwrap_or(self.from),
+            "into" => self.into = Self::unit_named(&e.value).unwrap_or(self.into),
+            "swap" => std::mem::swap(&mut self.from, &mut self.into),
+            _ => {}
+        }
+    }
+
+    fn answer_view(&mut self) -> Vec<Node> {
+        let (fs, fl, fd) = names_of(self.from);
+        let (is, il, id) = names_of(self.into);
+        let p = |class: &str, text: String| el("p", vec![attr("class", class)], vec![txt(&text)]);
+        let shown = match self.amount.trim().parse::<f64>() {
+            Ok(x) => {
+                self.answer.set_amount(x);
+                self.answer.set_from(self.from);
+                self.answer.set_into(self.into);
+                let s = self.answer.settle();
+                if *s.same_dim() {
+                    p("result", format!("{x} {fs} = {:.4} {is}", s.converted()))
+                } else {
+                    p("result error", format!("{fl} measure {fd}, {il} measure {id}."))
+                }
+            }
+            Err(_) => p("result error", "Enter a number.".into()),
+        };
+        el("div", vec![attr("id", "answer")], vec![shown])
+    }
+
+    fn unit_choice(&self, event: &str, chosen: AnyUnit) -> Vec<Node> {
+        let mut attrs = vec![attr("name", "value"), attr("aria-label", event)];
+        attrs.extend(on(event, "change", "app"));
+        let options = ALL
+            .into_iter()
+            .map(|u| {
+                let (short, long, _) = names_of(u);
+                let selected = if u == chosen { "true" } else { "false" };
+                el("option", vec![attr("value", &short), attr("selected", selected)], vec![txt(&format!("{long} ({short})"))])
+            })
+            .collect();
+        el("select", attrs, options)
+    }
+
+    fn view(&mut self) -> Vec<Node> {
+        let mut input = vec![
+            attr("name", "value"),
+            attr("value", &self.amount),
+            attr("inputmode", "decimal"),
+            attr("aria-label", "amount"),
+        ];
+        // typing replaces only the answer, so the field keeps its focus
+        input.extend(on("amount", "input changed delay:150ms", "answer"));
+        let row = el(
+            "div",
+            vec![attr("class", "row")],
+            vec![
+                el("input", input, vec![]),
+                self.unit_choice("from", self.from),
+                el("button", on("swap", "click", "app"), vec![txt("⇄")]),
+                self.unit_choice("into", self.into),
+            ],
+        );
+        let answer = self.answer_view();
+        el(
+            "main",
+            vec![attr("id", "app")],
+            vec![
+                el("h1", vec![], vec![txt("Unit converter")]),
+                row,
+                answer,
+                el(
+                    "p",
+                    vec![attr("class", "muted")],
+                    vec![txt("The units and the conversion are a program in the book's notation; the factor for each pair of units is worked out by the compiler.")],
+                ),
+            ],
+        )
+    }
 }
 
 /// The application, as the UI library wants it: an event in, the view out.
 fn app() -> impl FnMut(Option<Event>) -> Vec<Node> {
-    let mut graph = Converter::new(ConverterInputs {});
+    let mut state = State::new();
     move |event| {
         if let Some(e) = event {
-            graph.push_events(e);
+            state.apply(&e);
         }
-        graph.settle().view().to_vec()
+        state.view()
     }
 }
 
@@ -173,20 +221,17 @@ mod tests {
     }
 
     #[test]
-    fn the_page_is_the_graphs_output() {
+    fn the_page() {
         let mut app = app();
         let page = respond("Unit converter", &Request { method: "GET".into(), path: "/".into(), target: None, body: String::new() }, &mut app).body;
         assert!(page.contains("<main id=\"app\">") && page.contains("htmx.org"), "{page}");
         assert!(page.contains("<option value=\"km\" selected>kilometers (km)</option>"), "{page}");
         assert!(page.contains("1 km = 0.6214 mi"), "{page}");
         assert!(page.contains("hx-vals=\"{&quot;event&quot;:&quot;amount&quot;}\""), "{page}");
-        // the graph of `trip`, drawn by ordinary code in the UI library
-        assert!(page.contains("<svg class=\"graph\"") && page.contains(">km</text>") && page.contains(">÷</text>"), "{page}");
-        assert!(page.contains(">0.6214</text>") && !page.contains("1609"), "the unit arithmetic is folded: {page}");
     }
 
     #[test]
-    fn events_change_the_state_kept_in_the_graph() {
+    fn events_change_the_state() {
         let mut app = app();
         // typing replaces only the answer
         assert_eq!(post(&mut app, "event=amount&value=10", "answer"), "<div id=\"answer\"><p class=\"result\">10 km = 6.2137 mi</p></div>");

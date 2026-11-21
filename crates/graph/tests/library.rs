@@ -145,7 +145,6 @@ fn text_fields_of_known_texts() {
 }
 
 #[test]
-#[ignore = "not built: `float` of a text not known when compiling (`t` is checked for any text)"]
 fn text_fields_while_compiling() {
     let src = format!("{TEXT}r: t & {{ s: \"a,b,c\", sep: \",\" }};");
     shows(&src, "r.pieces", "[\"a\", \"b\", \"c\"]");
@@ -162,7 +161,6 @@ fn text_fields_while_compiling() {
 }
 
 #[test]
-#[ignore = "not built: the text fields and structs of section 10 on texts that arrive from Rust, given to Rust"]
 fn text_functions() {
     makes_rust(TEXT, "t");
     // Run: s "a,b,c", sep "," gives parts ["a", "b", "c"], joined "a+b+c", upper "A,B,C",
@@ -259,14 +257,33 @@ fn sums_sorts_and_collects() {
 /// Was `#[rust(Point)] tag Point { … }`, `#[rust(Axis)]` and `#[rust(Item)]`: Rust types
 /// that already exist, standing for a set. The book's way is `extern Name = path;` with a
 /// store (section 12; `book_rust.rs` checks a store of the user's own). Tags that carry a
-/// value are gone; `include "file" as geo;` is in the book but not built.
+/// value are gone. `include "file" as geo;` is checked below.
 #[test]
-#[ignore = "not built: `include` (section 12)"]
-fn rust_types_and_modules() {
-    makes_rust(
-        "include \"tests/geometry.graph\" as geo;\ntwelve: (geo.area & { w: 2, h: 6 }).value;",
-        "twelve",
-    );
+fn a_file_included_as_a_name_is_one_struct() {
+    let src = "include \"tests/geometry.graph\" as geo;\ntwelve: (geo.area & { w: 2, h: 6 }).value;\n\
+               sixteen: (geo.perimeter & { w: 2, h: 6 }).value;\n";
+    shows(src, "twelve", "12");
+    shows(src, "sixteen", "16");
+    makes_rust(src, "twelve");
+}
+
+#[test]
+fn a_file_included_adds_its_statements() {
+    shows("include \"tests/geometry.graph\";\nr: (area & { w: 3, h: 4 }).value;", "r", "12");
+    // a file that is not there does not build
+    does_not_build("include \"tests/nowhere.graph\";");
+}
+
+mod included {
+    graph::graph! {
+        include "tests/geometry.graph" as geo;
+        twelve: (geo.area & { w: 2, h: 6 }).value;
+    }
+}
+
+#[test]
+fn an_included_file_through_graph() {
+    assert_eq!(included::twelve, 12);
 }
 
 mod bound_types {
@@ -357,20 +374,13 @@ mod data_types {
 #[test]
 fn types_are_data() {
     use data_types::*;
-    let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } });
+    assert!(Again::new(AgainInputs { p: Above5 { value: 3 } }).is_err(), "3 is not above 5: refused when given");
+    let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } }).unwrap();
     assert_eq!(*g.settle().value(), 9);
     let mut g = Moved::new(MovedInputs { p: Above5 { value: 9 }, d: 1 }).unwrap();
     assert_eq!(*g.settle().value(), 10);
-    g.set_d(-9).unwrap();
+    g.set_d(-9);
     assert_eq!(*g.settle().value(), 9, "0 is not above 5, so the old value stays");
-}
-
-#[test]
-#[ignore = "not built: a struct input whose field has a narrower set (`value: Int32 & > 5`) tested when it is given (section 12)"]
-fn a_struct_input_is_tested_when_given() {
-    let code = expand("Above5: { value: Int32 & > 5 };\nagain: { p: Above5, value: p.value };");
-    assert!(code.contains("Mismatch"), "{code}");
-    // Run: `Again::new(AgainInputs { p: Above5 { value: 3 } })` is refused.
 }
 
 mod struct_output {
@@ -383,25 +393,33 @@ mod struct_output {
 #[test]
 fn a_struct_output_is_its_store() {
     use struct_output::*;
-    let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } });
+    let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } }).unwrap();
     // a struct output gives Rust its fields that are not known, by path
     assert_eq!(*g.settle().value_value(), 9);
 }
 
-#[test]
-#[ignore = "not built: a choice made as the program runs between structs given to `measure` (`pick`)"]
-fn pick_a_shape_at_run_time() {
-    makes_rust(
-        &format!("{ABOVE}\npick: {{ big: Bool, size: Float64, value: match size {{
-            s & > 0.0 => match big {{
-                true => (measure & {{ shape: Circle & {{ r: s }} }}).value,
-                _    => (measure & {{ shape: Square & {{ side: s }} }}).value,
-            }},
+mod pick {
+    graph::graph! {
+        HasArea: { area: Float64 };
+        Circle: { r: Float64 & > 0.0, area: r * r * 3.0 };
+        Square: { side: Float64 & > 0.0, area: side * side };
+        measure: { shape: HasArea, value: shape.area };
+        pick: { big: Bool, size: Float64, value: match size {
+            s & > 0.0 => match big {
+                true => (measure & { shape: Circle & { r: s } }).value,
+                _    => (measure & { shape: Square & { side: s } }).value,
+            },
             _ => 0.float,
-        }} }};"),
-        "pick",
-    );
-    // Run: big true, size 2.0 gives 12.0; big false gives 4.0.
+        } };
+    }
+}
+
+#[test]
+fn pick_a_shape_at_run_time() {
+    let mut g = pick::Pick::new(pick::PickInputs { big: true, size: 2.0 });
+    assert_eq!(*g.settle().value(), 12.0);
+    g.set_big(false);
+    assert_eq!(*g.settle().value(), 4.0);
 }
 
 #[test]

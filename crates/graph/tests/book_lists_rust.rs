@@ -89,8 +89,186 @@ mod tri {
 #[test]
 fn struct_combining_with_itself_runs() {
     use tri::*;
-    let mut g = Tri::new(TriInputs { n: 4 }).unwrap();
+    let mut g = Tri::new(TriInputs { n: 4 });
     assert_eq!(*g.settle().unwrap().value() as i64, 10);
     g.set_n(100);
     assert_eq!(*g.settle().unwrap().value() as i64, 5050);
+}
+
+// ---------------------------------------------------------------- regexes on texts that arrive
+
+mod words {
+    graph::graph_book! {
+        words: {
+            t:     Str,
+            ok:    t is r"[a-z]+",
+            kind:  match t {
+                r"[0-9]+" => "digits",
+                r"[a-z]+" => "letters",
+                _         => "other",
+            },
+            first: match t {
+                r"(?s)a.*"    => 1,
+                r"(?s)[^a].*" => 2,
+                ""            => 3,
+            },
+        };
+    }
+}
+
+#[test]
+fn regex_on_a_text_from_rust() {
+    use words::*;
+    let mut g = Words::new(WordsInputs { t: "hello".into() });
+    {
+        let s = g.settle();
+        assert!(*s.ok());
+        assert_eq!(s.kind().as_str(), "letters");
+        assert_eq!(*s.first() as i64, 2);
+    }
+    for (t, ok, kind, first) in [
+        ("123", false, "digits", 2),
+        ("Hello", false, "other", 2),
+        ("abc", true, "letters", 1),
+        ("", false, "other", 3),
+        ("a\nb", false, "other", 1),
+    ] {
+        g.set_t(t.to_string());
+        let s = g.settle();
+        assert_eq!(*s.ok(), ok, "{t:?}");
+        assert_eq!(s.kind().as_str(), kind, "{t:?}");
+        assert_eq!(*s.first() as i64, first, "{t:?}");
+    }
+}
+
+// ---------------------------------------------------------------- a set made from a list from Rust
+
+mod seen {
+    graph::graph_book! {
+        seen: {
+            names: [Str for _ in Finite],
+            // a field written `users: in names` would hold one member of the set (a field
+            // holds a value, OPEN_QUESTIONS 1), so the set is written where it is used
+            count: (in names).len,
+            ann:   "ann" is in names,
+            loud:  [u.upper for u in (in names)],
+        };
+    }
+}
+
+#[test]
+fn a_set_made_from_a_list_from_rust() {
+    use graph::graph_std::VecList;
+    use seen::*;
+    let mut g = Seen::new(SeenInputs {
+        names: VecList::from(vec!["ann".to_string(), "bo".into(), "ann".into(), "cy".into()]),
+    });
+    let s = g.settle();
+    assert_eq!(*s.count() as i64, 3);
+    assert!(*s.ann());
+    let loud: Vec<String> = s.loud().iter().cloned().collect();
+    assert_eq!(loud, ["ANN", "BO", "CY"]);
+}
+
+// ---------------------------------------------------------------- a map whose names arrive
+
+mod rates {
+    graph::graph_book! {
+        conv: {
+            line:  Str,
+            key:   Str,
+            words: (split & { text: line, by: " " }).parts,
+            rates: { [w, w.len] for w in words },
+            usd:   match rates { NotUnique => 0, m => match (get & { from: m, at: "usd" }).value { Missing => 0, x => x } },
+            some:  match rates { NotUnique => 0, m => match (get & { from: m, at: key }).value { Missing => 0, x => x } },
+            n:     match rates { NotUnique => 0, m => m.len },
+            km:    match rates { NotUnique => 0, m => match ({ km: 2 } & m) { NotUnique => 99, u => u.km } },
+            clash: match rates { NotUnique => 0, m => match ({ usd: 9 } & m) { NotUnique => 99, u => u.usd } },
+            both:  match rates {
+                r & Pair  => r.usd + r.eur,
+                NotUnique => 0,
+                _         => 1,
+            },
+        };
+        Pair: { usd: UInt8, eur: UInt8 };
+    }
+}
+
+#[test]
+fn a_map_whose_names_arrive_while_the_program_runs() {
+    use rates::*;
+    let mut g = Conv::new(ConvInputs { line: "usd eur yen eur".into(), key: "yen".into() });
+    {
+        let s = g.settle();
+        assert_eq!(*s.usd() as i64, 3);
+        assert_eq!(*s.some() as i64, 3);
+        assert_eq!(*s.n() as i64, 3); // "eur" twice with one value: one name
+        assert_eq!(*s.km() as i64, 2); // `km` is a known field, not stored
+    }
+    g.set_key("nope".to_string());
+    assert_eq!(*g.settle().some() as i64, 0); // Missing
+    g.set_line("km usd".to_string());
+    let s = g.settle();
+    assert_eq!(*s.km() as i64, 2); // "km" arrives with 2: the same value
+    assert_eq!(*s.clash() as i64, 99); // "usd" arrives with 3, the known field says 9
+    assert_eq!(*s.both() as i64, 1); // no `eur`: not a `Pair`
+    g.set_line("eur".to_string());
+    let s = g.settle();
+    assert_eq!(*s.clash() as i64, 9);
+    g.set_line("usd eur".to_string());
+    assert_eq!(*g.settle().both() as i64, 6); // a `Pair`: 3 + 3
+}
+
+// ---------------------------------------------------------------- the book's `incoming` / `rates`
+
+mod incoming {
+    graph::graph_book! {
+        conv: {
+            incoming: [[Str, Int32] for _ in Finite],     // given by Rust
+            rates:    { [k, v] for [k, v] in incoming },  // a map, or NotUnique
+            usd:      match rates {
+                NotUnique => -1,
+                m         => match (get & { from: m, at: "usd" }).value { Missing => 0, x => x },
+            },
+        };
+    }
+}
+
+#[test]
+fn incoming_pairs_from_rust_make_a_map() {
+    use graph::graph_std::VecList;
+    use incoming::*;
+    let mut g = Conv::new(ConvInputs {
+        incoming: VecList::from(vec![("usd".to_string(), 3), ("eur".into(), 4)]),
+    });
+    assert_eq!(*g.settle().usd(), 3);
+    g.set_incoming(VecList::from(vec![("eur".to_string(), 4)]));
+    assert_eq!(*g.settle().usd(), 0);
+    g.set_incoming(VecList::from(vec![("usd".to_string(), 1), ("usd".into(), 2)]));
+    assert_eq!(*g.settle().usd(), -1);
+    g.set_incoming(VecList::from(vec![("usd".to_string(), 5), ("usd".into(), 5)]));
+    assert_eq!(*g.settle().usd(), 5);
+}
+
+// ---------------------------------------------------------------- more than one `in` part at run time
+
+mod flat {
+    graph::graph! {
+        flat: {
+            t:     Str,
+            lines: (split & { text: t, by: ";" }).parts,
+            words: [w.upper for l in lines, w in (split & { text: l, by: " " }).parts, w.len > 1: true],
+            count: words.len,
+        };
+    }
+}
+
+#[test]
+fn for_with_several_in_parts_over_lists_from_rust() {
+    use flat::*;
+    let mut g = Flat::new(FlatInputs { t: "ab c;de fg h".into() });
+    let s = g.settle();
+    let words: Vec<String> = s.words().iter().cloned().collect();
+    assert_eq!(words, ["AB", "DE", "FG"]);
+    assert_eq!(*s.count() as i64, 3);
 }

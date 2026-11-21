@@ -780,7 +780,12 @@ impl Ev {
                 let t1 = match name {
                     "float" => self.cx.term(Term::Prim(Op::ToF64, vec![t]), d.clone()),
                     "float32" => self.cx.term(Term::Prim(Op::ToF32, vec![t]), d.clone()),
-                    _ => self.fresh_sym(d.clone()),
+                    // `floor`, `ceil`, `round` of a float not known: Rust's, as the program runs
+                    _ => {
+                        let ty = if *d == Desc::F64 { "f64" } else { "f32" };
+                        let i = self.library_rust_fn(&format!("__{ty}_{name}"), &format!("{ty}::{name}"), vec![d.clone()], d.clone());
+                        self.cx.term(Term::Extern(i, vec![t]), d.clone())
+                    }
                 };
                 Ok(V::Res(t1, Rc::new(V::Ty(d))))
             }

@@ -4,7 +4,7 @@ A pure, lazy, reactive language made of one thing: saying what set a name lies i
 embedded in Rust.
 
 This book describes the language as it is meant to be written. The compiler is behind it
-in places. Section 14 says exactly where, and what to write today instead; the examples
+in places. Section 16 says exactly where, and what to write today instead; the examples
 the compiler can already build are checked by `crates/graph/tests/book.rs`.
 
 The examples of each section stand on their own, and the same name may mean different
@@ -23,7 +23,9 @@ things in different sections. A section that uses another's examples says so.
 11. [Case study: units](#11-case-study-units)
 12. [Rust](#12-rust)
 13. [Seeing what is left](#13-seeing-what-is-left)
-14. [What is not built](#14-what-is-not-built)
+14. [Case study: a sensor](#14-case-study-a-sensor)
+15. [Case study: a reactive page](#15-case-study-a-reactive-page)
+16. [What is not built](#16-what-is-not-built)
 
 ## 1. The idea
 
@@ -102,6 +104,7 @@ Everything on the right of `:` is a pattern, and a pattern is a way of writing a
 | `[p, q]` | a list: values in order |
 | `{ x: p, y: q }` | a struct: values by name |
 | `in xs` | every member of the list `xs` |
+| `r"[a-z]+"` | the texts the regex matches, the whole text (Rust's regex syntax) |
 
 ```
 Small: 1 | 2 | 3;
@@ -110,7 +113,13 @@ Teen:  Int & >= 13 & < 20;
 
 primes: [2, 3, 5, 7];
 Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
+
+Word:   Str & r"[a-z]+";    // the texts made only of a to z
 ```
+
+A regex is a set of texts, as a bound is a set of numbers. Like a bound, which reads the
+`cmp` of what it is asked about (section 9), it asks only about something known to be a
+text: on a value that might be something else, narrow it with a `match` first.
 
 `Adult` is a name like any other. Nobody narrows it to one value, and that is all a type
 is.
@@ -119,7 +128,7 @@ Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, the
 `+ -`, then the comparisons, then `not`, `and` and `or`, then `&`, then `|`. Operators
 of the same rank group from the left: `a - b - c` is `(a - b) - c`.
 
-These words belong to the language and cannot be names: `match` `for` `in` `and`
+These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
 `or` `not` `include` `extern` `tag` `here` `as` `fn` `any` `never` `type` `if`
 `then` `else` `where` `impl` `static`.
 
@@ -225,10 +234,13 @@ Two things follow for every struct with computed fields:
 - **A computed field is worked out from its inputs as they are.** In
   `{ w: Int32, h: Int32, area: w * h }`, once `w` is 3 and `h` is 4, `area` is 12. It is
   never some other product of two `Int32`s.
-- **A computed field may be empty for some inputs.** In
-  `{ n: Int32, small: Int8 & n }`, given 5, `small` is 5. Given 300, `small` is `never`.
-  Given a name that may be any `Int32`, `small` may be `never`, so wherever the value of
-  `small` is needed, that does not build. Nothing is wrong with the definition itself.
+- **A struct with an empty field is empty.** A struct is a set of values, and each value
+  of it holds one value in every field. In `{ n: Int32, small: Int8 & n }`, given 5,
+  `small` is 5. Given 300, nothing is both an `Int8` and 300, so there is no such struct:
+  the whole struct is `never`, and reading its `n` does not build either. Given a name that
+  may be any `Int32`, the struct may be `never`, so wherever it or any of its fields is
+  needed, that does not build. Nothing is wrong with the definition itself: only some
+  inputs leave nothing.
 
 ### Combining
 
@@ -558,6 +570,18 @@ describe: { v: _, word: match v {
 If the value matched is written with a struct, put it in parentheses, since `{` after the
 value starts the arms.
 
+`x is P` asks the same question as a `match` with one arm, and gives a Bool: it is short for
+`match x { P => true, _ => false }`. Any pattern can stand after `is`:
+
+```
+adult: age is Adult;
+ok:    name is r"[a-z]+";
+small: n is < 4;                   // the same as n < 4
+known: c is in colours;
+```
+
+`is` binds as the comparisons do.
+
 ### Arms over structs
 
 Two structs may be told apart even though neither rules out the other's fields:
@@ -659,7 +683,8 @@ clamp: { n: Int32, value: Int8 & n };
 ```
 
 Given an `n` that arrives while the program runs, `value` may be `never`, since `n` may
-not be an `Int8`. So wherever `value` is needed, this does not build. `match` is what
+not be an `Int8`, and then the whole struct is `never` (section 3). So wherever `clamp`
+or any of its fields is needed, this does not build. `match` is what
 narrows it. An arm names a new value known to be in the arm's
 set:
 
@@ -745,8 +770,8 @@ steps: trip.graph;
 ## 7. Walking with for
 
 `for p in xs` walks a list: its `first`, then the `first` of its `rest`, and so on until
-the empty list. `xs` must be known to be a list. That is the only thing `for` walks. What is
-around it says what it writes:
+the empty list. `xs` must be known to be a list, or a set that can be listed (section 8).
+Those are the only things `for` walks. What is around it says what it writes:
 
 | Written | Writes |
 | --- | --- |
@@ -833,9 +858,19 @@ Vowel:   in ["a", "e", "i", "o", "u"];
 Squares: in [x * x for x in 1..10];
 ```
 
-A set is never listed out. It is only ever asked whether something fits. Asking that of a
-set made from an endless list walks the list until it finds the value, and never ends
-when the value is not there.
+Most sets are only ever asked whether something fits: `Int32` and `r"[a-z]+"` cannot be
+listed. A set made with `in` from a list that ends can be listed too, since its members are
+known to be finitely many. `for` walks it, each member once, in the order the members first
+come in the list, and its `len` counts them:
+
+```
+seen:  in ["ann", "bo", "ann"];     // "ann" | "bo"
+count: seen.len;                    // 2
+```
+
+Asking whether something fits a set made from an endless list walks the list until it finds
+the value, and never ends when the value is not there. Such a set cannot be walked or
+counted.
 
 ### A name that mentions itself
 
@@ -1025,6 +1060,7 @@ Something computed from one value alone is a field of that value:
 | a Bool | `repr` `display` |
 | a tag | `repr` |
 | a struct | `fields` `keys` |
+| a set made from a list that ends | `len` |
 
 ```
 line:  "  two words ";
@@ -1158,7 +1194,7 @@ The library's stores:
 | --- | --- | --- |
 | `List` | a `Vec` | `len`, `xs[i]`, parts of a list |
 | maps | a `HashMap` | `get`, and making one from pairs |
-| sets held as data | a `HashSet` | whether a name is in it |
+| sets made from a list | a `HashSet` | whether a value is in it, `len` |
 | `Str` | a `String` | a text as a list of characters, without copying |
 
 A store of your own is a Rust type that implements the library's `Store` trait, named
@@ -1193,18 +1229,25 @@ use:      match rates {
 A map's fields are not known, so it is read with `get`, and the answer is the value or
 `Missing`.
 
-A **set you hold as data**, such as the names seen so far, is a map whose values are all
-`None`:
+A map may also have fields that are known when the program is compiled:
+`{ unit: "km" } & rates`. The known fields are worked out then and not stored (section 6);
+only the names that arrive are kept, in the map's store. A name that arrives and is also a
+known field must give it the same value, or the result is `NotUnique`, as for two pairs that
+give one name different values.
+
+A **set you hold as data**, such as the users seen so far, is a set like any other, made
+from a list with `in` (section 8):
 
 ```
 names: ["ann", "bo", "ann"];
-seen:  { [name, None] for name in names };    // { ann: None, bo: None }
+users: in names;                     // "ann" | "bo"
+known: "ann" is users;               // true
+count: users.len;                    // 2
 ```
 
-A field known to be one value is not stored (section 6), so `seen` keeps only which names
-it has. `get` gives `None` for a name that is there and `Missing` for one that is not.
-This is a different thing from the sets of section 1, which say what a name could be:
-`in seen.keys` is the set of the names in `seen`.
+It is the same kind of thing as the sets of section 1, which say what a name could be: a
+set of names is a set, whether it is used as a type or held as data. The library keeps it
+in a `HashSet` (see "Stores" above), which answers `is` and `len` quickly.
 
 ## 11. Case study: units
 
@@ -1621,110 +1664,463 @@ age + 1, where age: Int & >= 18
   needs that Rust compiled first and loaded, so a REPL that only has the language itself
   shows such names as waiting.
 
-## 14. What is not built
+## 14. Case study: a sensor
 
-The compiler builds sections 2, 4, 5, 6 and 12 as written, apart from the points below.
-Combining structs with `&` (section 3) is written differently today, and sections 7 to
-11 and 13 are ahead of the compiler. `crates/graph/examples/units.rs` is an earlier units
-library, in the notation the compiler accepts today.
+This section is a second case study, like section 11: a small program for a machine that
+reads a pressure sensor, written with nothing but sections 1 to 12 and the units library
+of section 11. It lives with the examples (`crates/graph/examples/sensor/`), and runs with
+`cargo run -p graph --example sensor`.
 
-### Written differently today
+The machine has a 12-bit converter. At each settle, Rust gives the program the raw counts
+it read since the last one. The program turns them into a pressure, smooths it, works out
+how fast it changes, and writes a log line when the pressure crosses a limit, once for each
+crossing.
 
-| The book | What the compiler accepts today |
-| --- | --- |
-| `Room & { w: 3, h: 4 }` | `{ w: 3, h: 4, ..Room }` |
-| `(Room & { w: 3, h: 4 }).area` | `{ w: 3, h: 4, ..Room }.area` |
-| `Room & { d: Int32, volume: area * d }` | `{ d: Int32, volume: area * d, ..Room }`: `..name` must come last |
-| `value: Int8 & match n { … }` in a struct | `value: Int8, value: match n { … }` |
-| `{ x: across }: point;` | `{ x: across, .. }: point;` |
-| `1.float` given to a float field | `1.0`: a plain number given to a float field is taken as that float |
-| `in primes` | `{ of: primes, ..one_of }.is` |
-| `[x * 2 for x in xs]` | `{ of: [xs, { x: _, is: x * 2 }], ..map }.is` |
-| `[x for x & > 1 in xs]` | `{ of: [xs, { x: _, is: x > 1 }], ..filter }.is` |
-| `point.fields` | `{ of: point, ..entries }.is` |
-| a list that mentions itself, to carry a value | `{ of: [xs, 0, { acc: Int64, x: _, is: … }], ..fold }.is` |
-| `xs[1]`, `xs[i]`, `xs[2..5]` | `pair.1`, `{ of: [xs, i], ..at }.is`, `{ of: [xs, 2, 5], ..slice }.is` |
-| `0..5` | `{ of: 5, ..range }.is` |
-| `xs.len`, `line.trim`, `v.repr` | `{ of: xs, ..len }.is`, `{ of: line, ..text.trim }.is`, `{ of: v, ..show }.is` |
-| `(wrap & { n: a + b, into: Int32 }).value` | `{ of: [Int32, a + b], ..wrap }.is` |
-| `(split & { text: line, by: " " }).parts` | `{ of: [line, " "], ..text.split }.is` |
-| `(n / 2).floor` | `{ of: [n, 2], ..quot }.is` |
-| `Int32 \| None` | `{ of: Int32, ..Optional }.is` |
-| `clicks: [Int32 for _ in Finite]` | `clicks: { of: Int32, ..Events }.is` |
-| `count: Int64`, kept by `next` | `count: { of: [Int64, 0], ..Kept }.is`: the first value is given in the language |
-| `Step: Inc \| Dbl`, a choice between structs | `{ of: [Inc, Dbl], ..one_of }.is` |
-| `(get & { from: prices, at: key }).value` | `{ of: key, ..prices }.is` |
-| `(name & { of: [a, b] }).value` for a Rust function | `{ of: [a, b], ..name }.is` |
+### The units it needs
 
-The right-hand column is one convention. Fields are given by writing a new struct that
-includes the other with `..`, and a library entry has `of`, what it works on, and `is`,
-the result. Neither is part of the language. They go when the left column is built.
+The units library has lengths, times and temperatures. A sensor needs volts and pascals,
+so the example adds them to its copy of the library, the same way section 11 made the
+others:
 
-### Not built at all
+```
+voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
+pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
 
-- **Structs that say only what is known.** Today a struct has exactly the fields written
-  in it, and a pattern ending in a bare `..` allows others.
-- **`&` between structs.**
-- **`..` copying.** Today `..name` brings in the fields of a struct that are not written
-  beside it, and must come last. A field written beside it cannot replace one of a
-  different set.
-- **More than two statements about a name**, and a struct written in pieces. Today a
-  name may have two statements, and one must lie inside the other.
-- **Looking a name up as section 3 describes.** Today a field written `x: x` takes the
-  `x` outside the struct, and the names in a `match` arm are not always new.
-- **Adding a computed field** to a struct that still has fields to give, as `Room3` does
-  to `Room`. Adding to a fully known struct works.
-- **A field that holds a set**, like `number_type`.
-- **Rust items for every name, and inputs worked out as section 12 says.** Today
-  `export name;` and `export name as Name;` choose what Rust sees, and the inputs are
-  every field nothing decides.
-- **Seeing a list as `first`, `rest` and `len`.** Today a list is a structure of its
-  own to the compiler, kept side by side. `[10, 20]` cannot be written or matched as
-  `{ first: 10, rest: { first: 20, rest: { len: 0 } } }`, and it has no `first` or
-  `rest` fields. `List` and `Finite` are not definitions.
-- **Stores** (`extern Name = rust::Path;`, section 10). Today the compiler chooses how
-  every value is kept, and `extern type` names a Rust type the program only carries.
-- **Reading a set that mentions itself step by step**, as section 8 says.
-- **Maps and sets as data** made with a `for` in braces, and `NotUnique`.
-- **Laziness for fields.** Every field of a struct is worked out, and `settle` computes
-  every output a change reaches, read or not.
-- **`for`**, in brackets and in braces; `fields` and `keys`.
-- **Endless lists**, ranges without an end, and lists that mention themselves. Members of
-  a list are worked out all at once today.
-- **A set that mentions itself** (`Ints`, `Tree`) is refused as a value that depends on
-  itself. A struct that combines with itself works. Two structs that combine with each
-  other are refused.
-- **Empty sets that build.** Today a narrowing the compiler sees is empty is refused
-  where it is written, not where a value is needed.
-- **Narrowing a field to a smaller set that is not one value**, as in
-  `Room & { w: Small }`. A field is given exactly, or left alone.
-- **Operators and comparisons read from fields** (section 9), `NotMine`, and
-  `by_fields`. Today `+ - * / %` and the comparisons work only on the kinds of value the
-  compiler knows.
-- **Writing what is left as source, and expanding the nodes of the graph** (section 13).
-- **The REPL** (section 13), a stretch goal.
+Voltage:     Quantity & { dims: voltage_dims };
+Pressure:    Quantity & { dims: pressure_dims };
+Sensitivity: Quantity & { dims: sensitivity_dims };
+
+volt:         { dims: voltage_dims,     scale: 1,        offset: 0, short_name: "V" };
+kilopascal:   { dims: pressure_dims,    scale: 1000,     offset: 0, short_name: "kPa" };
+volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
+
+Volts:       Voltage & { unit: volt };
+VoltPerKpa:  Sensitivity & { unit: volt_per_kpa };
+```
+
+A volt is a kilogram square metre per second cubed per ampere, which is what its `dims`
+say. Nothing else about volts is built in.
+
+### What is known about the hardware
+
+```
+volts_per_count: 3.3 / 4096;
+
+Calibration: { offset: Int, gain: Rational };
+calibration: [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];
+
+sensor_zero: Volts & { amount: 0.2 };
+sensitivity: VoltPerKpa & { amount: 0.03 };
+```
+
+The converter gives 4096 steps over 3.3 volts. Each channel was calibrated once, at the
+factory: a number of counts to take off and a gain to correct by. The sensor gives 0.2 V at
+zero pressure, and 0.03 V more for each kilopascal. All of this is known when the program
+is compiled, and all of it is exact.
+
+### One channel
+
+```
+channel: {
+    cal:      Calibration,
+    count:    Float64,
+    volts:    Volts & { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
+    pressure: Pressure & ((volts - sensor_zero) / sensitivity),
+};
+```
+
+`volts` is the count, calibrated and scaled. `pressure` subtracts the sensor's zero and
+divides by its sensitivity. The division is the units library's `div`: it takes away the
+powers, so volts divided by volts per kilopascal has the dims of a pressure, and
+`Pressure &` checks that it does. A mistake in the units does not build: written
+`volts / volt_per_kpa_wrong`, or with the volts added to a temperature, the dims do not
+agree, the result is `never`, and reading it is an error (section 3).
+
+### What is kept small
+
+The machine has no heap. The samples of one settle, and the events of one settle, are kept
+in fixed pools (section 10, "Stores"):
+
+```
+Window:  [UInt16 for _ in Finite] & { len: <= 8 };
+extern Window = graph_std::PoolVec<u16, 8>;
+
+Event:   { level: Str, message: Str };
+Events:  [Event for _ in Finite] & { len: <= 2 };
+extern Events = graph_std::PoolVec<Event, 2>;
+```
+
+A window holds at most eight readings, because its set says so, and its store is a pool of
+eight. A longer list is not a `Window`.
+
+### The monitor
+
+```
+limit: 80.float;
+
+monitor: {
+    samples: Window,
+    sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+
+    avg:     Float64,                     // kept: the smoothed pressure, kPa
+    last:    Float64,                     // kept: the pressure at the settle before
+    alarm:   Bool,                        // kept: whether the pressure is above the limit
+
+    p:       sensor.pressure.amount,
+    smooth:  avg + (p - avg) * 0.25,
+    rate:    p - last,
+    high:    smooth > limit,
+
+    events:  Events & match [high, alarm] {
+        [true, false] => [Event & { level: "warn",
+                                    message: (format & { text: "pressure {:.1} kPa is above {} kPa",
+                                                         with: [smooth, limit] }).value }],
+        [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
+        _             => [],
+    },
+
+    next:    { avg: smooth, last: p, alarm: high },
+};
+```
+
+- **The reading** is the mean of the window, given to channel 0. Which channel is known, so
+  its calibration is known too.
+- **Smoothing** moves a quarter of the way from what was kept towards the new pressure.
+  `avg` is a kept field (section 12): Rust gives its first value, and after each settle it
+  is what `next.avg` was.
+- **The rate of change** is the difference from the pressure kept from the settle before.
+- **Events** are edge-triggered. `alarm` keeps whether the pressure was above the limit at
+  the settle before; an event is written only when `high` differs from it. Both arms that
+  write an event give a list of one, the other a list of none, so `events` is always a list
+  of at most two, and is kept in its pool.
+
+### What it compiles to
+
+Everything about units is gone when the program runs: the `match` that chose `div`, the
+powers, the scales and the checks were all known. The calibration of channel 0, the volts
+per count and the gain are multiplied together when compiling. What is left of `pressure`
+for one reading is a subtraction, a multiplication, a subtraction and a division on
+`f64`s:
+
+```rust
+// the mean of the window, walked where it is kept: nothing is copied out of the pool
+let __v: f64 = (ListView::iter(ListStore::view(&self.p_samples)).map(|v| v as i128).sum::<i128>() as f64)
+             / (ListView::len(ListStore::view(&self.p_samples)) as f64);
+// volts
+let __v: f64 = ((mean - 12f64) * 0.00080735595703125f64);
+// kilopascals
+let __v: f64 = ((volts - 0.2f64) / 0.03f64);
+// smoothing and the rate of change
+let __v: f64 = (self.p_avg + ((p - self.p_avg) * 0.25f64));
+let __v: f64 = (p - self.p_last);
+```
+
+(The excerpt is shortened: the generated code reads each step from a slot of its own, so
+`settle` works out again only what a changed input reaches. `0.00080735595703125` is
+1.0021 × 3.3 / 4096, worked out exactly and then made a float once.)
+
+The inputs Rust gives are the window and the first values of the kept fields:
+
+```rust
+pub struct MonitorInputs {
+    pub alarm: bool,
+    pub avg: f64,
+    pub last: f64,
+    pub samples: graph_std::PoolVec<u16, 8>,
+}
+```
+
+and the events come back in their pool, `graph_std::PoolVec<Event, 2>`, each `Event` a Rust
+struct of two texts:
+
+```rust
+pub struct Event { pub level: Cow<'static, str>, pub message: Cow<'static, str> }
+```
+
+Rust drives it like any struct the compiler makes. The example gives it twelve windows of
+readings, rising past the limit and falling back:
+
+```rust
+let mut g = Monitor::new(MonitorInputs { samples: window(&[2110, 2114, 2109]),
+                                         avg: 50.0, last: 50.0, alarm: false });
+for r in readings {
+    g.set_samples(window(r));
+    let s = g.settle();
+    // … print s.p(), s.smooth(), s.rate(), and each event of s.events()
+}
+```
+
+```text
+settle  0:   3 samples  p =  49.82 kPa  smooth =  49.96 kPa  rate =   -0.18 kPa
+settle  1:   2 samples  p =  49.79 kPa  smooth =  49.92 kPa  rate =   -0.03 kPa
+settle  2:   4 samples  p =  98.03 kPa  smooth =  61.94 kPa  rate =  +48.24 kPa
+settle  3:   2 samples  p =  98.03 kPa  smooth =  70.97 kPa  rate =   +0.00 kPa
+settle  4:   1 samples  p =  98.24 kPa  smooth =  77.78 kPa  rate =   +0.20 kPa
+settle  5:   3 samples  p =  98.01 kPa  smooth =  82.84 kPa  rate =   -0.22 kPa
+          event [warn] pressure 82.8 kPa is above 80 kPa
+settle  6:   1 samples  p =  97.97 kPa  smooth =  86.62 kPa  rate =   -0.04 kPa
+settle  7:   2 samples  p =  33.24 kPa  smooth =  73.28 kPa  rate =  -64.72 kPa
+          event [info] pressure is back below the limit
+settle  8:   1 samples  p =  33.24 kPa  smooth =  63.27 kPa  rate =   +0.00 kPa
+settle  9:   3 samples  p =  33.41 kPa  smooth =  55.80 kPa  rate =   +0.16 kPa
+settle 10:   1 samples  p =  33.30 kPa  smooth =  50.18 kPa  rate =   -0.11 kPa
+settle 11:   1 samples  p =  33.43 kPa  smooth =  45.99 kPa  rate =   +0.13 kPa
+```
+
+The pressure jumps at settle 2, but the smoothed pressure crosses the limit only at settle
+5, and the event is written once; it stays above at settle 6 with no second event. When the
+smoothed pressure falls below the limit again, at settle 7, the other event is written.
+
+Two things are not yet as small as the machine would like. An event's message is made with
+`format`, so it is a text the program builds as it runs, and it takes memory from the heap.
+And the units library cannot yet take the result of `*` or `/` of two quantities further
+through `+`, `-` or `convert`: such a result carries a condition (the offsets must be 0),
+and copying a struct that has conditions is not settled (OPEN_QUESTIONS 5). That is why the
+channel subtracts the sensor's zero before it divides, and compares amounts, not quantities.
+
+## 15. Case study: a reactive page
+
+This section is a case study, like section 11: a page of a web application written with
+nothing but sections 1 to 10 and run from Rust as section 12 says. It lives with the
+examples (`crates/graph/examples/reactive_page`).
+
+The page shows who is signed in, a profile, and a list of comments. Each of them shows a
+user's name, and the names are in a database that Rust gives. The point of the example is
+how the database reaches the places that show a name: it is given once, near the top, and
+what is passed down the page is a component that has its database already.
+
+### HTML as values
+
+A view is a list of nodes in document order, as in the library `graph-html`. A node is one
+of three structs, told apart by its field `node` (section 6):
+
+```
+Attr:  { name: Str, value: Str };
+Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+Text:  { node: "text", words: Str };
+Close: { node: "close", kind: Str };
+
+txt: { of: Str, nodes: [Text & { words: of }] };
+
+el: {
+    element: Str, props: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
+    opening: Open & { kind: element, attrs: props },
+    closing: Close & { kind: element },
+    nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
+};
+```
+
+`(el & { element: "li", props: [], children: [a, b] }).nodes` is an element: its opening
+node, the nodes of each child, and its closing node.
+
+Writing nodes out as HTML is ordinary code too. A text is escaped with `replace`, and each
+node is written by a `match` on which of the three it is:
+
+```
+node_html: { n: _, html: match n {
+    o & Open  => (format & { text: "<{}{}>", with: [
+                    o.kind, (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text,
+                 ] }).value,
+    t & Text  => (esc & { of: t.words }).html,
+    c & Close => (format & { text: "</{}>", with: [c.kind] }).value,
+} };
+
+render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
+```
+
+### The component
+
+```
+UserProfile: { db: {}, user_id: Str,
+    user:  (get & { from: db, at: user_id }).value,
+    shown: match user { Missing => user_id, name => name },
+    class: match user { Missing => "user missing", _ => "user" },
+    view:  (el & { element: "span", props: [{ name: "class", value: class }],
+                   children: [(txt & { of: shown }).nodes] }).nodes,
+};
+```
+
+`UserProfile` waits for two things: a database `db`, a map from ids to names, and a
+`user_id`. Its `view` is the user's name in a `span`. A name that is not in the database is
+`Missing` (section 10), and then the id is shown instead, marked so.
+
+### Giving the database once
+
+The page is a struct Rust runs. Rust gives it the users, as pairs of an id and a name, the
+comments, as pairs of an author's id and the words, and the id of the user being looked at:
+
+```
+page: {
+    users:    [[Str, Str] for _ in Finite],
+    comments: [[Str, Str] for _ in Finite],
+    selected: Str,
+
+    profile: UserProfile & { db: match ({ [id, name] for [id, name] in users }) {
+        NotUnique => {},
+        m         => m,
+    } },
+
+    top:  (header & { show_user: profile, current: selected }).html,
+    side: (sidebar & { show_user: profile, current: selected }).html,
+    talk: (comment_list & { show_user: profile, items: comments }).html,
+    html: (format & { text: "<main>{}<div class=\"body\">{}{}</div></main>", with: [top, side, talk] }).value,
+};
+```
+
+The users become a map with a `for` in braces (section 7). Their ids arrive with the
+program running, so two pairs may give one id two names; then the result is `NotUnique`,
+and the page treats nobody as known (`{}` has no fields, so `get` gives `Missing`).
+
+`profile` is `UserProfile` with its `db` given. It is still waiting for a `user_id`: it is a
+struct with a field to give, which is what `UserProfile` was, with one field fewer. Nothing
+is worked out yet. Giving fields with `&` a few at a time is section 3's `Room & { w: 10 }`
+again, here used to make a component that knows its database.
+
+### Passing it down
+
+`profile` is an ordinary value, and is passed down the page like any other:
+
+```
+header: { show_user: UserProfile, current: Str,
+    tree: (el & { element: "header", props: [],
+                  children: [(txt & { of: "Signed in as " }).nodes, (show_user & { user_id: current }).view] }).nodes,
+    html: (render & { nodes: tree }).html };
+
+comment: { show_user: UserProfile, author: Str, words: Str,
+    tree: (el & { element: "li", props: [],
+                  children: [(show_user & { user_id: author }).view, (txt & { of: words }).nodes] }).nodes,
+    html: (render & { nodes: tree }).html };
+
+comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite], viewer: show_user,
+    each: [(comment & { show_user: viewer, author: a, words: w }).html for [a, w] in items],
+    html: (format & { text: "<ul class=\"comments\">{}</ul>", with: [(join & { parts: each, by: "" }).text] }).value };
+```
+
+No layer mentions the database. Each says that `show_user` is some `UserProfile`, and the
+places that show a name give it the one field it still needs: `(show_user & { user_id: author }).view`.
+The sidebar is written like the header.
+
+`comment_list` passes the component on under another name, `viewer`. Inside the braces of
+`comment & { … }`, `show_user: show_user` would be the field mentioning itself (section 3),
+so the value is given a second name outside them.
+
+### What Rust runs
+
+```rust
+let mut page = Page::new(PageInputs {
+    users:    pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]),
+    comments: pairs(&[("u2", "Nice <b>page</b>!"), ("u1", "Thanks."), ("u9", "Who am I?")]),
+    selected: "u1".into(),
+});
+let s = page.settle();
+println!("{}", s.html());
+```
+
+```text
+<main><header>Signed in as <span class="user">Ann</span></header><div class="body">
+<aside class="profile">Profile: <span class="user">Ann</span></aside>
+<ul class="comments"><li><span class="user">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>
+<li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul>
+</div></main>
+```
+
+`settle` works out only what reads what changed, and each output says whether its value
+changed (section 12):
+
+- Renaming `u3`, who wrote no comment and is not selected, changes no output.
+- Renaming `u2`, who wrote a comment, changes `talk` and `html`, not `top` or `side`.
+- Selecting `u2` changes `top`, `side` and `html`. The comments do not read `selected`,
+  and are not worked out again.
+
+### What is left
+
+Everything about the HTML is known to the compiler: the tags, the attributes, the classes,
+the order of the parts. What is left for Rust is the database, the lookups and the
+escaping. The map is built once, from the users, however many places show a name:
+
+```rust
+let mut __m: Map<String, String> = Map::new();
+for __p in users.iter() {
+    __m = __m.insert(__p.0.clone(), __p.1.clone());
+}
+```
+
+The header and the sidebar both show the selected user, so they share one lookup. Each
+comment is written by one template, given the comment and the map. Every element and
+attribute of it is in its one `format!` text, and the name is read with one lookup:
+
+```rust
+Ok(format!(
+    "<li><span class=\"{}\">{}</span>{}</li>",
+    if missing { "user missing" } else { "user" },
+    if missing { escape(author) } else { escape(db.get(&author).expect("key proven present")) },
+    escape(words),
+))
+```
+
+(`escape` stands for the four `replace` steps of `esc`, written out in the generated code.)
+
+`profile` itself is not an output. It is a struct still waiting for a `user_id`, which has
+no Rust form. It is used by the outputs and kept by none.
+
+## 16. What is not built
+
+The compiler builds the book as written, apart from the points below. The examples it
+builds are checked by `crates/graph/tests/book_examples.rs`, and each claim of the book by
+the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are listed in
+`OPEN_QUESTIONS.md`; nothing that depends on one of them is built.
+
+### Waiting on an open question
+
+- **Fields that hold a set** (section 3's `number_type`, `NumberKind`, `Rectangle`,
+  `FloatRect`, `box_area`, section 6's `scaled`), and the `into` of `wrap` and `saturate`
+  (section 10): whether `[Rational, Float32, Float64]` holds three sets or three numbers.
+  `wrap` and `saturate` are not in the library, so section 12's `counter` does not build.
+- **`by_fields`** (section 9), and whether `fields` lists computed and operator fields.
+- **A list written out with `first` and `rest`** (section 10's `written_out`) has no `len`.
+- **Copying a struct that has conditions** with `..`. A product of two quantities has the
+  offset condition, so it cannot be added to, converted or compared (section 14 works
+  around this).
+- **Kept fields whose sum is an `Int`, a list input reset at each settle, and sources**
+  read with `get` (section 12): the mechanism of kept fields is built; sources are not.
+- **Equality of sets** other than named sets.
+- **A struct nested in a struct** is checked only on its given fields when the outer struct
+  is needed: an inner struct whose computed field is empty empties the inner struct, but not
+  the outer one (section 3 says it should).
+- **A pool of memory shared by several stores** (section 10).
+
+### Not built yet
+
+- **Lists that arrive while the program runs**: telling whether one is in a narrower list
+  set member by member, a member at a position not known when compiling, parts and ranges
+  whose ends are not known, sorting or taking apart such a list inside a definition, and a
+  `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
+  definition, and taking apart in a `match` are built.
+- **Walking a run-time list of lists of structs** (a `for` over node lists made by another
+  `for` over a list from Rust), so section 15's comment list is HTML written in the language;
+  its header and sidebar are node lists rendered by graph-html.
+- **A store from another crate for a set of this program** (`extern Node = graph_html::Node;`):
+  Rust's rules on implementing traits stand in the way (open question 39).
+- **Taking each pair apart while walking a list from Rust** (`[k, v]` in section 10's
+  `rates`).
+- **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`).
+- **A store of your own for a set of maps** (a `for` in braces over a set of lists).
+- **`format` details**: `{:+05}`, and refusing a value the text does not use.
+- **The whole demo `htmx-demo`** in the language: its page, events and kept state are plain
+  Rust for now, since outputs that are lists of a choice of structs are not built.
 
 ### Built, with limits
 
-- **The name matched is narrowed inside an arm**, so `Int8 => n` builds. Write
-  `m & Int8 => m`, which also builds.
-- **Taking apart on the left of a statement** takes a list of names or a struct of names.
-  Nested patterns and `..rest` work only in `match` arms.
-- **The check that match arms are apart is as strong as the prover**, which handles
-  ranges, comparisons, lengths, shapes, literals and tags. Arms it cannot tell apart are
-  refused even when they are in fact apart. It also does not know that a product of two
-  numbers above zero is above zero.
+- **The check that `match` arms are apart is as strong as the prover**, which handles
+  ranges, comparisons, lengths, shapes, literals, tags and regexes (exactly, with automata).
+  Arms it cannot tell apart are refused even when they are in fact apart, and regexes with
+  `\b` or look-around cannot be told apart at all.
 - **Solving backwards.** `b + 1: 10` is a condition that must hold. The compiler does not
   work out from it that `b` is 9.
-- **Tags that carry a value.** `Some` carries the value of an `Optional`. Today it is
-  made with `{ of: v, ..Some }.is` and matched with the arm `{ of: v, ..Some } => …`. The
-  book has no `Some`: a value that may be missing is `Int32 | None`.
-- **A struct with computed fields is not a Rust struct of its name.** It crosses the
-  boundary as a tuple.
-- **Every computed field of a struct Rust runs is an output.** There is no way to keep
-  one private.
-- **A field said to be of a struct type forgets what the compiler knew about the value
-  given.** `q: _` keeps it.
-- **`#[memo]` cannot be written on a field**, only on a statement.
-- **Go-to-definition from a field read** such as `p.alpha` to the field of a struct type
-  is not connected; names, statements and Rust items are.
+- **Go-to-definition from a library name** lands on an item in `graph_std::library` whose
+  documentation is the library's statement, not on the statement itself.
+- **Texts made by `format`** while the program runs use the heap, even in a program whose
+  lists are kept in fixed pools.
+- **The REPL** writes what is left of a value not known as the expression typed, with known
+  names in it not replaced by their values.
