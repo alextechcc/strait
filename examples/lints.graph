@@ -1,0 +1,4 @@
+f: { x: Int32, is: match x { Int8 => x, _ => 0 } };
+unused: 30;
+never_used: { y: _, is: y + 1 };
+export f as F;

@@ -1,0 +1,895 @@
+//! The edition 1 prover (spec section 11): facts, learning, intervals and proving.
+
+use crate::cx::*;
+use crate::value::*;
+use num_traits::{Signed, Zero};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum V3 {
+    Yes,
+    No,
+    Unknown,
+}
+
+impl V3 {
+    pub fn and(self, o: V3) -> V3 {
+        match (self, o) {
+            (V3::No, _) | (_, V3::No) => V3::No,
+            (V3::Unknown, _) | (_, V3::Unknown) => V3::Unknown,
+            _ => V3::Yes,
+        }
+    }
+    /// `or3` never yields No.
+    pub fn or(self, o: V3) -> V3 {
+        if self == V3::Yes || o == V3::Yes {
+            V3::Yes
+        } else {
+            V3::Unknown
+        }
+    }
+    pub fn not(self) -> V3 {
+        match self {
+            V3::Yes => V3::No,
+            V3::No => V3::Yes,
+            V3::Unknown => V3::Unknown,
+        }
+    }
+    pub fn from_bool(b: bool) -> V3 {
+        if b {
+            V3::Yes
+        } else {
+            V3::No
+        }
+    }
+}
+
+/// A closed interval of exact numbers; `None` is unbounded.
+#[derive(Clone, Debug)]
+pub struct Iv {
+    pub lo: Option<Rat>,
+    pub hi: Option<Rat>,
+}
+
+impl Iv {
+    pub fn all() -> Iv {
+        Iv { lo: None, hi: None }
+    }
+    pub fn point(r: &Rat) -> Iv {
+        Iv { lo: Some(r.clone()), hi: Some(r.clone()) }
+    }
+    pub fn meet(&self, o: &Iv) -> Iv {
+        Iv {
+            lo: match (&self.lo, &o.lo) {
+                (Some(a), Some(b)) => Some(a.max(b).clone()),
+                (a, b) => a.clone().or(b.clone()),
+            },
+            hi: match (&self.hi, &o.hi) {
+                (Some(a), Some(b)) => Some(a.min(b).clone()),
+                (a, b) => a.clone().or(b.clone()),
+            },
+        }
+    }
+    pub fn hull(&self, o: &Iv) -> Iv {
+        Iv {
+            lo: match (&self.lo, &o.lo) {
+                (Some(a), Some(b)) => Some(a.min(b).clone()),
+                _ => None,
+            },
+            hi: match (&self.hi, &o.hi) {
+                (Some(a), Some(b)) => Some(a.max(b).clone()),
+                _ => None,
+            },
+        }
+    }
+    pub fn add(&self, o: &Iv) -> Iv {
+        Iv {
+            lo: self.lo.as_ref().zip(o.lo.as_ref()).map(|(a, b)| a + b),
+            hi: self.hi.as_ref().zip(o.hi.as_ref()).map(|(a, b)| a + b),
+        }
+    }
+    pub fn neg(&self) -> Iv {
+        Iv { lo: self.hi.as_ref().map(|x| -x), hi: self.lo.as_ref().map(|x| -x) }
+    }
+    pub fn scale(&self, k: &Rat) -> Iv {
+        if k.is_zero() {
+            return Iv::point(&Rat::zero());
+        }
+        let s = Iv { lo: self.lo.as_ref().map(|x| x * k), hi: self.hi.as_ref().map(|x| x * k) };
+        if k.is_negative() {
+            Iv { lo: s.hi, hi: s.lo }
+        } else {
+            s
+        }
+    }
+    pub fn excludes_zero(&self) -> bool {
+        self.lo.as_ref().is_some_and(|l| l.is_positive()) || self.hi.as_ref().is_some_and(|h| h.is_negative())
+    }
+    pub fn mul(&self, o: &Iv) -> Iv {
+        // corners over the extended reals, with 0 * inf = 0
+        #[derive(Clone, PartialEq, PartialOrd)]
+        enum E {
+            NegInf,
+            Fin(Rat),
+            PosInf,
+        }
+        fn ext(b: &Option<Rat>, lo: bool) -> E {
+            match b {
+                Some(r) => E::Fin(r.clone()),
+                None if lo => E::NegInf,
+                None => E::PosInf,
+            }
+        }
+        fn sign(e: &E) -> i8 {
+            match e {
+                E::NegInf => -1,
+                E::PosInf => 1,
+                E::Fin(r) => {
+                    if r.is_zero() {
+                        0
+                    } else if r.is_negative() {
+                        -1
+                    } else {
+                        1
+                    }
+                }
+            }
+        }
+        fn mul(a: &E, b: &E) -> E {
+            match (a, b) {
+                (E::Fin(x), E::Fin(y)) => E::Fin(x * y),
+                _ => match sign(a) * sign(b) {
+                    0 => E::Fin(Rat::zero()),
+                    1 => E::PosInf,
+                    _ => E::NegInf,
+                },
+            }
+        }
+        let xs = [ext(&self.lo, true), ext(&self.hi, false)];
+        let ys = [ext(&o.lo, true), ext(&o.hi, false)];
+        let mut lo = E::PosInf;
+        let mut hi = E::NegInf;
+        for x in &xs {
+            for y in &ys {
+                let p = mul(x, y);
+                if p < lo {
+                    lo = p.clone();
+                }
+                if p > hi {
+                    hi = p;
+                }
+            }
+        }
+        Iv {
+            lo: if let E::Fin(r) = lo { Some(r) } else { None },
+            hi: if let E::Fin(r) = hi { Some(r) } else { None },
+        }
+    }
+    /// The interval of `1/x` for an interval that excludes zero.
+    pub fn recip(&self) -> Iv {
+        let inv = |b: &Option<Rat>| match b {
+            Some(r) => Some(Rat::from_integer(1.into()) / r),
+            None => Some(Rat::zero()),
+        };
+        Iv { lo: inv(&self.hi), hi: inv(&self.lo) }
+    }
+    pub fn abs_max(&self) -> Option<Rat> {
+        Some(self.lo.as_ref()?.abs().max(self.hi.as_ref()?.abs()))
+    }
+    pub fn contains_iv(&self, o: &Iv) -> bool {
+        let lo_ok = match (&self.lo, &o.lo) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(a), Some(b)) => a <= b,
+        };
+        let hi_ok = match (&self.hi, &o.hi) {
+            (None, _) => true,
+            (Some(_), None) => false,
+            (Some(a), Some(b)) => a >= b,
+        };
+        lo_ok && hi_ok
+    }
+}
+
+pub type Lin = (BTreeMap<TermId, Rat>, Rat);
+
+fn lin_add(a: &Lin, b: &Lin, k: &Rat) -> Lin {
+    let mut m = a.0.clone();
+    for (t, c) in &b.0 {
+        let e = m.entry(*t).or_insert_with(Rat::zero);
+        *e += c * k;
+        if e.is_zero() {
+            m.remove(t);
+        }
+    }
+    (m, &a.1 + &b.1 * k)
+}
+
+type Atom = Option<TermId>;
+
+impl Cx {
+    pub fn mark(&self) -> usize {
+        self.lfacts.len()
+    }
+    pub fn reset(&mut self, m: usize) {
+        self.lfacts.truncate(m);
+    }
+    fn facts(&self, local: bool) -> impl Iterator<Item = &Fact> {
+        self.gfacts.iter().chain(if local { self.lfacts.iter() } else { [].iter() })
+    }
+    pub fn contradictory(&self) -> bool {
+        self.facts(true).any(|f| matches!(f, Fact::Contra))
+    }
+    fn push_fact(&mut self, f: Fact, global: bool) {
+        if global {
+            self.gfacts.push(f)
+        } else {
+            self.lfacts.push(f)
+        }
+    }
+
+    pub fn is_exact(&self, t: TermId) -> bool {
+        crate::types::num_kind(&self.term_desc[t as usize]) == Some(crate::types::NumKind::Exact)
+    }
+
+    /// A sum of constant multiples of atoms plus a constant (spec 11.2, difference form).
+    pub fn lin(&self, t: TermId) -> Lin {
+        match &self.terms[t as usize] {
+            Term::Const(Value::Num(r)) => (BTreeMap::new(), r.clone()),
+            Term::Prim(Op::Add, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(1)),
+            Term::Prim(Op::Sub, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1)),
+            Term::Prim(Op::Neg, a) => lin_add(&(BTreeMap::new(), Rat::zero()), &self.lin(a[0]), &rat(-1)),
+            Term::Prim(Op::Mul, a) if self.is_exact(t) => {
+                let (x, y) = (self.lin(a[0]), self.lin(a[1]));
+                if x.0.is_empty() {
+                    lin_add(&(BTreeMap::new(), Rat::zero()), &y, &x.1)
+                } else if y.0.is_empty() {
+                    lin_add(&(BTreeMap::new(), Rat::zero()), &x, &y.1)
+                } else {
+                    ([(t, rat(1))].into_iter().collect(), Rat::zero())
+                }
+            }
+            _ => ([(t, rat(1))].into_iter().collect(), Rat::zero()),
+        }
+    }
+
+    /// Best upper bound on `x - y` from the closed Bound facts: (bound, strict).
+    fn upper(&self, x: Atom, y: Atom, local: bool) -> Option<(Rat, bool)> {
+        if x == y {
+            return Some((Rat::zero(), false));
+        }
+        // Bellman-Ford from y: an edge y -> x of weight c for each fact x - y <= c.
+        let edges: Vec<(Atom, Atom, &Rat, bool)> = self
+            .facts(local)
+            .filter_map(|f| match f {
+                Fact::Bound { x, y, c, strict } => Some((*y, *x, c, *strict)),
+                _ => None,
+            })
+            .collect();
+        let mut dist: BTreeMap<Atom, (Rat, bool)> = BTreeMap::new();
+        dist.insert(y, (Rat::zero(), false));
+        for _ in 0..edges.len().min(64) + 1 {
+            let mut changed = false;
+            for (from, to, c, s) in &edges {
+                if let Some((d, ds)) = dist.get(from).cloned() {
+                    let nd = (&d + *c, ds || *s);
+                    let better = match dist.get(to) {
+                        None => true,
+                        Some((od, os)) => nd.0 < *od || (nd.0 == *od && nd.1 && !*os),
+                    };
+                    if better {
+                        dist.insert(*to, nd);
+                        changed = true;
+                    }
+                }
+            }
+            if !changed {
+                break;
+            }
+        }
+        dist.get(&x).cloned()
+    }
+
+    pub fn has_whole_fact(&self, t: TermId, local: bool) -> bool {
+        self.facts(local).any(|f| matches!(f, Fact::Whole(x) if *x == t))
+    }
+
+    pub fn whole(&self, t: TermId, local: bool) -> bool {
+        if let Desc::Range { whole: true, .. } = &*self.term_desc[t as usize] {
+            return true;
+        }
+        if self.has_whole_fact(t, local) {
+            return true;
+        }
+        match &self.terms[t as usize] {
+            Term::Const(Value::Num(r)) => is_whole(r),
+            Term::Prim(op, a) => match op {
+                Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Min | Op::Max | Op::Abs => {
+                    a.iter().all(|x| self.whole(*x, local))
+                }
+                Op::Quot
+                | Op::Rem
+                | Op::Len
+                | Op::TextLen
+                | Op::Wrap { .. }
+                | Op::Saturate { .. }
+                | Op::FloatToInt => true,
+                _ => false,
+            },
+            Term::Select(_, a, b) => self.whole(*a, local) && self.whole(*b, local),
+            Term::Cast(r) => self.is_exact(*r) && self.whole(*r, local),
+            _ => false,
+        }
+    }
+
+    fn atom_iv(&self, t: TermId, local: bool) -> Iv {
+        let w = self.whole(t, local);
+        let tighten_hi = |b: Option<(Rat, bool)>| {
+            b.map(|(c, strict)| {
+                if w {
+                    if strict {
+                        rat_ceil(&c) - rat(1)
+                    } else {
+                        rat_floor(&c)
+                    }
+                } else {
+                    c
+                }
+            })
+        };
+        let hi = tighten_hi(self.upper(Some(t), None, local));
+        let lo = tighten_hi(self.upper(None, Some(t), local)).map(|c| -c);
+        Iv { lo, hi }
+    }
+
+    /// The interval of an exact-number term (spec 11.3).
+    pub fn interval(&self, t: TermId, local: bool) -> Iv {
+        let structural = match &self.terms[t as usize] {
+            Term::Const(Value::Num(r)) => return Iv::point(r),
+            Term::Prim(op, a) => match op {
+                Op::Add => self.interval(a[0], local).add(&self.interval(a[1], local)),
+                Op::Sub => self.interval(a[0], local).add(&self.interval(a[1], local).neg()),
+                Op::Neg => self.interval(a[0], local).neg(),
+                Op::Mul => self.interval(a[0], local).mul(&self.interval(a[1], local)),
+                Op::Div => {
+                    let d = self.interval(a[1], local);
+                    if d.excludes_zero() {
+                        self.interval(a[0], local).mul(&d.recip())
+                    } else {
+                        Iv::all()
+                    }
+                }
+                Op::Quot => {
+                    let n = self.interval(a[0], local);
+                    let d = self.interval(a[1], local);
+                    if d.excludes_zero() {
+                        let q = n.mul(&d.recip());
+                        Iv { lo: q.lo.map(|x| rat_trunc(&x)), hi: q.hi.map(|x| rat_trunc(&x)) }
+                    } else {
+                        match n.abs_max() {
+                            Some(m) => Iv { lo: Some(-m.clone()), hi: Some(m) },
+                            None => Iv::all(),
+                        }
+                    }
+                }
+                Op::Rem => {
+                    let n = self.interval(a[0], local);
+                    let d = self.interval(a[1], local);
+                    // |rem| < |divisor| and |rem| <= |dividend|, signed as the dividend
+                    let m = match (n.abs_max(), d.abs_max().map(|m| m - rat(1))) {
+                        (Some(a), Some(b)) => Some(a.min(b)),
+                        (a, b) => a.or(b),
+                    };
+                    let nonneg = n.lo.as_ref().is_some_and(|l| !l.is_negative());
+                    let nonpos = n.hi.as_ref().is_some_and(|h| !h.is_positive());
+                    Iv {
+                        lo: if nonneg { Some(Rat::zero()) } else { m.clone().map(|x| -x) },
+                        hi: if nonpos { Some(Rat::zero()) } else { m },
+                    }
+                }
+                Op::Min => {
+                    let (x, y) = (self.interval(a[0], local), self.interval(a[1], local));
+                    Iv {
+                        lo: x.lo.as_ref().zip(y.lo.as_ref()).map(|(a, b)| a.min(b).clone()),
+                        hi: match (&x.hi, &y.hi) {
+                            (Some(a), Some(b)) => Some(a.min(b).clone()),
+                            (a, b) => a.clone().or(b.clone()),
+                        },
+                    }
+                }
+                Op::Max => {
+                    let (x, y) = (self.interval(a[0], local), self.interval(a[1], local));
+                    Iv {
+                        hi: x.hi.as_ref().zip(y.hi.as_ref()).map(|(a, b)| a.max(b).clone()),
+                        lo: match (&x.lo, &y.lo) {
+                            (Some(a), Some(b)) => Some(a.max(b).clone()),
+                            (a, b) => a.clone().or(b.clone()),
+                        },
+                    }
+                }
+                Op::Abs => {
+                    let x = self.interval(a[0], local);
+                    let lo = if x.excludes_zero() {
+                        x.lo.as_ref().map(|l| l.abs()).into_iter().chain(x.hi.as_ref().map(|h| h.abs())).min()
+                    } else {
+                        Some(Rat::zero())
+                    };
+                    Iv { lo, hi: x.abs_max() }
+                }
+                Op::Len => match &*self.term_desc[a[0] as usize] {
+                    Desc::VecT(ps, None) => Iv::point(&rat(ps.len() as i64)),
+                    Desc::MapT(mt) if mt.closed && mt.pairs.is_empty() && mt.entries.values().all(|e| e.0) => Iv::point(&rat(mt.entries.len() as i64)),
+                    _ => Iv { lo: Some(Rat::zero()), hi: Some(pow2(63) - rat(1)) },
+                },
+                Op::TextLen => Iv { lo: Some(Rat::zero()), hi: Some(pow2(63) - rat(1)) },
+                Op::Wrap { bits, signed } | Op::Saturate { bits, signed } => sized_iv(*bits, *signed),
+                Op::FloatToInt => sized_iv(64, true),
+                _ => Iv::all(),
+            },
+            Term::Select(_, a, b) => self.interval(*a, local).hull(&self.interval(*b, local)),
+            Term::Cast(r) if self.is_exact(*r) => self.interval(*r, local),
+            _ => Iv::all(),
+        };
+        let mut iv = structural;
+        if let Desc::Range { lo, hi, .. } = &*self.term_desc[t as usize] {
+            iv = iv.meet(&Iv { lo: lo.clone(), hi: hi.clone() });
+        }
+        let l = self.lin(t);
+        if l.1.is_zero() && l.0.len() == 1 && l.0.get(&t) == Some(&rat(1)) {
+            iv = iv.meet(&self.atom_iv(t, local));
+        }
+        if self.whole(t, local) {
+            iv = Iv { lo: iv.lo.map(|x| rat_ceil(&x)), hi: iv.hi.map(|x| rat_floor(&x)) };
+        }
+        iv
+    }
+
+    fn lin_iv(&self, l: &Lin, local: bool) -> Iv {
+        let mut iv = Iv::point(&l.1);
+        for (t, c) in &l.0 {
+            iv = iv.add(&self.interval(*t, local).scale(c));
+        }
+        iv
+    }
+
+    /// `x - y + k` after dividing by a positive constant, if the form is a difference.
+    fn diff_form(l: &Lin) -> Option<(Atom, Atom, Rat)> {
+        let mut it = l.0.iter();
+        match (it.next(), it.next(), it.next()) {
+            (Some((t, c)), None, _) => {
+                if c.is_positive() {
+                    Some((Some(*t), None, &l.1 / c))
+                } else {
+                    Some((None, Some(*t), &l.1 / -c))
+                }
+            }
+            (Some((t1, c1)), Some((t2, c2)), None) if (c1 + c2).is_zero() => {
+                if c1.is_positive() {
+                    Some((Some(*t1), Some(*t2), &l.1 / c1))
+                } else {
+                    Some((Some(*t2), Some(*t1), &l.1 / c2))
+                }
+            }
+            _ => None,
+        }
+    }
+
+    fn atom_whole(&self, a: Atom, local: bool) -> bool {
+        a.is_none_or(|t| self.whole(t, local))
+    }
+
+    /// Record `l <= 0` (or `< 0`).
+    fn add_bound(&mut self, l: &Lin, strict: bool, global: bool) {
+        let Some((x, y, k)) = Self::diff_form(l) else { return };
+        // x - y + k <= 0  ⇒  x - y <= -k
+        let mut c = -k;
+        let mut strict = strict;
+        if self.atom_whole(x, true) && self.atom_whole(y, true) {
+            c = if strict { rat_ceil(&c) - rat(1) } else { rat_floor(&c) };
+            strict = false;
+        }
+        // contradiction: a path x -> y (bounding y - x) that closes a negative cycle
+        if let Some((d, ds)) = self.upper(y, x, true) {
+            let total = &d + &c;
+            if total.is_negative() || (total.is_zero() && (ds || strict)) {
+                self.push_fact(Fact::Contra, global);
+            }
+        }
+        self.push_fact(Fact::Bound { x, y, c, strict }, global);
+    }
+
+    pub fn truth_fact(&self, t: TermId) -> Option<bool> {
+        self.facts(true).find_map(|f| match f {
+            Fact::Truth(x, b) if *x == t => Some(*b),
+            _ => None,
+        })
+    }
+
+    /// `learn(c, truth)` of spec 11.2.
+    pub fn learn(&mut self, c: TermId, truth: bool, global: bool) {
+        if let Some(k) = self.term_const_bool(c) {
+            if k != truth {
+                self.push_fact(Fact::Contra, global);
+            }
+            return;
+        }
+        if let Some(prev) = self.truth_fact(c) {
+            if prev != truth {
+                self.push_fact(Fact::Contra, global);
+            }
+        }
+        self.push_fact(Fact::Truth(c, truth), global);
+        match self.terms[c as usize].clone() {
+            Term::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
+                if truth {
+                    self.learn(a, true, global);
+                    self.learn(b, true, global);
+                }
+            }
+            Term::Select(a, t, b) if self.term_const_bool(t) == Some(true) => {
+                if !truth {
+                    self.learn(a, false, global);
+                    self.learn(b, false, global);
+                }
+            }
+            Term::Prim(Op::Not, a) => self.learn(a[0], !truth, global),
+            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a) if self.is_exact(a[0]) && self.is_exact(a[1]) => {
+                let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
+                let nd = lin_add(&(BTreeMap::new(), Rat::zero()), &d, &rat(-1));
+                match (op, truth) {
+                    (Op::Lt, true) => self.add_bound(&d, true, global),
+                    (Op::Lt, false) => self.add_bound(&nd, false, global),
+                    (Op::Le, true) => self.add_bound(&d, false, global),
+                    (Op::Le, false) => self.add_bound(&nd, true, global),
+                    (_, true) => {
+                        self.add_bound(&d, false, global);
+                        self.add_bound(&nd, false, global);
+                        self.push_fact(Fact::Same(a[0], a[1]), global);
+                    }
+                    (_, false) => {
+                        if let Some((x, y, k)) = Self::diff_form(&d) {
+                            self.push_fact(Fact::Apart(x, y, -k), global);
+                        }
+                    }
+                }
+            }
+            Term::Prim(Op::Eq, a) => {
+                if truth {
+                    self.push_fact(Fact::Same(a[0], a[1]), global);
+                }
+            }
+            Term::Same(a, b) => {
+                if truth {
+                    self.push_fact(Fact::Same(a, b), global);
+                }
+            }
+            Term::Prim(Op::IsWhole, a) => {
+                if truth {
+                    self.push_fact(Fact::Whole(a[0]), global);
+                }
+            }
+            Term::Prim(Op::Has, a) => {
+                if let Term::Const(k) = self.terms[a[1] as usize].clone() {
+                    self.push_fact(Fact::Key(a[0], k, truth), global);
+                }
+            }
+            Term::KeyIn(m, k) => self.push_fact(Fact::Key(m, k, truth), global),
+            Term::TagIs(r, k) => self.push_fact(Fact::Tag(r, k, truth), global),
+            _ => {}
+        }
+    }
+
+    pub fn tag_fact(&self, r: TermId, k: TagKey) -> Option<bool> {
+        self.facts(true).find_map(|f| match f {
+            Fact::Tag(x, kk, b) if *x == r && *kk == k => Some(*b),
+            _ => None,
+        })
+    }
+    /// Tags the facts say `r` does not have.
+    pub fn excluded_tags(&self, r: TermId) -> Vec<TagKey> {
+        self.facts(true)
+            .filter_map(|f| match f {
+                Fact::Tag(x, k, false) if *x == r => Some(*k),
+                _ => None,
+            })
+            .collect()
+    }
+    pub fn key_fact(&self, r: TermId, k: &Value) -> Option<bool> {
+        self.facts(true).find_map(|f| match f {
+            Fact::Key(x, kk, b) if *x == r && kk == k => Some(*b),
+            _ => None,
+        })
+    }
+
+    fn same_class(&self, a: TermId, b: TermId) -> bool {
+        if a == b {
+            return true;
+        }
+        let mut class = vec![a];
+        let mut i = 0;
+        while i < class.len() {
+            let cur = class[i];
+            for f in self.facts(true) {
+                if let Fact::Same(x, y) = f {
+                    let other = if *x == cur {
+                        *y
+                    } else if *y == cur {
+                        *x
+                    } else {
+                        continue;
+                    };
+                    if other == b {
+                        return true;
+                    }
+                    if !class.contains(&other) {
+                        class.push(other);
+                    }
+                }
+            }
+            i += 1;
+        }
+        false
+    }
+
+    /// Verdict on `l <= 0`, `l < 0` or `l = 0` (spec 11.4 rule 6).
+    fn prove_lin(&self, l: &Lin, goal: Op) -> V3 {
+        let iv = self.lin_iv(l, true);
+        let mut u: Option<(Rat, bool)> = iv.hi.map(|h| (h, false));
+        let mut lo: Option<(Rat, bool)> = iv.lo.map(|x| (x, false));
+        let better_u = |cur: &Option<(Rat, bool)>, new: (Rat, bool)| match cur {
+            None => true,
+            Some((c, s)) => new.0 < *c || (new.0 == *c && new.1 && !*s),
+        };
+        let mut apart = false;
+        if let Some((x, y, k)) = Self::diff_form(l) {
+            // l / pos = x - y + k
+            if let Some((b, s)) = self.upper(x, y, true) {
+                let cand = (&b + &k, s);
+                if better_u(&u, cand.clone()) {
+                    u = Some(cand);
+                }
+            }
+            if let Some((b, s)) = self.upper(y, x, true) {
+                // y - x <= b  ⇒  x - y + k >= k - b
+                let cand = (&k - &b, s);
+                let better = match &lo {
+                    None => true,
+                    Some((c, cs)) => cand.0 > *c || (cand.0 == *c && cand.1 && !*cs),
+                };
+                if better {
+                    lo = Some(cand);
+                }
+            }
+            apart = self.facts(true).any(|f| match f {
+                Fact::Apart(ax, ay, c) => (*ax == x && *ay == y && *c == -k.clone()) || (*ax == y && *ay == x && *c == k),
+                _ => false,
+            });
+            // note: diff_form divided by a positive constant, which preserves the sign of l
+        }
+        let whole = is_whole(&l.1) && l.0.iter().all(|(t, c)| is_whole(c) && self.whole(*t, true));
+        if whole {
+            u = u.map(|(c, s)| (if s { rat_ceil(&c) - rat(1) } else { rat_floor(&c) }, false));
+            lo = lo.map(|(c, s)| (if s { rat_floor(&c) + rat(1) } else { rat_ceil(&c) }, false));
+        }
+        // a whole difference that is apart from its own bound moves one step inward
+        if whole {
+            if let Some((x, y, k)) = Self::diff_form(l) {
+                let forbidden: Vec<Rat> = self
+                    .facts(true)
+                    .filter_map(|f| match f {
+                        Fact::Apart(ax, ay, c) if *ax == x && *ay == y => Some(c + &k),
+                        Fact::Apart(ax, ay, c) if *ax == y && *ay == x => Some(&k - c),
+                        _ => None,
+                    })
+                    .collect();
+                for _ in 0..forbidden.len() {
+                    if let Some((c, _)) = &mut u {
+                        if forbidden.contains(c) {
+                            *c -= rat(1);
+                        }
+                    }
+                    if let Some((c, _)) = &mut lo {
+                        if forbidden.contains(c) {
+                            *c += rat(1);
+                        }
+                    }
+                }
+            }
+        }
+        let u_le0 = u.as_ref().is_some_and(|(c, _)| !c.is_positive());
+        let u_lt0 = u.as_ref().is_some_and(|(c, s)| c.is_negative() || (c.is_zero() && *s));
+        let l_ge0 = lo.as_ref().is_some_and(|(c, _)| !c.is_negative());
+        let l_gt0 = lo.as_ref().is_some_and(|(c, s)| c.is_positive() || (c.is_zero() && *s));
+        match goal {
+            Op::Le => {
+                if u_le0 {
+                    V3::Yes
+                } else if l_gt0 {
+                    V3::No
+                } else {
+                    V3::Unknown
+                }
+            }
+            Op::Lt => {
+                if u_lt0 {
+                    V3::Yes
+                } else if l_ge0 {
+                    V3::No
+                } else {
+                    V3::Unknown
+                }
+            }
+            _ => {
+                if u_le0 && l_ge0 && !u_lt0 && !l_gt0 {
+                    V3::Yes
+                } else if u_lt0 || l_gt0 || apart {
+                    V3::No
+                } else {
+                    V3::Unknown
+                }
+            }
+        }
+    }
+
+    /// `prove(Γ, g)` of spec 11.4.
+    pub fn prove(&mut self, g: TermId) -> V3 {
+        if self.contradictory() {
+            return V3::Yes;
+        }
+        if let Some(b) = self.term_const_bool(g) {
+            return V3::from_bool(b);
+        }
+        if let Some(b) = self.truth_fact(g) {
+            return V3::from_bool(b);
+        }
+        match self.terms[g as usize].clone() {
+            Term::Select(a, b, f) if self.term_const_bool(f) == Some(false) => {
+                let pa = self.prove(a);
+                if pa == V3::No {
+                    return V3::No;
+                }
+                let m = self.mark();
+                self.learn(a, true, false);
+                let pb = self.prove(b);
+                self.reset(m);
+                pa.and(pb)
+            }
+            Term::Select(a, t, b) if self.term_const_bool(t) == Some(true) => {
+                let (pa, pb) = (self.prove(a), self.prove(b));
+                if pa == V3::Yes || pb == V3::Yes {
+                    V3::Yes
+                } else if pa == V3::No && pb == V3::No {
+                    V3::No
+                } else {
+                    V3::Unknown
+                }
+            }
+            Term::Select(c, a, b) => match self.prove(c) {
+                V3::Yes => self.prove(a),
+                V3::No => self.prove(b),
+                V3::Unknown => {
+                    let m = self.mark();
+                    self.learn(c, true, false);
+                    let pa = self.prove(a);
+                    self.reset(m);
+                    self.learn(c, false, false);
+                    let pb = self.prove(b);
+                    self.reset(m);
+                    if pa == pb {
+                        pa
+                    } else {
+                        V3::Unknown
+                    }
+                }
+            },
+            Term::Prim(Op::Not, a) => self.prove(a[0]).not(),
+            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a) if self.is_exact(a[0]) && self.is_exact(a[1]) => {
+                let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
+                self.prove_lin(&d, op)
+            }
+            Term::Prim(Op::Eq, a) => self.prove_same(a[0], a[1], true),
+            Term::Same(a, b) => self.prove_same(a, b, false),
+            Term::Prim(Op::IsWhole, a) => {
+                if self.whole(a[0], true) {
+                    V3::Yes
+                } else if matches!(&self.terms[a[0] as usize], Term::Const(Value::Num(r)) if !is_whole(r)) {
+                    V3::No
+                } else {
+                    V3::Unknown
+                }
+            }
+            Term::Prim(Op::Has, a) => match self.terms[a[1] as usize].clone() {
+                Term::Const(k) => self.prove_key(a[0], &k),
+                _ => V3::Unknown,
+            },
+            Term::KeyIn(m, k) => self.prove_key(m, &k),
+            Term::TagIs(r, k) => self.prove_tag(r, k),
+            _ => V3::Unknown,
+        }
+    }
+
+    fn prove_same(&mut self, a: TermId, b: TermId, float_eq: bool) -> V3 {
+        use crate::types::{num_kind, tag_set, NumKind};
+        let (da, db) = (self.term_desc[a as usize].clone(), self.term_desc[b as usize].clone());
+        if float_eq && matches!(num_kind(&da), Some(NumKind::F64 | NumKind::F32)) {
+            return V3::Unknown;
+        }
+        if self.same_class(a, b) {
+            return V3::Yes;
+        }
+        if let (Term::Const(x), Term::Const(y)) = (&self.terms[a as usize], &self.terms[b as usize]) {
+            return V3::from_bool(x == y);
+        }
+        if self.is_exact(a) && self.is_exact(b) {
+            let d = lin_add(&self.lin(a), &self.lin(b), &rat(-1));
+            return self.prove_lin(&d, Op::Eq);
+        }
+        if let (Some(x), Some(y)) = (tag_set(&da), tag_set(&db)) {
+            if x.is_disjoint(&y) {
+                return V3::No;
+            }
+        }
+        // a constant compared with a term whose tags the facts exclude
+        for (t, c) in [(a, b), (b, a)] {
+            if let Term::Const(v) = &self.terms[c as usize] {
+                if let Some(k) = crate::types::value_tag(v) {
+                    if self.tag_fact(t, k) == Some(false) {
+                        return V3::No;
+                    }
+                }
+            }
+        }
+        V3::Unknown
+    }
+
+    pub fn prove_key(&mut self, m: TermId, k: &Value) -> V3 {
+        if let Some(b) = self.key_fact(m, k) {
+            return V3::from_bool(b);
+        }
+        match &*self.term_desc[m as usize] {
+            Desc::MapT(mt) => match mt.entries.get(k) {
+                Some((true, _)) => V3::Yes,
+                Some((false, _)) => V3::Unknown,
+                None => {
+                    if mt.closed && mt.pairs.is_empty() {
+                        V3::No
+                    } else {
+                        V3::Unknown
+                    }
+                }
+            },
+            _ => V3::Unknown,
+        }
+    }
+
+    pub fn prove_tag(&mut self, r: TermId, k: TagKey) -> V3 {
+        if let Some(b) = self.tag_fact(r, k) {
+            return V3::from_bool(b);
+        }
+        if matches!(k, TagKey::Alt(_)) {
+            return V3::Unknown;
+        }
+        match crate::types::tag_set(&self.term_desc[r as usize]) {
+            Some(set) => {
+                let excluded = self.excluded_tags(r);
+                let left: Vec<_> = set.iter().filter(|t| !excluded.contains(t)).collect();
+                if !set.contains(&k) {
+                    V3::No
+                } else if left.len() == 1 && *left[0] == k {
+                    V3::Yes
+                } else {
+                    V3::Unknown
+                }
+            }
+            None => V3::Unknown,
+        }
+    }
+}
+
+pub fn sized_iv(bits: u32, signed: bool) -> Iv {
+    if signed {
+        Iv { lo: Some(-pow2(bits - 1)), hi: Some(pow2(bits - 1) - rat(1)) }
+    } else {
+        Iv { lo: Some(rat(0)), hi: Some(pow2(bits) - rat(1)) }
+    }
+}

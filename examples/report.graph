@@ -1,0 +1,15 @@
+extern type Order; extern type Rates; extern type Style;
+extern type Totals; extern type Table; extern type Alerts;
+
+extern summarize: fn ([..Order], Rates) => Totals;
+extern render_table: fn (Totals, Style) => Table;
+extern find_alerts: fn (Totals) => Alerts;
+
+report: {
+    orders: [..Order], rates: Rates, style: Style,
+    totals: { of: [orders, rates], ..summarize }.is,
+    table:  { of: [totals, style], ..render_table }.is,
+    alerts: { of: totals, ..find_alerts }.is,
+};
+
+export report as Report;

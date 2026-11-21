@@ -1,0 +1,13 @@
+[package]
+name = "graph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+graph-macros.workspace = true
+graph-runtime.workspace = true
+
+[dev-dependencies]
+graph-codegen.workspace = true
+graph-compiler.workspace = true
+proc-macro2.workspace = true

@@ -1,0 +1,8 @@
+[package]
+name = "graph-html"
+version.workspace = true
+edition.workspace = true
+description = "A UI library for the graph language: HTML primitives, a renderer, and an htmx server"
+
+[dependencies]
+graph-runtime.workspace = true

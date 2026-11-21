@@ -1,0 +1,10 @@
+[package]
+name = "htmx-demo"
+version.workspace = true
+edition.workspace = true
+description = "A unit converter whose UI and state are a graph; rendered as HTML and driven by htmx"
+
+[dependencies]
+graph = { path = "../graph" }
+graph-runtime.workspace = true
+graph-html = { path = "../graph-html" }

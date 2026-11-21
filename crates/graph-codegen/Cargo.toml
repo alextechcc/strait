@@ -1,0 +1,13 @@
+[package]
+name = "graph-codegen"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+graph-syntax.workspace = true
+graph-compiler.workspace = true
+proc-macro2.workspace = true
+quote.workspace = true
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true

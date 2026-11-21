@@ -1,0 +1,14 @@
+[package]
+name = "graph-compiler"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+graph-syntax.workspace = true
+proc-macro2.workspace = true
+num-bigint.workspace = true
+num-rational.workspace = true
+num-traits.workspace = true
+num-integer.workspace = true
+stacker = "0.1"
+graph-runtime = { path = "../graph-runtime" }

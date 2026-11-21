@@ -1,0 +1,10 @@
+[package]
+name = "cargo-graph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+graph-codegen.workspace = true
+graph-compiler.workspace = true
+graph-syntax.workspace = true
+proc-macro2.workspace = true

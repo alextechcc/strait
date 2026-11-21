@@ -1,0 +1,4 @@
+// A file of its own: `include "tests/geometry.graph" as geo;` gives `geo.area`.
+area: { w: _, h: _, is: w * h };
+perimeter: { w: _, h: _, is: 2 * (w + h) };
+_private: 7;
