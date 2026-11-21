@@ -51,13 +51,25 @@ generated item lands on its statement.
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
   (`crates/graph/examples/units_book/units.graph`, section 11): Rust gives two amounts and
   reads the speed, whose unit and dimensions the compiler already worked out.
+- `cargo run -p graph --example sensor` runs the sensor case study (section 14,
+  `crates/graph/examples/sensor/sensor.graph`): raw counts from Rust in a fixed pool, a
+  calibrated and smoothed pressure kept from one settle to the next, and events when it
+  crosses a limit.
+- `cargo run -p graph --example reactive_page` builds an HTML page from a program (section 15,
+  `crates/graph/examples/reactive_page/page.graph`): a component given its database once
+  with `&` and passed down a tree of views; `settle` works out only what reads what changed.
 - `cargo run -p htmx-demo`, then open the address it prints: a unit converter served with
   [htmx](https://htmx.org). The units and the conversion are a program; the factor for
-  each pair of units is worked out by the compiler. The page is built on the Rust side for
-  now: the parts that would let the program hold the page and the state (lists of structs
-  given to Rust, kept fields that hold a struct, text read as a number while running,
-  `include`) are not built yet. `crates/graph-html/html.graph` is the page's library in the
-  book's notation. The page loads htmx from unpkg, so the browser needs network access.
+  each pair of units is worked out by the compiler. The demo keeps its state and builds its
+  page on the Rust side with `graph-html`; `reactive_page` above is a page the program
+  builds itself. `crates/graph-html/html.graph` is the page library in the book's notation.
+  The page loads htmx from unpkg, so the browser needs network access.
+- `cargo run -p graph-web -- 127.0.0.1:8790` serves a web REPL: the terminal REPL of
+  section 13, the structs Rust would run (give inputs, read outputs), the steps left for a
+  name, and the Rust `graph!` writes. Each compile runs in a child process with memory and
+  time limits, and `include` is refused there.
+- `examples/lints.graph` (`cargo graph lint`) and `examples/report.graph` (`cargo graph
+  expand`): the book's warnings, and a struct of Rust functions.
 
 ## Layout
 
@@ -67,22 +79,38 @@ generated item lands on its statement.
 | `graph-compiler` | `src/book/`: the evaluator (sets, structs, lists, `for`, `match`, operators, the library), and `lower.rs`, what is left for run time. The prover (`facts.rs`) and the residual terms are shared with the code generator |
 | `graph-codegen` | What is left for run time to Rust: stores, the types that run structs, `settle`, getters |
 | `graph-macros` | `graph!` |
-| `graph-runtime` | The `Graph` trait, `Vector` and `Map`, `Trap`, `Mismatch` |
+| `graph-runtime` | The `Graph` trait, `Vector` and `Map`, the memo of template instances, the input error `Mismatch` and `Trap` |
 | `graph-std` | The stores: the `Store` traits, `VecList`, a fixed pool, text, maps and sets |
 | `graph` | Facade: the macro, the runtime types and `graph_std` |
 | `graph-html` | A UI library: HTML primitives, a renderer, an htmx server |
 | `htmx-demo` | The unit converter built on it |
-| `cargo-graph` | `cargo graph …`: lints, pictures and the expansion of a program |
+| `cargo-graph` | `cargo graph …`: lints, pictures, the expansion of a program, and the REPL |
+| `graph-web` | The web REPL (`App::handle` without a socket; each compile in a child process) |
 
 A user crate depends on `graph` and `graph-runtime` (generated code names `::graph_runtime`
 and `::graph_std`).
 
 ## Tests
 
-`cargo test --workspace`. In `crates/graph/tests/`: `book_core.rs`, `book_lists.rs`,
-`book_ops.rs` and `book_units.rs` check the book claim by claim; `book_examples.rs` builds the
-book's examples; `book_rust.rs` checks section 12 through `graph!`; `features.rs`,
-`library.rs`, `spec18.rs` and `units.rs` check programs run from Rust.
-`crates/graph-compiler/tests/spec.rs` checks error codes and what is left for run time. A
-test of something not built yet is kept with `#[ignore = "not built: …"]`, and one that
+`cargo test --workspace`.
+
+- `crates/graph/tests/`: `book_core.rs`, `book_lists.rs`, `book_ops.rs` and `book_units.rs`
+  check the book claim by claim; `book_examples.rs` builds the book's examples;
+  `book_left.rs` checks section 13 (what is left, and the steps); `book_rust.rs`,
+  `book_lists_rust.rs` and `review2_rust.rs` check section 12 through `graph!`;
+  `sensor.rs` and `reactive_page.rs` run the examples; `review_lists.rs` keeps the first
+  review's findings; `features.rs`, `library.rs`, `spec18.rs` and `units.rs` check programs
+  run from Rust.
+- `crates/graph-compiler/tests/`: `spec.rs` (error codes and what is left for run time),
+  `include.rs` (`include` refused, capped, never quoting a file) and `speed.rs`; the
+  evaluator's own tests are `src/book/tests.rs` and `src/book/library_tests.rs`.
+- `crates/graph-syntax/tests/book_parse.rs`: every program of the book parses.
+- `crates/graph-std/tests/`: the stores agree with the definitions they keep.
+- `crates/graph-html/tests/html_graph.rs`, `crates/cargo-graph/tests/repl.rs` (the REPL
+  replayed) and `crates/graph-web/tests/web.rs` (the web REPL, its limits and its child
+  processes).
+
+A test of something not built yet is kept with `#[ignore = "not built: …"]`, and one that
 waits for a question of `OPEN_QUESTIONS.md` names it.
+
+`Design.md` is the earlier design, kept for its history; `Language.md` supersedes it.

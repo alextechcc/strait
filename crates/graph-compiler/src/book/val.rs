@@ -258,7 +258,10 @@ pub struct StructV {
     pub pieces: Vec<Piece>,
     /// The term that stands for this struct when it is a value not known when compiling.
     pub inst: Cell<Option<TermId>>,
+    /// Fields worked out, by name (a fast hash: field names are short and many)
     pub memo: RefCell<HashMap<String, Slot>>,
+    /// Whether the struct has a value (`strict.rs`): being worked out, or what was found.
+    pub state: RefCell<Option<Slot>>,
 }
 
 thread_local! {
@@ -276,8 +279,10 @@ pub fn forget_memos() {
     for w in all {
         if let Some(sv) = w.upgrade() {
             let m = std::mem::take(&mut *sv.memo.borrow_mut());
+            let st = sv.state.borrow_mut().take();
             drop(sv);
             drop(m);
+            drop(st);
         }
     }
 }
@@ -288,6 +293,7 @@ impl StructV {
             pieces,
             inst: Cell::new(inst),
             memo: RefCell::new(HashMap::new()),
+            state: RefCell::new(None),
         });
         STRUCTS.with(|r| r.borrow_mut().push(Rc::downgrade(&sv)));
         sv

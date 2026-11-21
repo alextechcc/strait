@@ -30,7 +30,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 
-const OPERATOR_FIELDS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "eq", "cmp"];
+/// The operator fields (one list, kept in `opfields.rs`).
+use super::opfields::OP_FIELDS as OPERATOR_FIELDS;
 
 thread_local! {
     // (first term, end, statement): terms first..end were made while it was worked out.

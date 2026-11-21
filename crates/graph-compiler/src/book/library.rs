@@ -206,32 +206,46 @@ impl Ev {
 
     /// Whether a value is known when compiling, all through.
     pub fn known(&mut self, v: &V) -> bool {
-        self.known_depth(v, 0)
+        let mut busy = Vec::new();
+        self.known_in(v, &mut busy)
     }
 
-    fn known_depth(&mut self, v: &V, depth: u32) -> bool {
+    /// `known`, with the struct values being looked at in `busy`: a value that holds itself
+    /// is not known all through (it has no end to look at).
+    fn known_in(&mut self, v: &V, busy: &mut Vec<usize>) -> bool {
         match v {
             V::Val(_) => true,
             V::Struct(sv) => {
-                if sv.inst.get().is_some() || depth > 6 {
+                let p = Rc::as_ptr(sv) as usize;
+                if sv.inst.get().is_some() || busy.contains(&p) {
                     return false;
                 }
+                busy.push(p);
                 let sv = sv.clone();
+                let mut all = true;
                 for f in sv.fields() {
                     self.lenient += 1;
                     let x = self.field(&sv, &f, Span::call_site());
                     self.lenient -= 1;
-                    match x {
-                        Ok(x) if self.known_depth(&x, depth + 1) => {}
-                        _ => return false,
+                    // one level deeper, with the guard every deep walk has
+                    let inner = x.and_then(|x| {
+                        self.deep(Span::call_site(), |ev| Ok(ev.known_in(&x, busy)))
+                    });
+                    match inner {
+                        Ok(true) => {}
+                        _ => {
+                            all = false;
+                            break;
+                        }
                     }
                 }
-                true
+                busy.pop();
+                all
             }
             V::List(l) => {
                 let l = l.clone();
-                l.items.iter().all(|x| self.known_depth(x, depth + 1))
-                    && l.tail.as_ref().is_none_or(|t| self.known_depth(t, depth + 1))
+                l.items.iter().all(|x| self.known_in(x, busy))
+                    && l.tail.as_ref().is_none_or(|t| self.known_in(t, busy))
             }
             V::Gen(..) => true,
             _ => false,
@@ -401,11 +415,11 @@ impl Ev {
             "lower" => text(s.to_lowercase()),
             "chars" => list_of(s.chars().map(|c| text(c.to_string())).collect()),
             // the same reading as the program's at run time: an `Int64`, or `NotANumber`
-            "int" => match graph_runtime::text::parse_int(s) {
+            "int" => match crate::run_text::parse_int(s) {
                 Some(n) => V::Val(Value::int(n)),
                 None => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
-            "float" => match graph_runtime::text::parse_float(s).ok_or(()) {
+            "float" => match crate::run_text::parse_float(s).ok_or(()) {
                 Ok(f) => V::Val(Value::F64(f)),
                 Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
@@ -823,11 +837,16 @@ impl Ev {
             }
             let rest: String = sp.iter().collect();
             let (w, prec) = match rest.split_once('.') {
-                Some((w, p)) => (w.to_string(), p.parse::<usize>().ok()),
+                Some((w, p)) => (w.to_string(), Some(p.to_string())),
                 None => (rest.clone(), None),
             };
             let zero = w.starts_with('0') && w.len() > 1;
-            let width = w.trim_start_matches('0').parse::<usize>().unwrap_or(0);
+            // a width and a precision are at most 65535, as in Rust's `format!`
+            let width = format_count(w.trim_start_matches('0'), "width", span)?;
+            let prec = match prec {
+                Some(p) => Some(format_count(&p, "precision", span)?),
+                None => None,
+            };
             let body =
                 if debug {
                     match self.repr_text(&v, span)? {
@@ -841,6 +860,9 @@ impl Ev {
                             None => s.to_string(),
                         },
                         V::Val(Value::Num(r)) => match prec {
+                            // a whole number is written as Rust writes an integer: a
+                            // precision does not change it
+                            Some(_) if crate::value::is_whole(r) => super::show::fmt_rat(r),
                             Some(p) => {
                                 let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
                                 format!("{f:.p$}")
@@ -936,5 +958,20 @@ pub fn mentions(e: &ast::Expr, names: &BTreeSet<String>) -> bool {
                 })
         }
         K::Match { subject, arms } => m(subject) || arms.iter().any(|a| m(&a.result)),
+    }
+}
+
+/// A width or precision of a format spec: digits, at most 65535 (Rust's limit); none is 0.
+pub fn format_count(digits: &str, what: &str, span: Span) -> R<usize> {
+    if digits.is_empty() {
+        return Ok(0);
+    }
+    match digits.parse::<u16>() {
+        Ok(n) => Ok(n as usize),
+        Err(_) => err(
+            "E-FORMAT",
+            span,
+            format!("a {what} in a format text is at most 65535 (as in Rust), not `{digits}`"),
+        ),
     }
 }

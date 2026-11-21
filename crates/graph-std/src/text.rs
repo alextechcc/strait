@@ -6,15 +6,14 @@ use alloc::string::String;
 
 /// `text.float`: the `Float64` the text spells, or `None` for `NotANumber`. The text is the
 /// number and nothing else (no spaces around it), as Rust's `str::parse` reads it; the
-/// compiler reads known texts the same way (`graph_runtime::text::parse_float`).
+/// compiler reads known texts with this same code (it compiles this file as `run_text`).
 pub fn parse_float(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }
 
 /// `text.int`: the whole number the text spells, within 64 bits, or `None` for
 /// `NotANumber`: an optional sign and digits, nothing else (no spaces, no `_`), as Rust's
-/// `str::parse` reads it; the compiler reads known texts the same way
-/// (`graph_runtime::text::parse_int`).
+/// `str::parse` reads it; the compiler reads known texts with this same code.
 pub fn parse_int(s: &str) -> Option<i64> {
     s.parse::<i64>().ok()
 }

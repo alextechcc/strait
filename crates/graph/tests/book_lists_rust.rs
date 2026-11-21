@@ -272,3 +272,24 @@ fn for_with_several_in_parts_over_lists_from_rust() {
     assert_eq!(words, ["AB", "DE", "FG"]);
     assert_eq!(*s.count() as i64, 3);
 }
+
+// ---------------------------------------------------------------- a quotient by a divisor from Rust
+
+mod quotient {
+    graph::graph! {
+        q: { a: Int32, b: Int32 & > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).float };
+    }
+}
+
+#[test]
+fn floor_ceil_and_float_of_a_quotient_by_a_run_time_divisor() {
+    use quotient::*;
+    let mut g = Q::new(QInputs { a: -7, b: 2 }).unwrap();
+    {
+        let s = g.settle();
+        assert_eq!((*s.f() as i64, *s.c() as i64, *s.x()), (-4, -3, -3.5));
+    }
+    g.set_a(7);
+    let s = g.settle();
+    assert_eq!((*s.f() as i64, *s.c() as i64, *s.x()), (3, 4, 3.5));
+}

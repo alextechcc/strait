@@ -22,22 +22,26 @@ use super::val::*;
 use crate::value::Value;
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
-/// The library's tags (section 10).
-pub const LIBRARY_TAGS: [&str; 9] = [
-    "None",
-    "Missing",
-    "NotANumber",
-    "NotMine",
-    "Less",
-    "Same",
-    "Greater",
-    "Unordered",
-    "NotUnique",
-];
+
+/// Whether a name is one of the library's tags (`tag None;` … in `library.graph`).
+pub fn is_library_tag(name: &str) -> bool {
+    thread_local! {
+        static NAMES: Vec<String> = match graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE) {
+            Ok(p) => p
+                .items
+                .iter()
+                .filter_map(|i| match i {
+                    graph_syntax::book::Item::Tag(t) => Some(t.name.name.clone()),
+                    _ => None,
+                })
+                .collect(),
+            Err(_) => Vec::new(),
+        };
+    }
+    NAMES.with(|n| n.iter().any(|x| x == name))
+}
 
 /// The operator fields (section 10: "the exception that is not one").
 pub const OP_FIELDS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "eq", "cmp"];
@@ -61,12 +65,6 @@ pub enum Side {
     Unknown,
 }
 
-thread_local! {
-    /// The definitions of the provided operator fields, read from their text once. They are
-    /// kept for as long as the program runs, so that each has one place (its address), as a
-    /// struct literal of the source has.
-    static PROVIDED: RefCell<HashMap<String, &'static ast::Expr>> = RefCell::new(HashMap::new());
-}
 
 fn arith_field(op: ast::BinOp) -> &'static str {
     match op {
@@ -81,20 +79,30 @@ fn arith_field(op: ast::BinOp) -> &'static str {
 impl Ev {
     // ------------------------------------------------------------------ library tags
 
-    /// One of the library's tags, by name: a value equal only to itself.
+    /// One of the library's tags (`tag None;` … in `library.graph`), by name.
     pub fn library_tag(&mut self, name: &str) -> Option<Value> {
-        let i = LIBRARY_TAGS.iter().position(|t| *t == name)?;
-        // kept beside the tags made by `here`, under a key no source position has
-        let key = (usize::MAX, i);
-        if let Some(v) = self.here.get(&key) {
-            return Some(v.clone());
+        let i = *self.lib_by_name.get(name)?;
+        match self.name_value(i) {
+            Ok(V::Val(v @ Value::Tag(..))) => Some(v),
+            _ => None,
         }
-        let t = self
-            .cx
-            .new_tag(name, false, false, false, Span::call_site());
+    }
+
+    /// The value of a tag written in the library: made once, and kept under a key no place of
+    /// a program's text has, so that a tag of the program at the same line and column of its
+    /// own text is a different tag.
+    pub fn lib_tag_value(&mut self, name: &str) -> Value {
+        let named = name
+            .bytes()
+            .fold(0usize, |h, b| h.wrapping_mul(31).wrapping_add(b as usize));
+        let key = (usize::MAX, named);
+        if let Some(v) = self.here.get(&key) {
+            return v.clone();
+        }
+        let t = self.cx.new_tag(name, false, false, false, Span::call_site());
         let v = Value::Tag(t, None);
         self.here.insert(key, v.clone());
-        Some(v)
+        v
     }
 
     fn tag_v(&mut self, name: &str) -> V {
@@ -459,6 +467,29 @@ impl Ev {
         let order = !matches!(op, ast::Compare::Eq | ast::Compare::Ne);
         let name = if order { "cmp" } else { "eq" };
         let (sa, sb) = (self.side(&a), self.side(&b));
+        // a value not known whose set is one of several kinds (`Int32 | None`): which kind
+        // it is is found as the program runs, and each kind answers with its own field
+        for (k, (v, s)) in [(&a, sa), (&b, sb)].into_iter().enumerate() {
+            if s != Side::Unknown {
+                continue;
+            }
+            if let Some(parts) = self.union_parts(v, span)? {
+                let mut acc: Option<V> = None;
+                for (c, x) in parts.into_iter().rev() {
+                    let r = if k == 0 {
+                        self.comparison_v(op, x, b.clone(), span)?
+                    } else {
+                        self.comparison_v(op, a.clone(), x, span)?
+                    };
+                    acc = Some(match (acc, c) {
+                        (None, _) => r,
+                        (Some(rest), Some(c)) => self.choice(c, r, rest),
+                        (Some(rest), None) => rest,
+                    });
+                }
+                return Ok(acc.unwrap_or(V::Never));
+            }
+        }
         for (v, s) in [(&a, sa), (&b, sb)] {
             let has = match s {
                 Side::Unknown => false,
@@ -552,11 +583,12 @@ impl Ev {
     /// struct `{ left: _, right: _, value: … }` that answers as the operator does.
     pub fn provided_op_field(&mut self, v: &V, name: &str, span: Span) -> R<V> {
         let side = self.side(v);
+        // the library's struct of the operator fields of this kind (`library.graph`)
         let set = match side {
-            Side::Number => "Numeric",
-            Side::Text => "Str",
-            Side::Bool => "Bool",
-            Side::List => "List",
+            Side::Number => "number_operators",
+            Side::Text => "text_operators",
+            Side::Bool => "bool_operators",
+            Side::List => "list_operators",
             _ => {
                 // a tag's `eq` (a tag is equal only to itself, section 4) has no set to be
                 // written with: the language has no name for "any tag"
@@ -569,59 +601,62 @@ impl Ev {
                 return self.no_op_field(v, side, name, span);
             }
         };
-        if side != Side::Number && !matches!(name, "eq" | "cmp") {
-            return self.no_op_field(v, side, name, span);
+        let Some(i) = self.lib_by_name.get(set).copied() else {
+            return err("E-INTERNAL", span, format!("the library has no `{set}`"));
+        };
+        let ops = self.name_value(i)?;
+        let ops = self.top_ref(ops);
+        match &ops {
+            V::Struct(sv) if sv.has(name) => self.get_field(ops, name, span),
+            _ => self.no_op_field(v, side, name, span),
         }
-        let body = match name {
-            "add" => "x + y".to_string(),
-            "sub" => "x - y".to_string(),
-            "mul" => "x * y".to_string(),
-            "div" => "x / y".to_string(),
-            "rem" => "x % y".to_string(),
-            "eq" => "x == y".to_string(),
-            _ => "match x < y { true => Less, _ => match x > y { true => Greater, _ => match x == y { true => Same, _ => Unordered } } }".to_string(),
-        };
-        let text = format!(
-            "{{ left: _, right: _, value: match [left, right] {{ [x & kind, y & kind] => {body}, _ => NotMine }} }}"
-        );
-        let e = PROVIDED.with(|m| {
-            let mut m = m.borrow_mut();
-            if let Some(e) = m.get(&text) {
-                return Ok(*e);
+    }
+
+    /// A value not known whose set is a union of alternatives of definite kinds: each
+    /// alternative with the test that the value is in it (the last needs none: it is what is
+    /// left), the value seen as that alternative. `None` when the set is not such a union.
+    fn union_parts(&mut self, v: &V, span: Span) -> R<Option<Vec<(Option<crate::value::TermId>, V)>>> {
+        let V::Res(_, s) = v else { return Ok(None) };
+        let V::Union(alts) = &**s else { return Ok(None) };
+        let alts = alts.to_vec();
+        if alts.len() < 2 {
+            return Ok(None);
+        }
+        for a in &alts {
+            let kind = match a {
+                V::Val(_) | V::Struct(_) | V::List(_) => self.side(a),
+                V::Ty(d) => match &**d {
+                    crate::value::Desc::Range { .. }
+                    | crate::value::Desc::F64
+                    | crate::value::Desc::F32 => Side::Number,
+                    crate::value::Desc::Str => Side::Text,
+                    _ => Side::Unknown,
+                },
+                _ => Side::Unknown,
+            };
+            if kind == Side::Unknown {
+                return Ok(None);
             }
-            let e = graph_syntax::book::parse_expr_str(&text).map_err(|e| e.msg)?;
-            let e: &'static ast::Expr = Box::leak(Box::new(e));
-            m.insert(text.clone(), e);
-            Ok::<_, String>(e)
-        });
-        let e = match e {
-            Ok(e) => e,
-            Err(m) => return err("E-INTERNAL", span, m),
-        };
-        let ast::ExprKind::Struct { entries } = &e.kind else {
-            return err(
-                "E-INTERNAL",
-                span,
-                "a provided field is not written as a struct",
-            );
-        };
-        // seen from no scope but the language's own names, and `kind`: the set the field
-        // knows pairs of (`Numeric`, `Str`, `Bool`, the library's `List`)
-        let kind = match self.builtin(set) {
-            Some(k) => k,
-            None => {
-                let n = ast::Name { name: set.to_string(), span };
-                let file = self.file.clone();
-                self.lookup(&n, &file)?
+        }
+        let mut parts = Vec::new();
+        let n = alts.len();
+        for (i, a) in alts.iter().enumerate() {
+            let x = self.narrow(v, a, span)?;
+            if i + 1 == n {
+                parts.push((None, x));
+                break;
             }
-        };
-        let mut names = HashMap::new();
-        names.insert("kind".to_string(), kind);
-        let env = Rc::new(EnvNode {
-            frame: Frame::Local(names),
-            parent: None,
-        });
-        self.make_struct(e, entries, &env, None)
+            match self.fits(v, a, span)? {
+                Fit::No => {}
+                Fit::Yes => {
+                    parts.push((None, x));
+                    break;
+                }
+                Fit::Test(c) => parts.push((Some(c), x)),
+                Fit::Partly => return Ok(None),
+            }
+        }
+        Ok(Some(parts))
     }
 
     // ------------------------------------------------------------------ patterns
@@ -640,7 +675,10 @@ impl Ev {
         }
         // a value not known to be of any kind (wide as `_`), tested as the program runs:
         // the test is whether it is a number, text, … that compares so
-        let r = if matches!(v, V::Res(..)) && self.side(v) == Side::Unknown {
+        let wide = matches!(v, V::Res(..))
+            && self.side(v) == Side::Unknown
+            && self.union_parts(v, span)?.is_none();
+        let r = if wide {
             let y2 = self.need(y.clone(), span)?;
             self.provided_same_kind(op, v.clone(), y2, span)?
         } else {

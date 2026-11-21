@@ -1,9 +1,9 @@
-//! The compiler context: residual terms (spec 14.1, shared structurally per 14.2),
-//! diagnostics, and the tables everything else hangs off.
+//! The compiler context: the terms of what is left for run time (each made once), the facts
+//! the prover knows, and the tables everything else hangs off.
 
 use crate::value::*;
 use proc_macro2::Span;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 #[derive(Debug, Clone)]
@@ -34,14 +34,7 @@ pub fn err<T>(code: &'static str, span: Span, msg: impl Into<String>) -> R<T> {
     }))
 }
 
-#[derive(Debug, Clone)]
-pub struct Lint {
-    pub code: &'static str,
-    pub msg: String,
-    pub span: Span,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Op {
     Add,
     Sub,
@@ -50,8 +43,6 @@ pub enum Op {
     Quot,
     Rem,
     Neg,
-    Min,
-    Max,
     Abs,
     Lt,
     Le,
@@ -60,18 +51,8 @@ pub enum Op {
     IsWhole,
     ToF64,
     ToF32,
-    FloatToInt,
-    Wrap {
-        bits: u32,
-        signed: bool,
-    },
-    Saturate {
-        bits: u32,
-        signed: bool,
-    },
     Len,
     Has,
-    Get,
     /// A vector at a proven position.
     Index,
     /// A map at a proven key.
@@ -80,19 +61,14 @@ pub enum Op {
     Concat,
     Assoc,
     Keys,
-    Values,
-    Dissoc,
-    Slice,
-    Range,
     TextLen,
-    TextConcat,
     Text(TextOp),
     List(ListOp),
     /// A Rust `format!`: the format text (a constant), then the values for its holes.
     Format,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TagKey {
     Rational,
     F64,
@@ -100,8 +76,6 @@ pub enum TagKey {
     Str,
     Keyword,
     Map,
-    Fn,
-    Type,
     Site,
     User(usize),
     Extern(usize),
@@ -109,13 +83,10 @@ pub enum TagKey {
     Alt(usize),
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum EachKind {
     Map,
     Filter,
-    Fold,
-    MapValues,
-    FoldEntries,
     /// Whether a test holds for every element.
     All,
     /// The lists the template gives for each element, one after another (a `for` with
@@ -123,7 +94,7 @@ pub enum EachKind {
     FlatMap,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Term {
     Port(usize),
     /// Parameter `1` of template `0`.
@@ -136,8 +107,6 @@ pub enum Term {
     TagIs(TermId, TagKey),
     KeyIn(TermId, Value),
     Same(TermId, TermId),
-    MkTag(usize, TermId),
-    Payload(TermId),
     MkRecord(Vec<(Value, TermId)>),
     Field(TermId, Value),
     /// The same value viewed at the type recorded for this term.
@@ -146,8 +115,6 @@ pub enum Term {
     Call(usize, Vec<TermId>),
     /// collection, then (for fold) the initial value, then captured values.
     Each(EachKind, usize, Vec<TermId>),
-    SourceGet(usize, TermId),
-    Trap(TermId),
 }
 
 impl std::fmt::Debug for Value {
@@ -170,12 +137,8 @@ impl Term {
             Term::Same(..) => Term::Same(k[0], k[1]),
             Term::TagIs(_, key) => Term::TagIs(k[0], *key),
             Term::KeyIn(_, v) => Term::KeyIn(k[0], v.clone()),
-            Term::MkTag(i, _) => Term::MkTag(*i, k[0]),
-            Term::Payload(_) => Term::Payload(k[0]),
             Term::Field(_, v) => Term::Field(k[0], v.clone()),
             Term::Cast(_) => Term::Cast(k[0]),
-            Term::SourceGet(i, _) => Term::SourceGet(*i, k[0]),
-            Term::Trap(_) => Term::Trap(k[0]),
             Term::MkRecord(es) => {
                 Term::MkRecord(es.iter().zip(k).map(|(e, t)| (e.0.clone(), *t)).collect())
             }
@@ -190,14 +153,7 @@ impl Term {
             }
             Term::Select(a, b, c) => vec![*a, *b, *c],
             Term::Same(a, b) => vec![*a, *b],
-            Term::TagIs(a, _)
-            | Term::KeyIn(a, _)
-            | Term::MkTag(_, a)
-            | Term::Payload(a)
-            | Term::Field(a, _)
-            | Term::Cast(a)
-            | Term::SourceGet(_, a)
-            | Term::Trap(a) => vec![*a],
+            Term::TagIs(a, _) | Term::KeyIn(a, _) | Term::Field(a, _) | Term::Cast(a) => vec![*a],
             Term::MkRecord(es) => es.iter().map(|e| e.1).collect(),
         }
     }
@@ -232,86 +188,66 @@ pub struct ExternFn {
     pub span: Span,
 }
 
-/// A type declared as a map with open fields: a struct in Rust, named as the type is.
-pub struct RecordDef {
-    pub name: String,
-    /// The type: its fields, and what it requires of them.
-    pub desc: Rc<Desc>,
-    /// The fields alone.
-    pub base: Rc<Desc>,
-    pub fields: Vec<(String, Rc<Desc>)>,
-}
-
-pub struct AltEnum {
-    pub name: String,
-    pub span: Span,
-    pub desc: Rc<Desc>,
-    /// Variant name and the value it stands for.
-    pub alts: Vec<(String, Value)>,
-    /// Where each variant's value is named.
-    pub alt_spans: Vec<Span>,
-}
-
 pub struct Template {
     pub name: String,
     pub params: Vec<Rc<Desc>>,
     pub body: Option<TermId>,
     pub result: Rc<Desc>,
-    /// Residual values the function captures, passed as extra arguments.
+    /// Values not known that the template reads from around it, given as extra inputs.
     pub captured: Vec<TermId>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum PortKind {
     Value,
-    Events,
+    /// A field named in `next`: given once, then what `next` said at the settle before.
     Kept,
-    Source,
 }
 
 pub struct Port {
     pub name: String,
     pub kind: PortKind,
-    /// The type the graph sees: `T`, or `[..T]` for events.
+    /// The type the graph sees.
     pub ty: Rc<Desc>,
-    /// For a source: key and value types.
-    pub source: Option<(Rc<Desc>, Rc<Desc>)>,
-    pub start: Option<Value>,
     pub span: Span,
 }
 
 pub struct Cx {
     pub terms: Vec<Term>,
     pub term_desc: Vec<Rc<Desc>>,
-    pub intern: BTreeMap<(Term, Rc<Desc>), TermId>,
+    /// Each term once: keyed by the term and the number of its type (`desc_id`).
+    pub intern: std::collections::HashMap<(Term, u32), TermId>,
+    /// Types numbered by sameness: a cache by allocation (each `Rc` seen is kept alive so its
+    /// address stays its own), then by value.
+    pub desc_by_ptr: std::collections::HashMap<*const Desc, u32>,
+    pub desc_by_value: BTreeMap<Rc<Desc>, u32>,
+    pub desc_kept: Vec<Rc<Desc>>,
     pub gfacts: Vec<Fact>,
     /// `prove` of a term with no local facts, while `gfacts` has this length: facts only
     /// grow, so an answer stays right until one is added.
     pub prove_memo: std::collections::HashMap<TermId, crate::facts::V3>,
     pub prove_memo_at: usize,
+    /// `lin` of each term, once worked out.
+    pub lin_memo: std::cell::RefCell<std::collections::HashMap<TermId, crate::facts::Lin>>,
     /// `repr_of`, kept: the types with a Rust representation, and those without.
     pub repr_memo: std::collections::BTreeMap<Rc<Desc>, crate::graph::Repr>,
     pub repr_none: std::collections::BTreeSet<Rc<Desc>>,
     pub lfacts: Vec<Fact>,
-    /// Depth of predicate evaluation; lints are not raised inside predicates.
-    pub quiet: u32,
-    /// Results of functions marked `#[memo]`: each keeps a slot of its own (spec 14.4).
-    pub memo_slots: BTreeSet<TermId>,
-    /// Closed sets of known values bound to a name at unit level: each becomes a Rust enum.
-    pub alt_enums: Vec<AltEnum>,
+    /// The first truth fact on each term, kept beside the facts so `learn` need not scan them:
+    /// global ones for good, local ones with the index of their fact, undone by `reset`.
+    pub gtruth: std::collections::HashMap<TermId, bool>,
+    pub ltruth: std::collections::HashMap<TermId, bool>,
+    pub ltruth_log: Vec<(usize, TermId)>,
+    /// Whether a contradiction is among the global facts; the first local one's index.
+    pub gcontra: bool,
+    pub lcontra: Option<usize>,
 
     pub tags: Vec<Rc<TagDef>>,
-    pub records: Vec<RecordDef>,
-    /// `#[rust(path)]` on a tag or a named set: the Rust type that stands for it, in
-    /// place of a generated one.
-    pub rust_types: std::collections::HashMap<String, proc_macro2::TokenStream>,
     pub extern_tys: Vec<Rc<ExternTy>>,
     pub extern_fns: Vec<ExternFn>,
     pub templates: Vec<Template>,
     pub ports: Vec<Port>,
 
-    pub lints: Vec<Lint>,
-    pub steps: u64,
     pub depth: u32,
     pub sites: Vec<Span>,
     pub next_sym: usize,
@@ -320,18 +256,9 @@ pub struct Cx {
 
     pub t_true: Rc<TagDef>,
     pub t_false: Rc<TagDef>,
-    pub t_some: Rc<TagDef>,
-    pub t_none: Rc<TagDef>,
-    pub t_pending: Rc<TagDef>,
-    pub t_mismatch: Rc<TagDef>,
-    pub t_missing: Rc<TagDef>,
     pub d_bool: Rc<Desc>,
-    pub d_int: Option<Rc<Desc>>,
-    /// Prelude number types by name, for the boundary mapping of spec 15.5.
+    /// The library's sized integer sets by name (`Int32`), for their Rust types.
     pub sized: Vec<(String, Rc<Desc>)>,
-    /// Unit-level names bound to unions of tags, for generated enums.
-    pub named_unions: Vec<(String, Rc<Desc>)>,
-    pub manifest_dir: Option<std::path::PathBuf>,
 }
 
 impl Cx {
@@ -358,14 +285,38 @@ impl Cx {
     }
 
     pub fn term(&mut self, t: Term, d: Rc<Desc>) -> TermId {
-        if let Some(id) = self.intern.get(&(t.clone(), d.clone())) {
-            return *id;
+        let di = self.desc_id(&d);
+        let next = self.terms.len() as TermId;
+        match self.intern.entry((t, di)) {
+            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
+            std::collections::hash_map::Entry::Vacant(e) => {
+                self.terms.push(e.key().0.clone());
+                self.term_desc.push(d);
+                e.insert(next);
+                next
+            }
         }
-        let id = self.terms.len() as TermId;
-        self.terms.push(t.clone());
-        self.term_desc.push(d.clone());
-        self.intern.insert((t, d), id);
-        id
+    }
+
+    /// The term, if it has been made, without making it.
+    pub fn find_term(&self, t: Term, d: &Rc<Desc>) -> Option<TermId> {
+        let di = match self.desc_by_ptr.get(&Rc::as_ptr(d)) {
+            Some(i) => *i,
+            None => *self.desc_by_value.get(d)?,
+        };
+        self.intern.get(&(t, di)).copied()
+    }
+
+    /// The number of this type: the same for every type the same as it.
+    fn desc_id(&mut self, d: &Rc<Desc>) -> u32 {
+        if let Some(i) = self.desc_by_ptr.get(&Rc::as_ptr(d)) {
+            return *i;
+        }
+        let n = self.desc_by_value.len() as u32;
+        let i = *self.desc_by_value.entry(d.clone()).or_insert(n);
+        self.desc_by_ptr.insert(Rc::as_ptr(d), i);
+        self.desc_kept.push(d.clone());
+        i
     }
 
     pub fn bool_val(&self, b: bool) -> Value {
@@ -404,22 +355,6 @@ impl Cx {
             Term::Const(v) => self.as_bool(v),
             _ => None,
         }
-    }
-
-    pub fn lint(&mut self, code: &'static str, span: Span, msg: impl Into<String>) {
-        if self.quiet > 0 {
-            return;
-        }
-        let msg = msg.into();
-        let at = |s: Span| (s.start().line, s.start().column);
-        if self
-            .lints
-            .iter()
-            .any(|l| l.code == code && at(l.span) == at(span) && l.msg == msg)
-        {
-            return;
-        }
-        self.lints.push(Lint { code, msg, span });
     }
 
     pub fn site(&mut self, span: Span) -> u32 {

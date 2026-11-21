@@ -1,5 +1,5 @@
-//! The language as the book (`Language.md`) describes it: a new evaluator, built beside the
-//! older one while the work is in progress. Its entry point for tests is `compile_book`.
+//! The language as the book (`Language.md`) describes it. Its entry point for tests is
+//! `compile_book`.
 //!
 //! Test interface (fixed; tests in `crates/graph/tests/book_*.rs` rely on it):
 //! - `compile_book(src)` reads a whole program in the book's notation.
@@ -18,8 +18,7 @@
 //! - `matching`: patterns that take values apart, and `match`.
 //! - `show`: writing values and sets.
 //!
-//! Values not known while compiling are terms of the older pipeline's residual layer
-//! (`Cx::term`), with its prover (`facts.rs`) deciding what can be seen, so that the code
+//! Values not known while compiling are terms left for run time (`Cx::term`), with the prover (`facts.rs`) deciding what can be seen, so that the code
 //! generator can later consume what this evaluator leaves for run time.
 
 pub mod eval;
@@ -101,9 +100,18 @@ pub fn compile_parsed_with(
     program: &graph_syntax::book::Program,
     setup: impl FnOnce(&mut Ev) -> Result<(), BookError>,
 ) -> Result<BookProgram, BookError> {
+    compile_parsed_in(program, include::Files::Read, setup)
+}
+
+/// `compile_parsed_with`, with `include` reading files or refused (`include::Files`).
+pub fn compile_parsed_in(
+    program: &graph_syntax::book::Program,
+    files: include::Files,
+    setup: impl FnOnce(&mut Ev) -> Result<(), BookError>,
+) -> Result<BookProgram, BookError> {
     left::clear_origins();
     // `include` (section 12): the files' statements, in place
-    let program = &include::expand(program, None)?;
+    let program = &include::expand_in(program, None, files)?;
     let mut ev = Ev::new(program)?;
     setup(&mut ev)?;
     for i in 0..ev.n_user {
@@ -172,9 +180,9 @@ impl Ev {
         depth: u32,
         seen: &mut HashSet<Vec<usize>>,
     ) -> Result<(), BookError> {
-        if depth > 3 {
-            return Ok(());
-        }
+        // each definition is checked once (`seen`, by its literals), so this ends without a
+        // depth limit
+        let _ = depth;
         match v {
             V::Struct(sv) => {
                 if !seen.insert(sv.lit_keys()) {

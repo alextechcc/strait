@@ -9,32 +9,16 @@ use proc_macro2::{Ident, Span, TokenStream, TokenTree};
 use quote::quote;
 use std::collections::HashMap;
 
-/// Where the source declares the things that get Rust names: generated fields, outputs and
-/// enums are spanned there, so that a use in Rust goes to the declaration in the macro.
+/// Where the source writes the outputs of a struct Rust runs: their accessors are spanned
+/// there, so that a use in Rust goes to the statement in the macro.
 #[derive(Default)]
 pub struct SourceSpans {
-    fields: HashMap<(String, String), Span>,
-    tags: HashMap<String, Span>,
-    binders: HashMap<String, Span>,
-    /// Keyed by the export's span: the output keys of the exported function, and its binder.
+    /// Keyed by the span of the struct's name: where each output is written, and the name.
     outputs: HashMap<String, (HashMap<String, Span>, Span)>,
 }
 
 impl SourceSpans {
-    pub fn field(&self, tag: &str, field: &str) -> Span {
-        let at_tag = || self.tags.get(tag).copied().unwrap_or_else(Span::call_site);
-        self.fields
-            .get(&(tag.to_string(), field.to_string()))
-            .copied()
-            .unwrap_or_else(at_tag)
-    }
-    pub fn binder(&self, name: &str) -> Span {
-        self.binders
-            .get(name)
-            .copied()
-            .unwrap_or_else(Span::call_site)
-    }
-    /// Where the outputs of a struct Rust runs are written (the new pipeline).
+    /// Where the outputs of a struct Rust runs are written.
     pub fn add_outputs(&mut self, export: Span, keys: &[(String, Span)]) {
         self.outputs.insert(
             format!("{export:?}"),
@@ -64,7 +48,6 @@ pub(crate) fn prelude_type(n: &str) -> Option<TokenStream> {
         "UInt32" => quote!(u32),
         "UInt64" => quote!(u64),
         "Mismatch" => quote!(::graph_runtime::Mismatch),
-        "Missing" => quote!(::graph_runtime::Missing),
         _ => return None,
     })
 }

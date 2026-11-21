@@ -146,8 +146,13 @@ impl Ev {
     pub fn fits_regex(&mut self, v: &V, r: &Rc<RegexV>, span: Span) -> R<Fit> {
         match v {
             V::Val(Value::Str(s)) => Ok(if r.re.is_match(s) { Fit::Yes } else { Fit::No }),
-            // a value known to be something else: like a bound, nothing answers (section 9)
-            V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => Ok(Fit::No),
+            // a value known to be something else: a regex asks only about something known to
+            // be a text (section 2), as a bound asks only about something with a `cmp`
+            V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => err(
+                "E-NOT-TEXT",
+                span,
+                "a regex asks only about something known to be a text: narrow this with a `match` first",
+            ),
             V::Res(t, s) => {
                 if text_pattern(s).is_none() && !self.includes(s, &V::Ty(Rc::new(Desc::Str)))? {
                     return err(

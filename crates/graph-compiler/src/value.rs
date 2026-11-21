@@ -54,15 +54,9 @@ pub struct ExternTy {
     pub tokens: proc_macro2::TokenStream,
 }
 
-/// The text functions (prelude names in `prelude::BUILTINS`).
+/// What the library does with texts as the program runs (book section 10).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum TextOp {
-    Lt,
-    Le,
-    Contains,
-    StartsWith,
-    EndsWith,
-    Find,
     Split,
     Join,
     Trim,
@@ -70,20 +64,15 @@ pub enum TextOp {
     Lower,
     Replace,
     Chars,
-    Substring,
-    ParseInt,
-    ParseFloat,
     /// Whether the whole text matches a regex (the second input, a constant).
     Matches,
 }
 
-/// The list functions that are not written in the language (`list::sum`, ...).
+/// What the library does with lists as the program runs, beyond what the language says.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum ListOp {
     Sum,
     Sort,
-    SortBy,
-    Collect,
     /// The distinct members of a list, in the order they first come (a set made with `in`).
     Distinct,
     /// Whether a list has a member equal to a value.
@@ -201,7 +190,7 @@ fn total_f64(a: f64, b: f64) -> Ordering {
     a.total_cmp(&b)
 }
 
-/// Canonical order (spec 5.7), extended to a total order on all values.
+/// The order of values, total over all of them.
 impl Ord for Value {
     fn cmp(&self, o: &Value) -> Ordering {
         match (self, o) {
@@ -232,8 +221,23 @@ impl PartialEq for Value {
     }
 }
 impl Eq for Value {}
+/// Agrees with the order above: equal values hash alike (a map by its length only).
+impl std::hash::Hash for Value {
+    fn hash<H: std::hash::Hasher>(&self, h: &mut H) {
+        self.rank().hash(h);
+        match self {
+            Value::Num(r) => r.hash(h),
+            Value::F64(x) => x.to_bits().hash(h),
+            Value::F32(x) => x.to_bits().hash(h),
+            Value::Str(t) | Value::Kw(t) => t.hash(h),
+            Value::Map(m) => m.len().hash(h),
+            Value::Tag(k, _) => k.id.hash(h),
+            Value::Site(n) => n.hash(h),
+        }
+    }
+}
 
-/// A structural order on abstract values, used only to compare supplied inputs of functions.
+/// A structural order on abstract values.
 
 impl Desc {
     fn rank(&self) -> u8 {
@@ -257,7 +261,7 @@ impl Desc {
     }
 }
 
-/// The fixed order on descriptors (spec 6.4); equality is sameness of normal forms.
+/// A fixed order on descriptors; equality is sameness of normal forms.
 impl Ord for Desc {
     fn cmp(&self, o: &Desc) -> Ordering {
         if std::ptr::eq(self, o) {
@@ -302,7 +306,7 @@ impl PartialEq for Desc {
 }
 impl Eq for Desc {}
 
-/// Normal form of a union (spec 6.4).
+/// Normal form of a union.
 pub fn union_of(members: Vec<Rc<Desc>>) -> Rc<Desc> {
     let mut flat: Vec<Rc<Desc>> = Vec::new();
     fn push(flat: &mut Vec<Rc<Desc>>, d: &Rc<Desc>) {
@@ -545,9 +549,9 @@ pub fn rat_to_f32(r: &Rat) -> f32 {
     // d was inexact: compare r against the midpoint between f's neighbours to fix ties.
     let fr = f64_to_rat(f as f64).unwrap();
     let (lo, hi) = if &fr <= r {
-        (f, next_up32(f))
+        (f, f.next_up())
     } else {
-        (next_down32(f), f)
+        (f.next_down(), f)
     };
     if !lo.is_finite() || !hi.is_finite() {
         return f;
@@ -566,17 +570,6 @@ pub fn rat_to_f32(r: &Rat) -> f32 {
             }
         }
     }
-}
-
-fn next_up32(f: f32) -> f32 {
-    if f == 0.0 {
-        return f32::from_bits(1);
-    }
-    let b = f.to_bits();
-    f32::from_bits(if f > 0.0 { b + 1 } else { b - 1 })
-}
-fn next_down32(f: f32) -> f32 {
-    -next_up32(-f)
 }
 
 pub fn f64_to_rat(f: f64) -> Option<Rat> {

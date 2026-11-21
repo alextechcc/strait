@@ -46,7 +46,16 @@ impl Ev {
                 self.fits(v, &s, e.span)
             }
             P::Within { pattern, set } => {
-                let s = self.eval(set, env)?;
+                // `p & A & B` asks whether the value is in `A & B`: the sets are met first
+                // (so `k & Int32 & > 5` asks `> 5` only of numbers)
+                let mut s = self.eval(set, env)?;
+                let mut pattern = pattern;
+                while let P::Within { pattern: inner, set: s2 } = &pattern.kind {
+                    let a = self.eval(s2, env)?;
+                    s = self.meet(a, s, s2.span)?;
+                    pattern = inner;
+                }
+                let pattern: &ast::Pattern = pattern;
                 let f = self.fits(v, &s, set.span)?;
                 if f == Fit::No {
                     self.walk(&V::Never, pattern, env, out, arm)?;

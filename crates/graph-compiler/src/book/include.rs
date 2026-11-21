@@ -32,15 +32,39 @@ fn default_base() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// Whether `include` may read files. A program typed by someone else (the web REPL, the
+/// terminal REPL with no files named) is compiled with `Refused`: nothing is read from disk.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Files {
+    #[default]
+    Read,
+    Refused,
+}
+
+/// The largest file `include` reads.
+pub const MAX_INCLUDE: u64 = 4 << 20;
+
 /// The program with every `include` replaced by what it includes. `base` is the directory
 /// the program's own `include`s are relative to (the crate's directory, for `graph!`).
 pub fn expand(program: &ast::Program, base: Option<&Path>) -> Result<ast::Program, BookError> {
-    if !program
-        .items
-        .iter()
-        .any(|i| matches!(i, ast::Item::Include(_)))
-    {
+    expand_in(program, base, Files::Read)
+}
+
+/// `expand`, refusing every `include` when `files` is `Refused`.
+pub fn expand_in(
+    program: &ast::Program,
+    base: Option<&Path>,
+    files: Files,
+) -> Result<ast::Program, BookError> {
+    let first = program.items.iter().find_map(|i| match i {
+        ast::Item::Include(inc) => Some(inc.file_span),
+        _ => None,
+    });
+    let Some(first) = first else {
         return Ok(program.clone());
+    };
+    if files == Files::Refused {
+        return Err(error(first, "include is not allowed here".into()));
     }
     let base = base.map(Path::to_path_buf).unwrap_or_else(default_base);
     let mut seen = BTreeSet::new();
@@ -90,20 +114,30 @@ fn load(
         if inc.as_name.is_none() && !seen.insert(canon.clone()) {
             continue;
         }
-        let text = std::fs::read_to_string(&full).map_err(|e| {
+        // a regular file of at most MAX_INCLUDE bytes; an error never quotes what it holds
+        let text = read_capped(&full).map_err(|why| {
             error(
                 inc.file_span,
-                format!("cannot read `{}`: {e}", full.display()),
+                format!("cannot read `{}`: {why}", full.display()),
             )
         })?;
-        let ts: TokenStream = text.parse().map_err(|e| {
+        let ts: TokenStream = text.parse().map_err(|_| {
             error(
                 inc.file_span,
-                format!("cannot read `{}` as tokens: {e}", full.display()),
+                format!("`{}` is not made of Rust tokens", full.display()),
             )
         })?;
-        let sub = ast::parse_program(ts)
-            .map_err(|e| error(inc.file_span, format!("in `{}`: {}", full.display(), e.msg)))?;
+        let sub = ast::parse_program(ts).map_err(|e| {
+            error(
+                inc.file_span,
+                format!(
+                    "`{}` is not a program in the book's notation ({} at its line {})",
+                    full.display(),
+                    e.code,
+                    ast::line(e.span)
+                ),
+            )
+        })?;
         let sub_dir = full.parent().map(Path::to_path_buf).unwrap_or_default();
         active.push(canon);
         let r = match &inc.as_name {
@@ -112,7 +146,14 @@ fn load(
                 let mut inner = Vec::new();
                 // a scope of its own
                 let mut own_seen = BTreeSet::new();
-                let r = load(sub.items, &sub_dir, &mut own_seen, active, &mut inner, hoisted);
+                let r = load(
+                    sub.items,
+                    &sub_dir,
+                    &mut own_seen,
+                    active,
+                    &mut inner,
+                    hoisted,
+                );
                 if let Err(e) = r {
                     active.pop();
                     return Err(e);
@@ -156,4 +197,25 @@ fn load(
         r?;
     }
     Ok(())
+}
+
+/// The text of a regular file of at most `MAX_INCLUDE` bytes.
+fn read_capped(path: &Path) -> Result<String, String> {
+    use std::io::Read;
+    let meta = std::fs::metadata(path).map_err(|e| e.kind().to_string())?;
+    if !meta.is_file() {
+        return Err("it is not a file".into());
+    }
+    if meta.len() > MAX_INCLUDE {
+        return Err(format!("it is over {MAX_INCLUDE} bytes"));
+    }
+    let f = std::fs::File::open(path).map_err(|e| e.kind().to_string())?;
+    let mut bytes = Vec::new();
+    f.take(MAX_INCLUDE + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.kind().to_string())?;
+    if bytes.len() as u64 > MAX_INCLUDE {
+        return Err(format!("it is over {MAX_INCLUDE} bytes"));
+    }
+    String::from_utf8(bytes).map_err(|_| "it is not text".into())
 }

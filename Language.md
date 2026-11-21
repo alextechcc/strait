@@ -2085,9 +2085,11 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
 - **Kept fields whose sum is an `Int`, a list input reset at each settle, and sources**
   read with `get` (section 12): the mechanism of kept fields is built; sources are not.
 - **Equality of sets** other than named sets.
-- **A struct nested in a struct** is checked only on its given fields when the outer struct
-  is needed: an inner struct whose computed field is empty empties the inner struct, but not
-  the outer one (section 3 says it should).
+- **A struct nested in a struct, or a struct that is a member of a list,** is checked only on
+  its given fields when the outer value is needed: an inner struct whose computed field is
+  empty empties the inner struct, but not the outer one (section 3 says it should).
+- **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
+  this is decided.
 - **A pool of memory shared by several stores** (section 10).
 
 ### Not built yet
@@ -2105,6 +2107,9 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in section 10's
   `rates`).
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`).
+- **A quotient worked out as the program runs, rounded or compared with a constant**
+  (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
+  are built.
 - **A store of your own for a set of maps** (a `for` in braces over a set of lists).
 - **`format` details**: `{:+05}`, and refusing a value the text does not use.
 - **The whole demo `htmx-demo`** in the language: its page, events and kept state are plain

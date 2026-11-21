@@ -6,11 +6,10 @@
 //! amount. The dimension check and every conversion factor are worked out by the compiler,
 //! for each pair of units; what runs is one multiplication.
 //!
-//! The earlier version of this demo kept the page, the state and the event handling in the
-//! program too. In the book's notation that needs parts the compiler does not build yet
-//! (see the README, "The UI demo"), so for now the Rust side keeps the state, reads a number
-//! from the text typed, and builds the page with `graph-html`. The book's notation for the
-//! page itself is `crates/graph-html/html.graph`.
+//! The Rust side keeps the state, reads a number from the text typed, and builds the page
+//! with `graph-html`. A page built by the program itself is the `reactive_page` example
+//! (`cargo run -p graph --example reactive_page`); the page library in the book's notation
+//! is `crates/graph-html/html.graph`.
 //!
 //! Run it with `cargo run -p htmx-demo` and open the address it prints.
 
@@ -68,11 +67,17 @@ fn names_of(u: AnyUnit) -> (String, String, String) {
 // ------------------------------------------------------------------------------ the page
 
 fn attr(name: &str, value: &str) -> Attr {
-    Attr { name: name.into(), value: value.into() }
+    Attr {
+        name: name.into(),
+        value: value.into(),
+    }
 }
 
 fn el(kind: &str, attrs: Vec<Attr>, children: Vec<Vec<Node>>) -> Vec<Node> {
-    let mut out = vec![Node::Open(Open { kind: kind.into(), attrs: attrs.into_iter().collect() })];
+    let mut out = vec![Node::Open(Open {
+        kind: kind.into(),
+        attrs: attrs.into_iter().collect(),
+    })];
     out.extend(children.into_iter().flatten());
     out.push(Node::Close(Close));
     out
@@ -105,7 +110,16 @@ struct State {
 impl State {
     fn new() -> State {
         let (from, into) = (AnyUnit::Kilometer(Kilometer {}), AnyUnit::Mile(Mile {}));
-        State { amount: "1".into(), from, into, answer: Answer::new(AnswerInputs { amount: 1.0, from, into }) }
+        State {
+            amount: "1".into(),
+            from,
+            into,
+            answer: Answer::new(AnswerInputs {
+                amount: 1.0,
+                from,
+                into,
+            }),
+        }
     }
 
     fn unit_named(short: &str) -> Option<AnyUnit> {
@@ -135,7 +149,10 @@ impl State {
                 if *s.same_dim() {
                     p("result", format!("{x} {fs} = {:.4} {is}", s.converted()))
                 } else {
-                    p("result error", format!("{fl} measure {fd}, {il} measure {id}."))
+                    p(
+                        "result error",
+                        format!("{fl} measure {fd}, {il} measure {id}."),
+                    )
                 }
             }
             Err(_) => p("result error", "Enter a number.".into()),
@@ -151,7 +168,11 @@ impl State {
             .map(|u| {
                 let (short, long, _) = names_of(u);
                 let selected = if u == chosen { "true" } else { "false" };
-                el("option", vec![attr("value", &short), attr("selected", selected)], vec![txt(&format!("{long} ({short})"))])
+                el(
+                    "option",
+                    vec![attr("value", &short), attr("selected", selected)],
+                    vec![txt(&format!("{long} ({short})"))],
+                )
             })
             .collect();
         el("select", attrs, options)
@@ -206,7 +227,9 @@ fn app() -> impl FnMut(Option<Event>) -> Vec<Node> {
 }
 
 fn main() -> std::io::Result<()> {
-    let addr = std::env::args().nth(1).unwrap_or_else(|| "127.0.0.1:8123".into());
+    let addr = std::env::args()
+        .nth(1)
+        .unwrap_or_else(|| "127.0.0.1:8123".into());
     graph_html::serve(&addr, "Unit converter", app())
 }
 
@@ -216,35 +239,69 @@ mod tests {
     use graph_html::{respond, Request};
 
     fn post(app: &mut dyn FnMut(Option<Event>) -> Vec<Node>, body: &str, target: &str) -> String {
-        let req = Request { method: "POST".into(), path: "/event".into(), target: Some(target.into()), body: body.into() };
+        let req = Request {
+            method: "POST".into(),
+            path: "/event".into(),
+            target: Some(target.into()),
+            body: body.into(),
+        };
         respond("t", &req, app).body
     }
 
     #[test]
     fn the_page() {
         let mut app = app();
-        let page = respond("Unit converter", &Request { method: "GET".into(), path: "/".into(), target: None, body: String::new() }, &mut app).body;
-        assert!(page.contains("<main id=\"app\">") && page.contains("htmx.org"), "{page}");
-        assert!(page.contains("<option value=\"km\" selected>kilometers (km)</option>"), "{page}");
+        let page = respond(
+            "Unit converter",
+            &Request {
+                method: "GET".into(),
+                path: "/".into(),
+                target: None,
+                body: String::new(),
+            },
+            &mut app,
+        )
+        .body;
+        assert!(
+            page.contains("<main id=\"app\">") && page.contains("htmx.org"),
+            "{page}"
+        );
+        assert!(
+            page.contains("<option value=\"km\" selected>kilometers (km)</option>"),
+            "{page}"
+        );
         assert!(page.contains("1 km = 0.6214 mi"), "{page}");
-        assert!(page.contains("hx-vals=\"{&quot;event&quot;:&quot;amount&quot;}\""), "{page}");
+        assert!(
+            page.contains("hx-vals=\"{&quot;event&quot;:&quot;amount&quot;}\""),
+            "{page}"
+        );
     }
 
     #[test]
     fn events_change_the_state() {
         let mut app = app();
         // typing replaces only the answer
-        assert_eq!(post(&mut app, "event=amount&value=10", "answer"), "<div id=\"answer\"><p class=\"result\">10 km = 6.2137 mi</p></div>");
+        assert_eq!(
+            post(&mut app, "event=amount&value=10", "answer"),
+            "<div id=\"answer\"><p class=\"result\">10 km = 6.2137 mi</p></div>"
+        );
         // the amount is remembered when a unit changes
         let html = post(&mut app, "event=into&value=m", "app");
-        assert!(html.starts_with("<main id=\"app\">") && html.contains("10 km = 10000.0000 m"), "{html}");
+        assert!(
+            html.starts_with("<main id=\"app\">") && html.contains("10 km = 10000.0000 m"),
+            "{html}"
+        );
         assert!(html.contains("<option value=\"m\" selected>"), "{html}");
         // swapping exchanges the two units
         let html = post(&mut app, "event=swap&value=", "app");
         assert!(html.contains("10 m = 0.0100 km"), "{html}");
         // a unit of another dimension is an answer too, not a crash
         let html = post(&mut app, "event=into&value=kg", "answer");
-        assert!(html.contains("class=\"result error\"") && html.contains("meters measure length, kilograms measure mass."), "{html}");
+        assert!(
+            html.contains("class=\"result error\"")
+                && html.contains("meters measure length, kilograms measure mass."),
+            "{html}"
+        );
         // what is not a number says so; an unknown unit changes nothing
         assert!(post(&mut app, "event=amount&value=ten", "answer").contains("Enter a number."));
         let html = post(&mut app, "event=into&value=parsec", "app");

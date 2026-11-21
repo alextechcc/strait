@@ -1,4 +1,4 @@
-//! The few pieces of the earlier pipeline's evaluator that the residual layer still uses:
+//! Small helpers of the terms left for run time:
 //! the length of a vector as a term, what a template captures, the interval of a range, and
 //! which sized integer set a range is.
 

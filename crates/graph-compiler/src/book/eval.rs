@@ -135,6 +135,8 @@ pub struct Ev {
     /// The view of each list kept as members seen from a position on (`of_gen`), with the
     /// list kept alive.
     pub of_gens: HashMap<usize, (Rc<ListV>, Rc<Gen>)>,
+    /// The `rest` of each list kept as members, by the list (kept alive with it).
+    pub rests: HashMap<usize, (Rc<ListV>, Rc<ListV>)>,
 }
 
 const MAX_DEPTH: u32 = 200_000;
@@ -179,6 +181,7 @@ impl Ev {
             expanding: Vec::new(),
             show_depth: 0,
             of_gens: HashMap::new(),
+            rests: HashMap::new(),
         };
         for item in &program.items {
             match item {
@@ -224,6 +227,21 @@ impl Ev {
                 line: 0,
             })?;
         for item in &lib.items {
+            // `tag Name;` of the library (its tags, section 10)
+            if let ast::Item::Tag(t) = item {
+                let i = self.defs.len();
+                self.defs.push(Rc::new(NameDef {
+                    name: t.name.name.clone(),
+                    sources: vec![Source::Tag(t.name.span)],
+                    state: RefCell::new(DefState::Todo),
+                    used: Cell::new(false),
+                    lib: true,
+                    line: 0,
+                }));
+                self.lib_by_name.insert(t.name.name.clone(), i);
+                self.by_name.entry(t.name.name.clone()).or_insert(i);
+                continue;
+            }
             if let ast::Item::Statement(s) = item {
                 if let Some(n) = s.left.as_name() {
                     let s = Rc::new(s.clone());
@@ -368,6 +386,9 @@ impl Ev {
                 }
                 Source::Stmt(st) => self.eval_def(&st.right, &file, &group)?,
                 Source::Pat(st) => self.pattern_piece(st, &def.name, &file, true)?,
+                // a tag of the library is kept apart from the places of the program's own
+                // text (`opfields.rs`, `lib_tag_value`)
+                Source::Tag(_) if def.lib => V::Val(self.lib_tag_value(&def.name)),
                 Source::Tag(span) => V::Val(self.here_value(*span, &def.name)),
             };
             acc = self.meet(acc, v, def_span(s))?;
@@ -1329,10 +1350,18 @@ impl Ev {
                         None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
                     }
                 } else {
-                    Ok(V::List(Rc::new(ListV {
+                    // the rest is a view of the same members (section 10): made once per
+                    // list value, so the same rest is the same value each time it is read
+                    let k = Rc::as_ptr(l) as usize;
+                    if let Some((_, r)) = self.rests.get(&k) {
+                        return Ok(V::List(r.clone()));
+                    }
+                    let r = Rc::new(ListV {
                         items: l.items[1..].to_vec(),
                         tail: l.tail.clone(),
-                    })))
+                    });
+                    self.rests.insert(k, (l.clone(), r.clone()));
+                    Ok(V::List(r))
                 }
             }
             _ => match self.library_list_field(&V::List(l.clone()), name, span)? {

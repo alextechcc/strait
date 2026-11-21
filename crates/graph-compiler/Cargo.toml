@@ -9,8 +9,10 @@ proc-macro2.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true
 num-traits.workspace = true
-num-integer.workspace = true
 stacker = "0.1"
-graph-runtime = { path = "../graph-runtime" }
 regex = "1"
 regex-automata = { version = "0.4", default-features = false, features = ["std", "syntax", "dfa-build", "dfa-search", "unicode", "perf"] }
+
+[dev-dependencies]
+# the library's own tests compare its text operations with the run-time ones
+graph-runtime = { path = "../graph-runtime" }

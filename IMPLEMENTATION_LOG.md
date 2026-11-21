@@ -625,3 +625,53 @@ two names. A second reviewer is looking for dead code, simplifications and slow 
   Test run 14 s -> 3.5 s. 586 pass, 0 fail (3 tests of the deleted old text/format code went with
   it).
 - Lists performance: one view per list position kept (neutral), a field-name cache removed (cost memory, slower); expanded Rust byte-identical. Remaining hot spot: checking list values against `List`/`Finite` position by position. Review round 1 complete: 586 pass, 0 fail, 65 ignored.
+
+## Review round 2
+
+A second fresh reviewer found 15 verified problems. The most serious were in the web REPL: a
+line `include "/some/file";` made the server read any file on the machine (and could echo its
+contents), and one `format` with an enormous width aborted the whole server; four slow inputs
+could leave it permanently busy, and malformed requests could crash a connection. **The hosted
+web REPL was taken down at once** (you were notified) until these are fixed. Other findings:
+`<` on texts and Bools generated as `==` in Rust, conditions of a struct Rust runs not tested
+when inputs are given, a length bound on a list input not tested, `format` precision on whole
+numbers differing between compile time and run time, `.len` of a text narrowed by a regex
+refused, `==` on `Int32 | None` refused, filtering a list of structs from Rust failing, exact
+division by a run-time divisor not built, and a chain of additions taking time cubic in its
+length. A second reviewer for simplicity found more dead code (about 1,500 lines), three
+measured speed-ups, hidden depth limits that change what builds, parts of the library still in
+Rust that the language can state, and stale docs and wording. All are being fixed.
+- Lists agent, round 2 finished: a struct's emptiness state is a real field (not a fake field name); checking list members copies nothing. 604 pass, 0 fail, 65 ignored. Generated Rust unchanged.
+
+### Web REPL fixed and rehosted
+
+- `include` is refused in the web REPL (and in the terminal REPL unless files were named on its
+  command line); everywhere, `include` reads only regular files of at most 4 MiB and never echoes
+  their text in errors. Each compile runs in a separate child process limited to 1 GiB of memory
+  and 15 seconds, so an input that crashes, runs out of memory or never ends kills only that
+  process. Requests are parsed as bytes and cannot crash the server; at most 64 connections, a
+  20-second deadline per request, sessions only created by sending a line, at most 8 per client,
+  one request at a time per session.
+- Checked on the running server: `include "/etc/hostname";` answers "include is not allowed
+  here" with nothing from the file; the huge `format` width answers a clean error and the server
+  keeps answering. Rehosted at http://192.168.0.136:8790/ (phone notified).
+
+### Review round 2 finished (Rust side)
+
+- Generated Rust: `<`/`<=` on texts and Bools are real comparisons; a struct's conditions are
+  checked when Rust gives its inputs (`new` and setters return an error and keep the old value);
+  a list input's length bound and member sets are checked when given; filtering a list of structs
+  from Rust builds; `a + a + … + a` of 300 terms 7.8 s -> 0.12 s.
+- Speed: units 106 -> 89 ms, sensor 198 -> 165 ms, reactive page 330 -> 201 ms.
+- More dead code removed (old Rust type forms, source and event inputs, unused steps); top-level
+  compiler source 7,826 -> 6,493 lines. Unused dependencies removed. Hidden depth limits replaced
+  by detecting repetition; what cannot be handled is now a "not built yet" error instead of a
+  silent pass.
+- Wording fixed ("function"/"call" no longer describe the language, including generated error
+  text); stale references to the old specification, `export` and `graph_book!` removed; README
+  updated (all examples, all test files, graph-web, Design.md marked superseded); the two old
+  example files in `examples/` rewritten in the book's notation.
+- Section 16 updated: the nested-struct shortcut also applies to structs in lists; `[].sum`
+  differs between compile time and run time until question 42 is decided; a run-time quotient
+  rounded or compared is not built.
+- Whole workspace: 610 pass, 0 fail, 65 ignored. `cargo build --workspace --examples` passes.

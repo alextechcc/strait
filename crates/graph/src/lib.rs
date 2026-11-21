@@ -5,5 +5,5 @@
 //! `graph_std`.
 
 pub use graph_macros::graph;
-pub use graph_runtime::{Graph, GraphError, Map, Mismatch, Missing, Site, Sourced, Trap, Vector};
+pub use graph_runtime::{Graph, GraphError, Map, Mismatch, Site, Trap, Vector};
 pub use graph_std;

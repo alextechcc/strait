@@ -29,7 +29,7 @@ use crate::value::{Desc, ExternTy, TermId, Value};
 use crate::{Compiled, Export, GraphExport, Output};
 use graph_syntax::book as ast;
 use proc_macro2::{Span, TokenStream};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -51,6 +51,8 @@ pub struct BookItems {
     pub output_spans: Vec<(Span, Vec<(String, Span)>)>,
     /// The structs Rust runs, by their names in the program: what each is given and gives.
     pub runners: Vec<RunnerInfo>,
+    /// The book's warnings (a name that is `never` and unused, say), for `cargo graph lint`.
+    pub warnings: Vec<super::BookError>,
 }
 
 /// A struct Rust runs (section 12), as the program names it: its inputs, outputs and kept
@@ -170,24 +172,45 @@ pub fn upper_camel(s: &str) -> String {
         .collect()
 }
 
-const OPERATOR_FIELDS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "eq", "cmp"];
+/// The operator fields (one list, kept in `opfields.rs`).
+use super::include::Files;
+use super::opfields::OP_FIELDS as OPERATOR_FIELDS;
 
-/// Compile the inside of `graph_book! { … }`: the book's notation in, what the code
+/// Compile the inside of `graph! { … }`: the book's notation in, what the code
 /// generator reads out.
 pub fn compile_tokens(ts: TokenStream, manifest_dir: Option<PathBuf>) -> Result<Compiled, Diag> {
+    compile_tokens_in(ts, manifest_dir, Files::Read)
+}
+
+/// `compile_tokens`, with `include` reading files or refused.
+pub fn compile_tokens_in(
+    ts: TokenStream,
+    manifest_dir: Option<PathBuf>,
+    files: Files,
+) -> Result<Compiled, Diag> {
     let program = ast::parse_program(ts).map_err(|e| diag(e.code, e.span, e.msg))?;
-    compile_program(program, manifest_dir)
+    compile_program(program, manifest_dir, files)
 }
 
 /// The same, from text (for tests).
 pub fn compile_str(src: &str) -> Result<Compiled, Diag> {
-    let program = ast::parse_program_str(src).map_err(|e| diag(e.code, e.span, e.msg))?;
-    compile_program(program, None)
+    compile_str_in(src, Files::Read)
 }
 
-fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Result<Compiled, Diag> {
+/// `compile_str`, with `include` reading files or refused.
+pub fn compile_str_in(src: &str, files: Files) -> Result<Compiled, Diag> {
+    let program = ast::parse_program_str(src).map_err(|e| diag(e.code, e.span, e.msg))?;
+    compile_program(program, None, files)
+}
+
+fn compile_program(
+    program: ast::Program,
+    manifest_dir: Option<PathBuf>,
+    files: Files,
+) -> Result<Compiled, Diag> {
     // `include` (section 12): the files' statements, in place, relative to the crate
-    let program = super::include::expand(&program, manifest_dir.as_deref()).map_err(book_diag)?;
+    let program =
+        super::include::expand_in(&program, manifest_dir.as_deref(), files).map_err(book_diag)?;
     // `extern` items are read here; the evaluator sees the statements and tags.
     let mut externs = Vec::new();
     let mut ext_tys = Vec::new();
@@ -214,8 +237,9 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
     let bp =
         super::compile_parsed_with(&stripped, |ev| super::externs::register(ev, &fns, &ext_tys))
             .map_err(book_diag)?;
+    let warnings = bp.warnings();
     let mut ev = bp.into_ev();
-    ev.cx.manifest_dir = manifest_dir;
+    let _ = manifest_dir;
     let mut lw = Lower {
         ev: &mut ev,
         stores: vec![],
@@ -235,6 +259,7 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
         list_stores: HashMap::new(),
         choice_stores: HashMap::new(),
         sets: Sets::default(),
+        walking: vec![],
         runner: String::new(),
         cur_field: String::new(),
         cur_list_set: None,
@@ -273,6 +298,7 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
             notes,
             output_spans,
             runners,
+            warnings,
         }),
     })
 }
@@ -309,6 +335,9 @@ struct Lower<'a> {
     choice_stores: HashMap<String, usize>,
     /// The sets given values are said to be in, for the tests made when Rust gives them.
     sets: Sets,
+    /// The definitions (by their literals) of the structs being walked into, outermost first:
+    /// one met again inside itself is a recursion, not something to walk further.
+    walking: Vec<Vec<usize>>,
     /// The struct being run, and the output being written, for naming the stores made for them.
     runner: String,
     cur_field: String,
@@ -930,6 +959,27 @@ impl Lower<'_> {
                 desc,
             });
         }
+        // the struct's conditions (`n * 2 < 100: true`): each is tested when Rust gives the
+        // inputs it reads, as the evaluator tests it (`fits` of the condition's value)
+        let mut cond_terms = Vec::new();
+        let conds = self.ev.struct_conditions(&a.this).map_err(book_diag)?;
+        for (ca, cb, csp) in conds {
+            match self.ev.fits(&ca, &cb, csp).map_err(book_diag)? {
+                Fit::Yes => {}
+                Fit::Test(c) => {
+                    let nt = self.subst(&mut sub, c, &[], csp)?;
+                    cond_terms.push((nt, csp));
+                }
+                Fit::No => return Err(diag("E-NEVER", csp, "this condition does not hold")),
+                Fit::Partly => {
+                    return Err(diag(
+                        "E-UNSUPPORTED",
+                        csp,
+                        "not built yet: a condition whose value is a set, tested by Rust",
+                    ))
+                }
+            }
+        }
         let mut ports = Vec::new();
         for (path, g) in &sub.ports {
             let ty = match g {
@@ -946,8 +996,6 @@ impl Lower<'_> {
                     PortKind::Value
                 },
                 ty,
-                source: None,
-                start: None,
                 span: pspan,
             });
         }
@@ -1010,9 +1058,13 @@ impl Lower<'_> {
             ports,
             outputs,
             doors: vec![],
-            source_doors: vec![],
+            checks: vec![],
             span,
         };
+        for (t, csp) in cond_terms {
+            let check = self.check_template(t, &ge.ports, csp);
+            ge.checks.push(check);
+        }
         // an input whose set says more than its Rust type is tested when it is given: the
         // test is the evaluator's own (`fits` of a value of the Rust type against the input's
         // set), for a number, a stored field, or a list's members
@@ -1077,27 +1129,12 @@ impl Lower<'_> {
         }
         let (sname, tokens) = match path {
             Some(x) => x,
-            None => {
-                let p = match self.ext.get("List").cloned() {
-                    Some((_, Some(p))) => p.tokens,
-                    _ => match self.lib_ext.get("List") {
-                        Some(p) => p.tokens.clone(),
-                        None => return Ok(()),
-                    },
-                };
-                ("List".to_string(), p)
-            }
+            None => match self.list_path() {
+                Some(p) => ("List".to_string(), p),
+                None => return Ok(()),
+            },
         };
-        let tokens = with_member(tokens, et);
-        let key = tokens.to_string();
-        let s = match self.list_stores.get(&key) {
-            Some(s) => *s,
-            None => {
-                let s = self.new_store(sname, span, StoreKind::List { elem }, Some(tokens));
-                self.list_stores.insert(key, s);
-                s
-            }
-        };
+        let s = self.list_store_at(sname, tokens, et, elem, span);
         self.knowns.push(KnownDef {
             name,
             span,
@@ -1151,30 +1188,14 @@ impl Lower<'_> {
                     }
                     acc
                 }
-                StoreKind::List { elem } => match self.sets.members.get(s).cloned() {
-                    Some(set) => {
-                        let mtpl = self.ev.cx.templates.len();
-                        self.ev.cx.templates.push(crate::cx::Template {
-                            name: format!("member_{}", path.join("_")),
-                            params: vec![elem.clone()],
-                            body: None,
-                            result: b.clone(),
-                            captured: vec![],
-                        });
-                        let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
-                        match self.test_on(&elem, &set, mparam, span)? {
-                            Some(c) => {
-                                self.ev.cx.templates[mtpl].body = Some(c);
-                                Some(self.ev.cx.term(
-                                    Term::Each(crate::cx::EachKind::All, mtpl, vec![param]),
-                                    b.clone(),
-                                ))
-                            }
-                            None => None,
-                        }
+                StoreKind::List { elem } => {
+                    let members = self.list_members_test(path, s, &elem, param, span)?;
+                    let whole = self.list_whole_test(path, *s, param, span)?;
+                    match (members, whole) {
+                        (Some(a), Some(b)) => Some(self.ev.cx.and_term(b, a)),
+                        (a, b) => a.or(b),
                     }
-                    None => None,
-                },
+                }
                 _ => None,
             },
         };
@@ -1186,6 +1207,150 @@ impl Lower<'_> {
             // the template stays, unused: indices of later templates must not move
             None => Ok(None),
         }
+    }
+
+    /// What a list input's set says of its length (`[Int32 for _ in Finite] & { len: <= 2 }`),
+    /// tested on `param`. Only what its store does not already say: a store given with
+    /// `extern Name = path;` keeps only values of `Name` (section 12), so a `Window` kept in a
+    /// pool of eight needs no test of `len: <= 8`.
+    fn list_whole_test(
+        &mut self,
+        path: &[String],
+        s: usize,
+        param: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Diag> {
+        let Some((set, _)) = self.sets.lists.get(path).cloned() else {
+            return Ok(None);
+        };
+        let len = self.ev.cx.len_term(param);
+        let ld = self.ev.cx.term_desc[len as usize].clone();
+        let Some(said) = self.len_set_of(&set, &ld, span)? else {
+            return Ok(None);
+        };
+        if self.stores[s].ext.is_some() {
+            let name = self.stores[s].name.clone();
+            if let Some(i) = (0..self.ev.n_user).find(|i| self.ev.defs[*i].name == name) {
+                let own = self.ev.name_value(i).map_err(book_diag)?;
+                if let Some(kept) = self.len_set_of(&own, &ld, span)? {
+                    let sym = self.ev.fresh_sym(ld.clone());
+                    let fit = self
+                        .ev
+                        .fits(&V::Res(sym, Rc::new(kept)), &said, span)
+                        .map_err(book_diag)?;
+                    if matches!(fit, Fit::Yes) {
+                        return Ok(None);
+                    }
+                }
+            }
+        }
+        self.test_on(&ld, &said, len, span)
+    }
+
+    /// What a set of lists says of their `len`, within a `Vec`'s lengths (`ld`), as the
+    /// evaluator reads it for a list not known (`res_list_field`); `None` if it says nothing.
+    fn len_set_of(&mut self, set: &V, ld: &Rc<Desc>, span: Span) -> Result<Option<V>, Diag> {
+        let parts: Vec<V> = match set {
+            V::Inter(ps) => ps.iter().cloned().collect(),
+            V::Res(_, s) => return self.len_set_of(&s.clone(), ld, span),
+            other => vec![other.clone()],
+        };
+        let mut out = V::Ty(ld.clone());
+        let mut said = false;
+        for p in parts {
+            let V::Struct(sv) = p else { continue };
+            if sv.has("len") && self.ev.field_is_given(&sv, "len") {
+                let probe = sv.fresh();
+                let w = self
+                    .ev
+                    .statements_for(&sv, &probe, "len")
+                    .map_err(book_diag)?;
+                let w = self.ev.top_ref(w);
+                out = self.ev.meet(out, w, span).map_err(book_diag)?;
+                said = true;
+            }
+        }
+        Ok(said.then_some(out))
+    }
+
+    /// The test of each member of a list input against its members' set.
+    fn list_members_test(
+        &mut self,
+        path: &[String],
+        s: &usize,
+        elem: &Rc<Desc>,
+        param: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Diag> {
+        let b = self.ev.cx.d_bool.clone();
+        let elem = elem.clone();
+        // the members' set of this input (stores are shared by Rust type, so the store's own
+        // is that of the first input that made it)
+        let own = self.sets.lists.get(path).map(|x| x.1.member.clone());
+        Ok(match own.or_else(|| self.sets.members.get(s).cloned()) {
+            Some(set) => {
+                let mtpl = self.ev.cx.templates.len();
+                self.ev.cx.templates.push(crate::cx::Template {
+                    name: format!("member_{}", path.join("_")),
+                    params: vec![elem.clone()],
+                    body: None,
+                    result: b.clone(),
+                    captured: vec![],
+                });
+                let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
+                match self.test_on(&elem, &set, mparam, span)? {
+                    Some(c) => {
+                        self.ev.cx.templates[mtpl].body = Some(c);
+                        Some(self.ev.cx.term(
+                            Term::Each(crate::cx::EachKind::All, mtpl, vec![param]),
+                            b.clone(),
+                        ))
+                    }
+                    None => None,
+                }
+            }
+            None => None,
+        })
+    }
+
+    /// A condition over ports as a template of its own: one parameter for each port it
+    /// reads, so Rust can test it on inputs not yet given to the struct.
+    fn check_template(
+        &mut self,
+        t: TermId,
+        ports: &[Port],
+        span: Span,
+    ) -> (usize, Vec<usize>, Span) {
+        let mut read = BTreeSet::new();
+        let mut stack = vec![t];
+        let mut seen = HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            match &self.ev.cx.terms[x as usize] {
+                Term::Port(j) => {
+                    read.insert((*j, x));
+                }
+                term => stack.extend(term.children()),
+            }
+        }
+        let tpl = self.ev.cx.templates.len();
+        let order: Vec<(usize, TermId)> = read.into_iter().collect();
+        self.ev.cx.templates.push(crate::cx::Template {
+            name: format!("condition_{tpl}"),
+            params: order.iter().map(|(j, _)| ports[*j].ty.clone()).collect(),
+            body: None,
+            result: self.ev.cx.d_bool.clone(),
+            captured: vec![],
+        });
+        let mut body = t;
+        for (k, (j, pt)) in order.iter().enumerate() {
+            let param = self.ev.cx.term(Term::Param(tpl, k), ports[*j].ty.clone());
+            body = self.replace_term(body, *pt, param);
+        }
+        self.ev.cx.templates[tpl].body = Some(body);
+        (tpl, order.into_iter().map(|(j, _)| j).collect(), span)
     }
 
     /// The run-time test that `at`, a value of the Rust type for `d`, is in `set`.
@@ -1355,22 +1520,29 @@ impl Lower<'_> {
                 outs.push((path, t));
                 Ok(())
             }
-            V::Struct(sv) if depth < 4 => {
+            V::Struct(sv) if !self.walking_into(sv) => {
                 let sv = sv.clone();
-                for f in sv.fields() {
-                    if OPERATOR_FIELDS.contains(&f.as_str()) {
-                        continue;
+                self.walking.push(sv.lit_keys());
+                let r = (|| {
+                    for f in sv.fields() {
+                        if OPERATOR_FIELDS.contains(&f.as_str()) {
+                            continue;
+                        }
+                        let fv = self.ev.field(&sv, &f, span).map_err(book_diag)?;
+                        let mut p = path.clone();
+                        p.push(f);
+                        self.flatten(p, fv, outs, span, depth + 1)?;
                     }
-                    let fv = match self.ev.field(&sv, &f, span) {
-                        Ok(x) => x,
-                        Err(e) => return Err(book_diag(e)),
-                    };
-                    let mut p = path.clone();
-                    p.push(f);
-                    self.flatten(p, fv, outs, span, depth + 1)?;
-                }
-                Ok(())
+                    Ok(())
+                })();
+                self.walking.pop();
+                r
             }
+            V::Struct(_) => Err(diag(
+                "E-UNSUPPORTED",
+                span,
+                format!("not built yet: the output `{what}` holds a struct of its own definition"),
+            )),
             V::Guarded(..) | V::Never => Err(diag(
                 "E-NEVER",
                 span,
@@ -1384,6 +1556,12 @@ impl Lower<'_> {
         }
     }
 
+    /// Whether this struct is one of a definition already being walked into (a recursion).
+    fn walking_into(&self, sv: &StructV) -> bool {
+        let k = sv.lit_keys();
+        !k.is_empty() && self.walking.contains(&k)
+    }
+
     /// Every given path of a value being run, and what it is to Rust.
     fn given_paths(
         &mut self,
@@ -1394,9 +1572,26 @@ impl Lower<'_> {
         span: Span,
         depth: u32,
     ) -> Result<(), Diag> {
-        if depth > 6 {
+        // the fields of a struct that holds a struct of its own definition are worked out by
+        // that recursion, not given
+        if self.walking_into(sv) {
             return Ok(());
         }
+        self.walking.push(sv.lit_keys());
+        let r = self.given_paths_in(sv, base, path, out, span, depth);
+        self.walking.pop();
+        r
+    }
+
+    fn given_paths_in(
+        &mut self,
+        sv: &Rc<StructV>,
+        base: TermId,
+        path: Vec<String>,
+        out: &mut HashMap<Vec<String>, Given>,
+        span: Span,
+        depth: u32,
+    ) -> Result<(), Diag> {
         for f in sv.fields() {
             if OPERATOR_FIELDS.contains(&f.as_str()) {
                 continue;
@@ -1410,6 +1605,12 @@ impl Lower<'_> {
             match self.classify(&v, base, &f, 0, span) {
                 Class::GivenScalar(_) if list_set_of(&v).is_some() => {
                     let ls = list_set_of(&v).unwrap();
+                    // the whole set too: what it says of the list beyond its members (`len`)
+                    if let V::Res(_, set) = &v {
+                        self.sets
+                            .lists
+                            .insert(p.clone(), ((**set).clone(), ls.clone()));
+                    }
                     let s = self.list_store(&ls, span)?;
                     out.insert(p, Given::Store(s));
                 }
@@ -1918,6 +2119,10 @@ impl Lower<'_> {
 
     /// The members' set of a term kept by a list store.
     fn list_elem(&self, t: TermId) -> Option<Rc<Desc>> {
+        // the members a filter keeps are those of the list it walks
+        if let Term::Each(crate::cx::EachKind::Filter, _, a) = &self.ev.cx.terms[t as usize] {
+            return a.first().and_then(|l| self.list_elem(*l));
+        }
         let Desc::Extern(e) = &*self.ev.cx.term_desc[t as usize] else {
             return None;
         };
@@ -1950,6 +2155,11 @@ impl Lower<'_> {
             }
         }
         match t {
+            // a filter of a list kept by a store: a list of the store's members
+            Term::Each(crate::cx::EachKind::Filter, _, a) if self.list_elem(a[0]).is_some() => {
+                let e = self.list_elem(a[0]).unwrap();
+                Rc::new(Desc::VecT(vec![], Some(e)))
+            }
             Term::Prim(crate::cx::Op::Len, a) if self.list_elem(a[0]).is_some() => {
                 crate::value::range(
                     Some(crate::value::rat(0)),
@@ -2142,9 +2352,12 @@ impl Lower<'_> {
 
     /// Whether every field of a struct (but its operator fields) is known.
     fn known_struct_value(&mut self, sv: &Rc<StructV>, span: Span, depth: u32) -> bool {
-        if depth > 5 {
+        // a struct that holds one of its own definition is not one known value
+        if self.walking_into(sv) {
             return false;
         }
+        self.walking.push(sv.lit_keys());
+        let mut known = true;
         for f in sv.fields() {
             if OPERATOR_FIELDS.contains(&f.as_str()) {
                 continue;
@@ -2152,10 +2365,14 @@ impl Lower<'_> {
             match self.ev.field(sv, &f, span) {
                 Ok(V::Val(_)) => {}
                 Ok(V::Struct(s2)) if self.known_struct_value(&s2, span, depth + 1) => {}
-                _ => return false,
+                _ => {
+                    known = false;
+                    break;
+                }
             }
         }
-        true
+        self.walking.pop();
+        known
     }
 
     /// The store of a given field that is one of some known structs: which one it is.
@@ -2477,21 +2694,7 @@ impl Lower<'_> {
             .and_then(|n| self.ext.get(&n).cloned().map(|e| (n, e)))
         {
             Some((n, (_, Some(p)))) => {
-                let tokens = with_member(p.tokens.clone(), et);
-                let key = tokens.to_string();
-                match self.list_stores.get(&key) {
-                    Some(s) => *s,
-                    None => {
-                        let s = self.new_store(
-                            n,
-                            span,
-                            StoreKind::List { elem: elem.clone() },
-                            Some(tokens),
-                        );
-                        self.list_stores.insert(key, s);
-                        s
-                    }
-                }
+                self.list_store_at(n, p.tokens.clone(), et, elem.clone(), span)
             }
             _ => match self.default_list_store(elem.clone(), span) {
                 Some(s) => s,
@@ -2633,6 +2836,34 @@ impl Lower<'_> {
         })
     }
 
+    /// The Rust path of `List`'s store: the program's `extern List`, or the library's.
+    fn list_path(&self) -> Option<TokenStream> {
+        match self.ext.get("List") {
+            Some((_, Some(p))) => Some(p.tokens.clone()),
+            _ => self.lib_ext.get("List").map(|p| p.tokens.clone()),
+        }
+    }
+
+    /// The list store of this path for these members (`et` their Rust type): one for each
+    /// Rust type, made the first time.
+    fn list_store_at(
+        &mut self,
+        name: String,
+        path: TokenStream,
+        et: TokenStream,
+        elem: Rc<Desc>,
+        span: Span,
+    ) -> usize {
+        let tokens = with_member(path, et);
+        let key = tokens.to_string();
+        if let Some(s) = self.list_stores.get(&key) {
+            return *s;
+        }
+        let s = self.new_store(name, span, StoreKind::List { elem }, Some(tokens));
+        self.list_stores.insert(key, s);
+        s
+    }
+
     /// The store of `List` for these members: the program's `extern List`, or the library's.
     fn default_list_store(&mut self, elem: Rc<Desc>, span: Span) -> Option<usize> {
         let et = match &*elem {
@@ -2640,18 +2871,8 @@ impl Lower<'_> {
             Desc::Extern(e) => e.tokens.clone(),
             _ => scalar_tokens(&mut self.ev.cx, &elem, span)?,
         };
-        let p = match self.ext.get("List").cloned() {
-            Some((_, Some(p))) => p.tokens,
-            _ => self.lib_ext.get("List")?.tokens.clone(),
-        };
-        let tokens = with_member(p, et);
-        let key = tokens.to_string();
-        if let Some(s) = self.list_stores.get(&key) {
-            return Some(*s);
-        }
-        let s = self.new_store("List".into(), span, StoreKind::List { elem }, Some(tokens));
-        self.list_stores.insert(key, s);
-        Some(s)
+        let p = self.list_path()?;
+        Some(self.list_store_at("List".into(), p, et, elem, span))
     }
 
     /// The store of a set of lists: the one named with `extern` for a set of the program
@@ -2679,27 +2900,16 @@ impl Lower<'_> {
         }
         let (name, tokens) = match path {
             Some(x) => x,
-            None => {
-                let p = match self.ext.get("List").cloned() {
-                    Some((_, Some(p))) => p,
-                    _ => match self.lib_ext.get("List") {
-                        Some(p) => p.clone(),
-                        None => {
-                            return Err(diag("E-UNSUPPORTED", span, "no store is named for `List`"))
-                        }
-                    },
-                };
-                ("List".to_string(), p.tokens)
-            }
+            None => match self.list_path() {
+                Some(p) => ("List".to_string(), p),
+                None => return Err(diag("E-UNSUPPORTED", span, "no store is named for `List`")),
+            },
         };
-        let tokens = with_member(tokens, et);
-        let key = tokens.to_string();
-        if let Some(s) = self.list_stores.get(&key) {
-            return Ok(*s);
-        }
-        let s = self.new_store(name, span, StoreKind::List { elem }, Some(tokens));
-        self.list_stores.insert(key, s);
-        self.sets.members.insert(s, ls.member.clone());
+        let s = self.list_store_at(name, tokens, et, elem, span);
+        self.sets
+            .members
+            .entry(s)
+            .or_insert_with(|| ls.member.clone());
         Ok(s)
     }
 
@@ -2810,6 +3020,8 @@ struct Subst {
 #[derive(Default)]
 struct Sets {
     paths: HashMap<Vec<String>, V>,
+    /// A list input's whole set, and the set of lists of its members it is part of.
+    lists: HashMap<Vec<String>, (V, Rc<ListSetV>)>,
     fields: HashMap<(usize, String), V>,
     members: HashMap<usize, V>,
 }
@@ -2876,9 +3088,9 @@ impl Lower<'_> {
                         if matches!(self.ev.cx.terms[t as usize], Term::Sym(_))
                             && !self.sym_paths.contains_key(&t) =>
                     {
-                        // too deep to look further: taken as computed (checked first, so the
-                        // fields below are not worked out)
-                        if depth > 4 {
+                        // a struct of a definition being walked into: computed by that
+                        // recursion (checked first, so the fields below are not worked out)
+                        if self.walking_into(sv) {
                             return Class::Computed;
                         }
                         match self.all_given(sv, t, depth, span) {
@@ -2892,7 +3104,7 @@ impl Lower<'_> {
                     Some(_) => return Class::Computed,
                     None => {}
                 }
-                if depth > 4 {
+                if self.walking_into(sv) {
                     return Class::Computed;
                 }
                 sv.inst.set(Some(own));
@@ -2919,21 +3131,26 @@ impl Lower<'_> {
     /// Whether every field of a struct is known or given in it: `None` when one is computed,
     /// `Some(true)` when one is given, `Some(false)` when all are known.
     fn all_given(&mut self, sv: &Rc<StructV>, t: TermId, depth: u32, span: Span) -> Option<bool> {
-        let mut any = false;
-        for g in sv.fields() {
-            if OPERATOR_FIELDS.contains(&g.as_str()) {
-                continue;
+        self.walking.push(sv.lit_keys());
+        let r = (|| {
+            let mut any = false;
+            for g in sv.fields() {
+                if OPERATOR_FIELDS.contains(&g.as_str()) {
+                    continue;
+                }
+                let Ok(x) = self.ev.field(sv, &g, span) else {
+                    return None;
+                };
+                match self.classify(&x, t, &g, depth + 1, span) {
+                    Class::Computed => return None,
+                    Class::Known => {}
+                    _ => any = true,
+                }
             }
-            let Ok(x) = self.ev.field(sv, &g, span) else {
-                return None;
-            };
-            match self.classify(&x, t, &g, depth + 1, span) {
-                Class::Computed => return None,
-                Class::Known => {}
-                _ => any = true,
-            }
-        }
-        Some(any)
+            Some(any)
+        })();
+        self.walking.pop();
+        r
     }
 
     fn choice_of_views(&self, v: &V, base: TermId, f: &str, keys: &mut Vec<usize>) -> bool {

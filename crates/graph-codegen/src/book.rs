@@ -572,7 +572,7 @@ impl Gen<'_> {
                 Some(j) => {
                     let bind = format_ident!("__alt{}", j);
                     let ad = Rc::new(Desc::Extern(self.cx.extern_tys[alts[j].1].clone()));
-                    let cast = self.cx.intern.get(&(Term::Cast(x), ad)).copied();
+                    let cast = self.cx.find_term(Term::Cast(x), &ad);
                     if let Some(ct) = cast {
                         self.alt_bind.push((ct, bind.clone()));
                     }
@@ -927,9 +927,18 @@ impl Gen<'_> {
     }
 }
 
-/// The macro `graph_book!`: the book's notation in, Rust items or a `compile_error!` out.
+/// The macro `graph!`: the book's notation in, Rust items or a `compile_error!` out.
 pub fn book_expand(ts: TokenStream, manifest_dir: Option<std::path::PathBuf>) -> TokenStream {
-    let r = graph_compiler::book::lower::compile_tokens(ts, manifest_dir)
+    book_expand_in(ts, manifest_dir, graph_compiler::book::include::Files::Read)
+}
+
+/// `book_expand`, with `include` reading files or refused (a program typed into a REPL).
+pub fn book_expand_in(
+    ts: TokenStream,
+    manifest_dir: Option<std::path::PathBuf>,
+    files: graph_compiler::book::include::Files,
+) -> TokenStream {
+    let r = graph_compiler::book::lower::compile_tokens_in(ts, manifest_dir, files)
         .and_then(|mut c| generate(&mut c));
     match r {
         Ok(t) => t,
@@ -1046,7 +1055,7 @@ struct BookNav {
 impl BookNav {
     fn known(&self, n: &str) -> bool {
         self.scopes.iter().any(|s| s.iter().any(|x| x == n))
-            || graph_compiler::book::opfields::LIBRARY_TAGS.contains(&n)
+            || graph_compiler::book::opfields::is_library_tag(n)
     }
     fn decl(&mut self, n: &str, span: Span) {
         self.scopes.last_mut().unwrap().push(n.to_string());
@@ -1056,7 +1065,7 @@ impl BookNav {
     }
     fn usage(&mut self, n: &str, span: Span) {
         // the library's tags (`None`, `Missing`, …) have no item to go to
-        if graph_compiler::book::opfields::LIBRARY_TAGS.contains(&n)
+        if graph_compiler::book::opfields::is_library_tag(n)
             && !self.scopes.iter().any(|s| s.iter().any(|x| x == n))
         {
             return;
@@ -1274,52 +1283,19 @@ fn float_floor(c: &graph_compiler::value::Rat, single: bool) -> (f64, bool) {
             f64_to_rat(f)
         }
     };
+    // the next float of the kind compared (a `Float32` is widened exactly)
     let up = |f: f64| -> f64 {
         if single {
-            let x = f as f32;
-            let b = x.to_bits();
-            let n = if x == 0.0 {
-                1
-            } else if x > 0.0 {
-                b + 1
-            } else {
-                b - 1
-            };
-            f32::from_bits(n) as f64
+            (f as f32).next_up() as f64
         } else {
-            let b = f.to_bits();
-            let n = if f == 0.0 {
-                1
-            } else if f > 0.0 {
-                b + 1
-            } else {
-                b - 1
-            };
-            f64::from_bits(n)
+            f.next_up()
         }
     };
     let down = |f: f64| -> f64 {
         if single {
-            let x = f as f32;
-            let b = x.to_bits();
-            let n = if x == 0.0 {
-                0x8000_0001
-            } else if x > 0.0 {
-                b - 1
-            } else {
-                b + 1
-            };
-            f32::from_bits(n) as f64
+            (f as f32).next_down() as f64
         } else {
-            let b = f.to_bits();
-            let n = if f == 0.0 {
-                0x8000_0000_0000_0001
-            } else if f > 0.0 {
-                b - 1
-            } else {
-                b + 1
-            };
-            f64::from_bits(n)
+            f.next_down()
         }
     };
     let mut f = if single {

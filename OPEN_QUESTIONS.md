@@ -745,3 +745,22 @@ and `w` is always `true`; testing against the value of `b` is written `a is == b
   `S: [] | [Int8, ..S]`): built as `false`. Section 8 says such a list "can be narrowed only where
   the compiler sees, from how it is written, that every member fits": should it instead not
   build?
+
+---
+
+## 42. Two decisions from review round 2
+
+- **The sum of an empty list.** At run time `[].sum` gives 0; while compiling, the written
+  definition (an empty list has no `sum`) refuses it. Making run time refuse too would break the
+  sensor example (`samples.sum` of a window that may be empty) and several tests. Options:
+  (a) `[].sum` is 0, written as `{ len: 0, sum: 0 } | …` in the library (this answers the `[].sum`
+  point of question 17); (b) refuse, and require a `match` proving the list is not empty first.
+  Recommended: (a).
+- **How the library's written definitions get their quick Rust versions.** `split`, `join`,
+  `replace`, `same` and `get` are written in the language, but when their inputs arrive while
+  the program runs, the compiler uses Rust's own versions, found by the definition's name. To do
+  that without looking at names, the language would need a way to say "this Rust code answers
+  this definition", e.g. `extern split = graph_std::text::Split;`. But the book's stores are
+  for sets of values (lists, structs), not for a struct like `split` that is used by giving it
+  fields. Options: (a) extend `extern` to such definitions; (b) a table keyed by the definition,
+  not its spelling; (c) leave it as it is.

@@ -1,4 +1,5 @@
-//! The edition 1 prover (spec section 11): facts, learning, intervals and proving.
+//! The prover: facts, learning, intervals and proving (what the compiler can see, book
+//! section 4).
 
 use crate::cx::*;
 use crate::value::*;
@@ -226,6 +227,16 @@ impl Cx {
     }
     pub fn reset(&mut self, m: usize) {
         self.lfacts.truncate(m);
+        while let Some(&(i, t)) = self.ltruth_log.last() {
+            if i < m {
+                break;
+            }
+            self.ltruth_log.pop();
+            self.ltruth.remove(&t);
+        }
+        if self.lcontra.is_some_and(|i| i >= m) {
+            self.lcontra = None;
+        }
     }
     fn facts(&self, local: bool) -> impl Iterator<Item = &Fact> {
         self.gfacts
@@ -233,9 +244,25 @@ impl Cx {
             .chain(if local { self.lfacts.iter() } else { [].iter() })
     }
     pub fn contradictory(&self) -> bool {
-        self.facts(true).any(|f| matches!(f, Fact::Contra))
+        self.gcontra || self.lcontra.is_some()
     }
     fn push_fact(&mut self, f: Fact, global: bool) {
+        match (&f, global) {
+            (Fact::Contra, true) => self.gcontra = true,
+            (Fact::Contra, false) => {
+                self.lcontra.get_or_insert(self.lfacts.len());
+            }
+            (Fact::Truth(t, b), true) => {
+                self.gtruth.entry(*t).or_insert(*b);
+            }
+            (Fact::Truth(t, b), false) => {
+                if !self.ltruth.contains_key(t) {
+                    self.ltruth.insert(*t, *b);
+                    self.ltruth_log.push((self.lfacts.len(), *t));
+                }
+            }
+            _ => {}
+        }
         if global {
             self.gfacts.push(f)
         } else {
@@ -247,8 +274,18 @@ impl Cx {
         crate::types::num_kind(&self.term_desc[t as usize]) == Some(crate::types::NumKind::Exact)
     }
 
-    /// A sum of constant multiples of atoms plus a constant (spec 11.2, difference form).
+    /// A sum of constant multiples of atoms plus a constant (difference form).
     pub fn lin(&self, t: TermId) -> Lin {
+        // a term never changes, so neither does its sum: worked out once
+        if let Some(l) = self.lin_memo.borrow().get(&t) {
+            return l.clone();
+        }
+        let l = self.lin_uncached(t);
+        self.lin_memo.borrow_mut().insert(t, l.clone());
+        l
+    }
+
+    fn lin_uncached(&self, t: TermId) -> Lin {
         match &self.terms[t as usize] {
             Term::Const(Value::Num(r)) => (BTreeMap::new(), r.clone()),
             Term::Prim(Op::Add, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(1)),
@@ -322,16 +359,10 @@ impl Cx {
         match &self.terms[t as usize] {
             Term::Const(Value::Num(r)) => is_whole(r),
             Term::Prim(op, a) => match op {
-                Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Min | Op::Max | Op::Abs => {
+                Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Abs => {
                     a.iter().all(|x| self.whole(*x, local))
                 }
-                Op::Quot
-                | Op::Rem
-                | Op::Len
-                | Op::TextLen
-                | Op::Wrap { .. }
-                | Op::Saturate { .. }
-                | Op::FloatToInt => true,
+                Op::Quot | Op::Rem | Op::Len | Op::TextLen => true,
                 _ => false,
             },
             Term::Select(_, a, b) => self.whole(*a, local) && self.whole(*b, local),
@@ -360,7 +391,7 @@ impl Cx {
         Iv { lo, hi }
     }
 
-    /// The interval of an exact-number term (spec 11.3).
+    /// The interval of an exact-number term.
     pub fn interval(&self, t: TermId, local: bool) -> Iv {
         let structural = match &self.terms[t as usize] {
             Term::Const(Value::Num(r)) => return Iv::point(r),
@@ -417,34 +448,6 @@ impl Cx {
                         hi: if nonpos { Some(Rat::zero()) } else { m },
                     }
                 }
-                Op::Min => {
-                    let (x, y) = (self.interval(a[0], local), self.interval(a[1], local));
-                    Iv {
-                        lo: x
-                            .lo
-                            .as_ref()
-                            .zip(y.lo.as_ref())
-                            .map(|(a, b)| a.min(b).clone()),
-                        hi: match (&x.hi, &y.hi) {
-                            (Some(a), Some(b)) => Some(a.min(b).clone()),
-                            (a, b) => a.clone().or(b.clone()),
-                        },
-                    }
-                }
-                Op::Max => {
-                    let (x, y) = (self.interval(a[0], local), self.interval(a[1], local));
-                    Iv {
-                        hi: x
-                            .hi
-                            .as_ref()
-                            .zip(y.hi.as_ref())
-                            .map(|(a, b)| a.max(b).clone()),
-                        lo: match (&x.lo, &y.lo) {
-                            (Some(a), Some(b)) => Some(a.max(b).clone()),
-                            (a, b) => a.clone().or(b.clone()),
-                        },
-                    }
-                }
                 Op::Abs => {
                     let x = self.interval(a[0], local);
                     let lo = if x.excludes_zero() {
@@ -477,10 +480,6 @@ impl Cx {
                     lo: Some(Rat::zero()),
                     hi: Some(pow2(63) - rat(1)),
                 },
-                Op::Wrap { bits, signed } | Op::Saturate { bits, signed } => {
-                    sized_iv(*bits, *signed)
-                }
-                Op::FloatToInt => sized_iv(64, true),
                 _ => Iv::all(),
             },
             Term::Select(_, a, b) => self.interval(*a, local).hull(&self.interval(*b, local)),
@@ -568,13 +567,10 @@ impl Cx {
     }
 
     pub fn truth_fact(&self, t: TermId) -> Option<bool> {
-        self.facts(true).find_map(|f| match f {
-            Fact::Truth(x, b) if *x == t => Some(*b),
-            _ => None,
-        })
+        self.gtruth.get(&t).or_else(|| self.ltruth.get(&t)).copied()
     }
 
-    /// `learn(c, truth)` of spec 11.2.
+    /// Learns that `c` has this truth.
     pub fn learn(&mut self, c: TermId, truth: bool, global: bool) {
         if let Some(k) = self.term_const_bool(c) {
             if k != truth {
@@ -702,7 +698,7 @@ impl Cx {
         false
     }
 
-    /// Verdict on `l <= 0`, `l < 0` or `l = 0` (spec 11.4 rule 6).
+    /// Verdict on `l <= 0`, `l < 0` or `l = 0`.
     fn prove_lin(&self, l: &Lin, goal: Op) -> V3 {
         let iv = self.lin_iv(l, true);
         let mut u: Option<(Rat, bool)> = iv.hi.map(|h| (h, false));
@@ -826,7 +822,7 @@ impl Cx {
         }
     }
 
-    /// `prove(Γ, g)` of spec 11.4.
+    /// Whether `g` holds, given the facts.
     pub fn prove(&mut self, g: TermId) -> V3 {
         // with no local facts, an answer depends only on the global facts, which only grow
         if self.lfacts.is_empty() {

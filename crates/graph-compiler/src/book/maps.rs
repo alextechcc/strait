@@ -123,7 +123,7 @@ impl Ev {
                 let kd = self.to_desc(&m.key);
                 let d = Rc::new(Desc::VecT(vec![], Some(kd)));
                 let t1 = self.cx.term(Term::Prim(Op::Keys, vec![t]), d);
-                let source = match self.by_name.get("Finite").copied() {
+                let source = match self.lib_by_name.get("Finite").copied() {
                     Some(i) => {
                         let v = self.name_value(i)?;
                         self.top_ref(v)
@@ -191,7 +191,7 @@ impl Ev {
                     .term(Term::Each(crate::cx::EachKind::Map, tpl, args), d);
                 let key = m.key.clone();
                 let member = super::lists::list_of(vec![key, m.value.clone()]);
-                let source = match self.by_name.get("Finite").copied() {
+                let source = match self.lib_by_name.get("Finite").copied() {
                     Some(i) => {
                         let v = self.name_value(i)?;
                         self.top_ref(v)

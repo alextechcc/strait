@@ -1,15 +1,24 @@
-extern type Order; extern type Rates; extern type Style;
-extern type Totals; extern type Table; extern type Alerts;
+// A struct of Rust functions (book section 12, "Rust is the edge"): `report` gives each
+// its inputs; Rust supplies the types and the work.
+//
+//     cargo graph expand examples/report.graph
 
-extern summarize: fn ([..Order], Rates) => Totals;
+extern Order;
+extern Rates;
+extern Style;
+extern Totals;
+extern Table;
+extern Alerts;
+
+extern summarize:    fn ([Order for _ in Finite], Rates) => Totals;
 extern render_table: fn (Totals, Style) => Table;
-extern find_alerts: fn (Totals) => Alerts;
+extern find_alerts:  fn (Totals) => Alerts;
 
 report: {
-    orders: [..Order], rates: Rates, style: Style,
-    totals: { of: [orders, rates], ..summarize }.is,
-    table:  { of: [totals, style], ..render_table }.is,
-    alerts: { of: totals, ..find_alerts }.is,
+    orders: [Order for _ in Finite],
+    rates:  Rates,
+    style:  Style,
+    totals: (summarize & { of: [orders, rates] }).value,
+    table:  (render_table & { of: [totals, style] }).value,
+    alerts: (find_alerts & { of: [totals] }).value,
 };
-
-export report as Report;

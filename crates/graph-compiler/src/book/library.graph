@@ -9,7 +9,17 @@
 // arrives while the program runs), the definition here is what the answer means, and a test
 // checks that the two agree.
 //
-// The library's tags (`None`, `Missing`, …) are kept with the operators, in `opfields.rs`.
+// The library's tags (section 10): each a value equal only to itself (`tag Name;` is short
+// for `Name: here;`, section 4).
+tag None;
+tag Missing;
+tag NotANumber;
+tag NotMine;
+tag Less;
+tag Same;
+tag Greater;
+tag Unordered;
+tag NotUnique;
 //
 // A struct with an empty field is empty (section 3), so a helper field here is written to
 // have a value for every input (`tail` of an empty list is `[]`).
@@ -72,6 +82,42 @@ insert: { x: _, into: _, item: x, after: match into.len { 0 => [], _ => into.res
 // evaluator does not read this line; the Rust boundary (`lower.rs`) does. The member's store
 // is added as the first type argument.
 extern List = graph_std::VecList;
+
+// ------------------------------------------------------------------ operator fields (section 9)
+
+// The operator fields of numbers, texts and Bools: each knows two values of its kind and
+// answers `NotMine` for any other pair (section 9). What the answer is (adding two numbers,
+// comparing two texts) is provided: it cannot be written in terms of anything simpler, so
+// `x + y` here is the arithmetic itself, worked out by the compiler. `2.mul` is
+// `number_operators.mul`. (A list's `eq` and `cmp` are `list_operators`.)
+number_operators: {
+    add: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x + y, _ => NotMine } },
+    sub: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x - y, _ => NotMine } },
+    mul: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x * y, _ => NotMine } },
+    div: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x / y, _ => NotMine } },
+    rem: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x % y, _ => NotMine } },
+    eq:  { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x == y, _ => NotMine } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => (order & { a: x, b: y }).value, _ => NotMine } },
+};
+text_operators: {
+    eq:  { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => x == y, _ => NotMine } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => (order & { a: x, b: y }).value, _ => NotMine } },
+};
+bool_operators: {
+    eq:  { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => x == y, _ => NotMine } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => (order & { a: x, b: y }).value, _ => NotMine } },
+};
+list_operators: {
+    eq:  { left: _, right: _, value: match [left, right] { [x & List, y & List] => x == y, _ => NotMine } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & List, y & List] => (order & { a: x, b: y }).value, _ => NotMine } },
+};
+
+// The tag `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
+// them: `Unordered`).
+order: { a: _, b: _, value: match a < b {
+    true => Less,
+    _    => match a > b { true => Greater, _ => match a == b { true => Same, _ => Unordered } },
+} };
 
 // ------------------------------------------------------------------ structs (section 10)
 

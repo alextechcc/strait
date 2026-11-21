@@ -114,3 +114,23 @@ fn library_fields_of_long_lists_are_quick() {
     shows("c: [i for i in 0..20000].max;", "c", "19999");
     assert!(t.elapsed().as_secs() < 10, "took {:?}", t.elapsed());
 }
+
+// round 2, #2: a width or precision beyond Rust's limit is refused, never a crash
+#[test]
+fn format_width_and_precision_are_at_most_65535() {
+    fails("a: (format & { text: \"{:3000000000}\", with: [1] }).value;", "a");
+    fails("a: (format & { text: \"{:.99999}\", with: [1.5.float] }).value;", "a");
+    does_not_build("S: { n: Int32, a: (format & { text: \"{:3000000000}\", with: [n] }).value };");
+}
+
+// round 2, #8: a precision does not change a whole number, as Rust writes an integer
+#[test]
+fn format_precision_of_a_whole_number() {
+    shows("a: (format & { text: \"{:.1}\", with: [-42] }).value;", "a", "\"-42\"");
+}
+
+// round 2, #11: a text known to match a regex is a text
+#[test]
+fn text_fields_of_a_text_narrowed_by_a_regex() {
+    builds("Word: Str & r\"[a-z]+\";\ns: { name: Word, out: name.len, up: name.upper };");
+}

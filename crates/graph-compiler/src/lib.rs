@@ -9,11 +9,18 @@ pub mod support;
 pub mod types;
 pub mod value;
 
+extern crate alloc;
+/// How a text is read as a number (`text.int`, `text.float`): graph-std's own source, the
+/// one the program runs with, compiled here too so a known text is read the same way.
+/// (graph-std cannot be a dependency: it depends on the macro, which depends on this crate.)
+#[allow(dead_code)]
+#[path = "../../graph-std/src/text.rs"]
+pub mod run_text;
+
 pub use cx::*;
 pub use value::*;
 
 use proc_macro2::Span;
-use std::collections::BTreeSet;
 use std::rc::Rc;
 
 pub struct Output {
@@ -29,8 +36,9 @@ pub struct GraphExport {
     /// Door tests for value ports whose Rust type has members outside the port's type:
     /// (port index, template whose body is the test).
     pub doors: Vec<(usize, usize)>,
-    /// For a source port: tests for the keys and for the values the host provides.
-    pub source_doors: Vec<(usize, Option<usize>, Option<usize>)>,
+    /// The struct's conditions that Rust tests when it is given inputs: (template whose
+    /// body is the test, the ports it reads in the order of its parameters, the statement).
+    pub checks: Vec<(usize, Vec<usize>, Span)>,
     pub span: Span,
 }
 
@@ -67,18 +75,7 @@ impl Cx {
                 span: sp,
             })
         };
-        let tags = vec![
-            mk(0, "true", false, false),
-            mk(1, "false", false, false),
-            mk(2, "Some", true, false),
-            mk(3, "None", false, false),
-            mk(4, "Pending", false, false),
-            mk(5, "Mismatch", true, true),
-            mk(6, "Missing", true, true),
-        ];
-        *tags[2].payload.borrow_mut() = Some(types::any());
-        *tags[5].payload.borrow_mut() = Some(Rc::new(Desc::Site));
-        *tags[6].payload.borrow_mut() = Some(types::any());
+        let tags = vec![mk(0, "true", false, false), mk(1, "false", false, false)];
         let d_bool = union_of(vec![
             Rc::new(Desc::Tag(tags[0].clone(), None)),
             Rc::new(Desc::Tag(tags[1].clone(), None)),
@@ -87,40 +84,34 @@ impl Cx {
             terms: vec![],
             term_desc: vec![],
             intern: Default::default(),
+            desc_by_ptr: Default::default(),
+            desc_by_value: Default::default(),
+            desc_kept: vec![],
             gfacts: vec![],
             prove_memo: Default::default(),
             prove_memo_at: 0,
+            lin_memo: Default::default(),
             repr_memo: Default::default(),
             repr_none: Default::default(),
             lfacts: vec![],
-            alt_enums: vec![],
-            records: vec![],
-            rust_types: Default::default(),
-            quiet: 0,
-            memo_slots: BTreeSet::new(),
+            gtruth: Default::default(),
+            ltruth: Default::default(),
+            ltruth_log: vec![],
+            gcontra: false,
+            lcontra: None,
             t_true: tags[0].clone(),
             t_false: tags[1].clone(),
-            t_some: tags[2].clone(),
-            t_none: tags[3].clone(),
-            t_pending: tags[4].clone(),
-            t_mismatch: tags[5].clone(),
-            t_missing: tags[6].clone(),
             tags,
             extern_tys: vec![],
             extern_fns: vec![],
             templates: vec![],
             ports: vec![],
-            lints: vec![],
-            steps: 0,
             depth: 0,
             sites: vec![],
             next_sym: 0,
             building: vec![],
             d_bool,
-            d_int: None,
             sized: vec![],
-            named_unions: vec![],
-            manifest_dir: None,
         };
         // the book's evaluator has its own sets: the residual layer needs only the sized
         // integer sets (to choose Rust's integer types) and `Int`
@@ -138,7 +129,6 @@ impl Cx {
             let iv = facts::sized_iv(bits, signed);
             cx.sized.push((name.to_string(), range(iv.lo, iv.hi, true)));
         }
-        cx.d_int = Some(range(None, None, true));
         cx
     }
 }

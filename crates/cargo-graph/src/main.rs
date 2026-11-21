@@ -1,12 +1,12 @@
-//! `cargo graph`: the channel for what a macro cannot say (specification 17.2).
+//! `cargo graph`: what a macro cannot show.
 //!
-//!     cargo graph lint <file>...     errors and lints for every unit in the files
-//!     cargo graph dot <file>         the residual graph of every export, as Graphviz
+//!     cargo graph lint <file>...     errors and the book's warnings for every program in the files
+//!     cargo graph dot <file>         the graph of every struct Rust runs, as Graphviz
 //!     cargo graph expand <file>      the Rust the macro would generate
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
 //!
-//! A `.rs` file is searched for `graph! { … }` invocations (and `graph_book! { … }`, its
-//! earlier name); any other file is one unit. Both are read in the book's notation.
+//! A `.rs` file is searched for `graph! { … }`; any other file is one program. Both are read
+//! in the book's notation.
 
 use graph_compiler::graph::plan;
 use graph_compiler::*;
@@ -14,8 +14,8 @@ use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
 use std::collections::BTreeSet;
 use std::path::Path;
 
-/// The units of a `.rs` file: (in the book's notation, tokens).
-fn units(ts: TokenStream, out: &mut Vec<(bool, TokenStream)>) {
+/// The programs of a `.rs` file: the inside of each `graph! { … }`.
+fn units(ts: TokenStream, out: &mut Vec<TokenStream>) {
     let toks: Vec<TokenTree> = ts.into_iter().collect();
     for (i, t) in toks.iter().enumerate() {
         if let TokenTree::Group(g) = t {
@@ -29,7 +29,7 @@ fn units(ts: TokenStream, out: &mut Vec<(bool, TokenStream)>) {
                     None
                 };
             match name.as_deref() {
-                Some("graph") if g.delimiter() != Delimiter::None => out.push((true, g.stream())),
+                Some("graph") if g.delimiter() != Delimiter::None => out.push(g.stream()),
                 _ => units(g.stream(), out),
             }
         }
@@ -51,7 +51,15 @@ fn repl(files: &[String]) {
             }
         }
     }
-    let mut r = match cargo_graph::repl::Repl::with_source(&src) {
+    let mut r = match cargo_graph::repl::Repl::with_source_in(
+        &src,
+        // `include` reads files only when files were named on the command line
+        if files.is_empty() {
+            cargo_graph::repl::Files::Refused
+        } else {
+            cargo_graph::repl::Files::Read
+        },
+    ) {
         Ok(r) => r,
         Err(e) => {
             eprintln!("{e}");
@@ -141,9 +149,8 @@ fn dot(c: &Compiled) {
         for t in &p.order {
             let label = match &c.cx.terms[*t as usize] {
                 Term::Extern(f, _) => c.cx.extern_fns[*f].name.clone(),
-                Term::Call(tp, _) => format!("call {}", c.cx.templates[*tp].name),
+                Term::Call(tp, _) => format!("instance of {}", c.cx.templates[*tp].name),
                 Term::Each(k, ..) => format!("{k:?}").to_lowercase(),
-                Term::SourceGet(s, _) => format!("read {}", g.ports[*s].name),
                 other => format!("{other:?}")
                     .split('(')
                     .next()
@@ -207,11 +214,10 @@ fn main() {
         if file.ends_with(".rs") {
             units(ts, &mut us);
         } else {
-            us.push((true, ts));
+            us.push(ts);
         }
         let dir = Path::new(file).parent().map(|p| p.to_path_buf());
-        for (book, u) in us {
-            let _ = book;
+        for u in us {
             let r = graph_compiler::book::lower::compile_tokens(u, dir.clone());
             match r {
                 Err(d) => {
@@ -219,8 +225,11 @@ fn main() {
                     failed = true;
                 }
                 Ok(mut c) => {
-                    for l in &c.cx.lints {
-                        println!("{file}:{}: lint {}: {}", pos(l.span), l.code, l.msg);
+                    for w in c.book.iter().flat_map(|b| &b.warnings) {
+                        println!(
+                            "{file}: line {} of the program: {}: {}",
+                            w.line, w.code, w.message
+                        );
                     }
                     match cmd.as_str() {
                         "dot" => dot(&c),

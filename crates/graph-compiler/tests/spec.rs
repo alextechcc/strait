@@ -423,3 +423,47 @@ fn a_lists_eq_and_cmp_read_by_name() {
     // a provided field is not caught by a top-level name of the program
     assert_eq!(show("x: 7;\nd: (2.mul & { left: 2, right: 3 }).value;", "d"), "6");
 }
+
+// ---------------------------------------------------------------- review 2: regression tests
+
+#[test]
+fn equality_on_a_value_of_several_kinds_is_split_by_kind() {
+    // numbers and tags both have `eq` (section 9): which kind the value is, as the program runs
+    let src = "o: { a: Int32 | None, b: Int32 | None, e: a == b };\n";
+    assert_eq!(type_of(src, "o.e"), "true | false");
+    assert_eq!(show(&format!("{src}r: (o & {{ a: 3, b: 3 }}).e;"), "r"), "true");
+    assert_eq!(show(&format!("{src}r: (o & {{ a: 3, b: None }}).e;"), "r"), "false");
+    assert_eq!(show(&format!("{src}r: (o & {{ a: None, b: None }}).e;"), "r"), "true");
+    assert_eq!(refused(src, "o"), None);
+    let src = "tag A; o: { a: Int32 | A, e: a == A };\n";
+    assert_eq!(show(&format!("{src}r: (o & {{ a: A }}).e;"), "r"), "true");
+    assert_eq!(show(&format!("{src}r: (o & {{ a: 4 }}).e;"), "r"), "false");
+}
+
+#[test]
+fn a_bound_asks_only_about_values_with_cmp_at_compile_time_and_run_time_alike() {
+    // a bound reads `cmp` (section 9); a tag has none. Arms are not tried in order, so the
+    // `k & > 5` arm is asked of a value that may be `None`: it does not build, whether `o` is
+    // known or arrives from Rust
+    let src = "m: { o: Int32 | None, d: Int32 & match o { None => 0, k & > 5 => 1, _ => 2 } };\n";
+    assert_eq!(code(src), "E-NO-FIELD");
+    assert_eq!(lowered(src).err().map(|d| d.code), Some("E-NO-FIELD"));
+    assert_eq!(code("x: None is > 5;"), "E-NO-FIELD");
+    // narrowed first, it builds
+    let src = "m: { o: Int32 | None, d: Int32 & match o { None => 0, k & Int32 & > 5 => 1, _ => 2 } };\n";
+    assert_eq!(show(&format!("{src}r: (m & {{ o: 9 }}).d;"), "r"), "1");
+    assert_eq!(show(&format!("{src}r: (m & {{ o: None }}).d;"), "r"), "0");
+    // a regex likewise asks only about a text (section 2)
+    assert_eq!(code("x: None is r\"a\";"), "E-NOT-TEXT");
+}
+
+#[test]
+fn the_library_tags_and_operator_fields_are_written_in_the_library() {
+    // `tag None;` … and `number_operators` in library.graph
+    assert_eq!(show("x: Missing;", "x"), "Missing");
+    assert_eq!(show("x: (2.mul & { left: 2, right: 3 }).value;", "x"), "6");
+    assert_eq!(show("x: (2.cmp & { left: 2, right: 3 }).value;", "x"), "Less");
+    assert_eq!(show("x: (\"a\".eq & { left: \"a\", right: 3 }).value;", "x"), "NotMine");
+    // the program's own names do not reach the library's: a top-level `x` is not a test there
+    assert_eq!(show("x: 7;\ny: (2.add & { left: 2, right: 3 }).value;", "y"), "5");
+}

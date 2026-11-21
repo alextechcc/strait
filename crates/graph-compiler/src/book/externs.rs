@@ -202,6 +202,14 @@ impl Ev {
 /// here (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
 /// since the compiler has no Rust loaded (section 13, "Rust is the edge").
 pub fn compile_book_with_externs(src: &str) -> Result<super::BookProgram, super::BookError> {
+    compile_book_with_externs_in(src, super::include::Files::Read)
+}
+
+/// `compile_book_with_externs`, with `include` reading files or refused.
+pub fn compile_book_with_externs_in(
+    src: &str,
+    files: super::include::Files,
+) -> Result<super::BookProgram, super::BookError> {
     let program = ast::parse_program_str(src).map_err(|e| super::BookError {
         code: e.code.to_string(),
         message: e.msg,
@@ -216,7 +224,7 @@ pub fn compile_book_with_externs(src: &str) -> Result<super::BookProgram, super:
         }
     }
     let stripped = ast::Program { items };
-    let mut bp = super::compile_parsed_with(&stripped, |ev| register(ev, &fns, &tys))?;
+    let mut bp = super::compile_parsed_in(&stripped, files, |ev| register(ev, &fns, &tys))?;
     bp.source = src.to_string();
     Ok(bp)
 }

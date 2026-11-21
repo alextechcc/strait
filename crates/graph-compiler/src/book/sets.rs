@@ -308,17 +308,6 @@ impl Ev {
             }
         }
     }
-    pub fn fit_not(&mut self, a: Fit) -> Fit {
-        match a {
-            Fit::Yes => Fit::No,
-            Fit::No => Fit::Yes,
-            Fit::Partly => Fit::Partly,
-            Fit::Test(t) => {
-                let n = self.cx.not_term(t);
-                Fit::Test(n)
-            }
-        }
-    }
     pub fn fit_select(&mut self, c: TermId, a: Fit, b: Fit) -> Fit {
         if a == b {
             return a;

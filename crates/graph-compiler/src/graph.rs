@@ -1,4 +1,4 @@
-//! From the residual program to the graph (spec section 14): representations (12.4, 15.5),
+//! From what is left for run time to the graph Rust runs: the Rust form of each set, then
 //! slots, guards, nodes and levels.
 
 use crate::cx::*;
@@ -80,27 +80,12 @@ pub enum Repr {
     F32,
     Bool,
     Str,
-    Site,
     /// A payload-less tag.
     Unit(usize),
-    /// A user tag with a payload: a generated struct.
-    Tag(usize),
-    Mismatch,
-    /// A missing key, of the given representation.
-    Missing(Box<Repr>),
     Tuple(Vec<Repr>),
-    /// A type declared as a map with open fields: a generated struct with those fields.
-    Record(usize),
     Vector(Box<Repr>),
     Map(Box<Repr>, Box<Repr>),
-    Option(Box<Repr>),
-    Result(Box<Repr>, Box<Repr>),
-    Sourced(Box<Repr>),
-    Enum(usize),
-    /// A closed set of known values: a generated field-less enum.
-    Alts(usize),
     Extern(usize),
-    Never,
 }
 
 fn int_for(lo: &Rat, hi: &Rat) -> Option<IntTy> {
@@ -113,15 +98,7 @@ fn int_for(lo: &Rat, hi: &Rat) -> Option<IntTy> {
 }
 
 impl Cx {
-    pub fn is_failure_repr(&self, r: &Repr) -> bool {
-        match r {
-            Repr::Mismatch | Repr::Missing(_) => true,
-            Repr::Unit(k) | Repr::Tag(k) => self.tags[*k].failure,
-            _ => false,
-        }
-    }
-
-    /// The Rust representation of a type (spec 12.4 and 15.5), kept once worked out.
+    /// The Rust form of a set (book section 12's table), kept once worked out.
     pub fn repr_of(&mut self, d: &Rc<Desc>, span: Span) -> R<Repr> {
         if let Some(r) = self.repr_memo.get(d) {
             return Ok(r.clone());
@@ -146,10 +123,7 @@ impl Cx {
         if self.repr_none.contains(d) {
             return false;
         }
-        self.quiet += 1;
-        let ok = self.repr_of(d, span).is_ok();
-        self.quiet -= 1;
-        ok
+        self.repr_of(d, span).is_ok()
     }
 
     fn repr_of_uncached(&mut self, d: &Rc<Desc>, span: Span) -> R<Repr> {
@@ -198,26 +172,12 @@ impl Cx {
             {
                 Ok(Repr::Str)
             }
-            Desc::Site | Desc::Single(Value::Site(_)) => Ok(Repr::Site),
-            Desc::Never => Ok(Repr::Never),
             Desc::Extern(e) => Ok(Repr::Extern(e.id)),
             Desc::Tag(k, None) => Ok(if k.id == self.t_true.id || k.id == self.t_false.id {
                 Repr::Bool
             } else {
                 Repr::Unit(k.id)
             }),
-            Desc::Tag(k, Some(p)) => {
-                if k.id == self.t_some.id {
-                    Ok(Repr::Option(Box::new(self.repr_of(p, span)?)))
-                } else if k.id == self.t_mismatch.id {
-                    Ok(Repr::Mismatch)
-                } else if k.id == self.t_missing.id {
-                    Ok(Repr::Missing(Box::new(self.repr_of(p, span)?)))
-                } else {
-                    self.tag_fields(k.id, span)?;
-                    Ok(Repr::Tag(k.id))
-                }
-            }
             Desc::VecT(ps, None) => {
                 let mut rs = Vec::new();
                 for p in ps {
@@ -244,7 +204,6 @@ impl Cx {
                     self.repr_of(&mt.pairs[0].1, span)?,
                 );
                 if matches!(k, Repr::F64 | Repr::F32) {
-                    self.lint("float_key", span, "a float is used as a map key");
                     return err(
                         "E-PORT-TYPE",
                         span,
@@ -253,151 +212,11 @@ impl Cx {
                 }
                 Ok(Repr::Map(Box::new(k), Box::new(v)))
             }
-            // a choice among known places is a place
-            Desc::Union(ms)
-                if ms
-                    .iter()
-                    .all(|m| matches!(**m, Desc::Site | Desc::Single(Value::Site(_)))) =>
-            {
-                Ok(Repr::Site)
-            }
-            _ if crate::types::alt_set(d).is_some() => {
-                let vals = crate::types::alt_set(d).unwrap();
-                // the named set that is this one, or else the smallest that contains it
-                let mut best: Option<(usize, usize)> = None;
-                for (i, e) in self.alt_enums.iter().enumerate() {
-                    if e.desc == *d {
-                        best = Some((i, 0));
-                        break;
-                    }
-                    if vals.iter().all(|v| e.alts.iter().any(|a| &a.1 == v))
-                        && best.is_none_or(|b| e.alts.len() < b.1)
-                    {
-                        best = Some((i, e.alts.len()));
-                    }
-                }
-                match best {
-                    Some((i, _)) => Ok(Repr::Alts(i)),
-                    None => {
-                        // a set nobody named: an enum of its own, with numbered variants
-                        let mut h = std::collections::hash_map::DefaultHasher::new();
-                        std::hash::Hash::hash(&format!("{:?}", Span::call_site()), &mut h);
-                        let name = format!(
-                            "__Set{}_{:x}",
-                            self.alt_enums.len(),
-                            std::hash::Hasher::finish(&h) & 0xffff_ffff
-                        );
-                        let alts = vals
-                            .iter()
-                            .enumerate()
-                            .map(|(i, v)| (format!("V{i}"), v.clone()))
-                            .collect::<Vec<_>>();
-                        let alt_spans = vec![Span::call_site(); alts.len()];
-                        self.alt_enums.push(AltEnum {
-                            name,
-                            span: Span::call_site(),
-                            desc: d.clone(),
-                            alts,
-                            alt_spans,
-                        });
-                        Ok(Repr::Alts(self.alt_enums.len() - 1))
-                    }
-                }
-            }
-            Desc::Union(ms) => {
-                let is_tag =
-                    |m: &Rc<Desc>, id: usize| matches!(&**m, Desc::Tag(k, _) if k.id == id);
-                if let Some(i) = ms.iter().position(|m| is_tag(m, self.t_pending.id)) {
-                    let mut rest = ms.clone();
-                    rest.remove(i);
-                    let r = self.repr_of(&union_of(rest), span)?;
-                    return Ok(Repr::Sourced(Box::new(r)));
-                }
-                if ms.len() == 2 && ms.iter().any(|m| is_tag(m, self.t_none.id)) {
-                    if let Some(Desc::Tag(_, Some(p))) =
-                        ms.iter().find(|m| is_tag(m, self.t_some.id)).map(|m| &**m)
-                    {
-                        return Ok(Repr::Option(Box::new(self.repr_of(p, span)?)));
-                    }
-                }
-                // the same failure from several places is one failure
-                let mut fails: Vec<Rc<Desc>> = Vec::new();
-                for m in ms.iter().filter(|m| Cx::is_failure_desc(m)) {
-                    let Desc::Tag(k, p) = &**m else { continue };
-                    match fails
-                        .iter()
-                        .position(|f| matches!(&**f, Desc::Tag(l, _) if l.id == k.id))
-                    {
-                        Some(i) => {
-                            if let (Desc::Tag(_, Some(q)), Some(p)) = (&*fails[i].clone(), p) {
-                                fails[i] = Rc::new(Desc::Tag(
-                                    k.clone(),
-                                    Some(union_of(vec![q.clone(), p.clone()])),
-                                ));
-                            }
-                        }
-                        None => fails.push(m.clone()),
-                    }
-                }
-                if fails.len() == 1 && ms.iter().any(|m| !Cx::is_failure_desc(m)) {
-                    let rest: Vec<_> = ms
-                        .iter()
-                        .filter(|m| !Cx::is_failure_desc(m))
-                        .cloned()
-                        .collect();
-                    let (t, f) = (
-                        self.repr_of(&union_of(rest), span)?,
-                        self.repr_of(&fails[0], span)?,
-                    );
-                    return Ok(Repr::Result(Box::new(t), Box::new(f)));
-                }
-                // a union of tags bound to a name at unit level: the smallest that contains it
-                let mut best: Option<(usize, usize)> = None;
-                for (i, (_, nd)) in self.named_unions.iter().enumerate() {
-                    if let Desc::Union(nms) = &**nd {
-                        let covers = ms.iter().all(|m| match &**m {
-                            Desc::Tag(k, _) => nms
-                                .iter()
-                                .any(|n| matches!(&**n, Desc::Tag(l, _) if l.id == k.id)),
-                            _ => false,
-                        });
-                        if covers && best.is_none_or(|b| nms.len() < b.1) {
-                            best = Some((i, nms.len()));
-                        }
-                    }
-                }
-                match best {
-                    Some((i, _)) => Ok(Repr::Enum(i)),
-                    None => err("E-PORT-TYPE", span, format!("the type `{d}` has no Rust type; bind a union of tags to a name at unit level, or tag the value")),
-                }
-            }
             _ => err(
                 "E-PORT-TYPE",
                 span,
                 format!("the type `{d}` has no Rust type"),
             ),
-        }
-    }
-
-    /// The fields of the struct generated for a user tag: (name, type); a `None` name is a tuple struct.
-    pub fn tag_fields(&mut self, id: usize, span: Span) -> R<Vec<(Option<String>, Repr)>> {
-        let k = self.tags[id].clone();
-        let Some(p) = k.payload.borrow().clone() else {
-            return Ok(vec![]);
-        };
-        match &*p {
-            Desc::MapT(mt)
-                if mt.entries.keys().all(|key| matches!(key, Value::Kw(_)))
-                    && mt.entries.values().all(|e| e.0) =>
-            {
-                let mut out = Vec::new();
-                for (key, (_, d)) in &mt.entries {
-                    let Value::Kw(n) = key else { unreachable!() };
-                    out.push((Some(n.to_string()), self.repr_of(d, span)?));
-                }
-                Ok(out)
-            }
-            _ => Ok(vec![(None, self.repr_of(&p, span)?)]),
         }
     }
 
@@ -415,37 +234,7 @@ impl Cx {
             Repr::F32 => Rc::new(Desc::F32),
             Repr::Bool => self.d_bool.clone(),
             Repr::Str => Rc::new(Desc::Str),
-            Repr::Site => Rc::new(Desc::Site),
             Repr::Unit(k) => Rc::new(Desc::Tag(self.tags[*k].clone(), None)),
-            Repr::Tag(k) => {
-                let fields = self.tag_fields(*k, span)?;
-                let p = if fields.len() == 1 && fields[0].0.is_none() {
-                    self.natural(&fields[0].1, span)?
-                } else {
-                    let mut entries = BTreeMap::new();
-                    for (n, fr) in &fields {
-                        entries.insert(
-                            Value::kw(n.as_ref().unwrap()),
-                            (true, self.natural(fr, span)?),
-                        );
-                    }
-                    Rc::new(Desc::MapT(MapTy {
-                        entries,
-                        pairs: vec![],
-                        closed: true,
-                    }))
-                };
-                Rc::new(Desc::Tag(self.tags[*k].clone(), Some(p)))
-            }
-            Repr::Mismatch => Rc::new(Desc::Tag(
-                self.t_mismatch.clone(),
-                Some(Rc::new(Desc::Site)),
-            )),
-            Repr::Missing(k) => {
-                let n = self.natural(k, span)?;
-                Rc::new(Desc::Tag(self.t_missing.clone(), Some(n)))
-            }
-            Repr::Record(i) => self.records[*i].base.clone(),
             Repr::Tuple(rs) => {
                 let mut ps = Vec::new();
                 for x in rs {
@@ -462,22 +251,7 @@ impl Cx {
                     closed: true,
                 }))
             }
-            Repr::Option(e) => {
-                let n = self.natural(e, span)?;
-                union_of(vec![
-                    Rc::new(Desc::Tag(self.t_some.clone(), Some(n))),
-                    Rc::new(Desc::Tag(self.t_none.clone(), None)),
-                ])
-            }
-            Repr::Result(a, b) => union_of(vec![self.natural(a, span)?, self.natural(b, span)?]),
-            Repr::Sourced(a) => union_of(vec![
-                self.natural(a, span)?,
-                Rc::new(Desc::Tag(self.t_pending.clone(), None)),
-            ]),
-            Repr::Enum(i) => self.named_unions[*i].1.clone(),
-            Repr::Alts(i) => self.alt_enums[*i].desc.clone(),
             Repr::Extern(i) => Rc::new(Desc::Extern(self.extern_tys[*i].clone())),
-            Repr::Never => Rc::new(Desc::Never),
         })
     }
 }
@@ -589,11 +363,8 @@ pub struct Plan {
 /// Projections and leaves: reading them is not a computation worth a slot.
 pub fn is_trivial(cx: &Cx, t: TermId) -> bool {
     match &cx.terms[t as usize] {
-        Term::Port(_) | Term::Param(..) | Term::Const(_) | Term::Sym(_) | Term::Trap(_) => true,
+        Term::Port(_) | Term::Param(..) | Term::Const(_) | Term::Sym(_) => true,
         // a value built from constants alone is a constant
-        Term::MkTag(_, p) => {
-            is_trivial(cx, *p) && !matches!(cx.terms[*p as usize], Term::Port(_) | Term::Param(..))
-        }
         Term::MkRecord(es) => es.iter().all(|e| {
             is_trivial(cx, e.1)
                 && !matches!(cx.terms[e.1 as usize], Term::Port(_) | Term::Param(..))
@@ -602,7 +373,7 @@ pub fn is_trivial(cx: &Cx, t: TermId) -> bool {
     }
 }
 
-/// Prune, give slots, compute guards, readers and levels (spec 14.3, 14.4).
+/// Prune, give slots, compute guards, readers and levels.
 pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
     // reachable terms, children first
     let mut post = Vec::new();
@@ -656,8 +427,8 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
         }
         let forced = matches!(
             cx.terms[*t as usize],
-            Term::Extern(..) | Term::Call(..) | Term::Each(..) | Term::SourceGet(..)
-        ) || cx.memo_slots.contains(t);
+            Term::Extern(..) | Term::Call(..) | Term::Each(..)
+        );
         if forced || uses.get(t).copied().unwrap_or(0) > 1 {
             slots.insert(*t);
         }

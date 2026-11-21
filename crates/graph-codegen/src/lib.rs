@@ -1,5 +1,5 @@
-//! Graph description to Rust tokens (spec sections 15 and 16): the generated types, the
-//! graph struct with its slots, setters, `settle` and getters, and the template functions.
+//! What a program leaves for run time, as Rust (book section 12): for each struct Rust runs,
+//! a Rust struct with its slots, setters, `settle` and getters, and a Rust `fn` for each template.
 
 use graph_compiler::graph::{guard_is_true, is_trivial, plan, Guard, IntTy, Plan, Repr};
 use graph_compiler::*;
@@ -12,7 +12,7 @@ use std::rc::Rc;
 mod book;
 mod nav;
 
-pub use book::{book_expand, library_anchors};
+pub use book::{book_expand, book_expand_in, library_anchors};
 
 type G<T> = Result<T, Diag>;
 
@@ -53,8 +53,6 @@ struct Gen<'c> {
     clauses: BTreeMap<Vec<(TermId, bool)>, Ident>,
     guards_seen: BTreeMap<Vec<Vec<(TermId, bool)>>, Ident>,
     clause_lets: Vec<TokenStream>,
-    /// Source ports of the export being generated: key and value representations.
-    src_reprs: BTreeMap<usize, (Repr, Repr)>,
     /// Names of the Rust types generated for tags.
     emitted: BTreeSet<String>,
     span: Span,
@@ -107,35 +105,8 @@ impl<'c> Gen<'c> {
         Ident::new(&self.cx.tags[k].name, self.cx.tags[k].span)
     }
 
-    /// The Rust type of a tag or named set: the one bound to it with `#[rust(path)]`,
-    /// or else the generated one, named at its declaration.
-    fn type_path(&self, name: &str, span: Span) -> TokenStream {
-        match self.cx.rust_types.get(name) {
-            Some(p) => p.clone(),
-            None => Ident::new(name, span).into_token_stream(),
-        }
-    }
-
-    fn record_path(&self, i: usize) -> TokenStream {
-        let name = &self.cx.records[i].name;
-        self.type_path(name, self.src.binder(name))
-    }
-
-    /// The fields of a declared type's struct, in the order of their names.
-    fn record_fields(&mut self, i: usize) -> G<Vec<(Ident, Repr)>> {
-        let fields = self.cx.records[i].fields.clone();
-        let mut out = Vec::new();
-        for (n, d) in fields {
-            out.push((
-                Ident::new(&n, Span::call_site()),
-                diag(self.cx.repr_of(&d, self.span))?,
-            ));
-        }
-        Ok(out)
-    }
-
     fn tag_path(&self, k: usize) -> TokenStream {
-        self.type_path(&self.cx.tags[k].name, self.cx.tags[k].span)
+        Ident::new(&self.cx.tags[k].name, self.cx.tags[k].span).into_token_stream()
     }
 
     fn ty(&self, r: &Repr) -> TokenStream {
@@ -146,7 +117,6 @@ impl<'c> Gen<'c> {
             Repr::F32 => quote!(f32),
             Repr::Bool => quote!(bool),
             Repr::Str => quote!(::std::string::String),
-            Repr::Site => quote!(#rt::Site),
             Repr::Unit(k) => {
                 if self.cx.tags[*k].user {
                     let i = self.tag_path(*k);
@@ -155,16 +125,6 @@ impl<'c> Gen<'c> {
                     quote!(())
                 }
             }
-            Repr::Tag(k) => {
-                let i = self.tag_path(*k);
-                quote!(#i)
-            }
-            Repr::Mismatch => quote!(#rt::Mismatch),
-            Repr::Missing(k) => {
-                let k = self.ty(k);
-                quote!(#rt::Missing<#k>)
-            }
-            Repr::Record(i) => self.record_path(*i),
             Repr::Tuple(rs) => {
                 let ts: Vec<_> = rs.iter().map(|x| self.ty(x)).collect();
                 quote!((#(#ts,)*))
@@ -177,95 +137,12 @@ impl<'c> Gen<'c> {
                 let (k, v) = (self.ty(k), self.ty(v));
                 quote!(#rt::Map<#k, #v>)
             }
-            Repr::Option(e) => {
-                let e = self.ty(e);
-                quote!(::core::option::Option<#e>)
-            }
-            Repr::Result(a, b) => {
-                let (a, b) = (self.ty(a), self.ty(b));
-                quote!(::core::result::Result<#a, #b>)
-            }
-            Repr::Sourced(e) => {
-                let e = self.ty(e);
-                quote!(#rt::Sourced<#e>)
-            }
-            Repr::Enum(i) => {
-                let n = self.type_path(&self.cx.named_unions[*i].0, Span::call_site());
-                quote!(#n)
-            }
-            Repr::Alts(i) => {
-                let n = self.type_path(&self.cx.alt_enums[*i].name, self.cx.alt_enums[*i].span);
-                quote!(#n)
-            }
             Repr::Extern(i) => self.cx.extern_tys[*i].tokens.clone(),
-            Repr::Never => quote!(::core::convert::Infallible),
         }
     }
 
     fn is_copy(r: &Repr) -> bool {
         matches!(r, Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool)
-    }
-
-    /// Whether Eq, Hash and Ord can be derived for a type built from this representation.
-    fn plain(&mut self, r: &Repr) -> bool {
-        match r {
-            Repr::Int(_)
-            | Repr::Bool
-            | Repr::Str
-            | Repr::Site
-            | Repr::Unit(_)
-            | Repr::Mismatch
-            | Repr::Alts(_) => true,
-            Repr::Missing(k) => self.plain(k),
-            Repr::Tuple(rs) => rs.iter().all(|x| self.plain(x)),
-            Repr::Record(i) => {
-                let fields = self.cx.records[*i].fields.clone();
-                fields.iter().all(|f| {
-                    self.cx
-                        .repr_of(&f.1, self.span)
-                        .is_ok_and(|r| self.plain(&r))
-                })
-            }
-            Repr::Option(e) => self.plain(e),
-            Repr::Result(a, b) => self.plain(a) && self.plain(b),
-            Repr::Tag(k) => match self.cx.tag_fields(*k, self.span) {
-                Ok(fs) => fs.iter().all(|f| self.plain(&f.1)),
-                Err(_) => false,
-            },
-            Repr::Enum(i) => {
-                let d = self.cx.named_unions[*i].1.clone();
-                match &*d {
-                    Desc::Union(ms) => {
-                        ms.clone()
-                            .iter()
-                            .all(|m| match self.cx.repr_of(m, self.span) {
-                                Ok(r) => self.plain(&r),
-                                Err(_) => false,
-                            })
-                    }
-                    _ => false,
-                }
-            }
-            _ => false,
-        }
-    }
-
-    fn enum_variants(&mut self, i: usize) -> G<Vec<(Ident, Repr)>> {
-        let d = self.cx.named_unions[i].1.clone();
-        let Desc::Union(ms) = &*d else {
-            return bug("enum of a non-union");
-        };
-        let mut out = Vec::new();
-        for m in ms {
-            let Desc::Tag(k, _) = &**m else {
-                return bug("enum member is not a tag");
-            };
-            out.push((
-                Ident::new(&k.name, k.span),
-                diag(self.cx.repr_of(m, self.span))?,
-            ));
-        }
-        Ok(out)
     }
 
     // ------------------------------------------------------------ sameness and identity
@@ -279,10 +156,6 @@ impl<'c> Gen<'c> {
         let t = self.ty(r);
         let body = match r {
             Repr::F64 | Repr::F32 => quote!(a.to_bits() == b.to_bits()),
-            Repr::Missing(k) => {
-                let f = self.same_fn(k)?;
-                quote!(#f(&a.key, &b.key))
-            }
             Repr::Tuple(rs) => {
                 let mut parts = vec![quote!(true)];
                 for (i, x) in rs.iter().enumerate() {
@@ -291,58 +164,10 @@ impl<'c> Gen<'c> {
                 }
                 quote!(#(#parts)&&*)
             }
-            Repr::Record(i) => {
-                let mut parts = vec![quote!(true)];
-                for (n, x) in self.record_fields(*i)? {
-                    let f = self.same_fn(&x)?;
-                    parts.push(quote!(#f(&a.#n, &b.#n)));
-                }
-                quote!(#(#parts)&&*)
-            }
             Repr::Vector(_) | Repr::Map(..) => {
                 let f = self.id_fn(r)?;
                 quote!(#f(a) == #f(b))
             }
-            Repr::Option(e) => {
-                let f = self.same_fn(e)?;
-                quote!(match (a, b) { (Some(x), Some(y)) => #f(x, y), (None, None) => true, _ => false })
-            }
-            Repr::Result(x, y) => {
-                let (f, g) = (self.same_fn(x)?, self.same_fn(y)?);
-                quote!(match (a, b) { (Ok(x), Ok(y)) => #f(x, y), (Err(x), Err(y)) => #g(x, y), _ => false })
-            }
-            Repr::Sourced(e) => {
-                let (f, rt) = (self.same_fn(e)?, rt());
-                quote!(match (a, b) { (#rt::Sourced::Ready(x), #rt::Sourced::Ready(y)) => #f(x, y), (#rt::Sourced::Pending, #rt::Sourced::Pending) => true, _ => false })
-            }
-            Repr::Tag(k) => {
-                let fields = diag(self.cx.tag_fields(*k, self.span))?;
-                let mut parts = vec![quote!(true)];
-                for (i, (n, fr)) in fields.iter().enumerate() {
-                    let f = self.same_fn(fr)?;
-                    let acc = match n {
-                        Some(n) => {
-                            let n = format_ident!("{}", n);
-                            quote!(#n)
-                        }
-                        None => {
-                            let idx = Literal::usize_unsuffixed(i);
-                            quote!(#idx)
-                        }
-                    };
-                    parts.push(quote!(#f(&a.#acc, &b.#acc)));
-                }
-                quote!(#(#parts)&&*)
-            }
-            Repr::Enum(i) => {
-                let mut arms = Vec::new();
-                for (v, vr) in self.enum_variants(*i)? {
-                    let f = self.same_fn(&vr)?;
-                    arms.push(quote!((#t::#v(x), #t::#v(y)) => #f(x, y),));
-                }
-                quote!(match (a, b) { #(#arms)* _ => false })
-            }
-            Repr::Never => quote!(match *a {}),
             _ => quote!(a == b),
         };
         self.helpers.push(quote! {
@@ -370,23 +195,11 @@ impl<'c> Gen<'c> {
                 ::std::format!("{:?}", a).hash(&mut __h);
                 __h.finish() as u128
             }),
-            Repr::Missing(k) => {
-                let f = self.id_fn(k)?;
-                quote!(#rt::mix(17, #f(&a.key)))
-            }
             Repr::Tuple(rs) => {
                 let mut acc = quote!(7u128);
                 for (i, x) in rs.iter().enumerate() {
                     let (f, idx) = (self.id_fn(x)?, Literal::usize_unsuffixed(i));
                     acc = quote!(#rt::mix(#acc, #f(&a.#idx)));
-                }
-                acc
-            }
-            Repr::Record(i) => {
-                let mut acc = quote!(7u128);
-                for (n, x) in self.record_fields(*i)? {
-                    let f = self.id_fn(&x)?;
-                    acc = quote!(#rt::mix(#acc, #f(&a.#n)));
                 }
                 acc
             }
@@ -398,48 +211,6 @@ impl<'c> Gen<'c> {
                 let (f, g) = (self.id_fn(k)?, self.id_fn(v)?);
                 quote!(a.ident(&|x| #f(x), &|x| #g(x)))
             }
-            Repr::Option(e) => {
-                let f = self.id_fn(e)?;
-                quote!(match a { Some(x) => #rt::mix(11, #f(x)), None => 12 })
-            }
-            Repr::Result(x, y) => {
-                let (f, g) = (self.id_fn(x)?, self.id_fn(y)?);
-                quote!(match a { Ok(x) => #rt::mix(13, #f(x)), Err(x) => #rt::mix(14, #g(x)) })
-            }
-            Repr::Sourced(e) => {
-                let f = self.id_fn(e)?;
-                quote!(match a { #rt::Sourced::Ready(x) => #rt::mix(15, #f(x)), #rt::Sourced::Pending => 16 })
-            }
-            Repr::Tag(k) => {
-                let fields = diag(self.cx.tag_fields(*k, self.span))?;
-                let seed = Literal::u128_suffixed(100 + *k as u128);
-                let mut acc = quote!(#seed);
-                for (i, (n, fr)) in fields.iter().enumerate() {
-                    let f = self.id_fn(fr)?;
-                    let field = match n {
-                        Some(n) => {
-                            let n = format_ident!("{}", n);
-                            quote!(#n)
-                        }
-                        None => {
-                            let idx = Literal::usize_unsuffixed(i);
-                            quote!(#idx)
-                        }
-                    };
-                    acc = quote!(#rt::mix(#acc, #f(&a.#field)));
-                }
-                acc
-            }
-            Repr::Enum(i) => {
-                let mut arms = Vec::new();
-                for (n, (v, vr)) in self.enum_variants(*i)?.into_iter().enumerate() {
-                    let f = self.id_fn(&vr)?;
-                    let seed = Literal::u128_suffixed(1000 + n as u128);
-                    arms.push(quote!(#t::#v(x) => #rt::mix(#seed, #f(x)),));
-                }
-                quote!(match a { #(#arms)* })
-            }
-            Repr::Never => quote!(match *a {}),
             _ => quote!(#rt::id_of(a)),
         };
         self.helpers.push(quote! {
@@ -452,59 +223,15 @@ impl<'c> Gen<'c> {
     // ------------------------------------------------------------ coercions
 
     fn coerce(&mut self, e: TokenStream, from: &Repr, to: &Repr) -> G<TokenStream> {
-        if from == to || matches!(from, Repr::Never) {
+        if from == to {
             return Ok(e);
         }
         if let Some(r) = self.list_coerce(e.clone(), from, to) {
             return r;
         }
-        let rt = rt();
         let tt = self.ty(to);
         match (from, to) {
             (Repr::Int(_), Repr::Int(_)) => Ok(quote!((#e as #tt))),
-            (Repr::Alts(a), Repr::Alts(b)) => {
-                // the same values under the names of another set
-                let ft = self.ty(from);
-                let mut arms = Vec::new();
-                for (n, v) in &self.cx.alt_enums[*a].alts {
-                    if let Some((m, _)) = self.cx.alt_enums[*b].alts.iter().find(|x| &x.1 == v) {
-                        let (n, m) = (format_ident!("{}", n), format_ident!("{}", m));
-                        arms.push(quote!(#ft::#n => #tt::#m,));
-                    }
-                }
-                Ok(
-                    quote!(match #e { #(#arms)* #[allow(unreachable_patterns)] _ => unreachable!("proven to be in the narrower set") }),
-                )
-            }
-            (Repr::Missing(a), Repr::Missing(b)) => {
-                let inner = self.coerce(quote!(__m.key), a, b)?;
-                Ok(quote!({ let __m = #e; #rt::Missing { key: #inner } }))
-            }
-            // a declared type's struct and the bare tuple of its fields
-            (Repr::Tuple(a), Repr::Record(i)) => {
-                let (name, fields) = (self.record_path(*i), self.record_fields(*i)?);
-                if fields.len() != a.len() {
-                    return bug("a tuple of the wrong size for its type");
-                }
-                let mut parts = Vec::new();
-                for (j, ((n, fr), x)) in fields.iter().zip(a).enumerate() {
-                    let idx = Literal::usize_unsuffixed(j);
-                    let v = self.coerce(quote!(__t.#idx), x, fr)?;
-                    parts.push(quote!(#n: #v));
-                }
-                Ok(quote!({ let __t = #e; #name { #(#parts,)* } }))
-            }
-            (Repr::Record(i), Repr::Tuple(b)) => {
-                let fields = self.record_fields(*i)?;
-                if fields.len() != b.len() {
-                    return bug("a tuple of the wrong size for its type");
-                }
-                let mut parts = Vec::new();
-                for ((n, fr), y) in fields.iter().zip(b) {
-                    parts.push(self.coerce(quote!(__r.#n.clone()), fr, y)?);
-                }
-                Ok(quote!({ let __r = #e; (#(#parts,)*) }))
-            }
             (Repr::Tuple(a), Repr::Tuple(b)) if a.len() == b.len() => {
                 let mut parts = Vec::new();
                 for (i, (x, y)) in a.iter().zip(b).enumerate() {
@@ -528,85 +255,6 @@ impl<'c> Gen<'c> {
                 Ok(quote!(#e.iter().map(|__x| #inner).collect::<#tt>()))
             }
             (Repr::Unit(_), Repr::Bool) => bug("a lone boolean tag"),
-            (Repr::Option(a), Repr::Option(b)) => {
-                let inner = self.coerce(quote!(__x), a, b)?;
-                Ok(quote!(#e.map(|__x| #inner)))
-            }
-            (Repr::Unit(k), Repr::Option(_)) if *k == self.cx.t_none.id => {
-                Ok(quote!({ let _ = #e; ::core::option::Option::None }))
-            }
-            (Repr::Option(a), Repr::Unit(k)) if *k == self.cx.t_none.id => {
-                let _ = a;
-                Ok(quote!({ let _ = #e; }))
-            }
-            (Repr::Option(a), _) => {
-                let inner = self.coerce(quote!(__o), a, to)?;
-                Ok(quote!({ let __o = #e.expect("proven Some"); #inner }))
-            }
-            (Repr::Result(a, b), Repr::Result(c, d)) => {
-                let (x, y) = (
-                    self.coerce(quote!(__x), a, c)?,
-                    self.coerce(quote!(__x), b, d)?,
-                );
-                Ok(quote!(match #e { Ok(__x) => Ok(#x), Err(__x) => Err(#y) }))
-            }
-            (_, Repr::Result(c, d)) => {
-                if self.cx.is_failure_repr(from) {
-                    let inner = self.coerce(e, from, d)?;
-                    Ok(quote!(::core::result::Result::Err(#inner)))
-                } else {
-                    let inner = self.coerce(e, from, c)?;
-                    Ok(quote!(::core::result::Result::Ok(#inner)))
-                }
-            }
-            (Repr::Result(a, b), _) => {
-                if self.cx.is_failure_repr(to) {
-                    let inner = self.coerce(quote!(__r), b, to)?;
-                    Ok(quote!({ let __r = #e.err().expect("proven a failure"); #inner }))
-                } else {
-                    let inner = self.coerce(quote!(__r), a, to)?;
-                    Ok(quote!({ let __r = #e.ok().expect("proven not a failure"); #inner }))
-                }
-            }
-            (Repr::Sourced(a), Repr::Sourced(b)) => {
-                let inner = self.coerce(quote!(__x), a, b)?;
-                Ok(
-                    quote!(match #e { #rt::Sourced::Ready(__x) => #rt::Sourced::Ready(#inner), #rt::Sourced::Pending => #rt::Sourced::Pending }),
-                )
-            }
-            (Repr::Unit(k), Repr::Sourced(_)) if *k == self.cx.t_pending.id => {
-                Ok(quote!({ let _ = #e; #rt::Sourced::Pending }))
-            }
-            (_, Repr::Sourced(b)) => {
-                let inner = self.coerce(e, from, b)?;
-                Ok(quote!(#rt::Sourced::Ready(#inner)))
-            }
-            (Repr::Sourced(_), Repr::Unit(k)) if *k == self.cx.t_pending.id => {
-                Ok(quote!({ let _ = #e; }))
-            }
-            (Repr::Sourced(a), _) => {
-                let inner = self.coerce(quote!(__s), a, to)?;
-                Ok(quote!({ let __s = #e.ready().expect("proven provided"); #inner }))
-            }
-            (Repr::Unit(k) | Repr::Tag(k), Repr::Enum(_)) => {
-                let v = self.tag_ident(*k);
-                Ok(quote!(#tt::#v(#e)))
-            }
-            (Repr::Enum(_), Repr::Unit(k) | Repr::Tag(k)) => {
-                let v = self.tag_ident(*k);
-                let ft = self.ty(from);
-                Ok(
-                    quote!(match #e { #ft::#v(__x) => __x, _ => unreachable!("proven to be this tag") }),
-                )
-            }
-            (Repr::Enum(a), Repr::Enum(_)) => {
-                let ft = self.ty(from);
-                let mut arms = Vec::new();
-                for (v, _) in self.enum_variants(*a)? {
-                    arms.push(quote!(#ft::#v(__x) => #tt::#v(__x),));
-                }
-                Ok(quote!(match #e { #(#arms)* }))
-            }
             _ => bug(format!("a conversion from {from:?} to {to:?}")),
         }
     }
@@ -651,14 +299,6 @@ impl<'c> Gen<'c> {
                 quote!(::std::string::String::from(#s))
             }
             (Value::Site(i), _) => self.site_tokens(*i),
-            (_, Repr::Alts(i)) => {
-                let e = &self.cx.alt_enums[*i];
-                let Some((n, _)) = e.alts.iter().find(|a| &a.1 == v) else {
-                    return bug("a value outside its closed set");
-                };
-                let (t, n) = (self.type_path(&e.name, e.span), format_ident!("{}", n));
-                quote!(#t::#n)
-            }
             (Value::Tag(k, None), Repr::Bool) => {
                 let b = k.id == self.cx.t_true.id;
                 quote!(#b)
@@ -671,7 +311,6 @@ impl<'c> Gen<'c> {
                     quote!(())
                 }
             }
-            (_, Repr::Never) => quote!(unreachable!("this value is never needed")),
             // the empty list (a `for` that keeps nothing for some member)
             (Value::Map(m), Repr::Vector(_)) if m.is_empty() => {
                 let rt = rt();
@@ -694,12 +333,15 @@ impl<'c> Gen<'c> {
         best
     }
 
-    fn slot_read(&self, t: TermId, cx: &Ctx) -> TokenStream {
+    /// The value of a slot: copied when its Rust type is `Copy`, else cloned.
+    fn slot_read(&mut self, t: TermId, cx: &Ctx) -> TokenStream {
         let v = format_ident!("s{}", t);
-        if cx.tpl.is_some() {
-            quote!(#v.clone().expect("slot evaluated"))
-        } else {
-            quote!(self.#v.clone().expect("slot evaluated"))
+        let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
+        match (cx.tpl.is_some(), copy) {
+            (true, true) => quote!(#v.expect("slot evaluated")),
+            (true, false) => quote!(#v.clone().expect("slot evaluated")),
+            (false, true) => quote!(self.#v.expect("slot evaluated")),
+            (false, false) => quote!(self.#v.clone().expect("slot evaluated")),
         }
     }
 
@@ -738,7 +380,7 @@ impl<'c> Gen<'c> {
         if cx.tpl.is_some() {
             quote!(&mut *st)
         } else {
-            quote!(&mut self.store)
+            quote!(&mut self.memo)
         }
     }
 
@@ -765,7 +407,6 @@ impl<'c> Gen<'c> {
     }
 
     fn tag_test(&mut self, e: TokenStream, r: &Repr, key: TagKey) -> G<TokenStream> {
-        let rt = rt();
         let id = match key {
             TagKey::User(id) => Some(id),
             _ => None,
@@ -780,43 +421,7 @@ impl<'c> Gen<'c> {
                     quote!(false)
                 }
             }
-            Repr::Option(inner) => {
-                if id == Some(self.cx.t_none.id) {
-                    quote!(#e.is_none())
-                } else if id == Some(self.cx.t_some.id) {
-                    quote!(#e.is_some())
-                } else {
-                    let i = self.tag_test(quote!(__x.clone()), inner, key)?;
-                    quote!(match &#e { Some(__x) => #i, None => false })
-                }
-            }
-            Repr::Result(a, b) => {
-                let hits_err = match (&**b, id) {
-                    (Repr::Mismatch, Some(i)) => i == self.cx.t_mismatch.id,
-                    (Repr::Missing(_), Some(i)) => i == self.cx.t_missing.id,
-                    (Repr::Unit(k) | Repr::Tag(k), Some(i)) => *k == i,
-                    _ => false,
-                };
-                if hits_err {
-                    quote!(#e.is_err())
-                } else {
-                    let i = self.tag_test(quote!(__x.clone()), a, key)?;
-                    quote!(match &#e { Ok(__x) => #i, Err(_) => false })
-                }
-            }
-            Repr::Sourced(inner) => {
-                if id == Some(self.cx.t_pending.id) {
-                    quote!(#e.is_pending())
-                } else {
-                    let i = self.tag_test(quote!(__x.clone()), inner, key)?;
-                    quote!(match &#e { #rt::Sourced::Ready(__x) => #i, #rt::Sourced::Pending => false })
-                }
-            }
-            Repr::Enum(_) => {
-                let (t, v) = (self.ty(r), self.tag_ident(id.unwrap_or(0)));
-                quote!(matches!(#e, #t::#v(_)))
-            }
-            Repr::Unit(k) | Repr::Tag(k) => {
+            Repr::Unit(k) => {
                 let b = id == Some(*k);
                 quote!(#b)
             }
@@ -832,22 +437,29 @@ impl<'c> Gen<'c> {
     fn expr(&mut self, t: TermId, cx: &Ctx, root: bool) -> G<TokenStream> {
         if let Some(j) = cx.leaves.iter().position(|x| *x == t) {
             let c = format_ident!("c{}", j);
-            return Ok(quote!(#c.clone()));
+            let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
+            return Ok(if copy { quote!(#c) } else { quote!(#c.clone()) });
         }
         if !root && cx.plan.slots.contains(&t) {
             return Ok(self.slot_read(t, cx));
         }
         let rt = rt();
         let r = self.repr(t)?;
+        let copy = Self::is_copy(&r);
         let term = self.cx.terms[t as usize].clone();
         match term {
+            // a value of a `Copy` type is copied; any other is cloned
             Term::Port(i) => {
                 let p = format_ident!("p_{}", cx.ports[i].name);
-                Ok(quote!(self.#p.clone()))
+                Ok(if copy {
+                    quote!(self.#p)
+                } else {
+                    quote!(self.#p.clone())
+                })
             }
             Term::Param(_, i) => {
                 let p = format_ident!("p{}", i);
-                Ok(quote!(#p.clone()))
+                Ok(if copy { quote!(#p) } else { quote!(#p.clone()) })
             }
             Term::Sym(_) => bug("a proof symbol in the residual program"),
             Term::Const(v) => self.const_expr(&v, &r),
@@ -859,6 +471,8 @@ impl<'c> Gen<'c> {
                 // `c and a`, `c or b` written as Rust writes them
                 if r == Repr::Bool {
                     match (self.cx.term_const_bool(a), self.cx.term_const_bool(b)) {
+                        (Some(true), Some(false)) => return Ok(quote!(#ce)),
+                        (Some(false), Some(true)) => return Ok(quote!((!#ce))),
                         (_, Some(false)) => {
                             let ae = self.expr_as(a, &r, cx)?;
                             return Ok(quote!((#ce && #ae)));
@@ -889,20 +503,6 @@ impl<'c> Gen<'c> {
                 Ok(quote!(
                     matches!(::graph_std::Store::look(#xe), #look::#v(_))
                 ))
-            }
-            Term::TagIs(x, TagKey::Alt(i)) => {
-                let (xe, xr) = (self.expr(x, cx, false)?, self.repr(x)?);
-                let vals = graph_compiler::types::alt_values(&self.cx.term_desc[x as usize])
-                    .unwrap_or_default();
-                let (Some(v), Repr::Alts(en)) = (vals.get(i), &xr) else {
-                    return bug("an alternative of a value that is not a closed set");
-                };
-                let e = &self.cx.alt_enums[*en];
-                let Some((n, _)) = e.alts.iter().find(|a| &a.1 == v) else {
-                    return bug("a value outside its closed set");
-                };
-                let (t, n) = (self.type_path(&e.name, e.span), format_ident!("{}", n));
-                Ok(quote!(matches!(#xe, #t::#n)))
             }
             Term::TagIs(x, key) => {
                 let (xe, xr) = (self.expr(x, cx, false)?, self.repr(x)?);
@@ -942,75 +542,6 @@ impl<'c> Gen<'c> {
                 let f = self.same_fn(&target)?;
                 Ok(quote!(#f(&#ae, &#be)))
             }
-            Term::MkTag(k, p) => {
-                let def = self.cx.tags[k].clone();
-                if k == self.cx.t_some.id {
-                    let Repr::Option(inner) = &r else {
-                        return bug("Some of a non-option");
-                    };
-                    let pe = self.expr_as(p, inner, cx)?;
-                    return Ok(quote!(::core::option::Option::Some(#pe)));
-                }
-                if k == self.cx.t_mismatch.id {
-                    let pe = self.expr_as(p, &Repr::Site, cx)?;
-                    return Ok(quote!(#rt::Mismatch { site: #pe }));
-                }
-                if k == self.cx.t_missing.id {
-                    let Repr::Missing(kr) = &r else {
-                        return bug("Missing of another shape");
-                    };
-                    let pe = self.expr_as(p, kr, cx)?;
-                    return Ok(quote!(#rt::Missing { key: #pe }));
-                }
-                let name = self.type_path(&def.name, def.span);
-                let fields = diag(self.cx.tag_fields(k, self.span))?;
-                if fields.len() == 1 && fields[0].0.is_none() {
-                    let pe = self.expr_as(p, &fields[0].1, cx)?;
-                    return Ok(quote!(#name(#pe)));
-                }
-                let target = Repr::Tuple(fields.iter().map(|f| f.1.clone()).collect());
-                let pe = self.expr_as(p, &target, cx)?;
-                let inits: Vec<_> = fields
-                    .iter()
-                    .enumerate()
-                    .map(|(i, (n, _))| {
-                        let (n, idx) = (
-                            format_ident!("{}", n.as_ref().unwrap()),
-                            Literal::usize_unsuffixed(i),
-                        );
-                        quote!(#n: __p.#idx)
-                    })
-                    .collect();
-                Ok(quote!({ let __p = #pe; #name { #(#inits),* } }))
-            }
-            Term::Payload(x) => {
-                let (xe, xr) = (self.expr(x, cx, false)?, self.repr(x)?);
-                let own = match &xr {
-                    Repr::Option(inner) => (quote!(#xe.expect("proven Some")), (**inner).clone()),
-                    Repr::Mismatch => (quote!(#xe.site), Repr::Site),
-                    Repr::Missing(kr) => (quote!(#xe.key), (**kr).clone()),
-                    Repr::Tag(k) => {
-                        let fields = diag(self.cx.tag_fields(*k, self.span))?;
-                        if fields.len() == 1 && fields[0].0.is_none() {
-                            (quote!(#xe.0), fields[0].1.clone())
-                        } else {
-                            let parts: Vec<_> = fields
-                                .iter()
-                                .map(|(n, _)| {
-                                    let n = format_ident!("{}", n.as_ref().unwrap());
-                                    quote!(__v.#n.clone())
-                                })
-                                .collect();
-                            (
-                                quote!({ let __v = #xe; (#(#parts,)*) }),
-                                Repr::Tuple(fields.iter().map(|f| f.1.clone()).collect()),
-                            )
-                        }
-                    }
-                    other => return bug(format!("the payload of {other:?}")),
-                };
-                self.coerce(own.0, &own.1, &r)
-            }
             Term::MkRecord(es) if self.struct_store(t).is_some() => {
                 self.make_store_value(t, &es, cx)
             }
@@ -1043,16 +574,6 @@ impl<'c> Gen<'c> {
                     Desc::MapT(mt) => mt.entries.keys().position(|kk| kk == &k),
                     _ => None,
                 };
-                if let Repr::Record(i) = &xr {
-                    let Value::Kw(key) = &k else {
-                        return bug("a field of a struct that is not a name");
-                    };
-                    let Some((n, fr)) = self.record_fields(*i)?.into_iter().find(|f| f.0 == **key)
-                    else {
-                        return bug("a field its type does not have");
-                    };
-                    return self.coerce(quote!(#xe.#n.clone()), &fr, &r);
-                }
                 let (Some(idx), Repr::Tuple(rs)) = (idx, &xr) else {
                     return bug("a field of a non-record");
                 };
@@ -1092,13 +613,12 @@ impl<'c> Gen<'c> {
                     }
                 }
                 if args.len() == params.len() {
-                    // a call from inside the template itself: pass its captured values on
+                    // an instance made inside the template itself: its captured values passed on
                     for j in 0..self.cx.templates[tpl].captured.len() {
                         let c = format_ident!("c{}", j);
                         parts.push(quote!(#c.clone()));
                     }
                 }
-                parts.extend(self.src_args(tpl, cx));
                 let st = self.store(cx);
                 let rr = diag(
                     self.cx
@@ -1111,17 +631,8 @@ impl<'c> Gen<'c> {
                 let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
                 let params = self.cx.templates[tpl].params.clone();
                 let elem_r = diag(self.cx.repr_of(params.last().unwrap(), self.span))?;
-                let over_map = matches!(kind, EachKind::MapValues | EachKind::FoldEntries);
-                let coll = if over_map {
-                    self.expr(args[0], cx, false)?
-                } else {
-                    self.expr_as(args[0], &Repr::Vector(Box::new(elem_r.clone())), cx)?
-                };
-                let n_fixed = if matches!(kind, EachKind::Fold | EachKind::FoldEntries) {
-                    2
-                } else {
-                    1
-                };
+                let coll = self.expr_as(args[0], &Repr::Vector(Box::new(elem_r.clone())), cx)?;
+                let n_fixed = 1;
                 let mut caps = Vec::new();
                 let mut cap_names = Vec::new();
                 for (j, a) in args[n_fixed..].iter().enumerate() {
@@ -1130,7 +641,6 @@ impl<'c> Gen<'c> {
                     caps.push(quote!(let #n = #e;));
                     cap_names.push(quote!(#n.clone()));
                 }
-                cap_names.extend(self.src_args(tpl, cx));
                 let st = self.store(cx);
                 let body_r = diag(
                     self.cx
@@ -1204,85 +714,7 @@ impl<'c> Gen<'c> {
                         }
                         __ok
                     })),
-                    EachKind::MapValues => {
-                        let Repr::Map(_, out_el) = &r else {
-                            return bug("map_values to a non-map");
-                        };
-                        let conv = self.coerce(quote!(__y), &body_r, out_el)?;
-                        Ok(quote!({
-                            let __coll = #coll;
-                            #(#caps)*
-                            let mut __out: #vt = #rt::Map::new();
-                            for (__k, __x) in __coll.iter() {
-                                let __y = #f(#st, __x.clone(), #(#cap_names),*)?;
-                                __out = __out.insert(__k.clone(), #conv);
-                            }
-                            __out
-                        }))
-                    }
-                    EachKind::FoldEntries => {
-                        let acc_r = diag(self.cx.repr_of(&params[0], self.span))?;
-                        let init = self.expr_as(args[1], &acc_r, cx)?;
-                        let back = self.coerce(quote!(__y), &body_r, &acc_r)?;
-                        let out = self.coerce(quote!(__acc), &acc_r, &r)?;
-                        Ok(quote!({
-                            let __coll = #coll;
-                            #(#caps)*
-                            let mut __acc = #init;
-                            for (__k, __x) in __coll.iter() {
-                                let __y = #f(#st, __acc, __k.clone(), __x.clone(), #(#cap_names),*)?;
-                                __acc = #back;
-                            }
-                            #out
-                        }))
-                    }
-                    EachKind::Fold => {
-                        let acc_r = diag(self.cx.repr_of(&params[0], self.span))?;
-                        let init = self.expr_as(args[1], &acc_r, cx)?;
-                        let back = self.coerce(quote!(__y), &body_r, &acc_r)?;
-                        let out = self.coerce(quote!(__acc), &acc_r, &r)?;
-                        Ok(quote!({
-                            let __coll = #coll;
-                            #(#caps)*
-                            let mut __acc = #init;
-                            for __x in __coll.iter() {
-                                let __y = #f(#st, __acc, __x.clone(), #(#cap_names),*)?;
-                                __acc = #back;
-                            }
-                            #out
-                        }))
-                    }
                 }
-            }
-            Term::SourceGet(i, k) if cx.tpl.is_some() => {
-                // inside a template the source is a parameter, and the read is logged
-                let Some((kr, vr)) = self.src_reprs.get(&i).cloned() else {
-                    return bug("a source read outside its export");
-                };
-                let ke = self.expr_as(k, &kr, cx)?;
-                let s = format_ident!("src{}", i);
-                self.coerce(
-                    quote!({ let __k = #ke; #s.note(&__k); #s.get(&__k) }),
-                    &Repr::Sourced(Box::new(vr)),
-                    &r,
-                )
-            }
-            Term::SourceGet(i, k) => {
-                let p = format_ident!("p_{}", cx.ports[i].name);
-                let (kd, vd) = cx.ports[i].source.clone().unwrap();
-                let (kr, vr) = (
-                    diag(self.cx.repr_of(&kd, self.span))?,
-                    diag(self.cx.repr_of(&vd, self.span))?,
-                );
-                let ke = self.expr_as(k, &kr, cx)?;
-                let kslot = format_ident!("k{}", t);
-                self.coerce(quote!({ let __k = #ke; let __v = self.#p.get(&__k); self.#kslot = Some(__k); __v }), &Repr::Sourced(Box::new(vr)), &r)
-            }
-            Term::Trap(x) => {
-                let xe = self.expr(x, cx, false)?;
-                Ok(
-                    quote!(return ::core::result::Result::Err(#rt::Trap { failure: ::std::format!("{:?}", #xe) })),
-                )
             }
             Term::Prim(op, args) => self.prim(op, &args, &r, cx),
         }
@@ -1313,7 +745,7 @@ impl<'c> Gen<'c> {
         }
         let float = matches!(reprs.first(), Some(Repr::F64 | Repr::F32));
         match op {
-            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Quot | Op::Rem | Op::Min | Op::Max => {
+            Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Quot | Op::Rem => {
                 if float {
                     let (x, y) = (self.expr(a[0], cx, false)?, self.expr(a[1], cx, false)?);
                     return Ok(match op {
@@ -1322,8 +754,6 @@ impl<'c> Gen<'c> {
                         Op::Mul => quote!((#x * #y)),
                         Op::Div => quote!((#x / #y)),
                         Op::Rem => quote!((#x % #y)),
-                        Op::Min => quote!(#x.min(#y)),
-                        Op::Max => quote!(#x.max(#y)),
                         _ => return bug("quot on floats"),
                     });
                 }
@@ -1355,7 +785,6 @@ impl<'c> Gen<'c> {
                     Op::Mul => quote!((#x * #y)),
                     Op::Quot => quote!((#x).wrapping_div(#y)),
                     Op::Rem => quote!((#x).wrapping_rem(#y)),
-                    Op::Min => quote!(#x.min(#y)),
                     _ => quote!(#x.max(#y)),
                 };
                 self.coerce(e, &ct, r)
@@ -1475,6 +904,20 @@ impl<'c> Gen<'c> {
                     }
                     let ct = Repr::Int(Self::compute_ty(&[&reprs[0], &reprs[1]]));
                     (self.expr_as(a[0], &ct, cx)?, self.expr_as(a[1], &ct, cx)?)
+                } else if op != Op::Eq {
+                    // `<` and `<=` on texts (by code point, as Rust orders `str`) and on Bools
+                    // (`false < true`); no other kind of value has an order in Rust here
+                    match (&reprs[0], &reprs[1]) {
+                        (Repr::Str, Repr::Str) | (Repr::Bool, Repr::Bool) => {
+                            (self.expr(a[0], cx, false)?, self.expr(a[1], cx, false)?)
+                        }
+                        _ => {
+                            return bug(
+                                "`<` and `<=` on values of this kind: only numbers, texts and \
+                                 Bools are ordered in Rust",
+                            )
+                        }
+                    }
                 } else {
                     // the same as a known Bool: the value, or its negation
                     if reprs[0] == Repr::Bool && reprs[1] == Repr::Bool {
@@ -1505,31 +948,6 @@ impl<'c> Gen<'c> {
                 let x = self.expr(a[0], cx, false)?;
                 Ok(quote!((#x as #tt)))
             }
-            Op::FloatToInt => {
-                let x = self.expr(a[0], cx, false)?;
-                let site = self.site_tokens(u32::MAX);
-                self.coerce(
-                    quote!(#rt::float_to_int(#x as f64, #site)),
-                    &Repr::Result(Box::new(Repr::Int(IntTy::I64)), Box::new(Repr::Mismatch)),
-                    r,
-                )
-            }
-            Op::Wrap { bits, signed } => {
-                let x = self.expr(a[0], cx, false)?;
-                let target = Repr::Int(IntTy::from_sized(bits, signed));
-                let wt = self.ty(&target);
-                self.coerce(quote!((#x as #wt)), &target, r)
-            }
-            Op::Saturate { bits, signed } => {
-                let x = self.expr_as(a[0], &Repr::Int(IntTy::I128), cx)?;
-                let target = Repr::Int(IntTy::from_sized(bits, signed));
-                let wt = self.ty(&target);
-                self.coerce(
-                    quote!((#x.clamp(#wt::MIN as i128, #wt::MAX as i128) as #wt)),
-                    &target,
-                    r,
-                )
-            }
             Op::Len => {
                 let x = self.expr(a[0], cx, false)?;
                 match &reprs[0] {
@@ -1550,7 +968,7 @@ impl<'c> Gen<'c> {
                 if matches!(op, L::Contains) {
                     let el = match &reprs[0] {
                         Repr::Vector(e) => (**e).clone(),
-                        other => return bug(format!("a list function on {other:?}")),
+                        other => return bug(format!("a list operation on {other:?}")),
                     };
                     let v = self.expr_as(a[0], &Repr::Vector(Box::new(el.clone())), cx)?;
                     let x = self.expr_as(a[1], &el, cx)?;
@@ -1564,7 +982,7 @@ impl<'c> Gen<'c> {
                         Repr::Tuple(rs) if !rs.is_empty() && rs.iter().all(|x| x == &rs[0]) => {
                             rs[0].clone()
                         }
-                        other => return bug(format!("a list function on {other:?}")),
+                        other => return bug(format!("a list operation on {other:?}")),
                     };
                     xs.push((
                         self.expr_as(*t, &Repr::Vector(Box::new(el.clone())), cx)?,
@@ -1634,35 +1052,6 @@ impl<'c> Gen<'c> {
                         let cmp = by(el);
                         self.coerce(quote!({ let mut __v = #x.to_vec(); __v.sort_by(#cmp); #rt::Vector::from(__v) }), &reprs_vec(el), r)?
                     }
-                    L::SortBy => {
-                        let (k, kel) = &xs[1];
-                        let cmp = if matches!(kel, Repr::F64 | Repr::F32) {
-                            quote!(__k[*a].total_cmp(&__k[*b]))
-                        } else {
-                            quote!(__k[*a].cmp(&__k[*b]))
-                        };
-                        self.coerce(
-                            quote!({
-                                let (__x, __k) = (#x.to_vec(), #k.to_vec());
-                                let mut __i: ::std::vec::Vec<usize> = (0..__x.len().min(__k.len())).collect();
-                                __i.sort_by(|a, b| #cmp);
-                                #rt::Vector::from(__i.into_iter().map(|i| __x[i].clone()).collect::<::std::vec::Vec<_>>())
-                            }),
-                            &reprs_vec(el),
-                            r,
-                        )?
-                    }
-                    L::Collect => match (el, r) {
-                        (Repr::Result(..), Repr::Result(..)) => {
-                            quote!(#x.iter().cloned().collect::<::core::result::Result<::std::vec::Vec<_>, _>>().map(#rt::Vector::from))
-                        }
-                        other => {
-                            return bug(format!(
-                                "`list::collect` from {:?} to {:?}",
-                                other.0, other.1
-                            ))
-                        }
-                    },
                 })
             }
             Op::Text(op) => {
@@ -1673,45 +1062,27 @@ impl<'c> Gen<'c> {
                     xs.push(match (op, i) {
                         (T::Join, 0) => self.expr_as(*t, &Repr::Vector(Box::new(Repr::Str)), cx)?,
                         _ => match &self.cx.terms[*t as usize] {
-                            Term::Const(Value::Str(k)) if i > 0 && !matches!(op, T::Lt | T::Le) => {
+                            Term::Const(Value::Str(k)) if i > 0 => {
                                 let k: &str = k;
                                 quote!(#k)
+                            }
+                            _ if i > 0 && op == T::Replace => {
+                                let e = self.expr(*t, cx, false)?;
+                                quote!((#e).as_str())
                             }
                             _ => self.expr(*t, cx, false)?,
                         },
                     });
                 }
                 let (x, y, z) = (xs.first(), xs.get(1), xs.get(2));
-                let inner = match r {
-                    Repr::Option(i) => self.ty(i),
-                    _ => quote!(()),
-                };
                 Ok(match op {
-                    T::Lt => quote!((#x < #y)),
-                    T::Le => quote!((#x <= #y)),
-                    T::Contains => {
-                        quote!((#x).contains(::core::convert::AsRef::<str>::as_ref(&#y)))
-                    }
-                    T::StartsWith => {
-                        quote!((#x).starts_with(::core::convert::AsRef::<str>::as_ref(&#y)))
-                    }
-                    T::EndsWith => {
-                        quote!((#x).ends_with(::core::convert::AsRef::<str>::as_ref(&#y)))
-                    }
-                    T::Find => quote!(#rt::text::find(&#x, &#y).map(|i| i as #inner)),
                     T::Split => quote!(#rt::Vector::from(#rt::text::split(&#x, &#y))),
                     T::Chars => quote!(#rt::Vector::from(#rt::text::chars(&#x))),
                     T::Join => quote!({ let __parts = #x; #rt::text::join(__parts.iter(), &#y) }),
                     T::Trim => quote!((#x).trim().to_string()),
                     T::Upper => quote!((#x).to_uppercase()),
                     T::Lower => quote!((#x).to_lowercase()),
-                    T::Replace => quote!((#x).replace(
-                        ::core::convert::AsRef::<str>::as_ref(&#y),
-                        ::core::convert::AsRef::<str>::as_ref(&#z)
-                    )),
-                    T::Substring => quote!(#rt::text::substring(&#x, (#y) as usize, (#z) as usize)),
-                    T::ParseInt => quote!(#rt::text::parse_int(&#x).map(|i| i as #inner)),
-                    T::ParseFloat => quote!(#rt::text::parse_float(&#x)),
+                    T::Replace => quote!((#x).replace(#y, #z)),
                     T::Matches => quote!(#rt::text::matches(&#x, &#y)),
                 })
             }
@@ -1725,10 +1096,6 @@ impl<'c> Gen<'c> {
                     xs.push(self.expr(*t, cx, false)?);
                 }
                 Ok(quote!(::std::format!(#text, #(#xs),*)))
-            }
-            Op::TextConcat => {
-                let (x, y) = (self.expr(a[0], cx, false)?, self.expr(a[1], cx, false)?);
-                Ok(quote!(::std::format!("{}{}", #x, #y)))
             }
             Op::Index => {
                 let el = match &reprs[0] {
@@ -1747,31 +1114,28 @@ impl<'c> Gen<'c> {
                     r,
                 )
             }
-            Op::MapAt | Op::Has | Op::Get => {
+            Op::MapAt | Op::Has => {
                 let m = self.expr(a[0], cx, false)?;
                 match &reprs[0] {
                     Repr::Map(kr, vr) => {
                         let k = self.expr_as(a[1], kr, cx)?;
                         match op {
                             Op::Has => Ok(quote!(#m.contains_key(&#k))),
-                            Op::MapAt => self.coerce(quote!(#m.get(&#k).expect("key proven present").clone()), vr, r),
-                            _ => self.coerce(
-                                quote!({ let __kk = #k; match #m.get(&__kk) { Some(__v) => Ok(__v.clone()), None => Err(#rt::Missing { key: __kk }) } }),
-                                &Repr::Result(vr.clone(), Box::new(Repr::Missing(kr.clone()))),
+                            Op::MapAt => self.coerce(
+                                quote!(#m.get(&#k).expect("key proven present").clone()),
+                                vr,
                                 r,
                             ),
+                            _ => bug("a map read by key"),
                         }
                     }
-                    Repr::Vector(el) => {
+                    Repr::Vector(_) => {
                         let ct = Repr::Int(IntTy::I128);
                         let k = self.expr_as(a[1], &ct, cx)?;
                         match op {
-                            Op::Has => Ok(quote!({ let __k = #k; __k >= 0 && (__k as usize) < #m.len() })),
-                            Op::Get => self.coerce(
-                                quote!({ let __k = #k; match (if __k >= 0 { #m.get(__k as usize) } else { None }) { Some(__v) => Ok(__v.clone()), None => Err(#rt::Missing { key: __k }) } }),
-                                &Repr::Result(el.clone(), Box::new(Repr::Missing(Box::new(Repr::Int(IntTy::I128))))),
-                                r,
-                            ),
+                            Op::Has => {
+                                Ok(quote!({ let __k = #k; __k >= 0 && (__k as usize) < #m.len() }))
+                            }
                             _ => bug("a vector read by key"),
                         }
                     }
@@ -1789,44 +1153,13 @@ impl<'c> Gen<'c> {
                 let (v, w) = (self.expr_as(a[0], r, cx)?, self.expr_as(a[1], r, cx)?);
                 Ok(quote!(#v.concat(&#w)))
             }
-            Op::Keys | Op::Values => {
+            Op::Keys => {
                 let m = self.expr(a[0], cx, false)?;
-                let own = match (&reprs[0], op) {
-                    (Repr::Map(k, _), Op::Keys) => Repr::Vector(k.clone()),
-                    (Repr::Map(_, v), _) => Repr::Vector(v.clone()),
-                    (other, _) => return bug(format!("the keys of {other:?}")),
+                let own = match &reprs[0] {
+                    Repr::Map(k, _) => Repr::Vector(k.clone()),
+                    other => return bug(format!("the keys of {other:?}")),
                 };
-                let e = if op == Op::Keys {
-                    quote!(#m.keys())
-                } else {
-                    quote!(#m.values())
-                };
-                self.coerce(e, &own, r)
-            }
-            Op::Dissoc => {
-                let Repr::Map(kr, _) = r else {
-                    return bug("dissoc on a non-map");
-                };
-                let (m, k) = (self.expr_as(a[0], r, cx)?, self.expr_as(a[1], kr, cx)?);
-                Ok(quote!(#m.remove(&#k)))
-            }
-            Op::Slice => {
-                let (v, i, j) = (
-                    self.expr_as(a[0], r, cx)?,
-                    self.expr(a[1], cx, false)?,
-                    self.expr(a[2], cx, false)?,
-                );
-                Ok(quote!(#v.slice(#i as usize, #j as usize)))
-            }
-            Op::Range => {
-                let Repr::Vector(el) = r else {
-                    return bug("range to a non-vector");
-                };
-                let (n, et) = (
-                    self.expr_as(a[0], &Repr::Int(IntTy::I128), cx)?,
-                    self.ty(el),
-                );
-                Ok(quote!((0..#n).map(|__i| __i as #et).collect::<#tt>()))
+                self.coerce(quote!(#m.keys()), &own, r)
             }
             Op::Assoc => {
                 let Repr::Map(kr, vr) = r else {
@@ -1931,73 +1264,12 @@ impl<'c> Gen<'c> {
         Ok(quote!((#(#alts)||*)))
     }
 
-    /// The source ports a template reads, directly or through the templates it instantiates.
-    fn tpl_sources(&self, tpl: usize) -> BTreeSet<usize> {
-        let mut out = BTreeSet::new();
-        let mut tpls = vec![tpl];
-        let mut seen_t = BTreeSet::new();
-        while let Some(tp) = tpls.pop() {
-            if !seen_t.insert(tp) {
-                continue;
-            }
-            let leaves = &self.cx.templates[tp].captured;
-            let mut stack: Vec<TermId> = self.cx.templates[tp].body.into_iter().collect();
-            let mut seen = BTreeSet::new();
-            while let Some(t) = stack.pop() {
-                if !seen.insert(t) || leaves.contains(&t) {
-                    continue;
-                }
-                match &self.cx.terms[t as usize] {
-                    Term::SourceGet(i, _) => {
-                        out.insert(*i);
-                    }
-                    Term::Call(x, _) | Term::Each(_, x, _) => tpls.push(*x),
-                    _ => {}
-                }
-                stack.extend(self.cx.terms[t as usize].children());
-            }
-        }
-        out
-    }
-
-    /// The sources a node reads through templates in its own expression.
-    fn node_sources(&self, t: TermId, p: &Plan) -> BTreeSet<usize> {
-        let mut out = BTreeSet::new();
-        let mut stack = vec![t];
-        let mut seen = BTreeSet::new();
-        while let Some(x) = stack.pop() {
-            if !seen.insert(x) || (x != t && p.slots.contains(&x)) {
-                continue;
-            }
-            if let Term::Call(tp, _) | Term::Each(_, tp, _) = &self.cx.terms[x as usize] {
-                out.extend(self.tpl_sources(*tp));
-            }
-            stack.extend(self.cx.terms[x as usize].children());
-        }
-        out
-    }
-
-    fn src_args(&self, tpl: usize, cx: &Ctx) -> Vec<TokenStream> {
-        self.tpl_sources(tpl)
-            .into_iter()
-            .map(|i| {
-                if cx.tpl.is_some() {
-                    let s = format_ident!("src{}", i);
-                    quote!(#s)
-                } else {
-                    let p = format_ident!("p_{}", cx.ports[i].name);
-                    quote!(&self.#p)
-                }
-            })
-            .collect()
-    }
-
-    /// The memoized function for a template (spec 14.5, 16.4).
+    /// The Rust `fn` for a template, its instances remembered.
     fn template(&mut self, tpl: usize) -> G<()> {
         if !self.tpl_done.insert(tpl) {
             return Ok(());
         }
-        // a template is a function of its own: the conditions named in whatever is being
+        // a template is a Rust `fn` of its own: the conditions named in whatever is being
         // generated around it are not in its scope
         let saved = (
             std::mem::take(&mut self.clauses),
@@ -2047,56 +1319,10 @@ impl<'c> Gen<'c> {
             sig.push(quote!(#n: #t));
             key = quote!(#rt::mix(#key, #idf(&#n)));
         }
-        // an instance that reads a source is remembered together with what it read: the
-        // keys, and the identity of the value each had. It is reused only while they agree.
-        let srcs = self.tpl_sources(tpl);
-        let (
-            mut dep_tys,
-            mut dep_pats,
-            mut valid,
-            mut renote,
-            mut marks,
-            mut collect,
-            mut dep_vals,
-        ) = (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
-        for i in &srcs {
-            let Some((kr, vr)) = self.src_reprs.get(i).cloned() else {
-                return bug("a source read outside its export");
-            };
-            let (n, kt, vt) = (format_ident!("src{}", i), self.ty(&kr), self.ty(&vr));
-            sig.push(quote!(#n: &#rt::SourcePort<#kt, #vt>));
-            let idf = self.id_fn(&Repr::Sourced(Box::new(vr)))?;
-            let (d, m) = (format_ident!("__d{}", i), format_ident!("__m{}", i));
-            dep_tys.push(quote!(::std::vec::Vec<(#kt, u128)>));
-            dep_pats.push(quote!(#d));
-            valid.push(quote!(#d.iter().all(|(k, id)| #idf(&#n.get(k)) == *id)));
-            renote.push(quote!(for (k, _) in &#d { #n.note(k); }));
-            marks.push(quote!(let #m = #n.log_len();));
-            collect.push(quote!(let #d: ::std::vec::Vec<(#kt, u128)> = #n.log_since(#m).into_iter().map(|k| { let id = #idf(&#n.get(&k)); (k, id) }).collect();));
-            dep_vals.push(quote!(#d));
-        }
-        let (lookup, remember) = if srcs.is_empty() {
-            (
-                quote!(if let Some(__v) = st.get::<#rty>(__key) { return Ok(__v); }),
-                quote!(st.put(__key, __r.clone());),
-            )
-        } else {
-            (
-                quote! {
-                    if let Some((__v, #(#dep_pats),*)) = st.get::<(#rty, #(#dep_tys),*)>(__key) {
-                        if #(#valid)&&* {
-                            #(#renote)*
-                            return Ok(__v);
-                        }
-                    }
-                    #(#marks)*
-                },
-                quote! {
-                    #(#collect)*
-                    st.put(__key, (__r.clone(), #(#dep_vals),*));
-                },
-            )
-        };
+        let (lookup, remember) = (
+            quote!(if let Some(__v) = st.get::<#rty>(__key) { return Ok(__v); }),
+            quote!(st.put(__key, __r.clone());),
+        );
         let mut lets = Vec::new();
         for t in &p.order {
             if *t == body {
@@ -2116,11 +1342,11 @@ impl<'c> Gen<'c> {
         let name = format_ident!("__tpl_{}_{}", self.uid, tpl);
         self.helpers.push(quote! {
             #[allow(non_snake_case, unused_variables, unused_mut, unused_parens, unreachable_code, clippy::all)]
-            fn #name(st: &mut #rt::Store, #(#sig),*) -> ::core::result::Result<#rty, #rt::Trap> {
+            fn #name(st: &mut #rt::TemplateMemo, #(#sig),*) -> ::core::result::Result<#rty, #rt::Trap> {
                 let __key = #key;
                 #lookup
                 if !st.enter(__key) {
-                    return Err(#rt::Trap { failure: ::std::string::String::from("a recursive function demanded its own result: the recursion does not terminate") });
+                    return Err(#rt::Trap { failure: ::std::string::String::from("a value demanded its own result: it is defined by itself without end") });
                 }
                 let __r = (|| -> ::core::result::Result<#rty, #rt::Trap> {
                     #(#lets)*
@@ -2165,16 +1391,6 @@ impl<'c> Gen<'c> {
             roots.push(root);
             out_reprs.push(or);
         }
-        self.src_reprs.clear();
-        for (i, port) in ge.ports.iter().enumerate() {
-            if let Some((kd, vd)) = &port.source {
-                let reprs = (
-                    diag(self.cx.repr_of(kd, port.span))?,
-                    diag(self.cx.repr_of(vd, port.span))?,
-                );
-                self.src_reprs.insert(i, reprs);
-            }
-        }
         let p = plan(self.cx, &roots, &BTreeSet::new());
         if p.cyclic {
             return bug(
@@ -2200,10 +1416,33 @@ impl<'c> Gen<'c> {
         let mut finish = Vec::new();
         let mut stale_checks = Vec::new();
         let mut new_checks = Vec::new();
-        let any_door = ge
-            .doors
-            .iter()
-            .any(|d| ge.ports[d.0].kind == PortKind::Value);
+        let any_door = !ge.checks.is_empty()
+            || ge
+                .doors
+                .iter()
+                .any(|d| ge.ports[d.0].kind == PortKind::Value);
+        // the struct's conditions: each a template over the ports it reads, tested in `new`
+        // on the inputs, and in the setter of each port it reads on the value being set
+        let mut cond_fns = Vec::new();
+        for (tpl, reads, cspan) in &ge.checks {
+            self.template(*tpl)?;
+            let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
+            let site = self.cx.site(*cspan);
+            let site = self.site_tokens(site);
+            let at_new: Vec<TokenStream> = reads
+                .iter()
+                .map(|j| {
+                    let u = Ident::new(&ge.ports[*j].name, ge.ports[*j].span);
+                    quote!(inputs.#u.clone())
+                })
+                .collect();
+            new_checks.push(quote! {
+                if !#f(&mut __door_memo, #(#at_new),*).unwrap_or(false) {
+                    return Err(#rt::Mismatch { site: #site });
+                }
+            });
+            cond_fns.push((f, reads.clone(), site));
+        }
 
         for (i, port) in ge.ports.iter().enumerate() {
             let pn = format_ident!("p_{}", port.name);
@@ -2216,90 +1455,6 @@ impl<'c> Gen<'c> {
                 .filter(|(_, t)| p.reads_ports[t].contains(&i))
                 .map(|(j, _)| j)
                 .collect();
-            if port.kind == PortKind::Source {
-                let (kd, vd) = port.source.clone().unwrap();
-                let (kr, vr) = (
-                    diag(self.cx.repr_of(&kd, port.span))?,
-                    diag(self.cx.repr_of(&vd, port.span))?,
-                );
-                let (kt, vt, same_v) = (self.ty(&kr), self.ty(&vr), self.same_fn(&vr)?);
-                fields.push(quote!(#pn: #rt::SourcePort<#kt, #vt>));
-                inits.push(quote!(#pn: ::core::default::Default::default()));
-                let (provide, retract, demands) = (
-                    Ident::new(&format!("provide_{}", port.name), port.span),
-                    Ident::new(&format!("retract_{}", port.name), port.span),
-                    Ident::new(&format!("demands_{}", port.name), port.span),
-                );
-                let sd = ge.source_doors.iter().find(|d| d.0 == i).cloned();
-                let provide_fn = if let Some((_, kdoor, vdoor)) = sd {
-                    let site = self.cx.site(port.span);
-                    let site = self.site_tokens(site);
-                    let mut checks = Vec::new();
-                    for (door, var) in [(kdoor, quote!(k)), (vdoor, quote!(v))] {
-                        if let Some(tpl) = door {
-                            self.template(tpl)?;
-                            let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
-                            checks.push(quote!(if !#f(&mut __door_store, #var.clone()).unwrap_or(false) { return Err(#rt::Mismatch { site: #site }); }));
-                        }
-                    }
-                    quote! {
-                        /// Provide the value of one key of this source. Both are tested against
-                        /// the source's types (spec 15.5).
-                        pub fn #provide(&mut self, k: impl ::core::convert::Into<#kt>, v: impl ::core::convert::Into<#vt>) -> ::core::result::Result<(), #rt::Mismatch> {
-                            let (k, v) = (k.into(), v.into());
-                            let mut __door_store = #rt::Store::new(1);
-                            #(#checks)*
-                            self.#pn.provide(k, v, #same_v);
-                            Ok(())
-                        }
-                    }
-                } else {
-                    quote! {
-                        /// Provide the value of one key of this source.
-                        pub fn #provide(&mut self, k: impl ::core::convert::Into<#kt>, v: impl ::core::convert::Into<#vt>) {
-                            self.#pn.provide(k.into(), v.into(), #same_v);
-                        }
-                    }
-                };
-                methods.push(quote! {
-                    #provide_fn
-                    /// Take a key back to `Pending`.
-                    pub fn #retract(&mut self, k: &#kt) {
-                        self.#pn.retract(k);
-                    }
-                    /// The keys read in the last settle.
-                    pub fn #demands(&self) -> impl ::core::iter::Iterator<Item = &#kt> + '_ {
-                        self.#pn.demands()
-                    }
-                });
-                let mut marks = Vec::new();
-                let mut demand = Vec::new();
-                for (j, t) in p.order.iter().enumerate() {
-                    if matches!(self.cx.terms[*t as usize], Term::SourceGet(s, _) if s == i) {
-                        let kslot = format_ident!("k{}", t);
-                        fields.push(quote!(#kslot: ::core::option::Option<#kt>));
-                        inits.push(quote!(#kslot: None));
-                        marks.push(quote!(if self.#kslot.as_ref().is_some_and(|k| self.#pn.dirty_contains(k)) { self.stale[#j] = true; }));
-                        demand.push(quote!(if !self.stale[#j] { if let Some(k) = &self.#kslot { __d.push(k.clone()); } }));
-                    }
-                }
-                // nodes that read this source through templates: any change wakes them
-                for (j, t) in p.order.iter().enumerate() {
-                    if self.node_sources(*t, &p).contains(&i) {
-                        let log = format_ident!("l{}_{}", t, i);
-                        fields.push(quote!(#log: ::std::vec::Vec<#kt>));
-                        inits.push(quote!(#log: ::std::vec::Vec::new()));
-                        marks.push(quote!(if self.#log.iter().any(|k| self.#pn.dirty_contains(k)) { self.stale[#j] = true; }));
-                        demand.push(
-                            quote!(if !self.stale[#j] { __d.extend(self.#log.iter().cloned()); }),
-                        );
-                    }
-                }
-                snapshot.push(quote!(#(#marks)* self.#pn.clear_dirty();));
-                finish.push(quote!({ let mut __d = ::std::vec::Vec::new(); #(#demand)* self.#pn.set_demands(__d); }));
-                stale_checks.push(quote!(self.#pn.is_dirty()));
-                continue;
-            }
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
             let (pt, same) = (self.ty(&pr), self.same_fn(&pr)?);
             fields.push(quote!(#pn: #pt));
@@ -2321,7 +1476,38 @@ impl<'c> Gen<'c> {
                     input_fields.push(quote!(pub #user: #pt));
                     inits.push(quote!(#pn: inputs.#user));
                     let setter = Ident::new(&format!("set_{}", port.name), port.span);
-                    if let Some((_, tpl)) = ge.doors.iter().find(|d| d.0 == i) {
+                    // the conditions that read this port, on the value being set
+                    let mut cond_tests = Vec::new();
+                    for (f, reads, site) in cond_fns.iter().filter(|c| c.1.contains(&i)) {
+                        let args: Vec<TokenStream> = reads
+                            .iter()
+                            .map(|j| {
+                                if *j == i {
+                                    quote!(v.clone())
+                                } else {
+                                    let o = format_ident!("p_{}", ge.ports[*j].name);
+                                    quote!(self.#o.clone())
+                                }
+                            })
+                            .collect();
+                        cond_tests.push(quote! {
+                            if !#f(&mut __door_memo, #(#args),*).unwrap_or(false) {
+                                return Err(#rt::Mismatch { site: #site });
+                            }
+                        });
+                    }
+                    if !cond_tests.is_empty() && !ge.doors.iter().any(|d| d.0 == i) {
+                        methods.push(quote! {
+                            /// Set this input. The struct's conditions that read it are tested.
+                            pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) -> ::core::result::Result<(), #rt::Mismatch> {
+                                let v = v.into();
+                                let mut __door_memo = #rt::TemplateMemo::new(1);
+                                #(#cond_tests)*
+                                self.#pn = v;
+                                Ok(())
+                            }
+                        });
+                    } else if let Some((_, tpl)) = ge.doors.iter().find(|d| d.0 == i) {
                         self.template(*tpl)?;
                         let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
                         let site = self.cx.site(port.span);
@@ -2336,18 +1522,19 @@ impl<'c> Gen<'c> {
                             self.coerce(quote!(v.clone()), &pr, &seen)?,
                         );
                         new_checks.push(quote! {
-                            if !#f(&mut __door_store, #at_new).unwrap_or(false) {
+                            if !#f(&mut __door_memo, #at_new).unwrap_or(false) {
                                 return Err(#rt::Mismatch { site: #site });
                             }
                         });
                         methods.push(quote! {
-                            /// Set this input. The value is tested against the port's type (spec 15.5).
+                            /// Set this input. The value is tested against the input's set.
                             pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) -> ::core::result::Result<(), #rt::Mismatch> {
                                 let v = v.into();
-                                let mut __door_store = #rt::Store::new(1);
-                                if !#f(&mut __door_store, #at_set).unwrap_or(false) {
+                                let mut __door_memo = #rt::TemplateMemo::new(1);
+                                if !#f(&mut __door_memo, #at_set).unwrap_or(false) {
                                     return Err(#rt::Mismatch { site: #site });
                                 }
+                                #(#cond_tests)*
                                 self.#pn = v;
                                 Ok(())
                             }
@@ -2362,58 +1549,11 @@ impl<'c> Gen<'c> {
                     }
                     snapshot.push(compare);
                 }
-                PortKind::Events => {
-                    let Repr::Vector(er) = &pr else {
-                        return bug("an event port that is not a vector");
-                    };
-                    let et = self.ty(er);
-                    inits.push(quote!(#pn: #rt::Vector::new()));
-                    let push = Ident::new(&format!("push_{}", port.name), port.span);
-                    if let Some((_, tpl)) = ge.doors.iter().find(|d| d.0 == i) {
-                        self.template(*tpl)?;
-                        let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
-                        let site = self.cx.site(port.span);
-                        let site = self.site_tokens(site);
-                        let seen = diag(
-                            self.cx
-                                .repr_of(&self.cx.templates[*tpl].params[0].clone(), port.span),
-                        )?;
-                        let at_push = self.coerce(quote!(e.clone()), er, &seen)?;
-                        methods.push(quote! {
-                            /// Push one event; it is seen by the next settle. The event is
-                            /// tested against the port's type (spec 15.5).
-                            pub fn #push(&mut self, e: impl ::core::convert::Into<#et>) -> ::core::result::Result<(), #rt::Mismatch> {
-                                let e = e.into();
-                                let mut __door_store = #rt::Store::new(1);
-                                if !#f(&mut __door_store, #at_push).unwrap_or(false) {
-                                    return Err(#rt::Mismatch { site: #site });
-                                }
-                                self.#pn = self.#pn.push(e);
-                                Ok(())
-                            }
-                        });
-                    } else {
-                        methods.push(quote! {
-                            /// Push one event; it is seen by the next settle.
-                            pub fn #push(&mut self, e: impl ::core::convert::Into<#et>) {
-                                self.#pn = self.#pn.push(e.into());
-                            }
-                        });
-                    }
-                    snapshot.push(compare);
-                    finish.push(quote!(self.#pn = #rt::Vector::new();));
-                }
                 PortKind::Kept => {
                     let nn = format_ident!("n_{}", port.name);
-                    // the first value: written in the language (the old pipeline), or given
-                    // by Rust with the inputs (book section 12)
-                    let start = match &port.start {
-                        Some(v) => self.const_expr(v, &pr)?,
-                        None => {
-                            input_fields.push(quote!(pub #user: #pt));
-                            quote!(inputs.#user.clone())
-                        }
-                    };
+                    // the first value is given by Rust with the inputs (book section 12)
+                    input_fields.push(quote!(pub #user: #pt));
+                    let start = quote!(inputs.#user.clone());
                     fields.push(quote!(#nn: #pt));
                     inits.push(quote!(#pn: #start));
                     inits.push(quote!(#nn: #start));
@@ -2434,7 +1574,6 @@ impl<'c> Gen<'c> {
                     finish.push(quote!(self.#nn = #conv;));
                     stale_checks.push(quote!(!#same(&self.#nn, &self.#pn)));
                 }
-                PortKind::Source => unreachable!(),
             }
         }
 
@@ -2464,16 +1603,6 @@ impl<'c> Gen<'c> {
                 .filter(|(_, r)| *r == t)
                 .map(|(o, _)| quote!(self.changed[#o] = true;))
                 .collect();
-            let mut pre = Vec::new();
-            let mut post = Vec::new();
-            for i in self.node_sources(*t, &p) {
-                let (pn, log) = (
-                    format_ident!("p_{}", ge.ports[i].name),
-                    format_ident!("l{}_{}", t, i),
-                );
-                pre.push(quote!(self.#pn.take_log();));
-                post.push(quote!(self.#log = self.#pn.take_log();));
-            }
             // a node with no guard is worked out whenever it is stale
             let cond = if g.to_string() == "true" {
                 quote!(self.stale[#j])
@@ -2482,9 +1611,7 @@ impl<'c> Gen<'c> {
             };
             node_code.push(quote! {
                 if #cond {
-                    #(#pre)*
                     let __v: #ty = #e;
-                    #(#post)*
                     if !self.#slot.as_ref().is_some_and(|old| #same(old, &__v)) {
                         self.#slot = Some(__v);
                         #(#marks)*
@@ -2526,7 +1653,7 @@ impl<'c> Gen<'c> {
             });
         }
 
-        // methods are found at the export that makes them
+        // methods are found at the struct that makes them
         let m = |n: &str| Ident::new(n, ge.span);
         let (m_new, m_settle, m_settled, m_is_stale, m_to_outputs, m_cap, m_evals) = (
             m("new"),
@@ -2534,7 +1661,7 @@ impl<'c> Gen<'c> {
             m("settled"),
             m("is_stale"),
             m("to_outputs"),
-            m("with_store_capacity"),
+            m("with_memo_capacity"),
             m("template_evaluations"),
         );
         let (new_ret, new_ok) = if any_door {
@@ -2546,7 +1673,7 @@ impl<'c> Gen<'c> {
             (quote!(#name), quote!(__g))
         };
         let door_store = if any_door {
-            quote!(let mut __door_store = #rt::Store::new(1);)
+            quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
         } else {
             quote!()
         };
@@ -2590,13 +1717,13 @@ impl<'c> Gen<'c> {
                         stale: [true; #n_nodes],
                         changed: [false; #n_out],
                         ok: false,
-                        store: #rt::Store::new(#rt::DEFAULT_STORE_CAPACITY),
+                        memo: #rt::TemplateMemo::new(#rt::DEFAULT_MEMO_CAPACITY),
                     };
                     #new_ok
                 }
-                /// Set the capacity of the store of template instances (spec 16.4).
+                /// Set how many template instances are remembered (book section 12).
                 pub fn #m_cap(mut self, entries: usize) -> Self {
-                    self.store = #rt::Store::new(entries);
+                    self.memo = #rt::TemplateMemo::new(entries);
                     self
                 }
                 #(#methods)*
@@ -2604,7 +1731,7 @@ impl<'c> Gen<'c> {
                 pub fn #m_is_stale(&self) -> bool {
                     !self.ok || #stale_any
                 }
-                /// Bring every output up to date with the current inputs (spec 16.3).
+                /// Bring every output up to date with the current inputs.
                 /// Returns the outputs directly when nothing in the graph can trap.
                 pub fn #m_settle(&mut self) -> #settle_ret {
                     #settle_body
@@ -2612,7 +1739,7 @@ impl<'c> Gen<'c> {
                 fn __settle(&mut self) -> ::core::result::Result<(), #rt::Trap> {
                     self.ok = false;
                     self.changed = [false; #n_out];
-                    self.store.reset_progress();
+                    self.memo.reset_progress();
                     #(#snapshot)*
                     #(#node_code)*
                     #(#finish)*
@@ -2625,7 +1752,7 @@ impl<'c> Gen<'c> {
                 }
                 /// How many template instances have been evaluated; for tests and tuning.
                 pub fn #m_evals(&self) -> u64 {
-                    self.store.evaluations
+                    self.memo.evaluations
                 }
             }
             #[allow(non_snake_case, clippy::all)]
@@ -2667,7 +1794,7 @@ impl<'c> Gen<'c> {
                 stale: [bool; #n_nodes],
                 changed: [bool; #n_out],
                 ok: bool,
-                store: #rt::Store,
+                memo: #rt::TemplateMemo,
             }
             #[allow(non_snake_case, non_camel_case_types)]
             pub struct #inputs_name {
@@ -2695,7 +1822,7 @@ impl<'c> Gen<'c> {
                 continue;
             }
             match &self.cx.terms[t as usize] {
-                Term::Trap(_) | Term::Call(..) => return true,
+                Term::Call(..) => return true,
                 Term::Each(_, tpl, _) => stack.extend(self.cx.templates[*tpl].body),
                 _ => {}
             }
@@ -2704,6 +1831,7 @@ impl<'c> Gen<'c> {
         false
     }
 
+    /// A unit struct for each tag the program names (`tag Odd;`), the Rust type of its value.
     fn type_decls(&mut self) -> G<TokenStream> {
         let mut out = Vec::new();
         for k in 0..self.cx.tags.len() {
@@ -2711,116 +1839,13 @@ impl<'c> Gen<'c> {
                 continue;
             }
             let name = self.tag_ident(k);
-            let Ok(fields) = self.cx.tag_fields(k, self.span) else {
-                continue;
-            };
             self.emitted.insert(self.cx.tags[k].name.clone());
-            if self.cx.rust_types.contains_key(&self.cx.tags[k].name) {
-                continue;
-            }
-            let plain = fields.iter().all(|f| self.plain(&f.1));
-            let derive = if plain {
-                quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)])
-            } else {
-                quote!(#[derive(Clone, Debug, PartialEq)])
-            };
-            if fields.is_empty() {
-                out.push(quote!(#derive pub struct #name;));
-            } else if fields.len() == 1 && fields[0].0.is_none() {
-                let t = self.ty(&fields[0].1);
-                out.push(quote!(#derive pub struct #name(pub #t);));
-            } else {
-                let fs: Vec<_> = fields
-                    .iter()
-                    .map(|(n, r)| {
-                        let n = n.as_ref().unwrap();
-                        let (n, t) = (
-                            Ident::new(n, self.src.field(&self.cx.tags[k].name, n)),
-                            self.ty(r),
-                        );
-                        quote!(pub #n: #t)
-                    })
-                    .collect();
-                out.push(quote!(#derive #[allow(non_snake_case)] pub struct #name { #(#fs,)* }));
-            }
-        }
-        // each may bring in another, so count as we go
-        let mut i = 0;
-        while i < self.cx.records.len() {
-            let name = self.cx.records[i].name.clone();
-            let fields = self.record_fields(i)?;
-            i += 1;
-            self.emitted.insert(name.clone());
-            if self.cx.rust_types.contains_key(&name) {
-                continue;
-            }
-            let plain = fields.iter().all(|f| self.plain(&f.1));
-            let derive = if plain {
-                quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)])
-            } else {
-                quote!(#[derive(Clone, Debug, PartialEq)])
-            };
-            let ident = Ident::new(&name, self.src.binder(&name));
-            let fs: Vec<_> = fields
-                .iter()
-                .map(|(n, r)| {
-                    let t = self.ty(r);
-                    quote!(pub #n: #t)
-                })
-                .collect();
-            out.push(quote!(#derive #[allow(non_snake_case, non_camel_case_types)] pub struct #ident { #(#fs,)* }));
-        }
-        for i in 0..self.cx.alt_enums.len() {
-            let e = &self.cx.alt_enums[i];
-            let name = Ident::new(&e.name, e.span);
-            let variants: Vec<_> = e
-                .alts
-                .iter()
-                .zip(&e.alt_spans)
-                .map(|(a, sp)| Ident::new(&a.0, *sp))
-                .collect();
-            self.emitted.insert(e.name.clone());
-            if self.cx.rust_types.contains_key(&e.name) {
-                continue;
-            }
-            let hidden = if e.name.starts_with("__Set") {
-                quote!(#[doc(hidden)] #[allow(non_camel_case_types)])
-            } else {
-                quote!()
-            };
-            out.push(quote!(#hidden #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub enum #name { #(#variants,)* }));
-        }
-        for i in 0..self.cx.named_unions.len() {
-            let Ok(vs) = self.enum_variants(i) else {
-                continue;
-            };
-            if self.cx.rust_types.contains_key(&self.cx.named_unions[i].0) {
-                continue;
-            }
-            let name = Ident::new(
-                &self.cx.named_unions[i].0,
-                self.src.binder(&self.cx.named_unions[i].0),
-            );
-            let plain = vs.iter().all(|v| self.plain(&v.1));
-            let derive = if plain {
-                quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)])
-            } else {
-                quote!(#[derive(Clone, Debug, PartialEq)])
-            };
-            let variants: Vec<_> = vs
-                .iter()
-                .map(|(v, r)| {
-                    let t = self.ty(r);
-                    quote!(#v(#t))
-                })
-                .collect();
-            out.push(quote!(#derive pub enum #name { #(#variants,)* }));
+            out.push(quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct #name;));
         }
         Ok(quote!(#(#out)*))
     }
 }
 
-/// Generate the Rust items for a compiled unit.
 pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
     let uid = c
         .exports
@@ -2841,7 +1866,6 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
         clauses: BTreeMap::new(),
         guards_seen: BTreeMap::new(),
         clause_lets: vec![],
-        src_reprs: BTreeMap::new(),
         emitted: BTreeSet::new(),
         span: Span::call_site(),
         uid,
@@ -2965,7 +1989,7 @@ fn reads_input(cx: &Cx, t: TermId, seen: &mut BTreeSet<TermId>) -> bool {
         return false;
     }
     match &cx.terms[t as usize] {
-        Term::Port(_) | Term::Param(..) | Term::SourceGet(..) | Term::Sym(_) => true,
+        Term::Port(_) | Term::Param(..) | Term::Sym(_) => true,
         Term::Each(_, tpl, args) => {
             args.iter().any(|a| reads_input(cx, *a, seen))
                 || cx.templates[*tpl]

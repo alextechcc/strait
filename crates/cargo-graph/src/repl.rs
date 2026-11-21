@@ -16,7 +16,8 @@
 //! - Rust is the edge: a name given with `extern` (a Rust function, or a Rust type) has no
 //!   Rust loaded here, so an answer that needs it is shown as waiting for it.
 
-use graph_compiler::book::externs::compile_book_with_externs as compile_book;
+use graph_compiler::book::externs::compile_book_with_externs_in as compile_book;
+pub use graph_compiler::book::include::Files;
 use graph_compiler::book::{BookError, BookProgram};
 use graph_syntax::book as ast;
 
@@ -26,6 +27,9 @@ pub struct Repl {
     base: String,
     /// The statements typed, in order.
     typed: Vec<String>,
+    /// Whether `include` may read files: only when the person at the terminal named files to
+    /// load; never for lines typed in (and never for the web REPL).
+    files: Files,
 }
 
 const ANSWER: &str = "__answer";
@@ -80,24 +84,47 @@ impl Repl {
 
     /// The Rust `graph!` would write for the program (`:rust`), laid out by prettyplease.
     pub fn rust(&self) -> String {
-        rust_of(&self.program(None))
+        rust_of_in(&self.program(None), self.files)
     }
 
+    /// A REPL with nothing loaded; `include` reads no files.
     pub fn new() -> Repl {
         Repl {
             base: String::new(),
             typed: vec![],
+            files: Files::Refused,
         }
     }
 
-    /// A REPL with these programs loaded first (the text of files).
+    /// A REPL with these programs loaded first (the text of files); `include` reads no files.
     pub fn with_source(src: &str) -> Result<Repl, String> {
+        Repl::with_source_in(src, Files::Refused)
+    }
+
+    /// A REPL with these programs loaded first, `include` reading files or refused.
+    pub fn with_source_in(src: &str, files: Files) -> Result<Repl, String> {
         let r = Repl {
             base: src.to_string(),
             typed: vec![],
+            files,
         };
         r.build(None).map_err(|e| error_text(&e))?;
         Ok(r)
+    }
+
+    /// A REPL with these files loaded first and these statements typed, not built yet;
+    /// `include` reads no files (the web REPL's compiles, each in a process of its own).
+    pub fn from_parts(base: &str, typed: Vec<String>) -> Repl {
+        Repl {
+            base: base.to_string(),
+            typed,
+            files: Files::Refused,
+        }
+    }
+
+    /// The files loaded first.
+    pub fn base(&self) -> &str {
+        &self.base
     }
 
     fn program(&self, extra: Option<&str>) -> String {
@@ -114,7 +141,7 @@ impl Repl {
     }
 
     fn build(&self, extra: Option<&str>) -> Result<BookProgram, BookError> {
-        compile_book(&self.program(extra))
+        compile_book(&self.program(extra), self.files)
     }
 
     /// The statements of the program (base and typed), parsed.
@@ -442,12 +469,18 @@ fn names_in(e: &ast::Expr, out: &mut Vec<String>) {
 
 /// The Rust `graph!` would write for a program, laid out (or as tokens, if it does not parse
 /// as Rust).
+/// `include` reads no files here: the program is one typed in.
 pub fn rust_of(src: &str) -> String {
+    rust_of_in(src, Files::Refused)
+}
+
+/// `rust_of`, with `include` reading files or refused.
+pub fn rust_of_in(src: &str, files: Files) -> String {
     let ts: proc_macro2::TokenStream = match src.parse() {
         Ok(t) => t,
         Err(e) => return format!("error: the program is not Rust tokens: {e}"),
     };
-    let out = graph_codegen::book_expand(ts, None);
+    let out = graph_codegen::book_expand_in(ts, None, files);
     match syn::parse2::<syn::File>(out.clone()) {
         Ok(f) => prettyplease::unparse(&f),
         Err(_) => out.to_string(),

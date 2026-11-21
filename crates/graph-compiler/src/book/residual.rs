@@ -222,7 +222,7 @@ impl Ev {
                         kids.iter().map(|k| self.retarget(*k, from, to, memo)).collect();
                     let nt = match &term {
                         Term::Call(p, _) if *p == from => Term::Call(to, nk),
-                        _ => rebuild(&term, &nk),
+                        _ => term.with_children(&nk),
                     };
                     self.cx.term(nt, d)
                 }
@@ -243,7 +243,7 @@ impl Ev {
 
     /// `Finite`, the library's lists that end.
     fn finite_set(&mut self) -> R<V> {
-        match self.by_name.get("Finite").copied() {
+        match self.lib_by_name.get("Finite").copied() {
             Some(i) => {
                 let v = self.name_value(i)?;
                 Ok(self.top_ref(v))
@@ -521,7 +521,10 @@ impl Ev {
     /// (`floor`, `ceil`, `trim`, `upper`, `lower`, `chars`). `None` leaves the field to the
     /// other readers.
     pub fn res_scalar_field(&mut self, t: TermId, s: &V, name: &str, _span: Span) -> R<Option<V>> {
-        let is_text = matches!(s, V::Ty(d) if matches!(**d, Desc::Str));
+        // a value whose set lies inside `Str` is a text, however the set is written
+        // (`Str & r"[a-z]+"`, a union of texts)
+        let is_text = matches!(s, V::Ty(d) if matches!(**d, Desc::Str))
+            || (!matches!(s, V::Any) && self.includes(s, &V::Ty(Rc::new(Desc::Str)))?);
         if is_text {
             let op = match name {
                 "len" => {
@@ -564,37 +567,71 @@ impl Ev {
             let t1 = self.cx.term(Term::Prim(Op::Text(op), vec![t]), d.clone());
             return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
         }
-        if !matches!(name, "floor" | "ceil") || super::ops::set_nk(s) != super::ops::NK::Exact {
+        if !matches!(name, "floor" | "ceil" | "float") || super::ops::set_nk(s) != super::ops::NK::Exact {
             return Ok(None);
         }
-        if self.cx.whole(t, true) {
+        if self.cx.whole(t, true) && name != "float" {
             return Ok(Some(V::Res(t, Rc::new(s.clone()))));
         }
-        // a quotient of whole numbers by a whole number above zero known when compiling
+        // a quotient of a whole number by a whole number known to be above zero
         let Term::Prim(Op::Div, ab) = self.cx.terms[t as usize].clone() else {
             return Ok(None);
         };
         let (a, b) = (ab[0], ab[1]);
-        let bk = match &self.cx.terms[b as usize] {
-            Term::Const(Value::Num(r)) if crate::value::is_whole(r) && *r > rat(0) => r.clone(),
-            _ => return Ok(None),
-        };
-        if !self.cx.whole(a, true) {
+        if !self.cx.whole(a, true) || !self.cx.whole(b, true) {
             return Ok(None);
         }
-        let iv = self.cx.interval(a, true);
+        let ia = self.cx.interval(a, true);
+        let ib = self.cx.interval(b, true);
+        if name == "float" {
+            // the nearest `Float64`: both fit in 53 bits, so one float division is the
+            // correctly rounded quotient (IEEE 754)
+            let lim = crate::value::Rat::from_integer(num_bigint::BigInt::from(1i64 << 53));
+            let fits = |iv: &crate::facts::Iv| {
+                iv.lo.as_ref().is_some_and(|l| *l >= -lim.clone())
+                    && iv.hi.as_ref().is_some_and(|h| *h <= lim.clone())
+            };
+            if !fits(&ia) || !fits(&ib) {
+                return Ok(None);
+            }
+            let f = Rc::new(Desc::F64);
+            let fa = self.cx.term(Term::Prim(Op::ToF64, vec![a]), f.clone());
+            let fb = self.cx.term(Term::Prim(Op::ToF64, vec![b]), f.clone());
+            let q = self.cx.term(Term::Prim(Op::Div, vec![fa, fb]), f.clone());
+            return Ok(Some(V::Res(q, Rc::new(V::Ty(f)))));
+        }
+        if !ib.lo.as_ref().is_some_and(|l| *l >= rat(1)) {
+            return Ok(None);
+        }
         let int_d =
             |lo: Option<crate::value::Rat>, hi: Option<crate::value::Rat>| range(lo, hi, true);
-        let qd = int_d(
-            iv.lo.clone().map(|l| (l / bk.clone()).floor()),
-            iv.hi.clone().map(|h| (h / bk.clone()).ceil()),
-        );
+        let bk = match &self.cx.terms[b as usize] {
+            Term::Const(Value::Num(r)) => Some(r.clone()),
+            _ => None,
+        };
+        // the quotient lies between a / b's bounds; with b not known, between 0 and a
+        let (qlo, qhi) = match &bk {
+            Some(bk) => (
+                ia.lo.clone().map(|l| (l / bk.clone()).floor()),
+                ia.hi.clone().map(|h| (h / bk.clone()).ceil()),
+            ),
+            None => (
+                ia.lo.clone().map(|l| l.min(rat(0)) - rat(1)),
+                ia.hi.clone().map(|h| h.max(rat(0)) + rat(1)),
+            ),
+        };
+        let qd = int_d(qlo.clone(), qhi.clone());
         let q = self.cx.term(Term::Prim(Op::Quot, vec![a, b]), qd.clone());
-        let bm = bk.clone() - rat(1);
-        let r = self.cx.term(
-            Term::Prim(Op::Rem, vec![a, b]),
-            int_d(Some(-bm.clone()), Some(bm)),
-        );
+        // the remainder is smaller than b, and than a
+        let rd = match (&ib.hi, &ia.lo, &ia.hi) {
+            (Some(bh), _, _) => {
+                let m = bh.clone() - rat(1);
+                int_d(Some(-m.clone()), Some(m))
+            }
+            (None, Some(l), Some(h)) => int_d(Some(l.clone().min(rat(0))), Some(h.clone().max(rat(0)))),
+            _ => int_d(None, None),
+        };
+        let r = self.cx.term(Term::Prim(Op::Rem, vec![a, b]), rd);
         let zero = self.cx.const_term(Value::int(0));
         let one = self.cx.const_term(Value::int(1));
         let bd = self.cx.d_bool.clone();
@@ -609,9 +646,7 @@ impl Ev {
             let q1 = self.cx.term(Term::Prim(Op::Add, vec![q, one]), qd.clone());
             self.cx.select(pos, q1, q, qd.clone())
         };
-        let lo = iv.lo.map(|l| (l / bk.clone()).floor());
-        let hi = iv.hi.map(|h| (h / bk).ceil());
-        let set = V::Ty(range(lo, hi, true));
+        let set = V::Ty(range(qlo, qhi, true));
         Ok(Some(V::Res(out, Rc::new(set))))
     }
 
@@ -772,6 +807,10 @@ impl Ev {
             if spec.is_empty() {
                 lit.push_str("{}");
             } else {
+                // a width and a precision are at most 65535, as in Rust
+                for run in spec.split(|c: char| !c.is_ascii_digit()).filter(|r| !r.is_empty()) {
+                    super::library::format_count(run.trim_start_matches('0'), "width or precision", span)?;
+                }
                 lit.push_str(&format!("{{:{spec}}}"));
             }
         }
@@ -1047,7 +1086,9 @@ impl Ev {
             (super::ops::NK::F64, true) => "{}.float",
             (super::ops::NK::F32, true) => "{}.float32",
             _ if is_bool => "{}",
-            _ if matches!(s, V::Ty(d) if matches!(**d, Desc::Str)) => {
+            _ if matches!(s, V::Ty(d) if matches!(**d, Desc::Str))
+                || matches!(&*self.cx.term_desc[t as usize], Desc::Str) =>
+            {
                 if repr {
                     "{:?}"
                 } else {
@@ -1062,30 +1103,6 @@ impl Ev {
             .cx
             .term(Term::Prim(Op::Format, vec![lit, t]), d.clone());
         Ok(V::Res(t1, Rc::new(V::Ty(d))))
-    }
-}
-
-/// A term with its children replaced, in the order `Term::children` gives them.
-fn rebuild(t: &Term, k: &[TermId]) -> Term {
-    match t {
-        Term::Prim(op, _) => Term::Prim(op.clone(), k.to_vec()),
-        Term::Extern(i, _) => Term::Extern(*i, k.to_vec()),
-        Term::Call(p, _) => Term::Call(*p, k.to_vec()),
-        Term::Each(e, p, _) => Term::Each(*e, *p, k.to_vec()),
-        Term::Select(..) => Term::Select(k[0], k[1], k[2]),
-        Term::Same(..) => Term::Same(k[0], k[1]),
-        Term::TagIs(_, key) => Term::TagIs(k[0], key.clone()),
-        Term::KeyIn(_, v) => Term::KeyIn(k[0], v.clone()),
-        Term::MkTag(i, _) => Term::MkTag(*i, k[0]),
-        Term::Payload(_) => Term::Payload(k[0]),
-        Term::Field(_, v) => Term::Field(k[0], v.clone()),
-        Term::Cast(_) => Term::Cast(k[0]),
-        Term::SourceGet(i, _) => Term::SourceGet(*i, k[0]),
-        Term::Trap(_) => Term::Trap(k[0]),
-        Term::MkRecord(es) => Term::MkRecord(
-            es.iter().zip(k).map(|((key, _), t)| (key.clone(), *t)).collect(),
-        ),
-        other => other.clone(),
     }
 }
 

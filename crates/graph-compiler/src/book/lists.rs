@@ -282,21 +282,6 @@ impl Ev {
         }
     }
 
-    /// The members of a list that must end (section 10: "need a list known to be Finite").
-    pub fn finite_items(&mut self, v: &V, what: &str, span: Span) -> R<Vec<V>> {
-        match self.list_ends(v)? {
-            Some(false) => err(
-                "E-NOT-FINITE",
-                span,
-                format!("{what} needs a list known to be `Finite`, and this one does not end"),
-            ),
-            _ => match self.list_items(v, span)? {
-                Some(xs) => Ok(xs),
-                None => unsupported(span, &format!("{what} of a list not known when compiling")),
-            },
-        }
-    }
-
     // ------------------------------------------------------------------ the fields of a list
 
     /// `first`, `rest` and `len` of a list worked out a member at a time.
@@ -730,7 +715,7 @@ impl Ev {
                 ),
                 d,
             );
-            let source = match self.by_name.get("Finite").copied() {
+            let source = match self.lib_by_name.get("Finite").copied() {
                 Some(i) => {
                     let v = self.name_value(i)?;
                     self.top_ref(v)

@@ -39,10 +39,6 @@ enum State {
     Maybe(TermId),
 }
 
-/// The key a struct's state is kept under in its memo, beside its fields (no field can be
-/// called this: it is not a name).
-const KEY: &str = "\u{0}not-empty";
-
 /// How deep structs inside structs are checked before the rest is taken as not empty.
 const MAX_NEST: usize = 64;
 
@@ -118,7 +114,7 @@ impl Ev {
     }
 
     fn struct_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
-        match sv.memo.borrow().get(KEY) {
+        match &*sv.state.borrow() {
             Some(Slot::Busy) => return Ok(State::Full),
             Some(Slot::Done(V::Any)) => return Ok(State::Full),
             Some(Slot::Done(V::Val(Value::Str(why)))) => return Ok(State::Empty(why.to_string())),
@@ -133,7 +129,7 @@ impl Ev {
         if skip {
             return Ok(State::Full);
         }
-        sv.memo.borrow_mut().insert(KEY.to_string(), Slot::Busy);
+        *sv.state.borrow_mut() = Some(Slot::Busy);
         CHECKING.with(|c| c.borrow_mut().push(keys));
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || {
             self.struct_state_inner(sv, span)
@@ -142,7 +138,7 @@ impl Ev {
         let st = match r {
             Ok(st) => st,
             Err(e) => {
-                sv.memo.borrow_mut().remove(KEY);
+                *sv.state.borrow_mut() = None;
                 return Err(e);
             }
         };
@@ -151,7 +147,7 @@ impl Ev {
             State::Empty(why) => V::Val(Value::Str(Rc::from(why.as_str()))),
             State::Maybe(c) => V::Guarded(*c, Rc::new(V::Any)),
         };
-        sv.memo.borrow_mut().insert(KEY.to_string(), Slot::Done(kept));
+        *sv.state.borrow_mut() = Some(Slot::Done(kept));
         Ok(st)
     }
 
@@ -253,8 +249,8 @@ impl Ev {
             V::Struct(inner) => self.given_state(inner, span)?,
             V::List(l) => {
                 let mut cond: Option<TermId> = None;
-                let parts: Vec<V> = l.items.iter().cloned().chain(l.tail.iter().cloned()).collect();
-                for x in parts {
+                let l = l.clone();
+                for x in l.items.iter().chain(l.tail.iter()) {
                     // a set of lists after `..` (`[Int32, ..Ints]`) is not a value to ask
                     if !x.is_value() {
                         continue;

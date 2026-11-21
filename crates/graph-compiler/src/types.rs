@@ -93,13 +93,12 @@ pub fn alt_values(d: &Desc) -> Option<Vec<Value>> {
     }
 }
 
-/// A value with no form of its own at run time (in the earlier pipeline, a function or a
-/// type); the book's values all have one.
+/// Whether a value has no form of its own at run time: every value of the book has one.
 pub fn static_only(_v: &Value) -> bool {
     false
 }
 
-/// The members of a closed set, including a set of one function or type.
+/// The members of a closed set.
 pub fn alt_set(d: &Desc) -> Option<Vec<Value>> {
     match d {
         Desc::Single(v) if static_only(v) => Some(vec![v.clone()]),

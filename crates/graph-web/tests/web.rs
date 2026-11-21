@@ -2,6 +2,12 @@
 
 use graph_web::{parse_request, App, Limits, Request};
 use serde_json::Value;
+use std::time::Duration;
+
+/// The app, each compile in a child process of the real server program.
+fn app(limits: Limits) -> App {
+    App::with_worker(limits, env!("CARGO_BIN_EXE_graph-web"))
+}
 
 fn req(
     app: &App,
@@ -25,6 +31,7 @@ fn req(
         query,
         body,
         session: sid.clone(),
+        client: None,
     });
     if let Some(s) = r.set_session {
         *sid = Some(s);
@@ -47,7 +54,7 @@ fn enc(s: &str) -> String {
 
 #[test]
 fn the_books_repl_session_through_the_web() {
-    let app = App::new(Limits::default());
+    let app = app(Limits::default());
     let mut sid = None;
     assert_eq!(
         req(&app, &mut sid, "POST", "/api/units", &[("on", "1")])["ok"],
@@ -76,7 +83,7 @@ fn the_books_repl_session_through_the_web() {
 
 #[test]
 fn sessions_are_apart() {
-    let app = App::new(Limits::default());
+    let app = app(Limits::default());
     let (mut a, mut b) = (None, None);
     req(&app, &mut a, "POST", "/api/line", &[("line", "x: 1;")]);
     req(&app, &mut b, "POST", "/api/line", &[("line", "x: 2;")]);
@@ -93,7 +100,7 @@ fn sessions_are_apart() {
 
 #[test]
 fn the_runtime_runs_a_struct_and_says_what_changed() {
-    let app = App::new(Limits::default());
+    let app = app(Limits::default());
     let mut sid = None;
     req(
         &app,
@@ -137,7 +144,7 @@ fn the_runtime_runs_a_struct_and_says_what_changed() {
 
 #[test]
 fn kept_fields_report_what_next_says() {
-    let app = App::new(Limits::default());
+    let app = app(Limits::default());
     let mut sid = None;
     req(&app, &mut sid, "POST", "/api/line", &[("line", "acc: { step: Int32, total: Int64, grown: total + step, next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } } };")]);
     let r = req(&app, &mut sid, "GET", "/api/runners", &[]);
@@ -166,7 +173,7 @@ fn kept_fields_report_what_next_says() {
 
 #[test]
 fn the_steps_and_the_rust() {
-    let app = App::new(Limits::default());
+    let app = app(Limits::default());
     let mut sid = None;
     req(&app, &mut sid, "POST", "/api/units", &[("on", "1")]);
     let r = req(&app, &mut sid, "GET", "/api/steps?name=pace", &[]);
@@ -188,7 +195,7 @@ fn the_steps_and_the_rust() {
 
 #[test]
 fn the_page_and_the_limits() {
-    let app = App::new(Limits {
+    let app = app(Limits {
         max_program: 100,
         ..Limits::default()
     });
@@ -199,7 +206,8 @@ fn the_page_and_the_limits() {
         ..Default::default()
     });
     assert!(page.body.contains("<title>graph REPL</title>"));
-    assert!(page.set_session.is_some());
+    // looking makes no session: one is made when something is sent
+    assert!(page.set_session.is_none());
     let r = req(
         &app,
         &mut sid,
@@ -224,9 +232,9 @@ fn the_page_and_the_limits() {
 }
 
 #[test]
-fn a_struct_with_too_many_sessions_forgets_the_oldest() {
-    let app = App::new(Limits {
-        max_sessions: 2,
+fn a_client_with_too_many_sessions_forgets_its_oldest() {
+    let app = app(Limits {
+        max_sessions_per_client: 2,
         ..Limits::default()
     });
     let (mut a, mut b, mut c) = (None, None, None);
@@ -236,4 +244,171 @@ fn a_struct_with_too_many_sessions_forgets_the_oldest() {
     // `a` was forgotten: its next request starts afresh
     let r = req(&app, &mut a, "POST", "/api/line", &[("line", "x")]);
     assert!(r["output"].as_str().unwrap().starts_with("error"), "{r}");
+}
+
+fn line(app: &App, sid: &mut Option<String>, l: &str) -> String {
+    req(app, sid, "POST", "/api/line", &[("line", l)])["output"]
+        .as_str()
+        .unwrap()
+        .to_string()
+}
+
+#[test]
+fn include_reads_no_files() {
+    let app = app(Limits::default());
+    let mut sid = None;
+    for f in [
+        "/etc/passwd",
+        "/dev/zero",
+        "Cargo.toml",
+        "../graph/examples/units_book/units.graph",
+    ] {
+        let out = line(&app, &mut sid, &format!("include \"{f}\";"));
+        assert!(out.contains("include is not allowed here"), "{f}: {out}");
+        assert!(!out.contains("root"), "{out}");
+    }
+    let out = line(&app, &mut sid, "include \"x.graph\" as geo;");
+    assert!(out.contains("include is not allowed here"), "{out}");
+    // the Rust tab and the runtime refuse it too
+    req(&app, &mut sid, "POST", "/api/units", &[("on", "0")]);
+    assert_eq!(line(&app, &mut sid, "1 + 1"), "2");
+}
+
+#[test]
+fn a_compile_that_aborts_kills_only_its_process() {
+    let app = app(Limits::default());
+    let mut sid = None;
+    // more memory than the limit: the child dies, the server answers
+    for _ in 0..6 {
+        let out = line(
+            &app,
+            &mut sid,
+            "(format & { text: \"{:3000000000}\", with: [1] }).value",
+        );
+        assert!(out.starts_with("error"), "{out}");
+    }
+    // the slots are free again, in this session and another
+    assert_eq!(line(&app, &mut sid, "1 + 1"), "2");
+    let mut other = None;
+    assert_eq!(line(&app, &mut other, "2 + 2"), "4");
+}
+
+/// A stand-in worker: a shell script doing `body` (always the same, whatever the program).
+fn fake_worker(name: &str, body: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let d = std::env::temp_dir().join(format!("graph-web-test-{}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    let p = d.join(name);
+    std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+    p
+}
+
+#[test]
+fn a_compile_that_never_ends_is_killed_and_frees_its_slot() {
+    let limits = Limits {
+        timeout: Duration::from_millis(500),
+        max_running: 2,
+        ..Limits::default()
+    };
+    // a worker that never answers: each compile is killed at the time limit, and its slot
+    // given back (with two slots, a third compile would be "busy" if one were kept)
+    let app = App::with_worker(limits, fake_worker("hang.sh", "exec sleep 600"));
+    let mut sid = None;
+    for _ in 0..4 {
+        let out = line(&app, &mut sid, "1 + 1");
+        assert!(out.contains("given up"), "{out}");
+    }
+    // a worker that dies (as on an abort or a stack overflow)
+    let app = App::with_worker(limits, fake_worker("crash.sh", "kill -SEGV $$"));
+    for _ in 0..4 {
+        let out = line(&app, &mut sid, "1 + 1");
+        assert!(out.contains("the compile stopped"), "{out}");
+    }
+}
+
+#[test]
+fn malformed_requests_do_not_panic() {
+    assert!(
+        parse_request("POST / HTTP/1.1\r\nContent-Length: 1\r\n\r\n\u{e9}".as_bytes()).is_some()
+    );
+    assert!(parse_request(b"POST / HTTP/1.1\r\nContent-Length: x\r\n\r\n").is_none());
+    assert!(parse_request(b"\r\n\r\n").is_none());
+    assert!(parse_request(b"GET\r\n\r\n").is_none());
+    assert!(parse_request(&[0xff, 0xfe, b' ', 0x80, b'\r', b'\n', b'\r', b'\n']).is_some());
+    assert_eq!(
+        graph_web::form("a=%a\u{e9}"),
+        vec![("a".into(), "%a\u{e9}".into())]
+    );
+    assert_eq!(graph_web::form("a=%"), vec![("a".into(), "%".into())]);
+    assert_eq!(
+        graph_web::form("a=%zz&b=%C3%A9"),
+        vec![("a".into(), "%zz".into()), ("b".into(), "\u{e9}".into())]
+    );
+}
+
+#[test]
+fn requests_without_a_session_take_none_from_others() {
+    let app = app(Limits {
+        max_sessions: 2,
+        max_sessions_per_client: 2,
+        ..Limits::default()
+    });
+    let (mut a, mut b) = (None, None);
+    line(&app, &mut a, "x: 1;");
+    line(&app, &mut b, "x: 2;");
+    // looking, with no cookie, makes no session
+    for _ in 0..5 {
+        let mut none = None;
+        req(&app, &mut none, "GET", "/api/session", &[]);
+        assert!(none.is_none());
+    }
+    // a new client, with all sessions in use and none idle: refused, nobody forgotten
+    let r = app.handle(&Request {
+        method: "POST".into(),
+        path: "/api/line".into(),
+        body: "line=x%3A+3%3B".into(),
+        client: Some("10.0.0.9".parse().unwrap()),
+        ..Default::default()
+    });
+    assert!(r.body.contains("too many sessions"), "{}", r.body);
+    assert_eq!(line(&app, &mut a, "x"), "1");
+    assert_eq!(line(&app, &mut b, "x"), "2");
+}
+
+#[test]
+fn requests_of_one_session_are_answered_one_at_a_time() {
+    let app = std::sync::Arc::new(app(Limits::default()));
+    let mut sid = None;
+    line(&app, &mut sid, "a0: 0;");
+    let hs: Vec<_> = (1..=4)
+        .map(|i| {
+            let (app, sid) = (app.clone(), sid.clone());
+            std::thread::spawn(move || {
+                let mut sid = sid;
+                line(&app, &mut sid, &format!("a{i}: {i};"));
+            })
+        })
+        .collect();
+    for h in hs {
+        h.join().unwrap();
+    }
+    // every statement was kept: none was lost to another request's answer
+    for i in 0..=4 {
+        assert_eq!(line(&app, &mut sid, &format!("a{i}")), i.to_string());
+    }
+}
+
+#[test]
+fn the_memory_limit_holds_in_the_child() {
+    // too little memory for any compile: the child fails, the server answers
+    let small = app(Limits {
+        memory: 32 << 20,
+        ..Limits::default()
+    });
+    let mut sid = None;
+    let out = line(&small, &mut sid, "1 + 1");
+    assert!(out.starts_with("error"), "{out}");
+    let ok = app(Limits::default());
+    assert_eq!(line(&ok, &mut sid, "1 + 1"), "2");
 }

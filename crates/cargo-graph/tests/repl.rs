@@ -103,3 +103,22 @@ fn rust_shows_what_graph_writes() {
     assert!(code.contains("pub struct ScaleInputs"), "{code}");
     assert!(code.contains("pub a: f64"), "{code}");
 }
+
+#[test]
+fn lines_typed_read_no_files() {
+    let mut r = Repl::new();
+    for l in ["include \"/etc/passwd\";", "include \"Cargo.toml\" as c;"] {
+        let out = r.line(l);
+        assert!(out.contains("include is not allowed here"), "{out}");
+    }
+    let code = cargo_graph::repl::rust_of("include \"/etc/passwd\";");
+    assert!(code.contains("include is not allowed here"), "{code}");
+    // with files named on the command line, `include` reads (relative to where it runs)
+    let dir = std::env::temp_dir().join(format!("graph-repl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.graph"), "a: 41;").unwrap();
+    let src = format!("include {:?};", dir.join("a.graph").display().to_string());
+    let mut r = Repl::with_source_in(&src, cargo_graph::repl::Files::Read).expect("loads");
+    assert_eq!(r.line("a + 1"), "42");
+    let _ = std::fs::remove_dir_all(&dir);
+}
