@@ -70,7 +70,8 @@ fn a_struct_set_gets_a_generated_store() {
     let r = Reading { x: 1, y: 2, z: 3 };
     let l = r.look();
     assert_eq!((l.x, l.y, l.z), (1, 2, 3));
-    let made = Reading::make(ReadingParts { x: 4, y: 5, z: 6 });
+    // a store the compiler chose is a plain struct: it is its own parts
+    let made = Reading::make(Reading { x: 4, y: 5, z: 6 });
     assert_eq!(made, Reading { x: 4, y: 5, z: 6 });
     // a known value of the set is built in `const` code
     const UP: Reading = up;
@@ -153,11 +154,8 @@ fn a_choice_of_structs_is_an_enum() {
     assert_eq!(*g.settle().out(), 4);
     g.set_step(Step::Dbl(Dbl { x: 3 }));
     assert_eq!(*g.settle().out(), 6);
-    // the stores answer the looks of the definition
-    assert!(matches!(
-        Step::Inc(Inc { x: 1 }).look(),
-        StepLook::Inc(IncLook { x: 1 })
-    ));
+    // the stores the compiler chose are plain: a value is its own look
+    assert!(matches!(Step::Inc(Inc { x: 1 }).look(), Step::Inc(Inc { x: 1 })));
 }
 
 fn expand(src: &str) -> String {
@@ -193,8 +191,8 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
         .find("match :: graph_std :: Store :: look (step)")
         .expect(&code);
     let arms = &code[m..];
-    assert!(arms.contains("StepLook :: Inc (__alt0) =>"), "{arms}");
-    assert!(arms.contains("StepLook :: Dbl (__alt1) =>"), "{arms}");
+    assert!(arms.contains("Step :: Inc (__alt0) =>"), "{arms}");
+    assert!(arms.contains("Step :: Dbl (__alt1) =>"), "{arms}");
     assert!(arms.contains("__alt0 . x"), "{arms}");
     assert!(arms.contains("__alt1 . x"), "{arms}");
     // nothing dispatches on kinds of value: `kind` and `result` are not stored
@@ -1214,27 +1212,24 @@ fn pace_expansion_is_only_what_the_program_does() {
 
 const PACE_EXPANSION: &str = r##"
 # [allow (non_snake_case , non_camel_case_types)]
-pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , speed_amount_dirty : bool , speed_amount_changed : bool , } # [allow (non_snake_case , non_camel_case_types)]
+pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [allow (non_snake_case , non_camel_case_types)]
 pub struct PaceInputs {
 pub distance_amount : f64 ,
 pub taken_amount : f64 , } # [allow (non_camel_case_types)]
 pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug)] # [allow (non_snake_case , non_camel_case_types)]
 pub struct PaceOutputs {
-pub speed_amount : f64 , } const _ : () = { # [allow (non_snake_case , non_camel_case_types , unused_variables , unused_mut , unused_parens , unreachable_code , clippy :: all)]
+pub speed_amount : f64 , } const _ : () = { # [allow (unused , non_snake_case , clippy :: all)]
 impl Pace {
-pub fn new (inputs : PaceInputs) -> Pace { let distance_amount = inputs . distance_amount ; let taken_amount = inputs . taken_amount ; let speed_amount : f64 = Self :: __speed_amount (distance_amount , taken_amount) ; Pace { distance_amount , taken_amount , speed_amount_dirty : false , speed_amount , speed_amount_changed : false , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
-pub fn set_distance_amount (& mut self , v :
-impl :: core :: convert :: Into < f64 >) { let v = v . into () ; if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . speed_amount_dirty = true ; } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
-pub fn set_taken_amount (& mut self , v :
-impl :: core :: convert :: Into < f64 >) { let v = v . into () ; if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . speed_amount_dirty = true ; } } fn __speed_amount (distance_amount : f64 , taken_amount : f64) -> f64 { (distance_amount / taken_amount) } # [doc = r" Would `settle` do any work?"]
-pub fn is_stale (& self) -> bool { self . speed_amount_dirty } # [doc = r" Bring every output up to date with the current inputs."]
-pub fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . speed_amount_dirty { let __v : f64 = Self :: __speed_amount (self . distance_amount , self . taken_amount) ; if self . speed_amount . to_bits () != __v . to_bits () { self . speed_amount = __v ; self . speed_amount_changed = true ; } self . speed_amount_dirty = false ; } PaceSettled { g : self } } # [doc = r" The last successful settle, if the struct has not trapped since."]
-pub fn settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { Some (PaceSettled { g : self }) } } # [allow (non_snake_case , clippy :: all)]
+pub const fn new (inputs : PaceInputs) -> Pace { let distance_amount = inputs . distance_amount ; let taken_amount = inputs . taken_amount ; let speed_amount : f64 = Self :: __speed_amount (distance_amount , taken_amount) ; Pace { speed_amount , speed_amount_changed : false , stale : false , distance_amount , taken_amount , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
+pub const fn set_distance_amount (& mut self , v : f64) { if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . stale = true ; } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
+pub const fn set_taken_amount (& mut self , v : f64) { if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . stale = true ; } } const fn __speed_amount (distance_amount : f64 , taken_amount : f64) -> f64 { (distance_amount / taken_amount) } # [doc = r" Would `settle` do any work?"]
+pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every output up to date with the current inputs."]
+pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let distance_amount = self . distance_amount ; let taken_amount = self . taken_amount ; let speed_amount = Self :: __speed_amount (distance_amount , taken_amount) ; self . speed_amount_changed = self . speed_amount . to_bits () != speed_amount . to_bits () ; self . speed_amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = r" The last successful settle, if the struct has not trapped since."]
+pub const fn settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { Some (PaceSettled { g : self }) } } # [allow (non_snake_case , clippy :: all)]
 impl < 'a > PaceSettled < 'a > {
-pub fn speed_amount (& self) -> & f64 { & self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
-pub fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."]
-pub fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . speed_amount () . clone () , } } } # [allow (clippy :: all)]
-impl :: graph_runtime :: Graph for Pace { type Inputs = PaceInputs ; type Outputs = PaceOutputs ; type Settled < 'a > = PaceSettled < 'a > ; type InputError = :: core :: convert :: Infallible ; type Trap = :: core :: convert :: Infallible ; fn try_new (inputs : PaceInputs) -> :: core :: result :: Result < Self , :: core :: convert :: Infallible > { Ok (Pace :: new (inputs)) } fn try_settle (& mut self) -> :: core :: result :: Result < PaceSettled < '_ > , :: core :: convert :: Infallible > { Ok (self . settle ()) } fn last_settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { self . settled () } fn needs_settle (& self) -> bool { self . is_stale () } fn outputs (& mut self) -> :: core :: result :: Result < PaceOutputs , :: core :: convert :: Infallible > { :: graph_runtime :: Graph :: try_settle (self) . map (| s | s . to_outputs ()) } } 
+pub const fn speed_amount (& self) -> & f64 { & self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
+pub const fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."]
+pub const fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , :: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok) ; 
 "##;
 
 #[test]

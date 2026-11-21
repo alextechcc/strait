@@ -5,9 +5,11 @@
 //! values, and it is read with `get`, which gives the value or the tag `Missing`. A set held
 //! as data is a map whose values are all `None`.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
-use std::hash::Hash;
+use std::hash::{Hash, RandomState};
+
+use allocator_api2::alloc::{Allocator, Global};
 
 use crate::tag::{self, NotUnique};
 use crate::{FromKnown, Known, Store};
@@ -103,15 +105,23 @@ where
     )
 }
 
+/// The hash map the map store keeps its pairs in: `hashbrown`'s, which takes its memory from
+/// the allocator `A`.
+pub type OwnedMap<K, V, A = Global> = hashbrown::HashMap<K, V, RandomState, A>;
+
+/// The hash set the set store keeps its names in, with memory from the allocator `A`.
+pub type OwnedSet<K, A = Global> = hashbrown::HashSet<K, RandomState, A>;
+
 // ---------------------------------------------------------------- HashMapStore
 
-/// The library's map store: a `HashMap`, or, for a map known when the program is compiled,
-/// its pairs in fixed memory, sorted by name.
-pub struct HashMapStore<K: 'static, V: 'static>(MapRepr<K, V>);
+/// The library's map store: a hash map whose memory comes from the allocator `A` (the global
+/// one by default), or, for a map known when the program is compiled, its pairs in fixed
+/// memory, sorted by name, which needs no allocator.
+pub struct HashMapStore<K: 'static, V: 'static, A: Allocator = Global>(MapRepr<K, V, A>);
 
-enum MapRepr<K: 'static, V: 'static> {
+enum MapRepr<K: 'static, V: 'static, A: Allocator> {
     Static(&'static [(K, V)]),
-    Owned(HashMap<K, V>),
+    Owned(OwnedMap<K, V, A>),
 }
 
 impl<K, V> HashMapStore<K, V> {
@@ -120,6 +130,30 @@ impl<K, V> HashMapStore<K, V> {
     /// them by halves.
     pub const fn from_static(pairs: &'static [(K, V)]) -> Self {
         HashMapStore(MapRepr::Static(pairs))
+    }
+}
+
+impl<K, V, A: Allocator> HashMapStore<K, V, A> {
+    /// The map with no names, whose pairs, once it has some, are kept in memory from
+    /// `alloc`.
+    pub fn new_in(alloc: A) -> Self {
+        HashMapStore(MapRepr::Owned(OwnedMap::with_hasher_in(
+            RandomState::new(),
+            alloc,
+        )))
+    }
+
+    /// A map kept in this hash map.
+    pub fn from_map(map: OwnedMap<K, V, A>) -> Self {
+        HashMapStore(MapRepr::Owned(map))
+    }
+
+    /// The allocator the pairs are kept with, or `None` for pairs in fixed memory.
+    pub fn allocator(&self) -> Option<&A> {
+        match &self.0 {
+            MapRepr::Static(_) => None,
+            MapRepr::Owned(m) => Some(m.allocator()),
+        }
     }
 
     /// Whether the pairs are in fixed memory (built from a known map) rather than a
@@ -133,7 +167,16 @@ impl<K: Eq + Hash + Ord, V> HashMapStore<K, V> {
     /// A map of these pairs, each name once (the program has checked: a map made from pairs
     /// that is not `NotUnique`). Any names and values, `Store`s or not (a `String`).
     pub fn from_entries<I: IntoIterator<Item = (K, V)>>(pairs: I) -> Self {
-        HashMapStore(MapRepr::Owned(pairs.into_iter().collect()))
+        Self::from_entries_in(pairs, Global)
+    }
+}
+
+impl<K: Eq + Hash + Ord, V, A: Allocator> HashMapStore<K, V, A> {
+    /// A map of these pairs, each name once, kept in memory from `alloc`.
+    pub fn from_entries_in<I: IntoIterator<Item = (K, V)>>(pairs: I, alloc: A) -> Self {
+        let mut m = OwnedMap::with_hasher_in(RandomState::new(), alloc);
+        m.extend(pairs);
+        HashMapStore(MapRepr::Owned(m))
     }
 
     /// The value of a name, or `None` for `Missing`.
@@ -144,6 +187,14 @@ impl<K: Eq + Hash + Ord, V> HashMapStore<K, V> {
                 .ok()
                 .map(|i| &s[i].1),
             MapRepr::Owned(m) => m.get(name),
+        }
+    }
+
+    /// Whether `f` holds for every pair (nothing is allocated).
+    fn each_pair(&self, mut f: impl FnMut(&K, &V) -> bool) -> bool {
+        match &self.0 {
+            MapRepr::Static(s) => s.iter().all(|(k, v)| f(k, v)),
+            MapRepr::Owned(m) => m.iter().all(|(k, v)| f(k, v)),
         }
     }
 
@@ -171,7 +222,7 @@ impl<K: Eq + Hash + Ord, V> HashMapStore<K, V> {
     }
 }
 
-impl<K: Ord, V> HashMapStore<K, V> {
+impl<K: Ord, V, A: Allocator> HashMapStore<K, V, A> {
     /// Whether a known map's pairs are sorted by name with each name once, as
     /// [`from_static`](Self::from_static) needs. Always true for a `HashMap`.
     pub fn is_well_formed(&self) -> bool {
@@ -182,7 +233,7 @@ impl<K: Ord, V> HashMapStore<K, V> {
     }
 }
 
-impl<K: Clone, V: Clone> Clone for HashMapStore<K, V> {
+impl<K: Clone, V: Clone, A: Allocator + Clone> Clone for HashMapStore<K, V, A> {
     fn clone(&self) -> Self {
         match &self.0 {
             MapRepr::Static(s) => HashMapStore(MapRepr::Static(s)),
@@ -191,20 +242,22 @@ impl<K: Clone, V: Clone> Clone for HashMapStore<K, V> {
     }
 }
 
-impl<K, V> Store for HashMapStore<K, V>
+impl<K, V, A> Store for HashMapStore<K, V, A>
 where
     K: Store + Eq + Hash + Ord + Clone + 'static,
     V: Store + 'static,
+    A: Allocator + Clone + Default + 'static,
 {
     /// A map is looked at through `get`, so its look is the store itself.
     type Look<'a> = &'a Self;
-    type Parts = HashMap<K, V>;
+    /// The pairs, in a hash map with memory from `A`, which the store keeps.
+    type Parts = OwnedMap<K, V, A>;
 
     fn look(&self) -> &Self {
         self
     }
 
-    fn make(parts: HashMap<K, V>) -> Self {
+    fn make(parts: OwnedMap<K, V, A>) -> Self {
         HashMapStore(MapRepr::Owned(parts))
     }
 
@@ -213,10 +266,11 @@ where
     }
 }
 
-impl<K, V> MapStore for HashMapStore<K, V>
+impl<K, V, A> MapStore for HashMapStore<K, V, A>
 where
     K: Store + Eq + Hash + Ord + Clone + 'static,
     V: Store + 'static,
+    A: Allocator + Clone + Default + 'static,
 {
     type Name = K;
     type Value = V;
@@ -251,27 +305,47 @@ where
     }
 
     fn from_unique_pairs<I: IntoIterator<Item = (K, V)>>(pairs: I) -> Self {
-        HashMapStore(MapRepr::Owned(pairs.into_iter().collect()))
+        Self::from_entries_in(pairs, A::default())
+    }
+
+    /// As the trait says, with the pairs gathered straight into memory from `A`.
+    fn from_pairs<I>(pairs: I) -> Result<Self, NotUnique>
+    where
+        I: IntoIterator<Item = (K, V)>,
+        V: PartialEq,
+    {
+        let mut m = OwnedMap::with_hasher_in(RandomState::new(), A::default());
+        for (k, v) in pairs {
+            match m.get(&k) {
+                Some(old) if *old != v => return Err(NotUnique),
+                Some(_) => {}
+                None => {
+                    m.insert(k, v);
+                }
+            }
+        }
+        Ok(HashMapStore(MapRepr::Owned(m)))
     }
 }
 
-/// A known map: its pairs written out, sorted by name.
-impl<K: 'static, V: 'static, Kn: Known<Data = &'static [(K, V)]>> FromKnown<Kn>
-    for HashMapStore<K, V>
+/// A known map: its pairs written out, sorted by name. It takes nothing from the allocator.
+impl<K: 'static, V: 'static, A: Allocator, Kn: Known<Data = &'static [(K, V)]>> FromKnown<Kn>
+    for HashMapStore<K, V, A>
 {
-    const VALUE: Self = HashMapStore::from_static(Kn::DATA);
+    const VALUE: Self = HashMapStore(MapRepr::Static(Kn::DATA));
 }
 
 // ---------------------------------------------------------------- HashSetStore
 
 /// The library's store of a set held as data: a map whose values are all `None`. A value
 /// known to be one thing is not stored (book, section 6), so only the names are kept: in a
-/// `HashSet`, or, for a set known when the program is compiled, sorted in fixed memory.
-pub struct HashSetStore<K: 'static>(SetRepr<K>);
+/// hash set whose memory comes from the allocator `A` (the global one by default), or, for a
+/// set known when the program is compiled, sorted in fixed memory, which needs no allocator.
+pub struct HashSetStore<K: 'static, A: Allocator = Global>(SetRepr<K, A>);
 
-enum SetRepr<K: 'static> {
+enum SetRepr<K: 'static, A: Allocator> {
     Static(&'static [K]),
-    Owned(HashSet<K>),
+    Owned(OwnedSet<K, A>),
 }
 
 impl<K> HashSetStore<K> {
@@ -281,10 +355,38 @@ impl<K> HashSetStore<K> {
     }
 }
 
+impl<K, A: Allocator> HashSetStore<K, A> {
+    /// The set with no names, whose names, once it has some, are kept in memory from
+    /// `alloc`.
+    pub fn new_in(alloc: A) -> Self {
+        HashSetStore(SetRepr::Owned(OwnedSet::with_hasher_in(
+            RandomState::new(),
+            alloc,
+        )))
+    }
+
+    /// The allocator the names are kept with, or `None` for names in fixed memory.
+    pub fn allocator(&self) -> Option<&A> {
+        match &self.0 {
+            SetRepr::Static(_) => None,
+            SetRepr::Owned(m) => Some(m.allocator()),
+        }
+    }
+}
+
 impl<K: Eq + Hash + Ord> HashSetStore<K> {
     /// A set of these names (any names, `Store`s or not).
     pub fn from_names<I: IntoIterator<Item = K>>(names: I) -> Self {
-        HashSetStore(SetRepr::Owned(names.into_iter().collect()))
+        Self::from_names_in(names, Global)
+    }
+}
+
+impl<K: Eq + Hash + Ord, A: Allocator> HashSetStore<K, A> {
+    /// A set of these names, kept in memory from `alloc`.
+    pub fn from_names_in<I: IntoIterator<Item = K>>(names: I, alloc: A) -> Self {
+        let mut m = OwnedSet::with_hasher_in(RandomState::new(), alloc);
+        m.extend(names);
+        HashSetStore(SetRepr::Owned(m))
     }
 
     /// The names, sorted.
@@ -314,7 +416,7 @@ impl<K: Eq + Hash + Ord> HashSetStore<K> {
     }
 }
 
-impl<K: Clone> Clone for HashSetStore<K> {
+impl<K: Clone, A: Allocator + Clone> Clone for HashSetStore<K, A> {
     fn clone(&self) -> Self {
         match &self.0 {
             SetRepr::Static(s) => HashSetStore(SetRepr::Static(s)),
@@ -323,7 +425,7 @@ impl<K: Clone> Clone for HashSetStore<K> {
     }
 }
 
-impl<K: Ord + fmt::Debug> fmt::Debug for HashSetStore<K> {
+impl<K: Ord + fmt::Debug, A: Allocator> fmt::Debug for HashSetStore<K, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut names: Vec<&K> = match &self.0 {
             SetRepr::Static(s) => s.iter().collect(),
@@ -334,15 +436,20 @@ impl<K: Ord + fmt::Debug> fmt::Debug for HashSetStore<K> {
     }
 }
 
-impl<K: Store + Eq + Hash + Ord + Clone + 'static> Store for HashSetStore<K> {
+impl<K, A> Store for HashSetStore<K, A>
+where
+    K: Store + Eq + Hash + Ord + Clone + 'static,
+    A: Allocator + Clone + Default + 'static,
+{
     type Look<'a> = &'a Self;
-    type Parts = HashSet<K>;
+    /// The names, in a hash set with memory from `A`, which the store keeps.
+    type Parts = OwnedSet<K, A>;
 
     fn look(&self) -> &Self {
         self
     }
 
-    fn make(parts: HashSet<K>) -> Self {
+    fn make(parts: OwnedSet<K, A>) -> Self {
         HashSetStore(SetRepr::Owned(parts))
     }
 
@@ -351,7 +458,11 @@ impl<K: Store + Eq + Hash + Ord + Clone + 'static> Store for HashSetStore<K> {
     }
 }
 
-impl<K: Store + Eq + Hash + Ord + Clone + 'static> MapStore for HashSetStore<K> {
+impl<K, A> MapStore for HashSetStore<K, A>
+where
+    K: Store + Eq + Hash + Ord + Clone + 'static,
+    A: Allocator + Clone + Default + 'static,
+{
     type Name = K;
     type Value = tag::None;
 
@@ -382,7 +493,7 @@ impl<K: Store + Eq + Hash + Ord + Clone + 'static> MapStore for HashSetStore<K> 
     }
 
     fn from_unique_pairs<I: IntoIterator<Item = (K, tag::None)>>(pairs: I) -> Self {
-        HashSetStore(SetRepr::Owned(pairs.into_iter().map(|(k, _)| k).collect()))
+        Self::from_names_in(pairs.into_iter().map(|(k, _)| k), A::default())
     }
 
     /// All values are `None`, so names never conflict.
@@ -394,27 +505,39 @@ impl<K: Store + Eq + Hash + Ord + Clone + 'static> MapStore for HashSetStore<K> 
     }
 }
 
-/// A known set: its names written out, sorted.
-impl<K: 'static, Kn: Known<Data = &'static [K]>> FromKnown<Kn> for HashSetStore<K> {
-    const VALUE: Self = HashSetStore::from_static(Kn::DATA);
+/// A known set: its names written out, sorted. It takes nothing from the allocator.
+impl<K: 'static, A: Allocator, Kn: Known<Data = &'static [K]>> FromKnown<Kn>
+    for HashSetStore<K, A>
+{
+    const VALUE: Self = HashSetStore(SetRepr::Static(Kn::DATA));
 }
 
-impl<K: Eq + Hash + Ord + fmt::Debug, V: fmt::Debug> fmt::Debug for HashMapStore<K, V> {
+impl<K: Eq + Hash + Ord + fmt::Debug, V: fmt::Debug, A: Allocator> fmt::Debug
+    for HashMapStore<K, V, A>
+{
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_map().entries(self.entries()).finish()
     }
 }
 
 /// Two maps are the same when they have the same names, each with the same value.
-impl<K: Eq + Hash + Ord, V: PartialEq> PartialEq for HashMapStore<K, V> {
+impl<K: Eq + Hash + Ord, V: PartialEq, A: Allocator> PartialEq for HashMapStore<K, V, A> {
     fn eq(&self, other: &Self) -> bool {
-        self.entries() == other.entries()
+        self.len() == other.len() && self.each_pair(|k, v| other.value(k) == Some(v))
     }
 }
 
 /// Two sets are the same when they have the same names.
-impl<K: Eq + Hash + Ord> PartialEq for HashSetStore<K> {
+impl<K: Eq + Hash + Ord, A: Allocator> PartialEq for HashSetStore<K, A> {
     fn eq(&self, other: &Self) -> bool {
-        self.names() == other.names()
+        let n = |s: &Self| match &s.0 {
+            SetRepr::Static(x) => x.len(),
+            SetRepr::Owned(m) => m.len(),
+        };
+        let all = match &self.0 {
+            SetRepr::Static(x) => x.iter().all(|k| other.contains(k)),
+            SetRepr::Owned(m) => m.iter().all(|k| other.contains(k)),
+        };
+        n(self) == n(other) && all
     }
 }

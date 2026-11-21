@@ -46,6 +46,12 @@ impl Display for Expr {
             ExprKind::Text(s) => write!(f, "{s:?}"),
             ExprKind::Bool(b) => write!(f, "{b}"),
             ExprKind::Name(n) => f.write_str(&n.name),
+            ExprKind::Outer { name, up } => {
+                for _ in 0..*up {
+                    f.write_char('^')?;
+                }
+                f.write_str(&name.name)
+            }
             ExprKind::Any => f.write_str("_"),
             ExprKind::Never => f.write_str("never"),
             ExprKind::Here => f.write_str("here"),
@@ -201,6 +207,12 @@ impl Display for Item {
                     write!(f, " = {}", p.text)?;
                 }
                 f.write_char(';')
+            }
+            Item::Scope(s) => {
+                for it in &s.items {
+                    writeln!(f, "{it}")?;
+                }
+                Ok(())
             }
             Item::Export(e) => {
                 write!(f, "export {}", e.name.name)?;

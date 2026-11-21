@@ -383,7 +383,9 @@ impl Ev {
             && sb == Side::Fields
             && self.same_field_definition(&a, &b, name, span)?
         {
-            return self.field_answer(&a, name, &a, &b, span);
+            // (one answer standing for both: `NotMine` from both sides is still `never`)
+            let x = self.field_answer(&a, name, &a, &b, span)?;
+            return self.combine_answers(x.clone(), x, span);
         }
         let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
         let y = self.arith_answer(&b, sb, name, &a, &b, span)?;
@@ -491,7 +493,54 @@ impl Ev {
         }
     }
 
+    /// A struct that names the library's list shapes at each level (`Cons & { first: 10,
+    /// rest: Empty }`) is a list (section 10, OPEN_QUESTIONS 6): it compares as the list it
+    /// is the same as. The list kept with its members side by side; `None` for any other
+    /// value, or a list whose end is not known.
+    fn written_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
+        let V::Struct(sv) = v else { return Ok(None) };
+        // (a struct that gives its own `eq` or `cmp` answers with them)
+        if (!sv.has("first") && !sv.has("len")) || sv.has("eq") || sv.has("cmp") {
+            return Ok(None);
+        }
+        let shape = |ev: &mut Self, name: &str| -> R<Option<V>> {
+            match ev.lib_by_name.get(name).copied() {
+                Some(i) => Ok(Some(ev.name_value(i)?)),
+                None => Ok(None),
+            }
+        };
+        let (Some(cons), Some(empty)) = (shape(self, "Cons")?, shape(self, "Empty")?) else {
+            return Ok(None);
+        };
+        let mut items = Vec::new();
+        let mut cur = v.clone();
+        loop {
+            match &cur {
+                V::Struct(_) => {
+                    if self.fits(&cur, &empty, span)? == Fit::Yes {
+                        break;
+                    }
+                    if self.fits(&cur, &cons, span)? != Fit::Yes {
+                        return Ok(None);
+                    }
+                    items.push(self.get_field(cur.clone(), "first", span)?);
+                    cur = self.get_field(cur, "rest", span)?;
+                }
+                other => match self.list_items(other, span)? {
+                    Some(more) => {
+                        items.extend(more);
+                        break;
+                    }
+                    None => return Ok(None),
+                },
+            }
+        }
+        Ok(Some(V::List(Rc::new(ListV { items, tail: None }))))
+    }
+
     fn comparison_sides(&mut self, op: ast::Compare, a: V, b: V, span: Span) -> R<V> {
+        let a = self.written_list(&a, span)?.unwrap_or(a);
+        let b = self.written_list(&b, span)?.unwrap_or(b);
         let order = !matches!(op, ast::Compare::Eq | ast::Compare::Ne);
         let name = if order { "cmp" } else { "eq" };
         let (sa, sb) = (self.side(&a), self.side(&b));
@@ -536,7 +585,8 @@ impl Ev {
             && sb == Side::Fields
             && self.same_field_definition(&a, &b, name, span)?
         {
-            self.field_answer(&a, name, &a, &b, span)?
+            let x = self.field_answer(&a, name, &a, &b, span)?;
+            self.combine_answers(x.clone(), x, span)?
         } else {
             let x = self.compare_answer(&a, sa, name, &a, &b, span)?;
             let y = self.compare_answer(&b, sb, name, &a, &b, span)?;
@@ -831,7 +881,6 @@ pub fn has_condition_piece(v: &StructV, p: &Piece) -> bool {
             lit: l2,
             env: e2,
             group: g2,
-            copied: false,
             ..
         } => l2.key == lit.key && Rc::ptr_eq(e2, env) && Rc::ptr_eq(g2, group),
         _ => false,

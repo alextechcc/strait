@@ -189,17 +189,15 @@ fn collections() {
 }
 
 #[test]
-fn collections_recompute_only_new_members() {
-    use stats::*;
-    let mut g = Stats::new(StatsInputs {
-        xs: vec![1, 5, 20].into(),
-        k: 3,
-    });
-    g.settle();
-    let before = g.template_evaluations();
-    g.set_xs(vec![1, 5, 20, 4]);
-    g.settle();
-    assert_eq!(g.template_evaluations() - before, 3);
+fn a_loop_is_a_plain_loop() {
+    // nothing here recurses: each `for` is a loop over the list, with no memo of instances
+    let out = expand(
+        "stats: { xs: [Int16 for _ in Finite], k: Int16, scaled: [x * k for x in xs], big: [x for x & > 10 in scaled], total: big.sum, count: big.len };\nexport stats;",
+    );
+    assert!(out.contains("pub struct Stats "), "{out}");
+    for bad in ["TemplateMemo", "mix (", "__id_"] {
+        assert!(!out.contains(bad), "{bad}: {out}");
+    }
 }
 
 // ---------------------------------------------------------------- values that may be missing
@@ -275,7 +273,10 @@ fn errors_reach_the_user_as_compile_errors() {
     // an output said to be an Int32 that may not be one: Rust's inputs are tested where they
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };\nexport f;");
-    assert!(out.contains("Result < F , :: graph_runtime :: Mismatch >"), "{out}");
+    assert!(
+        out.contains("Result < F , :: graph_runtime :: Mismatch >"),
+        "{out}"
+    );
     // was E-UNBOUNDED: an `Int` with no size the compiler can show has no Rust form
     let out = expand("f: { x: Int32, value: x * x * x * x * x };\nexport f;");
     assert!(out.contains("`f`: E-UNBOUNDED"), "{out}");
@@ -658,7 +659,8 @@ fn generated_names_point_into_the_source() {
             }
         }
     }
-    let src = "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64 & p.alpha * 2 };\nexport f;";
+    let src =
+        "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64 & p.alpha * 2 };\nexport f;";
     let out = graph_codegen::book_expand(src.parse().unwrap(), None);
     let at = |name: &str| {
         let mut v = Vec::new();

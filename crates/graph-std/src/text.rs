@@ -60,3 +60,22 @@ pub fn repr_bool(b: bool) -> String {
 pub fn repr_str(s: &str) -> String {
     format!("{s:?}")
 }
+
+/// A text with some of its characters each written as a text, in one pass: what a chain of
+/// `replace`s of single characters gives (`"&"` to `"&amp;"`, then `"<"` to `"&lt;"`, …), when
+/// no later character occurs in an earlier replacement. Written straight into its output.
+pub struct CharMap<'a>(pub &'a str, pub &'static [(char, &'static str)]);
+
+impl core::fmt::Display for CharMap<'_> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        let mut start = 0;
+        for (i, c) in self.0.char_indices() {
+            if let Some((_, with)) = self.1.iter().find(|p| p.0 == c) {
+                f.write_str(&self.0[start..i])?;
+                f.write_str(with)?;
+                start = i + c.len_utf8();
+            }
+        }
+        f.write_str(&self.0[start..])
+    }
+}

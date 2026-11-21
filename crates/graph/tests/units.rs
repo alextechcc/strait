@@ -78,12 +78,13 @@ fn a_static_conversion_is_one_multiplication() {
         "{f}"
     );
     assert!(
-        f.contains("pub fn value (& self) -> & f64"),
+        f.contains("fn value (& self) -> & f64"),
         "the output is a plain number: {f}"
     );
+    // its `Graph` impl says neither giving it inputs nor settling can fail
     assert!(
-        f.contains("type Trap = :: core :: convert :: Infallible"),
-        "a decided conversion cannot trap"
+        f.contains(":: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok"),
+        "a decided conversion cannot trap: {f}"
     );
 }
 

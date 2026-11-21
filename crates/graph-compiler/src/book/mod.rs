@@ -126,9 +126,9 @@ pub fn compile_parsed_in(
         ev.name_value(i)?;
     }
     // conditions written at the top of the file
-    for c in ev.conds.clone() {
+    for (ci, c) in ev.conds.clone().into_iter().enumerate() {
         if let graph_syntax::book::Left::Condition(l) = &c.left {
-            let file = ev.file.clone();
+            let file = ev.scope_envs[ev.cond_scopes[ci]].clone();
             let a = ev.eval(l, &file)?;
             let a = ev.need(a, l.span)?;
             let b = ev.eval(&c.right, &file)?;
@@ -220,7 +220,13 @@ impl Ev {
                     return Ok(());
                 }
                 let sv = sv.clone();
+                // a list written as a struct (`Cons & { … }`) is checked on its own fields;
+                // the others are the library's, read only where needed
+                let derived = self.list_derived_fields(&sv)?;
                 for f in sv.fields() {
+                    if derived.contains(&f) {
+                        continue;
+                    }
                     let x = self.field(&sv, &f, proc_macro2::Span::call_site())?;
                     // a field holds a value, so it may not be empty (section 3). A field
                     // found empty only because it needs itself, and that has somewhere to

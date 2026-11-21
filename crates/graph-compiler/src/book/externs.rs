@@ -242,54 +242,77 @@ pub fn split_exports(
         message,
         line: ast::line(span),
     };
-    let mut defined = std::collections::BTreeSet::new();
-    for it in &program.items {
-        match it {
-            ast::Item::Statement(st) => {
-                if let Some(n) = st.left.as_name() {
-                    defined.insert(n.name.clone());
+    // the names the program defines, at the top or in an included file's scope
+    fn names(items: &[ast::Item], out: &mut std::collections::BTreeSet<String>) {
+        for it in items {
+            match it {
+                ast::Item::Statement(st) => {
+                    if let Some(n) = st.left.as_name() {
+                        out.insert(n.name.clone());
+                    }
                 }
+                ast::Item::Tag(t) => {
+                    out.insert(t.name.name.clone());
+                }
+                ast::Item::Scope(sc) => names(&sc.items, out),
+                _ => {}
             }
-            ast::Item::Tag(t) => {
-                defined.insert(t.name.name.clone());
-            }
-            _ => {}
         }
     }
-    let mut items = Vec::new();
-    let mut exports: Vec<ast::Export> = Vec::new();
-    for it in program.items {
-        match it {
-            ast::Item::Export(e) => {
-                if !defined.contains(&e.name.name) {
-                    return Err(refuse(
-                        e.name.span,
-                        format!("`export {0}`, but the program does not define `{0}` (a Rust type it only carries is `extern {0} = rust::Path;`)", e.name.name),
+    let mut defined = std::collections::BTreeSet::new();
+    names(&program.items, &mut defined);
+    // the `export` lines, wherever they are (an included file may export its names), taken
+    // out; with a path, the name's store, at the top
+    fn split(
+        items: Vec<ast::Item>,
+        defined: &std::collections::BTreeSet<String>,
+        exports: &mut Vec<ast::Export>,
+        stores: &mut Vec<ast::Item>,
+    ) -> Result<Vec<ast::Item>, (proc_macro2::Span, String)> {
+        let mut out = Vec::new();
+        for it in items {
+            match it {
+                ast::Item::Export(e) => {
+                    if !defined.contains(&e.name.name) {
+                        return Err((
+                            e.name.span,
+                            format!("`export {0}`, but the program does not define `{0}` (a Rust type it only carries is `extern {0} = rust::Path;`)", e.name.name),
+                        ));
+                    }
+                    if let Some(path) = &e.path {
+                        stores.push(ast::Item::ExternType(ast::ExternType {
+                            name: e.name.clone(),
+                            path: Some(path.clone()),
+                            span: e.span,
+                        }));
+                    }
+                    exports.push(e);
+                }
+                ast::Item::ExternType(e) if defined.contains(&e.name.name) => {
+                    let path = e
+                        .path
+                        .as_ref()
+                        .map(|p| p.text.clone())
+                        .unwrap_or_else(|| e.name.name.clone());
+                    return Err((
+                        e.span,
+                        format!("`{0}` is defined by the program: choose its Rust type with `export {0} = {path};` (`extern` is for Rust items the program does not define)", e.name.name),
                     ));
                 }
-                if let Some(path) = &e.path {
-                    items.push(ast::Item::ExternType(ast::ExternType {
-                        name: e.name.clone(),
-                        path: Some(path.clone()),
-                        span: e.span,
-                    }));
+                ast::Item::Scope(mut sc) => {
+                    sc.items = split(sc.items, defined, exports, stores)?;
+                    out.push(ast::Item::Scope(sc));
                 }
-                exports.push(e);
+                other => out.push(other),
             }
-            ast::Item::ExternType(e) if defined.contains(&e.name.name) => {
-                let path = e
-                    .path
-                    .as_ref()
-                    .map(|p| p.text.clone())
-                    .unwrap_or_else(|| e.name.name.clone());
-                return Err(refuse(
-                    e.span,
-                    format!("`{0}` is defined by the program: choose its Rust type with `export {0} = {path};` (`extern` is for Rust items the program does not define)", e.name.name),
-                ));
-            }
-            other => items.push(other),
         }
+        Ok(out)
     }
+    let mut exports: Vec<ast::Export> = Vec::new();
+    let mut stores = Vec::new();
+    let mut items = split(program.items, &defined, &mut exports, &mut stores)
+        .map_err(|(sp, m)| refuse(sp, m))?;
+    items.extend(stores);
     Ok((ast::Program { items }, exports))
 }
 

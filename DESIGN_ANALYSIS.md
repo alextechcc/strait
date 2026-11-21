@@ -1,44 +1,19 @@
 # Design analysis of the open questions
 
-This is a full analysis of every open question in `OPEN_QUESTIONS.md`, written after your
-answers of 2026-11-21. Five analysts, each with no context beyond the book, worked through one
-group of related questions. Each question has: the decision in one sentence; the background
-from zero; the problem with a worked example (with what the compiler does today); what other
-languages do and whether it fits; the options with all their consequences; a recommendation
-with the exact wording for the book; and what it would take to build. Your own comments were
-given to them verbatim and are addressed in each section.
+This page holds only the questions that are **still open**. Questions you have already decided
+are taken out (they are recorded in `OPEN_QUESTIONS.md` and the implementation log):
+2, 3, 9, 12, 13, 21, 41 and most of 43 (the "total" design: empty values are errors, no endless
+values, inputs checked at the door); 4, 5, 19, 20, 33, 37, 38, 40 (names and scopes: `^name`,
+`{ x }`, file scopes); 6 (`Empty`/`Cons`); 18 (stores for any shape, allocators); 25 (Rust names
+and shapes); 27's REPL part, 35 and 44 (`export`). Question 39 was re-analysed at your request (new section below); question 7 is being
+re-analysed as a taxonomy of iteration and reflection.
 
-Nothing here is built unless you say so. Already built from your answers: question 2 (full
-checking of empty structs, fast), and the decisions recorded for 25, 39 and 7.
+Each question has: the decision in one sentence; the background from zero; the problem with a
+worked example (with what the compiler does today); what other languages do and whether it
+fits; the options with all their consequences; a recommendation with the exact wording for the
+book; and what it would take to build.
 
 ## The recommendations at a glance
-
-### Part A: empty values, `never`, and values without end
-One design for all of these: **the language is total**. (1) An empty value is an error where it
-is written, read or not; patterns may be empty since they only test. (2) A struct is a set of
-whole values, so an empty field empties it. (3) A name that mentions itself holds only what can
-be built in finitely many steps, so there are no endless values (`naturals`, `powers`, `1..` go;
-no case study uses them). (4) Rust's inputs are checked at the door for every reason.
-- **Q3, Q12:** an empty value is an error where it is written, in all cases (your idea). `match`
-  never sees an empty value.
-- **Q2:** keep and check fully (built). A computed field acts as a condition.
-- **Q21, Q41, Q9:** answered by (3): one reading of self-mention; `Finite` is `List`;
-  `X: Int32 | X` is `Int32`; `zs: [Int32, ..zs]` does not build.
-- **Q13:** replace section 5's example.
-
-### Part B: names, scopes, a struct referring to its members
-- **Q37:** keep "a name means the nearest field"; add `^name` (the `name` the nearest one hides)
-  and Rust's shorthand `{ viewer }`. Removes the renames in section 15, `total` in `counter`,
-  `html.graph`'s renames and the library's helper fields. Your "define first, then derived
-  values in a second pass" is weighed: it works but rewrites almost every struct.
-- **Q19:** to use a field from the other side of `&`, mention it: `number_type: _`.
-- **Q4:** keep what is built (another piece narrows a copied field).
-- **Q5:** the left of `:` is a pattern; a condition binds nothing, it narrows names already
-  there. `..` copies conditions too. The units library moves its offset check into `mul`/`div`.
-- **Q38:** not unique to us: it comes from `include` pasting text like C's `#include`. Each file
-  becomes its own scope (as Rust modules and Python imports do).
-- **Q40/Q20:** keep Rust's rule; `^b` in a pattern means "the set `b` already is"; refuse an
-  unused pattern name that hides another.
 
 ### Part C: sets as values, equality
 - **Q1 (the most important):** add `set p`, "this set, as one value". `NumberKind: set Rational
@@ -55,3429 +30,24 @@ no case study uses them). (4) Rust's inputs are checked at the door for every re
 - **Q22:** reserve only `type`, `graph`, `fields`, `keys`. **Q8:** a field name is a text; drop
   `.x`. **Q34 (first point):** a regex follows the bound's rule.
 
-### Part D: lists, stores, the Rust boundary
+### Part D: the Rust boundary
 - **Q28:** the program states the Rust type of everything that crosses (`total: Int64 & …`); the
-  compiler never picks an integer size from a range; the section 12 defaults become library
-  `extern` lines. (Found: a kept field silently truncated — being fixed.)
+  compiler never picks an integer size from a range.
 - **Q11:** explained from zero (settles, kept fields, sources). `%` follows Rust; `counter`'s
-  total uses `wrap`; `clicks` empties because `next` says so.
-- **Q6:** name the two shapes `Empty` and `Cons`; a hand-written list names them.
-- **Q18:** explained from zero. Reading `rest` copies nothing; member type written `_`.
-- **Q39:** Rust's orphan rule: `graph_html` compiles `html.graph` itself and implements the
-  store; programs reuse its types; a generated check proves both mean the same definition.
+  total uses `wrap`; `clicks` empties because `next` says so. (See also question 45, "is `next`
+  magic?".)
+- **Q39 (re-analysed as an open comparison):** the crate that owns a Rust type derives a graph-std "shape" trait for it (`#[derive(graph_std::Store)]`, as serde and prost do); a program writes only `export Node = graph_html::Node;` and its generated code reads every store through the shape traits. Rust's orphan rule decides only where code may live, not the design.
 - **Q42:** `[].sum` is `0`; fast Rust versions of `split` and friends become stores named with
-  `extern` (no lookup by name). **Q29, Q31, Q25, Q32:** smaller points settled.
+  `export` (no lookup by name). **Q29, Q31, Q32:** smaller points.
 
 ### Part E: the library, `fields`, `repr`/`display`, `format`
-- **Q7, Q14, Q27 as one design:** fields that are behaviour carry `role: Operator` (your
-  metadata idea), got by copying a library definition; `by_fields` compares data fields only;
-  the REPL writes data fields only; `repr` takes the value as `of` (like `left`), so a
-  `derived_repr` written in the language works at declaration or at combine.
+- **Q7:** being re-analysed as a taxonomy of iteration and reflection (your request).
+- **Q14, Q27:** the REPL writes data fields only; `repr` takes the value as `of` (like `left`),
+  so a `derived_repr` written in the language works at declaration or at combine.
 - **Q30, Q24:** exact numbers are written as decimals when they end, else as fractions; precision
   rounds the exact value. **Q17:** text `len` counts characters; halves round away from zero;
-  `[].sum` is 0. **Q16:** `not` > `and` > `or`. **Q23, Q34, Q33:** smaller points settled.
-# Group A: empty sets, `never`, and programs that do not end
+  `[].sum` is 0. **Q16:** `not` > `and` > `or`. **Q23, Q34, Q33:** smaller points.
 
-Questions covered: 3, 12, 2, 21, 41, 9, 13 (numbers from `OPEN_QUESTIONS.md`).
-
-Every compiler output quoted below was produced by running the current compiler (a copy of
-the repository, `cargo-graph graph repl`, lines piped in). A line starting with `>` is what was
-typed; the indented line under it is the answer.
-
-## Recommendations in one line each
-
-- **Q3 (`match` on an empty value; operators):** an empty value is an error where it is
-  written. A `match` and an operator need their values, so `(DegreesC & { amount: 20 }) * trip`
-  fails at the `*`, whether or not anything reads the product. A `match` never sees an empty
-  value, so "an empty value fits both arms" cannot happen. `never` needs no extra meaning: an
-  arm whose result is `never` builds only if the compiler can show the arm is never taken.
-- **Q12 (empty where nothing reads it):** yes, it is an error, at the statement. This applies
-  to every name and field. `b: a + 1` and `{ n: n - 1 }` are both errors where they are
-  written. A set used only as a pattern (to test against) may be empty: it fits nothing.
-- **Q2 (a struct with an empty field is empty):** keep it, check it fully, and make it fast by
-  checking each definition once. With Q3/Q12's rule, the only case left that matters is input
-  that comes from Rust. Recommended: Rust's `new`/`set_…` test that the struct has a value for
-  the inputs given, for every reason it might not: given fields, conditions and computed
-  fields alike. Today they test conditions but refuse to build for computed fields, and under
-  Q2 those two are the same thing.
-- **Q21 (is an endless list `Finite`):** the question goes away. Recommended: no endless
-  values. Every list ends, `len` is always a whole number, `Finite` is the same set as `List`,
-  and the special rule built for it ("a field with no value fits no statement that asks
-  something of it") is removed.
-- **Q41 (three readings):** read every name that mentions itself as "only what can be built in
-  finitely many steps". Then `a: b; b: a;` is `never` and does not build, `X: Int32 | X` is
-  `Int32` (not "everything"), and the endless-list-fits-a-set question goes away. Today's
-  answer `false` for that case is wrong in some cases: `bits is B` below.
-- **Q9 (a set or one value?):** the distinction goes away. Under the "finitely many steps"
-  reading, a set that mentions itself and a value that mentions itself mean the same thing.
-  `zs: [Int32, ..zs]` holds no finite list, so it is `never` and does not build. Other
-  languages agree: Elm, Rust, Lean, Agda's `data`, Datalog.
-- **Q13 (the example of a value fitting two arms is itself empty):** replace it with "as a
-  value known only to be a `Circle & Square` would here". Checked: the compiler refuses it with
-  "the value fits two arms".
-
-Together these make a **total** language: every program the compiler accepts gives a value
-for every input it accepts, in finite time. Loops that go on forever belong to Rust, which
-settles a struct as often as it likes.
-
----
-
-# Part 0. The whole picture, from zero
-
-This part explains every idea the seven questions rest on, then gives one design that answers
-all of them. The per-question sections after it each stand on their own, so they repeat some
-of this in short form.
-
-## 0.1 Names are sets
-
-In this language every name stands for a **set of values it could be**. A statement
-`name: pattern;` narrows the name to the set the pattern writes:
-
-```
-age:    Int32;          // age is some 32-bit whole number, not known yet
-adult:  Int & >= 18;    // every whole number from 18 up
-answer: 42;             // a set of one value: answer is known
-```
-
-A **type** and a **value** are the same kind of thing. `Int32` is a set with many members.
-`42` is a set with one member. A name narrowed to one member is **known**. A name with many
-members is **not known yet**: when the program runs, it will be one of them, and Rust (the
-host language the program lives in) supplies which one.
-
-Several statements about one name all hold together. They intersect, which `&` writes:
-
-```
-a: Int32;
-a: > 0;
-a: 3;        // the same as a: Int32 & > 0 & 3, so a is 3
-```
-
-## 0.2 Structs are sets too
-
-A **struct** is values by name, written in braces. Its fields are statements like those of a
-program. A field may be **given** (written with a set or a value) or **computed** (written from
-other fields):
-
-```
-Room: { w: Int32, h: Int32, area: w * h };
-kitchen: Room & { w: 3, h: 4 };      // kitchen.area is 12
-```
-
-`Room` is a set: every struct whose `w` and `h` are `Int32`s and whose `area` is `w * h`.
-`Room & { w: 3, h: 4 }` is the members of `Room` whose `w` is 3 and whose `h` is 4, and there
-is exactly one.
-
-A **list** is a struct of a particular shape: `[]` is `{ len: 0 }`, and `[10, 20]` is
-`{ first: 10, rest: [20], len: rest.len + 1 }`. So `len` is a computed field like `area`.
-
-## 0.3 The empty set, `never`
-
-Narrowing can leave nothing:
-
-```
-odd: Int8 & > 200;     // no 8-bit number is above 200
-```
-
-The set with nothing in it is called `never`. Here are the ways the book makes one:
-
-| Written | Why it is empty |
-| --- | --- |
-| `Int8 & > 200` | two sets that share nothing |
-| `n: 30; n: 31;` | two statements that disagree |
-| `[one]: [10, 20];` | taking apart a two-member list with a one-member pattern |
-| `Room & { w: "wide" }` | a field given a value outside its set |
-| `Span & { lo: 9, hi: 2 }` with `Span: { lo: Int32, hi: Int32, lo <= hi: true }` | a condition that does not hold |
-| `trip + 1` (a length plus a number, section 11) | neither side's `add` knows the pair, so the result is written as `never` (section 9) |
-| `{ n: n - 1 }` | nothing is one less than itself |
-| `a: b; b: a;` | a name defined only through itself (as built today) |
-
-An empty set is a perfectly good **set**: "nothing fits" is a real answer to a question. It is
-not a **value**: there is nothing to hold, add 1 to, or give to Rust.
-
-## 0.4 What the book says today, and what the compiler does
-
-The book (section 3) says: **a set may be empty, a value may not**, and the error comes
-**where a value is needed, not where the empty set is made**:
-
-```
-odd: Int8 & > 200;      // builds: odd is never
-a:   odd;               // builds, while nothing reads a
-b:   a + 1;             // does not build: a has no value to add 1 to
-```
-
-Section 6 adds that checks are made where values are needed even if that place is never
-reached while the program runs. A set that nothing needs may be empty.
-
-The compiler today follows this in some places and not in others:
-
-```
-> odd: Int8 & > 200;
-> a: odd;
-> b: a + 1;
-  error E-NEVER: this has no value: its set is empty         <- error where written
-> u: { k: Int32, m: odd + k };                                <- builds: same + on never, in a struct
-> s: { n: n - 1 };                                            <- builds
-> m: match odd { 1 => 1, _ => 2 };
-  error E-NEVER: this has no value: its set is empty         <- match on never: error where written
-> bad: (DegreesC & { amount: 20 }) * trip;                    <- builds (units of section 11 loaded)
-> lt: trip + time;                                            <- builds
-> n: 30; n: 31;                                               <- builds
-> sel: { k: Int8, r: match k { > 200 => k + 1, _ => 0 } };   <- builds: an arm that can never be taken
-```
-
-So "is an empty value an error where it is written?" gets different answers depending on
-whether the statement is at the top of the file or in braces, and on whether the empty value
-comes from an operator or from `+` on numbers. Questions 3 and 12 ask which answer is right.
-
-## 0.5 Alex's idea: an empty value is always an error
-
-Alex wrote: *"I think the moment an empty shows up it's an error, in all cases. Unless it lets
-us do something like the never type to express you can't reach somewhere."*
-
-It matters what "shows up" means. If it meant **every empty set anywhere, even inside the
-compiler's own reasoning**, the language could not work, because emptiness is the answer to
-some ordinary questions:
-
-- `match` must check that no value fits two arms. That is exactly the question "is the
-  intersection of the two arms' sets empty?". For `match n { 0 => …, > 0 => … }` the answer
-  is yes, and it must not be an error.
-- `x is Str` with `x: 3` asks whether `3 & Str` is empty. It is, and the answer is `false`.
-- `P: Int32 | (Int8 & > 200);` has an empty piece, and the whole is simply `Int32`. This is
-  ordinary set algebra: adding nothing to a set leaves it as it was.
-
-So the rule has to be about **values**, not sets. A workable version:
-
-> No name, field, list member, value looked at by a `match`, or value worked on by an
-> operator may be empty. Where the compiler sees that one is empty, or may be empty for some
-> input, the program does not build, at that place, whether or not anything reads it. A set
-> used only to test against (a pattern) may be empty: it fits nothing.
-
-This is the rule recommended below. It is the rule Rust has: in Rust, a type error in a
-function nobody runs is still an error.
-
-### What about "never as a way to say you can't reach somewhere"?
-
-In Rust, the type `!` ("never") is the type of an expression that does not produce a value
-because it stops the program or jumps away: `panic!()`, `loop {}`, `return`. It exists because
-Rust has functions with declared return types, and such expressions must fit any type:
-
-```rust
-fn get(x: Option<i32>) -> i32 {
-    match x { Some(v) => v, None => panic!("no value") }   // panic!() has type !, fits i32
-}
-enum Void {}                       // an empty type: no value can be made
-fn absurd(v: Void) -> i32 { match v {} }   // zero arms cover an empty type
-```
-
-TypeScript's `never` is the empty type. It is used to check that a `switch` covers every case:
-
-```ts
-function area(s: Circle | Square) {
-  switch (s.kind) {
-    case "circle": return …;
-    case "square": return …;
-    default: const unreachable: never = s;   // error if a case was forgotten
-  }
-}
-```
-
-This language has no `panic`, no early return and no functions, and the compiler already
-refuses a `match` that does not cover every case. So neither reason applies. Under the rule
-above, though, a checked "this place cannot be reached" comes for free. **An arm's result is
-needed only if the arm can be taken**, so
-
-```
-first_of: { xs: [Int32 for _ in Finite] & { len: > 0 }, value: match xs {
-    []         => never,      // builds only because xs is known not to be empty
-    [x, .._]   => x,
-} };
-```
-
-builds exactly when the compiler can show the `[]` arm is never taken. No new rule is needed,
-but nothing new is gained either, because writing only the second arm already builds when
-`xs` is known not to be empty. My advice is to keep `never` as the name of the empty set,
-useful in error messages and in reasoning, and to give it no other role.
-
-### What about "at run time, never could mean a match failed"?
-
-Under the rule above, **nothing can be empty while the program runs**. Every place that might
-be empty was refused when compiling, or narrowed by a `match` that covers every case. The
-language already has the right tool for a failure that can happen at run time: section 5,
-"Failures are values". Something that can go wrong gives a tag (`Odd`, `Missing`,
-`NotANumber`), and whoever uses it matches. So Alex's last thought, *"maybe match itself should
-be used for all that"*, is right, and it is what the book already does.
-
-There is one place where run time meets emptiness: the **door to Rust**. Rust's types are
-wider than the language's sets. `i32` has no way to say "an `Int32` above 0". So when Rust
-gives an input, the generated code tests it, and `new` returns an error (`Mismatch`) if the
-input would leave the struct with no value. This already happens for conditions:
-
-```
-Span: { lo: Int32, hi: Int32, lo <= hi: true, width: hi - lo };
-```
-
-compiles to a Rust `Span::new(…) -> Result<Span, Mismatch>`. That is the only run-time
-"empty", and it never gets inside the language.
-
-## 0.6 Endless values and programs that do not end
-
-Alex also wrote: *"I don't think we should allow non termination, like, we can't give infinite
-values to rust, so, we can't have an infinite value/looping?"*
-
-Two different things are mixed together here. It helps to separate them.
-
-**An endless value** is a value with no last part. The book has endless lists (section 8):
-
-```
-naturals: [0, ..[n + 1 for n in naturals]];   // 0, 1, 2, 3, …
-powers:   [1, ..[p * 2 for p in powers]];     // 1, 2, 4, 8, …
-tenth:    powers[10];                         // 1024
-```
-
-`powers` is a list whose first member is 1 and whose rest is the doubles of itself. Only the
-members that are read are worked out, so `powers[10]` takes 11 steps and stops. This is
-**laziness**: nothing is worked out until it is asked for.
-
-**A question that does not end** is the real danger. Some questions about an endless value
-never finish:
-
-```
-first_negative: [x for x & < 0 in naturals][0];   // walks forever: there is none
-```
-
-Rust itself has endless values. An iterator such as `(0..).map(|n| n * 2)` is one, and
-`(0..).find(|&n| n < 0)` never returns. So "Rust cannot hold an infinite value" is not quite
-true. A lazy endless list can be represented as an iterator or a generator closure. What is
-true is that the book says endless lists "have no default Rust form", and that every bad case
-is an endless question.
-
-Here is every place the language as written today can run without end, or must give up:
-
-| Where | Example | Today |
-| --- | --- | --- |
-| `len`, `sum`, `sorted` of an endless list | `powers.len` | refused: these need `Finite` |
-| a `for` that drops members, then a position read | `[x for x & < 0 in naturals][0]` | refused when seen (E-ENDLESS), "cannot see them all" (book §8) |
-| asking whether a value is in a set made from an endless list | `k is in naturals` with `k` from Rust | not built (E-UNSUPPORTED) |
-| asking whether an endless list fits a set that mentions itself | `naturals is S` | built, sometimes **wrongly** (see Q41) |
-| a set built from itself by arithmetic | `3 is Pow2` with `Pow2: 1 \| Pow2 * 2` | `Pow2` refused ("nothing is worked out from itself") |
-| a struct that combines with itself without end | `up: { n: Int, value: Int & (up & { n: n + 1 }).value }` | known `n`: gives up at a depth limit and calls it `never`; from Rust: refused |
-| a list or field defined by itself | `{ n: n - 1 }`, `xs: [xs[0]]` | `never` (cycle found) |
-
-A **total** language is one where every question ends. Lean, Agda, Idris (in `total` mode),
-Dhall and Datalog are total. Total languages can still have endless values, as long as every
-step of reading one ends. Agda calls these **coinductive** values, and requires each to be
-**productive**: every member can be reached in finitely many steps. What total languages forbid
-is a *search* with no bound, such as the `first_negative` above. In Agda you cannot write
-"the first element of a stream that satisfies `p`" without a proof that one exists.
-
-So there are two total designs:
-
-1. **Finite values only.** Endless lists are gone. This is Lean's `inductive`, Agda's `data`,
-   Elm, Dhall, Datalog, and in effect Rust (no value in safe Rust is infinite unless built
-   with explicit cycles of `Rc`).
-2. **Endless values allowed, but only productive ones, and only questions that end.** This is
-   Agda's and Idris's `codata`. It keeps `powers` and `naturals`. It needs a second reading of
-   self-mention (section 0.7) and a way to say which reading a name uses, and Agda and Idris
-   both need separate keywords for it.
-
-## 0.7 Names that mention themselves: two readings
-
-A statement may mention the name it is about. This is the only way to repeat anything (there
-are no loops and no functions):
-
-```
-Ints: [] | [Int32, ..Ints];               // a list of Int32s
-Tree: Leaf | { left: Tree, right: Tree };
-fact: { n: Nat, value: Int & match n {
-    0 | 1   => 1,
-    m & > 1 => m * (fact & { n: m - 1 }).value,
-} };
-```
-
-Such a statement is an **equation**: `Ints` is a set equal to "`[]`, or an `Int32` followed by
-a member of `Ints`". An equation can have more than one solution, so the language must say
-which solution it means. There are two natural choices.
-
-**The smallest solution (the "least" reading, or "built in finitely many steps").** Start with
-nothing and keep adding whatever the statement can build from what you have:
-
-- round 1: `[]` (needs nothing from `Ints`)
-- round 2: every `[i]`
-- round 3: every `[i, j]`
-- … and the set is everything reached in some round.
-
-`Ints` is then **every list of `Int32`s that ends**. An endless list is never reached in any
-round, so it is not in `Ints`.
-
-**The largest solution (the "greatest" reading, or "no check ever goes wrong").** Start with
-everything and remove what fails a check. A value is in `Ints` if checking it one step at a
-time never goes wrong. An endless list of `Int32`s passes every step, so it is in. This is
-what the book's section 8 says today ("This is how Haskell reads its types").
-
-The two readings agree on ordinary finite values. They differ in these cases:
-
-| Statement | Smallest solution | Largest solution |
-| --- | --- | --- |
-| `Ints: [] \| [Int32, ..Ints]` | the finite lists of `Int32`s | those, and every endless one |
-| `X: Int32 \| X` | `Int32` | everything (`"s"` too) |
-| `a: b; b: a;` | `never` | everything |
-| `Y: Y;` | `never` | everything |
-| `Pow2: 1 \| Pow2 * 2` | 1, 2, 4, 8, … (what was meant) | every number (the book's own complaint) |
-| `zs: [Int32, ..zs]` | `never` (no finite list fits) | every endless list of `Int32`s |
-| `ones: [1, ..ones]` | `never` | the one endless list 1, 1, 1, … |
-| `powers: [1, ..[p * 2 for p in powers]]` | `never` | the one list 1, 2, 4, … |
-| `fact & { n: 5 }` | the struct with value 120 | the same |
-| `up & { n: 1 }` (never ends) | `never` | anything (`value` is never constrained) |
-
-Note the last row. Under the smallest reading, **a computation that never ends has no value**:
-`never`. Combined with Alex's rule ("an empty value is an error"), that gives a total
-language from rules the book already has, with no new rule. The compiler must be able to show
-each value is not empty, and showing that a value from `fact` is not empty is the same as
-showing that `fact` ends.
-
-The compiler today mixes both readings:
-
-```
-> a: b; b: a;
-> a
-  never                       <- smallest reading
-> X: Int32 | X;
-> "s" is X
-  true                        <- largest reading
-> Y: Y;
-> 5 is Y
-  false                       <- smallest reading
-> Y2: Y2 & Int32;
-> "s" is Y2
-  false                       <- smallest reading (largest would give Int32)
-> zs: [Int32, ..zs]; z1: zs[1] + 1;     <- builds: zs used as one unknown list
-> ones: [1, ..ones]; probe: ones is zs;
-> probe
-  true                        <- zs used as a set (largest reading)
-```
-
-## 0.8 How other languages handle this
-
-| Language | Empty type | Recursive types read as | Self-defined values | Can a program run forever? |
-| --- | --- | --- | --- | --- |
-| Rust | `!`, `enum Void {}`; a value of it cannot be made | finite (only through `Box`, `Vec`) | no `let rec`; `const X: i32 = X;` is "cycle detected" | yes (`loop {}`); `const` evaluation has a step limit |
-| TypeScript | `never`; `string & number` is `never` | `type Ints = [] \| [number, ...Ints]`: finite tuples | `type A = B; type B = A` is an error | yes |
-| Haskell | `Void` | includes endless and partial values | `xs = 1 : xs` is fine (lazy); `x = x` runs forever | yes |
-| OCaml | empty variant `type t = \|` | finite in principle | `let rec xs = 1 :: xs` builds a cycle; `let rec x = x + 1` is refused | yes |
-| Elm | `Never` | finite (strict language) | `ones = 1 :: ones` is refused: "defined directly in terms of itself, causing an infinite loop" | only through recursive functions |
-| Lean 4 | `Empty` | `inductive`: finite only | must be structurally decreasing or proven to end (`termination_by`); otherwise `partial` | no, unless marked `partial` |
-| Agda / Idris | `⊥` / `Void` | `data`: finite; `codata` / coinductive: endless, must be productive | termination checker refuses non-decreasing recursion | no (Idris: in `total` mode) |
-| Dhall | `<>` (empty union) | no recursion at all (encodings instead) | a name cannot mention itself | no: every Dhall program ends |
-| CUE | `_\|_` ("bottom"), an error | recursive definitions allowed; values must be finite | `a: b, b: a` is allowed and both are `_` (anything); `a: [a]` is a "structural cycle" error | no |
-| Nix / Jsonnet | none | n/a | lazy: `rec { a = b; b = a; }` is an error **only when forced** ("infinite recursion encountered") | yes |
-| Datalog | an empty relation | smallest solution | `a(X) :- b(X). b(X) :- a(X).` gives both empty | no (finite data, no arithmetic) |
-| Prolog | failure | depth-first search | `pow2(X) :- pow2(Y), X is Y*2.` loops on `pow2(3)` | yes |
-| SQL | empty result | `WITH RECURSIVE`: smallest solution | | yes, with `UNION ALL` and no bound |
-| Zig | `noreturn` | | compile-time code has a step quota (`@setEvalBranchQuota`) | yes at run time |
-
-The languages closest to this one are **CUE** (open structs, `&` that intersects, an empty
-result that is an error) and **Datalog** (sets defined by rules, smallest solution, every
-program ends). Both are total. Both make an empty or conflicting value an error where it is.
-CUE does this at export, which reads every field. Datalog reads recursive definitions by the
-smallest solution.
-
-## 0.9 The recommended design
-
-Four rules. None of them is an exception to another, and together they answer all seven
-questions.
-
-**Rule 1: a value is never empty, and this is checked where it is written.** Every name,
-field, list member, value looked at by a `match`, and value worked on by an operator must be
-known not to be empty. If one is, or may be for some input, the program does not build at that
-place, read or not. Sets used only to test (patterns, the right of `is`, a piece of `|`) may be
-empty. An arm's result counts only if the arm can be taken. *(Q3, Q12)*
-
-**Rule 2: a struct is a set of whole values.** Each value of a struct holds one value in
-every field, so every statement in its braces is something all its values meet. If one field
-has no value, the whole struct has none, and so does a struct or list holding it. *(Q2)*
-
-**Rule 3: only what is built in finitely many steps.** A statement that mentions its own name,
-directly or through others, means the smallest solution: the values that can be built from it
-in some finite number of steps. There are no endless values. A struct that combines with
-itself has a value only if the combining ends. *(Q9, Q21, Q41)*
-
-**Rule 4: Rust is checked at the door.** When Rust gives a struct its inputs, `new` and
-`set_…` test that the struct has a value for them, and return an error if not. Values the
-program makes for itself are never tested while it runs: rules 1 to 3 have already shown they
-exist. *(Q2's consequence for inputs)*
-
-How the book's examples fare under these rules:
-
-| Example | Book today | Under the four rules |
-| --- | --- | --- |
-| `odd: Int8 & > 200;` | builds | does not build, at `odd` |
-| `a: odd; b: a + 1;` | `b` does not build | `odd` does not build |
-| `{ n: n - 1 }` | `never`, builds | does not build |
-| `small & { n: 300 }` | `never` | does not build |
-| `small: { n: Int32, small: Int8 & n }` (the definition) | builds | builds: it holds the structs whose `n` is an `Int8` |
-| `clamp: { n: Int32, value: Int8 & n }`, given `n` by Rust | does not build | builds; `Clamp::new` returns an error for an `n` outside `Int8`. With the `match`, no error is possible and `new` returns no `Result` |
-| `trip + time`, `trip + 1`, `(DegreesC & { amount: 20 }) * trip` | `never`; error where read | error at the operator |
-| `Room & { w: "wide" }` | `never` | does not build |
-| `[one]: pair;` | `one` is `never` | does not build |
-| `Ints`, `Tree`, `List` | include endless values | finite values only |
-| `Finite: List & { len: Nat }` | the lists that end | the same set as `List` (kept as a name, or removed) |
-| `naturals`, `powers`, `facts` with `1..`, `1..` | endless lists | do not build; write a bound: `powers: [1, ..[powers[i] * 2 for i in 0..63]]` |
-| `sums: [0, ..[sums[i] + xs[i] for i in 0..xs.len]]` | builds | builds: it ends, and each member reads an earlier one |
-| `Pow2: 1 \| Pow2 * 2` | holds every number | means the powers of two, but asking `3 is Pow2` does not build, because the compiler cannot show the question ends |
-| `fact`, `fib` | build | build: each step is given a smaller whole number, bounded below |
-| `a: b; b: a;` | `never` (built) | `never`, so does not build |
-| `X: Int32 \| X` | everything | `Int32` |
-| `[x for x & < 0 in naturals][0]` | never ends | cannot be written (no `naturals`) |
-| section 5's `Circle & Square & { r: 1.float, side: 1.float }` | said to fit two arms | does not build (it is empty); the example is replaced |
-
-**What is lost.** Endless lists as a way to write "and so on". The shortest versions of
-`naturals`, `powers` and `facts`. And any search whose length depends on run-time data and
-cannot be bounded: the steps of the Collatz sequence, Newton's method "until it converges",
-"the nth prime" for an `n` from Rust. These are written with a **fuel** field, a whole number
-of steps allowed, and a tag for running out:
-
-```
-tag OutOfSteps;
-collatz: { n: Int & >= 1, fuel: Nat, steps: (Nat | OutOfSteps) & match [n, fuel] {
-    [1, _]         => 0,
-    [m & > 1, 0]   => OutOfSteps,
-    [m, f]         => match (collatz & { n: match m % 2 { 0 => m / 2, _ => 3 * m + 1 },
-                                         fuel: f - 1 }).steps {
-        OutOfSteps => OutOfSteps,
-        s          => s + 1,
-    },
-} };
-```
-
-`fuel` is a whole number that is smaller each time `collatz` combines with itself, so the
-compiler sees that it ends. Lean, Agda and Dhall programmers write exactly this. Anything
-truly unbounded can also be an `extern` Rust item.
-
-**What is gained.**
-
-- One reading for every name, so question 9 disappears.
-- No special rule for `len` of endless lists, so question 21 disappears.
-- No run-time failure inside the language. The only run-time error is Rust giving an input
-  outside a set, and it is visible in Rust's types as a `Result`.
-- `Pow2` and `X: Int32 | X` mean what they look like.
-- The compiler never answers wrongly about endless lists (see `bits` in Q41).
-- Programs whose structure is a loop are written the way the book already wants: Rust drives
-  the outer loop by calling `settle` (section 12), and each settle is a finite step. This is
-  the Elm architecture, and it is how CUE and Dhall are used: a total description, run by a
-  host that loops.
-
-**Laziness stays, with a narrower meaning.** A field nobody reads is not worked out while the
-program runs, and a `match` works out only the arm it takes. That is how the program runs.
-What changes is what is checked: every field is checked when compiling, as in Rust, where
-every field of a struct must type-check whether or not anything reads it.
-
-**Alternatives considered and not recommended.**
-
-- *Keep the book's "error only where a value is needed".* Questions 3 and 12 then need
-  separate rules for a `match` on an empty value (the empty value lies inside every set, so it
-  fits every arm). An unused helper that is wrong stays hidden until someone reads it. Nix and
-  Jsonnet work this way, and their users find errors late.
-- *Keep endless lists with the largest reading (Haskell, and CUE for reference cycles).* `Pow2`
-  and `X: Int32 | X` silently mean "everything". `a: b; b: a;` means "anything" and builds.
-  Endless lists need the special `len` rule (Q21). Several questions cannot be guaranteed to
-  end, and the compiler must refuse them case by case.
-- *Keep endless lists, but only productive ones, with a separate marker for them (Agda's
-  `codata`).* This is correct and total, but it needs a second kind of definition (a keyword,
-  or a rule telling the two apart) for one feature (`powers`) that no case study uses. That is
-  a special case in Alex's sense.
-
-## 0.10 Book wording (all four rules)
-
-Section 3, replacing "A set may be empty. A value may not." and the paragraph after it:
-
-> **A set may be empty. A value may not.** `Int8 & > 200` has nothing in it. It is `never`,
-> the empty set. As a pattern it simply fits nothing: `Int32 | (Int8 & > 200)` is `Int32`, and
-> `5 is Int8 & > 200` is `false`. But a name, a field and a member of a list each hold a value,
-> and so do what a `match` looks at and what an operator works on. Each of these must be known
-> not to be empty. Where one is empty, or may be empty for some of what it could be given, the
-> program does not build, at that place, whether or not anything reads it:
->
-> ```
-> odd: Int8 & > 200;      // does not build: odd has no value
-> ```
-
-Section 3, the struct bullet (already reworded for question 2; extended):
-
-> **A struct with an empty field is empty.** A struct is a set of values, and each value of
-> it holds one value in every field. So every statement in its braces, given or computed, is
-> something each of its values meets. `{ n: Int32, small: Int8 & n }` is the structs whose `n`
-> is an `Int8`: given 300 there is no such struct, and `small & { n: 300 }` does not build. A
-> struct held in a field, or as a member of a list, is a value like any other: if it is empty,
-> so is what holds it.
-
-Section 8, replacing the two-readings list, "A set that mentions itself" and the endless lists:
-
-> **A name that mentions itself holds what can be built in finitely many steps.** Start from
-> what its statement gives without mentioning the name, then build again from that, and so
-> on. Every value reached this way is in the set, and nothing else is. `Ints: [] | [Int32,
-> ..Ints]` gives `[]`, then every one-member list, then every two-member list, and so on, so it
-> holds every list of `Int32`s. A statement with nowhere to start builds nothing:
-> `a: b; b: a;`, `xs: [1, ..xs]` and `{ n: n - 1 }` are `never`, so they do not build. So
-> every value ends: every list reaches the empty list, and its `len` is a whole number.
->
-> A struct that combines with itself, like `fact`, has a value only if the combining ends.
-> When what it is given is known, the compiler works it out, and does not build if it cannot
-> finish. When what it is given arrives while the program runs, the compiler must see that it
-> ends: each time the struct combines with itself, it is given a part of a value it was given
-> (a member, a `rest`, a field) or a whole number that is smaller and has a lower bound. A
-> search that might not end is given a number of steps it may take, and a tag for running
-> out. Repeating without end is Rust's part: Rust settles a struct as often as it likes
-> (section 12).
-
-Section 12, after "An input whose set has a condition is tested when it is set":
-
-> **Rust is checked at the door.** A Rust type is wider than a set: `i32` cannot say "an
-> `Int8`". When Rust gives inputs, `new` and `set_…` test that the struct has a value for them.
-> Every set and condition its statements say is tested, given and computed alike, and an error
-> is returned if one does not hold. Where the compiler can see that the struct has a value for
-> every input Rust can give, there is nothing to test, and `new` returns the struct itself. To
-> take every input, narrow it with a `match` (section 6).
-
-## 0.11 What it would take to build, overall
-
-- **Rule 1 (eager check):** small to medium. The check already exists for top-level
-  statements. It must be applied to every field of every definition, and to the values a
-  `match` and an operator look at. The risk is speed: checking every field of every
-  definition is the work that made full Q2 checking slow (0.2 s became 141 s on the units
-  tests). The fix is the same as for Q2 (see that section): check each definition once, not
-  each value made from it.
-- **Rule 2 (full struct check):** being done by another agent. It must be made fast by
-  checking per definition (Q2, part 7).
-- **Rule 3 (finite values only):** medium, mostly removal. Remove endless lists, `1..` and
-  the code that checks endless lists against sets (about 16 places in `book/lists.rs`, a few
-  elsewhere), the special `len` rule, and the run-time trap "a value demanded its own result",
-  which can no longer happen. Change the check of sets that mention themselves to the smallest
-  reading. On finite values this is a simple walk that always ends, because each step goes
-  into a part of the value. New work: a termination check for structs that combine with
-  themselves when the input arrives from Rust. Start with the two common shapes (structural:
-  given a part of what it was given; numeric: given a smaller whole number, using the range
-  prover the compiler already has), and refuse the rest. When inputs are known, keep today's
-  depth limit, reworded as "could not show this ends". About 10 to 15 tests on endless lists
-  change, plus section 8 of the book.
-- **Rule 4 (door):** small. Door tests already exist for conditions (`Mismatch`). They extend
-  to computed fields that may be empty, by testing those fields' sets after working them out.
-  Only fields the compiler cannot show to be non-empty are tested.
-
----
-
-# Q3. What does `match` do with an empty value, and so what do operators give?
-
-## 1. In one sentence
-
-When the value a `match` looks at is empty, is the program wrong right there, or is the
-`match` itself just empty, and so is `(DegreesC & { amount: 20 }) * trip` an error at the `*`
-or only where its result is read?
-
-## 2. Background, from zero
-
-**Sets and `never`.** Every name in this language stands for a set of values it could be.
-`n: Int32;` says `n` is some 32-bit whole number. `n: 3;` says it is exactly 3. Sets can be
-intersected with `&`. When two sets share nothing, the result is the empty set, written
-`never`: `Int8 & > 200` is `never`, because no 8-bit number is above 200.
-
-**`match`.** A `match` looks at a value and picks the arm whose set the value is known to be
-in:
-
-```
-sign: { n: Int32, word: match n {
-    0   => "zero",
-    > 0 => "positive",
-    _   => "negative",       // taken when no other arm fits
-} };
-(sign & { n: 5 }).word        // "positive"
-```
-
-The arms are not tried in order, so a value must never fit two arms. If the compiler cannot
-see that, the program does not build. The arms must cover every value `n` could be.
-
-**Tags.** `tag NotMine;` makes a value equal only to itself, used to say "this case is not
-mine". Section 5 calls these "failures are values".
-
-**Operators.** `a * b` is not built into the language. It reads the field `mul` of both sides.
-Each side answers with a result, or with the tag `NotMine` if it does not know that pair. The
-book writes `a * b` as this `match` (section 9):
-
-```
-match (a.mul & { left: a, right: b }).value {
-    NotMine => match (b.mul & { left: a, right: b }).value {
-        NotMine => never,     // neither side knows the pair: no value
-        y       => y,
-    },
-    x => match (b.mul & { left: a, right: b }).value {
-        NotMine => x,
-        y       => x & y,     // both know it: the answers must agree
-    },
-}
-```
-
-**The units example (section 11).** A quantity is a struct `{ unit, dims, amount }`. Its
-`mul` multiplies two quantities, with a **condition** (a statement every value of a struct
-must meet) that neither unit has an offset:
-
-```
-[a & Quantity, b & Quantity] => Quantity & {
-    …,
-    a.unit.offset == 0 and b.unit.offset == 0: true,
-},
-```
-
-Degrees Celsius have an offset (273.15), so `(DegreesC & { amount: 20 }) * trip` (20 °C times
-12.5 km) meets the arm, but the struct it builds breaks the condition. That struct is `never`.
-
-**"Where a value is needed".** Section 3 says an empty set is fine as long as nothing needs
-its value. The error comes "where a value is needed, not where the empty set is made". A
-`match` needs the value it looks at: it must test it.
-
-## 3. The problem
-
-Follow `(DegreesC & { amount: 20 }) * trip` through the expansion. The left side's `mul`
-answers with an empty struct, so the outer `match` is given `never`. Two readings follow:
-
-- **By the letter of section 3:** a `match` needs its value, the value is `never`, so the
-  program does not build **at the `*`**, even if nothing reads the product.
-- **By section 11's intent:** the product is `never`, and the program fails only "wherever
-  its value is needed".
-
-A second problem: `never` lies inside every set, because the empty set is a subset of every
-set. So "is the value known to be in the arm's set?" is true for **every** arm. An empty value
-fits both `NotMine` and `x`, which section 5 forbids.
-
-What the compiler does today, with section 11 loaded:
-
-```
-> bad: (DegreesC & { amount: 20 }) * trip;          <- builds
-> bad
-  error E-NEVER: this struct has no value: one of its conditions does not hold
-> odd: Int8 & > 200;
-> m: match odd { 1 => 1, _ => 2 };
-  error E-NEVER: this has no value: its set is empty   <- a match on never fails where written
-```
-
-So the compiler gives an operator's `match` the lazy reading and a written `match` the eager
-one. That is two rules for one construct.
-
-## 4. What other languages do
-
-- **Rust.** A `match` on a value of an empty type is allowed and needs zero arms
-  (`match void {}`). It can never run, because no value of the type exists. An expression that
-  produces no value (`panic!()`) has type `!` and fits anywhere. Errors are found where the
-  code is written, even in code that never runs. Fits partly: Rust's "no value can exist, so
-  the match never runs" is the same idea as rule 1 below, but Rust needs `!` for diverging
-  code, which this language does not have.
-- **TypeScript.** `string & number` is `never`. A conditional type over `never` gives `never`
-  (it "distributes" over an empty union), so `never` passes silently through type-level code
-  until a value must be assigned to it. Fits poorly: silent propagation is the lazy reading,
-  which hides errors far from their cause.
-- **Haskell.** `case undefined of …` runs forever or crashes **when forced**. Nothing is
-  checked until run time. Fits poorly: the language checks while compiling.
-- **CUE.** Closest to this language. `a: 1 & 2` is `_|_` ("bottom"), and it is an error when
-  the configuration is exported, wherever it is. CUE's `if` and disjunctions drop an arm that
-  is bottom (`(1 & 2) | 3` is `3`): an empty set is fine as a *piece* of a set, an error as a
-  *value*. Fits well: this is the distinction recommended here.
-- **Python.** No static check. An exception is raised when the bad line runs. Does not fit.
-
-## 5. Options
-
-**(a) A `match` on an empty value is itself empty; the error comes only where its result is
-needed.**
-- Rule: "A `match` whose value is empty is empty."
-- The expansion in section 9 works as written, and section 11's "never, so none of them
-  builds wherever its value is needed" stays.
-- Needs a special case: the "fits two arms" rule must make an exception for an empty value,
-  which fits every arm.
-- Errors appear where the result is read, which may be far from the `*` that caused them.
-- An unread `bad: (DegreesC & …) * trip;` builds silently.
-
-**(b) A `match` needs its value: an empty value is an error at the `match`.**
-- This is the letter of the book. The operator error appears at the `*`.
-- But the book's own section 3 example (`a: odd;` builds, `b: a + 1;` does not) then makes a
-  distinction that depends on whether you write `+` or something else, unless option (c) is
-  also taken.
-
-**(c) Alex's idea, made precise: every value must be known not to be empty, checked where it
-is written.** No name, field, list member, value a `match` looks at, or value an operator works
-on may be empty. Where one is or may be, the program does not build at that place, read or
-not. Patterns (sets used only to test) may be empty.
-- `bad: (DegreesC & { amount: 20 }) * trip;` does not build, at the `*`.
-- `odd: Int8 & > 200;` does not build either. The book's section 3 example changes.
-- A `match` never meets an empty value, so "fits two arms" needs no exception.
-- In the operator expansion, the arm `NotMine => never` is a value that is empty. By the rule,
-  the operator does not build if that arm can be taken, which is exactly "if both sides answer
-  `NotMine`, it does not build". No rule beyond the definition is needed.
-- An arm's result counts only if the arm can be taken. With `sign & { n: 5 }`, the arms `0`
-  and `_` cannot be taken, and nothing in them is checked. Without this, a known value would
-  make the other arms' bodies into errors.
-- What becomes impossible: naming an empty set on purpose. Nothing in the book needs one. In
-  this language `T | never` is just `T`, so there is no use like Rust's `Result<T, !>`.
-- This also answers question 12.
-
-## 6. Recommendation
-
-**Option (c).** It is one rule with no exceptions. It removes the "empty fits every arm"
-puzzle by never letting an empty value reach a `match`. It puts the error where the mistake
-is (the `*`), and it matches how Rust, CUE and TypeScript users expect type errors to behave.
-Alex's further thoughts:
-
-- *"Unless it lets us do something like the never type to express you can't reach
-  somewhere"*: it does, for free. `_ => never` as an arm builds only if the compiler can show
-  the arm is never taken. That is a checked "unreachable", but it adds nothing, since the arm
-  can simply be left out.
-- *"Maybe at runtime we can use it to represent the case where a match failed"*: under (c) a
-  `match` cannot fail at run time. Its arms cover everything, and nothing empty reaches it.
-  The one run-time check is at the door to Rust (an input outside its set gives an error to
-  Rust). Failures inside the language are tags you match on (section 5).
-- *"Maybe match itself should be used for all that"*: yes. A value that may be missing is
-  narrowed with a `match`, as section 6's `clamp` shows.
-
-Book wording, section 3 (replacing "A set may be empty. A value may not." and its paragraph):
-
-> **A set may be empty. A value may not.** `Int8 & > 200` has nothing in it. It is `never`,
-> the empty set. As a pattern it simply fits nothing: `Int32 | (Int8 & > 200)` is `Int32`, and
-> `5 is Int8 & > 200` is `false`. But a name, a field and a member of a list each hold a value,
-> and so do what a `match` looks at and what an operator works on. Each of these must be known
-> not to be empty. Where one is empty, or may be empty for some of what it could be given, the
-> program does not build, at that place, whether or not anything reads it. A `match` therefore
-> never looks at an empty value, and only the arms that can be taken are checked.
-
-Section 9, replacing the bullet "If both sides answer `NotMine`, the result is `never`":
-
-> - **If both sides answer `NotMine`, the result is `never`,** the empty set, so the operator
->   does not build where it is written (section 3). The same goes for an answer that is itself
->   empty, like the product of a temperature and a length in section 11.
-
-Section 11: "Each of these is `never`, so none of them builds wherever its value is needed"
-becomes "Each of these is `never`, so none of them builds".
-
-## 7. What it would take to build
-
-Small. The operator path must check that each side's answer is not empty before matching on
-it (the top-level `match` already does). The cost is in rule 1 as a whole (question 12): every
-field of every definition is checked. Risk: tests that expect `bad: … * trip;` to build until
-read (`book_units.rs` checks only the read) need no change. Tests that rely on an unread
-empty name building (for example `n: 30; n: 31;` builds with a warning, per the
-implementation log) change to "does not build".
-
----
-
-# Q12. Is an empty value an error where it is used, even if nothing reads the result?
-
-## 1. In one sentence
-
-Is a statement that works something out from an empty value (`b: a + 1` with `a` empty) an
-error where it is written, or does it just make another empty value, like `{ n: n - 1 }`?
-
-## 2. Background, from zero
-
-Every name stands for a set of values. `odd: Int8 & > 200;` narrows `odd` to the 8-bit numbers
-above 200, and there are none, so `odd` is the empty set, `never`.
-
-A set and a value are different. A set may be empty: "nothing fits" is an answer. A value
-cannot be empty: there is nothing to hold, add to, or give to Rust. The book (section 3) puts
-the line here: an empty set is an error only **where a value is needed**:
-
-```
-odd: Int8 & > 200;      // builds: odd is never
-a:   odd;               // builds, while nothing reads a
-b:   a + 1;             // does not build: a has no value to add 1 to
-```
-
-**Structs and fields.** `{ n: n - 1 }` is a struct with one field `n`. Inside braces a field's
-name means what that field holds, so this says "`n` is one less than `n`". No number is, so
-the field is `never`. Section 8 says such a struct "is `never`, and cannot be used where a
-value is needed". So it builds until something uses it.
-
-## 3. The problem
-
-`b: a + 1` works out `a + 1`, which needs `a`'s value, and it is an error where written.
-`{ n: n - 1 }` works out `n - 1`, which needs `n`'s value, and it is not. Both are "working out
-something from an empty value". The book gives two answers.
-
-Today's compiler:
-
-```
-> odd: Int8 & > 200;
-> a: odd;
-> b: a + 1;
-  error E-NEVER: this has no value: its set is empty     <- error where written
-> s: { n: n - 1 };                                        <- builds
-> u: { k: Int32, m: odd + k };                            <- builds: the same `odd + …`, in braces
-> u
-  u: { k: Int32, m: never }
-> n: 30; n: 31;                                           <- builds: an empty name, unread
-```
-
-So the same expression `odd + something` is an error at the top of a file and fine in braces.
-
-## 4. What other languages do
-
-- **Rust**: every expression is checked, run or not. `fn unused() -> u8 { 300 }` does not
-  compile ("literal out of range") although nothing calls `unused`. `const X: i32 = X;` is a
-  "cycle detected" error. Fits: the language checks while compiling, and Rust's users expect
-  this.
-- **Nix and Jsonnet** (lazy configuration languages): an error is raised only when forced.
-  `let x = 1 + "a"; in 5` gives `5`. `rec { a = b; b = a; }.c` is fine, and only reading `a`
-  says "infinite recursion encountered". Fits the book's current text, and Nix users know
-  the cost: errors hide in unread attributes until someone reads them, often in another
-  project.
-- **CUE**: a conflict (`_|_`) anywhere in what is exported is an error, read or not. A conflict
-  inside an unused definition is reported by `cue vet`. Fits well.
-- **Haskell**: `x = 1 + "a"` is a type error whether used or not (types are checked eagerly),
-  but `x = undefined` is fine until forced (values are lazy). Here a set *is* the type, so the
-  Haskell analogue of an empty set is a type error, which Haskell reports eagerly.
-- **TypeScript**: `let x: never = 5` is an error where written. A type alias that reduces to
-  `never` is not an error until a value is assigned. Fits: types (sets) may be empty, values
-  may not.
-
-## 5. Options
-
-**(a) Lazy everywhere: an empty value is only an error where something reads it.** `b: a + 1`
-builds (b is just `never`), and so does `{ n: n - 1 }`. Consistent, but an unread mistake is
-never reported, so a library can ship broken definitions. A `match` on an empty value needs a
-special case (it fits every arm; see Q3). Section 3's example changes.
-
-**(b) Eager for values worked out from an empty value, lazy for names that are empty
-themselves.** That is the book today. `b: a + 1` fails but `a: odd` and `{ n: n - 1 }` do
-not. The line between "worked out from" and "is" is not stated anywhere, and the compiler
-draws it differently in braces. It would need a stated special case.
-
-**(c) Eager everywhere (Alex's "an empty is an error in all cases").** Every name, field, list
-member, value a `match` looks at, and value an operator works on must be known not to be
-empty, checked where written, read or not. `odd: Int8 & > 200;` does not build. Neither does
-`{ n: n - 1 }`, nor `n: 30; n: 31;`. Sets used only as patterns may be empty (`x is Int8 & >
-200` is just `false`). An arm's body is checked only if the arm can be taken (so a known value,
-which picks one arm, does not turn the other arms into errors).
-
-What changes in the book under (c):
-- Section 3's `odd` / `a` / `b` example becomes one line that does not build.
-- Section 4: "`[one]: pair;` makes `one` `never`" becomes "does not build". "If the two
-  differ, `limit` is `never`" likewise.
-- Section 6: "A set that nothing needs may be empty" is removed. "Checks are made where values
-  are needed" becomes "Checks are made on every value, whether or not it is reached".
-- Section 8: "`{ n: n - 1 }` describes no value, so it is `never`, and cannot be used where a
-  value is needed" becomes "… so it does not build".
-- Section 11's `never` list: "none of them builds" (no "wherever its value is needed").
-- The compiler: every field of every definition is checked, including structs nobody uses.
-
-What it makes possible: a library author learns about a broken field when they write it, not
-when a user reads it. What it makes impossible: keeping a deliberately empty name around.
-Nothing in the book needs that: `T | never` is `T`, so an empty set as a placeholder is never
-useful.
-
-## 6. Recommendation
-
-**Option (c).** It is the same answer as question 3, one rule for both, and it matches Alex's
-comment ("same with Q12"). It also gives the reason why `{ n: n - 1 }` is wrong, which is
-"there is no value", not "it is read". So it does not matter whether anyone reads it.
-
-One point to decide with it: today `{ m: m }` (a field that is just itself) is built as
-`never` ("nothing is worked out from itself"). Read as a fact about one value, `m` equals `m`
-is true of everything, so `m` would be "anything". Under rule 3 of Part 0 (a name that mentions
-itself holds only what is built in finitely many steps), `m` is built from nothing and is
-`never`, as built. I recommend keeping the built answer, and with (c) it is an error where
-written. That is what Rust (`const X: i32 = X;` is an error), Elm and Dhall do.
-
-Book wording: the section 3 paragraph given under Q3, and in section 6, "Checks are made where
-values are needed, not when they are reached" becomes:
-
-> - **Every value is checked, not just the ones that are reached.** Wherever the program has
->   a value (a name, a field, a member, what a `match` looks at), it must be known not to be
->   empty, even if nothing reads it, and even if, as the program runs, that place is never
->   reached. Otherwise a value could be wrong without anyone noticing.
-
-## 7. What it would take to build
-
-Small to medium. The check exists, but runs only where values are read. It must run on every
-field of every definition. The risk is speed: this is the same work as checking structs fully
-for question 2, which made the units tests go from 0.2 s to 141 s before any caching. Checking
-each definition once (see Q2, part 7) is what makes it affordable. Tests that build an empty
-name on purpose (the log mentions `n: 30; n: 31` and `v: Str; v: 3` "now build") are turned
-into "does not build" tests.
-
----
-
-# Q2. When a field of a struct is empty, is the whole struct empty?
-
-Status: decided provisionally ("a struct with an empty field is never"). Alex now asks: "we
-should check fully and make it fast. I don't know what the consequences are." Another agent is
-building the full check. This section explains what the rule means and every consequence it
-has, and how it fits Alex's idea from Q3 that any empty value is an error.
-
-## 1. In one sentence
-
-If one field of a struct has no value, does the whole struct have no value (so not even its
-other fields can be read), and what does that do to real programs?
-
-## 2. Background, from zero
-
-**Names are sets.** `n: Int32;` says `n` is some 32-bit whole number. `Int8 & > 200` (the 8-bit
-numbers above 200) is empty, written `never`.
-
-**A struct is a set of structs.** `Point: { x: Int32, y: Int32 }` is every struct with an
-`x` and a `y` that are `Int32`s. Fields can be **given** (`x: Int32`, a set to pick from) or
-**computed** from other fields:
-
-```
-Room: { w: Int32, h: Int32, area: w * h };
-kitchen: Room & { w: 3, h: 4 };       // & narrows: the Rooms whose w is 3 and h is 4
-kitchen.area                           // 12
-```
-
-**Conditions.** A statement whose left side is an expression is a condition every value of the
-struct meets:
-
-```
-Span: { lo: Int32, hi: Int32, lo <= hi: true };
-Span & { lo: 9, hi: 2 }                // nothing: the condition fails
-```
-
-**The rule under question: "A struct is a set of values, and each value of it holds one value
-in every field."** Think of the struct as a table with one column per field. Each row is one
-possible struct value. A row exists only if every column has a value in it. So if some column
-can have no value for a given row, that row is not in the table. If every row is missing, the
-table is empty.
-
-Example: `small: { n: Int32, small: Int8 & n };`
-
-| n | small = Int8 & n | row exists? |
-| --- | --- | --- |
-| 5 | 5 | yes |
-| -100 | -100 | yes |
-| 300 | nothing | **no** |
-
-So `small` (the definition) holds exactly the rows whose `n` is an `Int8`. It is not empty.
-But `small & { n: 300 }` picks the row for 300, which does not exist, so it is `never`, and
-`(small & { n: 300 }).n` cannot be read either, even though `n` itself looks fine.
-
-**The key consequence, stated plainly: a computed field is also a condition.** `small: Int8 & n`
-does two things. It says what `small` is, and it says "`n` must be an `Int8`". These two
-structs are the same set:
-
-```
-{ n: Int32, small: Int8 & n }
-{ n: Int32, n is Int8: true, small: n }
-```
-
-Every consequence below follows from this.
-
-## 3. The problem: all consequences, with examples
-
-Today's compiler (rule built for top-level structs, with the nested-struct shortcut):
-
-```
-> small: { n: Int32, small: Int8 & n };
-> (small & { n: 5 }).small
-  5
-> (small & { n: 300 })
-  never
-> (small & { n: 300 }).n
-  error E-NEVER: this struct has no value: its field `small` is empty
-```
-
-**1. A field you never read can reject values.**
-
-```
-Room:  { w: Int32, h: Int32, area: w * h, aspect: w / h };
-> (Room & { w: 3, h: 0 }).area
-  error E-NEVER: this struct has no value: its field `aspect` is empty
-```
-
-Without `aspect`, `(Room & { w: 3, h: 0 }).area` is `0`. Adding a field that divides makes
-every `Room` with `h: 0` disappear, even for code that only wants `area`. This is the
-consequence most likely to surprise. It is also what Rust does: a Rust struct literal computes
-every field, so `Room { w, h, area: w * h, aspect: w / h }` panics at `h == 0` whatever you
-read later. Under the rule, the error comes when compiling instead.
-
-**2. `clamp` (section 6).**
-
-```
-clamp: { n: Int32, value: Int8 & n };
-```
-
-This is `small` again. Its set is "`n` is an `Int8`". If `n` is known, the compiler decides.
-If `n` arrives from Rust (any `i32`), some inputs leave no struct. Today:
-
-```
-> clamp: { n: Int32, value: Int8 & n };
-> clamp.n
-  error E-NEVER: this struct may have no value: its field `value` may be empty (narrow it with a `match`)
-:rust   ->  `clamp`: E-NEVER: the output `value` may have no value
-```
-
-The `match` version builds and gives Rust a plain `Clamp::new(ClampInputs { n })` with no
-`Result`.
-
-**3. `trip + time` (section 11).** Adding a length to a time makes `dims` empty (a metre power
-of 1 and 0 at once), so the whole quantity is empty. Before the rule, `(trip + time).amount`
-gave `13.4`, a number with no meaning. Now:
-
-```
-> lt: trip + time;
-> lt.amount
-  error E-NEVER: this struct has no value: its field `dims` is empty (its field `m` is empty)
-```
-
-This is the rule doing its job.
-
-**4. `Room & { w: "wide" }` and `[10, 20] & [10, 20, 30]`.** Both become empty as a whole, as
-the book already said. `(Room & { w: "wide", h: 2 }).h` does not build.
-
-**5. Conditions.** `(Span & { lo: 9, hi: 2 }).lo` does not build (it gave 9 before).
-
-**6. Nested structs.** `outer: { inner: small & { n: 300 }, label: "x" }` holds an empty
-struct in a field, so `outer` is empty and `outer.label` should not build. Today, because of
-the shortcut kept for speed:
-
-```
-> outer.label
-  "x"            <- should not build
-> outer
-  never          <- but the struct itself is shown as never
-```
-
-**7. Lists of structs.** A list is a struct (`first`, `rest`, `len`), so a list with an empty
-member is empty. Today:
-
-```
-> lst: [small & { n: 5 }, small & { n: 300 }];
-> lst.len
-  2              <- should not build
-> lst[0].n
-  5              <- should not build
-```
-
-**8. Endless lists.** A list's `len` is `rest.len + 1`. For an endless list like
-`powers: [1, ..[p * 2 for p in powers]]` there is no whole number one more than itself, so
-`len` has no value. By this rule the whole list is empty. The compiler today avoids that with a
-special rule (question 21). Under the recommended design there are no endless lists, so the
-conflict disappears.
-
-**9. Operator fields.** `add`, `mul` and the rest are fields too:
-`Vec2: { add: { left: _, right: _, value: match [left, right] { … } } }`. Under the rule, `add`
-must itself have a value. Its `left` and `right` are wide (`_`), and for pairs it does not
-know it answers `NotMine`, which is a value, not empty. So it is fine. But if an arm of an
-operator builds a struct with a condition that can fail (section 11's `mul` with its offset
-condition), then for those pairs the operator's `value` is empty. That makes the `add`/`mul`
-struct empty **for those pairs**, not the quantity it belongs to, because `left` and `right`
-are the operator struct's own given fields. The quantity stays fine. Using `*` on such a pair
-is an error at the `*` (Q3).
-
-**10. Inputs from Rust.** A struct Rust runs has inputs (fields Rust gives). Rust's `i32` is
-wider than `Int8`, so Rust can give a 300 that leaves no struct. Today the compiler handles
-the two equivalent forms differently:
-
-```
-Span: { lo: Int32, hi: Int32, lo <= hi: true, width: hi - lo };
-        -> builds; Span::new returns Result<Span, Mismatch> (tested at the door)
-Room: { w: Int32, h: Int32, area: w * h, aspect: w / h };
-        -> refused: "the output `aspect` may have no value"
-```
-
-But under this rule, a condition and a computed field that may be empty are the same thing
-(the two `small` forms above). Treating them differently is a special case.
-
-**11. Library helpers.** When the rule was built, two library structs (`join`'s `tail`,
-`insert`'s `after`) turned out to have helper fields that were empty for some inputs. They had
-only worked because nothing read those fields alone. Both were rewritten. Every field of every
-library struct must now make sense for every value of the struct.
-
-**12. Speed.** To know a struct is not empty, every field must be worked out or shown not to
-be empty, recursively into nested structs and list members. Doing that for every value made
-the units tests go from 0.2 s to 141 s, which is why nested structs got the shortcut.
-
-**How it interacts with Alex's Q3 idea.** With "an empty value is an error where it is
-written", consequences 3 to 7 are no longer silent `never`s. They are build errors at the
-statement that makes them. Q2 then decides two things only:
-
-- *How far the error spreads:* the whole struct, and whatever holds it. Without Q2, `outer`
-  could be built with a broken `inner`, and the Q3 rule would only catch `inner` when read.
-- *What a definition means:* `small` and `clamp` are not errors. They are sets with fewer
-  members than their given fields suggest. The only place that "fewer members" can bite is
-  where values come from outside the program, which is Rust. So the real open part of Q2 is
-  consequence 10.
-
-## 4. What other languages do
-
-- **Rust.** Building a struct computes every field. A field that panics (division by zero)
-  stops the whole construction, so a struct with a bad field never exists. This is the rule,
-  checked at run time. Fits.
-- **CUE.** Closest. `{ a: 1, b: 1 & 2 }` is `_|_`, the whole struct, and unifying with a
-  struct that has a bottom field gives bottom. Values must be fully valid to be exported. Fits
-  exactly.
-- **TypeScript.** Since TypeScript 3.9, `{ kind: "a" } & { kind: "b" }` (a conflict on a
-  literal field) reduces the **whole** object type to `never`. A conflict on other fields
-  (`{ x: string } & { x: number }`) leaves an object with `x: never`. So TypeScript chose
-  "whole struct" only for discriminant fields, a special case. It fits as a warning about
-  half-measures.
-- **Haskell.** Records are lazy: `(Room 3 0 (3*0) (div 3 0))` is fine until `aspect` is forced,
-  so the other fields can be read. This is the opposite rule (option (b) of the original
-  question). It does not fit a language that checks while compiling.
-- **Python.** `dataclass` with `__post_init__` raising an exception: the object is never made.
-  Same as Rust.
-- **SQL.** A row that violates a `CHECK` constraint (on any column) is rejected as a whole.
-  Same as the rule.
-
-## 5. Options
-
-The rule itself is decided. The options are about the parts still open: the nested shortcut,
-speed, and Rust inputs.
-
-**Checking nested structs:**
-- (i) Keep the shortcut: inner structs are checked only on given fields. Fast, but wrong:
-  `outer.label` gives "x" when `outer` is `never`.
-- (ii) Full check, as slow as it is. Correct, but 141 s on the units tests is not usable.
-- (iii) **Full check, made fast by checking each definition once.** "Two things with the same
-  definition are the same thing" (section 1), so whether a field can be empty depends only on
-  its statement and on what it reads. Work it out once per definition, with its inputs wide,
-  and keep the answer:
-  - If a field can never be empty for any value of its inputs (most fields: `area: w * h` on
-    `Int32`s, an exact sum, a known constant), mark it **always has a value** and never look
-    at it again for any value made from that definition.
-  - Only fields that **may** be empty (`Int8 & n`, `w / h`, a condition) are checked per value,
-    and only when something they read has changed. That is the same "what changed" analysis
-    `settle` already uses (section 13).
-  - Operator fields (`add`, `mul`, …) whose given fields are only `left` and `right` depend on
-    nothing in the value. Check them once per definition.
-  - Nested structs and list members: a member made from a definition whose fields are all
-    "always has a value" needs no check beyond its given fields, which is exactly today's
-    shortcut, now justified. Only members with a "may be empty" field are worked out.
-
-**Rust inputs (consequence 10):**
-- (A) **Refuse to build** whenever a struct Rust runs may be empty for some input, whether by
-  a condition or a computed field. Consistent, but it breaks section 12's "an input whose set
-  has a condition is tested when it is set", and every narrowed input set (`n: Int32 & > 0`
-  from Rust) would need a `match`.
-- (B) **Test at the door, for every reason:** `new` and `set_…` check that the struct has a
-  value for the inputs given, for its given sets, conditions and computed fields alike, and
-  return an error if not. Where the compiler can show the struct always has a value, there is
-  no test and no `Result`. `clamp` without the `match` builds, and Rust gets
-  `Clamp::new(…) -> Result<Clamp, Mismatch>`. With the `match`, Rust gets plain `Clamp`.
-  Static safety is kept in Rust's types: Rust cannot ignore the `Result`.
-- (C) Keep today's split: conditions are tested at the door, computed fields are refused. This
-  is a special case, since the two `small` forms mean the same set but behave differently.
-
-## 6. Recommendation
-
-Keep the rule (Alex's provisional decision), with **(iii)** for checking and **(B)** for Rust
-inputs.
-
-Why (B): it is the only one of the three with no special case. It is what section 12 already
-does for conditions, and Rust's types make the failure visible. It also gives the designer's
-"use never at runtime to represent the case where a match failed" a precise and small meaning:
-the only run-time "no value" is Rust handing over an input that does not fit, and Rust gets it
-as an error, never the language. Section 6's lesson stays: to take *every* `Int32`, write the
-`match`. What changes is that forgetting it gives a `Result` in Rust instead of a build error.
-
-Exact book wording, section 3 (the struct bullet):
-
-> - **A struct with an empty field is empty.** A struct is a set of values, and each value of
->   it holds one value in every field. So every statement in its braces, given or computed, is
->   something each of its values meets. `{ n: Int32, small: Int8 & n }` is the structs whose
->   `n` is an `Int8`, the same set as `{ n: Int32, n is Int8: true, small: n }`. Given 300
->   there is no such struct, so `small & { n: 300 }` does not build, and nor does reading its
->   `n`. A struct held in a field, or as a member of a list, is a value like any other: if it
->   is empty, so is what holds it.
-
-Section 6, the `clamp` passage:
-
-> Given an `n` that arrives while the program runs, `clamp` has no value when `n` is not an
-> `Int8`. So when Rust gives `n`, `Clamp::new` tests it and may return an error (section 12).
-> To take every `Int32`, narrow it with a `match`. An arm names a new value known to be in the
-> arm's set: …
-
-Section 12, the door paragraph given in Part 0, section 0.10.
-
-## 7. What it would take to build
-
-- The full check (iii): medium. A per-definition table "field → always has a value / may be
-  empty, and what it reads", filled once when the definition is first used, then looked up.
-  The existing shortcut becomes the fast path for "always has a value" members. The risk is
-  getting "always has a value" wrong (it must be proved, not assumed): use the range prover
-  the compiler already has, and treat anything it cannot prove as "may be empty".
-- The door (B): small. `Mismatch` tests exist for conditions. Add tests for computed fields
-  marked "may be empty", run in `new`/`set_…` after working those fields out. Run-time cost:
-  only the "may be empty" fields are worked out at the door.
-- Tests: those listed in consequences 6 and 7 flip to "does not build". The units test speed
-  must be watched; the target is to stay within a small factor of 0.2 s.
-
----
-
-# Q21. Is an endless list `Finite`, given that `never` lies inside every set?
-
-## 1. In one sentence
-
-How does the language tell an endless list from a list that ends, when the obvious test ("is
-its `len` a whole number?") is fooled by the empty set?
-
-## 2. Background, from zero
-
-**Lists are structs.** The empty list is `{ len: 0 }`. A non-empty list is
-`{ first, rest, len: rest.len + 1 }`. `[10, 20]` is `{ first: 10, rest: [20] }`, and its
-`len` is 2.
-
-**Endless lists.** A list may be defined from itself (section 8):
-
-```
-powers: [1, ..[p * 2 for p in powers]];   // 1, 2, 4, 8, …
-powers[10]                                // 1024: only 11 members are worked out
-```
-
-It never reaches the empty list. Its `len` would have to be "one more than itself", and no
-whole number is. So `len` has no value: `never`.
-
-**`List` and `Finite`** are written in the library (section 10):
-
-```
-List:   { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
-Finite: List & { len: Nat };      // Nat: the whole numbers from 0 up
-```
-
-`Finite` is meant to be "the lists that end", needed by `sum`, `sorted` and a Rust `Vec`.
-
-**The empty set lies inside every set.** "Is A inside B?" means "is every member of A a member
-of B?". For the empty set that is true of every B, because it has no members to fail.
-
-## 3. The problem
-
-Is `powers` in `Finite`? Its `len` is `never`. "Is `never` inside `Nat`?" is true. So by the
-letter, `powers` is `Finite`, which is exactly wrong.
-
-What was built is a new rule: **"a field with no value fits no statement that asks something
-of it (`len: Nat`), but agrees with a statement that gives nothing either (`len: rest.len +
-1`)"**. It works:
-
-```
-> powers is List
-  true
-> powers is Finite
-  false
-> powers.len
-  error E-NEVER: this list does not end, so its `len` is no whole number
-```
-
-But it is a special case: one kind of statement treats `never` differently from another. And it
-contradicts question 2's rule ("a struct with an empty field is empty"), under which `powers`
-(whose `len` is empty) is itself empty, and `powers[10]` could not be read.
-
-Alex's Q3 idea makes it worse: if any empty value is an error where it is written, `powers`
-does not build at all, because its `len` is empty.
-
-## 4. What other languages do
-
-- **Haskell**: `length [1..]` runs forever. Nothing in the type says a list ends. Fits poorly:
-  it is the problem, not a solution.
-- **Agda / Idris**: two different types. `List A` (data, always finite) and `Stream A` /
-  `Colist A` (codata, may be endless). `length` exists only on `List`. Fits in spirit, but
-  needs two kinds of definition.
-- **Lean, Elm, Rust, Dhall**: lists are always finite. An endless sequence is a different thing:
-  an iterator in Rust, a function from index to value in Lean (`Nat → α`). Fits: no special
-  rule needed.
-- **Rust iterators**: `(0..).len()` does not compile, because `RangeFrom` does not implement
-  `ExactSizeIterator`. "Has a length" is a separate property, given only to things that end.
-  Fits: the same idea as `Finite`, without needing `never`.
-- **CUE**: values are finite (they must be exportable as JSON). No endless lists.
-
-## 5. Options
-
-**(a) Keep endless lists and the built rule.** It is a special case, it conflicts with Q2's
-rule, and with Q3/Q12's rule `powers` does not build anyway.
-
-**(b) Keep endless lists, and give `len` a value for them**, such as a tag `Endless` with
-`Endless + 1` equal to `Endless`. Then `len: Nat` rejects it honestly. But `+` on numbers must
-then know about the tag, the compiler must find that `len` solves "x = x + 1" as `Endless`,
-and `{ n: n - 1 }` might then also find a solution. This is a lot of machinery for one
-feature.
-
-**(c) Keep endless lists as a separate kind of value that has no `len` at all** (the Agda /
-Idris way: `List` with `len`, `Stream` without). This needs a second definition of lists and a
-way to choose between them, and `[1, ..rest]` notation must decide which it makes.
-
-**(d) No endless values (the total design).** A name that mentions itself holds only what is
-built in finitely many steps, so every list ends and `len` is always a whole number. `powers`
-written as above is `never` and does not build. Written with a bound, it does:
-
-```
-powers: [1, ..[powers[i] * 2 for i in 0..63]];   // 64 members, each read from the one before
-```
-
-`Finite` and `List` become the same set. The special rule is removed. `sum`, `sorted`, `for`,
-`Vec`: every list qualifies.
-
-What is lost: `naturals`, `powers`, `facts` with `1..`, and the `1..` range. None of the
-case studies (sections 11, 14, 15) uses them. The "carry a value along" idiom of section 8
-(`sums`) ends already and is unaffected.
-
-## 6. Recommendation
-
-**(d).** It fits Alex's comments ("we can't have an infinite value/looping"), removes a
-special rule, and makes Q2 and Q3 consistent with lists. The words the book gives to lists that
-end ("a whole number for a list that ends") lose their caveat.
-
-Book wording, section 10:
-
-> ```
-> List: { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
-> ```
->
-> `List` mentions itself, and holds what can be built from it in finitely many steps
-> (section 8): `{ len: 0 }`, then every list of one member, then of two, and so on. So every
-> list ends, and its `len` is a whole number. `Finite` is another name for `List`, kept for
-> the places that want to say so.
-
-Section 4: remove "A list that does not end never reaches the empty list, and its `len` is no
-whole number (section 8)" and the `1..` row of the table.
-
-## 7. What it would take to build
-
-Mostly removal: the special rule, the endless-list paths in `book/lists.rs` (about 16 places)
-and a few in `for`, `show` and `sets`, and `1..`. About 10 to 15 tests about endless lists
-change to "does not build" or use a bound. Low risk, because no case study depends on endless
-lists.
-
----
-
-# Q41. Names and sets that mention themselves: three readings to confirm
-
-## 1. In one sentence
-
-What do `a: b; b: a;` and `X: Int32 | X` mean, and what should happen when the compiler is
-asked whether an endless list fits a set?
-
-## 2. Background, from zero
-
-**Names are sets.** `x: y` says "`x` lies inside whatever set `y` is". Several statements about
-a name all hold.
-
-**A name may mention itself.** That is the only way to repeat in this language:
-
-```
-Ints: [] | [Int32, ..Ints];    // a list of Int32s: empty, or an Int32 followed by Ints
-```
-
-Such a statement is an **equation** in a set: "`Ints` equals `[]` or an `Int32` followed by a
-member of `Ints`". An equation can have several solutions, so the language must say which one
-it means.
-
-- **Smallest solution:** start from nothing and add whatever the statement can build. Round
-  one gives `[]`, round two every `[i]`, then every `[i, j]`, and so on. Only values built in
-  finitely many steps are in.
-- **Largest solution:** start from everything, and keep what never fails a check made one step
-  at a time. An endless list of `Int32`s never fails a step, so it is in.
-
-The book's section 8 picks the largest ("holds every value that can be checked against it,
-one step at a time, without any step going wrong… This is how Haskell reads its types").
-
-**Endless lists**, such as `naturals: [0, ..[n + 1 for n in naturals]]` (0, 1, 2, …), exist
-under the largest reading.
-
-## 3. The problem
-
-Three cases, with today's compiler:
-
-**`a: b; b: a;`**: neither statement gives anything except the other name. Smallest
-solution: nothing (`never`). Largest: everything.
-
-```
-> a: b; b: a;
-> a
-  never
-> c: a + 1;
-  error E-NEVER: this has no value: its set is empty
-```
-
-Built as the smallest. Section 8's text says the largest.
-
-**`X: Int32 | X;`**: smallest solution: `Int32`. Largest: everything.
-
-```
-> X: Int32 | X;
-> "s" is X
-  true
-```
-
-Built as the largest, so a text is an `X`, which is surely not what anyone writing this
-means. And `Y: Y` and `Y2: Y2 & Int32` are built the other way (`5 is Y` is `false`, `"s" is
-Y2` is `false`). Three statements of the same shape get two readings.
-
-**Does an endless list the compiler cannot see through fit a set?** Built as `false`. But
-`false` claims "not in the set", which can be wrong:
-
-```
-> bits: [0, ..[1 - n for n in bits]];     // 0, 1, 0, 1, …
-> bits[3]
-  1
-> B: [] | [0 | 1, ..B];                  // lists of 0s and 1s
-> bits is B
-  false                                  <- wrong: every member of bits is 0 or 1
-> I8: [] | [Int8, ..I8];
-> bits is I8
-  false                                  <- wrong too
-```
-
-Under the book's reading `bits` is in both sets. The compiler estimates the members an endless
-list *may* have (here, any whole number), sees that this estimate is not inside `0 | 1`, and
-answers `false`. An estimate that is too wide can only show "true", never "false".
-
-## 4. What other languages do
-
-- **Datalog**: smallest solution, always. `a(X) :- b(X). b(X) :- a(X).` leaves both empty, and
-  every Datalog program ends. Fits very well: sets defined by rules, no functions.
-- **Prolog**: depth-first search. `x(X) :- x(X).` loops forever when asked. Shows what goes
-  wrong without a reading that ends.
-- **CUE**: `a: b, b: a` is allowed and both are `_` (anything): a reference cycle adds no
-  constraint (the largest solution). But `a: [a]` (a structure containing itself) is an
-  error. So CUE takes the largest solution for plain cycles and forbids endless structure.
-- **TypeScript**: `type A = B; type B = A;` is an error ("circularly references itself").
-  `type X = number | X` is also an error. Recursive aliases must go through a structure
-  (`type Ints = [] | [number, ...Ints]`). Fits as a design: a cycle with nothing in between is
-  a mistake.
-- **Rust**: `type A = B; type B = A;` is "cycle detected". `struct S(S);` is "recursive type has
-  infinite size". Types are finite.
-- **Haskell**: `type A = B; type B = A` is an error (cycle in type synonyms). `data` types are
-  read with endless values included. The value `x = x` loops forever.
-- **Agda / Lean**: inductive types are the smallest solution, and coinductive types (Agda) the
-  largest. You choose with a keyword.
-
-## 5. Options
-
-**(a) Largest solution everywhere (the book's section 8 text).** `a: b; b: a;` and `X: Int32 |
-X` hold everything, and `Pow2: 1 | Pow2 * 2` holds every number (the book itself says so and
-warns against it). Endless lists exist, and asking whether one fits a set can only be answered
-by proof from its definition, otherwise it does not build (never `false`). A cycle with
-nothing in it silently means "anything", which under Q3's rule builds without complaint.
-
-**(b) Smallest solution everywhere (the total design).** `a: b; b: a;` is `never`, so it does
-not build (Q3's rule). `X: Int32 | X` is `Int32`. `Y2: Y2 & Int32` is `never`. `Pow2` means
-the powers of two. There are no endless values, so the third case cannot arise. Every check
-of a value against a set that mentions itself goes into a part of the value at each step, and
-values are finite, so every such check ends.
-
-**(c) Smallest for cycles with nothing in between, largest through a structure** (roughly what
-is built for lists, and what CUE does). A rule that depends on how the cycle is written: a
-special case.
-
-**For the third case alone** (if endless lists stay): it must **not build** unless the compiler
-can show the answer from the list's definition. Answering `false` is unsound (`bits`).
-
-## 6. Recommendation
-
-**(b).** It is the reading Datalog uses, the closest relative of this language, and it makes
-all three cases plain:
-
-- `a: b; b: a;` is `never`: does not build. Confirms what is built.
-- `X: Int32 | X` is `Int32`. Change what is built.
-- The endless-list case disappears with endless lists (Q21). If endless lists are kept anyway,
-  change today's `false` to "does not build" whatever else is decided, because `false` is
-  wrong for `bits`.
-
-Book wording, section 8, replacing the two-readings list and "A set that mentions itself":
-
-> **A name that mentions itself holds what can be built in finitely many steps.** Start from
-> what its statement gives without mentioning the name, then build again from that, and so
-> on. Every value reached this way is in the set, and nothing else is. `Ints: [] | [Int32,
-> ..Ints]` gives `[]`, then every one-member list, then every two-member list, and so on, so it
-> holds every list of `Int32`s. `X: Int32 | X` is just `Int32`. A statement with nowhere to
-> start builds nothing: `a: b; b: a;`, `xs: [1, ..xs]` and `{ n: n - 1 }` are `never`, so they
-> do not build.
-
-## 7. What it would take to build
-
-Small to medium. Checking a finite value against a set that mentions itself, by descending
-into its parts, is what is built for finite values today. The changes are: the `X: Int32 | X`
-path returns the smallest set instead of everything, the endless-list paths are removed (with
-Q21), and `Pow2`-like sets (arithmetic on the set itself) are refused when asked about,
-because the compiler cannot show the question ends. They are refused today already, with a
-different message.
-
----
-
-# Q9. A name that mentions itself: a set, or one value?
-
-## 1. In one sentence
-
-When a statement mentions its own name, as in `zs: [Int32, ..zs]`, is the name a set of many
-values (every list that fits) or one particular value not yet known, and how is that decided?
-
-## 2. Background, from zero
-
-**Every name is a set.** `age: Int32;` says `age` is one of the `Int32`s. A name narrowed to one
-member is **known** (`answer: 42;`). A name with many members is **not known yet**: when the
-program runs, it is one of them. Section 6 says such a value "is not special. It is simply
-wide".
-
-**Section 8 gives a name that mentions itself two meanings**, "depending on whether the name is
-a set of many values or one value":
-
-- **A set** (`Ints: [] | [Int32, ..Ints]`) holds every value that passes a check made one step
-  at a time. This includes endless lists.
-- **A value** (`powers: [1, ..[p * 2 for p in powers]]`) is "the one value its statement
-  describes", worked out a member at a time.
-
-## 3. The problem
-
-Whether a name is "one value" is what the compiler is trying to work out. It cannot be the
-input to choosing the reading. For `zs: [Int32, ..zs]`:
-
-- As a **set**: every endless list of `Int32`s.
-- As **one value**: one endless list, each member some `Int32`, not known yet.
-
-Today's compiler uses both readings in one program:
-
-```
-> zs: [Int32, ..zs]; z1: zs[1] + 1;      <- builds: zs is one list not known yet
-> ones: [1, ..ones]; probe: ones is zs;
-> probe
-  true                                    <- zs is a set holding ones
-> zs is List
-  error E-NO-FIELD: nothing says this value has a field `len`
-```
-
-## 4. What other languages do
-
-(Alex asked: "compare against other languages".)
-
-- **Haskell** separates the two **by syntax**: types and values live in different namespaces.
-  `data Ints = Nil | Cons Int Ints` is a type, and `zs = 1 : zs` is a value. A type includes
-  endless values. A value defined by itself is the one value that results from unfolding it
-  (`zs` is 1, 1, 1, …), and `x = x` runs forever. This works only because Haskell knows from
-  the keyword which one you meant. This language has one namespace and one kind of thing, so it
-  cannot copy this.
-- **OCaml**: `let rec zs = 1 :: zs` makes one cyclic value. `let rec x = x + 1` is refused. Types
-  are separate. Same limitation as Haskell.
-- **Elm**: `ones = 1 :: ones` is refused: "The `ones` value is defined directly in terms of
-  itself, causing an infinite loop." Recursive types (`type Ints = Nil | Cons Int Ints`) hold
-  finite values only. One reading: finitely built.
-- **Rust**: no self-defined values (`let` cannot mention itself, and `const X = X` is a cycle
-  error). Recursive types hold finite values. One reading.
-- **CUE** (one namespace, like this language): a field that mentions itself through other
-  names (`a: b, b: a`) is "anything". A structure that contains itself (`a: [a]`) is an error.
-  Values are finite. CUE does not need two readings, because there are no endless values.
-- **Datalog** (one namespace of relations): every recursive definition is the smallest
-  solution. No distinction is needed.
-- **Agda / Lean**: the choice is made by keyword: `data` / `inductive` (finite, smallest) or
-  `codata` / `coinductive` (may be endless, largest).
-- **Python**: `xs = []; xs.append(xs)` makes a cyclic list by changing it after making it.
-  There is no definition by equation. Not comparable.
-
-**The pattern:** languages that have one namespace (CUE, Datalog), or are total (Elm, Rust,
-Lean), use **one** reading: finitely built. The languages that have both readings (Haskell,
-Agda) need syntax to tell them apart.
-
-## 5. Options
-
-**(a) Decide by syntax**, as Haskell does: for example, a capitalised name is a set, a
-lowercase name a value. This is a naming convention turned into meaning. It is a special case,
-and it contradicts "a type and a value are the same kind of thing".
-
-**(b) Decide by whether the statement narrows to one value** (what section 8 says). This is
-circular for `zs`, because whether it is one value is what is being worked out.
-
-**(c) One reading: the largest solution.** "One value not known yet" and "a set" then mean the
-same thing (section 6: a value not known yet *is* its set). `zs` is the set of every endless
-`Int32` list, and as a value it is one of them. `powers` has exactly one member under this
-reading, so "the one value it describes" falls out. Consistent, but it brings back all of
-Q41's problems: `a: b; b: a;` and `X: Int32 | X` are "everything", and questions about endless
-values may not end.
-
-**(d) One reading: the smallest solution (finitely built).** As in (c), a value not known yet
-and a set are the same thing, so there is nothing to decide. `zs: [Int32, ..zs]` has no finite
-member, so it is `never` and does not build. `ones`, `powers`, `naturals` likewise. A value
-that mentions itself and ends, such as `sums: [0, ..[sums[i] + xs[i] for i in 0..xs.len]]`, is
-the one list built member by member, the same as before.
-
-## 6. Recommendation
-
-**(d).** The question exists only because the book gives self-mention two meanings. With one
-reading there is nothing to choose, and the finitely-built reading is the one the languages
-closest to this one use (CUE, Datalog, Elm). It also fits Alex's "no infinite values", and it is
-the same decision as Q21 and Q41.
-
-Book wording, section 8: replace the opening list ("What it means depends on whether the name
-is a set of many values or one value: …") with the paragraph given under Q41, and add:
-
-> A name narrowed to one value is a set of one, so the same rule covers it. `sums` below is
-> the one list its statement builds, a member at a time, each from the ones before it. `zs:
-> [Int32, ..zs]` builds no list in finitely many steps, so it is `never`, and does not build.
-
-## 7. What it would take to build
-
-Nothing beyond Q41 and Q21. The "one unknown endless list" path (`zs[1] + 1` building) is
-removed with endless lists.
-
----
-
-# Q13. The example of a value that fits two arms is itself empty
-
-## 1. In one sentence
-
-Section 5's example of a value that "could fit two arms" turns out to have no value at all,
-so it needs a different example.
-
-## 2. Background, from zero
-
-```
-Circle: { r: Float64, area: r * r * 3.0 };
-Square: { side: Float64, area: side * side };
-kind: match c { Circle => "circle", Square => "square" };
-```
-
-A `match` picks the arm whose set the value is known to be in, and a value must not be able to
-fit two arms. Structs are open: a struct may have more fields than a set mentions. So a value
-with an `r`, a `side` and an `area` could be both a `Circle` and a `Square`.
-
-`&` combines: `Circle & Square & { r: 1.float, side: 1.float }` is a struct that is both.
-
-## 3. The problem
-
-That value's `area` must be `1.0 * 1.0 * 3.0 = 3.0` and also `1.0 * 1.0 = 1.0`. No number is
-both, so the field is empty, and by question 2's rule the whole struct is empty. An empty value
-is not "a value that fits two arms". It is no value. Today:
-
-```
-> both: Circle & Square & { r: 1.float, side: 1.float };
-> both
-  never
-> kind: match both { Circle => "circle", Square => "square" };
-  error E-NEVER: this struct has no value: its field `area` is empty
-```
-
-So the book's example fails for a different reason than the one it illustrates.
-
-## 4. What other languages do
-
-Not a language-design question. For reference, Rust and TypeScript illustrate overlapping
-patterns with a value that is plainly in both (`match 5 { 0..=9 => …, 5..=20 => … }`).
-
-## 5. Options
-
-**(a)** Make the two areas agree: `{ r: 0.float, side: 0.float }` gives 0.0 for both. Checked:
-
-```
-> both: Circle & Square & { r: 0.float, side: 0.float };
-> both.area
-  0.float
-> kind: match both { Circle => "circle", Square => "square" };
-  error E-MATCH: the value fits two arms of this `match`
-```
-
-It works, but a circle of radius 0 is a contrived example.
-
-**(b)** Use a value whose fields are not known, which is the real case where a `match` is
-refused (the compiler cannot rule out a value that is both). Checked:
-
-```
-> cs2: { v: Circle & Square, kind: match v { Circle => "circle", Square => "square" } };
-  error E-MATCH: the value fits two arms of this `match`
-```
-
-## 6. Recommendation
-
-**(b)**. It shows the point (the compiler refuses because some value *could* be both) without
-an arithmetic coincidence. Book wording, section 5:
-
-> A match is refused when a value could fit two arms, as a value known only to be a
-> `Circle & Square` would here. To make a choice that can never be both, give each alternative
-> a field that differs.
-
-## 7. What it would take to build
-
-A one-line book edit, plus updating the test that checks this sentence, if there is one.
-# Group B: names, scopes, and referring to a struct's own members
-
-Questions covered: 37 (passing a field down under the same name), 19 (`Shape.number_type`
-instead of `..Shape`), 4 (pieces of a definition and `..`), 5 (does `..` copy conditions, and
-what a condition is), 38 (pattern names across included files), the note of 40 (`a is b` with
-a field `b`), the helper-field point of 33, and a refinement of 20 (Rust's rule for bare names
-in patterns, already decided).
-
-Part 1 treats all of these as one design problem, as you asked, and ends with one proposed
-design. Part 2 takes each question on its own, in the seven parts of the brief. Everything
-marked "today" was run on a copy of the current compiler (`cargo graph repl`). The outputs are
-pasted as they came out.
-
-## Recommendations in short
-
-- **Inside braces, keep "a name means the nearest field of that spelling".** Add one marker,
-  `^name`, which means **the next one out**: the `name` that the nearest `name` hides. Add the
-  Rust shorthand `{ viewer }`, which says the field `viewer` and the name `viewer` around the
-  braces are the same value. This fixes Q37, `next`'s braces, the renames in `html.graph`, and
-  removes most of the library's helper fields (Q33).
-- **Fields that come from the other side of `&` are not seen unless the braces mention
-  them.** To use one, say it in the braces: `number_type: _`. That adds no rule (it works
-  today) and answers Q19 and the second half of Q4. A path such as `Shape.number_type` keeps
-  meaning the set of every Shape's `number_type`.
-- **Q4, first half:** another piece of a definition narrows (`B.x` is `never`), as built.
-- **Q5:** a condition is a statement whose left side is a pattern that narrows the names it
-  mentions. `..` copies all statements, conditions included. In a copied statement, the
-  copied struct's own field names mean the new struct's fields, and every other name keeps
-  the meaning it had where it was written. Also rewrite the units case study so its offset
-  check is in the arm's pattern; that removes the problem in section 14 (shown working below).
-- **Q38:** make a file a scope of its own: an included file's names are looked for in that
-  file, in the files it includes and in the library, and never in the file that includes it.
-  The library already works this way.
-- **Q40 / Q20:** keep Rust's rule. Let `^name` in a pattern mean "the set `name` already is",
-  so `a is ^b` tests against the field `b`. Refuse a pattern name that hides another name and
-  is never used, and point to `^b` in the message.
-- **"self":** do not add it. Everything it would do is done by `name: _` and by `fields`.
-- **Your "define first, then add the derived values" idea** is examined in full (option F2 in
-  Part 1). It fixes Q37 with no marker at all. But it changes almost every struct in the book,
-  and it brings a hazard where names can be captured. My recommendation keeps its useful part:
-  the pieces of one definition see each other's fields.
-
----
-
-# Part 1. The whole problem, from zero
-
-## 1.1 The parts of the language this is about
-
-**Statements.** A program is statements `name: pattern;`. The right side writes a set, and
-the statement says the name lies in it. `a: 3;` says `a` is exactly 3. `Adult: Int & >= 18;`
-says `Adult` is any whole number from 18 up. A name that is narrowed to one value is "known".
-There is no order: statements can refer to each other in any order.
-
-**Structs.** `{ x: 3, y: 4 }` is every struct whose `x` is 3 and whose `y` is 4 (it may have
-other fields too). Inside braces, the statements are fields. A field may be **computed** from
-the other fields:
-
-```
-room:      { w: 3, h: 4, area: w * h };
-room_area: room.area;          // 12
-```
-
-`w` and `h` are **given**. `area` is computed. The book's way of reading this is: *think of
-one value of the struct at a time; in it, each field holds one value; a field's name in the
-braces means what that field holds in the same value.*
-
-**`&` (combining).** `A & B` is what is in both sets. For structs it has the fields of both
-sides. This is also how you give a struct its inputs, where other languages would pass arguments:
-
-```
-Room:    { w: Int32, h: Int32, area: w * h };
-kitchen: Room & { w: 3, h: 4 };
-size:    kitchen.area;         // 12
-```
-
-In this report, writing `X & { … }` to supply fields is called **giving** fields to `X`. It is
-the language's only way to use a struct like a routine with inputs.
-
-**`..` (copying).** `{ ..origin, y: 5 }` copies every field statement of `origin` into these
-braces. A field written in the same braces replaces the copied one. Copying checks nothing:
-the result need not be what the original was.
-
-**Pieces.** Several statements about one name are one definition written in pieces:
-
-```
-Rectangle: Shape & { ..Shape, width: number_type, height: number_type };
-Rectangle: { area: width * height };
-```
-
-**Conditions.** The left of `:` may be an expression: `Span: { lo: Int32, hi: Int32, lo <= hi:
-true };` says every `Span` has `lo <= hi`.
-
-**Patterns in `match` and `for`.** `match v { 0 => "zero", n => "other" }` picks the arm whose
-set `v` is known to be in. A bare name in an arm follows Rust's rule (decided in Q20): a name
-defined at the top level of the program (`Str`, `None`, a `tag`, a statement of the file)
-means its set, so the arm is a test. Any other bare name makes a new name, which fits
-anything.
-
-**`include`.** `include "file";` adds a file's statements to the program. `include "file" as
-geo;` makes them one struct called `geo`.
-
-## 1.2 Where a name is looked for today
-
-A **scope** is a place where names are made: a file, a pair of braces, a `match` arm, a
-`for`. A name is looked for in the scope it is written in, then in the one around it, and so
-on outwards. The first name of that spelling wins. So:
-
-- **R1. The nearest field wins, even the one being written.** In `{ n: n - 1 }`, both `n`s
-  are the same field. Nothing is one less than itself, so this is `never` (the empty set).
-- **R2. The braces of `X & { … }` are their own scope.** They see the fields written in them,
-  and the scopes around them. They do not see the fields of `X`.
-- **R3. Pieces of a definition share one scope.** In the `Rectangle` pieces above, the second
-  piece sees `width` from the first. (As built: the shared scope holds the fields written in
-  any piece, and those copied in with `..`. It does not hold fields that come only from the
-  `&` side.)
-- **R4. A path to a named set means that set's field, as a set.** `Room.area` is the set of
-  every room's area. It is not "this value's area".
-- **R5. In patterns, Rust's rule** (above).
-- **R6. `include` without `as` pastes the file's text in.** Its statements and the program's
-  are statements of one scope.
-
-## 1.3 Four things a name inside braces might be meant to refer to
-
-1. **(a) A field of this struct**: `area: w * h`. This is what R1 gives.
-2. **(b) A name in the scope outside the braces that has the same spelling as a field
-   here**: "pass my `viewer` on, as your `viewer`". R1 makes this impossible to write
-   directly.
-3. **(c) A field of this value that comes from somewhere else**: from the other side of `&`,
-   or from a named set such as `Shape`. R2 hides these.
-4. **(d) The value as a whole**: what Rust's `self` and Python's `self` are. The book has no
-   name for it ("There are no methods and no self").
-
-## 1.4 Every place the current rules bite
-
-### B1. Passing a component down (Q37)
-
-Section 15 passes a component `show_user` down a page. `comment_list` has a field
-`show_user` and gives it to `comment`, whose field is also called `show_user`. In
-`comment & { show_user: show_user }`, R1 makes the right-hand `show_user` the field being
-written. So the book renames it first:
-
-```
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite], viewer: show_user,
-    each: [(comment & { show_user: viewer, author: a, words: w }).html for [a, w] in items],
-    … };
-```
-
-The same thing, small, today:
-
-```
-> box: { v: Int32, r: v + 1 };
-> outer: { v: Int32, out: (box & { v: v }).r };
-> (outer & { v: 4 }).out
-error E-NEVER: this struct has no value: its field `out` is empty
-> outer2: { v: Int32, w: v, out: (box & { v: w }).r };
-> (outer2 & { v: 4 }).out
-5
-```
-
-### B2. `next` (section 12)
-
-`next` says what kept fields will be at the next settle. Its braces have a field `count`, so
-`count` inside them is `next.count`:
-
-```
-> counter: { count: Int64, next: { count: count + 1 } };
-> (counter & { count: 3 }).next.count
-error E-NEVER: this struct has no value: its field `count` is empty
-> c2: { count: Int64, total: count + 1, next: { count: total } };
-> (c2 & { count: 3 }).next.count
-4
-```
-
-The book's `counter` has a field `total` only for this reason. Section 12 says so.
-
-### B3. `html.graph`
-
-The HTML library had to rename fields three times for the same reason:
-
-- `el`'s inputs are called `element` and `props` rather than `kind` and `attrs`, because
-  `Open & { kind: kind, attrs: attrs }` would be each field mentioning itself.
-- `graph_number` takes `key` and `number` rather than `name` and `n`, because of
-  `{ name: name, … }`.
-- `graph_rows` takes `walked` rather than `steps`.
-
-### B4. The library's helper fields (Q33)
-
-The library written in the language has fields that exist only to give an outer value a
-second name:
-
-```
-join:       { parts: …, by: Str, sep: by, … (join & { parts: tail, by: sep }).text … };
-split_from: { cs: _, bs: _, at: Nat, start: Nat,
-              whole: cs, sep: bs, cut: at + bs.len, on: at + 1, begin: start, … };
-replace:    { text: Str, this: Str, with: Str, original: text, old: this, new: with, … };
-same:       { a: _, b: _, left: a, right: b, … };
-```
-
-That is eleven fields. A program can read all of them, and they appear in `fields`.
-
-### B5. Fields from the other side of `&` (Q19, Q4)
-
-```
-> S: { k: Int32, a: k };
-> R2: S & { b: k };
-error E-NAME: nothing called `k` is here
-> R: S & { b: Int32 };
-> R: { c: k };
-error E-NAME: nothing called `k` is here
-```
-
-You suggested writing `Shape.number_type` here instead of copying with `..Shape`. By R4 a
-path means the whole set, so it is not tied to this value:
-
-```
-> R4: S & { b: S.k };
-> r5: R4 & { k: 3 };
-> r5.b
-r5.b                       // not known: b is some Int32, not this value's k
-```
-
-Mentioning the field in the braces already works today:
-
-```
-> R3: S & { k: _, b: k };
-> r3: R3 & { k: 3 };
-> r3.b
-3
-```
-
-### B6. Copying statements (Q5)
-
-```
-> Span: { lo: Int32, hi: Int32, lo <= hi: true };
-> t: { ..Span, lo: 9, hi: 2 };
-error E-UNSUPPORTED: copying a struct that has conditions is on hold (OPEN_QUESTIONS 5)
-```
-
-The case study in section 11 hits this. A product of two quantities carries the condition
-"both offsets are 0", and `+` copies its left side with `..a`:
-
-```
-> speed: trip / time;
-> speed.amount
-50
-> (speed + speed).amount
-error E-UNSUPPORTED: copying a struct that has conditions is on hold (OPEN_QUESTIONS 5)
-```
-
-### B7. The value as a whole
-
-- Operator fields take the value twice (`left`, `right`). The book says this is "on
-  purpose: a struct has no name for itself".
-- A struct that wants to write its own `repr` from its own fields needs a way to say "my
-  fields". Today `fields` is not a name inside braces:
-
-  ```
-  > P: { x: 1, n: fields.len };
-  error E-NAME: nothing called `fields` is here
-  ```
-- Fields of numbers (`abs`, …) cannot be written in the language, because a number is not a
-  struct and there is no braces to write them in (Q33).
-
-### B8. Pattern names (Q38, Q40)
-
-A library file uses `n` as a throw-away name in a walk. The program that includes it
-happens to define `n: 5`:
-
-```
-// lib3.graph
-keep: { xs: [Int for _ in Finite], out: [n for n in xs] };
-
-// main3.graph
-include "…/lib3.graph";
-n: 5;
-
-> (keep & { xs: [1, 5, 7] }).out
-[5]                          // the walk became "keep the members equal to 5"
-```
-
-Without the program's `n: 5`, the same line gives `[1, 5, 7]`. A `match` in the library with
-`n => "other"` as its catch-all stops building as soon as the program defines `n`:
-
-```
-error E-MATCH: the arms of this `match` do not cover everything the value could be
-```
-
-Inside one struct, the same rule makes a test against a field always true:
-
-```
-> F: { a: Int8, b: Int32, w: a is b };
-> (F & { a: 1, b: 2 }).w
-true
-> F2: { a: Int8, b: Int32, w: a is == b };
-> (F2 & { a: 1, b: 2 }).w
-false
-```
-
-### B9. `include` is pasted text
-
-The name clash is not only about patterns. A library and the program that both say
-`limit` make one definition with two pieces:
-
-```
-// lib4.graph
-limit: 10;
-ok: { v: Int, fine: v < limit };
-
-// main4.graph
-include "…/lib4.graph";
-limit: 20;
-
-> limit
-never
-> (ok & { v: 15 }).fine
-error E-NEVER: this struct has no value: its field `fine` is empty
-```
-
-The library that comes with the language does not have this problem. The compiler keeps its
-names apart (a library pattern name `more` is not captured by a program's `more: [7]`; I
-checked). Included files have it because they are pasted in.
-
-## 1.5 What other languages do
-
-The same two questions come up everywhere. (1) In a record or struct written out, do the
-fields see each other? (2) In a pattern, is a bare name a new name or a test?
-
-| Language | Fields see siblings? | Reaching the outer name of the same spelling | The value as a whole | Bare name in a pattern |
-| --- | --- | --- | --- | --- |
-| Rust | No. `S { a: x }` never sees `a`. | Field shorthand `S { viewer }` | `self` in methods, not in literals | New, unless a constant or variant in scope |
-| Python | Dict and class bodies: no / partly | Not needed | `self` (an explicit parameter) | Always new; a test needs a dotted name `Color.RED` |
-| JavaScript | No | Shorthand `{ viewer }` | `this` | (no patterns; `with (obj)` lets an object's fields capture names, and is banned in strict mode) |
-| Haskell | No | Pun `R { viewer }` (extension), `R{..}` takes every field from local names | none | Lower case is new, upper case is a constructor |
-| OCaml | No | Pun `{ viewer }`; `{ r with x = 1 }` is like `..` | none | Lower case new, upper case constructor |
-| Nix | `{ }` no; `rec { }` yes | `inherit viewer;` is `viewer = viewer;` from outside | none | (no patterns) |
-| Jsonnet | Only through `self.x` | Bare names are always outer locals | `self` (the final object, after `+`), `super` (the left of `+`), `$` (the outermost object) | (no patterns) |
-| CUE | Yes, like here (a reference finds the nearest field, the one being written included) | An alias or `let` (renaming, as the book does) | none | (no patterns) |
-| Dhall | No (records are plain data) | `x@1` means the `x` that the nearest `x` hides | none | (no patterns) |
-| Elixir | (maps are data) | | | Always new; `^x` "pins" to the existing `x` |
-| Scala | | | `this` | Lower case new; upper case or `` `x` `` tests |
-| C | | | | (`#include` pastes text, so every name is shared and clashes) |
-
-Short examples of the ones that matter most:
-
-```rust
-// Rust: field init shorthand. The right side is the local, never a sibling field.
-let viewer = profile;
-let c = Comment { viewer, author, words };      // = Comment { viewer: viewer, … }
-```
-
-```nix
-# Nix: plain braces do not see their own names; `rec` makes them see each other.
-let viewer = profile; in
-{ inherit viewer; author = a; }                  # viewer = viewer (the outer one)
-rec { w = 3; h = 4; area = w * h; }              # works only because of `rec`
-```
-
-```jsonnet
-// Jsonnet: own fields only through `self`, which means the final combined object.
-local Room = { w: 3, h: 4, area: self.w * self.h };
-Room + { w: 10 }        // area is 40: `self` is the object after `+`
-```
-
-```cue
-// CUE: the closest model to this language. Fields see siblings, like here.
-#Room: { w: int, h: int, area: w * h }
-// To pass an outer value of the same name, CUE users write an alias:
-X=viewer: _
-child: #Comment & { viewer: X }
-```
-
-```dhall
--- Dhall: a shadowed name is reached by counting.
-\(x : Natural) -> \(x : Natural) -> x@1     -- the outer x
-```
-
-```elixir
-# Elixir: a bare name in a pattern always makes a new name; ^ means "the existing one".
-x = 5
-case v do
-  ^x -> "five"          # a test against x
-  y  -> "other"         # a new name
-end
-```
-
-```python
-# Python's match: a bare name always captures; a test needs a dotted name.
-match v:
-    case Color.RED: ...   # a test
-    case n: ...           # always a new name, never a test
-```
-
-How these fit this language:
-
-- **Rust, Haskell, OCaml, JavaScript** have struct literals that are only data: fields never
-  see each other, and computed values live in methods. Their shorthand `{ viewer }` fits
-  directly, and Rust programmers expect it.
-- **Nix and Jsonnet** show the other choice: braces do not see their own fields unless you
-  ask (`rec`, `self.`). This language is built on the opposite default (computed fields are
-  the core idea), so copying them means changing almost every struct.
-- **CUE** has the same default as this language, and has the same problem. Its answer is
-  renaming, which is where the book is now.
-- **Dhall's `x@1` and Elixir's `^x`** are precedents for a small marker that means "not the
-  nearest one, the one it hides".
-- **Jsonnet's `self`** shows what reaching fields from the other side of `+` (their `&`)
-  costs: late binding, so a field added to the base object can change what a name means in
-  the derived one. JavaScript's `with` shows the same hazard at its worst.
-
-## 1.6 The core choice: what do braces see by default?
-
-Everything in B1 to B5 comes down to one choice. There are three coherent answers.
-
-### F1. Braces see their own fields (as now). Add a marker for the next one out.
-
-The rule stays: the nearest name of that spelling wins. Add:
-
-- `^name`: **the `name` that the nearest `name` hides.** Look outwards as usual, skip the
-  first `name` found, and take the second. (`^^name` skips two. You will almost never need
-  it.)
-- `{ name }` in braces: short for saying the field `name` and the name `name` around the
-  braces are one value. In braces that give fields, that is `name: ^name`.
-
-Why "the one the nearest hides", and not "step out of the innermost braces"? Look at
-`counter`:
-
-```
-counter: { count: Int64, …,
-    next: { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value } };
-```
-
-`^count` is written inside `wrap`'s braces, which are inside `next`'s braces. "Step out of the
-innermost braces" would land in `next`'s braces, whose `count` is the field being defined:
-the same mistake again. "The one the nearest hides" skips `next.count` (the nearest) and finds
-`counter.count`. This is what you mean whenever you reach for `^`. Dhall's `x@1` is defined
-the same way.
-
-Consequences:
-
-- Every example in the book keeps its meaning. Nothing that builds today changes.
-- Q37: `comment & { show_user, author: a, words: w }`. No `viewer`.
-- `next`: `next: { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value }`.
-  No `total`.
-- `html.graph`: `el` can name its inputs `kind` and `attrs` and write
-  `Open & { kind, attrs }`.
-- The library loses its helper fields (rewritten in 1.11).
-- Q19 and fields from `&`: not changed by F1 itself. Answered by `name: _` (section 1.7).
-- A mistake like `{ show_user: show_user }` is still possible. The compiler can say so: a
-  field whose statement is only its own name narrows nothing, so it can be refused with "for
-  the `show_user` outside these braces, write `{ show_user }` or `show_user: ^show_user`".
-- Cost: a parser change and a small change to name lookup.
-- Special cases: none. `^` is defined by the same lookup as every other name.
-
-### F2. Braces do not see their own fields by default (your "define first, then a second pass").
-
-Here plain braces are data. Their right-hand sides are looked up outside them, as in Rust,
-Nix and Haskell. Derived values go in a second part that sees the fields. One spelling of
-your idea, using `where` (already a reserved word):
-
-```
-Room: { w: Int32, h: Int32 } where { area: w * h };
-```
-
-- Plain braces `{ … }`: each field's right side is looked up **outside** the braces.
-- `where { … }` after a struct: its statements see every field of the value they are
-  attached to, including those that come from the other side of `&`.
-
-What it fixes, with no marker at all:
-
-```
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite] } where {
-    each: [(comment & { show_user: show_user, author: a, words: w }).html for [a, w] in items],
-    html: …,
-};
-counter: { clicks: [Int32 for _ in Finite], step: Int32, count: Int64 } where {
-    next: { count: (wrap & { n: count + clicks.len * step, into: Int64 }).value },
-    big:  next.count > 5,
-};
-Rectangle: Shape & { width: Int32, height: Int32 } where {   // sees number_type from Shape
-    width: number_type, height: number_type,
-    area: width * height, perimeter: width * 2 + height * 2,
-};
-```
-
-In `comment & { show_user: show_user }` the giving braces are data, so `show_user` is looked
-up outside them, in `comment_list`'s `where`, which sees `comment_list`'s fields. Q37, `next`,
-`html.graph`, the helper fields and Q19 are all fixed.
-
-What it costs:
-
-- **Almost every struct in the book changes.** Every struct with a computed field, a
-  condition, or a bound that mentions a sibling (`Window: { from: Int32 & <= to, to: Int32 }`)
-  must move those statements into `where`. In the book that is `room`, `Room`, `T`, `Span`,
-  `Window`, `Shape`, `Rectangle`, `mirror`, `Circle`, `Square`, `measure`, `sign`, `describe`,
-  `half`, `quarter`, `area_of`, `clamp`, `warmer`, `Inc`, `Dbl`, `run`, `trip`, `scale`,
-  `counter`, `fact`, every operator field (`add: { left: _, right: _ } where { value: … }`),
-  all of section 11, the sensor's `channel` and `monitor`, and all of section 15. It is most
-  of the language's examples.
-- **The central teaching moves.** "Think of one value; a field's name means what that field
-  holds" now applies only inside `where`.
-- **A second kind of braces.** Plain braces and `where` braces look names up differently.
-  This is not an exception (each kind has one rule), but it is two rules where there was one.
-- **Capture inside `where`.** If `where` sees the fields from `&` (which is what fixes Q19),
-  then adding a field to `Shape` can change the meaning of a name in `Rectangle`'s `where`.
-  For example, `Rectangle`'s `where` uses a top-level `limit`; later someone adds a field
-  `limit` to `Shape`; `Rectangle` now silently uses that field instead. This is Jsonnet's
-  `self` hazard. A warning when a name could mean both would catch it.
-- **The given/computed split becomes something you write.** The book currently says the
-  difference is not in the syntax (in `{ a: Int32, b: a }`, `b` is given but narrowed to
-  `a`). Under F2, a field mentioned only in `where` is computed. That is arguably clearer,
-  and it matches how Rust sees a struct (section 12 already sorts fields into inputs and
-  outputs).
-
-Where your idea works: it removes the need for any marker, and it reads like Rust to Rust
-programmers. Where it does not: the language's whole style is computed fields beside given
-ones, so the default it changes is the one used most. Giving with same-named fields (Q37) is
-much rarer than computed fields. Paying for the rare case on every struct is a bad trade.
-
-A smaller version of your idea already exists: **pieces**. "Define the shape, then add
-derived values in another piece that sees the fields" is
-
-```
-Rectangle: Shape & { number_type: _, width: number_type, height: number_type };
-Rectangle: { area: width * height, perimeter: width * 2 + height * 2 };
-```
-
-and it works under F1 and R3, with no new syntax.
-
-### F3. Stretch "one value at a time": braces see every field the value has.
-
-In `Shape & { width: number_type }`, the value described has `number_type`, because it is a
-`Shape`. So let the braces see it. That fixes Q19 and Q4 with no marker. But:
-
-- **It does nothing for Q37.** It makes it worse. In `comment & { show_user: show_user }`
-  the braces would see all of `comment`'s fields, and `show_user` is still the field itself.
-- **Every giving becomes open to capture.** Today `(join & { parts: tail, by: "," })` with
-  your own `tail` works. Under F3, `join` has a helper field `tail`, so `tail` would mean
-  `join`'s own `tail`, silently. Every use of a library struct would depend on the names of
-  its internal fields. This is JavaScript's `with`, which strict mode removed for this
-  reason.
-- Turning the capture into an error ("`tail` is both a field of `join` and a name outside")
-  makes it safe. But then a library cannot add a field without breaking programs that use
-  the same spelling anywhere they give fields to it.
-
-F3 is rejected.
-
-### Comparison
-
-| | F1 (`^`, `{ x }`) | F2 (`where`) | F3 (see all) |
-| --- | --- | --- | --- |
-| Q37 passing down | `{ show_user }` | works as written | worse |
-| `next` | `^count` | works as written | no change |
-| helper fields (Q33) | gone | gone | no change |
-| Q19 / Q4 (fields from `&`) | `number_type: _` | works | works |
-| Book examples that change | only the workarounds | most structs | none, but meanings shift |
-| Names captured silently | no | inside `where`, from `&` | in every giving |
-| New syntax | `^`, `{ x }` | `where`, a second kind of braces | none |
-| Build cost | small | large | medium |
-
-## 1.7 Fields from the other side of `&`: say them
-
-Under F1, the braces of `S & { … }` see what they write. To use a field that `S` brings, write
-it in the braces with the set of everything, `_`:
-
-```
-Rectangle: Shape & {
-    number_type: _,                         // the number_type of this value
-    width:       number_type,
-    height:      number_type,
-    area:        width * height,
-    perimeter:   width * 2 + height * 2,
-};
-```
-
-`number_type: _` says nothing new: the value already has `number_type` from `Shape`, and `_`
-narrows nothing. What it does is make `number_type` one of the names of these braces, so
-`width: number_type` means this value's `number_type`. This is how CUE programs do it. It
-needs no new rule, and it works today (B5, `R3`).
-
-Why not `Shape.number_type` (your Q19 spelling)? A path to a named set means that set's
-field, as a set (R4). That is how `Room.area` reads in section 3, and outside these braces
-there is nothing else it could mean. To make it mean "this value's field" only inside
-`Shape & { … }` braces, the same text would mean two things depending on where it is. That is
-the kind of special case you asked me to avoid. Part 2, Q19 has the details.
-
-Why not let the braces see `Shape`'s fields by themselves? That is F3, and its capture
-problem (1.6).
-
-## 1.8 The value as a whole ("self")
-
-**What a `self` would mean, as a set.** Let `self` be the value the nearest braces describe.
-Then `{ b: self.k }` is "every struct whose `b` equals its own `k`". As a set, that is exactly
-`{ k: _, b: k }`. So `self.k` is the same as `k: _` plus `k`, and adds nothing new for fields.
-Alone, `self` would be the whole value. A field holding it (`{ me: self }`) would hold a struct
-that contains itself, without end.
-
-**Where it would be used:**
-
-- **Operators.** The book's `left` is not really a name for "self". `a + b` asks `a.add`
-  and `b.add`, and gives both of them `{ left: a, right: b }`. When `b.add` answers, `left`
-  is the other value. A `self` would need a flag saying which side it is on. The book's design
-  is simpler; keep it.
-- **Writing `repr` from my own fields.** Every struct has a `fields` field. Saying it in the
-  braces makes it a name there: `{ fields: _, names: [k for [k, _] in fields] }`. The library's
-  `Struct` already does this (`Struct: { fields: Finite, keys: … }`). The book should say that
-  mentioning a reserved field this way (narrowing it, never giving it a value) is allowed.
-- **Fields of numbers** (`abs`): a number has no braces, so a `self` would not help. It stays
-  provided (Q33).
-
-Recommendation: **no `self`.** Reflection is `fields`, and a struct reaches its own fields
-by name. If a real example ever needs the whole value, `self` can be added later with the
-meaning above. Nothing in this design blocks it.
-
-## 1.9 Files: give each file its own scope
-
-Today `include` pastes text (R6). That is C's `#include`, with C's problem: every name of
-every file is in one pile (B8, B9). Rust, Python and Haskell all solve it the same way: **a
-file is a module, and its names are looked up where they are written.**
-
-Proposed rule: *a file is a scope that sits inside the language's and the library's scopes,
-wherever it is included. Its names are looked for in itself, in the files it includes, and in
-the library, never in the file that includes it.* This is lexical scoping (names are looked
-for where they are written) applied to files. The library already works this way.
-
-- `include "file";` makes the file's names usable in the including file, as if written
-  there (Rust's `use file::*`, Python's `from file import *`). If the including file says
-  something about the same name, that is a **new** name, which hides the included one in the
-  including file only (Rust's rule for glob imports). In B9, `limit` is 20 in the program and
-  10 in the library, and `(ok & { v: 15 }).fine` is `false`.
-- `include "file" as geo;` is unchanged for the including file (`geo.area`). The included
-  file no longer sees the including file's names.
-- Consequence: **a program can no longer add a piece to an included definition.** For
-  example, it cannot give a library struct a new operator by writing `Quantity: { mul: … }`.
-  That statement would make a new `Quantity`. Rust has the same limit: you cannot add fields
-  to another crate's struct. No example in the repository does this today (the sensor keeps
-  its own copy of the units library). To extend, make a new name: `MyQuantity: Quantity &
-  { … }`.
-- Rust side: two Rust items cannot share a name. When a program hides an included name, the
-  included file's items need a Rust module of their own. This is the main risk (1.12).
-
-## 1.10 Patterns: keep Rust's rule and fill its two holes
-
-Rust's rule (Q20) stays. A bare name in a `match` arm or between `for` and `in` is a test when
-it names something at the top level, and otherwise a new name. Two holes are left:
-
-1. **A library's pattern names are captured by the including program (Q38).** The file
-   scopes of 1.9 fix this completely. The library's `n` is looked up in the library file, and
-   the program's `n: 5` is not there.
-2. **There is no way to test against a field or an outer pattern name (Q40), and no way to
-   test membership in a set a field holds.** `a is == b` compares with `eq`. But if a field
-   `number_type` holds a set, `x is number_type` makes a new name, and today there is no way
-   to say "x is in the set this field holds".
-
-   Fix: **`^name` in a pattern means the set `name` already is, and never makes a name.**
-   This is the same `^` as in braces. In a pattern, the nearest `name` is the new name the
-   pattern would make. `^` skips it and takes the one around it. So `a is ^b` tests against
-   the field `b`, and `x is ^number_type` tests membership in the set the field holds.
-   (Elixir uses `^` for the same purpose.)
-
-Plus one check that costs nothing to the language: **a new pattern name that hides another
-name of the same spelling, and is never used, is refused**, with the message "`b` here makes
-a new name, which fits anything; to test against the `b` around it, write `^b`". That catches
-Q40's `w: a is b` and a misspelt catch-all. Rust does something similar: it warns about
-unused names and arms that can never be reached.
-
-The remaining hazard is inside one file: adding a top-level `n: 5` to your own program turns
-`n =>` arms in the same file into tests. Rust has this too, and keeps it rare with naming
-conventions (`MAX` for constants, `n` for bindings) and warnings. A lint could warn when a
-bare pattern name becomes a test against a top-level name that is one known value and not a
-tag (`n: 5`, `limit: 80.float`), and suggest `^n` to say it is meant. I list this as optional.
-The stronger fix, Haskell's "capitals are tests, lower case is new", would turn spelling into
-a rule. That is against the book's "a type and a value are the same kind of thing", so I do
-not recommend it.
-
-## 1.11 The recommended design, as book text
-
-Replace "Where a name is looked for" in section 3 with:
-
-> A **scope** is a place where names are made: a file, the braces of a struct, a `match`
-> arm, and a `for`. A name is looked for in the scope it is written in, then in the one
-> around that, and so on outwards, and the first name of that spelling is the one meant.
-> A file's scope sits inside the library's, wherever the file is included: its names are
-> looked for in itself and in the files it includes, never in the file that includes it.
->
-> - Inside braces, a name finds the nearest field of that spelling, the one being written
->   included: in `{ n: n - 1 }` the two `n`s are the same field.
-> - `^name` is the second name of that spelling outwards: the one the nearest hides.
->   `{ n: ^n - 1 }` is one less than the `n` outside the braces. In a pattern, `^name` is the
->   set `name` already is, and makes no name.
-> - `{ name }` says the field `name` and the name `name` around the braces are one value:
->   `comment & { show_user }` gives `comment` the `show_user` of the struct it is written in,
->   and `{ x }: point` names `point.x` as `x`.
-> - The names of a definition's braces are the fields written in any of its pieces and those
->   `..` copies in. A field that only the other side of `&` brings is not one of them. To use
->   it, say it: `number_type: _` narrows nothing and makes the name usable.
-> - To name one field of another struct, use a path: `Room.area` is the set of every room's
->   area.
-
-In "Copying", add:
-
-> `..` copies every statement of the braces, conditions included. In a copied statement,
-> the names of the copied struct's fields mean the fields of the new struct; any other name
-> means what it meant where it was written.
-
-In "Saying it in pieces", add (Q4):
-
-> A piece narrows what the other pieces say, as `&` does. A field written in one piece does
-> not replace a field another piece copied with `..`: `B: { ..A }; B: { x: 2 };` with `A`'s
-> `x` being 1 makes `B.x` `never`.
-
-In section 4's paragraph on Rust's rule, replace the last two sentences with:
-
-> To test a piece and name it too, write the set after `&`: `s & Str`. To test against a name
-> that is not top-level, such as a field or a name an outer pattern made, write `^limit`. A
-> new name that hides another name and is never used is refused, since it would fit
-> anything.
-
-In section 9, keep `left` and `right` as they are. In section 10, add that reserved fields
-may be mentioned to be used (`fields: _`), never given a value.
-
-### Every affected example, rewritten
-
-Section 12, `counter` (no `total`):
-
-```
-counter: {
-    clicks: [Int32 for _ in Finite],
-    step:   Int32,
-    count:  Int64,
-    next:   { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value },
-    big:    next.count > 5,
-};
-```
-
-and the sentence "The sum has a name of its own, `total`, because…" becomes "Inside the braces
-of `next`, `count` means `next.count`; `^count` is the kept `count` it hides."
-
-Section 15, `comment_list` (no `viewer`):
-
-```
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
-    each: [(comment & { show_user, author: a, words: w }).html for [a, w] in items],
-    html: (format & { text: "<ul class=\"comments\">{}</ul>",
-                      with: [(join & { parts: each, by: "" }).text] }).value };
-```
-
-and the paragraph "`comment_list` passes the component on under another name…" becomes
-"`{ show_user }` gives `comment` the `show_user` of `comment_list` (section 3)."
-
-Section 15 and `html.graph`, `el` (its fields can have their natural names):
-
-```
-el: {
-    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
-    opening: Open & { kind, attrs },
-    closing: Close & { kind },
-    nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
-};
-```
-
-(the book's uses become `el & { kind: "li", attrs: [], children: [a, b] }`). `graph_number`
-becomes `{ name: Str, n: Int, attr: { name, value: (format & { text: "{}", with: [n] }).value } }`.
-`graph_rows` takes `steps` again, given as `graph_rows & { steps }`. The `el_`, `gv_` prefixes
-on pattern names go away, because of the file scopes.
-
-Section 3, `Rectangle` (the `..Shape` form still works; this is the form for "use, don't
-copy"):
-
-```
-Rectangle: Shape & {
-    number_type: _,
-    width:       number_type,
-    height:      number_type,
-    area:        width * height,
-    perimeter:   width * 2 + height * 2,
-};
-```
-
-Section 11, `mul` and `div`: the offset condition moves into the arm's pattern (Q5):
-
-```
-mul: { left: _, right: _, value: match [left, right] {
-    [a & Quantity & { unit: { offset: 0 } }, b & Quantity & { unit: { offset: 0 } }] => Quantity & {
-        unit:   { dims: …, scale: a.unit.scale * b.unit.scale, offset: 0, short_name: … },
-        amount: a.amount * b.amount,
-    },
-    [a & Quantity, n & Numeric]  => Quantity & { ..a, amount: a.amount * n },
-    [n & Numeric,  a & Quantity] => a * n,
-    _                            => NotMine,
-} },
-```
-
-The library (`library.graph`), with no helper fields:
-
-```
-join: { parts: [Str for _ in Finite], by: Str, text: match parts {
-    []             => "",
-    [only]         => only,
-    [p, q, ..more] => (format & { text: "{}{}{}",
-                         with: [p, by, (join & { parts: [q, ..more], by }).text] }).value,
-} };
-
-split_from: { cs: _, bs: _, at: Nat, start: Nat,
-    piece: (join & { parts: cs[start..at], by: "" }).text,
-    last:  (join & { parts: cs[start..], by: "" }).text,
-    parts: match at + bs.len > cs.len {
-        true  => [last],
-        false => match cs[at..at + bs.len] == bs {
-            true  => [piece, ..(split_from & { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
-            false => (split_from & { cs, bs, at: ^at + 1, start }).parts,
-        },
-    },
-};
-
-replace: { text: Str, this: Str, with: Str,
-    text_after: (join & { parts: (split & { text, by: this }).parts, by: with }).text };
-
-same: { a: _, b: _, value: match [a, b] {
-    …
-    [_ & List, _ & List] => … (same & { a: ^a.first, b: ^b.first }).value
-                             and (same & { a: ^a.rest, b: ^b.rest }).value …
-} };
-```
-
-(`^a.first` is `(^a).first`: `^` belongs to the name.) Eleven helper fields go.
-
-Q40's example: `{ a: Int8, b: Int32, w: a is ^b }`.
-
-## 1.12 What it takes to build
-
-- **`^name` and `{ name }`.** In the parser: `^` followed by a name (the program is read
-  from Rust tokens, and `^` is a Rust token), kept as a count of how many to skip; `{ x }` as
-  a field item with no `:`. In lookup (`eval.rs`, `lookup`): skip the first N names found.
-  In `matching.rs` (`is_top_level_name`): a `^` name is always a test. Also in what is left
-  (section 13): when a residual is written out, a name that is hidden must be written with
-  `^` or renamed. Roughly 150 to 300 lines with tests. Low risk.
-- **`name: _` to use a field from `&`.** Already works. Book text only.
-- **Diagnostics.** `x: x` alone in braces: a hint pointing to `{ x }`. A pattern name that
-  hides another and is unused: an error. Small.
-- **Copying conditions (Q5).** `..` must carry each copied statement with the scope it was
-  written in, sorting its names into "a field of the copied struct" (looked up in the new
-  braces) and "anything else" (kept). The compiler already does this for computed fields,
-  so this extends it to statements with no field name. Medium. The units rewrite is
-  independent, and works today (Q5 below).
-- **File scopes (Q38).** `include.rs` currently splices statements into one program. It must
-  keep a top-level scope per file (`by_name` per file, a file id on each statement, a lookup
-  frame per file, as the library already has). The Rust side needs a module per included
-  file, or name mangling, when the including program hides an included name. Medium: several
-  hundred lines. The main risk is the Rust items and go-to-definition.
-- **Rewrites.** `library.graph` (helper fields), `html.graph` (renames and prefixes), the
-  reactive page, the book's `counter`, the units case study. Each is small; the library
-  tests check them.
-
----
-
-# Part 2. The questions one by one
-
-## Q37. Passing a field down under the same name
-
-### 1. In one sentence
-
-Decide how a struct gives a value it holds to another struct whose field has the same
-name, when inside the braces that name means the field being written.
-
-### 2. Background, from zero
-
-A struct is written in braces: `{ w: 3, h: 4, area: w * h }`. Inside braces, a name means a
-field of the struct, if there is one with that spelling; otherwise the name is looked for
-outside. A field can mention itself: `{ n: n - 1 }` says `n` is one less than itself, which
-nothing is, so the struct is empty (`never`).
-
-You use a struct by **giving** it fields with `&`: `Room & { w: 3, h: 4 }` is the room whose
-`w` is 3 and `h` is 4. Its `area` is then 12. The braces after `&` are a struct of their own,
-so the rule above holds in them.
-
-The case study in section 15 passes a component down a web page. `comment_list` holds a
-component `show_user` and gives it to each `comment`, which also names its field `show_user`.
-
-### 3. The problem
-
-```
-comment_list: { show_user: UserProfile, items: …,
-    each: [(comment & { show_user: show_user, author: a, words: w }).html for [a, w] in items] };
-```
-
-In `{ show_user: show_user, … }`, the right-hand `show_user` is the nearest field of that
-spelling, which is the one being written. So this says "`comment`'s `show_user` is itself",
-which says nothing. It does not pass anything. The book works around it by giving the value a
-second name, `viewer: show_user`, outside the braces. The same small case, run today:
-
-```
-> box: { v: Int32, r: v + 1 };
-> outer: { v: Int32, out: (box & { v: v }).r };
-> (outer & { v: 4 }).out
-error E-NEVER: this struct has no value: its field `out` is empty
-> outer2: { v: Int32, w: v, out: (box & { v: w }).r };
-> (outer2 & { v: 4 }).out
-5
-```
-
-The same thing forces `total` in section 12's `counter` (`next: { count: count + 1 }` is
-`never`: `count` there is `next.count`), three renames in `html.graph`, and eleven helper
-fields in the library (`join`'s `sep`, `split_from`'s `whole`, `sep`, `cut`, `on`, `begin`,
-and others).
-
-You said this shows "a big pattern where we need some way to refer to other members of the
-struct more explicitly", and asked whether we should "first define, then in a second pass,
-add the derived values". Both are examined below.
-
-### 4. What other languages do
-
-- **Rust**: struct literal fields never see each other, so `Comment { viewer: viewer }` means
-  the local `viewer`. Its shorthand `Comment { viewer }` means the same. Computed values live
-  in `impl` methods, which use `self.`.
-- **JavaScript, OCaml, Haskell** (with an extension): the same shorthand, `{ viewer }`.
-  Haskell's `R{..}` builds a record from every local name that has a field's name.
-- **Nix**: `{ }` does not see its own names; `rec { }` does. `inherit viewer;` is `viewer =
-  viewer;` with the right side from outside. Nix needs both because it has both kinds of
-  braces.
-- **Jsonnet**: fields see each other only as `self.x`; a bare name is always outside.
-- **CUE** (closest to this language: open structs, `&`, fields see each other): it has
-  exactly this problem, and its answer is an alias, which is renaming.
-- **Dhall**: `x@1` means "the `x` that the nearest `x` hides".
-
-What fits: the shorthand fits directly, and Rust programmers will expect it. Nix and Jsonnet
-flip the default, which here would change nearly every struct (option B). Dhall's `x@1` is
-the model for a general marker.
-
-### 5. Options
-
-**A. A marker for "the next one out", plus the shorthand.** `^name` is the `name` that the
-nearest `name` hides. `{ name }` says the field `name` and the name `name` around the braces
-are one value (in giving braces, `name: ^name`).
-
-```
-each: [(comment & { show_user, author: a, words: w }).html for [a, w] in items]
-next: { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value }
-```
-
-- No example changes meaning. The workarounds (`viewer`, `total`, helper fields, renames)
-  can be removed.
-- Why "the one the nearest hides" and not "step out of one pair of braces": in `counter`,
-  `^count` sits inside `wrap`'s braces inside `next`'s braces. Stepping out of one pair of
-  braces lands on `next.count`, the same mistake again. Skipping the nearest `count` lands on
-  `counter.count`.
-- No special case: `^` uses the ordinary lookup and takes the second match.
-- `{ show_user: show_user }` stays possible as a mistake. The compiler can refuse a field
-  whose statement is only its own name, and suggest the shorthand.
-
-**B. Your two-pass idea: plain braces are data, derived values come in a second part.**
-`Room: { w: Int32, h: Int32 } where { area: w * h };`. Plain braces look names up outside
-them, so `comment & { show_user: show_user }` passes the value with no marker. `where` sees
-the struct's fields.
-
-- Fixes Q37, `next`, the renames and the helpers with no new marker. With `where` seeing
-  fields that come from `&`, it also fixes Q19.
-- Every struct with a computed field, a condition, or a bound that mentions a sibling must
-  be rewritten: most of the book (Part 1, F2, lists them).
-- The book's central teaching, "a field's name means what that field holds", then holds
-  only inside `where`.
-- If `where` sees fields from `&`, a field added to a base struct can silently capture a
-  name used in a derived struct's `where`.
-- It works, and it reads like Rust. But it makes the common case (computed fields) heavier
-  to help the rare case (passing a same-named value down).
-
-**C. A field never sees itself.** Then `{ show_user: show_user }` would mean the outer one.
-But `{ n: n - 1 }` would change meaning, and so would a list field that reads itself by
-position (`html.graph`'s `rows: [… rows[r] + 1 …]`, a field that must see itself). And it is
-an exception to "the nearest name wins". Rejected.
-
-**D. Keep renaming.** The cost stays: visible helper fields, unnatural names, and a trap
-that every newcomer will fall into.
-
-### 6. Recommendation
-
-**A.** It is the smallest change, keeps every example's meaning, and uses the same lookup
-rule as everything else. The shorthand is what Rust users will try first. Your two-pass idea
-is already available in a small form: a second piece of a definition sees the first piece's
-fields, so "define the shape, then add derived values" can be written as two pieces today.
-
-Book text (section 3, "Where a name is looked for"):
-
-> `^name` is the second name of that spelling outwards: the one the nearest hides.
-> `{ n: ^n - 1 }` is one less than the `n` outside the braces. `{ name }` says the field
-> `name` and the name `name` around the braces are one value: `comment & { show_user }` gives
-> `comment` the `show_user` of the struct it is written in.
-
-On the related point in Q37 (a field holding a component still waiting for a field has no
-Rust form, so it is not an output): this is not a scoping question. It belongs with the Rust
-side (section 12). Section 12 should say "every computed field that has a Rust form is an
-output".
-
-### 7. What it would take to build
-
-The parser reads `^` and counts it; it reads `{ x }` as a field with no `:`. Lookup skips the
-first N matches. Writing residuals (section 13) must print `^` or rename where a name is
-hidden. One new diagnostic for `x: x`. Then the workarounds can be removed from
-`library.graph`, `html.graph`, the reactive page and the book. About 150 to 300 lines plus
-tests. Low risk.
-
----
-
-## Q19. `Shape.number_type` instead of `..Shape`
-
-### 1. In one sentence
-
-Decide how the braces of `Shape & { … }` refer to a field of the value that only `Shape`
-brings, such as `number_type`.
-
-### 2. Background, from zero
-
-`A & B` is what is in both sets. For structs, the result has the fields of both sides:
-
-```
-S:  { k: Int32, a: k };
-R:  S & { b: Int32 };        // every S that also has an Int32 b
-```
-
-Inside braces, a name means a field written in those braces, or else a name outside them.
-The braces `{ b: … }` on the right of `&` are their own scope: they do not see `S`'s `k`.
-Section 3 says: "The two sides of `&` do not see each other's fields."
-
-`..S` inside braces copies `S`'s field statements in, so then `k` is a field of those
-braces. A path, `S.k`, names the field `k` of the set `S`: the set of every `k` an `S` could
-have.
-
-Section 3's example: `Shape` is anything whose `area` and `perimeter` are the same kind of
-number, kept in a field `number_type` that holds a set (`Rational`, `Float32` or `Float64`).
-`Rectangle` wants `width` and `height` of that same kind.
-
-```
-Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
-Rectangle: Shape & {
-    ..Shape,
-    width:  number_type,
-    height: number_type,
-    area: width * height, perimeter: width * 2 + height * 2,
-};
-```
-
-### 3. The problem
-
-You preferred `width: Shape.number_type`. But by the path rule, `Shape.number_type` is "any
-number kind", chosen separately at each place it is written. `width` and `height` would not
-be tied to each other, or to this rectangle's `number_type`. Fields that hold sets are not
-built yet (Q1), so here is the same thing with a plain field:
-
-```
-> S: { k: Int32, a: k };
-> R4: S & { b: S.k };
-> r5: R4 & { k: 3 };
-> r5.b
-r5.b                     // not known: b is some Int32, not this value's k
-> R2: S & { b: k };
-error E-NAME: nothing called `k` is here
-```
-
-And the form that works today, mentioning the field in the braces:
-
-```
-> R3: S & { k: _, b: k };
-> r3: R3 & { k: 3 };
-> r3.b
-3
-```
-
-You noted this is "the same question as all the other scoping issues … referring to itself
-somehow or values in other sets". It is one of the four kinds of reference: a field of this
-value that comes from elsewhere. Part 1 treats all four together.
-
-### 4. What other languages do
-
-- **CUE** (open structs and `&`, like this language): in `#Rect: #Shape & { … }`, the braces
-  see only their own fields and the names outside. To use `#Shape`'s field, you write the
-  field again in the braces, and unification merges the two. This is the `k: _` form above.
-- **Jsonnet**: `Shape + { width: self.number_type }`. `self` is the final combined object, so
-  it sees the left side's fields. The cost: a field added to the base changes what `self.x`
-  reaches, and bare names never mean fields.
-- **Rust**: no struct inheritance. A trait's associated type is reached as `Self::NumberType`
-  inside the `impl`, and `Shape::NumberType` alone is ambiguous until a type is chosen. That
-  is the path-versus-this-value split.
-- **Python**: in a subclass, `self.number_type` is late-bound; `Shape.number_type` is the
-  class attribute, the same for all. Python keeps the two separate, as the book does.
-
-### 5. Options
-
-**A. Say the field in the braces: `number_type: _`.** No new rule; works today.
-
-```
-Rectangle: Shape & { number_type: _, width: number_type, height: number_type,
-                     area: width * height, perimeter: width * 2 + height * 2 };
-```
-
-- `_` narrows nothing. The line only makes `number_type` a name of these braces.
-- Explicit: a reader sees, in the braces, every name they use.
-- `..Shape` keeps working for "copy, then replace".
-
-**B. Paths mean "this value's field" inside `S & { … }` braces.** `Shape.number_type` inside
-`Shape & { … }` is this value's field; elsewhere it is the whole set.
-
-- The same text means two things depending on where it is written: a special case.
-- Open points: `(Shape & Named) & { … }`, `Shape` reached through another name, `Shape`
-  combined twice.
-- Outside such braces it cannot change, or `Room.area` (section 3) breaks.
-
-**C. Braces see every field of the value** (the other side of `&` included).
-
-- Fixes this with no marker. But in every giving (`join & { parts: tail }`), the braces would
-  see the given struct's internal fields, and your own `tail` would silently mean `join`'s
-  helper. This is JavaScript's `with` problem.
-
-**D. A `self` name**: `width: self.number_type`. As a set, `{ width: self.number_type }` is
-the same as `{ number_type: _, width: number_type }`. It adds a word for what A already says.
-
-### 6. Recommendation
-
-**A.** Keep `Shape.number_type` meaning the set of every Shape's `number_type`. Write
-`number_type: _` to use this value's. Book text (section 3):
-
-> The names of a definition's braces are the fields written in any of its pieces and those
-> `..` copies in. A field that only the other side of `&` brings is not one of them. To use
-> it, say it: `number_type: _` narrows nothing and makes the name usable. A path names a
-> field of a named set: `Shape.number_type` is any kind a Shape may have, not this value's.
-
-Section 3's `Rectangle` can show both forms: `..Shape` when copying, `number_type: _` when
-only using.
-
-### 7. What it would take to build
-
-Nothing in the compiler; it already works. Book text and the `Rectangle` example. (Fields
-that hold sets are a separate, unbuilt question, Q1.)
-
----
-
-## Q4. Pieces of a definition, and `..` copying
-
-### 1. In one sentence
-
-Decide whether a piece of a definition replaces a field another piece copied with `..`, and
-whether a piece sees fields that only come through `&`.
-
-### 2. Background, from zero
-
-Several statements about one name, in one scope, are **pieces** of one definition. They all
-hold, so together they are `&`:
-
-```
-a: Int32;
-a: 3;          // a is Int32 & 3, so 3
-```
-
-For structs, the book says the pieces also share a scope: a name in one piece's braces can be
-a field written in another piece.
-
-`..name` inside braces copies the field statements of `name` there. A field written in the
-same braces replaces the copied one: `{ ..origin, y: 5 }` has `y` 5 even if `origin`'s `y`
-is 0. "Anything said about the field elsewhere, in another piece … or on the other side of
-`&`, narrows it as usual."
-
-### 3. The problem
-
-```
-A: { x: 1 };
-B: { ..A };
-B: { x: 2 };
-```
-
-If the pieces are "one braces", the second piece replaces `x` and `B.x` is 2. If they are
-`&`, `B.x` is `1 & 2`, which is `never`. Today:
-
-```
-> B.x
-error E-NEVER: this struct has no value: its field `x` is empty
-```
-
-Second part:
-
-```
-R: Shape & { w: Int32 };
-R: { a: number_type };     // number_type only comes in through `Shape &`
-```
-
-Today, with `S: { k: Int32, a: k }`:
-
-```
-> R: S & { b: Int32 };
-> R: { c: k };
-error E-NAME: nothing called `k` is here
-```
-
-### 4. What other languages do
-
-- **Rust**: several `impl` blocks for one type share `Self` and its fields. Nothing in one
-  block overrides another; two definitions of the same method are an error.
-- **CUE**: a field declared twice is unified (narrowed); there is no replacement anywhere.
-  That is `&`.
-- **Nix**: `//` replaces fields (like `..`), but only between the two sides written there.
-- **Jsonnet**: `+` replaces fields of the left object. Replacement is a property of the
-  operator, not of where a field is written.
-
-### 5. Options
-
-**First part.**
-
-- **(a) `never`.** Pieces are `&`. `..` replaces only within the braces where it is written,
-  which a reader can see at a glance. As built.
-- **(b) 2.** Pieces are one braces for replacement too. Then what one piece means depends
-  on the others, and pieces are no longer simply `&`. A statement in another piece (perhaps
-  far away) silently overrides a copied field.
-
-**Second part.**
-
-- **(i) A piece sees the fields written in any piece, and those copied with `..`; not those
-  that only `&` brings.** As built. To use one, a piece says it: `R: { number_type: _, a:
-  number_type }`. The line is clear: one definition's own words are shared; another
-  definition, combined with `&`, is not.
-- **(ii) A piece sees every field the value has, `&` sides included.** This is your
-  "define first, then a second pass adds the derived values" in its purest form, and it is
-  what F3 in Part 1 does to pieces. A field added to `Shape` then silently changes what a
-  name means in `R`'s pieces. Less dangerous than doing it in every giving (pieces are
-  definitions you write yourself, in one place), but the same hazard.
-- **(iii) Pieces share nothing.** Each piece says every field it uses. Uniform with `&`, but
-  splitting a definition (as section 3 and section 9 do) gets wordier.
-
-Why pieces may share a scope while the sides of `&` do not: pieces are statements about the
-same name in the same scope, so they are one definition, written by one author in one place.
-`X & { … }` combines two different definitions, usually one of them someone else's. Sharing
-names across the first is safe. Across the second, it lets names be captured.
-
-### 6. Recommendation
-
-(a) and (i): as built. Book text (section 3, "Saying it in pieces"):
-
-> A piece narrows what the other pieces say, as `&` does: in `B: { ..A }; B: { x: 2 };` the
-> second piece does not replace the copied `x`, it narrows it. A name in any piece may be a
-> field written in any piece or copied into one with `..`. A field that only `&` brings is
-> used by saying it: `number_type: _`.
-
-### 7. What it would take to build
-
-Nothing: both readings are built. Book text only.
-
----
-
-## Q5. Does `..` copy conditions? And what is a condition?
-
-### 1. In one sentence
-
-Decide what `lo <= hi: true` means in the language's own terms, and whether `..` copies it.
-
-### 2. Background, from zero
-
-`name: pattern` narrows: it says the thing on the left lies in the set on the right. `a: 3`
-narrows `a` to 3. It does not "bind" in the sense of storing 3 into `a`. If `a` is narrowed
-twice (`a: Int8; a: 3`), both hold.
-
-The left of `:` is a **pattern** too (section 4, "Taking apart"). A pattern on the left is
-shaped like the value it takes apart, and each name in it is narrowed in the scope around:
-
-```
-pair:          [10, 20];
-[one, two]:    pair;        // narrows one to 10 and two to 20
-limit:         10;
-[limit, x]:    pair;        // also narrows limit: it must be 10, the first member of pair
-```
-
-A pattern may also be an expression worked out from names (the table in section 2 lists
-`a + 1`, `w * h` as patterns). Put such an expression on the left and you get a
-**condition**:
-
-```
-Span: { lo: Int32, hi: Int32, lo <= hi: true };
-```
-
-`lo <= hi: true` says: the value worked out by `lo <= hi` lies in the set `true`. Like
-`[limit, x]: pair`, it narrows the names it mentions, here `lo` and `hi`, and jointly: only
-pairs where `lo <= hi` are left. `Span & { lo: 9, hi: 2 }` is `never`.
-
-`..name` copies the statements in `name`'s braces. A field written in the same braces
-replaces the copied field of that name.
-
-### 3. The problem
-
-You asked: "why can we name conditions like this … the thing on the left of `:` is a name
-binding, why are we binding a condition to a name." The answer: nothing is named. The left is
-a pattern, and a pattern narrows the names in it. A plain name is the simplest pattern, and
-a condition is a pattern whose names are all already there. `lo <= hi: true` is the same kind
-of statement as `[limit, x]: pair`.
-
-The open part is copying. A condition has no field name on its left, so "a field written in
-the same braces replaces the copied one" never applies to it. Is it copied?
-
-```
-Span: { lo: Int32, hi: Int32, lo <= hi: true };
-t:    { ..Span, lo: 9, hi: 2 };       // an ordinary struct, or never?
-```
-
-Today it is refused:
-
-```
-error E-UNSUPPORTED: copying a struct that has conditions is on hold (OPEN_QUESTIONS 5)
-```
-
-This blocks the units case study. A product of quantities is built with a condition about the
-arm's names `a` and `b` (`a.unit.offset == 0 and b.unit.offset == 0: true`). Adding it to
-something copies it with `..a`:
-
-```
-> speed: trip / time;
-> (speed + speed).amount
-error E-UNSUPPORTED: copying a struct that has conditions is on hold (OPEN_QUESTIONS 5)
-```
-
-There is also a question of what the names in a copied statement mean. In `area: w * h`,
-copied into new braces, `w` and `h` must mean the new struct's fields (that is how `{
-..kitchen, w: 5 }` gets area 20). But the units condition mentions `a` and `b`, which are not
-fields at all. They are names an arm made where the struct was written.
-
-Your suggestion, "pattern match on the resulting struct and state things about it", is the
-other way to write this: put the condition on the values where they are taken apart. I tried
-it on a copy of the units library, moving the condition into `mul`'s and `div`'s arms:
-
-```
-[a & Quantity & { unit: { offset: 0 } }, b & Quantity & { unit: { offset: 0 } }] => Quantity & {
-    unit: { … }, amount: a.amount * b.amount,
-},
-```
-
-```
-> speed: trip / time;
-> speed.amount
-50
-> (speed + speed).amount
-100
-> (speed + speed).unit.short_name
-"km/h"
-> (DegreesC & { amount: 20 }) * trip
-never
-```
-
-Everything the book promises still holds (the temperature product is `never`), and the
-limitation in section 14 is gone.
-
-### 4. What other languages do
-
-- **CUE**: constraints are fields or bounds on fields (`lo: <= hi`). There is no separate
-  condition statement. Embedding a definition copies all its constraints.
-- **Rust**: a struct has no invariant in its type. An invariant is kept by a constructor
-  that checks (`fn new(lo, hi) -> Option<Span>`), and struct update syntax (`Span { lo: 9,
-  ..s }`) bypasses it. So Rust's equivalent of `..` does not copy the check.
-- **Python dataclasses**: `__post_init__` checks; `dataclasses.replace` re-runs it. Python's
-  equivalent of `..` does copy the check.
-- **Dependent and refinement types (Lean, Liquid Haskell)**: `{ s : Span // s.lo ≤ s.hi }`, a
-  set with a condition on the whole value. This is the "state things about the resulting
-  struct" reading.
-- **Jsonnet**: `assert` inside an object is inherited by `+` and checked against the final
-  object. So Jsonnet copies conditions, and they see the new fields.
-
-### 5. Options
-
-**On what a condition is:**
-
-- **(i) Keep `expr: pattern` and explain it as a pattern on the left** (this section's
-  background). No change to the language. The book should say it in those words: "The left
-  of `:` is a pattern; a condition is a pattern whose names are already there, and it narrows
-  them jointly."
-- **(ii) Remove it; write conditions as bounds on fields.** `Span: { lo: Int32 & <= hi, hi:
-  Int32 }` (the book already allows this). Most conditions can be put this way, and
-  conditions on inputs can go into arm patterns, as in the units rewrite. But some joint
-  conditions do not fall on one field naturally (`a * b > 0`), and `for` uses the same form
-  (`[x for x in xs, x % 2: 0]`). Removing it costs more than it saves.
-- **(iii) Make every condition a named field**: `ordered: (lo <= hi) & true`. Then it is an
-  ordinary `name: pattern` statement, and `..` treats it like a field (copied, and
-  replaceable by name). It shows up in `fields` and in Rust, and every condition needs a
-  name.
-
-**On copying:**
-
-- **(a) `..` copies every statement, conditions included.** In a copied statement, the
-  copied struct's own field names mean the new struct's fields, and any other name keeps the
-  meaning it had where it was written. `t` above is `never`. The units product's condition
-  mentions the arm's `a` and `b`, which keep their meaning, so it stays true in the copy.
-  This is Jsonnet's rule.
-- **(b) `..` copies fields only.** Conditions are dropped. `t` is a plain struct with `lo` 9
-  and `hi` 2. "`..` checks nothing" holds completely, but a default copied from a struct
-  with an invariant loses the invariant without anyone noticing.
-- **(c) Copy them, and let a condition be replaced**: only possible with (iii), by name.
-
-### 6. Recommendation
-
-(i) and (a). And rewrite the units case study so the offset check is in the arms of `mul`
-and `div`. That is clearer (the condition is about the inputs, so it belongs where the inputs
-are taken apart), and it removes section 14's limitation even before copying conditions is
-built.
-
-Book text, section 3 "Conditions":
-
-> The left of `:` is a pattern (section 4). A condition is a pattern made only of names that
-> are already there, and it narrows them together: `lo <= hi: true` leaves only the values
-> where `lo` is at most `hi`. Nothing is named.
-
-Section 3, "Copying":
-
-> `..` copies every statement of the braces, conditions included. In a copied statement, the
-> names of the copied struct's fields mean the fields of the new struct; any other name
-> means what it meant where it was written. `{ ..Span, lo: 9, hi: 2 }` is `never`.
-
-The sentence "`..` checks nothing" should become "`..` does not check that the copy is what
-the original was": a replaced field is not checked against the old one, but the copied
-statements all hold.
-
-### 7. What it would take to build
-
-The units rewrite: two arms in `units.graph` and the book, and the sentence in section 14
-removed; it works today (output above). Copying conditions: `..` must carry each statement
-with the scope it was written in, sorting its names into "a field of the copied struct" and
-"anything else". The compiler already does this for computed fields, so this extends it to
-statements with no field name on the left. Medium; the risk is in residuals (section 13),
-which must write a copied condition out with names that still mean the right thing.
-
----
-
-## Q38. Rust's rule for pattern names across included files
-
-### 1. In one sentence
-
-Decide how to stop a program's top-level names from changing the meaning of patterns inside
-a file it includes.
-
-### 2. Background, from zero
-
-In a `match` arm or a `for`, a pattern decides which values fit and may name pieces. The
-decided rule (Rust's rule, Q20): a bare name in a pattern that is defined at the top level of
-the program (`Str`, `None`, a `tag`, a statement of the file) means that set, so the pattern
-is a test. Any other bare name makes a new name that fits anything.
-
-```
-tag Odd;
-w: match v { Odd => "odd", n => "something else" };   // Odd is a test, n is new
-```
-
-`include "file";` adds a file's statements to the program. Today this is done by pasting the
-file's text into the program.
-
-### 3. The problem
-
-A library uses `n` as a throw-away name. The program that includes it defines `n: 5`. Now `n`
-is a top-level name, so the library's pattern is a test. Run today:
-
-```
-// lib3.graph
-keep: { xs: [Int for _ in Finite], out: [n for n in xs] };
-// main3.graph
-include "…/lib3.graph";
-n: 5;
-
-> (keep & { xs: [1, 5, 7] }).out
-[5]            // without the program's n: 5, the answer is [1, 5, 7]
-```
-
-A library `match` with `n => …` as its catch-all stops building:
-
-```
-error E-MATCH: the arms of this `match` do not cover everything the value could be
-```
-
-Patterns are only one case. Since `include` pastes text, any name the two files share becomes
-one definition in two pieces:
-
-```
-// lib4.graph: limit: 10;  ok: { v: Int, fine: v < limit };
-// main4.graph: include it, then limit: 20;
-> limit
-never
-```
-
-`html.graph` works around it now by prefixing every pattern name (`el_n`, `gv_i`, …).
-
-You asked: "what does Rust or Python do in this situation? Is it a unique issue for us?"
-
-### 4. What other languages do
-
-It is not unique. The pattern ambiguity is old, and every language with patterns picks a way
-to tell a test from a new name. What is unusual here is the textual `include`.
-
-- **Rust**: a bare name in a pattern is a test if it names a constant, unit struct or enum
-  variant **in scope**. But scope is the module. A library's names live in its own module,
-  so a program's `const N: i32 = 5;` cannot reach into the library. Inside one module the
-  hazard is real, and Rust keeps it rare with naming conventions (`N` for constants, `n` for
-  bindings), warnings for constants with lower-case names, and warnings for arms that can
-  never be reached.
-- **Python**: each file is a module with its own names. In `match`, a bare name always makes
-  a new name, and a test against a constant must be dotted (`case Color.RED:`). Python also
-  refuses a bare-name case that is not the last one ("makes remaining patterns
-  unreachable").
-- **Haskell, OCaml, Elm, Scala**: spelling decides. A capital letter is a constructor (a
-  test), lower case is a new name. Scala tests a lower-case name only when written in
-  backticks.
-- **Elixir**: always a new name; `^x` tests against the existing `x`.
-- **C**: `#include` pastes text, and C has exactly the B9 problem (clashing names across
-  headers, solved by prefixes, the same as `html.graph`'s workaround).
-
-So the issue arises because `include` is C's `#include`, not because of Rust's rule. Rust's
-rule depends on modules to stay safe. This language took the rule but not the modules.
-
-### 5. Options
-
-- **(a) Test only against top-level names of the same file and its includes.** Fixes
-  patterns but not B9 (`limit` still clashes). It also makes patterns follow a different
-  scope from every other name.
-- **(b) Each file is a scope of its own** (modules). A file's names are looked for in itself,
-  in the files it includes, and in the library, never in the file that includes it. `include
-  "f";` makes `f`'s names usable in the including file, and a statement there about the same
-  name makes a new name that hides the included one there. Fixes patterns and B9. It is
-  lexical scoping (names are looked for where they are written) applied to files. The library
-  already works this way: a library pattern name `more` is not captured by a program's
-  `more: [7]` (checked). Cost: a program can no longer add pieces to an included definition
-  (no example does), and the Rust side needs a module per file when names are hidden.
-- **(c) Keep it; library writers use prefixes.** Every library carries the cost, and a
-  clash is silent.
-- **(d) Spelling decides** (capitals are tests). Makes spelling part of meaning, against
-  "a type and a value are the same kind of thing"; and a library's `Leaf` could still clash
-  with a program's `Leaf` under pasting.
-- **(e) Bare names always new; tests need a marker** (`^Str`, `^None`). Python's and Elixir's
-  choice. Reverses Q20, and makes the common case (testing a type or tag) noisier.
-
-### 6. Recommendation
-
-**(b).** Book text (section 3, and section 12's `include`):
-
-> A file's scope sits inside the library's, wherever the file is included: its names are
-> looked for in itself and in the files it includes, never in the file that includes it.
-> `include "file";` makes the file's names usable here; a statement here about one of them
-> makes a new name, which hides the included one here.
-
-Together with the `^` marker and the "unused hiding name" check (Q40 below), it closes the
-gaps in Rust's rule the way Rust itself closes them. The `el_`, `gv_` prefixes in `html.graph`
-can then go.
-
-### 7. What it would take to build
-
-`include.rs` splices the included statements into one list today. It must keep one top-level
-scope per file: a file id on each statement, a name table per file, and a lookup frame per
-file, as `Frame::Library` already is. `include … as geo` must stop seeing the including
-file's names. The Rust items: when an including program hides an included name, the two
-need different Rust paths (a Rust `mod` per included file, or mangled names), and
-go-to-definition must follow. Several hundred lines. Medium risk, mostly on the Rust side.
-
----
-
-## Q40 note and Q20 refinement: testing against a name that is not top-level
-
-### 1. In one sentence
-
-Decide how a pattern tests against a field or a name an outer pattern made, given that
-Rust's rule makes such a bare name new.
-
-### 2. Background, from zero
-
-`x is P` gives `true` when `x` is known to be in the pattern `P`'s set. It is short for
-`match x { P => true, _ => false }`. Under Rust's rule (decided in Q20), a bare name in a
-pattern is a test only if it names something at the top level. Any other bare name, such as
-a field of the struct around it, makes a new name that fits anything.
-
-### 3. The problem
-
-```
-> F: { a: Int8, b: Int32, w: a is b };
-> (F & { a: 1, b: 2 }).w
-true
-```
-
-`b` is a field, not a top-level name, so `a is b` makes a new `b`, which everything fits.
-The book's way is `a is == b`, which compares with `eq`:
-
-```
-> F2: { a: Int8, b: Int32, w: a is == b };
-> (F2 & { a: 1, b: 2 }).w
-false
-```
-
-But `== b` compares; it is not "is in the set `b` is". When a field holds a set (section 3's
-`number_type`), there is no way to write "`x` is in the set this field holds" as a pattern:
-`x is number_type` makes a new name, and `x == number_type` compares `x` with a set.
-
-### 4. What other languages do
-
-- **Rust**: same behaviour (`matches!(a, b)` with a local `b` binds a new `b`). Rust warns:
-  the new `b` is unused, and the `_` arm can never be reached.
-- **Elixir**: `^b` means "the existing `b`" in any pattern.
-- **Scala**: `` `b` `` (in backticks) means the existing `b`.
-- **Python**: a test against a variable must be dotted (`case self.b:`), or use a guard.
-
-### 5. Options
-
-- **(a) `^name` in a pattern means the set `name` already is, and makes no name.** It is the
-  same marker as in braces (Q37): the nearest `b` is the new one the pattern would make, and
-  `^` takes the one it would hide. `w: a is ^b`. Also covers sets held by fields: `x is
-  ^number_type`.
-- **(b) Refuse a new pattern name that hides another name and is never used.** The message
-  points to `^b` and `== b`. Catches `w: a is b` and a misspelt catch-all. This is a check,
-  not a rule of the language.
-- **(c) Let every name in scope count as existing in patterns** (fields too). Then any
-  `match` inside a struct changes meaning when the struct gains a field of the same
-  spelling. Rust avoids this on purpose. Rejected.
-- **(d) Only `== b`, as now.** Leaves the set-held-by-a-field case with no spelling.
-
-### 6. Recommendation
-
-(a) and (b). Keep Rust's rule for top-level names. Book text (section 4):
-
-> To test against a name that is not top-level, such as a field or a name an outer pattern
-> made, write `^b`: in a pattern, `^name` is the set `name` already is, and makes no name. A
-> new name that hides another name and is never used is refused, since it would fit
-> anything.
-
-Optional, as a lint: warn when a bare pattern name becomes a test against a top-level name
-that is one known value and not a tag (`n: 5`), and suggest `^n` to say it is meant. That
-catches the remaining hazard inside one file.
-
-### 7. What it would take to build
-
-The `^` parsing is shared with Q37. In `matching.rs`, a `^` name is always a test, looked up
-with the first match skipped. The unused-hiding check needs the uses of each pattern name,
-which the compiler already collects for its "unused" warnings. Small.
-
----
-
-## Q33 (helper fields) and "a struct has no name for itself"
-
-### 1. In one sentence
-
-Decide whether a struct written in the language needs private fields, or a name for itself,
-to avoid the helper fields the library has today.
-
-### 2. Background, from zero
-
-The library's text tools (`join`, `split`, `replace`, `same`) are written in the language as
-structs you give fields to: `(join & { parts: ["a", "b"], by: "," }).text` is `"a,b"`. Some of
-them repeat on a shorter input by giving their own struct new fields
-(`join & { parts: tail, by: … }`). Inside those braces, `by` means the field being written, so
-`by: by` passes nothing.
-
-### 3. The problem
-
-To pass `by` on, `join` first copies it into another field, `sep: by`, and writes `by: sep`.
-`split_from` has five such fields, `replace` three, `same` two. They are visible: a program
-can read `(join & { … }).sep`, and they show in `fields`. Q33 asked whether to add private
-fields.
-
-The "no name for itself" theme: operator fields take the value as `left`, and a `repr` that
-walks "my fields" seems to need a `self`.
-
-### 4. What other languages do
-
-- **Rust**: `self` in methods. Private fields by module. Helpers are local `let`s inside a
-  function, invisible from outside.
-- **Python**: `self`; helpers are locals; `_name` by convention for private.
-- **Jsonnet**: `self`; `local` for helpers; `field:: value` hides a field from output.
-- **CUE**: `let` for helpers; `_name` fields are hidden (not exported).
-- **Haskell**: `where` for helpers.
-
-### 5. Options
-
-- **(a) `^name` and `{ name }` (Q37).** All eleven helper fields existed only to give an outer
-  value a second name, so they disappear (rewritten in Part 1, 1.11). No private fields
-  needed for these.
-- **(b) Private fields** (`_sep`, or a keyword). Hides helpers but keeps them. A second idea
-  (visibility) for a problem (a) removes.
-- **(c) Local names, `where` or `let`** inside braces that are not fields. Also hides them.
-  Same remark.
-- **(d) A `self`.** As a set, `{ b: self.k }` is the same as `{ k: _, b: k }`, so `self.` adds
-  nothing for fields. For operators, `self` would not replace `left` (both sides are asked,
-  so a side would also need to know which side it is). For "walk my fields", every struct
-  has `fields`; mentioning it (`fields: _`) makes it a name in the braces, as the library's
-  `Struct` already does. For numbers' fields such as `abs`, a number has no braces, so `self`
-  would not help.
-
-### 6. Recommendation
-
-(a), and no `self`. Book text (section 10, after the reserved names):
-
-> A struct may mention a reserved field to use it, never to give it a value: in
-> `{ fields: _, names: [k for [k, _] in fields] }`, `fields` is the struct's own.
-
-If helper fields that are not just second names come up later (a real intermediate value a
-library wants to hide), (b) or (c) can be decided then, on that example.
-
-### 7. What it would take to build
-
-Shared with Q37 for `^` and `{ x }`. Then `library.graph` loses its helpers (Part 1, 1.11),
-checked by the existing library tests. Allowing `fields: _` in a program's struct: a small
-change to the reserved-name check (narrowing allowed, giving a value refused).
 # Group C: sets as values, equality and comparison
 
 Questions covered: 1, 10, 15, 36, 26, 22, 8, and the first point of 34.
@@ -4956,6 +1526,7 @@ The book's sentence in section 2 stays, with one addition:
 
 The refusal exists; add the `&` order (shared with question 26) so `3 is (Str & r"a")` is
 `false`. Small.
+
 # D. Lists, stores and the Rust boundary
 
 Questions covered: 28 (with the `counter` point of 11), 11, 6, 18, 39, 29, 42, 31 (list-type
@@ -4971,13 +1542,10 @@ repository (`work-rust/`), either through `graph_compiler::book::compile_book` (
 | --- | --- |
 | 28 | The Rust type of everything that crosses into or out of Rust is written in the program: it is the store of the named set the field is *said* to be in (`total: Int64 & …`). The library gives those stores with `extern` lines (`extern Int64 = i64;`). The compiler never picks a Rust integer from a proven range. That the proven value fits is the ordinary "a needed value may not be empty" check. |
 | 11 | `%` follows Rust (`-7 % 2` is `-1`). `counter` must bring `total` into `Int64` itself (`wrap`). Inputs keep their value; `clicks` resets because `next` says so (`next: { clicks: [] }`). A value read from a source is in the set the program says the source's members are in; if it says nothing, the source cannot be given by Rust. |
-| 6 | Take the designer's direction (a hand-written struct is a list only when it says so), but name the two shapes of a list, `Empty` and `Cons`, because `List & { first, rest }` alone is "length 0 or 2" in an open-struct language. `[a, ..r]` is short for `Cons & { first: a, rest: r }`. |
-| 18 | `rest` is *looked at* through the same store (no copy); a value is *kept* by another store only when it is put in a field said to be of another set. The hand-written list trait is acceptable as "what the compiler would generate from `List`", and should become generated. Write the member as `_`: `extern List = graph_std::VecList<_>;`. |
-| 39 | Rust's orphan rule: the code that says how `graph_html::Node` keeps a `Node` must live in `graph_html`, which owns the type. So `graph_html` compiles `html.graph` itself and implements the store there; a program that uses it takes its look and parts types from `<graph_html::Node as Store>`, and a generated constant check proves both crates mean the same definition. (Verified with a three-crate Rust test.) |
+| 39 | Re-analysed as an open comparison (below): the type's owning crate derives a graph-std "shape" trait (`#[derive(graph_std::Store)]`, like serde/prost derives); the program writes only `export Node = graph_html::Node;` and reads every store through the shape traits. |
 | 29 | A field called `add` is an ordinary field; drop the rule that it is never an input. A bound that the Rust type guarantees (a pool of 4) is assumed, checked once by a constant assertion; anything else is tested when the value is given. |
 | 42 | `[].sum` is `0` (exact), written in the library; float lists get `Float64 \| 0`, and `xs.sum + 0.0` is the idiom when a `Float64` is needed. Quick Rust versions of `split`, `join` and the rest are stores of those sets, named with `extern`, the same mechanism as `VecList` answering `len`. |
 | 31 | One Rust list type at the edge: a Rust function's list result is the store of the set its signature states, `graph_std::VecList`. |
-| 25 | The built choices stand (listed in that section). The one choice left open, when a condition over several inputs is tested, is decided: at `settle`. |
 | 32 | Built choices stand; change the book's `km_per_h` to what the compiler can write. |
 
 ---
@@ -5550,518 +2118,912 @@ this group depends on it.
 
 ---
 
-## Question 6. A list written out by hand: does it have `len`?
+## Question 39, rewritten. A store from another crate: the tradeoffs compared
 
-### 1. In one sentence
+This rewrite treats the question as open. The earlier write-up took "it's in Rust so use Rust
+rules" as the answer and worked out one design from it. Here every realistic design is put on
+equal footing, each was tried in small Rust crates, and the recommendation is argued from what
+the experiments showed.
 
-Is `{ first: 10, rest: { first: 20, rest: { len: 0 } } }` a list, with `len` 2, or is it
-just a struct with two fields, and what must you write to make it a list?
-
-### 2. Background, from zero
-
-**Structs are open.** `{ x: 3 }` is not "a struct with exactly one field `x`". It is the set
-of every struct whose `x` is 3, whatever else it has. A field can be read only when the value
-is known to have it.
-
-**A list is a struct.** The library says:
-
-```
-List: { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
-```
-
-So a list is either `{ len: 0 }` (empty) or a struct with a `first` member, a `rest` that is a
-list, and a `len` worked out as one more than the rest's. `[10, 20]` is short for a list of
-this shape.
-
-**`&` with a choice.** `(A | B) & x` is `(A & x) | (B & x)`: it keeps every alternative that
-is not ruled out.
-
-**`match`** picks the arm whose set the value is *known* to be in. The list patterns
-`[]` and `[a, ..r]` in a `match` look at the list's shape.
-
-### 3. The problem
-
-The book (section 10) says `written_out` is "the same as `[10, 20]`". But nothing written in
-it says `len` at the two outer levels. Today:
-
-```
-w: { first: 10, rest: { first: 20, rest: { len: 0 } } };
-w.len                         → error E-NO-FIELD: nothing says this struct has a field `len`
-w == [10, 20]                 → error: this struct is not known to have the field `eq`
-match w { [] => 0, [a, ..r] => a }
-                              → error E-MATCH: no arm of this `match` fits the value
-```
-
-The designer's comment: "it can maybe have a len if you say its only a list if you `& List`
-on it which has the computed len … without list on it, you're not really saying it's a list."
-
-That direction is right, but `& List` alone does not work in an open-struct language, and
-this is the key point of this question. Look at a small choice first (run today):
-
-```
-C: { k: 0 } | { v: Int, k: v + 1 };
-x: C & { v: 3 };
-x.type        → { k: 0, v: 3 } | { k: 4, v: 3 }
-```
-
-The first alternative `{ k: 0 }` says nothing about `v`, so it happily accepts `v: 3`. Open
-structs cannot say "and no `v`". The same happens to lists:
-
-```
-List & { first: 10, rest: [20] }
-  = ({ len: 0 } & { first: 10, rest: [20] })                    // a struct with len 0!
-  | ({ first: _, rest: List, len: rest.len + 1 } & { first: 10, rest: [20] })   // len 2
-```
-
-so by the language's own rules, its `len` is `0 | 2`, not 2. Today the compiler gets even
-less: it keeps only the first alternative.
-
-```
-l: List & { first: 10, rest: [20] };
-l.type   → { first: 10, len: 0, repr: "[]", rest: [20], reversed: [], sorted: [] }
-l.len    → 0
-List & { first: 10, rest: [20], len: 2 }   → never ("`.len` reads a value whose set is empty")
-List & { first: 10 }                       → the compiler overflows its stack
-```
-
-So: without `List`, a written-out struct is not a list (fine, and matches the designer).
-With `List`, it is "the empty list with a `first` stuck on, or a list of two", which is not
-what anyone means. (The last three lines are also compiler bugs, whatever is decided.)
-
-The same applies to `eq` and `cmp`: lists have them (section 9), structs do not.
-
-### 4. What other languages do
-
-- **Haskell, OCaml, Lean, Agda**: a list is `[] | x : xs` (`Nil | Cons x xs`). These are
-  *constructors*: tags that say which shape. A record `{ head = 10, tail = … }` is not a
-  list. A list is made only with the constructors. Closed and nominal: works because
-  "which alternative" is a tag, not inferred from fields.
-- **TypeScript**: structural. `type L = { len: 0 } | { first: unknown; rest: L }` and a
-  literal `{ first: 10, rest: … }` is assignable to the second alternative. TypeScript tells
-  alternatives apart only with a *discriminant field* that every alternative has
-  (`kind: "cons"`), the same advice as the book's section 6 ("give each alternative a field
-  that differs").
-- **CUE** (closest to this language: open structs, `&` is unification): with plain structs
-  CUE gives exactly the `0 | 2` ambiguity above. CUE's answer is *closed definitions*:
-  `#Empty: { len: 0 }` rejects any extra field, so `#Empty & { first: 10 }` fails and only the
-  other alternative is left.
-- **Python**: an object is a sequence when its class defines `__len__` and `__getitem__`.
-  A dict `{"first": 10, "rest": …}` is not a list. Nominal, like `& List`.
-- **Jsonnet, Nix, Dhall**: lists are built in; no record is ever a list.
-
-### 5. Options
-
-**(a) Any struct with `first` and `rest` is a `List` and gets its fields.** A rule the
-language cannot state (nothing says the struct is a `List`), so it is magic. Rejected by the
-designer's principles.
-
-**(b) `List & { … }` makes it a list (the designer's suggestion, as written).** Consequence:
-`len` is `0 | 2` by the rules. To make this work, the core definition has to change so that
-`{ len: 0 }` cannot meet a struct with a `first`. In an open-struct language that cannot be
-said. Making it work would need a special rule ("the empty alternative is closed"), which
-is the kind of exception the designer avoids.
-
-**(c) Name the two shapes, and make a list with the shape you mean (recommended).**
-
-```
-Empty: { len: 0 };
-Cons:  { first: _, rest: List, len: rest.len + 1 };
-List:  Empty | Cons;
-```
-
-`[]` is short for `Empty`, `[a, ..r]` for `Cons & { first: a, rest: r }`, and a list written
-out by hand says which shape at each level:
-
-```
-written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };   // [10, 20]
-```
-
-Its `len` is 2, with no choice left, because `Cons`'s `len` is `rest.len + 1` and the inner
-`rest` is `Empty`. This is the designer's idea ("say it is a list, and `len` comes with it"),
-with the alternative named so that nothing is ambiguous. It is the same as Haskell's
-constructors, written as sets.
-
-Consequences:
-- Brackets keep working and mean exactly what they say, so all book examples with brackets
-  are unchanged.
-- `Cons & { first: 10, rest: { first: 20, rest: { len: 0 } } }` (inner levels not named) is
-  again ambiguous at the inner level: `rest: List & {…}` is `Empty & {…} | Cons & {…}`. That is
-  correct set meaning; the book should say "name each level, or use brackets".
-- `match w { [] => …, [a, ..r] => … }` on a plain struct still fails, as the designer wants:
-  without `Cons`/`Empty` it is not a list.
-- The library's `List` gains two names, `Empty` and `Cons`, which a program may use (they are
-  useful anyway: `xs: Cons` is "a list known not to be empty", which `min` and `max` need).
-- No special case: the meaning is ordinary `&` and `|`.
-
-**(d) Give the empty list a field that rules out `first`**, e.g.
-`{ len: 0, first: End, rest: End }` with `tag End`. Then `{ len: 0, … } & { first: 10 }` is
-`never` (10 is not `End`), and `List & { first: 10, rest: [20] }` has `len` 2. But now an
-empty list *has* a `first`, which is `End`; `[].first` builds and gives `End`, against
-section 10 ("`min` and `max`, like `first`, need one known not to be empty"). Rejected.
-
-### 6. Recommendation
-
-(c). It follows the designer's comment ("without List on it, you're not really saying it's a
-list") and fixes the one thing that comment misses: in an open-struct language, saying "it is
-a `List`" does not say *which* of the two shapes, and `len` follows from the shape.
-
-Wording for section 10, "Lists":
-
-> ```
-> Empty:  { len: 0 };
-> Cons:   { first: _, rest: List, len: rest.len + 1 };
-> List:   Empty | Cons;
-> Finite: List & { len: Nat };
-> ```
->
-> `[]` is short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. A struct you
-> write out with `first` and `rest` is a list when you say which shape it is, at each level:
->
-> ```
-> written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };   // [10, 20]
-> ```
->
-> Saying only `List & { first: 10, … }` is not enough: structs are open, so `{ len: 0 }` does
-> not rule out a `first`, and the result could be either shape. A struct with `first` and
-> `rest` and nothing else is not a list, has no `len`, and fits no list pattern.
-
-### 7. What it would take to build
-
-Small to medium. Add `Empty` and `Cons` to `library.graph` and make bracket lowering produce
-them (it already produces the right values; the change is the names). Fix the three compiler
-bugs found above (`List & {…}` keeping only the first alternative; `List & {…, len: 2}` being
-`never`; the stack overflow on `List & { first: 10 }`), which matter regardless. The places
-where the compiler finds `List` by name (`lib_by_name["List"]` in `library.rs`, `lower.rs`,
-the codegen's `s.name == "List"`) are untouched by this, but see question 18.
+All experiments are in `/home/alex/.claude/jobs/8d19ff31/tmp/analysis/work-q39/` (outside the
+repository): `repo/` is a copy of the repository used to run today's compiler, and `exp/` is a
+Cargo workspace of small crates, one per design. Every crate named below compiles on stable
+Rust 1.97.1 unless the text says it is meant to fail.
 
 ---
 
-## Question 18. Stores: three points
+## 1. In one sentence
 
-The designer: "idk what this means." This section explains stores from the start.
-
-### 1. In one sentence
-
-Three details of how Rust types hold list values: which Rust type holds the `rest` of a list
-kept in a fixed pool; whether a Rust trait written by hand for lists is allowed when the book
-says nothing about lists is built into the compiler; and how `extern List = …` says the type
-of the members.
-
-### 2. Background, from zero
-
-**Meaning versus keeping.** In the language, a list is the struct of question 6: `first`,
-`rest`, `len`. That is what a list *means*. When the program runs, the members must sit
-somewhere in memory. Keeping a ten-member list as ten nested Rust structs, each pointing to
-the next, would be slow. So the library keeps lists in a Rust `Vec`, members side by side.
-
-**A store** is the Rust type that keeps the values of a set, plus the Rust code that answers
-what the language asks of them. For a list, the language asks: which shape is it (empty or
-not), what is `first`, what is `rest`, and it may make a list from a `first` and a `rest`.
-The `Vec` store answers `rest` by pointing one place further into the same `Vec`, so nothing
-is copied.
-
-**`extern`** attaches a store to a named set:
-
-```
-Readings: [Reading for _ in Finite] & { len: <= 64 };     // lists of at most 64 readings
-extern Readings = firmware::PoolVec<Reading, 64>;          // kept in a fixed pool, no heap
-log: { latest: Readings, … };
-```
-
-`log.latest` is kept in the pool, because it is said to be a `Readings`. A list said only to
-be a `List` keeps the default `Vec` store.
-
-**A Rust trait** is a set of methods a Rust type promises to have. The store library
-(`graph-std`) has a trait `Store` for every store, and `ListStore`/`ListView` for list
-stores: `split` (which shape, and `first` and `rest`), plus quick `len`, `get` (`xs[i]`),
-`skip`, `slice`.
-
-**Generic types.** `VecList<T>` is a `Vec` store whose members are kept by the store `T`:
-`VecList<i32>` for a list of `Int32`s. `PoolVec<Reading, 64>` names its member type
-`Reading` and its size 64.
-
-### 3. The problem
-
-**Point 1: which store keeps `rest`?** Take `xs: Readings`, kept in the pool. Its `rest` is,
-by `List`'s definition, said to be a `List` (`rest: List`), not a `Readings`. The book says
-"a field is kept by the store of the set it is said to be in", which suggests `xs.rest` is
-kept by the `Vec` store: reading `xs.rest` would copy 63 readings out of the pool into a new
-`Vec`, on a machine that has no heap. But the same section says `rest` is "a view of the same
-members, one position on, so nothing is copied". The two sentences disagree. The store
-library does the second: `rest` is a view into the same pool, and a copy is made only when a
-value is put into a field of another set.
-
-**Point 2: "Nothing about lists is built into the compiler."** The book says the compiler
-reads `List`'s definition and nothing else. But the `ListView` trait is written by hand in
-Rust, and the compiler finds `List` by its name in several places (`lib_by_name["List"]`,
-`s.name == "List"` in the code generator). A set of your own that mentions itself, like
-
-```
-tag Leaf;
-Tree: Leaf | { left: Tree, right: Tree };
-```
-
-has no such trait, so you cannot write a store for `Tree` the way `VecList` is written for
-`List`.
-
-**Point 3: the member type.** `extern List = graph_std::VecList;` names no member type, but
-`VecList` needs one (`VecList<i32>`). Today the compiler adds the member's store as the first
-type argument when none is written (`with_member` in `lower.rs`). The book does not say so,
-and `extern Readings = firmware::PoolVec<Reading, 64>;` writes it out.
-
-### 4. What other languages do
-
-- **Rust slices**: `&v[1..]` is a view into the same `Vec`, no copy; `v[1..].to_vec()` copies.
-  Looking and keeping are separate operations, exactly the distinction proposed for point 1.
-- **Haskell**: the list type is one definition, and its "store" (cons cells) is fixed. For
-  other representations (`Data.Vector`, `Data.Sequence`), the `Foldable` class is written by
-  hand per type, and GHC can *derive* `Foldable` and `Functor` for any data type from its
-  definition: hand-written for one type, generated for the rest. That is the path proposed
-  for point 2.
-- **Rust `#[derive(…)]`**: generates a trait impl from a type's definition. `serde`'s derive
-  generates the `Serialize` impl from the struct's fields; a hand-written impl is allowed and
-  must mean the same thing.
-- **Rust generics**: `Vec` alone is not a type; `Vec<_>` asks the compiler to infer the
-  member. Point 3 can use the same mark.
-- **C++ allocators**: `std::vector<T, PoolAllocator<T, 64>>` keeps the meaning (`vector`)
-  separate from how memory is got (the allocator), close to "definition is meaning, store is
-  keeping".
-
-### 5. Options
-
-**Point 1.**
-- (a) `rest` is kept by the `List` store, as the sentence says. Every `xs.rest` on a pooled
-  list copies into the heap. Breaks the "no heap" purpose of pools.
-- (b) Separate *looking* from *keeping* (what is built). Reading `xs.rest`, `xs[i]`,
-  `xs[2..5]` is looking: it goes through the store that keeps `xs`, with no copy. A value is
-  *kept* when it is put in a field of a struct value that is held: an input, a kept field, an
-  output, a member of a kept list. Only then does "the store of the set it is said to be in"
-  apply, and only then can a copy happen. Note that the `rest` of a `Readings` is in fact in
-  `Readings` (at most 63 readings is at most 64), so putting it in a `Readings` field does not
-  even copy.
-
-**Point 2.**
-- (a) Accept the hand-written trait as it is.
-- (b) Accept it as the generated trait for `List`, written out by hand for now, and say so:
-  the trait is exactly what the definition lets you look at (which alternative; `first` and
-  `rest`; `rest` looks like the list itself), plus quick answers for fields the definition
-  derives (`len`, `xs[i]`). Then generate the same kind of trait from any definition that
-  mentions itself: for `Tree`, a `TreeView` with `split() -> Leaf | (left view, right view)`.
-  The structs and choices of a program already get their `Look` and `Parts` types generated
-  from their definitions (`XLook`, `XParts` in the generated code); a set that mentions itself
-  is the one case not done yet.
-- (c) Write traits by hand for every library set that mentions itself, and forbid stores of
-  your own for sets that mention themselves. Simple, but `Tree` can never have a fast store.
-
-**Point 3.**
-- (a) Keep the silent rule "the compiler adds the member's store as the first type argument".
-  A hidden rule; fails for stores whose member is not the first argument.
-- (b) Write `_` for it: `extern List = graph_std::VecList<_>;`. `_` already means "anything"
-  in the language; here it means "the store of whatever the member is". The rule becomes: each
-  `_` in the Rust path is filled, in order, with the store of the definition's open fields
-  (for `List`, the one open field is `first: _`). A path written in full
-  (`PoolVec<Reading, 64>`) is used as written, and Rust checks it against the set's member
-  store when the generated `const` check (`is_store::<…>`) is compiled.
-
-### 6. Recommendation
-
-Point 1: (b). Wording for section 10, "Stores", replacing the bullet "A field is kept by the
-store of the set it is said to be in":
-
-> - **Looking does not copy; keeping may.** Reading a list's `rest`, a position or a part
->   looks through the store that keeps the list, and copies nothing: the `rest` of a list in a
->   pool is the same members, one on. A value is *kept* when it is held between settles or
->   given to Rust: as an input, a kept field, an output or a member of a kept list. It is then
->   kept by the store of the set it is said to be in, and is copied when that is another store.
-
-Point 2: (b) now, generated traits later. Wording: "The store library's list trait is the one
-the definition of `List` gives: which of the two shapes, `first`, and `rest` seen the same way,
-with quick answers for `len` and positions. A set of your own that mentions itself, such as
-`Tree`, gets the same kind of trait made from its definition." (The second sentence goes in
-section 16 as not built until it is.)
-
-Point 3: (b). Wording: "`extern List = graph_std::VecList<_>;` — the `_` is the store of the
-members, whatever they are."
-
-### 7. What it would take to build
-
-Point 1: nothing new (built); change the book. Point 3: small (parse `_` in the Rust path,
-replace `with_member`). Point 2: medium to large: a trait generator for definitions that
-mention themselves, and replacing the lookups of `List` by name with lookups of "the store of
-this definition". Risk: the generated trait for `List` must match the hand-written one
-exactly, or the library's stores break; the existing store checker (it tests a store against
-the definition on many values) covers that.
+When a program says "keep the values of my set `Node` in the Rust type `graph_html::Node`",
+which crate writes the Rust code that connects the program's `Node` to that type, and how does
+that code learn both what the program's `Node` means and how `graph_html::Node` is laid out?
 
 ---
 
-## Question 39. A store from another crate (decided: Rust's rules)
+## 2. Background, from zero
 
-The designer decided: "it's in rust so use rust rules", meaning Rust's orphan rule. This
-section works out what that means, exactly, for `extern Node = graph_html::Node;`.
+### 2.1 Sets and definitions
 
-### 1. In one sentence
+In this language every name stands for a set of values. A statement `name: pattern;` narrows a
+name to a set. A struct pattern `{ x: Int32, y: Int32 }` is the set of every value that has an
+`x` and a `y` that are 32-bit whole numbers. `A | B` is what is in either set. A list is
+written `[Attr for _ in Finite]`: any number of `Attr`s.
 
-Which Rust crate may contain the code that lets `graph_html::Node` keep a program's `Node`
-values, and what must the compiler and `graph_html` do so that it can?
-
-### 2. Background, from zero
-
-**Crates.** A Rust program is made of crates (libraries and the program itself).
-`graph_html` is a crate in this workspace that writes HTML. It defines a Rust type:
-
-```rust
-pub enum Node { Open(Open), Text(Text), Close(Close) }
-```
-
-It also ships `html.graph`, the same shapes written in the language:
+Here is a small program that describes HTML as data. A page is a list of nodes in document
+order: an opening tag, some text, a closing tag.
 
 ```
 Attr:  { name: Str, value: Str };
 Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
 Text:  { node: "text", words: Str };
-Close: { node: "close", kind: Str };
+Close: { node: "close" };
 Node:  Open | Text | Close;
 ```
 
-A program `include`s `html.graph` and would like its `Node` values to be kept directly by
-`graph_html::Node`, so that the HTML renderer can take them without conversion:
-`extern Node = graph_html::Node;`.
+`Node` is one of three structs. They are told apart by the field `node`, which in each
+alternative is known to be one fixed text. A field known to one value is not stored: it costs
+nothing at run time. So the stored fields are: `Attr` keeps `name` and `value`; `Open` keeps
+`kind` and `attrs`; `Text` keeps `words`; `Close` keeps nothing.
 
-**What a store needs.** For a type to be a store of a set, it must implement the library's
-`Store` trait, with two associated types made from the *definition*: `Look` (how a value is
-looked at: which alternative, and a look at it) and `Parts` (what it takes to make one).
-These are generated per program today: `NodeLook`, `NodeParts` in the program's crate.
+### 2.2 What the compiler makes in Rust
+
+A program lives inside Rust, in `graph! { … }`. Rust sees only what the program exports.
+
+```
+page: { who: Str, nodes: [Text & { words: who }] };
+export page;
+```
+
+`export page;` makes a Rust type `Page` that Rust code can give a `who` and read `nodes` from.
+For each set whose values it must keep, the compiler picks a Rust form. Its defaults (book,
+section 12): a struct becomes a Rust `struct` of its stored fields; a choice of structs
+becomes an `enum` with one variant per alternative (`enum Node { Open(Open), Text(Text),
+Close(Close) }`); a list becomes a `Vec`-backed list; `Str` becomes a `String`.
+
+### 2.3 Stores
+
+The book separates what a value **means** (its definition) from how it is **kept** (its
+store). A store is a Rust type that holds values of one set. By default the compiler makes
+one, of the plain kind above. A program may choose another:
+
+```
+Point: { x: Int32, y: Int32 };
+export Point = crate::PackedPoint;    // keep every Point in this Rust type
+```
+
+Here `PackedPoint` might keep both numbers in one `u64`. The definition still says what a
+`Point` is; the store only decides the bits. A store must answer what the definition lets you
+look at (for `Point`: its `x` and its `y`), must be able to make a value from its parts, and
+is **closed**: it holds exactly the stored fields of the definition, no more.
+
+The line `export Name = rust::Path;` (book section 12) is the one this question is about. It
+says: the values of the set `Name` are kept in this Rust type.
+
+### 2.4 How a store looks in Rust today
+
+A store is a Rust type that implements the `Store` trait of the library crate `graph-std`.
+A **trait** in Rust is a named list of operations a type can offer; an **impl** (`impl Trait
+for Type { … }`) is the code that gives them for one type.
 
 ```rust
-impl graph_std::Store for graph_html::Node {
-    type Parts = NodeParts;            // generated in the program's crate
-    …
+pub trait Store: Sized {
+    type Look<'a> where Self: 'a;   // how a value is looked at (borrowed)
+    type Parts;                     // what it takes to make one (owned)
+    fn look(&self) -> Self::Look<'_>;
+    fn make(parts: Self::Parts) -> Self;
+    fn from_look(look: Self::Look<'_>) -> Self;
 }
 ```
 
-**The orphan rule.** Rust allows `impl Trait for Type` only in the crate that defines
-`Trait` or the crate that defines `Type`. This stops two crates from both writing an impl for
-the same pair, which would conflict. `Store` is defined in `graph_std`, `Node` in
-`graph_html`, and the impl would be in the user's program: neither is local, so it is refused
-(error E0117). I checked this with three small crates; the user crate gives exactly:
+`Look` and `Parts` are Rust types the code generator writes **from the definition**, once per
+program. For `Point` it writes:
+
+```rust
+pub struct PointLook<'a> { pub x: i32, pub y: i32 }
+pub struct PointParts   { pub x: i32, pub y: i32 }
+```
+
+and every store of `Point` must use exactly these: `impl Store for PackedPoint { type Look<'a>
+= PointLook<'a>; type Parts = PointParts; … }`. That is what makes a store closed, and lets
+generated code work with any store of `Point` the same way: it only ever writes
+`p.look().x` and `S::make(PointParts { x, y })`. For a choice, `NodeLook` is an `enum` with
+one variant per alternative.
+
+Who writes the body of `impl Store for PackedPoint`? Today, the programmer, by hand, in Rust.
+The compiler only checks that the type is a store of the set: it emits
+
+```rust
+const _: () = { fn is_store<S: for<'a> Store<Look<'a> = PointLook<'a>, Parts = PointParts>>() {}
+                let _ = is_store::<crate::PackedPoint> as fn(); };
+```
+
+so Rust refuses to compile if the impl is missing or uses other `Look`/`Parts` types.
+
+Lists are different, and the difference matters below. The library's list stores
+(`VecList`, `PoolVec`) implement `ListStore`, a trait written once in `graph-std` from the
+definition of `List`. Nothing in it names a type of any program: a list store says "my
+members are kept by the store `Member`", and works for every program. So any crate can ship a
+list store, and it works for every program. Struct and choice stores do not work that way
+today: their `Look` and `Parts` belong to one program.
+
+### 2.5 Known values built in `const` code
+
+Values the compiler knows are built when Rust compiles, inside a `const { }` block, so that a
+known list for a small machine sits in fixed memory. Stable Rust has no `const` methods in
+traits, so `graph-std` uses a trick: the generated code writes each known value as a
+zero-sized type `K` with its data in an associated constant (`Known`), and a store implements
+`FromKnown<K>`, whose `const VALUE: Self` builds the value. A store that cannot build its
+values in `const` code is refused by rustc at that line. One fact matters below: a Rust
+`String` with content cannot be made in `const` code (it needs the heap), so a store that keeps
+text in `String` can never hold a known text as a constant. `graph-std`'s own `Str` store keeps
+a second, static form for this reason.
+
+### 2.6 Allocators
+
+It was decided (question 18) that every library store is generic over an allocator (Rust's
+`Allocator` trait, through the `allocator-api2` crate until the standard one is stable), with
+the global allocator as default. So a list store is `VecList<T, A = Global>`, and a program on
+a small machine can pass its own arena.
+
+### 2.7 Crates and Rust's orphan rule
+
+A **crate** is one Rust library or program. A program using the language is a crate (here
+called "the program's crate"); `graph-std` is a crate; `graph-html` is a crate.
+
+Rust's **orphan rule**: you may write `impl Trait for Type` only in the crate that defines
+`Trait` or the crate that defines `Type`. The reason is **coherence**: if two crates could
+both write `impl Display for Vec<u8>`, a third crate using both would have two answers and
+nothing to choose between them. Rust prefers to refuse the second impl before that happens.
+
+There are two sanctioned ways round it, and both are part of the rule itself:
+
+- **A local trait.** If the trait is defined in your crate, you may implement it for any type,
+  foreign or not.
+- **A local type parameter.** If the trait takes type parameters, `impl ForeignTrait<Local>
+  for ForeignType` is allowed, because `Local` makes the impl yours: no other crate can write
+  the same one. (Rust RFC 2451.)
+
+A third, common workaround is a **newtype**: wrap the foreign type in a local one,
+`struct MyNode(graph_html::Node);`, and implement anything for the wrapper.
+
+### 2.8 The crate that motivates the question
+
+`graph-html` is a crate in this workspace that turns a page into HTML. It has Rust types,
+written by hand:
+
+```rust
+pub struct Attr  { pub name: String, pub value: String }
+pub struct Open  { pub kind: String, pub attrs: graph_runtime::Vector<Attr> }
+pub struct Text(pub String);
+pub struct Close;
+pub enum   Node  { Open(Open), Text(Text), Close(Close) }
+
+pub fn render(nodes: &[Node]) -> String { … }
+```
+
+and it ships `html.graph`, the same shapes in the language (the definitions in 2.1). A program
+that builds a page in the language would like its `Node` values kept directly in
+`graph_html::Node`, so that `graph_html::render` can read them as they are:
+
+```
+export Node = graph_html::Node;
+```
+
+### 2.9 The two things any answer must provide
+
+Writing `impl Store for graph_html::Node` needs two pieces of knowledge at once:
+
+1. **The definition**: what `NodeLook` and `NodeParts` are (which alternatives, which stored
+   fields). The program's compiler has this; `graph-html` does not, unless it compiles the
+   definitions itself.
+2. **The Rust type's insides**: that the text of a `Text` is its field `.0`, that `attrs` is a
+   `graph_runtime::Vector`. `graph-html` has this. The program's compiler does not: `graph!` is
+   a Rust macro, and a macro sees only the tokens written inside it. It cannot look at a type
+   defined in another crate, or even elsewhere in the same crate.
+
+And the code must sit in a crate where Rust allows it (2.7). So there are two separate
+questions, and the orphan rule answers only the second:
+
+- **Knowledge**: who knows both sides, and writes the body?
+- **Legality**: in which crate may that body live?
+
+---
+
+## 3. The problem
+
+### 3.1 What the compiler does today
+
+In a copy of the repository (`work-q39/repo/crates/graph/tests/q39_today.rs`):
+
+```
+graph::graph! {
+    Attr:  { name: Str, value: Str };
+    Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+    Text:  { node: "text", words: Str };
+    Close: { node: "close" };
+    Node:  Open | Text | Close;
+    export Node = graph_html::Node;
+    page: { who: Str, nodes: [Text & { words: who }] };
+    export page;
+}
+```
+
+```
+error[E0277]: the trait bound `Node: Store` is not satisfied
+ --> crates/graph/tests/q39_today.rs:7:19
+7 |     export Node = graph_html::Node;
+  |                   ^^^^^^^^^^^^^^^^ the trait `Store` is not implemented for `Node`
+note: required by a bound in `is_store`
+```
+
+That is the check from 2.4 doing its job: nobody implemented the store.
+
+### 3.2 Writing the impl by hand in the program's crate is refused
+
+Experiment `exp/user0_plain`: the program's crate writes `impl graph_std::Store for
+graph_html::Node` with its own `NodeLook`:
 
 ```
 error[E0117]: only traits defined in the current crate can be implemented for types defined outside of the crate
+  = note: impl doesn't have any local type before any uncovered type parameters
+  = note: define and implement a trait or new type instead
 ```
 
-And `graph_html` cannot write the impl either, today, because it would need the user's
-generated `NodeParts`, which it cannot see.
+And `graph-html` cannot write it either: it would need the program's `NodeLook` and
+`NodeParts`, which it cannot name. This is the dead end the book records in section 16.
 
-### 3. The problem
+### 3.3 What people do instead today: copy
 
-Today the reactive-page example converts by hand: the program produces its own generated
-`Node`, and Rust code copies it field by field into a `graph_html::Node` (20 lines in
-`crates/graph/examples/reactive_page.rs`). Section 16 lists "a store from another crate" as
-not built because of the orphan rule. The question is what "use Rust rules" means as a design
-rule of the language.
+The reactive page example (`crates/graph/examples/reactive_page.rs`) keeps its nodes in the
+program's own generated types and copies every node into `graph_html::Node` before rendering:
+20 lines of hand-written Rust that walk the list and clone every `String`.
 
-### 4. What other languages do
+Measured (`exp/bench`, release build, 100,000 nodes, a third each kind):
 
-- **Rust's own answers to the orphan rule**:
-  1. *Implement it in the owning crate.* `serde` support is usually a feature of the crate
-     that owns the type (`chrono` has a `serde` feature with the impls inside `chrono`).
-  2. *Newtype.* `struct MyNode(graph_html::Node);` is local, so you may implement anything for
-     it. Costs a wrapper and conversions.
-  3. *Make the trait name something local.* `impl ForeignTrait<LocalType> for ForeignType` is
-     allowed (RFC 2451): a local type parameter makes the impl yours.
-  4. *serde's "remote derive"*: `#[serde(remote = "Duration")] struct DurationDef { … }`, a
-     local mirror of a foreign type's fields, from which serde generates conversions.
-- **Haskell**: "orphan instances" are allowed but warned about, for the same reason; the
-  advice is to put the instance with the class or the type.
-- **Swift**: retroactive conformance (`extension Foreign: ForeignProtocol`) is allowed but
-  warned about since Swift 6, for the same reason.
-- **Protocol Buffers**: generated types are generated once, in the package that owns the
-  `.proto` file; other packages import them, never regenerate them. Two packages generating
-  the same message give two incompatible types. This is option A below.
+| What | Time |
+| --- | ---: |
+| `graph_html::render` on nodes already in `graph_html::Node` | 338 µs |
+| the same, after copying from the program's own types | 4,234 µs |
+| the copy alone | 3,620 µs |
 
-### 5. Options
+The copy costs ten times the rendering it exists to feed. That is not "as good as you'd
+write it": written by hand in Rust, nobody would copy.
 
-Rust's rule, said for this language: **the code that says how a Rust type keeps a set must
-live in the crate that owns the Rust type, or in the crate that owns the set.** Each option
-below satisfies it differently.
+### 3.4 Why "use Rust's rules" does not settle it
 
-**Option A: the owner of the type owns the definition (recommended).**
-- `graph_html` runs the compiler on its own `html.graph`, with
-  `extern Node = crate::Node;`, so `NodeLook`, `NodeParts` and `impl Store for Node` are all
-  generated inside `graph_html`. That impl is legal: `Node` is local there.
-- A program that includes `html.graph` and writes `extern Node = graph_html::Node;` does not
-  generate its own `NodeLook`/`NodeParts`. It uses `graph_html`'s, by naming them through the
-  impl: `<graph_html::Node as graph_std::Store>::Parts`. Rust allows enum variants through a
-  type alias, so the generated code writes
-  `type NodeParts = <graph_html::Node as graph_std::Store>::Parts;` and then
-  `NodeParts::Text(…)` as usual. (Checked: this compiles.)
-- The two crates must mean the same `Node`. Section 1 says two things with the same
-  definition are the same thing, so this is a check, not a choice: `graph_html`'s generated
-  code includes a fingerprint of the definition
-  (`impl graph_std::Defined for Node { const DEFINITION: u128 = 0x…; }`), and the program's
-  generated code asserts `const _: () = assert!(<graph_html::Node as Defined>::DEFINITION ==
-  0x…);`. If the program's `Node` differs (the user edited the included file, or a different
-  version), Rust refuses to compile with a message pointing at the `extern` line. (Checked:
-  this compiles, and fails when the numbers differ.)
-- The same holds for the sets inside `Node` (`Open`, `Attr`): they come with it.
-- Programs that want `Node` but not `graph_html`'s Rust type keep their own generated
-  `Node` (no `extern` line), as today.
-- Cost: `graph_html` becomes a crate that uses `graph!` itself. The hand-written
-  `graph_html::Node` is replaced by (or checked against) the generated one.
+Rust's rules are not a choice the language can make or decline: rustc enforces the orphan
+rule on whatever the generator writes. Every design in section 5 except the refused one in
+3.2 already obeys it. Option 1 (the owning crate writes the impl), option 2 (the impl names a
+local marker type), option 3 (a local wrapper), option 5 (a local trait) and option 6 (a trait
+the owner implements) are all legal Rust; the experiments compile. The rule says *where* code
+may live. It says nothing about *who knows enough to write it*, which is the hard part (2.9).
 
-**Option B: a newtype in the program.** `extern Node = crate::HtmlNode;` with
-`pub struct HtmlNode(pub graph_html::Node);`. Legal, but the user writes the whole `Store`
-impl by hand (look, make, copy) for a type whose fields the compiler cannot see, and still
-converts at the renderer. No gain over today's conversion.
+### 3.5 What makes it harder in practice
 
-**Option C: the trait names the set.** Change `Store` to `Store<Set>`, where `Set` is a marker
-type the compiler generates for each definition (`pub struct NodeSet;`). Then the program may
-write `impl graph_std::Store<NodeSet> for graph_html::Node` in its own crate, since `NodeSet`
-is local. (Checked: this compiles, where the plain `Store` impl gives E0117.)
-- This matches the language well: a store is "a store *of a set*", and the set is the
-  program's.
-- But someone still has to write the body (how to look inside `graph_html::Node` and how to
-  make one). The compiler cannot see `graph_html::Node`'s fields from the program (a Rust
-  macro sees only the tokens it is given), so it cannot derive it; the user writes it by hand.
-- Two programs with the same definition get two marker types, so two "same" sets are two Rust
-  types, against section 1. Option A has one.
-
-**Option D: keep a conversion written in Rust** (today). Works, costs a copy and hand-written
-code, and `extern` does not do what section 12 says.
-
-### 6. Recommendation
-
-Option A. It is Rust's rule taken literally: the crate that owns `graph_html::Node` writes
-the impl, because it owns the type; the program reuses what that crate generated, because
-Rust does not let it write the impl itself. It also gives the language's own rule for free:
-the same definition is the same set, and the fingerprint check makes the compiler hold to it
-across crates. Option C is a good second tool for the narrower case of a *user's own*
-hand-written store for a foreign type, and can be added later without changing anything in A.
-
-Wording for section 12, "Fixing the Rust form with `extern`":
-
-> Rust's rule on implementing traits holds here too: the code that makes a Rust type a store
-> of a set lives in the crate that owns the Rust type. So a crate that offers a Rust type as
-> a store for its definitions compiles those definitions itself, with `extern Node =
-> crate::Node;`. A program that includes the same definitions and writes
-> `extern Node = graph_html::Node;` uses what that crate made, and makes nothing of its own
-> for `Node`. The two must be the same definition (section 1): the compiler checks that they
-> are, and the program does not build if they differ.
-
-### 7. What it would take to build
-
-Medium. (1) A definition fingerprint (a hash of the definition after including, with library
-names resolved), emitted as an associated constant. (2) In the code generator, when an
-`extern` path is outside the crate and the set has a definition, use
-`<Path as Store>::Look/Parts` instead of generating them, and emit the fingerprint assertion.
-(3) Make `graph_html` use `graph!` on `html.graph` with `extern Node = crate::Node;` etc.
-Risk: the fingerprint must be stable across compiler versions of the same definition, or
-updates break; tie it to the definition's printed form, which already exists (what is left is
-written out as source, section 13). Another risk: `graph_html::Open` uses
-`graph_runtime::Vector` for its attributes, not `graph_std::VecList` (question 31); this must
-be unified first.
+- **`graph_html`'s types do not spell the definition.** `Text(String)` has a field `.0`, not
+  `words`. `attrs` is a `graph_runtime::Vector`, not a graph-std list store. Any design that
+  connects them by names needs `graph-html` to change, or a way to say "`words` is `.0`".
+- **Known nodes cannot be constants.** `graph_html` keeps text in `String`. In every design
+  except copying, a known `Text & { words: "Comments" }` kept in `graph_html::Node` cannot be
+  built in `const` code. Experiment `exp/user2_noblanket`:
+  `error[E0015]: cannot call non-const associated function <String as From<&str>>::from in constants`.
+  This is a fact about `graph_html::Node`, the same whichever design is chosen.
+- **Programs may narrow the sets.** A program may include `html.graph` and add
+  `Attr: { name: r"[a-z-]+" };`. Its `Attr` is a narrower set, but it keeps the same fields.
+  Should `graph_html::Attr` still be its store? The book says a store "answers what the
+  definition lets you look at", which is unchanged, so it should.
+- **A program cannot include a file from another crate today.** `include "file";` is read
+  relative to the program's own crate (`CARGO_MANIFEST_DIR`). A design that requires the
+  program's definitions to be exactly `graph-html`'s file needs a way to reach that file.
 
 ---
+
+## 4. What other languages do
+
+The same problem appears wherever a "capability" (trait, type class, protocol, interface) and
+a type are defined in different places, and a third party wants to connect them.
+
+**Rust, the owner implements it.** Most crates offer `serde` support themselves, behind a
+feature flag (`chrono = { features = ["serde"] }`): the impl lives with the type. Cheap for
+users, but each owner must opt in.
+
+**Rust, serde: a structural protocol.** `serde`'s traits do not mention any data format.
+`#[derive(Serialize)]` on a type describes its *shape* (field names, in order, and their
+values) in terms serde defines; every format crate (JSON, CBOR, …) reads that shape. The
+owner writes one derive; any number of formats, unknown to the owner, use it. This is the
+model of option 6.
+
+```rust
+#[derive(Serialize)]
+pub struct Attr { pub name: String, pub value: String }   // in the owning crate
+// serde_json, written by someone else, reads it without knowing Attr
+```
+
+**Rust, serde's remote derive.** When the owner did not derive, the user writes a mirror of
+the foreign type's fields, and serde's derive writes code that reads the foreign type's fields
+directly:
+
+```rust
+#[derive(Serialize, Deserialize)]
+#[serde(remote = "Duration")]
+struct DurationDef { secs: i64, nanos: i32 }   // must match Duration's (public) fields
+```
+
+The generated code names each field, so rustc refuses a mirror that does not match. Private
+fields need `#[serde(getter = "…")]`. This is the model of option 5.
+
+**Rust, prost (Protocol Buffers).** Message types are generated from a `.proto` file once, in
+one crate. A crate whose `.proto` refers to messages defined elsewhere tells the generator
+`Config::extern_path(".google.protobuf", "::prost_types")`: "do not generate these, use that
+crate's types". This is the model of option 1. It works because the shared definitions are
+compiled once and the type is nominal: two crates that each generate the same message get two
+unrelated types.
+
+**Rust, diesel.** Its traits take the SQL type as a parameter: `ToSql<SqlType, Backend>`.
+Because an application can define its own SQL type (a marker), it can write
+`impl ToSql<MySqlType, Pg> for SomeForeignType`. This is the model of option 2.
+
+**Rust, wasm-bindgen.** `#[wasm_bindgen] extern "C" { type Element; }` generates a local
+`#[repr(transparent)]` wrapper around a JavaScript value, and implements traits on the wrapper.
+The model of option 3.
+
+**Haskell.** Instances may be written anywhere; an instance defined in neither the class's
+module nor the type's is an *orphan*, accepted with a warning (`-Worphans`), because two
+orphans for the same pair break coherence. Haskell also has `GHC.Generics`: `deriving
+(Generic)` gives a structural description of a type, and a class such as aeson's `ToJSON` gets
+an instance from that description for free (option 6). And `newtype` deriving gives wrappers
+the instances of what they wrap at no run-time cost (option 3). Unlike a Rust macro, the
+Haskell compiler can see the constructors of a type from another module, so `deriving
+instance Generic Foreign` works on a foreign type.
+
+**Swift.** "Retroactive conformance", `extension Foreign: ForeignProtocol`, is allowed. Since
+Swift 6 it warns unless marked `@retroactive`, for the coherence reason above.
+
+**Scala 3.** A type class instance (`given`) can be defined anywhere and is chosen by what is
+imported. No global coherence: two modules can disagree.
+
+**Kotlin.** A class cannot be made to implement an interface after the fact; extension
+functions only add helpers. Users write adapters (option 3 or 4).
+
+**C++.** A traits template can be specialised for any type, in any file:
+`template<> struct store_traits<html::Node> { … };`. Two different specialisations in one
+program are an ODR violation: undefined behaviour with no diagnostic.
+
+**Go.** Interfaces are structural: a type satisfies one by having the methods, with no
+declaration. But methods can only be declared in the type's own package, and generic code
+cannot read struct fields through a type parameter, so a foreign type without the methods
+needs a wrapper.
+
+**TypeScript.** Typing is structural all the way down: a foreign object type fits an interface
+if it has the properties. Nothing is implemented; the compiler checks the shape at each use.
+
+**Python.** `typing.Protocol` is structural, checked by a type checker. For run-time dispatch
+on a foreign type, `functools.singledispatch` lets anyone `register` an implementation:
+coherence is "the last registration wins".
+
+**OCaml.** A functor builds a module from another: `module NodeStore = Store.Make (Html.Node)`.
+Module signatures are structural: any module with the right members fits. The result is an
+ordinary value, explicitly named, so there is nothing global to conflict.
+
+**How these fit this language.** The language is structural at its core: "a value meets an
+interface by having the fields. Nothing is declared to make it so" (book, section 5), and
+"two things with the same definition are the same thing; where they were written does not
+matter" (section 1). The designs that match that model are the structural ones: TypeScript,
+Go, OCaml signatures, serde's shape, Haskell's `Generic`. The nominal designs (prost's
+generate-once, Haskell orphans, Swift retroactive conformance) tie the connection to *where*
+something was written, which the language says does not matter. Rust itself is nominal, so
+the structural designs must be built from traits that name fields; options 5 and 6 show two
+ways to do that.
+
+---
+
+## 5. Options
+
+Each option is described by: what the programmer writes on each side; what is generated;
+what rustc checks; run-time cost; known values in `const` code; allocators; many programs
+sharing one library type; what happens when `graph-html` changes (semver); fit with the
+principles "pay for what you use, and what you pay for is as good as you'd write it" and "no
+magic, no special cases"; and the book change.
+
+Measured cost of looking at every node through the store (`exp/bench`, 100,000 nodes; the
+spread between runs is about ±5 µs, so these are all the same):
+
+| Option | Look at every node |
+| --- | ---: |
+| 1 owning crate's generated impl | 43–49 µs |
+| 2 marker type | 40–44 µs |
+| 2b program's own trait | 42–44 µs |
+| 3 newtype | 42 µs |
+| 5 generated direct field access | 39–42 µs |
+| 6 through derived shape traits | 35–37 µs |
+
+The machine code for options 5 and 6 is the same loop (`exp`, `cargo rustc --emit=asm`: 27
+and 24 instructions, one discriminant test and two loads per node). All options except 4 cost
+nothing at run time beyond what hand-written Rust would do.
+
+### Option 1. The owning crate compiles the definitions; the program reuses its types
+
+**What is written.** `graph-html` uses the language itself:
+
+```rust
+// in graph-html
+graph::graph! {
+    include "html.graph";
+    export Node = crate::Node;    // and Attr, Open, Text, Close
+}
+// … plus, by hand, impl Store for Node using the NodeLook/NodeParts generated just above
+```
+
+The program includes the same `html.graph` and writes `export Node = graph_html::Node;`.
+
+**What is generated.** In `graph-html`: `NodeLook`, `NodeParts`, the store check, and a
+fingerprint of the definition (`impl Defined for Node { const DEFINITION: u128 = 0x…; }`). In
+the program: no `NodeLook` of its own; instead
+`type NodeParts = <graph_html::Node as Store>::Parts;`, plus
+`const _: () = assert!(<graph_html::Node as Defined>::DEFINITION == 0x…);` with the program's
+own fingerprint.
+
+Note that the impl's body still needs someone who knows both sides. Inside `graph-html` that
+is legal and possible, but the generator still cannot see `crate::Node`'s fields (2.9). So
+`graph-html` either writes the body by hand, or uses option 5 or 6 inside its own crate.
+Option 1 only moves the problem to the crate where the hand-written impl is legal.
+
+**What rustc checks.** That the impl exists (in `graph-html`), and, through the fingerprint,
+that the program's definition is exactly `graph-html`'s. Experiment `exp/user1_owner` builds;
+`exp/user1_bad` (fingerprint off by one) fails:
+
+```
+error[E0080]: evaluation panicked: export Node = ghtml::Node: this program's Node is not the definition ghtml compiled
+```
+
+**Run time.** Nothing extra.
+
+**Const.** `graph-html`'s generated `FromKnown` impls. Same limit as everyone: its `String`s.
+
+**Allocators.** Whatever `graph-html` chose. If `graph_html::Node<A>` is generic, its
+generated impl is generic, and the program picks `A`. The program cannot choose a store shape
+other than the one `graph-html` compiled.
+
+**Many programs.** Excellent in one sense: one impl, one `NodeLook` type, shared by all. But
+only for programs whose definition is *exactly* `graph-html`'s. A program that narrows `Attr`
+(3.5) has a different fingerprint and is refused, although `graph_html::Attr` keeps every
+value of its narrower set perfectly well.
+
+**Semver.** Any change to `html.graph`, even a comment-free reformat if the fingerprint is
+taken from text, or a narrowing that keeps the stored fields, breaks every program with its
+own copy. The fingerprint must also be stable across compiler versions: if `graph-html` is
+built with one version of the `graph` compiler and the program with another (two versions in
+one build graph is ordinary in Cargo), the printed form may differ and the check fails for no
+real reason.
+
+**Pay for what you use.** `graph-html` must depend on the whole language compiler (the `graph!`
+macro), and every Rust-only user of `graph-html` compiles it, unless it is put behind a
+feature flag. The program needs a way to include a file from a dependency, which does not
+exist (3.5).
+
+**No special cases.** The generator must treat a store path in another crate differently from
+one in the program's crate (reuse its `Look` versus generate one). Crates are not a concept of
+the language; this is a rule about Rust's packaging showing through. And the fingerprint is a
+second notion of "same definition" next to the language's own.
+
+**Book.** "A crate that offers a Rust type as a store compiles the definitions itself. A
+program that names that type uses what the crate made, and must have the same definition."
+
+### Option 2. The impl names something local to the program
+
+Two spellings of one idea, both legal by the rule in 2.7:
+
+- **2a, a marker parameter.** The trait takes the set as a type parameter:
+  `trait StoreOf<Set> { … }`. The generator makes a marker `pub struct NodeSet;` for the
+  program's `Node`, and the impl is `impl StoreOf<NodeSet> for graph_html::Node`.
+- **2b, a local trait.** Question 18 decided that every definition gets a store trait
+  generated from what it lets you look at. Generated in the program's crate, `trait NodeStore`
+  is local, so `impl NodeStore for graph_html::Node` is allowed.
+
+**What is written.** The program writes `export Node = graph_html::Node;`. Someone writes the
+body of the impl in the program's crate. Option 2 by itself does not say who: the generator
+cannot (2.9), so by default it is the programmer, by hand, in Rust (about 25 lines for
+`Node`, the same size as today's conversion).
+
+**What rustc checks.** That the impl exists and has the right `Look`/`Parts`. Experiments
+`exp/user2_marker` and `exp/user2b_localtrait` build. Two programs in one binary each write
+their own impl for `graph_html::Node` with their own markers, with no conflict
+(`user2_marker::other_program`).
+
+One trap, found in the experiment: today's `FromKnown<K>` cannot be implemented for a foreign
+type from the program's crate (`impl<K> FromKnown<K> for graph_html::Node`):
+
+```
+error[E0210]: type parameter `K` must be used as an argument to some local type
+```
+
+so the const trait must name the set too: `FromKnownOf<NodeSet, K>` builds
+(`user2_marker::CLOSE` is a `graph_html::Node` built in `const` code).
+
+**Run time.** Nothing extra.
+
+**Const.** As above, through `FromKnownOf<Set, K>`; text still impossible with `String`.
+
+**Allocators.** `impl<A: Allocator + Default> StoreOf<NodeSet> for graph_html::Node<A>`
+builds. (`make` needs an allocator value to build the `attrs` list in: here `A: Default`; in
+general the library's `make` will need to be handed the allocator. That is a graph-std design
+point shared by every option.)
+
+**Many programs.** Each program writes its own impl. The *values* are the same Rust type,
+`graph_html::Node`, in every program, so a node made by one program can be handed to another,
+or to `render`, with nothing done. (The earlier write-up said two programs get two Rust types;
+that is true only of the empty marker types, never of the values.) Programs may have
+different definitions as long as their impls fit.
+
+**Semver.** If `graph-html` renames a field, the hand-written impl stops compiling. Detected,
+not silent.
+
+**Principles.** Pays nothing at run time. No language rule changes. But the programmer writes
+Rust glue for every foreign store, which is what the language was meant to save.
+
+**Book.** Nothing beyond "a store implements the store trait of its set"; the trait being the
+program's is a fact about generated code.
+
+Option 2 answers **legality** completely and **knowledge** not at all. It combines with 5 or 6,
+which supply the body.
+
+### Option 3. A newtype generated around the foreign type
+
+**What is written.** `export Node = graph_html::Node;`; the generator makes
+`#[repr(transparent)] pub struct Node(pub graph_html::Node);` in the program's crate, and the
+impl is for the wrapper.
+
+**Generated / checked.** Legal with today's plain `Store` (`exp/user3_newtype`). The body still
+needs someone who knows `graph_html::Node`'s insides: same gap as option 2.
+
+**Run time.** Zero for single values. But the program's lists are lists of the wrapper, and
+handing them to `graph_html::render(&[graph_html::Node])` needs an `unsafe` cast:
+
+```rust
+pub fn as_foreign(xs: &[Node]) -> &[graph_html::Node] {
+    unsafe { &*(xs as *const [Node] as *const [graph_html::Node]) }   // sound by repr(transparent)
+}
+```
+
+and a `Vec` needs `Vec::from_raw_parts`. Measured: rendering through the cast costs the same as
+rendering directly (334 µs vs 338 µs). Nested containers (`Vec<Vec<Node>>`, a list store whose
+member is the wrapper) need a cast per level.
+
+**Many programs.** Each program's wrapper is a different Rust type, so a node from one program
+must be unwrapped and rewrapped to reach another. Rust code using the program sees `Node`, not
+`graph_html::Node`, against what the `export` line promised ("Rust code can rely on it").
+
+**Principles.** Generated `unsafe`; a wrapper the programmer did not ask for; every edge with
+foreign Rust code needs unwrapping. Given that question 18's local trait (2b) makes the impl
+legal without a wrapper, the newtype buys nothing.
+
+### Option 4. Convert at the edge (today)
+
+**What is written.** The program keeps its own generated types. Rust code converts:
+`impl From<&Node> for graph_html::Node` is legal in the program's crate (the trait `From<…>`
+names a local type), and could even be generated if the generator knew `graph_html::Node`'s
+fields (which is option 5's knowledge).
+
+**Run time.** A full copy of every value that crosses: 3.6 ms per 100,000 nodes, ten times the
+render (3.3). Every `String` is cloned and every list reallocated.
+
+**Const.** The program's own stores can hold known values as constants; but a known value
+crossing to `graph_html` is copied at run time anyway.
+
+**Allocators, many programs, semver.** Each program converts its own way; a change in
+`graph-html` breaks the conversion at compile time.
+
+**Principles.** Fails "what you pay for is as good as you'd write it". And `export Node =
+graph_html::Node;` would not mean what section 12 says; the book would have to say a store
+must be a type of the program's crate.
+
+### Option 5. The generator writes the body from names, without a trait on the other side
+
+**What is written.** `graph-html` writes its types so they spell the definition in the
+compiler's own default form (2.2): one public field per stored field, with the same name; one
+enum variant per alternative, named after it. The program writes `export Node =
+graph_html::Node;`.
+
+**What is generated.** In the program's crate, with option 2b's local trait (or 2a's marker),
+the generator writes the same body it writes for its own default struct:
+
+```rust
+impl NodeStore for graph_html::Node {
+    fn look(&self) -> NodeLook<'_> {
+        match self {
+            graph_html::Node::Open(x) => NodeLook::Open(OpenLook { attrs: x.attrs.look(), kind: x.kind.look() }),
+            graph_html::Node::Text(x) => NodeLook::Text(TextLook { words: x.words.look() }),
+            graph_html::Node::Close(_) => NodeLook::Close,
+        }
+    }
+    fn make(p: NodeParts) -> Self { /* struct literals naming every field */ }
+}
+```
+
+Each field is looked at through *its own* store (`x.attrs.look()`), so a field's Rust type
+need only be some store of the field's set: `attrs` may be an allocator-generic `Vec`, a pool,
+anything.
+
+**What rustc checks.** Every name: a missing field or variant, a field of the wrong kind of
+store. And closedness: `make` writes struct literals naming every field, so a Rust type with an
+extra field is refused ("missing field"). Experiment `exp/user5_direct` builds;
+`exp/user5_renamed` runs the same code against today's `Text(String)`:
+
+```
+error[E0560]: struct `ghtml::real::Text` has no field named `words`
+error[E0609]: no field `words` on type `&ghtml::real::Text`
+  = note: available field is: `0`
+```
+
+**Run time.** None (same machine code as option 6).
+
+**Const.** The generator writes struct literals in `const` code; works whenever the field
+stores can be built in `const` code. `String` cannot.
+
+**Allocators.** The impl can be generic over the foreign type's parameters
+(`graph_html::Node<A>`), written in the export line.
+
+**Many programs.** Each program generates its own (identical) impl; values are one Rust type.
+Narrowed definitions work, since only the stored fields' names matter.
+
+**Semver.** `graph-html` never agreed to anything: its public fields simply happen to be
+read. Renaming a public field is already a breaking change in Rust, so nothing new breaks
+silently, but a library author who adds a private field, or reorders an enum into a different
+form, breaks programs without knowing they depended on the form.
+
+**What becomes impossible.**
+- A type with private fields (one that protects an invariant) cannot be a store this way.
+- A type with a different representation (`PackedPoint(u64)`) cannot use the generated body.
+  The generator cannot tell from `export Point = crate::PackedPoint;` which kind it is, because
+  it cannot see the type. So the book needs two kinds of export line, or a marker on the line,
+  saying "generate the body" or "I wrote it". That is a special case.
+- `graph-html` must rename `Text(String)` to `Text { words }` (or the language needs a way to
+  map names, like serde's `#[serde(rename)]`, in the export line: more syntax).
+
+**Principles.** Pays nothing. Matches the language's structural model. But the distinction
+between "same form" and "own representation" stores is a special case, and the library has no
+way to say "this is my contract".
+
+### Option 6. The Rust type states its own shape; programs read the shape
+
+**The idea.** Make the contract of a struct or choice store like the contract of a list store
+already is (2.4): written by `graph-std` once, mentioning no program. A store states its
+*shape* in terms of names:
+
+- "I have a field called `words`, kept by the store `S`, and here is how to look at it";
+- "I am a choice; here is how to tell whether I am the alternative called `Text`, and how to
+  wrap one";
+- "I am a choice of exactly these alternatives";
+- "here is how to make me from my fields, in the order of their names".
+
+```rust
+// in graph-std: stable Rust has no text-valued generic parameters (checked: `&'static str`
+// as a const parameter is refused), so a name is a number, a hash of the name worked out in
+// const code.
+pub const fn name(s: &str) -> u64 { /* FNV-1a */ }
+pub trait FieldLook<const N: u64> { type Store: Store; fn look_field(&self) -> <Self::Store as Store>::Look<'_>; }
+pub trait Variant<const N: u64>  { type Ty; fn variant(&self) -> Option<&Self::Ty>; fn wrap(v: Self::Ty) -> Self; }
+pub trait Choice                  { const VARIANTS: &'static [u64]; }
+pub trait Build<Fields>           { fn build(f: Fields) -> Self; }
+```
+
+**What is written.** In `graph-html`, one line per type:
+
+```rust
+#[derive(graph_std::Store)]
+pub struct Text { pub words: String }
+// or, keeping today's form:  pub struct Text(#[store(name = "words")] pub String);
+```
+
+The derive writes the impls of these traits (the experiment writes by hand exactly what it
+would write: `exp/ghtml/src/lib.rs`, module `shape`). It needs no program and no compiler; it
+works in a crate that never uses the language. A type with another representation
+(`PackedPoint(u64)`) implements the same traits by hand, which is legal because the type is its
+own (`exp/user6_packed`: one generated body handles both `Point { x, y }` and `PackedPoint`).
+
+The program writes `export Node = graph_html::Node;` and nothing else.
+
+**What is generated.** The program's generated code reads every store, its own default ones
+included, only through these traits:
+
+```rust
+if let Some(t) = Variant::<TEXT>::variant(node) { … FieldLook::<WORDS>::look_field(t) … }
+```
+
+Question 18's per-definition trait becomes a name for "states `Node`'s shape", implemented
+automatically for every type that does:
+
+```rust
+#[diagnostic::on_unimplemented(message = "`{Self}` is not a store of `Node`: it does not state Node's shape (alternatives Open, Text, Close)")]
+pub trait NodeShape: Variant<OPEN> + Variant<TEXT> + Variant<CLOSE> + Choice {}
+impl<T: Variant<OPEN> + Variant<TEXT> + Variant<CLOSE> + Choice> NodeShape for T {}
+```
+
+Nobody writes `impl NodeShape for graph_html::Node`; it holds by itself. So the orphan rule
+never comes up: the only impls written are of graph-std's traits for a crate's own types.
+
+**What rustc checks.** That every field the definition stores is stated, with a store of the
+right set; that the alternatives are exactly the definition's (a `const` assertion on
+`Choice::VARIANTS`, `exp/user6_derive`); that `Build` takes exactly the stored fields
+(closedness). The errors (experiments `exp/user6_missing`, `exp/user6_alias`) read:
+
+```
+error[E0277]: `ghtml::real::Text` is not a store of `Node`: it does not state Node's shape (alternatives Open, Text, Close)
+error[E0277]: `ghtml::real::Text` does not say it has this field (graph-std `Field`)
+```
+
+The generator knows the names, so it can put them into its own messages; rustc's own message
+shows the hashed number (`Field<5725522489348690314>`) if the generator does not.
+
+**Run time.** None. Same machine code as direct field access (option 5); the `if let` chain
+over `Variant`s folds into one discriminant test.
+
+**Const.** The derive also writes `FromKnown` impls whose data is program-independent (a tuple
+of the field values in name order), and `FromKnownAlt<N, K>` for a choice's alternative.
+Experiment `user6_derive::TITLE`: a `Label & { text: "Comments" }` kept in a foreign
+`Piece` enum, built in `const` code, when the foreign type keeps text in graph-std's `Str`-like
+static-capable store. With `String`, as everywhere, impossible.
+
+**Allocators.** The derive writes `impl<A: Allocator> FieldLook<…> for Open<A>`; built.
+
+**Many programs.** One set of impls, in `graph-html`, serves every program, including programs
+whose definitions narrow the sets or are written independently but store the same fields.
+Values are one Rust type everywhere. This is the language's "same definition is the same
+thing, wherever written" held across crates without a fingerprint: matching is by names, as
+the language's own matching is.
+
+**Semver.** The derive is `graph-html`'s declared contract, like `Serialize`. Adding a field to
+`Open` changes its `Build` and breaks programs whose `Open` lacks it, at compile time, which is
+right (a store is closed). Renaming the Rust field while keeping `#[store(name = "words")]`
+breaks nobody.
+
+**What becomes impossible / what remains.**
+- A third-party type whose owner did not derive cannot be a store from the program's crate
+  (graph-std's trait, someone else's type: the orphan rule again). Remedies, in order: ask the
+  owner for the derive (as with serde features); a later "remote shape" with a local marker
+  parameter on the shape traits (option 2a's trick, already shown to compile); or copy
+  (option 4).
+- Alternatives must have names that both sides agree on. Named sets (`Open`) are fine. An
+  unnamed alternative (`Tree: Leaf | { left: Tree, right: Tree }`) needs the book to say what
+  its name is; the default Rust form (section 12) already has to name it, so the same rule
+  serves.
+- Names as hashed numbers: a collision between two field names of one type would show as a
+  conflicting-impl error in the derive, never silently.
+
+**Principles.** Pays nothing at run time; the cost (a small derive) is paid only by crates
+that offer stores, and can sit behind a feature flag. No special cases: one contract for every
+struct and choice store, local or foreign, default or hand-made, exactly as lists already
+work. No compiler knowledge of crates.
+
+**Book.** See section 6.
+
+### Option 7. Only types of the program's crate (or graph-std) can be stores
+
+**What is written.** The book says so. `graph-html` either keeps converting (option 4), or
+inverts: its renderer becomes generic over a trait `graph-html` defines (`trait HtmlNode {
+fn kind(&self) -> …; }`), and the program implements it for its own generated `Node` by hand
+(legal: the type is local). Or the page is rendered in the language itself, as section 15 of
+the book does, and only a `Str` crosses.
+
+**Run time.** Copy (option 4), or zero with the hand-written inversion.
+
+**Principles.** Honest and simple. But `export Name = rust::Path;` would work only for some
+paths, a limit stated in terms of crates, and every library that wants to take the program's
+values must invent its own trait and every program must implement it by hand.
+
+### Side by side
+
+| | Who writes the body | Legal where | Run time | Program narrows a set | Library needs the compiler | Private fields | Own representation (`PackedPoint`) | Special case |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 owner compiles | owner (by hand, or 5/6 inside) | owner | zero | refused (fingerprint) | yes | yes | yes | crate-based rule, fingerprint |
+| 2 marker / local trait | program, by hand | program | zero | fine | no | no (fields must be reachable) | yes | none |
+| 3 newtype | program, by hand | program | zero + `unsafe` casts | fine | no | no | yes | wrapper type in API |
+| 4 convert | program, by hand | program | full copy (10× render) | fine | no | no | yes | `export` limited |
+| 5 names, generated | generator | program (via 2) | zero | fine | no | refused | needs a second kind of export line | two kinds of store |
+| 6 shape, derived | owner's derive (or by hand) | owner | zero | fine | no (small derive) | fine | by hand, same traits | none |
+| 7 forbid | — | — | copy or hand inversion | — | no | — | — | crate-based limit |
+
+---
+
+## 6. Recommendation
+
+**Option 6: a struct or choice store states its shape by names, in traits `graph-std`
+defines; the owning crate derives them; programs read every store through them. Option 2's
+local trait stays as the per-definition name (question 18), implemented automatically.
+Copying (option 4) remains what you do for a type whose owner offers no shape.**
+
+The reasons, from the tradeoffs:
+
+1. **It answers the real question, knowledge, where the knowledge is.** The body of a store
+   needs the definition and the Rust type's insides (2.9). Option 6 splits that knowledge
+   along the crate boundary instead of forcing it into one place: the owner states its insides
+   in a program-independent form; the program's generator brings the definition and matches by
+   name. Options 2 and 3 leave the body to hand-written Rust; option 1 moves the hand-written
+   Rust into the owner and adds a fingerprint; option 5 guesses the insides from names nobody
+   promised.
+
+2. **It is the language's own model.** The language matches structs by their fields, never by
+   where they were written. Option 6 matches stores the same way. Option 1 is the nominal,
+   generate-once model (prost); it refuses a program that narrows `Attr` while keeping the same
+   fields, and it needs a second notion of "same definition" (the fingerprint) that can break
+   across compiler versions.
+
+3. **No special case, and it removes one that exists.** Today list stores are written once in
+   graph-std and work for every program, while struct and choice stores are tied to one
+   program's generated `Look`/`Parts`. Option 6 makes them work like lists. The compiler never
+   asks which crate a type is in, and never needs two kinds of export line (option 5's
+   problem): a default-form type derives its shape, a different representation states the
+   same shape by hand, and generated code treats both alike.
+
+4. **Pay for what you use.** Zero run-time cost, measured and checked in the machine code.
+   `graph-html` pays a small derive, not the whole language compiler (option 1), and can put
+   it behind a feature flag. Copying is paid only by programs that use a type with no shape.
+
+5. **Rust's rule is followed without being the design.** Every impl written is "graph-std's
+   trait for my own type", the plainest case the orphan rule allows. This is what the
+   designer's "use Rust rules" asks for, reached without making crates part of the language.
+
+What option 6 costs, plainly: a new trait family in graph-std and a derive; field names
+carried as hashed numbers (stable Rust has no text-valued generic parameters), hidden behind
+the generator's own error messages; and the book must give every alternative of a choice a
+name both sides can use. And it does not help with a type whose owner never derives; that case
+copies, as today, until a "remote shape" (option 2a's marker trick applied to the shape
+traits) is wanted.
+
+On the earlier recommendation (option 1): it works, and it is the right model for Protocol
+Buffers, where a message is a nominal type. Here it costs more than it gives: the library
+depends on the compiler, the program must include the library's file exactly (which cannot be
+done today), narrowing is refused, and the body is still hand-written inside the library.
+
+Wording for the book, section 10 ("Stores"), replacing the last paragraph before "One thing is
+not settled":
+
+> A store of your own is a Rust type that says which shape it keeps, in the terms of the
+> library's store traits: for a struct, each field it keeps, by name, and the store of that
+> field; for a choice, which alternative a value is, by name, and that these are all of them;
+> and how to make a value from its fields. A Rust type written in the plain form of section 12
+> says so with `#[derive(graph_std::Store)]`; a type that keeps its values another way says the
+> same by hand. Nothing in it names a program: the type can be in any crate, and it is a store
+> of every set whose definition keeps those fields under those names. `export Name =
+> rust::Path;` then works whichever crate the type is in; Rust refuses the program, at that
+> line, if the type does not keep exactly the fields of `Name`.
+
+And in section 16, the entry "A store from another crate" is replaced by what remains: a Rust
+type whose crate does not derive the shape cannot be a store; copy it instead.
+
+---
+
+## 7. What it would take to build
+
+- **graph-std** (medium, about 300 lines): the shape traits (`FieldLook<N>`, `Variant<N>`,
+  `Choice`, `Build`, and their `const` forms `FromKnown`/`FromKnownAlt` with
+  program-independent data), the `name` hash, and `#[diagnostic::on_unimplemented]` messages.
+  `Store`'s `Look`/`Parts` stay as the generated code's own types, no longer part of any
+  impl. Lists keep `ListStore` unchanged.
+- **graph-macros** (medium, about 300 lines): `#[derive(graph_std::Store)]` for structs, tuple
+  structs (with `#[store(name = "…")]`) and enums; refusing two fields whose names hash alike.
+- **graph-codegen** (medium, 200–400 lines changed): read and make every struct and choice
+  value through the shape traits; emit the per-definition trait with its blanket impl and a
+  message naming the fields; emit the default stores with the derive instead of the
+  hand-built `impl Store`; replace the `is_store` check by the shape check.
+- **graph-html** (small): derive on its five types; rename or annotate `Text(String)`; move
+  `attrs` from `graph_runtime::Vector` to a graph-std list store (needed by every option); move
+  text to graph-std's `Str` if known nodes should be constants. The reactive page example then
+  drops its 20-line conversion.
+- **Book** (small): section 10 paragraph above; section 12's "your struct, with the store
+  derived for it" becomes literally true; section 16 entry.
+
+Risks:
+- **Compile time.** Every field read becomes a trait lookup in rustc. It vanished in the
+  release machine code, but large programs will spend more time in rustc's trait solver.
+  Worth measuring on the sensor and reactive page examples before committing.
+- **Error messages.** Without care, users see hashed numbers. The generator must put the field
+  and set names into `on_unimplemented` messages, as the experiment does.
+- **Making values with an allocator.** `Build` and `make` need the allocator value for stores
+  generic over one; this is a graph-std design point the allocator decision raises for every
+  option, not only this one.
+- **Names of unnamed alternatives** must be fixed in the book before the derive can match
+  them.
 
 ## Question 29. Two Rust-side points
 
@@ -6372,26 +3334,6 @@ from the edge.
 
 ---
 
-## Question 25. The Rust side: names and shapes (designer: "idk you decide")
-
-The built choices stand. For the record, what Rust sees:
-
-| Point | Decision (built unless marked) |
-| --- | --- |
-| Rust name of a definition | UpperCamel: `scale` is `Scale`, `ScaleInputs`; a struct used inside a choice gets only its store, so `Inc` in `enum Step { Inc(Inc), Dbl(Dbl) }` is the store, not a runner. |
-| A computed field that is always the same value (`c: a - b` with `b: a`) | No output. Its value is a constant in what is left. |
-| A computed struct with some known fields (`pace.speed`) | One output per varying field, named by its path (`speed_amount`). |
-| A given struct | One input of the store's type when the struct's set has a store of its own (a named definition, or an `extern`); otherwise one input per varying field. This fits question 28's rule: the store of the set it is said to be in. |
-| A condition over several inputs (`lo <= hi`) | **Decided here: tested at `settle`**, which returns a `Result` and leaves the outputs as they were if a condition fails. A condition on one input is still tested in its setter. Testing at each setter would make "set `lo`, then set `hi`" fail half-way through a valid change. (Like a database transaction checking constraints at commit.) |
-| Text | `String` for inputs; `Cow<'static, str>` inside generated stores, so known texts cost nothing. Under question 28, this is the store of `Str` (`graph_std::Str`). |
-| Names with no Rust form (`ratio: 1 / 3`, `tag Odd`) | Nothing on the Rust side, with a note. Under question 28 this is the same rule as any value whose set has no store. |
-
-Book wording for section 12, conditions: "An input whose set has a condition on it alone is
-tested when it is set. A condition between several fields is tested at `settle`, which returns
-a `Result`." Building it: small.
-
----
-
 ## Question 32. Section 13 details
 
 ### 1. In one sentence
@@ -6437,6 +3379,7 @@ definition."
 ### 7. What it would take to build
 
 Nothing beyond the book text.
+
 # Group E: the library, `fields`, `repr`/`display`, `format`
 
 Questions covered, in this order: 7 (what `fields` lists, and metadata on fields), 14 (how a

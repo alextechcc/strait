@@ -17,6 +17,28 @@ fn any_list(n: usize, open: bool) -> V {
 }
 
 impl Ev {
+    /// The library's shapes a list pattern of `n` items stands for: `Empty` for `[]`,
+    /// `Cons & { first: _, rest: … }` for each item, and `List` after `..`.
+    fn list_pattern_shape(&mut self, n: usize, open: bool, span: Span) -> R<Option<V>> {
+        let get = |ev: &mut Self, name: &str| -> R<Option<V>> {
+            match ev.lib_by_name.get(name).copied() {
+                Some(i) => Ok(Some(ev.name_value(i)?)),
+                None => Ok(None),
+            }
+        };
+        let (Some(cons), Some(mut tail)) = (get(self, "Cons")?, get(self, if open { "List" } else { "Empty" })?)
+        else {
+            return Ok(None);
+        };
+        for _ in 0..n {
+            let rec = V::Rec(Rc::new(
+                [("first".to_string(), V::Any), ("rest".to_string(), tail)].into_iter().collect(),
+            ));
+            tail = self.meet(cons.clone(), rec, span)?;
+        }
+        Ok(Some(tail))
+    }
+
     /// Takes `v` apart with the pattern `p`: whether it fits, and the names the pattern makes.
     /// In an arm (`arm`), a name is known to be in the arm's set; on the left of a statement,
     /// a name and a set after `&` are statements, so the set narrows the value (section 4).
@@ -35,6 +57,21 @@ impl Ev {
                 // (or of the language or library) is that name's set, and is a test
                 if arm && self.is_top_level_name(&n.name, env)? {
                     let s = self.lookup(n, env)?;
+                    // a bare name that tests against one known value that is not a tag
+                    // (`n: 5`) is easily meant as a new name: a warning, pointing to `^n`
+                    if matches!(&s, V::Val(x) if !matches!(x, crate::value::Value::Tag(..))) {
+                        let w = super::BookError {
+                            code: "W-PATTERN-CONSTANT".into(),
+                            message: format!(
+                                "`{0}` in this pattern tests against the top-level `{0}`, one value; write `^{0}` to say that is meant, or another name for a new one",
+                                n.name
+                            ),
+                            line: ast::line(n.span),
+                        };
+                        if !self.warnings.iter().any(|x| x.message == w.message && x.line == w.line) {
+                            self.warnings.push(w);
+                        }
+                    }
                     return self.fits(v, &s, n.span);
                 }
                 out.push((n.name.clone(), v.clone()));
@@ -42,7 +79,7 @@ impl Ev {
             }
             P::Any => Ok(Fit::Yes),
             P::Test(e) => {
-                let s = self.eval(e, env)?;
+                let s = self.eval_pattern_set(e, env)?;
                 self.fits(v, &s, e.span)
             }
             P::Within { pattern, set } => {
@@ -81,8 +118,17 @@ impl Ev {
                 Ok(self.fit_and(f, f2))
             }
             P::List { items, rest } => {
-                let shape = any_list(items.len(), rest.is_some());
-                let f = self.fits(v, &shape, p.span)?;
+                let mut shape = any_list(items.len(), rest.is_some());
+                let mut f = self.fits(v, &shape, p.span)?;
+                if f == Fit::No && !matches!(v, V::List(_) | V::Never) {
+                    // A list written out as a struct (`Cons & { first: 10, rest: Empty }`):
+                    // the pattern is short for the library's shapes, `[]` for `Empty` and
+                    // `[a, ..r]` for `Cons & { first: a, rest: r }` (OPEN_QUESTIONS 6).
+                    if let Some(s) = self.list_pattern_shape(items.len(), rest.is_some(), p.span)? {
+                        f = self.fits(v, &s, p.span)?;
+                        shape = s;
+                    }
+                }
                 if f == Fit::No {
                     for it in items {
                         self.walk(&V::Never, it, env, out, arm)?;
@@ -92,7 +138,8 @@ impl Ev {
                     }
                     return Ok(Fit::No);
                 }
-                let nv = self.narrow(v, &shape, p.span)?;
+                // a value wholly in the shape is already narrowed
+                let nv = if f == Fit::Yes { v.clone() } else { self.narrow(v, &shape, p.span)? };
                 let mut acc = f;
                 let mut cur = nv;
                 for it in items {
@@ -181,7 +228,7 @@ impl Ev {
                 }
             }
             P::Any => V::Any,
-            P::Test(e) => self.eval(e, env)?,
+            P::Test(e) => self.eval_pattern_set(e, env)?,
             P::Within { pattern, set } => {
                 let a = match &pattern.kind {
                     P::Name(_) => V::Any,
@@ -229,6 +276,11 @@ impl Ev {
             V::Guarded(_, x) => (*x).clone(),
             other => other,
         };
+        // a new name that hides another name and is never used fits anything, which is
+        // rarely what was meant (`a is b` with `b` a field): refused (OPEN_QUESTIONS 40)
+        for a in arms {
+            self.check_hiding_names(a, env)?;
+        }
         let mut is_default = Vec::with_capacity(arms.len());
         for a in arms {
             is_default.push(match &a.pattern.kind {
@@ -402,6 +454,15 @@ impl Ev {
                         return Ok(true);
                     }
                 }
+                // an included file's own names, and those of the files it includes
+                // (section 3); then the library's
+                Frame::Scope(k) => {
+                    if self.scope_seen[*k].contains_key(name)
+                        || self.lib_by_name.contains_key(name)
+                    {
+                        return Ok(true);
+                    }
+                }
                 Frame::Library => {
                     if self.lib_by_name.contains_key(name) {
                         return Ok(true);
@@ -411,6 +472,74 @@ impl Ev {
             cur = e.parent.clone();
         }
         Ok(self.builtin(name).is_some())
+    }
+
+    /// The set a test in a pattern writes. `^name` there is the set `name` already is: the
+    /// nearest `name` would be the new name the pattern makes, so `^` takes the one visible
+    /// where the pattern is written (OPEN_QUESTIONS 40).
+    fn eval_pattern_set(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        if let ast::ExprKind::Outer { name, up } = &e.kind {
+            let inner = if *up <= 1 {
+                ast::Expr { kind: ast::ExprKind::Name(name.clone()), span: e.span }
+            } else {
+                ast::Expr { kind: ast::ExprKind::Outer { name: name.clone(), up: up - 1 }, span: e.span }
+            };
+            return self.eval(&inner, env);
+        }
+        self.eval(e, env)
+    }
+
+    /// Refuses a name an arm's pattern makes that hides another name of the same spelling
+    /// and is used nowhere in the arm.
+    pub(crate) fn check_hiding_names(&mut self, arm: &ast::Arm, env: &Env) -> R<()> {
+        let names: Vec<ast::Name> = arm.pattern.names().into_iter().cloned().collect();
+        for n in &names {
+            // a bare top-level name is a test, not a new name
+            let bare = matches!(&arm.pattern.kind, ast::PatternKind::Name(m) if m.name == n.name)
+                || pattern_has_bare(&arm.pattern, &n.name);
+            if bare && self.is_top_level_name(&n.name, env)? {
+                continue;
+            }
+            if names.iter().filter(|m| m.name == n.name).count() > 1 {
+                continue;
+            }
+            if !self.hides_a_name(&n.name, env) {
+                continue;
+            }
+            if super::strict::expr_uses(&arm.result, &n.name) {
+                continue;
+            }
+            return err(
+                "E-PATTERN",
+                n.span,
+                format!(
+                    "`{0}` here makes a new name, which fits anything, and hides the `{0}` around it; it is not used. To test against the `{0}` around it, write `^{0}` (or `== {0}` to compare); to fit anything, write `_`",
+                    n.name
+                ),
+            );
+        }
+        Ok(())
+    }
+
+    /// Whether a name of this spelling is already there around `env`.
+    fn hides_a_name(&mut self, name: &str, env: &Env) -> bool {
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            let found = match &e.frame {
+                Frame::Struct { group, .. } => group.names.borrow().contains(name),
+                Frame::Local(m) => m.contains_key(name),
+                Frame::File => self.by_name.contains_key(name),
+                Frame::Scope(k) => {
+                    self.scope_seen[*k].contains_key(name) || self.lib_by_name.contains_key(name)
+                }
+                Frame::Library => self.lib_by_name.contains_key(name),
+            };
+            if found {
+                return true;
+            }
+            cur = e.parent.clone();
+        }
+        false
     }
 
     /// Whether the compiler can see that some arm always fits.
@@ -647,5 +776,23 @@ impl Ev {
             }
             _ => Ok(s),
         }
+    }
+}
+
+/// Whether `name` stands in the pattern as a bare name (not the name before `&`).
+fn pattern_has_bare(p: &ast::Pattern, name: &str) -> bool {
+    use ast::PatternKind as P;
+    match &p.kind {
+        P::Name(n) => n.name == name,
+        P::Any | P::Test(_) => false,
+        P::Within { set: _, pattern } => match &pattern.kind {
+            P::Name(_) => false,
+            _ => pattern_has_bare(pattern, name),
+        },
+        P::List { items, rest } => {
+            items.iter().any(|i| pattern_has_bare(i, name))
+                || rest.as_ref().is_some_and(|r| pattern_has_bare(r, name))
+        }
+        P::Struct { fields } => fields.iter().any(|f| pattern_has_bare(&f.pattern, name)),
     }
 }

@@ -483,6 +483,14 @@ impl Ev {
                 self.res_list(t1, member)?
             }
             "min" | "max" | "first" => {
+                // a list known not to be empty (`Cons`, section 10) has them, but reading
+                // them while the program runs is not built
+                if self.known_not_empty(s, span)? {
+                    return unsupported(
+                        span,
+                        &format!("`{name}` of a list not known when compiling"),
+                    );
+                }
                 return err(
                     "E-NO-FIELD",
                     span,

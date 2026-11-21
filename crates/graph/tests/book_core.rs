@@ -883,10 +883,9 @@ fn empty_list_has_len_zero() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #6"]
 fn list_is_the_struct_it_is_short_for() {
     holds(
-        &format!("{PAIR}ok: pair == {{ first: 10, rest: {{ first: 20, rest: {{ len: 0 }} }} }};"),
+        &format!("{PAIR}ok: pair == (Cons & {{ first: 10, rest: Cons & {{ first: 20, rest: Empty }} }});"),
         "ok",
     );
 }

@@ -51,6 +51,21 @@ pub enum Item {
     /// `export name;` or `export Name = rust::Path;`: what Rust sees of the program
     /// (section 12), and, with a path, the Rust type that keeps the values of `Name`.
     Export(Export),
+    /// The statements of a file included with `include` (section 3: a file is a scope of its
+    /// own). Made by the compiler when it reads the file, never written: its names are looked
+    /// for in itself, in the files it includes and in the library, never in the file that
+    /// includes it. A file included again is the same scope, with no items.
+    Scope(Scope),
+}
+
+/// The statements of one included file (`Item::Scope`).
+#[derive(Debug, Clone)]
+pub struct Scope {
+    /// The same for every `include` of one file.
+    pub id: usize,
+    pub items: Vec<Item>,
+    /// The `include` that made it.
+    pub span: Span,
 }
 
 impl Item {
@@ -62,6 +77,7 @@ impl Item {
             Item::ExternType(e) => e.span,
             Item::ExternRustFn(e) => e.span,
             Item::Export(e) => e.span,
+            Item::Scope(s) => s.span,
         }
     }
 }
@@ -255,6 +271,9 @@ pub enum ExprKind {
     Bool(bool),
     /// A name.
     Name(Name),
+    /// `^name`: the `name` that the nearest `name` hides (section 3). `up` is how many `^`
+    /// are written: `^^name` skips two. In braces, `{ name }` is `name: ^name`.
+    Outer { name: Name, up: u32 },
     /// `_`: anything.
     Any,
     /// `never`: the set with nothing in it.

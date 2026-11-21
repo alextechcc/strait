@@ -55,6 +55,9 @@ pub struct NameDef {
     /// A name of the library (`library.graph`), not of the program.
     pub lib: bool,
     pub line: usize,
+    /// The file it is written in: 0 for the program's own, else an included file's scope
+    /// (section 3: a file is a scope of its own).
+    pub scope: usize,
 }
 
 /// Where a term for a value not known comes from.
@@ -83,6 +86,15 @@ pub struct Ev {
     pub file: Env,
     pub defs: Vec<Rc<NameDef>>,
     pub by_name: HashMap<String, usize>,
+    /// Each included file's scope, by its id (section 3): the names it defines, the files it
+    /// includes, the names it sees (its own, then those of the files it includes), and its
+    /// place to look names up from. Index 0 is the program's own file (`by_name`, `file`).
+    pub scope_names: Vec<HashMap<String, usize>>,
+    pub scope_uses: Vec<Vec<usize>>,
+    pub scope_seen: Vec<HashMap<String, usize>>,
+    pub scope_envs: Vec<Env>,
+    /// The scope of each condition written at the top of a file (`conds`).
+    pub cond_scopes: Vec<usize>,
     pub lits: HashMap<usize, Rc<Lit>>,
     pub here: HashMap<(usize, usize), Value>,
     /// Above zero while a field is worked out: an empty set where a value is needed makes the
@@ -177,6 +189,11 @@ impl Ev {
             }),
             defs: vec![],
             by_name: HashMap::new(),
+            scope_names: vec![HashMap::new()],
+            scope_uses: vec![vec![]],
+            scope_seen: vec![HashMap::new()],
+            scope_envs: vec![],
+            cond_scopes: vec![],
             lits: HashMap::new(),
             here: HashMap::new(),
             lenient: 0,
@@ -214,27 +231,65 @@ impl Ev {
             field_cycles: 0,
             expanding_sets: Vec::new(),
         };
-        for item in &program.items {
+        ev.scope_envs.push(ev.file.clone());
+        ev.load_items(&program.items, 0)?;
+        ev.settle_scopes();
+        ev.n_user = ev.defs.len();
+        ev.load_library()?;
+        Ok(ev)
+    }
+
+    /// The statements of a file, as definitions of its scope; an included file's statements
+    /// in a scope of their own (section 3).
+    fn load_items(&mut self, items: &[ast::Item], scope: usize) -> R<()> {
+        for item in items {
             match item {
                 ast::Item::Statement(s) => {
                     let s = Rc::new(s.clone());
                     match &s.left {
-                        ast::Left::Condition(_) => ev.conds.push(s.clone()),
+                        ast::Left::Condition(_) => {
+                            self.conds.push(s.clone());
+                            self.cond_scopes.push(scope);
+                        }
                         ast::Left::Pattern(p) => {
                             if let ast::PatternKind::Name(n) = &p.kind {
-                                ev.add_source(&n.name, Source::Stmt(s.clone()), n.span);
+                                self.add_source_in(&n.name, Source::Stmt(s.clone()), n.span, scope);
                             } else {
                                 let mut seen = BTreeSet::new();
                                 for n in p.names() {
                                     if seen.insert(n.name.clone()) {
-                                        ev.add_source(&n.name, Source::Pat(s.clone()), n.span);
+                                        self.add_source_in(
+                                            &n.name,
+                                            Source::Pat(s.clone()),
+                                            n.span,
+                                            scope,
+                                        );
                                     }
                                 }
                             }
                         }
                     }
                 }
-                ast::Item::Tag(t) => ev.add_source(&t.name.name, Source::Tag(t.name.span), t.span),
+                ast::Item::Tag(t) => {
+                    self.add_source_in(&t.name.name, Source::Tag(t.name.span), t.span, scope)
+                }
+                ast::Item::Scope(sc) => {
+                    let k = sc.id;
+                    while self.scope_names.len() <= k {
+                        let n = self.scope_names.len();
+                        self.scope_names.push(HashMap::new());
+                        self.scope_uses.push(vec![]);
+                        self.scope_seen.push(HashMap::new());
+                        self.scope_envs.push(Rc::new(EnvNode {
+                            frame: Frame::Scope(n),
+                            parent: None,
+                        }));
+                    }
+                    if !self.scope_uses[scope].contains(&k) {
+                        self.scope_uses[scope].push(k);
+                    }
+                    self.load_items(&sc.items, k)?;
+                }
                 ast::Item::Include(i) => return unsupported(i.span, "`include` (section 12)"),
                 ast::Item::ExternType(e) => {
                     return unsupported(e.span, "`extern` (sections 10 and 12)")
@@ -243,9 +298,56 @@ impl Ev {
                 ast::Item::Export(e) => return unsupported(e.span, "`export` (section 12)"),
             }
         }
-        ev.n_user = ev.defs.len();
-        ev.load_library()?;
-        Ok(ev)
+        Ok(())
+    }
+
+    /// The names each file sees: its own, then those of the files it includes (section 3:
+    /// `include "file";` makes the file's names usable here; a statement here about one of
+    /// them makes a new name, which hides the included one here). The program's own file sees
+    /// them through `by_name`.
+    fn settle_scopes(&mut self) {
+        fn seen(
+            k: usize,
+            names: &[HashMap<String, usize>],
+            uses: &[Vec<usize>],
+            out: &mut HashMap<String, usize>,
+            visiting: &mut Vec<usize>,
+        ) {
+            if visiting.contains(&k) {
+                return;
+            }
+            visiting.push(k);
+            for (n, i) in &names[k] {
+                out.entry(n.clone()).or_insert(*i);
+            }
+            for u in &uses[k] {
+                seen(*u, names, uses, out, visiting);
+            }
+        }
+        for k in 1..self.scope_names.len() {
+            let mut out = HashMap::new();
+            seen(
+                k,
+                &self.scope_names,
+                &self.scope_uses,
+                &mut out,
+                &mut vec![],
+            );
+            self.scope_seen[k] = out;
+        }
+        let mut main = HashMap::new();
+        for u in self.scope_uses[0].clone() {
+            seen(
+                u,
+                &self.scope_names,
+                &self.scope_uses,
+                &mut main,
+                &mut vec![],
+            );
+        }
+        for (n, i) in main {
+            self.by_name.entry(n).or_insert(i);
+        }
     }
 
     /// Reads the library's statements (`library.graph`). A name the program defines hides
@@ -271,6 +373,7 @@ impl Ev {
                     used: Cell::new(false),
                     lib: true,
                     line: 0,
+                    scope: 0,
                 }));
                 self.lib_by_name.insert(t.name.name.clone(), i);
                 self.by_name.entry(t.name.name.clone()).or_insert(i);
@@ -290,6 +393,7 @@ impl Ev {
                                 used: Cell::new(false),
                                 lib: true,
                                 line: 0,
+                                scope: 0,
                             }));
                             self.lib_by_name.insert(n.name.clone(), i);
                             // the program sees it unless it defines the name itself
@@ -307,8 +411,13 @@ impl Ev {
         Ok(())
     }
 
-    fn add_source(&mut self, name: &str, s: Source, span: Span) {
-        let i = match self.by_name.get(name) {
+    fn add_source_in(&mut self, name: &str, s: Source, span: Span, scope: usize) {
+        let table = if scope == 0 {
+            &self.by_name
+        } else {
+            &self.scope_names[scope]
+        };
+        let i = match table.get(name) {
             Some(i) => *i,
             None => {
                 let i = self.defs.len();
@@ -319,8 +428,13 @@ impl Ev {
                     used: Cell::new(false),
                     lib: false,
                     line: line_of(span),
+                    scope,
                 }));
-                self.by_name.insert(name.to_string(), i);
+                if scope == 0 {
+                    self.by_name.insert(name.to_string(), i);
+                } else {
+                    self.scope_names[scope].insert(name.to_string(), i);
+                }
                 i
             }
         };
@@ -410,7 +524,7 @@ impl Ev {
         let file = if def.lib {
             self.lib_env.clone()
         } else {
-            self.file.clone()
+            self.scope_envs[def.scope].clone()
         };
         for s in &def.sources {
             let v = match s {
@@ -527,35 +641,87 @@ impl Ev {
     // ------------------------------------------------------------------ lookup
 
     pub fn lookup(&mut self, name: &ast::Name, env: &Env) -> R<V> {
+        self.lookup_up(name, env, 0)
+    }
+
+    /// The name `up` names out from the nearest of that spelling: `^name` is the one the
+    /// nearest hides (section 3). Each scope out has at most one name of a spelling; a file
+    /// whose name hides the library's has both, its own nearer.
+    pub fn lookup_up(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
+        let mut skip = up;
         let mut cur = Some(env.clone());
+        // the library's definition of the name, as the scope after a file's own
+        let lib = self.lib_by_name.get(&name.name).copied();
         while let Some(e) = cur {
             match &e.frame {
                 Frame::Struct { group, this } => {
                     if group.names.borrow().contains(&name.name) {
-                        let this = this.clone();
-                        return self.field(&this, &name.name, name.span);
+                        if skip == 0 {
+                            let this = this.clone();
+                            return self.field(&this, &name.name, name.span);
+                        }
+                        skip -= 1;
                     }
                 }
                 Frame::Local(m) => {
                     if let Some(v) = m.get(&name.name) {
-                        return Ok(v.clone());
+                        if skip == 0 {
+                            return Ok(v.clone());
+                        }
+                        skip -= 1;
                     }
                 }
                 Frame::Library => {
-                    if let Some(i) = self.lib_by_name.get(&name.name).copied() {
-                        let v = self.name_value(i)?;
-                        return Ok(self.top_ref(v));
+                    if let Some(i) = lib {
+                        if skip == 0 {
+                            let v = self.name_value(i)?;
+                            return Ok(self.top_ref(v));
+                        }
+                        skip -= 1;
                     }
                 }
-                Frame::File => {
-                    if let Some(i) = self.by_name.get(&name.name).copied() {
-                        self.defs[i].used.set(true);
-                        let v = self.name_value(i)?;
-                        return Ok(self.top_ref(v));
+                Frame::File | Frame::Scope(_) => {
+                    let found = match &e.frame {
+                        Frame::Scope(k) => self.scope_seen[*k].get(&name.name).copied(),
+                        _ => self.by_name.get(&name.name).copied(),
+                    };
+                    // its own (or an included file's), then the library's
+                    let mut levels: Vec<usize> = Vec::new();
+                    if let Some(i) = found {
+                        levels.push(i);
+                    }
+                    if let Some(l) = lib {
+                        if found != Some(l) {
+                            levels.push(l);
+                        }
+                    }
+                    for i in levels {
+                        if skip == 0 {
+                            self.defs[i].used.set(true);
+                            let v = self.name_value(i)?;
+                            return Ok(self.top_ref(v));
+                        }
+                        skip -= 1;
                     }
                 }
             }
             cur = e.parent.clone();
+        }
+        {
+            if up > 0 {
+                return err(
+                    "E-NAME",
+                    name.span,
+                    format!(
+                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden",
+                        name.name,
+                        "^".repeat(up as usize),
+                        name.name,
+                        if up == 1 { "other" } else { "further" },
+                        name.name
+                    ),
+                );
+            }
         }
         if let Some(v) = self.builtin(&name.name) {
             return Ok(v);
@@ -645,6 +811,7 @@ impl Ev {
             K::Is { value, pattern } => self.eval_is(e, value, pattern, env),
             K::Bool(b) => Ok(V::Val(self.cx.bool_val(*b))),
             K::Name(n) => self.lookup(n, env),
+            K::Outer { name, up } => self.lookup_up(name, env, *up),
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
             K::Here => Ok(V::Val(self.here_value(e.span, "here"))),
@@ -843,13 +1010,10 @@ impl Ev {
                         group: g2,
                         ..
                     } => {
-                        if !l2.conds.is_empty() {
-                            return err(
-                                "E-UNSUPPORTED",
-                                c.span,
-                                "copying a struct that has conditions is on hold (OPEN_QUESTIONS 5)",
-                            );
-                        }
+                        // `..` copies every statement, conditions included (OPEN_QUESTIONS 5): a
+                        // copied piece keeps the scope it was written in, so the copied
+                        // struct's field names mean the new struct's fields and every other
+                        // name keeps its meaning
                         let mut s2: BTreeSet<String> = (**skip).clone();
                         s2.extend(lit.written.iter().cloned());
                         pieces.push(Piece::Lit {
@@ -1212,11 +1376,7 @@ impl Ev {
         for i in 0..sv.pieces.len() {
             let p = sv.pieces[i].clone();
             if let Piece::Lit {
-                lit,
-                env,
-                group,
-                copied: false,
-                ..
+                lit, env, group, ..
             } = p
             {
                 if lit.conds.is_empty() {

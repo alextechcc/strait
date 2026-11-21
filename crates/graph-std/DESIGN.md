@@ -40,7 +40,7 @@ an enum of the alternatives' stores.
 
 ### `ListStore` and `ListView`: the stores of `List`
 
-`List: { len: 0 } | { first: _, rest: List, len: rest.len + 1 }`.
+`Empty: { len: 0 }; Cons: { first: _, rest: List, len: rest.len + 1 }; List: Empty | Cons;`
 
 A list is looked at through a **view**, a `Copy` value borrowed from the store:
 
@@ -150,6 +150,48 @@ its names are only known by asking.
 
 Features: `std` (default: everything), `alloc` (no maps), none (`PoolVec`, the traits, the
 plain stores: `no_std`, no heap).
+
+### Allocators (OPEN_QUESTIONS 18)
+
+A store that uses a heap takes its memory from an allocator, written with the `allocator-api2`
+crate (the standard library's `Allocator` trait, for stable Rust; graph-std re-exports
+`Allocator`, `Global` and `AllocError`). The allocator is the store's last type parameter,
+with the global one as its default, so `Str` and `HashMapStore<K, V>` are what they were:
+
+| Store | With an allocator | Kept in |
+| --- | --- | --- |
+| `Str<A = Global>` | `Str::new_in(a)`, `from_str_in`, `from_chars_in` | `allocator_api2::vec::Vec<u8, A>` |
+| `HashMapStore<K, V, A = Global>` | `new_in(a)`, `from_entries_in`, `from_map` | `hashbrown::HashMap<K, V, RandomState, A>` (`OwnedMap`) |
+| `HashSetStore<K, A = Global>` | `new_in(a)`, `from_names_in` | `hashbrown::HashSet<K, RandomState, A>` (`OwnedSet`) |
+| `VecList<T, A = Global>` | written, waiting on a test harness (below) | `allocator_api2::vec::Vec<T, A>` |
+
+- **A known value needs no allocator.** `from_static` and `FromKnown::VALUE` build a value in
+  fixed memory, in `const` code, for any `A`; `allocator()` is `None` for it.
+- **A value made without an allocator given** (`make`, `cons`, `from_members`, `from_view`,
+  `from_look`, `from_pairs`, `collect`) uses `A::default()`, so the `Store`, `ListStore` and
+  `MapStore` impls need `A: Allocator + Clone + Default`. `cons` uses its `rest`'s allocator
+  when the rest has one. An allocator that is not `Default` (a reference to an arena) is used
+  through the `…_in` constructors.
+- **A map's `Parts`** is now the hash map with its allocator (`OwnedMap<K, V, A>`), so a map
+  made from parts keeps the parts' memory.
+- **Naming the store fixes `A`.** The plain constructors (`from_static`, `from_vec`,
+  `from_entries`, `from_names`, `From<String>`, `From<&str>`) are on the `Global` stores, as
+  `HashMap::new` is; a store made through a trait (`HashSetStore::from_pairs(…)`) with nothing
+  else saying which store it is needs its type written (`let seen: HashSetStore<Str> = …`),
+  since Rust does not use a default type parameter to infer one.
+- **`PoolVec` has no allocator parameter.** Its members are in a fixed array inside the value
+  itself: it takes no memory from anywhere, which is what it is for (`no_std` without
+  `alloc`). Where the value lives (a `static`, the stack, inside another store) is decided by
+  whoever holds it.
+- `tests/alloc.rs` proves it with a counting allocator: what `Str`, the map and the set
+  keep is taken from it and given back to it, and a known value takes nothing.
+
+`VecList<T, A>` is written (`allocator_api2::vec::Vec<T, A>`, the same constructors as `Str`,
+`into_vec` and `from_vec` without copying for `Global`), but not in place yet: graph-codegen's
+hand-written targets include `src/vec_list.rs` by path (`tests/targets/support.rs`), and that
+test crate has no `allocator-api2`. It needs one line in graph-codegen's `Cargo.toml`:
+`[dev-dependencies] allocator-api2 = { version = "0.2.21", default-features = false,
+features = ["alloc"] }`.
 
 ### Testing a store against the definition
 

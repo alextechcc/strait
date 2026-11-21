@@ -1,7 +1,9 @@
 //! The list stores agree with the definition of `List`:
 //!
 //! ```text
-//! List: { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
+//! Empty: { len: 0 };
+//! Cons:  { first: _, rest: List, len: rest.len + 1 };
+//! List:  Empty | Cons;
 //! ```
 
 use graph_std::{
@@ -73,7 +75,7 @@ fn veclist_rest_is_a_view_not_a_copy() {
 
 #[test]
 fn veclist_make_agrees_with_cons() {
-    let made = VecList::make(ListParts::Cons {
+    let made: VecList<i32> = VecList::make(ListParts::Cons {
         first: 1,
         rest: VecList::make(ListParts::Cons { first: 2, rest: VecList::make(ListParts::Empty) }),
     });

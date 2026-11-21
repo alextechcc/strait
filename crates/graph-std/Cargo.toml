@@ -10,10 +10,14 @@ name = "graph_std"
 [dependencies]
 # `library_anchors!`: the library's definitions as Rust items, for go-to-definition.
 graph-macros.workspace = true
+# The `Allocator` trait on stable Rust: the stores that use a heap take their memory from one.
+allocator-api2 = { version = "0.2.21", default-features = false, features = ["alloc"], optional = true }
+# A hash map and set that take their memory from an `Allocator` (the map and set stores).
+hashbrown = { version = "0.16", default-features = false, features = ["allocator-api2"], optional = true }
 
 [features]
 default = ["std"]
 # `VecList` and `Str` need a heap.
-alloc = []
-# The map and set stores need `HashMap` and `HashSet`.
-std = ["alloc"]
+alloc = ["dep:allocator-api2"]
+# The map and set stores need hashing (`RandomState`).
+std = ["alloc", "dep:hashbrown", "allocator-api2/std"]

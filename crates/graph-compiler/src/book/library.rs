@@ -1000,6 +1000,8 @@ pub fn mentions(e: &ast::Expr, names: &BTreeSet<String>) -> bool {
     let m = |x: &ast::Expr| mentions(x, names);
     match &e.kind {
         K::Name(n) => names.contains(&n.name),
+        // `^name` is never the nearest `name`: not a field of these braces
+        K::Outer { .. } => false,
         K::Number(_)
         | K::Text(_)
         | K::Regex(_)

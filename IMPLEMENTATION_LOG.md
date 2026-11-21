@@ -765,3 +765,57 @@ section 16. Being built.
   lists were changed to the new meaning (listed by the agent; e.g. `naturals_go_on` became
   `naturals_do_not_build`, `empty_set_builds_while_nothing_reads_it` became
   `empty_set_does_not_build_while_nothing_reads_it`).
+- Decided: Group B (names and scopes): ^name, { x } shorthand, file scopes for include, conditions copied by .., ^b in patterns, unused hiding names refused, no library helper fields. Being built by the lists and operators agents; book updated by the lists agent.
+
+### Hand-written targets for the generated Rust (independent agent)
+
+Following your process (an independent agent writes what the generated Rust should be; the
+generator is changed to produce it; repeat), an agent that does not work on the generator wrote
+by hand the Rust a very good Rust programmer would write for `pace`, `Step`/`run`, the sensor's
+`monitor`, the reactive `page`, `scale`/`counter` and `clamp`, with the same public API and
+behaviour (26 scenario tests pass, including exactness at the edges and `const` use):
+`crates/graph-codegen/tests/targets/` (reasoning per target in its `README.md`). 1,394 lines
+against 3,076 generated today (page 325 vs 1,251). Its 14 rules (keep what the program reads,
+not what Rust gave; no caches unless work repeats across settles; consts and `const fn`
+everywhere possible; borrow, don't clone; maps only for keys known at run time; …) are now the
+generator's specification; the generator is being changed to produce them, with a test
+comparing each expansion with its target.
+- Group B, operators agent: `..` copies conditions too (`{ ..Span, lo: 9, hi: 2 }` is `never`);
+  the units library's offset check moved into the arms of `mul`/`div`, so a product of
+  quantities can now be added and converted (`(speed + speed).amount` is 100); `^b` in a
+  pattern tests the set `b` is; a pattern name that hides another and is never used is refused
+  (so `a is b` with `b` a field no longer silently means "always true"); a warning when a bare
+  pattern name tests against a top-level constant. Fixed on the way: both sides answering
+  `NotMine` for one shared definition gave `NotMine` instead of `never`. Tests in
+  `crates/graph/tests/names_patterns.rs` (6). 685 pass, 2 fail (the book's section 15 text not yet
+  updated, and the pinned `pace` expansion during the generator rewrite).
+- Decided Q6 (Empty/Cons shapes) and Q18 (store traits for any shape, allocator-generic stores via allocator-api2). Q6 and allocators being built by the operators agent; generated per-definition store traits queued after the generator rewrite.
+- Group B, lists agent: `^name`/`^^name` and the `{ x }` shorthand; each included file is its own
+  scope (a program's `n: 5` no longer captures a library's `n`); the library's 13 helper fields
+  are gone; `html.graph` and the reactive page no longer need renamed or prefixed names; book
+  sections 3, 4, 10, 11, 12, 15, 16 updated (`counter` uses `^count`, the page passes
+  `{ show_user }`). Not done: Rust items for a name an included file defines and the program
+  hides (needs a Rust module per file); `^` in what is left; `fields: _`. Tests:
+  `crates/graph/tests/names.rs` (12). I removed section 14's now-false sentence that a product of
+  quantities cannot be copied.
+- Generator round 1 against the targets: plain loops (no cache, no hashing) unless something
+  recurses; borrows; values read by one other value computed inside it; one `stale` flag for
+  groups of cheap outputs; `const fn` throughout for numeric structs; plain structs/enums for
+  compiler-chosen types (the `Look`/`Parts` machinery only for types you choose). Generated vs
+  hand-written: pace 116/96, Step 160/126, monitor 384/290, page 828/325, scale+acc 296/244,
+  clamp 479/313. A test (`crates/cargo-graph/tests/targets_compare.rs`) fails on forbidden
+  patterns and on the ratio rising above today's. 706 pass, 0 fail.
+- Q6 built: `Empty`/`Cons` in the library; a list written out names its shapes; `xs: Cons` is a
+  list known not to be empty; three tests waiting on question 6 now pass
+  (`crates/graph/tests/lists_shapes.rs`, 4 new).
+- Q18 allocators: `VecList`, `Str`, the map and set stores are generic over an allocator
+  (`allocator-api2`, global allocator by default); known values still need no allocator; a
+  counting-allocator test proves memory goes through the given allocator
+  (`crates/graph-std/tests/alloc.rs`). `PoolVec` is not generic: its members live in its own fixed
+  array. (I added the `allocator-api2` dev-dependency to graph-codegen so its hand-written
+  targets, which include graph-std's list file, still build.)
+- Generator round 2: values grouped by the inputs they read (one dirty flag per group); HTML
+  escaping in one pass into the output; store lists walked in place; one-line `Graph` impl.
+  Generated vs target: pace 91/96, Step 135/126, monitor 359/290, page 681/325, scale+acc
+  246/244, clamp 379/313.
+- Whole workspace: 718 pass, 0 fail, 57 ignored.

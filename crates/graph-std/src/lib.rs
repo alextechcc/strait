@@ -17,7 +17,8 @@
 //! - [`Known`] and [`FromKnown`]: building a known value in `const` code.
 //!
 //! The stores: [`VecList`], [`PoolVec`] (no heap), [`Str`], [`HashMapStore`],
-//! [`HashSetStore`]. [`check`] tests a list store against the definition on many values.
+//! [`HashSetStore`]. Those that use a heap take their memory from an [`Allocator`]
+//! (`Global` unless another is given). [`check`] tests a list store against the definition on many values.
 //!
 //! See `DESIGN.md` beside this crate for how generated code uses these.
 
@@ -61,7 +62,14 @@ pub use str_store::{Str, StrView};
 pub use vec_list::VecList;
 
 #[cfg(feature = "std")]
-pub use map::{copy_map, Got, HashMapStore, HashSetStore, MapStore};
+pub use map::{copy_map, Got, HashMapStore, HashSetStore, MapStore, OwnedMap, OwnedSet};
+
+/// Where the stores that use a heap take their memory from (`allocator-api2`'s `Allocator`,
+/// the standard library's own trait written for stable Rust). Every such store has a last
+/// type parameter `A: Allocator = Global`, and `new_in` and other `…_in` constructors that
+/// take one.
+#[cfg(feature = "alloc")]
+pub use allocator_api2::alloc::{AllocError, Allocator, Global};
 
 /// The library's tags (book, section 10, "Values that may be missing, maps and sets") that
 /// the stores give. Each is a value equal only to itself, so its Rust form is a unit struct.

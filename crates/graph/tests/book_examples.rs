@@ -520,10 +520,9 @@ fn s10_wrap() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #6: a list written out by hand"]
 fn s10_written_out_is_a_list() {
     shows(
-        "written_out: { first: 10, rest: { first: 20, rest: { len: 0 } } };   // the same as [10, 20]\n",
+        "written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };   // [10, 20]\n",
         "written_out.len",
         "2",
     );

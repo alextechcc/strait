@@ -1,10 +1,17 @@
 //! `include "file";` and `include "file" as name;` (book section 12).
 //!
-//! `include "file";` adds the file's statements to the program. `include "file" as geo;`
-//! makes them one struct named `geo`, so `geo.area` is its `area`: each statement of the
-//! file becomes a statement in its braces, and `tag Name;` (short for `Name: here;`) becomes
-//! that statement. `extern` items of a file name Rust items, so they stay items of the
-//! program, whichever form includes the file.
+//! A file is a scope of its own (section 3): its names are looked for in itself, in the files
+//! it includes and in the library, never in the file that includes it. So an included file's
+//! statements are kept as an `Item::Scope`, which the evaluator reads as such a scope.
+//!
+//! `include "file";` makes the file's names usable in the including file; a statement there
+//! about one of them makes a new name, which hides the included one there only. A file
+//! included again is the same scope. `include "file" as geo;` makes the file's statements one
+//! struct named `geo`, so `geo.area` is its `area`: each statement of the file becomes a
+//! statement in its braces, and `tag Name;` (short for `Name: here;`) becomes that statement;
+//! the struct is written in a scope of its own, so it does not see the including file's
+//! names either. `extern` and `export` items of a file name Rust items, so they stay items of
+//! the program, whichever form includes the file.
 //!
 //! Where a file is looked for: a file named by the program is relative to the crate being
 //! built (`CARGO_MANIFEST_DIR`, as the earlier pipeline did), or to the directory the
@@ -14,7 +21,7 @@
 use super::BookError;
 use graph_syntax::book as ast;
 use proc_macro2::{Span, TokenStream};
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 fn error(span: Span, message: String) -> BookError {
@@ -67,15 +74,18 @@ pub fn expand_in(
         return Err(error(first, "include is not allowed here".into()));
     }
     let base = base.map(Path::to_path_buf).unwrap_or_else(default_base);
-    let mut seen = BTreeSet::new();
     let mut items = Vec::new();
     let mut hoisted = Vec::new();
-    let mut active = Vec::new();
+    let mut st = Loading {
+        seen: BTreeMap::new(),
+        active: Vec::new(),
+        next: 1,
+    };
     load(
         program.items.clone(),
         &base,
-        &mut seen,
-        &mut active,
+        true,
+        &mut st,
         &mut items,
         &mut hoisted,
     )?;
@@ -83,36 +93,61 @@ pub fn expand_in(
     Ok(ast::Program { items: hoisted })
 }
 
-/// Adds `items` to `out`, with each `include` replaced. `extern` items of files included
-/// `as` a name go to `hoisted`.
+/// Where the files read so far are.
+struct Loading {
+    /// Each file included plainly, and its scope: included again, it is the same scope.
+    seen: BTreeMap<PathBuf, usize>,
+    /// The files being read, so a file that includes itself is refused.
+    active: Vec<PathBuf>,
+    /// The next scope's id.
+    next: usize,
+}
+
+/// Adds `items` to `out`, with each `include` replaced by the file's scope. The `extern` and
+/// `export` items of included files go to `hoisted` (`top` is the program's own file).
 ///
-/// A file included plainly a second time into the same scope adds nothing more (its
-/// statements are already there). A file included `as` a name is a struct of its own: its
-/// statements are added again, in that struct's own scope, whatever else includes the file.
-/// `active` holds the files being read, so a file that includes itself is refused.
+/// A file included `as` a name is a struct of its own: its statements are added again, in
+/// a scope of their own, whatever else includes the file.
 fn load(
     items: Vec<ast::Item>,
     dir: &Path,
-    seen: &mut BTreeSet<PathBuf>,
-    active: &mut Vec<PathBuf>,
+    top: bool,
+    st: &mut Loading,
     out: &mut Vec<ast::Item>,
     hoisted: &mut Vec<ast::Item>,
 ) -> Result<(), BookError> {
     for item in items {
-        let ast::Item::Include(inc) = item else {
-            out.push(item);
-            continue;
+        let inc = match item {
+            ast::Item::Include(inc) => inc,
+            ast::Item::ExternType(_) | ast::Item::ExternRustFn(_) | ast::Item::Export(_)
+                if !top =>
+            {
+                hoisted.push(item);
+                continue;
+            }
+            other => {
+                out.push(other);
+                continue;
+            }
         };
         let full = dir.join(&inc.file);
         let canon = full.canonicalize().unwrap_or_else(|_| full.clone());
-        if active.contains(&canon) {
+        if st.active.contains(&canon) {
             return Err(error(
                 inc.file_span,
                 format!("`{}` includes itself", full.display()),
             ));
         }
-        if inc.as_name.is_none() && !seen.insert(canon.clone()) {
-            continue;
+        if inc.as_name.is_none() {
+            if let Some(id) = st.seen.get(&canon) {
+                // the same file again: the same scope
+                out.push(ast::Item::Scope(ast::Scope {
+                    id: *id,
+                    items: vec![],
+                    span: inc.span,
+                }));
+                continue;
+            }
         }
         // a regular file of at most MAX_INCLUDE bytes; an error never quotes what it holds
         let text = read_capped(&full).map_err(|why| {
@@ -139,25 +174,30 @@ fn load(
             )
         })?;
         let sub_dir = full.parent().map(Path::to_path_buf).unwrap_or_default();
-        active.push(canon);
+        st.active.push(canon.clone());
+        let id = st.next;
+        st.next += 1;
         let r = match &inc.as_name {
-            None => load(sub.items, &sub_dir, seen, active, out, hoisted),
+            None => {
+                st.seen.insert(canon, id);
+                let mut inner = Vec::new();
+                let r = load(sub.items, &sub_dir, false, st, &mut inner, hoisted);
+                out.push(ast::Item::Scope(ast::Scope {
+                    id,
+                    items: inner,
+                    span: inc.span,
+                }));
+                r
+            }
             Some(name) => {
                 let mut inner = Vec::new();
-                // a scope of its own
-                let mut own_seen = BTreeSet::new();
-                let r = load(
-                    sub.items,
-                    &sub_dir,
-                    &mut own_seen,
-                    active,
-                    &mut inner,
-                    hoisted,
-                );
+                let r = load(sub.items, &sub_dir, false, st, &mut inner, hoisted);
                 if let Err(e) = r {
-                    active.pop();
+                    st.active.pop();
                     return Err(e);
                 }
+                // the files it includes stay scopes its braces can see
+                let mut scope_items = Vec::new();
                 let mut entries = Vec::new();
                 for it in inner {
                     match it {
@@ -175,10 +215,11 @@ fn load(
                             arrow: false,
                             span: t.span,
                         })),
+                        sc @ ast::Item::Scope(_) => scope_items.push(sc),
                         other => hoisted.push(other),
                     }
                 }
-                out.push(ast::Item::Statement(ast::Statement {
+                scope_items.push(ast::Item::Statement(ast::Statement {
                     left: ast::Left::Pattern(ast::Pattern {
                         kind: ast::PatternKind::Name(name.clone()),
                         span: name.span,
@@ -190,10 +231,15 @@ fn load(
                     arrow: false,
                     span: inc.span,
                 }));
+                out.push(ast::Item::Scope(ast::Scope {
+                    id,
+                    items: scope_items,
+                    span: inc.span,
+                }));
                 Ok(())
             }
         };
-        active.pop();
+        st.active.pop();
         r?;
     }
     Ok(())

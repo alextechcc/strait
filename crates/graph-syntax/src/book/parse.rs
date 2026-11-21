@@ -35,8 +35,8 @@ fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
 
 /// The words that belong to the language and cannot be names (section 2).
 pub const RESERVED: &[&str] = &[
-    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "here", "as", "fn",
-    "any", "never", "type", "if", "then", "else", "where", "impl", "static",
+    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "here",
+    "as", "fn", "any", "never", "type", "if", "then", "else", "where", "impl", "static",
 ];
 
 /// Parses a whole program: its items, in source order.
@@ -629,6 +629,7 @@ impl Parser {
             Some(TokenTree::Punct(p)) => match p.as_char() {
                 '-' => !self.arrow(),
                 '.' => !self.op2('.', '.'),
+                '^' => true,
                 _ => false,
             },
         }
@@ -843,6 +844,17 @@ impl Parser {
                 let span = join(span, name.span);
                 Ok(mk(ExprKind::FieldName(name), span))
             }
+            TokenTree::Punct(p) if p.as_char() == '^' => {
+                // `^name`, `^^name`: the name the nearest one(s) of that spelling hide
+                let mut up = 0u32;
+                while self.punct_at(0, '^') {
+                    self.pos += 1;
+                    up += 1;
+                }
+                let name = self.name("a name after `^`")?;
+                let span = join(span, name.span);
+                Ok(mk(ExprKind::Outer { name, up }, span))
+            }
             TokenTree::Punct(_) if self.op2('.', '.') => err(
                 span,
                 "`..` here needs something before it (`0..5`), or belongs inside brackets or braces (`[1, ..rest]`, `{ ..origin }`, `xs[..3]`)",
@@ -936,6 +948,27 @@ impl Parser {
                 if entries.is_empty() && self.is_word("for") {
                     let f = self.for_rest(e)?;
                     return Ok(mk(ExprKind::StructFor(f), gspan));
+                }
+                // `{ name }`: the field `name` and the name `name` around the braces are one
+                // value, `name: ^name` (section 3)
+                if let ExprKind::Name(n) = &e.kind {
+                    if self.at_end() || self.punct_at(0, ',') {
+                        let n = n.clone();
+                        let span = e.span;
+                        entries.push(Entry::Statement(Statement {
+                            left: Left::Pattern(Pattern {
+                                kind: PatternKind::Name(n.clone()),
+                                span,
+                            }),
+                            right: mk(ExprKind::Outer { name: n, up: 1 }, span),
+                            arrow: false,
+                            span,
+                        }));
+                        if !self.eat_comma() && !self.at_end() {
+                            return err(self.span(), "expected `,` between the fields of a struct");
+                        }
+                        continue;
+                    }
                 }
                 if !self.colon() && !self.arrow() {
                     return err(
@@ -1146,8 +1179,20 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
                         span,
                         ..
                     }) => FieldPattern {
+                        // `{ x }` as a pattern names the field `x` as `x`
+                        pattern: match &right.kind {
+                            ExprKind::Outer { name, up: 1 }
+                                if name.name == field.name
+                                    && right.span.start() == field.span.start() =>
+                            {
+                                Pattern {
+                                    kind: PatternKind::Name(field.clone()),
+                                    span: right.span,
+                                }
+                            }
+                            _ => to_pattern(right),
+                        },
                         field,
-                        pattern: to_pattern(right),
                         span,
                     },
                     _ => unreachable!("checked by takes_apart"),

@@ -1,56 +1,163 @@
 //! `Str`: the store of texts.
 
-use alloc::borrow::Cow;
 use alloc::string::String;
+use allocator_api2::alloc::{Allocator, Global};
+use allocator_api2::vec::Vec;
+use core::cmp::Ordering;
 use core::fmt;
+use core::hash::{Hash, Hasher};
 
 use crate::{FromKnown, Known, ListParts, ListStore, ListView, Store};
 
-/// A text, kept as a `String`, or, for a text known when the program is compiled, in fixed
-/// memory.
+/// A text, kept as UTF-8 in a `Vec` whose memory comes from the allocator `A` (the global
+/// one by default), or, for a text known when the program is compiled, in fixed memory,
+/// which needs no allocator.
 ///
 /// A text is also seen as a list of characters ([`StrView`]), without copying: `first` is
 /// its first character and `rest` the text after it. Its `len` as a list is its number of
-/// characters. That takes a walk over the text, since a `String` keeps UTF-8.
-#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Default)]
-pub struct Str(Cow<'static, str>);
+/// characters. That takes a walk over the text, since it is kept as UTF-8.
+pub struct Str<A: Allocator = Global>(Text<A>);
+
+enum Text<A: Allocator> {
+    Static(&'static str),
+    /// Always UTF-8.
+    Owned(Vec<u8, A>),
+}
 
 impl Str {
     /// A known text, in `const` code.
     pub const fn from_static(s: &'static str) -> Self {
-        Str(Cow::Borrowed(s))
-    }
-
-    /// The text.
-    pub fn as_str(&self) -> &str {
-        &self.0
+        Str(Text::Static(s))
     }
 
     /// The text, as a `String` of its own.
     pub fn into_string(self) -> String {
-        self.0.into_owned()
+        match self.0 {
+            Text::Static(s) => s.into(),
+            Text::Owned(v) => {
+                let (ptr, len, cap) = v.into_raw_parts();
+                // SAFETY: the parts are those of a `Vec` of `Global`, the global allocator,
+                // and they hold UTF-8.
+                unsafe { String::from_raw_parts(ptr, len, cap) }
+            }
+        }
+    }
+}
+
+impl<A: Allocator> Str<A> {
+    /// The empty text, whose characters, once it has some, come from `alloc`.
+    pub const fn new_in(alloc: A) -> Self {
+        Str(Text::Owned(Vec::new_in(alloc)))
+    }
+
+    /// This text, copied into memory from `alloc`.
+    pub fn from_str_in(s: &str, alloc: A) -> Self {
+        let mut v = Vec::with_capacity_in(s.len(), alloc);
+        v.extend_from_slice(s.as_bytes());
+        Str(Text::Owned(v))
+    }
+
+    /// A text of these characters, in memory from `alloc`.
+    pub fn from_chars_in<I: IntoIterator<Item = char>>(chars: I, alloc: A) -> Self {
+        let it = chars.into_iter();
+        let mut v = Vec::with_capacity_in(it.size_hint().0, alloc);
+        let mut buf = [0u8; 4];
+        for c in it {
+            v.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        }
+        Str(Text::Owned(v))
+    }
+
+    /// The text.
+    pub fn as_str(&self) -> &str {
+        match &self.0 {
+            Text::Static(s) => s,
+            // SAFETY: an owned text is always UTF-8.
+            Text::Owned(v) => unsafe { core::str::from_utf8_unchecked(v) },
+        }
+    }
+
+    /// The allocator the text is kept with, or `None` for a text in fixed memory.
+    pub fn allocator(&self) -> Option<&A> {
+        match &self.0 {
+            Text::Static(_) => None,
+            Text::Owned(v) => Some(v.allocator()),
+        }
+    }
+}
+
+impl<A: Allocator + Default> Str<A> {
+    /// A text made without an allocator given: `A::default()`'s memory.
+    fn owned_default(s: &str) -> Self {
+        Self::from_str_in(s, A::default())
     }
 }
 
 impl From<String> for Str {
+    /// The text, kept in the `String`'s memory (nothing is copied).
     fn from(s: String) -> Self {
-        Str(Cow::Owned(s))
+        let mut s = core::mem::ManuallyDrop::new(s.into_bytes());
+        let (ptr, len, cap) = (s.as_mut_ptr(), s.len(), s.capacity());
+        // SAFETY: the parts are those of a `Vec` of the global allocator, which is the memory
+        // `Global` gives, and `s` is not dropped.
+        Str(Text::Owned(unsafe { Vec::from_raw_parts(ptr, len, cap) }))
     }
 }
 
 impl From<&str> for Str {
     fn from(s: &str) -> Self {
-        Str(Cow::Owned(s.into()))
+        Self::owned_default(s)
     }
 }
 
-impl fmt::Debug for Str {
+impl<A: Allocator + Clone> Clone for Str<A> {
+    fn clone(&self) -> Self {
+        match &self.0 {
+            Text::Static(s) => Str(Text::Static(s)),
+            Text::Owned(v) => Str(Text::Owned(v.clone())),
+        }
+    }
+}
+
+impl<A: Allocator> Default for Str<A> {
+    fn default() -> Self {
+        Str(Text::Static(""))
+    }
+}
+
+impl<A: Allocator> PartialEq for Str<A> {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_str() == other.as_str()
+    }
+}
+
+impl<A: Allocator> Eq for Str<A> {}
+
+impl<A: Allocator> PartialOrd for Str<A> {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl<A: Allocator> Ord for Str<A> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.as_str().cmp(other.as_str())
+    }
+}
+
+impl<A: Allocator> Hash for Str<A> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.as_str().hash(state)
+    }
+}
+
+impl<A: Allocator> fmt::Debug for Str<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         fmt::Debug::fmt(self.as_str(), f)
     }
 }
 
-impl fmt::Display for Str {
+impl<A: Allocator> fmt::Display for Str<A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(self.as_str())
     }
@@ -100,9 +207,9 @@ impl<'a> ListView for StrView<'a> {
     }
 }
 
-impl Store for Str {
+impl<A: Allocator + Clone + Default + 'static> Store for Str<A> {
     type Look<'a> = StrView<'a>;
-    type Parts = ListParts<char, Str>;
+    type Parts = ListParts<char, Self>;
 
     fn look(&self) -> StrView<'_> {
         StrView(self.as_str())
@@ -113,11 +220,11 @@ impl Store for Str {
     }
 
     fn from_look(look: StrView<'_>) -> Self {
-        Str::from(look.0)
+        Self::owned_default(look.0)
     }
 }
 
-impl ListStore for Str {
+impl<A: Allocator + Clone + Default + 'static> ListStore for Str<A> {
     type Member = char;
     type View<'a> = StrView<'a>;
 
@@ -126,14 +233,18 @@ impl ListStore for Str {
     }
 
     fn empty() -> Self {
-        Str::from_static("")
+        Str(Text::Static(""))
     }
 
     fn cons(first: char, rest: Self) -> Self {
-        let mut s = String::with_capacity(first.len_utf8() + rest.0.len());
-        s.push(first);
-        s.push_str(rest.as_str());
-        Str::from(s)
+        // the new text's memory comes from where the rest's came from
+        let alloc = rest.allocator().cloned().unwrap_or_default();
+        let r = rest.as_str();
+        let mut v = Vec::with_capacity_in(first.len_utf8() + r.len(), alloc);
+        let mut buf = [0u8; 4];
+        v.extend_from_slice(first.encode_utf8(&mut buf).as_bytes());
+        v.extend_from_slice(r.as_bytes());
+        Str(Text::Owned(v))
     }
 
     fn from_members<I>(members: I) -> Self
@@ -141,7 +252,7 @@ impl ListStore for Str {
         I: IntoIterator<Item = char>,
         I::IntoIter: DoubleEndedIterator,
     {
-        Str::from(members.into_iter().collect::<String>())
+        Self::from_chars_in(members, A::default())
     }
 
     fn from_view<'v, V>(view: V) -> Self
@@ -149,11 +260,11 @@ impl ListStore for Str {
         V: ListView<Item = <char as Store>::Look<'v>>,
         char: 'v,
     {
-        Str::from(view.iter().collect::<String>())
+        Self::from_chars_in(view.iter(), A::default())
     }
 }
 
-/// A known text, which stays where Rust put it.
-impl<K: Known<Data = &'static str>> FromKnown<K> for Str {
-    const VALUE: Self = Str::from_static(K::DATA);
+/// A known text, which stays where Rust put it. It takes nothing from the allocator.
+impl<A: Allocator, K: Known<Data = &'static str>> FromKnown<K> for Str<A> {
+    const VALUE: Self = Str(Text::Static(K::DATA));
 }

@@ -1,6 +1,7 @@
 //! `VecList`: the library's default store of `List`.
 
-use alloc::vec::Vec;
+use allocator_api2::alloc::{Allocator, Global};
+use allocator_api2::vec::Vec;
 use core::fmt;
 
 use crate::{FromKnown, Known, ListParts, ListStore, ListView, SliceView, Store};
@@ -14,11 +15,17 @@ use crate::{FromKnown, Known, ListParts, ListStore, ListView, SliceView, Store};
 /// A known list is built in `const` code with [`VecList::from_static`] (or
 /// [`FromKnown`]), and its members stay where Rust put them. Making a new list from one
 /// (`cons`) copies its members into a `Vec`.
-pub struct VecList<T: 'static>(Members<T>);
+///
+/// The `Vec` takes its memory from the allocator `A` (the global one by default), as
+/// `allocator-api2` writes allocators on stable Rust. A known list needs none: its members
+/// are in fixed memory. A list made without being given an allocator (`cons`, `make`,
+/// `from_members`, `collect`) uses `A::default()`, or, for `cons`, the allocator of the
+/// `rest` it copies.
+pub struct VecList<T: 'static, A: Allocator = Global>(Members<T, A>);
 
-enum Members<T: 'static> {
+enum Members<T: 'static, A: Allocator> {
     Static(&'static [T]),
-    Owned(Vec<T>),
+    Owned(Vec<T, A>),
 }
 
 impl<T> VecList<T> {
@@ -31,9 +38,42 @@ impl<T> VecList<T> {
         VecList(Members::Static(members))
     }
 
-    /// A list of these members.
-    pub fn from_vec(members: Vec<T>) -> Self {
+    /// A list of these members, kept in the `Vec` they are in (nothing is copied).
+    pub fn from_vec(members: alloc::vec::Vec<T>) -> Self {
+        let mut members = core::mem::ManuallyDrop::new(members);
+        let (ptr, len, cap) = (members.as_mut_ptr(), members.len(), members.capacity());
+        // SAFETY: the parts are those of a `Vec` of the global allocator, which is the
+        // memory `Global` gives, and `members` is not dropped.
+        VecList(Members::Owned(unsafe { Vec::from_raw_parts(ptr, len, cap) }))
+    }
+}
+
+impl<T, A: Allocator> VecList<T, A> {
+    /// The empty list, whose members, once it has some, come from `alloc`. Nothing is
+    /// taken from it until then.
+    pub const fn new_in(alloc: A) -> Self {
+        VecList(Members::Owned(Vec::new_in(alloc)))
+    }
+
+    /// A list of these members, in memory from their `Vec`'s allocator.
+    pub fn from_vec_in(members: Vec<T, A>) -> Self {
         VecList(Members::Owned(members))
+    }
+
+    /// A list of these members, copied into memory from `alloc`.
+    pub fn from_members_in<I: IntoIterator<Item = T>>(members: I, alloc: A) -> Self {
+        let it = members.into_iter();
+        let mut v = Vec::with_capacity_in(it.size_hint().0, alloc);
+        v.extend(it);
+        VecList(Members::Owned(v))
+    }
+
+    /// The allocator the members are kept with, or `None` for members in fixed memory.
+    pub fn allocator(&self) -> Option<&A> {
+        match &self.0 {
+            Members::Static(_) => None,
+            Members::Owned(v) => Some(v.allocator()),
+        }
     }
 
     /// The members, side by side.
@@ -67,15 +107,26 @@ impl<T> VecList<T> {
 
 impl<T: Clone> VecList<T> {
     /// The members, in a `Vec` of their own.
-    pub fn into_vec(self) -> Vec<T> {
+    pub fn into_vec(self) -> alloc::vec::Vec<T> {
         match self.0 {
             Members::Static(s) => s.to_vec(),
-            Members::Owned(v) => v,
+            Members::Owned(v) => {
+                let (ptr, len, cap) = v.into_raw_parts();
+                // SAFETY: the parts are those of a `Vec` of `Global`, the global allocator.
+                unsafe { alloc::vec::Vec::from_raw_parts(ptr, len, cap) }
+            }
         }
     }
 }
 
-impl<T: Clone> Clone for VecList<T> {
+impl<T, A: Allocator + Default> VecList<T, A> {
+    /// The members of a list made without an allocator given: `A::default()`'s memory.
+    fn owned_default<I: IntoIterator<Item = T>>(members: I) -> Self {
+        Self::from_members_in(members, A::default())
+    }
+}
+
+impl<T: Clone, A: Allocator + Clone> Clone for VecList<T, A> {
     fn clone(&self) -> Self {
         match &self.0 {
             Members::Static(s) => VecList(Members::Static(s)),
@@ -84,45 +135,45 @@ impl<T: Clone> Clone for VecList<T> {
     }
 }
 
-impl<T: fmt::Debug> fmt::Debug for VecList<T> {
+impl<T: fmt::Debug, A: Allocator> fmt::Debug for VecList<T, A> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_list().entries(self.as_slice()).finish()
     }
 }
 
-impl<T: PartialEq> PartialEq for VecList<T> {
+impl<T: PartialEq, A: Allocator> PartialEq for VecList<T, A> {
     fn eq(&self, other: &Self) -> bool {
         self.as_slice() == other.as_slice()
     }
 }
 
-impl<T: Eq> Eq for VecList<T> {}
+impl<T: Eq, A: Allocator> Eq for VecList<T, A> {}
 
-impl<T: core::hash::Hash> core::hash::Hash for VecList<T> {
+impl<T: core::hash::Hash, A: Allocator> core::hash::Hash for VecList<T, A> {
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
         self.as_slice().hash(state)
     }
 }
 
-impl<T> Default for VecList<T> {
+impl<T, A: Allocator> Default for VecList<T, A> {
     fn default() -> Self {
-        Self::EMPTY
+        VecList(Members::Static(&[]))
     }
 }
 
-impl<T> From<Vec<T>> for VecList<T> {
-    fn from(v: Vec<T>) -> Self {
+impl<T> From<alloc::vec::Vec<T>> for VecList<T> {
+    fn from(v: alloc::vec::Vec<T>) -> Self {
         Self::from_vec(v)
     }
 }
 
-impl<T: Store + Clone> FromIterator<T> for VecList<T> {
+impl<T: Store + Clone, A: Allocator + Default> FromIterator<T> for VecList<T, A> {
     fn from_iter<I: IntoIterator<Item = T>>(iter: I) -> Self {
-        Self::from_vec(iter.into_iter().collect())
+        Self::owned_default(iter)
     }
 }
 
-impl<T: Store + Clone + 'static> Store for VecList<T> {
+impl<T: Store + Clone + 'static, A: Allocator + Clone + Default + 'static> Store for VecList<T, A> {
     type Look<'a> = SliceView<'a, T>;
     type Parts = ListParts<T, Self>;
 
@@ -139,7 +190,9 @@ impl<T: Store + Clone + 'static> Store for VecList<T> {
     }
 }
 
-impl<T: Store + Clone + 'static> ListStore for VecList<T> {
+impl<T: Store + Clone + 'static, A: Allocator + Clone + Default + 'static> ListStore
+    for VecList<T, A>
+{
     type Member = T;
     type View<'a> = SliceView<'a, T>;
 
@@ -148,17 +201,19 @@ impl<T: Store + Clone + 'static> ListStore for VecList<T> {
     }
 
     fn empty() -> Self {
-        Self::EMPTY
+        VecList(Members::Static(&[]))
     }
 
     fn cons(first: T, rest: Self) -> Self {
-        let mut v = Vec::with_capacity(rest.len() + 1);
+        // the new list's memory comes from where the rest's came from
+        let alloc = rest.allocator().cloned().unwrap_or_default();
+        let mut v = Vec::with_capacity_in(rest.len() + 1, alloc);
         v.push(first);
         match rest.0 {
             Members::Static(s) => v.extend_from_slice(s),
             Members::Owned(r) => v.extend(r),
         }
-        Self::from_vec(v)
+        Self::from_vec_in(v)
     }
 
     fn from_members<I>(members: I) -> Self
@@ -166,7 +221,7 @@ impl<T: Store + Clone + 'static> ListStore for VecList<T> {
         I: IntoIterator<Item = T>,
         I::IntoIter: DoubleEndedIterator,
     {
-        Self::from_vec(members.into_iter().collect())
+        Self::owned_default(members)
     }
 
     fn from_view<'v, V>(view: V) -> Self
@@ -174,11 +229,12 @@ impl<T: Store + Clone + 'static> ListStore for VecList<T> {
         V: ListView<Item = T::Look<'v>>,
         T: 'v,
     {
-        Self::from_vec(view.iter().map(T::from_look).collect())
+        Self::owned_default(view.iter().map(T::from_look))
     }
 }
 
-/// A known list: its members are written out in a `&'static [T]`, and stay there.
-impl<T: 'static, K: Known<Data = &'static [T]>> FromKnown<K> for VecList<T> {
-    const VALUE: Self = VecList::from_static(K::DATA);
+/// A known list: its members are written out in a `&'static [T]`, and stay there. It takes
+/// nothing from the allocator.
+impl<T: 'static, A: Allocator, K: Known<Data = &'static [T]>> FromKnown<K> for VecList<T, A> {
+    const VALUE: Self = VecList(Members::Static(K::DATA));
 }

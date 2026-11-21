@@ -32,19 +32,18 @@ on: { event: Str, trigger: Str, target: Str, attrs: [
 
 // ---- elements ------------------------------------------------------------------------
 
-// An element: `(el & { element: "div", props: [an_attr], children: [child, child] }).nodes`.
-// Each child is a list of nodes, and so is the element. (The fields are not called `kind`
-// and `attrs`: inside `Open & { kind: …, attrs: … }` those names would mean the fields
-// being written, section 3.)
+// An element: `(el & { kind: "div", attrs: [an_attr], children: [child, child] }).nodes`.
+// Each child is a list of nodes, and so is the element. `Open & { kind, attrs }` gives `Open`
+// this element's `kind` and `attrs` (section 3).
 el: {
-    element: Str, props: [Attr for _ in Finite], children: [[Node for _ in Finite] for _ in Finite],
-    opening: Open & { kind: element, attrs: props },
-    nodes: [el_n for el_part in [[opening], [el_m for el_child in children, el_m in el_child], [Close]], el_n in el_part],
+    kind: Str, attrs: [Attr for _ in Finite], children: [[Node for _ in Finite] for _ in Finite],
+    opening: Open & { kind, attrs },
+    nodes: [n for part in [[opening], [m for child in children, m in child], [Close]], n in part],
 };
 
-// The names patterns make here (`el_n`, `gv_i`, …) have a prefix: a bare name in a pattern
-// that is also a top-level name of the program including this file would be a test against
-// that name (Rust's rule, section 4), so a short one such as `n` could be captured.
+// The names patterns make here (`n`, `i`, …) are this file's own: a file is a scope of its
+// own (section 3), so a program that includes it and has a top-level `n` does not change
+// what they mean.
 
 // ---- the graph of a definition ---------------------------------------------------------
 // Nothing here is built into the compiler. How any value depends on the values that are
@@ -56,12 +55,12 @@ Step:  { op: Str, text: Str, reads: [Nat for _ in Finite] };
 Steps: [Step for _ in Finite];
 
 // The values a graph starts from: what it depends on that is not known yet.
-graph_inputs: { steps: Steps, names: [gi_s.text for gi_s in steps, gi_s.op == "input": true] };
+graph_inputs: { steps: Steps, names: [s.text for s in steps, s.op == "input": true] };
 
 // How far each step is from the inputs: one more than the furthest thing it reads. A list
 // that reads itself by position (section 8).
-graph_rows: { walked: Steps,
-    rows: [[0, ..[rows[gr_r] + 1 for gr_r in walked[gr_i].reads]].max for gr_i in 0..walked.len] };
+graph_rows: { steps: Steps,
+    rows: [[0, ..[rows[r] + 1 for r in steps[i].reads]].max for i in 0..steps.len] };
 
 // The label a step is drawn with.
 graph_label: { s: Step, label: match s.op {
@@ -73,47 +72,46 @@ graph_label: { s: Step, label: match s.op {
     "field"  => (format & { text: ".{}", with: [s.text] }).value,
     "is"     => (format & { text: "is {}?", with: [s.text] }).value,
     "record" => "result",
-    gl_other => gl_other,
+    other => other,
 } };
 
-// A number as an attribute. (Inside `{ name: … }` the name `name` would be that field
-// itself, section 3, so what is given has other names.)
-graph_number: { key: Str, number: Int, attr: { name: key, value: (format & { text: "{}", with: [number] }).value } };
+// A number as an attribute: `{ name }` is the `name` given (section 3).
+graph_number: { name: Str, n: Int, attr: { name, value: (format & { text: "{}", with: [n] }).value } };
 
 // The picture: a row for each distance from the inputs, a line for each thing read.
 // `(graph_view & { steps: v.graph }).nodes` is the list of nodes.
 graph_view: {
     steps: Steps,
-    rows: (graph_rows & { walked: steps }).rows,
+    rows: (graph_rows & { steps }).rows,
     count: steps.len,
     // a step's place in its row: how many earlier steps share the row
-    column: [[gv_j for gv_j in 0..gv_i, rows[gv_j] == rows[gv_i]: true].len for gv_i in 0..count],
-    px: [60 + column[gv_i] * 130 for gv_i in 0..count],
-    py: [30 + rows[gv_i] * 70 for gv_i in 0..count],
+    column: [[j for j in 0..i, rows[j] == rows[i]: true].len for i in 0..count],
+    px: [60 + column[i] * 130 for i in 0..count],
+    py: [30 + rows[i] * 70 for i in 0..count],
     widest: [0, ..column].max,
     deepest: [0, ..rows].max,
-    num: { label: Str, at: Int, attr: (graph_number & { key: label, number: at }).attr },
+    num: { label: Str, at: Int, attr: (graph_number & { name: label, n: at }).attr },
     // lines first, so the boxes are drawn over them
-    lines: [(el & { element: "g", props: [], children: [
-        (el & { element: "line", children: [], props: [
-            (num & { label: "x1", at: px[gv_r] }).attr, (num & { label: "y1", at: py[gv_r] }).attr,
-            (num & { label: "x2", at: px[gv_i] }).attr, (num & { label: "y2", at: py[gv_i] }).attr,
-        ] }).nodes for gv_r in steps[gv_i].reads
-    ] }).nodes for gv_i in 0..count],
-    boxes: [(el & { element: "g", props: [{ name: "class", value: steps[gv_i].op }], children: [
-        (el & { element: "rect", children: [], props: [
-            (num & { label: "x", at: px[gv_i] - 55 }).attr, (num & { label: "y", at: py[gv_i] - 16 }).attr,
+    lines: [(el & { kind: "g", attrs: [], children: [
+        (el & { kind: "line", children: [], attrs: [
+            (num & { label: "x1", at: px[r] }).attr, (num & { label: "y1", at: py[r] }).attr,
+            (num & { label: "x2", at: px[i] }).attr, (num & { label: "y2", at: py[i] }).attr,
+        ] }).nodes for r in steps[i].reads
+    ] }).nodes for i in 0..count],
+    boxes: [(el & { kind: "g", attrs: [{ name: "class", value: steps[i].op }], children: [
+        (el & { kind: "rect", children: [], attrs: [
+            (num & { label: "x", at: px[i] - 55 }).attr, (num & { label: "y", at: py[i] - 16 }).attr,
             { name: "width", value: "110" }, { name: "height", value: "32" }, { name: "rx", value: "6" },
         ] }).nodes,
-        (el & { element: "text",
-                props: [(num & { label: "x", at: px[gv_i] }).attr, (num & { label: "y", at: py[gv_i] + 4 }).attr],
-                children: [(txt & { of: (graph_label & { s: steps[gv_i] }).label }).nodes] }).nodes,
-    ] }).nodes for gv_i in 0..count],
+        (el & { kind: "text",
+                attrs: [(num & { label: "x", at: px[i] }).attr, (num & { label: "y", at: py[i] + 4 }).attr],
+                children: [(txt & { of: (graph_label & { s: steps[i] }).label }).nodes] }).nodes,
+    ] }).nodes for i in 0..count],
     nodes: (el & {
-        element: "svg",
-        props: [{ name: "class", value: "graph" },
+        kind: "svg",
+        attrs: [{ name: "class", value: "graph" },
                 { name: "viewBox", value: (format & { text: "0 0 {} {}", with: [120 + widest * 130, 60 + deepest * 70] }).value },
                 { name: "role", value: "img" }],
-        children: [gv_c for gv_part in [lines, boxes], gv_c in gv_part],
+        children: [c for part in [lines, boxes], c in part],
     }).nodes,
 };

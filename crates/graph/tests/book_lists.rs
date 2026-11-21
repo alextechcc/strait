@@ -686,9 +686,8 @@ fn list_made_by_for_from_finite_lists_is_finite() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #6"]
 fn struct_written_out_with_first_and_rest_is_a_list() {
-    let src = "written_out: { first: 10, rest: { first: 20, rest: { len: 0 } } };\n";
+    let src = "written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };\n";
     shows(&format!("{src}n: written_out.len;"), "n", "2");
     holds(&format!("{src}ok: written_out == [10, 20];"), "ok");
 }

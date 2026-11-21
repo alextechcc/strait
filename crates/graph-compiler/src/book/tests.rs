@@ -111,9 +111,14 @@ fn structs_pieces_copies_and_ampersand() {
         build_error("A: { x: 1 };\nB: { ..A };\nB: { x: 2 };"),
         "E-NEVER"
     );
+    // `..` copies conditions too (OPEN_QUESTIONS 5, decided)
     assert_eq!(
         build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T & { lo: 1 };\nv: t.lo;"),
-        "E-UNSUPPORTED"
+        "builds"
+    );
+    assert_eq!(
+        build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T & { lo: 5 };\nv: t.lo;"),
+        "E-NEVER"
     );
 }
 

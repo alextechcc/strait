@@ -348,6 +348,7 @@ fn guard_or(a: &Guard, b: &Guard) -> Guard {
     out
 }
 
+#[derive(Clone)]
 pub struct Plan {
     /// Slotted terms in evaluation order (ascending level).
     pub order: Vec<TermId>,

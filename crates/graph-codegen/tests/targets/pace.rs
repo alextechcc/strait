@@ -1,20 +1,15 @@
-//! Target: the Rust a good Rust programmer would write for `pace` (book section 11).
+//! Target for `pace` (book section 11, `crates/graph/examples/units_book/units.graph`).
+//!
+//! Units, dimensions and the choice of `Quantity.div` are all known when compiling, so what
+//! runs is one `f64` division. Every function is `const`: a pace known when compiling is
+//! worked out by Rust in a `const` block, the same code.
 
-pub struct Pace {
-    distance_amount: f64,
-    taken_amount: f64,
-    speed_amount: f64,
-    dirty: bool,
-    speed_amount_changed: bool,
-}
+use crate::graph_runtime; // see targets.rs
+use graph_runtime::Graph;
 
 pub struct PaceInputs {
     pub distance_amount: f64,
     pub taken_amount: f64,
-}
-
-pub struct PaceSettled<'a> {
-    g: &'a Pace,
 }
 
 #[derive(Clone, Debug)]
@@ -22,55 +17,137 @@ pub struct PaceOutputs {
     pub speed_amount: f64,
 }
 
+pub struct Pace {
+    distance_amount: f64,
+    taken_amount: f64,
+    speed_amount: f64,
+    stale: bool,
+    speed_amount_changed: bool,
+}
+
+pub struct PaceSettled<'a> {
+    g: &'a Pace,
+}
+
+/// `speed.amount`: km / h, both amounts already in the units of the result.
+const fn speed_amount(distance_amount: f64, taken_amount: f64) -> f64 {
+    distance_amount / taken_amount
+}
+
 impl Pace {
-    pub fn new(inputs: PaceInputs) -> Pace {
+    pub const fn new(inputs: PaceInputs) -> Pace {
         let PaceInputs { distance_amount, taken_amount } = inputs;
         Pace {
             distance_amount,
             taken_amount,
-            speed_amount: distance_amount / taken_amount,
-            dirty: false,
+            speed_amount: speed_amount(distance_amount, taken_amount),
+            stale: false,
             speed_amount_changed: false,
         }
     }
-    pub fn set_distance_amount(&mut self, v: f64) {
+
+    pub const fn set_distance_amount(&mut self, v: f64) {
         if self.distance_amount.to_bits() != v.to_bits() {
             self.distance_amount = v;
-            self.dirty = true;
+            self.stale = true;
         }
     }
-    pub fn set_taken_amount(&mut self, v: f64) {
+
+    pub const fn set_taken_amount(&mut self, v: f64) {
         if self.taken_amount.to_bits() != v.to_bits() {
             self.taken_amount = v;
-            self.dirty = true;
+            self.stale = true;
         }
     }
-    pub fn is_stale(&self) -> bool {
-        self.dirty
+
+    pub const fn is_stale(&self) -> bool {
+        self.stale
     }
-    pub fn settle(&mut self) -> PaceSettled<'_> {
+
+    pub const fn settle(&mut self) -> PaceSettled<'_> {
         self.speed_amount_changed = false;
-        if self.dirty {
-            let v = self.distance_amount / self.taken_amount;
+        if self.stale {
+            let v = speed_amount(self.distance_amount, self.taken_amount);
             self.speed_amount_changed = v.to_bits() != self.speed_amount.to_bits();
             self.speed_amount = v;
-            self.dirty = false;
+            self.stale = false;
         }
         PaceSettled { g: self }
     }
-    pub fn settled(&self) -> Option<PaceSettled<'_>> {
+
+    pub const fn settled(&self) -> Option<PaceSettled<'_>> {
         Some(PaceSettled { g: self })
     }
 }
 
 impl PaceSettled<'_> {
-    pub fn speed_amount(&self) -> &f64 {
+    pub const fn speed_amount(&self) -> &f64 {
         &self.g.speed_amount
     }
-    pub fn speed_amount_changed(&self) -> bool {
+    pub const fn speed_amount_changed(&self) -> bool {
         self.g.speed_amount_changed
     }
-    pub fn to_outputs(&self) -> PaceOutputs {
+    pub const fn to_outputs(&self) -> PaceOutputs {
         PaceOutputs { speed_amount: self.g.speed_amount }
     }
+}
+
+impl Graph for Pace {
+    type Inputs = PaceInputs;
+    type Outputs = PaceOutputs;
+    type Settled<'a> = PaceSettled<'a>;
+    type InputError = core::convert::Infallible;
+    type Trap = core::convert::Infallible;
+    fn try_new(inputs: PaceInputs) -> Result<Self, Self::InputError> {
+        Ok(Pace::new(inputs))
+    }
+    fn try_settle(&mut self) -> Result<PaceSettled<'_>, Self::Trap> {
+        Ok(self.settle())
+    }
+    fn last_settled(&self) -> Option<PaceSettled<'_>> {
+        self.settled()
+    }
+    fn needs_settle(&self) -> bool {
+        self.is_stale()
+    }
+    fn outputs(&mut self) -> Result<PaceOutputs, Self::Trap> {
+        Ok(self.settle().to_outputs())
+    }
+}
+
+// ---------------------------------------------------------------- the scenarios
+
+/// `examples/units_book.rs`.
+#[test]
+fn pace_runs_the_units_book_example() {
+    let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
+    assert_eq!(*pace.settle().speed_amount(), 50.0);
+    pace.set_taken_amount(0.5);
+    {
+        let s = pace.settle();
+        assert_eq!(*s.speed_amount(), 25.0);
+        assert!(s.speed_amount_changed());
+    }
+    pace.set_distance_amount(42.195);
+    pace.set_taken_amount(2.0);
+    assert_eq!(*pace.settle().speed_amount(), 42.195 / 2.0);
+    // nothing given: nothing changes
+    assert!(!pace.is_stale());
+    assert!(!pace.settle().speed_amount_changed());
+}
+
+#[test]
+fn pace_is_const_capable() {
+    const SPEED: f64 = {
+        let mut p = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
+        p.set_taken_amount(0.25);
+        *p.settle().speed_amount()
+    };
+    assert_eq!(SPEED, 40.0);
+}
+
+#[test]
+fn pace_through_the_graph_trait() {
+    let out = Pace::eval(PaceInputs { distance_amount: 3.0, taken_amount: 1.5 }).unwrap();
+    assert_eq!(out.speed_amount, 2.0);
 }

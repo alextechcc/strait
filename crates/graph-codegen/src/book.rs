@@ -18,6 +18,9 @@ pub struct StoreInfo {
     pub kind: InfoKind,
     /// A struct store's fields' sets, by name.
     pub field_descs: BTreeMap<String, Rc<Desc>>,
+    /// Chosen by the compiler (not `export Name = path`): a plain Rust struct or enum, its own
+    /// look (`Look = &Self`) and its own parts (`Parts = Self`).
+    pub plain: bool,
 }
 
 #[derive(Clone)]
@@ -66,6 +69,7 @@ pub fn infos(b: &BookItems) -> BTreeMap<usize, StoreInfo> {
             StoreInfo {
                 name: s.name.clone(),
                 kind,
+                plain: s.ext.is_none(),
                 field_descs: match &s.kind {
                     StoreKind::Struct { fields } => fields
                         .iter()
@@ -110,6 +114,25 @@ impl Gen<'_> {
         }
     }
 
+    /// The type a store's values are looked at as, by the store's Rust name: the store itself
+    /// for a plain one, its `…Look` for a store of the user's own.
+    pub(crate) fn look_ty(&self, name: &str) -> Ident {
+        if self.stores.values().any(|s| s.name == name && s.plain) {
+            format_ident!("{}", name)
+        } else {
+            format_ident!("{}Look", name)
+        }
+    }
+
+    /// The type a store's values are made from: the store itself for a plain one.
+    pub(crate) fn parts_ty(&self, name: &str) -> Ident {
+        if self.stores.values().any(|s| s.name == name && s.plain) {
+            format_ident!("{}", name)
+        } else {
+            format_ident!("{}Parts", name)
+        }
+    }
+
     /// A look at the value of `t`: the name it is bound to inside a match arm, or
     /// `Store::look` of it.
     pub(crate) fn look_of(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
@@ -129,7 +152,7 @@ impl Gen<'_> {
                 let Some(j) = alts.iter().position(|a| a.1 == e.id) else {
                     return bug("an alternative its choice does not have");
                 };
-                let (look, v) = (format_ident!("{}Look", name), vars[j].clone());
+                let (look, v) = (self.look_ty(&name), vars[j].clone());
                 let xe = self.expr_ref(x, cx)?;
                 return Ok(
                     quote!((match #gs::Store::look(#xe) { #look::#v(__l) => __l, _ => unreachable!("proven to be this alternative") })),
@@ -159,6 +182,8 @@ impl Gen<'_> {
         let f = Ident::new(key, Span::call_site());
         let gs = gs();
         match fstore {
+            // a plain store holds the field's value: read it out
+            Some(_) if self.store_of(x).is_some_and(|s| s.plain) => Ok(quote!(#look.#f.clone())),
             Some(id) => {
                 let ty = self.cx.extern_tys[*id].tokens.clone();
                 Ok(quote!(<#ty as #gs::Store>::from_look(#look.#f)))
@@ -248,7 +273,8 @@ impl Gen<'_> {
         let Some(info) = self.store_of(t).cloned() else {
             return bug("a struct with no store");
         };
-        let parts = format_ident!("{}Parts", info.name);
+        let parts = self.parts_ty(&info.name);
+        let plain = info.plain;
         let mut inits = Vec::new();
         for (k, e) in es {
             let Value::Kw(n) = k else {
@@ -265,6 +291,9 @@ impl Gen<'_> {
             inits.push(quote!(#f: ::core::convert::Into::into(#ex)));
         }
         let gs = gs();
+        if plain {
+            return Ok(quote!(#parts { #(#inits,)* }));
+        }
         Ok(quote!(<#ty as #gs::Store>::make(#parts { #(#inits,)* })))
     }
 
@@ -294,9 +323,13 @@ impl Gen<'_> {
                 let Repr::Extern(fid) = from else { return None };
                 let (v, _) = alts.iter().find(|a| a.1 == *fid)?.clone();
                 let Repr::Extern(tid) = to else { return None };
-                let parts = format_ident!("{}Parts", self.stores.get(tid)?.name);
+                let info = self.stores.get(tid)?.clone();
+                let parts = self.parts_ty(&info.name);
                 let tt = self.ty(to);
                 let gs = gs();
+                if info.plain {
+                    return Some(Ok(quote!(#parts::#v(#e))));
+                }
                 Some(Ok(quote!(<#tt as #gs::Store>::make(#parts::#v(#e)))))
             }
             // a Rust function's `Option` into a value or one tag (`Float64 | NotANumber`)
@@ -577,7 +610,7 @@ impl Gen<'_> {
             .filter(|j| !arms.iter().any(|z| z.0 == *j))
             .collect();
         let last = if left.len() == 1 { Some(left[0]) } else { None };
-        let look = format_ident!("{}Look", name);
+        let look = self.look_ty(&name);
         let xe = self.expr_ref(x, cx)?;
         let mut out = Vec::new();
         let all: Vec<(Option<usize>, TermId)> = arms
@@ -715,6 +748,24 @@ impl Gen<'_> {
                         quote!()
                     };
                     let copy = if texts { quote!() } else { quote!(Copy,) };
+                    if s.ext.is_none() {
+                        // chosen by the compiler: a plain struct, looked at in place, and a known
+                        // value of it a plain `const`
+                        let _ = (&looks, &backs, &life_init, lists);
+                        out.push(quote! {
+                            #[derive(Clone, #copy Debug, PartialEq)]
+                            #[allow(non_snake_case)]
+                            pub struct #name { #(pub #names: #tys,)* }
+                            impl #gs::Store for #name {
+                                type Look<'a> = &'a #name;
+                                type Parts = #name;
+                                fn look(&self) -> &#name { self }
+                                fn make(p: #name) -> Self { p }
+                                fn from_look(l: &#name) -> Self { l.clone() }
+                            }
+                        });
+                        continue;
+                    }
                     // a list's look (a view) is not compared
                     let look_eq = if lists { quote!() } else { quote!(PartialEq,) };
                     out.push(quote! {
@@ -815,6 +866,21 @@ impl Gen<'_> {
                     };
                     let all_plain = alts.iter().all(|(_, _, i)| plain(*i));
                     let copy = if all_plain { quote!(Copy,) } else { quote!() };
+                    if s.ext.is_none() {
+                        // chosen by the compiler: a plain enum of its alternatives
+                        out.push(quote! {
+                            #[derive(Clone, #copy Debug, PartialEq)]
+                            pub enum #name { #(#vars(#tys),)* }
+                            impl #gs::Store for #name {
+                                type Look<'a> = &'a #name;
+                                type Parts = #name;
+                                fn look(&self) -> &#name { self }
+                                fn make(p: #name) -> Self { p }
+                                fn from_look(l: &#name) -> Self { l.clone() }
+                            }
+                        });
+                        continue;
+                    }
                     let look_eq = if all_plain {
                         quote!(PartialEq,)
                     } else {
@@ -942,6 +1008,14 @@ impl Gen<'_> {
                 };
                 let n = Ident::new(&f.name, f.span);
                 inits.push(quote!(#n: #e));
+            }
+            if s.ext.is_none() {
+                // a plain struct: the value itself, a `const`
+                out.push(quote! {
+                    #[allow(non_upper_case_globals)]
+                    pub const #name: #store_ty = #store_ty { #(#inits,)* };
+                });
+                continue;
             }
             out.push(quote! {
                 #[doc(hidden)]

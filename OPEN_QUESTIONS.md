@@ -834,3 +834,34 @@ Options: (1) keep `next` (short, built, but a magic name); (2) state it in the e
 `export counter keeps count from new_count;`, with `new_count` an ordinary computed field — no
 magic field, and the one thing outside the language is said where the program meets Rust;
 (3) a library definition `Kept` — the same magic under a library name. Recommended: (2).
+
+## Decided 2026-11-21: names and scopes (design analysis, Part B)
+
+Accepted: `^name` (the `name` the nearest one hides) and Rust's shorthand `{ x }` (Q37); a field
+from the other side of `&` is mentioned with `name: _` to be used (Q19); pieces narrow a copied
+field, as built (Q4); the left of `:` is a pattern and a condition binds nothing; `..` copies
+conditions too (Q5); each included file is its own scope (Q38); `^b` in a pattern means the set
+`b` already is, and an unused pattern name that hides another is refused (Q40, refining Q20);
+the library's helper fields go, and there is no `self` (Q33). Being written into the book and
+built, with tests per rule.
+
+## Decided 2026-11-21: lists' two shapes (Q6) and stores (Q18)
+
+- **Q6: option (c).** `Empty: { len: 0 }; Cons: { first: _, rest: List, len: rest.len + 1 };
+  List: Empty | Cons;`. A list written out by hand names its shape at each level.
+- **Q18:** any definition, not only `List`, gets a store trait generated from what it lets you
+  look at, so any shape (a `Tree`, …) can have a specialised store of your own; every library
+  store is generic over an allocator (Rust's `Allocator` trait, through the `allocator-api2`
+  crate until std's is stable), with the global allocator as default. Also taken as
+  recommended: looking (`rest`, a position) never copies, only keeping in another set's store
+  does; `export List = graph_std::VecList<_>;` with `_` for the members' store.
+
+## Decided 2026-11-21: `repr` and `display` (Q14, Q27)
+
+You left it to me, with: "repr should by default show … a shallow view of the potentially
+infinite structure, intelligently … python has the same issue but it works still." Decided:
+`repr` exists on every value by default, a shallow and bounded view (data fields only, nesting
+cut to `{…}`/`[…]` after a few levels, long lists and texts shortened with a count, sets and
+values not known shown as their set); a struct may give its own. `display` is opt-in (numbers,
+texts, Bools have it; a struct only when it gives it; `{}` of a struct without it does not
+build). Being worked into the Q7 analysis (which decides data vs behaviour fields), then built.

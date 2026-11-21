@@ -1,7 +1,9 @@
 //! The stores of `List`.
 //!
 //! ```text
-//! List: { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
+//! Empty: { len: 0 };
+//! Cons:  { first: _, rest: List, len: rest.len + 1 };
+//! List:  Empty | Cons;
 //! ```
 //!
 //! What this definition lets you look at is which of the two shapes a list is, and, for the

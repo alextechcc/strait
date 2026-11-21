@@ -119,6 +119,15 @@ pub struct Mismatch {
     pub site: Site,
 }
 
+impl Mismatch {
+    /// The refusal of an input whose set is said at this line and column of the program.
+    pub const fn at(line: u32, column: u32) -> Mismatch {
+        Mismatch {
+            site: Site { line, column },
+        }
+    }
+}
+
 impl fmt::Display for Mismatch {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(
@@ -689,4 +698,39 @@ pub mod text {
     pub fn join<'a>(parts: impl Iterator<Item = &'a String>, sep: &str) -> String {
         parts.map(String::as_str).collect::<Vec<_>>().join(sep)
     }
+}
+
+/// The `Graph` impl of a struct Rust runs, in one line: its name, its inputs, outputs and
+/// settled view, and for `new` and `settle` the error type and whether the inherent method
+/// returns a `Result` already (`result`) or its value (`ok`).
+#[macro_export]
+macro_rules! impl_graph {
+    (@new ok, $g:ident, $i:expr) => { ::core::result::Result::Ok($g::new($i)) };
+    (@new result, $g:ident, $i:expr) => { $g::new($i) };
+    (@settle ok, $s:expr) => { ::core::result::Result::Ok($s.settle()) };
+    (@settle result, $s:expr) => { $s.settle() };
+    ($g:ident, $i:ident, $o:ident, $st:ident, $ie:ty, $new:ident, $te:ty, $settle:ident) => {
+        impl $crate::Graph for $g {
+            type Inputs = $i;
+            type Outputs = $o;
+            type Settled<'a> = $st<'a>;
+            type InputError = $ie;
+            type Trap = $te;
+            fn try_new(inputs: $i) -> ::core::result::Result<Self, $ie> {
+                $crate::impl_graph!(@new $new, $g, inputs)
+            }
+            fn try_settle(&mut self) -> ::core::result::Result<$st<'_>, $te> {
+                $crate::impl_graph!(@settle $settle, self)
+            }
+            fn last_settled(&self) -> ::core::option::Option<$st<'_>> {
+                self.settled()
+            }
+            fn needs_settle(&self) -> bool {
+                self.is_stale()
+            }
+            fn outputs(&mut self) -> ::core::result::Result<$o, $te> {
+                $crate::Graph::try_settle(self).map(|s| s.to_outputs())
+            }
+        }
+    };
 }

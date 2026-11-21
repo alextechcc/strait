@@ -294,10 +294,16 @@ What is copied are the fields' statements, so a computed field follows the new v
 This is also how a default is written: copy a struct that has every field, and replace
 the ones that differ.
 
-`..` checks nothing. The copy is a new struct, and need not be what the old one was:
-`{ ..kitchen, area: "big" }` builds, and is not a `Room`. To say that a struct meets
-another, use `&`, which narrows. Here `Shape` is anything with an area and a perimeter
-that are the same kind of number, and `Rectangle` is a `Shape`:
+`..` copies every statement of the braces, conditions included. In a copied statement,
+the names of the copied struct's fields mean the fields of the new struct; any other name
+means what it meant where it was written. `{ ..Span, lo: 9, hi: 2 }` is `never` (`Span` is
+under "Conditions", below).
+
+`..` does not check that the copy is what the original was: a field written beside it
+replaces the copied one, and is not checked against it. `{ ..kitchen, area: "big" }`
+builds, and is not a `Room`. To say that a struct meets another, use `&`, which narrows.
+Here `Shape` is anything with an area and a perimeter that are the same kind of number,
+and `Rectangle` is a `Shape`:
 
 ```
 number_kinds: [Rational, Float32, Float64];
@@ -317,6 +323,23 @@ Rectangle: Shape & {
 `..Shape` brings `Shape`'s fields, `number_type` among them, into the braces, and the
 `area` and `perimeter` written there replace the copied ones. `Shape &` then checks that
 the result is still a `Shape`: its `area` must still be of the type.
+
+To use a field the other side of `&` brings without copying anything, say it in the braces:
+
+```
+Rectangle: Shape & {
+    number_type: _,
+    width:       number_type,
+    height:      number_type,
+    area:        width * height,
+    perimeter:   width * 2 + height * 2,
+};
+```
+
+`number_type: _` narrows nothing: the value already has a `number_type`, from `Shape`. It
+makes `number_type` one of the names of these braces, so `width: number_type` is this
+value's. A path names a field of a named set: `Shape.number_type` is any kind a `Shape`
+may have, not this value's.
 
 `number_type` holds a set: one of the three kinds of number. It does not hold a number,
 which is what `number_type: Numeric` would say, since the members of `Numeric` are
@@ -345,29 +368,51 @@ Rectangle: { area: width * height };
 Rectangle: { perimeter: width * 2 + height * 2 };
 ```
 
+A piece narrows what the other pieces say, as `&` does: in `B: { ..A }; B: { x: 2 };` the
+second piece does not replace the copied `x`, it narrows it, so with `A`'s `x` being 1,
+`B.x` is `never`. A name in any piece may be a field written in any piece or copied into
+one with `..`. A field that only `&` brings is used by saying it: `number_type: _`.
+
 ### Where a name is looked for
 
-A **scope** is a place where names are made. These are scopes:
+A **scope** is a place where names are made: a file, the braces of a struct, a `match`
+arm (section 5), and a `for` (section 7). A name is looked for in the scope it is written
+in, then in the one around that, and so on outwards, and the first name of that spelling
+is the one meant. In one scope, every statement about a name is a piece of one
+definition. A name made in a scope hides any name of the same spelling outside it.
 
-- a file. Its statements are the fields of one struct (section 12 shows a file used as
-  one);
-- the braces of a struct. Its names are its fields: the ones written there, the ones
-  `..` copies in, and those of the other pieces of the same definition;
-- a `match` arm (section 5) and a `for` (section 7).
+A file's scope sits inside the library's, wherever the file is included: its names are
+looked for in itself and in the files it includes, never in the file that includes it.
+`include "file";` makes the file's names usable here; a statement here about one of them
+makes a new name, which hides the included one here (section 12).
 
-A name is looked for in the scope it is written in, then in the one around that, and so
-on outwards. In one scope, every statement about a name is a piece of one definition. A
-name made in a scope hides any name of the same spelling outside it.
+- Inside braces, a name finds the nearest field of that spelling, the one being written
+  included: in `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
+  itself.
+- `^name` is the second name of that spelling outwards: the one the nearest hides.
+  `{ n: ^n - 1 }` is one less than the `n` outside the braces. `^^name` skips two. In a
+  pattern, `^name` is the set `name` already is, and makes no name (section 4).
+- `{ name }` says the field `name` and the name `name` around the braces are one value: it
+  is short for `name: ^name`. `comment & { show_user }` gives `comment` the `show_user` of
+  the struct it is written in, and `{ x }: point` names `point.x` as `x`.
+- The names of a definition's braces are the fields written in any of its pieces and those
+  `..` copies in. A field that only the other side of `&` brings is not one of them. To use
+  it, say it: `number_type: _` narrows nothing and makes the name usable.
+- To name one field of another struct, use a path: `Room.area` is the set of every room's
+  area.
 
-- A name finds the nearest field of that name, the one being written included. In
-  `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than itself. To
-  use an outer `n`, give it another name outside the braces.
-- To name one field of another struct, use a path: `Room.area`.
+```
+box:   { v: Int32, r: v + 1 };
+outer: { v: Int32, out: (box & { v }).r };   // box's v is outer's v
+five:  (outer & { v: 4 }).out;               // 5
+```
 
 ### Conditions
 
-The left of `:` may be an expression. The statement is then a condition every value of
-the struct meets:
+The left of `:` is a pattern (section 4). A condition is a pattern made only of names that
+are already there, and it narrows them together: `lo <= hi: true` leaves only the values
+where `lo` is at most `hi`. Nothing is named. It is a condition every value of the struct
+meets:
 
 ```
 Span: { lo: Int32, hi: Int32, lo <= hi: true };
@@ -384,13 +429,14 @@ of writing it.
 
 ### Lists
 
-A list is a struct. The empty list is `{ len: 0 }`. Any other list has three fields:
-`first`, its first member; `rest`, the list of the others; and `len`, which is
-`rest.len + 1`. Brackets are the short way to write one:
+A list is a struct of one of two shapes, which the library names (section 10). The empty
+list is `Empty`, whose `len` is 0. Any other list is a `Cons`, with three fields: `first`,
+its first member; `rest`, the list of the others; and `len`, which is `rest.len + 1`.
+Brackets are the short way to write one:
 
 ```
-pair:   [10, 20];           // { first: 10, rest: { first: 20, rest: { len: 0 } } }
-empty:  [];                 // { len: 0 }
+pair:   [10, 20];           // Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } }
+empty:  [];                 // Empty
 longer: [1, 2, ..pair];     // 1, 2, 10, 20
 ```
 
@@ -419,7 +465,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first` |
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
-| `[p, ..more]` as a pattern | `{ first: p, rest: more }` |
+| `[p, ..more]` as a pattern | `Cons & { first: p, rest: more }` |
 | `0..5` | the list `0, 1, 2, 3, 4` |
 | `xs[2..5]`, `xs[..3]` | the part of the list at those positions; the first three |
 
@@ -471,6 +517,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 [head, ..tail]:     longer;         // head is 1, tail is [2, 10, 20]
 { x: left, y: up }: point;          // left is 3, up is 4
 { x: across }:      point;          // only the field wanted
+{ y }:              point;          // y is 4: `{ y }` names the field `y` as `y`
 [[a, b], { y: c }]: [pair, point];  // patterns nest
 ```
 
@@ -479,7 +526,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 | `n` (a name not defined at the top level) | anything | the value |
 | `Str`, `Odd` (a name defined at the top level), in a `match` arm or a `for` | what is in that set | nothing |
 | `n & > 5` | what is in the set | the value |
-| `0`, `> 0`, `== a`, `_ & Str` | what is in the set | nothing |
+| `0`, `> 0`, `== a`, `_ & Str`, `^b` | what is in the set | nothing |
 | `_` | anything | nothing |
 | `[p, q]` | a list of exactly two | what `p` and `q` name |
 | `[p, ..more]` | a list of one or more | what `p` names, and the rest |
@@ -496,8 +543,11 @@ of the program (a statement of the file, a `tag`, or a library name such as `Str
 means its set there, as it does anywhere else: the pattern `Str` fits a value known to be a
 text, and `Odd` fits the tag `Odd`. Any other bare name makes a new name, which fits anything,
 and hides a name of the same spelling made by a pattern or a field around it. To test a piece
-and name it too, write the set after `&`: `s & Str`. To ask whether a piece equals a value
-that has no top-level name, compare it: `== limit`.
+and name it too, write the set after `&`: `s & Str`. To test against a name that is not
+top-level, such as a field or a name an outer pattern made, write `^b`: in a pattern,
+`^name` is the set `name` already is, and makes no name. `{ a: Int8, b: Int32, w: a is ^b }`
+asks whether `a` is `b`'s value. A new name that hides another name and is never used is
+refused, since it would fit anything.
 
 A value that does not fit the pattern leaves the names in it empty: `[one]: pair;` makes
 `one` `never`, because `pair` has two members. Where a value may or may not fit, use
@@ -1034,6 +1084,11 @@ Point: { ..by_fields, x: Int32, y: Int32 };
 
 The library adds no way of using things. It is fields and structs.
 
+The library is written in the language, as a file of its own that every program sees. Like
+any file, it is a scope of its own (section 3): its names are looked for in itself, never in
+the program, and a name the program defines hides the library's of the same spelling in the
+program only.
+
 ### What a value already has
 
 Something computed from one value alone is a field of that value:
@@ -1074,7 +1129,7 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 - `fields` is a list of `[name, value]` pairs, and `keys` the names alone, for the fields
   the struct is known to have. Names that are numbers come first, in order, then the
   others in alphabetical order.
-- `min` and `max`, like `first`, need a list known not to be empty.
+- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
 - `sorted` puts the members in the order their `cmp` gives (section 9). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key
@@ -1085,7 +1140,10 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 ### What needs more than one value
 
 These are structs with computed fields, combined with what you give like any struct of
-yours.
+yours. What you give and what you read are all of their fields: a library struct that
+combines with itself passes its own fields on with `^` and `{ name }` (section 3), as
+`join & { parts: [q, ..more], by }` does, so it has no field that only gives a value a
+second name.
 
 | Struct | You give | You read |
 | --- | --- | --- |
@@ -1116,20 +1174,28 @@ mentions itself (section 8).
 Every list (section 4) is an ordinary definition:
 
 ```
-List:   { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
+Empty:  { len: 0 };
+Cons:   { first: _, rest: List, len: rest.len + 1 };
+List:   Empty | Cons;
 Finite: List;
 ```
 
 `List` mentions itself, and holds what can be built from it in finitely many steps
-(section 8): `{ len: 0 }`, then every list of one member, then of two, and so on. So every
+(section 8): `Empty`, then every list of one member, then of two, and so on. So every
 list ends, and its `len` is a whole number. `Finite` is another name for `List`, kept for
 the places that want to say so.
 
-A struct you write out with `first` and `rest` is a list:
+`[]` is short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. A struct you
+write out with `first` and `rest` is a list when you say which shape it is, at each level:
 
 ```
-written_out: { first: 10, rest: { first: 20, rest: { len: 0 } } };   // the same as [10, 20]
+written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };   // [10, 20]
 ```
+
+Saying only `List & { first: 10, … }` is not enough: structs are open, so `{ len: 0 }` does
+not rule out a `first`, and the result could be either shape. A struct with `first` and
+`rest` and nothing else is not a list, has no `len`, and fits no list pattern. `xs: Cons`
+says a list is known not to be empty.
 
 ### Stores
 
@@ -1304,7 +1370,7 @@ Quantity: {
     } },
 
     mul: { left: _, right: _, value: match [left, right] {
-        [a & Quantity, b & Quantity] => Quantity & {
+        [a & Quantity & { unit: { offset: 0 } }, b & Quantity & { unit: { offset: 0 } }] => Quantity & {
             unit:   {
                 dims:       { [k, x + y] for [k, x] in a.dims.fields, [k, y] in b.dims.fields },
                 scale:      a.unit.scale * b.unit.scale,
@@ -1313,7 +1379,6 @@ Quantity: {
                                         with: [a.unit.short_name, b.unit.short_name] }).value,
             },
             amount: a.amount * b.amount,
-            a.unit.offset == 0 and b.unit.offset == 0: true,
         },
         [a & Quantity, n & Numeric]  => Quantity & { ..a, amount: a.amount * n },
         [n & Numeric,  a & Quantity] => a * n,
@@ -1321,7 +1386,7 @@ Quantity: {
     } },
 
     div: { left: _, right: _, value: match [left, right] {
-        [a & Quantity, b & Quantity] => Quantity & {
+        [a & Quantity & { unit: { offset: 0 } }, b & Quantity & { unit: { offset: 0 } }] => Quantity & {
             unit:   {
                 dims:       { [k, x - y] for [k, x] in a.dims.fields, [k, y] in b.dims.fields },
                 scale:      a.unit.scale / b.unit.scale,
@@ -1330,7 +1395,6 @@ Quantity: {
                                         with: [a.unit.short_name, b.unit.short_name] }).value,
             },
             amount: a.amount / b.amount,
-            a.unit.offset == 0 and b.unit.offset == 0: true,
         },
         [a & Quantity, n & Numeric] => Quantity & { ..a, amount: a.amount / n },
         _                           => NotMine,
@@ -1366,8 +1430,9 @@ How each part works:
   once, so adding a length to a time leaves nothing.
 - **Multiplying and dividing** add or take away the powers, pairing them by name with
   the join of section 7, and multiply or divide the scales, so `km * km` is in `km·km`
-  and needs no converting. The condition refuses units with an offset: 20 °C times 2 m
-  has no meaning.
+  and needs no converting. The arm takes only units with no offset: 20 °C times 2 m has
+  no meaning, so it falls to `NotMine`. The check is where the inputs are taken apart, so
+  the product carries no condition, and `..` copies it like any other quantity.
 - **A number** on either side of `*`, or on the right of `/`, only scales the amount.
 - **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
   once from `from` and once, through `Quantity`, from the new unit, so the two must have
@@ -1396,7 +1461,8 @@ Each of these is `never`, so none of them builds wherever its value is needed:
 
 - `trip + time`: `dims` would be `m` to the 1 and to the 0 at once.
 - `trip + 1`: neither side's `add` knows a length and a number.
-- `(DegreesC & { amount: 20 }) * trip`: the condition on offsets does not hold.
+- `(DegreesC & { amount: 20 }) * trip`: a temperature has an offset, so no arm of `mul`
+  takes the pair, and both sides answer `NotMine`.
 - `Length & { unit: hour }`: an hour's dims are not a length's.
 - `(convert & { from: trip, to: hour }).value`: the same, inside `convert`.
 
@@ -1496,8 +1562,7 @@ counter: {
     clicks: [Int32 for _ in Finite],     // what happened since the last settle
     step:   Int32,
     count:  Int64,
-    total:  count + clicks.len * step,
-    next:   { count: (wrap & { n: total, into: Int64 }).value },
+    next:   { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value },
     big:    next.count > 5,
 };
 export counter;
@@ -1505,8 +1570,8 @@ export counter;
 
 Rust gives `count` its first value. At each settle after that, it is what `next.count`
 was at the one before. Nothing is changed in place: `count` is what was kept, and
-`next.count` is a new value. The sum has a name of its own, `total`, because inside the
-braces of `next` the name `count` would mean `next.count` itself (section 3).
+`next.count` is a new value. Inside the braces of `next`, `count` means `next.count`;
+`^count` is the kept `count` it hides (section 3).
 
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
 until Rust has provided that one.
@@ -1544,8 +1609,13 @@ program, and only the values in it are not known yet.
 
 ### Files and Rust items
 
-- `include "file";` adds a file's statements. `include "file" as geo;` makes them one
-  struct named `geo`, so `geo.area` is its `area`.
+- `include "file";` makes a file's names usable here. The file is a scope of its own
+  (section 3): its names are looked for in itself, in the files it includes and in the
+  library, never in the file that includes it. A statement here about one of its names
+  makes a new name, which hides the included one here only, so a program cannot add a piece
+  to an included definition; to extend one, make a new name: `MyQuantity: Quantity & { … }`.
+- `include "file" as geo;` makes the file's statements one struct named `geo`, so
+  `geo.area` is its `area`. Its braces do not see the including file's names either.
 - `extern name: fn (A, B) => C = rust::path;` names a Rust function. In the language it
   is a struct with one field to give, `of`, and one to read, `value`:
   `(name & { of: [a, b] }).value`.
@@ -1868,12 +1938,8 @@ The pressure jumps at settle 2, but the smoothed pressure crosses the limit only
 5, and the event is written once; it stays above at settle 6 with no second event. When the
 smoothed pressure falls below the limit again, at settle 7, the other event is written.
 
-Two things are not yet as small as the machine would like. An event's message is made with
+One thing is not yet as small as the machine would like: an event's message is made with
 `format`, so it is a text the program builds as it runs, and it takes memory from the heap.
-And the units library cannot yet take the result of `*` or `/` of two quantities further
-through `+`, `-` or `convert`: such a result carries a condition (the offsets must be 0),
-and copying a struct that has conditions is not settled (OPEN_QUESTIONS 5). That is why the
-channel subtracts the sensor's zero before it divides, and compares amounts, not quantities.
 
 ## 15. Case study: a reactive page
 
@@ -1900,15 +1966,16 @@ Close: { node: "close", kind: Str };
 txt: { of: Str, nodes: [Text & { words: of }] };
 
 el: {
-    element: Str, props: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
-    opening: Open & { kind: element, attrs: props },
-    closing: Close & { kind: element },
+    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
+    opening: Open & { kind, attrs },
+    closing: Close & { kind },
     nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
 };
 ```
 
-`(el & { element: "li", props: [], children: [a, b] }).nodes` is an element: its opening
-node, the nodes of each child, and its closing node.
+`(el & { kind: "li", attrs: [], children: [a, b] }).nodes` is an element: its opening
+node, the nodes of each child, and its closing node. `Open & { kind, attrs }` gives `Open`
+the element's own `kind` and `attrs` (section 3).
 
 Writing nodes out as HTML is ordinary code too. A text is escaped with `replace`, and each
 node is written by a `match` on which of the three it is:
@@ -1932,7 +1999,7 @@ UserProfile: { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     class: match user { Missing => "user missing", _ => "user" },
-    view:  (el & { element: "span", props: [{ name: "class", value: class }],
+    view:  (el & { kind: "span", attrs: [{ name: "class", value: class }],
                    children: [(txt & { of: shown }).nodes] }).nodes,
 };
 ```
@@ -1980,17 +2047,17 @@ again, here used to make a component that knows its database.
 
 ```
 header: { show_user: UserProfile, current: Str,
-    tree: (el & { element: "header", props: [],
+    tree: (el & { kind: "header", attrs: [],
                   children: [(txt & { of: "Signed in as " }).nodes, (show_user & { user_id: current }).view] }).nodes,
     html: (render & { nodes: tree }).html };
 
 comment: { show_user: UserProfile, author: Str, words: Str,
-    tree: (el & { element: "li", props: [],
+    tree: (el & { kind: "li", attrs: [],
                   children: [(show_user & { user_id: author }).view, (txt & { of: words }).nodes] }).nodes,
     html: (render & { nodes: tree }).html };
 
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite], viewer: show_user,
-    each: [(comment & { show_user: viewer, author: a, words: w }).html for [a, w] in items],
+comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
+    each: [(comment & { show_user, author: a, words: w }).html for [a, w] in items],
     html: (format & { text: "<ul class=\"comments\">{}</ul>", with: [(join & { parts: each, by: "" }).text] }).value };
 ```
 
@@ -1998,9 +2065,8 @@ No layer mentions the database. Each says that `show_user` is some `UserProfile`
 places that show a name give it the one field it still needs: `(show_user & { user_id: author }).view`.
 The sidebar is written like the header.
 
-`comment_list` passes the component on under another name, `viewer`. Inside the braces of
-`comment & { … }`, `show_user: show_user` would be the field mentioning itself (section 3),
-so the value is given a second name outside them.
+`{ show_user }` gives `comment` the `show_user` of `comment_list` (section 3). Inside the
+braces of `comment & { … }`, `show_user: show_user` would be the field mentioning itself.
 
 ### What Rust runs
 
@@ -2075,10 +2141,6 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   (section 10): whether `[Rational, Float32, Float64]` holds three sets or three numbers.
   `wrap` and `saturate` are not in the library, so section 12's `counter` does not build.
 - **`by_fields`** (section 9), and whether `fields` lists computed and operator fields.
-- **A list written out with `first` and `rest`** (section 10's `written_out`) has no `len`.
-- **Copying a struct that has conditions** with `..`. A product of two quantities has the
-  offset condition, so it cannot be added to, converted or compared (section 14 works
-  around this).
 - **Kept fields whose sum is an `Int`, a list input reset at each settle, and sources**
   read with `get` (section 12): the mechanism of kept fields is built; sources are not.
 - **Equality of sets** other than named sets.
@@ -2100,6 +2162,11 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in section 10's
   `rates`).
+- **Two Rust items of one name**: a struct Rust runs that an included file defines and the
+  program defines again (hiding it, section 3) would need a Rust module for the included
+  file; the two are not kept apart yet.
+- **What is left of a name that `^` reached** (section 13) is written with the name alone,
+  which may then mean the nearer one.
 - **Seeing that a struct that combines with itself ends, when what it is given arrives
   while the program runs** (section 8): such a struct, like `fact` given its `n` by Rust,
   builds without the check. When what it is given is known, the compiler works it out and

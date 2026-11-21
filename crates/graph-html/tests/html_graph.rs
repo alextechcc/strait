@@ -23,10 +23,12 @@ fn show(src: &str, path: &str) -> String {
 #[test]
 fn an_element_is_its_opening_its_children_and_its_closing() {
     let src = format!(
-        "{}\nview: (el & {{ element: \"p\", props: [{{ name: \"id\", value: \"msg\" }}], children: [(txt & {{ of: \"hi\" }}).nodes] }}).nodes;\nn: view.len;\nfirst_kind: view[0].kind;\nwords: view[1].words;\n",
+        "{}\nview: (el & {{ kind: \"p\", attrs: [{{ name: \"id\", value: \"msg\" }}], children: [(txt & {{ of: \"hi\" }}).nodes] }}).nodes;\ncount: view.len;\nfirst_kind: view[0].kind;\nwords: view[1].words;\n",
         elements()
     );
-    assert_eq!(show(&src, "n"), "3");
+    // (the program's names are `count` and not `n`: the elements are written into this
+    // program, not included, so a top-level `n` would make `el`'s pattern `n` a test)
+    assert_eq!(show(&src, "count"), "3");
     assert_eq!(show(&src, "first_kind"), "\"p\"");
     assert_eq!(show(&src, "words"), "\"hi\"");
 }

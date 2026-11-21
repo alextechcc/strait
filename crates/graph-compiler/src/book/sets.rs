@@ -672,7 +672,13 @@ impl Ev {
                     if self.disjoint(x, &b)? {
                         continue;
                     }
-                    out.push(self.meet(x.clone(), b.clone(), span)?);
+                    let m = self.meet(x.clone(), b.clone(), span)?;
+                    // an alternative that is a struct with an empty field is empty (section
+                    // 3): `(Empty | Cons) & Empty` is `Empty` (`strict.rs`)
+                    if self.known_empty(&m) {
+                        continue;
+                    }
+                    out.push(m);
                 }
                 return Ok(V::union(out));
             }
@@ -1206,8 +1212,7 @@ impl Ev {
                     lit,
                     env,
                     group,
-                    copied: false,
-                    ..
+                                        ..
                 } = p
                 {
                     for c in &lit.conds {

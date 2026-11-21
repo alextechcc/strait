@@ -15,9 +15,9 @@ Node:  Open | Text | Close;
 txt: { of: Str, nodes: [Text & { words: of }] };
 
 el: {
-    element: Str, props: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
-    opening: Open & { kind: element, attrs: props },
-    closing: Close & { kind: element },
+    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
+    opening: Open & { kind, attrs },
+    closing: Close & { kind },
     nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
 };
 
@@ -51,7 +51,7 @@ UserProfile: { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     class: match user { Missing => "user missing", _ => "user" },
-    view:  (el & { element: "span", props: [{ name: "class", value: class }],
+    view:  (el & { kind: "span", attrs: [{ name: "class", value: class }],
                    children: [(txt & { of: shown }).nodes] }).nodes,
 };
 
@@ -60,22 +60,22 @@ UserProfile: { db: {}, user_id: Str,
 // database already given, and gives it only a `user_id`.
 
 header: { show_user: UserProfile, current: Str,
-    tree: (el & { element: "header", props: [],
+    tree: (el & { kind: "header", attrs: [],
                   children: [(txt & { of: "Signed in as " }).nodes, (show_user & { user_id: current }).view] }).nodes,
     html: (render & { nodes: tree }).html };
 
 sidebar: { show_user: UserProfile, current: Str,
-    tree: (el & { element: "aside", props: [{ name: "class", value: "profile" }],
+    tree: (el & { kind: "aside", attrs: [{ name: "class", value: "profile" }],
                   children: [(txt & { of: "Profile: " }).nodes, (show_user & { user_id: current }).view] }).nodes,
     html: (render & { nodes: tree }).html };
 
 comment: { show_user: UserProfile, author: Str, words: Str,
-    tree: (el & { element: "li", props: [],
+    tree: (el & { kind: "li", attrs: [],
                   children: [(show_user & { user_id: author }).view, (txt & { of: words }).nodes] }).nodes,
     html: (render & { nodes: tree }).html };
 
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite], viewer: show_user,
-    each: [(comment & { show_user: viewer, author: a, words: w }).html for [a, w] in items],
+comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
+    each: [(comment & { show_user, author: a, words: w }).html for [a, w] in items],
     html: (format & { text: "<ul class=\"comments\">{}</ul>", with: [(join & { parts: each, by: "" }).text] }).value };
 
 // ---- the page: a struct Rust runs -------------------------------------------------------

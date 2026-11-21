@@ -244,6 +244,16 @@ impl Ev {
             _ => false,
         };
         if any {
+            // a new name that hides another, and is never used (`a is b` with `b` a field):
+            // refused, as in a `match` (`matching.rs`)
+            self.check_hiding_names(
+                &ast::Arm {
+                    pattern: pattern.clone(),
+                    result: ast::Expr { kind: ast::ExprKind::Bool(true), span: e.span },
+                    span: e.span,
+                },
+                env,
+            )?;
             let v = self.eval(value, env)?;
             let v = self.need(v, value.span)?;
             return Ok(if v.is_never() {

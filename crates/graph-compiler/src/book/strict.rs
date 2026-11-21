@@ -109,6 +109,43 @@ impl Ev {
         }
     }
 
+    /// Whether a value is a struct known to be empty (for every value of its fields not
+    /// known yet). A question that cannot be decided counts as not empty.
+    pub fn known_empty(&mut self, v: &V) -> bool {
+        match v {
+            V::Struct(sv) => {
+                let saved = self.lenient;
+                self.lenient += 1;
+                let r = self.struct_state(sv, Span::call_site());
+                self.lenient = saved;
+                matches!(r, Ok(State::Empty(_)))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a set of lists says its lists are not empty: a struct among its parts that
+    /// leaves nothing when combined with the library's `Empty` (`Cons`, `{ len: > 0 }`).
+    pub fn known_not_empty(&mut self, s: &V, span: Span) -> R<bool> {
+        let Some(i) = self.lib_by_name.get("Empty").copied() else {
+            return Ok(false);
+        };
+        let empty = self.name_value(i)?;
+        let parts: Vec<V> = match s {
+            V::Inter(ps) => ps.iter().cloned().collect(),
+            other => vec![other.clone()],
+        };
+        for p in parts {
+            if let V::Struct(_) = p {
+                let m = self.meet(p, empty.clone(), span)?;
+                if m.is_never() || self.known_empty(&m) {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
     /// `sv.name` (a field read with `.`): the struct is needed, so it must be known not to
     /// be empty first.
     pub fn read_struct_field(&mut self, sv: Rc<StructV>, name: &str, span: Span) -> R<V> {
@@ -210,7 +247,15 @@ impl Ev {
 
     fn struct_state_inner(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
         let mut cond: Option<TermId> = None;
+        // A list written out with `Cons` or `Empty` (section 10) is checked as a list in
+        // brackets is: by its own fields, `first`, `rest` and `len`. The library's other fields
+        // of a list (`sum`, `sorted`, …) are written from those; whether they have a value is
+        // asked where they are read (a list of texts has no `sum`, and is still a list).
+        let derived = self.list_derived_fields(sv)?;
         for f in sv.fields() {
+            if derived.contains(&f) {
+                continue;
+            }
             // A field the compiler cannot work out yet ("not built", or a struct that combines
             // with itself on values not known, worked out without end) cannot be decided: it
             // is taken as having a value here, and the error comes where the field itself is
@@ -314,6 +359,44 @@ impl Ev {
         Some(key)
     }
 
+    /// The fields of a struct that the library's `Cons` or `Empty` writes from a list's own
+    /// fields, when the struct is one of them; empty otherwise.
+    pub(crate) fn list_derived_fields(&mut self, sv: &StructV) -> R<BTreeSet<String>> {
+        let mut out = BTreeSet::new();
+        let mut shape_keys = Vec::new();
+        for name in ["Cons", "Empty"] {
+            if let Some(i) = self.lib_by_name.get(name).copied() {
+                if let V::Struct(d) = self.name_value(i)? {
+                    shape_keys.extend(d.lit_keys());
+                }
+            }
+        }
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, skip, .. } = p {
+                if shape_keys.contains(&lit.key) {
+                    for f in &lit.written {
+                        if !skip.contains(f) && !matches!(f.as_str(), "first" | "rest" | "len") {
+                            out.insert(f.clone());
+                        }
+                    }
+                }
+            }
+        }
+        // a field another piece also says something about is checked as usual
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, skip, .. } = p {
+                if !shape_keys.contains(&lit.key) {
+                    for f in &lit.written {
+                        if !skip.contains(f) {
+                            out.remove(f);
+                        }
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
     fn and_cond(&mut self, acc: Option<TermId>, c: TermId) -> TermId {
         match acc {
             None => c,
@@ -414,6 +497,10 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
         | K::Never
         | K::Here
         | K::FieldName(_) => {}
+        // `^name`: a name around this place, past the nearest (always counted as mentioned)
+        K::Outer { name, .. } => {
+            free.insert(name.name.clone());
+        }
         K::Is { value, pattern } => {
             f(value, free);
             free_in_pat(pattern, bound, free);
@@ -525,4 +612,11 @@ fn free_in_pat(p: &ast::Pattern, bound: &BTreeSet<String>, free: &mut BTreeSet<S
             }
         }
     }
+}
+
+/// Whether an expression uses `name` (not counting a `name` made inside it).
+pub(crate) fn expr_uses(e: &ast::Expr, name: &str) -> bool {
+    let mut free = BTreeSet::new();
+    free_in(e, &BTreeSet::new(), &mut free);
+    free.contains(name)
 }

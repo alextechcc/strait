@@ -45,7 +45,7 @@ fn map_values_are_looked_at_through_their_own_store() {
 fn set_held_as_data() {
     // names: ["ann", "bo", "ann"]; seen: { [name, None] for name in names };
     let names = ["ann", "bo", "ann"];
-    let seen = HashSetStore::from_pairs(names.iter().map(|n| (s(n), tag::None))).unwrap();
+    let seen: HashSetStore<Str> = HashSetStore::from_pairs(names.iter().map(|n| (s(n), tag::None))).unwrap();
     assert_eq!(seen.len(), 2);
     assert_eq!(seen.get(&s("ann")), Got::Value(tag::None));
     assert_eq!(seen.get(&s("cy")), Got::Missing);
