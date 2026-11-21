@@ -2667,7 +2667,19 @@ impl<'c> Gen<'c> {
                         && group_of(t) == Some(g)
                 })
                 .unwrap();
-            group_flags.push(fresh(format!("{}_dirty", self.slot_names[first])));
+            // named after an output of the group, if it has one
+            let named = p
+                .order
+                .iter()
+                .find(|t| {
+                    root_set.contains(t)
+                        && !host_of.contains_key(t)
+                        && !dead.contains(t)
+                        && group_of(t) == Some(g)
+                })
+                .unwrap_or(first);
+            let n = self.slot_names[named].to_string();
+            group_flags.push(fresh(format!("{}_stale", n.trim_end_matches('_'))));
         }
         // An input read only through the values worked out from it alone is not kept: its
         // setter works them out, keeps those that something else reads, and marks what reads
@@ -2793,6 +2805,7 @@ impl<'c> Gen<'c> {
             stale_test = quote!(#(#ds)||*);
         }
         let mut dropped: BTreeSet<String> = dead_names.clone();
+        let mut group_locals: BTreeSet<String> = BTreeSet::new();
         if no_stale {
             dropped.insert(stale_f.to_string());
         }
@@ -2807,6 +2820,29 @@ impl<'c> Gen<'c> {
             }
         }
         let reduced_groups: BTreeSet<usize> = reduced.values().map(|r| r.0).collect();
+        // the inputs each group's values read themselves (not through another group's)
+        let mut direct_ports: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); group_sets.len()];
+        for t in &p.order {
+            if host_of.contains_key(t) || dead.contains(t) {
+                continue;
+            }
+            if let (Some(g), Some(er)) = (group_of(t), eff_reads.get(t)) {
+                direct_ports[g].extend(er.0.iter().copied());
+            }
+        }
+        // the groups that read a value, other than its own
+        let reader_groups = |t: &TermId| -> BTreeSet<usize> {
+            p.order
+                .iter()
+                .filter(|r| {
+                    !host_of.contains_key(r)
+                        && !dead.contains(r)
+                        && eff_reads.get(r).is_some_and(|er| er.1.contains(t))
+                })
+                .filter_map(|r| group_of(r))
+                .filter(|h| Some(*h) != group_of(t))
+                .collect()
+        };
         for (g, flag) in group_flags.iter().enumerate() {
             if reduced_groups.contains(&g) {
                 continue;
@@ -2852,11 +2888,17 @@ impl<'c> Gen<'c> {
             let marks: Vec<TokenStream> = if grouped && !marks.is_empty() {
                 vec![quote!(self.#stale_f = true;)]
             } else if use_groups {
+                // the groups that read the input themselves; those that read it through
+                // another group's values are marked by that group, if they changed
                 group_sets
                     .iter()
                     .zip(&group_flags)
                     .enumerate()
-                    .filter(|(gi, (g, _))| g.contains(&i) && !reduced_groups.contains(gi))
+                    .filter(|(gi, (g, _))| {
+                        g.contains(&i)
+                            && !reduced_groups.contains(gi)
+                            && direct_ports[*gi].contains(&i)
+                    })
                     .map(|(_, (_, f))| quote!(self.#f = true;))
                     .collect()
             } else {
@@ -2939,6 +2981,8 @@ impl<'c> Gen<'c> {
                         });
                     }
                     tests.extend(cond_tests);
+                    // a refusal names the first statement, in the program's order, that fails
+                    tests.sort_by_key(site_key);
                     let memo_decl = if door_memo {
                         quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
                     } else {
@@ -3021,26 +3065,10 @@ impl<'c> Gen<'c> {
                             keep.push(quote!(self.#n = #n;));
                             cs.push(c);
                         }
-                        let mut reach: BTreeMap<TermId, BTreeSet<usize>> = BTreeMap::new();
-                        for t in &p.order {
-                            let mut set = BTreeSet::new();
-                            if let Some(er) = eff_reads.get(t) {
-                                for x in &er.1 {
-                                    if let Some(k) = kept.iter().position(|m| m == x) {
-                                        set.insert(k);
-                                    }
-                                    if let Some(r) = reach.get(x) {
-                                        set.extend(r.iter().copied());
-                                    }
-                                }
-                            }
-                            reach.insert(*t, set);
-                        }
-                        // what a group reads of the kept values: a map it only looks keys
-                        // up in reaches it only if one of those keys now finds another
-                        // value (rule 4); anything else, if it changed; and what reaches
-                        // the groups whose values it reads
-                        let mut conds: BTreeMap<usize, (Ident, BTreeSet<String>)> = BTreeMap::new();
+                        // what a group reads of the kept values itself (a group that reads
+                        // them through another group's values is marked by that group): a map
+                        // it only looks keys up in reaches it only if one of those keys now
+                        // finds another value (rule 4); anything else, if it changed
                         let mut marks: Vec<TokenStream> = Vec::new();
                         for (g, f) in group_flags.iter().enumerate() {
                             if reduced_groups.contains(&g) || !group_sets[g].contains(&i) {
@@ -3052,59 +3080,33 @@ impl<'c> Gen<'c> {
                                 .copied()
                                 .filter(|t| !host_of.contains_key(t) && group_of(t) == Some(g))
                                 .collect();
-                            let mut direct: Vec<TokenStream> = Vec::new();
-                            let mut inherited: BTreeSet<usize> = BTreeSet::new();
+                            let mut parts: Vec<TokenStream> = Vec::new();
+                            let mut asked: BTreeSet<String> = BTreeSet::new();
                             for t in &gm {
                                 let Some(er) = eff_reads.get(t) else { continue };
                                 for x in er.1.iter() {
-                                    if let Some(k) = kept.iter().position(|m| m == x) {
-                                        match self.key_test(&gm, *x, i, &p, &host_of, &cx)? {
-                                            Some(test) => direct.push(test),
-                                            None => {
-                                                let c = &cs[k];
-                                                direct.push(quote!(#c));
-                                            }
+                                    let Some(k) = kept.iter().position(|m| m == x) else {
+                                        continue;
+                                    };
+                                    let part = match self.key_test(&gm, *x, i, &p, &host_of, &cx)? {
+                                        Some(test) => test,
+                                        None => {
+                                            let c = &cs[k];
+                                            quote!(#c)
                                         }
-                                    } else if group_of(x) != Some(g)
-                                        && reach.get(x).is_some_and(|r| !r.is_empty())
-                                    {
-                                        match group_of(x).filter(|h| conds.contains_key(h)) {
-                                            Some(h) => {
-                                                inherited.insert(h);
-                                            }
-                                            None => {
-                                                for k in &reach[x] {
-                                                    let c = &cs[*k];
-                                                    direct.push(quote!(#c));
-                                                }
-                                            }
-                                        }
+                                    };
+                                    if asked.insert(part.to_string()) {
+                                        parts.push(part);
                                     }
-                                }
-                            }
-                            // what another group's test already asks is not asked again
-                            let mut asked: BTreeSet<String> = BTreeSet::new();
-                            let mut parts: Vec<TokenStream> = Vec::new();
-                            for h in &inherited {
-                                let (c, set) = &conds[h];
-                                asked.extend(set.iter().cloned());
-                                parts.push(quote!(#c));
-                            }
-                            let mut own = BTreeSet::new();
-                            for d in direct {
-                                let k = d.to_string();
-                                if asked.insert(k.clone()) {
-                                    own.insert(k);
-                                    parts.push(d);
                                 }
                             }
                             if parts.is_empty() {
                                 continue;
                             }
+                            // asked before the new values are kept
                             let c = format_ident!("__reaches{}", g);
                             work.push(quote!(let #c = #(#parts)||*;));
                             marks.push(quote!(if #c { self.#f = true; }));
-                            conds.insert(g, (c, asked));
                         }
                         let tail: Vec<TokenStream> = keep.iter().chain(&marks).cloned().collect();
                         let work = prune_lets(work, &tail.iter().collect::<Vec<_>>());
@@ -3287,17 +3289,49 @@ impl<'c> Gen<'c> {
                 // worked out with its group: stored, and an output compared
                 let g = group_of(t).unwrap();
                 let call = node_calls[t].clone();
+                // a value only its own group reads: a local of the group's work, not a field
+                if !root_set.contains(t) && !opt && reader_groups(t).is_empty() {
+                    fields.pop();
+                    dropped.insert(slot.to_string());
+                    group_locals.insert(slot.to_string());
+                    group_code[g].push(quote!(let #slot = #call;));
+                    continue;
+                }
                 let flag = roots
                     .iter()
                     .position(|r| r == t)
                     .map(|o| changed[o].clone());
+                // the groups that read it are marked when it changed
+                let rmarks: Vec<TokenStream> = reader_groups(t)
+                    .into_iter()
+                    .map(|h| {
+                        let f = &group_flags[h];
+                        quote!(self.#f = true;)
+                    })
+                    .collect();
                 let code = match (opt, flag) {
                     (false, Some(c)) => {
                         let differs = self.differs_tokens(&tr, quote!(self.#slot), quote!(__v))?;
+                        let then = if rmarks.is_empty() {
+                            quote!()
+                        } else {
+                            quote!(if self.#c { #(#rmarks)* })
+                        };
                         quote! {
                             let __v: #ty = #call;
                             self.#c = #differs;
                             self.#slot = __v;
+                            #then
+                        }
+                    }
+                    (false, None) if !rmarks.is_empty() => {
+                        let differs = self.differs_tokens(&tr, quote!(self.#slot), quote!(__v))?;
+                        quote! {
+                            let __v: #ty = #call;
+                            if #differs {
+                                self.#slot = __v;
+                                #(#rmarks)*
+                            }
                         }
                     }
                     (false, None) => quote!(self.#slot = #call;),
@@ -3305,10 +3339,14 @@ impl<'c> Gen<'c> {
                         if let Some(__v) = #call {
                             self.#c = self.#slot.as_ref() != Some(&__v);
                             self.#slot = Some(__v);
+                            if self.#c { #(#rmarks)* }
                         }
                     },
                     (true, None) => quote! {
                         if let Some(__v) = #call {
+                            if self.#slot.as_ref() != Some(&__v) {
+                                #(#rmarks)*
+                            }
                             self.#slot = Some(__v);
                         }
                     },
@@ -3393,6 +3431,14 @@ impl<'c> Gen<'c> {
                     self.#d = false;
                 }
             });
+        }
+        // a group's locals are read as locals there
+        if !group_locals.is_empty() {
+            for code in group_code.iter_mut() {
+                for c in code.iter_mut() {
+                    *c = self_fields_as_locals(c.clone(), &group_locals);
+                }
+            }
         }
         for (code, flag) in group_code.iter().zip(&group_flags) {
             if dropped.contains(&flag.to_string()) {
@@ -3590,6 +3636,8 @@ impl<'c> Gen<'c> {
         };
         fields.retain(|f| !lead(f).is_some_and(|n| dropped.contains(&n)));
         inits.retain(|f| !lead(f).is_some_and(|n| dropped.contains(&n)));
+        let mut new_checks_sorted = new_checks.clone();
+        new_checks_sorted.sort_by_key(site_key);
         let (new_ret, new_ok) = if any_door {
             (
                 quote!(::core::result::Result<#name, #rt::Mismatch>),
@@ -3783,7 +3831,7 @@ impl<'c> Gen<'c> {
             impl #name {
                 pub #constness fn #m_new(inputs: #inputs_name) -> #new_ret {
                     #door_store
-                    #(#new_checks)*
+                    #(#new_checks_sorted)*
                     #(#new_lets)*
                     #new_ok
                 }
@@ -5805,4 +5853,70 @@ fn dedup_fns(helpers: Vec<TokenStream>) -> Vec<TokenStream> {
             return out;
         }
     }
+}
+
+/// `self.name` read as the local `name`, for these names.
+fn self_fields_as_locals(ts: TokenStream, names: &BTreeSet<String>) -> TokenStream {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        if let (TokenTree::Ident(a), Some(TokenTree::Punct(p)), Some(TokenTree::Ident(n))) =
+            (&v[i], v.get(i + 1), v.get(i + 2))
+        {
+            if a == "self" && p.as_char() == '.' && names.contains(&n.to_string()) {
+                out.push(TokenTree::Ident(n.clone()));
+                i += 3;
+                continue;
+            }
+        }
+        out.push(match &v[i] {
+            TokenTree::Group(g) => {
+                let mut n = proc_macro2::Group::new(
+                    g.delimiter(),
+                    self_fields_as_locals(g.stream(), names),
+                );
+                n.set_span(g.span());
+                TokenTree::Group(n)
+            }
+            t => t.clone(),
+        });
+        i += 1;
+    }
+    out.into_iter().collect()
+}
+
+/// Where in the program a door test's refusal points (`Mismatch::at(line, column)`).
+fn site_key(ts: &TokenStream) -> (u64, u64) {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    for (i, t) in v.iter().enumerate() {
+        if let TokenTree::Group(g) = t {
+            let k = site_key(&g.stream());
+            if k != (u64::MAX, u64::MAX) {
+                return k;
+            }
+        }
+        if let (TokenTree::Ident(a), Some(TokenTree::Group(g))) = (t, v.get(i + 1)) {
+            if a == "at" {
+                let nums: Vec<u64> = g
+                    .stream()
+                    .into_iter()
+                    .filter_map(|x| match x {
+                        TokenTree::Literal(l) => l
+                            .to_string()
+                            .trim_end_matches(|c: char| c.is_alphabetic())
+                            .parse()
+                            .ok(),
+                        _ => None,
+                    })
+                    .collect();
+                if nums.len() == 2 {
+                    return (nums[0], nums[1]);
+                }
+            }
+        }
+    }
+    (u64::MAX, u64::MAX)
 }

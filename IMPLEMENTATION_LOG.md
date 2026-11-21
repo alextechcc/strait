@@ -890,3 +890,17 @@ notebook.rs`, `page_example.rs`.
   choice methods not yet). `settled()` returns the view directly when nothing can fail; all
   getters `const fn`; `Eq`/`Hash` derived where no float; `Default` not derived on inputs `new`
   would refuse. 759 + 31 pass.
+- `for` over a set of lists reads the walked member's fields: the member is a value not known
+  yet in the members' set (`[m.upper for m in [Str for _ in Finite]]` is a list of texts the
+  same length). The member set is turned back into plain sets afterwards, so a map whose
+  values must be `Int32` still refuses `2.5.float` (caught by the notebook test). Test
+  `a_walk_over_a_set_of_lists_reads_the_members_fields`. 790 pass.
+- Generator: a change reaches a group only through what changed (setters mark only groups
+  reading that input; a group whose value changed marks its readers; non-output shared values
+  compared before storing). Page `html` rebuilt only when top/side/talk changed. Values read
+  only by their own group are locals (page escaped-name field gone). Stale flags named after
+  outputs. Door tests run in source order (C5; field column still the input's). Ratios
+  unchanged (pace 1.16, step_run 0.92, monitor 1.29, page 1.64, scale 1.25, clamp 1.28).
+  Still open: one selected-user lookup, comment buffer, set_users moving strings (ordering in
+  generator), names/unused params/empty matches/expects, review-2 #9, named consts (needs
+  lowering to record constant origins), Q18 nested/choice methods.
