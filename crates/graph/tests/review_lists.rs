@@ -13,7 +13,11 @@ fn an_endless_list_is_not_in_a_set_some_of_its_members_leave() {
     shows(&format!("{src}e: naturals is List;"), "e", "true");
     shows(&format!("{src}e: naturals is Finite;"), "e", "false");
     // every member of `ones` is 1, as it is written
-    shows("I: [] | [Int8, ..I];\nones: [1, ..ones];\ne: ones is I;", "e", "true");
+    shows(
+        "I: [] | [Int8, ..I];\nones: [1, ..ones];\ne: ones is I;",
+        "e",
+        "true",
+    );
 }
 
 // #6: lists whose rest is themselves, names that are only each other, values that hold
@@ -96,9 +100,9 @@ fn a_file_included_under_two_names_is_in_both() {
     // the Rust boundary reads the program with its includes: `x` is a known constant
     let c = graph_compiler::book::lower::compile_str(&src).unwrap_or_else(|d| panic!("{}", d.msg));
     let x = c.exports.iter().find_map(|e| match e {
-        graph_compiler::Export::Const { rust_name, value, .. } if rust_name == "x" => {
-            Some(format!("{value}"))
-        }
+        graph_compiler::Export::Const {
+            rust_name, value, ..
+        } if rust_name == "x" => Some(format!("{value}")),
         _ => None,
     });
     assert_eq!(x.as_deref(), Some("36"));
@@ -118,19 +122,95 @@ fn library_fields_of_long_lists_are_quick() {
 // round 2, #2: a width or precision beyond Rust's limit is refused, never a crash
 #[test]
 fn format_width_and_precision_are_at_most_65535() {
-    fails("a: (format & { text: \"{:3000000000}\", with: [1] }).value;", "a");
-    fails("a: (format & { text: \"{:.99999}\", with: [1.5.float] }).value;", "a");
+    fails(
+        "a: (format & { text: \"{:3000000000}\", with: [1] }).value;",
+        "a",
+    );
+    fails(
+        "a: (format & { text: \"{:.99999}\", with: [1.5.float] }).value;",
+        "a",
+    );
     does_not_build("S: { n: Int32, a: (format & { text: \"{:3000000000}\", with: [n] }).value };");
 }
 
 // round 2, #8: a precision does not change a whole number, as Rust writes an integer
 #[test]
 fn format_precision_of_a_whole_number() {
-    shows("a: (format & { text: \"{:.1}\", with: [-42] }).value;", "a", "\"-42\"");
+    shows(
+        "a: (format & { text: \"{:.1}\", with: [-42] }).value;",
+        "a",
+        "\"-42\"",
+    );
 }
 
 // round 2, #11: a text known to match a regex is a text
 #[test]
 fn text_fields_of_a_text_narrowed_by_a_regex() {
     builds("Word: Str & r\"[a-z]+\";\ns: { name: Word, out: name.len, up: name.upper };");
+}
+
+// `List & { … }` (an analyst's finding): a struct written with `first` and `rest`, combined
+// with `List`, meets each of `List`'s alternatives (a list is a struct, section 4, so a list
+// value may be in an alternative written as a struct). Structs are open (section 3): `{ len: 0
+// }` does not rule out `first`, so both alternatives are left and `len` is `0 | 2`
+// (OPEN_QUESTIONS 6). Giving `len: 2` leaves the list [10, 20].
+#[test]
+fn list_and_a_struct_written_out() {
+    assert_eq!(
+        type_of("a: List & { first: 10, rest: [20] };", "a.len"),
+        "0 | 2"
+    );
+    let src = "b: List & { first: 10, rest: [20], len: 2 };\n";
+    shows(src, "b.len", "2");
+    shows(src, "b.sum", "30");
+    shows(src, "b.repr", "\"[10, 20]\"");
+    // the same with alternatives written by the program
+    let src = "w: ({ len: 0 } | { first: _, rest: List }) & { first: 10, rest: [20] };\n";
+    assert_eq!(
+        type_of(src, "w"),
+        "{ first: 10, len: 0, rest: [20] } | { first: 10, rest: [20] }"
+    );
+}
+
+// The same finding: `List & { first: 10 }` and a set that mentions itself written by the
+// program overflowed the stack (freeing a long chain of struct values). They are an answer
+// or an error now, never a crash.
+#[test]
+fn list_and_a_struct_with_first_only_does_not_crash() {
+    for src in [
+        "c: List & { first: 10 };\n",
+        "L: { len: 0 } | { first: _, rest: L, len: rest.len + 1 };\n",
+        "xs: List;\n",
+    ] {
+        let name = &src[..1];
+        let r = std::thread::Builder::new()
+            .stack_size(8 << 20)
+            .spawn({
+                let src = src.to_string();
+                let name = name.to_string();
+                move || match graph_compiler::book::compile_book(&src) {
+                    Ok(p) => p.show(&name).map(|_| ()).map_err(|e| e.code),
+                    Err(e) => Err(e.code),
+                }
+            })
+            .unwrap()
+            .join();
+        assert!(r.is_ok(), "`{src}` crashed");
+    }
+}
+
+// What is left writes a test of which kind a value is as the language does
+// (`a is Rational`), never as an internal term (`TagIs(…)`).
+#[test]
+fn what_is_left_writes_kind_tests_as_language() {
+    let src = "c: { a: Rational | Float64, d: match a { r & Rational => 1, f => 2 } };\n";
+    let left = program(src).what_is_left("c").unwrap();
+    assert!(left.contains("match (a is Rational) {"), "{left}");
+    assert!(!left.contains("TagIs"), "{left}");
+    let units = include_str!("../examples/units_book/units.graph");
+    let left = program(units).what_is_left("convert").unwrap();
+    assert!(left.contains("match (from.amount is Rational) {"), "{left}");
+    assert!(!left.contains("TagIs"), "{left}");
+    // it is the language: it reads back
+    builds("t: { a: Rational | Float64, d: match (a is Rational) { true => 1, false => 2 } };");
 }

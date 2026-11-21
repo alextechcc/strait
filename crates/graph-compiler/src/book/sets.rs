@@ -246,13 +246,18 @@ fn kmask(v: &V) -> u16 {
         // a struct pattern that names only `first`, `rest` and `len` may be a list (a list is
         // a struct, section 4)
         V::Rec(fs) => {
-            if fs.iter().all(|(f, _)| matches!(f.as_str(), "first" | "rest" | "len")) {
+            if fs
+                .iter()
+                .all(|(f, _)| matches!(f.as_str(), "first" | "rest" | "len"))
+            {
                 M_STRUCT | M_LIST
             } else {
                 M_STRUCT
             }
         }
-        V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST,
+        // a list is a struct (section 4): it may be in a set of structs (`List`'s own
+        // alternatives); whether it is, is decided with its fields (`disjoint`)
+        V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST | M_STRUCT,
         V::Members(_) => M_ALL,
         V::Regex(_) => M_STR,
         V::Listed(l) => kmask(&l.members),
@@ -510,7 +515,11 @@ impl Ev {
                 for p in b.pieces.iter() {
                     let dup = match p {
                         Piece::Lit {
-                            lit, skip, env, group, ..
+                            lit,
+                            skip,
+                            env,
+                            group,
+                            ..
                         } => a.pieces.iter().any(|q| match q {
                             Piece::Lit {
                                 lit: l2,
@@ -1319,7 +1328,7 @@ impl Ev {
         // a list is a struct (section 4): a list value and a struct set or a set of lists are
         // apart when the list does not fit
         for (x, y) in [(a, b), (b, a)] {
-            if super::lists::is_list_value(x) && matches!(y, Struct(_) | ListSet(_)) {
+            if super::lists::is_list_value(x) && matches!(y, Struct(_) | ListSet(_) | Rec(_)) {
                 return Ok(self.fits(x, y, Span::call_site())? == Fit::No);
             }
             // a list is a struct: a set of lists and a struct set may share members
@@ -1495,7 +1504,11 @@ impl Ev {
                 // round in circles, so it does not see it
                 let left = matches!(s, Lazy(k) if k == i);
                 let other = if left { c } else { s };
-                let key = (if left { 1u8 } else { 2u8 }, *i, question_key(other).unwrap_or_else(|| format!("{:p}", other)));
+                let key = (
+                    if left { 1u8 } else { 2u8 },
+                    *i,
+                    question_key(other).unwrap_or_else(|| format!("{:p}", other)),
+                );
                 if self.asking_names.contains(&key) {
                     return Ok(false);
                 }
@@ -1540,7 +1553,9 @@ impl Ev {
             }
             (ListSet(x), ListSet(y)) => {
                 let (x, y) = (x.clone(), y.clone());
-                return Ok(self.includes(&x.source, &y.source)? && self.includes(&x.member, &y.member)?);
+                return Ok(
+                    self.includes(&x.source, &y.source)? && self.includes(&x.member, &y.member)?
+                );
             }
             (ListSet(x), _) => {
                 let x = x.clone();
@@ -1683,11 +1698,13 @@ impl Ev {
             _ => {}
         }
         if other.is_value() {
-            return Ok(Some(match self.fits(&other, &V::Listed(l.clone()), span)? {
-                Fit::Yes | Fit::Partly => other,
-                Fit::No => V::Never,
-                Fit::Test(c) => guard(c, other),
-            }));
+            return Ok(Some(
+                match self.fits(&other, &V::Listed(l.clone()), span)? {
+                    Fit::Yes | Fit::Partly => other,
+                    Fit::No => V::Never,
+                    Fit::Test(c) => guard(c, other),
+                },
+            ));
         }
         let m = l.members.clone();
         Ok(Some(self.meet(m, other, span)?))

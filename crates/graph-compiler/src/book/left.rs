@@ -388,7 +388,39 @@ impl Writer<'_> {
                 let (c, a, b) = (self.term(c, 0), self.term(a, 0), self.term(b, 0));
                 format!("match {c} {{ true => {a}, false => {b} }}")
             }
-            Term::TagIs(x, TagKey::Alt(i)) => format!("({} is alternative {i})", self.term(x, 0)),
+            // which kind of value `x` is, as the language asks it: `x is Set`
+            Term::TagIs(x, key) => {
+                let set = match key {
+                    TagKey::Rational => "Rational".to_string(),
+                    TagKey::F64 => "Float64".to_string(),
+                    TagKey::F32 => "Float32".to_string(),
+                    TagKey::Str => "Str".to_string(),
+                    TagKey::Map => "{}".to_string(),
+                    TagKey::User(k) => self
+                        .ev
+                        .cx
+                        .tags
+                        .iter()
+                        .find(|d| d.id == k)
+                        .map(|d| d.name.clone())
+                        .unwrap_or_else(|| "a tag".into()),
+                    TagKey::Extern(e) => self
+                        .ev
+                        .cx
+                        .extern_tys
+                        .iter()
+                        .find(|d| d.id == e)
+                        .map(|d| d.name.clone())
+                        .unwrap_or_else(|| "_".into()),
+                    TagKey::Alt(_) => match self.ev.alt_sets.get(&t).cloned() {
+                        Some(a) => self.ev.set_text(&a, 0),
+                        None => "_".into(),
+                    },
+                    TagKey::Keyword => "a field name".to_string(),
+                    TagKey::Site => "a value made with `here`".to_string(),
+                };
+                format!("({} is {set})", self.term(x, 9))
+            }
             Term::Extern(i, args) => {
                 let a: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
                 format!(

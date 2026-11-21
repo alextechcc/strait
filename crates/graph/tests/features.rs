@@ -97,9 +97,21 @@ add_limited: { a: Int32, b: Int32, value: match (limit & { x: a }).value {
 
 #[test]
 fn a_match_passes_failures_up_while_compiling() {
-    shows(&format!("{LIMITED}r: (add_limited & {{ a: 1, b: 2 }}).value;"), "r", "3");
-    shows(&format!("{LIMITED}r: (add_limited & {{ a: 1, b: 500 }}).value;"), "r", "TooBig");
-    shows(&format!("{LIMITED}r: (add_limited & {{ a: 500, b: 1 }}).value;"), "r", "TooBig");
+    shows(
+        &format!("{LIMITED}r: (add_limited & {{ a: 1, b: 2 }}).value;"),
+        "r",
+        "3",
+    );
+    shows(
+        &format!("{LIMITED}r: (add_limited & {{ a: 1, b: 500 }}).value;"),
+        "r",
+        "TooBig",
+    );
+    shows(
+        &format!("{LIMITED}r: (add_limited & {{ a: 500, b: 1 }}).value;"),
+        "r",
+        "TooBig",
+    );
 }
 
 mod failures {
@@ -159,7 +171,10 @@ mod stats {
 #[test]
 fn collections() {
     use stats::*;
-    let mut g = Stats::new(StatsInputs { xs: vec![1, 5, 20].into(), k: 3 });
+    let mut g = Stats::new(StatsInputs {
+        xs: vec![1, 5, 20].into(),
+        k: 3,
+    });
     {
         let s = g.settle();
         assert_eq!(s.scaled().as_slice(), [3, 15, 60]);
@@ -173,7 +188,10 @@ fn collections() {
 #[test]
 fn collections_recompute_only_new_members() {
     use stats::*;
-    let mut g = Stats::new(StatsInputs { xs: vec![1, 5, 20].into(), k: 3 });
+    let mut g = Stats::new(StatsInputs {
+        xs: vec![1, 5, 20].into(),
+        k: 3,
+    });
     g.settle();
     let before = g.template_evaluations();
     g.set_xs(vec![1, 5, 20, 4]);
@@ -237,11 +255,14 @@ fn s18_3_generated_code_is_one_multiplication() {
     let start = out.find("pub struct KmToM ").expect(&out);
     let code = &out[start..out.find("mod __graph_navigation").unwrap_or(out.len())];
     assert!(code.contains("* 1000f64"), "{code}");
-    assert!(!code.contains("Quantity") && !code.contains("Unit"), "no unit or quantity remains: {code}");
-    // the struct itself, its settle and its outputs: one multiplication
-    let settle = &code[code.find("pub fn settle").unwrap()..];
-    let settle = &settle[..settle.find("fn settled").unwrap()];
-    assert_eq!(settle.matches(" * ").count(), 1, "{settle}");
+    assert!(
+        !code.contains("Quantity") && !code.contains("Unit"),
+        "no unit or quantity remains: {code}"
+    );
+    // the struct itself, its settle and its outputs: one multiplication, in the value's
+    // own `fn`
+    let code = &code[..code.find("# [cfg (rust_analyzer)]").unwrap_or(code.len())];
+    assert_eq!(code.matches(" * ").count(), 1, "{code}");
 }
 
 #[test]
@@ -255,7 +276,10 @@ fn errors_reach_the_user_as_compile_errors() {
     assert!(out.contains("`f`: E-UNBOUNDED"), "{out}");
     // a program that does not build is a compile error
     let out = expand("f: { x: Int32, value: x.colour };");
-    assert!(out.contains("compile_error") && out.contains("E-NO-FIELD"), "{out}");
+    assert!(
+        out.contains("compile_error") && out.contains("E-NO-FIELD"),
+        "{out}"
+    );
 }
 
 // ---------------------------------------------------------------- maps and ranges
@@ -271,10 +295,14 @@ const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt
 
 #[test]
 fn maps_and_ranges_while_compiling() {
-    let src = format!("{SUMMARY}s: summary & {{ prices: {{ apple: 1, pear: 5 }}, n: 5, extra: \"pear\" }};");
+    let src = format!(
+        "{SUMMARY}s: summary & {{ prices: {{ apple: 1, pear: 5 }}, n: 5, extra: \"pear\" }};"
+    );
     shows(&src, "s.total", "12");
     shows(&src, "s.names", "[\"apple\", \"pear\"]");
-    let get = |at: &str| format!("prices: {{ apple: 1, pear: 5 }};\nfound: (get & {{ from: prices, at: \"{at}\" }}).value;");
+    let get = |at: &str| {
+        format!("prices: {{ apple: 1, pear: 5 }};\nfound: (get & {{ from: prices, at: \"{at}\" }}).value;")
+    };
     shows(&get("pear"), "found", "5");
     shows(&get("zz"), "found", "Missing");
 }
@@ -297,7 +325,11 @@ fn ranges_and_parts_while_compiling() {
 
 #[test]
 fn ranges_of_a_length_given_later() {
-    shows("s: { n: UInt8, idx: 0..n };\nr: (s & { n: 3 }).idx;", "r", "[0, 1, 2]");
+    shows(
+        "s: { n: UInt8, idx: 0..n };\nr: (s & { n: 3 }).idx;",
+        "r",
+        "[0, 1, 2]",
+    );
 }
 
 #[test]
@@ -328,8 +360,14 @@ mod levels {
 #[test]
 fn events_are_tested_at_the_door() {
     // was `Events` of `Level`; now a list input whose members are tested when it is given
-    assert!(levels::Sum::new(levels::SumInputs { levels: vec![-1].into() }).is_err());
-    let mut g = levels::Sum::new(levels::SumInputs { levels: vec![4, 5].into() }).unwrap();
+    assert!(levels::Sum::new(levels::SumInputs {
+        levels: vec![-1].into()
+    })
+    .is_err());
+    let mut g = levels::Sum::new(levels::SumInputs {
+        levels: vec![4, 5].into(),
+    })
+    .unwrap();
     assert_eq!(*g.settle().value(), 9);
 }
 
@@ -368,7 +406,11 @@ twice: { x: Int16, y: Int16, s: (sum & { a: x, b: y }).value, value: Int64 & s *
 
 #[test]
 fn a_struct_is_used_inside_another_while_compiling() {
-    shows(&format!("{TWICE}r: (twice & {{ x: 1, y: 2 }}).value;"), "r", "6");
+    shows(
+        &format!("{TWICE}r: (twice & {{ x: 1, y: 2 }}).value;"),
+        "r",
+        "6",
+    );
 }
 
 mod twice {
@@ -404,14 +446,24 @@ ends: { xs: [Int32 for _ in Finite],
 #[test]
 fn taking_apart_a_list_input() {
     let src = "g: { xs: [Int32 for _ in Finite], value: match xs { [] => -1, [first, ..rest] => first + rest.len } };\n";
-    shows(&format!("{src}r: (g & {{ xs: [5, 6, 7] }}).value;"), "r", "7");
+    shows(
+        &format!("{src}r: (g & {{ xs: [5, 6, 7] }}).value;"),
+        "r",
+        "7",
+    );
     shows(&format!("{src}r: (g & {{ xs: [] }}).value;"), "r", "-1");
 }
 
 #[test]
 #[ignore = "not built: whether a list not known when compiling is in a narrower set of lists (`ok & [Level for _ in Finite]`), member by member as the program runs"]
 fn rest_patterns_and_member_tests_while_compiling() {
-    let t = |xs: &str, v: &str| shows(&format!("{VECTORS}r: (tail_levels & {{ xs: {xs} }}).value;"), "r", v);
+    let t = |xs: &str, v: &str| {
+        shows(
+            &format!("{VECTORS}r: (tail_levels & {{ xs: {xs} }}).value;"),
+            "r",
+            v,
+        )
+    };
     t("[]", "-1");
     t("[10, 1, 2, 3]", "13");
     t("[10, 1, -2, 3]", "-2");
@@ -420,9 +472,21 @@ fn rest_patterns_and_member_tests_while_compiling() {
 #[test]
 #[ignore = "not built: a member of a list not known when compiling, read by position (`ys[0]` after `match xs.len { > 0 => … }`)"]
 fn lengths_while_compiling() {
-    shows(&format!("{VECTORS}r: (ends & {{ xs: [5, 6] }}).value;"), "r", "12");
-    shows(&format!("{VECTORS}r: (ends & {{ xs: [5] }}).value;"), "r", "12");
-    shows(&format!("{VECTORS}r: (ends & {{ xs: [] }}).value;"), "r", "0");
+    shows(
+        &format!("{VECTORS}r: (ends & {{ xs: [5, 6] }}).value;"),
+        "r",
+        "12",
+    );
+    shows(
+        &format!("{VECTORS}r: (ends & {{ xs: [5] }}).value;"),
+        "r",
+        "12",
+    );
+    shows(
+        &format!("{VECTORS}r: (ends & {{ xs: [] }}).value;"),
+        "r",
+        "0",
+    );
 }
 
 #[test]
@@ -467,7 +531,9 @@ mod rust_functions_and_types {
 #[test]
 fn types_come_in_any_order() {
     use rust_functions_and_types::*;
-    let mut g = Inner::new(InnerInputs { b: B { a: A { v: 9 } } });
+    let mut g = Inner::new(InnerInputs {
+        b: B { a: A { v: 9 } },
+    });
     assert_eq!(*g.settle().value(), 9);
 }
 
@@ -518,7 +584,11 @@ fn format_is_a_library_struct() {
 #[test]
 #[ignore = "not built: `format`'s sign with zero padding (`{:+05}` of 7 is `+0007` in Rust)"]
 fn format_sign_and_zero_padding() {
-    shows("t: (format & { text: \"{:+05}\", with: [7] }).value;", "t", "\"+0007\"");
+    shows(
+        "t: (format & { text: \"{:+05}\", with: [7] }).value;",
+        "t",
+        "\"+0007\"",
+    );
 }
 
 #[test]
@@ -586,6 +656,14 @@ fn generated_names_point_into_the_source() {
         v
     };
     assert_eq!(at("alpha").first(), Some(&1), "the field at its definition");
-    assert!(at("twice").contains(&3), "an output at the field that names it: {:?}", at("twice"));
-    assert!(at("set_p").contains(&2), "a setter at its input: {:?}", at("set_p"));
+    assert!(
+        at("twice").contains(&3),
+        "an output at the field that names it: {:?}",
+        at("twice")
+    );
+    assert!(
+        at("set_p").contains(&2),
+        "a setter at its input: {:?}",
+        at("set_p")
+    );
 }

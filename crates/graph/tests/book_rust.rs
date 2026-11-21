@@ -173,7 +173,7 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
     assert!(!code.contains("compile_error"), "{code}");
     // one match on which alternative the step is, read in place, each arm reading the bound alternative
     let m = code
-        .find("match :: graph_std :: Store :: look ((& self . step))")
+        .find("match :: graph_std :: Store :: look (step)")
         .expect(&code);
     let arms = &code[m..];
     assert!(arms.contains("StepLook :: Inc (__alt0) =>"), "{arms}");
@@ -237,9 +237,8 @@ fn pace_is_one_f64_division() {
     assert!(code.contains("pub distance_amount : f64"), "{code}");
     assert!(code.contains("pub taken_amount : f64"), "{code}");
     assert!(code.contains("pub speed_amount : f64"), "{code}");
-    // one division where `new` works the speed out and one where `settle` works it out
-    // again, and no operator chosen while running
-    assert_eq!(code.matches(" / ").count(), 2, "{code}");
+    // one division, in the speed's own `fn`, and no operator chosen while running
+    assert_eq!(code.matches(" / ").count(), 1, "{code}");
     assert!(!code.contains("NotMine"), "{code}");
     if std::env::var_os("SHOW_PACE").is_some() {
         println!("{code}");
@@ -1154,13 +1153,13 @@ pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug)] # [
 pub struct PaceOutputs {
 pub speed_amount : f64 , } const _ : () = { # [allow (non_snake_case , non_camel_case_types , unused_variables , unused_mut , unused_parens , unreachable_code , clippy :: all)]
 impl Pace {
-pub fn new (inputs : PaceInputs) -> Pace { let distance_amount = inputs . distance_amount ; let taken_amount = inputs . taken_amount ; let speed_amount : f64 = (distance_amount / taken_amount) ; Pace { distance_amount , taken_amount , speed_amount_dirty : false , speed_amount , speed_amount_changed : false , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
+pub fn new (inputs : PaceInputs) -> Pace { let distance_amount = inputs . distance_amount ; let taken_amount = inputs . taken_amount ; let speed_amount : f64 = Self :: __speed_amount (distance_amount , taken_amount) ; Pace { distance_amount , taken_amount , speed_amount_dirty : false , speed_amount , speed_amount_changed : false , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
 pub fn set_distance_amount (& mut self , v :
 impl :: core :: convert :: Into < f64 >) { let v = v . into () ; if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . speed_amount_dirty = true ; } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
 pub fn set_taken_amount (& mut self , v :
-impl :: core :: convert :: Into < f64 >) { let v = v . into () ; if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . speed_amount_dirty = true ; } } # [doc = r" Would `settle` do any work?"]
+impl :: core :: convert :: Into < f64 >) { let v = v . into () ; if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . speed_amount_dirty = true ; } } fn __speed_amount (distance_amount : f64 , taken_amount : f64) -> f64 { (distance_amount / taken_amount) } # [doc = r" Would `settle` do any work?"]
 pub fn is_stale (& self) -> bool { self . speed_amount_dirty } # [doc = r" Bring every output up to date with the current inputs."]
-pub fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . speed_amount_dirty { let __v : f64 = (self . distance_amount / self . taken_amount) ; if self . speed_amount . to_bits () != __v . to_bits () { self . speed_amount = __v ; self . speed_amount_changed = true ; } self . speed_amount_dirty = false ; } PaceSettled { g : self } } # [doc = r" The last successful settle, if the struct has not trapped since."]
+pub fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . speed_amount_dirty { let __v : f64 = Self :: __speed_amount (self . distance_amount , self . taken_amount) ; if self . speed_amount . to_bits () != __v . to_bits () { self . speed_amount = __v ; self . speed_amount_changed = true ; } self . speed_amount_dirty = false ; } PaceSettled { g : self } } # [doc = r" The last successful settle, if the struct has not trapped since."]
 pub fn settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { Some (PaceSettled { g : self }) } } # [allow (non_snake_case , clippy :: all)]
 impl < 'a > PaceSettled < 'a > {
 pub fn speed_amount (& self) -> & f64 { & self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]

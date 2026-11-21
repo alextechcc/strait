@@ -777,3 +777,25 @@ and `w` is always `true`; testing against the value of `b` is written `a is == b
   marked as an operator) is being analysed.
 - All other open questions are being analysed in full (no assumed knowledge, what other
   languages do, consequences, a recommendation), with your comments as input.
+
+---
+
+## 43. A list not known when compiling: `xs: List;`
+
+`xs: List;` (any list at all), `List & { first: 10 }`, or a program's own copy of `List`, end in
+"working this out goes too deep": checking the computed `len` of a list that is not known
+unfolds `rest.len` without end. Options: (a) the list's store answers `len` (section 10 allows a
+store to answer a field); (b) a field asked again of the same definition is answered from what
+its statements say (its set), as is already done for a choice made while the program runs;
+(c) keep it an error. Related: the design analysis (Part A) recommends no endless values, which
+would make `List` and `Finite` the same set and `len` always a whole number.
+
+## 44. Which structs become Rust types that run them?
+
+Section 12: every struct with fields still to give becomes a Rust type that runs it. In the
+reactive page (section 15) that makes nine runners — `Page`, and also `Txt`, `Esc`, `AttrHtml`,
+`UserProfile`, `Header`, `Sidebar`, `Comment`, `CommentList`, which are only components of
+`Page` — about 2,200 lines of generated Rust nothing uses (dropped from the final program by
+Rust's linker, but compiled and read). Options: (1) only structs you mark become runners (fits
+your answer to question 28 that what crosses to Rust is stated); (2) only structs no other
+struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recommended: (1).

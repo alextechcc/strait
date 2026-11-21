@@ -719,3 +719,13 @@ prefer the strict reading). Section 16's line about the nested-struct shortcut i
 - Still to do: constant records hoisted to `const` (built once in `new` today); the reactive
   page keeps optional slots and its template cache (it has templates).
 - 626 pass, 0 fail, 60 ignored.
+- Lists agent: `List & { first: 10, rest: [20] }` now keeps both shapes (its `len` is `0 | 2`,
+  since open structs do not rule out `first` on `{ len: 0 }` — open question 6); with `len: 2`
+  it is the list `[10, 20]`. `List & { first: 10 }` no longer crashes, but `xs: List;` and
+  similar still end in a clean "goes too deep" error rather than an answer (open question 43).
+  The REPL answers struct names quickly; what is left writes kind tests as language
+  (`from.amount is Rational`), not internal step names.
+- Generated Rust, second pass: each value's work is one small Rust fn shared by `new` and
+  `settle`; structs whose templates cannot loop are worked out eagerly with plain slots.
+  Found: section 12 makes every struct with fields to give a Rust runner, so the reactive page
+  generates eight runners nothing uses (about 2,200 lines) beside `Page` — put to you.

@@ -29,7 +29,10 @@ mod pace {
 fn pace_runs_with_the_amounts_from_rust() {
     // section 11: `pace` takes two f64s, `distance.amount` and `taken.amount`, and the
     // amount of `speed` is one division; its unit and dimensions are known to the compiler
-    let mut g = pace::Pace::new(pace::PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
+    let mut g = pace::Pace::new(pace::PaceInputs {
+        distance_amount: 12.5,
+        taken_amount: 0.25,
+    });
     assert_eq!(*g.settle().speed_amount(), 50.0);
     g.set_taken_amount(0.5);
     assert_eq!(*g.settle().speed_amount(), 25.0);
@@ -40,10 +43,10 @@ fn pace_is_one_division() {
     let code = expand(include_str!("../examples/units_book/units.graph"));
     let start = code.find("pub struct Pace ").expect(&code);
     let pace = &code[start..];
-    let settle = &pace[pace.find("pub fn settle").unwrap()..];
-    let settle = &settle[..settle.find("fn settled").unwrap()];
-    assert_eq!(settle.matches(" / ").count(), 1, "{settle}");
-    assert!(!settle.contains("NotMine"), "{settle}");
+    let pace = &pace[..pace.find("# [cfg (rust_analyzer)]").unwrap_or(pace.len())];
+    // written once, in the speed's own `fn`, which `new` and `settle` both use
+    assert_eq!(pace.matches(" / ").count(), 1, "{pace}");
+    assert!(!pace.contains("NotMine"), "{pace}");
 }
 
 /// The same library as the earlier test, cut down: dimensions, three units, two sets of
@@ -70,16 +73,28 @@ fn a_static_conversion_is_one_multiplication() {
     let f = &out[start..];
     let f = &f[..f.find("mod __graph_navigation").unwrap_or(f.len())];
     assert!(f.contains("* 1000f64"), "{f}");
-    assert!(!f.contains("Unit") && !f.contains("Quantity") && !f.contains("Mismatch"), "{f}");
-    assert!(f.contains("pub fn value (& self) -> & f64"), "the output is a plain number: {f}");
-    assert!(f.contains("type Trap = :: core :: convert :: Infallible"), "a decided conversion cannot trap");
+    assert!(
+        !f.contains("Unit") && !f.contains("Quantity") && !f.contains("Mismatch"),
+        "{f}"
+    );
+    assert!(
+        f.contains("pub fn value (& self) -> & f64"),
+        "the output is a plain number: {f}"
+    );
+    assert!(
+        f.contains("type Trap = :: core :: convert :: Infallible"),
+        "a decided conversion cannot trap"
+    );
 }
 
 #[test]
 fn a_wrong_static_conversion_does_not_build() {
     let src = format!("{LIB}\nf: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: s }}).value.value }};");
     let out = expand(&src);
-    assert!(out.contains("compile_error") && out.contains("E-NO-FIELD"), "{out}");
+    assert!(
+        out.contains("compile_error") && out.contains("E-NO-FIELD"),
+        "{out}"
+    );
 }
 
 #[test]
@@ -87,7 +102,10 @@ fn a_wrong_static_conversion_does_not_build() {
 fn a_run_time_unit_from_a_set_of_one_dimension_needs_no_check() {
     let src = format!("{LIB}\nf: {{ v: Float64, u: Len, value: (to & {{ q: Quantity & {{ value: v, unit: u }}, u: m }}).value.value }};");
     let out = expand(&src);
-    assert!(!out.contains("compile_error") && !out.contains("`f`: E-"), "{out}");
+    assert!(
+        !out.contains("compile_error") && !out.contains("`f`: E-"),
+        "{out}"
+    );
     assert!(out.contains("pub fn value (& self) -> & f64"), "{out}");
     assert!(!out.contains("Mismatch"), "no failure exists: {out}");
 }
@@ -97,7 +115,10 @@ fn a_run_time_unit_from_a_set_of_one_dimension_needs_no_check() {
 fn a_set_of_mixed_dimensions_requires_the_failure_to_be_handled() {
     let handled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: match (to & {{ q: Quantity & {{ value: v, unit: u }}, u: m }}).value {{ Mismatch => Mismatch, p => p.value }} }};");
     let out = expand(&handled);
-    assert!(!out.contains("compile_error") && !out.contains("`f`: E-"), "{out}");
+    assert!(
+        !out.contains("compile_error") && !out.contains("`f`: E-"),
+        "{out}"
+    );
     let unhandled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: (to & {{ q: Quantity & {{ value: v, unit: u }}, u: m }}).value.value }};");
     let out = expand(&unhandled);
     assert!(out.contains("E-NO-FIELD"), "{out}");

@@ -142,6 +142,21 @@ pub struct Ev {
     pub of_gens: HashMap<usize, (Rc<ListV>, Rc<Gen>)>,
     /// The `rest` of each list kept as members, by the list (kept alive with it).
     pub rests: HashMap<usize, (Rc<ListV>, Rc<ListV>)>,
+    /// The struct values made before this evaluator (`val::structs_made`): those made since
+    /// are its own, their memos emptied when it is dropped.
+    structs_from: usize,
+    /// The alternative each test `TagIs(_, Alt(i))` asks about, by the test's term: what is
+    /// left writes the test as `x is <alternative>` (`left.rs`).
+    pub alt_sets: HashMap<TermId, V>,
+}
+
+impl Drop for Ev {
+    /// The struct values hold each other through their memos, in cycles and in chains as
+    /// long as a name that mentions itself was followed: emptied first, they are freed
+    /// without going deep.
+    fn drop(&mut self) {
+        super::val::forget_memos_since(self.structs_from);
+    }
 }
 
 const MAX_DEPTH: u32 = 200_000;
@@ -189,6 +204,8 @@ impl Ev {
             of_gens: HashMap::new(),
             strict_memo: HashMap::new(),
             rests: HashMap::new(),
+            structs_from: super::val::structs_made(),
+            alt_sets: HashMap::new(),
         };
         for item in &program.items {
             match item {
@@ -227,11 +244,13 @@ impl Ev {
     /// the library's name of the same spelling (section 3: a name made in a scope hides one
     /// outside it).
     fn load_library(&mut self) -> R<()> {
-        let lib = graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE)
-            .map_err(|e| BookError {
-                code: e.code.to_string(),
-                message: format!("in the library: {}", e.msg),
-                line: 0,
+        let lib =
+            graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE).map_err(|e| {
+                BookError {
+                    code: e.code.to_string(),
+                    message: format!("in the library: {}", e.msg),
+                    line: 0,
+                }
             })?;
         for item in &lib.items {
             // `tag Name;` of the library (its tags, section 10)
@@ -957,6 +976,7 @@ impl Ev {
                         Some(rest) => {
                             let b = self.cx.d_bool.clone();
                             let c = self.cx.term(Term::TagIs(t, TagKey::Alt(i)), b);
+                            self.alt_sets.entry(c).or_insert_with(|| a.clone());
                             V::Choice(c, Rc::new(m), Rc::new(rest))
                         }
                     });
@@ -1487,9 +1507,7 @@ impl Ev {
             // a struct with an empty field is empty (`strict.rs`)
             V::Struct(sv) => self.need_struct(sv, span),
             // a list value, also one whose rest is itself (`xs: [1, ..xs]`)
-            V::List(_) if super::lists::is_list_value(&v) => {
-                self.need_list(v, span)
-            }
+            V::List(_) if super::lists::is_list_value(&v) => self.need_list(v, span),
             other => self.make_member(other, Origin::Sym),
         }
     }

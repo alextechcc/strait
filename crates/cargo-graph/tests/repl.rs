@@ -218,3 +218,22 @@ fn help_lists_the_commands() {
     }
     assert!(r.line(":nope").contains(":help"));
 }
+
+// A struct name alone is answered with what is left of it, found without writing out its
+// whole set (which took 40 to 190 ms a name for the units library's structs, 1.1 s for these
+// five in a debug build).
+#[test]
+fn a_struct_name_is_answered_quickly() {
+    let units = include_str!("../../graph/examples/units_book/units.graph");
+    let mut r = Repl::with_source(units).expect("the units file loads");
+    let t = std::time::Instant::now();
+    for n in ["Quantity", "Length", "convert", "close", "pace"] {
+        let a = r.line(n);
+        assert!(
+            a.starts_with(&format!("{n}: {{")) || a.contains(&format!("\n{n}: {{")),
+            "{a}"
+        );
+    }
+    let took = t.elapsed();
+    assert!(took.as_millis() < 700, "took {took:?}");
+}

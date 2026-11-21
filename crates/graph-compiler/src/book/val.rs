@@ -275,15 +275,42 @@ thread_local! {
 /// through them, so that dropping the evaluator frees its values (and goes no deeper than the
 /// values themselves).
 pub fn forget_memos() {
-    let all = STRUCTS.with(|r| std::mem::take(&mut *r.borrow_mut()));
-    for w in all {
-        if let Some(sv) = w.upgrade() {
-            let m = std::mem::take(&mut *sv.memo.borrow_mut());
-            let st = sv.state.borrow_mut().take();
-            drop(sv);
-            drop(m);
-            drop(st);
+    forget_memos_since(0)
+}
+
+/// How many struct values have been made on this thread so far (`forget_memos_since`).
+pub fn structs_made() -> usize {
+    STRUCTS.with(|r| r.borrow().len())
+}
+
+/// `forget_memos` for the struct values made since `start` (`structs_made`): those of one
+/// evaluator, when it is dropped.
+///
+/// A long chain of structs (each memo holding the next) is freed without going deep: every
+/// struct is held while the memos are emptied, and then let go newest first, so that none is
+/// freed from inside the freeing of another.
+pub fn forget_memos_since(start: usize) {
+    let some = STRUCTS.with(|r| {
+        let mut r = r.borrow_mut();
+        if start < r.len() {
+            r.split_off(start)
+        } else {
+            vec![]
         }
+    });
+    let alive: Vec<Rc<StructV>> = some.iter().filter_map(|w| w.upgrade()).collect();
+    drop(some);
+    let mut taken = Vec::with_capacity(alive.len());
+    for sv in &alive {
+        taken.push((
+            std::mem::take(&mut *sv.memo.borrow_mut()),
+            sv.state.borrow_mut().take(),
+        ));
+    }
+    drop(taken);
+    let mut alive = alive;
+    while let Some(sv) = alive.pop() {
+        drop(sv);
     }
 }
 
@@ -411,4 +438,3 @@ pub enum Fit {
     /// Some members of a set fit and some do not (a set has no one value to test).
     Partly,
 }
-
