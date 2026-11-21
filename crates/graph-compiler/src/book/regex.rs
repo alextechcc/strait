@@ -60,8 +60,24 @@ fn has_regex(v: &V) -> bool {
     }
 }
 
-/// An anchored DFA matching the whole text.
-fn dfa(pat: &str) -> Option<dense::DFA<Vec<u32>>> {
+thread_local! {
+    /// The automata already built, by pattern: one is built once per pattern, not once per
+    /// question asked about it.
+    static DFAS: std::cell::RefCell<HashMap<String, Option<Rc<dense::DFA<Vec<u32>>>>>> =
+        std::cell::RefCell::new(HashMap::new());
+}
+
+/// An anchored DFA matching the whole text (built once per pattern).
+fn dfa(pat: &str) -> Option<Rc<dense::DFA<Vec<u32>>>> {
+    if let Some(d) = DFAS.with(|m| m.borrow().get(pat).cloned()) {
+        return d;
+    }
+    let d = build_dfa(pat).map(Rc::new);
+    DFAS.with(|m| m.borrow_mut().insert(pat.to_string(), d.clone()));
+    d
+}
+
+fn build_dfa(pat: &str) -> Option<dense::DFA<Vec<u32>>> {
     dense::Builder::new()
         .configure(
             dense::Config::new()

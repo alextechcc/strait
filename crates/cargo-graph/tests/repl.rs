@@ -94,3 +94,12 @@ fn a_struct_with_an_empty_field_is_never() {
     assert_eq!(r.line("s: { a: Int8 & > 100 & < 50, b: 1 };"), "");
     assert_eq!(r.line("s"), "never");
 }
+
+#[test]
+fn rust_shows_what_graph_writes() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("scale: { a: Float64, double: a * 2.0 };"), "");
+    let code = r.line(":rust");
+    assert!(code.contains("pub struct ScaleInputs"), "{code}");
+    assert!(code.contains("pub a: f64"), "{code}");
+}

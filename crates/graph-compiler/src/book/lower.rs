@@ -49,6 +49,20 @@ pub struct BookItems {
     /// For each struct Rust runs (by the span of its name): where each output's field is
     /// written, so that its getter goes to the statement.
     pub output_spans: Vec<(Span, Vec<(String, Span)>)>,
+    /// The structs Rust runs, by their names in the program: what each is given and gives.
+    pub runners: Vec<RunnerInfo>,
+}
+
+/// A struct Rust runs (section 12), as the program names it: its inputs, outputs and kept
+/// fields, each by its path of fields.
+#[derive(Clone, Debug)]
+pub struct RunnerInfo {
+    pub name: String,
+    pub rust_name: String,
+    /// Each input: its path, the set it is in as the language writes a kind (`Float64`,
+    /// `Int32`, `Str`, `Bool`, or `value` for a value kept by a store), and whether it is kept.
+    pub inputs: Vec<(Vec<String>, String, bool)>,
+    pub outputs: Vec<Vec<String>>,
 }
 
 /// The store of a set: a generated Rust type, or one named with `extern`.
@@ -211,6 +225,7 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
         exports: vec![],
         notes: vec![],
         output_spans: vec![],
+        runners: vec![],
         ext: externs
             .iter()
             .map(|(n, p)| (n.name.clone(), (n.span, p.clone())))
@@ -232,19 +247,23 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
         exports,
         notes,
         output_spans,
+        runners,
         ..
     } = lw;
-    let unit_env =
-        crate::value::new_scope(ev.cx.prelude_env.clone(), crate::value::ScopeKind::Plain);
     // The evaluator's values are kept as long chains of structs and their memos; dropping
     // them goes deep enough to overflow the stack, and the compiler's process ends soon.
-    let cx = std::mem::replace(&mut ev.cx, crate::Cx::new().0);
-    std::mem::forget(ev);
+    let cx = std::mem::replace(&mut ev.cx, crate::Cx::new_book());
+    // the evaluator's values hold each other in cycles through struct memos: emptied first,
+    // they are freed when the evaluator is dropped
+    super::val::forget_memos();
+    drop(ev);
+    // nothing of this compile is kept on the thread: a procedural macro's tokens and spans
+    // must not be dropped after its invocation has ended
+    super::left::clear_origins();
+    super::externs::clear();
     Ok(Compiled {
         cx,
         exports,
-        unit_env,
-        items: vec![],
         book: Some(BookItems {
             stores,
             knowns,
@@ -253,6 +272,7 @@ fn compile_program(program: ast::Program, manifest_dir: Option<PathBuf>) -> Resu
             externs,
             notes,
             output_spans,
+            runners,
         }),
     })
 }
@@ -276,6 +296,7 @@ struct Lower<'a> {
     exports: Vec<Export>,
     notes: Vec<String>,
     output_spans: Vec<(Span, Vec<(String, Span)>)>,
+    runners: Vec<RunnerInfo>,
     ext: BTreeMap<String, (Span, Option<ast::RustPath>)>,
     /// A symbol the evaluator made for a struct given whole (a field read before it was
     /// looked at here), and the field of the value it is: (value's term, field name).
@@ -642,7 +663,7 @@ impl Lower<'_> {
                         store: Some(st),
                     });
                 }
-                GivenField::Scalar(d) if self.ev.cx.repr_of(d, fspan).is_err() => {
+                GivenField::Scalar(d) if !self.ev.cx.has_repr(d, fspan) => {
                     self.notes.push(format!(
                         "`{name}`: its field `{f}` is in `{d}`, which has no Rust form, so the set has no store"
                     ));
@@ -849,6 +870,7 @@ impl Lower<'_> {
             memo: HashMap::new(),
         };
         let mut outputs = Vec::new();
+        let mut ospan_paths: Vec<Vec<String>> = Vec::new();
         let ospans = outs
             .iter()
             .map(|(p, _)| (p.join("_"), path_span(&a.this, p).unwrap_or(span)))
@@ -901,6 +923,7 @@ impl Lower<'_> {
                     }
                 }
             }
+            ospan_paths.push(path.clone());
             outputs.push(Output {
                 name: path.join("_"),
                 term: nt,
@@ -953,6 +976,35 @@ impl Lower<'_> {
             ));
             rust_name = name.clone();
         }
+        // what the struct is given and gives, by path, for tools (the web REPL's runtime)
+        {
+            let mut inputs = Vec::new();
+            for (path, g) in &sub.ports {
+                let kind = match g {
+                    Given::Scalar(d) => {
+                        use crate::graph::Repr;
+                        match self.ev.cx.repr_of(d, span) {
+                            Ok(Repr::F64) => "Float64".to_string(),
+                            Ok(Repr::F32) => "Float32".to_string(),
+                            Ok(Repr::Bool) => "Bool".to_string(),
+                            Ok(Repr::Str) => "Str".to_string(),
+                            Ok(Repr::Int(t)) => t.sized_name().to_string(),
+                            _ => "value".to_string(),
+                        }
+                    }
+                    Given::Store(_) => "value".to_string(),
+                };
+                let is_kept = path.len() == 1 && kept.contains(&path[0]);
+                inputs.push((path.clone(), kind, is_kept));
+            }
+            let outputs = ospan_paths.clone();
+            self.runners.push(RunnerInfo {
+                name: name.clone(),
+                rust_name: rust_name.clone(),
+                inputs,
+                outputs,
+            });
+        }
         let mut ge = GraphExport {
             rust_name,
             ports,
@@ -961,16 +1013,9 @@ impl Lower<'_> {
             source_doors: vec![],
             span,
         };
-        // an input whose set says more than its Rust type is tested when it is given
-        self.ev.cx.ports = std::mem::take(&mut ge.ports);
-        let r = crate::graph::door_tests(&mut self.ev.cx, &mut ge);
-        ge.ports = std::mem::take(&mut self.ev.cx.ports);
-        r.map_err(|e| match e {
-            crate::cx::Stop::Diag(d) => d,
-            _ => diag("E-BOOK", span, "a test of an input could not be made"),
-        })?;
-        // what the evaluator's sets say beyond the descriptors: float bounds, a stored field's
-        // set, a list's members' set
+        // an input whose set says more than its Rust type is tested when it is given: the
+        // test is the evaluator's own (`fits` of a value of the Rust type against the input's
+        // set), for a number, a stored field, or a list's members
         for (i, (path, g)) in sub.ports.iter().enumerate() {
             if ge.doors.iter().any(|d| d.0 == i) {
                 continue;
@@ -1209,7 +1254,7 @@ impl Lower<'_> {
             return t;
         }
         let d = self.ev.cx.term_desc[t as usize].clone();
-        self.ev.cx.term(with_children(&term, &nk), d)
+        self.ev.cx.term(term.with_children(&nk), d)
     }
 
     /// A struct whose fields are all known: a constant of its store, when its set has one.
@@ -1373,7 +1418,7 @@ impl Lower<'_> {
                         self.sets.paths.insert(p.clone(), (**set).clone());
                     }
                     let d = self.ev.cx.term_desc[t as usize].clone();
-                    if self.ev.cx.repr_of(&d, span).is_err() {
+                    if !self.ev.cx.has_repr(&d, span) {
                         if let Some(s) = self.choice_store(&d, &p.join("_"), span) {
                             out.insert(p, Given::Store(s));
                             continue;
@@ -1641,7 +1686,7 @@ impl Lower<'_> {
             return Ok(r);
         }
         let nk = self.retype_vector_kids(&term, nk);
-        let nt = with_children(&term, &nk);
+        let nt = term.with_children(&nk);
         let nd = self.retype(&nt, desc.clone(), span);
         if nk == kids && nd == desc {
             return Ok(t);
@@ -1727,7 +1772,7 @@ impl Lower<'_> {
             r
         } else {
             let nk = self.retype_vector_kids(&term, nk);
-            let nt = with_children(&term, &nk);
+            let nt = term.with_children(&nk);
             let nd = self.retype(&nt, desc.clone(), span);
             if nk == kids && nd == desc {
                 t
@@ -1841,7 +1886,7 @@ impl Lower<'_> {
                     .iter()
                     .map(|c| self.retemplate(*c, tpl, k, elem, memo, span))
                     .collect();
-                let nt = with_children(&term, &nk);
+                let nt = term.with_children(&nk);
                 // a field of a member kept by a struct's store: the set the store keeps it in
                 let mut nd = match &nt {
                     Term::Field(x, Value::Kw(f)) => {
@@ -1887,9 +1932,9 @@ impl Lower<'_> {
     fn retype(&mut self, t: &Term, desc: Rc<Desc>, span: Span) -> Rc<Desc> {
         // a list whose members differ only in known values (`[="a", Str] | [="b", Str]`): its
         // members are kept as their sets (a text, a text)
-        let desc = if self.ev.cx.repr_of(&desc, span).is_err() {
+        let desc = if !self.ev.cx.has_repr(&desc, span) {
             let w = widen_desc(&desc);
-            if self.ev.cx.repr_of(&w, span).is_ok() {
+            if self.ev.cx.has_repr(&w, span) {
                 w
             } else {
                 desc
@@ -1898,7 +1943,7 @@ impl Lower<'_> {
             desc
         };
         // a value or one of some tags is kept by a store of its own
-        if !matches!(t, Term::Const(_)) && self.ev.cx.repr_of(&desc, span).is_err() {
+        if !matches!(t, Term::Const(_)) && !self.ev.cx.has_repr(&desc, span) {
             let hint = self.cur_field.clone();
             if let Some(s) = self.choice_store(&desc, &hint, span) {
                 return self.store_desc(s);
@@ -2068,13 +2113,14 @@ impl Lower<'_> {
                     let mut fields = Vec::new();
                     for (f, g) in &a.given {
                         match g {
-                            GivenField::Scalar(d) if self.ev.cx.repr_of(d, span).is_ok() => fields
-                                .push(StoredField {
+                            GivenField::Scalar(d) if self.ev.cx.has_repr(d, span) => {
+                                fields.push(StoredField {
                                     name: f.clone(),
                                     span: field_span(l, f).unwrap_or(span),
                                     desc: d.clone(),
                                     store: None,
-                                }),
+                                })
+                            }
                             _ => return Ok(None),
                         }
                     }
@@ -2527,7 +2573,7 @@ impl Lower<'_> {
             return Ok(Some(self.store_desc(s)));
         }
         let d = self.ev.to_desc(v);
-        if self.ev.cx.repr_of(&d, span).is_err() {
+        if !self.ev.cx.has_repr(&d, span) {
             if let Some(s) = self.choice_store(&d, hint, span) {
                 return Ok(Some(self.store_desc(s)));
             }
@@ -2830,10 +2876,15 @@ impl Lower<'_> {
                         if matches!(self.ev.cx.terms[t as usize], Term::Sym(_))
                             && !self.sym_paths.contains_key(&t) =>
                     {
-                        match (depth > 4, self.all_given(sv, t, depth, span)) {
-                            (false, Some(true)) => {}
-                            (false, Some(false)) => return Class::Known,
-                            _ => return Class::Computed,
+                        // too deep to look further: taken as computed (checked first, so the
+                        // fields below are not worked out)
+                        if depth > 4 {
+                            return Class::Computed;
+                        }
+                        match self.all_given(sv, t, depth, span) {
+                            Some(true) => {}
+                            Some(false) => return Class::Known,
+                            None => return Class::Computed,
                         }
                         self.sym_paths.insert(t, (base, f.to_string()));
                         return Class::GivenStruct(sv.lit_keys());
@@ -2841,11 +2892,14 @@ impl Lower<'_> {
                     Some(_) => return Class::Computed,
                     None => {}
                 }
+                if depth > 4 {
+                    return Class::Computed;
+                }
                 sv.inst.set(Some(own));
-                match (depth > 4, self.all_given(sv, own, depth, span)) {
-                    (false, Some(true)) => Class::GivenStruct(sv.lit_keys()),
-                    (false, Some(false)) => Class::Known,
-                    _ => Class::Computed,
+                match self.all_given(sv, own, depth, span) {
+                    Some(true) => Class::GivenStruct(sv.lit_keys()),
+                    Some(false) => Class::Known,
+                    None => Class::Computed,
                 }
             }
             V::Choice(..) => {
@@ -2912,29 +2966,6 @@ fn has_struct(v: &V) -> bool {
         V::Choice(_, a, b) => has_struct(a) || has_struct(b),
         V::Guarded(_, x) => has_struct(x),
         _ => false,
-    }
-}
-
-fn with_children(t: &Term, k: &[TermId]) -> Term {
-    match t {
-        Term::Port(_) | Term::Param(..) | Term::Sym(_) | Term::Const(_) => t.clone(),
-        Term::Prim(op, _) => Term::Prim(*op, k.to_vec()),
-        Term::Extern(i, _) => Term::Extern(*i, k.to_vec()),
-        Term::Call(i, _) => Term::Call(*i, k.to_vec()),
-        Term::Each(kind, i, _) => Term::Each(*kind, *i, k.to_vec()),
-        Term::Select(..) => Term::Select(k[0], k[1], k[2]),
-        Term::Same(..) => Term::Same(k[0], k[1]),
-        Term::TagIs(_, key) => Term::TagIs(k[0], *key),
-        Term::KeyIn(_, v) => Term::KeyIn(k[0], v.clone()),
-        Term::MkTag(i, _) => Term::MkTag(*i, k[0]),
-        Term::Payload(_) => Term::Payload(k[0]),
-        Term::Field(_, v) => Term::Field(k[0], v.clone()),
-        Term::Cast(_) => Term::Cast(k[0]),
-        Term::SourceGet(i, _) => Term::SourceGet(*i, k[0]),
-        Term::Trap(_) => Term::Trap(k[0]),
-        Term::MkRecord(es) => {
-            Term::MkRecord(es.iter().zip(k).map(|(e, t)| (e.0.clone(), *t)).collect())
-        }
     }
 }
 

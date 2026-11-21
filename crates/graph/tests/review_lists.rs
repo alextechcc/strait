@@ -1,0 +1,116 @@
+//! Regression tests for the first review's findings on lists, names that mention
+//! themselves, the library and `include` (each test names the finding).
+
+mod book_support;
+use book_support::*;
+
+// #4: an endless list is checked with every member it may have, not member by member
+#[test]
+fn an_endless_list_is_not_in_a_set_some_of_its_members_leave() {
+    let src = "S: [] | [Int8, ..S];\nnaturals: [0, ..[n + 1 for n in naturals]];\n";
+    shows(&format!("{src}e: naturals is S;"), "e", "false");
+    shows(&format!("{src}e: naturals[..130] is S;"), "e", "false");
+    shows(&format!("{src}e: naturals is List;"), "e", "true");
+    shows(&format!("{src}e: naturals is Finite;"), "e", "false");
+    // every member of `ones` is 1, as it is written
+    shows("I: [] | [Int8, ..I];\nones: [1, ..ones];\ne: ones is I;", "e", "true");
+}
+
+// #6: lists whose rest is themselves, names that are only each other, values that hold
+// themselves, sets that mention themselves: no crash, no endless work
+#[test]
+fn a_list_whose_rest_is_itself() {
+    let src = "xs: [1, ..xs];\n";
+    fails(&format!("{src}y: xs.len;"), "y");
+    fails(&format!("{src}y: xs.sum;"), "y");
+    shows(&format!("{src}y: xs is Finite;"), "y", "false");
+    shows(&format!("{src}y: xs is List;"), "y", "true");
+    shows(&format!("{src}y: xs[5];"), "y", "1");
+    shows("ones: [1, ..ones];\nz: [x for x in ones][0];", "z", "1");
+}
+
+#[test]
+fn names_that_are_only_each_other_have_no_value() {
+    fails("a: b;\nb: a;\nc: a + 1;", "c");
+}
+
+#[test]
+fn a_value_that_holds_itself_cannot_be_written_out() {
+    fails("a: [a];", "a");
+    fails("a: { b: a };", "a");
+}
+
+#[test]
+fn a_set_that_mentions_itself_takes_the_question_as_holding_where_it_comes_back() {
+    // section 8: no step of the check goes wrong
+    shows("X: Int32 | X;\ne: \"s\" is X;", "e", "true");
+    shows("X: X & Int32;\ne: 3 is X;", "e", "true");
+    shows("X: X & Int32;\ne: \"s\" is X;", "e", "false");
+}
+
+// #10: compile time and run time read a number from a text the same way
+#[test]
+fn a_text_spells_a_number_with_a_sign_and_digits_only() {
+    shows("a: \"42\".int;", "a", "42");
+    shows("a: \"-7\".int;", "a", "-7");
+    shows("a: \"1_000\".int;", "a", "NotANumber");
+    shows("a: \" 42\".int;", "a", "NotANumber");
+    // within 64 bits
+    shows("a: \"99999999999999999999\".int;", "a", "NotANumber");
+}
+
+#[test]
+fn split_with_a_by_that_may_be_empty_does_not_build() {
+    does_not_build("S: { t: Str, b: Str, p: (split & { text: t, by: b }).parts };");
+    builds("S: { t: Str, b: Str & r\"(?s).+\", p: (split & { text: t, by: b }).parts };");
+    builds("S: { t: Str, p: (split & { text: t, by: \",\" }).parts };");
+}
+
+#[test]
+fn sorting_floats_that_arrive_needs_them_known_to_be_ordered() {
+    does_not_build("S: { xs: [Float64 for _ in Finite], o: xs.sorted };");
+    builds("S: { xs: [Int32 for _ in Finite], o: xs.sorted };");
+}
+
+// #11: `fields` and `keys` of a struct with no value; a struct's own fields only
+#[test]
+fn fields_of_a_struct_with_no_value_do_not_build() {
+    fails(
+        "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns: Span & { lo: 9, hi: 2 };\nk: s.keys;",
+        "k",
+    );
+    shows("p: { x: 1, y: 2 };\nk: p.keys;", "k", "[\"x\", \"y\"]");
+}
+
+// #13: a file included under two names is in each
+#[test]
+fn a_file_included_under_two_names_is_in_both() {
+    let dir = std::env::temp_dir().join(format!("graph-review-include-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let file = dir.join("geo.graph");
+    std::fs::write(&file, "area: 12;\n").unwrap();
+    let path = file.display().to_string();
+    let src = format!(
+        "include \"{path}\" as a;\ninclude \"{path}\" as b;\ninclude \"{path}\";\ninclude \"{path}\";\nx: a.area + b.area + area;\n"
+    );
+    // the Rust boundary reads the program with its includes: `x` is a known constant
+    let c = graph_compiler::book::lower::compile_str(&src).unwrap_or_else(|d| panic!("{}", d.msg));
+    let x = c.exports.iter().find_map(|e| match e {
+        graph_compiler::Export::Const { rust_name, value, .. } if rust_name == "x" => {
+            Some(format!("{value}"))
+        }
+        _ => None,
+    });
+    assert_eq!(x.as_deref(), Some("36"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+// #15: library fields of long known lists, answered by the store
+#[test]
+fn library_fields_of_long_lists_are_quick() {
+    let t = std::time::Instant::now();
+    shows("a: [i for i in 0..1000].reversed.sorted[999];", "a", "999");
+    shows("b: [i for i in 0..20000].sum;", "b", "199990000");
+    shows("c: [i for i in 0..20000].max;", "c", "19999");
+    assert!(t.elapsed().as_secs() < 10, "took {:?}", t.elapsed());
+}

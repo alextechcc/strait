@@ -130,6 +130,21 @@ pub fn desc_text(d: &Desc) -> String {
 impl Ev {
     /// The value, where it is needed: known, and not empty (section 3).
     pub fn show_value(&mut self, v: &V, span: Span) -> R<String> {
+        // a value that holds itself (`a: { b: a }`) would be written without end
+        if self.show_depth > 1_000 {
+            return err(
+                "E-DEPTH",
+                span,
+                "this value is too deep to write out (does it hold itself?)",
+            );
+        }
+        self.show_depth += 1;
+        let r = self.deep(span, |ev| ev.show_value_inner(v, span));
+        self.show_depth -= 1;
+        r
+    }
+
+    fn show_value_inner(&mut self, v: &V, span: Span) -> R<String> {
         match v {
             V::Val(x) => Ok(fmt_value(x)),
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
@@ -158,7 +173,9 @@ impl Ev {
                 for f in fields {
                     let x = self.field(sv, &f, span)?;
                     let s = self.show_value(&x, span).map_err(|mut e| {
-                        e.message = format!("field `{f}`: {}", e.message);
+                        if e.code != "E-DEPTH" {
+                            e.message = format!("field `{f}`: {}", e.message);
+                        }
                         e
                     })?;
                     parts.push(format!("{f}: {s}"));

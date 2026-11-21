@@ -1,0 +1,38 @@
+//! How long the compiler takes on a program in the book's notation: parse, evaluate, lower
+//! and generate Rust. `cargo run --release -p cargo-graph --example bench -- <file> [times] [dir]`
+//! (`dir`: what the program's `include`s are relative to).
+
+use std::time::Instant;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let file = &args[0];
+    let n: usize = args.get(1).map(|s| s.parse().unwrap()).unwrap_or(5);
+    let dir = std::path::PathBuf::from(args.get(2).cloned().unwrap_or_else(|| ".".into()));
+    let text = std::fs::read_to_string(file).unwrap();
+    let mut best = u128::MAX;
+    let mut len = 0;
+    let mut code = String::new();
+    for _ in 0..n {
+        let ts: proc_macro2::TokenStream = text.parse().unwrap();
+        let t0 = Instant::now();
+        let mut c = graph_compiler::book::lower::compile_tokens(ts, Some(dir.clone()))
+            .unwrap_or_else(|d| panic!("{}", d.msg));
+        let out = graph_codegen::generate(&mut c).unwrap_or_else(|d| panic!("{}", d.msg));
+        code = out.to_string();
+        len = code.len();
+        best = best.min(t0.elapsed().as_millis());
+    }
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with("VmRSS"))
+                .map(|l| l.to_string())
+        })
+        .unwrap_or_default();
+    if let Some(p) = args.get(3) {
+        std::fs::write(p, &code).unwrap();
+    }
+    println!("{file}: best of {n}: {best} ms, {len} bytes of Rust, {rss}");
+}

@@ -532,7 +532,13 @@ impl Ev {
         let (ka, kb) = (set_nk(&a), set_nk(&b));
         let bd = self.cx.d_bool.clone();
         // values that are known to be of kinds that never compare equal
-        if matches!(op, ast::Compare::Eq | ast::Compare::Ne) && self.disjoint(&a, &b)? {
+        // (two numbers of different kinds may still be equal: an exact number and a float
+        // compare exactly, section 2, so kinds of number are not "apart" here)
+        let numbers = |k: NK| matches!(k, NK::Exact | NK::F64 | NK::F32);
+        if matches!(op, ast::Compare::Eq | ast::Compare::Ne)
+            && !(numbers(ka) && numbers(kb))
+            && self.disjoint(&a, &b)?
+        {
             return Ok(V::Val(self.cx.bool_val(op == ast::Compare::Ne)));
         }
         if !matches!(op, ast::Compare::Eq | ast::Compare::Ne)
@@ -559,6 +565,15 @@ impl Ev {
             ast::Compare::Gt => self.cx.term(Term::Prim(Op::Lt, vec![tb, ta]), bd),
             ast::Compare::Ge => self.cx.term(Term::Prim(Op::Le, vec![tb, ta]), bd),
         };
+        // an exact number and a float not known: compared exactly as the program runs (the
+        // prover takes numbers of different kinds as never equal, which is not so here)
+        if numbers(ka) && numbers(kb) && ka != kb {
+            if let Some(k) = self.cx.term_const_bool(t) {
+                return Ok(V::Val(self.cx.bool_val(k)));
+            }
+            let b = self.builtin("Bool").unwrap();
+            return Ok(V::Res(t, Rc::new(b)));
+        }
         Ok(self.bool_res(t))
     }
 

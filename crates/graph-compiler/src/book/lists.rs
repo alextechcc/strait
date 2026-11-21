@@ -33,7 +33,14 @@ pub fn list_of(items: Vec<V>) -> V {
 /// Whether this is a list value (one list, not a set of lists).
 pub fn is_list_value(v: &V) -> bool {
     match v {
-        V::List(l) => v.is_value() || l.tail.as_ref().is_some_and(|t| matches!(t, V::Gen(..))),
+        // also a list whose rest is worked out a member at a time, or is a name being worked
+        // out (the list itself, `xs: [1, ..xs]`)
+        V::List(l) => {
+            v.is_value()
+                || l.tail.as_ref().is_some_and(|t| matches!(t, V::Gen(..)))
+                || (l.tail.as_ref().is_some_and(|t| matches!(t, V::Lazy(_)))
+                    && l.items.iter().all(|x| x.is_value()))
+        }
         V::Gen(..) => true,
         _ => false,
     }
@@ -65,17 +72,30 @@ impl Ev {
     /// The member at position `j`, or `None` when the list is known to end before it. An
     /// error when the list there is not known (a list that arrives while the program runs).
     pub fn list_at(&mut self, v: &V, j: usize, span: Span) -> R<Option<V>> {
-        let v = self.settle_list(v)?;
-        match &v {
-            V::List(l) => {
-                if j < l.items.len() {
-                    return Ok(Some(l.items[j].clone()));
-                }
-                match &l.tail {
-                    None => Ok(None),
-                    Some(t) => self.list_at(t, j - l.items.len(), span),
-                }
+        let mut v = self.settle_list(v)?;
+        let mut j = j;
+        // through the lists kept as members, without going one step deeper for each
+        loop {
+            let V::List(l) = &v else { break };
+            if j < l.items.len() {
+                return Ok(Some(l.items[j].clone()));
             }
+            let Some(t) = l.tail.clone() else {
+                return Ok(None);
+            };
+            if l.items.is_empty() {
+                // a list that is only its own rest has no member
+                let next = self.settle_list(&t)?;
+                if matches!(&next, V::List(l2) if Rc::ptr_eq(l, l2)) {
+                    return Ok(None);
+                }
+                v = next;
+                continue;
+            }
+            j -= l.items.len();
+            v = self.settle_list(&t)?;
+        }
+        match &v {
             V::Gen(g, off) => self.gen_member(g, off + j, span),
             V::Lazy(_) => err(
                 "E-NEVER",
@@ -94,14 +114,28 @@ impl Ev {
     /// 10: in brackets, from Rust, or made by `for` from lists that end). `None` when it
     /// cannot see.
     pub fn list_ends(&mut self, v: &V) -> R<Option<bool>> {
-        let v = self.settle_list(v)?;
-        match &v {
-            V::List(l) => match &l.tail {
-                None => Ok(Some(true)),
-                Some(t) => self.list_ends(t),
-            },
-            V::Gen(g, _) => self.gen_ends(g),
-            _ => Ok(None),
+        // a list whose rest is, after some members, the list itself (`xs: [1, ..xs]`) comes
+        // back to where it was: it does not end
+        let mut seen: Vec<usize> = Vec::new();
+        let mut cur = v.clone();
+        loop {
+            let v = self.settle_list(&cur)?;
+            match &v {
+                V::List(l) => {
+                    let p = Rc::as_ptr(l) as usize;
+                    if seen.contains(&p) {
+                        return Ok(Some(false));
+                    }
+                    seen.push(p);
+                    match &l.tail {
+                        None => return Ok(Some(true)),
+                        Some(t) => cur = t.clone(),
+                    }
+                }
+                V::Gen(g, _) => return self.gen_ends(g),
+                V::Lazy(_) => return Ok(Some(false)),
+                _ => return Ok(None),
+            }
         }
     }
 
@@ -364,6 +398,18 @@ impl Ev {
         }
     }
 
+    /// The view of a list kept as members, one per list value: so the list seen from each
+    /// position is the same value each time it is asked for (and its fields are kept).
+    pub fn of_gen(&mut self, l: &Rc<ListV>) -> Rc<Gen> {
+        let k = Rc::as_ptr(l) as usize;
+        if let Some((_, g)) = self.of_gens.get(&k) {
+            return g.clone();
+        }
+        let g = new_gen(GenKind::Of { list: l.clone() });
+        self.of_gens.insert(k, (l.clone(), g.clone()));
+        g
+    }
+
     /// A list seen as the struct it is (section 4): `{ len: 0 }`, or its `first`, `rest` and
     /// `len`. Used where a list is checked against a struct set.
     pub fn list_as_struct(&mut self, v: &V, span: Span) -> R<Rc<StructV>> {
@@ -380,7 +426,7 @@ impl Ev {
             });
             // the rest is a view of the same members, one position on: nothing is copied
             let rest = match v {
-                V::List(l) => V::Gen(new_gen(GenKind::Of { list: l.clone() }), 1),
+                V::List(l) => V::Gen(self.of_gen(l), 1),
                 V::Gen(g, off) => V::Gen(g.clone(), off + 1),
                 _ => self.get_field(v.clone(), "rest", span)?,
             };
@@ -573,6 +619,97 @@ impl Ev {
         }
     }
 
+    /// What a list that does not end is, for the step-by-step check: its cycle (a list
+    /// whose rest is itself) or the list worked out a member at a time behind it.
+    fn endless_root(&mut self, v: &V) -> R<Option<usize>> {
+        let mut cur = self.settle_list(v)?;
+        for _ in 0..64 {
+            match &cur {
+                // a view of a list kept as members: that list
+                V::Gen(g, off) if matches!(g.kind, GenKind::Of { .. }) => {
+                    let GenKind::Of { list } = &g.kind else { unreachable!() };
+                    let mut x = V::List(list.clone());
+                    for _ in 0..*off {
+                        x = self.get_field(x, "rest", Span::call_site())?;
+                    }
+                    cur = self.settle_list(&x)?;
+                    if matches!(&cur, V::Gen(..)) {
+                        continue;
+                    }
+                }
+                V::Gen(g, _) => return Ok(Some(Rc::as_ptr(g) as usize)),
+                V::List(l) if l.items.is_empty() => match &l.tail {
+                    Some(t) => {
+                        let t = t.clone();
+                        let next = self.settle_list(&t)?;
+                        if let V::List(l2) = &next {
+                            if Rc::ptr_eq(l, l2) {
+                                return Ok(Some(Rc::as_ptr(l) as usize));
+                            }
+                        }
+                        cur = next;
+                    }
+                    None => return Ok(None),
+                },
+                V::List(l) => return Ok(Some(Rc::as_ptr(l) as usize)),
+                _ => return Ok(None),
+            }
+        }
+        Ok(None)
+    }
+
+    /// Every member a list that does not end may have, as how it is written says: the
+    /// members written, a count's numbers, and anything for members worked out from
+    /// others.
+    pub fn endless_members(&mut self, v: &V) -> R<V> {
+        let mut seen: Vec<usize> = Vec::new();
+        let mut alts = Vec::new();
+        let mut cur = v.clone();
+        loop {
+            let x = self.settle_list(&cur)?;
+            match &x {
+                V::List(l) => {
+                    let p = Rc::as_ptr(l) as usize;
+                    if seen.contains(&p) {
+                        break;
+                    }
+                    seen.push(p);
+                    alts.extend(l.items.iter().map(|i| self.top_ref(i.clone())));
+                    match &l.tail {
+                        Some(t) => cur = t.clone(),
+                        None => break,
+                    }
+                }
+                V::Gen(g, off) => {
+                    match &g.kind {
+                        GenKind::Count { from: V::Val(Value::Num(a)) } => {
+                            let n = a + crate::value::rat(*off as i64);
+                            alts.push(V::Ty(crate::value::range(Some(n), None, is_whole(a))));
+                        }
+                        GenKind::Of { list } => {
+                            let list = list.clone();
+                            alts.extend(list.items.iter().skip(*off).map(|i| self.top_ref(i.clone())));
+                            match &list.tail {
+                                Some(t) => {
+                                    cur = t.clone();
+                                    continue;
+                                }
+                                None => break,
+                            }
+                        }
+                        _ => alts.push(V::Any),
+                    }
+                    break;
+                }
+                _ => {
+                    alts.push(V::Any);
+                    break;
+                }
+            }
+        }
+        Ok(V::union(alts))
+    }
+
     // ------------------------------------------------------------------ sets that can be listed
 
     /// The members of a set made with `in` from a list that ends, each once, in the order
@@ -756,10 +893,12 @@ impl Ev {
                 // a list worked out a member at a time is asked step by step: when the same
                 // list is asked again (one position on) about the same set, the question
                 // already being asked is taken to hold (section 8)
-                let key = match v {
-                    V::Gen(g, _) if self.list_ends(v)? == Some(false) => {
-                        Some((Rc::as_ptr(g) as usize, set.lit_keys()))
-                    }
+                // a list that does not end cannot be checked member by member (section 8): it
+                // is checked with its first member standing for every member, as how it is
+                // written says they are, so the same question comes back one position on
+                let endless = self.list_ends(v)? == Some(false);
+                let key = match self.endless_root(v)? {
+                    Some(r) if endless => Some((r, set.lit_keys())),
                     _ => None,
                 };
                 if let Some(k) = &key {
@@ -789,6 +928,26 @@ impl Ev {
                     Ok(None) => self.list_as_struct(v, span),
                     Err(e) => Err(e),
                 };
+                let view = match (view, endless) {
+                    (Ok(w), true) => match self.endless_members(v) {
+                        Ok(m) => {
+                            let pieces = w
+                                .pieces
+                                .iter()
+                                .map(|p| match p {
+                                    Piece::Given { name, .. } if name == "first" => Piece::Given {
+                                        name: "first".into(),
+                                        val: m.clone(),
+                                    },
+                                    other => other.clone(),
+                                })
+                                .collect();
+                            Ok(StructV::new(pieces, None))
+                        }
+                        Err(e) => Err(e),
+                    },
+                    (other, _) => other,
+                };
                 let r = view.and_then(|view| self.fits(&V::Struct(view), s, span));
                 if key.is_some() {
                     self.assuming.pop();
@@ -799,26 +958,35 @@ impl Ev {
                 }
                 return Ok(Some(r));
             }
-            V::List(shape) if matches!(v, V::Gen(..)) => {
+            V::List(shape)
+                if matches!(v, V::Gen(..))
+                    || (matches!(v, V::List(_)) && self.list_ends(v)? == Some(false)) =>
+            {
                 let endless = self.list_ends(v)? == Some(false);
+                // every member of a list that does not end, as how it is written says
+                let members = if endless {
+                    Some(self.endless_members(v)?)
+                } else {
+                    None
+                };
                 let mut acc = Fit::Yes;
                 for (i, want) in shape.items.iter().enumerate() {
                     let Some(x) = self.list_at(v, i, span)? else {
                         return Ok(Some(Fit::No));
                     };
+                    let x = members.clone().unwrap_or(x);
                     let r = self.fits(&x, want, span)?;
                     acc = self.fit_and(acc, r);
                     if acc == Fit::No {
                         return Ok(Some(acc));
                     }
                 }
-                let (rest, key) = match v {
-                    V::Gen(g, off) => (
-                        V::Gen(g.clone(), off + shape.items.len()),
-                        (Rc::as_ptr(g) as usize, vec![Rc::as_ptr(shape) as usize]),
-                    ),
-                    _ => unreachable!(),
-                };
+                let mut rest = v.clone();
+                for _ in 0..shape.items.len() {
+                    rest = self.get_field(rest, "rest", span)?;
+                }
+                let root = self.endless_root(v)?.unwrap_or(0);
+                let key = (root, vec![Rc::as_ptr(shape) as usize]);
                 let r = match &shape.tail {
                     None => match self.list_ends(&rest)? {
                         Some(false) => Fit::No,
@@ -922,3 +1090,4 @@ fn for_chooses(f: &ast::For) -> bool {
         ast::Clause::Condition(_) => true,
     })
 }
+

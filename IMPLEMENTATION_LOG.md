@@ -556,3 +556,72 @@ under 2 s). The sensor example now builds in under a second. Whole workspace: 53
   run-time list of lists of structs. `extern Node = graph_html::Node;` runs into Rust's orphan rule
   (open question 39).
 - Whole workspace: 557 pass, 0 fail, 65 ignored, in 4.6 s.
+
+## Completion
+
+- Final state: 557 tests pass, 0 fail, 65 ignored (baseline 71 pass). `cargo build --workspace
+  --examples` passes. Everything is uncommitted in `~/src/newlang`; review with `git diff 9efdee5`
+  (new files show in `git status`).
+- Report page (summary, every example with its output, the book annotated where things did not
+  go well): https://claude.ai/artifact/BEdUXLmzcVJCgZX2Z2YM5r
+- Phone notification sent through Home Assistant (HTTP 200).
+- Backup: committed on branch `book-implementation-wip` in the team's copy
+  (`~/.claude/jobs/8d19ff31/tmp/newlang`); not pushed, because the Forgejo repository
+  `alex/newlang` does not exist and push-to-create is off.
+- Next (as you asked): the web REPL, then two review rounds of the compiler, then rehosting it.
+
+## Web REPL
+
+- New crate `crates/graph-web` (`cargo run -p graph-web -- <addr>`): one page, works on a phone,
+  four tabs: **REPL** (chat-like, line by line, with "load units"), **Runtime** (pick a struct
+  Rust would run, type its inputs, outputs update live, changed ones highlighted, "settle" for
+  kept fields), **Visualizer** (the steps left after flattening as a diagram; tap a step to see
+  the statement it came from), **Rust** (the generated Rust, formatted). Each compile is limited
+  (15 s, 4 at once, 256 KiB programs); sessions by cookie, at most 64. The terminal REPL gained
+  `:rust`. Tests: `crates/graph-web/tests/web.rs` (7).
+- Hosted at http://192.168.0.136:8790/ (this machine's LAN address; this machine has no WireGuard
+  interface of its own). Phone notified (HTTP 200).
+
+## Review round 1
+
+A fresh reviewer, who had not seen the code being written, checked the new pipeline for
+correctness by running small programs. It found 15 verified bugs; all are being fixed, each with
+a test. The most serious: a value not known when compiling was sometimes treated as its whole
+set, so `a is b` for two inputs was decided while compiling, and two statements that must both
+hold could build with only one of them computed at run time. Others: integer comparisons with a
+fractional constant in generated Rust (`n < 5/2`), the default `match` arm with fractional bounds,
+endless lists checked against a set only at their first member, inputs that crashed the compiler
+(a list that is its own tail, names defined from each other), compile time and run time
+disagreeing on `.int` of a text, `split` by `""` and sorting floats, `i32::MIN % -1` panicking in
+generated code, a `match` on `true`/`false` refused as not covering, and including one file under
+two names. A second reviewer is looking for dead code, simplifications and slow spots.
+- Review round 1, operators agent: fixed "an input treated as its whole set" (now a run-time
+  equality test; two statements that must both hold are both checked; two operator answers not
+  seen equal do not build), the default arm after a fractional bound, exact-number-vs-float
+  comparison of inputs, a list pattern vs a struct pattern on its fields, a name said twice in a
+  pattern, and `match` on `true`/`false` (or `Fast`/`Slow`, or `Int32`/`Str`) refused as not
+  covering. Lists' `eq`/`cmp` are now real provided fields like numbers'. New open question 40.
+  577 pass, 0 fail, 65 ignored.
+- Performance (operators agent): peak memory of a compile down up to 2.3x (reactive page 386 -> 167 MB) by not building a whole struct value just to filter its pieces; regex automata cached per pattern; generated Rust unchanged byte for byte. The suggested change to how 'all tests pass' is proved was measured slower and not made. 589 pass, 0 fail, 65 ignored.
+- Review round 1, lists agent: endless lists are checked with every member they may have (so
+  `naturals is S` with `S` lists of `Int8` is false); inputs that crashed or hung the compiler
+  now give clean errors or answers (`xs: [1, ..xs]` is an endless list; `a: b; b: a` has no
+  value; `X: Int32 | X` follows section 8; a general depth guard gives `E-DEPTH` instead of a
+  crash); `.int`/`.float` of a text have one definition at compile time and run time (Rust's
+  parse: no trimming, no `_`, `Int64 | NotANumber`); `split`/`replace` with a separator that may
+  be `""` and sorting floats that may be NaN do not build unless narrowed; `fields`/`keys` of a
+  struct with no value do not build; one file can be included under two names; long known
+  lists' `sum`/`sorted` are answered by the store (checked against the written definitions).
+  New test file `crates/graph/tests/review_lists.rs` (11). New open question 41.
+  589 pass, 0 fail, 65 ignored.
+- Simplification (Rust side): the old compiler is deleted (old evaluator, structs, old library,
+  text and format modules, the old surface parser, the old `compile`/`expand` entry points and the
+  `graph_book!` alias; `graph!` is the only macro). Non-`book/` source of graph-compiler,
+  graph-codegen and graph-syntax went from 17,480 to 7,826 lines. Proofs are remembered (units
+  265 -> 106 ms, sensor 473 -> 198 ms); the old library no longer runs at every compile; input
+  checks at the Rust boundary moved to the new evaluator, with tests that a bad value is refused;
+  the evaluator is freed after each `graph!` instead of leaked (memory stays flat); generated
+  settle code reads values in place instead of cloning, and constant texts are `&'static str`.
+  Test run 14 s -> 3.5 s. 586 pass, 0 fail (3 tests of the deleted old text/format code went with
+  it).
+- Lists performance: one view per list position kept (neutral), a field-name cache removed (cost memory, slower); expanded Rust byte-identical. Remaining hot spot: checking list values against `List`/`Finite` position by position. Review round 1 complete: 586 pass, 0 fail, 65 ignored.

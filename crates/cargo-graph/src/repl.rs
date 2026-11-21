@@ -11,7 +11,8 @@
 //! - Taking a statement back, which a program never does: `:undo` takes back the last
 //!   statement typed; `:drop name` takes back every statement typed about `name`.
 //! - `:left name` writes what is left of a name as source; `:steps name` its steps, each with
-//!   the line of the statement it came from.
+//!   the line of the statement it came from; `:rust` the Rust `graph!` would write for the
+//!   program so far.
 //! - Rust is the edge: a name given with `extern` (a Rust function, or a Rust type) has no
 //!   Rust loaded here, so an answer that needs it is shown as waiting for it.
 
@@ -19,6 +20,7 @@ use graph_compiler::book::externs::compile_book_with_externs as compile_book;
 use graph_compiler::book::{BookError, BookProgram};
 use graph_syntax::book as ast;
 
+#[derive(Clone)]
 pub struct Repl {
     /// Files loaded at the start (not taken back by `:undo`).
     base: String,
@@ -56,6 +58,31 @@ impl Default for Repl {
 }
 
 impl Repl {
+    /// The whole program: the files loaded, then the statements typed.
+    pub fn program_text(&self) -> String {
+        self.program(None)
+    }
+
+    /// The statements typed, in order.
+    pub fn typed(&self) -> &[String] {
+        &self.typed
+    }
+
+    /// The files loaded first (the units library, say), replaced; the statements typed stay.
+    pub fn set_base(&mut self, src: &str) -> Result<(), String> {
+        let old = std::mem::replace(&mut self.base, src.to_string());
+        if let Err(e) = self.build(None) {
+            self.base = old;
+            return Err(error_text(&e));
+        }
+        Ok(())
+    }
+
+    /// The Rust `graph!` would write for the program (`:rust`), laid out by prettyplease.
+    pub fn rust(&self) -> String {
+        rust_of(&self.program(None))
+    }
+
     pub fn new() -> Repl {
         Repl {
             base: String::new(),
@@ -158,6 +185,7 @@ impl Repl {
                 Ok(s) => s.trim_end().to_string(),
                 Err(e) => error_text(&e),
             },
+            "rust" => self.rust(),
             "steps" => match self.build(None).and_then(|p| p.steps(rest)) {
                 Ok(steps) => steps
                     .iter()
@@ -178,7 +206,7 @@ impl Repl {
                 Err(e) => error_text(&e),
             },
             other => format!(
-                "unknown command `:{other}` (try :undo, :drop name, :left name, :steps name)"
+                "unknown command `:{other}` (try :undo, :drop name, :left name, :steps name, :rust)"
             ),
         }
     }
@@ -409,5 +437,19 @@ fn names_in(e: &ast::Expr, out: &mut Vec<String>) {
             }
         }
         _ => {}
+    }
+}
+
+/// The Rust `graph!` would write for a program, laid out (or as tokens, if it does not parse
+/// as Rust).
+pub fn rust_of(src: &str) -> String {
+    let ts: proc_macro2::TokenStream = match src.parse() {
+        Ok(t) => t,
+        Err(e) => return format!("error: the program is not Rust tokens: {e}"),
+    };
+    let out = graph_codegen::book_expand(ts, None);
+    match syn::parse2::<syn::File>(out.clone()) {
+        Ok(f) => prettyplease::unparse(&f),
+        Err(_) => out.to_string(),
     }
 }

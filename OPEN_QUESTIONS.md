@@ -714,3 +714,34 @@ Options: (a) the other crate compiles the same definitions itself and the progra
 generated types instead of making its own; (b) the other crate exports those types and the
 compiler uses them when an `extern`'d crate has them; (c) keep a conversion written in Rust (what
 the reactive page example does now).
+
+---
+
+## 40. A tag's `eq`
+
+Section 9 says tags have `eq`, and section 4 that a tag is "a value equal only to itself". Built:
+a tag compared with anything is answered by the compiler (true only with itself, false with
+anything else, including `3`), but `Leaf.eq` cannot be read as a field, because the language
+has no name for "any tag" with which to write that field's definition in the library. Options:
+(a) keep it provided as now; (b) a tag's `eq` knows only pairs of tags, so `Leaf == 3` is `never`
+(this would break comparing a value that may be `None` with `None`); (c) a library name for "any
+tag".
+
+Also noted while fixing: under Rust's rule (question 20), in `{ a: Int8, b: Int32, w: a is b }`
+the `b` after `is` is a field of the struct around it, so it makes a new name that fits anything
+and `w` is always `true`; testing against the value of `b` is written `a is == b`.
+
+---
+
+## 41. Names and sets that mention themselves: three readings to confirm
+
+- **`a: b; b: a;`** Built: both are `never`, so `c: a + 1` does not build ("nothing is worked out
+  from itself"). By section 8's reading of sets that mention themselves, the two would instead
+  hold every value (no step of a check ever goes wrong). The two answers disagree, which is
+  question 9 (is a name that mentions itself a set or one value?).
+- **`X: Int32 | X;`** Built by section 8's reading: `X` holds every value, `"s"` included (the
+  same situation the book describes for `Pow2: 1 | Pow2 * 2`).
+- **An endless list the compiler cannot see fits a set** (`naturals is S` with
+  `S: [] | [Int8, ..S]`): built as `false`. Section 8 says such a list "can be narrowed only where
+  the compiler sees, from how it is written, that every member fits": should it instead not
+  build?

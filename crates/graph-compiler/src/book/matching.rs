@@ -238,6 +238,9 @@ impl Ev {
         for &i in &others {
             let mut scratch = Vec::new();
             let f = self.walk(&sv, &arms[i].pattern, env, &mut scratch, true)?;
+            // a name said twice in the pattern is one name: the pieces must be the same value
+            // (section 4: a pattern means the same in every place)
+            let f = self.repeated_names_fit(f, &scratch, arms[i].span)?;
             let f = if f == Fit::Partly { Fit::No } else { f };
             fits.push(f);
         }
@@ -307,6 +310,13 @@ impl Ev {
                 covered = self.text_arms_cover(&sv, &ra, env)?;
             }
             if !covered {
+                // what is left of the value's set once every arm's set is taken away: nothing
+                // left means the arms cover it (`true`/`false` of a Bool, the tags of a
+                // choice, `Int32`/`Str` of `Int32 | Str`)
+                let left = self.excluded(&sv, &others, arms, env)?;
+                covered = left.is_never();
+            }
+            if !covered {
                 return err(
                     "E-MATCH",
                     span,
@@ -342,6 +352,18 @@ impl Ev {
         })();
         self.residual -= 1;
         r
+    }
+
+    /// `f`, with each name the pattern made more than once asked to be one value.
+    fn repeated_names_fit(&mut self, f: Fit, binds: &[(String, V)], span: Span) -> R<Fit> {
+        let mut acc = f;
+        for (k, (n, v)) in binds.iter().enumerate() {
+            if let Some((_, first)) = binds[..k].iter().find(|(m, _)| m == n) {
+                let same = self.fits(v, first, span)?;
+                acc = self.fit_and(acc, same);
+            }
+        }
+        Ok(acc)
     }
 
     /// Whether a bare name in an arm means a name of the top level: the nearest name of that
@@ -387,7 +409,9 @@ impl Ev {
                 _ => unreachable!(),
             })
             .collect();
-        for last in 0..terms.len() {
+        // the last arm first: when the others leave only it, that is one try (the arms are
+        // usually written so); the others only when it is not
+        for last in (0..terms.len()).rev() {
             let m = self.cx.mark();
             for (j, t) in terms.iter().enumerate() {
                 if j != last {
@@ -514,7 +538,8 @@ impl Ev {
                                     ast::Compare::Gt => {
                                         nhi = Some(nhi.map_or(b.clone(), |h| h.min(b.clone())))
                                     }
-                                    ast::Compare::Ge => match step(b, false) {
+                                    // whole numbers below `b`: up to `ceil(b) - 1`
+                                    ast::Compare::Ge => match step(&b.ceil(), false) {
                                         Some(b2) => {
                                             nhi = Some(nhi.map_or(b2.clone(), |h| h.min(b2)))
                                         }
@@ -523,7 +548,8 @@ impl Ev {
                                     ast::Compare::Lt => {
                                         nlo = Some(nlo.map_or(b.clone(), |l| l.max(b.clone())))
                                     }
-                                    ast::Compare::Le => match step(b, true) {
+                                    // whole numbers above `b`: from `floor(b) + 1`
+                                    ast::Compare::Le => match step(&b.floor(), true) {
                                         Some(b2) => {
                                             nlo = Some(nlo.map_or(b2.clone(), |l| l.max(b2)))
                                         }
@@ -558,7 +584,9 @@ impl Ev {
                                 whole: xw,
                             } = &**xd
                             {
-                                if !whole || !*xw && false {
+                                // what is left is said with whole numbers only
+                                let _ = xw;
+                                if !whole {
                                     return Ok(s);
                                 }
                                 // x covers the lower end of s, or the upper end
@@ -570,11 +598,11 @@ impl Ev {
                                     .is_none_or(|b| hi.as_ref().is_some_and(|h| b >= h));
                                 if covers_lo && !covers_hi {
                                     if let Some(b) = xh {
-                                        nlo = Some(b + one.clone());
+                                        nlo = Some(b.floor() + one.clone());
                                     }
                                 } else if covers_hi && !covers_lo {
                                     if let Some(a) = xl {
-                                        nhi = Some(a - one.clone());
+                                        nhi = Some(a.ceil() - one.clone());
                                     }
                                 } else {
                                     return Ok(s);

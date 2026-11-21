@@ -1,0 +1,10 @@
+[package]
+name = "graph-web"
+version.workspace = true
+edition.workspace = true
+description = "A web REPL for the language: compile time, run time, the steps left, and the Rust graph! writes"
+
+[dependencies]
+cargo-graph = { path = "../cargo-graph" }
+graph-compiler.workspace = true
+serde_json = "1"

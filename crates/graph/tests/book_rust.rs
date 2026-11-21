@@ -171,9 +171,9 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
         "#,
     );
     assert!(!code.contains("compile_error"), "{code}");
-    // one match on which alternative the step is, each arm reading the bound alternative
+    // one match on which alternative the step is, read in place, each arm reading the bound alternative
     let m = code
-        .find("match :: graph_std :: Store :: look (& self . p_step . clone ())")
+        .find("match :: graph_std :: Store :: look ((& self . p_step))")
         .expect(&code);
     let arms = &code[m..];
     assert!(arms.contains("StepLook :: Inc (__alt0) =>"), "{arms}");
@@ -487,7 +487,7 @@ fn a_list_from_rust_walked_and_summed_and_a_list_given_back() {
 // ---------------------------------------------------------------- values or tags
 
 mod maybe {
-    graph::graph_book! {
+    graph::graph! {
         tag Fast;
         tag Slow;
         Mode:   Fast | Slow;
@@ -536,7 +536,7 @@ fn an_input_that_is_one_of_some_known_structs_is_an_enum() {
 // ---------------------------------------------------------------- tests when Rust gives a value
 
 mod doors {
-    graph::graph_book! {
+    graph::graph! {
         Celsius: Float64 & >= -273.15;
         warm:    { t: Celsius, twice: t * 2.0 };
         P:       { x: Int32 & > 0, y: Int32 };
@@ -594,7 +594,7 @@ pub fn total(xs: &graph::graph_std::VecList<i32>) -> i64 {
 }
 
 mod edge {
-    graph::graph_book! {
+    graph::graph! {
         extern evens: fn (Int32) => [Int32 for _ in Finite] = crate::evens;
         extern total: fn ([Int32 for _ in Finite]) => Int64 = crate::total;
         e: { n: Int32, xs: (evens & { of: [n] }).value, k: xs.len, t: (total & { of: [xs] }).value };
@@ -611,7 +611,7 @@ fn rust_functions_take_and_give_lists_in_the_list_store() {
 }
 
 mod lists_of_more {
-    graph::graph_book! {
+    graph::graph! {
         Pt:     { x: Int32, y: Int32 };
         words:  { ws: [Str for _ in Finite], n: ws.len, loud: [w.upper for w in ws] };
         points: { ps: [Pt for _ in Finite], xs: [p.x for p in ps], n: ps.len };
@@ -637,7 +637,7 @@ fn lists_of_texts_and_structs_in_the_list_store() {
 }
 
 mod written {
-    graph::graph_book! {
+    graph::graph! {
         twice: { n: Int32, xs: [n, n * 2] };
     }
 }
@@ -650,7 +650,7 @@ fn a_list_written_out_of_values_from_rust() {
 }
 
 mod choose {
-    graph::graph_book! {
+    graph::graph! {
         Inc:  { kind: "inc", x: Int32, result: x + 1 };
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
@@ -1066,4 +1066,59 @@ fn lists_that_differ_in_known_members_are_kept_as_their_sets() {
         g.settle().out().as_slice(),
         ["b".to_string(), "y".to_string()]
     );
+}
+
+// ---------------------------------------------------------------- review 1: exact comparisons and overflow
+
+mod review1 {
+    graph::graph! {
+        c:    { n: Int32, w: n < 5 / 2, le: n <= 5 / 2, ge: n >= 5 / 2, ng: n > -5 / 2,
+                arm: match n { _ & < 5 / 2 => 1, _ => 0 } };
+        mix:  { a: Int32, f: Float64, le: a <= f, lt: a < f, gt: f < a };
+        remq: { a: Int32, b: Int32, s: match b { 0 => -99, _ => Int32 & match a % b { m & Int32 => m, _ => -1 } } };
+        divq: { a: Int32, b: Int32 & > 0, q: (a / b).floor };
+    }
+}
+
+#[test]
+fn an_integer_against_an_exact_constant_that_is_not_whole() {
+    use review1::*;
+    let mut g = C::new(CInputs { n: 2 });
+    let s = g.settle();
+    assert!(*s.w() && *s.le() && !*s.ge());
+    assert_eq!(*s.arm(), 1);
+    g.set_n(3);
+    let s = g.settle();
+    assert!(!*s.w() && !*s.le() && *s.ge());
+    assert_eq!(*s.arm(), 0);
+    g.set_n(-2);
+    assert!(*g.settle().ng());
+    g.set_n(-3);
+    assert!(!*g.settle().ng());
+}
+
+#[test]
+fn an_integer_against_a_float_while_running_exactly() {
+    use review1::*;
+    let mut g = Mix::new(MixInputs { a: 2, f: 2.5 });
+    let s = g.settle();
+    assert!(*s.le() && *s.lt() && !*s.gt());
+    g.set_f(2.0);
+    let s = g.settle();
+    assert!(*s.le() && !*s.lt());
+    g.set_f(f64::NAN);
+    let s = g.settle();
+    assert!(!*s.le() && !*s.lt() && !*s.gt());
+    g.set_a(i32::MAX);
+    g.set_f(1e300);
+    assert!(*g.settle().lt());
+}
+
+#[test]
+fn remainder_and_quotient_never_overflow() {
+    use review1::*;
+    let mut g = Remq::new(RemqInputs { a: i32::MIN, b: -1 });
+    assert_eq!(*g.settle().s(), 0);
+    g.set_b(7);
+    assert_eq!(*g.settle().s() as i64, (i32::MIN % 7) as i64);
 }

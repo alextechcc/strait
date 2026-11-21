@@ -86,7 +86,6 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             tokens,
             inputs,
             result,
-            dependent: None,
             span: e.name.span,
         });
         // `{ of: [A, B], value: C }`, kept for as long as the compiler runs
@@ -252,9 +251,14 @@ impl Ev {
             tokens,
             inputs,
             result,
-            dependent: None,
             span: Span::call_site(),
         });
         self.cx.extern_fns.len() - 1
     }
+}
+
+/// Forgets the items of the program compiled last. Called when a compile is done: inside a
+/// procedural macro, what they hold (Rust tokens) must not outlive the macro's invocation.
+pub fn clear() {
+    ITEMS.with(|m| m.borrow_mut().clear());
 }

@@ -1,0 +1,117 @@
+thread 'rustc' panicked at /rustc-dev/5f4effd579500175af844241eb179e756190f1e7/compiler/rustc_proc_macro/../../library/proc_macro/src/bridge/handle.rs:39:30:
+use-after-free in `proc_macro` handle
+stack backtrace:
+   0:     0x7f8e099e7795 - <std[771af51659e9a39a]::backtrace::Backtrace>::create
+   1:     0x7f8e099e76e5 - <std[771af51659e9a39a]::backtrace::Backtrace>::force_capture
+   2:     0x7f8e08779cb2 - std[771af51659e9a39a]::panicking::update_hook::<alloc[cbddae261d5a4995]::boxed::Box<rustc_driver_impl[2baed3f8643d1d0e]::install_ice_hook::{closure#1}>>::{closure#0}
+   3:     0x7f8e099fd322 - std[771af51659e9a39a]::panicking::panic_with_hook
+   4:     0x7f8e099da9c2 - std[771af51659e9a39a]::panicking::panic_handler::{closure#0}
+   5:     0x7f8e099d1069 - std[771af51659e9a39a]::sys::backtrace::__rust_end_short_backtrace::<std[771af51659e9a39a]::panicking::panic_handler::{closure#0}, !>
+   6:     0x7f8e099dc71d - __rustc[ac0920a55196cbae]::rust_begin_unwind
+   7:     0x7f8e063c487c - core[6f3448912e17dbf7]::panicking::panic_fmt
+   8:     0x7f8e073633d4 - core[6f3448912e17dbf7]::option::expect_failed
+   9:     0x7f8e0af410ef - <rustc_proc_macro[ec1af49b896d3834]::bridge::Marked<rustc_ast[1341c1fa19168ff3]::tokenstream::TokenStream, rustc_proc_macro[ec1af49b896d3834]::bridge::client::TokenStream> as rustc_proc_macro[ec1af49b896d3834]::bridge::rpc::Decode<rustc_proc_macro[ec1af49b896d3834]::bridge::server::HandleStore<rustc_expand[973b8a02c4fa6d37]::proc_macro_server::Rustc>>>::decode
+  10:     0x7f8e0b0c1553 - <rustc_proc_macro[ec1af49b896d3834]::bridge::server::Dispatcher<rustc_expand[973b8a02c4fa6d37]::proc_macro_server::Rustc>>::dispatch
+  11:     0x7f8e0b0c10f0 - <rustc_proc_macro[ec1af49b896d3834]::bridge::closure::Closure as core[6f3448912e17dbf7]::convert::From<&mut _>>::from::call::<<rustc_proc_macro[ec1af49b896d3834]::bridge::server::MaybeCrossThread as rustc_proc_macro[ec1af49b896d3834]::bridge::server::ExecutionStrategy>::run_bridge_and_client<rustc_expand[973b8a02c4fa6d37]::proc_macro_server::Rustc>::{closure#1}>
+  12:     0x7f8de8ec7c77 - <proc_macro[ee1ffbd75265b3ec]::bridge::closure::Closure>::call
+                               at /rustc/5f4effd579500175af844241eb179e756190f1e7/library/proc_macro/src/bridge/closure.rs:30:9
+  13:     0x7f8de8ec7c77 - <proc_macro[ee1ffbd75265b3ec]::bridge::Methods>::ts_drop::{closure#0}
+                               at /rustc/5f4effd579500175af844241eb179e756190f1e7/library/proc_macro/src/bridge/client.rs:126:43
+  14:     0x7f8de8ec7c77 - <proc_macro[ee1ffbd75265b3ec]::bridge::client::Bridge>::with::<(), <proc_macro[ee1ffbd75265b3ec]::bridge::Methods>::ts_drop::{closure#0}>::{closure#0}
+                               at /rustc/5f4effd579500175af844241eb179e756190f1e7/library/proc_macro/src/bridge/client.rs:204:13
+  15:     0x7f8de8980f0d - core[6f3448912e17dbf7]::ptr::drop_glue::<proc_macro[ee1ffbd75265b3ec]::bridge::client::TokenStream>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  16:     0x7f8de8980f0d - core[6f3448912e17dbf7]::ptr::drop_glue::<core[6f3448912e17dbf7]::option::Option<proc_macro[ee1ffbd75265b3ec]::bridge::client::TokenStream>>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  17:     0x7f8de8980f0d - core[6f3448912e17dbf7]::ptr::drop_glue::<proc_macro[ee1ffbd75265b3ec]::TokenStream>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  18:     0x7f8de8980f0d - core[6f3448912e17dbf7]::ptr::drop_glue::<proc_macro2[1ecc87ecadc733a2]::imp::DeferredTokenStream>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  19:     0x7f8de8980f0d - core[6f3448912e17dbf7]::ptr::drop_glue::<proc_macro2[1ecc87ecadc733a2]::imp::TokenStream>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  20:     0x7f8de8980f0d - core[6f3448912e17dbf7]::ptr::drop_glue::<proc_macro2[1ecc87ecadc733a2]::TokenStream>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  21:     0x7f8de8a2bcbe - core[6f3448912e17dbf7]::ptr::drop_in_place::<graph_compiler[d7fae54c15208e8c]::value::ExternTy>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:834:14
+  22:     0x7f8de8a2bcbe - <alloc[cbddae261d5a4995]::rcs::rc::Rc<graph_compiler[d7fae54c15208e8c]::value::ExternTy>>::drop_slow
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/rcs/rc.rs:415:13
+  23:     0x7f8de8a2b86d - <alloc[cbddae261d5a4995]::rcs::rc::Rc<graph_compiler[d7fae54c15208e8c]::value::ExternTy> as core[6f3448912e17dbf7]::ops::drop::Drop>::drop
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/rcs/rc.rs:2659:22
+  24:     0x7f8de8a2b86d - core[6f3448912e17dbf7]::ptr::drop_glue::<alloc[cbddae261d5a4995]::rcs::rc::Rc<graph_compiler[d7fae54c15208e8c]::value::ExternTy>>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  25:     0x7f8de8a2b86d - core[6f3448912e17dbf7]::ptr::drop_glue::<graph_compiler[d7fae54c15208e8c]::value::Desc>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:839:1
+  26:     0x7f8de8a2b86d - core[6f3448912e17dbf7]::ptr::drop_in_place::<graph_compiler[d7fae54c15208e8c]::value::Desc>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:834:14
+  27:     0x7f8de8a2b86d - <alloc[cbddae261d5a4995]::rcs::rc::Rc<graph_compiler[d7fae54c15208e8c]::value::Desc>>::drop_slow
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/alloc/src/rcs/rc.rs:415:13
+  28:     0x7f8de88e8a54 - core[6f3448912e17dbf7]::ptr::drop_in_place::<(alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item)>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mod.rs:834:14
+  29:     0x7f8de88e8a54 - <*mut (alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item)>::drop_in_place
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/core/src/ptr/mut_ptr.rs:1415:18
+  30:     0x7f8de88e8a54 - <hashbrown[547b23d86fd03ed3]::raw::Bucket<(alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item)>>::drop
+                               at /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:487:27
+  31:     0x7f8de88e8a54 - <hashbrown[547b23d86fd03ed3]::raw::RawTableInner>::drop_elements::<(alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item)>
+                               at /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:2220:26
+  32:     0x7f8de88e8a54 - <hashbrown[547b23d86fd03ed3]::raw::RawTable<(alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item)>>::clear
+                               at /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs:844:25
+  33:     0x7f8de8a944e6 - <hashbrown[547b23d86fd03ed3]::map::HashMap<alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item, std[771af51659e9a39a]::hash::random::RandomState>>::clear
+                               at /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/map.rs:989:20
+  34:     0x7f8de8a944e6 - <std[771af51659e9a39a]::collections::hash::map::HashMap<alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item>>::clear
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/collections/hash/map.rs:867:19
+  35:     0x7f8de8a944e6 - graph_compiler[d7fae54c15208e8c]::book::externs::register::{closure#0}
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-compiler/src/book/externs.rs:52:35
+  36:     0x7f8de8a944e6 - <std[771af51659e9a39a]::thread::local::LocalKey<core[6f3448912e17dbf7]::cell::RefCell<std[771af51659e9a39a]::collections::hash::map::HashMap<alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item>>>>::try_with::<graph_compiler[d7fae54c15208e8c]::book::externs::register::{closure#0}, ()>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/thread/local.rs:470:12
+  37:     0x7f8de8a944e6 - <std[771af51659e9a39a]::thread::local::LocalKey<core[6f3448912e17dbf7]::cell::RefCell<std[771af51659e9a39a]::collections::hash::map::HashMap<alloc[cbddae261d5a4995]::string::String, graph_compiler[d7fae54c15208e8c]::book::externs::Item>>>>::with::<graph_compiler[d7fae54c15208e8c]::book::externs::register::{closure#0}, ()>
+                               at /home/alex/.rustup/toolchains/nightly-x86_64-unknown-linux-gnu/lib/rustlib/src/rust/library/std/src/thread/local.rs:434:20
+  38:     0x7f8de8a944e6 - graph_compiler[d7fae54c15208e8c]::book::externs::register
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-compiler/src/book/externs.rs:52:11
+  39:     0x7f8de8a84f82 - graph_compiler[d7fae54c15208e8c]::book::lower::compile_program::{closure#0}
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-compiler/src/book/lower.rs:215:52
+  40:     0x7f8de8a84f82 - graph_compiler[d7fae54c15208e8c]::book::compile_parsed_with::<graph_compiler[d7fae54c15208e8c]::book::lower::compile_program::{closure#0}>
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-compiler/src/book/mod.rs:108:5
+  41:     0x7f8de8a5b03c - graph_compiler[d7fae54c15208e8c]::book::lower::compile_program
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-compiler/src/book/lower.rs:215:9
+  42:     0x7f8de8a5a5e3 - graph_compiler[d7fae54c15208e8c]::book::lower::compile_tokens
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-compiler/src/book/lower.rs:179:5
+  43:     0x7f8de882c85d - graph_codegen[daa9302402e79bc3]::book::book_expand
+                               at /home/alex/.claude/jobs/8d19ff31/tmp/newlang/crates/graph-codegen/src/book.rs:926:13
+  44:     0x7f8de882a8df - graph_macros[9405409662f82f78]::graph
+  45:     0x7f8de882a1ee - <graph_macros[9405409662f82f78]::graph as core[6f3448912e17dbf7]::ops::function::FnOnce<(proc_macro[ee1ffbd75265b3ec]::TokenStream,)>>::call_once
+  46:     0x7f8de8829b1e - proc_macro[ee1ffbd75265b3ec]::bridge::client::run_client::<proc_macro[ee1ffbd75265b3ec]::TokenStream, graph_macros[9405409662f82f78]::graph>::{closure#0}::{closure#0}
+  47:     0x7f8de88288f6 - proc_macro[ee1ffbd75265b3ec]::bridge::client::state::set::<proc_macro[ee1ffbd75265b3ec]::TokenStream, proc_macro[ee1ffbd75265b3ec]::bridge::client::run_client<proc_macro[ee1ffbd75265b3ec]::TokenStream, graph_macros[9405409662f82f78]::graph>::{closure#0}::{closure#0}>
+  48:     0x7f8de88299d9 - proc_macro[ee1ffbd75265b3ec]::bridge::client::run_client::<proc_macro[ee1ffbd75265b3ec]::TokenStream, graph_macros[9405409662f82f78]::graph>::{closure#0}
+  49:     0x7f8de8829e31 - <core[6f3448912e17dbf7]::panic::unwind_safe::AssertUnwindSafe<proc_macro[ee1ffbd75265b3ec]::bridge::client::run_client<proc_macro[ee1ffbd75265b3ec]::TokenStream, graph_macros[9405409662f82f78]::graph>::{closure#0}> as core[6f3448912e17dbf7]::ops::function::FnOnce<()>>::call_once
+  50:     0x7f8de8828635 - std[771af51659e9a39a]::panicking::catch_unwind::do_call::<core[6f3448912e17dbf7]::panic::unwind_safe::AssertUnwindSafe<proc_macro[ee1ffbd75265b3ec]::bridge::client::run_client<proc_macro[ee1ffbd75265b3ec]::TokenStream, graph_macros[9405409662f82f78]::graph>::{closure#0}>, proc_macro[ee1ffbd75265b3ec]::TokenStream>
+  51:     0x7f8de8829b6b - __rust_try
+  52:     0x7f8de8828f79 - proc_macro[ee1ffbd75265b3ec]::bridge::client::run_client::<proc_macro[ee1ffbd75265b3ec]::TokenStream, graph_macros[9405409662f82f78]::graph>
+  53:     0x7f8de8829110 - <proc_macro[ee1ffbd75265b3ec]::bridge::client::Client>::expand1::<graph_macros[9405409662f82f78]::graph>::{closure#0}
+  54:     0x7f8de882a4fc - proc_macro[ee1ffbd75265b3ec]::bridge::selfless_reify::reify_to_extern_c_fn_hrt_bridge::wrapper::<proc_macro[ee1ffbd75265b3ec]::bridge::buffer::Buffer, <proc_macro[ee1ffbd75265b3ec]::bridge::client::Client>::expand1<graph_macros[9405409662f82f78]::graph>::{closure#0}>
+  55:     0x7f8e0af3dbc9 - <rustc_proc_macro[ec1af49b896d3834]::bridge::server::MaybeCrossThread as rustc_proc_macro[ec1af49b896d3834]::bridge::server::ExecutionStrategy>::run_bridge_and_client::<rustc_expand[973b8a02c4fa6d37]::proc_macro_server::Rustc>
+  56:     0x7f8e0af3d796 - <rustc_proc_macro[ec1af49b896d3834]::bridge::client::Client>::run1::<rustc_expand[973b8a02c4fa6d37]::proc_macro_server::Rustc, rustc_proc_macro[ec1af49b896d3834]::bridge::server::MaybeCrossThread>
+  57:     0x7f8e0af39970 - <rustc_expand[973b8a02c4fa6d37]::proc_macro::BangProcMacro as rustc_expand[973b8a02c4fa6d37]::base::BangProcMacro>::expand
+  58:     0x7f8e0b7143e0 - <rustc_expand[973b8a02c4fa6d37]::expand::MacroExpander>::fully_expand_fragment
+  59:     0x7f8e0b6e9725 - <rustc_expand[973b8a02c4fa6d37]::expand::MacroExpander>::expand_crate
+  60:     0x7f8e0a76b23f - rustc_interface[14dc643e8f74b705]::passes::resolver_for_lowering_raw
+  61:     0x7f8e0a76a8e4 - rustc_query_impl[65f4f1d22708fb0f]::query_vtables::resolver_for_lowering_raw::invoke_provider_fn::__rust_begin_short_backtrace
+  62:     0x7f8e0b7dea10 - rustc_query_impl[65f4f1d22708fb0f]::execution::try_execute_query::<rustc_middle[ff7fdcfa98195815]::query::caches::SingleCache<rustc_middle[ff7fdcfa98195815]::query::erase::ErasedData<[u8; 24usize]>>, true>
+  63:     0x7f8e0b7de50c - rustc_query_impl[65f4f1d22708fb0f]::query_vtables::resolver_for_lowering_raw::execute_query_incr::__rust_end_short_backtrace
+  64:     0x7f8e0b30c84e - rustc_interface[14dc643e8f74b705]::interface::run_compiler::<(), rustc_driver_impl[2baed3f8643d1d0e]::compiler_entrypoint::{closure#0}>::{closure#2}
+  65:     0x7f8e0b7faf7e - <rustc_thread_pool[b2049c689ee85beb]::job::StackJob<rustc_thread_pool[b2049c689ee85beb]::latch::LatchRef<rustc_thread_pool[b2049c689ee85beb]::latch::LockLatch>, <rustc_thread_pool[b2049c689ee85beb]::registry::Registry>::in_worker_cold<<rustc_thread_pool[b2049c689ee85beb]::thread_pool::ThreadPool>::install<rustc_interface[14dc643e8f74b705]::util::run_in_thread_pool_with_globals<rustc_interface[14dc643e8f74b705]::interface::run_compiler<(), rustc_driver_impl[2baed3f8643d1d0e]::compiler_entrypoint::{closure#0}>::{closure#2}, ()>::{closure#6}::{closure#0}::{closure#1}::{closure#0}, ()>::{closure#0}, ()>::{closure#0}::{closure#0}, ()> as rustc_thread_pool[b2049c689ee85beb]::job::Job>::execute
+  66:     0x7f8e0b7fb73e - <rustc_thread_pool[b2049c689ee85beb]::registry::WorkerThread>::wait_or_steal_until_cold
+  67:     0x7f8e0b7fc44b - <rustc_thread_pool[b2049c689ee85beb]::registry::ThreadBuilder>::run
+  68:     0x7f8e0b3a0f6c - std[771af51659e9a39a]::sys::backtrace::__rust_begin_short_backtrace::<<rustc_thread_pool[b2049c689ee85beb]::ThreadPoolBuilder>::build_scoped<rustc_interface[14dc643e8f74b705]::util::run_in_thread_pool_with_globals<rustc_interface[14dc643e8f74b705]::interface::run_compiler<(), rustc_driver_impl[2baed3f8643d1d0e]::compiler_entrypoint::{closure#0}>::{closure#2}, ()>::{closure#6}::{closure#0}::{closure#0}, rustc_interface[14dc643e8f74b705]::util::run_in_thread_pool_with_globals<rustc_interface[14dc643e8f74b705]::interface::run_compiler<(), rustc_driver_impl[2baed3f8643d1d0e]::compiler_entrypoint::{closure#0}>::{closure#2}, ()>::{closure#6}::{closure#0}::{closure#1}, ()>::{closure#0}::{closure#0}::{closure#0}, ()>
+  69:     0x7f8e0b3a0dfa - <std[771af51659e9a39a]::thread::lifecycle::spawn_unchecked<<rustc_thread_pool[b2049c689ee85beb]::ThreadPoolBuilder>::build_scoped<rustc_interface[14dc643e8f74b705]::util::run_in_thread_pool_with_globals<rustc_interface[14dc643e8f74b705]::interface::run_compiler<(), rustc_driver_impl[2baed3f8643d1d0e]::compiler_entrypoint::{closure#0}>::{closure#2}, ()>::{closure#6}::{closure#0}::{closure#0}, rustc_interface[14dc643e8f74b705]::util::run_in_thread_pool_with_globals<rustc_interface[14dc643e8f74b705]::interface::run_compiler<(), rustc_driver_impl[2baed3f8643d1d0e]::compiler_entrypoint::{closure#0}>::{closure#2}, ()>::{closure#6}::{closure#0}::{closure#1}, ()>::{closure#0}::{closure#0}::{closure#0}, ()>::{closure#1} as core[6f3448912e17dbf7]::ops::function::FnOnce<()>>::call_once::{shim:vtable#0}
+  70:     0x7f8e0b39cd6d - <std[771af51659e9a39a]::sys::thread::unix::Thread>::new::thread_start
+  71:     0x7f8e04298042 - <unknown>
+  72:     0x7f8e0432072c - <unknown>
+  73:                0x0 - <unknown>
+
+
+rustc version: 1.102.0-nightly (5f4effd57 2026-11-13)
+platform: x86_64-unknown-linux-gnu
+
+query stack during panic:
+#0 [resolver_for_lowering_raw] getting the resolver for lowering
+end of query stack

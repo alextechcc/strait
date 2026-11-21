@@ -261,16 +261,42 @@ pub struct StructV {
     pub memo: RefCell<HashMap<String, Slot>>,
 }
 
+thread_local! {
+    // Every struct value made on this thread, so that their memos can be emptied when a
+    // compile is done: a memo can hold a value whose scope holds the struct again (a cycle of
+    // `Rc`s that would never be freed). See `forget_memos`.
+    static STRUCTS: RefCell<Vec<std::rc::Weak<StructV>>> = const { RefCell::new(Vec::new()) };
+}
+
+/// Empties the memo of every struct value still alive on this thread, breaking the cycles
+/// through them, so that dropping the evaluator frees its values (and goes no deeper than the
+/// values themselves).
+pub fn forget_memos() {
+    let all = STRUCTS.with(|r| std::mem::take(&mut *r.borrow_mut()));
+    for w in all {
+        if let Some(sv) = w.upgrade() {
+            let m = std::mem::take(&mut *sv.memo.borrow_mut());
+            drop(sv);
+            drop(m);
+        }
+    }
+}
+
 impl StructV {
     pub fn new(pieces: Vec<Piece>, inst: Option<TermId>) -> Rc<StructV> {
-        Rc::new(StructV {
+        let sv = Rc::new(StructV {
             pieces,
             inst: Cell::new(inst),
             memo: RefCell::new(HashMap::new()),
-        })
+        });
+        STRUCTS.with(|r| r.borrow_mut().push(Rc::downgrade(&sv)));
+        sv
     }
     /// The fields this struct is known to have.
     pub fn fields(&self) -> BTreeSet<String> {
+        self.fields_now()
+    }
+    fn fields_now(&self) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         for p in &self.pieces {
             match p {
@@ -379,3 +405,4 @@ pub enum Fit {
     /// Some members of a set fit and some do not (a set has no one value to test).
     Partly,
 }
+

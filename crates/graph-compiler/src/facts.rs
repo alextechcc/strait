@@ -56,7 +56,10 @@ impl Iv {
         Iv { lo: None, hi: None }
     }
     pub fn point(r: &Rat) -> Iv {
-        Iv { lo: Some(r.clone()), hi: Some(r.clone()) }
+        Iv {
+            lo: Some(r.clone()),
+            hi: Some(r.clone()),
+        }
     }
     pub fn meet(&self, o: &Iv) -> Iv {
         Iv {
@@ -89,13 +92,19 @@ impl Iv {
         }
     }
     pub fn neg(&self) -> Iv {
-        Iv { lo: self.hi.as_ref().map(|x| -x), hi: self.lo.as_ref().map(|x| -x) }
+        Iv {
+            lo: self.hi.as_ref().map(|x| -x),
+            hi: self.lo.as_ref().map(|x| -x),
+        }
     }
     pub fn scale(&self, k: &Rat) -> Iv {
         if k.is_zero() {
             return Iv::point(&Rat::zero());
         }
-        let s = Iv { lo: self.lo.as_ref().map(|x| x * k), hi: self.hi.as_ref().map(|x| x * k) };
+        let s = Iv {
+            lo: self.lo.as_ref().map(|x| x * k),
+            hi: self.hi.as_ref().map(|x| x * k),
+        };
         if k.is_negative() {
             Iv { lo: s.hi, hi: s.lo }
         } else {
@@ -103,7 +112,8 @@ impl Iv {
         }
     }
     pub fn excludes_zero(&self) -> bool {
-        self.lo.as_ref().is_some_and(|l| l.is_positive()) || self.hi.as_ref().is_some_and(|h| h.is_negative())
+        self.lo.as_ref().is_some_and(|l| l.is_positive())
+            || self.hi.as_ref().is_some_and(|h| h.is_negative())
     }
     pub fn mul(&self, o: &Iv) -> Iv {
         // corners over the extended reals, with 0 * inf = 0
@@ -171,7 +181,10 @@ impl Iv {
             Some(r) => Some(Rat::from_integer(1.into()) / r),
             None => Some(Rat::zero()),
         };
-        Iv { lo: inv(&self.hi), hi: inv(&self.lo) }
+        Iv {
+            lo: inv(&self.hi),
+            hi: inv(&self.lo),
+        }
     }
     pub fn abs_max(&self) -> Option<Rat> {
         Some(self.lo.as_ref()?.abs().max(self.hi.as_ref()?.abs()))
@@ -215,7 +228,9 @@ impl Cx {
         self.lfacts.truncate(m);
     }
     fn facts(&self, local: bool) -> impl Iterator<Item = &Fact> {
-        self.gfacts.iter().chain(if local { self.lfacts.iter() } else { [].iter() })
+        self.gfacts
+            .iter()
+            .chain(if local { self.lfacts.iter() } else { [].iter() })
     }
     pub fn contradictory(&self) -> bool {
         self.facts(true).any(|f| matches!(f, Fact::Contra))
@@ -238,7 +253,9 @@ impl Cx {
             Term::Const(Value::Num(r)) => (BTreeMap::new(), r.clone()),
             Term::Prim(Op::Add, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(1)),
             Term::Prim(Op::Sub, a) => lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1)),
-            Term::Prim(Op::Neg, a) => lin_add(&(BTreeMap::new(), Rat::zero()), &self.lin(a[0]), &rat(-1)),
+            Term::Prim(Op::Neg, a) => {
+                lin_add(&(BTreeMap::new(), Rat::zero()), &self.lin(a[0]), &rat(-1))
+            }
             Term::Prim(Op::Mul, a) if self.is_exact(t) => {
                 let (x, y) = (self.lin(a[0]), self.lin(a[1]));
                 if x.0.is_empty() {
@@ -291,7 +308,8 @@ impl Cx {
     }
 
     pub fn has_whole_fact(&self, t: TermId, local: bool) -> bool {
-        self.facts(local).any(|f| matches!(f, Fact::Whole(x) if *x == t))
+        self.facts(local)
+            .any(|f| matches!(f, Fact::Whole(x) if *x == t))
     }
 
     pub fn whole(&self, t: TermId, local: bool) -> bool {
@@ -348,7 +366,9 @@ impl Cx {
             Term::Const(Value::Num(r)) => return Iv::point(r),
             Term::Prim(op, a) => match op {
                 Op::Add => self.interval(a[0], local).add(&self.interval(a[1], local)),
-                Op::Sub => self.interval(a[0], local).add(&self.interval(a[1], local).neg()),
+                Op::Sub => self
+                    .interval(a[0], local)
+                    .add(&self.interval(a[1], local).neg()),
                 Op::Neg => self.interval(a[0], local).neg(),
                 Op::Mul => self.interval(a[0], local).mul(&self.interval(a[1], local)),
                 Op::Div => {
@@ -364,10 +384,16 @@ impl Cx {
                     let d = self.interval(a[1], local);
                     if d.excludes_zero() {
                         let q = n.mul(&d.recip());
-                        Iv { lo: q.lo.map(|x| rat_trunc(&x)), hi: q.hi.map(|x| rat_trunc(&x)) }
+                        Iv {
+                            lo: q.lo.map(|x| rat_trunc(&x)),
+                            hi: q.hi.map(|x| rat_trunc(&x)),
+                        }
                     } else {
                         match n.abs_max() {
-                            Some(m) => Iv { lo: Some(-m.clone()), hi: Some(m) },
+                            Some(m) => Iv {
+                                lo: Some(-m.clone()),
+                                hi: Some(m),
+                            },
                             None => Iv::all(),
                         }
                     }
@@ -383,14 +409,22 @@ impl Cx {
                     let nonneg = n.lo.as_ref().is_some_and(|l| !l.is_negative());
                     let nonpos = n.hi.as_ref().is_some_and(|h| !h.is_positive());
                     Iv {
-                        lo: if nonneg { Some(Rat::zero()) } else { m.clone().map(|x| -x) },
+                        lo: if nonneg {
+                            Some(Rat::zero())
+                        } else {
+                            m.clone().map(|x| -x)
+                        },
                         hi: if nonpos { Some(Rat::zero()) } else { m },
                     }
                 }
                 Op::Min => {
                     let (x, y) = (self.interval(a[0], local), self.interval(a[1], local));
                     Iv {
-                        lo: x.lo.as_ref().zip(y.lo.as_ref()).map(|(a, b)| a.min(b).clone()),
+                        lo: x
+                            .lo
+                            .as_ref()
+                            .zip(y.lo.as_ref())
+                            .map(|(a, b)| a.min(b).clone()),
                         hi: match (&x.hi, &y.hi) {
                             (Some(a), Some(b)) => Some(a.min(b).clone()),
                             (a, b) => a.clone().or(b.clone()),
@@ -400,7 +434,11 @@ impl Cx {
                 Op::Max => {
                     let (x, y) = (self.interval(a[0], local), self.interval(a[1], local));
                     Iv {
-                        hi: x.hi.as_ref().zip(y.hi.as_ref()).map(|(a, b)| a.max(b).clone()),
+                        hi: x
+                            .hi
+                            .as_ref()
+                            .zip(y.hi.as_ref())
+                            .map(|(a, b)| a.max(b).clone()),
                         lo: match (&x.lo, &y.lo) {
                             (Some(a), Some(b)) => Some(a.max(b).clone()),
                             (a, b) => a.clone().or(b.clone()),
@@ -410,19 +448,38 @@ impl Cx {
                 Op::Abs => {
                     let x = self.interval(a[0], local);
                     let lo = if x.excludes_zero() {
-                        x.lo.as_ref().map(|l| l.abs()).into_iter().chain(x.hi.as_ref().map(|h| h.abs())).min()
+                        x.lo.as_ref()
+                            .map(|l| l.abs())
+                            .into_iter()
+                            .chain(x.hi.as_ref().map(|h| h.abs()))
+                            .min()
                     } else {
                         Some(Rat::zero())
                     };
-                    Iv { lo, hi: x.abs_max() }
+                    Iv {
+                        lo,
+                        hi: x.abs_max(),
+                    }
                 }
                 Op::Len => match &*self.term_desc[a[0] as usize] {
                     Desc::VecT(ps, None) => Iv::point(&rat(ps.len() as i64)),
-                    Desc::MapT(mt) if mt.closed && mt.pairs.is_empty() && mt.entries.values().all(|e| e.0) => Iv::point(&rat(mt.entries.len() as i64)),
-                    _ => Iv { lo: Some(Rat::zero()), hi: Some(pow2(63) - rat(1)) },
+                    Desc::MapT(mt)
+                        if mt.closed && mt.pairs.is_empty() && mt.entries.values().all(|e| e.0) =>
+                    {
+                        Iv::point(&rat(mt.entries.len() as i64))
+                    }
+                    _ => Iv {
+                        lo: Some(Rat::zero()),
+                        hi: Some(pow2(63) - rat(1)),
+                    },
                 },
-                Op::TextLen => Iv { lo: Some(Rat::zero()), hi: Some(pow2(63) - rat(1)) },
-                Op::Wrap { bits, signed } | Op::Saturate { bits, signed } => sized_iv(*bits, *signed),
+                Op::TextLen => Iv {
+                    lo: Some(Rat::zero()),
+                    hi: Some(pow2(63) - rat(1)),
+                },
+                Op::Wrap { bits, signed } | Op::Saturate { bits, signed } => {
+                    sized_iv(*bits, *signed)
+                }
                 Op::FloatToInt => sized_iv(64, true),
                 _ => Iv::all(),
             },
@@ -432,14 +489,20 @@ impl Cx {
         };
         let mut iv = structural;
         if let Desc::Range { lo, hi, .. } = &*self.term_desc[t as usize] {
-            iv = iv.meet(&Iv { lo: lo.clone(), hi: hi.clone() });
+            iv = iv.meet(&Iv {
+                lo: lo.clone(),
+                hi: hi.clone(),
+            });
         }
         let l = self.lin(t);
         if l.1.is_zero() && l.0.len() == 1 && l.0.get(&t) == Some(&rat(1)) {
             iv = iv.meet(&self.atom_iv(t, local));
         }
         if self.whole(t, local) {
-            iv = Iv { lo: iv.lo.map(|x| rat_ceil(&x)), hi: iv.hi.map(|x| rat_floor(&x)) };
+            iv = Iv {
+                lo: iv.lo.map(|x| rat_ceil(&x)),
+                hi: iv.hi.map(|x| rat_floor(&x)),
+            };
         }
         iv
     }
@@ -480,12 +543,18 @@ impl Cx {
 
     /// Record `l <= 0` (or `< 0`).
     fn add_bound(&mut self, l: &Lin, strict: bool, global: bool) {
-        let Some((x, y, k)) = Self::diff_form(l) else { return };
+        let Some((x, y, k)) = Self::diff_form(l) else {
+            return;
+        };
         // x - y + k <= 0  ⇒  x - y <= -k
         let mut c = -k;
         let mut strict = strict;
         if self.atom_whole(x, true) && self.atom_whole(y, true) {
-            c = if strict { rat_ceil(&c) - rat(1) } else { rat_floor(&c) };
+            c = if strict {
+                rat_ceil(&c) - rat(1)
+            } else {
+                rat_floor(&c)
+            };
             strict = false;
         }
         // contradiction: a path x -> y (bounding y - x) that closes a negative cycle
@@ -533,7 +602,9 @@ impl Cx {
                 }
             }
             Term::Prim(Op::Not, a) => self.learn(a[0], !truth, global),
-            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a) if self.is_exact(a[0]) && self.is_exact(a[1]) => {
+            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a)
+                if self.is_exact(a[0]) && self.is_exact(a[1]) =>
+            {
                 let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
                 let nd = lin_add(&(BTreeMap::new(), Rat::zero()), &d, &rat(-1));
                 match (op, truth) {
@@ -661,15 +732,35 @@ impl Cx {
                 }
             }
             apart = self.facts(true).any(|f| match f {
-                Fact::Apart(ax, ay, c) => (*ax == x && *ay == y && *c == -k.clone()) || (*ax == y && *ay == x && *c == k),
+                Fact::Apart(ax, ay, c) => {
+                    (*ax == x && *ay == y && *c == -k.clone()) || (*ax == y && *ay == x && *c == k)
+                }
                 _ => false,
             });
             // note: diff_form divided by a positive constant, which preserves the sign of l
         }
         let whole = is_whole(&l.1) && l.0.iter().all(|(t, c)| is_whole(c) && self.whole(*t, true));
         if whole {
-            u = u.map(|(c, s)| (if s { rat_ceil(&c) - rat(1) } else { rat_floor(&c) }, false));
-            lo = lo.map(|(c, s)| (if s { rat_floor(&c) + rat(1) } else { rat_ceil(&c) }, false));
+            u = u.map(|(c, s)| {
+                (
+                    if s {
+                        rat_ceil(&c) - rat(1)
+                    } else {
+                        rat_floor(&c)
+                    },
+                    false,
+                )
+            });
+            lo = lo.map(|(c, s)| {
+                (
+                    if s {
+                        rat_floor(&c) + rat(1)
+                    } else {
+                        rat_ceil(&c)
+                    },
+                    false,
+                )
+            });
         }
         // a whole difference that is apart from its own bound moves one step inward
         if whole {
@@ -697,9 +788,13 @@ impl Cx {
             }
         }
         let u_le0 = u.as_ref().is_some_and(|(c, _)| !c.is_positive());
-        let u_lt0 = u.as_ref().is_some_and(|(c, s)| c.is_negative() || (c.is_zero() && *s));
+        let u_lt0 = u
+            .as_ref()
+            .is_some_and(|(c, s)| c.is_negative() || (c.is_zero() && *s));
         let l_ge0 = lo.as_ref().is_some_and(|(c, _)| !c.is_negative());
-        let l_gt0 = lo.as_ref().is_some_and(|(c, s)| c.is_positive() || (c.is_zero() && *s));
+        let l_gt0 = lo
+            .as_ref()
+            .is_some_and(|(c, s)| c.is_positive() || (c.is_zero() && *s));
         match goal {
             Op::Le => {
                 if u_le0 {
@@ -733,6 +828,25 @@ impl Cx {
 
     /// `prove(Γ, g)` of spec 11.4.
     pub fn prove(&mut self, g: TermId) -> V3 {
+        // with no local facts, an answer depends only on the global facts, which only grow
+        if self.lfacts.is_empty() {
+            if self.prove_memo_at != self.gfacts.len() {
+                self.prove_memo.clear();
+                self.prove_memo_at = self.gfacts.len();
+            }
+            if let Some(v) = self.prove_memo.get(&g) {
+                return *v;
+            }
+            let v = self.prove_inner(g);
+            if self.lfacts.is_empty() && self.prove_memo_at == self.gfacts.len() {
+                self.prove_memo.insert(g, v);
+            }
+            return v;
+        }
+        self.prove_inner(g)
+    }
+
+    fn prove_inner(&mut self, g: TermId) -> V3 {
         if self.contradictory() {
             return V3::Yes;
         }
@@ -783,7 +897,9 @@ impl Cx {
                 }
             },
             Term::Prim(Op::Not, a) => self.prove(a[0]).not(),
-            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a) if self.is_exact(a[0]) && self.is_exact(a[1]) => {
+            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), a)
+                if self.is_exact(a[0]) && self.is_exact(a[1]) =>
+            {
                 let d = lin_add(&self.lin(a[0]), &self.lin(a[1]), &rat(-1));
                 self.prove_lin(&d, op)
             }
@@ -792,7 +908,8 @@ impl Cx {
             Term::Prim(Op::IsWhole, a) => {
                 if self.whole(a[0], true) {
                     V3::Yes
-                } else if matches!(&self.terms[a[0] as usize], Term::Const(Value::Num(r)) if !is_whole(r)) {
+                } else if matches!(&self.terms[a[0] as usize], Term::Const(Value::Num(r)) if !is_whole(r))
+                {
                     V3::No
                 } else {
                     V3::Unknown
@@ -810,14 +927,18 @@ impl Cx {
 
     fn prove_same(&mut self, a: TermId, b: TermId, float_eq: bool) -> V3 {
         use crate::types::{num_kind, tag_set, NumKind};
-        let (da, db) = (self.term_desc[a as usize].clone(), self.term_desc[b as usize].clone());
+        let (da, db) = (
+            self.term_desc[a as usize].clone(),
+            self.term_desc[b as usize].clone(),
+        );
         if float_eq && matches!(num_kind(&da), Some(NumKind::F64 | NumKind::F32)) {
             return V3::Unknown;
         }
         if self.same_class(a, b) {
             return V3::Yes;
         }
-        if let (Term::Const(x), Term::Const(y)) = (&self.terms[a as usize], &self.terms[b as usize]) {
+        if let (Term::Const(x), Term::Const(y)) = (&self.terms[a as usize], &self.terms[b as usize])
+        {
             return V3::from_bool(x == y);
         }
         if self.is_exact(a) && self.is_exact(b) {
@@ -888,8 +1009,14 @@ impl Cx {
 
 pub fn sized_iv(bits: u32, signed: bool) -> Iv {
     if signed {
-        Iv { lo: Some(-pow2(bits - 1)), hi: Some(pow2(bits - 1) - rat(1)) }
+        Iv {
+            lo: Some(-pow2(bits - 1)),
+            hi: Some(pow2(bits - 1) - rat(1)),
+        }
     } else {
-        Iv { lo: Some(rat(0)), hi: Some(pow2(bits) - rat(1)) }
+        Iv {
+            lo: Some(rat(0)),
+            hi: Some(pow2(bits) - rat(1)),
+        }
     }
 }

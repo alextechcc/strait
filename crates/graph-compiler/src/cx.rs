@@ -16,8 +16,6 @@ pub struct Diag {
 /// Why evaluation of a term stopped early.
 pub enum Stop {
     Diag(Diag),
-    /// `t?` met a known failure: the enclosing function's result is this value.
-    Exit(AV),
 }
 
 impl From<Diag> for Stop {
@@ -29,7 +27,11 @@ impl From<Diag> for Stop {
 pub type R<T> = Result<T, Stop>;
 
 pub fn err<T>(code: &'static str, span: Span, msg: impl Into<String>) -> R<T> {
-    Err(Stop::Diag(Diag { code, msg: msg.into(), span }))
+    Err(Stop::Diag(Diag {
+        code,
+        msg: msg.into(),
+        span,
+    }))
 }
 
 #[derive(Debug, Clone)]
@@ -59,8 +61,14 @@ pub enum Op {
     ToF64,
     ToF32,
     FloatToInt,
-    Wrap { bits: u32, signed: bool },
-    Saturate { bits: u32, signed: bool },
+    Wrap {
+        bits: u32,
+        signed: bool,
+    },
+    Saturate {
+        bits: u32,
+        signed: bool,
+    },
     Len,
     Has,
     Get,
@@ -149,10 +157,37 @@ impl std::fmt::Debug for Value {
 }
 
 impl Term {
+    /// The same term with these children, in the order `children` gives them.
+    pub fn with_children(&self, k: &[TermId]) -> Term {
+        let t = self;
+        match t {
+            Term::Port(_) | Term::Param(..) | Term::Sym(_) | Term::Const(_) => t.clone(),
+            Term::Prim(op, _) => Term::Prim(*op, k.to_vec()),
+            Term::Extern(i, _) => Term::Extern(*i, k.to_vec()),
+            Term::Call(i, _) => Term::Call(*i, k.to_vec()),
+            Term::Each(kind, i, _) => Term::Each(*kind, *i, k.to_vec()),
+            Term::Select(..) => Term::Select(k[0], k[1], k[2]),
+            Term::Same(..) => Term::Same(k[0], k[1]),
+            Term::TagIs(_, key) => Term::TagIs(k[0], *key),
+            Term::KeyIn(_, v) => Term::KeyIn(k[0], v.clone()),
+            Term::MkTag(i, _) => Term::MkTag(*i, k[0]),
+            Term::Payload(_) => Term::Payload(k[0]),
+            Term::Field(_, v) => Term::Field(k[0], v.clone()),
+            Term::Cast(_) => Term::Cast(k[0]),
+            Term::SourceGet(i, _) => Term::SourceGet(*i, k[0]),
+            Term::Trap(_) => Term::Trap(k[0]),
+            Term::MkRecord(es) => {
+                Term::MkRecord(es.iter().zip(k).map(|(e, t)| (e.0.clone(), *t)).collect())
+            }
+        }
+    }
+
     pub fn children(&self) -> Vec<TermId> {
         match self {
             Term::Port(_) | Term::Param(..) | Term::Sym(_) | Term::Const(_) => vec![],
-            Term::Prim(_, a) | Term::Extern(_, a) | Term::Call(_, a) | Term::Each(_, _, a) => a.clone(),
+            Term::Prim(_, a) | Term::Extern(_, a) | Term::Call(_, a) | Term::Each(_, _, a) => {
+                a.clone()
+            }
             Term::Select(a, b, c) => vec![*a, *b, *c],
             Term::Same(a, b) => vec![*a, *b],
             Term::TagIs(a, _)
@@ -171,7 +206,12 @@ impl Term {
 #[derive(Clone)]
 pub enum Fact {
     /// `x - y <= c`, or `<` when strict. `None` is the constant zero.
-    Bound { x: Option<TermId>, y: Option<TermId>, c: Rat, strict: bool },
+    Bound {
+        x: Option<TermId>,
+        y: Option<TermId>,
+        c: Rat,
+        strict: bool,
+    },
     Whole(TermId),
     /// `x != y + c`
     Apart(Option<TermId>, Option<TermId>, Rat),
@@ -189,8 +229,6 @@ pub struct ExternFn {
     pub tokens: proc_macro2::TokenStream,
     pub inputs: Vec<Rc<Desc>>,
     pub result: Rc<Desc>,
-    /// When the result type mentions the inputs: its term, its scope and the input names.
-    pub dependent: Option<(graph_syntax::Expr, Env, Vec<Option<String>>)>,
     pub span: Span,
 }
 
@@ -242,61 +280,31 @@ pub struct Port {
     pub span: Span,
 }
 
-pub struct Frame {
-    pub path_base: usize,
-    pub exits: Vec<(TermId, AV)>,
-}
-
 pub struct Cx {
     pub terms: Vec<Term>,
     pub term_desc: Vec<Rc<Desc>>,
     pub intern: BTreeMap<(Term, Rc<Desc>), TermId>,
     pub gfacts: Vec<Fact>,
+    /// `prove` of a term with no local facts, while `gfacts` has this length: facts only
+    /// grow, so an answer stays right until one is added.
+    pub prove_memo: std::collections::HashMap<TermId, crate::facts::V3>,
+    pub prove_memo_at: usize,
+    /// `repr_of`, kept: the types with a Rust representation, and those without.
+    pub repr_memo: std::collections::BTreeMap<Rc<Desc>, crate::graph::Repr>,
+    pub repr_none: std::collections::BTreeSet<Rc<Desc>>,
     pub lfacts: Vec<Fact>,
-    pub typed_terms: BTreeSet<TermId>,
-    /// While set, facts from types go to the local layer (fresh symbols of inclusion rule 6).
-    pub local_type_facts: bool,
-    pub in_export_head: bool,
-    pub fold_acc_ty: Option<Rc<Desc>>,
     /// Depth of predicate evaluation; lints are not raised inside predicates.
     pub quiet: u32,
-    /// Structs with fields not yet known, kept as what waits for those fields (see `structs`).
-    /// The next application wants the whole struct, not its `is`.
-    pub whole_once: bool,
-    /// For a struct kept as what waits for its fields: the set of structs of its shape.
-    pub struct_sets: std::collections::HashMap<usize, (graph_syntax::Expr, Env)>,
-    /// The name a `match` is about, for the arms to narrow.
-    pub subject: Option<String>,
-    pub struct_fns: std::collections::HashSet<usize>,
-    /// For a struct declared as a type, the same struct as what waits for its fields.
-    pub struct_src: std::collections::HashMap<usize, (graph_syntax::Expr, Env)>,
     /// Results of functions marked `#[memo]`: each keeps a slot of its own (spec 14.4).
     pub memo_slots: BTreeSet<TermId>,
-    pub deferrable: bool,
-    /// Payload types of tags not yet evaluated: (tag, type term, scope).
-    pub pending_payloads: Vec<(usize, graph_syntax::Expr, Env)>,
-    /// Functions whose definitions are being checked with arbitrary types or functions.
-    pub checking: BTreeSet<usize>,
     /// Closed sets of known values bound to a name at unit level: each becomes a Rust enum.
     pub alt_enums: Vec<AltEnum>,
-    pub pending_impls: Vec<(usize, graph_syntax::Expr, Env)>,
 
     pub tags: Vec<Rc<TagDef>>,
-    /// `impl Type {...}`: behaviours of types that are not tags, in order of declaration.
-    pub type_impls: Vec<(Rc<Desc>, std::collections::HashMap<String, Value>)>,
-    pub prelude_env: Option<Env>,
     pub records: Vec<RecordDef>,
-    /// The names of the stand-ins made by `f.inputs`.
-    pub input_names: BTreeMap<TermId, String>,
-    /// Sets of values that nobody named may be given an enum of their own. Not while the
-    /// unit's statements are evaluated: the named sets are not all known yet.
-    pub anon_sets: bool,
     /// `#[rust(path)]` on a tag or a named set: the Rust type that stands for it, in
     /// place of a generated one.
     pub rust_types: std::collections::HashMap<String, proc_macro2::TokenStream>,
-    /// For editors: keywords that read a field of a tagged value (span, tag, field).
-    pub nav_fields: Vec<(Span, String, String)>,
-    pub nav_seen: std::collections::BTreeSet<(String, usize)>,
     pub extern_tys: Vec<Rc<ExternTy>>,
     pub extern_fns: Vec<ExternFn>,
     pub templates: Vec<Template>,
@@ -304,14 +312,8 @@ pub struct Cx {
 
     pub lints: Vec<Lint>,
     pub steps: u64,
-    pub budget: u64,
     pub depth: u32,
-    pub memo: BTreeMap<(usize, Vec<Value>), AV>,
     pub sites: Vec<Span>,
-    pub call_sites: Vec<u32>,
-    pub frames: Vec<Frame>,
-    pub path: Vec<TermId>,
-    pub next_fn: usize,
     pub next_sym: usize,
     /// Template being built, if any: (template index).
     pub building: Vec<usize>,
@@ -333,7 +335,14 @@ pub struct Cx {
 }
 
 impl Cx {
-    pub fn new_tag(&mut self, name: &str, has_payload: bool, failure: bool, user: bool, span: Span) -> Rc<TagDef> {
+    pub fn new_tag(
+        &mut self,
+        name: &str,
+        has_payload: bool,
+        failure: bool,
+        user: bool,
+        span: Span,
+    ) -> Rc<TagDef> {
         let t = Rc::new(TagDef {
             id: self.tags.len(),
             name: name.to_string(),
@@ -360,10 +369,14 @@ impl Cx {
     }
 
     pub fn bool_val(&self, b: bool) -> Value {
-        Value::Tag(if b { self.t_true.clone() } else { self.t_false.clone() }, None)
-    }
-    pub fn known_bool(&self, b: bool) -> AV {
-        AV::Known(self.bool_val(b))
+        Value::Tag(
+            if b {
+                self.t_true.clone()
+            } else {
+                self.t_false.clone()
+            },
+            None,
+        )
     }
     pub fn as_bool(&self, v: &Value) -> Option<bool> {
         match v {
@@ -375,7 +388,9 @@ impl Cx {
     pub fn const_term(&mut self, v: Value) -> TermId {
         let d = match &v {
             Value::Num(r) => range(Some(r.clone()), Some(r.clone()), is_whole(r)),
-            Value::Tag(k, None) if k.id == self.t_true.id || k.id == self.t_false.id => self.d_bool.clone(),
+            Value::Tag(k, None) if k.id == self.t_true.id || k.id == self.t_false.id => {
+                self.d_bool.clone()
+            }
             _ => single(v.clone()),
         };
         self.term(Term::Const(v), d)
@@ -397,18 +412,14 @@ impl Cx {
         }
         let msg = msg.into();
         let at = |s: Span| (s.start().line, s.start().column);
-        if self.lints.iter().any(|l| l.code == code && at(l.span) == at(span) && l.msg == msg) {
+        if self
+            .lints
+            .iter()
+            .any(|l| l.code == code && at(l.span) == at(span) && l.msg == msg)
+        {
             return;
         }
         self.lints.push(Lint { code, msg, span });
-    }
-
-    pub fn step(&mut self, span: Span) -> R<()> {
-        self.steps += 1;
-        if self.steps > self.budget {
-            return err("E-BUDGET", span, "evaluation exceeded its step budget (raise it with #[budget(n)])");
-        }
-        Ok(())
     }
 
     pub fn site(&mut self, span: Span) -> u32 {

@@ -114,7 +114,9 @@ fn tags_and_show() {
 /// section 10 (`split`, `join`, `.trim`, `.upper`, `.int`, `.float`, `replace`, `.chars`).
 /// `text.contains`, `text.find`, `text.substring`, `text.starts_with` and
 /// `text.ends_with` have no counterpart in the book and are not checked.
-const TEXT: &str = "t: { s: Str, sep: Str,
+// `sep` is known not to be empty: `split` and `replace` are `never` for an empty separator,
+// so a separator that may be empty does not build (review round 1, #10).
+const TEXT: &str = "t: { s: Str, sep: Str & r\"(?s).+\",
     pieces:  (split & { text: s, by: sep }).parts,
     joined:  (join & { parts: pieces, by: \"+\" }).text,
     shout:   s.trim.upper,

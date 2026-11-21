@@ -46,10 +46,12 @@ pub fn expand(program: &ast::Program, base: Option<&Path>) -> Result<ast::Progra
     let mut seen = BTreeSet::new();
     let mut items = Vec::new();
     let mut hoisted = Vec::new();
+    let mut active = Vec::new();
     load(
         program.items.clone(),
         &base,
         &mut seen,
+        &mut active,
         &mut items,
         &mut hoisted,
     )?;
@@ -59,10 +61,16 @@ pub fn expand(program: &ast::Program, base: Option<&Path>) -> Result<ast::Progra
 
 /// Adds `items` to `out`, with each `include` replaced. `extern` items of files included
 /// `as` a name go to `hoisted`.
+///
+/// A file included plainly a second time into the same scope adds nothing more (its
+/// statements are already there). A file included `as` a name is a struct of its own: its
+/// statements are added again, in that struct's own scope, whatever else includes the file.
+/// `active` holds the files being read, so a file that includes itself is refused.
 fn load(
     items: Vec<ast::Item>,
     dir: &Path,
     seen: &mut BTreeSet<PathBuf>,
+    active: &mut Vec<PathBuf>,
     out: &mut Vec<ast::Item>,
     hoisted: &mut Vec<ast::Item>,
 ) -> Result<(), BookError> {
@@ -73,7 +81,13 @@ fn load(
         };
         let full = dir.join(&inc.file);
         let canon = full.canonicalize().unwrap_or_else(|_| full.clone());
-        if !seen.insert(canon) {
+        if active.contains(&canon) {
+            return Err(error(
+                inc.file_span,
+                format!("`{}` includes itself", full.display()),
+            ));
+        }
+        if inc.as_name.is_none() && !seen.insert(canon.clone()) {
             continue;
         }
         let text = std::fs::read_to_string(&full).map_err(|e| {
@@ -91,11 +105,18 @@ fn load(
         let sub = ast::parse_program(ts)
             .map_err(|e| error(inc.file_span, format!("in `{}`: {}", full.display(), e.msg)))?;
         let sub_dir = full.parent().map(Path::to_path_buf).unwrap_or_default();
-        match &inc.as_name {
-            None => load(sub.items, &sub_dir, seen, out, hoisted)?,
+        active.push(canon);
+        let r = match &inc.as_name {
+            None => load(sub.items, &sub_dir, seen, active, out, hoisted),
             Some(name) => {
                 let mut inner = Vec::new();
-                load(sub.items, &sub_dir, seen, &mut inner, hoisted)?;
+                // a scope of its own
+                let mut own_seen = BTreeSet::new();
+                let r = load(sub.items, &sub_dir, &mut own_seen, active, &mut inner, hoisted);
+                if let Err(e) = r {
+                    active.pop();
+                    return Err(e);
+                }
                 let mut entries = Vec::new();
                 for it in inner {
                     match it {
@@ -128,8 +149,11 @@ fn load(
                     arrow: false,
                     span: inc.span,
                 }));
+                Ok(())
             }
-        }
+        };
+        active.pop();
+        r?;
     }
     Ok(())
 }

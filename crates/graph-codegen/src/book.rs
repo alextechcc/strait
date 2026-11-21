@@ -121,14 +121,14 @@ impl Gen<'_> {
                     return bug("an alternative its choice does not have");
                 };
                 let (look, v) = (format_ident!("{}Look", name), vars[j].clone());
-                let xe = self.expr(x, cx, false)?;
+                let xe = self.expr_ref(x, cx)?;
                 return Ok(
-                    quote!((match #gs::Store::look(&#xe) { #look::#v(__l) => __l, _ => unreachable!("proven to be this alternative") })),
+                    quote!((match #gs::Store::look(#xe) { #look::#v(__l) => __l, _ => unreachable!("proven to be this alternative") })),
                 );
             }
         }
-        let e = self.expr(t, cx, false)?;
-        Ok(quote!(#gs::Store::look(&#e)))
+        let e = self.expr_ref(t, cx)?;
+        Ok(quote!(#gs::Store::look(#e)))
     }
 
     /// `x.k` of a value kept by a struct's store.
@@ -237,6 +237,12 @@ impl Gen<'_> {
                 return bug("a field that is not a name");
             };
             let f = Ident::new(n, Span::call_site());
+            // a known text is borrowed from fixed memory, not made at each settle
+            if let Term::Const(Value::Str(t)) = &self.cx.terms[*e as usize] {
+                let t: &str = t;
+                inits.push(quote!(#f: ::core::convert::Into::into(#t)));
+                continue;
+            }
             let ex = self.expr(*e, cx, false)?;
             inits.push(quote!(#f: ::core::convert::Into::into(#ex)));
         }
@@ -471,23 +477,23 @@ impl Gen<'_> {
     /// `xs.sum` of a list kept by a store: walked where it is kept, nothing copied (a pool
     /// stays a pool: no heap).
     pub(crate) fn list_sum(&mut self, x: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
-        let (gs, xe, ty) = (gs(), self.expr(x, cx, false)?, self.ty(r));
+        let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
             return Ok(quote!((#xe).iter().map(|__v| *__v as #ty).sum::<#ty>()));
         }
         Ok(
-            quote!(#gs::ListView::iter(#gs::ListStore::view(&#xe)).map(|__v| __v as #ty).sum::<#ty>()),
+            quote!(#gs::ListView::iter(#gs::ListStore::view(#xe)).map(|__v| __v as #ty).sum::<#ty>()),
         )
     }
 
     pub(crate) fn list_len(&mut self, x: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
-        let (gs, xe, ty) = (gs(), self.expr(x, cx, false)?, self.ty(r));
+        let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
             return Ok(quote!(((#xe).len() as #ty)));
         }
-        Ok(quote!((#gs::ListView::len(#gs::ListStore::view(&#xe)) as #ty)))
+        Ok(quote!((#gs::ListView::len(#gs::ListStore::view(#xe)) as #ty)))
     }
     pub(crate) fn list_at(&mut self, x: TermId, k: &Value, r: &Repr, cx: &Ctx) -> G<TokenStream> {
         let Some(i) = k
@@ -496,7 +502,7 @@ impl Gen<'_> {
         else {
             return bug("a position that is not a whole number");
         };
-        let (gs, xe, ty) = (gs(), self.expr(x, cx, false)?, self.ty(r));
+        let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
             let el = self.list_elem_repr(&xr).ok_or_else(|| Diag {
@@ -507,7 +513,7 @@ impl Gen<'_> {
             return self.coerce(quote!((#xe).as_slice()[#i].clone()), &el, r);
         }
         Ok(
-            quote!((#gs::ListView::get(#gs::ListStore::view(&#xe), #i).expect("proven to be there") as #ty)),
+            quote!((#gs::ListView::get(#gs::ListStore::view(#xe), #i).expect("proven to be there") as #ty)),
         )
     }
 
@@ -554,7 +560,7 @@ impl Gen<'_> {
             .collect();
         let last = if left.len() == 1 { Some(left[0]) } else { None };
         let look = format_ident!("{}Look", name);
-        let xe = self.expr(x, cx, false)?;
+        let xe = self.expr_ref(x, cx)?;
         let mut out = Vec::new();
         let all: Vec<(Option<usize>, TermId)> = arms
             .iter()
@@ -585,7 +591,7 @@ impl Gen<'_> {
             }
         }
         let gs = gs();
-        Ok(quote!((match #gs::Store::look(&#xe) { #(#out)* })))
+        Ok(quote!((match #gs::Store::look(#xe) { #(#out)* })))
     }
 
     /// The Rust type of a stored field.

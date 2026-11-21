@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>graph REPL</title>
+<style>
+  :root { --bg:#f6f7f9; --fg:#1d2330; --muted:#6b7385; --card:#fff; --line:#dde1e8; --accent:#3b5bdb; --mine:#e7ecff; --warn:#c92a2a; --chg:#fff3bf; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161b; --fg:#e6e8ee; --muted:#9aa2b2; --card:#1d2027; --line:#2c313b; --accent:#7c94ff; --mine:#26304f; --warn:#ff8787; --chg:#4a3f12; } }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:16px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  header { display:flex; gap:4px; padding:6px; background:var(--card); border-bottom:1px solid var(--line); position:sticky; top:0; }
+  header button { flex:1; padding:10px 4px; border:0; border-radius:8px; background:transparent; color:var(--fg); font-size:15px; }
+  header button.on { background:var(--mine); color:var(--accent); font-weight:600; }
+  main { flex:1; overflow:auto; }
+  section { display:none; padding:10px; }
+  section.on { display:block; }
+  pre, code, textarea, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:14px; }
+  .bubble { max-width:92%; margin:6px 0; padding:8px 10px; border-radius:12px; white-space:pre-wrap; word-break:break-word; }
+  .me { margin-left:auto; background:var(--mine); border-bottom-right-radius:3px; }
+  .it { background:var(--card); border:1px solid var(--line); border-bottom-left-radius:3px; }
+  .err { color:var(--warn); }
+  #log { padding-bottom:8px; }
+  #bar { display:none; gap:6px; padding:8px; background:var(--card); border-top:1px solid var(--line); position:sticky; bottom:0; }
+  #bar.on { display:flex; }
+  #bar textarea { flex:1; min-height:44px; max-height:30vh; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--fg); resize:vertical; }
+  button.big { padding:10px 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:16px; }
+  button.small { padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin:6px 0; }
+  label.field { display:block; margin:8px 0; }
+  label.field span { display:block; color:var(--muted); font-size:13px; }
+  label.field input { width:100%; padding:10px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); }
+  .out { padding:8px 10px; margin:4px 0; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  .out.changed { background:var(--chg); }
+  .muted { color:var(--muted); font-size:13px; }
+  select { padding:8px; font-size:16px; border-radius:8px; border:1px solid var(--line); background:var(--card); color:var(--fg); max-width:100%; }
+  #viz svg { width:100%; height:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; }
+  #viz .node rect { fill:var(--bg); stroke:var(--line); }
+  #viz .node.input rect { fill:var(--mine); }
+  #viz .node.sel rect { stroke:var(--accent); stroke-width:2; }
+  #viz text { fill:var(--fg); font-size:12px; }
+  #viz line { stroke:var(--muted); }
+  #rustcode { white-space:pre; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:75vh; }
+</style>
+</head>
+<body>
+<header>
+  <button data-tab="repl" class="on">REPL</button>
+  <button data-tab="run">Runtime</button>
+  <button data-tab="viz">Visualizer</button>
+  <button data-tab="rust">Rust</button>
+</header>
+<main>
+  <section id="repl" class="on">
+    <div class="row">
+      <button class="small" id="units">load units</button>
+      <button class="small" id="reset">new session</button>
+      <span class="muted">:undo · :drop name · :left name · :steps name · :rust</span>
+    </div>
+    <div id="log"></div>
+  </section>
+  <section id="run">
+    <div class="row"><select id="runners"></select><button class="small" id="reload">refresh</button></div>
+    <div id="inputs"></div>
+    <div class="row"><button class="big" id="settle">settle</button><span class="muted">kept fields take what <code>next</code> said</span></div>
+    <h4>outputs</h4>
+    <div id="outputs"></div>
+    <div id="runerr" class="err"></div>
+  </section>
+  <section id="viz">
+    <div class="row"><input id="vizname" placeholder="a name, e.g. pace" style="flex:1;padding:10px;font-size:16px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg)"><button class="small" id="vizgo">show</button></div>
+    <div id="vizsvg"></div>
+    <pre id="vizinfo" class="out"></pre>
+    <details><summary class="muted">what is left, as source</summary><pre id="vizleft" class="out"></pre></details>
+  </section>
+  <section id="rust">
+    <div class="row"><button class="small" id="rustgo">generate</button><button class="small" id="copy">copy</button></div>
+    <pre id="rustcode"></pre>
+  </section>
+</main>
+<div id="bar" class="on">
+  <textarea id="input" rows="1" placeholder="a statement; or a question" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
+  <button class="big" id="send">send</button>
+</div>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+async function api(method, path, data) {
+  const opt = { method, credentials: "same-origin" };
+  if (data) { opt.headers = { "Content-Type": "application/x-www-form-urlencoded" }; opt.body = new URLSearchParams(data).toString(); }
+  const r = await fetch(path, opt);
+  return r.json();
+}
+function esc(s) { return String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]); }
+
+// ---- tabs
+document.querySelectorAll("header button").forEach(b => b.onclick = () => {
+  document.querySelectorAll("header button").forEach(x => x.classList.toggle("on", x === b));
+  document.querySelectorAll("section").forEach(s => s.classList.toggle("on", s.id === b.dataset.tab));
+  $("bar").classList.toggle("on", b.dataset.tab === "repl");
+  if (b.dataset.tab === "run") loadRunners();
+  if (b.dataset.tab === "rust") loadRust();
+});
+
+// ---- REPL
+const history = []; let hpos = 0;
+function bubble(text, mine, err) {
+  const d = document.createElement("div");
+  d.className = "bubble " + (mine ? "me" : "it") + (err ? " err" : "");
+  d.textContent = text;
+  $("log").appendChild(d);
+  d.scrollIntoView({ block: "end" });
+}
+async function send() {
+  const line = $("input").value;
+  if (!line.trim()) return;
+  history.push(line); hpos = history.length;
+  bubble(line, true);
+  $("input").value = "";
+  const r = await api("POST", "/api/line", { line });
+  if (r.output) bubble(r.output, false, r.output.startsWith("error"));
+}
+$("send").onclick = send;
+$("input").addEventListener("keydown", e => {
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  else if (e.key === "ArrowUp" && !$("input").value.includes("\n") && hpos > 0) { e.preventDefault(); hpos--; $("input").value = history[hpos]; }
+  else if (e.key === "ArrowDown" && hpos < history.length) { e.preventDefault(); hpos++; $("input").value = history[hpos] || ""; }
+});
+let units = false;
+$("units").onclick = async () => {
+  const r = await api("POST", "/api/units", { on: units ? "0" : "1" });
+  if (r.ok) { units = r.units; $("units").textContent = units ? "unload units" : "load units"; bubble(units ? "the units library (book section 11) is loaded" : "the units library is unloaded", false); }
+  else bubble("error: " + r.error, false, true);
+};
+$("reset").onclick = async () => { await api("POST", "/api/reset", {}); $("log").innerHTML = ""; units = false; $("units").textContent = "load units"; };
+(async () => {
+  const s = await api("GET", "/api/session");
+  units = s.units; $("units").textContent = units ? "unload units" : "load units";
+  for (const t of s.typed) bubble(t, true);
+})();
+
+// ---- Runtime
+let runners = [], kept = {}, timer = null;
+async function loadRunners() {
+  const r = await api("GET", "/api/runners");
+  runners = r.runners || [];
+  $("runerr").textContent = r.error || (runners.length ? "" : "no struct with fields still to give: write one in the REPL, e.g. scale: { a: Float64, double: a * 2.0 };");
+  const sel = $("runners"), was = sel.value;
+  sel.innerHTML = runners.map(x => `<option>${esc(x.name)}</option>`).join("");
+  if (runners.some(x => x.name === was)) sel.value = was;
+  showInputs();
+}
+$("reload").onclick = loadRunners;
+$("runners").onchange = showInputs;
+function current() { return runners.find(x => x.name === $("runners").value); }
+function showInputs() {
+  const r = current();
+  $("inputs").innerHTML = ""; $("outputs").innerHTML = ""; kept = {};
+  if (!r) return;
+  for (const i of r.inputs) {
+    const l = document.createElement("label"); l.className = "field";
+    const numeric = /^(Float|Int|UInt)/.test(i.kind);
+    l.innerHTML = `<span>${esc(i.path)} : ${esc(i.kind)}${i.kept ? " (kept: its first value)" : ""}</span><input data-path="${esc(i.path)}" data-kind="${esc(i.kind)}" ${numeric ? 'inputmode="decimal"' : ""} autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${i.kind === "Bool" ? "true / false" : i.kind === "Str" ? "text" : i.kind === "value" ? "a value, as the language writes it" : "0"}">`;
+    l.querySelector("input").oninput = () => { clearTimeout(timer); timer = setTimeout(run, 250); };
+    $("inputs").appendChild(l);
+  }
+  run();
+}
+async function run() {
+  const r = current(); if (!r) return;
+  const p = new URLSearchParams(); p.append("name", r.name);
+  document.querySelectorAll("#inputs input").forEach(x => { p.append("in." + x.dataset.path, x.value); p.append("kind." + x.dataset.path, x.dataset.kind); });
+  for (const o of r.outputs) p.append("out", o);
+  for (const i of r.inputs) if (i.kept) p.append("kept", i.path);
+  const res = await fetch("/api/run", { method: "POST", credentials: "same-origin", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: p.toString() }).then(x => x.json());
+  $("runerr").textContent = res.error || "";
+  $("outputs").innerHTML = (res.outputs || []).map(o => `<div class="out${o.changed ? " changed" : ""}"><span class="muted">${esc(o.path)}</span><br><span class="mono">${esc(o.value)}</span></div>`).join("");
+  kept = {}; for (const n of (res.next || [])) kept[n.path] = n.value;
+}
+$("settle").onclick = () => {
+  // each kept field takes what `next` said at this settle
+  document.querySelectorAll("#inputs input").forEach(x => { if (x.dataset.path in kept && !kept[x.dataset.path].startsWith("(")) x.value = kept[x.dataset.path]; });
+  run();
+};
+
+// ---- Visualizer
+let steps = [];
+$("vizgo").onclick = async () => {
+  const name = $("vizname").value.trim(); if (!name) return;
+  const r = await api("GET", "/api/steps?name=" + encodeURIComponent(name));
+  steps = r.steps || [];
+  $("vizleft").textContent = r.left || "";
+  $("vizinfo").textContent = r.error || (steps.length ? "tap a node to see the statement it came from" : "nothing is left for run time: everything is known");
+  draw();
+};
+function draw() {
+  // layers: inputs and constants first, each step one below the deepest step it reads
+  const layer = steps.map(() => 0);
+  steps.forEach((s, i) => { for (const r of s.reads) layer[i] = Math.max(layer[i], layer[r] + 1); });
+  const rows = []; steps.forEach((s, i) => (rows[layer[i]] = rows[layer[i]] || []).push(i));
+  const W = 120, H = 34, GX = 16, GY = 46, maxRow = Math.max(1, ...rows.map(r => r.length));
+  const width = maxRow * (W + GX) + GX, height = rows.length * (H + GY) + GY;
+  const pos = {};
+  rows.forEach((r, y) => r.forEach((i, x) => { const off = (width - r.length * (W + GX) + GX) / 2; pos[i] = [off + x * (W + GX), GY / 2 + y * (H + GY)]; }));
+  let svg = `<svg viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`;
+  steps.forEach((s, i) => s.reads.forEach(r => { const [x1, y1] = pos[r], [x2, y2] = pos[i]; svg += `<line x1="${x1 + W / 2}" y1="${y1 + H}" x2="${x2 + W / 2}" y2="${y2}"/>`; }));
+  steps.forEach((s, i) => {
+    const [x, y] = pos[i];
+    const label = (s.op + (s.text ? " " + s.text : "")).slice(0, 18);
+    svg += `<g class="node${s.op === "input" ? " input" : ""}" data-i="${i}"><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="8"/><text x="${x + W / 2}" y="${y + H / 2 + 4}" text-anchor="middle">${esc(label)}</text></g>`;
+  });
+  svg += "</svg>";
+  $("vizsvg").innerHTML = svg;
+  document.querySelectorAll("#vizsvg .node").forEach(g => g.onclick = () => {
+    document.querySelectorAll("#vizsvg .node").forEach(x => x.classList.remove("sel")); g.classList.add("sel");
+    const s = steps[+g.dataset.i];
+    $("vizinfo").textContent = `${s.op}${s.text ? " " + s.text : ""}\n` + (s.line ? `line ${s.line}: ${s.statement}` : "(no statement: an input or a constant)");
+  });
+}
+
+// ---- Rust
+async function loadRust() { $("rustcode").textContent = "…"; const r = await api("GET", "/api/rust"); $("rustcode").textContent = r.error || r.rust; }
+$("rustgo").onclick = loadRust;
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("rustcode").textContent); $("copy").textContent = "copied"; } catch (e) { const t = document.createRange(); t.selectNodeContents($("rustcode")); getSelection().removeAllRanges(); getSelection().addRange(t); } setTimeout(() => $("copy").textContent = "copy", 1500); };
+</script>
+</body>
+</html>

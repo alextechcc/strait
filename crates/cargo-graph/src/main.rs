@@ -29,9 +29,7 @@ fn units(ts: TokenStream, out: &mut Vec<(bool, TokenStream)>) {
                     None
                 };
             match name.as_deref() {
-                Some("graph" | "graph_book") if g.delimiter() != Delimiter::None => {
-                    out.push((true, g.stream()))
-                }
+                Some("graph") if g.delimiter() != Delimiter::None => out.push((true, g.stream())),
                 _ => units(g.stream(), out),
             }
         }
@@ -213,11 +211,8 @@ fn main() {
         }
         let dir = Path::new(file).parent().map(|p| p.to_path_buf());
         for (book, u) in us {
-            let r = if book {
-                graph_compiler::book::lower::compile_tokens(u.clone(), dir.clone())
-            } else {
-                compile(u, dir.clone())
-            };
+            let _ = book;
+            let r = graph_compiler::book::lower::compile_tokens(u, dir.clone());
             match r {
                 Err(d) => {
                     println!("{file}:{}: error {}: {}", pos(d.span), d.code, d.msg);

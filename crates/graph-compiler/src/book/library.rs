@@ -134,6 +134,8 @@ impl Ev {
                 if self.known(&t) && self.known(&b) {
                     return Ok(None);
                 }
+                // the written `split` is `never` for an empty `by`: at run time too
+                self.not_empty_text(&b, "split", "by", span)?;
                 self.res_text(crate::value::TextOp::Split, &[t, b], span)?
             }
             ProvidedOp::Join => {
@@ -160,6 +162,7 @@ impl Ev {
                 if self.known(&t) && self.known(&a) && self.known(&w) {
                     return Ok(None);
                 }
+                self.not_empty_text(&a, "replace", "this", span)?;
                 self.res_text(crate::value::TextOp::Replace, &[t, a, w], span)?
             }
             ProvidedOp::Same => {
@@ -185,6 +188,20 @@ impl Ev {
                 self.map_get(&f, &a, span)?
             }
         }))
+    }
+
+    /// A text a library struct needs not to be empty (its written definition is `never` for
+    /// `""`): known not to be, or the program does not build (narrow it with a `match`).
+    fn not_empty_text(&mut self, v: &V, what: &str, field: &str, span: Span) -> R<()> {
+        let some = self.regex_value("(?s).+", span)?;
+        match self.fits(v, &some, span)? {
+            Fit::Yes => Ok(()),
+            _ => err(
+                "E-NEVER",
+                span,
+                format!("`{what}` needs a `{field}` known not to be empty (narrow it with a `match`, for example `b & r\"(?s).+\"`)"),
+            ),
+        }
     }
 
     /// Whether a value is known when compiling, all through.
@@ -226,12 +243,35 @@ impl Ev {
     /// (OPEN_QUESTIONS 7). `fields` and `keys` themselves, which every struct has from the
     /// library, are not among them.
     pub fn fields_of(&mut self, sv: &Rc<StructV>, span: Span) -> R<V> {
-        let names: Vec<String> = super::show::sorted_fields(sv.fields())
-            .into_iter()
-            .filter(|f| f != "fields" && f != "keys")
+        // the struct's own pieces: not those of the library's `Struct`, which every struct
+        // has (`fields`, `keys`), and are not fields of its own
+        let lib: Vec<usize> = match self.lib_by_name.get("Struct").copied() {
+            Some(i) => match self.name_value(i)? {
+                V::Struct(l) => l.lit_keys(),
+                _ => vec![],
+            },
+            None => vec![],
+        };
+        let own_pieces: Vec<Piece> = sv
+            .pieces
+            .iter()
+            .filter(|p| match p {
+                Piece::Lit { lit, .. } => !lib.contains(&lit.key),
+                Piece::Provided { op, .. } => *op != ProvidedOp::Fields,
+                Piece::Given { .. } => true,
+            })
+            .cloned()
             .collect();
+        let own = StructV::new(own_pieces, sv.inst.get());
+        // a struct with no value has no fields to list (a struct with an empty field is
+        // empty, section 3)
+        match self.need_struct(own.clone(), span)? {
+            V::Struct(_) => {}
+            _ => return err("E-NEVER", span, "this struct has no value, so it has no `fields`"),
+        }
+        let names = super::show::sorted_fields(own.fields());
         for f in &names {
-            if !self.field_is_given(sv, f) {
+            if !self.field_is_given(&own, f) {
                 return unsupported(
                     span,
                     "`fields` and `keys` of a struct with computed fields (OPEN_QUESTIONS 7)",
@@ -241,7 +281,7 @@ impl Ev {
         let mut out = Vec::new();
         for f in names {
             let k = field_name_value(&f);
-            let x = self.field(sv, &f, span)?;
+            let x = self.field(&own, &f, span)?;
             out.push(list_of(vec![k, x]));
         }
         Ok(list_of(out))
@@ -360,11 +400,12 @@ impl Ev {
             "upper" => text(s.to_uppercase()),
             "lower" => text(s.to_lowercase()),
             "chars" => list_of(s.chars().map(|c| text(c.to_string())).collect()),
-            "int" => match s.trim().parse::<num_bigint::BigInt>() {
-                Ok(n) => V::Val(Value::Num(crate::value::Rat::from_integer(n))),
-                Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
+            // the same reading as the program's at run time: an `Int64`, or `NotANumber`
+            "int" => match graph_runtime::text::parse_int(s) {
+                Some(n) => V::Val(Value::int(n)),
+                None => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
-            "float" => match s.trim().parse::<f64>() {
+            "float" => match graph_runtime::text::parse_float(s).ok_or(()) {
                 Ok(f) => V::Val(Value::F64(f)),
                 Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
@@ -394,6 +435,17 @@ impl Ev {
                 format!("`{name}` needs a list known to be `Finite`, and this one does not end"),
             );
         }
+        // the store's answer, for a list that ends whose members are kept: what the written
+        // definition means, worked out without walking it step by step (`library_tests.rs`
+        // checks that the two agree)
+        if let Some(x) = self.store_list_field(v, name, span)? {
+            return Ok(Some(x));
+        }
+        self.written_list_field(v, name, span)
+    }
+
+    /// A field of a list as the library's `List` writes it, worked out step by step.
+    pub fn written_list_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<V>> {
         let Some(view) = self.list_written_view(v, span)? else {
             return Ok(None);
         };
@@ -408,6 +460,126 @@ impl Ev {
             };
         }
         Ok(Some(self.field(&view, name, span)?))
+    }
+
+    /// `sum`, `min`, `max`, `reversed` and `sorted` of a list that ends, answered by the
+    /// list's store: one pass (a merge sort for `sorted`). `None` where the store does not
+    /// answer (members whose order is not known when compiling): the written definition is
+    /// worked out then.
+    fn store_list_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<V>> {
+        if !matches!(name, "sum" | "min" | "max" | "reversed" | "sorted") {
+            return Ok(None);
+        }
+        if self.list_ends(v)? != Some(true) {
+            return Ok(None);
+        }
+        let Some(items) = self.list_items(v, span)? else {
+            return Ok(None);
+        };
+        if items.is_empty() {
+            return Ok(match name {
+                "reversed" | "sorted" => Some(list_of(vec![])),
+                // as the written `List`: an empty list has no `sum`, `min` or `max`
+                _ => {
+                    return err(
+                        "E-NO-FIELD",
+                        span,
+                        format!("`{name}` needs a list known not to be empty"),
+                    )
+                }
+            });
+        }
+        Ok(Some(match name {
+            "reversed" => {
+                let mut out = items;
+                out.reverse();
+                list_of(out)
+            }
+            "sum" => {
+                let mut acc = items[0].clone();
+                for x in items.into_iter().skip(1) {
+                    acc = self.arith(ast::BinOp::Add, acc, x, span)?;
+                }
+                acc
+            }
+            "min" | "max" => {
+                // `first <= rest.min` keeps the first of equal members, as the written one
+                let op = if name == "min" {
+                    ast::Compare::Le
+                } else {
+                    ast::Compare::Ge
+                };
+                let mut acc = items[items.len() - 1].clone();
+                for x in items.into_iter().rev().skip(1) {
+                    let c = self.compare(op, x.clone(), acc.clone(), span)?;
+                    acc = match c.bool_val() {
+                        Some(true) => x,
+                        Some(false) => acc,
+                        None => match self.term_of(&c) {
+                            Some(t) => self.choice(t, x, acc),
+                            None => return Ok(None),
+                        },
+                    };
+                }
+                acc
+            }
+            _ => {
+                // a stable merge sort; two members that are `Unordered` leave nothing, as
+                // the written `insert` does
+                match self.merge_sort(items, span)? {
+                    Some(Some(out)) => list_of(out),
+                    Some(None) => V::Never,
+                    None => return Ok(None),
+                }
+            }
+        }))
+    }
+
+    /// The members in order: `Some(None)` when two are `Unordered`; `None` when an order is
+    /// not known when compiling.
+    fn merge_sort(&mut self, xs: Vec<V>, span: Span) -> R<Option<Option<Vec<V>>>> {
+        if xs.len() <= 1 {
+            return Ok(Some(Some(xs)));
+        }
+        let mid = xs.len() / 2;
+        let right = xs[mid..].to_vec();
+        let mut left = xs;
+        left.truncate(mid);
+        let l = match self.merge_sort(left, span)? {
+            Some(Some(l)) => l,
+            other => return Ok(other),
+        };
+        let r = match self.merge_sort(right, span)? {
+            Some(Some(r)) => r,
+            other => return Ok(other),
+        };
+        let mut out = Vec::with_capacity(l.len() + r.len());
+        let (mut i, mut j) = (0, 0);
+        while i < l.len() && j < r.len() {
+            // the left one first unless the right one is before it
+            let before = self.compare(ast::Compare::Lt, r[j].clone(), l[i].clone(), span)?;
+            match before.bool_val() {
+                Some(true) => {
+                    out.push(r[j].clone());
+                    j += 1;
+                }
+                Some(false) => {
+                    let after = self.compare(ast::Compare::Le, l[i].clone(), r[j].clone(), span)?;
+                    match after.bool_val() {
+                        Some(true) => {
+                            out.push(l[i].clone());
+                            i += 1;
+                        }
+                        Some(false) => return Ok(Some(None)),
+                        None => return Ok(None),
+                    }
+                }
+                None => return Ok(None),
+            }
+        }
+        out.extend(l[i..].iter().cloned());
+        out.extend(r[j..].iter().cloned());
+        Ok(Some(Some(out)))
     }
 
     /// The list seen as the alternative of the library's `List` it is in: its own fields

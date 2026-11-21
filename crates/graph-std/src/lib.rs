@@ -27,6 +27,7 @@
 extern crate alloc;
 
 mod list;
+pub mod exact;
 mod pool;
 mod scalar;
 

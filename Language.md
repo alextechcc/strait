@@ -5,7 +5,7 @@ embedded in Rust.
 
 This book describes the language as it is meant to be written. The compiler is behind it
 in places. Section 16 says exactly where, and what to write today instead; the examples
-the compiler can already build are checked by `crates/graph/tests/book.rs`.
+the compiler can already build are checked by `crates/graph/tests/book_examples.rs`.
 
 The examples of each section stand on their own, and the same name may mean different
 things in different sections. A section that uses another's examples says so.

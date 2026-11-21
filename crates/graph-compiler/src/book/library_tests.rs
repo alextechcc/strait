@@ -138,3 +138,35 @@ fn written_list_fields_agree_with_rust() {
         assert_eq!(show(&p, "hi"), xs.iter().max().unwrap().to_string());
     }
 }
+
+/// The store's answers for `sum`, `min`, `max`, `reversed` and `sorted` of a known list,
+/// against the written definitions in `List` worked out step by step.
+#[test]
+fn store_answers_of_list_fields_agree_with_the_written_ones() {
+    for src in [
+        "xs: [3, 1, 2];",
+        "xs: [5];",
+        "xs: [-4, 10, -4, 0, 7, 7];",
+        "xs: [[2, \"b\"], [1, \"a\"], [2, \"a\"]];",
+        "xs: [\"pear\", \"apple\", \"fig\"];",
+        "xs: [1 / 2, 1 / 3, 2];",
+        "xs: [];",
+    ] {
+        let program = graph_syntax::book::parse_program_str(src).unwrap();
+        let mut ev = Ev::new(&program).unwrap();
+        let i = ev.by_name["xs"];
+        let xs = ev.name_value(i).unwrap();
+        let sp = Span::call_site();
+        for f in ["sum", "min", "max", "reversed", "sorted"] {
+            let store = ev.library_list_field(&xs, f, sp).map(|x| x.map(|v| ev.show_value(&v, sp)));
+            let written = ev.written_list_field(&xs, f, sp).map(|x| x.map(|v| ev.show_value(&v, sp)));
+            match (store, written) {
+                (Ok(Some(Ok(a))), Ok(Some(Ok(b)))) => assert_eq!(a, b, "{src} .{f}"),
+                // both refuse (no `sum` of an empty list, no sum of texts)
+                (Err(_), Err(_)) | (Err(_), Ok(None)) | (Ok(Some(Err(_))), Ok(Some(Err(_)))) => {}
+                (Ok(Some(Err(_))), Ok(None)) | (Err(_), Ok(Some(Err(_)))) => {}
+                (a, b) => panic!("{src} .{f}: the store says {a:?}, the definition {b:?}"),
+            }
+        }
+    }
+}

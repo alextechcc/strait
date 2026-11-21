@@ -242,7 +242,16 @@ fn kmask(v: &V) -> u16 {
             }
         }
         V::Res(_, s) => kmask(s),
-        V::Struct(_) | V::Rec(_) => M_STRUCT,
+        V::Struct(_) => M_STRUCT,
+        // a struct pattern that names only `first`, `rest` and `len` may be a list (a list is
+        // a struct, section 4)
+        V::Rec(fs) => {
+            if fs.iter().all(|(f, _)| matches!(f.as_str(), "first" | "rest" | "len")) {
+                M_STRUCT | M_LIST
+            } else {
+                M_STRUCT
+            }
+        }
         V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST,
         V::Members(_) => M_ALL,
         V::Regex(_) => M_STR,
@@ -440,6 +449,10 @@ impl Ev {
 
     /// `a & b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
+        self.deep(span, |ev| ev.meet_inner(a, b, span))
+    }
+
+    fn meet_inner(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
         // a set that can be listed, with something else: as a set it is its members (what
         // is left is no longer made with `in`, and is not listed)
@@ -730,7 +743,7 @@ impl Ev {
     /// Whether the value `v` is known to be in the set `s`.
     pub fn fits(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
         // a list is checked a step at a time, one step deeper for each member
-        stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.fits_inner(v, s, span))
+        self.deep(span, |ev| ev.fits_inner(v, s, span))
     }
 
     fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
@@ -748,10 +761,24 @@ impl Ev {
             Any => return Ok(Fit::Yes),
             Never => return Ok(if v.is_never() { Fit::Yes } else { Fit::No }),
             Lazy(i) => {
-                return match self.resolve_lazy(*i)? {
-                    Some(x) => self.fits(v, &x, span),
-                    None => Ok(Fit::Yes),
+                // the same question asked again of a set that mentions itself: it holds
+                // there (section 8)
+                let key = question_key(v).map(|k| (0u8, *i, k));
+                if let Some(k) = &key {
+                    if self.asking_names.contains(k) {
+                        return Ok(Fit::Yes);
+                    }
+                    self.asking_names.push(k.clone());
                 }
+                let r = match self.resolve_lazy(*i) {
+                    Ok(Some(x)) => self.fits(v, &x, span),
+                    Ok(None) => Ok(Fit::Yes),
+                    Err(e) => Err(e),
+                };
+                if key.is_some() {
+                    self.asking_names.pop();
+                }
+                return r;
             }
             Union(xs) => {
                 let mut acc = Fit::No;
@@ -1045,7 +1072,12 @@ impl Ev {
     /// Every statement a struct set makes about `f`, worked out with `this` as the value its
     /// field names mean.
     pub fn statements_for(&mut self, set: &StructV, this: &Rc<StructV>, f: &str) -> R<V> {
-        let each = self.statements_each(set, this, f)?;
+        self.statements_for_pieces(&set.pieces, this, f)
+    }
+
+    /// `statements_for` over some pieces of a definition.
+    pub fn statements_for_pieces(&mut self, pieces: &[Piece], this: &Rc<StructV>, f: &str) -> R<V> {
+        let each = self.statements_each_pieces(pieces, this, f)?;
         let mut acc = V::Any;
         for v in each {
             acc = self.meet(acc, v, Span::call_site())?;
@@ -1056,11 +1088,21 @@ impl Ev {
     /// Each statement a struct set makes about `f`, worked out with `this` as the value its
     /// field names mean.
     pub fn statements_each(&mut self, set: &StructV, this: &Rc<StructV>, f: &str) -> R<Vec<V>> {
+        self.statements_each_pieces(&set.pieces, this, f)
+    }
+
+    /// `statements_each` over some pieces of a definition.
+    pub fn statements_each_pieces(
+        &mut self,
+        pieces: &[Piece],
+        this: &Rc<StructV>,
+        f: &str,
+    ) -> R<Vec<V>> {
         let mut acc: Vec<V> = Vec::new();
         self.lenient += 1;
         let r = (|| -> R<Vec<V>> {
             // a field the library's provided part answers: that answer alone
-            for p in set.pieces.clone() {
+            for p in pieces.to_vec() {
                 if let Piece::Provided { name, op } = p {
                     if name == f {
                         if let Some(v) = self.provided_answer(op, this, Span::call_site())? {
@@ -1069,7 +1111,7 @@ impl Ev {
                     }
                 }
             }
-            for p in set.pieces.clone() {
+            for p in pieces.to_vec() {
                 match p {
                     Piece::Lit {
                         lit,
@@ -1148,14 +1190,14 @@ impl Ev {
                     // A field with no value fits no statement that asks for something. It
                     // agrees with a statement that gives nothing too, as `len: rest.len + 1`
                     // does for a list that does not end (section 8: no step goes wrong).
-                    let each = self.statements_each(&rest, v, f)?;
+                    let each = self.statements_each_pieces(&rest, v, f)?;
                     if each.iter().all(|w| w.is_never()) {
                         Fit::Yes
                     } else {
                         Fit::No
                     }
                 } else {
-                    let want = self.statements_for(&rest, v, f)?;
+                    let want = self.statements_for_pieces(&rest, v, f)?;
                     self.fits(&have, &want, span)?
                 };
                 acc = self.fit_and(acc, r);
@@ -1268,6 +1310,10 @@ impl Ev {
 
     /// Whether the compiler can see that nothing is in both sets.
     pub fn disjoint(&mut self, a: &V, b: &V) -> R<bool> {
+        self.deep(Span::call_site(), |ev| ev.disjoint_inner(a, b))
+    }
+
+    fn disjoint_inner(&mut self, a: &V, b: &V) -> R<bool> {
         use V::*;
         if let Listed(l) = a {
             let m = l.members.clone();
@@ -1421,7 +1467,20 @@ impl Ev {
 
     /// Whether the compiler can see that every member of `s` is in `c`.
     pub fn includes(&mut self, s: &V, c: &V) -> R<bool> {
+        self.deep(Span::call_site(), |ev| ev.includes_inner(s, c))
+    }
+
+    fn includes_inner(&mut self, s: &V, c: &V) -> R<bool> {
         use V::*;
+        // A value not known yet is one value, not its whole set: a set lies inside it only
+        // when the set is empty or is that same value (review 1, #1)
+        if matches!(c, Res(..) | Choice(..) | Guarded(..)) {
+            return Ok(match (s, c) {
+                (Never, _) => true,
+                (Res(t, _), Res(u, _)) => t == u,
+                _ => false,
+            });
+        }
         if let Listed(l) = s {
             let m = l.members.clone();
             return self.includes(&m, c);
@@ -1442,17 +1501,29 @@ impl Ev {
             (_, Any) | (Never, _) => return Ok(true),
             (_, Never) => return Ok(false),
             (Lazy(i), Lazy(j)) if i == j => return Ok(true),
-            (Lazy(i), _) => {
-                return match self.resolve_lazy(*i)? {
-                    Some(v) => self.includes(&v, c),
-                    None => Ok(false),
+            (Lazy(i), _) | (_, Lazy(i)) => {
+                // asked again while being answered: what the compiler sees does not go
+                // round in circles, so it does not see it
+                let left = matches!(s, Lazy(k) if k == i);
+                let other = if left { c } else { s };
+                let key = (if left { 1u8 } else { 2u8 }, *i, question_key(other).unwrap_or_else(|| format!("{:p}", other)));
+                if self.asking_names.contains(&key) {
+                    return Ok(false);
                 }
-            }
-            (_, Lazy(j)) => {
-                return match self.resolve_lazy(*j)? {
-                    Some(v) => self.includes(s, &v),
-                    None => Ok(false),
-                }
+                self.asking_names.push(key);
+                let r = match self.resolve_lazy(*i) {
+                    Ok(Some(v)) => {
+                        if left {
+                            self.includes(&v, c)
+                        } else {
+                            self.includes(s, &v)
+                        }
+                    }
+                    Ok(None) => Ok(false),
+                    Err(e) => Err(e),
+                };
+                self.asking_names.pop();
+                return r;
             }
             (Union(xs), _) => {
                 for x in xs.iter() {
@@ -1638,4 +1709,19 @@ impl Ev {
 /// walk it as a set of lists).
 pub fn may_hold_non_list(v: &V) -> bool {
     kmask(v) & !(M_LIST | M_STRUCT) != 0
+}
+
+/// What a membership question is about, to see the same question asked again: a value
+/// known, a value not known (its term), or a struct or list value (its place in memory).
+pub fn question_key(v: &V) -> Option<String> {
+    match v {
+        V::Val(x) => Some(format!("v{}", super::show::fmt_value(x))),
+        V::Res(t, _) => Some(format!("t{t}")),
+        V::Struct(sv) => Some(format!("s{:p}", Rc::as_ptr(sv))),
+        V::List(l) => Some(format!("l{:p}", Rc::as_ptr(l))),
+        V::Gen(g, o) => Some(format!("g{:p}/{o}", Rc::as_ptr(g))),
+        V::Lazy(i) => Some(format!("n{i}")),
+        V::Ty(d) => Some(format!("d{d}")),
+        _ => None,
+    }
 }

@@ -125,13 +125,23 @@ pub struct Ev {
     /// For each run-time record made from a struct value (`MkRecord`), the literals of the
     /// struct's definition: how the Rust boundary finds the struct's store.
     pub record_defs: HashMap<TermId, Vec<usize>>,
+    /// Questions about a name of the file being answered (section 8: where the check meets
+    /// the set again, it takes the question as holding there): (kind, name, what is asked).
+    pub asking_names: Vec<(u8, usize, String)>,
+    /// Names of sets that mention themselves being unfolded into a member (`make_member`).
+    pub expanding: Vec<usize>,
+    /// How deep `show` is writing values inside values.
+    pub show_depth: u32,
+    /// The view of each list kept as members seen from a position on (`of_gen`), with the
+    /// list kept alive.
+    pub of_gens: HashMap<usize, (Rc<ListV>, Rc<Gen>)>,
 }
 
-const MAX_DEPTH: u32 = 50_000;
+const MAX_DEPTH: u32 = 200_000;
 
 impl Ev {
     pub fn new(program: &ast::Program) -> R<Ev> {
-        let (cx, _) = Cx::new();
+        let cx = Cx::new_book();
         let mut ev = Ev {
             cx,
             file: Rc::new(EnvNode {
@@ -165,6 +175,10 @@ impl Ev {
             is_arms: HashMap::new(),
             self_tpls: HashMap::new(),
             record_defs: HashMap::new(),
+            asking_names: Vec::new(),
+            expanding: Vec::new(),
+            show_depth: 0,
+            of_gens: HashMap::new(),
         };
         for item in &program.items {
             match item {
@@ -279,6 +293,16 @@ impl Ev {
         self.active = c.active;
     }
 
+    /// `f`, one step deeper: on a stack that grows as needed, and with a clean error when the
+    /// work goes deeper than any program needs (something that mentions itself without
+    /// end), so that no program crashes the compiler.
+    pub fn deep<T>(&mut self, span: Span, f: impl FnOnce(&mut Ev) -> R<T>) -> R<T> {
+        self.enter(span)?;
+        let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || f(self));
+        self.leave();
+        r
+    }
+
     fn enter(&mut self, span: Span) -> R<()> {
         self.depth += 1;
         if self.depth > MAX_DEPTH {
@@ -311,6 +335,12 @@ impl Ev {
         self.restore(saved);
         match r {
             Ok(v) => {
+                // a name that is only another name that is only it again (`a: b; b: a`)
+                // says nothing about any value: nothing is worked out from itself
+                let v = match v {
+                    V::Lazy(j) if j == i || self.lazy_cycle(j, i) => V::Never,
+                    other => other,
+                };
                 *def.state.borrow_mut() = DefState::Done(v.clone());
                 Ok(v)
             }
@@ -382,11 +412,41 @@ impl Ev {
     }
 
     pub fn resolve_lazy(&mut self, i: usize) -> R<Option<V>> {
-        let def = self.defs[i].clone();
-        let st = def.state.borrow();
-        match &*st {
-            DefState::Done(v) => Ok(Some(v.clone())),
-            _ => Ok(None),
+        let mut seen = vec![i];
+        let mut cur = i;
+        loop {
+            let def = self.defs[cur].clone();
+            let st = def.state.borrow();
+            match &*st {
+                DefState::Done(V::Lazy(j)) => {
+                    if seen.contains(j) {
+                        return Ok(Some(V::Never));
+                    }
+                    seen.push(*j);
+                    cur = *j;
+                }
+                DefState::Done(v) => return Ok(Some(v.clone())),
+                _ => return Ok(None),
+            }
+        }
+    }
+
+    /// Whether the name `j` is, through names that are only other names, the name `i`.
+    fn lazy_cycle(&self, j: usize, i: usize) -> bool {
+        let mut seen = vec![j];
+        let mut cur = j;
+        loop {
+            let st = self.defs[cur].state.borrow();
+            match &*st {
+                DefState::Done(V::Lazy(k)) => {
+                    if *k == i || seen.contains(k) {
+                        return true;
+                    }
+                    seen.push(*k);
+                    cur = *k;
+                }
+                _ => return false,
+            }
         }
     }
 
@@ -803,8 +863,19 @@ impl Ev {
     pub fn make_member(&mut self, s: V, o: Origin) -> R<V> {
         Ok(match s {
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never | V::Map(_) => s,
+            // a set that mentions itself, met again inside its own member: that part is a
+            // member of the set, said by its name (unfolding it again would not end)
+            V::Lazy(i) if self.expanding.contains(&i) => {
+                let t = self.origin_term(&o, crate::types::any());
+                V::Res(t, Rc::new(V::Lazy(i)))
+            }
             V::Lazy(i) => match self.resolve_lazy(i)? {
-                Some(v) => self.make_member(v, o)?,
+                Some(v) => {
+                    self.expanding.push(i);
+                    let r = self.make_member(v, o);
+                    self.expanding.pop();
+                    r?
+                }
                 None => {
                     let t = self.origin_term(&o, crate::types::any());
                     V::Res(t, Rc::new(V::Lazy(i)))
@@ -967,7 +1038,8 @@ impl Ev {
     fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
         // a field the library's provided part answers (section 10): its answer, when there
         // is one, is the field's value; otherwise the written statements are
-        for p in sv.pieces.clone() {
+        for i in 0..sv.pieces.len() {
+            let p = sv.pieces[i].clone();
             if let Piece::Provided { name, op } = p {
                 if name == f {
                     if let Some(v) = self.provided_answer(op, sv, span)? {
@@ -978,7 +1050,8 @@ impl Ev {
         }
         let mut acc = V::Any;
         let me = Rc::as_ptr(sv) as usize;
-        for p in sv.pieces.clone() {
+        for i in 0..sv.pieces.len() {
+            let p = sv.pieces[i].clone();
             match p {
                 Piece::Lit {
                     lit,
@@ -1044,7 +1117,8 @@ impl Ev {
     /// The conditions of a struct value, each worked out in its own piece's scope.
     pub fn struct_conditions(&mut self, sv: &Rc<StructV>) -> R<Vec<(V, V, Span)>> {
         let mut out = Vec::new();
-        for p in sv.pieces.clone() {
+        for i in 0..sv.pieces.len() {
+            let p = sv.pieces[i].clone();
             if let Piece::Lit {
                 lit,
                 env,
@@ -1141,6 +1215,10 @@ impl Ev {
             V::Struct(sv) => self.read_struct_field(sv, name, span),
             // a list with an empty member or rest is empty (`strict.rs`)
             V::List(l) => match self.need_list(V::List(l), span)? {
+                // a list's `eq` and `cmp`, read by name (`opfields.rs`)
+                V::List(l) if matches!(name, "eq" | "cmp") => {
+                    self.provided_op_field(&V::List(l), name, span)
+                }
                 V::List(l) => self.list_field(&l, name, span),
                 V::Guarded(c, x) => match &*x {
                     V::List(l) => {
@@ -1372,7 +1450,10 @@ impl Ev {
             V::Val(_) | V::Res(..) | V::Choice(..) | V::Map(_) => Ok(v),
             // a struct with an empty field is empty (`strict.rs`)
             V::Struct(sv) => self.need_struct(sv, span),
-            V::List(_) if v.is_value() => self.need_list(v, span),
+            // a list value, also one whose rest is itself (`xs: [1, ..xs]`)
+            V::List(_) if super::lists::is_list_value(&v) => {
+                self.need_list(v, span)
+            }
             other => self.make_member(other, Origin::Sym),
         }
     }

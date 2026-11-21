@@ -454,6 +454,25 @@ impl Ev {
                 V::Res(t1, Rc::new(sum_set))
             }
             "sorted" => {
+                // no two members may be `Unordered` (section 10): a list of floats, which may
+                // hold one that is not a number, is matched first
+                if matches!(
+                    super::ops::set_nk(&member),
+                    super::ops::NK::F64 | super::ops::NK::F32 | super::ops::NK::Unknown
+                ) {
+                    let zero = V::Val(Value::int(0));
+                    let ordered = V::union(vec![
+                        V::Cmp(graph_syntax::book::Compare::Le, Rc::new(zero.clone())),
+                        V::Cmp(graph_syntax::book::Compare::Gt, Rc::new(zero)),
+                    ]);
+                    if !self.includes(&member, &ordered)? {
+                        return err(
+                            "E-UNORDERED",
+                            span,
+                            "`sorted` needs members no two of which may be `Unordered`: a float may not be a number, so narrow the members with a `match` first",
+                        );
+                    }
+                }
                 let d = Rc::new(Desc::VecT(vec![], Some(ed)));
                 let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Sort), vec![t]), d);
                 self.res_list(t1, member)?

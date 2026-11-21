@@ -19,11 +19,6 @@ type G<T> = Result<T, Diag>;
 fn diag<T>(r: R<T>) -> G<T> {
     r.map_err(|s| match s {
         Stop::Diag(d) => d,
-        Stop::Exit(_) => Diag {
-            code: "E-QUESTION-OUTSIDE",
-            msg: "`?` occurs outside any function".into(),
-            span: Span::call_site(),
-        },
     })
 }
 
@@ -632,6 +627,11 @@ impl<'c> Gen<'c> {
 
     fn const_expr(&mut self, v: &Value, r: &Repr) -> G<TokenStream> {
         Ok(match (v, r) {
+            // an exact number that is not whole is never written as an integer (it would be
+            // cut to one); comparisons round it by their operator instead
+            (Value::Num(n), Repr::Int(_)) if !is_whole(n) => {
+                return bug(format!("the exact number {n} as an integer"))
+            }
             (Value::Num(n), Repr::Int(t)) => int_lit(n, *t),
             (Value::F64(f), _) => {
                 let b = f.to_bits();
@@ -700,6 +700,37 @@ impl<'c> Gen<'c> {
             quote!(#v.clone().expect("slot evaluated"))
         } else {
             quote!(self.#v.clone().expect("slot evaluated"))
+        }
+    }
+
+    /// An expression of type `&T` for the value of `t`, read in place where it is kept (an
+    /// input, a slot, a parameter) rather than copied: for `view`, `look` and the like.
+    fn expr_ref(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
+        if cx.leaves.contains(&t) {
+            let e = self.expr(t, cx, false)?;
+            return Ok(quote!((&#e)));
+        }
+        if cx.plan.slots.contains(&t) {
+            let v = format_ident!("s{}", t);
+            return Ok(if cx.tpl.is_some() {
+                quote!(#v.as_ref().expect("slot evaluated"))
+            } else {
+                quote!(self.#v.as_ref().expect("slot evaluated"))
+            });
+        }
+        match self.cx.terms[t as usize].clone() {
+            Term::Port(i) if cx.tpl.is_none() => {
+                let p = format_ident!("p_{}", cx.ports[i].name);
+                Ok(quote!((&self.#p)))
+            }
+            Term::Param(_, i) => {
+                let p = format_ident!("p{}", i);
+                Ok(quote!((&#p)))
+            }
+            _ => {
+                let e = self.expr(t, cx, false)?;
+                Ok(quote!((&#e)))
+            }
         }
     }
 
@@ -825,6 +856,20 @@ impl<'c> Gen<'c> {
             }
             Term::Select(c, a, b) => {
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
+                // `c and a`, `c or b` written as Rust writes them
+                if r == Repr::Bool {
+                    match (self.cx.term_const_bool(a), self.cx.term_const_bool(b)) {
+                        (_, Some(false)) => {
+                            let ae = self.expr_as(a, &r, cx)?;
+                            return Ok(quote!((#ce && #ae)));
+                        }
+                        (Some(true), _) => {
+                            let be = self.expr_as(b, &r, cx)?;
+                            return Ok(quote!((#ce || #be)));
+                        }
+                        _ => {}
+                    }
+                }
                 let (ae, be) = (self.expr_as(a, &r, cx)?, self.expr_as(b, &r, cx)?);
                 Ok(quote!((if #ce { #ae } else { #be })))
             }
@@ -838,11 +883,11 @@ impl<'c> Gen<'c> {
             }
             Term::TagIs(x, TagKey::Alt(i)) if self.enum_store(x).is_some() => {
                 let (path, alts) = self.enum_store(x).unwrap();
-                let xe = self.expr(x, cx, false)?;
+                let xe = self.expr_ref(x, cx)?;
                 let look = format_ident!("{}Look", path.0);
                 let v = alts[i].clone();
                 Ok(quote!(
-                    matches!(::graph_std::Store::look(&#xe), #look::#v(_))
+                    matches!(::graph_std::Store::look(#xe), #look::#v(_))
                 ))
             }
             Term::TagIs(x, TagKey::Alt(i)) => {
@@ -872,6 +917,17 @@ impl<'c> Gen<'c> {
                     }
                     _ => Ok(quote!(true)),
                 }
+            }
+            // the same as a known Bool: the value, or its negation
+            Term::Same(a, b)
+                if self.cx.term_const_bool(a).is_some() || self.cx.term_const_bool(b).is_some() =>
+            {
+                let (k, x) = match self.cx.term_const_bool(a) {
+                    Some(k) => (k, b),
+                    None => (self.cx.term_const_bool(b).unwrap(), a),
+                };
+                let xe = self.expr_as(x, &Repr::Bool, cx)?;
+                Ok(if k { quote!(#xe) } else { quote!((!#xe)) })
             }
             Term::Same(a, b) => {
                 let (ra, rb) = (self.repr(a)?, self.repr(b)?);
@@ -979,11 +1035,7 @@ impl<'c> Gen<'c> {
             Term::Field(x, k) if self.struct_store(x).is_some() => self.store_field(x, &k, &r, cx),
             Term::Field(x, k) => {
                 let (xe, xr) = (self.expr(x, cx, false)?, self.repr(x)?);
-                let mut xd = self.cx.term_desc[x as usize].clone();
-                // a refined record is its record
-                while let Desc::Refine(b, _) = &*xd.clone() {
-                    xd = b.clone();
-                }
+                let xd = self.cx.term_desc[x as usize].clone();
                 let idx = match &*xd {
                     Desc::VecT(..) => k
                         .as_num()
@@ -1278,14 +1330,31 @@ impl<'c> Gen<'c> {
                 if op == Op::Div {
                     return bug("exact division at run time");
                 }
-                let ct = Repr::Int(Self::compute_ty(&[r, &reprs[0], &reprs[1]]));
+                let mut cty = Self::compute_ty(&[r, &reprs[0], &reprs[1]]);
+                // a quotient can be one step beyond its operands' type (`i32::MIN / -1` is
+                // 2^31): computed one size wider; a remainder fits, but `MIN % -1` panics in
+                // Rust, so it is the wrapping one (whose answer, 0, is the exact one)
+                if matches!(op, Op::Quot | Op::Rem) {
+                    for rr in [&reprs[0], &reprs[1]] {
+                        if let Repr::Int(t) = rr {
+                            let w = match t.compute() {
+                                IntTy::I8 | IntTy::I16 | IntTy::I32 => IntTy::I64,
+                                _ => IntTy::I128,
+                            };
+                            if w > cty {
+                                cty = w;
+                            }
+                        }
+                    }
+                }
+                let ct = Repr::Int(cty);
                 let (x, y) = (self.expr_as(a[0], &ct, cx)?, self.expr_as(a[1], &ct, cx)?);
                 let e = match op {
                     Op::Add => quote!((#x + #y)),
                     Op::Sub => quote!((#x - #y)),
                     Op::Mul => quote!((#x * #y)),
-                    Op::Quot => quote!((#x / #y)),
-                    Op::Rem => quote!((#x % #y)),
+                    Op::Quot => quote!((#x).wrapping_div(#y)),
+                    Op::Rem => quote!((#x).wrapping_rem(#y)),
                     Op::Min => quote!(#x.min(#y)),
                     _ => quote!(#x.max(#y)),
                 };
@@ -1341,17 +1410,85 @@ impl<'c> Gen<'c> {
                             fl == Repr::F32,
                         ));
                     }
+                    // a whole number and a float, both while running: compared exactly
+                    let int_side = |r: &Repr| matches!(r, Repr::Int(_));
+                    if int_side(&reprs[0]) != int_side(&reprs[1]) {
+                        let (xi, xf, int_left) = if int_side(&reprs[0]) {
+                            (a[0], a[1], true)
+                        } else {
+                            (a[1], a[0], false)
+                        };
+                        let ie = self.expr_as(xi, &Repr::Int(IntTy::I128), cx)?;
+                        let fe = self.expr(xf, cx, false)?;
+                        let c = quote!(::graph_std::exact::cmp_int_float(#ie, #fe as f64));
+                        return Ok(match (op, int_left) {
+                            (Op::Eq, _) => quote!(
+                                matches!(#c, ::core::option::Option::Some(::core::cmp::Ordering::Equal))
+                            ),
+                            (Op::Lt, true) => quote!(
+                                matches!(#c, ::core::option::Option::Some(::core::cmp::Ordering::Less))
+                            ),
+                            (Op::Le, true) => quote!(
+                                matches!(#c, ::core::option::Option::Some(::core::cmp::Ordering::Less | ::core::cmp::Ordering::Equal))
+                            ),
+                            (Op::Lt, false) => quote!(
+                                matches!(#c, ::core::option::Option::Some(::core::cmp::Ordering::Greater))
+                            ),
+                            (_, false) => quote!(
+                                matches!(#c, ::core::option::Option::Some(::core::cmp::Ordering::Greater | ::core::cmp::Ordering::Equal))
+                            ),
+                            _ => unreachable!(),
+                        });
+                    }
                     (self.expr(a[0], cx, false)?, self.expr(a[1], cx, false)?)
                 } else if matches!(reprs[0], Repr::Int(_)) {
+                    // a whole number compared with an exact constant that is not whole: the
+                    // constant rounded so the answer is the exact one (section 2)
+                    let frac = |g: &Self, t: TermId| match &g.cx.terms[t as usize] {
+                        Term::Const(Value::Num(n)) if !is_whole(n) => Some(n.clone()),
+                        _ => None,
+                    };
+                    if let Some((c, var, const_left)) = match (frac(self, a[0]), frac(self, a[1])) {
+                        (Some(c), _) => Some((c, a[1], true)),
+                        (None, Some(c)) => Some((c, a[0], false)),
+                        _ => None,
+                    } {
+                        let xr = self.repr(var)?;
+                        let ct = Repr::Int(Self::compute_ty(&[&xr, &Repr::Int(IntTy::I64)]));
+                        let int_ty = match &ct {
+                            Repr::Int(t) => *t,
+                            _ => unreachable!(),
+                        };
+                        let xe = self.expr_as(var, &ct, cx)?;
+                        let (fl, ce) = (c.floor(), c.ceil());
+                        let (fl, ce) = (int_lit(&fl, int_ty), int_lit(&ce, int_ty));
+                        return Ok(match (op, const_left) {
+                            (Op::Eq, _) => quote!({ let _ = #xe; false }),
+                            // x < c  <=>  x < ceil c ;  x <= c  <=>  x <= floor c
+                            (Op::Lt, false) => quote!((#xe < #ce)),
+                            (Op::Le, false) => quote!((#xe <= #fl)),
+                            // c < x  <=>  x > floor c ;  c <= x  <=>  x >= ceil c
+                            (Op::Lt, true) => quote!((#xe > #fl)),
+                            (_, true) => quote!((#xe >= #ce)),
+                            _ => unreachable!(),
+                        });
+                    }
                     let ct = Repr::Int(Self::compute_ty(&[&reprs[0], &reprs[1]]));
                     (self.expr_as(a[0], &ct, cx)?, self.expr_as(a[1], &ct, cx)?)
                 } else {
-                    let (x, y) = (
-                        self.expr(a[0], cx, false)?,
-                        self.expr_as(a[1], &reprs[0], cx)?,
-                    );
+                    // the same as a known Bool: the value, or its negation
+                    if reprs[0] == Repr::Bool && reprs[1] == Repr::Bool {
+                        let known = (self.cx.term_const_bool(a[0]), self.cx.term_const_bool(a[1]));
+                        if let (Some(k), _) | (None, Some(k)) = known {
+                            let x = if known.0.is_some() { a[1] } else { a[0] };
+                            let xe = self.expr_as(x, &Repr::Bool, cx)?;
+                            return Ok(if k { quote!(#xe) } else { quote!((!#xe)) });
+                        }
+                    }
+                    // the left side is read in place, not copied
+                    let (x, y) = (self.expr_ref(a[0], cx)?, self.expr_as(a[1], &reprs[0], cx)?);
                     let f = self.same_fn(&reprs[0])?;
-                    return Ok(quote!(#f(&#x, &#y)));
+                    return Ok(quote!(#f(#x, &#y)));
                 };
                 Ok(match op {
                     Op::Lt => quote!((#x < #y)),
@@ -1535,7 +1672,13 @@ impl<'c> Gen<'c> {
                 for (i, t) in a.iter().enumerate() {
                     xs.push(match (op, i) {
                         (T::Join, 0) => self.expr_as(*t, &Repr::Vector(Box::new(Repr::Str)), cx)?,
-                        _ => self.expr(*t, cx, false)?,
+                        _ => match &self.cx.terms[*t as usize] {
+                            Term::Const(Value::Str(k)) if i > 0 && !matches!(op, T::Lt | T::Le) => {
+                                let k: &str = k;
+                                quote!(#k)
+                            }
+                            _ => self.expr(*t, cx, false)?,
+                        },
                     });
                 }
                 let (x, y, z) = (xs.first(), xs.get(1), xs.get(2));
@@ -1546,9 +1689,15 @@ impl<'c> Gen<'c> {
                 Ok(match op {
                     T::Lt => quote!((#x < #y)),
                     T::Le => quote!((#x <= #y)),
-                    T::Contains => quote!((#x).contains((#y).as_str())),
-                    T::StartsWith => quote!((#x).starts_with((#y).as_str())),
-                    T::EndsWith => quote!((#x).ends_with((#y).as_str())),
+                    T::Contains => {
+                        quote!((#x).contains(::core::convert::AsRef::<str>::as_ref(&#y)))
+                    }
+                    T::StartsWith => {
+                        quote!((#x).starts_with(::core::convert::AsRef::<str>::as_ref(&#y)))
+                    }
+                    T::EndsWith => {
+                        quote!((#x).ends_with(::core::convert::AsRef::<str>::as_ref(&#y)))
+                    }
                     T::Find => quote!(#rt::text::find(&#x, &#y).map(|i| i as #inner)),
                     T::Split => quote!(#rt::Vector::from(#rt::text::split(&#x, &#y))),
                     T::Chars => quote!(#rt::Vector::from(#rt::text::chars(&#x))),
@@ -1556,7 +1705,10 @@ impl<'c> Gen<'c> {
                     T::Trim => quote!((#x).trim().to_string()),
                     T::Upper => quote!((#x).to_uppercase()),
                     T::Lower => quote!((#x).to_lowercase()),
-                    T::Replace => quote!((#x).replace((#y).as_str(), (#z).as_str())),
+                    T::Replace => quote!((#x).replace(
+                        ::core::convert::AsRef::<str>::as_ref(&#y),
+                        ::core::convert::AsRef::<str>::as_ref(&#z)
+                    )),
                     T::Substring => quote!(#rt::text::substring(&#x, (#y) as usize, (#z) as usize)),
                     T::ParseInt => quote!(#rt::text::parse_int(&#x).map(|i| i as #inner)),
                     T::ParseFloat => quote!(#rt::text::parse_float(&#x)),
@@ -2256,7 +2408,7 @@ impl<'c> Gen<'c> {
                     // the first value: written in the language (the old pipeline), or given
                     // by Rust with the inputs (book section 12)
                     let start = match &port.start {
-                        Some(v) => self.const_or_value(v, &pr)?,
+                        Some(v) => self.const_expr(v, &pr)?,
                         None => {
                             input_fields.push(quote!(pub #user: #pt));
                             quote!(inputs.#user.clone())
@@ -2322,8 +2474,14 @@ impl<'c> Gen<'c> {
                 pre.push(quote!(self.#pn.take_log();));
                 post.push(quote!(self.#log = self.#pn.take_log();));
             }
+            // a node with no guard is worked out whenever it is stale
+            let cond = if g.to_string() == "true" {
+                quote!(self.stale[#j])
+            } else {
+                quote!(self.stale[#j] && #g)
+            };
             node_code.push(quote! {
-                if self.stale[#j] && #g {
+                if #cond {
                     #(#pre)*
                     let __v: #ty = #e;
                     #(#post)*
@@ -2546,19 +2704,6 @@ impl<'c> Gen<'c> {
         false
     }
 
-    /// A known value as an expression of the given representation.
-    fn const_or_value(&mut self, v: &Value, r: &Repr) -> G<TokenStream> {
-        let t = diag(self.cx.materialize(&AV::Known(v.clone()), self.span))?;
-        let p = plan(self.cx, &[], &BTreeSet::new());
-        let cx = Ctx {
-            plan: &p,
-            tpl: Some(usize::MAX),
-            leaves: &[],
-            ports: &[],
-        };
-        self.expr_as(t, r, &cx)
-    }
-
     fn type_decls(&mut self) -> G<TokenStream> {
         let mut out = Vec::new();
         for k in 0..self.cx.tags.len() {
@@ -2700,7 +2845,7 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
         emitted: BTreeSet::new(),
         span: Span::call_site(),
         uid,
-        src: nav::source_spans(&c.items),
+        src: nav::SourceSpans::default(),
         stores: BTreeMap::new(),
         alt_bind: vec![],
     };
@@ -2769,11 +2914,11 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
     // after the graphs: generating them may meet sets of values nobody named
     items.insert(0, g.type_decls()?);
     let helpers = std::mem::take(&mut g.helpers);
-    let emitted = std::mem::take(&mut g.emitted);
+    let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;
     let anchors = match &c.book {
         Some(b) => nav::book_anchors(b),
-        None => nav::anchors(c, &emitted),
+        None => quote!(),
     };
     Ok(quote! {
         #(#items)*
@@ -2782,18 +2927,6 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
             #anchors
         };
     })
-}
-
-/// The whole macro: tokens in, items or a `compile_error!` out.
-pub fn expand(ts: TokenStream, manifest_dir: Option<std::path::PathBuf>) -> TokenStream {
-    let r = compile(ts, manifest_dir).and_then(|mut c| generate(&mut c));
-    match r {
-        Ok(t) => t,
-        Err(d) => {
-            let msg = format!("{}: {}", d.code, d.msg);
-            quote::quote_spanned!(d.span => ::core::compile_error!(#msg);)
-        }
-    }
 }
 
 #[allow(dead_code)]

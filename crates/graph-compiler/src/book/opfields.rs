@@ -125,7 +125,11 @@ impl Ev {
                     NK::Exact | NK::F64 | NK::F32 => Side::Number,
                     NK::Unknown if !may_be_non_number(s) => Side::Number,
                     _ => {
-                        if matches!(&**s, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) {
+                        // a text, also one known to match a regex (`Str & r"…"`)
+                        if matches!(&**s, V::Ty(d) if matches!(**d, crate::value::Desc::Str))
+                            || matches!(&**s, V::Regex(_))
+                            || matches!(&*self.cx.term_desc[*t as usize], crate::value::Desc::Str)
+                        {
                             Side::Text
                         } else if all_tags(s) {
                             Side::Tag
@@ -552,13 +556,14 @@ impl Ev {
             Side::Number => "Numeric",
             Side::Text => "Str",
             Side::Bool => "Bool",
+            Side::List => "List",
             _ => {
-                if side == Side::Tag && name == "eq"
-                    || side == Side::List && matches!(name, "eq" | "cmp")
-                {
+                // a tag's `eq` (a tag is equal only to itself, section 4) has no set to be
+                // written with: the language has no name for "any tag"
+                if side == Side::Tag && name == "eq" {
                     return unsupported(
                         span,
-                        &format!("reading the field `.{name}` of a tag or a list by name"),
+                        &format!("reading the field `.{name}` of a tag by name"),
                     );
                 }
                 return self.no_op_field(v, side, name, span);
@@ -577,7 +582,7 @@ impl Ev {
             _ => "match x < y { true => Less, _ => match x > y { true => Greater, _ => match x == y { true => Same, _ => Unordered } } }".to_string(),
         };
         let text = format!(
-            "{{ left: _, right: _, value: match [left, right] {{ [x & {set}, y & {set}] => {body}, _ => NotMine }} }}"
+            "{{ left: _, right: _, value: match [left, right] {{ [x & kind, y & kind] => {body}, _ => NotMine }} }}"
         );
         let e = PROVIDED.with(|m| {
             let mut m = m.borrow_mut();
@@ -600,9 +605,20 @@ impl Ev {
                 "a provided field is not written as a struct",
             );
         };
-        // seen from no scope but the language's and library's own names
+        // seen from no scope but the language's own names, and `kind`: the set the field
+        // knows pairs of (`Numeric`, `Str`, `Bool`, the library's `List`)
+        let kind = match self.builtin(set) {
+            Some(k) => k,
+            None => {
+                let n = ast::Name { name: set.to_string(), span };
+                let file = self.file.clone();
+                self.lookup(&n, &file)?
+            }
+        };
+        let mut names = HashMap::new();
+        names.insert("kind".to_string(), kind);
         let env = Rc::new(EnvNode {
-            frame: Frame::Local(HashMap::new()),
+            frame: Frame::Local(names),
             parent: None,
         });
         self.make_struct(e, entries, &env, None)
@@ -771,7 +787,7 @@ fn is_set(v: &V) -> bool {
 /// as a set of their own; `None` when every statement the set makes about `f` is one of
 /// `v`'s own (so `v`'s field is already inside it: "two things with the same definition are
 /// the same thing", section 1).
-pub fn pieces_not_in(v: &StructV, set: &StructV, f: &str) -> Option<Rc<StructV>> {
+pub fn pieces_not_in(v: &StructV, set: &StructV, f: &str) -> Option<Vec<Piece>> {
     let mut rest = Vec::new();
     let mut any = false;
     for p in &set.pieces {
@@ -787,7 +803,7 @@ pub fn pieces_not_in(v: &StructV, set: &StructV, f: &str) -> Option<Rc<StructV>>
         }
     }
     if any {
-        Some(StructV::new(rest, None))
+        Some(rest)
     } else {
         None
     }

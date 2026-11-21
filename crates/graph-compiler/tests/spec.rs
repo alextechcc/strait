@@ -343,3 +343,83 @@ fn the_units_library_compiles_quickly() {
     assert!(book.as_secs_f64() < 2.0, "compile_book took {book:?}");
     assert!(lower.as_secs_f64() < 2.0, "lowering took {lower:?}");
 }
+
+// ---------------------------------------------------------------- review 1: regression tests
+
+/// The type of a field, written out (`type_of`).
+fn type_of(src: &str, path: &str) -> String {
+    prog(src).type_of(path).unwrap_or_else(|e| panic!("{e}"))
+}
+
+#[test]
+fn a_value_not_known_is_one_value_not_its_set() {
+    // `x & b` asks whether `a` is the value `b` holds, as the program runs
+    let src = "k: { a: Int8, b: Int32, v: match a { x & b => 1, _ => 2 } };\n";
+    assert_eq!(type_of(src, "k.v"), "1 | 2");
+    assert_eq!(show(&format!("{src}r: (k & {{ a: 1, b: 2 }}).v;"), "r"), "2");
+    assert_eq!(show(&format!("{src}r: (k & {{ a: 2, b: 2 }}).v;"), "r"), "1");
+    // two statements about a field must both hold: not a sum alone
+    let src = "t: { a: Int32, b: Int32, s: Int64 & a + b, s: a * b };\n";
+    assert_eq!(show(&format!("{src}r: (t & {{ a: 2, b: 2 }}).s;"), "r"), "4");
+    assert_eq!(code(&format!("{src}r: (t & {{ a: 1, b: 2 }}).s;")), "E-NEVER");
+    assert_eq!(refused(src, "t").as_deref(), Some("E-NEVER"));
+}
+
+#[test]
+fn two_operator_answers_not_seen_equal_do_not_build() {
+    // section 9: "When the compiler cannot see that two answers worked out as the program
+    // runs are equal, it does not build either."
+    let src = "A: { kind: \"a\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x + q.x }, _ => NotMine } } };
+B: { kind: \"b\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x * q.x }, _ => NotMine } } };
+f: { a: A, b: B, r: (a + b).v };";
+    assert_eq!(refused(src, "f").as_deref(), Some("E-NEVER"));
+}
+
+#[test]
+fn the_default_arm_of_a_whole_number_after_a_fractional_bound() {
+    // `m` is an Int32 above 5/2: 3 is one of them
+    let src = "Small: Rational & <= 5/2;\nf: { n: Int32, w: match n { Small => 0, m => match m { 3 => 1, _ => 2 } } };\n";
+    assert_eq!(type_of(src, "f.w"), "0 | 1 | 2");
+    let src = "Big: Rational & >= 5/2;\nf: { n: Int32, w: match n { Big => 0, m => match m { 2 => 1, _ => 2 } } };\n";
+    assert_eq!(type_of(src, "f.w"), "0 | 1 | 2");
+}
+
+#[test]
+fn an_exact_number_and_a_float_not_known_are_compared_as_the_program_runs() {
+    let src = "g: { a: Int64, f: Float64, e: a == f };\n";
+    assert_eq!(type_of(src, "g.e"), "true | false");
+    assert_eq!(show(&format!("{src}r: (g & {{ a: 2, f: 2.float }}).e;"), "r"), "true");
+}
+
+#[test]
+fn a_list_pattern_and_a_struct_pattern_on_its_fields_may_both_fit() {
+    assert_eq!(code("f: { v: _, w: match v { [x] => 1, { first: Int32 } => 2, _ => 3 } };"), "E-MATCH");
+    assert_eq!(code("r: match [5] { [x] => 1, { first: Int32 } => 2, _ => 3 };"), "E-MATCH");
+}
+
+#[test]
+fn a_name_said_twice_in_a_pattern_is_one_value() {
+    assert_eq!(show("a: [1, 2] is [x, x];", "a"), "false");
+    assert_eq!(show("a: [2, 2] is [x, x];", "a"), "true");
+    assert_eq!(show("c: match [1, 2] { [x, x] => 1, _ => 0 };", "c"), "0");
+    assert_eq!(type_of("f: { p: [Int32, Int32], w: p is [x, x] };", "f.w"), "true | false");
+}
+
+#[test]
+fn arms_that_cover_every_case_are_enough() {
+    let src = "f: { b: Bool, w: match b { true => 1, false => 2 } };\n\
+               tag Fast; tag Slow; Mode: Fast | Slow; g: { m: Mode, w: match m { Fast => 1, Slow => 2 } };\n\
+               h: { v: Int32 | Str, w: match v { Int32 => 1, Str => 2 } };\n";
+    assert_eq!(show(&format!("{src}r: (f & {{ b: false }}).w;"), "r"), "2");
+    assert_eq!(show(&format!("{src}r: (g & {{ m: Slow }}).w;"), "r"), "2");
+    assert_eq!(show(&format!("{src}r: (h & {{ v: \"x\" }}).w;"), "r"), "2");
+}
+
+#[test]
+fn a_lists_eq_and_cmp_read_by_name() {
+    assert_eq!(show("a: ([1, 2].eq & { left: [1, 2], right: [1, 2] }).value;", "a"), "true");
+    assert_eq!(show("b: ([1, 2].cmp & { left: [1, 2], right: [1, 3] }).value;", "b"), "Less");
+    assert_eq!(show("c: ([1].eq & { left: [1], right: 3 }).value;", "c"), "NotMine");
+    // a provided field is not caught by a top-level name of the program
+    assert_eq!(show("x: 7;\nd: (2.mul & { left: 2, right: 3 }).value;", "d"), "6");
+}

@@ -98,7 +98,7 @@ fn struct_combining_with_itself_runs() {
 // ---------------------------------------------------------------- regexes on texts that arrive
 
 mod words {
-    graph::graph_book! {
+    graph::graph! {
         words: {
             t:     Str,
             ok:    t is r"[a-z]+",
@@ -144,7 +144,7 @@ fn regex_on_a_text_from_rust() {
 // ---------------------------------------------------------------- a set made from a list from Rust
 
 mod seen {
-    graph::graph_book! {
+    graph::graph! {
         seen: {
             names: [Str for _ in Finite],
             // a field written `users: in names` would hold one member of the set (a field
@@ -173,7 +173,7 @@ fn a_set_made_from_a_list_from_rust() {
 // ---------------------------------------------------------------- a map whose names arrive
 
 mod rates {
-    graph::graph_book! {
+    graph::graph! {
         conv: {
             line:  Str,
             key:   Str,
@@ -222,7 +222,7 @@ fn a_map_whose_names_arrive_while_the_program_runs() {
 // ---------------------------------------------------------------- the book's `incoming` / `rates`
 
 mod incoming {
-    graph::graph_book! {
+    graph::graph! {
         conv: {
             incoming: [[Str, Int32] for _ in Finite],     // given by Rust
             rates:    { [k, v] for [k, v] in incoming },  // a map, or NotUnique

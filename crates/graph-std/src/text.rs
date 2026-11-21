@@ -4,14 +4,19 @@
 use alloc::format;
 use alloc::string::String;
 
-/// `text.float`: the `Float64` the text spells, or `None` for `NotANumber`.
+/// `text.float`: the `Float64` the text spells, or `None` for `NotANumber`. The text is the
+/// number and nothing else (no spaces around it), as Rust's `str::parse` reads it; the
+/// compiler reads known texts the same way (`graph_runtime::text::parse_float`).
 pub fn parse_float(s: &str) -> Option<f64> {
-    s.trim().parse::<f64>().ok()
+    s.parse::<f64>().ok()
 }
 
-/// `text.int`: the whole number the text spells (within 64 bits), or `None` for `NotANumber`.
+/// `text.int`: the whole number the text spells, within 64 bits, or `None` for
+/// `NotANumber`: an optional sign and digits, nothing else (no spaces, no `_`), as Rust's
+/// `str::parse` reads it; the compiler reads known texts the same way
+/// (`graph_runtime::text::parse_int`).
 pub fn parse_int(s: &str) -> Option<i64> {
-    s.trim().parse::<i64>().ok()
+    s.parse::<i64>().ok()
 }
 
 fn float_text(f: f64, suffix: &str) -> String {
