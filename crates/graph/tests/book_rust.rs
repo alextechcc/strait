@@ -10,6 +10,7 @@ use graph::graph_std::{FromKnown, Known, Store};
 mod scale {
     graph::graph! {
         scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+        export scale;
     }
 }
 
@@ -37,6 +38,10 @@ mod consts {
         big:      answer > 40;
         half:     1.float / 2.float;
         ratio:    1 / 3;              // exact and not whole: no Rust form, so no item
+        export answer;
+        export big;
+        export greeting;
+        export half;
     }
 }
 
@@ -54,6 +59,8 @@ mod reading {
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
         up:      Reading & { x: 0, y: 0, z: 1 };
+        export Reading;
+        export up;
     }
 }
 
@@ -75,9 +82,12 @@ mod own_store {
 
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
-        extern Reading = crate::own_store::Reading;
+        export Reading = crate::own_store::Reading;
         level:   Reading & { x: 0, y: 0, z: 7 };
         tilt:    { r: Reading, total: r.x + r.y + r.z };
+        export Reading;
+        export tilt;
+        export level;
     }
 
     /// The user's own store of `Reading`: all three in one array.
@@ -127,6 +137,10 @@ mod step {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
+        export Dbl;
+        export Inc;
+        export run;
+        export Step;
     }
 }
 
@@ -168,9 +182,12 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
+        export run;
         "#,
     );
     assert!(!code.contains("compile_error"), "{code}");
+    // `export run;` brings the types its input needs: `Step`, `Inc` and `Dbl`
+    assert!(code.contains("pub enum Step"), "{code}");
     // one match on which alternative the step is, read in place, each arm reading the bound alternative
     let m = code
         .find("match :: graph_std :: Store :: look (step)")
@@ -192,6 +209,7 @@ fn a_struct_default_store_holds_only_given_fields_not_known() {
         Inc:  { kind: "inc", x: Int32, result: x + 1 };
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
+        export Step;
         "#,
     );
     assert!(code.contains("pub struct Inc { pub x : i32 , }"), "{code}");
@@ -206,6 +224,7 @@ fn a_struct_default_store_holds_only_given_fields_not_known() {
 mod checked {
     graph::graph! {
         positive: { n: Int32 & > 0, twice: n * 2 };
+        export positive;
     }
 }
 
@@ -269,6 +288,7 @@ mod nested {
     graph::graph! {
         trip: { leg: { km: Float64, note: "by road" }, hours: Float64,
                 speed: { per_hour: leg.km / hours, unit: "km/h" } };
+        export trip;
     }
 }
 
@@ -302,6 +322,7 @@ mod clamp {
             > 127    => 127,
             _        => -128,
         } };
+        export clamp;
     }
 }
 
@@ -322,7 +343,8 @@ fn a_struct_that_combines_with_itself_on_values_from_rust_is_reported() {
         "fact: { n: Nat & <= 20, value: Int64 & match n {
              0 | 1   => 1,
              m & > 1 => m * (fact & { n: m - 1 }).value,
-         } };",
+         } };
+         export fact;",
     );
     // no Rust item for it, and a note says why
     assert!(!code.contains("pub struct Fact "), "{code}");
@@ -338,6 +360,7 @@ mod acc {
         acc: { step: Int32, total: Int64, grown: total + step,
                next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } },
                big: next.total > 5 };
+        export acc;
     }
 }
 
@@ -382,6 +405,8 @@ mod rust_items {
         extern token_id: fn (Token) => Int32 = crate::token_id;
         tri: { a: Float64, b: Float64, c: (hypot & { of: [a, b] }).value };
         held: { t: Token, same: t, id: (token_id & { of: [t] }).value };
+        export held;
+        export tri;
     }
 }
 
@@ -407,10 +432,14 @@ mod lists {
     graph::graph! {
         primes: [2, 3, 5, 7];
         Small:  [Int32 for _ in Finite] & { len: <= 4 };
-        extern Small = graph::graph_std::PoolVec<i32, 4>;
+        export Small = graph::graph_std::PoolVec<i32, 4>;
         stats:  { xs: [Int32 for _ in Finite], n: xs.len };
         table:  Small & [1, 2, 3];
         pool:   { ys: Small, m: ys.len };
+        export pool;
+        export stats;
+        export primes;
+        export table;
     }
 }
 
@@ -466,6 +495,7 @@ mod clicks {
     graph::graph! {
         clicks: { got: [Int32 for _ in Finite], total: got.sum,
                   doubled: [c * 2 for c in got], order: got.sorted };
+        export clicks;
     }
 }
 
@@ -497,6 +527,11 @@ mod maybe {
         a:      { k: "a", v: 1 };
         b:      { k: "b", v: 2 };
         pick:   { which: a | b, out: which.v };
+        export maybe;
+        export Mode;
+        export pick;
+        export speedy;
+        export zero;
     }
 }
 
@@ -542,6 +577,10 @@ mod doors {
         P:       { x: Int32 & > 0, y: Int32 };
         pt:      { p: P, s: p.x + p.y };
         pos:     { xs: [Int32 & > 0 for _ in Finite], n: xs.len };
+        export warm;
+        export P;
+        export pos;
+        export pt;
     }
 }
 
@@ -598,6 +637,7 @@ mod edge {
         extern evens: fn (Int32) => [Int32 for _ in Finite] = crate::evens;
         extern total: fn ([Int32 for _ in Finite]) => Int64 = crate::total;
         e: { n: Int32, xs: (evens & { of: [n] }).value, k: xs.len, t: (total & { of: [xs] }).value };
+        export e;
     }
 }
 
@@ -615,6 +655,9 @@ mod lists_of_more {
         Pt:     { x: Int32, y: Int32 };
         words:  { ws: [Str for _ in Finite], n: ws.len, loud: [w.upper for w in ws] };
         points: { ps: [Pt for _ in Finite], xs: [p.x for p in ps], n: ps.len };
+        export points;
+        export Pt;
+        export words;
     }
 }
 
@@ -639,6 +682,7 @@ fn lists_of_texts_and_structs_in_the_list_store() {
 mod written {
     graph::graph! {
         twice: { n: Int32, xs: [n, n * 2] };
+        export twice;
     }
 }
 
@@ -655,6 +699,10 @@ mod choose {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         pick: { n: Int32, big: Bool, step: match big { true => Inc & { x: n }, _ => Dbl & { x: n } } };
+        export Dbl;
+        export Inc;
+        export pick;
+        export Step;
     }
 }
 
@@ -701,6 +749,7 @@ mod clash {
         tag Low;
         Grade: High | Low;
         grade: { mark: Int32, value: match mark > 50 { true => High, _ => Low } };
+        export grade;
     }
 }
 
@@ -714,6 +763,7 @@ fn a_struct_rust_runs_and_a_set_with_the_same_rust_name() {
 mod succ {
     graph::graph! {
         succ: { o: Int32 | None, value: Int64 & match o { None => 0, v => v + 1 } };
+        export succ;
     }
 }
 
@@ -732,6 +782,7 @@ mod units_in {
         km:   { dims: Dims & { m: 1, s: 0 }, scale: 1000 };
         dist: { unit: in [m, km], amount: Float64, metres: amount * unit.scale.float };
         few:  { k: in [1, 2, 5], twice: k * 2 };
+        export dist;
     }
 }
 
@@ -751,6 +802,7 @@ mod anon {
     graph::graph! {
         shape: { s: { kind: "sq", side: Int32, area: side * side } | { kind: "rect", w: Int32, h: Int32, area: w * h },
                  area: s.area };
+        export shape;
     }
 }
 
@@ -770,6 +822,9 @@ mod texts {
         Person: { name: Str, age: Int32 };
         ann:    Person & { name: "Ann", age: 30 };
         greet:  { p: Person, line: (format & { text: "{} is {}", with: [p.name, p.age] }).value };
+        export greet;
+        export Person;
+        export ann;
     }
 }
 
@@ -797,6 +852,7 @@ mod lib_running {
                 f: Float64 & match t.float { v & Float64 => v, _ => -1.float },
                 down: x.floor, near: x.round,
                 shown: (format & { text: "{:?} and {:?}", with: [x, t] }).value };
+        export nums;
     }
 }
 
@@ -826,6 +882,10 @@ mod listed {
         small:  in [5, 2, 3];
         check:  { c: Str, v: match c { _ & vowels => true, _ => false } };
         member: { names: [Str for _ in Finite], who: Str, ok: match who { _ & in names => true, _ => false } };
+        export check;
+        export member;
+        export small;
+        export vowels;
     }
 }
 
@@ -920,6 +980,8 @@ mod maps {
     graph::graph! {
         rates: { pairs: [[Str, Int32] for _ in Finite], m: { [k, v] for [k, v] in pairs } };
         seen:  { names: [Str for _ in Finite], set: { [n, None] for n in names } };
+        export rates;
+        export seen;
     }
 }
 
@@ -955,10 +1017,10 @@ fn maps_whose_names_arrive_from_rust() {
 mod pooled {
     graph::graph! {
         Window:  [UInt16 for _ in Finite] & { len: <= 8 };
-        extern Window = graph_std::PoolVec<u16, 8>;
+        export Window = graph_std::PoolVec<u16, 8>;
         Event:   { level: Str, message: Str };
         Events:  [Event for _ in Finite] & { len: <= 2 };
-        extern Events = graph_std::PoolVec<Event, 2>;
+        export Events = graph_std::PoolVec<Event, 2>;
         limit: 80.float;
         mon: {
             samples: Window,
@@ -974,6 +1036,7 @@ mod pooled {
             },
             next: { avg: smooth, last: p, alarm: high },
         };
+        export mon;
     }
 }
 
@@ -1023,6 +1086,8 @@ mod nodes {
         s: { names: [Str for _ in Finite], cls: Str,
              out: [Text & { words: n } for n in names],
              el: [Open & { kind: "p", attrs: [{ name: "class", value: cls }] }, Text & { words: cls }, Close & { kind: "p" }] };
+        export Node;
+        export s;
     }
 }
 
@@ -1053,6 +1118,7 @@ fn structs_made_while_running_are_kept_by_their_stores() {
 mod widened {
     graph::graph! {
         s: { b: Bool, x: Str, out: match b { true => ["a", x], _ => ["b", x] } };
+        export s;
     }
 }
 
@@ -1077,6 +1143,9 @@ mod review1 {
         mix:  { a: Int32, f: Float64, le: a <= f, lt: a < f, gt: f < a };
         remq: { a: Int32, b: Int32, s: match b { 0 => -99, _ => Int32 & match a % b { m & Int32 => m, _ => -1 } } };
         divq: { a: Int32, b: Int32 & > 0, q: (a / b).floor };
+        export c;
+        export mix;
+        export remq;
     }
 }
 
@@ -1167,3 +1236,41 @@ pub fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed }
 pub fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . speed_amount () . clone () , } } } # [allow (clippy :: all)]
 impl :: graph_runtime :: Graph for Pace { type Inputs = PaceInputs ; type Outputs = PaceOutputs ; type Settled < 'a > = PaceSettled < 'a > ; type InputError = :: core :: convert :: Infallible ; type Trap = :: core :: convert :: Infallible ; fn try_new (inputs : PaceInputs) -> :: core :: result :: Result < Self , :: core :: convert :: Infallible > { Ok (Pace :: new (inputs)) } fn try_settle (& mut self) -> :: core :: result :: Result < PaceSettled < '_ > , :: core :: convert :: Infallible > { Ok (self . settle ()) } fn last_settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { self . settled () } fn needs_settle (& self) -> bool { self . is_stale () } fn outputs (& mut self) -> :: core :: result :: Result < PaceOutputs , :: core :: convert :: Infallible > { :: graph_runtime :: Graph :: try_settle (self) . map (| s | s . to_outputs ()) } } 
 "##;
+
+#[test]
+fn only_what_is_exported_is_written() {
+    let src = r#"
+        Inc:  { kind: "inc", x: Int32, result: x + 1 };
+        Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
+        Step: Inc | Dbl;
+        run:  { step: Step, out: step.result };
+        double: { a: Int32, twice: a * 2 };
+        limit: 80;
+    "#;
+    // nothing exported: nothing written
+    let code = expand(src);
+    assert!(!code.contains("pub struct") && !code.contains("pub const"), "{code}");
+    // a struct Rust runs, and the types its input needs
+    let code = expand(&format!("{src}\nexport run;"));
+    for want in ["pub struct Run ", "pub enum Step ", "pub struct Inc ", "pub struct Dbl "] {
+        assert!(code.contains(want), "{want}: {code}");
+    }
+    let built = &code[..code.find("# [cfg (rust_analyzer)]").unwrap_or(code.len())];
+    assert!(!built.contains("pub struct Double ") && !built.contains("limit"), "{code}");
+    // a constant
+    let code = expand(&format!("{src}\nexport limit;"));
+    assert!(code.contains("pub const limit"), "{code}");
+    assert!(!code.contains("pub struct"), "{code}");
+    // the export line is a use of the name, for go-to-definition
+    let code = expand(&format!("{src}\nexport double;"));
+    let nav = &code[code.find("mod __graph_navigation").expect(&code)..];
+    assert!(nav.contains("let _ = & double"), "{nav}");
+}
+
+#[test]
+fn extern_for_a_defined_name_is_export_now() {
+    let code = expand("Reading: { x: Int32 };\nextern Reading = crate::Reading;");
+    assert!(code.contains("E-EXPORT") && code.contains("export Reading = crate :: Reading"), "{code}");
+    let code = expand("x: 1;\nexport y;");
+    assert!(code.contains("E-EXPORT") && code.contains("does not define `y`"), "{code}");
+}

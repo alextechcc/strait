@@ -42,6 +42,8 @@ mod partial {
     graph::graph! {
         triple: { xs: [Int16 for _ in Finite], value: [x * 3 for x in xs] };
         size: { x: Int32, value: match x { > 10 => "big", _ & > 3 & <= 10 => "medium", _ => "small" } };
+        export size;
+        export triple;
     }
 }
 
@@ -278,6 +280,7 @@ mod included {
     graph::graph! {
         include "tests/geometry.graph" as geo;
         twelve: (geo.area & { w: 2, h: 6 }).value;
+        export twelve;
     }
 }
 
@@ -316,12 +319,13 @@ mod bound_types {
 
     graph::graph! {
         Point: { x: Float64, y: Float64 };
-        extern Point = crate::bound_types::Point;
+        export Point = crate::bound_types::Point;
         across: { dx: 1.0, dy: 0.0 };
         along: { p: Point, up: Bool, value: match up {
             true => p.y,
             _    => p.x * across.dx,
         } };
+        export along;
     }
 }
 
@@ -368,6 +372,9 @@ mod data_types {
         // a value not known to meet the condition is tested first
         moved: { p: Above5, d: Int8, n: p.value + d,
             value: Int32 & match n { m & Int32 & > 5 => m, _ => p.value } };
+        export Above5;
+        export again;
+        export moved;
     }
 }
 
@@ -387,6 +394,8 @@ mod struct_output {
     graph::graph! {
         Above5: { value: Int32 & > 5 };
         again: { p: Above5, value: Above5 & { value: p.value } };
+        export Above5;
+        export again;
     }
 }
 
@@ -411,6 +420,7 @@ mod pick {
             },
             _ => 0.float,
         } };
+        export pick;
     }
 }
 
@@ -426,9 +436,9 @@ fn pick_a_shape_at_run_time() {
 fn a_value_that_is_not_of_its_type_does_not_build() {
     // was E-REFUTED where written; now the value is empty and fails where it is needed
     fails("Above5: { value: Int32 & > 5 };\nx: (Above5 & { value: 3 }).value;", "x");
-    // was E-UNPROVEN: an output that may be empty is left without a Rust item
-    let code = expand("Above5: { value: Int32 & > 5 };\nf: { n: Int32, value: (Above5 & { value: n }).value };");
-    assert!(code.contains("`f`: E-NEVER"), "{code}");
+    // an output that may be empty: `new` tests `n` where Rust gives it (rule 4)
+    let code = expand("Above5: { value: Int32 & > 5 };\nf: { n: Int32, value: (Above5 & { value: n }).value };\nexport f;");
+    assert!(code.contains("Result < F , :: graph_runtime :: Mismatch >"), "{code}");
 }
 
 // ---------------------------------------------------------------- everything has a type
@@ -446,6 +456,7 @@ fn types_are_sets_to_match_on() {
 mod everything_has_a_type {
     graph::graph! {
         f: { n: Int32, small: match n { Int8 => true, _ => false } };
+        export f;
     }
 }
 
@@ -532,6 +543,10 @@ mod structs_are_values {
         dbl: { kind: "dbl", x: Int32, value: x * 2 };
         Op: inc | dbl;
         run: { op: Op, out: op.value };
+        export dbl;
+        export inc;
+        export Op;
+        export run;
     }
 }
 

@@ -220,21 +220,25 @@ fn set_built_from_itself_by_arithmetic_holds_every_number() {
     shows("Pow2: 1 | Pow2 * 2;\nx: Pow2 & 3;", "x", "3");
 }
 
-const POWERS: &str = "powers: [1, ..[p * 2 for p in powers]];\n";
+const POWERS: &str = "powers: [1, ..[powers[i] * 2 for i in 0..63]];\n";
 
 #[test]
 fn set_of_powers_from_a_list() {
-    let src = format!("{POWERS}Pow2: in powers[..64];\n");
+    let src = format!("{POWERS}Pow2: in powers;\n");
     shows(&format!("{src}x: Pow2 & 1024;"), "x", "1024");
     fails(&format!("{src}x: Pow2 & 3;"), "x");
 }
 
 #[test]
-fn naturals_go_on() {
-    let src = "naturals: [0, ..[n + 1 for n in naturals]];\n";
-    shows(&format!("{src}x: naturals[5];"), "x", "5");
-    shows(&format!("{src}x: naturals[..5];"), "x", "[0, 1, 2, 3, 4]");
-    shows(&format!("{src}x: naturals[..5].len;"), "x", "5");
+fn naturals_do_not_build() {
+    // (was: `naturals` goes on, `naturals[5]` is 5) section 8 (total): every list ends, and
+    // `naturals` never reaches the empty list, so it does not build
+    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\nx: naturals[5];");
+    shows(
+        "naturals: [n for n in 0..5];\nx: naturals[..5].len;",
+        "x",
+        "5",
+    );
 }
 
 #[test]
@@ -243,32 +247,35 @@ fn tenth_power_of_two() {
 }
 
 #[test]
-fn endless_list_has_no_whole_len() {
-    fails(&format!("{POWERS}n: powers.len;"), "n");
+fn a_list_that_reads_itself_has_a_whole_len() {
+    // (was: an endless `powers` has no whole `len`) every list ends (section 8)
+    shows(&format!("{POWERS}n: powers.len;"), "n", "64");
 }
 
 #[test]
-fn endless_list_is_a_list_but_not_finite() {
+fn every_list_is_finite() {
+    // (was: an endless list is a `List` but not `Finite`) `Finite` is another name for
+    // `List` (section 10)
     holds(
         &format!("{POWERS}ok: match powers {{ _ & List => true, _ => false }};"),
         "ok",
     );
-    shows(
+    holds(
         &format!("{POWERS}ok: match powers {{ _ & Finite => true, _ => false }};"),
         "ok",
-        "false",
     );
 }
 
 #[test]
-fn endless_list_where_finite_is_needed_does_not_build() {
-    does_not_build(&format!("{POWERS}s: powers.sum;"));
+fn sum_of_a_list_that_reads_itself() {
+    // (was: an endless list where `Finite` is needed does not build)
+    shows(&format!("{POWERS}s: powers[..4].sum;"), "s", "15");
 }
 
 #[test]
 fn list_reads_itself_by_position() {
     shows(
-        "facts: [1, ..[facts[n - 1] * n for n in 1..]];\nf5: facts[5];",
+        "facts: [1, ..[facts[n - 1] * n for n in 1..10]];\nf5: facts[5];",
         "f5",
         "120",
     );
@@ -368,7 +375,9 @@ fn struct_giving_display() {
     let p = "P: { x: Int32, display: (format & { text: \"P{}\", with: [x] }).value };\n";
     holds(&format!("{p}ok: (P & {{ x: 3 }}).display == \"P3\";"), "ok");
     holds(
-        &format!("{p}ok: (format & {{ text: \"<{{}}>\", with: [P & {{ x: 3 }}] }}).value == \"<P3>\";"),
+        &format!(
+            "{p}ok: (format & {{ text: \"<{{}}>\", with: [P & {{ x: 3 }}] }}).value == \"<P3>\";"
+        ),
         "ok",
     );
 }
@@ -742,9 +751,17 @@ fn set_held_as_data_is_a_set() {
 fn a_set_made_from_a_list_that_ends_can_be_walked() {
     // each member once, in the order they first come in the list
     let src = "seen: in [\"cy\", \"ann\", \"bo\", \"ann\", \"cy\"];\n";
-    shows(&format!("{src}w: [s for s in seen];"), "w", "[\"cy\", \"ann\", \"bo\"]");
+    shows(
+        &format!("{src}w: [s for s in seen];"),
+        "w",
+        "[\"cy\", \"ann\", \"bo\"]",
+    );
     shows(&format!("{src}n: seen.len;"), "n", "3");
-    shows(&format!("{src}w: [[n, s] for n in in [1, 1, 2], s in seen, s == \"bo\": true];"), "w", "[[1, \"bo\"], [2, \"bo\"]]");
+    shows(
+        &format!("{src}w: [[n, s] for n in in [1, 1, 2], s in seen, s == \"bo\": true];"),
+        "w",
+        "[[1, \"bo\"], [2, \"bo\"]]",
+    );
 }
 
 #[test]
@@ -760,7 +777,9 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
     does_not_build("xs: [v for v in Int32];");
     does_not_build("Word: Str & r\"[a-z]+\";\nxs: [w for w in Word];");
     does_not_build("n: Int32.len;");
-    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\nN: in naturals;\nxs: [v for v in N];");
+    does_not_build(
+        "naturals: [0, ..[n + 1 for n in naturals]];\nN: in naturals;\nxs: [v for v in N];",
+    );
     does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\nN: in naturals;\nk: N.len;");
 }
 

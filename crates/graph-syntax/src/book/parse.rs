@@ -35,7 +35,7 @@ fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
 
 /// The words that belong to the language and cannot be names (section 2).
 pub const RESERVED: &[&str] = &[
-    "match", "for", "in", "is", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
+    "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "here", "as", "fn",
     "any", "never", "type", "if", "then", "else", "where", "impl", "static",
 ];
 
@@ -279,6 +279,12 @@ impl Parser {
                 as_name,
                 span,
             }));
+        }
+        if self.eat_word("export") {
+            let name = self.name("the name after `export`")?;
+            let path = self.rust_path()?;
+            let span = join(start, self.end_item("the `export`")?);
+            return Ok(Item::Export(Export { name, path, span }));
         }
         if self.eat_word("extern") {
             let name = self.name("the name after `extern`")?;

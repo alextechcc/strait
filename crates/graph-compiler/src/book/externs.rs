@@ -215,6 +215,7 @@ pub fn compile_book_with_externs_in(
         message: e.msg,
         line: ast::line(e.span),
     })?;
+    let (program, _) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
     for it in program.items {
         match it {
@@ -227,6 +228,69 @@ pub fn compile_book_with_externs_in(
     let mut bp = super::compile_parsed_in(&stripped, files, |ev| register(ev, &fns, &tys))?;
     bp.source = src.to_string();
     Ok(bp)
+}
+
+/// The program's `export` lines taken out (section 12): what they export, and, for
+/// `export Name = rust::Path;`, the store of `Name` as an item of its own. An `extern` line
+/// for a name the program defines is refused: that is `export Name = rust::Path;` now; an
+/// `export` of a name the program does not define is refused too.
+pub fn split_exports(
+    program: ast::Program,
+) -> Result<(ast::Program, Vec<ast::Export>), super::BookError> {
+    let refuse = |span, message: String| super::BookError {
+        code: "E-EXPORT".into(),
+        message,
+        line: ast::line(span),
+    };
+    let mut defined = std::collections::BTreeSet::new();
+    for it in &program.items {
+        match it {
+            ast::Item::Statement(st) => {
+                if let Some(n) = st.left.as_name() {
+                    defined.insert(n.name.clone());
+                }
+            }
+            ast::Item::Tag(t) => {
+                defined.insert(t.name.name.clone());
+            }
+            _ => {}
+        }
+    }
+    let mut items = Vec::new();
+    let mut exports: Vec<ast::Export> = Vec::new();
+    for it in program.items {
+        match it {
+            ast::Item::Export(e) => {
+                if !defined.contains(&e.name.name) {
+                    return Err(refuse(
+                        e.name.span,
+                        format!("`export {0}`, but the program does not define `{0}` (a Rust type it only carries is `extern {0} = rust::Path;`)", e.name.name),
+                    ));
+                }
+                if let Some(path) = &e.path {
+                    items.push(ast::Item::ExternType(ast::ExternType {
+                        name: e.name.clone(),
+                        path: Some(path.clone()),
+                        span: e.span,
+                    }));
+                }
+                exports.push(e);
+            }
+            ast::Item::ExternType(e) if defined.contains(&e.name.name) => {
+                let path = e
+                    .path
+                    .as_ref()
+                    .map(|p| p.text.clone())
+                    .unwrap_or_else(|| e.name.name.clone());
+                return Err(refuse(
+                    e.span,
+                    format!("`{0}` is defined by the program: choose its Rust type with `export {0} = {path};` (`extern` is for Rust items the program does not define)", e.name.name),
+                ));
+            }
+            other => items.push(other),
+        }
+    }
+    Ok((ast::Program { items }, exports))
 }
 
 /// The sets a Rust function's inputs and result are said to be in (for the Rust boundary,

@@ -76,7 +76,10 @@ impl Ev {
                         V::Any => "a value that may be anything",
                         _ => "a set of many values",
                     };
-                    unsupported(span, &format!("a value of this kind as a run-time step ({k})"))
+                    unsupported(
+                        span,
+                        &format!("a value of this kind as a run-time step ({k})"),
+                    )
                 }
             },
         }
@@ -218,8 +221,10 @@ impl Ev {
                 if kids.is_empty() && !matches!(term, Term::Call(..)) {
                     t
                 } else {
-                    let nk: Vec<TermId> =
-                        kids.iter().map(|k| self.retarget(*k, from, to, memo)).collect();
+                    let nk: Vec<TermId> = kids
+                        .iter()
+                        .map(|k| self.retarget(*k, from, to, memo))
+                        .collect();
                     let nt = match &term {
                         Term::Call(p, _) if *p == from => Term::Call(to, nk),
                         _ => term.with_children(&nk),
@@ -538,7 +543,9 @@ impl Ev {
                 "lower" => TextOp::Lower,
                 "chars" => {
                     let d = Rc::new(Desc::VecT(vec![], Some(Rc::new(Desc::Str))));
-                    let t1 = self.cx.term(Term::Prim(Op::Text(TextOp::Chars), vec![t]), d);
+                    let t1 = self
+                        .cx
+                        .term(Term::Prim(Op::Text(TextOp::Chars), vec![t]), d);
                     return Ok(Some(self.res_list(t1, V::Ty(Rc::new(Desc::Str)))?));
                 }
                 // the number a text spells, or `NotANumber` (section 10), as the program runs
@@ -567,7 +574,9 @@ impl Ev {
             let t1 = self.cx.term(Term::Prim(Op::Text(op), vec![t]), d.clone());
             return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
         }
-        if !matches!(name, "floor" | "ceil" | "float") || super::ops::set_nk(s) != super::ops::NK::Exact {
+        if !matches!(name, "floor" | "ceil" | "float")
+            || super::ops::set_nk(s) != super::ops::NK::Exact
+        {
             return Ok(None);
         }
         if self.cx.whole(t, true) && name != "float" {
@@ -628,7 +637,9 @@ impl Ev {
                 let m = bh.clone() - rat(1);
                 int_d(Some(-m.clone()), Some(m))
             }
-            (None, Some(l), Some(h)) => int_d(Some(l.clone().min(rat(0))), Some(h.clone().max(rat(0)))),
+            (None, Some(l), Some(h)) => {
+                int_d(Some(l.clone().min(rat(0))), Some(h.clone().max(rat(0))))
+            }
             _ => int_d(None, None),
         };
         let r = self.cx.term(Term::Prim(Op::Rem, vec![a, b]), rd);
@@ -655,7 +666,9 @@ impl Ev {
         // a run-time choice between texts: the step on each, so that the known ones are
         // worked out now (`replace` of `"user"` or `"user missing"` is two constants)
         if let Some(i) = args.iter().position(|a| matches!(a, V::Choice(..))) {
-            let V::Choice(c, x, y) = &args[i] else { unreachable!() };
+            let V::Choice(c, x, y) = &args[i] else {
+                unreachable!()
+            };
             let (c, x, y) = (*c, (**x).clone(), (**y).clone());
             let mut ax = args.to_vec();
             ax[i] = x;
@@ -677,7 +690,9 @@ impl Ev {
         if let Some(k) = known {
             let text = |s: String| V::Val(Value::Str(Rc::from(s.as_str())));
             match (op, k.as_slice()) {
-                (TextOp::Replace, [t, a, w]) if !a.is_empty() => return Ok(text(t.replace(a.as_str(), w))),
+                (TextOp::Replace, [t, a, w]) if !a.is_empty() => {
+                    return Ok(text(t.replace(a.as_str(), w)))
+                }
                 (TextOp::Trim, [t]) => return Ok(text(t.trim().to_string())),
                 (TextOp::Upper, [t]) => return Ok(text(t.to_uppercase())),
                 (TextOp::Lower, [t]) => return Ok(text(t.to_lowercase())),
@@ -791,7 +806,11 @@ impl Ev {
             } else {
                 self.materialize(v, span)?
             };
-            let spec = if spec.ends_with('?') { spec.trim_end_matches('?').to_string() } else { spec };
+            let spec = if spec.ends_with('?') {
+                spec.trim_end_matches('?').to_string()
+            } else {
+                spec
+            };
             // a hole whose value is itself written by `format!`: its text goes in here, so
             // one `format!` writes both
             if spec.is_empty() {
@@ -808,8 +827,15 @@ impl Ev {
                 lit.push_str("{}");
             } else {
                 // a width and a precision are at most 65535, as in Rust
-                for run in spec.split(|c: char| !c.is_ascii_digit()).filter(|r| !r.is_empty()) {
-                    super::library::format_count(run.trim_start_matches('0'), "width or precision", span)?;
+                for run in spec
+                    .split(|c: char| !c.is_ascii_digit())
+                    .filter(|r| !r.is_empty())
+                {
+                    super::library::format_count(
+                        run.trim_start_matches('0'),
+                        "width or precision",
+                        span,
+                    )?;
                 }
                 lit.push_str(&format!("{{:{spec}}}"));
             }
@@ -821,7 +847,10 @@ impl Ev {
             ))));
         }
         // `"{}"` of one value that is a text: that value
-        if lit == "{}" && holes.len() == 1 && matches!(&*self.cx.term_desc[holes[0] as usize], Desc::Str) {
+        if lit == "{}"
+            && holes.len() == 1
+            && matches!(&*self.cx.term_desc[holes[0] as usize], Desc::Str)
+        {
             return Ok(V::Res(holes[0], Rc::new(V::Ty(Rc::new(Desc::Str)))));
         }
         let mut kids = vec![self.cx.const_term(Value::Str(Rc::from(lit.as_str())))];
@@ -1184,7 +1213,11 @@ impl Ev {
                     Fit::Partly => return unsupported(st.span, "this condition"),
                 })
             }
-            ast::Clause::Walk { pattern, list, span: ws } => {
+            ast::Clause::Walk {
+                pattern,
+                list,
+                span: ws,
+            } => {
                 let l = self.eval(list, &env2)?;
                 if let V::Res(t, set) = &l {
                     let Some(member) = self.res_member_set(set) else {
@@ -1260,7 +1293,9 @@ impl Ev {
                 let d = Rc::new(Desc::VecT(vec![], Some(crate::value::union_of(elems))));
                 let mut acc = parts[0];
                 for t in parts.into_iter().skip(1) {
-                    acc = self.cx.term(Term::Prim(Op::Concat, vec![acc, t]), d.clone());
+                    acc = self
+                        .cx
+                        .term(Term::Prim(Op::Concat, vec![acc, t]), d.clone());
                 }
                 Ok((acc, set))
             }

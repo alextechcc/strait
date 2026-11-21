@@ -67,7 +67,7 @@ to: { q: Quantity, u: Unit, value: match (same & { a: q.unit.dim, b: u.dim }).va
 
 #[test]
 fn a_static_conversion_is_one_multiplication() {
-    let src = format!("{LIB}\nf: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: m }}).value.value }};");
+    let src = format!("{LIB}\nf: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: m }}).value.value }};\nexport f;");
     let out = expand(&src);
     let start = out.find("pub struct F ").expect(&out);
     let f = &out[start..];

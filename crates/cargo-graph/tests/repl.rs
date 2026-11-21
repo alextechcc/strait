@@ -57,7 +57,7 @@ fn rust_is_the_edge() {
     );
     // a value of a set whose store is your own Rust type waits for that Rust too
     assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");
-    assert_eq!(r.line("extern Reading = crate::Reading;"), "");
+    assert_eq!(r.line("export Reading = crate::Reading;"), "");
     assert_eq!(r.line("level: Reading & { x: 0, y: 7 };"), "");
     assert_eq!(r.line("level.y"), "7");
     assert_eq!(
@@ -91,14 +91,21 @@ fn an_empty_set_is_shown_as_never() {
 #[test]
 fn a_struct_with_an_empty_field_is_never() {
     let mut r = Repl::new();
-    assert_eq!(r.line("s: { a: Int8 & > 100 & < 50, b: 1 };"), "");
-    assert_eq!(r.line("s"), "never");
+    // a field holds a value, so the statement does not build (section 3), and the struct
+    // asked for is shown as what it is
+    assert!(r
+        .line("s: { a: Int8 & > 100 & < 50, b: 1 };")
+        .starts_with("error E-NEVER"));
+    assert_eq!(r.line("{ a: Int8 & > 100 & < 50, b: 1 }"), "never");
 }
 
 #[test]
 fn rust_shows_what_graph_writes() {
     let mut r = Repl::new();
     assert_eq!(r.line("scale: { a: Float64, double: a * 2.0 };"), "");
+    // Rust sees only what is exported (section 12)
+    assert!(r.line(":rust").contains("nothing is exported"));
+    assert_eq!(r.line("export scale;"), "");
     let code = r.line(":rust");
     assert!(code.contains("pub struct ScaleInputs"), "{code}");
     assert!(code.contains("pub a: f64"), "{code}");
@@ -184,7 +191,7 @@ fn defs_library_lists_the_library() {
     let text = r.line(":defs library");
     for want in [
         "lists:\n  List: ",
-        "  Finite: List & { len: Nat }",
+        "  Finite: List",
         "structs:\n",
         "  split: { text, by, parts }: ",
         "  format: { text: Str, with: Finite, value: Str }",

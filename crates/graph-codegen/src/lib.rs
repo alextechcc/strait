@@ -76,6 +76,8 @@ struct Gen<'c> {
     local_reads: std::cell::RefCell<BTreeSet<Result<usize, TermId>>>,
     /// Whether the memo of template instances was used as a local since last cleared.
     local_memo: std::cell::Cell<bool>,
+    /// Templates written as plain `fn`s (a door test that instantiates no template).
+    plain_tpls: BTreeSet<usize>,
 }
 
 fn reprs_vec(el: &Repr) -> Repr {
@@ -1440,6 +1442,17 @@ impl<'c> Gen<'c> {
         let br = self.repr(body)?;
         let be = self.coerce(be, &br, &rr)?;
         let name = format_ident!("__tpl_{}_{}", self.uid, tpl);
+        if self.plain_tpls.contains(&tpl) {
+            // a test that instantiates no template: a plain `fn`, nothing remembered
+            self.helpers.push(quote! {
+                #[allow(non_snake_case, unused_variables, unused_parens, clippy::all)]
+                fn #name(#(#sig),*) -> #rty {
+                    #(#lets)*
+                    #be
+                }
+            });
+            return Ok(());
+        }
         self.helpers.push(quote! {
             #[allow(non_snake_case, unused_variables, unused_mut, unused_parens, unreachable_code, clippy::all)]
             fn #name(st: &mut #rt::TemplateMemo, #(#sig),*) -> ::core::result::Result<#rty, #rt::Trap> {
@@ -1597,9 +1610,17 @@ impl<'c> Gen<'c> {
         // the struct's conditions: each a template over the inputs it reads, tested in `new`
         // on the inputs, and in the setter of each input it reads on the value being set
         let mut cond_fns = Vec::new();
+        let mut door_memo = false;
+        let call = |f: &Ident, plain: bool, args: Vec<TokenStream>| -> TokenStream {
+            if plain {
+                quote!(#f(#(#args),*))
+            } else {
+                quote!(#f(&mut __door_memo, #(#args),*).unwrap_or(false))
+            }
+        };
         for (tpl, reads, cspan) in &ge.checks {
-            self.template(*tpl)?;
-            let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
+            let (f, plain) = self.door_template(*tpl)?;
+            door_memo |= !plain;
             let site = self.cx.site(*cspan);
             let site = self.site_tokens(site);
             let at_new: Vec<TokenStream> = reads
@@ -1609,12 +1630,13 @@ impl<'c> Gen<'c> {
                     quote!(inputs.#u.clone())
                 })
                 .collect();
+            let test = call(&f, plain, at_new);
             new_checks.push(quote! {
-                if !#f(&mut __door_memo, #(#at_new),*).unwrap_or(false) {
+                if !#test {
                     return Err(#rt::Mismatch { site: #site });
                 }
             });
-            cond_fns.push((f, reads.clone(), site));
+            cond_fns.push((f, reads.clone(), site, plain));
         }
 
         for (i, port) in ge.ports.iter().enumerate() {
@@ -1646,7 +1668,7 @@ impl<'c> Gen<'c> {
                     let setter = Ident::new(&format!("set_{}", port.name), port.span);
                     // the conditions that read this input, on the value being set
                     let mut cond_tests = Vec::new();
-                    for (f, reads, site) in cond_fns.iter().filter(|c| c.1.contains(&i)) {
+                    for (f, reads, site, plain) in cond_fns.iter().filter(|c| c.1.contains(&i)) {
                         let args: Vec<TokenStream> = reads
                             .iter()
                             .map(|j| {
@@ -1658,8 +1680,9 @@ impl<'c> Gen<'c> {
                                 }
                             })
                             .collect();
+                        let test = call(f, *plain, args);
                         cond_tests.push(quote! {
-                            if !#f(&mut __door_memo, #(#args),*).unwrap_or(false) {
+                            if !#test {
                                 return Err(#rt::Mismatch { site: #site });
                             }
                         });
@@ -1667,8 +1690,8 @@ impl<'c> Gen<'c> {
                     let door = ge.doors.iter().find(|d| d.0 == i).map(|d| d.1);
                     let mut tests = Vec::new();
                     if let Some(tpl) = door {
-                        self.template(tpl)?;
-                        let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
+                        let (f, plain) = self.door_template(tpl)?;
+                        door_memo |= !plain;
                         let site = self.cx.site(port.span);
                         let site = self.site_tokens(site);
                         // the test reads the value as its plain fields
@@ -1680,18 +1703,25 @@ impl<'c> Gen<'c> {
                             self.coerce(quote!(inputs.#user.clone()), &pr, &seen)?,
                             self.coerce(quote!(v.clone()), &pr, &seen)?,
                         );
+                        let (tn, ts) =
+                            (call(&f, plain, vec![at_new]), call(&f, plain, vec![at_set]));
                         new_checks.push(quote! {
-                            if !#f(&mut __door_memo, #at_new).unwrap_or(false) {
+                            if !#tn {
                                 return Err(#rt::Mismatch { site: #site });
                             }
                         });
                         tests.push(quote! {
-                            if !#f(&mut __door_memo, #at_set).unwrap_or(false) {
+                            if !#ts {
                                 return Err(#rt::Mismatch { site: #site });
                             }
                         });
                     }
                     tests.extend(cond_tests);
+                    let memo_decl = if door_memo {
+                        quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
+                    } else {
+                        quote!()
+                    };
                     if tests.is_empty() {
                         methods.push(quote! {
                             /// Set this input; what reads it is worked out again by `settle`.
@@ -1709,7 +1739,7 @@ impl<'c> Gen<'c> {
                             /// hold; what reads it is worked out again by `settle`.
                             pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) -> ::core::result::Result<(), #rt::Mismatch> {
                                 let v = v.into();
-                                let mut __door_memo = #rt::TemplateMemo::new(1);
+                                #memo_decl
                                 #(#tests)*
                                 if #set_differs {
                                     self.#pf = v;
@@ -2043,7 +2073,7 @@ impl<'c> Gen<'c> {
         } else {
             (quote!(#name), quote!(#name { #(#inits,)* }))
         };
-        let door_store = if any_door {
+        let door_store = if any_door && door_memo {
             quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
         } else {
             quote!()
@@ -2238,6 +2268,20 @@ impl<'c> Gen<'c> {
         })
     }
 
+    /// A door test's template, written; and whether it is a plain `fn` (it instantiates no
+    /// template, so it needs no memo).
+    fn door_template(&mut self, tpl: usize) -> G<(Ident, bool)> {
+        let plain = match self.cx.templates[tpl].body {
+            Some(b) => !self.uses_templates(&[b]),
+            None => false,
+        };
+        if plain {
+            self.plain_tpls.insert(tpl);
+        }
+        self.template(tpl)?;
+        Ok((format_ident!("__tpl_{}_{}", self.uid, tpl), plain))
+    }
+
     /// Whether working out these values instantiates templates (and so needs the memo).
     fn uses_templates(&self, roots: &[TermId]) -> bool {
         let mut seen = BTreeSet::new();
@@ -2299,7 +2343,7 @@ impl<'c> Gen<'c> {
     }
 
     /// A unit struct for each tag the program names (`tag Odd;`), the Rust type of its value.
-    fn type_decls(&mut self) -> G<TokenStream> {
+    fn type_decls(&mut self) -> G<Vec<(book::ItemKey, TokenStream)>> {
         let mut out = Vec::new();
         for k in 0..self.cx.tags.len() {
             if !self.cx.tags[k].user {
@@ -2307,9 +2351,12 @@ impl<'c> Gen<'c> {
             }
             let name = self.tag_ident(k);
             self.emitted.insert(self.cx.tags[k].name.clone());
-            out.push(quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct #name;));
+            out.push((
+                book::ItemKey::Defines(vec![self.cx.tags[k].name.clone()]),
+                quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)] pub struct #name;),
+            ));
         }
-        Ok(quote!(#(#out)*))
+        Ok(out)
     }
 }
 
@@ -2352,27 +2399,53 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         slot_opt: BTreeSet::new(),
         local_reads: Default::default(),
         local_memo: Default::default(),
+        plain_tpls: BTreeSet::new(),
     };
-    let mut items = Vec::new();
+    // Only what the program exports is written (section 12), with what it needs: each item
+    // keyed by the name it is in the program, or by the Rust names (or path) it defines
+    let exported: BTreeSet<String> = match &c.book {
+        Some(b) => b.exported.iter().map(|e| e.name.name.clone()).collect(),
+        None => exports
+            .iter()
+            .map(|e| match e {
+                Export::Graph(g) => g.name.clone(),
+                Export::Const { rust_name, .. } => rust_name.clone(),
+            })
+            .collect(),
+    };
+    let mut keyed: Vec<(book::ItemKey, TokenStream)> = Vec::new();
+    let mut notes_item = quote!();
     if let Some(b) = &c.book {
         g.stores = book::infos(b);
-        // what got no Rust item, and why: readable in the expansion
-        let notes: Vec<String> = b.notes.clone();
+        // what got no Rust item, and why, for the names exported: readable in the expansion
+        let notes: Vec<String> = b
+            .notes
+            .iter()
+            .filter(|n| {
+                let name: String = n
+                    .trim_start_matches('`')
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                exported.contains(&name)
+            })
+            .cloned()
+            .collect();
         if !notes.is_empty() {
-            items.push(quote! {
+            notes_item = quote! {
                 #[doc(hidden)]
                 #[allow(non_snake_case)]
                 pub mod __graph_notes {
                     #(#[doc = #notes])*
                     pub struct Notes;
                 }
-            });
+            };
         }
         for (sp, keys) in &b.output_spans {
             g.src.add_outputs(*sp, keys);
         }
-        items.push(g.store_items(b)?);
-        items.push(plain_items(b));
+        keyed.extend(g.store_items(b)?);
+        keyed.extend(plain_items(b));
     }
     for e in &exports {
         match e {
@@ -2381,6 +2454,9 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
                 value,
                 span,
             } => {
+                if !exported.contains(rust_name) {
+                    continue;
+                }
                 let name = Ident::new(rust_name, *span);
                 let allow = quote!(#[allow(non_upper_case_globals)]);
                 g.span = *span;
@@ -2411,13 +2487,76 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
                         quote!(#allow pub const #name: bool = #b;)
                     }
                 };
-                items.push(item);
+                keyed.push((book::ItemKey::Value(rust_name.clone()), item));
             }
-            Export::Graph(ge) => items.push(g.graph(ge)?),
+            Export::Graph(ge) if exported.contains(&ge.name) => {
+                keyed.push((book::ItemKey::Value(ge.name.clone()), g.graph(ge)?))
+            }
+            Export::Graph(_) => {}
         }
     }
-    // after the graphs: generating them may meet sets of values nobody named
-    items.insert(0, g.type_decls()?);
+    // after the structs: generating them may meet tags nobody named
+    let mut tags = g.type_decls()?;
+    tags.extend(keyed);
+    let keyed = tags;
+    // what is written: the exported items, then every type that is exported or named by
+    // something written, until nothing more is named
+    let mut written = vec![false; keyed.len()];
+    let mut text = String::new();
+    for h in &g.helpers {
+        text.push(' ');
+        text.push_str(&h.to_string());
+    }
+    let names_it = |text: &str, key: &str| -> bool {
+        if key.chars().all(|c| c.is_alphanumeric() || c == '_') {
+            format!(" {text} ").contains(&format!(" {key} "))
+        } else {
+            text.contains(key)
+        }
+    };
+    for (i, (k, t)) in keyed.iter().enumerate() {
+        let root = match k {
+            book::ItemKey::Value(n) => exported.contains(n),
+            book::ItemKey::Defines(ds) => ds.iter().any(|d| {
+                exported.contains(d)
+                    || exported
+                        .iter()
+                        .any(|e| graph_compiler::book::lower::upper_camel(e) == *d)
+            }),
+        };
+        if root {
+            written[i] = true;
+            text.push(' ');
+            text.push_str(&t.to_string());
+        }
+    }
+    loop {
+        let mut more = false;
+        for (i, (k, t)) in keyed.iter().enumerate() {
+            if written[i] {
+                continue;
+            }
+            if let book::ItemKey::Defines(ds) = k {
+                if ds.iter().any(|d| names_it(&text, d)) {
+                    written[i] = true;
+                    more = true;
+                    text.push(' ');
+                    text.push_str(&t.to_string());
+                }
+            }
+        }
+        if !more {
+            break;
+        }
+    }
+    let mut items = vec![notes_item];
+    items.extend(
+        keyed
+            .into_iter()
+            .zip(written)
+            .filter(|(_, w)| *w)
+            .map(|((_, t), _)| t),
+    );
     let helpers = std::mem::take(&mut g.helpers);
     let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;
@@ -2453,7 +2592,7 @@ fn int_bits(t: IntTy) -> (u32, bool) {
 }
 
 /// Known structs of no store: a plain struct for each of their types, and a constant each.
-fn plain_items(b: &graph_compiler::book::lower::BookItems) -> TokenStream {
+fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey, TokenStream)> {
     use graph_compiler::book::lower::{PlainTy, PlainVal};
     let ty = |t: &PlainTy| -> TokenStream {
         match t {
@@ -2514,12 +2653,15 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> TokenStream {
             let (f, x) = (format_ident!("{}", f), ty(x));
             quote!(pub #f: #x)
         });
-        out.push(quote! {
-            /// The type of known values of the program (their fields as written).
-            #[derive(Clone, Copy, Debug, PartialEq)]
-            #[allow(non_snake_case)]
-            pub struct #name { #(#fs,)* }
-        });
+        out.push((
+            book::ItemKey::Defines(vec![t.name.clone()]),
+            quote! {
+                /// The type of known values of the program (their fields as written).
+                #[derive(Clone, Copy, Debug, PartialEq)]
+                #[allow(non_snake_case)]
+                pub struct #name { #(#fs,)* }
+            },
+        ));
     }
     // a value written out once: where another constant holds the same value, its name
     let mut named: Vec<(String, Ident)> = Vec::new();
@@ -2535,12 +2677,15 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> TokenStream {
         }
         let e: TokenStream = e.parse().unwrap();
         named.push((val(&c.value, b, None).to_string(), name.clone()));
-        out.push(quote! {
-            #[allow(non_upper_case_globals)]
-            pub const #name: #t = #e;
-        });
+        out.push((
+            book::ItemKey::Value(c.name.clone()),
+            quote! {
+                #[allow(non_upper_case_globals)]
+                pub const #name: #t = #e;
+            },
+        ));
     }
-    quote!(#(#out)*)
+    out
 }
 
 /// The run-time steps of a program's structs Rust runs that read no input: each would be the

@@ -6,6 +6,9 @@ mod order {
         t: { a: Str, b: Str, lt: a < b, le: a <= b };
         b: { x: Bool, y: Bool, lt: x < y, le: x <= y, lt_true: x < true };
         m: { s: Str, early: Bool & match s { < "m" => true, _ => false } };
+        export b;
+        export m;
+        export t;
     }
 }
 
@@ -46,6 +49,8 @@ mod cond {
     graph::graph! {
         s: { n: Int32, n * 2 < 100: true, out: n * 2 };
         two: { n: Int32, m: Int32, n < m: true, out: n + m };
+        export s;
+        export two;
     }
 }
 
@@ -73,6 +78,8 @@ mod lens {
     graph::graph! {
         s: { xs: [Int32 for _ in Finite] & { len: <= 2 }, out: UInt8 & xs.len };
         m: { xs: [Int32 & > 0 for _ in Finite] & { len: >= 1 }, n: xs.len };
+        export m;
+        export s;
     }
 }
 
@@ -110,6 +117,9 @@ mod filt {
         Item: { x: Int32, w: Int32 };
         a: { items: [Item for _ in Finite], big: [i.x for i in items, i.x > 2: true] };
         b: { items: [Item for _ in Finite], heavy: [i.x for i & { w: > 2 } in items] };
+        export a;
+        export b;
+        export Item;
     }
 }
 
@@ -135,8 +145,9 @@ fn a_list_of_structs_is_filtered() {
 mod pooled {
     graph::graph! {
         Window: [UInt16 for _ in Finite] & { len: <= 8 };
-        extern Window = graph::graph_std::PoolVec<u16, 8>;
+        export Window = graph::graph_std::PoolVec<u16, 8>;
         w: { xs: Window, n: xs.len };
+        export w;
     }
 }
 
@@ -154,7 +165,7 @@ fn a_pool_needs_no_length_test() {
 #[test]
 fn a_kept_field_that_may_leave_its_set_does_not_build() {
     let code = graph_codegen::book_expand(
-        "counter: { count: Int64, step: Int64, total: count + step, next: { count: total } };"
+        "counter: { count: Int64, step: Int64, total: count + step, next: { count: total } };\nexport counter;"
             .parse()
             .unwrap(),
         None,
@@ -167,7 +178,7 @@ fn a_kept_field_that_may_leave_its_set_does_not_build() {
     assert!(!code.contains("pub struct Counter "), "{code}");
     // proven to fit: it builds
     let code = graph_codegen::book_expand(
-        "counter: { count: Int32, step: Int8 & >= 0, total: Int64 & match count + step { n & Int32 => n, _ => 0 }, next: { count: total } };"
+        "counter: { count: Int32, step: Int8 & >= 0, total: Int64 & match count + step { n & Int32 => n, _ => 0 }, next: { count: total } };\nexport counter;"
             .parse()
             .unwrap(),
         None,
@@ -181,6 +192,7 @@ mod counter {
         counter: { count: Int32, step: Int8 & >= 0,
                    total: match count + step { n & Int32 => n, _ => 0 },
                    next: { count: total } };
+        export counter;
     }
 }
 

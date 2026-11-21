@@ -57,6 +57,8 @@ pub struct BookItems {
     pub runners: Vec<RunnerInfo>,
     /// The book's warnings (a name that is `never` and unused, say), for `cargo graph lint`.
     pub warnings: Vec<super::BookError>,
+    /// The `export` lines: the names Rust sees (section 12).
+    pub exported: Vec<ast::Export>,
 }
 
 /// A struct Rust runs (section 12), as the program names it: its inputs, outputs and kept
@@ -185,6 +187,7 @@ fn book_diag(e: super::BookError) -> Diag {
         "E-UNSUPPORTED" => "E-UNSUPPORTED",
         "E-DEPTH" => "E-DEPTH",
         "E-MATCH" => "E-MATCH",
+        "E-EXPORT" => "E-EXPORT",
         _ => "E-BOOK",
     };
     let msg = if e.line > 0 {
@@ -246,6 +249,8 @@ fn compile_program(
     // `include` (section 12): the files' statements, in place, relative to the crate
     let program =
         super::include::expand_in(&program, manifest_dir.as_deref(), files).map_err(book_diag)?;
+    // `export` (section 12): what Rust sees; `export Name = path;` also gives `Name` its store
+    let (program, export_lines) = super::externs::split_exports(program).map_err(book_diag)?;
     // `extern` items are read here; the evaluator sees the statements and tags.
     let mut externs = Vec::new();
     let mut ext_tys = Vec::new();
@@ -296,6 +301,7 @@ fn compile_program(
         choice_stores: HashMap::new(),
         sets: Sets::default(),
         walking: vec![],
+        empty_tests: vec![],
         runner: String::new(),
         cur_field: String::new(),
         cur_list_set: None,
@@ -338,6 +344,7 @@ fn compile_program(
             output_spans,
             runners,
             warnings,
+            exported: export_lines,
         }),
     })
 }
@@ -379,6 +386,9 @@ struct Lower<'a> {
     /// The definitions (by their literals) of the structs being walked into, outermost first:
     /// one met again inside itself is a recursion, not something to walk further.
     walking: Vec<Vec<usize>>,
+    /// The tests under which the computed fields of the struct being built have a value:
+    /// Rust's inputs are tested against them where they are given (rule 4).
+    empty_tests: Vec<(TermId, Span)>,
     /// The struct being run, and the output being written, for naming the stores made for them.
     runner: String,
     cur_field: String,
@@ -391,7 +401,7 @@ fn library_externs() -> BTreeMap<String, ast::RustPath> {
     let mut out = BTreeMap::new();
     if let Ok(p) = ast::parse_program_str(super::library::LIBRARY_SOURCE) {
         for it in p.items {
-            if let ast::Item::ExternType(e) = it {
+            if let ast::Item::Export(e) = it {
                 if let Some(path) = e.path {
                     out.insert(e.name.name, path);
                 }
@@ -848,6 +858,7 @@ impl Lower<'_> {
     fn struct_item(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> Result<(), Diag> {
         let name = self.ev.defs[i].name.clone();
         self.runner = name.clone();
+        self.empty_tests.clear();
         let a = self.analyse(sv, span)?;
         if a.computed.is_empty() {
             if a.given.is_empty() {
@@ -1027,6 +1038,18 @@ impl Lower<'_> {
         // the struct's conditions (`n * 2 < 100: true`): each is tested when Rust gives the
         // inputs it reads, as the evaluator tests it (`fits` of the condition's value)
         let mut cond_terms = Vec::new();
+        // every field that may be empty has a value for the inputs given
+        for (c, csp) in std::mem::take(&mut self.empty_tests) {
+            let nt = self.subst(&mut sub, c, &[], csp)?;
+            if !self.runs_in_rust(nt, csp) {
+                return Err(diag(
+                    "E-NEVER",
+                    csp,
+                    "a field may have no value for some inputs, and the test for it cannot be made while the program runs (narrow it with a `match`)",
+                ));
+            }
+            cond_terms.push((nt, csp));
+        }
         let conds = self.ev.struct_conditions(&a.this).map_err(book_diag)?;
         for (ca, cb, csp) in conds {
             match self.ev.fits(&ca, &cb, csp).map_err(book_diag)? {
@@ -1119,6 +1142,7 @@ impl Lower<'_> {
             });
         }
         let mut ge = GraphExport {
+            name: name.clone(),
             rust_name,
             ports,
             outputs,
@@ -1765,24 +1789,42 @@ impl Lower<'_> {
                     }
                 }
                 let Some(t) = self.ev.term_of(&v) else {
-                    return Err(diag("E-UNSUPPORTED", span, format!("not built yet: the output `{what}`")));
+                    return Err(diag(
+                        "E-UNSUPPORTED",
+                        span,
+                        format!("not built yet: the output `{what}`"),
+                    ));
                 };
                 outs.push((path, t));
                 Ok(())
             }
             // a list written out of values that arrive while the program runs (`[n, n]`)
             // a list of structs (of named sets), or one the field says is of a set with a store
-            V::List(l) if l.tail.is_none() && (l.items.iter().any(|x| matches!(x, V::Struct(_))) || self.cur_list_set.is_some()) => {
+            V::List(l)
+                if l.tail.is_none()
+                    && (l.items.iter().any(|x| matches!(x, V::Struct(_)))
+                        || self.cur_list_set.is_some()) =>
+            {
                 let t = self.list_value(&v, span)?;
                 outs.push((path, t));
                 Ok(())
             }
-            V::List(l) if l.tail.is_none() && !l.items.is_empty() && l.items.iter().all(|x| matches!(x, V::Val(_) | V::Res(..) | V::Choice(..))) => {
+            V::List(l)
+                if l.tail.is_none()
+                    && !l.items.is_empty()
+                    && l.items
+                        .iter()
+                        .all(|x| matches!(x, V::Val(_) | V::Res(..) | V::Choice(..))) =>
+            {
                 let mut es = Vec::new();
                 let mut ds = Vec::new();
                 for (i, x) in l.items.iter().enumerate() {
                     let Some(t) = self.ev.term_of(x) else {
-                        return Err(diag("E-UNSUPPORTED", span, format!("not built yet: the output `{what}`")));
+                        return Err(diag(
+                            "E-UNSUPPORTED",
+                            span,
+                            format!("not built yet: the output `{what}`"),
+                        ));
                     };
                     ds.push(self.ev.to_desc(x));
                     es.push((Value::int(i as i64), t));
@@ -1815,10 +1857,18 @@ impl Lower<'_> {
                 span,
                 format!("not built yet: the output `{what}` holds a struct of its own definition"),
             )),
-            V::Guarded(..) | V::Never => Err(diag(
+            // a field that has a value only when a test holds (section 3: then so does the
+            // struct): the test is made where Rust gives the inputs (rule 4), the value is
+            // the output
+            V::Guarded(c, inner) => {
+                self.empty_tests.push((*c, span));
+                let inner = (**inner).clone();
+                self.flatten(path, inner, outs, span, depth)
+            }
+            V::Never => Err(diag(
                 "E-NEVER",
                 span,
-                format!("the output `{what}` may have no value: its set may be empty (narrow it with a `match`)"),
+                format!("the output `{what}` has no value: its set is empty"),
             )),
             _ => Err(diag(
                 "E-UNSUPPORTED",
@@ -1826,6 +1876,23 @@ impl Lower<'_> {
                 format!("not built yet: the output `{what}` has no Rust form"),
             )),
         }
+    }
+
+    /// Whether every part of a term has a Rust form, so it can be worked out as Rust runs.
+    fn runs_in_rust(&mut self, t: TermId, span: Span) -> bool {
+        let mut stack = vec![t];
+        let mut seen = HashSet::new();
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            let d = self.ev.cx.term_desc[x as usize].clone();
+            if !self.ev.cx.has_repr(&d, span) {
+                return false;
+            }
+            stack.extend(self.ev.cx.terms[x as usize].children());
+        }
+        true
     }
 
     /// Whether this struct is one of a definition already being walked into (a recursion).

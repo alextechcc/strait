@@ -30,9 +30,9 @@ tag NotUnique;
 // `len`; the others are written from them. A field of a list value other than its own is
 // read from the alternative of this definition the list is in.
 //
-// `match len { … }` needs `len` to be a whole number, so a list that does not end has no
-// `sum`, `sorted` or `repr` (its `len` is no whole number, section 8). An empty list has no
-// `sum`, `min` or `max` (OPEN_QUESTIONS 17 asks about `[].sum`).
+// `List` mentions itself, and holds what can be built from it in finitely many steps (section
+// 8): every list ends, and its `len` is a whole number. An empty list has no `sum`, `min` or
+// `max` (OPEN_QUESTIONS 17 asks about `[].sum`).
 List: { len: 0, reversed: [], sorted: [], repr: "[]" }
     | { first: _, rest: List, len: rest.len + 1,
         sum: match len {
@@ -61,8 +61,8 @@ List: { len: 0, reversed: [], sorted: [], repr: "[]" }
         },
       };
 
-// The lists that end.
-Finite: List & { len: Nat };
+// Another name for `List`, kept for the places that want to say so: every list ends.
+Finite: List;
 
 // `x` put into a sorted list before the first member it is not after. Two members that are
 // `Unordered` (a float that is not a number) leave nothing (section 10, `sorted`).
@@ -81,7 +81,7 @@ insert: { x: _, into: _, item: x, after: match into.len { 0 => [], _ => into.res
 // The store of every list, unless a program names another (section 10, "Stores"). The
 // evaluator does not read this line; the Rust boundary (`lower.rs`) does. The member's store
 // is added as the first type argument.
-extern List = graph_std::VecList;
+export List = graph_std::VecList;
 
 // ------------------------------------------------------------------ operator fields (section 9)
 

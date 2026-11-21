@@ -86,8 +86,19 @@ impl Ev {
                 }
                 let why = MAYBE.with(|m| m.borrow().clone());
                 if std::env::var("STRICT_DEBUG").is_ok() {
-                    let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
-                    eprintln!("DEBUG maybe-empty struct of lines {lines:?} inst {:?} cond {:?}", sv.inst.get(), self.cx.terms[c as usize]);
+                    let lines: Vec<usize> = sv
+                        .pieces
+                        .iter()
+                        .filter_map(|p| match p {
+                            Piece::Lit { lit, .. } => Some(lit.line),
+                            _ => None,
+                        })
+                        .collect();
+                    eprintln!(
+                        "DEBUG maybe-empty struct of lines {lines:?} inst {:?} cond {:?}",
+                        sv.inst.get(),
+                        self.cx.terms[c as usize]
+                    );
                 }
                 super::eval::err(
                     "E-NEVER",
@@ -209,7 +220,9 @@ impl Ev {
             // evaluator allows leaves a chain of values so long that letting go of it overflows
             // the stack)
             let saved = self.depth_limit;
-            self.depth_limit = self.depth_limit.min(self.depth.saturating_add(STRICT_DEPTH));
+            self.depth_limit = self
+                .depth_limit
+                .min(self.depth.saturating_add(STRICT_DEPTH));
             let r = self
                 .field(sv, &f, span)
                 .and_then(|v| self.value_state(&v, span).map(|st| (v, st)));
@@ -236,8 +249,13 @@ impl Ev {
                     // the innermost reason first, then the fields around it
                     MAYBE.with(|m| {
                         let inner = m.borrow().clone();
-                        *m.borrow_mut() = if inner.starts_with("its field") && matches!(v, V::Struct(_) | V::List(_)) {
-                            format!("its field `{f}`, whose {}", inner.trim_start_matches("its "))
+                        *m.borrow_mut() = if inner.starts_with("its field")
+                            && matches!(v, V::Struct(_) | V::List(_))
+                        {
+                            format!(
+                                "its field `{f}`, whose {}",
+                                inner.trim_start_matches("its ")
+                            )
                         } else {
                             format!("its field `{f}` may be empty")
                         };
@@ -272,7 +290,13 @@ impl Ev {
         let mut key = Vec::new();
         for p in &sv.pieces {
             match p {
-                Piece::Lit { lit, skip, env, copied, .. } => {
+                Piece::Lit {
+                    lit,
+                    skip,
+                    env,
+                    copied,
+                    ..
+                } => {
                     let outer = place_names(env);
                     if !outer.is_empty() && lit_mentions(lit, &outer) {
                         return None;
@@ -318,7 +342,9 @@ impl Ev {
                     }
                     match self.value_state(&x, span)? {
                         State::Full => {}
-                        State::Empty(_) => return Ok(State::Empty("a member, or its rest, is empty".into())),
+                        State::Empty(_) => {
+                            return Ok(State::Empty("a member, or its rest, is empty".into()))
+                        }
                         State::Maybe(c) => cond = Some(self.and_cond(cond, c)),
                     }
                 }
@@ -380,7 +406,13 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
                 free.insert(n.name.clone());
             }
         }
-        K::Number(_) | K::Text(_) | K::Regex(_) | K::Bool(_) | K::Any | K::Never | K::Here
+        K::Number(_)
+        | K::Text(_)
+        | K::Regex(_)
+        | K::Bool(_)
+        | K::Any
+        | K::Never
+        | K::Here
         | K::FieldName(_) => {}
         K::Is { value, pattern } => {
             f(value, free);

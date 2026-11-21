@@ -108,3 +108,5 @@ close: { a: Quantity, b: Quantity, within: Quantity,
 pace: { distance: Kilometres & { amount: Float64 },
         taken:    Hours & { amount: Float64 },
         speed:    distance / taken };
+
+export pace;

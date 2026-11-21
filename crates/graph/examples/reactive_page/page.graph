@@ -101,3 +101,5 @@ page: {
     top_nodes:  (header & { show_user: profile, current: selected }).tree,
     side_nodes: (sidebar & { show_user: profile, current: selected }).tree,
 };
+
+export page;

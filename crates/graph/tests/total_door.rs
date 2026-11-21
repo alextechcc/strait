@@ -1,0 +1,104 @@
+//! Rule 4 (the analysis "total" design, accepted): Rust's inputs are checked at the door for
+//! every reason. A struct with a field that may have no value for some inputs builds; `new`
+//! and `set_…` test that every such field has a value for the inputs given, and return
+//! `Err(Mismatch)` otherwise (a refused setter keeps the old value).
+
+mod clamp {
+    graph::graph! {
+        clamp: { n: Int32, value: Int8 & n };
+        export clamp;
+    }
+}
+
+#[test]
+fn rule4_clamp_from_rust() {
+    let mut g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).expect("5 is an Int8");
+    assert_eq!(*g.settle().value(), 5);
+    assert!(clamp::Clamp::new(clamp::ClampInputs { n: 300 }).is_err());
+    assert!(clamp::Clamp::new(clamp::ClampInputs { n: -128 }).is_ok());
+    assert!(clamp::Clamp::new(clamp::ClampInputs { n: -129 }).is_err());
+}
+
+mod room {
+    graph::graph! {
+        room: { w: Int32, h: Int32, left: w % h };
+        export room;
+    }
+}
+
+#[test]
+fn rule4_room_with_h_zero_is_refused() {
+    assert!(room::Room::new(room::RoomInputs { w: 7, h: 0 }).is_err());
+    let mut g = room::Room::new(room::RoomInputs { w: 7, h: 2 }).unwrap();
+    assert_eq!(*g.settle().left(), 1);
+}
+
+mod both {
+    graph::graph! {
+        s: { n: Int32, n > 0: true, small: Int8 & n };
+        export s;
+    }
+}
+
+#[test]
+fn rule4_a_condition_and_a_computed_emptiness_together() {
+    assert!(
+        both::S::new(both::SInputs { n: -1 }).is_err(),
+        "the condition"
+    );
+    assert!(
+        both::S::new(both::SInputs { n: 300 }).is_err(),
+        "the empty field"
+    );
+    let mut g = both::S::new(both::SInputs { n: 5 }).unwrap();
+    assert_eq!(*g.settle().small(), 5);
+}
+
+#[test]
+fn rule4_a_setter_that_would_empty_the_struct_is_refused_and_keeps_the_old_value() {
+    let mut g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).unwrap();
+    assert!(g.set_n(300).is_err());
+    assert_eq!(*g.settle().value(), 5);
+    g.set_n(-7).unwrap();
+    assert_eq!(*g.settle().value(), -7);
+    let mut r = room::Room::new(room::RoomInputs { w: 7, h: 3 }).unwrap();
+    assert!(r.set_h(0).is_err());
+    assert_eq!(*r.settle().left(), 1);
+}
+
+mod clamped {
+    // section 6: written with a `match`, every `Int32` has a value, so there is no door test
+    graph::graph! {
+        clamp: { n: Int32, value: Int8 & match n {
+            m & Int8 => m,
+            > 127    => 127,
+            _        => -128,
+        } };
+        export clamp;
+    }
+}
+
+#[test]
+fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
+    // `new` returns the struct itself, not a `Result`
+    let mut g: clamped::Clamp = clamped::Clamp::new(clamped::ClampInputs { n: 300 });
+    assert_eq!(*g.settle().value(), 127);
+    g.set_n(-1000);
+    assert_eq!(*g.settle().value(), -128);
+}
+
+#[test]
+fn rule4_an_emptiness_rust_cannot_test_stays_refused_with_a_note() {
+    let code = graph_codegen::book_expand(
+        "r: { w: Int32, h: Int32, q: Int64 & w / h };\nexport r;"
+            .parse()
+            .unwrap(),
+        None,
+    )
+    .to_string();
+    assert!(
+        code.contains("`r`: E-NEVER") && code.contains("cannot be made while the program runs"),
+        "{code}"
+    );
+    assert!(!code.contains("pub struct R "), "{code}");
+}

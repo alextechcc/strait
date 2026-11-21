@@ -30,11 +30,11 @@ channel: {
 
 // up to eight raw samples a settle, and up to two events, in fixed pools: no heap
 Window:  [UInt16 for _ in Finite] & { len: <= 8 };
-extern Window = graph_std::PoolVec<u16, 8>;
+export Window = graph_std::PoolVec<u16, 8>;
 
 Event:   { level: Str, message: Str };
 Events:  [Event for _ in Finite] & { len: <= 2 };
-extern Events = graph_std::PoolVec<Event, 2>;
+export Events = graph_std::PoolVec<Event, 2>;
 
 limit: 80.float;
 
@@ -64,3 +64,5 @@ monitor: {
 
     next:    { avg: smooth, last: p, alarm: high },
 };
+
+export monitor;

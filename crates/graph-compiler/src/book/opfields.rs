@@ -24,7 +24,6 @@ use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::rc::Rc;
 
-
 /// Whether a name is one of the library's tags (`tag None;` … in `library.graph`).
 pub fn is_library_tag(name: &str) -> bool {
     thread_local! {
@@ -65,7 +64,6 @@ pub enum Side {
     Unknown,
 }
 
-
 fn arith_field(op: ast::BinOp) -> &'static str {
     match op {
         ast::BinOp::Add => "add",
@@ -99,7 +97,9 @@ impl Ev {
         if let Some(v) = self.here.get(&key) {
             return v.clone();
         }
-        let t = self.cx.new_tag(name, false, false, false, Span::call_site());
+        let t = self
+            .cx
+            .new_tag(name, false, false, false, Span::call_site());
         let v = Value::Tag(t, None);
         self.here.insert(key, v.clone());
         v
@@ -125,6 +125,8 @@ impl Ev {
             }
             V::Struct(_) => Side::Fields,
             V::List(_) | V::Gen(..) | V::ListSet(_) => Side::List,
+            // a list not known when compiling, kept by the list store
+            V::Res(_, s) if matches!(&**s, V::ListSet(_)) => Side::List,
             V::Res(t, s) => {
                 if *self.cx.term_desc[*t as usize] == *self.cx.d_bool {
                     return Side::Bool;
@@ -377,7 +379,10 @@ impl Ev {
         // both sides give the field with one definition (two quantities' `div`): the two
         // answers have the same definition and the same `left` and `right`, so they are the
         // same thing (section 1) and are worked out once, as for two numbers
-        if sa == Side::Fields && sb == Side::Fields && self.same_field_definition(&a, &b, name, span)? {
+        if sa == Side::Fields
+            && sb == Side::Fields
+            && self.same_field_definition(&a, &b, name, span)?
+        {
             return self.field_answer(&a, name, &a, &b, span);
         }
         let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
@@ -645,9 +650,15 @@ impl Ev {
     /// A value not known whose set is a union of alternatives of definite kinds: each
     /// alternative with the test that the value is in it (the last needs none: it is what is
     /// left), the value seen as that alternative. `None` when the set is not such a union.
-    fn union_parts(&mut self, v: &V, span: Span) -> R<Option<Vec<(Option<crate::value::TermId>, V)>>> {
+    fn union_parts(
+        &mut self,
+        v: &V,
+        span: Span,
+    ) -> R<Option<Vec<(Option<crate::value::TermId>, V)>>> {
         let V::Res(_, s) = v else { return Ok(None) };
-        let V::Union(alts) = &**s else { return Ok(None) };
+        let V::Union(alts) = &**s else {
+            return Ok(None);
+        };
         let alts = alts.to_vec();
         if alts.len() < 2 {
             return Ok(None);

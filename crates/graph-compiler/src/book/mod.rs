@@ -28,16 +28,16 @@ pub mod include;
 pub mod left;
 pub mod library;
 pub mod lists;
+pub mod lower;
 pub mod maps;
+pub mod matching;
+pub mod opfields;
+pub mod ops;
 pub mod regex;
 pub mod residual;
-pub mod lower;
-pub mod matching;
-pub mod ops;
-pub mod opfields;
 pub mod sets;
-pub mod strict;
 pub mod show;
+pub mod strict;
 pub mod val;
 
 #[cfg(test)]
@@ -111,7 +111,15 @@ pub fn compile_parsed_in(
 ) -> Result<BookProgram, BookError> {
     left::clear_origins();
     // `include` (section 12): the files' statements, in place
-    let program = &include::expand_in(program, None, files)?;
+    let program = include::expand_in(program, None, files)?;
+    // `export` (section 12) is what Rust sees: nothing of it changes what a name is
+    let program = &graph_syntax::book::Program {
+        items: program
+            .items
+            .into_iter()
+            .filter(|i| !matches!(i, graph_syntax::book::Item::Export(_)))
+            .collect(),
+    };
     let mut ev = Ev::new(program)?;
     setup(&mut ev)?;
     for i in 0..ev.n_user {
@@ -142,26 +150,40 @@ pub fn compile_parsed_in(
     let mut seen = HashSet::new();
     for i in 0..ev.n_user {
         let v = ev.name_value(i)?;
+        // a name holds a value, so it may not be empty, whether or not anything reads it
+        // (section 3)
+        if v.is_never() {
+            let d = &ev.defs[i];
+            return Err(BookError {
+                code: "E-NEVER".into(),
+                message: format!("`{}` has no value: its set is empty (`never`)", d.name),
+                line: d.line,
+            });
+        }
+        // every list ends (section 8): a list that comes back to itself has no value
+        if ev.list_ends(&v)? == Some(false) {
+            let d = &ev.defs[i];
+            return Err(BookError {
+                code: "E-NEVER".into(),
+                message: format!(
+                    "`{}` never reaches the empty list, so it has no value (section 8: a name that mentions itself holds only what is built in finitely many steps)",
+                    d.name
+                ),
+                line: d.line,
+            });
+        }
         // what is not built yet for values not known is not a reason in the book: it is
         // reported where such a value is used, not for the definition itself
         match ev.check(&v, 0, &mut seen) {
             Err(e) if e.code == "E-UNSUPPORTED" => {}
-            other => other?,
-        }
-    }
-    for d in ev.defs[..ev.n_user].to_vec() {
-        let st = d.state.borrow();
-        if let eval::DefState::Done(V::Never) = &*st {
-            if !d.used.get() {
-                ev.warnings.push(BookError {
-                    code: "W-EMPTY".into(),
-                    message: format!(
-                        "`{}` is an empty set (`never`), and nothing uses it",
-                        d.name
-                    ),
-                    line: d.line,
-                });
+            // an empty field is reported at the statement of the name that holds it
+            Err(mut e) if e.code == "E-NEVER" && e.message.starts_with("the field `") => {
+                let d = &ev.defs[i];
+                e.message = format!("in `{}`, {}", d.name, e.message);
+                e.line = d.line;
+                return Err(e);
             }
+            other => other?,
         }
     }
     Ok(BookProgram {
@@ -188,12 +210,44 @@ impl Ev {
                 if !seen.insert(sv.lit_keys()) {
                     return Ok(());
                 }
+                // the library's own definitions (`List`'s alternatives, …) are not the
+                // program's: a name that is one of them is checked as that set, not field by
+                // field
+                if sv.pieces.iter().all(|p| match p {
+                    val::Piece::Lit { env, .. } => eval::in_library(env),
+                    _ => false,
+                }) {
+                    return Ok(());
+                }
                 let sv = sv.clone();
                 for f in sv.fields() {
                     let x = self.field(&sv, &f, proc_macro2::Span::call_site())?;
+                    // a field holds a value, so it may not be empty (section 3). A field
+                    // found empty only because it needs itself, and that has somewhere to
+                    // start (`lo: Int32 & <= hi`), is one the compiler cannot work out for a
+                    // value not known yet, not one that is empty
+                    // a list with no value: one that comes back to itself, or whose rest is
+                    // empty
+                    let endless = self.list_ends(&x)? == Some(false) || empty_rest(&x);
+                    if (x.is_never() || endless) && !self.cannot_work_out(&sv, &f) {
+                        return eval::err(
+                            "E-NEVER",
+                            proc_macro2::Span::call_site(),
+                            format!("the field `{f}` has no value: its set is empty (`never`)"),
+                        );
+                    }
                     self.check(&x, depth + 1, seen)?;
                 }
-                self.struct_conditions(&sv)?;
+                // a condition that does not hold leaves the struct with no value (section 3)
+                for (a, b, sp) in self.struct_conditions(&sv)? {
+                    if self.fits(&a, &b, sp)? == val::Fit::No {
+                        return eval::err(
+                            "E-NEVER",
+                            sp,
+                            "this struct has no value: one of its conditions does not hold",
+                        );
+                    }
+                }
                 Ok(())
             }
             V::Union(xs) => {
@@ -215,6 +269,18 @@ impl Ev {
             V::Guarded(_, x) => self.check(x, depth, seen),
             _ => Ok(()),
         }
+    }
+
+    /// Whether a field found empty was only one the compiler cannot work out: it needs
+    /// itself (worked out again, afresh) and starts from a set, not from a value.
+    fn cannot_work_out(&mut self, sv: &std::rc::Rc<val::StructV>, f: &str) -> bool {
+        if !self.field_starts_from_a_set(sv, f) {
+            return false;
+        }
+        let before = self.field_cycles;
+        let fresh = sv.fresh();
+        let _ = self.field(&fresh, f, proc_macro2::Span::call_site());
+        self.field_cycles != before
     }
 
     fn read_path(&mut self, path: &str) -> Result<V, BookError> {
@@ -262,4 +328,21 @@ impl BookProgram {
     pub fn warnings(&self) -> Vec<BookError> {
         self.ev.borrow().warnings.clone()
     }
+}
+
+/// Whether a list written in brackets has a rest that is empty (`[1, ..xs]` where `xs` has
+/// no value): such a list has no value either.
+fn empty_rest(v: &V) -> bool {
+    let mut cur = v;
+    for _ in 0..1_000_000 {
+        match cur {
+            V::List(l) => match &l.tail {
+                Some(t) => cur = t,
+                None => return false,
+            },
+            V::Never => return true,
+            _ => return false,
+        }
+    }
+    false
 }

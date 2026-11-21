@@ -46,8 +46,8 @@ pub const LIBRARY_SOURCE: &str = include_str!("library.graph");
 /// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
 /// are not here.
 pub const RESERVED_FIELDS: &[&str] = &[
-    "type", "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min",
-    "max", "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields", "keys",
+    "type", "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min", "max",
+    "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields", "keys",
 ];
 
 /// A field of a library struct that the provided part works out.
@@ -152,7 +152,8 @@ impl Ev {
                     let Some(by) = known_text(&b) else {
                         return unsupported(span, "`join` with a `by` not known when compiling");
                     };
-                    let pat = vec!["{}"; items.len()].join(&by.replace('{', "{{").replace('}', "}}"));
+                    let pat =
+                        vec!["{}"; items.len()].join(&by.replace('{', "{{").replace('}', "}}"));
                     return self.res_format(&pat, &items, span).map(Some);
                 }
                 self.res_text(crate::value::TextOp::Join, &[p, b], span)?
@@ -171,7 +172,9 @@ impl Ev {
                     return Ok(None);
                 }
                 match (self.term_of(&a), self.term_of(&b)) {
-                    (Some(x), Some(y)) if !matches!(a, V::Struct(_)) && !matches!(b, V::Struct(_)) => {
+                    (Some(x), Some(y))
+                        if !matches!(a, V::Struct(_)) && !matches!(b, V::Struct(_)) =>
+                    {
                         let d = self.cx.d_bool.clone();
                         let t = self.cx.term(crate::cx::Term::Same(x, y), d);
                         self.bool_res(t)
@@ -228,9 +231,8 @@ impl Ev {
                     let x = self.field(&sv, &f, Span::call_site());
                     self.lenient -= 1;
                     // one level deeper, with the guard every deep walk has
-                    let inner = x.and_then(|x| {
-                        self.deep(Span::call_site(), |ev| Ok(ev.known_in(&x, busy)))
-                    });
+                    let inner = x
+                        .and_then(|x| self.deep(Span::call_site(), |ev| Ok(ev.known_in(&x, busy))));
                     match inner {
                         Ok(true) => {}
                         _ => {
@@ -281,7 +283,13 @@ impl Ev {
         // empty, section 3)
         match self.need_struct(own.clone(), span)? {
             V::Struct(_) => {}
-            _ => return err("E-NEVER", span, "this struct has no value, so it has no `fields`"),
+            _ => {
+                return err(
+                    "E-NEVER",
+                    span,
+                    "this struct has no value, so it has no `fields`",
+                )
+            }
         }
         let names = super::show::sorted_fields(own.fields());
         for f in &names {
@@ -384,7 +392,10 @@ impl Ev {
                 };
                 return match r {
                     Some(s) => Ok(Some(text(s))),
-                    None => unsupported(span, &format!("the `{name}` of a value not known when compiling")),
+                    None => unsupported(
+                        span,
+                        &format!("the `{name}` of a value not known when compiling"),
+                    ),
                 };
             }
             "graph" => return Ok(Some(self.graph_of(v, span)?)),
@@ -439,15 +450,9 @@ impl Ev {
         if matches!(name, "first" | "rest" | "len") {
             return Ok(None);
         }
-        // "need a list known to be Finite" (section 10): the compiler sees an endless list
-        if matches!(name, "sum" | "min" | "max" | "sorted" | "reversed" | "repr")
-            && self.list_ends(v)? == Some(false)
-        {
-            return err(
-                "E-NOT-FINITE",
-                span,
-                format!("`{name}` needs a list known to be `Finite`, and this one does not end"),
-            );
+        // a list that never reaches the empty list has no value (section 8)
+        if self.list_ends(v)? == Some(false) {
+            return super::lists::endless(span);
         }
         // the store's answer, for a list that ends whose members are kept: what the written
         // definition means, worked out without walking it step by step (`library_tests.rs`
@@ -622,7 +627,10 @@ impl Ev {
         });
         let Some(alt) = alt else { return Ok(None) };
         let mut pieces = own.pieces.clone();
-        let mine: BTreeSet<String> = ["first", "rest", "len"].iter().map(|s| s.to_string()).collect();
+        let mine: BTreeSet<String> = ["first", "rest", "len"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
         for p in &alt.pieces {
             if let Piece::Lit {
                 lit,
@@ -706,6 +714,72 @@ impl Ev {
         true
     }
 
+    /// Whether a field has somewhere to start (section 8) that is a set, not one value: a
+    /// statement about it with a part, among those joined with `&`, that mentions no field of
+    /// the struct (`lo: Int32 & <= hi` starts from `Int32`; `n: n - 1` has nowhere to start),
+    /// and no part that is a value written out (`lo: 2`) or given.
+    pub fn field_starts_from_a_set(&self, sv: &StructV, f: &str) -> bool {
+        fn written_value(e: &ast::Expr) -> bool {
+            match &e.kind {
+                ast::ExprKind::Number(_) | ast::ExprKind::Text(_) | ast::ExprKind::Bool(_) => true,
+                ast::ExprKind::Neg(x) => written_value(x),
+                ast::ExprKind::List { items, rest } => {
+                    rest.is_none() && items.iter().all(written_value)
+                }
+                _ => false,
+            }
+        }
+        let mut start = false;
+        fn parts<'a>(e: &'a ast::Expr, out: &mut Vec<&'a ast::Expr>) {
+            match &e.kind {
+                ast::ExprKind::Binary {
+                    op: ast::BinOp::Both,
+                    left,
+                    right,
+                    ..
+                } => {
+                    parts(left, out);
+                    parts(right, out);
+                }
+                _ => out.push(e),
+            }
+        }
+        for p in &sv.pieces {
+            match p {
+                Piece::Lit {
+                    lit, skip, group, ..
+                } => {
+                    if skip.contains(f) || !lit.written.contains(f) {
+                        continue;
+                    }
+                    let mut names: BTreeSet<String> = group.names.borrow().clone();
+                    names.extend(lit.written.iter().cloned());
+                    for st in &lit.stmts {
+                        if let ast::Left::Pattern(ast::Pattern {
+                            kind: ast::PatternKind::Name(n),
+                            ..
+                        }) = &st.left
+                        {
+                            if n.name == f {
+                                let mut ps = Vec::new();
+                                parts(&st.right, &mut ps);
+                                if ps.iter().any(|x| written_value(x)) {
+                                    return false;
+                                }
+                                if ps.iter().any(|x| !mentions(x, &names)) {
+                                    start = true;
+                                }
+                            }
+                        }
+                    }
+                }
+                Piece::Given { name, .. } if name == f => return false,
+                _ => {}
+            }
+        }
+        start
+    }
+
     // ------------------------------------------------------------------ repr and display
 
     /// `repr` (section 10, like Rust's `Debug`): the value written in the language. A list
@@ -740,7 +814,9 @@ impl Ev {
                 Ok(Some(format!("{}", self.cx.as_bool(x).unwrap())))
             }
             V::Val(_) => err("E-NO-FIELD", span, "a tag has no `display` (only `repr`)"),
-            V::List(_) | V::Gen(..) => err("E-NO-FIELD", span, "a list has no `display` (only `repr`)"),
+            V::List(_) | V::Gen(..) => {
+                err("E-NO-FIELD", span, "a list has no `display` (only `repr`)")
+            }
             V::Struct(_) => self.own_text_field(v, "display", span),
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
             _ => Ok(None),
@@ -754,7 +830,9 @@ impl Ev {
             return err(
                 "E-NO-FIELD",
                 span,
-                format!("this struct gives no `{name}`, so it cannot be written that way (section 10)"),
+                format!(
+                    "this struct gives no `{name}`, so it cannot be written that way (section 10)"
+                ),
             );
         }
         let sv = sv.clone();
@@ -847,48 +925,47 @@ impl Ev {
                 Some(p) => Some(format_count(&p, "precision", span)?),
                 None => None,
             };
-            let body =
-                if debug {
-                    match self.repr_text(&v, span)? {
-                        Some(s) => s,
-                        None => return Ok(None),
-                    }
-                } else {
-                    match &v {
-                        V::Val(Value::Str(s)) => match prec {
-                            Some(p) => s.chars().take(p).collect(),
-                            None => s.to_string(),
-                        },
-                        V::Val(Value::Num(r)) => match prec {
-                            // a whole number is written as Rust writes an integer: a
-                            // precision does not change it
-                            Some(_) if crate::value::is_whole(r) => super::show::fmt_rat(r),
-                            Some(p) => {
-                                let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
-                                format!("{f:.p$}")
-                            }
-                            None => super::show::fmt_rat(r),
-                        },
-                        V::Val(Value::F64(f)) => match prec {
-                            Some(p) => format!("{f:.p$}"),
-                            None => format!("{f}"),
-                        },
-                        V::Val(Value::F32(f)) => match prec {
-                            Some(p) => format!("{f:.p$}"),
-                            None => format!("{f}"),
-                        },
-                        V::Val(x) if self.cx.as_bool(x).is_some() => {
-                            format!("{}", self.cx.as_bool(x).unwrap())
+            let body = if debug {
+                match self.repr_text(&v, span)? {
+                    Some(s) => s,
+                    None => return Ok(None),
+                }
+            } else {
+                match &v {
+                    V::Val(Value::Str(s)) => match prec {
+                        Some(p) => s.chars().take(p).collect(),
+                        None => s.to_string(),
+                    },
+                    V::Val(Value::Num(r)) => match prec {
+                        // a whole number is written as Rust writes an integer: a
+                        // precision does not change it
+                        Some(_) if crate::value::is_whole(r) => super::show::fmt_rat(r),
+                        Some(p) => {
+                            let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
+                            format!("{f:.p$}")
                         }
-                        V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => {
-                            match self.display_text(&v, span)? {
-                                Some(s) => s,
-                                None => return Ok(None),
-                            }
-                        }
-                        _ => return Ok(None),
+                        None => super::show::fmt_rat(r),
+                    },
+                    V::Val(Value::F64(f)) => match prec {
+                        Some(p) => format!("{f:.p$}"),
+                        None => format!("{f}"),
+                    },
+                    V::Val(Value::F32(f)) => match prec {
+                        Some(p) => format!("{f:.p$}"),
+                        None => format!("{f}"),
+                    },
+                    V::Val(x) if self.cx.as_bool(x).is_some() => {
+                        format!("{}", self.cx.as_bool(x).unwrap())
                     }
-                };
+                    V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => {
+                        match self.display_text(&v, span)? {
+                            Some(s) => s,
+                            None => return Ok(None),
+                        }
+                    }
+                    _ => return Ok(None),
+                }
+            };
             let n = body.chars().count();
             let s = if n >= width {
                 body

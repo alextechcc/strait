@@ -63,11 +63,9 @@ fn written_len_agrees_with_the_store() {
             let written = ev.statements_for(&alt, &own, "len").unwrap();
             let store = ev.list_count(&cur, sp).unwrap();
             match written {
-                V::Val(Value::Num(r)) => assert_eq!(
-                    r,
-                    crate::value::rat(store as i64),
-                    "{src}: at position {k}"
-                ),
+                V::Val(Value::Num(r)) => {
+                    assert_eq!(r, crate::value::rat(store as i64), "{src}: at position {k}")
+                }
                 _ => panic!("{src}: the written len at position {k} is not known"),
             }
             assert_eq!(store, n - k);
@@ -99,7 +97,11 @@ fn written_text_structs_agree_with_rust() {
         );
         let p = program(&src);
         let rust_parts = graph_runtime::text::split(t, by);
-        assert_eq!(show(&p, "ps"), text_list(&rust_parts), "split {t:?} by {by:?}");
+        assert_eq!(
+            show(&p, "ps"),
+            text_list(&rust_parts),
+            "split {t:?} by {by:?}"
+        );
         let rust_back = graph_runtime::text::join(rust_parts.iter(), by);
         assert_eq!(show(&p, "back"), format!("{rust_back:?}"), "join of {t:?}");
         assert_eq!(
@@ -113,7 +115,13 @@ fn written_text_structs_agree_with_rust() {
 /// `sum` and `sorted` as written in `List`, against an iterator's sum and a sort.
 #[test]
 fn written_list_fields_agree_with_rust() {
-    let cases: [&[i64]; 5] = [&[3, 1, 2], &[5], &[-4, 10, -4, 0, 7, 7], &[9, 8, 7, 6, 5, 4, 3, 2, 1], &[2, 2]];
+    let cases: [&[i64]; 5] = [
+        &[3, 1, 2],
+        &[5],
+        &[-4, 10, -4, 0, 7, 7],
+        &[9, 8, 7, 6, 5, 4, 3, 2, 1],
+        &[2, 2],
+    ];
     for xs in cases {
         let lit: Vec<String> = xs.iter().map(|x| x.to_string()).collect();
         let src = format!(
@@ -127,7 +135,10 @@ fn written_list_fields_agree_with_rust() {
         let w = |v: &[i64]| {
             format!(
                 "[{}]",
-                v.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")
+                v.iter()
+                    .map(|x| x.to_string())
+                    .collect::<Vec<_>>()
+                    .join(", ")
             )
         };
         assert_eq!(show(&p, "o"), w(&sorted));
@@ -158,8 +169,12 @@ fn store_answers_of_list_fields_agree_with_the_written_ones() {
         let xs = ev.name_value(i).unwrap();
         let sp = Span::call_site();
         for f in ["sum", "min", "max", "reversed", "sorted"] {
-            let store = ev.library_list_field(&xs, f, sp).map(|x| x.map(|v| ev.show_value(&v, sp)));
-            let written = ev.written_list_field(&xs, f, sp).map(|x| x.map(|v| ev.show_value(&v, sp)));
+            let store = ev
+                .library_list_field(&xs, f, sp)
+                .map(|x| x.map(|v| ev.show_value(&v, sp)));
+            let written = ev
+                .written_list_field(&xs, f, sp)
+                .map(|x| x.map(|v| ev.show_value(&v, sp)));
             match (store, written) {
                 (Ok(Some(Ok(a))), Ok(Some(Ok(b)))) => assert_eq!(a, b, "{src} .{f}"),
                 // both refuse (no `sum` of an empty list, no sum of texts)

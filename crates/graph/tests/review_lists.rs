@@ -4,33 +4,29 @@
 mod book_support;
 use book_support::*;
 
-// #4: an endless list is checked with every member it may have, not member by member
+// #4 (was: an endless list checked against a set): there are no endless lists now (section
+// 8, total), so `naturals` and `ones` do not build; a list that ends is checked member by
+// member
 #[test]
 fn an_endless_list_is_not_in_a_set_some_of_its_members_leave() {
-    let src = "S: [] | [Int8, ..S];\nnaturals: [0, ..[n + 1 for n in naturals]];\n";
-    shows(&format!("{src}e: naturals is S;"), "e", "false");
-    shows(&format!("{src}e: naturals[..130] is S;"), "e", "false");
-    shows(&format!("{src}e: naturals is List;"), "e", "true");
-    shows(&format!("{src}e: naturals is Finite;"), "e", "false");
-    // every member of `ones` is 1, as it is written
-    shows(
-        "I: [] | [Int8, ..I];\nones: [1, ..ones];\ne: ones is I;",
-        "e",
-        "true",
-    );
+    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\n");
+    does_not_build("ones: [1, ..ones];\n");
+    let src = "S: [] | [Int8, ..S];\nupto: [n for n in 0..200];\n";
+    shows(&format!("{src}e: upto is S;"), "e", "false");
+    shows(&format!("{src}e: upto[..128] is S;"), "e", "true");
+    shows(&format!("{src}e: upto is Finite;"), "e", "true");
 }
 
 // #6: lists whose rest is themselves, names that are only each other, values that hold
 // themselves, sets that mention themselves: no crash, no endless work
 #[test]
 fn a_list_whose_rest_is_itself() {
-    let src = "xs: [1, ..xs];\n";
-    fails(&format!("{src}y: xs.len;"), "y");
-    fails(&format!("{src}y: xs.sum;"), "y");
-    shows(&format!("{src}y: xs is Finite;"), "y", "false");
-    shows(&format!("{src}y: xs is List;"), "y", "true");
-    shows(&format!("{src}y: xs[5];"), "y", "1");
-    shows("ones: [1, ..ones];\nz: [x for x in ones][0];", "z", "1");
+    // (was: it builds, is a `List` but not `Finite`, and `xs[5]` is 1) every list ends now
+    // (section 8): `xs` never reaches the empty list, so it has no value and does not build
+    does_not_build("xs: [1, ..xs];\n");
+    does_not_build("xs: [1, ..xs];\ny: xs[5];");
+    does_not_build("s: { xs: [1, ..xs] };");
+    does_not_build("xs: [1, ..[x for x in xs]];");
 }
 
 #[test]
@@ -46,9 +42,11 @@ fn a_value_that_holds_itself_cannot_be_written_out() {
 
 #[test]
 fn a_set_that_mentions_itself_takes_the_question_as_holding_where_it_comes_back() {
-    // section 8: no step of the check goes wrong
-    shows("X: Int32 | X;\ne: \"s\" is X;", "e", "true");
-    shows("X: X & Int32;\ne: 3 is X;", "e", "true");
+    // (was: the question asked again holds there, so `"s" is X` was true) section 8 (total):
+    // only what is built in finitely many steps, so the question asked again of the same
+    // value does not hold there: `X: Int32 | X` is `Int32`
+    shows("X: Int32 | X;\ne: \"s\" is X;", "e", "false");
+    shows("X: Int32 | X;\ne: 3 is X;", "e", "true");
     shows("X: X & Int32;\ne: \"s\" is X;", "e", "false");
 }
 

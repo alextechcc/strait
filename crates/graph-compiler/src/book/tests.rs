@@ -55,7 +55,7 @@ fn residual(src: &str, path: &str) -> String {
 #[test]
 fn statements_in_pieces_and_any_order() {
     assert_eq!(show("b: a * 2;\na: Int32;\na: > 0;\na: 3;", "b"), "6");
-    assert_eq!(show("a: Int8;\na: > 200;\nb: 1;", "a"), "ERR E-NEVER");
+    assert_eq!(build_error("a: Int8;\na: > 200;\nb: 1;"), "E-NEVER");
     assert_eq!(build_error("a: Int8 & > 200;\nb: a + 1;"), "E-NEVER");
 }
 
@@ -66,10 +66,10 @@ fn numbers_are_exact_and_floats_apart() {
     assert_eq!(show("x: -1 / 8;", "x"), "-0.125");
     assert_eq!(show("x: 2.5.float;", "x"), "2.5.float");
     assert_eq!(show("x: 1.float32 + 1;", "x"), "2.float32");
-    assert_eq!(show("x: Float64 & 1.5;", "x"), "ERR E-NEVER");
-    assert_eq!(show("x: 1.float + 1.float32;", "x"), "ERR E-NEVER");
+    assert_eq!(build_error("x: Float64 & 1.5;"), "E-NEVER");
+    assert_eq!(build_error("x: 1.float + 1.float32;"), "E-NEVER");
     assert_eq!(show("x: 0.1.float == 0.1;", "x"), "false");
-    assert_eq!(show("x: 1 / 0;", "x"), "ERR E-NEVER");
+    assert_eq!(build_error("x: 1 / 0;"), "E-NEVER");
 }
 
 #[test]
@@ -89,7 +89,7 @@ fn a_field_means_what_it_holds_in_the_same_value() {
         ty("w: Int32;\nd: w - w;", "d"),
         "Int & >= -4294967295 & <= 4294967295"
     );
-    assert_eq!(show("x: { n: n - 1 };", "x.n"), "ERR E-NEVER");
+    assert_eq!(build_error("x: { n: n - 1 };"), "E-NEVER");
 }
 
 #[test]
@@ -100,16 +100,16 @@ fn structs_pieces_copies_and_ampersand() {
         "20"
     );
     assert_eq!(
-        show(&format!("{room}r: Room & {{ w: \"wide\" }};"), "r"),
-        "ERR E-NEVER"
+        build_error(&format!("{room}r: Room & {{ w: \"wide\" }};")),
+        "E-NEVER"
     );
     assert_eq!(
         ty(&format!("{room}r: Room & {{ w: 10 }};"), "r.area"),
         "Int & >= -21474836480 & <= 21474836470"
     );
     assert_eq!(
-        show("A: { x: 1 };\nB: { ..A };\nB: { x: 2 };", "B.x"),
-        "ERR E-NEVER"
+        build_error("A: { x: 1 };\nB: { ..A };\nB: { x: 2 };"),
+        "E-NEVER"
     );
     assert_eq!(
         build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T & { lo: 1 };\nv: t.lo;"),
@@ -127,6 +127,7 @@ fn match_on_a_value_not_known_leaves_a_choice() {
     );
     assert_eq!(show(clamp, "clamp.value"), "ERR E-NOT-KNOWN");
     // without the match, `value` may be empty
+    // (the definition builds: it is the structs whose `n` is an `Int8`, section 3)
     assert_eq!(
         show("clamp: { n: Int32, value: Int8 & n };", "clamp.value"),
         "ERR E-NEVER"
@@ -195,11 +196,8 @@ fn match_rules() {
 fn taking_apart() {
     assert_eq!(show("[a, ..b]: [1, 2, 3];", "b"), "[2, 3]");
     assert_eq!(show("{ x: a }: { x: 1, y: 2 };", "a"), "1");
-    assert_eq!(show("[a, b]: [1];", "a"), "ERR E-NEVER");
-    assert_eq!(
-        show("limit: 10;\n[limit, x]: [11, 2];", "limit"),
-        "ERR E-NEVER"
-    );
+    assert_eq!(build_error("[a, b]: [1];"), "E-NEVER");
+    assert_eq!(build_error("limit: 10;\n[limit, x]: [11, 2];"), "E-NEVER");
 }
 
 #[test]
@@ -210,11 +208,9 @@ fn here_and_tags() {
 }
 
 #[test]
-fn unused_empty_set_is_noted() {
-    let p = compile_book("odd: Int8 & > 200;\nc: 1;").unwrap();
-    let w = p.warnings();
-    assert_eq!(w.len(), 1);
-    assert_eq!(w[0].code, "W-EMPTY");
+fn unused_empty_set_does_not_build() {
+    // section 3 (total): an empty name does not build, used or not (it was a warning)
+    assert_eq!(build_error("odd: Int8 & > 200;\nc: 1;"), "E-NEVER");
 }
 
 #[test]
@@ -262,19 +258,19 @@ fn fields_whose_sets_mention_each_other() {
         "{ hi: 2, lo: 1 }"
     );
     assert_eq!(
-        show(&format!("{s}s: S & {{ lo: 2, hi: 1 }};"), "s.lo"),
-        "ERR E-NEVER"
+        build_error(&format!("{s}s: S & {{ lo: 2, hi: 1 }};")),
+        "E-NEVER"
     );
 }
 
 #[test]
 fn values_of_kinds_that_do_not_compare() {
     // neither side knows the pair: both answer NotMine, so the result is empty (section 9)
-    assert_eq!(show("x: 3 == \"a\";", "x"), "ERR E-NEVER");
+    assert_eq!(build_error("x: 3 == \"a\";"), "E-NEVER");
     // a struct has no `eq` until it gives one, so it cannot be a side of `==` (section 9)
     assert_eq!(build_error("p: { x: 1 };\nq: p == p;"), "E-NO-FIELD");
     assert_eq!(build_error("x: _;\ny: x + 1;"), "E-NO-FIELD");
-    assert_eq!(show("x: 7 % 2.5;", "x"), "ERR E-NEVER");
+    assert_eq!(build_error("x: 7 % 2.5;"), "E-NEVER");
 }
 
 #[test]

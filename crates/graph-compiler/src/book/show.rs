@@ -201,7 +201,7 @@ impl Ev {
                 Ok(format!("[{}]", parts.join(", ")))
             }
             V::Gen(..) => match self.list_ends(v)? {
-                Some(false) => err("E-ENDLESS", span, "this list does not end, so it cannot be written out"),
+                Some(false) => super::lists::endless(span),
                 _ => match self.list_items(v, span)? {
                     Some(xs) => self.show_value(&super::lists::list_of(xs), span),
                     None => err("E-NOT-KNOWN", span, "this list is not known when compiling"),
@@ -242,7 +242,6 @@ impl Ev {
                 let (k, v) = (m.key.clone(), m.value.clone());
                 format!("a map of {} to {}", self.set_text(&k, depth + 1), self.set_text(&v, depth + 1))
             }
-            V::Members(l) => format!("in {}", self.set_text(&l.clone(), depth + 1)),
             V::ListSet(ls) => {
                 let ls = ls.clone();
                 let src = match &ls.source_name {

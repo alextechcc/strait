@@ -45,15 +45,12 @@ pub enum V {
     Guarded(TermId, Rc<V>),
     /// A name of the file not worked out yet: a set that mentions itself (section 8).
     Lazy(usize),
-    /// A list worked out a member at a time (section 8: endless lists, lists that mention
-    /// themselves), seen from the given position on.
+    /// A list worked out a member at a time (section 8: a list that reads itself by
+    /// position), seen from the given position on.
     Gen(Rc<Gen>, usize),
     /// A set of lists made by walking a set of lists (section 7, "Lists not known yet"):
     /// every list as long as one in `source`, each member in `member`.
     ListSet(Rc<ListSetV>),
-    /// `in xs` for a list that does not end (section 8): never listed out; asking whether
-    /// something is in it walks the list until it finds it.
-    Members(Rc<V>),
     /// `r"…"`: the texts a regex matches, the whole text (section 2).
     Regex(Rc<super::regex::RegexV>),
     /// `in xs` for a list that ends (section 8): a set that can be listed. As a set it is
@@ -136,8 +133,8 @@ impl V {
 
 /// A list kept as a vector: the members written, then (when there is one) the list after them.
 /// The language sees `{ len: 0 } | { first, rest, len }`; this is only how it is kept.
-/// A list produced a member at a time (endless or lazy lists) can be added as another form of
-/// `tail`.
+/// A list produced a member at a time (a list that reads itself) can be added as another
+/// form of `tail`.
 pub struct ListV {
     pub items: Vec<V>,
     /// The list after `items`: another list value, or a set of lists (`..Ints`).
@@ -159,8 +156,6 @@ pub struct Gen {
 }
 
 pub enum GenKind {
-    /// `from..`: from a number on, one at a time, without end.
-    Count { from: V },
     /// The members of a list kept side by side, seen from a position on without copying
     /// them (the `rest` of a long list).
     Of { list: Rc<ListV> },

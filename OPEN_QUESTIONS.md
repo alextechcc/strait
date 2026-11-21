@@ -792,6 +792,12 @@ would make `List` and `Finite` the same set and `len` always a whole number.
 
 ## 44. Which structs become Rust types that run them?
 
+**Decided by you (2026-11-21): only exported things are visible to Rust.** `export name;` lets
+the compiler choose the Rust form; `export Name = rust::Path;` chooses it (the Rust type is the
+set's store, so no `store` keyword is needed). What an exported item needs comes with it.
+`extern` is now only for Rust items the program does not define. Written into sections 10, 12,
+14, 15 and 16.
+
 Section 12: every struct with fields still to give becomes a Rust type that runs it. In the
 reactive page (section 15) that makes nine runners — `Page`, and also `Txt`, `Esc`, `AttrHtml`,
 `UserProfile`, `Header`, `Sidebar`, `Comment`, `CommentList`, which are only components of
@@ -799,3 +805,32 @@ reactive page (section 15) that makes nine runners — `Page`, and also `Txt`, `
 Rust's linker, but compiled and read). Options: (1) only structs you mark become runners (fits
 your answer to question 28 that what crosses to Rust is stated); (2) only structs no other
 struct uses (no syntax, but a hidden rule); (3) keep the book as written. Recommended: (1).
+
+---
+
+## Decided 2026-11-21: the "total" design (design analysis, Part A)
+
+You accepted the four rules: (1) an empty value is an error where it is written, read or not;
+(2) a struct with an empty field is empty; (3) a name that mentions itself holds only what can be
+built in finitely many steps, so there are no endless values; (4) Rust's inputs are checked at
+the door for every reason. This settles questions 2, 3, 9, 12, 13, 21 and 41, and most of 43 (a
+list's `len` is always a whole number; `Finite` is the same set as `List`). Being written into
+the book and built, with a test file per rule.
+
+
+---
+
+## 45. Is `next` magic? (raised by you, 2026-11-21)
+
+`next` is how a struct Rust runs keeps something from one settle to the next (section 12): the
+fields named inside `next` are kept, Rust gives their first value, and at each settle each one
+becomes what `next` said at the settle before. Inside the language `next` is an ordinary field;
+what makes it special is a rule only the Rust boundary knows, tied to the spelling `next`
+(a reserved name, section 10). Something must state the link "the next state becomes the
+current state", because time between settles is outside the language (Rust decides when to
+settle) and, under rule 3, a program cannot describe an endless sequence of states.
+
+Options: (1) keep `next` (short, built, but a magic name); (2) state it in the export line:
+`export counter keeps count from new_count;`, with `new_count` an ordinary computed field — no
+magic field, and the one thing outside the language is said where the program meets Rust;
+(3) a library definition `Kept` — the same magic under a library name. Recommended: (2).

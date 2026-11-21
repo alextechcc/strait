@@ -7,6 +7,7 @@ is used by giving it its fields with `&`.
 ```rust
 graph::graph! {
     scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+    export scale;
 }
 
 let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
@@ -27,12 +28,16 @@ does not build yet. `OPEN_QUESTIONS.md` lists the places where the book is not s
 
 ## The Rust side
 
-Every name a program defines becomes a Rust item of the same name; there is no `export`.
+Rust sees only what the program exports. `export name;` makes `name` a Rust item of the
+same name, its Rust form chosen by the compiler; `export Name = rust::Path;` exports `Name`
+and chooses its Rust type (the set's store). What an exported item needs comes with it (a
+struct Rust runs brings the types of its inputs and outputs); nothing else is generated.
+`extern` is only for Rust items the program does not define.
 
 - A known number, text or Bool is a constant.
 - A struct definition whose fields are all given is a Rust struct (its *store*) of the
   fields not known to one value; a choice of structs with a field that tells them apart is
-  an `enum`. `extern Name = path;` makes a Rust type of your own keep a set.
+  an `enum`. `export Name = path;` makes a Rust type of your own keep a set.
 - A struct with computed fields left for run time becomes a type that runs it, named in
   upper camel case (`scale` → `Scale`), implementing `graph::Graph`. Its inputs are the
   given fields its outputs need (`new`, `set_…`), its outputs the computed fields (getters

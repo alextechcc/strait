@@ -148,6 +148,11 @@ pub struct Ev {
     /// The alternative each test `TagIs(_, Alt(i))` asks about, by the test's term: what is
     /// left writes the test as `x is <alternative>` (`left.rs`).
     pub alt_sets: HashMap<TermId, V>,
+    /// How many times a field was asked for while it was being worked out (a field that needs
+    /// itself): `check` tells an empty field apart from one it cannot work out.
+    pub field_cycles: u64,
+    /// The sets that mention themselves being unfolded by `view` (by their alternatives).
+    pub expanding_sets: Vec<usize>,
 }
 
 impl Drop for Ev {
@@ -206,6 +211,8 @@ impl Ev {
             rests: HashMap::new(),
             structs_from: super::val::structs_made(),
             alt_sets: HashMap::new(),
+            field_cycles: 0,
+            expanding_sets: Vec::new(),
         };
         for item in &program.items {
             match item {
@@ -233,6 +240,7 @@ impl Ev {
                     return unsupported(e.span, "`extern` (sections 10 and 12)")
                 }
                 ast::Item::ExternRustFn(e) => return unsupported(e.span, "`extern` (section 12)"),
+                ast::Item::Export(e) => return unsupported(e.span, "`export` (section 12)"),
             }
         }
         ev.n_user = ev.defs.len();
@@ -351,7 +359,7 @@ impl Ev {
         self.depth += 1;
         if self.depth > MAX_DEPTH.min(self.depth_limit) {
             self.depth = 0;
-            return err("E-DEPTH", span, "working this out goes too deep (a name or struct that mentions itself without end?)");
+            return err("E-DEPTH", span, "the compiler could not see this end: working it out goes too deep (section 8: a struct that combines with itself has a value only if the combining ends)");
         }
         Ok(())
     }
@@ -937,6 +945,12 @@ impl Ev {
                 }
             }
             _ => {
+                // a list in `List` is kept by the list store, which answers its `len`
+                // (section 10, "Stores"): it is not unfolded one `rest` at a time
+                let s = match self.every_list(&s)? {
+                    Some(ls) => ls,
+                    None => s,
+                };
                 let d = self.to_desc(&s);
                 let t = self.origin_term(&o, d);
                 self.view(t, s)?
@@ -967,7 +981,37 @@ impl Ev {
                 };
                 V::List(Rc::new(ListV { items, tail }))
             }
+            // a set that mentions itself (`List`, a tree), met again inside one of its own
+            // alternatives: that part is a member of the set, said by the set, not unfolded
+            // again (unfolding it would not end). A list there is kept by the list store,
+            // which answers its `len` (section 10, "Stores").
+            V::Union(alts) if self.expanding_sets.contains(&(Rc::as_ptr(&alts) as usize)) => {
+                let u = V::Union(alts);
+                match self.every_list(&u)? {
+                    Some(ls) => {
+                        let d = self.to_desc(&ls);
+                        let t2 = self.cx.term(Term::Cast(t), d);
+                        V::Res(t2, Rc::new(ls))
+                    }
+                    None => V::Res(t, Rc::new(u)),
+                }
+            }
             V::Union(alts) if alts.iter().any(structural) => {
+                let key = Rc::as_ptr(&alts) as usize;
+                self.expanding_sets.push(key);
+                let r = self.view_union(t, &alts);
+                self.expanding_sets.pop();
+                r?
+            }
+            other => V::Res(t, Rc::new(other)),
+        })
+    }
+
+    /// `view` of a choice of struct sets: a choice, made as the program runs, of a view of
+    /// each alternative.
+    fn view_union(&mut self, t: TermId, alts: &Rc<Vec<V>>) -> R<V> {
+        Ok({
+            {
                 let mut out: Option<V> = None;
                 for (i, a) in alts.iter().enumerate().rev() {
                     let m = self.view_alt(t, a.clone())?;
@@ -983,7 +1027,6 @@ impl Ev {
                 }
                 out.unwrap_or(V::Never)
             }
-            other => V::Res(t, Rc::new(other)),
         })
     }
 
@@ -1012,6 +1055,7 @@ impl Ev {
             // itself": a field whose value needs itself has none. When its other statements
             // (those not being worked out) give it a known value, that is its value.
             Some(Slot::Busy) => {
+                self.field_cycles += 1;
                 let v = self.field_statements(sv, f, span, true)?;
                 return Ok(match v {
                     V::Val(_) => v,
@@ -1247,6 +1291,11 @@ impl Ev {
 
     /// `v.name` (section 3: "A field can be read only when the value is known to have it").
     pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // every list ends (section 8), so the `len` of a list in `List` is a whole number:
+        // the set of the `len`s of every list is `Nat`
+        if name == "len" && self.every_list(&v)?.is_some() {
+            return Ok(V::Ty(range(Some(rat(0)), None, true)));
+        }
         if let Some(x) = self.library_value_field(&v, name, span)? {
             return Ok(x);
         }

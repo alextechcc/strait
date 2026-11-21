@@ -51,9 +51,7 @@ fn s3_narrowing() {
 
 #[test]
 fn s3_a_set_may_be_empty_a_value_may_not() {
-    let built = "odd: Int8 & > 200;      // builds: odd is never\na:   odd;               // builds, while nothing reads a\n";
-    builds(built);
-    does_not_build(&format!("{built}b:   a + 1;             // does not build: a has no value to add 1 to\n"));
+    does_not_build("odd: Int8 & > 200;      // does not build: odd has no value\n");
 }
 
 #[test]
@@ -253,6 +251,7 @@ mod sign {
             > 0 => "positive",
             _   => "negative",
         } };
+        export sign;
     }
 }
 
@@ -320,6 +319,11 @@ mod run_time {
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
         run:  { step: Step, out: step.result };
+        export clamp;
+        export Dbl;
+        export Inc;
+        export run;
+        export Step;
     }
 }
 
@@ -344,6 +348,7 @@ mod warmer {
             ok & Celsius => ok,
             _            => t,
         } };
+        export warmer;
     }
 }
 
@@ -431,11 +436,10 @@ fn s8_sets_that_can_be_listed() {
 #[test]
 fn s8_names_that_mention_themselves() {
     let src = "tag Leaf;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
-               naturals: [0, ..[n + 1 for n in naturals]];      // 0, 1, 2, 3, …\n\
-               powers:   [1, ..[p * 2 for p in powers]];        // 1, 2, 4, 8, …\n\
-               tenth:    powers[10];                            // 1024\n\
-               facts: [1, ..[facts[n - 1] * n for n in 1..]];   // 1, 1, 2, 6, 24, 120, …\n\
-               f5:    facts[5];                                 // 120\n\
+               powers: [1, ..[powers[i] * 2 for i in 0..63]];     // 1, 2, 4, 8, … 64 members\n\
+               tenth:  powers[10];                                // 1024\n\
+               facts:  [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, 24, 120, …\n\
+               f5:     facts[5];                                  // 120\n\
                xs:    [3, 1, 2];\n\
                sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];\n\
                total: sums[xs.len];                             // 6\n\
@@ -445,7 +449,14 @@ fn s8_names_that_mention_themselves() {
     shows(src, "f5", "120");
     shows(src, "total", "6");
     shows(src, "f5b", "120");
-    shows(&format!("{src}seventh: naturals[7];"), "seventh", "7");
+    shows(src, "powers.len", "64");
+    shows(&format!("{src}Pow2: in powers;\nr: 4096 is Pow2;"), "r", "true");
+    // a statement with nowhere to start builds nothing
+    does_not_build(&format!("{src}a: b;\nb: a;"));
+    does_not_build(&format!("{src}xs: [1, ..xs];"));
+    does_not_build(&format!("{src}zs: [Int32, ..zs];"));
+    does_not_build(&format!("{src}s: {{ n: n - 1 }};"));
+    shows("X: Int32 | X;\nr: \"s\" is X;", "r", "false");
     shows(&format!("{src}r: match [1, 2] {{ Ints => true, _ => false }};"), "r", "true");
 }
 
@@ -560,6 +571,7 @@ fn s11_units_examples() {
 mod scale {
     graph::graph! {
         scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+        export scale;
     }
 }
 
@@ -706,6 +718,6 @@ fn expand(src: &str) -> String {
 fn s12_extern_store() {
     // `extern Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
     // here the definition alone gets a generated store
-    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };");
+    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nexport Reading;");
     assert!(code.contains("pub struct Reading"), "{code}");
 }

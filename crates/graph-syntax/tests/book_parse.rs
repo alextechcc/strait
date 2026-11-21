@@ -426,13 +426,18 @@ fn items() {
             "extern clock: fn () => Int64;",
         ]
     );
-    // the words of the language are not names; `store` and `export` are not words of the book
+    // the words of the language are not names; `store` is not a word of the book, `export`
+    // is (section 12)
     assert!(parse_error("match: 1;").contains("word of the language"));
     assert!(parse_error("for: 1;").contains("word of the language"));
     assert!(parse_error("x: type;").contains("word of the language"));
     assert_eq!(ex("v.type"), "v.type");
-    assert!(prog("store: 1; export: 2;").items.len() == 2);
-    assert!(parse_error("export x;").contains("expected"));
+    assert!(prog("store: 1;").items.len() == 1);
+    assert!(parse_error("export: 2;").contains("expected the name after `export`"));
+    let p = prog("x: 1; export x; export Reading = crate::Reading;");
+    assert_eq!(p.items.len(), 3);
+    assert_eq!(p.items[1].to_string(), "export x;");
+    assert_eq!(p.items[2].to_string(), "export Reading = crate :: Reading;");
 }
 
 #[test]

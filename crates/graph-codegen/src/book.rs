@@ -622,10 +622,23 @@ impl Gen<'_> {
     }
 
     /// The stores' Rust items and the known values of a store.
-    pub(crate) fn store_items(&mut self, b: &BookItems) -> G<TokenStream> {
+    pub(crate) fn store_items(&mut self, b: &BookItems) -> G<Vec<(ItemKey, TokenStream)>> {
         let gs = gs();
-        let mut out = Vec::new();
+        let mut out = Keyed {
+            cur: ItemKey::Value(String::new()),
+            items: Vec::new(),
+        };
         for s in &b.stores {
+            // a store is written when something written names it (or its path)
+            let mut defines = vec![
+                s.name.clone(),
+                format!("{}Look", s.name),
+                format!("{}Parts", s.name),
+            ];
+            if let Some(e) = &s.ext {
+                defines.push(e.to_string());
+            }
+            out.cur = ItemKey::Defines(defines);
             let name = Ident::new(&s.name, s.span);
             let look = format_ident!("{}Look", s.name, span = s.span);
             let parts = format_ident!("{}Parts", s.name, span = s.span);
@@ -842,6 +855,7 @@ impl Gen<'_> {
             }
         }
         for k in &b.known_sets {
+            out.cur = ItemKey::Value(k.name.clone());
             let name = Ident::new(&k.name, k.span);
             let marker = format_ident!("__known_{}", k.name);
             let (et, lits): (TokenStream, Vec<TokenStream>) = if matches!(*k.elem, Desc::Str) {
@@ -880,6 +894,7 @@ impl Gen<'_> {
             });
         }
         for k in &b.knowns {
+            out.cur = ItemKey::Value(k.name.clone());
             let s = &b.stores[k.store];
             if let StoreKind::List { elem } = &s.kind {
                 let ty = s.ext.clone().unwrap();
@@ -941,7 +956,29 @@ impl Gen<'_> {
                 pub const #name: #store_ty = const { <#store_ty as #gs::FromKnown<#marker>>::VALUE };
             });
         }
-        Ok(quote!(#(#out)*))
+        Ok(out.items)
+    }
+}
+
+/// What a generated item is, for writing only what is exported and what that needs: a
+/// constant or a struct Rust runs, by its name in the program (written when exported), or a
+/// type, by the Rust names (or path) it defines (written when exported or named by something
+/// written).
+#[derive(Clone, Debug)]
+pub enum ItemKey {
+    Value(String),
+    Defines(Vec<String>),
+}
+
+/// Items pushed under the current key.
+struct Keyed {
+    cur: ItemKey,
+    items: Vec<(ItemKey, TokenStream)>,
+}
+
+impl Keyed {
+    fn push(&mut self, t: TokenStream) {
+        self.items.push((self.cur.clone(), t));
     }
 }
 
@@ -1034,6 +1071,10 @@ pub fn nav(b: &BookItems) -> TokenStream {
             }
             _ => {}
         }
+    }
+    // an `export` line names the definition: go-to-definition from it lands on the statement
+    for e in &b.exported {
+        n.usage(&e.name.name, e.name.span);
     }
     for (name, path) in &b.externs {
         if let Some(p) = path {

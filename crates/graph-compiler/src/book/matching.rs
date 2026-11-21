@@ -50,7 +50,11 @@ impl Ev {
                 // (so `k & Int32 & > 5` asks `> 5` only of numbers)
                 let mut s = self.eval(set, env)?;
                 let mut pattern = pattern;
-                while let P::Within { pattern: inner, set: s2 } = &pattern.kind {
+                while let P::Within {
+                    pattern: inner,
+                    set: s2,
+                } = &pattern.kind
+                {
                     let a = self.eval(s2, env)?;
                     s = self.meet(a, s, s2.span)?;
                     pattern = inner;

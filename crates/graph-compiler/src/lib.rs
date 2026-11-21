@@ -30,6 +30,8 @@ pub struct Output {
 }
 
 pub struct GraphExport {
+    /// The struct's name in the program.
+    pub name: String,
     pub rust_name: String,
     pub ports: Vec<Port>,
     pub outputs: Vec<Output>,

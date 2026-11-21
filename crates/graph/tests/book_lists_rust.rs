@@ -16,6 +16,7 @@ mod texty {
             parts: (split & { text: line, by: "," }).parts,
             count: parts.len,
         };
+        export texty;
     }
 }
 
@@ -51,6 +52,7 @@ mod walk {
             order: sizes.sorted,
             total: sizes.sum,
         };
+        export walk;
     }
 }
 
@@ -83,6 +85,7 @@ mod tri {
                 _          => 0,
             },
         } };
+        export tri;
     }
 }
 
@@ -113,6 +116,7 @@ mod words {
                 ""            => 3,
             },
         };
+        export words;
     }
 }
 
@@ -153,6 +157,7 @@ mod seen {
             ann:   "ann" is in names,
             loud:  [u.upper for u in (in names)],
         };
+        export seen;
     }
 }
 
@@ -191,6 +196,7 @@ mod rates {
             },
         };
         Pair: { usd: UInt8, eur: UInt8 };
+        export conv;
     }
 }
 
@@ -231,6 +237,7 @@ mod incoming {
                 m         => match (get & { from: m, at: "usd" }).value { Missing => 0, x => x },
             },
         };
+        export conv;
     }
 }
 
@@ -260,6 +267,7 @@ mod flat {
             words: [w.upper for l in lines, w in (split & { text: l, by: " " }).parts, w.len > 1: true],
             count: words.len,
         };
+        export flat;
     }
 }
 
@@ -278,6 +286,7 @@ fn for_with_several_in_parts_over_lists_from_rust() {
 mod quotient {
     graph::graph! {
         q: { a: Int32, b: Int32 & > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).float };
+        export q;
     }
 }
 

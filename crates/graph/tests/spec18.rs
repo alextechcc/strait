@@ -25,6 +25,7 @@ mod fib {
             m       => (fib & { n: m - 1 }).value + (fib & { n: m - 2 }).value,
         } };
         k: (fib & { n: 20 }).value;
+        export k;
     }
 }
 
@@ -94,6 +95,7 @@ mod report_graph {
             table:  (render_table & { of: [totals, style] }).value,
             alerts: (find_alerts & { of: [totals] }).value,
         };
+        export report;
     }
 }
 
@@ -173,6 +175,7 @@ mod units {
               factor: from.scale / u.scale,
               value: Quantity & { value: q.value * factor, unit: u } };
         km_to_m: { d: Float64, value: (to & { q: Quantity & { value: d, unit: km }, u: m }).value.value };
+        export km_to_m;
     }
 }
 
@@ -185,6 +188,7 @@ fn s18_3() {
 mod flows {
     graph::graph! {
         scale_both: { a: Float64, b: Float64, double: a * 2, triple: b * 3 };
+        export scale_both;
     }
 }
 
@@ -203,7 +207,8 @@ mod numbers {
     pub mod sum {
         graph::graph! {
             f: { a: Int32, b: Int32, value: a + b };
-        }
+        export f;
+    }
     }
     pub mod narrowed {
         graph::graph! {
@@ -211,7 +216,8 @@ mod numbers {
                 s & Int32 => s,
                 _         => 0,
             } };
-        }
+        export f;
+    }
     }
 }
 
@@ -260,6 +266,8 @@ mod grader {
         tag High; tag Low;
         Grade: High | Low;
         grader: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };
+        export Grade;
+        export grader;
     }
 }
 

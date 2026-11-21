@@ -258,7 +258,6 @@ fn kmask(v: &V) -> u16 {
         // a list is a struct (section 4): it may be in a set of structs (`List`'s own
         // alternatives); whether it is, is decided with its fields (`disjoint`)
         V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST | M_STRUCT,
-        V::Members(_) => M_ALL,
         V::Regex(_) => M_STR,
         V::Listed(l) => kmask(&l.members),
         V::Map(_) => M_STRUCT,
@@ -569,6 +568,10 @@ impl Ev {
             let m = l.members.clone();
             return self.res_in(t, m);
         }
+        // a list in `List` is kept by the list store (section 10, "Stores")
+        if let Some(ls) = self.every_list(&s)? {
+            return self.res_in(t, ls);
+        }
         if structural(&s) || matches!(&s, V::Union(xs) if xs.iter().any(structural)) {
             return self.view(t, s);
         }
@@ -759,12 +762,14 @@ impl Ev {
             Any => return Ok(Fit::Yes),
             Never => return Ok(if v.is_never() { Fit::Yes } else { Fit::No }),
             Lazy(i) => {
-                // the same question asked again of a set that mentions itself: it holds
-                // there (section 8)
+                // the same question asked again of a set that mentions itself, about the
+                // same value: nothing smaller was looked at, so nothing was built that the
+                // value could be (section 8: only what is built in finitely many steps), and
+                // it does not hold there. `X: Int32 | X` is `Int32`.
                 let key = question_key(v).map(|k| (0u8, *i, k));
                 if let Some(k) = &key {
                     if self.asking_names.contains(k) {
-                        return Ok(Fit::Yes);
+                        return Ok(Fit::No);
                     }
                     self.asking_names.push(k.clone());
                 }
@@ -849,10 +854,6 @@ impl Ev {
         }
         if let Some(f) = self.fits_list_forms(v, s, span)? {
             return Ok(f);
-        }
-        if let Members(l) = s {
-            let l = (**l).clone();
-            return self.fits_members(v, &l, span);
         }
         if let Regex(r) = s {
             let r = r.clone();
@@ -1184,16 +1185,9 @@ impl Ev {
                     continue;
                 };
                 let have = self.field(v, f, span)?;
+                // a field with no value: the struct has none, so it is in no set (section 3)
                 let r = if have.is_never() {
-                    // A field with no value fits no statement that asks for something. It
-                    // agrees with a statement that gives nothing too, as `len: rest.len + 1`
-                    // does for a list that does not end (section 8: no step goes wrong).
-                    let each = self.statements_each_pieces(&rest, v, f)?;
-                    if each.iter().all(|w| w.is_never()) {
-                        Fit::Yes
-                    } else {
-                        Fit::No
-                    }
+                    Fit::No
                 } else {
                     let want = self.statements_for_pieces(&rest, v, f)?;
                     self.fits(&have, &want, span)?

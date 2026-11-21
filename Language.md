@@ -129,7 +129,7 @@ Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, the
 of the same rank group from the left: `a - b - c` is `(a - b) - c`.
 
 These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
-`or` `not` `include` `extern` `tag` `here` `as` `fn` `any` `never` `type` `if`
+`or` `not` `export` `include` `extern` `tag` `here` `as` `fn` `any` `never` `type` `if`
 `then` `else` `where` `impl` `static`.
 
 ## 3. Narrowing, combining and copying
@@ -154,19 +154,19 @@ Statements have no order, so there is no "earlier" or "later" statement about a 
 Wherever in the scope they are written, all of them hold, and every use of the name sees
 the result of all of them.
 
-**A set may be empty. A value may not.** `a: Int8; a: > 200;` builds: nothing is in
-both, so `a` is `never`, the set with nothing in it. That is a fine set, but it is no
-value. So wherever the value of `a` is needed (read, worked out from, or given to Rust),
-`a` must be known not to be empty, and here it does not build:
+**A set may be empty. A value may not.** `Int8 & > 200` has nothing in it. It is `never`,
+the empty set. As a pattern it simply fits nothing: `Int32 | (Int8 & > 200)` is `Int32`, and
+`5 is (Int8 & > 200)` is `false`. But a name, a field and a member of a list each hold a value,
+and so do what a `match` looks at and what an operator works on. Each of these must be known
+not to be empty. Where one is empty, the program does not build, at that place, whether or
+not anything reads it. Where it is empty only for some of what a struct could be given, those
+givens are simply not in the struct's set: the struct is narrowed, and a struct Rust runs
+refuses them when Rust gives them (section 12). A `match` therefore
+never looks at an empty value, and only the arms that can be taken are checked.
 
 ```
-odd: Int8 & > 200;      // builds: odd is never
-a:   odd;               // builds, while nothing reads a
-b:   a + 1;             // does not build: a has no value to add 1 to
+odd: Int8 & > 200;      // does not build: odd has no value
 ```
-
-The error is where a value is needed, not where the empty set is made. The compiler warns
-about a set it can see is empty when nothing uses it.
 
 Outside its own scope, nothing changes a name. Using a name in another pattern makes a
 new value and leaves the old one as it was:
@@ -234,12 +234,13 @@ Two things follow for every struct with computed fields:
 - **A computed field is worked out from its inputs as they are.** In
   `{ w: Int32, h: Int32, area: w * h }`, once `w` is 3 and `h` is 4, `area` is 12. It is
   never some other product of two `Int32`s.
-- **A struct with an empty field is empty.** A struct is a set of values, and each value
-  of it holds one value in every field. In `{ n: Int32, small: Int8 & n }`, given 5,
-  `small` is 5. Given 300, nothing is both an `Int8` and 300, so there is no such struct:
-  the whole struct is `never`, and reading its `n` does not build either. Given a name that
-  may be any `Int32`, the struct may be `never`, so wherever it or any of its fields is
-  needed, that does not build. Nothing is wrong with the definition itself: only some
+- **A struct with an empty field is empty.** A struct is a set of values, and each value of
+  it holds one value in every field. So every statement in its braces, given or computed, is
+  something each of its values meets. `{ n: Int32, small: Int8 & n }` is the structs whose
+  `n` is an `Int8`, the same set as `{ n: Int32, n is Int8: true, small: n }`. Given 300
+  there is no such struct, so `small & { n: 300 }` does not build, and nor does reading its
+  `n`. A struct held in a field, or as a member of a list, is a value like any other: if it
+  is empty, so is what holds it. Nothing is wrong with the definition itself: only some
   inputs leave nothing.
 
 ### Combining
@@ -396,8 +397,7 @@ longer: [1, 2, ..pair];     // 1, 2, 10, 20
 `len` is computed, so it is never written out: `pair.len` is 2 because its `rest` has
 one member, whose `rest` is empty. The order of a list is in how it nests, so walking it
 is following `rest` until the empty list. A list whose length arrives while the program
-runs has a `rest` not known yet. A list that does not end never reaches the empty list,
-and its `len` is no whole number (section 8).
+runs has a `rest` not known yet. Every list ends (section 8).
 
 `first`, `rest` and `len` are how the language looks at a list, not how it is kept. The
 library keeps lists in a Rust `Vec`, with the members side by side (section 10), so
@@ -417,11 +417,10 @@ The rest of the list notation is short for something about `first` and `rest`:
 | Written | Means |
 | --- | --- |
 | `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first` |
-| `xs.len` | how many members there are: a whole number for a list that ends |
+| `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[p, ..more]` as a pattern | `{ first: p, rest: more }` |
 | `0..5` | the list `0, 1, 2, 3, 4` |
-| `1..` | starts at 1 and does not end |
 | `xs[2..5]`, `xs[..3]` | the part of the list at those positions; the first three |
 
 `..` before a list in brackets always means "this list is the rest". The list may be any
@@ -429,7 +428,7 @@ list in a set: `Ints: [] | [Int32, ..Ints];` (section 8). `..` between or before
 numbers, as in `0..5` and `xs[..3]`, is a range, which is something else.
 
 A list of any number of `Int32`s is written with `for` (section 7):
-`[Int32 for _ in Finite]`, where `Finite` is every list that ends (section 10).
+`[Int32 for _ in Finite]`, where `Finite` is every list (section 10).
 
 A list whose length and members are fixed is what other languages call a tuple.
 
@@ -597,9 +596,9 @@ kind: match c {
 `c` has an `r` and an `area`, which is all `Circle` asks. It is not known to have a
 `side`, so it is not known to be a `Square`. One arm fits.
 
-A match is refused when a value could fit two arms, as
-`Circle & Square & { r: 1.float, side: 1.float }` would here. To make a choice that can
-never be both, give each alternative a field that differs.
+A match is refused when a value could fit two arms, as a value known only to be a
+`Circle & Square` would here. To make a choice that can never be both, give each
+alternative a field that differs.
 
 ### Failures are values
 
@@ -664,13 +663,13 @@ ways of describing what a value may turn out to be. They are not things a value 
 
 - **Nothing is computed until it is asked for.** Reading `my_box.area` multiplies. If
   nothing reads `my_box.perimeter`, it is never worked out. Statements and the members of
-  a list are the same, which is what lets a list go on without end (section 8).
+  a list are the same.
 - **A computed value is not stored.** `my_box` holds a `width` and a `height`. Its `area`
   and `perimeter` take no room: they follow from the other two.
-- **Checks are made where values are needed, not when they are reached.** Wherever the
-  program needs a value, it must be known not to be empty, even if, as the program runs,
-  that place is never reached. Otherwise a value could be wrong without anyone noticing.
-  A set that nothing needs may be empty.
+- **Every value is checked, not just the ones that are reached.** Wherever the program has
+  a value (a name, a field, a member, what a `match` looks at), it must be known not to be
+  empty, even if nothing reads it, and even if, as the program runs, that place is never
+  reached. Otherwise a value could be wrong without anyone noticing.
 
 ### What arrives while the program runs
 
@@ -682,11 +681,11 @@ So a wide value does not fit where something narrower is needed:
 clamp: { n: Int32, value: Int8 & n };
 ```
 
-Given an `n` that arrives while the program runs, `value` may be `never`, since `n` may
-not be an `Int8`, and then the whole struct is `never` (section 3). So wherever `clamp`
-or any of its fields is needed, this does not build. `match` is what
-narrows it. An arm names a new value known to be in the arm's
-set:
+Given an `n` that arrives while the program runs, `value` is empty when `n` is not an
+`Int8`, and then there is no such struct (section 3): `clamp` holds only the structs whose
+`n` is an `Int8`. Run from Rust, a `clamp` therefore refuses 300 when Rust gives it
+(section 12). To accept every `Int32` and bring it into range instead, `match` is what
+narrows it. An arm names a new value known to be in the arm's set:
 
 ```
 clamp: { n: Int32, value: Int8 & match n {
@@ -859,33 +858,22 @@ Squares: in [x * x for x in 1..10];
 ```
 
 Most sets are only ever asked whether something fits: `Int32` and `r"[a-z]+"` cannot be
-listed. A set made with `in` from a list that ends can be listed too, since its members are
-known to be finitely many. `for` walks it, each member once, in the order the members first
-come in the list, and its `len` counts them:
+listed. A set made with `in` from a list can be listed too, since its members are finitely
+many. `for` walks it, each member once, in the order the members first come in the list, and
+its `len` counts them:
 
 ```
 seen:  in ["ann", "bo", "ann"];     // "ann" | "bo"
 count: seen.len;                    // 2
 ```
 
-Asking whether something fits a set made from an endless list walks the list until it finds
-the value, and never ends when the value is not there. Such a set cannot be walked or
-counted.
-
 ### A name that mentions itself
 
 A statement may mention the name it is about. This is the only way anything is repeated.
-What it means depends on whether the name is a set of many values or one value:
 
-- **A set** that mentions itself holds every value that can be checked against it, one
-  step at a time, without any step going wrong. Where the statement mentions the set
-  again, the check takes it as holding there too, and goes on to the next step.
-- **A value** that mentions itself, a list or a field, is the one value its statement
-  describes. A list is worked out a member at a time, each member from the ones before
-  it. A field such as `{ n: n - 1 }` describes no value, since nothing is one less than
-  itself, so it is `never`.
-
-**A set** that mentions itself describes values of any depth:
+**A name that mentions itself holds what can be built in finitely many steps.** Start from
+what its statement gives without mentioning the name, then build again from that, and so
+on. Every value reached this way is in the set, and nothing else is.
 
 ```
 tag Leaf;
@@ -893,43 +881,38 @@ Ints: [] | [Int32, ..Ints];
 Tree: Leaf | { left: Tree, right: Tree };
 ```
 
+`Ints` gives `[]`, then every one-member list, then every two-member list, and so on, so it
+holds every list of `Int32`s. `X: Int32 | X` is just `Int32`. A statement with nowhere to
+start builds nothing: `a: b; b: a;`, `xs: [1, ..xs]` and `{ n: n - 1 }` are `never`, so they
+do not build. So every value ends: every list reaches the empty list, and its `len` is a
+whole number.
+
 To check `[1, 2]` against `Ints`: it is not `[]`, so its first member must be an `Int32`
 (it is) and its rest must be in `Ints`. The rest is `[2]`: its first member is an
-`Int32`, and its rest is `[]`, which is in `Ints`. No step went wrong, so `[1, 2]` is
-in `Ints`. A list of `Int32`s that never ends is in `Ints` too: no step of its check
-ever goes wrong, however far it goes. This is how Haskell reads its types.
+`Int32`, and its rest is `[]`, which is in `Ints`. So `[1, 2]` is in `Ints`. Each step
+looks at a smaller part of the value, so the check ends.
 
-The one kind of set this reading does not suit is a set built from itself by arithmetic.
-`Pow2: 1 | Pow2 * 2` is meant to be 1, 2, 4, 8 and so on, but checking 3 asks whether
-1.5 is in it, then 0.75, and no step ever goes wrong, so 3 is in it too, and so is every
-number. Write such a set from a list instead: `Pow2: in powers[..64]`, with `powers`
-from below, is the first 64 powers of two.
+A set built from itself by arithmetic, `Pow2: 1 | Pow2 * 2`, means 1, 2, 4, 8 and so on.
+But asking whether 3 is in it asks whether 1.5 is, then 0.75, and so on, and the compiler
+cannot see that this ends, so the question does not build. Write such a set from a list
+instead: `Pow2: in powers`, with `powers` from below, is the first 64 powers of two.
 
-**A list** that mentions itself can go on without end. Each member may use the members
-before it:
-
-```
-naturals: [0, ..[n + 1 for n in naturals]];      // 0, 1, 2, 3, …
-powers:   [1, ..[p * 2 for p in powers]];        // 1, 2, 4, 8, …
-tenth:    powers[10];                            // 1024
-```
-
-`powers` starts with 1 and goes on with the doubles of itself. That is harmless, because
-a member is only worked out when it is read, and reading `powers[10]` reads eleven of
-them. Such a list never reaches the empty list, so its `len` would have to be one more
-than itself, which no whole number is. It is a `List` but not `Finite` (section 10), and
-every position of it can be read. `naturals[..5]` is a list that ends again.
-
-A list may read itself by position. Carrying a value along a list is this: a list of
-where you have got to, read at its end.
+A name narrowed to one value is a set of one, so the same rule covers it. A list may read
+itself by position: each member is worked out from the ones before it. Carrying a value
+along a list is this: a list of where you have got to, read at its end.
 
 ```
-facts: [1, ..[facts[n - 1] * n for n in 1..]];   // 1, 1, 2, 6, 24, 120, …
-f5:    facts[5];                                 // 120
+powers: [1, ..[powers[i] * 2 for i in 0..63]];     // 1, 2, 4, 8, … 64 members
+facts:  [1, ..[facts[n - 1] * n for n in 1..10]];  // 1, 1, 2, 6, 24, 120, …
+f5:     facts[5];                                  // 120
 
 sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];
 total: sums[xs.len];                             // 6
 ```
+
+`powers` is the one list its statement builds: its first member is 1, and each of the
+others is the one before it doubled. `zs: [Int32, ..zs]` builds no list in finitely many
+steps, so it is `never`, and does not build.
 
 **A struct** may combine with itself. Each computed field must then say what set it is
 in:
@@ -944,17 +927,20 @@ f5: (fact & { n: 5 }).value;                     // 120
 
 Use this where what is repeated is not a walk along a list: a tree, or a search.
 
+A struct that combines with itself, like `fact`, has a value only if the combining ends.
+When what it is given is known, the compiler works it out, and does not build if it cannot
+finish. When what it is given arrives while the program runs, the compiler must see that it
+ends: each time the struct combines with itself, it is given a part of a value it was given
+(a member, a `rest`, a field) or a whole number that is smaller and has a lower bound. A
+search that might not end is given a number of steps it may take, and a tag for running
+out. Repeating without end is Rust's part: Rust settles a struct as often as it likes
+(section 12).
+
 ### What can go wrong
 
-Asking for something that is not there never ends. `[x for x & < 0 in naturals][0]` looks
-for a member that does not exist. The compiler refuses the cases it can see, and cannot
-see them all.
-
-`{ n: n - 1 }` describes no value, so it is `never`, and cannot be used where a value is
-needed.
-
-A list that does not end cannot be checked member by member. It can be narrowed only
-where the compiler sees, from how it is written, that every member fits.
+`{ n: n - 1 }` describes no value, since nothing is one less than itself. So it is
+`never`, and does not build. The same goes for a list that would never reach the empty
+list, and for a struct whose combining with itself would not end.
 
 ## 9. Operators
 
@@ -1000,8 +986,9 @@ number written out, is short for `x * -1`.
   needed.
 - **Two answers must agree.** When both sides know the pair, their answers are combined
   with `&`. Where they say different things about one field, nothing is left: the result
-  is `never`. When the compiler cannot see that two answers worked out as the
-  program runs are equal, it does not build either. Answers with different fields do not
+  is `never`. When two answers worked out as the program runs may differ, the result is
+  empty for the values that make them differ, as any struct is (section 3). Answers with
+  different fields do not
   conflict: the result has both. To make two kinds of result clash, give each a field
   that differs.
 
@@ -1060,7 +1047,7 @@ Something computed from one value alone is a field of that value:
 | a Bool | `repr` `display` |
 | a tag | `repr` |
 | a struct | `fields` `keys` |
-| a set made from a list that ends | `len` |
+| a set made from a list | `len` |
 
 ```
 line:  "  two words ";
@@ -1087,8 +1074,7 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 - `fields` is a list of `[name, value]` pairs, and `keys` the names alone, for the fields
   the struct is known to have. Names that are numbers come first, in order, then the
   others in alphabetical order.
-- `sum`, `min`, `max`, `sorted` and `reversed` need a list known to be `Finite`. `min` and
-  `max`, like `first`, need one known not to be empty.
+- `min` and `max`, like `first`, need a list known not to be empty.
 - `sorted` puts the members in the order their `cmp` gives (section 9). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
   is matched first. Lists compare member by member. To sort by a key, sort pairs of key
@@ -1127,21 +1113,17 @@ mentions itself (section 8).
 
 ### Lists
 
-Every list (section 4), and the lists that end, are ordinary definitions:
+Every list (section 4) is an ordinary definition:
 
 ```
 List:   { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
-Finite: List & { len: Nat };
+Finite: List;
 ```
 
-`List` mentions itself, and holds every list that can be checked one step at a time
-without going wrong (section 8): those that end, and those that do not. `Finite` does not
-mention itself. It is the lists whose `len` is a whole number, which is the lists that
-end, since the `len` of an endless list would be one more than itself.
-
-The compiler knows a list is `Finite` when it is written in brackets, when it comes from
-Rust, and when it is made by `for` from lists that end. An endless list given where a
-`Finite` one is needed does not build.
+`List` mentions itself, and holds what can be built from it in finitely many steps
+(section 8): `{ len: 0 }`, then every list of one member, then of two, and so on. So every
+list ends, and its `len` is a whole number. `Finite` is another name for `List`, kept for
+the places that want to say so.
 
 A struct you write out with `first` and `rest` is a list:
 
@@ -1157,10 +1139,10 @@ section 12 lists: a Rust struct for a struct, an `enum` for a choice, a `Vec` fo
 list. That is only a default. Any set can be given a store of your own:
 
 ```
-extern List = graph_std::VecList;                 // the library's own default
+export List = graph_std::VecList;                 // the library's own default
 
 Readings: [Reading for _ in Finite] & { len: <= 64 };
-extern Readings = firmware::PoolVec<Reading, 64>;  // a fixed pool: no heap
+export Readings = firmware::PoolVec<Reading, 64>;  // a fixed pool: no heap
 log:      { latest: Readings, … };
 ```
 
@@ -1198,7 +1180,7 @@ The library's stores:
 | `Str` | a `String` | a text as a list of characters, without copying |
 
 A store of your own is a Rust type that implements the library's `Store` trait, named
-with `extern` in the same way.
+with `export Name = rust::Path;` in the same way (section 12).
 
 One thing is not settled: a pool shared by many values can run out even when each value
 fits its own set. How that shows in the language is still to be decided.
@@ -1427,9 +1409,10 @@ nothing else does:
 pace: { distance: Kilometres & { amount: Float64 },
         taken:    Hours & { amount: Float64 },
         speed:    distance / taken };
+export pace;
 ```
 
-Run from Rust (section 12), `pace` takes two `f64`s, `distance.amount` and
+Exported to Rust (section 12), `pace` takes two `f64`s, `distance.amount` and
 `taken.amount`, since `speed` needs them, and the amount of `speed` is one division. No
 quantity type crosses: only the numbers inside vary. The unit of
 `speed`, km/h, and its dimensions are known to the compiler: nothing about them is
@@ -1437,15 +1420,24 @@ stored, and nothing about them is checked as the program runs.
 
 ## 12. Rust
 
-The language lives inside Rust's `graph! { … }`. Every name the program defines becomes a
-Rust item of the same name, made by the compiler, and go-to-definition from the Rust item
-lands on the statement. There is no `export`: defining a name is what makes it visible to
-Rust.
+The language lives inside Rust's `graph! { … }`. Rust sees only what the program exports:
+
+```
+export pace;                              // the compiler makes its Rust form
+export Reading = crate::Reading;          // your Rust type keeps its values
+```
+
+An exported name becomes a Rust item of the same name, and go-to-definition from the Rust
+item lands on the statement. `export name;` leaves the Rust form to the compiler;
+`export Name = rust::Path;` chooses it: the Rust type is the set's store (section 10).
+What an exported item needs comes with it: a struct Rust runs brings the types of its inputs
+and outputs, so `export run;` brings `Step` without `export Step;`. Everything else stays
+inside the language, and the compiler generates nothing for it.
 
 ### What the compiler makes
 
-How a name looks in Rust is the compiler's choice, unless you fix it with `extern`
-(below). Its defaults:
+How an exported name looks in Rust is the compiler's choice, unless you choose it with
+`export Name = rust::Path;` (below). Its defaults:
 
 | In the language | In Rust, by default |
 | --- | --- |
@@ -1459,9 +1451,9 @@ How a name looks in Rust is the compiler's choice, unless you fix it with `exter
 
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
-them. `Rational`, `Int` and `Nat` values, endless lists and fields that hold sets have no
+them. `Rational`, `Int` and `Nat` values and fields that hold sets have no
 default Rust form: what uses them must be known when the program is compiled, or given a
-store with `extern`.
+store with `export Name = rust::Path;`.
 
 Values known when the program is compiled are worked out then: by this compiler, or by
 Rust `const` code it writes, which Rust runs in a `const {}` block. Which of the two is
@@ -1469,8 +1461,8 @@ the compiler's choice; the answer is the same.
 
 ### Structs Rust runs
 
-A struct with fields still to give becomes a Rust type that runs it. What each field is
-to Rust follows from the struct itself:
+An exported struct with fields still to give becomes a Rust type that runs it. What each
+field is to Rust follows from the struct itself:
 
 - **Inputs** are the fields that nothing decides and that something needs. Rust gives
   them, to `new` and with `set_…(…)`. In section 11's `pace`, `speed` needs
@@ -1484,6 +1476,7 @@ to Rust follows from the struct itself:
 
 ```
 scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+export scale;
 ```
 
 ```rust
@@ -1507,6 +1500,7 @@ counter: {
     next:   { count: (wrap & { n: total, into: Int64 }).value },
     big:    next.count > 5,
 };
+export counter;
 ```
 
 Rust gives `count` its first value. At each settle after that, it is what `next.count`
@@ -1517,31 +1511,32 @@ braces of `next` the name `count` would mean `next.count` itself (section 3).
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
 until Rust has provided that one.
 
-An input whose set has a condition is tested when it is set, and `new` returns a
-`Result`. An output that is a value or one of some tags is an `enum`.
+Rust's inputs are tested when they are given, for every reason the struct could be left
+without a value: a condition that does not hold, an input outside its set, or a computed
+field that would be empty for these inputs. Then `new` returns a `Result`, and a setter that
+would empty the struct is refused and keeps the old value. An output that is a value or one
+of some tags is an `enum`.
 
-### Fixing the Rust form with `extern`
+### Choosing the Rust form
 
-`extern Name = rust::Path;` fixes the Rust type that keeps the values of `Name`. The
-compiler must use it, and Rust code can rely on it. It is a store (section 10): it
-answers what the definition of `Name` lets you look at, and it is closed. When `Name` has
-no definition in the program, its values can be carried and given to Rust, but not
-looked inside.
+`export Name = rust::Path;` exports `Name` and fixes the Rust type that keeps its values.
+The compiler must use it, and Rust code can rely on it. It is a store (section 10): it
+answers what the definition of `Name` lets you look at, and it is closed.
 
 ```
 Reading: { x: Int32, y: Int32, z: Int32 };
-extern Reading = crate::Reading;          // your struct, with the store derived for it
+export Reading = crate::Reading;          // your struct, with the store derived for it
 ```
 
-Fixing a type with `extern` does not stop the compiler from working out what is known. A
-known value of an `extern` type is still worked out when the program is compiled, and
+Choosing a type does not stop the compiler from working out what is known. A known value
+of a chosen type is still worked out when the program is compiled, and
 built with the store's `const` code in a `const {}` block. So a store must be able to
 make its values in `const` code. A list known in a program for a small machine then
 lands in fixed memory, with nothing done as the program runs.
 
-Everything that is not fixed with `extern` belongs to the compiler, and its Rust form
+An exported name whose Rust form is not chosen belongs to the compiler, and its Rust form
 may change. For a Rust type that other Rust code relies on, write the type yourself and
-`extern` it.
+export the name with it.
 
 A value that arrives from Rust is of the Rust type of an input, so it has exactly that
 type's fields: the compiler knows its shape as fully as that of a value written in the
@@ -1554,11 +1549,13 @@ program, and only the values in it are not known yet.
 - `extern name: fn (A, B) => C = rust::path;` names a Rust function. In the language it
   is a struct with one field to give, `of`, and one to read, `value`:
   `(name & { of: [a, b] }).value`.
-- `extern Name = rust::Path;` says which Rust type keeps the values of `Name` (section
-  10). When `Name` has no definition in the program, its values can be carried and
-  given to Rust, but not looked inside.
+- `extern Name = rust::Path;` names a Rust type that the program does not define. Its
+  values can be carried and given to Rust, but not looked inside.
+- `export name;` and `export Name = rust::Path;` make a name of the program visible to Rust
+  (above).
 
-Without `= path`, the Rust item of the same name is meant.
+`export` goes from the language to Rust, and `extern` from Rust into the language. In an
+`extern` line without `= path`, the Rust item of the same name is meant.
 
 ## 13. Seeing what is left
 
@@ -1624,10 +1621,8 @@ reads. That decides how the program runs:
   be cheaper to work everything out again at each settle. The answer is the same either
   way.
 - **Laziness is what the language means, not how it runs.** That a field nobody reads
-  is never worked out, and that a list can go on without end, are part of what a program
-  says. As the program runs, most of it is ordinary branching: a `match` works out only
-  the arm it takes. Only a list without end, read at a position that arrives while the
-  program runs, needs its members worked out as they are read.
+  is never worked out is part of what a program says. As the program runs, most of it is
+  ordinary branching: a `match` works out only the arm it takes.
 
 ### A REPL (a stretch goal)
 
@@ -1744,11 +1739,11 @@ in fixed pools (section 10, "Stores"):
 
 ```
 Window:  [UInt16 for _ in Finite] & { len: <= 8 };
-extern Window = graph_std::PoolVec<u16, 8>;
+export Window = graph_std::PoolVec<u16, 8>;
 
 Event:   { level: Str, message: Str };
 Events:  [Event for _ in Finite] & { len: <= 2 };
-extern Events = graph_std::PoolVec<Event, 2>;
+export Events = graph_std::PoolVec<Event, 2>;
 ```
 
 A window holds at most eight readings, because its set says so, and its store is a pool of
@@ -1782,6 +1777,7 @@ monitor: {
 
     next:    { avg: smooth, last: p, alarm: high },
 };
+export monitor;
 ```
 
 - **The reading** is the mean of the window, given to channel 0. Which channel is known, so
@@ -1966,6 +1962,7 @@ page: {
     talk: (comment_list & { show_user: profile, items: comments }).html,
     html: (format & { text: "<main>{}<div class=\"body\">{}{}</div></main>", with: [top, side, talk] }).value,
 };
+export page;
 ```
 
 The users become a map with a `for` in braces (section 7). Their ids arrive with the
@@ -2099,11 +2096,16 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
 - **Walking a run-time list of lists of structs** (a `for` over node lists made by another
   `for` over a list from Rust), so section 15's comment list is HTML written in the language;
   its header and sidebar are node lists rendered by graph-html.
-- **A store from another crate for a set of this program** (`extern Node = graph_html::Node;`):
+- **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in section 10's
   `rates`).
-- **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`).
+- **Seeing that a struct that combines with itself ends, when what it is given arrives
+  while the program runs** (section 8): such a struct, like `fact` given its `n` by Rust,
+  builds without the check. When what it is given is known, the compiler works it out and
+  does not build if it cannot finish.
+- **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
+  does not build, so asking whether a number is in it does not come up.
 - **A quotient worked out as the program runs, rounded or compared with a constant**
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
@@ -2118,6 +2120,12 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   ranges, comparisons, lengths, shapes, literals, tags and regexes (exactly, with automata).
   Arms it cannot tell apart are refused even when they are in fact apart, and regexes with
   `\b` or look-around cannot be told apart at all.
+- **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
+  not seen to be `never`, so it builds; asking whether something is in it gives `false`.
+- **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)
+  does not build: the compiler cannot see that the `rest` whose `max` it would read is not
+  empty. A list not known that is given nothing (`xs: List`, or a field `xs: List`) builds,
+  and its `len` is a whole number.
 - **Solving backwards.** `b + 1: 10` is a condition that must hold. The compiler does not
   work out from it that `b` is 9.
 - **Go-to-definition from a library name** lands on an item in `graph_std::library` whose

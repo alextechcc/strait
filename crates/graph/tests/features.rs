@@ -51,6 +51,7 @@ mod kept {
         main: { step: Int32, count: Int64, grown: count + step,
                 next: { count: Int64 & match grown { t & Int64 => t, _ => 0 } },
                 big: next.count > 5 };
+        export main;
     }
 }
 
@@ -122,6 +123,7 @@ mod failures {
             TooBig => TooBig,
             la     => match (limit & { x: b }).value { TooBig => TooBig, lb => la + lb },
         } };
+        export add_limited;
     }
 }
 
@@ -165,6 +167,7 @@ mod stats {
             total:  big.sum,
             count:  big.len,
         };
+        export stats;
     }
 }
 
@@ -214,6 +217,7 @@ fn options_while_compiling() {
 mod options {
     graph::graph! {
         succ: { o: Int32 | None, value: Int64 & match o { None => 0, v => v + 1 } };
+        export succ;
     }
 }
 
@@ -247,7 +251,8 @@ to: { q: Quantity, u: Unit,
       from.dim == u.dim: true,
       factor: from.scale / u.scale,
       value: Quantity & { value: q.value * factor, unit: u } };
-km_to_m: { d: Float64, value: (to & { q: Quantity & { value: d, unit: km }, u: m }).value.value };";
+km_to_m: { d: Float64, value: (to & { q: Quantity & { value: d, unit: km }, u: m }).value.value };
+export km_to_m;";
 
 #[test]
 fn s18_3_generated_code_is_one_multiplication() {
@@ -267,12 +272,12 @@ fn s18_3_generated_code_is_one_multiplication() {
 
 #[test]
 fn errors_reach_the_user_as_compile_errors() {
-    // was E-UNPROVEN: an output said to be an Int32 that may not be one is left without a
-    // Rust item, and using it does not compile; the reason is in the expansion
-    let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };");
-    assert!(out.contains("`f`: E-NEVER"), "{out}");
+    // an output said to be an Int32 that may not be one: Rust's inputs are tested where they
+    // are given (rule 4), and `new` returns a `Result`
+    let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };\nexport f;");
+    assert!(out.contains("Result < F , :: graph_runtime :: Mismatch >"), "{out}");
     // was E-UNBOUNDED: an `Int` with no size the compiler can show has no Rust form
-    let out = expand("f: { x: Int32, value: x * x * x * x * x };");
+    let out = expand("f: { x: Int32, value: x * x * x * x * x };\nexport f;");
     assert!(out.contains("`f`: E-UNBOUNDED"), "{out}");
     // a program that does not build is a compile error
     let out = expand("f: { x: Int32, value: x.colour };");
@@ -354,6 +359,7 @@ mod levels {
     graph::graph! {
         Level: Int32 & >= 0;
         sum: { levels: [Level for _ in Finite], value: levels.sum };
+        export sum;
     }
 }
 
@@ -377,6 +383,7 @@ mod generic {
     use graph::Graph;
     graph::graph! {
         area: { a: Float64, b: Float64, value: a * b };
+        export area;
     }
     /// Any graph can be driven through the trait.
     fn once<G: Graph>(inputs: G::Inputs) -> G::Outputs
@@ -417,6 +424,7 @@ mod twice {
     graph::graph! {
         sum: { a: Int16, b: Int16, value: a + b };
         twice: { x: Int16, y: Int16, s: (sum & { a: x, b: y }).value, value: Int64 & s * 2 };
+        export twice;
     }
 }
 
@@ -525,6 +533,9 @@ mod rust_functions_and_types {
         B: { a: A };
         A: { v: Int32 };  // defined after its use
         inner: { b: B, value: b.a.v };
+        export A;
+        export B;
+        export inner;
     }
 }
 
@@ -541,6 +552,7 @@ mod rust_functions {
     graph::graph! {
         extern first_n: fn (Int32) => [Int32 for _ in Finite] = crate::first_n;
         count: { k: Int32, value: (first_n & { of: [k] }).value.len };
+        export count;
     }
 }
 
@@ -646,7 +658,7 @@ fn generated_names_point_into_the_source() {
             }
         }
     }
-    let src = "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64 & p.alpha * 2 };";
+    let src = "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64 & p.alpha * 2 };\nexport f;";
     let out = graph_codegen::book_expand(src.parse().unwrap(), None);
     let at = |name: &str| {
         let mut v = Vec::new();

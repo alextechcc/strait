@@ -8,9 +8,9 @@
 //! the same rule.
 //!
 //! Members are worked out when they are read (section 6). A list that ends, whose members can
-//! all be worked out at once, is kept as its members; otherwise (an endless list, or a list
-//! that reads itself, like `sums` in section 8) it is kept as a `Gen` and worked out a member
-//! at a time.
+//! all be worked out at once, is kept as its members; otherwise (a list that reads itself by
+//! position, like `sums` in section 8) it is kept as a `Gen` and worked out a member at a
+//! time.
 //!
 //! `{ e for p in xs, … }` gives a struct from `[name, value]` pairs, or the tag `NotUnique`
 //! when two pairs give one name different values.
@@ -212,15 +212,12 @@ impl Ev {
                         }
                         match self.list_ends(&l)? {
                             Some(true) => self.list_items(&l, *span)?.unwrap_or_default(),
-                            Some(false) => {
-                                return err(
-                                    "E-ENDLESS",
-                                    *span,
-                                    "an `in` part after the first walks a list that does not end, so the walk never gets past it",
-                                )
-                            }
+                            Some(false) => return super::lists::endless(*span),
                             None => {
-                                return unsupported(*span, "walking a list not known when compiling")
+                                return unsupported(
+                                    *span,
+                                    "walking a list not known when compiling",
+                                )
                             }
                         }
                     }
@@ -321,11 +318,7 @@ impl Ev {
         }
         let Some(items) = self.list_items(&pairs, span)? else {
             return match self.list_ends(&pairs)? {
-                Some(false) => err(
-                    "E-ENDLESS",
-                    span,
-                    "a `for` in braces walks a list that does not end",
-                ),
+                Some(false) => super::lists::endless(span),
                 _ => unsupported(span, "a map from pairs that arrive while the program runs"),
             };
         };

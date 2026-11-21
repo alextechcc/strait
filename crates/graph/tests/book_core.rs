@@ -368,18 +368,18 @@ fn statements_about_one_name_have_no_order() {
 }
 
 #[test]
-fn empty_name_builds_and_fails_when_read() {
-    let src = "a: Int8;\na: > 200;\nother: 1;";
-    shows(src, "other", "1");
-    fails(src, "a");
+fn empty_name_does_not_build_even_unread() {
+    // section 3 (total): a name holds a value, so an empty one does not build, read or not
+    does_not_build("a: Int8;\na: > 200;\nother: 1;");
 }
 
 #[test]
-fn empty_set_builds_while_nothing_reads_it() {
-    let src = "odd: Int8 & > 200;\na: odd;\nc: 7;";
-    shows(src, "c", "7");
-    fails(src, "odd");
-    fails(src, "a");
+fn empty_set_does_not_build_while_nothing_reads_it() {
+    // section 3 (total): "odd: Int8 & > 200; // does not build: odd has no value"
+    does_not_build("odd: Int8 & > 200;\nc: 7;");
+    // as a pattern, an empty set fits nothing
+    shows("v: 5 is (Int8 & > 200);", "v", "false");
+    shows("P: Int32 | (Int8 & > 200);\nv: 5 is P;", "v", "true");
 }
 
 #[test]
@@ -952,9 +952,10 @@ fn range_is_a_list() {
 }
 
 #[test]
-fn range_without_end_does_not_end() {
-    shows("n: 1..;\na: n[3];", "a", "4");
-    shows("n: 1..;\na: n[1000];", "a", "1001");
+fn range_without_end_does_not_build() {
+    // (was: `1..` does not end, and `n[3]` is 4) every list ends (section 8, total)
+    does_not_build("n: 1..;\na: n[3];");
+    shows("n: 1..1001;\na: n[999];", "a", "1000");
 }
 
 #[test]
@@ -1430,9 +1431,9 @@ fn scaled_waits_for_r_and_k() {
 }
 
 #[test]
-fn name_nobody_reads_may_describe_no_value() {
-    // `stuck` describes no value (section 8), but nothing reads it.
-    shows("stuck: { n: n - 1 };\nv: 1;", "v", "1");
+fn name_nobody_reads_may_not_describe_no_value() {
+    // `stuck` describes no value (section 8): it does not build, though nothing reads it
+    does_not_build("stuck: { n: n - 1 };\nv: 1;");
 }
 
 const CLAMP_WIDE: &str = "clamp: { n: Int32, value: Int8 & n };\n";

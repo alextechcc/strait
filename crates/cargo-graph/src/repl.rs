@@ -342,6 +342,10 @@ impl Repl {
                         .unwrap_or_else(|| name.to_string());
                     return format!("kept by a Rust type ({p}), waiting for its Rust");
                 }
+                ast::Item::Export(e) if e.name.name == name && e.path.is_some() => {
+                    let p = e.path.as_ref().unwrap().text.replace(" :: ", "::");
+                    return format!("kept by a Rust type ({p}), waiting for its Rust");
+                }
                 _ => {}
             }
         }
@@ -380,6 +384,16 @@ impl Repl {
         };
         let p = match self.build(Some(&format!("{ANSWER}: {expr};"))) {
             Ok(p) => p,
+            // a set may be empty (section 3): asked for, it is shown as what it is. Only a
+            // name, a field or what an operator works on may not be, and then the program
+            // does not build
+            Err(e)
+                if e.code == "E-NEVER"
+                    && (e.message.starts_with(&format!("`{ANSWER}` has no value"))
+                        || e.message.starts_with(&format!("in `{ANSWER}`,"))) =>
+            {
+                return "never".into()
+            }
             Err(e) => return error_text(&e),
         };
         let rust = self.waits_for_rust(&parsed);
@@ -913,6 +927,20 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
         Ok(t) => t,
         Err(e) => return format!("error: the program is not Rust tokens: {e}"),
     };
+    // Rust sees only what the program exports (section 12)
+    let exports = graph_syntax::book::parse_program(ts.clone())
+        .map(|p| {
+            p.items.iter().any(|i| {
+                matches!(
+                    i,
+                    graph_syntax::book::Item::Export(_) | graph_syntax::book::Item::Include(_)
+                )
+            })
+        })
+        .unwrap_or(true);
+    if !exports {
+        return "// nothing is exported: add `export name;` for each name Rust should see".into();
+    }
     let out = graph_codegen::book_expand_with(ts, None, files, false);
     match syn::parse2::<syn::File>(out.clone()) {
         Ok(f) => prettyplease::unparse(&f),

@@ -729,3 +729,39 @@ prefer the strict reading). Section 16's line about the nested-struct shortcut i
   `settle`; structs whose templates cannot loop are worked out eagerly with plain slots.
   Found: section 12 makes every struct with fields to give a Rust runner, so the reactive page
   generates eight runners nothing uses (about 2,200 lines) beside `Page` — put to you.
+
+### Decision: only exported things are visible to Rust (question 44)
+
+You decided: Rust sees only what the program exports. `export name;` lets the compiler make the
+Rust form; `export Name = rust::Path;` chooses it, and that Rust type is the set's store
+(section 10), so there is no `store` keyword. What an exported item needs (the types of a
+runner's inputs and outputs) comes with it. `extern` is kept only for Rust items the program
+does not define (Rust functions, Rust types it only carries): `export` goes from the language to
+Rust, `extern` from Rust into the language. The book was updated: section 12's introduction and
+"Choosing the Rust form", section 10's store examples, the case studies (`export pace;`,
+`export scale;`, `export counter;`, `export monitor;`, `export page;`, the sensor's pools) and
+section 16. Being built.
+- Decided: the 'total' design (rules 1-4 of the design analysis Part A), settling questions 2, 3, 9, 12, 13, 21, 41 and most of 43. Book sections 3, 4, 5, 6, 8, 10, 16 being updated; rules 1 and 3 being built by the lists agent, rule 4 by the Rust side after export; tests per rule in crates/graph/tests/total.rs.
+- `export` built: `graph!` writes only exported items and the types they need. Generated Rust: reactive page 3,140 -> 1,282 lines, units 243 -> 135, sensor 663 -> 502. `extern Name = path` for a defined name is an error pointing to `export`. 154 export lines added across the tests.
+- Rule 4 built: a struct whose computed field may have no value for some inputs now builds, and `new`/`set_…` refuse inputs that would leave it empty (keeping the old value). Tests in `crates/graph/tests/total_door.rs` (6). Door tests are plain Rust functions.
+
+### The "total" design built (rules 1 and 3, lists agent) and the book updated
+
+- Book: sections 3, 4, 5, 6, 8, 10, 16 rewritten for the four rules (a copy from before is kept
+  in the job's scratch area). Section 8 now says a name that mentions itself holds what can be
+  built in finitely many steps; `naturals`, endless `powers` and `1..` are gone; examples are
+  finite (`powers` of 64 members, `facts` over `1..10`). I then reworded four passages so they
+  agree with rule 4: section 3 (a value empty only for some givens narrows the struct; Rust's
+  inputs are refused at the door), section 6 (`clamp` refuses 300 from Rust; a `match` brings
+  values into range instead), section 9 (two answers that may differ leave the result empty for
+  those values, instead of "does not build"), section 12 (inputs are tested for every reason);
+  and removed the last mentions of endless lists in sections 12 and 13.
+- Evaluator: an empty name, field, list member, match subject or operand does not build,
+  read or not; lists that never end, `1..`, `a: b; b: a;` do not build; `X: Int32 | X` is
+  `Int32`; `Finite` is `List`; `xs: List; xs.len` is a whole number. Machinery that only served
+  endless lists was removed.
+- Tests: `crates/graph/tests/total.rs` (17, named `rule1_…`, `rule2_…`, `rule3_…`) and
+  `total_door.rs` (6, `rule4_…`). Old tests that encoded "empty is fine until read" or endless
+  lists were changed to the new meaning (listed by the agent; e.g. `naturals_go_on` became
+  `naturals_do_not_build`, `empty_set_builds_while_nothing_reads_it` became
+  `empty_set_does_not_build_while_nothing_reads_it`).

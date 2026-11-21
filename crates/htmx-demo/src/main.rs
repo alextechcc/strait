@@ -40,7 +40,21 @@ graph::graph! {
         same_dim:  from.dim == into.dim,
         converted: amount * (from.scale / into.scale),
     };
-}
+        export answer;
+        export AnyUnit;
+        export centimeter;
+        export foot;
+        export hour;
+        export inch;
+        export kilogram;
+        export kilometer;
+        export meter;
+        export mile;
+        export minute;
+        export names;
+        export pound;
+        export second;
+    }
 
 /// Every unit, in the order the page lists them.
 const ALL: [AnyUnit; 11] = [

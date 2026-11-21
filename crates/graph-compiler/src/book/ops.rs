@@ -126,7 +126,7 @@ fn cmp_numbers(x: &Value, y: &Value) -> Option<Ordering> {
 pub fn may_be_non_number(v: &V) -> bool {
     match v {
         V::Any | V::Lazy(_) | V::Struct(_) | V::List(_) | V::Rec(_) => true,
-        V::Gen(..) | V::ListSet(_) | V::Members(_) => true,
+        V::Gen(..) | V::ListSet(_) => true,
         V::Never => false,
         V::Val(x) => value_nk(x) == NK::Not,
         V::Ty(_) => set_nk(v) == NK::Not,
