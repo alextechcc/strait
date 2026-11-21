@@ -53,6 +53,9 @@ struct Gen<'c> {
     /// Conditions already computed in the function being generated, and the statements
     /// that compute the ones met since the last statement was emitted.
     clauses: BTreeMap<Vec<(TermId, bool)>, Ident>,
+    /// A map's lookups made once in the `fn` being written: by (map, key), the local holding
+    /// `map.get(key)`.
+    gets: BTreeMap<(TermId, TermId), Ident>,
     guards_seen: BTreeMap<Vec<Vec<(TermId, bool)>>, Ident>,
     clause_lets: Vec<TokenStream>,
     /// Names of the Rust types generated for tags.
@@ -92,6 +95,8 @@ struct Gen<'c> {
     ref_slots: BTreeSet<TermId>,
     /// Maps only ever looked up in, kept as Rust's `HashMap`.
     hash_maps: BTreeSet<TermId>,
+    /// Loop bodies that also have a `fn` writing their text onto another (`…_into`).
+    into_tpls: BTreeSet<usize>,
     /// The outputs of the struct being written that are a `format`.
     out_formats: BTreeSet<TermId>,
     /// Flags known to read `false` (folded into the map they guard).
@@ -1049,43 +1054,7 @@ impl<'c> Gen<'c> {
                         Term::Each(EachKind::Map, _, _)
                     ) =>
             {
-                let Term::Each(_, tpl, eargs) = self.cx.terms[a[0] as usize].clone() else {
-                    unreachable!()
-                };
-                let (coll_owned, coll, caps, call, _, body_r) = self.each_parts(tpl, &eargs, cx)?;
-                if body_r != Repr::Str {
-                    return bug("a join of texts that are not texts");
-                }
-                let sep = match &self.cx.terms[a[1] as usize] {
-                    Term::Const(Value::Str(k)) if k.is_empty() => None,
-                    Term::Const(Value::Str(k)) => {
-                        let k: &str = k;
-                        Some(quote!(#k))
-                    }
-                    _ => Some(self.expr_ref(a[1], cx)?),
-                };
-                let each = match sep {
-                    None => quote!(for __x in __coll.iter() {
-                        __text.push_str(&#call);
-                    }),
-                    Some(sep) => quote!(for (__i, __x) in __coll.iter().enumerate() {
-                        if __i > 0 {
-                            __text.push_str(#sep);
-                        }
-                        __text.push_str(&#call);
-                    }),
-                };
-                Ok(quote!({
-                    #coll_owned
-                    match #coll {
-                        __coll => {
-                            #(#caps)*
-                            let mut __text = ::std::string::String::new();
-                            #each
-                            __text
-                        }
-                    }
-                }))
+                self.fused_join(a, cx, "", "")
             }
             Term::Prim(Op::Text(graph_compiler::value::TextOp::Replace), _)
                 if self.replace_chain(t).is_some() =>
@@ -1606,6 +1575,23 @@ impl<'c> Gen<'c> {
                 // an output written out by `format` already is written here as itself, not
                 // again from its parts
                 let (text, holes) = self.refold_format(&text.to_string(), &a[1..], a);
+                // one hole, a join of the texts a loop makes: written into the one text
+                if let ([h], Some((pre, post))) = (holes.as_slice(), one_hole(&text)) {
+                    if let Term::Prim(Op::Text(graph_compiler::value::TextOp::Join), j) =
+                        self.cx.terms[*h as usize].clone()
+                    {
+                        if j.len() == 2
+                            && (!cx.plan.slots.contains(h) || cx.tpl.is_some())
+                            && (!cx.plan.slots.contains(&j[0]) || cx.tpl.is_some())
+                            && matches!(
+                                self.cx.terms[j[0] as usize],
+                                Term::Each(EachKind::Map, _, _)
+                            )
+                        {
+                            return self.fused_join(&j, cx, &pre, &post);
+                        }
+                    }
+                }
                 let mut xs = Vec::new();
                 for t in &holes {
                     // a replaced text, a text, or a slot, written without a copy
@@ -1664,6 +1650,18 @@ impl<'c> Gen<'c> {
                             let e = self.expr_as(a[1], kr, cx)?;
                             quote!(&#e)
                         };
+                        // one lookup for each key, however often it is asked
+                        if cx.locals || cx.tpl.is_some() {
+                            let g = self.got(a[0], a[1], cx)?;
+                            return match op {
+                                Op::Has => Ok(quote!(#g.is_some())),
+                                _ => self.coerce(
+                                    quote!(#g.expect("key proven present").clone()),
+                                    vr,
+                                    r,
+                                ),
+                            };
+                        }
                         match op {
                             Op::Has => Ok(quote!(#m.contains_key(#k))),
                             Op::MapAt => self.coerce(
@@ -1823,6 +1821,7 @@ impl<'c> Gen<'c> {
             std::mem::take(&mut self.guards_seen),
             std::mem::take(&mut self.clause_lets),
             std::mem::take(&mut self.tpl_slot_opt),
+            std::mem::take(&mut self.gets),
         );
         let r = self.template_body(tpl);
         (
@@ -1830,6 +1829,7 @@ impl<'c> Gen<'c> {
             self.guards_seen,
             self.clause_lets,
             self.tpl_slot_opt,
+            self.gets,
         ) = saved;
         r
     }
@@ -1871,6 +1871,10 @@ impl<'c> Gen<'c> {
             ));
         }
         for (j, c) in captured.iter().enumerate() {
+            // (a flag folded into the map it guards is not given)
+            if self.false_terms.contains(c) {
+                continue;
+            }
             inputs.push((format_ident!("c{}", j), self.repr(*c)?));
         }
         for (n, r) in &inputs {
@@ -1968,6 +1972,19 @@ impl<'c> Gen<'c> {
                     #be
                 }
             });
+            // a text written by `format`: also a `fn` that writes it onto a text being made
+            // (a loop that joins such texts writes each in place, making none)
+            if let Some(args) = format_args_of(&be) {
+                let into = format_ident!("{}_into", name);
+                self.helpers.push(quote! {
+                    #[allow(unused, non_snake_case, clippy::all)]
+                    fn #into(__out: &mut ::std::string::String, #(#sig),*) {
+                        #(#lets)*
+                        let _ = ::core::fmt::Write::write_fmt(__out, ::core::format_args!(#args));
+                    }
+                });
+                self.into_tpls.insert(tpl);
+            }
             return Ok(());
         }
         self.helpers.push(quote! {
@@ -1997,6 +2014,7 @@ impl<'c> Gen<'c> {
         let rt = rt();
         self.span = ge.span;
         self.clauses.clear();
+        self.gets.clear();
         self.guards_seen.clear();
         self.clause_lets.clear();
         let name = Ident::new(&ge.rust_name, ge.span);
@@ -2304,6 +2322,7 @@ impl<'c> Gen<'c> {
                 // any other by reference), the values it hosts, the guard (if any) and the
                 // work, written once
                 self.clauses.clear();
+                self.gets.clear();
                 self.guards_seen.clear();
                 self.local_reads.borrow_mut().clear();
                 self.local_memo.set(false);
@@ -2497,6 +2516,7 @@ impl<'c> Gen<'c> {
                 inits.push(quote!(#slot));
             }
             self.clauses.clear();
+            self.gets.clear();
             self.guards_seen.clear();
         } else {
             for (j, t) in p.order.iter().enumerate() {
@@ -4009,11 +4029,29 @@ impl<'c> Gen<'c> {
     /// A list of texts made by a loop and read only by the join of it: written into the
     /// joined text as it is made, never kept as a list.
     fn joined_only(&self, x: TermId, readers: &BTreeMap<TermId, Vec<TermId>>) -> bool {
-        matches!(self.cx.terms[x as usize], Term::Each(EachKind::Map, _, _))
-            && matches!(readers.get(&x).map(|v| v.as_slice()), Some([r])
-                if matches!(&self.cx.terms[*r as usize],
-                    Term::Prim(Op::Text(graph_compiler::value::TextOp::Join), a)
-                        if a.len() == 2 && a[0] == x && a[1] != x))
+        use graph_compiler::value::TextOp;
+        let one = |r: &TermId| -> bool {
+            match &self.cx.terms[*r as usize] {
+                Term::Prim(Op::Text(TextOp::Join), a) => a.len() == 2 && a[0] == x && a[1] != x,
+                // the join itself, the one hole of a `format`
+                Term::Prim(Op::Format, a) => {
+                    a.len() == 2
+                        && a[1] == x
+                        && matches!(&self.cx.terms[a[0] as usize],
+                            Term::Const(Value::Str(t)) if one_hole(t).is_some())
+                        && matches!(&self.cx.terms[x as usize],
+                            Term::Prim(Op::Text(TextOp::Join), j) if j.len() == 2
+                                && matches!(self.cx.terms[j[0] as usize], Term::Each(EachKind::Map, _, _)))
+                }
+                _ => false,
+            }
+        };
+        let is_loop = matches!(self.cx.terms[x as usize], Term::Each(EachKind::Map, _, _))
+            || matches!(
+                &self.cx.terms[x as usize],
+                Term::Prim(Op::Text(TextOp::Join), _)
+            );
+        is_loop && matches!(readers.get(&x).map(|v| v.as_slice()), Some([r]) if one(r))
     }
 
     /// A loop over a list (`Term::Each`): what binds the list (and a list made for it),
@@ -4074,9 +4112,7 @@ impl<'c> Gen<'c> {
                 None => ar.clone(),
             };
             if self.false_terms.contains(a) {
-                // a flag folded into the map it guards
-                caps.push(quote!(let #n = false;));
-                cap_names.push(quote!(#n));
+                // a flag folded into the map it guards: not given
             } else if plain && !Self::is_copy(&ar) && cr != ar {
                 let v = format_ident!("__cap{}_v", j);
                 let e = self.expr_as(*a, &cr, cx)?;
@@ -4168,6 +4204,32 @@ impl<'c> Gen<'c> {
         Ok(Some(quote!(::graph_std::text::CharMap(#b, &[#(#ps),*]))))
     }
 
+    /// `m.get(k)`, looked up once in the `fn` being written (an `Option` of a reference, which
+    /// is `Copy`): its local.
+    fn got(&mut self, m: TermId, k: TermId, cx: &Ctx) -> G<TokenStream> {
+        if let Some(i) = self.gets.get(&(m, k)) {
+            return Ok(quote!(#i));
+        }
+        let (me, ke) = (self.expr_ref(m, cx)?, self.lookup_key(m, k, cx)?);
+        let i = format_ident!("__found{}", self.gets.len());
+        self.clause_lets.push(quote!(let #i = #me.get(#ke);));
+        self.gets.insert((m, k), i.clone());
+        Ok(quote!(#i))
+    }
+
+    /// The key looked up in a map, by reference.
+    fn lookup_key(&mut self, m: TermId, k: TermId, cx: &Ctx) -> G<TokenStream> {
+        let (Repr::Map(kr, _) | Repr::HashMap(kr, _)) = self.repr(m)? else {
+            return self.expr_ref(k, cx);
+        };
+        if self.repr(k)? == *kr {
+            self.expr_ref(k, cx)
+        } else {
+            let e = self.expr_as(k, &kr, cx)?;
+            Ok(quote!(&#e))
+        }
+    }
+
     /// `m has no k` (the flag folded into `m`, if any): `(m, k)`.
     fn lookup_miss(&self, mut c: TermId) -> Option<(TermId, TermId)> {
         if let Term::Select(f, t, x) = self.cx.terms[c as usize] {
@@ -4238,14 +4300,16 @@ impl<'c> Gen<'c> {
                             if matches!(&self.cx.terms[bb as usize], Term::Prim(Op::MapAt, x) if x[0] == m && x[1] == k)
                                 && self.repr(ba)? == Repr::Str
                             {
-                                let (me, ke, de) = (
-                                    self.expr_ref(m, cx)?,
-                                    self.expr_ref(k, cx)?,
-                                    self.text_ref(ba, cx)?,
-                                );
+                                let de = self.text_ref(ba, cx)?;
+                                let g = if cx.locals || cx.tpl.is_some() {
+                                    self.got(m, k, cx)?
+                                } else {
+                                    let (me, ke) = (self.expr_ref(m, cx)?, self.expr_ref(k, cx)?);
+                                    quote!(#me.get(#ke))
+                                };
                                 let ps = pa.iter().map(|(c, w)| quote!((#c, #w)));
                                 return Ok(Some(
-                                    quote!(::graph_std::text::CharMap(#me.get(#ke).unwrap_or(#de), &[#(#ps),*])),
+                                    quote!(::graph_std::text::CharMap(#g.unwrap_or(#de), &[#(#ps),*])),
                                 ));
                             }
                         }
@@ -4948,6 +5012,69 @@ impl<'c> Gen<'c> {
         out.into_iter().collect()
     }
 
+    /// A join of the texts a loop makes, written into one text as each is made, between a
+    /// text before and one after (a `format` around the join).
+    fn fused_join(&mut self, a: &[TermId], cx: &Ctx, pre: &str, post: &str) -> G<TokenStream> {
+        let start = if pre.is_empty() {
+            quote!(::std::string::String::new())
+        } else {
+            quote!(::std::string::String::from(#pre))
+        };
+        let end = if post.is_empty() {
+            quote!()
+        } else {
+            quote!(__text.push_str(#post);)
+        };
+        let Term::Each(_, tpl, eargs) = self.cx.terms[a[0] as usize].clone() else {
+            unreachable!()
+        };
+        let (coll_owned, coll, caps, call, _, body_r) = self.each_parts(tpl, &eargs, cx)?;
+        if body_r != Repr::Str {
+            return bug("a join of texts that are not texts");
+        }
+        let sep = match &self.cx.terms[a[1] as usize] {
+            Term::Const(Value::Str(k)) if k.is_empty() => None,
+            Term::Const(Value::Str(k)) => {
+                let k: &str = k;
+                Some(quote!(#k))
+            }
+            _ => Some(self.expr_ref(a[1], cx)?),
+        };
+        // a body written by `format` writes onto the text itself
+        let write = match self
+            .into_tpls
+            .contains(&tpl)
+            .then(|| into_call(&call))
+            .flatten()
+        {
+            Some(c) => quote!(#c;),
+            None => quote!(__text.push_str(&#call);),
+        };
+        let each = match sep {
+            None => quote!(for __x in __coll.iter() {
+                #write
+            }),
+            Some(sep) => quote!(for (__i, __x) in __coll.iter().enumerate() {
+                if __i > 0 {
+                    __text.push_str(#sep);
+                }
+                #write
+            }),
+        };
+        Ok(quote!({
+            #coll_owned
+            match #coll {
+                __coll => {
+                    #(#caps)*
+                    let mut __text = #start;
+                    #each
+                    #end
+                    __text
+                }
+            }
+        }))
+    }
+
     /// A `format` that holds, word for word, the text and holes of an output that is a
     /// `format` itself (the compiler joins a hole written by `format` into the one around
     /// it): that output in one hole instead.
@@ -5217,6 +5344,7 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         id_fns: BTreeMap::new(),
         tpl_done: BTreeSet::new(),
         clauses: BTreeMap::new(),
+        gets: BTreeMap::new(),
         guards_seen: BTreeMap::new(),
         clause_lets: vec![],
         emitted: BTreeSet::new(),
@@ -5238,6 +5366,7 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         subst: Vec::new(),
         ref_slots: BTreeSet::new(),
         hash_maps: BTreeSet::new(),
+        into_tpls: BTreeSet::new(),
         out_formats: BTreeSet::new(),
         false_terms: BTreeSet::new(),
         cleared_maps: BTreeSet::new(),
@@ -5919,4 +6048,52 @@ fn site_key(ts: &TokenStream) -> (u64, u64) {
         }
     }
     (u64::MAX, u64::MAX)
+}
+
+/// The arguments of `::std::format!(…)` when these tokens are that and nothing else.
+fn format_args_of(ts: &TokenStream) -> Option<TokenStream> {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    let n = v.len();
+    if n < 2 {
+        return None;
+    }
+    match (&v[n - 2], &v[n - 1]) {
+        (TokenTree::Punct(p), TokenTree::Group(g))
+            if p.as_char() == '!'
+                && g.delimiter() == proc_macro2::Delimiter::Parenthesis
+                && matches!(&v[n - 3], TokenTree::Ident(i) if i == "format")
+                && v[..n - 3].iter().all(|t| {
+                    matches!(t, TokenTree::Punct(_))
+                        || matches!(t, TokenTree::Ident(i) if i == "std")
+                }) =>
+        {
+            Some(g.stream())
+        }
+        _ => None,
+    }
+}
+
+/// `f(args)` as `f_into(&mut __text, args)`.
+fn into_call(call: &TokenStream) -> Option<TokenStream> {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = call.clone().into_iter().collect();
+    match v.as_slice() {
+        [TokenTree::Ident(f), TokenTree::Group(g)] => {
+            let fi = format_ident!("{}_into", f);
+            let args = g.stream();
+            Some(quote!(#fi(&mut __text, #args)))
+        }
+        _ => None,
+    }
+}
+
+/// `"pre{}post"` with no other hole (and no braces written double): the two texts.
+fn one_hole(text: &str) -> Option<(String, String)> {
+    let i = text.find("{}")?;
+    let (pre, post) = (&text[..i], &text[i + 2..]);
+    if pre.contains(['{', '}']) || post.contains(['{', '}']) {
+        return None;
+    }
+    Some((pre.to_string(), post.to_string()))
 }

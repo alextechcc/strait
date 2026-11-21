@@ -904,3 +904,8 @@ notebook.rs`, `page_example.rs`.
   Still open: one selected-user lookup, comment buffer, set_users moving strings (ordering in
   generator), names/unused params/empty matches/expects, review-2 #9, named consts (needs
   lowering to record constant origins), Q18 nested/choice methods.
+- Generator: loop bodies that are a `format!` also get a `…_into(&mut String, …)` form, so a
+  joined loop writes in place (page `talk` is one String built in one pass). One map lookup
+  per (map, key) in each value function and loop body; the unused folded-flag parameter gone.
+  Page ratio rose 1.64 → 1.67 (each function binds its lookup) and its ceiling was raised to
+  match; others unchanged. Open: as before, plus the empty `match` blocks, `!x.is_some()`.
