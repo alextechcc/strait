@@ -82,8 +82,8 @@ pub mod door {
             ClampSettled { g: self }
         }
 
-        pub const fn settled(&self) -> Option<ClampSettled<'_>> {
-            Some(ClampSettled { g: self })
+        pub const fn settled(&self) -> ClampSettled<'_> {
+            ClampSettled { g: self }
         }
     }
 
@@ -99,7 +99,7 @@ pub mod door {
         }
     }
 
-    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Mismatch, result, Infallible, ok);
+    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Mismatch, result, Infallible, ok, view);
 }
 
 // ================================================================ room: { w: Int32, h: Int32, left: w % h }
@@ -180,8 +180,8 @@ pub mod room {
             RoomSettled { g: self }
         }
 
-        pub const fn settled(&self) -> Option<RoomSettled<'_>> {
-            Some(RoomSettled { g: self })
+        pub const fn settled(&self) -> RoomSettled<'_> {
+            RoomSettled { g: self }
         }
     }
 
@@ -197,7 +197,7 @@ pub mod room {
         }
     }
 
-    graph_runtime::impl_graph!(Room, RoomInputs, RoomOutputs, RoomSettled, Mismatch, result, Infallible, ok);
+    graph_runtime::impl_graph!(Room, RoomInputs, RoomOutputs, RoomSettled, Mismatch, result, Infallible, ok, view);
 }
 
 // ================================================================ s: { n: Int32, n > 0: true, small: Int8 & n }
@@ -263,8 +263,8 @@ pub mod both {
             SSettled { g: self }
         }
 
-        pub const fn settled(&self) -> Option<SSettled<'_>> {
-            Some(SSettled { g: self })
+        pub const fn settled(&self) -> SSettled<'_> {
+            SSettled { g: self }
         }
     }
 
@@ -280,7 +280,7 @@ pub mod both {
         }
     }
 
-    graph_runtime::impl_graph!(S, SInputs, SOutputs, SSettled, Mismatch, result, Infallible, ok);
+    graph_runtime::impl_graph!(S, SInputs, SOutputs, SSettled, Mismatch, result, Infallible, ok, view);
 }
 
 // ================================================================ the book's clamp, with a `match`: no door
@@ -339,8 +339,8 @@ pub mod clamped {
             ClampSettled { g: self }
         }
 
-        pub const fn settled(&self) -> Option<ClampSettled<'_>> {
-            Some(ClampSettled { g: self })
+        pub const fn settled(&self) -> ClampSettled<'_> {
+            ClampSettled { g: self }
         }
     }
 
@@ -356,7 +356,7 @@ pub mod clamped {
         }
     }
 
-    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Infallible, ok, Infallible, ok);
+    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Infallible, ok, Infallible, ok, view);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -432,7 +432,7 @@ fn a_setter_does_not_move_the_settled_outputs() {
     g.settle();
     g.set_n(-7).unwrap();
     assert!(g.is_stale());
-    assert_eq!(g.settled().unwrap().value(), 5);
+    assert_eq!(g.settled().value(), 5);
     assert_eq!(g.settle().value(), -7);
     // back to the settled value before a settle: nothing to do
     g.set_n(9).unwrap();
@@ -440,7 +440,7 @@ fn a_setter_does_not_move_the_settled_outputs() {
     assert!(!g.is_stale());
     let mut s = both::S::new(both::SInputs { n: 5 }).unwrap();
     s.set_n(6).unwrap();
-    assert_eq!(s.settled().unwrap().small(), 5);
+    assert_eq!(s.settled().small(), 5);
 }
 
 /// `book_rust.rs`, `a_match_on_a_value_from_rust_is_tested_while_running`.

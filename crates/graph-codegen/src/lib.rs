@@ -109,6 +109,35 @@ struct Gen<'c> {
     ref_tpls: BTreeSet<usize>,
     /// In the template being written, its slots that may hold no value (under a guard).
     tpl_slot_opt: BTreeSet<TermId>,
+    /// What a first writing of the struct found out, for the second (see `graph`).
+    pre: Prepass,
+    /// In a value's own `fn`: the inputs it is given by value (it owns them, and walks them
+    /// once, moving their members out).
+    moved_ports: BTreeSet<usize>,
+    /// In a value's own `fn`: the inputs walked as pairs (each could be moved).
+    walked_ports: BTreeSet<usize>,
+    /// In the `fn` of a text a settle makes again: the parameter giving how long the old one
+    /// was (the new one is usually about as long).
+    text_capacity: Option<Ident>,
+}
+
+/// What the first writing of a struct finds out that its values' `fn`s need to know before
+/// they are written: which input each may own, and which lookups a group makes once for all
+/// its values.
+#[derive(Clone, Default, PartialEq)]
+struct Prepass {
+    /// Whether this is the second writing.
+    done: bool,
+    /// A value's own `fn` given an input by value: the only value that reads it, the input
+    /// not kept (it is reduced).
+    moved: BTreeMap<TermId, BTreeSet<usize>>,
+    /// A lookup (map, key) that several values of one group make: looked up once by the
+    /// group and given to each, by the values that make it.
+    shared: BTreeMap<TermId, Vec<(TermId, TermId)>>,
+    /// Outputs that are a `format` of other outputs it keeps apart (see `keeps_parts_apart`),
+    /// worked out only when one of them changed: written over their old text, and changed
+    /// whenever they are worked out.
+    into: BTreeSet<TermId>,
 }
 
 fn reprs_vec(el: &Repr) -> Repr {
@@ -366,7 +395,11 @@ impl<'c> Gen<'c> {
         }
         let tt = self.ty(to);
         match (from, to) {
-            (Repr::Int(_), Repr::Int(_)) => Ok(quote!((#e as #tt))),
+            // (a whole number is in its type, so each `as` keeps its value: one is enough)
+            (Repr::Int(_), Repr::Int(_)) => {
+                let e = uncast(e);
+                Ok(quote!((#e as #tt)))
+            }
             (Repr::Tuple(a), Repr::Tuple(b)) if a.len() == b.len() => {
                 let mut parts = Vec::new();
                 for (i, (x, y)) in a.iter().zip(b).enumerate() {
@@ -795,13 +828,30 @@ impl<'c> Gen<'c> {
                     None => bug("a looked-up text"),
                 }
             }
+            // what a lookup found, or another value when it found nothing: one lookup, matched
+            Term::Select(c, d, v)
+                if (cx.locals || cx.tpl.is_some())
+                    && self.lookup_miss(c).is_some_and(|(m, k)| {
+                        matches!(&self.cx.terms[v as usize], Term::Prim(Op::MapAt, x) if x[0] == m && x[1] == k)
+                    })
+                    && matches!(self.repr(self.lookup_miss(c).unwrap().0)?, Repr::HashMap(..) | Repr::Map(..)) =>
+            {
+                let (m, k) = self.lookup_miss(c).unwrap();
+                let (Repr::Map(_, vr) | Repr::HashMap(_, vr)) = self.repr(m)? else {
+                    unreachable!()
+                };
+                let g = self.got(m, k, cx)?;
+                let some = self.coerce(quote!(__x.clone()), &vr, &r)?;
+                let de = self.expr_as(d, &r, cx)?;
+                Ok(quote!((match #g { Some(__x) => #some, None => #de })))
+            }
             Term::Select(c, a, b) => {
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
                 // `c and a`, `c or b` written as Rust writes them
                 if r == Repr::Bool {
                     match (self.cx.term_const_bool(a), self.cx.term_const_bool(b)) {
                         (Some(true), Some(false)) => return Ok(quote!(#ce)),
-                        (Some(false), Some(true)) => return Ok(quote!((!#ce))),
+                        (Some(false), Some(true)) => return Ok(negate(ce)),
                         (_, Some(false)) => {
                             let ae = self.expr_as(a, &r, cx)?;
                             return Ok(quote!((#ce && #ae)));
@@ -1303,11 +1353,16 @@ impl<'c> Gen<'c> {
                     return Ok(quote!((!#x)));
                 }
                 let x = self.expr_as(a[0], &Repr::Bool, cx)?;
-                Ok(quote!((!#x)))
+                Ok(negate(x))
             }
             Op::IsWhole => Ok(quote!(true)),
             Op::ToF64 | Op::ToF32 => {
                 let x = self.expr(a[0], cx, false)?;
+                let x = if matches!(self.repr(a[0])?, Repr::Int(_)) {
+                    uncast(x)
+                } else {
+                    x
+                };
                 Ok(quote!((#x as #tt)))
             }
             Op::Len => {
@@ -1352,7 +1407,9 @@ impl<'c> Gen<'c> {
                 // pairs walked where they are (a copy of a list made member by member is the
                 // list)
                 if matches!(op, L::ToMap | L::UniqueKeys) {
-                    if let Some(it) = self.pairs_walk(a[0], cx)? {
+                    if let Some((it, owned)) =
+                        self.pairs_walk(a[0], op == L::ToMap && matches!(r, Repr::HashMap(..)), cx)?
+                    {
                         let Repr::Vector(el) = &reprs[0] else {
                             return bug("pairs that are not a list");
                         };
@@ -1364,6 +1421,12 @@ impl<'c> Gen<'c> {
                             matches!(&self.cx.terms[*m as usize],
                                 Term::Prim(Op::List(L::ToMap), b) if b.as_slice() == a)
                         });
+                        // each name and value, moved out of a list the `fn` owns
+                        let (k, v, w) = if owned {
+                            (quote!(__k), quote!(__v), quote!(__v))
+                        } else {
+                            (quote!(__k.clone()), quote!(__v.clone()), quote!(*__v))
+                        };
                         return Ok(
                             if op == L::ToMap && matches!(r, Repr::HashMap(..)) && cleared {
                                 // a name given two values: nobody is known
@@ -1371,13 +1434,13 @@ impl<'c> Gen<'c> {
                                     let __it = #it;
                                     let mut __m: ::std::collections::HashMap<#kt, #vt> =
                                         ::std::collections::HashMap::with_capacity(__it.size_hint().0);
-                                    for __p in __it {
-                                        match __m.entry(__p.0.clone()) {
+                                    for (__k, __v) in __it {
+                                        match __m.entry(#k) {
                                             ::std::collections::hash_map::Entry::Vacant(__e) => {
-                                                __e.insert(__p.1.clone());
+                                                __e.insert(#v);
                                             }
                                             ::std::collections::hash_map::Entry::Occupied(__e) => {
-                                                if *__e.get() != __p.1 {
+                                                if *__e.get() != #w {
                                                     __m.clear();
                                                     break;
                                                 }
@@ -1391,8 +1454,8 @@ impl<'c> Gen<'c> {
                                     let __it = #it;
                                     let mut __m: ::std::collections::HashMap<#kt, #vt> =
                                         ::std::collections::HashMap::with_capacity(__it.size_hint().0);
-                                    for __p in __it {
-                                        __m.insert(__p.0.clone(), __p.1.clone());
+                                    for (__k, __v) in __it {
+                                        __m.insert(#k, #v);
                                     }
                                     __m
                                 })
@@ -2010,7 +2073,26 @@ impl<'c> Gen<'c> {
 
     // ------------------------------------------------------------ the graph type
 
+    /// A struct Rust runs. It is written twice when a first writing finds what its values'
+    /// own `fn`s should have known (an input one of them may own, see `Prepass`): the
+    /// second writes them knowing it.
     fn graph(&mut self, ge: &GraphExport) -> G<TokenStream> {
+        self.pre = Prepass::default();
+        let r = match self.graph_pass(ge)? {
+            Ok(ts) => Ok(ts),
+            Err(pre) => {
+                self.pre = pre;
+                match self.graph_pass(ge)? {
+                    Ok(ts) => Ok(ts),
+                    Err(_) => bug("a struct written a third time"),
+                }
+            }
+        };
+        self.pre = Prepass::default();
+        r
+    }
+
+    fn graph_pass(&mut self, ge: &GraphExport) -> G<Result<TokenStream, Prepass>> {
         let rt = rt();
         self.span = ge.span;
         self.clauses.clear();
@@ -2038,6 +2120,59 @@ impl<'c> Gen<'c> {
             // a trivial root still needs a slot of its own to compare
             roots.push(root);
             out_reprs.push(or);
+        }
+        // an output that is, on each side of a choice, an operation on what another output is
+        // on that side reads that output (`big: next.total > 5` reads `next.total`, not the
+        // sum it is made of again)
+        for o in 0..roots.len() {
+            let Term::Select(c, x, kx) = self.cx.terms[roots[o] as usize].clone() else {
+                continue;
+            };
+            let Term::Prim(op, args) = self.cx.terms[x as usize].clone() else {
+                continue;
+            };
+            if !matches!(op, Op::Lt | Op::Le | Op::Eq | Op::Add | Op::Sub | Op::Mul) {
+                continue;
+            }
+            for v in roots.clone() {
+                let Term::Select(c2, y, ky) = self.cx.terms[v as usize].clone() else {
+                    continue;
+                };
+                let at: Vec<usize> = (0..args.len()).filter(|j| args[*j] == y).collect();
+                let [j] = at.as_slice() else { continue };
+                if c2 != c || v == roots[o] || self.repr(v)? != self.repr(y)? {
+                    continue;
+                }
+                // the operation on the other side's constant is this side's constant
+                let num = |t: TermId| match &self.cx.terms[t as usize] {
+                    Term::Const(Value::Num(n)) => Some(n.clone()),
+                    _ => None,
+                };
+                let vals: Option<Vec<Rat>> = (0..args.len())
+                    .map(|i| if i == *j { num(ky) } else { num(args[i]) })
+                    .collect();
+                let Some(vals) = vals else { continue };
+                let same = match (op, vals.as_slice()) {
+                    (Op::Lt, [a, b]) => self.cx.term_const_bool(kx) == Some(a < b),
+                    (Op::Le, [a, b]) => self.cx.term_const_bool(kx) == Some(a <= b),
+                    (Op::Eq, [a, b]) => self.cx.term_const_bool(kx) == Some(a == b),
+                    (Op::Add, [a, b]) => num(kx) == Some(a + b),
+                    (Op::Sub, [a, b]) => num(kx) == Some(a - b),
+                    (Op::Mul, [a, b]) => num(kx) == Some(a * b),
+                    _ => false,
+                };
+                if !same {
+                    continue;
+                }
+                let mut na = args.clone();
+                na[*j] = v;
+                let d = self.cx.term_desc[x as usize].clone();
+                let nt = self.cx.term(Term::Prim(op, na), d);
+                if self.repr(nt)? == out_reprs[o] {
+                    roots[o] = nt;
+                    break;
+                }
+            }
         }
         self.out_formats = roots
             .iter()
@@ -2217,9 +2352,11 @@ impl<'c> Gen<'c> {
                 if let Some([r]) = readers.get(t).map(|v| v.as_slice()) {
                     let h = *host_of.get(r).unwrap_or(r);
                     host_of.insert(*t, h);
-                } else if self.is_cheap(*t, &p) {
+                } else if self.is_cheap(*t, &p) || self.displayed_only(*t, &readers) {
                     // cheap, and read by several: worked out again in each that reads it
-                    // (it costs less than a field and a flag); its host is any of them
+                    // (it costs less than a field and a flag); its host is any of them. (A
+                    // text with some characters replaced, only written into others, is
+                    // replaced as it is written: nothing is made.)
                     host_of.insert(*t, *t);
                 }
             }
@@ -2295,6 +2432,24 @@ impl<'c> Gen<'c> {
         }
 
         // `new`: everything worked out from the inputs, as locals, when nothing needs `settle`
+        let mut walked: BTreeMap<TermId, BTreeSet<usize>> = BTreeMap::new();
+        let mut gets_of: BTreeMap<TermId, BTreeSet<(TermId, TermId)>> = BTreeMap::new();
+        let mut into_written: BTreeSet<TermId> = BTreeSet::new();
+        let capacity = fresh("capacity".to_string());
+        // change flags every settle sets (not cleared first)
+        let mut assigned: BTreeSet<String> = BTreeSet::new();
+        let mut done_lookups: BTreeSet<String> = BTreeSet::new();
+        // the lookups a group makes once: named after the key
+        let mut lookup_names: BTreeMap<(TermId, TermId), Ident> = BTreeMap::new();
+        for (m, k) in self.pre.shared.values().flatten() {
+            if !lookup_names.contains_key(&(*m, *k)) {
+                let kn = match self.cx.terms[*k as usize] {
+                    Term::Port(i) => ge.ports[i].name.clone(),
+                    _ => "key".to_string(),
+                };
+                lookup_names.insert((*m, *k), fresh(format!("found_{kn}")));
+            }
+        }
         let mut new_lets = Vec::new();
         let mut node_fns = Vec::new();
         let mut fn_parts: Vec<(Ident, Vec<TokenStream>, TokenStream, TokenStream)> = Vec::new();
@@ -2326,6 +2481,27 @@ impl<'c> Gen<'c> {
                 self.guards_seen.clear();
                 self.local_reads.borrow_mut().clear();
                 self.local_memo.set(false);
+                self.moved_ports = self.pre.moved.get(t).cloned().unwrap_or_default();
+                self.walked_ports.clear();
+                let shared: Vec<((TermId, TermId), Ident)> = self
+                    .pre
+                    .shared
+                    .get(t)
+                    .into_iter()
+                    .flatten()
+                    .map(|mk| (*mk, lookup_names[mk].clone()))
+                    .collect();
+                for (mk, id) in &shared {
+                    self.gets.insert(*mk, id.clone());
+                }
+                // a text output a settle makes again starts as long as the old one
+                let text_out = eager
+                    && !grouped
+                    && !calls_rust
+                    && root_set.contains(t)
+                    && !self.pre.into.contains(t)
+                    && self.repr(*t).is_ok_and(|r| r == Repr::Str);
+                self.text_capacity = text_out.then(|| capacity.clone());
                 // the values worked out inside this one: what it reads, through values that are
                 // not fields, in order
                 let mut need: BTreeSet<TermId> = BTreeSet::new();
@@ -2361,7 +2537,10 @@ impl<'c> Gen<'c> {
                 // a hosted value under a guard is written where it is read (under its guard)
                 let mut hp = p.clone();
                 for x in &hosted {
-                    if !guard_is_true(&p.guards[x]) || self.joined_only(*x, &readers) {
+                    if !guard_is_true(&p.guards[x])
+                        || self.joined_only(*x, &readers)
+                        || self.displayed_only(*x, &readers)
+                    {
                         hp.slots.remove(x);
                     }
                 }
@@ -2397,16 +2576,30 @@ impl<'c> Gen<'c> {
                 lets.append(&mut self.clause_lets);
                 // a local nothing reads any more (a test a checked operation took over) is
                 // not written, and what only it read is not a parameter
+                gets_of.insert(*t, self.gets.keys().copied().collect());
                 let lets = prune_lets(lets, &[&e, &g]);
                 let mut live = BTreeSet::new();
                 for x in lets.iter().chain([&e, &g]) {
                     token_idents(x.clone(), &mut live);
                 }
+                // an input read once, by walking its pairs: one this `fn` could own
+                for i in std::mem::take(&mut self.walked_ports) {
+                    let n = self.port_fields[i].to_string();
+                    let uses = lets
+                        .iter()
+                        .chain([&e, &g])
+                        .map(|x| ident_count(x.clone(), &n))
+                        .sum::<usize>();
+                    if uses == 1 {
+                        walked.entry(*t).or_default().insert(i);
+                    }
+                }
+                let moved = std::mem::take(&mut self.moved_ports);
                 let opt = self.slot_opt.contains(t);
                 let mut params = Vec::new();
                 let mut at_new = Vec::new();
                 let mut at_settle = Vec::new();
-                let mut reads: Vec<(Ident, Repr, bool)> = Vec::new();
+                let mut reads: Vec<(Ident, Repr, bool, bool)> = Vec::new();
                 let used: BTreeSet<_> = std::mem::take(&mut *self.local_reads.borrow_mut())
                     .into_iter()
                     .filter(|u| {
@@ -2438,7 +2631,7 @@ impl<'c> Gen<'c> {
                     match u {
                         Ok(i) => {
                             let r = diag(self.cx.repr_of(&ge.ports[i].ty, ge.ports[i].span))?;
-                            reads.push((self.port_fields[i].clone(), r, false));
+                            reads.push((self.port_fields[i].clone(), r, false, moved.contains(&i)));
                         }
                         Err(x) => {
                             let r = self.repr(x)?;
@@ -2446,18 +2639,19 @@ impl<'c> Gen<'c> {
                                 self.slot_names[&x].clone(),
                                 r,
                                 self.slot_opt.contains(&x),
+                                false,
                             ));
                         }
                     }
                 }
-                for (n, r, o) in reads {
+                for (n, r, o, owned) in reads {
                     let rt_ = self.ty(&r);
                     let ty_ = if o {
                         quote!(::core::option::Option<#rt_>)
                     } else {
                         rt_
                     };
-                    if Self::is_copy(&r) {
+                    if Self::is_copy(&r) || owned {
                         params.push(quote!(#n: #ty_));
                         at_new.push(quote!(#n));
                         at_settle.push(quote!(self.#n));
@@ -2465,6 +2659,50 @@ impl<'c> Gen<'c> {
                         params.push(quote!(#n: &#ty_));
                         at_new.push(quote!(&#n));
                         at_settle.push(quote!(&self.#n));
+                    }
+                }
+                if let Some(c) = self.text_capacity.take() {
+                    if lets
+                        .iter()
+                        .chain([&e, &g])
+                        .any(|x| ident_count(x.clone(), &c.to_string()) > 0)
+                    {
+                        params.push(quote!(#c: usize));
+                        at_new.push(quote!(0));
+                        at_settle.push(quote!(self.#slot.len()));
+                    }
+                }
+                // a lookup the group made, given
+                for ((m, _), id) in &shared {
+                    if lets
+                        .iter()
+                        .chain([&e, &g])
+                        .any(|x| ident_count(x.clone(), &id.to_string()) > 0)
+                    {
+                        let vt = match self.repr(*m)? {
+                            Repr::HashMap(_, v) | Repr::Map(_, v) => self.ty(&v),
+                            _ => return bug("a shared lookup in what is not a map"),
+                        };
+                        params.push(quote!(#id: ::core::option::Option<&#vt>));
+                        at_new.push(quote!(#id));
+                        at_settle.push(quote!(#id));
+                        // (the value reads the map and the key, through the group)
+                        if let Some(er) = eff_reads.get_mut(t) {
+                            er.1.insert(*m);
+                            if let Term::Port(ki) = self.cx.terms[ge_key(&shared, id) as usize] {
+                                er.0.insert(ki);
+                            }
+                        }
+                        if done_lookups.insert(id.to_string()) {
+                            let (Term::Port(ki), Some(mn)) = (
+                                &self.cx.terms[ge_key(&shared, id) as usize],
+                                self.slot_names.get(m),
+                            ) else {
+                                return bug("a shared lookup");
+                            };
+                            let kn = &self.port_fields[*ki];
+                            new_lets.push(quote!(let #id = #mn.get(&#kn);));
+                        }
                     }
                 }
                 let f = format_ident!("__{}", slot);
@@ -2479,6 +2717,64 @@ impl<'c> Gen<'c> {
                 // a value made with templates: their memo, and their `Result` (which, with no
                 // instance that demands itself, is never an error)
                 let uses_memo = self.local_memo.get();
+                // a text written over its old one: an `_into` that clears it and writes
+                let into = self.pre.into.contains(t)
+                    && !opt
+                    && !uses_memo
+                    && lets.is_empty()
+                    && format_args_of(&e).is_some();
+                if into {
+                    let args = format_args_of(&e).unwrap();
+                    let fi = format_ident!("__{}_into", slot);
+                    let lit = match &self.cx.terms[*t as usize] {
+                        Term::Prim(Op::Format, a) => match &self.cx.terms[a[0] as usize] {
+                            Term::Const(Value::Str(text)) => {
+                                let (text, _) =
+                                    self.refold_format(&text.clone(), &a[1..], &a.clone());
+                                let (pieces, _) = format_split(&text);
+                                pieces.concat().replace("{{", "{").replace("}}", "}").len()
+                            }
+                            _ => 0,
+                        },
+                        _ => 0,
+                    };
+                    let named: BTreeSet<String> = {
+                        let mut n = BTreeSet::new();
+                        token_idents(args.clone(), &mut n);
+                        n
+                    };
+                    let lens: Vec<TokenStream> = params
+                        .iter()
+                        .filter_map(|p| {
+                            let ts: Vec<proc_macro2::TokenTree> = p.clone().into_iter().collect();
+                            let ty: TokenStream = ts.iter().skip(2).cloned().collect();
+                            match ts.first() {
+                                Some(proc_macro2::TokenTree::Ident(n))
+                                    if named.contains(&n.to_string())
+                                        && ty.to_string().replace(' ', "")
+                                            == "&::std::string::String" =>
+                                {
+                                    Some(quote!(#n.len()))
+                                }
+                                _ => None,
+                            }
+                        })
+                        .collect();
+                    let lit = Literal::usize_unsuffixed(lit);
+                    node_fns.push(quote! {
+                        fn #fi(__out: &mut ::std::string::String, #(#params),*) {
+                            __out.clear();
+                            __out.reserve(#lit #(+ #lens)*);
+                            let _ = ::core::fmt::Write::write_fmt(__out, ::core::format_args!(#args));
+                        }
+                    });
+                    node_calls.insert(*t, quote!(Self::#fi(&mut self.#slot, #(#at_settle),*);));
+                    into_written.insert(*t);
+                    new_lets.push(quote!(let mut #slot = ::std::string::String::new();));
+                    new_lets.push(quote!(Self::#fi(&mut #slot, #(#at_new),*);));
+                    inits.push(quote!(#slot));
+                    continue;
+                }
                 let (call_new, call_settle) = if uses_memo {
                     params.insert(0, quote!(memo: &mut #rt::TemplateMemo));
                     node_fns.push(quote! {
@@ -2809,6 +3105,110 @@ impl<'c> Gen<'c> {
                 reduced_one.insert(i, (*m, field));
             }
         }
+        let reduced_groups_pre: BTreeSet<usize> = reduced.values().map(|r| r.0).collect();
+        // an input not kept (reduced), read by one value only, by walking its pairs once:
+        // that value's `fn` owns it and moves its members out
+        if !self.pre.done {
+            let mut pre = Prepass {
+                done: true,
+                ..Prepass::default()
+            };
+            for i in reduced.keys().chain(reduced_one.keys()) {
+                let rs: Vec<TermId> = p
+                    .order
+                    .iter()
+                    .copied()
+                    .filter(|t| {
+                        !host_of.contains_key(t)
+                            && !dead.contains(t)
+                            && eff_reads.get(t).is_some_and(|er| er.0.contains(i))
+                    })
+                    .collect();
+                if let [m] = rs.as_slice() {
+                    if walked.get(m).is_some_and(|w| w.contains(i)) {
+                        pre.moved.entry(*m).or_default().insert(*i);
+                    }
+                }
+            }
+            // a lookup that two or more values of one group make, of a map kept in a field by
+            // an input's key: once for the group
+            for (g, _) in group_sets.iter().enumerate() {
+                if reduced_groups_pre.contains(&g) {
+                    continue;
+                }
+                let members: Vec<TermId> = p
+                    .order
+                    .iter()
+                    .copied()
+                    .filter(|t| {
+                        !fixed.contains(t)
+                            && !host_of.contains_key(t)
+                            && !dead.contains(t)
+                            && group_of(t) == Some(g)
+                    })
+                    .collect();
+                let mut count: BTreeMap<(TermId, TermId), usize> = BTreeMap::new();
+                for t in &members {
+                    for mk in gets_of.get(t).into_iter().flatten() {
+                        *count.entry(*mk).or_default() += 1;
+                    }
+                }
+                for ((m, k), n) in count {
+                    let field_map = p.slots.contains(&m)
+                        && !host_of.contains_key(&m)
+                        && group_of(&m) != Some(g)
+                        && matches!(self.repr(m), Ok(Repr::HashMap(..) | Repr::Map(..)));
+                    let key_ok = match self.cx.terms[k as usize].clone() {
+                        Term::Port(i) => matches!(
+                            (self.repr(m), self.cx.repr_of(&ge.ports[i].ty, ge.ports[i].span)),
+                            (Ok(Repr::HashMap(kr, _) | Repr::Map(kr, _)), Ok(pr)) if *kr == pr
+                        ),
+                        _ => false,
+                    };
+                    if n < 2 || !field_map || !key_ok {
+                        continue;
+                    }
+                    for t in &members {
+                        if gets_of.get(t).is_some_and(|s| s.contains(&(m, k))) {
+                            pre.shared.entry(*t).or_default().push((m, k));
+                        }
+                    }
+                }
+            }
+            for t in &roots {
+                let Some(g) = group_of(t) else { continue };
+                let alone = p.order.iter().all(|x| {
+                    x == t
+                        || host_of.contains_key(x)
+                        || dead.contains(x)
+                        || fixed.contains(x)
+                        || group_of(x) != Some(g)
+                });
+                let reads_parts = match (&self.cx.terms[*t as usize], eff_reads.get(t)) {
+                    (Term::Prim(Op::Format, a), Some(er)) if er.0.is_empty() => {
+                        let a = a.clone();
+                        let Term::Const(Value::Str(text)) = &self.cx.terms[a[0] as usize] else {
+                            continue;
+                        };
+                        let (_, holes) = self.refold_format(text, &a[1..], &a);
+                        holes.iter().copied().collect::<BTreeSet<_>>() == er.1
+                    }
+                    _ => false,
+                };
+                if alone
+                    && reads_parts
+                    && !reduced_groups_pre.contains(&g)
+                    && !self.slot_opt.contains(t)
+                    && self.repr(*t).is_ok_and(|r| r == Repr::Str)
+                    && self.keeps_parts_apart(*t)
+                {
+                    pre.into.insert(*t);
+                }
+            }
+            if !pre.moved.is_empty() || !pre.shared.is_empty() || !pre.into.is_empty() {
+                return Ok(Err(pre));
+            }
+        }
         // every input reduced to an output, nothing kept: the struct is stale exactly when
         // what a setter worked out differs from what the last settle reported (no flag)
         let no_stale = !reduced_one.is_empty()
@@ -3123,10 +3523,11 @@ impl<'c> Gen<'c> {
                             if parts.is_empty() {
                                 continue;
                             }
-                            // asked before the new values are kept
+                            // asked before the new values are kept, and only if the group
+                            // is not already to be worked out again
                             let c = format_ident!("__reaches{}", g);
-                            work.push(quote!(let #c = #(#parts)||*;));
-                            marks.push(quote!(if #c { self.#f = true; }));
+                            work.push(quote!(let #c = self.#f || #(#parts)||*;));
+                            marks.push(quote!(self.#f = #c;));
                         }
                         let tail: Vec<TokenStream> = keep.iter().chain(&marks).cloned().collect();
                         let work = prune_lets(work, &tail.iter().collect::<Vec<_>>());
@@ -3201,14 +3602,14 @@ impl<'c> Gen<'c> {
                     methods.push(if Self::is_copy(&pr) {
                         quote! {
                             /// This kept field's value at the next settle.
-                            pub #constness fn #user(&self) -> #pt {
+                            pub const fn #user(&self) -> #pt {
                                 if self.#carry_f { self.#slot } else { self.#pf }
                             }
                         }
                     } else {
                         quote! {
                             /// This kept field's value at the next settle.
-                            pub #constness fn #user(&self) -> &#pt {
+                            pub const fn #user(&self) -> &#pt {
                                 if self.#carry_f { &self.#slot } else { &self.#pf }
                             }
                         }
@@ -3241,14 +3642,14 @@ impl<'c> Gen<'c> {
                     methods.push(if copy {
                         quote! {
                             /// This kept field's value at the next settle.
-                            pub fn #user(&self) -> #pt {
+                            pub const fn #user(&self) -> #pt {
                                 self.#nf
                             }
                         }
                     } else {
                         quote! {
                             /// This kept field's value at the next settle.
-                            pub fn #user(&self) -> &#pt {
+                            pub const fn #user(&self) -> &#pt {
                                 &self.#nf
                             }
                         }
@@ -3330,6 +3731,12 @@ impl<'c> Gen<'c> {
                     })
                     .collect();
                 let code = match (opt, flag) {
+                    // a text that changed with its parts: written over, and changed
+                    (false, Some(c)) if into_written.contains(t) => quote! {
+                        #call
+                        self.#c = true;
+                        #(#rmarks)*
+                    },
                     (false, Some(c)) => {
                         let differs = self.differs_tokens(&tr, quote!(self.#slot), quote!(__v))?;
                         let then = if rmarks.is_empty() {
@@ -3452,6 +3859,31 @@ impl<'c> Gen<'c> {
                 }
             });
         }
+        // the lookups a group makes once, first in its work
+        for (g, code) in group_code.iter_mut().enumerate() {
+            let mut lets: Vec<TokenStream> = Vec::new();
+            let mut seen = BTreeSet::new();
+            for (t, mks) in &self.pre.shared {
+                if group_of(t) != Some(g) {
+                    continue;
+                }
+                for mk in mks {
+                    if !seen.insert(*mk) {
+                        continue;
+                    }
+                    let id = &lookup_names[mk];
+                    let mn = &self.slot_names[&mk.0];
+                    let Term::Port(ki) = self.cx.terms[mk.1 as usize] else {
+                        return bug("a shared lookup");
+                    };
+                    let kn = &self.port_fields[ki];
+                    lets.push(quote!(let #id = self.#mn.get(&self.#kn);));
+                }
+            }
+            if !lets.is_empty() {
+                code.splice(0..0, lets);
+            }
+        }
         // a group's locals are read as locals there
         if !group_locals.is_empty() {
             for code in group_code.iter_mut() {
@@ -3460,8 +3892,38 @@ impl<'c> Gen<'c> {
                 }
             }
         }
-        for (code, flag) in group_code.iter().zip(&group_flags) {
+        // a group no setter marks, marked only by groups worked out before it: its flag is a
+        // local of `settle` (it is never set between settles)
+        let setters_name = |f: &Ident| {
+            let n = f.to_string();
+            methods.iter().any(|m| ident_count(m.clone(), &n) > 0)
+        };
+        let mut local_flags: Vec<Ident> = Vec::new();
+        for (h, (code, flag)) in group_code.iter().zip(&group_flags).enumerate() {
             if dropped.contains(&flag.to_string()) {
+                continue;
+            }
+            let n = flag.to_string();
+            let later = group_code
+                .iter()
+                .zip(&group_flags)
+                .skip(h + 1)
+                .any(|(c, _)| c.iter().any(|x| ident_count(x.clone(), &n) > 0));
+            let init_false = inits
+                .iter()
+                .any(|i| i.to_string() == quote!(#flag: false).to_string());
+            if !setters_name(flag)
+                && !later
+                && init_false
+                && !code.iter().any(|x| ident_count(x.clone(), &n) > 0)
+            {
+                local_flags.push(flag.clone());
+                dropped.insert(n);
+                node_code.push(quote! {
+                    if #flag {
+                        #(#code)*
+                    }
+                });
                 continue;
             }
             fields.push(quote!(#flag: bool));
@@ -3472,6 +3934,16 @@ impl<'c> Gen<'c> {
                     self.#flag = false;
                 }
             });
+        }
+        if !local_flags.is_empty() {
+            let names: BTreeSet<String> = local_flags.iter().map(|f| f.to_string()).collect();
+            for c in node_code.iter_mut().chain(snapshot.iter_mut()) {
+                *c = self_fields_as_locals(c.clone(), &names);
+            }
+            snapshot.splice(
+                0..0,
+                local_flags.iter().map(|f| quote!(let mut #f = false;)),
+            );
         }
         if grouped {
             // an input's reduction, kept in its place
@@ -3567,12 +4039,43 @@ impl<'c> Gen<'c> {
             } else {
                 quote!(self.#stale_f = false;)
             };
-            node_code.push(quote! {
-                if #stale_test {
-                    #(#group_body)*
-                    #clear
+            // every output a number the setters worked out: each compared once and taken
+            let plain: Option<Vec<TokenStream>> = if no_stale {
+                group_values
+                    .iter()
+                    .map(|t| {
+                        let (_, field) = reduced_one.values().find(|r| r.0 == *t)?;
+                        let o = roots.iter().position(|r| r == t)?;
+                        let tr = self.repr(*t).ok()?;
+                        if !Self::is_copy(&tr) || self.slot_opt.contains(t) {
+                            return None;
+                        }
+                        let (n, c) = (self.slot_names[t].clone(), changed[o].clone());
+                        let d = self
+                            .differs_tokens(&tr, quote!(self.#field), quote!(self.#n))
+                            .ok()?;
+                        assigned.insert(c.to_string());
+                        Some(quote! {
+                            self.#c = #d;
+                            self.#n = self.#field;
+                        })
+                    })
+                    .collect()
+            } else {
+                None
+            };
+            match plain {
+                Some(code) => node_code.extend(code),
+                None => {
+                    assigned.clear();
+                    node_code.push(quote! {
+                        if #stale_test {
+                            #(#group_body)*
+                            #clear
+                        }
+                    });
                 }
-            });
+            }
         }
         for c in &flags {
             fields.push(quote!(#c: bool));
@@ -3674,6 +4177,18 @@ impl<'c> Gen<'c> {
         if !eager {
             stale_checks.insert(0, quote!(!self.ok));
         }
+        let mut carry_fn = quote!();
+        let kept_prim = ge
+            .ports
+            .iter()
+            .filter(|p| p.kind == PortKind::Kept)
+            .all(|p| {
+                matches!(
+                    self.cx.repr_of(&p.ty, p.span),
+                    Ok(Repr::Bool | Repr::F64 | Repr::F32 | Repr::Int(_))
+                )
+            });
+        let carry_differs = fresh("carry_differs".to_string());
         // each kept field takes its `next`; when they mark the same, in one test
         let same_marks = carry_takes
             .windows(2)
@@ -3692,12 +4207,20 @@ impl<'c> Gen<'c> {
             snapshot.insert(
                 0,
                 quote! {
-                    if self.#carry_f && (#(#ds)||*) {
+                    if self.#carry_differs() {
                         #(#ts)*
                         #m
                     }
                 },
             );
+            // (`const` where the kept fields are numbers and Bools)
+            let kc = if kept_prim { quote!(const) } else { quote!() };
+            carry_fn = quote! {
+                /// Whether a settle has carried the kept fields and their `next` differs.
+                #kc fn #carry_differs(&self) -> bool {
+                    self.#carry_f && (#(#ds)||*)
+                }
+            };
         } else {
             for (k, (d, t, m)) in carry_takes.iter().enumerate() {
                 snapshot.insert(
@@ -3711,16 +4234,28 @@ impl<'c> Gen<'c> {
                 );
             }
         }
-        if !carry_checks.is_empty() {
+        if !carry_fn.is_empty() {
+            stale_checks.push(quote!(self.#carry_differs()));
+        } else if !carry_checks.is_empty() {
             // a kept field's `next` differs from it, once a settle has carried it
-            stale_checks.insert(0, quote!((self.#carry_f && (#(#carry_checks)||*))));
+            stale_checks.push(quote!((self.#carry_f && (#(#carry_checks)||*))));
         }
         let stale_any = if stale_checks.is_empty() {
             quote!(false)
         } else {
             quote!(#(#stale_checks)||*)
         };
-        let resets: Vec<_> = flags.iter().map(|c| quote!(self.#c = false;)).collect();
+        // reading fields and comparing them is `const`
+        let stale_const = if const_ok || reads_fields_only(&stale_any, kept_prim) {
+            quote!(const)
+        } else {
+            quote!()
+        };
+        let resets: Vec<_> = flags
+            .iter()
+            .filter(|c| !assigned.contains(&c.to_string()))
+            .map(|c| quote!(self.#c = false;))
+            .collect();
         let (memo_reset, ok_false, ok_true) = (
             if has_tpl {
                 quote!(self.memo.reset_progress();)
@@ -3858,8 +4393,9 @@ impl<'c> Gen<'c> {
                 #memo_methods
                 #(#methods)*
                 #(#node_fns)*
+                #carry_fn
                 /// Would `settle` do any work?
-                pub #constness fn #m_is_stale(&self) -> bool {
+                pub #stale_const fn #m_is_stale(&self) -> bool {
                     #stale_any
                 }
                 #settle_fns
@@ -3952,7 +4488,7 @@ impl<'c> Gen<'c> {
             allow(&settled_name, &[]),
             allow(&outputs_name, &out_fields),
         );
-        Ok(quote! {
+        Ok(Ok(quote! {
             #a_main
             pub struct #name {
                 #(#fields,)*
@@ -3971,7 +4507,7 @@ impl<'c> Gen<'c> {
             pub struct #outputs_name {
                 #(#out_fields,)*
             }
-        })
+        }))
     }
 
     /// The Rust name of a template's `fn`: what it is (`each`, `member_xs`, `condition`),
@@ -4729,7 +5265,7 @@ impl<'c> Gen<'c> {
 
     /// A list of pairs walked where it is kept: the list itself, or the list a loop that
     /// copies it member by member walks. `None` when it is made otherwise.
-    fn pairs_walk(&mut self, t: TermId, cx: &Ctx) -> G<Option<TokenStream>> {
+    fn pairs_walk(&mut self, t: TermId, may_own: bool, cx: &Ctx) -> G<Option<(TokenStream, bool)>> {
         let mut src = t;
         if let Term::Each(EachKind::Map, tpl, args) = self.cx.terms[t as usize].clone() {
             if args.len() == 1 && self.tpl_is_identity(tpl) {
@@ -4737,11 +5273,104 @@ impl<'c> Gen<'c> {
             }
         }
         let sr = self.repr(src)?;
+        // an input the `fn` owns: its members moved out
+        if let Term::Port(i) = self.cx.terms[src as usize] {
+            if may_own && cx.locals && cx.tpl.is_none() && self.default_list_repr(&sr) {
+                self.walked_ports.insert(i);
+                if self.moved_ports.contains(&i) {
+                    let xe = self.port_place(i, cx);
+                    return Ok(Some((quote!(#xe.into_vec().into_iter()), true)));
+                }
+            }
+        }
         let xe = self.expr_ref(src, cx)?;
         Ok(match &sr {
-            Repr::Vector(_) => Some(quote!((#xe).iter())),
-            Repr::Extern(_) if self.default_list_repr(&sr) => Some(quote!((#xe).as_slice().iter())),
+            Repr::Vector(_) => Some((quote!((#xe).iter()), false)),
+            Repr::Extern(_) if self.default_list_repr(&sr) => {
+                Some((quote!((#xe).as_slice().iter()), false))
+            }
             _ => None,
+        })
+    }
+
+    /// Whether a value is a text with characters replaced (or a choice of two such texts)
+    /// that is only written into `format`s: replaced as it is written, never made.
+    fn displayed_only(&mut self, t: TermId, readers: &BTreeMap<TermId, Vec<TermId>>) -> bool {
+        let shape = self.replace_chain(t).is_some()
+            || matches!(self.cx.terms[t as usize], Term::Select(c, a, b)
+                if self.alt_test(c).is_none()
+                    && self.replace_chain(a).is_some()
+                    && self.replace_chain(b).is_some());
+        shape
+            && self.repr(t).is_ok_and(|r| r == Repr::Str)
+            && readers.get(&t).is_some_and(|rs| {
+                !rs.is_empty()
+                    && rs.iter().all(|r| {
+                        matches!(&self.cx.terms[*r as usize], Term::Prim(Op::Format, a) if a[0] != t)
+                    })
+            })
+    }
+
+    /// Whether a text never has `c` in it: a known text without it, a choice of such texts,
+    /// a text with `c` replaced by texts without it (and nothing after putting it back), or
+    /// a `format` of such texts.
+    fn excludes(&self, t: TermId, c: char, depth: usize) -> bool {
+        if depth > 32 {
+            return false;
+        }
+        if let Some((_, pairs)) = self.replace_chain(t) {
+            if let Some(i) = pairs.iter().position(|(x, _)| *x == c) {
+                return pairs[i..].iter().all(|(_, w)| !w.contains(c));
+            }
+        }
+        match &self.cx.terms[t as usize] {
+            Term::Const(Value::Str(s)) => !s.contains(c),
+            Term::Select(_, a, b) => {
+                self.excludes(*a, c, depth + 1) && self.excludes(*b, c, depth + 1)
+            }
+            Term::Cast(x) => self.excludes(*x, c, depth + 1),
+            Term::Prim(Op::Format, a) => {
+                matches!(&self.cx.terms[a[0] as usize], Term::Const(Value::Str(s)) if !s.contains(c))
+                    && a[1..].iter().all(|h| self.excludes(*h, c, depth + 1))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether a `format` of texts is told apart by its parts: from the whole, each part can
+    /// be read back, so it changes exactly when a part does. The last part is what is left
+    /// before the known text after it; each other part is itself a `format` whose holes
+    /// never hold some character its own text has, the last of which comes after its last
+    /// hole: the part ends a known length after its last such character.
+    fn keeps_parts_apart(&mut self, t: TermId) -> bool {
+        let Term::Prim(Op::Format, a) = self.cx.terms[t as usize].clone() else {
+            return false;
+        };
+        let Term::Const(Value::Str(text)) = self.cx.terms[a[0] as usize].clone() else {
+            return false;
+        };
+        let (text, holes) = self.refold_format(&text, &a[1..], &a);
+        let (_, specs) = format_split(&text);
+        if holes.is_empty() || specs.iter().any(|s| s != "{}") {
+            return false;
+        }
+        holes[..holes.len() - 1].iter().all(|h| {
+            if self.repr(*h).ok() != Some(Repr::Str) {
+                return false;
+            }
+            let Term::Prim(Op::Format, b) = &self.cx.terms[*h as usize] else {
+                return false;
+            };
+            let Term::Const(Value::Str(t2)) = &self.cx.terms[b[0] as usize] else {
+                return false;
+            };
+            let (pieces, specs) = format_split(t2);
+            if specs.iter().any(|s| s != "{}") {
+                return false;
+            }
+            let last = pieces.last().cloned().unwrap_or_default();
+            last.chars()
+                .any(|c| c != '{' && c != '}' && b[1..].iter().all(|x| self.excludes(*x, c, 0)))
         })
     }
 
@@ -5015,10 +5644,14 @@ impl<'c> Gen<'c> {
     /// A join of the texts a loop makes, written into one text as each is made, between a
     /// text before and one after (a `format` around the join).
     fn fused_join(&mut self, a: &[TermId], cx: &Ctx, pre: &str, post: &str) -> G<TokenStream> {
-        let start = if pre.is_empty() {
-            quote!(::std::string::String::new())
-        } else {
-            quote!(::std::string::String::from(#pre))
+        let (start, first) = match (&self.text_capacity, pre.is_empty()) {
+            (Some(c), true) => (quote!(::std::string::String::with_capacity(#c)), quote!()),
+            (Some(c), false) => (
+                quote!(::std::string::String::with_capacity(#c)),
+                quote!(__text.push_str(#pre);),
+            ),
+            (None, true) => (quote!(::std::string::String::new()), quote!()),
+            (None, false) => (quote!(::std::string::String::from(#pre)), quote!()),
         };
         let end = if post.is_empty() {
             quote!()
@@ -5063,15 +5696,13 @@ impl<'c> Gen<'c> {
         };
         Ok(quote!({
             #coll_owned
-            match #coll {
-                __coll => {
-                    #(#caps)*
-                    let mut __text = #start;
-                    #each
-                    #end
-                    __text
-                }
-            }
+            let __coll = #coll;
+            #(#caps)*
+            let mut __text = #start;
+            #first
+            #each
+            #end
+            __text
         }))
     }
 
@@ -5079,40 +5710,7 @@ impl<'c> Gen<'c> {
     /// `format` itself (the compiler joins a hole written by `format` into the one around
     /// it): that output in one hole instead.
     fn refold_format(&self, text: &str, holes: &[TermId], me: &[TermId]) -> (String, Vec<TermId>) {
-        // the pieces of text between holes, and each hole's `{…}`
-        fn split(text: &str) -> (Vec<String>, Vec<String>) {
-            let (mut pieces, mut specs, mut cur) = (Vec::new(), Vec::new(), String::new());
-            let cs: Vec<char> = text.chars().collect();
-            let mut i = 0;
-            while i < cs.len() {
-                match (cs[i], cs.get(i + 1)) {
-                    ('{', Some('{')) | ('}', Some('}')) => {
-                        cur.push(cs[i]);
-                        cur.push(cs[i]);
-                        i += 2;
-                    }
-                    ('{', _) => {
-                        let mut spec = String::from("{");
-                        i += 1;
-                        while i < cs.len() && cs[i] != '}' {
-                            spec.push(cs[i]);
-                            i += 1;
-                        }
-                        spec.push('}');
-                        i += 1;
-                        pieces.push(std::mem::take(&mut cur));
-                        specs.push(spec);
-                    }
-                    (c, _) => {
-                        cur.push(c);
-                        i += 1;
-                    }
-                }
-            }
-            pieces.push(cur);
-            (pieces, specs)
-        }
-        let (mut ps, mut ss) = split(text);
+        let (mut ps, mut ss) = format_split(text);
         let mut hs: Vec<TermId> = holes.to_vec();
         let mut outs: Vec<TermId> = self.out_formats.iter().copied().collect();
         // the longest first
@@ -5127,7 +5725,7 @@ impl<'c> Gen<'c> {
             let Term::Const(Value::Str(t2)) = &self.cx.terms[b[0] as usize] else {
                 continue;
             };
-            let (qs, qspecs) = split(t2);
+            let (qs, qspecs) = format_split(t2);
             let h2 = &b[1..];
             let k = h2.len();
             if k == 0 || k > hs.len() {
@@ -5362,6 +5960,10 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         const_tpls: BTreeSet::new(),
         owned_locals: BTreeSet::new(),
         moved_locals: BTreeSet::new(),
+        pre: Prepass::default(),
+        moved_ports: BTreeSet::new(),
+        walked_ports: BTreeSet::new(),
+        text_capacity: None,
         fixed_cond: None,
         subst: Vec::new(),
         ref_slots: BTreeSet::new(),
@@ -5847,6 +6449,118 @@ fn int_bounds(t: IntTy) -> (i128, i128) {
 }
 
 /// The identifiers in some tokens.
+/// The pieces of a format's text between its holes (`{{` kept doubled), and each hole's `{…}`.
+fn format_split(text: &str) -> (Vec<String>, Vec<String>) {
+    let (mut pieces, mut specs, mut cur) = (Vec::new(), Vec::new(), String::new());
+    let cs: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < cs.len() {
+        match (cs[i], cs.get(i + 1)) {
+            ('{', Some('{')) | ('}', Some('}')) => {
+                cur.push(cs[i]);
+                cur.push(cs[i]);
+                i += 2;
+            }
+            ('{', _) => {
+                let mut spec = String::from("{");
+                i += 1;
+                while i < cs.len() && cs[i] != '}' {
+                    spec.push(cs[i]);
+                    i += 1;
+                }
+                spec.push('}');
+                i += 1;
+                pieces.push(std::mem::take(&mut cur));
+                specs.push(spec);
+            }
+            (c, _) => {
+                cur.push(c);
+                i += 1;
+            }
+        }
+    }
+    pieces.push(cur);
+    (pieces, specs)
+}
+
+/// Whether code only reads fields of `self` (and their bits) and compares and joins them:
+/// what a `const fn` may do.
+fn reads_fields_only(ts: &TokenStream, kept_prim_call: bool) -> bool {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    v.iter().enumerate().all(|(i, t)| match t {
+        TokenTree::Ident(n) => {
+            let after_dot = i > 0 && matches!(&v[i - 1], TokenTree::Punct(p) if p.as_char() == '.');
+            let called = matches!(v.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis);
+            match (after_dot, called) {
+                (true, true) => kept_prim_call && n.to_string().starts_with("carry_differs"),
+                (true, false) => true,
+                (false, _) => ["self", "true", "false", "if", "else"].contains(&n.to_string().as_str()),
+            }
+        }
+        // (no comparison: `==` of a type of the program is not `const`)
+        TokenTree::Punct(p) => !matches!(p.as_char(), ':' | '?' | '=' | '<' | '>'),
+        TokenTree::Group(g) => reads_fields_only(&g.stream(), kept_prim_call),
+        TokenTree::Literal(_) => true,
+    })
+}
+
+/// A whole number without the `as` from one integer type to another around it (`(x as
+/// i64)` is `x`): each keeps the value, which is in every type it is written at.
+fn uncast(e: TokenStream) -> TokenStream {
+    use proc_macro2::{Delimiter, TokenTree};
+    const INTS: &[&str] = &[
+        "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128", "usize", "isize",
+    ];
+    let v: Vec<TokenTree> = e.clone().into_iter().collect();
+    if let [TokenTree::Group(g)] = v.as_slice() {
+        if g.delimiter() == Delimiter::Parenthesis {
+            let w: Vec<TokenTree> = g.stream().into_iter().collect();
+            let n = w.len();
+            if n >= 3
+                && matches!(&w[n - 2], TokenTree::Ident(a) if a == "as")
+                && matches!(&w[n - 1], TokenTree::Ident(t) if INTS.contains(&t.to_string().as_str()))
+            {
+                return uncast(w[..n - 2].iter().cloned().collect());
+            }
+        }
+    }
+    e
+}
+
+/// `!x`, with `!x.is_some()` written `x.is_none()`.
+fn negate(x: TokenStream) -> TokenStream {
+    let ts: Vec<proc_macro2::TokenTree> = x.clone().into_iter().collect();
+    if let [proc_macro2::TokenTree::Ident(v), proc_macro2::TokenTree::Punct(dot), proc_macro2::TokenTree::Ident(m), proc_macro2::TokenTree::Group(g)] =
+        ts.as_slice()
+    {
+        if dot.as_char() == '.' && m == "is_some" && g.stream().is_empty() {
+            return quote!(#v.is_none());
+        }
+    }
+    quote!((!#x))
+}
+
+/// The key of the shared lookup named `id`.
+fn ge_key(shared: &[((TermId, TermId), Ident)], id: &Ident) -> TermId {
+    shared
+        .iter()
+        .find(|(_, i)| i == id)
+        .map(|((_, k), _)| *k)
+        .unwrap()
+}
+
+/// How often an identifier is named in some code.
+fn ident_count(ts: TokenStream, name: &str) -> usize {
+    ts.into_iter()
+        .map(|tt| match tt {
+            proc_macro2::TokenTree::Ident(i) => usize::from(i == name),
+            proc_macro2::TokenTree::Group(g) => ident_count(g.stream(), name),
+            _ => 0,
+        })
+        .sum()
+}
+
 fn token_idents(ts: TokenStream, out: &mut BTreeSet<String>) {
     for t in ts {
         match t {

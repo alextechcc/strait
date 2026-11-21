@@ -125,7 +125,12 @@ macro_rules! impl_graph {
     (@new result, $g:ident, $i:expr) => { $g::new($i) };
     (@settle ok, $s:expr) => { ::core::result::Result::Ok($s.settle()) };
     (@settle result, $s:expr) => { $s.settle() };
+    (@settled view, $s:expr) => { ::core::option::Option::Some($s.settled()) };
+    (@settled option, $s:expr) => { $s.settled() };
     ($g:ident, $i:ident, $o:ident, $st:ident, $ie:ty, $new:ident, $te:ty, $settle:ident) => {
+        $crate::impl_graph!($g, $i, $o, $st, $ie, $new, $te, $settle, option);
+    };
+    ($g:ident, $i:ident, $o:ident, $st:ident, $ie:ty, $new:ident, $te:ty, $settle:ident, $settled:ident) => {
         impl $crate::graph_runtime::Graph for $g {
             type Inputs = $i;
             type Outputs = $o;
@@ -139,7 +144,7 @@ macro_rules! impl_graph {
                 $crate::impl_graph!(@settle $settle, self)
             }
             fn last_settled(&self) -> ::core::option::Option<$st<'_>> {
-                self.settled()
+                $crate::impl_graph!(@settled $settled, self)
             }
             fn needs_settle(&self) -> bool {
                 self.is_stale()

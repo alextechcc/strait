@@ -15,19 +15,22 @@ dev-dependencies, `support.rs` and that one line per target go away.
 
 Lines of code (not blank, not comments; for the targets, everything before the scenarios),
 as `crates/cargo-graph/tests/targets_compare.rs` counts them. "Generated" is
-`cargo run -p cargo-graph --example pretty` on the program, at REVIEW2.md (2026-11-21).
+`cargo run -p cargo-graph --example pretty` on the program, after REVIEW3.md's groups A–F
+(2026-11-21).
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
 | `pace.rs` | `units_book/units.graph` (`export pace;`) | 88 | 76 |
-| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 85 | 93 |
-| `monitor.rs` | `sensor/sensor.graph` | 349 | 270 |
-| `page.rs` | `reactive_page/page.graph` | 505 | 309 |
-| `scale_counter.rs` | `scale` + `acc` | 236 | 189 |
-| `clamp.rs` | `clamp` (door), `room`, `s`, the book's `clamp` with a `match` | 345 | 269 |
+| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 82 | 93 |
+| `monitor.rs` | `sensor/sensor.graph` | 348 | 270 |
+| `page.rs` | `reactive_page/page.graph` | 477 | 311 |
+| `scale_counter.rs` | `scale` + `acc` | 225 | 189 |
+| `clamp.rs` | `clamp` (door), `room`, `s`, the book's `clamp` with a `match` | 333 | 269 |
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
-line, as the generated code does (`support.rs` carries a copy of the macro).
+line, as the generated code does (`support.rs` carries a copy of the macro); its last word,
+`view`, says that `settled()` returns the settled view itself (a struct that cannot trap
+always has a last settle), which the macro wraps in `Some` for `Graph::last_settled`.
 
 ## The rules the targets follow
 
@@ -93,7 +96,8 @@ line, as the generated code does (`support.rs` carries a copy of the macro).
     choice in these programs is closed.
 13. **API.** Setters of `Copy` inputs take the type itself (`set_a(v: f64)`, which `const fn`
     needs); setters of `String` and list inputs keep `impl Into<…>`. Getters return `Copy`
-    values by value and texts as `&str`. Each output keeps its getter and its `…_changed()`; outputs that are the same value (`monitor`'s `p`, `last`,
+    values by value and texts as `&str`. `settled()` returns the view of the last settle
+    (`PaceSettled<'_>`, not an `Option`: nothing here traps). Each output keeps its getter and its `…_changed()`; outputs that are the same value (`monitor`'s `p`, `last`,
     `sensor_pressure_amount`) share one field and one flag.
 14. **Kept fields: the kept values, a `carry` flag, and the outputs.** `next.x` is an output
     already stored, so it is not stored twice: `carry` says whether the next settle takes the
@@ -165,7 +169,7 @@ line, as the generated code does (`support.rs` carries a copy of the macro).
   three `const` `&[Attr]`s in `VecList::from_static`, so a node list allocates its `Vec` and
   the shown name only.
 - Granularity: `set_users` marks the selected user's group if their lookup changed and the
-  comments if any author's did; renaming a user nobody shows leaves the page not stale.
+  comments if any author's did (the comments are not walked when they are already marked); renaming a user nobody shows leaves the page not stale.
   `set_selected` marks only the user's group; `set_comments` only the comments. `html` is
   rebuilt only if `top` or `talk` changed.
 - Differences from today: no `TemplateMemo`, no 128-bit identity hashing of values

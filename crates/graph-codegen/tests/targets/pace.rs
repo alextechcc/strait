@@ -76,8 +76,8 @@ impl Pace {
         PaceSettled { g: self }
     }
 
-    pub const fn settled(&self) -> Option<PaceSettled<'_>> {
-        Some(PaceSettled { g: self })
+    pub const fn settled(&self) -> PaceSettled<'_> {
+        PaceSettled { g: self }
     }
 }
 
@@ -93,7 +93,7 @@ impl PaceSettled<'_> {
     }
 }
 
-graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, PaceSettled, Infallible, ok, Infallible, ok);
+graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, PaceSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 

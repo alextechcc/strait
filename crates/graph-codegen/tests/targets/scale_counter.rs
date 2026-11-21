@@ -83,8 +83,8 @@ impl Scale {
         ScaleSettled { g: self }
     }
 
-    pub const fn settled(&self) -> Option<ScaleSettled<'_>> {
-        Some(ScaleSettled { g: self })
+    pub const fn settled(&self) -> ScaleSettled<'_> {
+        ScaleSettled { g: self }
     }
 }
 
@@ -106,7 +106,7 @@ impl ScaleSettled<'_> {
     }
 }
 
-graph_runtime::impl_graph!(Scale, ScaleInputs, ScaleOutputs, ScaleSettled, Infallible, ok, Infallible, ok);
+graph_runtime::impl_graph!(Scale, ScaleInputs, ScaleOutputs, ScaleSettled, Infallible, ok, Infallible, ok, view);
 
 // ================================================================ acc: kept state
 
@@ -214,8 +214,8 @@ impl Acc {
         AccSettled { g: self }
     }
 
-    pub const fn settled(&self) -> Option<AccSettled<'_>> {
-        Some(AccSettled { g: self })
+    pub const fn settled(&self) -> AccSettled<'_> {
+        AccSettled { g: self }
     }
 }
 
@@ -244,7 +244,7 @@ impl AccSettled<'_> {
     }
 }
 
-graph_runtime::impl_graph!(Acc, AccInputs, AccOutputs, AccSettled, Infallible, ok, Infallible, ok);
+graph_runtime::impl_graph!(Acc, AccInputs, AccOutputs, AccSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 

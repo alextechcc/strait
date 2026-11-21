@@ -15,7 +15,7 @@ use std::borrow::Cow;
 
 /// `Event: { level: Str, message: Str }`. The texts are `Cow`: the known ones are borrowed
 /// from the program, with no allocation.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Event {
     pub level: Cow<'static, str>,
     pub message: Cow<'static, str>,
@@ -226,8 +226,8 @@ impl Monitor {
         MonitorSettled { g: self }
     }
 
-    pub const fn settled(&self) -> Option<MonitorSettled<'_>> {
-        Some(MonitorSettled { g: self })
+    pub const fn settled(&self) -> MonitorSettled<'_> {
+        MonitorSettled { g: self }
     }
 }
 
@@ -316,7 +316,7 @@ impl MonitorSettled<'_> {
     }
 }
 
-graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Infallible, ok, Infallible, ok);
+graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 // `crates/graph/tests/sensor.rs`

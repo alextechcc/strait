@@ -916,3 +916,14 @@ notebook.rs`, `page_example.rs`.
   apart from repeated comparisons in settle and `__big` redoing `checked_add`. REVIEW2: 3
   fixed, 5 partly, 2 open. Targets to follow the generator on `settled()` returning the view
   and Eq/Hash derives. Fixes grouped into general changes A–I.
+- Generator round on REVIEW3 (fresh agent): structs written in two passes so signatures know
+  what the first pass learned; setters move inputs read once (into_vec + entry, no clones);
+  one shared lookup per group (page: 5 → 1 on selected change); match instead of expect;
+  escaped text written straight into formats; `__big` reads next_total; html never compared
+  when provably changed, written into its old buffer (clear + reserve); dead html_stale gone;
+  no double compares in settle; one carry test; const is_stale/getters; chained casts
+  collapsed. Targets: settled() returns the view, Eq/Hash derives, page comment scan skipped
+  when already stale. Ratios: pace 1.16, step_run 0.88, monitor 1.29, page 1.53, scale 1.20,
+  clamp 1.24 (ceilings lowered). Open: Copy derives and settled() doc (need the pinned pace
+  expansion in crates/graph/tests/book_rust.rs regenerated — agent's edit was blocked);
+  building side/node lists only if top changed; program names in generated code (lowering).

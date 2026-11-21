@@ -112,8 +112,8 @@ impl Run {
         RunSettled { g: self }
     }
 
-    pub const fn settled(&self) -> Option<RunSettled<'_>> {
-        Some(RunSettled { g: self })
+    pub const fn settled(&self) -> RunSettled<'_> {
+        RunSettled { g: self }
     }
 }
 
@@ -129,7 +129,7 @@ impl RunSettled<'_> {
     }
 }
 
-graph_runtime::impl_graph!(Run, RunInputs, RunOutputs, RunSettled, Infallible, ok, Infallible, ok);
+graph_runtime::impl_graph!(Run, RunInputs, RunOutputs, RunSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 

@@ -21,30 +21,30 @@ use std::fmt::{self, Write as _};
 
 // ---------------------------------------------------------------- HTML as values
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Attr {
     pub name: Cow<'static, str>,
     pub value: Cow<'static, str>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Open {
     pub kind: Cow<'static, str>,
     pub attrs: VecList<Attr>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Text {
     pub words: Cow<'static, str>,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct Close {
     pub kind: Cow<'static, str>,
 }
 
 /// `Node: Open | Text | Close`, told apart by `node`, which is not stored.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Node {
     Open(Open),
     Text(Text),
@@ -258,7 +258,10 @@ impl Page {
         let db = index(v.into());
         let differs = |id: &str| self.db.get(id) != db.get(id);
         self.who_stale |= differs(&self.selected);
-        self.talk_stale |= self.comments.iter().any(|(author, _)| differs(author));
+        // (the comments are not asked once they are to be written again anyway)
+        if !self.talk_stale {
+            self.talk_stale = self.comments.iter().any(|(author, _)| differs(author));
+        }
         self.db = db;
     }
 
@@ -318,8 +321,8 @@ impl Page {
         PageSettled { g: self }
     }
 
-    pub const fn settled(&self) -> Option<PageSettled<'_>> {
-        Some(PageSettled { g: self })
+    pub const fn settled(&self) -> PageSettled<'_> {
+        PageSettled { g: self }
     }
 }
 
@@ -373,7 +376,7 @@ impl PageSettled<'_> {
     }
 }
 
-graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, PageSettled, Infallible, ok, Infallible, ok);
+graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, PageSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 // `crates/graph/tests/reactive_page.rs`
