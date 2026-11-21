@@ -124,6 +124,63 @@ impl Gen<'_> {
         }
     }
 
+    /// Whether the store a term is kept by is a plain Rust type (chosen by the compiler).
+    pub(crate) fn plain_store(&self, t: TermId) -> bool {
+        self.store_of(t).is_some_and(|s| s.plain)
+    }
+
+    /// The plain types some other store asks to be `Store`s: the members of a pool, a map, or
+    /// a store named with `export Name = path` (a `VecList` of them asks nothing).
+    fn plain_needing_store(&self) -> BTreeSet<String> {
+        fn idents(ts: TokenStream, out: &mut BTreeSet<String>) {
+            for t in ts {
+                match t {
+                    proc_macro2::TokenTree::Ident(i) => {
+                        out.insert(i.to_string());
+                    }
+                    proc_macro2::TokenTree::Group(g) => idents(g.stream(), out),
+                    _ => {}
+                }
+            }
+        }
+        let plain: BTreeSet<String> = self
+            .stores
+            .values()
+            .filter(|s| s.plain)
+            .map(|s| s.name.clone())
+            .collect();
+        let mut out = BTreeSet::new();
+        for e in &self.cx.extern_tys {
+            let mut ids = BTreeSet::new();
+            idents(e.tokens.clone(), &mut ids);
+            let asks = ids
+                .iter()
+                .any(|i| !plain.contains(i) && i != "graph_std" && i != "VecList");
+            if asks {
+                out.extend(ids.intersection(&plain).cloned());
+            }
+        }
+        out
+    }
+
+    /// A plain type's `Store` impl, written only when another store asks for one.
+    fn plain_store_impl(&self, name: &Ident, needs: &BTreeSet<String>) -> TokenStream {
+        if !needs.contains(&name.to_string()) {
+            return quote!();
+        }
+        let gs = gs();
+        quote! {
+            /// The program keeps it in a store that asks its members to be stores.
+            impl #gs::Store for #name {
+                type Look<'a> = &'a #name;
+                type Parts = #name;
+                fn look(&self) -> &#name { self }
+                fn make(p: #name) -> Self { p }
+                fn from_look(l: &#name) -> Self { l.clone() }
+            }
+        }
+    }
+
     /// The type a store's values are made from: the store itself for a plain one.
     pub(crate) fn parts_ty(&self, name: &str) -> Ident {
         if self.stores.values().any(|s| s.name == name && s.plain) {
@@ -154,12 +211,17 @@ impl Gen<'_> {
                 };
                 let (look, v) = (self.look_ty(&name), vars[j].clone());
                 let xe = self.expr_ref(x, cx)?;
-                return Ok(
-                    quote!((match #gs::Store::look(#xe) { #look::#v(__l) => __l, _ => unreachable!("proven to be this alternative") })),
-                );
+                return Ok(if self.plain_store(x) {
+                    quote!((match #xe { #look::#v(__l) => __l, _ => unreachable!("proven to be this alternative") }))
+                } else {
+                    quote!((match #gs::Store::look(#xe) { #look::#v(__l) => __l, _ => unreachable!("proven to be this alternative") }))
+                });
             }
         }
         let e = self.expr_ref(t, cx)?;
+        if self.plain_store(t) {
+            return Ok(e);
+        }
         Ok(quote!(#gs::Store::look(#e)))
     }
 
@@ -203,6 +265,33 @@ impl Gen<'_> {
                 let ty = self.ty(r);
                 Ok(quote!((#look.#f as #ty)))
             }
+        }
+    }
+
+    /// Whether a value is known when the program is compiled and made by `const` code: a
+    /// number, a Bool, a text kept by a plain store, a plain struct of such, or a `List` of
+    /// them (in fixed memory).
+    pub(crate) fn known_const(&mut self, t: TermId) -> bool {
+        match self.cx.terms[t as usize].clone() {
+            Term::Const(Value::Num(_) | Value::F64(_) | Value::F32(_)) => true,
+            Term::MkRecord(es) if self.plain_store(t) && self.struct_store(t).is_some() => {
+                es.iter().all(|(_, e)| {
+                    matches!(&self.cx.terms[*e as usize], Term::Const(Value::Str(_)))
+                        || self.known_const(*e)
+                })
+            }
+            // an alternative made into its choice
+            Term::Cast(x) => {
+                self.plain_store(t) && self.enum_store(t).is_some() && self.known_const(x)
+            }
+            Term::MkRecord(es) if self.list_store(t) => {
+                let r = self.repr(t);
+                r.is_ok_and(|r| self.default_list_repr(&r))
+                    && es.iter().all(|(_, e)| {
+                        self.known_const(*e) && matches!(self.repr(*e), Ok(Repr::Extern(_)))
+                    })
+            }
+            _ => false,
         }
     }
 
@@ -253,8 +342,19 @@ impl Gen<'_> {
             parts.push(self.expr_as(*e, &el, cx)?);
         }
         let gs = gs();
+        if self.known_const(t) {
+            // known: its members stay in fixed memory, nothing is made at run time
+            return Ok(quote!(<#ty>::from_static(const { &[#(#parts),*] })));
+        }
+        let pool = matches!(&r, Repr::Extern(id)
+            if self.cx.extern_tys[*id].tokens.to_string().contains("PoolVec"));
         if self.default_list_repr(&r) {
             Ok(quote!(<#ty>::from_vec(::std::vec![#(#parts),*])))
+        } else if pool && parts.is_empty() {
+            Ok(quote!(<#ty>::new()))
+        } else if pool {
+            // the members moved into the pool (the program proved they fit)
+            Ok(quote!(<#ty>::from_array([#(#parts),*])))
         } else {
             // an array, not a `Vec`: a pool's members go straight into the pool
             Ok(quote!(<#ty as #gs::ListStore>::from_members([#(#parts),*])))
@@ -284,7 +384,21 @@ impl Gen<'_> {
             // a known text is borrowed from fixed memory, not made at each settle
             if let Term::Const(Value::Str(t)) = &self.cx.terms[*e as usize] {
                 let t: &str = t;
-                inits.push(quote!(#f: ::core::convert::Into::into(#t)));
+                if plain {
+                    inits.push(quote!(#f: ::std::borrow::Cow::Borrowed(#t)));
+                } else {
+                    inits.push(quote!(#f: ::core::convert::Into::into(#t)));
+                }
+                continue;
+            }
+            // a plain store's field is made at its own type (in `const` code when known)
+            let fr = info
+                .field_descs
+                .get(n.as_ref())
+                .and_then(|d| self.cx.repr_of(d, self.span).ok());
+            if let Some(fr) = fr.filter(|fr| plain && *fr != Repr::Str) {
+                let ex = self.expr_as(*e, &fr, cx)?;
+                inits.push(quote!(#f: #ex));
                 continue;
             }
             let ex = self.expr(*e, cx, false)?;
@@ -642,6 +756,9 @@ impl Gen<'_> {
             }
         }
         let gs = gs();
+        if self.plain_store(x) {
+            return Ok(quote!((match #xe { #(#out)* })));
+        }
         Ok(quote!((match #gs::Store::look(#xe) { #(#out)* })))
     }
 
@@ -661,6 +778,7 @@ impl Gen<'_> {
             cur: ItemKey::Value(String::new()),
             items: Vec::new(),
         };
+        let needs_store = self.plain_needing_store();
         for s in &b.stores {
             // a store is written when something written names it (or its path)
             let mut defines = vec![
@@ -684,6 +802,11 @@ impl Gen<'_> {
                     continue;
                 }
                 let ty = s.ext.clone().unwrap();
+                // (graph-std's own list stores are list stores: nothing to check)
+                let path = ty.to_string().replace(' ', "");
+                if path.starts_with("graph_std::") || path.starts_with("::graph_std::") {
+                    continue;
+                }
                 out.push(quote! {
                     const _: () = {
                         fn is_list_store<S: #gs::ListStore>() {}
@@ -752,17 +875,12 @@ impl Gen<'_> {
                         // chosen by the compiler: a plain struct, looked at in place, and a known
                         // value of it a plain `const`
                         let _ = (&looks, &backs, &life_init, lists);
+                        let store = self.plain_store_impl(&name, &needs_store);
                         out.push(quote! {
                             #[derive(Clone, #copy Debug, PartialEq)]
                             #[allow(non_snake_case)]
                             pub struct #name { #(pub #names: #tys,)* }
-                            impl #gs::Store for #name {
-                                type Look<'a> = &'a #name;
-                                type Parts = #name;
-                                fn look(&self) -> &#name { self }
-                                fn make(p: #name) -> Self { p }
-                                fn from_look(l: &#name) -> Self { l.clone() }
-                            }
+                            #store
                         });
                         continue;
                     }
@@ -868,16 +986,11 @@ impl Gen<'_> {
                     let copy = if all_plain { quote!(Copy,) } else { quote!() };
                     if s.ext.is_none() {
                         // chosen by the compiler: a plain enum of its alternatives
+                        let store = self.plain_store_impl(&name, &needs_store);
                         out.push(quote! {
                             #[derive(Clone, #copy Debug, PartialEq)]
                             pub enum #name { #(#vars(#tys),)* }
-                            impl #gs::Store for #name {
-                                type Look<'a> = &'a #name;
-                                type Parts = #name;
-                                fn look(&self) -> &#name { self }
-                                fn make(p: #name) -> Self { p }
-                                fn from_look(l: &#name) -> Self { l.clone() }
-                            }
+                            #store
                         });
                         continue;
                     }

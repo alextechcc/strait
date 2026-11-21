@@ -4,7 +4,9 @@
 //!   name already given narrows it, as anywhere else. If the program no longer builds, the
 //!   statement is not added and the error is the answer.
 //! - A line that is an expression (`age + 1`) is a question: the answer is what is left of it
-//!   (section 13), the value itself when it is known, written in the language. When it is not
+//!   (section 13), the value itself when it is known, written in the language by the
+//!   library's view (section 10): its data fields, breadth first within about 160
+//!   characters; `:full name` writes it with no bounds. When it is not
 //!   known, the answer is the expression and what is known of each name it waits for:
 //!   `age + 1, where age: Int & >= 18`. A name of the program that is a set is shown as what
 //!   it is (`Int & >= 18`), a struct with fields still to give as what is left of it.
@@ -62,6 +64,7 @@ pub const HELP: &str = "\
 :left name         what is left of name, written as source
 :steps name        the steps left for name, each with the line of its statement
 :rust              the Rust `graph!` would write for the program so far
+:full name         the value of name (or of an expression) written whole, with no bounds
 :help              this list";
 
 const ANSWER: &str = "__answer";
@@ -269,6 +272,17 @@ impl Repl {
                 Err(e) => error_text(&e),
             },
             "rust" => self.rust(),
+            "full" => {
+                if rest.is_empty() {
+                    return "`:full` writes a value: `:full name`".into();
+                }
+                let expr = rest.trim_end_matches(';');
+                let stmt = format!("{ANSWER}: {expr};");
+                match self.build(Some(&stmt)).and_then(|p| p.view_full(ANSWER)) {
+                    Ok(s) => s,
+                    Err(e) => error_text(&e),
+                }
+            }
             "steps" => match self.build(None).and_then(|p| p.steps(rest)) {
                 Ok(steps) => steps
                     .iter()
@@ -397,7 +411,7 @@ impl Repl {
             Err(e) => return error_text(&e),
         };
         let rust = self.waits_for_rust(&parsed);
-        match p.show(ANSWER) {
+        match p.view(ANSWER) {
             Ok(v) if !rust => return v,
             // a set may be empty (section 3): asked for, it is shown as what it is. Only where
             // its value is needed (`(lo & < 4) + 1`) is it an error, and then the program does
@@ -442,7 +456,7 @@ impl Repl {
             let rust = self.known_of(&n, 0);
             if rust.contains("waiting for its Rust")
                 || (self.definition(&n).is_some()
-                    && p.show(&n).is_err()
+                    && p.view(&n).is_err()
                     && struct_left(&p, &n).is_none())
             {
                 wheres.push(format!("{n}: {rust}"));
@@ -567,7 +581,7 @@ impl Repl {
         if known.contains("waiting for its Rust") {
             return (known, false);
         }
-        match p.show(name) {
+        match p.view(name) {
             Ok(v) => (v, false),
             Err(e) if e.code == "E-NEVER" => ("never".into(), false),
             Err(e) if e.code == "E-NOT-KNOWN" => {
@@ -596,7 +610,7 @@ impl Repl {
 /// `name:` and `;`. `None` for any other name. (What is left is read, rather than the set's
 /// text: writing a struct's set out in full is slow.)
 fn struct_left(p: &BookProgram, name: &str) -> Option<(String, String)> {
-    if p.show(name).is_ok() {
+    if p.view(name).is_ok() {
         return None;
     }
     let s = p.what_is_left(name).ok()?;
@@ -736,17 +750,17 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     ("fields of a tag", &[("repr", "its name")]),
     (
         "fields of a struct",
-        &[
-            (
-                "fields",
-                "the [name, value] pairs of the fields it is known to have",
-            ),
-            ("keys", "the names of its fields"),
-        ],
+        &[(
+            "fields",
+            "a [name, value] pair for every field it is known to have",
+        )],
     ),
     (
-        "fields of a set made from a list that ends",
-        &[("len", "how many members it has")],
+        "fields of a set made from a list",
+        &[
+            ("members", "its members, each once, as a list"),
+            ("len", "how many members it has"),
+        ],
     ),
 ];
 

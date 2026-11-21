@@ -106,6 +106,18 @@ fn settle_recomputes_only_what_reads_what_changed() {
 }
 
 #[test]
+fn rule1_the_users_are_kept_as_the_map_the_page_reads() {
+    let mut p = page();
+    p.settle();
+    // the same users in another order, one given twice: the same map, nothing to do
+    p.set_users(pairs(&[("u3", "Cy"), ("u2", "Bo"), ("u1", "Ann"), ("u2", "Bo")]));
+    assert!(!p.is_stale());
+    p.set_users(pairs(&[("u1", "Ann")]));
+    assert!(p.is_stale());
+    assert!(p.settle().talk().contains("user missing\">u2<"));
+}
+
+#[test]
 fn an_id_given_twice_with_two_names_leaves_nobody_known() {
     let mut p = page();
     p.set_users(pairs(&[("u1", "Ann"), ("u1", "Annie")]));

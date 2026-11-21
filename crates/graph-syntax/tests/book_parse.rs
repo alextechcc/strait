@@ -246,7 +246,12 @@ fn lists_ranges_and_positions() {
         ex("[facts[n - 1] * n for n in 1..]"),
         "[(facts[(n - 1)] * n) for n in (1..)]"
     );
-    assert!(parse_error("x: [..a, 1];").contains("comes last"));
+    // (was refused: "comes last") `..xs` may stand anywhere in brackets (Q7): the members
+    // of each part in turn, as a `for` over the parts
+    assert_eq!(
+        ex("[..a, 1]"),
+        "[·member for ·part in [a, [1]], ·member in ·part]"
+    );
     assert!(parse_expr_str("pair.1").is_err());
 }
 

@@ -226,7 +226,7 @@ fn library_has_no_helper_fields() {
         assert!(!lib.contains(helper), "the library still has `{helper}`");
     }
     // what you give and what you read are all of a library struct's fields: a helper field
-    // is not there to read (`fields` and `keys` of such a struct wait on OPEN_QUESTIONS 7)
+    // is not there to read
     does_not_build("v: (join & { parts: [\"a\", \"b\"], by: \",\" }).sep;");
     does_not_build("v: (replace & { text: \"a-b\", this: \"-\", with: \"+\" }).original;");
     does_not_build("v: (same & { a: 1, b: 1 }).left;");

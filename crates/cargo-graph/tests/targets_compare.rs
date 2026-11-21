@@ -116,25 +116,25 @@ fn pace_against_its_target() {
 
 #[test]
 fn step_run_against_its_target() {
-    check("step_run", &expand(STEP, None), 1.10);
+    check("step_run", &expand(STEP, None), 0.80);
 }
 
 #[test]
 fn monitor_against_its_target() {
-    check("monitor", &example("sensor", "sensor.graph"), 1.25);
+    check("monitor", &example("sensor", "sensor.graph"), 1.20);
 }
 
 #[test]
 fn page_against_its_target() {
-    check("page", &example("reactive_page", "page.graph"), 2.15);
+    check("page", &example("reactive_page", "page.graph"), 1.80);
 }
 
 #[test]
 fn scale_counter_against_its_target() {
-    check("scale_counter", &expand(SCALE_ACC, None), 1.05);
+    check("scale_counter", &expand(SCALE_ACC, None), 1.02);
 }
 
 #[test]
 fn clamp_against_its_target() {
-    check("clamp", &expand(CLAMP, None), 1.25);
+    check("clamp", &expand(CLAMP, None), 1.20);
 }

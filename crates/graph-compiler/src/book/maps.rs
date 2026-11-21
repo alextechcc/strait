@@ -109,14 +109,10 @@ impl Ev {
         Some(t)
     }
 
-    /// A field of a map: a known field, or `keys` and `len`. Its other fields are not known:
-    /// they are read with `get` (section 10).
-    pub fn map_field(&mut self, m: &Rc<MapV>, name: &str, span: Span) -> R<V> {
-        if let Some((_, v)) = m.known.iter().find(|(f, _)| f == name) {
-            return Ok(v.clone());
-        }
-        match name {
-            "keys" => {
+    /// The names of a map, as the program runs: a list of texts.
+    fn map_keys(&mut self, m: &Rc<MapV>, span: Span) -> R<V> {
+        {
+            {
                 let Some(t) = self.map_term(m) else {
                     return unsupported(span, "the keys of this map");
                 };
@@ -148,6 +144,16 @@ impl Ev {
                     }))),
                 ))
             }
+        }
+    }
+
+    /// A field of a map: a known field, or `fields` and `len`. Its other fields are not
+    /// known: they are read with `get` (section 10).
+    pub fn map_field(&mut self, m: &Rc<MapV>, name: &str, span: Span) -> R<V> {
+        if let Some((_, v)) = m.known.iter().find(|(f, _)| f == name) {
+            return Ok(v.clone());
+        }
+        match name {
             "len" => {
                 let Some(t) = self.map_term(m) else {
                     return unsupported(span, "the len of this map");
@@ -158,7 +164,7 @@ impl Ev {
             }
             "fields" => {
                 // `[name, value]` for each name: a run-time walk of the keys
-                let keys = self.map_field(m, "keys", span)?;
+                let keys = self.map_keys(m, span)?;
                 let V::Res(kt, _) = keys else {
                     return unsupported(span, "the fields of this map");
                 };

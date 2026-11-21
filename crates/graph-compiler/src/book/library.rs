@@ -47,7 +47,15 @@ pub const LIBRARY_SOURCE: &str = include_str!("library.graph");
 /// are not here.
 pub const RESERVED_FIELDS: &[&str] = &[
     "type", "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min", "max",
-    "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields", "keys",
+    "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields",
+];
+
+/// The names that back the language's notation: the operators and comparisons, and the
+/// holes of `format`. The same list as the library's `notation` (`library.graph`; a test
+/// checks they agree). A field of one of these names is behaviour; every other field is data
+/// (section 10).
+pub const NOTATION: &[&str] = &[
+    "add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display",
 ];
 
 /// A field of a library struct that the provided part works out.
@@ -168,7 +176,7 @@ impl Ev {
             }
             ProvidedOp::Same => {
                 let (a, b) = (get(self, "a")?, get(self, "b")?);
-                if self.known(&a) && self.known(&b) {
+                if self.known_data(&a) && self.known_data(&b) {
                     return Ok(None);
                 }
                 match (self.term_of(&a), self.term_of(&b)) {
@@ -210,12 +218,19 @@ impl Ev {
     /// Whether a value is known when compiling, all through.
     pub fn known(&mut self, v: &V) -> bool {
         let mut busy = Vec::new();
-        self.known_in(v, &mut busy)
+        self.known_in(v, &mut busy, false)
+    }
+
+    /// `known`, of the data of a value only: its fields that back the language's notation
+    /// (`NOTATION`) are not looked at, as `same` does not compare them.
+    pub fn known_data(&mut self, v: &V) -> bool {
+        let mut busy = Vec::new();
+        self.known_in(v, &mut busy, true)
     }
 
     /// `known`, with the struct values being looked at in `busy`: a value that holds itself
     /// is not known all through (it has no end to look at).
-    fn known_in(&mut self, v: &V, busy: &mut Vec<usize>) -> bool {
+    fn known_in(&mut self, v: &V, busy: &mut Vec<usize>, data: bool) -> bool {
         match v {
             V::Val(_) => true,
             V::Struct(sv) => {
@@ -227,12 +242,16 @@ impl Ev {
                 let sv = sv.clone();
                 let mut all = true;
                 for f in sv.fields() {
+                    if data && NOTATION.contains(&f.as_str()) {
+                        continue;
+                    }
                     self.lenient += 1;
                     let x = self.field(&sv, &f, Span::call_site());
                     self.lenient -= 1;
                     // one level deeper, with the guard every deep walk has
-                    let inner = x
-                        .and_then(|x| self.deep(Span::call_site(), |ev| Ok(ev.known_in(&x, busy))));
+                    let inner = x.and_then(|x| {
+                        self.deep(Span::call_site(), |ev| Ok(ev.known_in(&x, busy, data)))
+                    });
                     match inner {
                         Ok(true) => {}
                         _ => {
@@ -246,8 +265,8 @@ impl Ev {
             }
             V::List(l) => {
                 let l = l.clone();
-                l.items.iter().all(|x| self.known_in(x, busy))
-                    && l.tail.as_ref().is_none_or(|t| self.known_in(t, busy))
+                l.items.iter().all(|x| self.known_in(x, busy, data))
+                    && l.tail.as_ref().is_none_or(|t| self.known_in(t, busy, data))
             }
             V::Gen(..) => true,
             _ => false,
@@ -255,12 +274,12 @@ impl Ev {
     }
 
     /// `fields` of a struct (provided: the language has no way to list the fields of a
-    /// value): `[name, value]` pairs for the fields it is known to have, when all are given
-    /// (OPEN_QUESTIONS 7). `fields` and `keys` themselves, which every struct has from the
-    /// library, are not among them.
+    /// value): a `[name, value]` pair for every field it is known to have, given or computed,
+    /// operators included (OPEN_QUESTIONS 7, decided). `type`, `graph` and `fields`, which
+    /// every struct has, are not among them.
     pub fn fields_of(&mut self, sv: &Rc<StructV>, span: Span) -> R<V> {
         // the struct's own pieces: not those of the library's `Struct`, which every struct
-        // has (`fields`, `keys`), and are not fields of its own
+        // has (`fields`), and are not fields of its own
         let lib: Vec<usize> = match self.lib_by_name.get("Struct").copied() {
             Some(i) => match self.name_value(i)? {
                 V::Struct(l) => l.lit_keys(),
@@ -291,15 +310,13 @@ impl Ev {
                 )
             }
         }
-        let names = super::show::sorted_fields(own.fields());
-        for f in &names {
-            if !self.field_is_given(&own, f) {
-                return unsupported(
-                    span,
-                    "`fields` and `keys` of a struct with computed fields (OPEN_QUESTIONS 7)",
-                );
-            }
-        }
+        // every field, given or computed, copied or from another piece, operators included;
+        // not `type`, `graph` and `fields`, which are about the value, not part of it
+        // (section 10)
+        let names: Vec<String> = super::show::sorted_fields(own.fields())
+            .into_iter()
+            .filter(|f| !matches!(f.as_str(), "type" | "graph" | "fields"))
+            .collect();
         let mut out = Vec::new();
         for f in names {
             let k = field_name_value(&f);
@@ -787,16 +804,29 @@ impl Ev {
     /// known when compiling.
     pub fn repr_text(&mut self, v: &V, span: Span) -> R<Option<String>> {
         match v {
+            // the field `repr` of a number, text or Bool: written whole
             V::Val(x) => Ok(Some(super::show::fmt_value(x))),
-            V::List(_) | V::Gen(..) => {
-                let r = self.get_field(v.clone(), "repr", span)?;
-                let r = self.need(r, span)?;
-                match r {
-                    V::Val(Value::Str(s)) => Ok(Some(s.to_string())),
-                    _ => Ok(None),
+            _ => self.debug_text(v, false, span),
+        }
+    }
+
+    /// What `{:?}` writes (`{:#?}` when `full`): a struct's own `repr` when it gives one, and
+    /// otherwise the library's view of the value (`view.rs`): bounded, or everything for
+    /// `{:#?}`. `None` when the value is not known when compiling.
+    pub fn debug_text(&mut self, v: &V, full: bool, span: Span) -> R<Option<String>> {
+        match v {
+            V::Struct(_) if super::view::gives_repr(v) => self.own_text_field(v, "repr", span),
+            V::Val(_) | V::List(_) | V::Gen(..) | V::Struct(_) => {
+                let b = super::view::Bounds {
+                    bounded: !full,
+                    known: true,
+                };
+                match self.view_text(v, b, span) {
+                    Ok(s) => Ok(Some(s)),
+                    Err(e) if e.code == "E-NOT-KNOWN" => Ok(None),
+                    Err(e) => Err(e),
                 }
             }
-            V::Struct(_) => self.own_text_field(v, "repr", span),
             V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
             _ => Ok(None),
         }
@@ -902,6 +932,11 @@ impl Ev {
             if debug {
                 sp.pop();
             }
+            // `{:#?}`: the whole value, with no bounds
+            let full = debug && sp.last() == Some(&'#');
+            if full {
+                sp.pop();
+            }
             // fill and alignment
             let mut fill = ' ';
             let mut align: Option<char> = None;
@@ -926,7 +961,7 @@ impl Ev {
                 None => None,
             };
             let body = if debug {
-                match self.repr_text(&v, span)? {
+                match self.debug_text(&v, full, span)? {
                     Some(s) => s,
                     None => return Ok(None),
                 }

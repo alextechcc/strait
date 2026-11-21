@@ -399,6 +399,14 @@ impl Ev {
         let Some(member) = self.res_member_set(s) else {
             return Ok(None);
         };
+        // `enumerated` and `pairs` of a list that arrives: the library writes them with a range
+        // as long as the list, and a range whose end arrives has no step yet
+        if matches!(name, "enumerated" | "pairs") {
+            return super::eval::unsupported(
+                span,
+                &format!("`.{name}` of a list that arrives while the program runs"),
+            );
+        }
         let ed = self.to_desc(&member);
         Ok(Some(match name {
             "len" => {
@@ -776,7 +784,7 @@ impl Ev {
             // a known value is written in when compiling: no run-time step for it
             if matches!(v, V::Val(_)) && (spec.is_empty() || spec == "?") {
                 let k = if spec == "?" {
-                    self.repr_text(v, span)?
+                    self.debug_text(v, false, span)?
                 } else {
                     self.display_text(v, span)?
                 };

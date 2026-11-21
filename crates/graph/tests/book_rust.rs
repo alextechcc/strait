@@ -67,12 +67,9 @@ mod reading {
 #[test]
 fn a_struct_set_gets_a_generated_store() {
     use reading::*;
+    // a store the compiler chose is a plain struct, with no `Store` impl (nothing asks for one)
     let r = Reading { x: 1, y: 2, z: 3 };
-    let l = r.look();
-    assert_eq!((l.x, l.y, l.z), (1, 2, 3));
-    // a store the compiler chose is a plain struct: it is its own parts
-    let made = Reading::make(Reading { x: 4, y: 5, z: 6 });
-    assert_eq!(made, Reading { x: 4, y: 5, z: 6 });
+    assert_eq!((r.x, r.y, r.z), (1, 2, 3));
     // a known value of the set is built in `const` code
     const UP: Reading = up;
     assert_eq!(UP, Reading { x: 0, y: 0, z: 1 });
@@ -154,8 +151,8 @@ fn a_choice_of_structs_is_an_enum() {
     assert_eq!(*g.settle().out(), 4);
     g.set_step(Step::Dbl(Dbl { x: 3 }));
     assert_eq!(*g.settle().out(), 6);
-    // the stores the compiler chose are plain: a value is its own look
-    assert!(matches!(Step::Inc(Inc { x: 1 }).look(), Step::Inc(Inc { x: 1 })));
+    // the stores the compiler chose are plain: an enum of plain structs
+    assert!(matches!(Step::Inc(Inc { x: 1 }), Step::Inc(Inc { x: 1 })));
 }
 
 fn expand(src: &str) -> String {
@@ -188,7 +185,7 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
     assert!(code.contains("pub enum Step"), "{code}");
     // one match on which alternative the step is, read in place, each arm reading the bound alternative
     let m = code
-        .find("match :: graph_std :: Store :: look (step)")
+        .find("match step {")
         .expect(&code);
     let arms = &code[m..];
     assert!(arms.contains("Step :: Inc (__alt0) =>"), "{arms}");
@@ -344,9 +341,10 @@ fn a_struct_that_combines_with_itself_on_values_from_rust_is_reported() {
          } };
          export fact;",
     );
-    // no Rust item for it, and a note says why
+    // exported by its own line, it is refused, saying why (no Rust item made silently)
     assert!(!code.contains("pub struct Fact "), "{code}");
-    assert!(code.contains("__graph_notes"), "{code}");
+    assert!(code.contains("compile_error"), "{code}");
+    assert!(code.contains("E-UNSUPPORTED"), "{code}");
 }
 
 // ---------------------------------------------------------------- kept fields

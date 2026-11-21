@@ -296,7 +296,7 @@ fn errors_reach_the_user_as_compile_errors() {
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
     doubled: { [k, p * 2] for [k, p] in prices.fields },
     total:   [v for [_, v] in doubled.fields].sum,
-    names:   prices.keys,
+    names:   [k for [k, _] in prices.fields],
 };";
 
 #[test]

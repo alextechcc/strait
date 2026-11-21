@@ -155,7 +155,7 @@ mod seen {
             // holds a value, OPEN_QUESTIONS 1), so the set is written where it is used
             count: (in names).len,
             ann:   "ann" is in names,
-            loud:  [u.upper for u in (in names)],
+            loud:  [u.upper for u in (in names).members],
         };
         export seen;
     }

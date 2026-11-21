@@ -39,6 +39,7 @@ pub mod sets;
 pub mod show;
 pub mod strict;
 pub mod val;
+pub mod view;
 
 #[cfg(test)]
 mod library_tests;
@@ -323,6 +324,21 @@ impl BookProgram {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         ev.show_value(&v, proc_macro2::Span::call_site())
+    }
+    /// The library's view of the value at `path` (section 10): its data fields, breadth
+    /// first within a budget. A value not known is an error, as for [`show`](Self::show).
+    pub fn view(&self, path: &str) -> Result<String, BookError> {
+        let mut ev = self.ev.borrow_mut();
+        let v = ev.read_path(path)?;
+        let b = view::Bounds { bounded: true, known: true };
+        ev.view_text(&v, b, proc_macro2::Span::call_site())
+    }
+    /// The view of the value at `path` with no bounds (`{:#?}`).
+    pub fn view_full(&self, path: &str) -> Result<String, BookError> {
+        let mut ev = self.ev.borrow_mut();
+        let v = ev.read_path(path)?;
+        let b = view::Bounds { bounded: false, known: true };
+        ev.view_text(&v, b, proc_macro2::Span::call_site())
     }
     /// The set the value at `path` is known to be in, as text.
     pub fn type_of(&self, path: &str) -> Result<String, BookError> {

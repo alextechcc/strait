@@ -388,9 +388,11 @@ fn format_of_a_struct_without_display_does_not_build() {
         "p: { x: 1 };\ns: (format & { text: \"{}\", with: [p] }).value;",
         "s",
     );
-    fails(
+    // `{:?}` of a struct without its own `repr` writes the library's view (section 10)
+    shows(
         "p: { x: 1 };\ns: (format & { text: \"{:?}\", with: [p] }).value;",
         "s",
+        "\"{ x: 1 }\"",
     );
 }
 
@@ -491,7 +493,11 @@ fn text_int_and_float() {
 #[test]
 fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
-    holds(&format!("{src}ok: point.keys == [.x, .y];"), "ok");
+    // (`keys` is gone, Q7)
+    holds(
+        &format!("{src}ok: [k for [k, _] in point.fields] == [.x, .y];"),
+        "ok",
+    );
     shows(&format!("{src}n: point.fields.len;"), "n", "2");
     shows(&format!("{src}v: point.fields[1][1];"), "v", "4");
     holds(&format!("{src}ok: point.fields[0][0] == .x;"), "ok");
@@ -501,17 +507,16 @@ fn struct_fields_and_keys() {
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
         "m: { [k, v] for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]] };\n\
-         ok: m.keys == [2, 10, .a, .b];",
+         ok: [k for [k, _] in m.fields] == [2, 10, .a, .b];",
         "ok",
     );
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #7"]
 fn fields_of_a_struct_with_computed_fields() {
-    // Whether `area` is listed is the open question; this records answer (a).
+    // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: room.keys == [.area, .h, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room.fields] == [.area, .h, .w];",
         "ok",
     );
 }
@@ -519,7 +524,7 @@ fn fields_of_a_struct_with_computed_fields() {
 #[test]
 fn library_field_names_are_reserved() {
     for f in [
-        "type", "round", "graph", "min", "fields", "keys", "abs", "sum", "trim", "float",
+        "type", "round", "graph", "min", "fields", "abs", "sum", "trim", "float",
     ] {
         rejected(&format!("s: {{ {f}: 1 }};"));
     }
@@ -630,7 +635,6 @@ fn same_compares_field_by_field() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #7"]
 fn by_fields_gives_eq_and_cmp() {
     let p = "Point: { ..by_fields, x: Int32, y: Int32 };\n";
     shows(
@@ -751,13 +755,13 @@ fn a_set_made_from_a_list_that_ends_can_be_walked() {
     // each member once, in the order they first come in the list
     let src = "seen: in [\"cy\", \"ann\", \"bo\", \"ann\", \"cy\"];\n";
     shows(
-        &format!("{src}w: [s for s in seen];"),
+        &format!("{src}w: [s for s in seen.members];"),
         "w",
         "[\"cy\", \"ann\", \"bo\"]",
     );
     shows(&format!("{src}n: seen.len;"), "n", "3");
     shows(
-        &format!("{src}w: [[n, s] for n in in [1, 1, 2], s in seen, s == \"bo\": true];"),
+        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members, s in seen.members, s == \"bo\": true];"),
         "w",
         "[[1, \"bo\"], [2, \"bo\"]]",
     );
@@ -767,7 +771,11 @@ fn a_set_made_from_a_list_that_ends_can_be_walked() {
 fn a_set_of_structs_made_from_a_list() {
     let src = "p: { x: 1 };\nq: { x: 2 };\nps: in [p, q, p, { x: 1 }];\n";
     shows(&format!("{src}n: ps.len;"), "n", "2");
-    shows(&format!("{src}xs: [m.x for m in ps];"), "xs", "[1, 2]");
+    shows(
+        &format!("{src}xs: [m.x for m in ps.members];"),
+        "xs",
+        "[1, 2]",
+    );
     holds(&format!("{src}ok: {{ x: 2 }} is ps;"), "ok");
 }
 
@@ -785,7 +793,8 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
 #[test]
 fn in_keys_is_the_set_of_names() {
     // a map's keys, with `in`: a set of the names
-    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in m.keys;\n";
+    // (`keys` is gone, Q7: the names are the first of each pair of `fields`)
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in [k for [k, _] in m.fields];\n";
     holds(&format!("{src}x: Seen & \"bo\";\nok: x == \"bo\";"), "ok");
     fails(&format!("{src}x: Seen & \"cy\";"), "x");
 }

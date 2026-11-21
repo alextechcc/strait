@@ -819,3 +819,28 @@ comparing each expansion with its target.
   Generated vs target: pace 91/96, Step 135/126, monitor 359/290, page 681/325, scale+acc
   246/244, clamp 379/313.
 - Whole workspace: 718 pass, 0 fail, 57 ignored.
+- Default view built (operators agent, `book/view.rs`): numbers/texts/Bools/tags as the
+  language writes them, lists as lists, structs as their data fields (all fields except `add sub
+  mul div rem eq cmp repr display`), sets as sets; top level always whole, then one depth more at
+  a time while within 160 characters (a depth that would go over stays collapsed as a whole),
+  lists capped at 10 members, texts at 60 characters; `{:#?}` and the REPL's new `:full` write
+  everything. `{:?}` uses a struct's own `repr` when it gives one. The REPL answers with the view,
+  so quantities print again. The view's writer is provided by the compiler (a breadth-first writer
+  with a size budget is impractical to write in the language). Tests: `crates/graph/tests/view.rs`
+  (6), `crates/cargo-graph/tests/repl_view.rs`.
+- Q7 built (lists agent): `for` walks lists only, always named (walking a set, record, map or
+  text is refused with a message naming the list to walk: `s.members`, `p.fields`, `t.chars`); a
+  set keeps its members as a data field; `fields` lists everything; `keys` is gone; `notation`
+  and `data` are written in the library; `by_fields` works (from `data`), and its three waiting
+  tests now pass; `..xs` may stand anywhere in brackets (`[0, ..xs, 9]`). Map-key bugs fixed by one
+  rule: an operator is read only from a field written in braces (or copied in), never from a value
+  that arrived as a pair, so a map with a key `add` is data; known pair names `fields`, `type`,
+  `graph` are refused. Book sections 4, 7, 8, 9, 10, 16 updated. Tests: `members.rs` (9).
+- Generator round 3: keep a reduction instead of an input (the page keeps the users map, not the
+  list; the monitor keeps the window's reduction, not the samples); an input proven at the door is
+  kept at its narrow type (`clamp`'s `n: i8`); kept fields with one carry flag; `checked_add` for
+  the `Int64` match; `wrapping_rem` for `%`; known lists as `VecList::from_static`; store impls
+  only where needed; `_` in export paths (`export List = graph_std::VecList<_>;`). Generated vs
+  target: pace 0.95, Step 0.76, scale+counter 1.01, clamp 1.15, monitor 1.18, page 1.78.
+  751 pass, 0 fail. Not built yet: per-definition store traits (Q18), a Rust module per included
+  file.

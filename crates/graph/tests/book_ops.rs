@@ -247,7 +247,6 @@ fn structs_cannot_be_compared_until_one_says_how() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #7"]
 fn by_fields_compares_field_by_field() {
     let p = "Point: { ..by_fields, x: Int32, y: Int32 };\n\
              a: Point & { x: 1, y: 5 };\nb: Point & { x: 2, y: 0 };\nc: Point & { x: 1, y: 5 };\n";

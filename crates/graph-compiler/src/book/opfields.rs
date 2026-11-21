@@ -194,6 +194,18 @@ impl Ev {
 
     /// `(side.name & { left: a, right: b }).value`, for a side that gives the field itself.
     fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
+        // notation is read from what the program writes, never from data: a field that is
+        // only a value given to the struct (an entry of a `for` in braces, a map's name) is
+        // data, so `+` does not read an `add` that came as a pair (section 10)
+        if let V::Struct(sv) = side {
+            if sv.has(name) && !written_field(sv, name) {
+                return err(
+                    "E-NO-FIELD",
+                    span,
+                    format!("this struct's `{name}` is data, a value it was given (a pair of a `for` in braces), so it is no operator: operators are read only from fields written in braces (section 10)"),
+                );
+            }
+        }
         let f = match self.get_field(side.clone(), name, span) {
             Err(e) if e.code == "E-NO-FIELD" => {
                 return self.no_op_field(side, Side::Fields, name, span)
@@ -497,7 +509,7 @@ impl Ev {
     /// rest: Empty }`) is a list (section 10, OPEN_QUESTIONS 6): it compares as the list it
     /// is the same as. The list kept with its members side by side; `None` for any other
     /// value, or a list whose end is not known.
-    fn written_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
+    pub(crate) fn written_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
         let V::Struct(sv) = v else { return Ok(None) };
         // (a struct that gives its own `eq` or `cmp` answers with them)
         if (!sv.has("first") && !sv.has("len")) || sv.has("eq") || sv.has("cmp") {
@@ -935,4 +947,14 @@ pub fn pieces_not_in(v: &StructV, set: &StructV, f: &str) -> Option<Vec<Piece>> 
     } else {
         None
     }
+}
+
+/// Whether a field of a struct is written by a statement in braces (or copied with `..`), and
+/// not only a value given to it.
+fn written_field(sv: &StructV, f: &str) -> bool {
+    sv.pieces.iter().any(|p| match p {
+        Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
+        Piece::Provided { name, .. } => name == f,
+        Piece::Given { .. } => false,
+    })
 }

@@ -1461,6 +1461,9 @@ impl Ev {
         }
         match v {
             // a set made with `in` from a list that ends: `len` counts its members (section 8)
+            // a set made from a list keeps its members as data: a list of them, each once, in
+            // the order they first come (section 8)
+            V::Listed(l) if name == "members" => self.listed_members(&l, span),
             V::Listed(l) if name == "len" => {
                 let ms = self.listed_members(&l, span)?;
                 self.get_field(ms, "len", span)
@@ -1610,7 +1613,7 @@ impl Ev {
     fn library_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
             "type" | "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
-            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "keys" | "trim"
+            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "trim"
             | "upper" | "lower" | "chars" | "int" => {
                 unsupported(span, &format!("the library's `.{name}` (section 10)"))
             }

@@ -465,12 +465,15 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `xs[i]` | the member at position `i`, counted from 0: `rest` `i` times, then `first` |
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
+| `[0, ..xs, 9, ..ys]` | the members of each in turn (section 7) |
 | `[p, ..more]` as a pattern | `Cons & { first: p, rest: more }` |
 | `0..5` | the list `0, 1, 2, 3, 4` |
 | `xs[2..5]`, `xs[..3]` | the part of the list at those positions; the first three |
 
-`..` before a list in brackets always means "this list is the rest". The list may be any
-list in a set: `Ints: [] | [Int32, ..Ints];` (section 8). `..` between or before
+`..` before a list in brackets puts its members there; at the end, that list is the rest.
+`[a, ..xs, b, ..ys]` is short for the walk that writes the members of each part in turn,
+`[m for part in [[a], xs, [b], ys], m in part]` (section 7). The rest may be any list in a
+set: `Ints: [] | [Int32, ..Ints];` (section 8). In a pattern, `..` comes only last. `..` between or before
 numbers, as in `0..5` and `xs[..3]`, is a range, which is something else.
 
 A list of any number of `Int32`s is written with `for` (section 7):
@@ -819,15 +822,18 @@ steps: trip.graph;
 ## 7. Walking with for
 
 `for p in xs` walks a list: its `first`, then the `first` of its `rest`, and so on until
-the empty list. `xs` must be known to be a list, or a set that can be listed (section 8).
-Those are the only things `for` walks. What is around it says what it writes:
+the empty list. `xs` must be known to be a list. Lists are the only thing `for` walks, and
+the program always says which list: `for x in xs`, `for x in bag.items`, `for u in
+users.members`. Nothing else is walked by a rule of its own. What is around it says what it
+writes:
 
 | Written | Writes |
 | --- | --- |
 | `[e for p in xs]` | a list: `e` for each member kept, in order |
 | `{ e for p in xs }` | a struct: each `e` is a `[name, value]` pair, and gives that field |
 
-A struct is walked through its `fields`, a list of `[name, value]` pairs (section 10).
+A struct is not walked: a list it holds is, or its `fields`, a list of `[name, value]`
+pairs (section 10). A text is not walked either: its `chars` are.
 
 ```
 xs:      [3, 1, 2];
@@ -869,13 +875,27 @@ cost:   { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };
 
 ### Structs
 
-A struct is walked through its `fields`: a list of `[name, value]` pairs, one for each
-field the struct is known to have. `.x` on its own is a field name as a value. A `for` in
-braces makes a struct from such pairs:
+A struct that is not a list is not walked: `for p in point` does not build. Its `fields` is a
+list of `[name, value]` pairs, one for every field the struct is known to have, and that list
+is walked. `.x` on its own is a field name as a value. A `for` in braces makes a struct from
+such pairs:
 
 ```
 twice: { [k, v * 2] for [k, v] in point.fields };     // { x: 6, y: 8 }
 ```
+
+A container of yours keeps what it holds in a list, an ordinary field, and that list is
+walked:
+
+```
+Bag:  { items: [Int32 for _ in Finite] };
+b:    Bag & { items: [5, 6] };
+more: [x * 2 for x in b.items];          // [10, 12]
+```
+
+A pair cannot give `fields`, `type` or `graph`, which every struct has (section 10). And the
+names a `for` in braces gives are data: `+` does not read an `add` that came as a pair, since
+an operator is read only from a field written in braces (section 9).
 
 Two pairs with the same name and the same value give one field. When two pairs give one
 name different values, the result is not a struct but the tag `NotUnique`, so a `for` in
@@ -909,12 +929,13 @@ Squares: in [x * x for x in 1..10];
 
 Most sets are only ever asked whether something fits: `Int32` and `r"[a-z]+"` cannot be
 listed. A set made with `in` from a list can be listed too, since its members are finitely
-many. `for` walks it, each member once, in the order the members first come in the list, and
-its `len` counts them:
+many. It keeps them as data: its field `members` is a list of them, each once, in the order
+they first come in the list, and its `len` counts them. A set is walked through that list:
 
 ```
 seen:  in ["ann", "bo", "ann"];     // "ann" | "bo"
 count: seen.len;                    // 2
+loud:  [s.upper for s in seen.members];   // ["ANN", "BO"]
 ```
 
 ### A name that mentions itself
@@ -1071,8 +1092,8 @@ Comparisons are read from fields in the same way, and combined the same way.
 
 Numbers, text, Bools, lists, tags and sets have `eq` already. Numbers, text, Bools and
 lists have `cmp`. A struct has neither until it gives them, so two structs cannot be
-compared until one says how. The library's `by_fields` gives both, comparing field by
-field, for a struct that copies it in:
+compared until one says how. The library's `by_fields` gives both, comparing the data
+fields one by one in the order of `fields` (section 10), for a struct that copies it in:
 
 ```
 Point: { ..by_fields, x: Int32, y: Int32 };
@@ -1097,12 +1118,12 @@ Something computed from one value alone is a field of that value:
 | --- | --- |
 | any value | `type` `graph` |
 | a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr` `display` |
-| a list | `sum` `min` `max` `sorted` `reversed`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | a tag | `repr` |
-| a struct | `fields` `keys` |
-| a set made from a list | `len` |
+| a struct | `fields` |
+| a set made from a list | `members` `len` |
 
 ```
 line:  "  two words ";
@@ -1122,13 +1143,30 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 
 - `repr` and `display` follow Rust's `Debug` and `Display`. `repr` is a text that writes
   the value as you would write it in the language: `[1, "x"].repr` is the text `[1, "x"]`.
-  `display` is a text for people to read: `"x".display` is `x`, without the quotes. Like the
-  operator fields, a struct has neither until it gives them, as a text computed from its
-  fields: a quantity (section 11) could give
+  `display` is a text for people to read: `"x".display` is `x`, without the quotes.
+- **Every value can be written out.** `format`'s `{:?}` writes a struct's own `repr` when it
+  gives one. Otherwise it writes the value's view: numbers, texts and Bools as written in the
+  language, a tag by its name, a list as its members in brackets, and a struct as its data
+  fields in braces (below: its operators and its `repr` and `display` are left out). The view
+  is shallow, so that one line stays one line: the top level is written whole, then each
+  level below it, one depth at a time, as long as the whole text stays within about 160
+  characters. A depth that would go over is not written: each struct there is `{…}`, and
+  each list `[… 3 members]`. A long list is written as its first members and `… 90 more`.
+  `{:#?}` writes all of it. The REPL (section 13) answers with the view.
+- **`display` is chosen, never made up.** Numbers, texts and Bools have it. A struct has it
+  only when it gives it, as a text computed from its fields, so `{}` of a struct without one
+  does not build. A quantity (section 11) could give
   `display: (format & { text: "{} {}", with: [amount, unit.short_name] }).value`.
-- `fields` is a list of `[name, value]` pairs, and `keys` the names alone, for the fields
-  the struct is known to have. Names that are numbers come first, in order, then the
-  others in alphabetical order.
+- `fields` is a list of `[name, value]` pairs, one for every field the struct is known to
+  have: given or computed, copied or from another piece, operators included. It does not list
+  `type`, `graph` and `fields`, which are about the value, not part of it. Names that are
+  numbers come first, in order, then the others in alphabetical order. The names alone are
+  `[k for [k, _] in s.fields]`.
+- **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr`
+  `display` back the language's notation: the operators and comparisons (section 9), and the
+  holes of `format`. Every other field is data, `members` and `items` included. The library's
+  `data` gives the pairs of `fields` that are data:
+  `(data & { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
 - `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
 - `sorted` puts the members in the order their `cmp` gives (section 9). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,
@@ -1136,6 +1174,16 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
   and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
   Where two keys are the same, the values are compared too, so they need a `cmp`.
 - `int` and `float` of a text are the number it spells, or the tag `NotANumber`.
+- `enumerated` is each member with its position, `[[0, a], [1, b], …]`: the same as
+  `[[i, xs[i]] for i in 0..xs.len]`. `pairs` is each member with the one after it,
+  `[[a, b], [b, c], …]`, one fewer than `len`. Each is a list, so they chain, and changing or
+  choosing the members stays `for` (section 7):
+
+  ```
+  ranked: thing.items.sorted.enumerated;              // [[0, …], [1, …], …]
+  place:  { [name, i] for [i, name] in names.enumerated };   // a map from name to position
+  rises:  [b - a for [a, b] in readings.pairs];
+  ```
 
 ### What needs more than one value
 
@@ -1152,8 +1200,10 @@ second name.
 | `join` | `parts`, `by` | `text` |
 | `replace` | `text`, `this`, `with` | `text_after` |
 | `format` | `text`, `with` (a list) | `value` |
-| `same` | `a`, `b` | `value`: whether they are the same, field by field |
-| `by_fields` | (copied in with `..`) | `eq` and `cmp` that compare field by field |
+| `same` | `a`, `b` | `value`: whether they are the same, data field by data field |
+| `zip` | `left`, `right` (lists) | `value`: `[[x, y], …]`, the members side by side, as long as the shorter |
+| `data` | `of` (a struct) | `value`: the pairs of `fields` that are data |
+| `by_fields` | (copied in with `..`) | `eq` and `cmp` that compare the data fields one by one, in the order of `fields` |
 | `get` | `from` (a struct), `at` (a field name) | `value`: that field, or the tag `Missing` |
 
 ```
@@ -1275,7 +1325,8 @@ use:      match rates {
 ```
 
 A map's fields are not known, so it is read with `get`, and the answer is the value or
-`Missing`.
+`Missing`. It is walked through its `fields`, which are its entries: `[k for [k, _] in
+rates.fields]` are its names. Its names are data: a name `add` that arrives is not `+`.
 
 A map may also have fields that are known when the program is compiled:
 `{ unit: "km" } & rates`. The known fields are worked out then and not stored (section 6);
@@ -1291,6 +1342,7 @@ names: ["ann", "bo", "ann"];
 users: in names;                     // "ann" | "bo"
 known: "ann" is users;               // true
 count: users.len;                    // 2
+loud:  [u.upper for u in users.members];   // ["ANN", "BO"]
 ```
 
 It is the same kind of thing as the sets of section 1, which say what a name could be: a
@@ -1719,7 +1771,8 @@ age + 1, where age: Int & >= 18
 - **A line is a statement added to the program**, and an expression on its own is a
   question about it. The answer is what is left (this section): a value when everything
   it needs is known, and otherwise the part still waiting, with what is known about it.
-  It is the value itself, written in the language, not its `display` or `repr`: those are
+  It is the value itself, written in the language with the view of section 10 (the data
+  fields, one depth at a time within a size), not its `display` or `repr`: those are
   fields like any other, and you see them by asking for them.
 - **A statement about a name already given narrows it, as anywhere else.** `age: 30`
   after `age: Adult` says more about `age`. It does not replace it. To change your mind,
@@ -2140,7 +2193,6 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   `FloatRect`, `box_area`, section 6's `scaled`), and the `into` of `wrap` and `saturate`
   (section 10): whether `[Rational, Float32, Float64]` holds three sets or three numbers.
   `wrap` and `saturate` are not in the library, so section 12's `counter` does not build.
-- **`by_fields`** (section 9), and whether `fields` lists computed and operator fields.
 - **Kept fields whose sum is an `Int`, a list input reset at each settle, and sources**
   read with `get` (section 12): the mechanism of kept fields is built; sources are not.
 - **Equality of sets** other than named sets.
@@ -2173,6 +2225,9 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   does not build if it cannot finish.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
+- **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**
+  (section 10): each is written with a range as long as the list, and a range whose end
+  arrives has no run-time step yet. Walking the positions has the same limit.
 - **A quotient worked out as the program runs, rounded or compared with a constant**
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.

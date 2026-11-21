@@ -865,3 +865,18 @@ cut to `{…}`/`[…]` after a few levels, long lists and texts shortened with a
 values not known shown as their set); a struct may give its own. `display` is opt-in (numbers,
 texts, Bools have it; a struct only when it gives it; `{}` of a struct without it does not
 build). Being worked into the Q7 analysis (which decides data vs behaviour fields), then built.
+
+## Decided 2026-11-21: iteration and reflection (Q7) and the default view
+
+No iteration protocol: `for` walks lists only, always written out (`for x in bag.items`,
+`for u in users.members`); `items`, `members` and the like are ordinary data fields (you: "for x
+in should be explicit, and the items/members should just be data"). A set made from a list keeps
+its members as a data field `.members`. `fields` lists everything; `keys` goes; `data` is every
+field except those that back notation (`add`, `sub`, `mul`, `div`, `rem`, `eq`, `cmp`, `repr`,
+`display`). `..xs` may stand anywhere in brackets. The default view (for `{:?}` when a struct
+gives no `repr`, and in the REPL) shows data fields only, expanding one depth at a time,
+breadth-first, within a size budget; `{:#?}` writes everything; `display` is opt-in. Being built.
+Also decided: iteration helpers are ordinary list fields written in the library, chainable
+(`thing.items.sorted.enumerated`): `enumerated` (`[[i, x], …]`), `pairs` (neighbours), and a
+library struct `zip`; mapping and filtering stay `for`, and a `for` in braces builds a map from
+pairs. Queued.

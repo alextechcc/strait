@@ -3569,7 +3569,31 @@ mod tests {
 
 /// `path`, with the member's store as its type argument when it is written without one.
 fn with_member(path: TokenStream, member: TokenStream) -> TokenStream {
-    use proc_macro2::{Punct, Spacing, TokenTree};
+    use proc_macro2::{Group, Punct, Spacing, TokenTree};
+    // `_` stands for the members' store (`graph_std::VecList<_>`, `PoolVec<_, 64>`)
+    fn fill(ts: TokenStream, member: &TokenStream, found: &mut bool) -> TokenStream {
+        ts.into_iter()
+            .flat_map(|t| -> Vec<TokenTree> {
+                match t {
+                    TokenTree::Ident(i) if i == "_" => {
+                        *found = true;
+                        member.clone().into_iter().collect()
+                    }
+                    TokenTree::Group(g) => {
+                        let mut n = Group::new(g.delimiter(), fill(g.stream(), member, found));
+                        n.set_span(g.span());
+                        vec![TokenTree::Group(n)]
+                    }
+                    t => vec![t],
+                }
+            })
+            .collect()
+    }
+    let mut found = false;
+    let filled = fill(path.clone(), &member, &mut found);
+    if found {
+        return filled;
+    }
     if path.to_string().contains('<') {
         return path;
     }

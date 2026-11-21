@@ -902,18 +902,30 @@ impl Parser {
     fn list_body(&mut self, gspan: Span) -> R<Expr> {
         let mut items = Vec::new();
         let mut rest = None;
+        // `..xs` before the end (section 4): the members of each part in turn
+        let mut parts: Vec<Expr> = Vec::new();
+        let mut spread_inside = false;
         while !self.at_end() {
             if self.eat_op2('.', '.') {
                 let r = self.expr()?;
-                rest = Some(Box::new(r));
                 self.eat_comma();
-                if !self.at_end() {
-                    return err(
-                        self.span(),
-                        "`..rest` is the rest of the list, so it comes last in the brackets",
-                    );
+                if self.at_end() && !spread_inside {
+                    rest = Some(Box::new(r));
+                    break;
                 }
-                break;
+                spread_inside = true;
+                if !items.is_empty() {
+                    let sp = items.iter().map(|e: &Expr| e.span).fold(gspan, |_, s| s);
+                    parts.push(mk(
+                        ExprKind::List {
+                            items: std::mem::take(&mut items),
+                            rest: None,
+                        },
+                        sp,
+                    ));
+                }
+                parts.push(r);
+                continue;
             }
             let e = self.expr()?;
             if items.is_empty() && self.is_word("for") {
@@ -930,6 +942,23 @@ impl Parser {
                     ),
                 );
             }
+        }
+        if spread_inside {
+            if !items.is_empty() || rest.is_some() {
+                let mut last = items;
+                let sp = gspan;
+                parts.push(mk(
+                    ExprKind::List {
+                        items: std::mem::take(&mut last),
+                        rest: None,
+                    },
+                    sp,
+                ));
+                if let Some(r) = rest {
+                    parts.push(*r);
+                }
+            }
+            return Ok(spread(parts, gspan));
         }
         Ok(mk(ExprKind::List { items, rest }, gspan))
     }
@@ -1137,6 +1166,42 @@ fn takes_apart(e: &Expr) -> bool {
         }),
         _ => false,
     }
+}
+
+/// `[a, ..xs, b, ..ys]` with a `..` before the end: short for the walk that writes the
+/// members of each part in turn, `[m for part in [[a], xs, [b], ys], m in part]` (section 4).
+/// The names it makes cannot be written in a program, so they hide nothing.
+fn spread(parts: Vec<Expr>, span: Span) -> Expr {
+    let name = |n: &str| Name {
+        name: n.to_string(),
+        span,
+    };
+    let (part, member) = ("·part", "·member");
+    let walk = |p: &str, list: Expr| Clause::Walk {
+        pattern: Pattern {
+            kind: PatternKind::Name(name(p)),
+            span,
+        },
+        list,
+        span,
+    };
+    let f = For {
+        body: Box::new(mk(ExprKind::Name(name(member)), span)),
+        clauses: vec![
+            walk(
+                part,
+                mk(
+                    ExprKind::List {
+                        items: parts,
+                        rest: None,
+                    },
+                    span,
+                ),
+            ),
+            walk(member, mk(ExprKind::Name(name(part)), span)),
+        ],
+    };
+    mk(ExprKind::ListFor(f), span)
 }
 
 /// An expression read where a pattern stands (an arm, between `for` and `in`, the left of a

@@ -45,11 +45,8 @@ impl Ev {
             }
             _ => {}
         }
-        // a set that can be listed: its members, each once, in the order they first come
-        let src = match src {
-            V::Listed(l) => self.listed_members(&l, span)?,
-            other => other,
-        };
+        // `for` walks lists only, and says which (section 7)
+        self.walks_a_list(&src, list.span)?;
         // a list that arrives while the program runs: walked as the program runs
         if let V::Res(t, set) = &src {
             if let Some(member) = self.res_member_set(set) {
@@ -82,6 +79,26 @@ impl Ev {
             Err(e) if e.code == "E-NAME" => Err(e),
             Ok(_) | Err(_) => Ok(self.lazy_for(f, env, src)),
         }
+    }
+
+    /// `for` walks lists, and nothing else: no field is read for it (section 7). A set made
+    /// from a list keeps its members in its field `members`, a record its fields in `fields`,
+    /// and a text its characters in `chars`; the program says which it walks.
+    fn walks_a_list(&mut self, src: &V, span: Span) -> R<()> {
+        let why = match src {
+            V::Listed(_) => "a set: walk the list of its members, `s.members`",
+            V::Map(_) => "a map: walk its entries, `m.fields`",
+            V::Val(Value::Str(_)) => "a text: walk its characters, `t.chars`",
+            V::Struct(sv) if !sv.has("len") && !sv.has("first") => {
+                "a struct that is not a list: walk a list it holds (`bag.items`), or its fields, `s.fields`"
+            }
+            _ => return Ok(()),
+        };
+        err(
+            "E-NOT-LIST",
+            span,
+            format!("`for` walks a list, and this is {why}"),
+        )
     }
 
     fn lazy_for(&mut self, f: &ast::For, env: &Env, source: V) -> V {
@@ -199,10 +216,7 @@ impl Ev {
                     None => {
                         let env2 = push(env, Frame::Local(names.clone()));
                         let l = self.eval(list, &env2)?;
-                        let l = match l {
-                            V::Listed(ls) => self.listed_members(&ls, *span)?,
-                            other => other,
-                        };
+                        self.walks_a_list(&l, *span)?;
                         if !is_list_value(&l) {
                             return err(
                                 "E-NOT-LIST",
@@ -349,6 +363,16 @@ impl Ev {
                     return unsupported(span, "a map whose names arrive while the program runs")
                 }
             };
+            // every struct has `fields`, `type` and `graph`: a pair cannot give one (section 10)
+            if matches!(key.as_str(), "fields" | "type" | "graph") {
+                return err(
+                    "E-RESERVED",
+                    span,
+                    format!(
+                        "a pair cannot give the field `{key}`: every struct has it (section 10)"
+                    ),
+                );
+            }
             match fields.iter().position(|(k, _)| *k == key) {
                 None => fields.push((key, value)),
                 Some(i) => match self.known_same(&fields[i].1, &value, span)? {

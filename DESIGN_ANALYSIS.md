@@ -5,8 +5,7 @@ are taken out (they are recorded in `OPEN_QUESTIONS.md` and the implementation l
 2, 3, 9, 12, 13, 21, 41 and most of 43 (the "total" design: empty values are errors, no endless
 values, inputs checked at the door); 4, 5, 19, 20, 33, 37, 38, 40 (names and scopes: `^name`,
 `{ x }`, file scopes); 6 (`Empty`/`Cons`); 18 (stores for any shape, allocators); 25 (Rust names
-and shapes); 27's REPL part, 35 and 44 (`export`). Question 39 was re-analysed at your request (new section below); question 7 is being
-re-analysed as a taxonomy of iteration and reflection.
+and shapes); 27's REPL part, 35 and 44 (`export`). Questions 39 and 7 were re-analysed at your request; their new sections replace the old ones.
 
 Each question has: the decision in one sentence; the background from zero; the problem with a
 worked example (with what the compiler does today); what other languages do and whether it
@@ -41,7 +40,7 @@ book; and what it would take to build.
   `export` (no lookup by name). **Q29, Q31, Q32:** smaller points.
 
 ### Part E: the library, `fields`, `repr`/`display`, `format`
-- **Q7:** being re-analysed as a taxonomy of iteration and reflection (your request).
+- **Q7 (re-analysed as iteration vs reflection, with your `repr` decision):** a container says what it holds with a `members` field (a list's is itself, a set's its members, `Bag: { items: …, members: items }`), and `for` reads it the way `+` reads `add`; a record has none, so `for p in point` does not build. `fields` lists everything (reflection); behaviour fields are marked, and `data` gives the rest (used by `by_fields`, `same`, the default view). `{:?}` uses a struct's own `repr`, else a shallow `view` (depth 4, 10 items, 60 characters; `{:#?}` everything); `display` is opt-in. The "missing list primitive" is joining lists: allow `..xs` anywhere in brackets (`[0, ..xs, 9]`). Name to confirm: `members` (recommended; the book already says "member") or your `values`.
 - **Q14, Q27:** the REPL writes data fields only; `repr` takes the value as `of` (like `left`),
   so a `derived_repr` written in the language works at declaration or at combine.
 - **Q30, Q24:** exact numbers are written as decimals when they end, else as fractions; precision
@@ -3397,40 +3396,87 @@ value is in).
 
 ---
 
-## Question 7. What `fields` lists, and a way to mark fields (metadata)
+## Question 7, rewritten: a taxonomy of walking and looking inside (with `repr` and `display`)
 
-### 1. In one sentence
+This replaces the Question 7 section of `E-library.md`, and folds in the decision on `repr` and
+`display` (questions 14 and 27) that came while it was being written.
 
-`fields` lists every field of a struct (decided); what is still needed is a way, written in the
-language itself, to tell "data" fields (like `x`, `amount`) apart from "behaviour" fields (like
-`add`, `eq`, `repr`), so that `by_fields` and other library code can compare or write only the
-data.
+The designer's words (question 7): "for the question 7, I feel like we should have a better
+taxonomy of iteration/reflection. Structs that are meant to act like containers should have some
+way to iterate over what they consider iteratable and not include the library functions. Like, a
+list would provide a .values, a map would provide .entries or whatever. We may be missing a list
+primtiive to make this better... not sure."
 
-### 2. Background, from zero
+The designer's words (questions 14 and 27): "same answer for repr and display, you decide what's
+important. Though, repr should by default show like some compromise, a shallow view of the
+potentially infinite structure, intelligently … python has the same issue but it works still."
+Taken by the manager as: every value can be written with `repr` by default, as a shallow, bounded
+view of its data fields; a struct may give its own `repr`, which wins; `display` is opt-in.
 
-**Structs.** A struct is a set of values that have certain named fields:
+Every output below was produced by today's compiler in a private copy of the repository, by
+piping lines into its REPL (`cargo graph repl`).
+
+---
+
+## 1. In one sentence
+
+Decide three separate things that the book now runs together under "`fields`": how a value says
+**what it holds** so that `for` can walk it (a list its members, a set its members, a container
+of yours what you choose); how the language lets a program **look inside** any struct (all its
+fields, the decided meaning of `fields`); and how library code tells a struct's **data** fields
+from its **behaviour** fields (`add`, `eq`, `repr`), so that `by_fields`, the default `repr` and
+the REPL use only the data.
+
+---
+
+## 2. Background, from zero
+
+This section explains everything the rest needs. Nothing here assumes the book.
+
+### 2.1 Names, sets, structs
+
+A program is a list of statements `name: pattern;`. Each says that the name lies in the set the
+pattern writes. `a: Int32;` says `a` is some 32-bit whole number. `a: 3;` says it is exactly 3. A
+type and a value are the same kind of thing: `Int32` is a set of many values, `3` a set of one.
+
+A **struct** is values by name, written in braces:
 
 ```
 point: { x: 3, y: 4 };
-px:    point.x;              // 3
+px:    point.x;                // 3
 ```
 
-A struct is *open*: `{ x: 3, y: 4 }` means "every value whose `x` is 3 and whose `y` is 4,
-whatever else it has".
+A struct is **open**: `{ x: 3, y: 4 }` means "every value whose `x` is 3 and whose `y` is 4,
+whatever else it has". A field can be read only when the value is known to have it:
+`point.colour` does not build.
 
-**Given and computed fields.** A field may be written from other fields:
+A field can be **computed** from the others. Here `w` and `h` are given and `area` is computed:
 
 ```
-room: { w: 3, h: 4, area: w * h };    // room.area is 12
+room: { w: 3, h: 4, area: w * h };   // room.area is 12
 ```
 
-`w` and `h` are given, `area` is computed. Once the program runs, a value of `room` holds 3
-and 4; `area` takes no room and is worked out when read. But as a *value*, `room` is the same
-as `{ w: 3, h: 4, area: 12 }`: a set does not remember how it was written.
+As a value, `room` is the same as `{ w: 3, h: 4, area: 12 }`: a set does not remember how it was
+written. That is why the designer decided that "the fields of a struct" means **all** of them,
+computed ones included.
 
-**Operators are fields.** The language has no functions. `a + b` reads a field called `add`
-on each side. The field holds a struct with two fields to give, `left` and `right`, and one to
-read, `value`:
+`&` combines two structs (the values that meet both), and `..s` inside braces copies the field
+statements of `s`:
+
+```
+Room:    { w: Int32, h: Int32, area: w * h };
+kitchen: Room & { w: 3, h: 4 };          // area 12
+above:   { ..point, y: 5 };              // { x: 3, y: 5 }
+```
+
+### 2.2 There are no functions; behaviour is a field
+
+The language has no functions and no methods. Anything that "does something" is a struct with
+some fields left to give and a field to read. A **tag** is a value equal only to itself
+(`tag NotMine;`).
+
+**Operators are fields.** `a + b` reads a field called `add` on each side. That field holds a
+struct with two fields to give, `left` and `right`, and one to read, `value`:
 
 ```
 Vec2: { x: Rational, y: Rational };
@@ -3443,171 +3489,840 @@ p: Vec2 & { x: 1, y: 2 };
 q: p + p;                     // { x: 2, y: 4 }
 ```
 
-`a + b` is short for "combine `a.add` with `{ left: a, right: b }` and read `value`" (and the
-same on `b`'s side; `NotMine` is a tag meaning "I do not know this pair"). `==` reads `eq` the
-same way, and `<`, `>` read `cmp`. So `p` has three fields: `x`, `y` and `add`. The `add`
-field is not one value: its `left` and `right` are "anything", so it is a set of infinitely
-many structs, one per pair of sides.
+`a + b` is short for "combine `a.add` with `{ left: a, right: b }` and read `value`" (and the same
+on `b`'s side; the tag `NotMine` means "I don't know this pair"). `==` reads a field `eq`, and
+`<`, `>` read `cmp`. So `p` has three fields: `x`, `y` and `add`. I call `x` and `y` **data** (what
+the value is) and `add` **behaviour** (what can be done with it). `add` is not one value: its
+`left` and `right` are "anything", so it is a set of endlessly many structs, one per pair of
+sides.
 
-**`fields`.** Every struct has a field `fields`, provided by the compiler, that lists its
-fields as `[name, value]` pairs. Names that are numbers come first, then the rest in order.
+### 2.3 Lists
 
-```
-p: { x: 1, y: 2 };
-p.fields                      // [["x", 1], ["y", 2]]
-```
-
-**`by_fields`.** Section 9 says a struct has no `eq` or `cmp` until it gives them, and the
-library offers `by_fields`, a struct with an `eq` and a `cmp` that "compare field by field",
-to be copied in with `..`:
+A list is a struct of a particular shape. The recent decision names the two shapes:
 
 ```
-Point: { ..by_fields, x: Int32, y: Int32 };
+Empty: { len: 0 };
+Cons:  { first: _, rest: List, len: rest.len + 1 };
+List:  Empty | Cons;
 ```
 
-`..by_fields` copies `by_fields`'s field statements into `Point`, so every `Point` has `eq`
-and `cmp` and `==`, `<` work on it.
+`[10, 20]` is short for `{ first: 10, rest: { first: 20, rest: { len: 0 } } }`. `List` mentions
+itself, and (decided) holds only what can be built in finitely many steps, so **every list
+ends**. The library adds more fields to every list, written in the language from `first` and
+`rest`: `sum`, `min`, `max`, `sorted`, `reversed`, and today `repr`. In memory the library keeps a
+list in a Rust `Vec`; `first`/`rest` are how the language looks at it, not how it is stored.
 
-**Metadata.** Information *about* a field rather than the field's value: "this field is an
-operator", "leave this field out when comparing", "call this field `name` in JSON".
+### 2.4 Walking: `for`
 
-### 3. The problem
-
-The designer has decided that `fields` lists **all** fields. That is the only answer that fits
-the language: a value is a set, and `{ w: 3, h: 4, area: w * h }` is the same value as
-`{ w: 3, h: 4, area: 12 }`, so "given" and "computed" are not properties a value has. A
-`fields` that listed only given fields would give two different answers for one value.
-
-But then `p.fields` for the `Vec2` above lists `add`, and today it does:
+`for` is the language's only loop. It walks a list from `first`, following `rest` to the empty
+list, and what surrounds it says what it builds:
 
 ```
-V: { x: Rational, add: { left: _, right: _, value: NotMine } };
-p: V & { x: 1 };
-pf: p.fields;
-   type: [["add", { left: _, right: _, value: NotMine }], ["x", 1]]
-   show: Err(E-NOT-KNOWN: field `left`: this is not known when compiling ...)
+xs:      [3, 1, 2];
+doubled: [x * 2 for x in xs];                  // [6, 2, 4]   brackets: a list
+big:     [x for x & > 1 in xs];                // [3, 2]      a pattern also filters
+twice:   { [k, v * 2] for [k, v] in point.fields };   // { x: 6, y: 8 }   braces: a struct
 ```
 
-So `by_fields`, comparing "field by field", would compare `p.add` with `q.add`. Those are
-structs with no `eq`, so `p == q` would not build. Worse: `by_fields` copies its own `eq` and
-`cmp` into `Point`, so `Point`'s field list contains `eq` and `cmp`, and comparing field by
-field would compare the `eq` fields with `eq`: it reaches itself.
+In braces, each result is a `[name, value]` pair and gives that field. The pattern `in xs` (no
+`for`) is the set of the members of `xs`: `Prime: in [2, 3, 5, 7];` is `2 | 3 | 5 | 7`.
 
-The same need comes up three more times:
+### 2.5 Looking inside: `fields`
 
-- A library default for `repr` (question 27) that writes "all my fields" would write `add`,
-  `eq`, and its own `repr` text, which is the thing being worked out.
-- The REPL's writer of a value (question 14) fails on every `Quantity` because it tries to
-  write `add`.
-- Question 33's helper fields (`sep`, `tail` in `join`) show up in `fields`.
-
-Recognising behaviour fields by their shape does not work. "A field whose value has `left`,
-`right` and `value` is an operator" also matches an ordinary binary tree:
+Every struct has a field `fields` that the compiler provides: a list of `[name, value]` pairs,
+names that are numbers first, then the others in alphabetical order. `keys` is the names alone.
 
 ```
-Node: { left: Tree, right: Tree, value: Int32 };
-Tree: Leaf | Node;
-Holder: { root: Tree, ..by_fields };     // root's value is shaped like an operator
+point.fields              // [["x", 3], ["y", 4]]
 ```
 
-A shape rule would leave `root` out of the comparison, and two different trees would be
-"equal". So the mark has to be said, not guessed.
+Section 7 of the book says "a struct is walked through its `fields`". That is the only way to
+walk a struct today.
 
-### 4. What other languages do
+### 2.6 Maps and sets as data
 
-**Rust.** Methods are not fields, so `#[derive(PartialEq, Debug)]` sees only data. Metadata is
-written as attributes, a second small language read by macros:
+A **map** is a struct whose field names arrive while the program runs, built from pairs with a
+`for` in braces, and read with the library's `get`:
+
+```
+incoming: [[Str, Float64] for _ in Finite];          // given by Rust
+rates:    { [k, v] for [k, v] in incoming };         // a map (or NotUnique, if a name came twice)
+```
+
+A **set made from a list** can be walked (decided): `seen: in ["ann", "bo", "ann"];` is
+`"ann" | "bo"`, and `for` walks it, each member once.
+
+### 2.7 Writing a value out: `repr` and `display`
+
+Following Rust, there are two ways to write a value as text. `repr` is like Rust's `Debug`: the
+value as you would write it in the language (`[1, "x"]` writes as `[1, "x"]`). `display` is like
+Rust's `Display`: text for people (`"x"` displays as `x`, no quotes). The library's `format`
+follows Rust's `format!`: `{:?}` writes a value's `repr`, `{}` its `display`.
+
+```
+label: (format & { text: "{} of {:?}", with: [2, "three"] }).value;   // "2 of \"three\""
+```
+
+Today numbers, texts and Bools have both, lists have `repr`, and a struct has neither until it
+gives them.
+
+### 2.8 Words used below
+
+- **Walking** (other languages: iteration): going through what a value holds, one at a time.
+- **Looking inside** (other languages: reflection): a program asking what fields a value has,
+  without knowing its shape in advance. Used by generic library code: "compare field by field",
+  "write every field".
+- **Container**: a value whose job is to hold other values: a list, a set, a bag, a tree, a queue.
+- **Record**: a value whose job is to have named parts: a point, a room, a quantity.
+- **Members**: the book's own word, already used throughout, for what a list or set holds.
+
+---
+
+## 3. The problem
+
+### 3.1 Walking a struct reaches its behaviour
+
+Walking with `fields` works on plain data. With behaviour in the struct it breaks:
+
+```
+> dims_a: { m: 1, s: -1 };
+> dims_b: { m: 1, s: 0 };
+> { [k, x + y] for [k, x] in dims_a.fields, [k, y] in dims_b.fields }
+{ m: 2, s: -1 }
+
+> DE: { m: Int, s: Int, eq: { left: _, right: _, value: NotMine } };
+> da: DE & { m: 1, s: -1 };
+> db: DE & { m: 1, s: 0 };
+> { [k, x + y] for [k, x] in da.fields, [k, y] in db.fields }
+error E-NO-FIELD: this struct is not known to have the field `add`, so it cannot be a side of
+this operator (section 9: both sides must be known to have the field)
+```
+
+The second walk reaches the `eq` field and tries to add two operators. This is exactly the
+book's units case study (section 11): it joins two `Dims` structs with
+`{ [k, x + y] for [k, x] in a.dims.fields, … }`. The day `Dims` copies `..by_fields` to get `==`,
+that line stops building. "Not include the library functions", in the designer's words.
+
+The same happens with a list. A list's fields are not only `first`, `rest` and `len`: the library
+gives every list `sum`, `min`, `max`, `sorted`, `reversed` and `repr`. A program that walked a list
+"as a struct" would meet all of them. Today it cannot even ask:
+
+```
+> [1, 2].fields
+error E-UNSUPPORTED: not built yet: the library's `.fields` (section 10)
+> room: { w: 3, h: 4, area: w * h };
+> room.fields
+error E-UNSUPPORTED: not built yet: `fields` and `keys` of a struct with computed fields (OPEN_QUESTIONS 7)
+```
+
+### 3.2 `by_fields` compares itself
+
+`Point: { ..by_fields, x: Int32, y: Int32 };` is meant to give `==` and `<` that compare field by
+field. But `..by_fields` copies `eq` and `cmp` into `Point`, so the fields of a `Point` are `cmp`,
+`eq`, `x`, `y`. Comparing "field by field" compares `p.eq` with `q.eq`: operators, which have no
+`eq`, so it does not build; and `eq` is the very thing being worked out. Today `by_fields` is not
+built at all:
+
+```
+> P: { ..by_fields, x: Int32, y: Int32 };
+error E-NAME: nothing called `by_fields` is here
+```
+
+And `fields` lists behaviour (decided, and as built):
+
+```
+> Vec2: { x: Rational, y: Rational, add: { left: _, right: _, value: NotMine } };
+> v: Vec2 & { x: 1, y: 2 };
+> [k for [k, _] in v.fields]
+["add", "x", "y"]
+```
+
+### 3.3 Containers of your own cannot be walked
+
+```
+> Bag: { items: [Int32 for _ in Finite], members: items };
+> b: Bag & { items: [5, 6] };
+> [x * 2 for x in b]
+error E-NOT-LIST: `for` walks a list, and this is not one
+> [x * 2 for x in b.members]
+[10, 12]
+```
+
+Only lists (and sets made from a list, by a rule of their own) can follow `in`. A tree, a queue
+kept as two lists, or a bag cannot say "walk me like this". The designer's point: a container
+should choose what it offers to be walked.
+
+### 3.4 Maps: data names share the space with behaviour and with `fields`
+
+A map's names are data, and they live in the same space as the operator fields and the provided
+`fields`. Two experiments:
+
+```
+> m: { [k, 1] for k in ["add", "x"] };
+> m.fields
+[["add", 1], ["x", 1]]
+> m + m
+error E-NEVER: `.value` reads a value whose set is empty
+
+> f: { [k, 1] for k in ["fields", "x"] };
+> f.fields
+1
+```
+
+In the first, a key that happens to be called `add` is taken as the map's `+` operator. In the
+second, a key called `fields` hides the provided `fields`, so walking the map gives `1`. This is
+the same mistake JavaScript made with plain objects as dictionaries (a key called `__proto__` or
+`constructor` collides with the language's own), and the reason it later added a separate `Map`.
+
+### 3.5 Writing a value out has no default
+
+```
+> point: { x: 3, y: 4 };
+> (format & { text: "{:?}", with: [point] }).value
+error E-NO-FIELD: this struct gives no `repr`, so it cannot be written that way (section 10)
+```
+
+The designer now wants every value writable with `{:?}`, as a shallow view. That view must write
+data and leave out behaviour (`add`, `eq`, and the struct's own `display`), so it needs the same
+data/behaviour line as `by_fields`.
+
+### 3.6 The real shape of the problem
+
+One word, "fields", is doing three jobs:
+
+| Job | Who chooses | Wants |
+| --- | --- | --- |
+| walking: `for x in c` | the container | its members, nothing else |
+| looking inside: tooling, `get` | the language | every field, honestly |
+| comparing, writing out, the REPL | library code | the data fields only |
+
+---
+
+## 4. What other languages do
+
+### Rust
+
+Walking and looking inside are completely separate, and Rust has no looking inside while running.
 
 ```rust
-#[derive(Serialize, PartialEq)]
-struct User { id: u32, #[serde(skip)] cache: Vec<u8>, #[serde(rename = "n")] name: String }
+for x in &v { }                         // IntoIterator: the container chooses
+for (k, v) in &map { }                  // a HashMap walks pairs
+map.keys(); map.values();               // views, chosen by the container
+#[derive(Debug, PartialEq)]             // looking inside, at compile time, by a macro
+struct Point { x: i32, y: i32 }
 ```
 
-Fit: attributes are not values; they live outside the language's meaning. This language has
-behaviour *in* fields, so the problem Rust never meets (a derive seeing an operator) is ours.
+`for x in c` calls `c.into_iter()`, a method of a trait. A struct that does not implement it
+cannot be walked. A container can offer several walks (`iter`, `iter_mut`, `into_iter`,
+`keys`, `values`) for ownership reasons that do not exist here. A derive sees only data, because
+methods are not fields. Fit: the shape (walking chosen by the container, a protocol `for` reads)
+fits well and is what operators already do here. The derive does not carry over: here behaviour
+*is* in fields, so a derive must be told which fields are behaviour.
 
-**Python dataclasses.**
+### Python
 
 ```python
-@dataclass
-class User:
-    id: int
-    cache: bytes = field(compare=False, repr=False, metadata={"unit": "ms"})
-dataclasses.fields(User)[1].metadata["unit"]   # "ms"
+for x in xs: ...              # xs.__iter__(): the container chooses
+for k in d: ...               # a dict walks its KEYS
+for k, v in d.items(): ...    # pairs, asked for
+dataclasses.fields(p)         # looking inside: data fields only (methods live on the class)
+vars(p)                       # p.__dict__: every attribute
+repr(p)                       # Point(x=3, y=4) for a dataclass; <Point object at 0x…> otherwise
 ```
 
-Methods live on the class, not the instance, so `fields()` lists data only; `field(...)`
-attaches per-field flags and a free `metadata` mapping. Fit: good idea (metadata as plain
-data, read by library code), but it is stored on the class, which this language does not have.
+The walking protocol lives in a reserved name space (`__iter__`), apart from data attributes.
+Looking inside is done by functions *outside* the value (`vars`, `dataclasses.fields`), not by an
+attribute of it, so a dict key or attribute called `fields` cannot collide with it. `dict`
+walking keys is often regretted (people almost always want `items()`). Fit: the protocol idea
+fits; the separation of namespaces is not available here (one namespace: fields), so collisions
+must be dealt with by rule.
 
-**Java annotations.** `@JsonIgnore private byte[] cache;`, read by reflection
-(`field.getAnnotation(JsonIgnore.class)`). Same shape as Rust attributes, read at run time.
+For writing out: `repr` exists on every object; `reprlib` gives a bounded view (defaults:
+`maxlevel` 6, `maxlist` 6, `maxdict` 4, `maxstring` 30, `maxother` 30). Plain `repr` of a list that
+contains itself writes `[[...]]`. `str()` falls back to `repr()` when a class gives no `__str__`.
 
-**Go struct tags.**
+### JavaScript
+
+The closest to the designer's words: arrays give `values()`, maps give `entries()`.
+
+```js
+for (const x of arr) {}                  // arr[Symbol.iterator] = arr.values
+for (const [k, v] of map) {}             // map[Symbol.iterator] = map.entries
+Object.keys(o); Object.entries(o);       // looking inside, from OUTSIDE the object
+```
+
+The protocol key is a `Symbol`, a name that no text can equal, so it never collides with data.
+Looking inside is a function on `Object`, again outside the value. A plain object is not
+walkable with `for…of` (only with `for…in`, which walks keys and is a known trap). Fit: the
+taxonomy fits exactly; the `Symbol` trick would need a second kind of field name here.
+
+### Haskell
+
+```haskell
+class Foldable t where foldr :: (a -> b -> b) -> b -> t a -> b   -- walking: chosen per container
+data Point = Point { x :: Int, y :: Int } deriving (Eq, Show, Generic)  -- looking inside
+```
+
+Two different libraries: `Foldable`/`Traversable` for walking what a container holds; `Generic`
+(or `Data`) for looking at the shape of any record, used by derives. A record holding a function
+cannot derive `Eq` or `Show`: the compile fails. `Show` is unbounded; GHCi prints with `show`.
+Fit: the clean separation (walking ≠ looking inside) is the lesson. Haskell avoids the
+data/behaviour problem by never putting behaviour in records; this language does put it there.
+
+### Swift, Kotlin, C#
+
+```swift
+for x in seq { }                         // Sequence protocol: makeIterator()
+Mirror(reflecting: p).children           // looking inside, from outside
+```
+
+Kotlin `Iterable` / `operator fun iterator()`; C# `IEnumerable` / `GetEnumerator()` and, apart,
+`typeof(T).GetProperties()`. Same split everywhere: a protocol member for walking, a separate
+facility for looking inside. Swift's default `print` of a struct writes its stored properties via
+`Mirror`, which is exactly "a default `repr` of the data fields".
+
+### Go
 
 ```go
-type User struct {
-    ID    int    `json:"id"`
-    Cache []byte `json:"-"`
-}
-reflect.TypeOf(User{}).Field(1).Tag.Get("json")   // "-"
+for i, x := range slice {}    // positions and members
+for k, v := range m {}        // pairs, in a deliberately random order
+reflect.ValueOf(p).NumField() // looking inside, from outside
+fmt.Printf("%v %+v", p, p)    // a default writer for every value: {3 4}, {x:3 y:4}
 ```
 
-A text glued to a field and parsed by whoever reads it. Fit: plain data, no new value kind, but
-a text is untyped and is not part of the value.
+`range` works only on built-in containers (since Go 1.23 also on functions that yield). Go
+randomises map order so nobody relies on it. Every value has a default writer.
 
-**CUE attributes.** CUE is the closest relative (values and types are one lattice, structs
-are open):
+### Clojure
+
+Everything walkable answers `seq`, which gives a sequence: a map's `seq` is its entries
+(`[k v]` pairs), a set's its members. A record is also a map, so walking a record walks its
+fields. Fit: "everything walkable gives one list-like thing" is the idea recommended below; but
+Clojure's records-are-maps is the same conflation as this language's maps-are-structs.
+
+### CUE and Jsonnet
+
+The nearest relatives: open structs, values and types one lattice.
 
 ```cue
-User: { id: int @go(ID) @json(id), cache: bytes @json(-) }
+for k, v in s { (k): v * 2 }       // CUE walks a struct's regular fields
+_hidden: 1                          // not listed, not exported
+#Def: {}                            // definitions: not listed
 ```
 
-CUE deliberately keeps attributes **outside** the value: they do not take part in unification
-and are read only by tools. Fit: it is a second channel beside the value, which is exactly the
-kind of thing this language avoids.
-
-**Haskell.** `deriving Eq` on a record compares all fields, and a record that holds a function
-cannot derive `Eq` at all (functions have no `Eq`): the compile fails. Haskell's way out is to
-keep behaviour in type-class instances, not in records. This is the language's situation
-exactly: behaviour is in fields, so something must separate it.
-
-**JavaScript.** `JSON.stringify` skips function-valued properties (shape-based), and
-`Object.defineProperty(o, "x", { enumerable: false })` hides one property from `Object.keys`
-(metadata on the property).
-
-### 5. Options
-
-**Option A: no metadata; `by_fields` compares every field.** Consequences: `by_fields` cannot
-be used on any struct that has an operator field, including itself (its own `eq` is a field).
-So `by_fields` cannot be built at all. Rejected.
-
-**Option B: recognise behaviour by shape.** Leave out fields whose value is a struct with
-`left` and `right`. Consequences: the tree example above compares wrongly, silently. Needs a
-rule about shapes that no other part of the language has. Rejected.
-
-**Option C: metadata inside the field's value (the designer's suggestion, "eq has
-{ type: operator }").** The library defines a tag and a struct that every behaviour field
-copies:
-
-```
-tag Operator;
-Behaviour: { role: Operator };                  // "is a behaviour field"
-operator:  { role: Operator, left: _, right: _ };
+```jsonnet
+{ hidden:: 1, shown: 2 }            // `::` hides a field from output and std.objectFields
+std.objectFields(o); std.objectFieldsAll(o)   // visible fields only; all fields
 ```
 
-and operator fields are written `add: { ..operator, value: match [left, right] { … } }`
-instead of `add: { left: _, right: _, value: … }`. (`type` cannot be the field's name: it is
-the provided field that holds the set a value is known to be in, so the mark is called `role`.)
-Then "the data fields of `s`" is one line of the language:
+Both answer the data/behaviour question with a **mark on the field**: CUE by spelling (`_x`,
+`#X`), Jsonnet by the colon (`::`). Jsonnet has the exact pair the designer decided on:
+`objectFieldsAll` (everything) beside `objectFields` (what is meant to be seen). Functions are
+fields in Jsonnet too (`add(a, b):: a + b` is usually written hidden), which is our situation.
+Fit: the mark is the right idea; a new colon or a spelling rule would be new syntax or a magic
+spelling, so here the mark is better written as an ordinary field value (section 5, part C).
+
+### What this teaches
+
+1. Every language with a protocol for walking lets the **container** say what it holds, and
+   `for` reads that, as `a + b` reads `add` here.
+2. Every language keeps **looking inside** apart from walking, and most keep it outside the value
+   so data names cannot collide with it.
+3. Languages that put behaviour in fields (Jsonnet, JavaScript) **mark** the behaviour, and their
+   "list the fields" tools skip it.
+4. A default writer exists on every value in Python, Go, Swift; Rust and Haskell require a
+   derive. Bounded writers (Python's `reprlib`) cap depth, members and text length.
+
+---
+
+## 5. Options
+
+The design has four parts: A (walking), B (looking inside), C (data and behaviour), D (writing a
+value out), plus E (the "missing list primitive") and F (maps). Each part's options are below.
+
+### Part A: walking
+
+**A1. Keep the book.** `for` walks lists, and sets made from a list by a rule of their own. A
+struct is walked through `fields`. Consequences: the problems of 3.1 and 3.3 stay; the set rule is
+an exception the designer dislikes.
+
+**A2. Explicit lists, no protocol.** `for` walks lists only. Containers offer lists as ordinary
+fields with conventional names: `bag.items`, `s.members`, `m.entries`; the program names one:
+`for x in bag.items`. Consequences: simplest compiler; no new rule; a set needs `.members` written
+(the book's `for` over a set changes); generic code ("count anything walkable") must agree on a
+name anyway, so a convention appears, just unenforced.
+
+**A3. A protocol: `for` reads one field, `members` (recommended).** `for p in c` walks the list
+`c.members`. A list gives `members` itself (in the library's definition, so not built into the
+compiler):
 
 ```
-data: { of: {}, value: [[k, v] for [k, v] in of.fields, v is Behaviour: false] };
+Empty: { len: 0, members: [] };
+Cons:  { first: _, rest: List, len: rest.len + 1, members: [first, ..rest] };
 ```
 
-(`{}` is every struct; the condition after the comma keeps a pair only when it holds; `v is
-Behaviour` is true when `v` is known to be a struct whose `role` is the tag `Operator`, and
-false for a number, a text or a tree node.) And `by_fields` is:
+`[first, ..rest]` is the list itself, written again from its parts. `for` reads `members` once and
+then walks that list by `first` and `rest`; it never asks the result for its `members`, so there is
+no regress, just as `a + b` reads `add` once. The pattern `in c` reads the same field: `in c` is
+some member of `c.members`, so `x is in bag` works where `for x in bag` does.
+
+- A list: `members` is itself. Nothing changes for any list in the book.
+- A set made from a list: `members` is its members, each once, in the set's order (question 36
+  chooses that order). The book's "for walks it" becomes this rule instead of an exception.
+- A container of yours: says it. `Bag: { items: [Int32 for _ in Finite], members: items };` then
+  `[x * 2 for x in b]` is `[10, 12]`. A tree: `members: [..left.members, value, ..right.members]`
+  (with part E).
+- A record such as `point`: has no `members`, so `for p in point` does not build, with the error
+  "`point` has no `members`; to walk its fields, walk `point.fields`".
+- Numbers, Bools, tags: no `members`. Texts: no `members` either; walk `t.chars` (Rust's choice:
+  "character" could mean bytes, code points or graphemes, so say which).
+- Consequence for names: any struct with a field called `members` that is a list becomes walkable.
+  That is the same bargain the operators already made (any struct with a field `mul` can be
+  multiplied); it is a meaning, not a reserved name.
+- Cost: every walk of a list reads `xs.members`, which the list's store answers as the list
+  itself (section 10 lets a store answer a field faster than its definition), so nothing is copied.
+
+**A3′. The same with another name.** The designer wrote `values`. The reasons for `members`:
+(1) the book already says "member" for what a list and a set hold, everywhere ("the member at
+position `i`", "each member once"); (2) `in` means "member of", so `for x in c` reads "for each
+member `x` of `c`"; (3) `value` (singular) is already the output of every library struct and
+operator (`(wrap & …).value`), and `values` beside it invites typos; (4) in Python, Rust and
+JavaScript `values` of a map means the values without their names, so it would mislead when maps
+are discussed; (5) question 36's recommendation already gives sets `members`. If the designer
+prefers `values`, nothing else in the design changes.
+
+**A4. `for` over a record walks its data fields by default.** Then `for [k, v] in point` works.
+Consequence: a default that a container must override, and in a set language a field cannot be
+overridden, only narrowed: a struct that says `members` and also has a default from the library
+would have two different `members` and be empty. It needs a special case. Rejected.
+
+### Part B: looking inside
+
+**B1. `fields`: every field, as decided; drop `keys` (recommended).** `fields` lists every field the
+value is known to have, given, computed, copied, from the library's definitions it is in (a list's
+`sum`), operators included, as `[name, value]` pairs. It does not list `type`, `graph` and `fields`
+itself, which every value has because the language provides them: they are about the value, not
+part of it (and listing `fields` inside `fields` would never end). `keys` goes: it is
+`[k for [k, _] in s.fields]`, and every provided name is one more name a map's data cannot use
+(3.4). Looking inside is for tools and library code; nothing walks a container through it.
+
+**B2. `fields` outside the value**, as Python's `vars(p)` and JavaScript's `Object.keys(o)`:
+`(fields_of & { of: p }).value`. Removes the collision of 3.4 entirely. But it is still provided by
+the compiler (the language cannot list fields any other way), so it is the same magic in another
+place, and every use is longer. `type` and `graph` would have to move too. Not worth it now; see F.
+
+### Part C: data and behaviour
+
+**C1. No mark.** `by_fields` and the default writer use every field. They cannot work on any
+struct with an operator, including a struct that copies `by_fields`. Rejected.
+
+**C2. Guess by shape.** "A field whose value has `left` and `right` is an operator." A binary
+tree node `{ left: Tree, right: Tree, value: Int32 }` has that shape and would silently be left out
+of `==`, making two different trees equal. Rejected.
+
+**C3. Guess by "holds one value".** A field is data when it holds one value once the struct's
+given fields are known; it is behaviour when it still waits for fields of its own (`add` waits for
+`left` and `right`). This is a real property, not a shape, and it lines up with Rust and Haskell
+(you cannot compare a function). But: the compiler must provide it (the language has no pattern
+for "exactly one value"), so it is magic; and a data field left waiting by mistake would be
+silently skipped by `==`, a wrong answer with no error. Rejected.
+
+**C4. A mark in the behaviour field's own value (recommended; the designer's metadata idea, as in
+the earlier analysis).** The library has a tag and two shapes that behaviour fields copy:
+
+```
+tag Behaviour;
+operator: { role: Behaviour, left: _, right: _ };     // add sub mul div rem eq cmp
+shown:    { role: Behaviour, text: Str };             // repr and display (part D)
+```
+
+An operator field is written `add: { ..operator, value: match [left, right] { … } }`. The data
+fields of a value are then one line of the language:
+
+```
+data: { of: {}, value: [[k, w] for [k, w] in of.fields, w is { role: Behaviour }: false] };
+```
+
+(`{}` is every struct; the condition after the comma keeps a pair only when it holds.) It runs
+today, and it fixes the walk of 3.1:
+
+```
+> tag Operator;
+> Behaviour: { role: Operator };
+> operator: { role: Operator, left: _, right: _ };
+> data: { of: {}, value: [[k, w] for [k, w] in of.fields, w is Behaviour: false] };
+> DM: { m: Int, s: Int, eq: { ..operator, value: NotMine } };
+> ea: DM & { m: 1, s: -1 };
+> eb: DM & { m: 1, s: 0 };
+> { [k, x + y] for [k, x] in (data & { of: ea }).value, [k, y] in (data & { of: eb }).value }
+{ m: 2, s: -1 }
+```
+
+(The run used the earlier analysis's names, `Operator` and `Behaviour`; the recommendation renames
+the tag to `Behaviour` and drops the separate definition, since `{ role: Behaviour }` says it.)
+
+Consequences:
+- Forgetting the mark is loud: `by_fields` then compares an operator, which has no `eq`, and the
+  program does not build; the error can say "mark it with `..operator`".
+- Only a field whose value is a struct can carry the mark. Every behaviour field is one
+  (operators; and `repr`/`display` in part D). A data field cannot be hidden from `==` this way
+  (Jsonnet's `::` can); a struct that wants that writes its own `eq`.
+- The compiler learns nothing: `+` still reads `add`. Only library code reads `role`.
+- Every operator in the book gains `..operator` (about fifteen places), one token longer than
+  `left: _, right: _` and saying what the field is.
+
+**C5. Let walking replace the mark.** The manager asked whether `members` could do the job: a
+struct lists its own data, `by_fields` compares that. For a container, comparing `members` is
+indeed right (two bags are equal when they hold the same). But a record (a `Point`) is not a
+container: it would have to write `members: [x, y]` by hand, which loses the names and is exactly
+what a derive exists to avoid. So walking does not replace the mark; the two answer different
+questions. Rejected as a replacement.
+
+### Part D: writing a value out (`repr` and `display`), as now decided
+
+The decision: every value can be written with `{:?}`, as a shallow, bounded view of its data; a
+struct may give its own `repr`, which wins; `display` is opt-in.
+
+**How "which wins" is said without a special case.** If the library gave every struct a `repr`
+field, a struct that also gives its own would have two different `repr`s, and `&` would leave
+nothing: in a set language a field cannot be overridden, only narrowed. So the default is not a
+field. Instead `format`'s `{:?}` asks, the way section 5's `area_of` asks whether a value has an
+`area`:
+
+```
+{:?} of v   is short for   match v {
+    r & { repr: _ } => r.repr.text,          // the value gives its own
+    other           => (view & { of: other }).text,   // the library's shallow view
+}
+```
+
+"Every value can be written" is true, "its own wins" is true, and no rule beyond `match` is used.
+`v.repr` itself builds only when `v` gives one, like any field.
+
+**D1. `repr` and `display` hold a marked text (recommended).** They hold a `shown`, a struct with
+`role: Behaviour` and a `text`:
+
+```
+Quantity: { display: shown & { text: (format & { text: "{} {}", with: [amount, unit.short_name] }).value } };
+```
+
+`{}` reads `v.display.text`, `{:?}` reads `v.repr.text` when there is one. Because `display` is
+marked, the shallow view of a quantity does not write its own display text among its fields.
+Numbers, texts and Bools have `display` (and `repr`) of the same shape, provided: `3.display.text`
+is `"3"`. Nobody normally writes `.display.text`; they write `format`.
+
+**D2. `repr` and `display` hold a bare text** (the manager's literal wording). Shorter to write
+(`display: (format & …).value`). But a text cannot carry the mark, so the shallow view of a struct
+that gives `display` and not `repr` writes the display text as one of its fields:
+`{ amount: 50, display: "50 km/h", unit: {…} }`. Rust's derived `Debug` never shows `Display`. To
+avoid it the view would have to skip the names `repr` and `display` by spelling, which is a magic
+spelling. If the designer accepts the extra field in the view, D2 is fine; otherwise D1.
+
+**The shallow view, `view`.** A library struct: given `of`, it gives `text`. Its rules:
+
+| The value | Written |
+| --- | --- |
+| a number, text, Bool | as written in the language: `3`, `1 / 3`, `"a\"b"`, `true` (the text-making is provided) |
+| a tag | its name: `NotMine` |
+| a value that gives `repr` | its `repr.text` |
+| a value with `members` (a list, a set, a container of yours) | its members in brackets: `[1, 2, 3]` |
+| any other struct | its data fields (C4), in `fields` order: `{ x: 3, y: 4 }` |
+| a field that holds a set, or a value not known (REPL, compile time) | the set, as written: `Int32`, `Float64 & >= 0` |
+
+Bounds (proposed exact defaults):
+
+- **Depth 4.** The value itself is level 1. A struct or container at level 5 is written `{…}` or
+  `[…]`. A quantity, the deepest thing in the book, needs 3 (`quantity.unit.dims.m`).
+- **10 members or fields.** A list with more is written as its first 10 and `… 90 more`:
+  `[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, … 90 more]`. A struct with more than 10 data fields likewise.
+- **60 characters of a text.** A longer text is written as its first 60 and `…` before the closing
+  quote: `"Lorem ipsum…"`.
+- **`{:#?}` writes everything**, with no bounds, one field per line, like Rust's pretty `Debug`.
+  It is the way out of the bounds.
+
+Python needs `[...]` for a list that contains itself. Here there are no such values (every value
+is built in finitely many steps, decided), so the bounds are about size only, never about cycles.
+A computed field written by the view is worked out (writing `room` works out `area`), but only to
+the depth shown, so a deep value costs only what is written.
+
+Why these numbers: Python's `reprlib` uses 6 levels and 6 members with 30-character texts, tuned
+for one-line error messages; Rust and Haskell have no bounds. A REPL line wants a little more than
+`reprlib` (a whole `Dims` has 7 fields, a list of 10 readings is common), and depth 4 shows every
+value in the book whole.
+
+A container of yours is written as its members, so `b` above writes `[5, 6]`, like a list. Its
+other data fields are not shown; one that wants them gives `repr`. This is how Rust's `Debug` of a
+`Vec` and Python's `repr` of a dict subclass behave.
+
+**`display` is opt-in.** Numbers, texts and Bools have it. Lists, tags and structs do not, unless
+they give it, so `{}` of a `point` does not build, as in Rust (`Vec` has no `Display`). Python's
+`str()` falls back to `repr()`; Rust deliberately does not, so that text meant for people is always
+chosen. Follow Rust.
+
+**The REPL.** Section 13 already says the REPL shows the value itself, written in the language,
+not its `repr`. Keep that, and make it this view: the REPL writes every answer with `view`
+(depth 4, 10 members, 60 characters), leaves out behaviour fields, and does **not** use a struct's
+own `repr` (which need not be the language, `50 km/h`). `:full name` writes it with no bounds.
+Today's REPL already leaves `add` out (`v: { x: 1, y: 2 };`).
+
+### Part E: "We may be missing a list primitive"
+
+Examined against what containers need to say their `members`:
+
+1. **Joining lists (real gap).** The book allows `..xs` only as the rest, at the end of brackets:
+
+   ```
+   > [..xs, ..ys]
+   error E-SYNTAX: `..rest` is the rest of the list, so it comes last in the brackets
+   > [0, ..xs, 9]
+   error E-SYNTAX: `..rest` is the rest of the list, so it comes last in the brackets
+   ```
+
+   A tree's members are its left members, its value, then its right members. Today that is written
+   with two `in` parts, which flatten: `[m for part in [left.members, [value], right.members], m in
+   part]`. Section 15 already does this (`nodes: [n for part in [[opening], …, [closing]], n in
+   part]`). Proposal: `..xs` may stand anywhere in brackets, any number of times; `[a, ..xs, b,
+   ..ys]` is short for that flattening `for`. No new meaning, only notation, and the list's
+   `[x, ..rest]` is the case where the spread comes last. As a pattern, `[p, ..more]` stays as it
+   is (only one `..`, last), since splitting a list two ways has many answers.
+2. **Positions with members.** Walking `[[i, xs[i]] for i in 0..xs.len]` already works (section 7).
+   Not a gap.
+3. **Lazy views, without copying.** `members: items` is the same list; a `members` written with
+   `for` is worked out only as far as the walk reads it, since the language is lazy. Not a language
+   gap, but a compiler duty: walking `c.members` where `members` is itself a `for` must become one
+   loop in Rust, not a loop that fills a `Vec` and a second loop over it.
+4. **Order.** Every `members` is a list, so every walk has an order. Sets need one fixed by the set
+   (question 36: `cmp` order, so equal sets walk the same); maps walk `fields` order. There is no
+   "unordered walk", and none is needed.
+5. **A "walkable" interface.** `Walkable: { members: List }` is ordinary. Not a gap.
+
+So the designer's hunch points at something real, joining, but it is notation, not a primitive.
+The list stays the one thing walked.
+
+### Part F: maps
+
+A map is a struct whose names are data. So it cannot also have a field `members` that says how it
+is walked: a name `"members"` could arrive. Two options:
+
+**F1. A map stays a struct (recommended for now).** Its entries are its fields, so it is walked
+through `fields`: `for [k, v] in rates.fields`. Nothing here is behaviour, so `fields` is exactly
+its entries. Fix 3.4 by a rule that already exists in spirit: a pair whose name is one the
+language provides (`type`, `graph`, `fields`) is refused as section 10 refuses a field of that
+name; for pairs that arrive from Rust, the result is `NotUnique`, as for two pairs that give one
+name different values. A known map with a key called `add` is still read by `+`; that is what
+"a map is a struct" means, and it can only happen with names known when compiling.
+
+**F2. A map becomes a container**, the designer's "a map would provide .entries": the library's
+`Map: { entries: [[Str, _] for _ in Finite], members: entries }`, read with `get`, made with a
+new form. Then `for [k, v] in m` works and data names never meet behaviour (JavaScript's `Map`,
+Python's `dict`). But it undoes the decided "map is a struct" (section 10, question 35's mixing of
+known fields with arriving ones, `get` on any struct), and the `for` in braces would make two
+different kinds of thing. A larger change, for its own question.
+
+---
+
+## 6. Recommendation
+
+**One design, three words: `members` is what a container holds (it chooses); `fields` is what any
+struct has (the language says, all of it); the data fields are the ones not marked as behaviour
+(library code reads them).** Concretely: A3 (`members`), B1 (`fields` all, drop `keys`), C4 (the
+`role: Behaviour` mark), D1 (marked `repr`/`display`, the shallow `view` with depth 4, 10 members,
+60 characters, `{:#?}` unbounded, `display` opt-in, the REPL uses `view`), E1 (`..xs` anywhere in
+brackets), F1 (maps stay structs, walked through `fields`).
+
+Reasons:
+- It answers the designer's three points: containers say what they hold (`members`); walking never
+  meets library fields or operators; the "missing primitive" is joining, added as notation.
+- It adds no new idea. `for` reads `members` as `+` reads `add`. The default `repr` is a `match`,
+  like `area_of`. The mark is a field holding a tag. `List`'s `members` is written in the library.
+- It removes a special case (sets walked by a rule of their own) and a reserved name (`keys`).
+- It matches what every language surveyed does: a walking protocol owned by the container, looking
+  inside kept apart, behaviour marked where it lives in fields (Jsonnet), a bounded default
+  writer (Python's `reprlib`).
+
+### The book, rewritten
+
+**Section 2, patterns table:**
+
+> | `in xs` | every member of `xs`: of a list, or of anything with `members` (section 7) |
+
+**Section 4, Lists**, first paragraph:
+
+> A list is a struct. The empty list is `Empty`, `{ len: 0 }`. Any other list is a `Cons`, with
+> `first`, its first member; `rest`, the list of the others; and `len`, which is `rest.len + 1`.
+> Every list also has `members`, which is the list itself (section 7).
+
+**Section 6, "What is looked at is what is known":** "reading a field, taking it apart, listing its
+fields (section 10), and the fields below."
+
+**Section 7, replacing the opening through the end of "Structs":**
+
+> ## 7. Walking with for
+>
+> `for p in c` walks the members of `c`: the list `c.members`, from its `first`, following `rest`
+> until the empty list. Anything with `members` that is a list can be walked. A list's `members` is
+> the list itself, a set made from a list gives its members (section 8), and a struct of yours says
+> what it holds:
+>
+> ```
+> Bag:  { items: [Int32 for _ in Finite], members: items };
+> b:    Bag & { items: [5, 6] };
+> more: [x * 2 for x in b];                 // [10, 12]
+> ```
+>
+> `for` reads `members` once, as `a + b` reads `add` once (section 9). What is around it says what
+> it writes:
+>
+> | Written | Writes |
+> | --- | --- |
+> | `[e for p in c]` | a list: `e` for each member kept, in order |
+> | `{ e for p in c }` | a struct: each `e` is a `[name, value]` pair, and gives that field |
+>
+> ```
+> xs:      [3, 1, 2];
+> doubled: [x * 2 for x in xs];             // [6, 2, 4]
+> ```
+>
+> (pattern, conditions, two `in` parts: unchanged.)
+>
+> A struct that is not a container has no `members`, and is not walked: `for p in point` does not
+> build. Its fields are a list, `point.fields` (section 10), and that list is walked:
+>
+> ```
+> prices: { apple: 3, pear: 2 };
+> counts: { apple: 4, pear: 5 };
+> cost:   { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };
+>                                           // { apple: 12, pear: 10 }
+> twice:  { [k, v * 2] for [k, v] in point.fields };     // { x: 6, y: 8 }
+> ```
+>
+> `fields` lists every field, operators included. To walk only the data of a struct that also has
+> behaviour, walk `(data & { of: s }).value` (section 10). A text is not walked either: walk its
+> `chars`.
+>
+> (Two pairs with one name: unchanged.)
+
+**Section 8**, the listed-set paragraph: "A set made with `in` from a list can be listed too, since
+its members are finitely many: its `members` is a list of them, each once, and its `len` counts
+them, so `for` walks it (section 7)."
+
+**Section 9**, the operator example and `by_fields`:
+
+> ```
+> Vec2: { add: { ..operator, value: match [left, right] {
+>     [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+>     _                    => NotMine,
+> } } };
+> ```
+>
+> `..operator` brings `left` and `right`, the two sides, and marks the field as behaviour
+> (section 10), so that library code that compares or writes the data of a `Vec2` leaves it out.
+> …
+> The library's `by_fields` gives both, comparing the data fields one by one, in the order of
+> `fields`: `Point: { ..by_fields, x: Int32, y: Int32 };`. Its own `eq` and `cmp` are behaviour,
+> so they are not compared.
+
+**Section 10**, table "What a value already has":
+
+> | any value | `type` `graph` |
+> | a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr` `display` |
+> | a list | `members` `sum` `min` `max` `sorted` `reversed` (`first`, `rest` and `len` are its own) |
+> | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
+> | a Bool | `repr` `display` |
+> | a struct | `fields` |
+> | a set made from a list | `members` `len` |
+
+Reserved names: "`type`, `graph` and `fields`: no struct of yours may have a field of that name,
+and a pair that gives one does not make a field (section 7)."
+
+Section 10, new subsection after the table, **"Walking, looking inside, and data"**:
+
+> Three things are kept apart.
+>
+> - **What a value holds** is its `members`, a list, and it is the value's own choice. `for` and
+>   `in` read it (section 7). Lists and sets made from lists have it; a struct of yours gives it
+>   when it is a container.
+> - **What a struct has** is its `fields`: a list of `[name, value]` pairs, one for every field
+>   the struct is known to have, given or computed, copied or from another piece, operators
+>   included. Names that spell a number come first, in order, then the others in alphabetical
+>   order. `type`, `graph` and `fields` are not listed: they are about the value, not part of it.
+> - **Which fields are data.** A field that is behaviour says so in its value: it copies the
+>   library's `operator` (for `add` … `cmp`) or is a `shown` (for `repr` and `display`), both of
+>   which have `role: Behaviour`. The library's `data` gives the pairs of `fields` whose value
+>   is not `{ role: Behaviour }`:
+>
+>   ```
+>   tag Behaviour;
+>   operator: { role: Behaviour, left: _, right: _ };
+>   shown:    { role: Behaviour, text: Str };
+>   data:     { of: {}, value: [[k, w] for [k, w] in of.fields, w is { role: Behaviour }: false] };
+>   ```
+>
+>   `by_fields` compares `data`, the default writing of a value (below) writes it, and so does
+>   the REPL (section 13).
+
+Section 10, replacing the `repr`/`display` bullet:
+
+> - `repr` and `display` follow Rust's `Debug` and `Display`. Each holds a `shown`, whose `text`
+>   is the text. `format`'s `{:?}` writes a value's `repr.text` when it gives a `repr`, and
+>   otherwise the library's `view` of it: numbers, texts and Bools as written in the language, a
+>   tag by its name, a value with `members` as its members in brackets, any other struct as its
+>   data fields in braces, a set as written. `view` is shallow: below four levels a struct is
+>   written `{…}` and a list `[…]`, after ten members or fields it writes `… N more`, and after
+>   sixty characters a text is cut with `…`. `{:#?}` writes all of it. `display` is chosen, never
+>   made up: numbers, texts and Bools have it, and a struct only when it gives it, so `{}` of a
+>   struct without one does not build. A quantity (section 11) gives
+>   `display: shown & { text: (format & { text: "{} {}", with: [amount, unit.short_name] }).value }`.
+> - `fields` (see "Walking, looking inside, and data" above). `keys` is gone: it is
+>   `[k for [k, _] in s.fields]`.
+
+`by_fields` row of the second table: "| `by_fields` | (copied in with `..`) | `eq` and `cmp` that
+compare the data fields (`data`) one by one |". Add a row: "| `data` | `of` (a struct) | `value`:
+the pairs of `fields` that are data |".
+
+Section 10, Lists:
+
+> ```
+> Empty:  { len: 0, members: [] };
+> Cons:   { first: _, rest: List, len: rest.len + 1, members: [first, ..rest] };
+> List:   Empty | Cons;
+> Finite: List;
+> ```
+
+Section 10, maps: "A map's fields are not known, so it is read with `get`, and walked through its
+`fields`, which are its entries: `[k for [k, _] in rates.fields]` are its names."
+
+**Section 11**: each of `add`, `sub`, `mul`, `div`, `cmp` becomes `{ ..operator, value: match
+[left, right] { … } }`. The `dims` joins keep `a.dims.fields` (`Dims` is all data); if `Dims`
+ever takes `..by_fields`, they become `(data & { of: a.dims }).value`. The REPL comment "50 km/h"
+becomes possible with `display` above: `(format & { text: "{}", with: [trip / time] }).value` is
+`"50 km/h"`.
+
+**Section 13**, REPL bullet: "The answer is the value itself, written in the language by the
+library's `view` (section 10): data fields only, four levels deep, ten members, sixty characters
+of a text. It is not the value's own `repr` or `display`: those are fields like any other, and you
+see them by asking for them. `:full name` writes a value with no bounds."
+
+**Section 15**, `el`'s nodes, with joining:
+
+> `nodes: [opening, ..[m for child in children, m in child], closing],`
+
+**Section 4**, list notation table, with E:
+
+> | `[1, ..xs, 2, ..ys]` | the members of each in turn: `..` before a list in brackets puts its members there |
+
+and replace "`..` before a list in brackets always means 'this list is the rest'" by "`..` before a
+list in brackets puts its members there; at the end, that list is the rest. In a pattern, `..`
+comes only last."
+
+**Section 16**: drop the `by_fields`/`fields` line from "Waiting on an open question".
+
+**Library (`library.graph`)**: `List` as above, with `repr` removed from it (`view` writes lists);
+`Struct: { fields: Finite }` (no `keys`); the operator fields of numbers, texts, Bools and lists
+written with `..operator`; `same` compares `data` instead of `fields`; new `Behaviour`,
+`operator`, `shown`, `data`, `by_fields`, `view`.
+
+`by_fields` in the language:
 
 ```
 by_fields: {
@@ -3623,100 +4338,51 @@ by_fields: {
 };
 ```
 
-Two lists of `[name, value]` pairs compare member by member, so this is "field by field", in
-the order of `fields`.
+Two lists of `[name, value]` pairs compare member by member, so this is "field by field", in the
+order of `fields`. Computed fields are data and are compared too (for `eq` that changes nothing;
+for `cmp` a `Room` is ordered by `area` first, since `area` comes before `h` and `w`; the book
+should say so: there is no "order written" in a language whose statements have no order).
 
-I ran this today (the `eq` half; the compiler builds it as it stands):
+### What the designer is asked to confirm
 
-```
-tag Operator;  Behaviour: { role: Operator };  operator: { role: Operator, left: _, right: _ };
-data: { of: {}, value: [[k, v] for [k, v] in of.fields, v is Behaviour: false] };
-by_fields: { eq: { ..operator, value: match [left, right] {
-    [a & {}, b & {}] => (data & { of: a }).value == (data & { of: b }).value, _ => NotMine } } };
-Vec2: { x: Rational, y: Rational, ..by_fields };
-Vec2: { add: { ..operator, value: … } };
-p: Vec2 & { x: 1, y: 2 };  q: Vec2 & { x: 1, y: 2 };  r: Vec2 & { x: 1, y: 3 };
-
-[k for [k, _] in (data & { of: p }).value]   // ["x", "y"]   (add and eq left out)
-p == q                                       // true
-p == r                                       // false
-(p + p).x                                    // 2            (add still works)
-```
-
-Consequences:
-- Only fields whose value is a struct can carry the mark. Every behaviour field already is a
-  struct (`add`, `eq`, `cmp`, …), and question 14/27 below proposes making `repr` and
-  `display` structs too, so all behaviour is covered. A data field holding a number cannot
-  be marked ("leave `cache` out of `==`"); for that the struct writes its own `eq`.
-- Every operator in the book gains `..operator` (sections 9, 11 and the case studies; about
-  ten places). It is one token longer than `left: _, right: _` and says what the field is.
-- Forgetting `..operator` is not silent: `by_fields` then compares the `add` field, which has
-  no `eq`, and the program does not build. The error can say "mark operator fields with
-  `..operator`".
-- The compiler learns nothing new: `+` still reads `add`; the mark is read only by library
-  code written in the language. No special case.
-- `cmp` from `by_fields` compares in `fields` order: numbers first, then names in text order.
-  Computed fields are data and are compared too. A `Room` with `area`, `h`, `w` is ordered by
-  `area` first. For `eq` this changes nothing (a computed field follows from the given ones);
-  for `cmp` it is an order the writer may not expect, but there is no "declaration order" in
-  a language whose statements have no order, so any order is a choice. The book should say it.
-
-**Option D: metadata as a sibling field.** The struct carries one more field that describes
-the others, like Go tags or Python's `field(metadata=…)`:
-
-```
-User: { id: Int32, cache: [UInt8 for _ in Finite],
-        about: { cache: { compare: false, repr: false }, about: Meta } };
-```
-
-Consequences: works for any field, including number fields. Pieces of a definition merge their
-`about`s naturally (structs are open). But: it is far from the field it describes (renaming a
-field leaves a stale entry; a condition `about.keys` within `keys` could check it); `about`
-itself is a field that every walker must know to skip (it marks itself with `Meta`); and every
-struct that copies `..by_fields` must also add to `about`. More machinery than C for the case
-that matters now.
-
-**Option E: new syntax, attributes (`@skip cache: …`).** A second language beside the
-values, like CUE's. Needs the compiler to keep it and a way to read it (`fields` would have to
-return it). Against "one idea". Rejected.
-
-### 6. Recommendation
-
-**Option C.** The mark lives in the value of the behaviour field, as the designer suggested;
-it is an ordinary field holding an ordinary tag, so it is "properties all the way down" and no
-rule is added. It fixes `by_fields`, the REPL writer (question 14) and derives (question 27)
-with the same one-line `data` definition. Option D can be added later, by the library alone,
-if programs need to leave data fields out of comparisons or rename them.
-
-Book text (section 10, after the `fields` bullet):
-
-> `fields` lists every field the struct is known to have, given and computed, operator fields
-> included. A field that is behaviour rather than data says so: its value copies the library's
-> `operator` (or `viewer`, for `repr` and `display`), which gives it the field `role:
-> Operator`. The library's `Behaviour` is every such value, and its `data` gives the pairs of
-> `fields` whose value is not a `Behaviour`. `by_fields` compares `data`, member by member, in
-> the order of `fields`: a struct that copies it in is equal to another when their data fields
-> are, and is ordered by its data fields with numbers first and then names in text order.
-
-And section 9's operator example becomes `add: { ..operator, value: match [left, right] { … } }`.
-
-### 7. What it would take to build
-
-- Library (`library.graph`): `tag Operator`, `Behaviour`, `operator`, `data`, `by_fields`
-  (about 20 lines); change `same` to compare `data` instead of `fields`; mark the library's own
-  operator fields (`number_operators` etc.).
-- Compiler: `fields` of a struct with computed fields is not built today ("not built yet:
-  `fields` and `keys` of a struct with computed fields (OPEN_QUESTIONS 7)"); that has to be
-  built, with each pair's value left lazy, so that filtering by `role` does not work out the
-  `value` of an operator. Medium: a few hundred lines with tests.
-- Book: about ten operator definitions gain `..operator`; section 10's text.
-- Risk: walking `fields` must not force field values (an operator's `value` with `left: _`
-  cannot be worked out). The prototype above shows the compiler already keeps them lazy for
-  given fields.
+1. The name `members` (or `values`, which changes nothing else).
+2. D1 (`repr`/`display` hold a marked `shown`, so a struct's display text never appears in its
+   default view) over D2 (bare texts, shorter, but the view then shows `display: "50 km/h"`).
+3. The bounds: depth 4, 10 members or fields, 60 characters, `{:#?}` unbounded.
+4. Maps stay structs (F1) for now; a container map (F2) would be its own question.
 
 ---
 
+## 7. What it would take to build
+
+- **`members` and `for`/`in`** (small to medium). `for` and the pattern `in` read `c.members`; the
+  library's `List` gains `members`; `VecList` answers it as the same list (no copy); the old
+  "listed set" walk becomes `members` of such a set. Error message for a value without `members`
+  pointing at `fields` or `chars`. Risk: the walk of a list must still compile to a plain loop over
+  the `Vec`; a test should check the generated Rust is unchanged for every list example.
+- **`fields` of every struct** (medium, a few hundred lines). Today it is not built for lists or
+  structs with computed fields (3.1). It must keep each pair's value lazy, so that filtering by
+  `role` never works out an operator's `value` (which waits for `left`). The prototype shows given
+  fields are already lazy. Refuse pairs that name `type`, `graph` or `fields` (3.4). Drop `keys`.
+- **The mark, `data`, `by_fields`, `same`** (small: about 30 lines of `library.graph`, already
+  shown to run). About fifteen operator definitions in the book, the case studies and the library
+  gain `..operator`.
+- **`view`, `{:?}`, `{:#?}`, `display`** (medium). `format` asks `repr` by `match`, else `view`;
+  `view` is written in the language over `data` and `members`, with the bounds as fields of `view`
+  (so a program could use `view & { depth: 8 }`); writing numbers and texts stays provided. Lists
+  lose their own `repr`. The REPL's writer becomes `view`, plus `:full`. Every test that reads
+  `.repr` or `.display` as a text changes to `.repr.text` or to `format`.
+- **`..xs` anywhere in brackets** (small). Parser change and a rewrite to the flattening `for`
+  that already works; the case study's `nodes` and any tree example use it.
+- **Book**: sections 2, 4, 6, 7, 8, 9, 10, 11, 13, 15, 16 as above.
+- **Main risk**: `fields` of a list now lists library fields (`sum`, `min`, `members`, …). Code that
+  walks a list through `fields` meets them; the answer is that nobody should, since lists are
+  walked through `members`, but it should be checked that no library definition does (today `same`
+  and `get` read `fields` only of non-lists).
+
 ## Question 14. How is a value written out (the REPL and the compiler's writer)?
+
+> Superseded in part: you decided `repr` and `display` on 2026-11-21; the Question 7 section above now carries the full design for both.
 
 ### 1. In one sentence
 
@@ -3920,6 +4586,8 @@ asking the value directly.
 ---
 
 ## Question 27 (open part). Derives: a library default for `repr` and `display`
+
+> Superseded in part: you decided `repr` and `display` on 2026-11-21; the Question 7 section above now carries the full design for both.
 
 ### 1. In one sentence
 

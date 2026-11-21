@@ -38,7 +38,7 @@ tag NotUnique;
 // A list is one of two shapes, each named (OPEN_QUESTIONS 6): `Empty` and `Cons`. `[]` is
 // short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. `xs: Cons` says a list
 // is known not to be empty (what `first`, `min` and `max` need).
-Empty: { len: 0, reversed: [], sorted: [], repr: "[]" };
+Empty: { len: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [] };
 Cons:  { first: _, rest: List, len: rest.len + 1,
         sum: match len {
             1 => first,
@@ -58,6 +58,14 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         },
         sorted: match len {
             _ => (insert & { x: first, into: rest.sorted }).value,
+        },
+        // each member with its position: `[[0, a], [1, b], …]`
+        enumerated: match len {
+            _ => [[i, match i { 0 => first, k => rest[k - 1] }] for i in 0..len],
+        },
+        // each member with the one after it: `[[a, b], [b, c], …]`, one fewer than `len`
+        pairs: match len {
+            _ => [[match i { 0 => first, k => rest[k - 1] }, rest[i]] for i in 0..len - 1],
         },
         repr: match len {
             _ => (format & { text: "[{}]", with: [
@@ -84,9 +92,9 @@ insert: { x: _, into: _, value: match into.len {
 } };
 
 // The store of every list, unless a program names another (section 10, "Stores"). The
-// evaluator does not read this line; the Rust boundary (`lower.rs`) does. The member's store
-// is added as the first type argument.
-export List = graph_std::VecList;
+// evaluator does not read this line; the Rust boundary (`lower.rs`) does. `_` is the members'
+// store.
+export List = graph_std::VecList<_>;
 
 // ------------------------------------------------------------------ operator fields (section 9)
 
@@ -127,8 +135,31 @@ order: { a: _, b: _, value: match a < b {
 // ------------------------------------------------------------------ structs (section 10)
 
 // What every struct has besides its own fields. `fields` is provided: the language has no
-// way to list the fields of a value. `keys` is written from it.
-Struct: { fields: Finite, keys: [k for [k, _] in fields] };
+// way to list the fields of a value. It lists every field, operators included, but not
+// `type`, `graph` and `fields` itself.
+Struct: { fields: Finite };
+
+// The names that back the language's notation (sections 9 and 10): the operators and
+// comparisons, and the holes of `format`. A field of one of these names is behaviour; every
+// other field is data.
+notation: in ["add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display"];
+
+// The data of a struct: the pairs of its `fields` whose names are not `notation`.
+data: { of: {}, value: [[k, w] for [k, w] in of.fields, k is notation: false] };
+
+// Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
+// of `fields`.
+by_fields: {
+    eq:  { left: _, right: _, value: match [left, right] {
+        [a & {}, b & {}] => (data & { of: a }).value == (data & { of: b }).value,
+        _                => NotMine,
+    } },
+    cmp: { left: _, right: _, value: match [left, right] {
+        // inside `order`'s braces `a` is its own field, so the arm's `a` is `^a`
+        [a & {}, b & {}] => (order & { a: (data & { of: ^a }).value, b: (data & { of: ^b }).value }).value,
+        _                => NotMine,
+    } },
+};
 
 // ------------------------------------------------------------------ more than one value
 
@@ -139,6 +170,12 @@ join: { parts: [Str for _ in Finite], by: Str, text: match parts {
     [p, q, ..more] => (format & { text: "{}{}{}",
                          with: [p, by, (join & { parts: [q, ..more], by }).text] }).value,
 } };
+
+// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+zip: { left: _, right: _, value: [[left[i], right[i]] for i in 0..(match left.len <= right.len {
+    true  => left.len,
+    false => right.len,
+})] };
 
 // `split` looks for `by` among the characters of `text`, from the left, as Rust's `split`.
 split: { text: Str, by: Str, parts: match by {
@@ -182,7 +219,7 @@ same: { a: _, b: _, value: match [a, b] {
         },
     },
     other => match [a, b] {
-        [_ & {}, _ & {}] => (same & { a: ^a.fields, b: ^b.fields }).value,
+        [_ & {}, _ & {}] => (same & { a: (data & { of: ^a }).value, b: (data & { of: ^b }).value }).value,
         // a tag is the same only as itself; two values of different kinds are not the same
         pair => match a {
             _ & (Numeric | Str | Bool | {}) => false,

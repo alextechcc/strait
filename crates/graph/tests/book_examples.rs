@@ -44,7 +44,8 @@ fn s2_patterns() {
 
 #[test]
 fn s3_narrowing() {
-    let src = "a: Int32;\na: > 0;\na: 3;              // a is 3: it is an Int32, above zero, and 3\n";
+    let src =
+        "a: Int32;\na: > 0;\na: 3;              // a is 3: it is an Int32, above zero, and 3\n";
     shows(src, "a", "3");
     shows(&format!("{src}b: a & Int8;"), "b", "3");
 }
@@ -88,10 +89,17 @@ fn s3_combining_and_copying() {
     shows(ROOM, "hall.area", "20");
     shows(ROOM, "above", "{ x: 0, y: 5 }");
     shows(ROOM, "room2.area", "20");
-    shows(&format!("{ROOM}v: (Room3 & {{ w: 2, h: 3, d: 4 }}).volume;"), "v", "24");
+    shows(
+        &format!("{ROOM}v: (Room3 & {{ w: 2, h: 3, d: 4 }}).volume;"),
+        "v",
+        "24",
+    );
     // a struct with an empty field is empty: every field of it fails
     fails(&format!("{ROOM}bad: Room & {{ w: \"wide\" }};"), "bad.w");
-    fails(&format!("{ROOM}bad: Room & {{ w: \"wide\", h: 2 }};"), "bad.h");
+    fails(
+        &format!("{ROOM}bad: Room & {{ w: \"wide\", h: 2 }};"),
+        "bad.h",
+    );
     // `..` checks nothing: the copy need not be a Room
     builds(&format!("{ROOM}big: {{ ..kitchen, area: \"big\" }};"));
 }
@@ -138,7 +146,11 @@ fn s3_conditions() {
                Window: { from: Int32 & <= to, to: Int32 };\n";
     shows(src, "s.hi", "9");
     fails(&format!("{src}t: Span & {{ lo: 9, hi: 2 }};"), "t");
-    shows(&format!("{src}w: (Window & {{ from: 1, to: 5 }}).to;"), "w", "5");
+    shows(
+        &format!("{src}w: (Window & {{ from: 1, to: 5 }}).to;"),
+        "w",
+        "5",
+    );
 }
 
 #[test]
@@ -202,7 +214,9 @@ fn s4_brands() {
     builds(src);
     holds(&format!("{src}ok: metres != feet;"), "ok");
     holds(
-        &format!("{src}m: Metres & {{ value: 1.float }};\nok: match m {{ Feet => false, _ => true }};"),
+        &format!(
+            "{src}m: Metres & {{ value: 1.float }};\nok: match m {{ Feet => false, _ => true }};"
+        ),
         "ok",
     );
 }
@@ -291,10 +305,25 @@ area_of: { thing: _, area: match thing {
 #[test]
 fn s5_arms_over_structs_failures_and_interfaces() {
     shows(ARMS, "kind", "\"circle\"");
-    shows(&format!("{ARMS}r: (quarter & {{ of: 12 }}).value;"), "r", "3");
-    shows(&format!("{ARMS}r: (quarter & {{ of: 6 }}).value;"), "r", "Odd");
-    shows(&format!("{ARMS}r: (area_of & {{ thing: 5 }}).area;"), "r", "NoArea");
-    holds(&format!("{ARMS}ok: (area_of & {{ thing: c }}).area == 3.float;"), "ok");
+    shows(
+        &format!("{ARMS}r: (quarter & {{ of: 12 }}).value;"),
+        "r",
+        "3",
+    );
+    shows(
+        &format!("{ARMS}r: (quarter & {{ of: 6 }}).value;"),
+        "r",
+        "Odd",
+    );
+    shows(
+        &format!("{ARMS}r: (area_of & {{ thing: 5 }}).area;"),
+        "r",
+        "NoArea",
+    );
+    holds(
+        &format!("{ARMS}ok: (area_of & {{ thing: c }}).area == 3.float;"),
+        "ok",
+    );
 }
 
 // ---------------------------------------------------------------- 6. Compile time and run time
@@ -302,10 +331,20 @@ fn s5_arms_over_structs_failures_and_interfaces() {
 #[test]
 fn s6_clamp_needs_a_match() {
     // `value` may be never for an `n` from Rust, so where it is needed it does not build
-    fails("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).value;", "v");
+    fails(
+        "clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).value;",
+        "v",
+    );
     // and then the whole struct is `never` (section 3): its `n` cannot be read either
-    fails("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).n;", "v");
-    shows("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 5 }).value;", "v", "5");
+    fails(
+        "clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).n;",
+        "v",
+    );
+    shows(
+        "clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 5 }).value;",
+        "v",
+        "5",
+    );
 }
 
 mod run_time {
@@ -335,7 +374,9 @@ fn s6_what_arrives_while_the_program_runs() {
     c.set_n(-5);
     assert_eq!(*c.settle().value(), -5);
 
-    let mut r = Run::new(RunInputs { step: Step::Dbl(Dbl { x: 21 }) });
+    let mut r = Run::new(RunInputs {
+        step: Step::Dbl(Dbl { x: 21 }),
+    });
     assert_eq!(*r.settle().out(), 42);
     r.set_step(Step::Inc(Inc { x: 21 }));
     assert_eq!(*r.settle().out(), 22);
@@ -358,7 +399,11 @@ fn s6_warmer_runs() {
     let mut w = Warmer::new(WarmerInputs { t: 20.0, by: 1.5 }).unwrap();
     assert_eq!(*w.settle().value(), 21.5);
     w.set_by(-400.0);
-    assert_eq!(*w.settle().value(), 20.0, "below absolute zero: the old value stays");
+    assert_eq!(
+        *w.settle().value(),
+        20.0,
+        "below absolute zero: the old value stays"
+    );
     assert!(Warmer::new(WarmerInputs { t: -300.0, by: 0.0 }).is_err());
 }
 
@@ -370,14 +415,24 @@ fn s6_warmer_while_compiling() {
     _            => t,
 } };
 ";
-    holds(&format!("{src}ok: (warmer & {{ t: 20.float, by: 1.5.float }}).value == 21.5.float;"), "ok");
-    holds(&format!("{src}ok: (warmer & {{ t: 20.float, by: -400.float }}).value == 20.float;"), "ok");
+    holds(
+        &format!("{src}ok: (warmer & {{ t: 20.float, by: 1.5.float }}).value == 21.5.float;"),
+        "ok",
+    );
+    holds(
+        &format!("{src}ok: (warmer & {{ t: 20.float, by: -400.float }}).value == 20.float;"),
+        "ok",
+    );
 }
 
 #[test]
 #[ignore = "OPEN_QUESTIONS #1: `FloatRect` (a field that holds a set)"]
 fn s6_box_area_is_a_constant() {
-    shows(&format!("{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};"), "box_area", "3.float");
+    shows(
+        &format!("{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};"),
+        "box_area",
+        "3.float",
+    );
 }
 
 #[test]
@@ -420,17 +475,37 @@ fn s7_for() {
 
 #[test]
 fn s8_sets_written_as_lists() {
-    let src = "Vowel:   in [\"a\", \"e\", \"i\", \"o\", \"u\"];\nSquares: in [x * x for x in 1..10];\n";
-    shows(&format!("{src}r: match \"e\" {{ Vowel => true, _ => false }};"), "r", "true");
-    shows(&format!("{src}r: match 49 {{ Squares => true, _ => false }};"), "r", "true");
-    shows(&format!("{src}r: match 50 {{ Squares => true, _ => false }};"), "r", "false");
+    let src =
+        "Vowel:   in [\"a\", \"e\", \"i\", \"o\", \"u\"];\nSquares: in [x * x for x in 1..10];\n";
+    shows(
+        &format!("{src}r: match \"e\" {{ Vowel => true, _ => false }};"),
+        "r",
+        "true",
+    );
+    shows(
+        &format!("{src}r: match 49 {{ Squares => true, _ => false }};"),
+        "r",
+        "true",
+    );
+    shows(
+        &format!("{src}r: match 50 {{ Squares => true, _ => false }};"),
+        "r",
+        "false",
+    );
 }
 
 #[test]
 fn s8_sets_that_can_be_listed() {
     let src = "seen:  in [\"ann\", \"bo\", \"ann\"];     // \"ann\" | \"bo\"\ncount: seen.len;                    // 2\n";
     shows(src, "count", "2");
-    shows(&format!("{src}each: [x for x in seen];"), "each", "[\"ann\", \"bo\"]");
+    // (was: `for` walks the set) Q7: `for` walks lists only; a set keeps its members in
+    // `members`
+    shows(
+        &format!("{src}each: [x for x in seen.members];"),
+        "each",
+        "[\"ann\", \"bo\"]",
+    );
+    does_not_build(&format!("{src}each: [x for x in seen];"));
 }
 
 #[test]
@@ -450,14 +525,22 @@ fn s8_names_that_mention_themselves() {
     shows(src, "total", "6");
     shows(src, "f5b", "120");
     shows(src, "powers.len", "64");
-    shows(&format!("{src}Pow2: in powers;\nr: 4096 is Pow2;"), "r", "true");
+    shows(
+        &format!("{src}Pow2: in powers;\nr: 4096 is Pow2;"),
+        "r",
+        "true",
+    );
     // a statement with nowhere to start builds nothing
     does_not_build(&format!("{src}a: b;\nb: a;"));
     does_not_build(&format!("{src}xs: [1, ..xs];"));
     does_not_build(&format!("{src}zs: [Int32, ..zs];"));
     does_not_build(&format!("{src}s: {{ n: n - 1 }};"));
     shows("X: Int32 | X;\nr: \"s\" is X;", "r", "false");
-    shows(&format!("{src}r: match [1, 2] {{ Ints => true, _ => false }};"), "r", "true");
+    shows(
+        &format!("{src}r: match [1, 2] {{ Ints => true, _ => false }};"),
+        "r",
+        "true",
+    );
 }
 
 // ---------------------------------------------------------------- 9. Operators
@@ -474,9 +557,18 @@ fn s9_vec2() {
 }
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #7: `by_fields`"]
 fn s9_by_fields() {
-    builds("Point: { ..by_fields, x: Int32, y: Int32 };");
+    // OPEN_QUESTIONS 7, decided: `by_fields` compares the data fields
+    let src = "Point: { ..by_fields, x: Int32, y: Int32 };\n";
+    builds(src);
+    holds(
+        &format!("{src}ok: (Point & {{ x: 1, y: 2 }}) == (Point & {{ x: 1, y: 2 }});"),
+        "ok",
+    );
+    holds(
+        &format!("{src}ok: (Point & {{ x: 1, y: 2 }}) < (Point & {{ x: 2, y: 0 }});"),
+        "ok",
+    );
 }
 
 // ---------------------------------------------------------------- 10. The library
@@ -494,7 +586,11 @@ fn s10_fields_a_value_has() {
     shows(src, "words", "[\"two\", \"words\"]");
     shows(src, "label", "\"2 of \\\"three\\\"\"");
     shows(src, "seen", "{ ann: None, bo: None }");
-    shows(&format!("{src}r: [1, \"x\"].repr;"), "r", "\"[1, \\\"x\\\"]\"");
+    shows(
+        &format!("{src}r: [1, \"x\"].repr;"),
+        "r",
+        "\"[1, \\\"x\\\"]\"",
+    );
     shows(&format!("{src}r: \"x\".display;"), "r", "\"x\"");
 }
 
@@ -509,14 +605,26 @@ fn s10_sets_held_as_data() {
 #[test]
 fn s10_a_map_with_known_fields() {
     let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { [k, v] for [k, v] in pairs };\nm: { unit: \"km\" } & rates;\n";
-    shows(&format!("{src}r: (get & {{ from: m, at: \"unit\" }}).value;"), "r", "\"km\"");
-    shows(&format!("{src}r: (get & {{ from: m, at: \"b\" }}).value;"), "r", "\"2\"");
+    shows(
+        &format!("{src}r: (get & {{ from: m, at: \"unit\" }}).value;"),
+        "r",
+        "\"km\"",
+    );
+    shows(
+        &format!("{src}r: (get & {{ from: m, at: \"b\" }}).value;"),
+        "r",
+        "\"2\"",
+    );
 }
 
 #[test]
 #[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
 fn s10_wrap() {
-    shows("sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;", "sum32", "-294967296");
+    shows(
+        "sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;",
+        "sum32",
+        "-294967296",
+    );
 }
 
 #[test]
@@ -656,8 +764,14 @@ fn program_blocks(section: &str) -> Vec<String> {
     blocks
         .into_iter()
         .filter(|b| {
-            let first = b.lines().find(|l| !l.trim().is_empty() && !l.trim().starts_with("//")).unwrap_or("");
-            let name: String = first.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+            let first = b
+                .lines()
+                .find(|l| !l.trim().is_empty() && !l.trim().starts_with("//"))
+                .unwrap_or("");
+            let name: String = first
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
             !name.is_empty() && first[name.len()..].starts_with(':')
         })
         .collect()
@@ -676,14 +790,19 @@ fn blocks_are_in(section: &str, files: &[&str]) {
         for line in b.lines() {
             // the code of the line, without a comment after it
             let line = match line.find(" //") {
-                Some(i) if !line[..i].contains('"') || line[..i].matches('"').count() % 2 == 0 => &line[..i],
+                Some(i) if !line[..i].contains('"') || line[..i].matches('"').count() % 2 == 0 => {
+                    &line[..i]
+                }
                 _ => line,
             };
             let line = squeeze(line);
             if line.is_empty() || line.starts_with("//") {
                 continue;
             }
-            assert!(have.iter().any(|h| h.contains(&line)), "section {section}: the example lacks the line `{line}`");
+            assert!(
+                have.iter().any(|h| h.contains(&line)),
+                "section {section}: the example lacks the line `{line}`"
+            );
         }
     }
 }
@@ -692,19 +811,29 @@ fn blocks_are_in(section: &str, files: &[&str]) {
 fn s14_the_sensor_is_the_example_and_builds() {
     blocks_are_in(
         "14.",
-        &[include_str!("../examples/sensor/units.graph"), include_str!("../examples/sensor/sensor.graph")],
+        &[
+            include_str!("../examples/sensor/units.graph"),
+            include_str!("../examples/sensor/sensor.graph"),
+        ],
     );
     // through the Rust boundary, which reads its `extern` lines as `graph!` does
-    if let Err(d) = graph_compiler::book::lower::compile_str("include \"examples/sensor/sensor.graph\";") {
+    if let Err(d) =
+        graph_compiler::book::lower::compile_str("include \"examples/sensor/sensor.graph\";")
+    {
         panic!("{}: {}", d.code, d.msg);
     }
 }
 
 #[test]
 fn s15_the_reactive_page_is_the_example_and_builds() {
-    blocks_are_in("15.", &[include_str!("../examples/reactive_page/page.graph")]);
+    blocks_are_in(
+        "15.",
+        &[include_str!("../examples/reactive_page/page.graph")],
+    );
     // through the Rust boundary, which reads its `extern` lines as `graph!` does
-    if let Err(d) = graph_compiler::book::lower::compile_str("include \"examples/reactive_page/page.graph\";") {
+    if let Err(d) =
+        graph_compiler::book::lower::compile_str("include \"examples/reactive_page/page.graph\";")
+    {
         panic!("{}: {}", d.code, d.msg);
     }
 }

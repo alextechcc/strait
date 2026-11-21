@@ -261,17 +261,35 @@ pub fn split_exports(
     }
     let mut defined = std::collections::BTreeSet::new();
     names(&program.items, &mut defined);
+    // the library's names: a program may choose the store of one (`export List =
+    // graph_std::VecList<_>;`), not export it
+    let mut library = std::collections::BTreeSet::new();
+    if let Ok(lib) = ast::parse_program_str(super::library::LIBRARY_SOURCE) {
+        names(&lib.items, &mut library);
+    }
     // the `export` lines, wherever they are (an included file may export its names), taken
     // out; with a path, the name's store, at the top
     fn split(
         items: Vec<ast::Item>,
         defined: &std::collections::BTreeSet<String>,
+        library: &std::collections::BTreeSet<String>,
         exports: &mut Vec<ast::Export>,
         stores: &mut Vec<ast::Item>,
     ) -> Result<Vec<ast::Item>, (proc_macro2::Span, String)> {
         let mut out = Vec::new();
         for it in items {
             match it {
+                ast::Item::Export(e)
+                    if e.path.is_some()
+                        && !defined.contains(&e.name.name)
+                        && library.contains(&e.name.name) =>
+                {
+                    stores.push(ast::Item::ExternType(ast::ExternType {
+                        name: e.name.clone(),
+                        path: e.path.clone(),
+                        span: e.span,
+                    }));
+                }
                 ast::Item::Export(e) => {
                     if !defined.contains(&e.name.name) {
                         return Err((
@@ -300,7 +318,7 @@ pub fn split_exports(
                     ));
                 }
                 ast::Item::Scope(mut sc) => {
-                    sc.items = split(sc.items, defined, exports, stores)?;
+                    sc.items = split(sc.items, defined, library, exports, stores)?;
                     out.push(ast::Item::Scope(sc));
                 }
                 other => out.push(other),
@@ -310,7 +328,7 @@ pub fn split_exports(
     }
     let mut exports: Vec<ast::Export> = Vec::new();
     let mut stores = Vec::new();
-    let mut items = split(program.items, &defined, &mut exports, &mut stores)
+    let mut items = split(program.items, &defined, &library, &mut exports, &mut stores)
         .map_err(|(sp, m)| refuse(sp, m))?;
     items.extend(stores);
     Ok((ast::Program { items }, exports))
