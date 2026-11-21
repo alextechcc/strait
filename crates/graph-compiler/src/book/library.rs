@@ -1205,12 +1205,19 @@ impl Ev {
 /// Whether an expression mentions any of these names (conservatively: a name anywhere in it,
 /// even one an inner scope makes).
 pub fn mentions(e: &ast::Expr, names: &BTreeSet<String>) -> bool {
+    mentions_in(e, names, 0)
+}
+
+fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
     use ast::ExprKind as K;
-    let m = |x: &ast::Expr| mentions(x, names);
+    let m = |x: &ast::Expr| mentions_in(x, names, nested);
+    let inner = |x: &ast::Expr| mentions_in(x, names, nested + 1);
     match &e.kind {
         K::Name(n) => names.contains(&n.name),
-        // `^name` is never the nearest `name`: not a field of these braces
-        K::Outer { .. } => false,
+        // A shorthand inside nested braces (`{ text, with }`) reads the enclosing
+        // fields. That dependency still makes its owner's result computed, not input.
+        // A `^name` at this expression's own level refers outside the owner instead.
+        K::Outer { name, up } => *up <= nested && names.contains(&name.name),
         K::Number(_)
         | K::Text(_)
         | K::Regex(_)
@@ -1232,20 +1239,20 @@ pub fn mentions(e: &ast::Expr, names: &BTreeSet<String>) -> bool {
         K::List { items, rest } => items.iter().any(m) || rest.as_ref().is_some_and(|x| m(x)),
         K::Struct { entries } => entries.iter().any(|en| match en {
             ast::Entry::Statement(s) => {
-                m(&s.right) || matches!(&s.left, ast::Left::Condition(c) if m(c))
+                inner(&s.right) || matches!(&s.left, ast::Left::Condition(c) if inner(c))
             }
-            ast::Entry::Copy { from, .. } => m(from),
+            ast::Entry::Copy { from, .. } => inner(from),
         }),
         K::ListFor(f) | K::StructFor(f) => {
-            m(&f.body)
+            inner(&f.body)
                 || f.clauses.iter().any(|c| match c {
-                    ast::Clause::Walk { list, .. } => m(list),
+                    ast::Clause::Walk { list, .. } => inner(list),
                     ast::Clause::Condition(s) => {
-                        m(&s.right) || matches!(&s.left, ast::Left::Condition(x) if m(x))
+                        inner(&s.right) || matches!(&s.left, ast::Left::Condition(x) if inner(x))
                     }
                 })
         }
-        K::Match { subject, arms } => m(subject) || arms.iter().any(|a| m(&a.result)),
+        K::Match { subject, arms } => m(subject) || arms.iter().any(|a| inner(&a.result)),
     }
 }
 

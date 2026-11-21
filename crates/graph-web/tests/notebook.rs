@@ -202,7 +202,10 @@ fn every_example_types_into_cells_that_build() {
         let typed = req(&app, &mut sid, "GET", "/api/session", &[])["typed"].clone();
         let mut other = None;
         for c in &cells {
-            for (_, st) in graph_web::examples::statements(c) {
+            for (_, st) in graph_web::examples::statements(c)
+                .into_iter()
+                .filter(|(_, s)| s.trim_end().ends_with(';'))
+            {
                 let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
                 assert_eq!(o["output"], "", "example {id}: typing `{st}`");
             }
@@ -335,20 +338,41 @@ fn input_shapes_start_at_their_defaults_and_can_be_edited() {
 }
 
 #[test]
-fn html_results_and_tree_nodes_carry_their_page() {
+fn only_template_values_get_notebook_previews() {
     let app = app();
     let mut sid = None;
-    let r = run(&app, &mut sid, &[("1", "card: { who: Str, html: (format & { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] }).value };\nsam: card & { who: \"Sam\" };"), ("2", "sam"), ("3", "sam.html")]);
+    let r = run(&app, &mut sid, &[
+        ("1", "card: { who: Str, html: Html & { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] } }; sam: card & { who: \"Sam\" };"),
+        ("2", "sam"),
+        ("3", "sam.html"),
+        ("4", "plain: { html: \"<p>ordinary text</p>\" }; plain"),
+        ("5", "plain.html"),
+        ("6", "message: Template & { text: \"Hello, {}!\", with: [\"Sam\"] }; message"),
+        ("7", "another_name: sam.html; another_name"),
+        ("8", "sam.html is Template"),
+    ]);
+    assert!(r["error"].is_null(), "{r}");
     let res = &r["results"];
-    assert_eq!(res[1]["html"], "<p id=\"w\">Sam</p>", "{r}");
-    assert!(res[2]["html"].is_null(), "a text is not a page");
+    assert!(res[1]["html"].is_null(), "a page container is a value: {r}");
+    assert_eq!(res[2]["html"], "<p id=\"w\">Sam</p>", "{r}");
+    assert!(res[3]["html"].is_null());
+    assert!(res[4]["html"].is_null(), "a string is not Html");
+    assert!(res[5]["html"].is_null());
+    assert_eq!(res[5]["template"], "Hello, Sam!");
+    assert_eq!(
+        res[6]["html"], res[2]["html"],
+        "recognition follows the type, not the name"
+    );
+    assert_eq!(res[7]["output"], "true", "Html extends Template");
     let t = tree(&app, &mut sid, json!([]));
-    assert_eq!(root(&t, "sam")["html"], "<p id=\"w\">Sam</p>");
-    // the page shows it in a frame that runs no script, patched in place
+    assert!(root(&t, "sam")["html"].is_null());
     let page = call(&app, &mut None, "GET", "/", &[]).body;
     assert!(page.contains("sandbox=\"allow-same-origin\""));
     assert!(!page.contains("allow-scripts"));
-    assert!(page.contains("function morph("));
+    assert!(
+        !page.contains("function pageBox("),
+        "Runtime renders values, not pages"
+    );
 }
 
 #[test]
@@ -619,7 +643,7 @@ fn a_map_given_a_name_twice_is_not_taken() {
 }
 
 #[test]
-fn a_list_of_html_nodes_is_shown_as_its_page() {
+fn html_nodes_remain_values_in_the_runtime_tree() {
     let app = app();
     let mut sid = None;
     let src = "Attr: { name: Str, value: Str };\nOpen: { node: \"open\", kind: Str, attrs: [Attr for _ in Finite] };\nText: { node: \"text\", words: Str };\nClose: { node: \"close\" };\nview: [Open & { kind: \"p\", attrs: [Attr & { name: \"id\", value: \"x\" }] }, Text & { words: \"a < b\" }, Close];";
@@ -630,4 +654,127 @@ fn a_list_of_html_nodes_is_shown_as_its_page() {
     // rendered by graph-html's renderer, escaped
     assert_eq!(v["html"], "<p id=\"x\">a &lt; b</p>", "{v}");
     assert_eq!(v["html_nodes"], true);
+}
+
+#[test]
+fn plain_html_page_updates_within_a_small_worker_memory_limit() {
+    // Exercise the actual worker path, including the automatic input defaults and tree
+    // traversal used by the browser. Half the usual 1 GiB also leaves room for the
+    // worker's 256 MiB reserved stack.
+    let app = App::with_worker(
+        Limits {
+            memory: 512 << 20,
+            ..Limits::default()
+        },
+        env!("CARGO_BIN_EXE_graph-web"),
+    );
+    let mut sid = None;
+    let cells = graph_web::examples::example_cells("plain-page").unwrap();
+    let pairs = [
+        ("definition", cells[0].as_str()),
+        ("preview", cells[1].as_str()),
+    ];
+    let r = run(&app, &mut sid, &pairs);
+    assert!(r["error"].is_null(), "{r}");
+    for result in r["results"].as_array().unwrap() {
+        assert_eq!(result["error"], false, "{result}");
+    }
+    let initial = tree(&app, &mut sid, json!([]));
+    assert!(initial["error"].is_null(), "{initial}");
+    assert!(initial["results"][0]["html"]
+        .as_str()
+        .unwrap()
+        .contains("Hello, <span id=\"name\">World</span>!"));
+    assert!(initial["inputs"]["page.name"].is_object());
+    assert!(initial["inputs"]["page.count"].is_object());
+    assert_eq!(
+        initial["inputs"].as_object().unwrap().len(),
+        2,
+        "only page inputs should be editable: {initial}"
+    );
+    assert!(root(&initial, "page")["html"].is_null());
+    for count in 0..12 {
+        let t = tree(
+            &app,
+            &mut sid,
+            json!([
+                ["page.name", "\"Ada <b>& friends</b>\"", "value"],
+                ["page.count", count.to_string(), "value"],
+            ]),
+        );
+        assert!(t["error"].is_null(), "{t}");
+        assert!(t["refused"].is_null(), "{t}");
+        let html = t["results"][0]["html"].as_str().unwrap();
+        assert!(
+            html.contains("Ada &lt;b&gt;&amp; friends&lt;/b&gt;"),
+            "{html}"
+        );
+        assert!(
+            html.contains(&format!("<output id=\"count\">{count}</output>")),
+            "{html}"
+        );
+        assert!(
+            html.contains(&format!("<output id=\"twice\">{}</output>", count * 2)),
+            "{html}"
+        );
+    }
+    let refused = tree(&app, &mut sid, json!([["page.count", "-1", "value"]]));
+    assert!(refused["refused"].is_string(), "{refused}");
+}
+
+#[test]
+fn docking_assets_are_served_locally_without_a_session() {
+    let app = app();
+    for (file, content_type) in [
+        ("golden-layout.min.js", "text/javascript; charset=utf-8"),
+        ("base.css", "text/css; charset=utf-8"),
+        ("light.css", "text/css; charset=utf-8"),
+        ("dark.css", "text/css; charset=utf-8"),
+        ("LICENSE", "text/plain; charset=utf-8"),
+    ] {
+        let response = call(
+            &app,
+            &mut None,
+            "GET",
+            &format!("/vendor/golden-layout/{file}"),
+            &[],
+        );
+        assert_eq!(response.status, 200, "{file}");
+        assert_eq!(response.content_type, content_type, "{file}");
+        assert!(!response.body.is_empty());
+        assert!(response.set_session.is_none());
+    }
+    assert_eq!(
+        call(&app, &mut None, "GET", "/vendor/golden-layout/missing", &[]).status,
+        404
+    );
+}
+
+#[test]
+fn an_impossible_question_does_not_break_runtime_or_other_previews() {
+    let app = app();
+    let mut sid = None;
+    let cells = graph_web::examples::example_cells("plain-page").unwrap();
+    run(
+        &app,
+        &mut sid,
+        &[
+            ("definition", &cells[0]),
+            ("preview", "page.html"),
+            ("bad", "never"),
+        ],
+    );
+    let t = tree(&app, &mut sid, json!([["page.count", "3", "value"]]));
+    assert!(t["error"].is_null(), "{t}");
+    assert_eq!(find(root(&t, "page"), "page.twice").unwrap()["text"], "6");
+    let preview = t["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == "preview")
+        .unwrap();
+    assert!(preview["html"]
+        .as_str()
+        .unwrap()
+        .contains("<output id=\"twice\">6</output>"));
 }

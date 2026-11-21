@@ -242,6 +242,11 @@ impl Ev {
 
     /// The two answers combined, as the nested `match` of section 9.
     pub fn combine_answers(&mut self, x: V, y: V, span: Span) -> R<V> {
+        // An empty implementation is an impossible result, not a declined answer.
+        // In particular, `never` must not fit the NotMine tag and enable fallback.
+        if x.is_never() || y.is_never() {
+            return Ok(V::Never);
+        }
         let nm = self.tag_v("NotMine");
         match self.is_not_mine(&x, span)? {
             Fit::Yes => self.when_left_not_mine(y, span),

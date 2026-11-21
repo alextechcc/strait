@@ -315,6 +315,17 @@ impl Ev {
 }
 
 impl BookProgram {
+    /// A value in Template, rendered as plain text, or in its Html subtype, rendered as HTML.
+    pub fn preview(&self, path: &str) -> Result<Option<view::TemplatePreview>, BookError> {
+        let mut ev = self.ev.borrow_mut();
+        let saved = ev.save();
+        let result = ev
+            .read_path(path)
+            .map(|v| ev.template_preview(&v, proc_macro2::Span::call_site()));
+        ev.restore(saved);
+        result
+    }
+
     /// The evaluator with every name worked out (for the Rust boundary, `lower`).
     pub(crate) fn into_ev(self) -> Ev {
         self.ev.into_inner()

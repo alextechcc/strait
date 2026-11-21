@@ -3,7 +3,7 @@
 //!
 //! A struct is a set of values, and each value of it holds one value in every field. So
 //! wherever a struct value is needed (a field read with `.`, the value a `match` or an
-//! operator is given, a value given to Rust), every one of its fields, given or computed,
+//! operator is given, a value given to Rust), every data field, given or computed,
 //! must be known not to be empty, and its conditions must hold:
 //!
 //! - a field that is `never`, or a condition that does not hold, makes the struct `never`;
@@ -11,6 +11,9 @@
 //!   may not hold, makes the struct "may be empty": wherever it is needed it does not build;
 //! - while another field is being worked out, such a struct makes that field empty (or may
 //!   be empty) instead, and the error comes where that is needed, as for any empty value.
+//!
+//! Behaviour fields describe relations over their own arguments. They are checked when
+//! applied, so a partial implementation does not make its owner empty.
 //!
 //! Fields are still worked out only when asked for; asking for the struct asks for all of
 //! them (each once: a field's value is kept). A field that holds a struct is empty when that
@@ -253,7 +256,9 @@ impl Ev {
         // asked where they are read (a list of texts has no `sum`, and is still a list).
         let derived = self.list_derived_fields(sv)?;
         for f in sv.fields() {
-            if derived.contains(&f) {
+            // Behaviour is a relation waiting for its own arguments. A partial operator
+            // does not make the value carrying it empty; its result is checked when used.
+            if derived.contains(&f) || super::view::NOTATION.contains(&f.as_str()) {
                 continue;
             }
             // A field the compiler cannot work out yet ("not built", or a struct that combines

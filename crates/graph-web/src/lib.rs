@@ -1,6 +1,6 @@
 //! A web REPL for the language (`cargo run -p graph-web -- [address]`): one page. On a wide
-//! screen its panes are docked in two columns (resized by their splitters, folded, and moved
-//! by their headers; the layout is kept in the browser); on a phone they are tabs.
+//! screen Golden Layout provides dockable panels, tabs, splitters and maximising, with the
+//! layout kept in the browser; on a phone the default layout is a single tab stack.
 //!
 //! - **Notebook**: the REPL of book section 13 as cells that are added, edited later and run
 //!   again (`notebook.rs`). The session is the statements of every cell; an expression on its
@@ -404,13 +404,17 @@ fn work(job: &Value) -> Result<Value, String> {
             let run = notebook::run(&text("base"), cells);
             Ok(json!({
                 "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
-                "results": run.results.iter().map(|r| json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html })).collect::<Vec<_>>(),
+                "results": run.results.iter().map(cell_result_json).collect::<Vec<_>>(),
                 "typed": run.typed,
             }))
         }
-        "tree" => tree_job(&src, &strs(&job["names"]), &strs(&job["base_names"]), &job["given"]),
+        "tree" => tree_job(&src, &strs(&job["names"]), &strs(&job["base_names"]), &job["given"], &job["questions"]),
         _ => Err("no such job".into()),
     }
+}
+
+fn cell_result_json(r: &notebook::CellResult) -> Value {
+    json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template })
 }
 
 /// The tree of a node of the Runtime pane, as JSON: its path, what it is, how it is written,
@@ -502,7 +506,7 @@ fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
 /// runs takes as an input) is an input: it starts at the `Default` of its store (or the
 /// least member of its set that can be named) and can be edited; the program is compiled
 /// again with every input given (section 13: running is giving more).
-fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value) -> Result<Value, String> {
+fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, questions: &Value) -> Result<Value, String> {
     use graph_compiler::book::externs::compile_book_with_externs_in as compile;
     use graph_compiler::book::include::Files;
     // the inputs: the given fields of each struct Rust would run
@@ -704,12 +708,57 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value) -
             t
         })
         .collect();
+    // Questions are evaluated after discovering and applying the program's inputs. A bad
+    // question must not stop the Runtime tree or another cell's preview from updating.
+    let questions: Vec<&Value> = questions.as_array().into_iter().flatten().collect();
+    let query_source = |qs: &[&Value]| {
+        let mut text = with(&all);
+        for q in qs {
+            for expression in q[1].as_array().into_iter().flatten() {
+                if let (Some(name), Some(expr)) = (expression[0].as_str(), expression[1].as_str()) {
+                    text.push_str(&format!("\n{name}: {expr};"));
+                }
+            }
+        }
+        text
+    };
+    let query_program = if questions.is_empty() {
+        None
+    } else {
+        compile(&query_source(&questions), Files::Refused).ok()
+    };
+    let results: Vec<Value> = questions
+        .iter()
+        .map(|q| {
+            let id = q[0].as_str().unwrap_or("");
+            let names: Vec<String> = q[1]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|x| x[0].as_str().map(str::to_string))
+                .collect();
+            if let Some(program) = &query_program {
+                return cell_result_json(&notebook::answer_questions(program, id, &names));
+            }
+            match compile(&query_source(&[q]), Files::Refused) {
+                Ok(program) => cell_result_json(&notebook::answer_questions(&program, id, &names)),
+                Err(e) => cell_result_json(&notebook::CellResult {
+                    id: id.into(),
+                    output: format!("error {}: {}", e.code, e.message),
+                    error: true,
+                    html: None,
+                    template: None,
+                }),
+            }
+        })
+        .collect();
     Ok(json!({
         "names": names_v,
         "loaded": base_v,
         "inputs": input_info,
         "given": all.iter().map(|(p, v)| json!([p, v])).collect::<Vec<_>>(),
         "refused": refused,
+        "results": results,
     }))
 }
 
@@ -1003,6 +1052,35 @@ impl App {
         };
         match path {
             ("GET", "/") => return page(PAGE),
+            ("GET", path) if path.starts_with("/vendor/golden-layout/") => {
+                let (body, content_type) = match path.trim_start_matches("/vendor/golden-layout/") {
+                    "golden-layout.min.js" => (
+                        include_str!("vendor/golden-layout/golden-layout.min.js"),
+                        "text/javascript; charset=utf-8",
+                    ),
+                    "base.css" => (
+                        include_str!("vendor/golden-layout/base.css"),
+                        "text/css; charset=utf-8",
+                    ),
+                    "light.css" => (
+                        include_str!("vendor/golden-layout/light.css"),
+                        "text/css; charset=utf-8",
+                    ),
+                    "dark.css" => (
+                        include_str!("vendor/golden-layout/dark.css"),
+                        "text/css; charset=utf-8",
+                    ),
+                    "LICENSE" => (
+                        include_str!("vendor/golden-layout/LICENSE"),
+                        "text/plain; charset=utf-8",
+                    ),
+                    _ => return Response::not_found(),
+                };
+                return Response {
+                    content_type,
+                    ..Response::plain(200, body)
+                };
+            }
             // the page before the notebook, kept while the new one settles
             ("GET", "/classic") => return page(PAGE_CLASSIC),
             ("GET", "/api/examples") => {
@@ -1287,12 +1365,20 @@ impl App {
             return Response::json(json!({ "error": "too much given" }));
         }
         let typed = s.repl.typed().join("\n");
+        let valid_cells: Vec<notebook::Cell> = s
+            .cells
+            .iter()
+            .filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true))
+            .cloned()
+            .collect();
+        let questions = notebook::questions(&valid_cells);
         let job = json!({
             "job": "tree",
             "src": s.repl.program_text(),
             "names": defined_names(&typed),
             "base_names": defined_names(s.repl.base()),
             "given": given,
+            "questions": questions,
         });
         match self.job(job) {
             Ok(v) => Response::json(v),

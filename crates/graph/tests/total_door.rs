@@ -102,3 +102,23 @@ fn rule4_an_emptiness_rust_cannot_test_stays_refused_with_a_note() {
     );
     assert!(!code.contains("pub struct R "), "{code}");
 }
+
+mod partial_match {
+    graph::graph! {
+        positive: { n: Int32, value: Int32 & match n { m & > 0 => m } };
+        export positive;
+    }
+}
+
+#[test]
+fn a_partial_match_checks_its_domain_at_the_rust_boundary() {
+    use partial_match::*;
+    let mut g = Positive::new(PositiveInputs { n: 5 }).unwrap();
+    assert_eq!(g.settle().value(), 5);
+    assert!(Positive::new(PositiveInputs { n: 0 }).is_err());
+    assert!(Positive::new(PositiveInputs { n: -1 }).is_err());
+    assert!(g.set_n(0).is_err());
+    assert_eq!(g.settle().value(), 5);
+    g.set_n(9).unwrap();
+    assert_eq!(g.settle().value(), 9);
+}

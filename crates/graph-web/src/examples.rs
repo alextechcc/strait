@@ -17,6 +17,7 @@ pub struct Example {
 const UNITS: &str = include_str!("../../graph/examples/units_book/units.graph");
 const SENSOR_UNITS: &str = include_str!("../../graph/examples/sensor/units.graph");
 const SENSOR: &str = include_str!("../../graph/examples/sensor/sensor.graph");
+const PLAIN_PAGE: &str = include_str!("../examples/plain_page.graph");
 const PAGE: &str = include_str!("../../graph/examples/reactive_page/page.graph");
 
 const ROOM: &str = "Room:    { w: Int32, h: Int32, area: w * h };
@@ -48,7 +49,6 @@ facts: [1, ..[facts[n - 1] * n for n in 1..10]];
 const VEC2: &str = "Vec2: { x: Rational, y: Rational };
 Vec2: { add: { left: _, right: _, value: match [left, right] {
     [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
-    _                    => NotMine,
 } } };
 p: Vec2 & { x: 1, y: 2 };
 q: p + p;
@@ -97,6 +97,7 @@ pub const EXAMPLES: &[Example] = &[
         source: "",
         dropped: "`include \"units.graph\"` (its units are typed first instead) and the `export … = graph_std::PoolVec<…>` lines, which name Rust stores and are for `graph!` only",
     },
+    Example { id: "plain-page", title: "Plain reactive HTML (inputs and outputs)", source: PLAIN_PAGE, dropped: "" },
     Example { id: "page", title: "A reactive page (section 15)", source: PAGE, dropped: "" },
     Example { id: "room", title: "Room and kitchen (section 3)", source: ROOM, dropped: "" },
     Example { id: "shapes", title: "Circle, Square and match (section 5)", source: SHAPES, dropped: "" },

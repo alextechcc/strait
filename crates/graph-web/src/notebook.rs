@@ -31,6 +31,8 @@ pub struct CellResult {
     pub error: bool,
     /// The page of an answer known to be in `Html` (the last such answer of the cell).
     pub html: Option<String>,
+    /// A plain Template's rendered text. Html is its subtype and uses `html` instead.
+    pub template: Option<String>,
 }
 
 /// What running the notebook gives: the cells after `:undo`/`:drop`, each one's result, and
@@ -67,6 +69,56 @@ fn pieces(code: &str) -> Vec<Piece> {
         }
     }
     out
+}
+
+/// The expressions to re-evaluate with the Runtime's current inputs. Their synthetic
+/// bindings are private to the worker and never become statements of the session.
+pub(crate) fn questions(cells: &[Cell]) -> Vec<(String, Vec<(String, String)>)> {
+    cells
+        .iter()
+        .enumerate()
+        .filter_map(|(i, c)| {
+            let qs: Vec<_> = pieces(&c.code)
+                .into_iter()
+                .enumerate()
+                .filter_map(|(k, p)| match p {
+                    Piece::Question(expr) => Some((format!("__q{i}_{k}"), expr)),
+                    _ => None,
+                })
+                .collect();
+            (!qs.is_empty()).then(|| (c.id.clone(), qs))
+        })
+        .collect()
+}
+
+pub(crate) fn answer_questions(
+    program: &graph_compiler::book::BookProgram,
+    id: &str,
+    names: &[String],
+) -> CellResult {
+    let mut result = CellResult {
+        id: id.into(),
+        output: String::new(),
+        error: false,
+        html: None,
+        template: None,
+    };
+    let mut lines = Vec::new();
+    for name in names {
+        match program.view(name) {
+            Ok(text) => lines.push(text),
+            Err(e) => {
+                result.error = true;
+                lines.push(format!("error {}: {}", e.code, e.message));
+            }
+        }
+        if let Ok(Some(preview)) = program.preview(name) {
+            result.html = (preview.content_type == "text/html").then(|| preview.text.clone());
+            result.template = (preview.content_type != "text/html").then_some(preview.text);
+        }
+    }
+    result.output = lines.join("\n");
+    result
 }
 
 /// Whether a statement is about `name` (its left is the name).
@@ -188,6 +240,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
                     output: e.clone(),
                     error: true,
                     html: None,
+                    template: None,
                 });
                 continue;
             }
@@ -195,6 +248,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
         let mut lines = Vec::new();
         let mut error = false;
         let mut html = None;
+        let mut template = None;
         for (k, p) in parts[i].iter().enumerate() {
             match p {
                 Piece::Statement(..) => {}
@@ -203,10 +257,11 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
                     let a = match program.as_ref().map(|p| p.view(&name)) {
                         Some(Ok(v)) => {
                             if let Some(p) = &program {
-                                if let Ok(t) = p.tree(&name, 0, 0) {
-                                    if t.html.is_some() {
-                                        html = t.html;
-                                    }
+                                if let Ok(Some(preview)) = p.preview(&name) {
+                                    html = (preview.content_type == "text/html")
+                                        .then(|| preview.text.clone());
+                                    template = (preview.content_type != "text/html")
+                                        .then_some(preview.text);
                                 }
                             }
                             v
@@ -228,6 +283,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
             output: lines.join("\n"),
             error,
             html,
+            template,
         });
     }
     Run {

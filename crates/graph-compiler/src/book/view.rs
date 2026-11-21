@@ -161,7 +161,38 @@ pub struct TreeNode {
     pub default: Option<(String, bool)>,
 }
 
+/// A recognized template, rendered as HTML or as plain text by a notebook.
+#[derive(Clone, Debug, PartialEq)]
+pub struct TemplatePreview {
+    pub content_type: &'static str,
+    pub text: String,
+}
+
 impl Ev {
+    pub fn template_preview(&mut self, v: &V, span: Span) -> Option<TemplatePreview> {
+        let V::Struct(sv) = v else { return None };
+        if !sv.has("text") || !sv.has("with") || !sv.has("value") {
+            return None;
+        }
+        let template = self.name_value(*self.lib_by_name.get("Template")?).ok()?;
+        if !matches!(self.fits(v, &template, span), Ok(Fit::Yes)) {
+            return None;
+        }
+        let html = self.name_value(*self.lib_by_name.get("Html")?).ok()?;
+        let content_type = if matches!(self.fits(v, &html, span), Ok(Fit::Yes)) {
+            "text/html"
+        } else {
+            "text/plain"
+        };
+        let V::Val(Value::Str(text)) = self.field(sv, "value", span).ok()? else {
+            return None;
+        };
+        Some(TemplatePreview {
+            content_type,
+            text: text.to_string(),
+        })
+    }
+
     /// The view of a value: bounded (`{:?}`, the REPL) or full (`{:#?}`, `:full`).
     pub fn view_text(&mut self, v: &V, b: Bounds, span: Span) -> R<String> {
         let mut a = Arena { nodes: vec![], given: Default::default() };
@@ -196,24 +227,12 @@ impl Ev {
             }
             level = next;
         }
-        // the structs known to be in `Html`, with their page
-        let html_set = match self.lib_by_name.get("Html").copied() {
-            Some(i) => Some(self.name_value(i)?),
-            None => None,
-        };
         let mut html = vec![None; a.nodes.len()];
-        if let Some(h) = html_set {
-            for (i, n) in a.nodes.iter().enumerate() {
-                if let Shape::Many { list: false, value: V::Struct(sv), .. } = n {
-                    if !sv.has("html") {
-                        continue;
-                    }
-                    let v = V::Struct(sv.clone());
-                    if !matches!(self.fits(&v, &h, span), Ok(Fit::Yes)) {
-                        continue;
-                    }
-                    if let Ok(V::Val(Value::Str(t))) = self.field(sv, "html", span) {
-                        html[i] = Some(t.to_string());
+        for (i, n) in a.nodes.iter().enumerate() {
+            if let Shape::Many { list: false, value, .. } = n {
+                if let Some(preview) = self.template_preview(value, span) {
+                    if preview.content_type == "text/html" {
+                        html[i] = Some(preview.text);
                     }
                 }
             }

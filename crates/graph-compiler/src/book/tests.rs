@@ -179,7 +179,7 @@ fn match_rules() {
     );
     assert_eq!(
         build_error("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };"),
-        "E-MATCH"
+        "builds"
     );
     assert_eq!(
         build_error("s: { n: Int32, w: match n { > 0 => 1, <= 0 => 2 } };"),

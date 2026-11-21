@@ -1,0 +1,19 @@
+// A small reactive page: the notebook previews page.html, a value in Html.
+// Its form controls give the named Graph inputs; outputs are recomputed by Graph.
+page: {
+    name: Str,
+    count: Int32 & >= 0,
+    greeting: match name { "" => "World", other => other },
+    amp: (replace & { text: name, this: "&", with: "&amp;" }).text_after,
+    lt: (replace & { text: amp, this: "<", with: "&lt;" }).text_after,
+    gt: (replace & { text: lt, this: ">", with: "&gt;" }).text_after,
+    safe_name: (replace & { text: gt, this: "\"", with: "&quot;" }).text_after,
+    shown_name: match name { "" => "World", _ => safe_name },
+    twice: count * 2,
+    html: Html & {
+        text: "<main><h1>Hello, <span id=\"name\">{}</span>!</h1><form><p><label>Name <input name=\"page.name\" value=\"{}\" placeholder=\"World\"></label></p><p><label>Count <input name=\"page.count\" type=\"number\" min=\"0\" step=\"1\" value=\"{}\"></label></p><p>Count: <output id=\"count\">{}</output></p><p>Twice: <output id=\"twice\">{}</output></p></form></main>",
+        with: [shown_name, safe_name, count, count, twice],
+    },
+};
+
+page.html

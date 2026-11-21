@@ -1242,8 +1242,12 @@ fn in_the_default_arm_the_value_is_in_no_other_arm() {
 }
 
 #[test]
-fn arms_must_cover_everything() {
-    does_not_build("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };");
+fn unmatched_values_make_a_partial_match_empty() {
+    let src = "s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };";
+    builds(src);
+    shows(&format!("{src} x: (s & {{ n: 3 }}).w;"), "x", "1");
+    shows(&format!("{src} x: (s & {{ n: -3 }}).w;"), "x", "2");
+    fails(&format!("{src} x: (s & {{ n: 0 }}).w;"), "x");
     fails("x: match 0 { > 0 => 1, < 0 => 2 };", "x");
 }
 
@@ -1656,12 +1660,14 @@ fn regex_arms_that_overlap_do_not_build() {
 }
 
 #[test]
-fn regex_arms_must_cover_every_text() {
+fn unmatched_texts_make_a_partial_regex_match_empty() {
     builds("S: { t: Str, k: match t { r\"(?s).*\" => 1 } };");
     // `.` does not match a new line
-    does_not_build("S: { t: Str, k: match t { r\".*\" => 1 } };");
+    builds("S: { t: Str, k: match t { r\".*\" => 1 } };");
+    fails("S: { t: Str, k: match t { r\".*\" => 1 } }; x: (S & { t: \"\\n\" }).k;", "x");
     // "" is in neither
-    does_not_build("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };");
+    builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };");
+    fails("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } }; x: (S & { t: \"\" }).k;", "x");
     builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2, \"\" => 3 } };");
 }
 

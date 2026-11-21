@@ -60,6 +60,17 @@ generated item lands on its statement.
   `crates/graph/examples/sensor/sensor.graph`): raw counts from Rust in a fixed pool, a
   calibrated and smoothed pressure kept from one settle to the next, and events when it
   crosses a limit.
+- `cargo run -p graph-web -- 0.0.0.0:8790` starts the web REPL. Its panels use
+  Golden Layout: drag tabs to dock, resize with splitters, or maximise a panel.
+  Use **Panels…** to reopen a closed panel, or **reset layout** to restore the default
+  arrangement. The library is bundled locally.
+  Choose **Plain reactive HTML (inputs and outputs)** in Examples for a small page.
+  Its `page.html` cell previews a value in `Html`, which extends `Template`; edit the
+  name and count controls in the page to update its outputs. `page` and Runtime show
+  ordinary values. Cell edits also run automatically after a short pause. The fixed
+  template avoids the larger component tree of the section 15 example. Source:
+  `crates/graph-web/examples/plain_page.graph`. Each compile runs in a child process
+  with memory and time limits; `include` is refused there.
 - `cargo run -p graph --example reactive_page` builds an HTML page from a program (section 15,
   `crates/graph/examples/reactive_page/page.graph`): a component given its database once
   with `&` and passed down a tree of views; `settle` works out only what reads what changed.
@@ -69,10 +80,6 @@ generated item lands on its statement.
   page on the Rust side with `graph-html`; `reactive_page` above is a page the program
   builds itself. `crates/graph-html/html.graph` is the page library in the book's notation.
   The page loads htmx from unpkg, so the browser needs network access.
-- `cargo run -p graph-web -- 127.0.0.1:8790` serves a web REPL: the terminal REPL of
-  section 13, the structs Rust would run (give inputs, read outputs), the steps left for a
-  name, and the Rust `graph!` writes. Each compile runs in a child process with memory and
-  time limits, and `include` is refused there.
 - `examples/lints.graph` (`cargo graph lint`) and `examples/report.graph` (`cargo graph
   expand`): the book's warnings, and a struct of Rust functions.
 

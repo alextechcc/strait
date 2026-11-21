@@ -266,7 +266,7 @@ fn errors() {
     assert_eq!(code("v: [10, 20][5];"), "E-NO-FIELD");
     assert_eq!(
         code("f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };"),
-        "E-MATCH"
+        "ok"
     );
     assert_eq!(code("v: match 3 { 0 => 1, _ => 2 };"), "ok");
     // a text has no `add` (section 9)

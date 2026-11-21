@@ -601,7 +601,8 @@ sign: { n: Int32, word: match n {
 - **An arm that is only `_`, or only a name that makes a new name, is taken when no other
   arm fits.** There is at
   most one. Inside it, the value is known to be in none of the other arms' sets.
-- **The arms must cover everything** the value could be.
+- **If no arm fits, the result is `never`.** A partial match describes values only
+  within its arms; needing its result outside that domain is an error.
 - **An arm does not narrow the value matched.** It names a new value: in
   `match n { m & Int8 => m, … }`, `m` is `n` as an `Int8`, and `n` is still whatever it
   was.
@@ -1048,10 +1049,13 @@ number written out, is short for `x * -1`.
 
 - **Both sides must be known to have the field.** A struct with no `mul` cannot be
   multiplied.
-- **A side answers `NotMine` for the pairs it does not know.** That is usually a `match`
-  on `[left, right]` whose last arm is `_ => NotMine`. A number's `mul` knows two
-  numbers, so in `trip * 2` the number answers `NotMine` and the other side gives the
-  result.
+- **An implementation may be a partial match.** If no arm fits the pair, its result is
+  `never`, and the operator has no value. This is an impossible implementation, not a
+  request to try the other side. Behaviour fields describe relations over their own
+  arguments; a partial relation does not make the value carrying it empty.
+- **A side can explicitly answer `NotMine` to defer to the other side.** The library
+  uses this for a number's `mul`: in `trip * 2`, the number defers and the quantity
+  gives the result. A partial match does not need this tag or a default arm.
 - **If both sides answer `NotMine`, the result is `never`,** the empty set. So wherever
   its value is needed, it does not build (section 3). No rule beyond the definition is
   needed.
@@ -1069,7 +1073,6 @@ A struct gets an operator as one more piece of its definition:
 Vec2: { x: Rational, y: Rational };
 Vec2: { add: { left: _, right: _, value: match [left, right] {
     [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
-    _                    => NotMine,
 } } };
 
 p: Vec2 & { x: 1, y: 2 };
@@ -1235,8 +1238,20 @@ Finite: List;
 list ends, and its `len` is a whole number. `Finite` is another name for `List`, kept for
 the places that want to say so.
 
-The library also names `Html: { html: Str };`, any struct with an `html` text: a REPL shows
-a value known to be in it as the page it is (section 13).
+The library provides renderable templates as ordinary structs:
+
+```
+Template: { text: Str, with: [_ for _ in Finite],
+    value: (format & { text, with }).value };
+Html: Template & { content_type: "text/html" };
+```
+
+The notebook renders a `Template` as its formatted text, and its `Html` subtype as HTML.
+For `page: { html: Html & { text: "<p>{}</p>", with: ["hello"] } };`, asking for `page`
+shows the struct; asking for `page.html` previews the HTML. A string, or a struct that
+merely has a field named `html`, has no preview. Runtime always shows the value tree.
+HTML form controls whose `name` identifies a Graph input (such as `page.name`) edit that
+input in the notebook; dependent outputs are recomputed by Graph and patched in place.
 
 `[]` is short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. A struct you
 write out with `first` and `rest` is a list when you say which shape it is, at each level:
@@ -1411,7 +1426,6 @@ Quantity: {
             amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
-        _ => NotMine,
     } },
 
     sub: { left: _, right: _, value: match [left, right] {
@@ -1421,7 +1435,6 @@ Quantity: {
             amount: a.amount - (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
-        _ => NotMine,
     } },
 
     mul: { left: _, right: _, value: match [left, right] {
@@ -1437,7 +1450,6 @@ Quantity: {
         },
         [a & Quantity, n & Numeric]  => Quantity & { ..a, amount: a.amount * n },
         [n & Numeric,  a & Quantity] => a * n,
-        _                            => NotMine,
     } },
 
     div: { left: _, right: _, value: match [left, right] {
@@ -1452,7 +1464,6 @@ Quantity: {
             amount: a.amount / b.amount,
         },
         [a & Quantity, n & Numeric] => Quantity & { ..a, amount: a.amount / n },
-        _                           => NotMine,
     } },
 
     cmp: { left: _, right: _, value: match [left, right] {
@@ -1462,7 +1473,6 @@ Quantity: {
             == 0 => Same,
             _    => Unordered,
         },
-        _ => NotMine,
     } },
 };
 
@@ -1486,7 +1496,7 @@ How each part works:
 - **Multiplying and dividing** add or take away the powers, pairing them by name with
   the join of section 7, and multiply or divide the scales, so `km * km` is in `km·km`
   and needs no converting. The arm takes only units with no offset: 20 °C times 2 m has
-  no meaning, so it falls to `NotMine`. The check is where the inputs are taken apart, so
+  no meaning, so no arm fits and the result is `never`. The check is where the inputs are taken apart, so
   the product carries no condition, and `..` copies it like any other quantity.
 - **A number** on either side of `*`, or on the right of `/`, only scales the amount.
 - **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
@@ -1517,7 +1527,7 @@ Each of these is `never`, so none of them builds wherever its value is needed:
 - `trip + time`: `dims` would be `m` to the 1 and to the 0 at once.
 - `trip + 1`: neither side's `add` knows a length and a number.
 - `(DegreesC & { amount: 20 }) * trip`: a temperature has an offset, so no arm of `mul`
-  takes the pair, and both sides answer `NotMine`.
+  takes the pair, and the result is `never`.
 - `Length & { unit: hour }`: an hour's dims are not a length's.
 - `(convert & { from: trip, to: hour }).value`: the same, inside `convert`.
 

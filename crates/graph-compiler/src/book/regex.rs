@@ -204,7 +204,7 @@ impl Ev {
     }
 
     /// Whether the arms of a `match` cover every text the value could be, when the value is
-    /// a text and the arms are sets of texts (section 5: "The arms must cover everything"):
+    /// a text and the arms are sets of texts. Full coverage needs no empty fallback:
     /// their union must match every member of the value's set.
     pub fn text_arms_cover(&mut self, sv: &V, arms: &[&ast::Arm], env: &Env) -> R<bool> {
         let subject = match sv {

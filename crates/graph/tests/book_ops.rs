@@ -261,3 +261,19 @@ fn and_or_not_are_for_bools() {
     fails("r: 1 and true;", "r");
     fails("r: not 3;", "r");
 }
+
+#[test]
+fn a_single_arm_operator_implementation_is_partial() {
+    let src = VEC2.replace("    _                    => NotMine,\n", "");
+    shows(&src, "q.x", "2");
+    shows(&src, "q.y", "4");
+    fails(&format!("{src} bad: p + 1;"), "bad");
+    fails(&format!("{src} bad: (p.add & {{ left: p, right: 1 }}).value;"), "bad");
+}
+
+#[test]
+fn an_empty_operator_implementation_does_not_fall_back_to_the_other_side() {
+    let src = VEC2.replace("    _                    => NotMine,\n", "");
+    let src = format!("{src} Other: {{ add: {{ left: _, right: _, value: 42 }} }}; bad: p + Other;");
+    fails(&src, "bad");
+}

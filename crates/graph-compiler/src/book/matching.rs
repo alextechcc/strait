@@ -264,7 +264,7 @@ impl Ev {
         subject: &ast::Expr,
         arms: &[ast::Arm],
         env: &Env,
-        span: Span,
+        _span: Span,
     ) -> R<V> {
         let sv = self.eval(subject, env)?;
         let sv = self.need(sv, subject.span)?;
@@ -362,12 +362,13 @@ impl Ev {
                     let ex = self.excluded(&sv, &others, arms, env)?;
                     self.take_default(&ex, &arms[d], env)
                 }
-                None => err("E-MATCH", span, "no arm of this `match` fits the value: the arms must cover everything it could be"),
+                None => Ok(V::Never),
             };
         }
         // decided as the program runs
+        let mut covered = default.is_some();
         if default.is_none() {
-            let mut covered = self.covered(&tests, &fits)?;
+            covered = self.covered(&tests, &fits)?;
             if !covered {
                 // arms that are sets of texts: their union must match every text the value
                 // could be, decided with automata (`regex.rs`)
@@ -380,13 +381,6 @@ impl Ev {
                 // choice, `Int32`/`Str` of `Int32 | Str`)
                 let left = self.excluded(&sv, &others, arms, env)?;
                 covered = left.is_never();
-            }
-            if !covered {
-                return err(
-                    "E-MATCH",
-                    span,
-                    "the arms of this `match` do not cover everything the value could be (add an arm that is only a name, such as `_`)",
-                );
             }
         }
         self.residual += 1;
@@ -403,6 +397,10 @@ impl Ev {
                 let ex = self.excluded(&sv, &others, arms, env)?;
                 let r = self.take_default(&ex, &arms[d], env)?;
                 results.push((None, r));
+            } else if !covered {
+                // A partial match has no value outside its arms. Keep the last arm's
+                // test: dropping it would incorrectly make that arm the default.
+                results.push((None, V::Never));
             }
             let mut acc: Option<V> = None;
             for (t, r) in results.into_iter().rev() {
