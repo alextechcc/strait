@@ -9,7 +9,7 @@
 //! program chose that store), built from `const` events; only a warning formats a message.
 
 use crate::{graph_runtime, graph_std}; // see targets.rs
-use graph_runtime::Graph;
+use core::convert::Infallible;
 use graph_std::{PoolVec, Store};
 use std::borrow::Cow;
 
@@ -56,6 +56,7 @@ const ZERO: f64 = 0.2;
 const SENSITIVITY: f64 = 0.03;
 const LIMIT: f64 = 80.0;
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct MonitorInputs {
     pub alarm: bool,
     pub avg: f64,
@@ -63,7 +64,7 @@ pub struct MonitorInputs {
     pub samples: PoolVec<u16, 8>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct MonitorOutputs {
     pub alarm: bool,
     pub avg: f64,
@@ -179,18 +180,18 @@ impl Monitor {
             self.kept
         }
     }
-    pub const fn alarm(&self) -> &bool {
-        if self.carry { &self.out.high } else { &self.kept.alarm }
+    pub const fn alarm(&self) -> bool {
+        self.next().alarm
     }
-    pub const fn avg(&self) -> &f64 {
-        if self.carry { &self.out.smooth } else { &self.kept.avg }
+    pub const fn avg(&self) -> f64 {
+        self.next().avg
     }
-    pub const fn last(&self) -> &f64 {
-        if self.carry { &self.out.p } else { &self.kept.last }
+    pub const fn last(&self) -> f64 {
+        self.next().last
     }
 
-    pub fn set_samples(&mut self, v: PoolVec<u16, 8>) {
-        let count = mean(&v);
+    pub fn set_samples(&mut self, v: impl Into<PoolVec<u16, 8>>) {
+        let count = mean(&v.into());
         if !same(count, self.count) {
             self.count = count;
             self.stale = true;
@@ -231,20 +232,20 @@ impl Monitor {
 }
 
 impl MonitorSettled<'_> {
-    pub const fn alarm(&self) -> &bool {
-        &self.g.out.high
+    pub const fn alarm(&self) -> bool {
+        self.g.out.high
     }
     pub const fn alarm_changed(&self) -> bool {
         self.g.changed.high
     }
-    pub const fn avg(&self) -> &f64 {
-        &self.g.out.smooth
+    pub const fn avg(&self) -> f64 {
+        self.g.out.smooth
     }
     pub const fn avg_changed(&self) -> bool {
         self.g.changed.smooth
     }
-    pub const fn last(&self) -> &f64 {
-        &self.g.out.p
+    pub const fn last(&self) -> f64 {
+        self.g.out.p
     }
     pub const fn last_changed(&self) -> bool {
         self.g.changed.p
@@ -255,44 +256,44 @@ impl MonitorSettled<'_> {
     pub const fn events_changed(&self) -> bool {
         self.g.changed.events
     }
-    pub const fn high(&self) -> &bool {
-        &self.g.out.high
+    pub const fn high(&self) -> bool {
+        self.g.out.high
     }
     pub const fn high_changed(&self) -> bool {
         self.g.changed.high
     }
-    pub const fn p(&self) -> &f64 {
-        &self.g.out.p
+    pub const fn p(&self) -> f64 {
+        self.g.out.p
     }
     pub const fn p_changed(&self) -> bool {
         self.g.changed.p
     }
-    pub const fn rate(&self) -> &f64 {
-        &self.g.out.rate
+    pub const fn rate(&self) -> f64 {
+        self.g.out.rate
     }
     pub const fn rate_changed(&self) -> bool {
         self.g.changed.rate
     }
-    pub const fn sensor_count(&self) -> &f64 {
-        &self.g.out.count
+    pub const fn sensor_count(&self) -> f64 {
+        self.g.out.count
     }
     pub const fn sensor_count_changed(&self) -> bool {
         self.g.changed.count
     }
-    pub const fn sensor_pressure_amount(&self) -> &f64 {
-        &self.g.out.p
+    pub const fn sensor_pressure_amount(&self) -> f64 {
+        self.g.out.p
     }
     pub const fn sensor_pressure_amount_changed(&self) -> bool {
         self.g.changed.p
     }
-    pub const fn sensor_volts_amount(&self) -> &f64 {
-        &self.g.out.volts
+    pub const fn sensor_volts_amount(&self) -> f64 {
+        self.g.out.volts
     }
     pub const fn sensor_volts_amount_changed(&self) -> bool {
         self.g.changed.volts
     }
-    pub const fn smooth(&self) -> &f64 {
-        &self.g.out.smooth
+    pub const fn smooth(&self) -> f64 {
+        self.g.out.smooth
     }
     pub const fn smooth_changed(&self) -> bool {
         self.g.changed.smooth
@@ -315,28 +316,7 @@ impl MonitorSettled<'_> {
     }
 }
 
-impl Graph for Monitor {
-    type Inputs = MonitorInputs;
-    type Outputs = MonitorOutputs;
-    type Settled<'a> = MonitorSettled<'a>;
-    type InputError = core::convert::Infallible;
-    type Trap = core::convert::Infallible;
-    fn try_new(inputs: MonitorInputs) -> Result<Self, Self::InputError> {
-        Ok(Monitor::new(inputs))
-    }
-    fn try_settle(&mut self) -> Result<MonitorSettled<'_>, Self::Trap> {
-        Ok(self.settle())
-    }
-    fn last_settled(&self) -> Option<MonitorSettled<'_>> {
-        self.settled()
-    }
-    fn needs_settle(&self) -> bool {
-        self.is_stale()
-    }
-    fn outputs(&mut self) -> Result<MonitorOutputs, Self::Trap> {
-        Ok(self.settle().to_outputs())
-    }
-}
+graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Infallible, ok, Infallible, ok);
 
 // ---------------------------------------------------------------- the scenarios
 // `crates/graph/tests/sensor.rs`
@@ -413,11 +393,11 @@ fn the_kept_fields_carry_over() {
         last: 0.0,
         alarm: false,
     });
-    let p0 = *g.settle().p();
+    let p0 = g.settle().p();
     g.set_samples(window(&[3000]));
     let s = g.settle();
     assert!(s.rate().abs() < 1e-9);
-    assert!(*s.p() == p0);
+    assert!(s.p() == p0);
 }
 
 #[test]
@@ -428,12 +408,12 @@ fn before_the_first_settle_the_kept_fields_are_what_rust_gave() {
         last: 8.0,
         alarm: true,
     });
-    assert_eq!((*g.avg(), *g.last(), *g.alarm()), (7.0, 8.0, true));
+    assert_eq!((g.avg(), g.last(), g.alarm()), (7.0, 8.0, true));
     let (smooth, p, high) = {
         let s = g.settle();
-        (*s.smooth(), *s.p(), *s.high())
+        (s.smooth(), s.p(), s.high())
     };
-    assert_eq!((*g.avg(), *g.last(), *g.alarm()), (smooth, p, high));
+    assert_eq!((g.avg(), g.last(), g.alarm()), (smooth, p, high));
 }
 
 /// The same numbers as today's generated code for the example's readings
@@ -454,7 +434,7 @@ fn the_example_run_is_bit_for_bit_the_programs() {
         assert_eq!(s.p().to_bits(), p.to_bits(), "settle {i}");
         assert_eq!(s.smooth().to_bits(), smooth.to_bits(), "settle {i}");
         assert_eq!(s.rate().to_bits(), (p - last).to_bits(), "settle {i}");
-        assert_eq!(*s.high(), 80f64 < smooth);
+        assert_eq!(s.high(), 80f64 < smooth);
         let crossing = (80f64 < smooth) != alarm;
         assert_eq!(s.events().len(), crossing as usize, "settle {i}");
         (avg, last, alarm) = (smooth, p, 80f64 < smooth);

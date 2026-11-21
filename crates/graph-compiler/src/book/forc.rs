@@ -152,20 +152,30 @@ impl Ev {
             );
         }
         let mut m = HashMap::new();
+        // a member, as a value not known yet in the members' set: its fields can be read
+        // (`[m.upper for m in [Str for _ in Finite]]`)
+        let member_set = self.res_member_set(&src).unwrap_or(V::Any);
+        let member_value = if matches!(member_set, V::Any) {
+            V::Any
+        } else {
+            let d = self.to_desc(&member_set);
+            let t = self.fresh_sym(d);
+            self.res_in(t, member_set.clone())?
+        };
         // whether every member fits the pattern: then the lists made are as long as those
         // walked; otherwise they may be shorter, and are any lists that end
         let mut all_fit = true;
         match &pattern.kind {
             ast::PatternKind::Any => {}
+            // the name is some member: in the set the members are in
             ast::PatternKind::Name(n) if !self.is_top_level_name(&n.name, env)? => {
-                m.insert(n.name.clone(), V::Any);
+                m.insert(n.name.clone(), member_value.clone());
             }
             _ => {
                 // the pattern taken over the set of the members (`[k, v]` over `[Str, Str]`):
                 // each name is the set of what it names in a member
-                let member = self.res_member_set(&src).unwrap_or(V::Any);
                 let mut binds = Vec::new();
-                let fit = self.walk(&member, pattern, env, &mut binds, true)?;
+                let fit = self.walk(&member_value, pattern, env, &mut binds, true)?;
                 if fit == Fit::No {
                     return Ok(super::lists::empty_list());
                 }
@@ -177,6 +187,8 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(m));
         let member = self.eval(&f.body, &env2)?;
+        // what each member gives, as a set: a value not known is in its set
+        let member = set_of_member(&member);
         if matches!(src, V::Res(..)) {
             return unsupported(span, "walking a list not known when compiling");
         }
@@ -375,7 +387,11 @@ impl Ev {
                     other => other,
                 }
             };
+            // every pair gives one value (`[m, None]`): a name given twice gives it the same
+            // value, so the pairs always make a map
+            let one_value = matches!(&member, V::List(l) if l.items.len() == 2 && matches!(l.items[1], V::Val(_)));
             return Ok(match self.map_of_pairs(t, &member, span)? {
+                V::Choice(_, a, _) if one_value => set_of(self, (*a).clone()),
                 V::Choice(_, a, b) => {
                     let a = set_of(self, (*a).clone());
                     let b = set_of(self, (*b).clone());
@@ -471,5 +487,18 @@ pub fn field_name_value(name: &str) -> V {
     match name.parse::<u64>() {
         Ok(n) => V::Val(Value::int(n as i64)),
         Err(_) => V::Val(Value::Str(Rc::from(name))),
+    }
+}
+
+/// What a walk of a set of lists gives for one member, as a set: a value not known yet (read
+/// from the member) is any of its set, in a list written in brackets too.
+fn set_of_member(v: &V) -> V {
+    match v {
+        V::Res(_, s) => (**s).clone(),
+        V::List(l) => V::List(Rc::new(ListV {
+            items: l.items.iter().map(set_of_member).collect(),
+            tail: l.tail.as_ref().map(set_of_member),
+        })),
+        other => other.clone(),
     }
 }

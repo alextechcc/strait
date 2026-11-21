@@ -86,7 +86,7 @@ fn rule2_an_input_proven_at_the_door_is_kept_at_its_narrow_type() {
     assert!(!g.is_stale());
     g.set_n(7).unwrap();
     // a setter does not move the settled outputs
-    assert_eq!(g.settled().unwrap().value(), -5);
+    assert_eq!(g.settled().value(), -5);
     let s = g.settle();
     assert!(s.value_changed());
     assert_eq!(s.value(), 7);
@@ -251,4 +251,30 @@ fn the_inputs_and_plain_stores_have_a_default() {
     assert_eq!(g.settle().total(), 0);
     let l: Label = Default::default();
     assert_eq!(l.at, Point { x: 0, y: 0 });
+}
+
+// ---------------------------------------------------------------- a module per included file
+
+mod modules {
+    graph::graph! {
+        include "tests/include_modules/shapes.graph";
+        Point: { x: Int32, y: Int32, z: Int32 };
+        m: { l: Label, p: Point, s: l.at.x + p.z };
+        export m;
+    }
+}
+
+#[test]
+fn an_included_file_has_a_module_of_its_own() {
+    use modules::*;
+    // the program's `Point` and the file's are two types; the file's `Label` is used here
+    let l = Label {
+        at: shapes::Point { x: 2, y: 0 },
+        text: "a".into(),
+    };
+    let mut g = M::new(MInputs {
+        l,
+        p: Point { x: 0, y: 0, z: 5 },
+    });
+    assert_eq!(g.settle().s(), 7);
 }

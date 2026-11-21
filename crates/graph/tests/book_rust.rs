@@ -1209,11 +1209,11 @@ fn pace_expansion_is_only_what_the_program_does() {
 }
 
 const PACE_EXPANSION: &str = r##"
-pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [derive (Default)]
+pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [derive (Clone , Debug , PartialEq , Default)]
 pub struct PaceInputs {
 pub distance_amount : f64 ,
 pub taken_amount : f64 , }
-pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug)]
+pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug , PartialEq)]
 pub struct PaceOutputs {
 pub speed_amount : f64 , } const _ : () = { # [allow (unused , non_snake_case , clippy :: all)]
 impl Pace {
@@ -1222,11 +1222,11 @@ pub const fn set_distance_amount (& mut self , v : f64) { if self . distance_amo
 pub const fn set_taken_amount (& mut self , v : f64) { if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . stale = true ; } } const fn __speed_amount (distance_amount : f64 , taken_amount : f64) -> f64 { (distance_amount / taken_amount) } # [doc = r" Would `settle` do any work?"]
 pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every output up to date with the current inputs."]
 pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let distance_amount = self . distance_amount ; let taken_amount = self . taken_amount ; let speed_amount = Self :: __speed_amount (distance_amount , taken_amount) ; self . speed_amount_changed = self . speed_amount . to_bits () != speed_amount . to_bits () ; self . speed_amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = r" The last successful settle, if the struct has not trapped since."]
-pub const fn settled (& self) -> :: core :: option :: Option < PaceSettled < '_ >> { Some (PaceSettled { g : self }) } } # [allow (non_snake_case , clippy :: all)]
+pub const fn settled (& self) -> PaceSettled < '_ > { PaceSettled { g : self } } } # [allow (non_snake_case , clippy :: all)]
 impl < 'a > PaceSettled < 'a > {
 pub const fn speed_amount (& self) -> f64 { self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
 pub const fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."]
-pub const fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , :: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok) ; 
+pub const fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , :: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok , view) ; 
 "##;
 
 #[test]

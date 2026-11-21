@@ -13,21 +13,21 @@ dev-dependencies, `support.rs` and that one line per target go away.
 
 ## Line counts
 
-Lines of code (not blank, not comments; for the targets, everything before the scenarios).
-"Today" is `cargo run -p cargo-graph --example pretty` on the program, on 2026-11-21.
+Lines of code (not blank, not comments; for the targets, everything before the scenarios),
+as `crates/cargo-graph/tests/targets_compare.rs` counts them. "Generated" is
+`cargo run -p cargo-graph --example pretty` on the program, at REVIEW2.md (2026-11-21).
 
-| target | program | today | target |
+| target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/units.graph` (`export pace;`) | 128 | 96 |
-| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 224 | 126 |
-| `monitor.rs` | `sensor/sensor.graph` | 478 | 290 |
-| `page.rs` | `reactive_page/page.graph` | 1251 | 325 |
-| `scale_counter.rs` | `scale` + `acc` | 152 + 262 = 414 | 244 |
-| `clamp.rs` | `clamp` (door), `room`, `s`, the book's `clamp` with a `match` | 144 + 155 + 164 + 118 = 581 | 313 |
-| total | | 3076 | 1394 |
+| `pace.rs` | `units_book/units.graph` (`export pace;`) | 88 | 76 |
+| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 85 | 93 |
+| `monitor.rs` | `sensor/sensor.graph` | 349 | 270 |
+| `page.rs` | `reactive_page/page.graph` | 505 | 309 |
+| `scale_counter.rs` | `scale` + `acc` | 236 | 189 |
+| `clamp.rs` | `clamp` (door), `room`, `s`, the book's `clamp` with a `match` | 345 | 269 |
 
-Every target keeps a `graph_runtime::Graph` impl (about 25 lines each); `clamp.rs` writes it
-once with a `macro_rules!` for its four structs.
+Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
+line, as the generated code does (`support.rs` carries a copy of the macro).
 
 ## The rules the targets follow
 
@@ -43,9 +43,9 @@ once with a `macro_rules!` for its four structs.
    reported), because `settled()` is the outputs of the last settle and must not move before
    one; `settle` only copies and says whether it changed. (REVIEW.md, finding C1.)
 3. **No `stale` flag where the struct keeps the reduced input next to the output**
-   (`run`, the three `clamp`s): it is stale exactly when `next != output`.
+   (`run`, `scale`, the three `clamp`s): it is stale exactly when `next != output`.
    **One `stale` flag for a group of cheap outputs; a dirty flag per group only where
-   recomputing is not cheap.** `pace`, `run`, `scale`, `acc`, `room`, `monitor`: a settle
+   recomputing is not cheap.** `pace`, `acc`, `room`, `monitor`: a settle
    works every output out again (a few float or integer operations) and compares each with
    its old value for `…_changed`. A dirty bit per output costs as much as the operation it
    saves. `page` has three groups (the selected user's views, the comments, `html`), because
@@ -92,8 +92,8 @@ once with a `macro_rules!` for its four structs.
     `bool` when the choice is two-way (`Who::missing`). No `dyn` was needed anywhere: every
     choice in these programs is closed.
 13. **API.** Setters of `Copy` inputs take the type itself (`set_a(v: f64)`, which `const fn`
-    needs); setters of `String` and list inputs keep `impl Into<…>`. Each output keeps its
-    getter and its `…_changed()`; outputs that are the same value (`monitor`'s `p`, `last`,
+    needs); setters of `String` and list inputs keep `impl Into<…>`. Getters return `Copy`
+    values by value and texts as `&str`. Each output keeps its getter and its `…_changed()`; outputs that are the same value (`monitor`'s `p`, `last`,
     `sensor_pressure_amount`) share one field and one flag.
 14. **Kept fields: the kept values, a `carry` flag, and the outputs.** `next.x` is an output
     already stored, so it is not stored twice: `carry` says whether the next settle takes the
@@ -107,7 +107,7 @@ once with a `macro_rules!` for its four structs.
 
 - Units, dimensions and the operator are known: one `f64` division in a `const fn`.
 - Fields: the two amounts, the speed, `stale`, `speed_amount_changed`. The speed is stored
-  because the getter returns `&f64` and `…_changed` must compare.
+  because `…_changed` must compare it with the new one.
 - All `const fn`; a test computes a pace in a `const`.
 - Differences from today: `stale` for `speed_amount_dirty` (the same thing, named for the
   group); setters take `f64`, not `impl Into<f64>`; no `#[allow]` blocks, no `const _: () =
@@ -178,9 +178,9 @@ once with a `macro_rules!` for its four structs.
 
 ### `scale_counter.rs`
 
-- `scale`: one `stale` flag; a settle does both multiplications and compares (the book's
-  "only `double` is recomputed" becomes "only `double` changed": recomputing a
-  multiplication is cheaper than tracking it).
+- `scale`: `a` is read only through `double` and `b` only through `triple`, so each setter
+  does its multiplication and keeps the result (`next_double`, `next_triple`); no `stale`
+  flag, and an input given and given back before a settle leaves nothing to do.
 - `acc`: kept `total`, `carry`, the outputs `grown: i128` (exact), `next_total: i64`
   (`checked_add`, `None => 0`), `big`. `Acc::total()` is `next_total` once `carry` is set.
 - All `const fn`; a test runs three settles in a `const`.
@@ -200,11 +200,11 @@ once with a `macro_rules!` for its four structs.
 - All `const fn`, including `new` returning `Result`.
 - Differences from today: no `__tpl_*`/`__id_*` helpers (a `const fn` per test, or an inline
   `if`), no `.clone()` of `i32` inputs before testing them, no `value` field where it is the
-  input; the `Graph` impls come from one `macro_rules!`.
+  input.
 
 ## Not done here
 
 - The generated code's `__graph_notes` module (diagnostics, not runtime code) is not
   reproduced.
-- The `Graph` impl is kept as today for every struct; a generator could equally emit it
-  through one `graph_runtime` macro.
+- `Default` on the `…Inputs` structs (the generated code derives it): for `room` and `s`
+  the default inputs are refused at the door (REVIEW2.md).

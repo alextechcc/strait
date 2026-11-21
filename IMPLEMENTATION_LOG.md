@@ -881,3 +881,12 @@ notebook.rs`, `page_example.rs`.
 - Web REPL row editors (operators agent): lists (add/remove/reorder, capped by a `len: <= N` bound), nested structs field by field, a choice of structs as a dropdown with its fields, `T | None` toggles, maps and sets (waiting on the evaluator for map fields not known yet); a list of graph-html nodes renders as its page. Note: in the Runtime pane every lowercase top-level value gets inputs (a naming heuristic of the web page only). Found: the reactive page example made rustc crash (stack overflow in the macro) — being fixed.
 - Generator round 6: getters return `Copy` values by value and texts as `&str`; the page's users map is a std `HashMap` built once, the 'name came twice' flag folded into it, one lookup per name, `html` joined from `top`/`side`/`talk`, comments stored once (page 1.54x its target); `zip` works on lists from Rust (a run-time range whose members are known to be in bounds — general, not by name). 756 pass + graph-web 29.
 - Map fields: a field holding a map whose names arrive while the program runs works (e.g. `m: Rates`), taking a given map checked name by name; may be `NotUnique`, so it is matched first. The reactive page crash could not be reproduced (most likely a half-applied edit by one agent while another built); a test now compiles the page with an 8 MiB stack, as rustc gives a macro. 785 pass, 0 fail.
+- Independent review, round 2 (`crates/graph-codegen/tests/targets/REVIEW2.md`): of 29 round-1 findings, 9 fixed, 11 partly, 6 not; all remaining run-time waste is in the page; for `scale` the generated code beat the old target, so the target was improved to match. Targets updated (getters by value, `const fn`); size ceilings to be reset. Remaining findings handed to the generator.
+- Rust module per included file: an included file's types are generated in `pub mod <file> {…}`
+  and re-exported unless the program defines the same name, so a program's `Point` and an
+  included file's `Point` stay apart (question 38's Rust side). Q18 shape traits: each struct
+  gets a `…Shape` trait with one method per field it keeps, implemented per type (for your own
+  Rust types through the store), and generated code reads your stores through it (nested and
+  choice methods not yet). `settled()` returns the view directly when nothing can fail; all
+  getters `const fn`; `Eq`/`Hash` derived where no float; `Default` not derived on inputs `new`
+  would refuse. 759 + 31 pass.

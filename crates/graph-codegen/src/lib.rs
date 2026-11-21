@@ -219,6 +219,10 @@ impl<'c> Gen<'c> {
         }
     }
 
+    pub(crate) fn is_copy_repr(r: &Repr) -> bool {
+        Self::is_copy(r)
+    }
+
     fn is_copy(r: &Repr) -> bool {
         match r {
             Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool => true,
@@ -2578,7 +2582,37 @@ impl<'c> Gen<'c> {
                 (Some(proc_macro2::TokenTree::Ident(k)), Some(proc_macro2::TokenTree::Ident(n)))
                     if k == "let" && dead_names.contains(&n.to_string()))
         });
+        // a value's own `fn` of numbers and Bools is `const` on its own
+        let prim = |ts: &TokenStream| {
+            matches!(
+                ts.to_string().as_str(),
+                "f64"
+                    | "f32"
+                    | "bool"
+                    | "i8"
+                    | "i16"
+                    | "i32"
+                    | "i64"
+                    | "i128"
+                    | "u8"
+                    | "u16"
+                    | "u32"
+                    | "u64"
+            )
+        };
         for (f, params, ret, body) in std::mem::take(&mut fn_parts) {
+            let own_const = !calls_rust
+                && prim(&ret)
+                && params.iter().all(|p| {
+                    let ts: Vec<proc_macro2::TokenTree> = p.clone().into_iter().collect();
+                    ts.len() >= 3 && prim(&ts[2..].iter().cloned().collect())
+                })
+                && Self::const_body(&body);
+            let constness = if own_const {
+                quote!(const)
+            } else {
+                constness.clone()
+            };
             node_fns.push(quote! {
                 #constness fn #f(#(#params),*) -> #ret {
                     #body
@@ -3521,12 +3555,18 @@ impl<'c> Gen<'c> {
                 ),
             };
             let c = &changed[o];
+            // a read of a field is `const` (but `as_deref`)
+            let gconst = if opt && out_reprs[o] == Repr::Str {
+                quote!()
+            } else {
+                quote!(const)
+            };
             getters.push(quote! {
-                pub #constness fn #g(&self) -> #ret {
+                pub #gconst fn #g(&self) -> #ret {
                     #read
                 }
                 /// Whether this output changed in the last settle.
-                pub #constness fn #gc(&self) -> bool {
+                pub const fn #gc(&self) -> bool {
                     self.g.#c
                 }
             });
@@ -3691,10 +3731,19 @@ impl<'c> Gen<'c> {
             )
         };
         let _ = settle_ret;
-        let settled_body = if eager {
-            quote!(Some(#settled_name { g: self }))
+        // a struct that cannot trap always has a last settle: the view itself
+        let (settled_ret, settled_body, settled_mode) = if eager {
+            (
+                quote!(#settled_name<'_>),
+                quote!(#settled_name { g: self }),
+                format_ident!("view"),
+            )
         } else {
-            quote!(if self.ok { Some(#settled_name { g: self }) } else { None })
+            (
+                quote!(::core::option::Option<#settled_name<'_>>),
+                quote!(if self.ok { Some(#settled_name { g: self }) } else { None }),
+                format_ident!("option"),
+            )
         };
         let memo_methods = if has_tpl {
             quote! {
@@ -3747,7 +3796,7 @@ impl<'c> Gen<'c> {
                 }
                 #settle_fns
                 /// The last successful settle, if the struct has not trapped since.
-                pub #constness fn #m_settled(&self) -> ::core::option::Option<#settled_name<'_>> {
+                pub const fn #m_settled(&self) -> #settled_ret {
                     #settled_body
                 }
             }
@@ -3759,18 +3808,48 @@ impl<'c> Gen<'c> {
                     #outputs_name { #(#out_inits,)* }
                 }
             }
-            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #settled_name, #input_err, #new_mode, #trap_ty, #settle_mode);
+            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #settled_name, #input_err, #new_mode, #trap_ty, #settle_mode, #settled_mode);
         });
         // the inputs: `Default` when each has one (`X::new(Default::default())`)
+        // (not when `new` may refuse some inputs: the default ones may be among them);
+        // `Clone, Debug, PartialEq` when every input's type has them, `Eq, Hash` with no float
         let mut all_default = true;
+        let mut all_ours = true;
+        let mut no_float = true;
         for port in &ge.ports {
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
             all_default &= self.has_default(&pr, 0);
+            all_ours &= self.has_default(&pr, 0)
+                || matches!(pr, Repr::Extern(id) if self.stores.get(&id).is_some_and(|s| s.plain));
+            no_float &= self.no_float(&pr, 0);
         }
-        let inputs_derive = if all_default {
-            quote!(#[derive(Default)])
-        } else {
+        let refuses = !ge.doors.is_empty() || !ge.checks.is_empty();
+        let mut ds = Vec::new();
+        if all_ours {
+            ds.extend([quote!(Clone), quote!(Debug), quote!(PartialEq)]);
+            if no_float {
+                ds.extend([quote!(Eq), quote!(Hash)]);
+            }
+        }
+        if all_default && !refuses {
+            ds.push(quote!(Default));
+        }
+        let inputs_derive = if ds.is_empty() {
             quote!()
+        } else {
+            quote!(#[derive(#(#ds),*)])
+        };
+        let mut out_ours = true;
+        let mut out_no_float = true;
+        for r in &out_reprs {
+            out_ours &= self.has_default(r, 0)
+                || matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| s.plain));
+            out_no_float &= self.no_float(r, 0);
+        }
+        let outputs_derive = match (out_ours, out_no_float) {
+            (true, true) => quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash)]),
+            (true, false) => quote!(#[derive(Clone, Debug, PartialEq)]),
+            _ => quote!(#[derive(Clone, Debug)]),
         };
         // `#[allow]` only where a program's name is not written as Rust writes names
         let allow = |ty: &Ident, fs: &[TokenStream]| -> TokenStream {
@@ -3819,7 +3898,7 @@ impl<'c> Gen<'c> {
             pub struct #settled_name<'a> {
                 g: &'a #name,
             }
-            #[derive(Clone, Debug)]
+            #outputs_derive
             #a_out
             pub struct #outputs_name {
                 #(#out_fields,)*
@@ -4579,9 +4658,46 @@ impl<'c> Gen<'c> {
             })
     }
 
+    /// Whether no float is among these values (then `Eq` and `Hash` may be derived).
+    pub(crate) fn no_float(&mut self, r: &Repr, depth: usize) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        match r {
+            Repr::F64 | Repr::F32 => false,
+            Repr::Int(_) | Repr::Bool | Repr::Str | Repr::Unit(_) => true,
+            Repr::Tuple(rs) => rs.iter().all(|x| self.no_float(x, depth + 1)),
+            Repr::Vector(e) => self.no_float(e, depth + 1),
+            Repr::Map(..) | Repr::HashMap(..) => false,
+            Repr::Extern(id) => {
+                let Some(info) = self.stores.get(id).cloned() else {
+                    return false;
+                };
+                match &info.kind {
+                    book::InfoKind::List(d) => self.cx.repr_of(d, self.span).is_ok_and(|e| {
+                        let p = self.cx.extern_tys[*id].tokens.to_string();
+                        p.contains("VecList") && self.no_float(&e, depth + 1)
+                    }),
+                    book::InfoKind::Struct(fs) if info.plain => fs.iter().all(|(n, st)| match st {
+                        Some(i) => self.no_float(&Repr::Extern(*i), depth + 1),
+                        None => info.field_descs.get(n).is_some_and(|d| {
+                            self.cx
+                                .repr_of(d, self.span)
+                                .is_ok_and(|fr| self.no_float(&fr, depth + 1))
+                        }),
+                    }),
+                    book::InfoKind::Enum(alts) if info.plain => alts
+                        .iter()
+                        .all(|(_, i)| self.no_float(&Repr::Extern(*i), depth + 1)),
+                    _ => false,
+                }
+            }
+        }
+    }
+
     /// Whether the Rust type of these values has a `Default` (numbers, Bools, texts, the
     /// library's lists and maps, and a plain struct of such): then a struct of them derives it.
-    fn has_default(&mut self, r: &Repr, depth: usize) -> bool {
+    pub(crate) fn has_default(&mut self, r: &Repr, depth: usize) -> bool {
         if depth > 8 {
             return false;
         }
@@ -5280,14 +5396,77 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
             break;
         }
     }
+    // the items of an included file in a module of its own, `use`d from the top unless the
+    // program defines the same name there
     let mut items = vec![notes_item];
-    items.extend(
-        keyed
-            .into_iter()
-            .zip(written)
-            .filter(|(_, w)| *w)
-            .map(|((_, t), _)| t),
-    );
+    let mut modules: BTreeMap<String, (Vec<TokenStream>, Vec<String>)> = BTreeMap::new();
+    let mut top_names: BTreeSet<String> = BTreeSet::new();
+    for ((k, t), w) in keyed.into_iter().zip(written) {
+        if !w {
+            continue;
+        }
+        let m = match &k {
+            book::ItemKey::Defines(ds) => ds.iter().find_map(|d| d.strip_prefix("mod:")),
+            _ => None,
+        };
+        match m {
+            Some(m) => {
+                let e = modules.entry(m.to_string()).or_default();
+                e.0.push(t);
+                if let book::ItemKey::Defines(ds) = &k {
+                    e.1.extend(
+                        ds.iter()
+                            .filter(|d| !d.starts_with("mod:") && !d.contains(':'))
+                            .cloned(),
+                    );
+                }
+            }
+            None => {
+                if let book::ItemKey::Defines(ds) = &k {
+                    top_names.extend(ds.iter().cloned());
+                }
+                if let book::ItemKey::Value(v) = &k {
+                    top_names.insert(v.clone());
+                }
+                items.push(t);
+            }
+        }
+    }
+    for (m, (its, names)) in modules {
+        let mi = format_ident!("{}", m);
+        // the names its items define that something in it makes (a `Look` only when made)
+        let mut made = BTreeSet::new();
+        for t in &its {
+            let mut it = t.clone().into_iter().peekable();
+            let mut prev_kw = false;
+            while let Some(tt) = it.next() {
+                if let proc_macro2::TokenTree::Ident(i) = &tt {
+                    let s = i.to_string();
+                    if prev_kw {
+                        made.insert(s.clone());
+                    }
+                    prev_kw = s == "struct" || s == "enum" || s == "trait" || s == "type";
+                } else {
+                    prev_kw = false;
+                }
+            }
+        }
+        let uses: Vec<Ident> = names
+            .iter()
+            .filter(|n| made.contains(*n) && !top_names.contains(*n))
+            .map(|n| format_ident!("{}", n))
+            .collect();
+        items.push(quote! {
+            /// The items of the included file of this name.
+            pub mod #mi {
+                #[allow(unused_imports)]
+                use super::*;
+                #(#its)*
+            }
+            #[allow(unused_imports)]
+            pub use #mi::{#(#uses),*};
+        });
+    }
     let helpers = dedup_fns(std::mem::take(&mut g.helpers));
     let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;

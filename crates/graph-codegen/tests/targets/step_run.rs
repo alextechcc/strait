@@ -17,7 +17,7 @@
 //! not stale, and there is no `stale` flag: the struct is stale exactly when they differ.
 
 use crate::{graph_runtime, graph_std}; // see targets.rs
-use graph_runtime::Graph;
+use core::convert::Infallible;
 use graph_std::Store;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -72,11 +72,12 @@ macro_rules! copy_store {
 }
 copy_store!(Inc, Dbl, Step);
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RunInputs {
     pub step: Step,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct RunOutputs {
     pub out: i64,
 }
@@ -117,8 +118,8 @@ impl Run {
 }
 
 impl RunSettled<'_> {
-    pub const fn out(&self) -> &i64 {
-        &self.g.out
+    pub const fn out(&self) -> i64 {
+        self.g.out
     }
     pub const fn out_changed(&self) -> bool {
         self.g.out_changed
@@ -128,28 +129,7 @@ impl RunSettled<'_> {
     }
 }
 
-impl Graph for Run {
-    type Inputs = RunInputs;
-    type Outputs = RunOutputs;
-    type Settled<'a> = RunSettled<'a>;
-    type InputError = core::convert::Infallible;
-    type Trap = core::convert::Infallible;
-    fn try_new(inputs: RunInputs) -> Result<Self, Self::InputError> {
-        Ok(Run::new(inputs))
-    }
-    fn try_settle(&mut self) -> Result<RunSettled<'_>, Self::Trap> {
-        Ok(self.settle())
-    }
-    fn last_settled(&self) -> Option<RunSettled<'_>> {
-        self.settled()
-    }
-    fn needs_settle(&self) -> bool {
-        self.is_stale()
-    }
-    fn outputs(&mut self) -> Result<RunOutputs, Self::Trap> {
-        Ok(self.settle().to_outputs())
-    }
-}
+graph_runtime::impl_graph!(Run, RunInputs, RunOutputs, RunSettled, Infallible, ok, Infallible, ok);
 
 // ---------------------------------------------------------------- the scenarios
 
@@ -157,9 +137,9 @@ impl Graph for Run {
 #[test]
 fn a_choice_of_structs_is_an_enum() {
     let mut g = Run::new(RunInputs { step: Step::Inc(Inc { x: 3 }) });
-    assert_eq!(*g.settle().out(), 4);
+    assert_eq!(g.settle().out(), 4);
     g.set_step(Step::Dbl(Dbl { x: 3 }));
-    assert_eq!(*g.settle().out(), 6);
+    assert_eq!(g.settle().out(), 6);
     // the stores answer the looks of the definition
     assert!(matches!(Step::Inc(Inc { x: 1 }).look(), StepLook::Inc(IncLook { x: 1 })));
 }
@@ -167,9 +147,9 @@ fn a_choice_of_structs_is_an_enum() {
 #[test]
 fn the_result_is_exact() {
     let mut g = Run::new(RunInputs { step: Step::Inc(Inc { x: i32::MAX }) });
-    assert_eq!(*g.settle().out(), i32::MAX as i64 + 1);
+    assert_eq!(g.settle().out(), i32::MAX as i64 + 1);
     g.set_step(Step::Dbl(Dbl { x: i32::MIN }));
-    assert_eq!(*g.settle().out(), i32::MIN as i64 * 2);
+    assert_eq!(g.settle().out(), i32::MIN as i64 * 2);
     // the same step again: nothing to do
     g.set_step(Step::Dbl(Dbl { x: i32::MIN }));
     assert!(!g.is_stale());
@@ -185,8 +165,9 @@ fn run_is_const_capable() {
     const OUT: i64 = {
         let mut g = Run::new(RunInputs { step: Step::Inc(Inc { x: 1 }) });
         g.set_step(Step::Dbl(Dbl { x: 21 }));
-        *g.settle().out()
+        g.settle().out()
     };
     assert_eq!(OUT, 42);
+    use graph_runtime::Graph;
     assert_eq!(Run::eval(RunInputs { step: Step::Inc(Inc { x: 9 }) }).unwrap().out, 10);
 }

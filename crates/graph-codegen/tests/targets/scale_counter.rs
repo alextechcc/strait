@@ -9,32 +9,36 @@
 //!          big: next.total > 5 };
 //! ```
 //!
-//! Both are a few machine operations, so `settle` works out every output when anything
-//! changed and compares each with its old value for `…_changed`: a dirty bit per output
-//! would cost as much as the operation it saves. All `const`.
+//! Both are a few machine operations. `scale` reduces each input at the door (its setters
+//! do the multiplication), so it has no `stale` flag; `acc` works out every output when
+//! anything changed and compares each with its old value for `…_changed`: a dirty bit per
+//! output would cost as much as the operation it saves. All `const`.
 
 use crate::graph_runtime; // see targets.rs
-use graph_runtime::Graph;
+use core::convert::Infallible;
 
 // ================================================================ scale
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScaleInputs {
     pub a: f64,
     pub b: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScaleOutputs {
     pub double: f64,
     pub triple: f64,
 }
 
+/// `a` is read only through `double` and `b` only through `triple`, so each setter reduces
+/// its input (README rule 1): `next_double` is `double` of the `a` given last, `double` what
+/// the last settle reported, and the struct is stale exactly when they differ.
 pub struct Scale {
-    a: f64,
-    b: f64,
+    next_double: f64,
+    next_triple: f64,
     double: f64,
     triple: f64,
-    stale: bool,
     double_changed: bool,
     triple_changed: bool,
 }
@@ -43,48 +47,39 @@ pub struct ScaleSettled<'a> {
     g: &'a Scale,
 }
 
+const fn same(a: f64, b: f64) -> bool {
+    a.to_bits() == b.to_bits()
+}
+
 impl Scale {
     pub const fn new(inputs: ScaleInputs) -> Scale {
-        let ScaleInputs { a, b } = inputs;
+        let (double, triple) = (inputs.a * 2.0, inputs.b * 3.0);
         Scale {
-            a,
-            b,
-            double: a * 2.0,
-            triple: b * 3.0,
-            stale: false,
+            next_double: double,
+            next_triple: triple,
+            double,
+            triple,
             double_changed: false,
             triple_changed: false,
         }
     }
 
     pub const fn set_a(&mut self, v: f64) {
-        if self.a.to_bits() != v.to_bits() {
-            self.a = v;
-            self.stale = true;
-        }
+        self.next_double = v * 2.0;
     }
 
     pub const fn set_b(&mut self, v: f64) {
-        if self.b.to_bits() != v.to_bits() {
-            self.b = v;
-            self.stale = true;
-        }
+        self.next_triple = v * 3.0;
     }
 
     pub const fn is_stale(&self) -> bool {
-        self.stale
+        !same(self.next_double, self.double) || !same(self.next_triple, self.triple)
     }
 
     pub const fn settle(&mut self) -> ScaleSettled<'_> {
-        self.double_changed = false;
-        self.triple_changed = false;
-        if self.stale {
-            let (double, triple) = (self.a * 2.0, self.b * 3.0);
-            self.double_changed = double.to_bits() != self.double.to_bits();
-            self.triple_changed = triple.to_bits() != self.triple.to_bits();
-            (self.double, self.triple) = (double, triple);
-            self.stale = false;
-        }
+        self.double_changed = !same(self.next_double, self.double);
+        self.triple_changed = !same(self.next_triple, self.triple);
+        (self.double, self.triple) = (self.next_double, self.next_triple);
         ScaleSettled { g: self }
     }
 
@@ -94,14 +89,14 @@ impl Scale {
 }
 
 impl ScaleSettled<'_> {
-    pub const fn double(&self) -> &f64 {
-        &self.g.double
+    pub const fn double(&self) -> f64 {
+        self.g.double
     }
     pub const fn double_changed(&self) -> bool {
         self.g.double_changed
     }
-    pub const fn triple(&self) -> &f64 {
-        &self.g.triple
+    pub const fn triple(&self) -> f64 {
+        self.g.triple
     }
     pub const fn triple_changed(&self) -> bool {
         self.g.triple_changed
@@ -111,37 +106,17 @@ impl ScaleSettled<'_> {
     }
 }
 
-impl Graph for Scale {
-    type Inputs = ScaleInputs;
-    type Outputs = ScaleOutputs;
-    type Settled<'a> = ScaleSettled<'a>;
-    type InputError = core::convert::Infallible;
-    type Trap = core::convert::Infallible;
-    fn try_new(inputs: ScaleInputs) -> Result<Self, Self::InputError> {
-        Ok(Scale::new(inputs))
-    }
-    fn try_settle(&mut self) -> Result<ScaleSettled<'_>, Self::Trap> {
-        Ok(self.settle())
-    }
-    fn last_settled(&self) -> Option<ScaleSettled<'_>> {
-        self.settled()
-    }
-    fn needs_settle(&self) -> bool {
-        self.is_stale()
-    }
-    fn outputs(&mut self) -> Result<ScaleOutputs, Self::Trap> {
-        Ok(self.settle().to_outputs())
-    }
-}
+graph_runtime::impl_graph!(Scale, ScaleInputs, ScaleOutputs, ScaleSettled, Infallible, ok, Infallible, ok);
 
 // ================================================================ acc: kept state
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AccInputs {
     pub total: i64,
     pub step: i32,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct AccOutputs {
     pub total: i64,
     pub big: bool,
@@ -201,12 +176,8 @@ impl Acc {
     }
 
     /// The kept field's value at the next settle.
-    pub const fn total(&self) -> &i64 {
-        if self.carry {
-            &self.next_total
-        } else {
-            &self.total
-        }
+    pub const fn total(&self) -> i64 {
+        if self.carry { self.next_total } else { self.total }
     }
 
     pub const fn set_step(&mut self, v: i32) {
@@ -250,20 +221,20 @@ impl Acc {
 
 impl AccSettled<'_> {
     /// `next.total`
-    pub const fn total(&self) -> &i64 {
-        &self.g.next_total
+    pub const fn total(&self) -> i64 {
+        self.g.next_total
     }
     pub const fn total_changed(&self) -> bool {
         self.g.total_changed
     }
-    pub const fn big(&self) -> &bool {
-        &self.g.big
+    pub const fn big(&self) -> bool {
+        self.g.big
     }
     pub const fn big_changed(&self) -> bool {
         self.g.big_changed
     }
-    pub const fn grown(&self) -> &i128 {
-        &self.g.grown
+    pub const fn grown(&self) -> i128 {
+        self.g.grown
     }
     pub const fn grown_changed(&self) -> bool {
         self.g.grown_changed
@@ -273,28 +244,7 @@ impl AccSettled<'_> {
     }
 }
 
-impl Graph for Acc {
-    type Inputs = AccInputs;
-    type Outputs = AccOutputs;
-    type Settled<'a> = AccSettled<'a>;
-    type InputError = core::convert::Infallible;
-    type Trap = core::convert::Infallible;
-    fn try_new(inputs: AccInputs) -> Result<Self, Self::InputError> {
-        Ok(Acc::new(inputs))
-    }
-    fn try_settle(&mut self) -> Result<AccSettled<'_>, Self::Trap> {
-        Ok(self.settle())
-    }
-    fn last_settled(&self) -> Option<AccSettled<'_>> {
-        self.settled()
-    }
-    fn needs_settle(&self) -> bool {
-        self.is_stale()
-    }
-    fn outputs(&mut self) -> Result<AccOutputs, Self::Trap> {
-        Ok(self.settle().to_outputs())
-    }
-}
+graph_runtime::impl_graph!(Acc, AccInputs, AccOutputs, AccSettled, Infallible, ok, Infallible, ok);
 
 // ---------------------------------------------------------------- the scenarios
 
@@ -304,46 +254,52 @@ fn scale_runs_and_reports_only_what_changed() {
     let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
     {
         let s = g.settle();
-        assert_eq!(*s.double(), 2.0);
-        assert_eq!(*s.triple(), 3.0);
+        assert_eq!(s.double(), 2.0);
+        assert_eq!(s.triple(), 3.0);
     }
     g.set_a(4.0);
-    let s = g.settle();
-    assert!(s.double_changed() && !s.triple_changed());
-    assert_eq!(*s.double(), 8.0);
+    {
+        let s = g.settle();
+        assert!(s.double_changed() && !s.triple_changed());
+        assert_eq!(s.double(), 8.0);
+    }
+    // given and given back before a settle: nothing to do
+    g.set_b(5.0);
+    g.set_b(1.0);
+    assert!(!g.is_stale());
 }
 
 /// `book_rust.rs`, `kept_fields_are_what_next_said_at_the_settle_before`.
 #[test]
 fn kept_fields_are_what_next_said_at_the_settle_before() {
     let mut g = Acc::new(AccInputs { step: 2, total: 1 });
-    assert_eq!(*g.total(), 1);
+    assert_eq!(g.total(), 1);
     {
         let s = g.settle();
-        assert_eq!(*s.total(), 3); // next.total
-        assert!(!*s.big());
+        assert_eq!(s.total(), 3); // next.total
+        assert!(!s.big());
     }
-    assert_eq!(*g.total(), 3);
+    assert_eq!(g.total(), 3);
     {
         let s = g.settle();
-        assert_eq!(*s.total(), 5);
+        assert_eq!(s.total(), 5);
     }
     g.set_step(10);
     let s = g.settle();
-    assert_eq!(*s.total(), 15);
-    assert!(*s.big());
+    assert_eq!(s.total(), 15);
+    assert!(s.big());
 }
 
 #[test]
 fn a_total_out_of_int64_goes_back_to_zero_and_grown_stays_exact() {
     let mut g = Acc::new(AccInputs { step: 1, total: i64::MAX });
     let s = g.settle();
-    assert_eq!(*s.grown(), i64::MAX as i128 + 1);
-    assert_eq!(*s.total(), 0);
-    assert_eq!(*g.total(), 0);
+    assert_eq!(s.grown(), i64::MAX as i128 + 1);
+    assert_eq!(s.total(), 0);
+    assert_eq!(g.total(), 0);
     // from 0: 1, 2, ...
-    assert_eq!(*g.settle().total(), 1);
-    assert_eq!(*g.settle().total(), 2);
+    assert_eq!(g.settle().total(), 1);
+    assert_eq!(g.settle().total(), 2);
 }
 
 #[test]
@@ -352,13 +308,13 @@ fn kept_state_is_const_capable() {
         let mut g = Acc::new(AccInputs { step: 2, total: 0 });
         g.settle();
         g.settle();
-        *g.settle().total()
+        g.settle().total()
     };
     assert_eq!(AFTER_THREE, 6);
     const DOUBLE: f64 = {
         let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
         g.set_a(2.5);
-        *g.settle().double()
+        g.settle().double()
     };
     assert_eq!(DOUBLE, 5.0);
 }

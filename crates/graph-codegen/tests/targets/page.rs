@@ -13,7 +13,7 @@
 //! - `html`: `top`, `side` and `talk` put together.
 
 use crate::{graph_runtime, graph_std}; // see targets.rs
-use graph_runtime::Graph;
+use core::convert::Infallible;
 use graph_std::VecList;
 use std::borrow::Cow;
 use std::collections::hash_map::{Entry, HashMap};
@@ -136,13 +136,14 @@ fn index(users: VecList<(String, String)>) -> HashMap<String, String> {
 
 // ---------------------------------------------------------------- the page
 
+#[derive(Clone, Debug, PartialEq)]
 pub struct PageInputs {
     pub users: VecList<(String, String)>,
     pub selected: String,
     pub comments: VecList<(String, String)>,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct PageOutputs {
     pub html: String,
     pub side: String,
@@ -191,8 +192,11 @@ fn nodes(start: Node, words: &'static str, end: &'static str, w: Who) -> VecList
     VecList::from_vec(vec![start, text(words), a, b, c, close(end)])
 }
 
-fn talk(db: &HashMap<String, String>, comments: &VecList<(String, String)>) -> String {
-    let mut s = String::from("<ul class=\"comments\">");
+/// `talk`, in a `String` of `capacity` bytes (a settle gives the old list's length: a new list
+/// is usually about as long, so it is written with no regrowth).
+fn talk(db: &HashMap<String, String>, comments: &VecList<(String, String)>, capacity: usize) -> String {
+    let mut s = String::with_capacity(capacity);
+    s.push_str("<ul class=\"comments\">");
     for (author, words) in comments.iter() {
         let w = Who::of(db, author);
         let _ = write!(
@@ -227,7 +231,7 @@ impl Page {
         let (top, side) = (top(w), side(w));
         let top_nodes = nodes(open("header", &[]), "Signed in as ", "header", w);
         let side_nodes = nodes(open("aside", CLASS_PROFILE), "Profile: ", "aside", w);
-        let talk = talk(&db, &comments);
+        let talk = talk(&db, &comments, 0);
         let mut html = String::new();
         html_into(&mut html, &top, &side, &talk);
         Page {
@@ -297,7 +301,7 @@ impl Page {
             self.who_stale = false;
         }
         if self.talk_stale {
-            let talk = talk(&self.db, &self.comments);
+            let talk = talk(&self.db, &self.comments, self.talk.len());
             if talk != self.talk {
                 self.talk = talk;
                 self.talk_changed = true;
@@ -320,14 +324,14 @@ impl Page {
 }
 
 impl PageSettled<'_> {
-    pub const fn html(&self) -> &String {
-        &self.g.html
+    pub const fn html(&self) -> &str {
+        self.g.html.as_str()
     }
     pub const fn html_changed(&self) -> bool {
         self.g.html_changed
     }
-    pub const fn side(&self) -> &String {
-        &self.g.side
+    pub const fn side(&self) -> &str {
+        self.g.side.as_str()
     }
     pub const fn side_changed(&self) -> bool {
         self.g.who_changed
@@ -338,14 +342,14 @@ impl PageSettled<'_> {
     pub const fn side_nodes_changed(&self) -> bool {
         self.g.who_changed
     }
-    pub const fn talk(&self) -> &String {
-        &self.g.talk
+    pub const fn talk(&self) -> &str {
+        self.g.talk.as_str()
     }
     pub const fn talk_changed(&self) -> bool {
         self.g.talk_changed
     }
-    pub const fn top(&self) -> &String {
-        &self.g.top
+    pub const fn top(&self) -> &str {
+        self.g.top.as_str()
     }
     pub const fn top_changed(&self) -> bool {
         self.g.who_changed
@@ -369,28 +373,7 @@ impl PageSettled<'_> {
     }
 }
 
-impl Graph for Page {
-    type Inputs = PageInputs;
-    type Outputs = PageOutputs;
-    type Settled<'a> = PageSettled<'a>;
-    type InputError = core::convert::Infallible;
-    type Trap = core::convert::Infallible;
-    fn try_new(inputs: PageInputs) -> Result<Self, Self::InputError> {
-        Ok(Page::new(inputs))
-    }
-    fn try_settle(&mut self) -> Result<PageSettled<'_>, Self::Trap> {
-        Ok(self.settle())
-    }
-    fn last_settled(&self) -> Option<PageSettled<'_>> {
-        self.settled()
-    }
-    fn needs_settle(&self) -> bool {
-        self.is_stale()
-    }
-    fn outputs(&mut self) -> Result<PageOutputs, Self::Trap> {
-        Ok(self.settle().to_outputs())
-    }
-}
+graph_runtime::impl_graph!(Page, PageInputs, PageOutputs, PageSettled, Infallible, ok, Infallible, ok);
 
 // ---------------------------------------------------------------- the scenarios
 // `crates/graph/tests/reactive_page.rs`
@@ -435,13 +418,13 @@ fn page() -> Page {
 fn the_page_shows_each_user_by_name() {
     let mut p = page();
     let s = p.settle();
-    assert_eq!(s.top().as_str(), "<header>Signed in as <span class=\"user\">Ann</span></header>");
+    assert_eq!(s.top(), "<header>Signed in as <span class=\"user\">Ann</span></header>");
     assert_eq!(
-        s.side().as_str(),
+        s.side(),
         "<aside class=\"profile\">Profile: <span class=\"user\">Ann</span></aside>"
     );
     assert_eq!(
-        s.talk().as_str(),
+        s.talk(),
         "<ul class=\"comments\">\
          <li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>\
          <li><span class=\"user\">Ann</span>Thanks.</li>\
@@ -449,11 +432,11 @@ fn the_page_shows_each_user_by_name() {
     );
     assert!(s.html().starts_with("<main><header>"));
     assert_eq!(
-        s.html().as_str(),
+        s.html(),
         format!("<main>{}<div class=\"body\">{}{}</div></main>", s.top(), s.side(), s.talk())
     );
-    assert_eq!(html_of(s.top_nodes()), *s.top());
-    assert_eq!(html_of(s.side_nodes()), *s.side());
+    assert_eq!(html_of(s.top_nodes()), s.top());
+    assert_eq!(html_of(s.side_nodes()), s.side());
 }
 
 #[test]
@@ -505,6 +488,7 @@ fn the_known_nodes_are_not_copied() {
     assert!(matches!(ns[0], Node::Open(o) if matches!(o.kind, Cow::Borrowed("header")) && o.attrs.is_static()));
     assert!(matches!(ns[2], Node::Open(o) if o.attrs.is_static()));
     assert!(matches!(ns[3], Node::Text(t) if matches!(t.words, Cow::Owned(_))));
+    use graph_runtime::Graph;
     let out = Page::eval(PageInputs {
         users: VecList::EMPTY,
         comments: VecList::EMPTY,

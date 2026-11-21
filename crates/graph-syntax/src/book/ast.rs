@@ -66,6 +66,9 @@ pub struct Scope {
     pub items: Vec<Item>,
     /// The `include` that made it.
     pub span: Span,
+    /// The Rust module its items are written in: the file's name (`units` for
+    /// `"units.graph"`); `None` for a file included `as` a name (a struct, not items).
+    pub module: Option<String>,
 }
 
 impl Item {

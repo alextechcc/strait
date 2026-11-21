@@ -21,6 +21,8 @@ pub struct StoreInfo {
     /// Chosen by the compiler (not `export Name = path`): a plain Rust struct or enum, its own
     /// look (`Look = &Self`) and its own parts (`Parts = Self`).
     pub plain: bool,
+    /// The Rust module it is written in (the included file that defines it), if any.
+    pub module: Option<String>,
 }
 
 #[derive(Clone)]
@@ -70,6 +72,7 @@ pub fn infos(b: &BookItems) -> BTreeMap<usize, StoreInfo> {
                 name: s.name.clone(),
                 kind,
                 plain: s.ext.is_none(),
+                module: s.module.clone(),
                 field_descs: match &s.kind {
                     StoreKind::Struct { fields } => fields
                         .iter()
@@ -116,11 +119,24 @@ impl Gen<'_> {
 
     /// The type a store's values are looked at as, by the store's Rust name: the store itself
     /// for a plain one, its `…Look` for a store of the user's own.
-    pub(crate) fn look_ty(&self, name: &str) -> Ident {
-        if self.stores.values().any(|s| s.name == name && s.plain) {
+    pub(crate) fn look_ty(&self, name: &str) -> TokenStream {
+        let st = self.stores.values().find(|s| s.name == name);
+        let id = if st.is_some_and(|s| s.plain) {
             format_ident!("{}", name)
         } else {
             format_ident!("{}Look", name)
+        };
+        Self::in_mod(st.and_then(|s| s.module.clone()), id)
+    }
+
+    /// A name of a generated item, by its path when it is written in a file's module.
+    fn in_mod(m: Option<String>, id: Ident) -> TokenStream {
+        match m {
+            Some(m) => {
+                let m = format_ident!("{}", m);
+                quote!(#m::#id)
+            }
+            None => quote!(#id),
         }
     }
 
@@ -149,18 +165,88 @@ impl Gen<'_> {
             .filter(|s| s.plain)
             .map(|s| s.name.clone())
             .collect();
+        // (a file's module is a path to a type, not a store)
+        let modules: BTreeSet<String> = self
+            .stores
+            .values()
+            .filter_map(|s| s.module.clone())
+            .collect();
         let mut out = BTreeSet::new();
         for e in &self.cx.extern_tys {
             let mut ids = BTreeSet::new();
             idents(e.tokens.clone(), &mut ids);
-            let asks = ids
-                .iter()
-                .any(|i| !plain.contains(i) && i != "graph_std" && i != "VecList");
+            let asks = ids.iter().any(|i| {
+                !plain.contains(i) && !modules.contains(i) && i != "graph_std" && i != "VecList"
+            });
             if asks {
                 out.extend(ids.intersection(&plain).cloned());
             }
         }
         out
+    }
+
+    /// What a store of a struct lets you look at, as a trait of the definition (Q18): each
+    /// number, Bool or text it keeps, by the field's name. The plain type answers from its
+    /// fields; a store named with `export Name = path` answers from its look (and its look
+    /// answers too). Generated code reads those fields through it.
+    fn shape_trait(
+        &mut self,
+        name: &Ident,
+        fields: &[graph_compiler::book::lower::StoredField],
+        tys: &[TokenStream],
+        user: Option<(Ident, TokenStream)>,
+        _module: Option<String>,
+    ) -> TokenStream {
+        let gs = gs();
+        let shape = format_ident!("{}Shape", name);
+        let (mut sigs, mut own, mut via_look, mut of_look) = (vec![], vec![], vec![], vec![]);
+        for (f, t) in fields.iter().zip(tys) {
+            if f.store.is_some() {
+                continue;
+            }
+            let n = Ident::new(&f.name, f.span);
+            let text = matches!(self.cx.repr_of(&f.desc, f.span), Ok(Repr::Str));
+            if text {
+                sigs.push(quote!(fn #n(&self) -> &str;));
+                own.push(quote!(fn #n(&self) -> &str { &self.#n }));
+                of_look.push(quote!(fn #n(&self) -> &str { self.#n }));
+                via_look.push(quote!(fn #n(&self) -> &str { #gs::Store::look(self).#n }));
+            } else {
+                sigs.push(quote!(fn #n(&self) -> #t;));
+                own.push(quote!(fn #n(&self) -> #t { self.#n }));
+                of_look.push(quote!(fn #n(&self) -> #t { self.#n }));
+                via_look.push(quote!(fn #n(&self) -> #t { #gs::Store::look(self).#n }));
+            }
+        }
+        if sigs.is_empty() {
+            return quote!();
+        }
+        let doc =
+            format!("What a store of `{name}` lets you look at: each field it keeps, by its name.");
+        let def = quote! {
+            #[doc = #doc]
+            #[allow(non_snake_case)]
+            pub trait #shape {
+                #(#sigs)*
+            }
+        };
+        match user {
+            None => quote! {
+                #def
+                impl #shape for #name {
+                    #(#own)*
+                }
+            },
+            Some((look, ext)) => quote! {
+                #def
+                impl #shape for #look<'_> {
+                    #(#of_look)*
+                }
+                impl #shape for #ext {
+                    #(#via_look)*
+                }
+            },
+        }
     }
 
     /// A plain type's `Store` impl, written only when another store asks for one.
@@ -182,12 +268,14 @@ impl Gen<'_> {
     }
 
     /// The type a store's values are made from: the store itself for a plain one.
-    pub(crate) fn parts_ty(&self, name: &str) -> Ident {
-        if self.stores.values().any(|s| s.name == name && s.plain) {
+    pub(crate) fn parts_ty(&self, name: &str) -> TokenStream {
+        let st = self.stores.values().find(|s| s.name == name);
+        let id = if st.is_some_and(|s| s.plain) {
             format_ident!("{}", name)
         } else {
             format_ident!("{}Parts", name)
-        }
+        };
+        Self::in_mod(st.and_then(|s| s.module.clone()), id)
     }
 
     /// A look at the value of `t`: the name it is bound to inside a match arm, or
@@ -250,20 +338,30 @@ impl Gen<'_> {
                 let ty = self.cx.extern_tys[*id].tokens.clone();
                 Ok(quote!(<#ty as #gs::Store>::from_look(#look.#f)))
             }
-            None if *r == Repr::Str => Ok(quote!(#look.#f.to_string())),
+            // a number, a Bool or a text: through the definition's shape trait
             None => {
-                // a number or Bool: its look is the value, converted only when the evaluator
-                // reads it at another Rust type (its set may be narrower)
-                let kept = self
-                    .store_of(x)
-                    .and_then(|s| s.field_descs.get(key.as_ref()).cloned());
-                if let Some(d) = kept {
-                    if self.cx.repr_of(&d, self.span).ok().as_ref() == Some(r) {
-                        return Ok(quote!(#look.#f));
+                let info = self.store_of(x).cloned().unwrap();
+                let shape = Self::in_mod(info.module.clone(), format_ident!("{}Shape", info.name));
+                // (a plain type is its own shape: its field is read where it is, which `const`
+                // code may do; a trait's method it may not)
+                let read = if info.plain {
+                    quote!(#look.#f)
+                } else {
+                    let lk = self.look_ty(&info.name);
+                    quote!(<#lk<'_> as #shape>::#f(&#look))
+                };
+                if *r == Repr::Str {
+                    return Ok(quote!(#read.to_string()));
+                }
+                // its value, converted only when the evaluator reads it at another Rust type
+                // (its set may be narrower)
+                if let Some(d) = info.field_descs.get(key.as_ref()) {
+                    if self.cx.repr_of(d, self.span).ok().as_ref() == Some(r) {
+                        return Ok(read);
                     }
                 }
                 let ty = self.ty(r);
-                Ok(quote!((#look.#f as #ty)))
+                Ok(quote!((#read as #ty)))
             }
         }
     }
@@ -911,9 +1009,14 @@ impl Gen<'_> {
                 s.name.clone(),
                 format!("{}Look", s.name),
                 format!("{}Parts", s.name),
+                format!("{}Shape", s.name),
             ];
             if let Some(e) = &s.ext {
                 defines.push(e.to_string());
+            }
+            // written in the module of the file that defines it
+            if let Some(m) = &s.module {
+                defines.push(format!("mod:{m}"));
             }
             out.cur = ItemKey::Defines(defines);
             let name = Ident::new(&s.name, s.span);
@@ -998,7 +1101,58 @@ impl Gen<'_> {
                         // chosen by the compiler: a plain struct, looked at in place, and a known
                         // value of it a plain `const`
                         let _ = (&looks, &backs, &life_init, lists);
-                        let store = self.plain_store_impl(&name, &needs_store);
+                        // asked to be a store: its look made from the definition, a field at a
+                        // time (a text as a `&str`, a number as itself, anything else by
+                        // reference)
+                        let store = if needs_store.contains(&name.to_string()) {
+                            let (mut lt, mut lk, mut bk) = (Vec::new(), Vec::new(), Vec::new());
+                            for (f, t) in fields.iter().zip(&tys) {
+                                let n = Ident::new(&f.name, f.span);
+                                let r = self.cx.repr_of(&f.desc, f.span).ok();
+                                match r {
+                                    Some(Repr::Str) => {
+                                        lt.push(quote!(&'a str));
+                                        lk.push(quote!(&self.#n));
+                                        bk.push(
+                                            quote!(::std::borrow::Cow::Owned(l.#n.to_string())),
+                                        );
+                                    }
+                                    Some(ref r) if super::Gen::is_copy_repr(r) => {
+                                        lt.push(quote!(#t));
+                                        lk.push(quote!(self.#n));
+                                        bk.push(quote!(l.#n));
+                                    }
+                                    _ => {
+                                        lt.push(quote!(&'a #t));
+                                        lk.push(quote!(&self.#n));
+                                        bk.push(quote!(l.#n.clone()));
+                                    }
+                                }
+                            }
+                            quote! {
+                                /// A look at a value of this set, whichever store keeps it.
+                                #[derive(Clone, Copy, Debug, PartialEq)]
+                                #[allow(non_snake_case)]
+                                pub struct #look<'a> { #(pub #names: #lt,)* #life }
+                                /// The program keeps it in a store that asks its members to be
+                                /// stores.
+                                impl #gs::Store for #name {
+                                    type Look<'a> = #look<'a>;
+                                    type Parts = #name;
+                                    fn look(&self) -> #look<'_> {
+                                        #look { #(#names: #lk,)* #life_init }
+                                    }
+                                    fn make(p: #name) -> Self {
+                                        p
+                                    }
+                                    fn from_look(l: #look<'_>) -> Self {
+                                        #name { #(#names: #bk,)* }
+                                    }
+                                }
+                            }
+                        } else {
+                            quote!()
+                        };
                         if !texts {
                             super::COPY_STORES.with(|c| c.borrow_mut().insert(s.ty));
                         }
@@ -1007,16 +1161,41 @@ impl Gen<'_> {
                         } else {
                             quote!()
                         };
+                        // its shape trait when Rust is given the type by name (a store of
+                        // Rust's own may then answer it too)
+                        let named = b.exported.iter().any(|e| {
+                            e.path.is_none()
+                                && graph_compiler::book::lower::upper_camel(&e.name.name) == s.name
+                        });
+                        let shape = if named {
+                            self.shape_trait(&name, fields, &tys, None, s.module.clone())
+                        } else {
+                            quote!()
+                        };
+                        let eq = if self.no_float(&Repr::Extern(s.ty), 0) {
+                            quote!(Eq, Hash,)
+                        } else {
+                            quote!()
+                        };
                         out.push(quote! {
-                            #[derive(Clone, #copy #default Debug, PartialEq)]
+                            #[derive(Clone, #copy #default Debug, PartialEq, #eq)]
                             #[allow(non_snake_case)]
                             pub struct #name { #(pub #names: #tys,)* }
                             #store
+                            #shape
                         });
                         continue;
                     }
                     // a list's look (a view) is not compared
                     let look_eq = if lists { quote!() } else { quote!(PartialEq,) };
+                    let shape = self.shape_trait(
+                        &name,
+                        fields,
+                        &tys,
+                        Some((look.clone(), store_ty.clone())),
+                        s.module.clone(),
+                    );
+                    out.push(shape);
                     out.push(quote! {
                         /// A look at a value of this set, whichever store keeps it (graph-std `Store`).
                         #[derive(Clone, Copy, Debug, #look_eq)]
@@ -1096,12 +1275,7 @@ impl Gen<'_> {
                         alts.iter().map(|(n, sp, _)| Ident::new(n, *sp)).collect();
                     let tys: Vec<TokenStream> = alts
                         .iter()
-                        .map(|(_, _, i)| {
-                            b.stores[*i].ext.clone().unwrap_or_else(|| {
-                                Ident::new(&b.stores[*i].name, b.stores[*i].span)
-                                    .into_token_stream()
-                            })
-                        })
+                        .map(|(_, _, i)| self.cx.extern_tys[b.stores[*i].ty].tokens.clone())
                         .collect();
                     // `Copy` and comparable looks only when every alternative's store is plain
                     let mut plain = |i: usize| -> bool {
@@ -1121,8 +1295,13 @@ impl Gen<'_> {
                         if all_plain {
                             super::COPY_STORES.with(|c| c.borrow_mut().insert(s.ty));
                         }
+                        let eq = if self.no_float(&Repr::Extern(s.ty), 0) {
+                            quote!(Eq, Hash,)
+                        } else {
+                            quote!()
+                        };
                         out.push(quote! {
-                            #[derive(Clone, #copy Debug, PartialEq)]
+                            #[derive(Clone, #copy Debug, PartialEq, #eq)]
                             pub enum #name { #(#vars(#tys),)* }
                             #store
                         });
@@ -1239,10 +1418,7 @@ impl Gen<'_> {
             let name = Ident::new(&k.name, k.span);
             let marker = format_ident!("__known_{}", k.name);
             let parts = format_ident!("{}Parts", s.name);
-            let store_ty: TokenStream = s
-                .ext
-                .clone()
-                .unwrap_or_else(|| Ident::new(&s.name, s.span).into_token_stream());
+            let store_ty: TokenStream = self.cx.extern_tys[s.ty].tokens.clone();
             let mut inits = Vec::new();
             for (f, v) in fields.iter().zip(&k.fields) {
                 let r = diag(self.cx.repr_of(&f.desc, f.span))?;

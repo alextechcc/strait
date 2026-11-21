@@ -1,0 +1,2 @@
+Point: { x: Int32, y: Int32 };
+Label: { at: Point, text: Str };

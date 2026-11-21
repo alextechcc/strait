@@ -268,3 +268,46 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
         "1",
     );
 }
+
+// A map whose names are the members of a set of texts (operators agent's finding): the
+// names are texts, so it builds; every pair gives `None`, so it is always a map
+#[test]
+fn a_map_from_the_members_of_a_set_of_texts() {
+    let src = "Seen: { [m, None] for m in [Str for _ in Finite] };\n";
+    builds(src);
+    assert_eq!(type_of(src, "Seen"), "a map of Str to None");
+    let s = "s: { names: [Str for _ in Finite], seen: { [m, None] for m in names } };\n";
+    shows(
+        &format!("{s}t: (s & {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),
+        "t",
+        "{ a: None, b: None }",
+    );
+    // a name walked in a set of lists is some member, in the members' set
+    assert_eq!(
+        type_of("v: [[m] for m in [Str for _ in Finite]];", "v"),
+        "[[Str] for _ in [Str for _ in Finite]]"
+    );
+}
+
+// A body that reads a field of a walked member of a set of lists: the member is a value not
+// known yet, in the members' set, so any field its set has can be read
+#[test]
+fn a_walk_over_a_set_of_lists_reads_the_members_fields() {
+    assert_eq!(
+        type_of("v: [m.upper for m in [Str for _ in Finite]];", "v"),
+        "[Str for _ in [Str for _ in Finite]]"
+    );
+    assert_eq!(
+        type_of("v: [m.len for m in [Str for _ in Finite]];", "v"),
+        "[Int & >= 0 & <= 9223372036854775807 for _ in [Str for _ in Finite]]"
+    );
+    let p = "P: { x: Int32, y: Int32 };\nv: [p.x + 1 for p in [P for _ in Finite]];\n";
+    builds(p);
+    // and with the members given
+    let s = "s: { names: [Str for _ in Finite], up: [n.upper for n in names] };\n";
+    shows(
+        &format!("{s}t: (s & {{ names: [\"a\", \"b\"] }}).up;"),
+        "t",
+        "[\"A\", \"B\"]",
+    );
+}

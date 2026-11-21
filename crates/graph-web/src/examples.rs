@@ -72,6 +72,7 @@ tag Large;
 Item: { name: Str, qty: Int32 & >= 1 };
 Circle: { kind: \"circle\", r: Float64 };
 Square: { kind: \"square\", side: Float64 };
+Prices: { [k, v] for [k, v] in [[Str, Int32] for _ in Finite] };
 
 order: {
     id:     Int32 & > 0,
@@ -79,6 +80,7 @@ order: {
     note:   Str | None,
     size:   Small | Large,
     shape:  Circle | Square,
+    prices: Prices & {},
     rush:   Bool,
     items:  [Item for _ in Finite] & { len: <= 4 },
     count:  items.len,

@@ -84,6 +84,8 @@ pub struct StoreDef {
     pub ext: Option<TokenStream>,
     /// Its entry in `Cx::extern_tys`: terms of this set are recorded as `Desc::Extern` of it.
     pub ty: usize,
+    /// The Rust module it is written in: the included file that defines it, if any.
+    pub module: Option<String>,
 }
 
 #[derive(Clone)]
@@ -589,7 +591,7 @@ impl Lower<'_> {
             let span = self.def_span(i);
             let ext = self.ext_tokens(&self.ev.defs[i].name.clone());
             let idx = self.new_store(name, span, StoreKind::Enum { alts: out }, ext);
-            let _ = idx;
+            self.in_module(idx, i);
         }
         // 4. constants, known values of a store, and the structs Rust runs
         for i in 0..n {
@@ -693,8 +695,47 @@ impl Lower<'_> {
             kind,
             ext,
             ty: id,
+            module: None,
         });
         self.stores.len() - 1
+    }
+
+    /// The store of definition `i` is written in the module of the file that defines it:
+    /// named there by its path (`units::Quantity`).
+    fn in_module(&mut self, s: usize, i: usize) {
+        let scope = self.ev.defs[i].scope;
+        let Some(Some(m)) = self.ev.scope_modules.get(scope).cloned() else {
+            return;
+        };
+        if self.stores[s].ext.is_some() {
+            return;
+        }
+        let ty = self.stores[s].ty;
+        let name = self.stores[s].name.clone();
+        let span = self.stores[s].span;
+        let (mi, ni) = (
+            proc_macro2::Ident::new(&m, span),
+            proc_macro2::Ident::new(&name, span),
+        );
+        let tokens: TokenStream = {
+            use proc_macro2::{Punct, Spacing, TokenTree};
+            [
+                TokenTree::Ident(mi),
+                TokenTree::Punct(Punct::new(':', Spacing::Joint)),
+                TokenTree::Punct(Punct::new(':', Spacing::Alone)),
+                TokenTree::Ident(ni),
+            ]
+            .into_iter()
+            .collect()
+        };
+        let old = self.ev.cx.extern_tys[ty].clone();
+        self.ev.cx.extern_tys[ty] = Rc::new(ExternTy {
+            id: old.id,
+            name: old.name.clone(),
+            path: tokens.to_string(),
+            tokens,
+        });
+        self.stores[s].module = Some(m);
     }
 
     fn store_desc(&self, s: usize) -> Rc<Desc> {
@@ -791,6 +832,7 @@ impl Lower<'_> {
             .map(|f| f.name.clone())
             .collect();
         let s = self.new_store(upper_camel(&name), span, StoreKind::Struct { fields }, ext);
+        self.in_module(s, i);
         self.store_by_keys.insert(sv.lit_keys(), s);
         for f in fnames {
             if let Some(V::Res(_, set)) = a.given_vals.get(&f) {

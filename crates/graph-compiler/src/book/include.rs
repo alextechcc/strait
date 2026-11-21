@@ -145,6 +145,7 @@ fn load(
                     id: *id,
                     items: vec![],
                     span: inc.span,
+                    module: module_name(&canon),
                 }));
                 continue;
             }
@@ -179,13 +180,14 @@ fn load(
         st.next += 1;
         let r = match &inc.as_name {
             None => {
-                st.seen.insert(canon, id);
+                st.seen.insert(canon.clone(), id);
                 let mut inner = Vec::new();
                 let r = load(sub.items, &sub_dir, false, st, &mut inner, hoisted);
                 out.push(ast::Item::Scope(ast::Scope {
                     id,
                     items: inner,
                     span: inc.span,
+                    module: module_name(&canon),
                 }));
                 r
             }
@@ -235,6 +237,7 @@ fn load(
                     id,
                     items: scope_items,
                     span: inc.span,
+                    module: None,
                 }));
                 Ok(())
             }
@@ -243,6 +246,73 @@ fn load(
         r?;
     }
     Ok(())
+}
+
+/// The Rust module of an included file: its name without the extension, as a Rust name
+/// (`units.graph` is `units`, `my-lib.graph` is `my_lib`).
+fn module_name(path: &Path) -> Option<String> {
+    let stem = path.file_stem()?.to_str()?;
+    let mut m: String = stem
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() {
+                c.to_ascii_lowercase()
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    if m.is_empty() || m.starts_with(|c: char| c.is_ascii_digit()) {
+        m.insert(0, '_');
+    }
+    if syn_keyword(&m) {
+        m.push('_');
+    }
+    Some(m)
+}
+
+fn syn_keyword(s: &str) -> bool {
+    matches!(
+        s,
+        "as" | "break"
+            | "const"
+            | "continue"
+            | "crate"
+            | "else"
+            | "enum"
+            | "extern"
+            | "false"
+            | "fn"
+            | "for"
+            | "if"
+            | "impl"
+            | "in"
+            | "let"
+            | "loop"
+            | "match"
+            | "mod"
+            | "move"
+            | "mut"
+            | "pub"
+            | "ref"
+            | "return"
+            | "self"
+            | "static"
+            | "struct"
+            | "super"
+            | "trait"
+            | "true"
+            | "type"
+            | "unsafe"
+            | "use"
+            | "where"
+            | "while"
+            | "async"
+            | "await"
+            | "dyn"
+            | "std"
+            | "core"
+    )
 }
 
 /// The text of a regular file of at most `MAX_INCLUDE` bytes.

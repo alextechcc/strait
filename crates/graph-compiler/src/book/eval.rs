@@ -92,6 +92,8 @@ pub struct Ev {
     pub scope_names: Vec<HashMap<String, usize>>,
     pub scope_uses: Vec<Vec<usize>>,
     pub scope_seen: Vec<HashMap<String, usize>>,
+    /// Each scope's Rust module (the included file's name), if it has one.
+    pub scope_modules: Vec<Option<String>>,
     pub scope_envs: Vec<Env>,
     /// The scope of each condition written at the top of a file (`conds`).
     pub cond_scopes: Vec<usize>,
@@ -196,6 +198,7 @@ impl Ev {
             scope_names: vec![HashMap::new()],
             scope_uses: vec![vec![]],
             scope_seen: vec![HashMap::new()],
+            scope_modules: vec![None],
             scope_envs: vec![],
             cond_scopes: vec![],
             lits: HashMap::new(),
@@ -280,6 +283,12 @@ impl Ev {
                 }
                 ast::Item::Scope(sc) => {
                     let k = sc.id;
+                    while self.scope_modules.len() <= k {
+                        self.scope_modules.push(None);
+                    }
+                    if sc.module.is_some() {
+                        self.scope_modules[k] = sc.module.clone();
+                    }
                     while self.scope_names.len() <= k {
                         let n = self.scope_names.len();
                         self.scope_names.push(HashMap::new());

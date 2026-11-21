@@ -387,10 +387,12 @@ const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { s
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {
-    FORM.replace(
-        "    n:      items.len,",
-        "    prices: { [k, v] for [k, v] in [[Str, Int32] for _ in Finite] },\n    seen:   { [m, None] for m in [Str for _ in Finite] },\n    n:      items.len,",
-    )
+    let maps = "Prices: { [k, v] for [k, v] in [[Str, Int32] for _ in Finite] };\n";
+    maps.to_string()
+        + &FORM.replace(
+            "    n:      items.len,",
+            "    prices: Prices & {},\n    n:      items.len,",
+        )
 }
 
 fn form(app: &App, sid: &mut Option<String>) {
@@ -497,8 +499,14 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
     );
     assert!(t["refused"].is_null(), "{t}");
     let picked = find(root(&t, "order"), "order.shape").unwrap();
-    assert_eq!(picked["kind"], "struct", "one struct, not a choice: {picked}");
-    assert_eq!(find(picked, "order.shape.kind").unwrap()["text"], "\"square\"");
+    assert_eq!(
+        picked["kind"], "struct",
+        "one struct, not a choice: {picked}"
+    );
+    assert_eq!(
+        find(picked, "order.shape.kind").unwrap()["text"],
+        "\"square\""
+    );
     assert_eq!(find(picked, "order.shape.side").unwrap()["text"], "2.float");
 }
 
@@ -531,35 +539,66 @@ fn nested_struct_and_optional_inputs() {
 }
 
 #[test]
-#[ignore = "the lists agent is reworking map inputs: the program with a map field and a set held as data is refused for now (E-NOT-PAIR \"the names of a map are texts or whole numbers from 0\"); passed before that change"]
 fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
     let app = app();
     let mut sid = None;
     let src = form_with_maps();
     let r = run(&app, &mut sid, &[("1", &src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
-    // as the editors write them
+    let t = tree(&app, &mut sid, json!([]));
+    // a map: name and value rows, each its own editor; it starts with no names
+    let s = shape(&t, "form.prices");
+    assert_eq!(s["kind"], "map", "{s}");
+    assert_eq!(s["key"]["set"], "Str");
+    assert_eq!(s["value"]["set"], "Int32");
+    assert_eq!(
+        t["inputs"]["form.prices"]["start"],
+        "{ [k, v] for [k, v] in [] }"
+    );
+    // as the editor writes it
     let t = tree(
         &app,
         &mut sid,
-        json!([
-            [
-                "form.prices",
-                "{ [k, v] for [k, v] in [[\"tea\", 3], [\"jam\", 4]] }",
-                "value"
-            ],
-            [
-                "form.seen",
-                "{ [m, None] for m in [\"ann\", \"bo\"] }",
-                "value"
-            ],
-        ]),
+        json!([[
+            "form.prices",
+            "{ [k, v] for [k, v] in [[\"tea\", 3], [\"jam\", 4]] }",
+            "value"
+        ]]),
+    );
+    assert!(t["refused"].is_null(), "{t}");
+    // a value outside the values' set: not taken
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([[
+            "form.prices",
+            "{ [k, v] for [k, v] in [[\"tea\", 2.5.float]] }",
+            "value"
+        ]]),
+    );
+    assert!(t["refused"].is_string(), "{t}");
+    // a set held as data: member rows (the page refuses a member twice before sending)
+    let mut sid = None;
+    let src = "Seen: { [m, None] for [m] in [[Str] for _ in Finite] };\nvisits: { seen: Seen & {}, count: 1 };";
+    let r = run(&app, &mut sid, &[("1", src)]);
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    let t = tree(&app, &mut sid, json!([]));
+    let s = shape(&t, "visits.seen");
+    assert_eq!(s["kind"], "set", "{s}");
+    assert_eq!(s["member"]["set"], "Str");
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([[
+            "visits.seen",
+            "{ [m, None] for m in [\"ann\", \"bo\"] }",
+            "value"
+        ]]),
     );
     assert!(t["refused"].is_null(), "{t}");
 }
 
 #[test]
-#[ignore = "not built: a map field not known when compiling (the evaluator answers E-UNSUPPORTED for `{ [k, v] for … in [[Str, Int32] for _ in Finite] }`), so a given map is not checked against it"]
 fn a_map_given_a_name_twice_is_not_taken() {
     let app = app();
     let mut sid = None;

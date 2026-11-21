@@ -120,7 +120,7 @@ fn s18_2() {
     });
     // `new` works everything out: each Rust function runs once, and nothing is left to do
     {
-        let s = g.settled().expect("worked out by new");
+        let s = g.settled();
         assert_eq!(s.table(), "plain:50");
         assert!(!*s.alerts());
     }

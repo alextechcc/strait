@@ -5,14 +5,15 @@
 //! worked out by Rust in a `const` block, the same code.
 
 use crate::graph_runtime; // see targets.rs
-use graph_runtime::Graph;
+use core::convert::Infallible;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaceInputs {
     pub distance_amount: f64,
     pub taken_amount: f64,
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PaceOutputs {
     pub speed_amount: f64,
 }
@@ -81,8 +82,8 @@ impl Pace {
 }
 
 impl PaceSettled<'_> {
-    pub const fn speed_amount(&self) -> &f64 {
-        &self.g.speed_amount
+    pub const fn speed_amount(&self) -> f64 {
+        self.g.speed_amount
     }
     pub const fn speed_amount_changed(&self) -> bool {
         self.g.speed_amount_changed
@@ -92,28 +93,7 @@ impl PaceSettled<'_> {
     }
 }
 
-impl Graph for Pace {
-    type Inputs = PaceInputs;
-    type Outputs = PaceOutputs;
-    type Settled<'a> = PaceSettled<'a>;
-    type InputError = core::convert::Infallible;
-    type Trap = core::convert::Infallible;
-    fn try_new(inputs: PaceInputs) -> Result<Self, Self::InputError> {
-        Ok(Pace::new(inputs))
-    }
-    fn try_settle(&mut self) -> Result<PaceSettled<'_>, Self::Trap> {
-        Ok(self.settle())
-    }
-    fn last_settled(&self) -> Option<PaceSettled<'_>> {
-        self.settled()
-    }
-    fn needs_settle(&self) -> bool {
-        self.is_stale()
-    }
-    fn outputs(&mut self) -> Result<PaceOutputs, Self::Trap> {
-        Ok(self.settle().to_outputs())
-    }
-}
+graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, PaceSettled, Infallible, ok, Infallible, ok);
 
 // ---------------------------------------------------------------- the scenarios
 
@@ -121,16 +101,16 @@ impl Graph for Pace {
 #[test]
 fn pace_runs_the_units_book_example() {
     let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
-    assert_eq!(*pace.settle().speed_amount(), 50.0);
+    assert_eq!(pace.settle().speed_amount(), 50.0);
     pace.set_taken_amount(0.5);
     {
         let s = pace.settle();
-        assert_eq!(*s.speed_amount(), 25.0);
+        assert_eq!(s.speed_amount(), 25.0);
         assert!(s.speed_amount_changed());
     }
     pace.set_distance_amount(42.195);
     pace.set_taken_amount(2.0);
-    assert_eq!(*pace.settle().speed_amount(), 42.195 / 2.0);
+    assert_eq!(pace.settle().speed_amount(), 42.195 / 2.0);
     // nothing given: nothing changes
     assert!(!pace.is_stale());
     assert!(!pace.settle().speed_amount_changed());
@@ -141,13 +121,14 @@ fn pace_is_const_capable() {
     const SPEED: f64 = {
         let mut p = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
         p.set_taken_amount(0.25);
-        *p.settle().speed_amount()
+        p.settle().speed_amount()
     };
     assert_eq!(SPEED, 40.0);
 }
 
 #[test]
 fn pace_through_the_graph_trait() {
+    use graph_runtime::Graph;
     let out = Pace::eval(PaceInputs { distance_amount: 3.0, taken_amount: 1.5 }).unwrap();
     assert_eq!(out.speed_amount, 2.0);
 }
