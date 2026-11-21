@@ -74,6 +74,12 @@ better: `answer + 1 -> after;` is `after: answer + 1;`.
 - `a / b` divides, and `a % b` is the remainder of two whole numbers. On exact numbers
   both need `b` to be known not to be 0. On floats they do what they do in Rust.
 - Text is in double quotes.
+- **A text with holes** is `f"…"`: `f"{n} of {total}"` is the text with the values of `n`
+  and `total` written in their places. A hole holds any value of the language, `{c.kind}`
+  or `{xs.len + 1}`, and after a `:` how it is written, as in Rust's `format!`:
+  `f"{price:>8.2}"`. `{{` and `}}` are braces. `t"…"` has the same holes but keeps the text
+  and the values apart, for the structs that want them so (`Html & t"<p>{name}</p>"`).
+  Both are short for `format` (section 10).
 - `true` and `false` are the two Bools. `and`, `or` and `not` combine them, and the
   comparisons `== != < <= > >=` produce them.
 
@@ -1159,7 +1165,7 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 - **`display` is chosen, never made up.** Numbers, texts and Bools have it. A struct has it
   only when it gives it, as a text computed from its fields, so `{}` of a struct without one
   does not build. A quantity (section 11) could give
-  `display: (format & { text: "{} {}", with: [amount, unit.short_name] }).value`.
+  `display: f"{amount} {unit.short_name}"`.
 - `fields` is a list of `[name, value]` pairs, one for every field the struct is known to
   have: given or computed, copied or from another piece, operators included. It does not list
   `type`, `graph` and `fields`, which are about the value, not part of it. Names that are
@@ -1216,11 +1222,51 @@ label: (format & { text: "{} of {:?}", with: [2, "three"] }).value;
 ```
 
 `format` follows Rust's `format!`: `{}` reads a value's `display` and `{:?}` its `repr`, so a
-value without the field cannot be written that way. Width, alignment and precision are as
-in Rust.
+value without the field cannot be written that way. `{1}` writes the member at that
+position. After a `:` comes Rust's spec, `[[fill]align][+][#][0][width][.precision][kind]`:
+
+| Spec | Writes |
+| --- | --- |
+| `{:>8}` `{:*^9}` `{:<5}` | at least that many characters, aligned right, centred, left, filled with spaces or the character before the alignment |
+| `{:+}` | a `+` before a number that is not negative |
+| `{:05}` `{:+05}` | a number padded with zeros after its sign: `+0042` |
+| `{:.2}` | a number with two digits after the point, or the first two characters of a text |
+| `{:x}` `{:X}` `{:o}` `{:b}` | a whole number in base 16, 8 or 2; with `#`, after `0x`, `0o` or `0b` |
+| `{:e}` `{:E}` | a number with an exponent: `1.5e3` |
+| `{:?}` `{:#?}` | the `repr`; with `#`, the whole view (above) |
+| `{:1$}` `{:.2$}` `{:.*}` | a width or precision that is a member of `with`: at that position, or the next one |
 
 There is no `map`, `filter` or `fold`. They are `for` (section 7) and a list that
 mentions itself (section 8).
+
+### Texts with holes
+
+A format text with its values written in the holes reads better, as `f"…"` (section 2):
+
+```
+n: 3; total: 12; w: 6;
+label: f"{n} of {total}";                                          // "3 of 12"
+same:  (format & { text: "{} of {}", with: [n, total] }).value;    // the same text
+cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]"
+```
+
+`f"…"` is short for `(format & t"…").value`, and `t"…"` for the struct `format` is given:
+`t"{n} of {total}"` is `{ text: "{} of {}", with: [n, total] }`. Nothing else is new, so
+what is written, what is left for run time and what is refused are `format`'s.
+
+- A hole is a value of the language, then its spec after the first `:` that is not inside
+  brackets or a text. It holds the value, not a position: `{}` and `{0}` are refused.
+- A width or precision may be a name with `$` (`{x:>w$}`): its value goes after the holes'
+  values in `with`, and the spec says its position, as Rust's `format!` does.
+- The names in a hole are those of the place the text is written: `f"{text}"` writes the
+  `text` around it, not the field of the struct it is short for.
+- Escapes are those of any text, and are read first. A text inside a hole has its quotes
+  escaped: `f"{(join & { parts: xs, by: \", \" }).text}"`.
+
+`t"…"` is for structs that keep the text and the values apart, as `Template` and `Html` do
+(below). An `f"…"` gives a finished text, which such a struct would read as a format text
+again, so a `{` in a value would break it; with `t"…"` a value is only ever a value. Python's
+t-strings are the same idea.
 
 ### Lists
 
@@ -1247,8 +1293,9 @@ Html: Template & { content_type: "text/html" };
 ```
 
 The notebook renders a `Template` as its formatted text, and its `Html` subtype as HTML.
-For `page: { html: Html & { text: "<p>{}</p>", with: ["hello"] } };`, asking for `page`
-shows the struct; asking for `page.html` previews the HTML. A string, or a struct that
+For `page: { name: "hello", html: Html & t"<p>{name}</p>" };`, asking for `page` shows the
+struct; asking for `page.html` previews the HTML. `Html & t"<p>{name}</p>"` is
+`Html & { text: "<p>{}</p>", with: [name] }`. A string, or a struct that
 merely has a field named `html`, has no preview. Runtime always shows the value tree.
 HTML form controls whose `name` identifies a Graph input (such as `page.name`) edit that
 input in the notebook; dependent outputs are recomputed by Graph and patched in place.
@@ -1443,8 +1490,7 @@ Quantity: {
                 dims:       { [k, x + y] for [k, x] in a.dims.fields, [k, y] in b.dims.fields },
                 scale:      a.unit.scale * b.unit.scale,
                 offset:     0,
-                short_name: (format & { text: "{}·{}",
-                                        with: [a.unit.short_name, b.unit.short_name] }).value,
+                short_name: f"{a.unit.short_name}·{b.unit.short_name}",
             },
             amount: a.amount * b.amount,
         },
@@ -1458,8 +1504,7 @@ Quantity: {
                 dims:       { [k, x - y] for [k, x] in a.dims.fields, [k, y] in b.dims.fields },
                 scale:      a.unit.scale / b.unit.scale,
                 offset:     0,
-                short_name: (format & { text: "{}/{}",
-                                        with: [a.unit.short_name, b.unit.short_name] }).value,
+                short_name: f"{a.unit.short_name}/{b.unit.short_name}",
             },
             amount: a.amount / b.amount,
         },
@@ -1689,6 +1734,10 @@ program, and only the values in it are not known yet.
 - `export name;` and `export Name = rust::Path;` make a name of the program visible to Rust
   (above).
 
+Inside `graph! { … }` Rust reads the program's tokens itself, and it keeps `f"` and `t"` for
+itself: there a text with holes is written with a space, `f "{n} of {total}"`, which is the
+same. A file `graph!` includes may write `f"…"`.
+
 `export` goes from the language to Rust, and `extern` from Rust into the language. In an
 `extern` line without `= path`, the Rust item of the same name is meant.
 
@@ -1905,8 +1954,7 @@ monitor: {
 
     events:  Events & match [high, alarm] {
         [true, false] => [Event & { level: "warn",
-                                    message: (format & { text: "pressure {:.1} kPa is above {} kPa",
-                                                         with: [smooth, limit] }).value }],
+                                    message: f"pressure {smooth:.1} kPa is above {limit} kPa" }],
         [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
         _             => [],
     },
@@ -2052,7 +2100,7 @@ node_html: { n: _, html: match n {
                     o.kind, (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text,
                  ] }).value,
     t & Text  => (esc & { of: t.words }).html,
-    c & Close => (format & { text: "</{}>", with: [c.kind] }).value,
+    c & Close => f"</{c.kind}>",
 } };
 
 render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
@@ -2093,7 +2141,7 @@ page: {
     top:  (header & { show_user: profile, current: selected }).html,
     side: (sidebar & { show_user: profile, current: selected }).html,
     talk: (comment_list & { show_user: profile, items: comments }).html,
-    html: (format & { text: "<main>{}<div class=\"body\">{}{}</div></main>", with: [top, side, talk] }).value,
+    html: f"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
 };
 export page;
 ```
@@ -2245,7 +2293,10 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
 - **A store of your own for a set of maps** (a `for` in braces over a set of lists).
-- **`format` details**: `{:+05}`, and refusing a value the text does not use.
+- **`format` details**: refusing a value the text does not use; a width or precision
+  (`{:1$}`, `{x:>w$}`) that arrives while the program runs; a negative number in base 16, 8
+  or 2 (`{:x}`), whose digits are the bits of the Rust integer that keeps it; `{:x?}` of
+  anything but a number.
 - **The whole demo `htmx-demo`** in the language: its page, events and kept state are plain
   Rust for now, since outputs that are lists of a choice of structs are not built.
 

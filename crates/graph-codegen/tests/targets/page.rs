@@ -64,38 +64,47 @@ const fn class(value: &'static str) -> Attr {
     Attr { name: Cow::Borrowed("class"), value: Cow::Borrowed(value) }
 }
 
+// The known nodes, built when compiling: a node list copies them, it never builds them.
 const CLASS_USER: &[Attr] = &[class("user")];
 const CLASS_MISSING: &[Attr] = &[class("user missing")];
 const CLASS_PROFILE: &[Attr] = &[class("profile")];
+const SPAN_USER: Node = open("span", CLASS_USER);
+const SPAN_MISSING: Node = open("span", CLASS_MISSING);
+const SPAN_CLOSE: Node = close("span");
+/// `header`'s and `sidebar`'s trees around the user's view: the opening node, the label,
+/// the closing node.
+const HEADER: [Node; 3] = [open("header", &[]), text("Signed in as "), close("header")];
+const SIDEBAR: [Node; 3] = [open("aside", CLASS_PROFILE), text("Profile: "), close("aside")];
 
 // ---------------------------------------------------------------- the component
 
-/// `UserProfile & { db, user_id }`: whether the user is known, and what is shown.
+/// `UserProfile & { db, user_id }`: `user` is the lookup (`Missing` is `None`).
 #[derive(Clone, Copy)]
 struct Who<'a> {
-    missing: bool,
-    shown: &'a str,
+    user_id: &'a str,
+    user: Option<&'a str>,
 }
 
 impl<'a> Who<'a> {
-    fn of(db: &'a HashMap<String, String>, id: &'a str) -> Who<'a> {
-        match db.get(id) {
-            Some(name) => Who { missing: false, shown: name },
-            None => Who { missing: true, shown: id },
+    fn of(db: &'a HashMap<String, String>, user_id: &'a str) -> Who<'a> {
+        Who { user_id, user: db.get(user_id).map(String::as_str) }
+    }
+    const fn shown(self) -> &'a str {
+        match self.user {
+            Some(name) => name,
+            None => self.user_id,
         }
     }
-    fn class(self) -> &'static str {
-        if self.missing { "user missing" } else { "user" }
+    const fn class(self) -> &'static str {
+        match self.user {
+            Some(_) => "user",
+            None => "user missing",
+        }
     }
-    /// `view`: the name in a `span`. The class is one of two known attributes, so it is a
-    /// `const` list; only the name is copied.
+    /// `view`: the name in a `span`; the `span` nodes are constants, only the name is copied.
     fn view(self) -> [Node; 3] {
-        let attrs = if self.missing { CLASS_MISSING } else { CLASS_USER };
-        [
-            open("span", attrs),
-            Node::Text(Text { words: Cow::Owned(self.shown.to_owned()) }),
-            close("span"),
-        ]
+        let open = if self.user.is_some() { SPAN_USER } else { SPAN_MISSING };
+        [open, Node::Text(Text { words: Cow::Owned(self.shown().to_owned()) }), SPAN_CLOSE]
     }
 }
 
@@ -136,7 +145,7 @@ fn index(users: VecList<(String, String)>) -> HashMap<String, String> {
 
 // ---------------------------------------------------------------- the page
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct PageInputs {
     pub users: VecList<(String, String)>,
     pub selected: String,
@@ -153,6 +162,7 @@ pub struct PageOutputs {
     pub top_nodes: VecList<Node>,
 }
 
+#[derive(Clone, Debug)]
 pub struct Page {
     /// All the page reads of `users`: they are not kept themselves.
     db: HashMap<String, String>,
@@ -171,25 +181,27 @@ pub struct Page {
     html_changed: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct PageSettled<'a> {
     g: &'a Page,
 }
 
 fn top(w: Who) -> String {
-    format!("<header>Signed in as <span class=\"{}\">{}</span></header>", w.class(), Esc(w.shown))
+    format!("<header>Signed in as <span class=\"{}\">{}</span></header>", w.class(), Esc(w.shown()))
 }
 
 fn side(w: Who) -> String {
     format!(
         "<aside class=\"profile\">Profile: <span class=\"{}\">{}</span></aside>",
         w.class(),
-        Esc(w.shown)
+        Esc(w.shown())
     )
 }
 
-fn nodes(start: Node, words: &'static str, end: &'static str, w: Who) -> VecList<Node> {
+/// A layer's `tree`: its known nodes around the user's `view`.
+fn tree([start, label, end]: [Node; 3], w: Who) -> VecList<Node> {
     let [a, b, c] = w.view();
-    VecList::from_vec(vec![start, text(words), a, b, c, close(end)])
+    VecList::from_vec(vec![start, label, a, b, c, end])
 }
 
 /// `talk`, in a `String` of `capacity` bytes (a settle gives the old list's length: a new list
@@ -203,7 +215,7 @@ fn talk(db: &HashMap<String, String>, comments: &VecList<(String, String)>, capa
             s,
             "<li><span class=\"{}\">{}</span>{}</li>",
             w.class(),
-            Esc(w.shown),
+            Esc(w.shown()),
             Esc(words)
         );
     }
@@ -216,21 +228,22 @@ fn html_into(s: &mut String, top: &str, side: &str, talk: &str) {
     const OPEN: &str = "<main>";
     const BODY: &str = "<div class=\"body\">";
     const CLOSE: &str = "</div></main>";
+    const KNOWN_LEN: usize = OPEN.len() + BODY.len() + CLOSE.len();
     s.clear();
-    s.reserve(OPEN.len() + BODY.len() + CLOSE.len() + top.len() + side.len() + talk.len());
+    s.reserve(KNOWN_LEN + top.len() + side.len() + talk.len());
     for part in [OPEN, top, BODY, side, talk, CLOSE] {
         s.push_str(part);
     }
 }
 
 impl Page {
+    #[must_use]
     pub fn new(inputs: PageInputs) -> Page {
         let PageInputs { users, selected, comments } = inputs;
         let db = index(users);
         let w = Who::of(&db, &selected);
         let (top, side) = (top(w), side(w));
-        let top_nodes = nodes(open("header", &[]), "Signed in as ", "header", w);
-        let side_nodes = nodes(open("aside", CLASS_PROFILE), "Profile: ", "aside", w);
+        let (top_nodes, side_nodes) = (tree(HEADER, w), tree(SIDEBAR, w));
         let talk = talk(&db, &comments, 0);
         let mut html = String::new();
         html_into(&mut html, &top, &side, &talk);
@@ -297,8 +310,8 @@ impl Page {
             if top != self.top {
                 self.top = top;
                 self.side = side(w);
-                self.top_nodes = nodes(open("header", &[]), "Signed in as ", "header", w);
-                self.side_nodes = nodes(open("aside", CLASS_PROFILE), "Profile: ", "aside", w);
+                self.top_nodes = tree(HEADER, w);
+                self.side_nodes = tree(SIDEBAR, w);
                 self.who_changed = true;
             }
             self.who_stale = false;
@@ -363,6 +376,7 @@ impl PageSettled<'_> {
     pub const fn top_nodes_changed(&self) -> bool {
         self.g.who_changed
     }
+    #[must_use]
     pub fn to_outputs(&self) -> PageOutputs {
         let g = self.g;
         PageOutputs {

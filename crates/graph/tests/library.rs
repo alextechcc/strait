@@ -438,7 +438,7 @@ fn a_value_that_is_not_of_its_type_does_not_build() {
     fails("Above5: { value: Int32 & > 5 };\nx: (Above5 & { value: 3 }).value;", "x");
     // an output that may be empty: `new` tests `n` where Rust gives it (rule 4)
     let code = expand("Above5: { value: Int32 & > 5 };\nf: { n: Int32, value: (Above5 & { value: n }).value };\nexport f;");
-    assert!(code.contains("Result < F , :: graph_runtime :: Mismatch >"), "{code}");
+    assert!(code.contains("Result < F , Mismatch >"), "{code}");
 }
 
 // ---------------------------------------------------------------- everything has a type

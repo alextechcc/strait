@@ -1068,7 +1068,8 @@ impl Repl {
             if base.is_empty() {
                 return (start, vec![]);
             }
-            let names = self.fields_of_expr(base, false);
+            // in a hole of `f"…"`, a text in the code has its quotes escaped
+            let names = self.fields_of_expr(&base.replace("\\\"", "\""), false);
             return (start, keep(names));
         }
         // a field still to give, in the braces of `X & { … }`

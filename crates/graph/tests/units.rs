@@ -83,7 +83,7 @@ fn a_static_conversion_is_one_multiplication() {
     );
     // its `Graph` impl says neither giving it inputs nor settling can fail
     assert!(
-        f.contains(":: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok"),
+        f.contains("Infallible , ok , Infallible , ok"),
         "a decided conversion cannot trap: {f}"
     );
 }

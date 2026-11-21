@@ -71,6 +71,9 @@ generated item lands on its statement.
   template avoids the larger component tree of the section 15 example. Source:
   `crates/graph-web/examples/plain_page.graph`. Each compile runs in a child process
   with memory and time limits; `include` is refused there.
+  Its **Assistant** panel asks a local model (llama.cpp in Docker, `deploy/llm/`) for
+  changes to the cells, which you accept or reject; set `NEWLANG_LLM_KEY_FILE` to the
+  model server's key file. See `crates/graph-web/README.md`.
 - `cargo run -p graph --example reactive_page` builds an HTML page from a program (section 15,
   `crates/graph/examples/reactive_page/page.graph`): a component given its database once
   with `&` and passed down a tree of views; `settle` works out only what reads what changed.

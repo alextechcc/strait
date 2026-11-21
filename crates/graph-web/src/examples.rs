@@ -84,7 +84,7 @@ order: {
     rush:   Bool,
     items:  [Item for _ in Finite] & { len: <= 4 },
     count:  items.len,
-    label:  (format & { text: \"{} x{}\", with: [code, count] }).value,
+    label:  f\"{code} x{count}\",
 };
 ";
 
@@ -104,7 +104,7 @@ pub const EXAMPLES: &[Example] = &[
     Example { id: "fact", title: "fact, a struct that combines with itself (section 8)", source: FACT, dropped: "" },
     Example { id: "vec2", title: "Vec2 and `+` (section 9)", source: VEC2, dropped: "" },
     Example { id: "words", title: "Regexes and `is` (sections 2 and 5)", source: WORDS, dropped: "" },
-    Example { id: "inputs", title: "Inputs of many shapes (the Runtime pane)", source: INPUTS, dropped: "" },
+    Example { id: "inputs", title: "Inputs of many shapes (the Values view)", source: INPUTS, dropped: "" },
     Example { id: "ranks", title: "`for` with `enumerated` (sections 7 and 10)", source: RANKS, dropped: "" },
 ];
 

@@ -23,6 +23,8 @@ use num_bigint::BigInt;
 use num_rational::BigRational;
 use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
 
+mod holes;
+
 type R<T> = Result<T, SynError>;
 
 fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
@@ -51,7 +53,7 @@ pub fn parse_program(ts: TokenStream) -> R<Program> {
 
 /// Parses a program from its text. `//` comments are dropped by the Rust tokenizer.
 pub fn parse_program_str(src: &str) -> R<Program> {
-    let ts: TokenStream = src.parse().map_err(|e: proc_macro2::LexError| SynError {
+    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| SynError {
         code: "E-SYNTAX",
         msg: format!("the text cannot be read as tokens: {e}"),
         span: e.span(),
@@ -61,7 +63,7 @@ pub fn parse_program_str(src: &str) -> R<Program> {
 
 /// Parses one expression (handy for tests and tools).
 pub fn parse_expr_str(src: &str) -> R<Expr> {
-    let ts: TokenStream = src.parse().map_err(|e: proc_macro2::LexError| SynError {
+    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| SynError {
         code: "E-SYNTAX",
         msg: format!("the text cannot be read as tokens: {e}"),
         span: e.span(),
@@ -820,6 +822,16 @@ impl Parser {
             }
             TokenTree::Ident(i) => {
                 let s = i.to_string();
+                // `f"…"` and `t"…"`: a text with holes (section 2)
+                if s == "f" || s == "t" {
+                    if let Some(TokenTree::Literal(l)) = self.tok(1) {
+                        if l.to_string().starts_with('"') {
+                            let l = l.clone();
+                            self.pos += 2;
+                            return holes::template(s == "f", span, &l);
+                        }
+                    }
+                }
                 let kind = match s.as_str() {
                     "true" => ExprKind::Bool(true),
                     "false" => ExprKind::Bool(false),

@@ -189,7 +189,8 @@ fn q18_an_underscore_in_an_export_path_is_the_members_store() {
          w: { xs: Window, ys: [Int32 for _ in Finite], n: xs.len + ys.len };
          export w;",
     );
-    assert!(code.contains("graph_std :: PoolVec < u16 , 4 >"), "{code}");
+    assert!(code.contains("graph_std :: PoolVec < u16 , WINDOW_LEN >"), "{code}");
+    assert!(code.contains("pub const WINDOW_LEN : usize = 4"), "{code}");
     assert!(code.contains("graph_std :: VecList < i32 >"), "{code}");
     let mut g = underscore::W::new(underscore::WInputs {
         xs: PoolVec::from_members([1u16, 2]),

@@ -1,0 +1,49 @@
+/* The Assistant panel (assistant.js). It uses the page's colour variables. */
+.asst { display:flex; flex-direction:column; }
+.asst > header { flex-wrap:wrap; }
+.asst-dot { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none; }
+.asst-dot.ready { background:#2f9e44; }
+.asst-dot.sleeping, .asst-dot.loading, .asst-dot.waking, .asst-dot.queued, .asst-dot.connecting { background:#f59f00; }
+.asst-dot.busy, .asst-dot.thinking, .asst-dot.tool, .asst-dot.calling { background:var(--accent); animation:asstpulse 1.2s infinite; }
+.asst-dot.offline, .asst-dot.no_key, .asst-dot.error { background:var(--warn); }
+@keyframes asstpulse { 50% { opacity:.35; } }
+#asststate { margin-left:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; flex:1 1 8em; }
+#asstlog { display:flex; flex-direction:column; gap:10px; font-size:14px; }
+#asstlog .asst-empty { color:var(--muted); font-size:13px; max-width:60ch; }
+#asstlog .asst-empty p { margin:6px 0; }
+.asst-user { align-self:flex-end; max-width:88%; background:var(--sel); border-radius:10px 10px 2px 10px; padding:6px 10px; white-space:pre-wrap; overflow-wrap:anywhere; }
+.asst-turn { display:flex; flex-direction:column; gap:6px; max-width:100%; min-width:0; }
+.asst-turn details { border:1px solid var(--line); border-radius:6px; padding:2px 8px; background:var(--bg); min-width:0; }
+.asst-turn details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; user-select:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.asst-turn details pre { white-space:pre-wrap; overflow-wrap:anywhere; margin:4px 0; font-size:12.5px; max-height:22em; overflow:auto; }
+.asst-step.bad > summary { color:var(--warn); }
+.asst-text { white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.45; }
+.asst-text pre { background:var(--bg); border-radius:6px; padding:6px 8px; margin:4px 0; white-space:pre-wrap; overflow-wrap:anywhere; }
+.asst-text code { background:var(--bg); border-radius:4px; padding:0 3px; }
+.asst-err { color:var(--warn); white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px; }
+.asst-live { color:var(--muted); font-size:12.5px; }
+.asst-prop { border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:6px; padding:6px 8px; display:flex; flex-direction:column; gap:4px; min-width:0; }
+.asst-prop.accepted { border-left-color:#2f9e44; opacity:.8; }
+.asst-prop.rejected, .asst-prop.withdrawn { border-left-color:var(--muted); opacity:.6; }
+.asst-prop .ttl { font-weight:600; font-size:13.5px; }
+.asst-prop .why { font-size:13px; }
+.asst-prop .chk { font-size:12.5px; }
+.asst-prop .chk.good { color:#2f9e44; }
+.asst-prop .chk.bad { color:var(--warn); white-space:pre-wrap; }
+.asst-prop .warn { color:var(--warn); font-size:12.5px; }
+.asst-diff { margin:0; font-size:12.5px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--bg); border-radius:5px; padding:4px 0; max-height:24em; overflow:auto; }
+.asst-diff div { padding:0 8px; }
+.asst-diff .add { background:rgba(47,158,68,.16); }
+.asst-diff .del { background:rgba(224,49,49,.14); text-decoration:line-through; text-decoration-color:rgba(224,49,49,.5); }
+.asst-diff .add::before { content:"+ "; color:#2f9e44; }
+.asst-diff .del::before { content:"− "; color:var(--warn); }
+.asst-diff .same::before { content:"  "; }
+.asst-prop .btns { display:flex; gap:6px; flex-wrap:wrap; }
+.asst-prop .btns button { padding:2px 10px; font-size:12.5px; }
+.asst-prop .btns .yes { border-color:#2f9e44; }
+.asst-prop .done { font-size:12.5px; color:var(--muted); }
+#asstform { display:flex; gap:6px; padding:6px 8px; border-top:1px solid var(--line); align-items:flex-end; }
+#asstin { flex:1; min-width:0; resize:vertical; min-height:2.6em; max-height:40vh; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); font:14px/1.4 system-ui, -apple-system, Segoe UI, sans-serif; }
+.asst-btns { display:flex; flex-direction:column; gap:4px; }
+#asststop { border-color:var(--warn); color:var(--warn); }
+@media (max-width: 600px) { .asst-user { max-width:96%; } #asstin { font-size:16px; } }

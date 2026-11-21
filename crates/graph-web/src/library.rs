@@ -1,0 +1,117 @@
+//! The Library pane: what the library gives (book section 10), grouped by what it is for,
+//! each with what you give, what you read, one line from the book, and an example a visitor
+//! can put into a cell. The examples are questions (expressions), so putting one in a cell
+//! defines no name and cannot clash with the visitor's own; a test runs every one.
+
+/// One entry of the Library pane.
+pub struct Entry {
+    pub group: &'static str,
+    pub name: &'static str,
+    /// What it is a field of, or what you give it.
+    pub give: &'static str,
+    /// What you read.
+    pub read: &'static str,
+    /// One line, after the book.
+    pub about: &'static str,
+    /// A cell that shows it (empty when there is none to run here).
+    pub example: &'static str,
+}
+
+const fn e(
+    group: &'static str,
+    name: &'static str,
+    give: &'static str,
+    read: &'static str,
+    about: &'static str,
+    example: &'static str,
+) -> Entry {
+    Entry {
+        group,
+        name,
+        give,
+        read,
+        about,
+        example,
+    }
+}
+
+/// The groups, in the order the pane shows them.
+pub const GROUPS: &[(&str, &str)] = &[
+    ("kinds", "Kinds of value"),
+    ("numbers", "Numbers"),
+    ("texts", "Texts"),
+    ("lists", "Lists"),
+    ("sets", "Sets, maps and missing values"),
+    ("structs", "Structs and comparing"),
+    ("templates", "format, Template and Html"),
+    ("operators", "Operators"),
+    ("stores", "Stores"),
+];
+
+#[rustfmt::skip]
+pub const ENTRIES: &[Entry] = &[
+    // kinds
+    e("kinds", "Int32", "", "a whole number from −2³¹ to 2³¹−1", "Also Int8 … Int64 and UInt8 … UInt64; each is Int with bounds.", "Int32"),
+    e("kinds", "Int, Nat", "", "any whole number; one at or above 0", "Narrow them with comparisons: `Int & >= 1`.", "Nat & <= 9"),
+    e("kinds", "Float64, Float32", "", "a floating-point number", "`2.5` is a Rational; `2.5.float` is a Float64.", "2.5.float"),
+    e("kinds", "Rational", "", "an exact fraction", "Number literals with a point are exact: `0.1 + 0.2` is `0.3`.", "0.1 + 0.2"),
+    e("kinds", "Str", "", "a text", "Narrow it with a regex: `Str & r\"[a-z]+\"`.", "\"ada\" is r\"[a-z]+\""),
+    e("kinds", "Bool", "", "true | false", "", "3 < 4"),
+    e("kinds", "a & b, a | b", "two sets", "both; either", "`&` narrows (what is in both), `|` widens (what is in either).", "7 is (Int & > 5)"),
+    e("kinds", "is", "a value, a set", "true or false", "Whether the value is in the set.", "\"bo\" is Str"),
+    // numbers
+    e("numbers", "abs", "a number", "abs", "The number without its sign.", "(2 - 5).abs"),
+    e("numbers", "floor, ceil, round", "a number", "floor, ceil, round", "The whole number at or below it, at or above it, nearest it.", "[2.5.floor, 2.5.ceil, 2.4.round]"),
+    e("numbers", "float, float32", "a number", "float, float32", "The number as a Float64 or a Float32.", "1.float / 3.float"),
+    e("numbers", "+ - * / %", "two numbers", "a number", "Arithmetic; `/` of whole numbers is exact.", "[7 + 2, 7 - 2, 7 * 2, 7 / 2, 7 % 2]"),
+    e("numbers", "a..b", "two whole numbers", "a list", "The whole numbers from a up to (not including) b.", "0..5"),
+    e("numbers", "repr, display", "a number", "a text", "The number written as in the language, and for people.", "[3.repr, 2.5.float.display]"),
+    // texts
+    e("texts", "len", "a text", "len", "How many characters it has.", "\"hello\".len"),
+    e("texts", "trim, upper, lower", "a text", "trim, upper, lower", "Without spaces at either end; in capitals; in small letters.", "\"  two words \".trim.upper"),
+    e("texts", "chars", "a text", "chars", "Its characters, each a text.", "\"abc\".chars"),
+    e("texts", "int, float", "a text", "int, float", "The number it spells, or the tag NotANumber.", "[\"42\".int, \"x\".int]"),
+    e("texts", "split", "text, by", "parts", "Cuts text at each `by`, from the left, as Rust's split.", "(split & { text: \"a b c\", by: \" \" }).parts"),
+    e("texts", "join", "parts, by", "text", "Writes texts one after another with `by` between.", "(join & { parts: [\"a\", \"b\"], by: \", \" }).text"),
+    e("texts", "replace", "text, this, with", "text_after", "Every `this` in text written as `with`.", "(replace & { text: \"a-b-c\", this: \"-\", with: \"+\" }).text_after"),
+    e("texts", "regex  r\"…\"", "", "a set of texts", "A regex is the set of texts it matches.", "\"ABC\" is r\"[A-Z]{3}\""),
+    // lists
+    e("lists", "first, rest, len", "a list", "first, rest, len", "A list's own fields; `first` needs a list known not to be empty.", "[4, 5, 6].rest"),
+    e("lists", "xs[i]", "a list, a position", "a member", "The member at position i, counting from 0.", "[\"a\", \"b\", \"c\"][1]"),
+    e("lists", "sum, min, max", "a list (not empty)", "sum, min, max", "The members added; the least; the greatest.", "[[4, 9, 1].sum, [4, 9, 1].min, [4, 9, 1].max]"),
+    e("lists", "sorted, reversed", "a list", "sorted, reversed", "In the order the members' cmp gives; last to first.", "[3, 1, 2].sorted"),
+    e("lists", "enumerated", "a list", "enumerated", "Each member with its position: [[0, a], [1, b], …].", "[\"cy\", \"ann\"].enumerated"),
+    e("lists", "pairs", "a list", "pairs", "Each member with the one after it.", "[b - a for [a, b] in [1, 4, 9].pairs]"),
+    e("lists", "[… for … in …]", "a list", "a list", "Change or choose members (there is no map or filter).", "[x * x for x in 1..6]"),
+    e("lists", "[a, ..r]", "a first member, a list", "a list", "A list made from a first member and the rest.", "[0, ..[1, 2]]"),
+    e("lists", "zip", "left, right", "value", "The members side by side, as long as the shorter.", "(zip & { left: [1, 2, 3], right: [\"a\", \"b\"] }).value"),
+    e("lists", "List, Cons, Empty", "", "the shapes of a list", "`[]` is Empty; `xs: Cons` says xs is not empty.", "[1] is Cons"),
+    // sets, maps, missing
+    e("sets", "in", "a list", "a set held as data", "The set of the list's members, each once.", "\"ann\" is in [\"ann\", \"bo\"]"),
+    e("sets", "members, len", "a set made from a list", "members, len", "Its members as a list, each once; how many there are.", "(in [\"ann\", \"bo\", \"ann\"]).len"),
+    e("sets", "{ [k, v] for … }", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs.", "{ [k, v] for [k, v] in [[\"a\", 1], [\"b\", 2]] }"),
+    e("sets", "get", "from, at", "value", "The field of `from` named `at`, or the tag Missing.", "(get & { from: { a: 1 }, at: \"b\" }).value"),
+    e("sets", "T | None", "", "a value that may be missing", "A set with a tag in it; `match` tells them apart.", "match 3 { None => 0, n => n + 1 }"),
+    e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered, NotMine", "Each a value equal only to itself. Write your own with `tag Name;`.", "Missing"),
+    // structs and comparing
+    e("structs", "S & { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h } & { w: 3, h: 4 }).area"),
+    e("structs", "fields", "a struct", "fields", "A [name, value] pair for every field it is known to have.", "{ a: 1, b: 2 }.fields"),
+    e("structs", "data", "of", "value", "The pairs of `fields` that are data (no operators, repr or display).", "(data & { of: { a: 1, repr: \"x\" } }).value"),
+    e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same & { a: { x: 1 }, b: { x: 1 } }).value"),
+    e("structs", "by_fields", "copied in with ..", "eq, cmp", "eq and cmp that compare the data fields one by one.", ""),
+    e("structs", "== < <= > >=", "two values", "true or false", "Comparisons use the values' eq and cmp.", "[2 == 2, \"a\" < \"b\"]"),
+    e("structs", "order", "a, b", "value", "Less, Same, Greater or Unordered.", "(order & { a: 1, b: 2 }).value"),
+    e("structs", "match", "a value, arms", "the arm's value", "The first arm whose pattern the value is in.", "match 5 { 0 => \"none\", n & > 3 => \"many\", _ => \"few\" }"),
+    // templates
+    e("templates", "format", "text, with", "value", "Rust's format!: `{}` reads display, `{:?}` reads repr.", "(format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value"),
+    e("templates", "Template", "text, with", "value", "A text with holes, filled from `with`; the notebook shows its text.", "Template & { text: \"{} + {}\", with: [1, 2] }"),
+    e("templates", "Html", "text, with", "value", "A Template of HTML: the notebook shows it as a page.", "Html & { text: \"<b>{}</b> world\", with: [\"hello\"] }"),
+    e("templates", "repr, display", "any value", "a text", "How `{:?}` and `{}` write a value; a struct may give its own.", "[1, \"x\"].repr"),
+    // operators
+    e("operators", "add, sub, mul, div, rem", "a struct gives them", "x + y …", "Give a struct `add` (with left, right and value) and `+` works on it.", ""),
+    e("operators", "eq, cmp", "a struct gives them", "x == y, x < y", "What comparing two of your values means.", ""),
+    e("operators", "NotMine", "", "a tag", "An operator answers NotMine for values it does not know.", ""),
+    // stores
+    e("stores", "export Name = rust::Path;", "a set, a Rust type", "", "Keeps a set's values in your own Rust store (for graph!, not this page).", ""),
+    e("stores", "List → Vec, maps → HashMap", "", "", "The library's default stores; sets made from a list are a HashSet.", ""),
+];

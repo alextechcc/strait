@@ -1,0 +1,50 @@
+# The notebook assistant's model: Swift Bonsai 2 (PQ2_0) served by PrismML's llama.cpp
+# fork (native Vulkan kernels for the ternary packs; see Dockerfile) on the Radeon.
+#
+#   NEWLANG_LLM_KEY_FILE=/path/to/api_key docker compose -f deploy/llm/docker-compose.yml up -d
+#
+# The port is bound to 127.0.0.1 only: the web REPL talks to it, the LAN does not.
+# The model file lives in the `newlang-llm-models` volume (downloaded once, see README).
+services:
+  newlang-llm:
+    image: newlang-llm:prism-b12128
+    build: .
+    container_name: newlang-llm
+    restart: unless-stopped
+    devices:
+      - /dev/dri:/dev/dri
+    ports:
+      - "127.0.0.1:8091:8080"
+    volumes:
+      - newlang-llm-models:/models:ro
+    secrets:
+      - llm_key
+    environment:
+      LLAMA_ARG_MODEL: /models/Swift-Bonsai-2-PQ2_0.gguf
+      LLAMA_ARG_ALIAS: swift-bonsai-2
+      LLAMA_ARG_HOST: 0.0.0.0
+      LLAMA_ARG_PORT: "8080"
+      LLAMA_ARG_N_GPU_LAYERS: all
+      LLAMA_ARG_CTX_SIZE: "32768"
+      LLAMA_ARG_N_PARALLEL: "1"
+      LLAMA_ARG_FLASH_ATTN: auto
+      LLAMA_ARG_CACHE_TYPE_K: q8_0
+      LLAMA_ARG_CACHE_TYPE_V: q8_0
+      LLAMA_ARG_JINJA: "1"
+      # the RX 7900 XTX only, not the CPU's integrated GPU
+      GGML_VK_VISIBLE_DEVICES: "0"
+    command: ["--api-key-file", "/run/secrets/llm_key", "--sleep-idle-seconds", "900"]
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 120s
+
+secrets:
+  llm_key:
+    file: ${NEWLANG_LLM_KEY_FILE:?set NEWLANG_LLM_KEY_FILE to the api key file}
+
+volumes:
+  newlang-llm-models:
+    external: true

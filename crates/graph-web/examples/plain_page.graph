@@ -10,10 +10,7 @@ page: {
     safe_name: (replace & { text: gt, this: "\"", with: "&quot;" }).text_after,
     shown_name: match name { "" => "World", _ => safe_name },
     twice: count * 2,
-    html: Html & {
-        text: "<main><h1>Hello, <span id=\"name\">{}</span>!</h1><form><p><label>Name <input name=\"page.name\" value=\"{}\" placeholder=\"World\"></label></p><p><label>Count <input name=\"page.count\" type=\"number\" min=\"0\" step=\"1\" value=\"{}\"></label></p><p>Count: <output id=\"count\">{}</output></p><p>Twice: <output id=\"twice\">{}</output></p></form></main>",
-        with: [shown_name, safe_name, count, count, twice],
-    },
+    html: Html & t"<main><h1>Hello, <span id=\"name\">{shown_name}</span>!</h1><form><p><label>Name <input name=\"page.name\" value=\"{safe_name}\" placeholder=\"World\"></label></p><p><label>Count <input name=\"page.count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label></p><p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p></form></main>",
 };
 
 page.html

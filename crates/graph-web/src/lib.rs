@@ -6,11 +6,14 @@
 //!   again (`notebook.rs`). The session is the statements of every cell; an expression on its
 //!   own shows its value, a value in the library's `Html` as its page. The Examples menu types
 //!   the book's examples into cells (`examples.rs`).
-//! - **Runtime**: every name of the program as a tree of values written in the language; a
-//!   field nothing decides is an input, edited in place, and everything that depends on it
-//!   is worked out again (`/api/tree`).
+//!   Its **Values** view shows the same program resolved: every name as a tree of values
+//!   written in the language; a field nothing decides (or a name that is still a set) is an
+//!   input, edited in place, and everything that depends on it is worked out again
+//!   (`/api/tree`).
+//! - **Library**: what the library gives, by group, each with an example to try
+//!   (`library.rs`, `/api/library`).
 //! - **Visualizer**: the steps left for a name (section 13); a step opens the value it
-//!   computes in the Runtime tree.
+//!   computes in the Values view.
 //! - **Rust**: what `graph!` would write for the session's program.
 //!
 //! The page before the notebook is kept at `/classic`.
@@ -32,7 +35,9 @@
 //!   answered one at a time.
 //! - A request is read from bytes; nothing it holds makes the server panic.
 
+pub mod assistant;
 pub mod examples;
+pub mod library;
 pub mod notebook;
 
 use cargo_graph::repl::Repl;
@@ -417,7 +422,7 @@ fn cell_result_json(r: &notebook::CellResult) -> Value {
     json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template })
 }
 
-/// The tree of a node of the Runtime pane, as JSON: its path, what it is, how it is written,
+/// The tree of a node of the Values view, as JSON: its path, what it is, how it is written,
 /// whether the view opens it, its page when it is `Html`, and its entries.
 fn tree_json(n: &graph_compiler::book::view::TreeNode, at: &str, inputs: &HashMap<String, Value>) -> Value {
     let path = if n.path.is_empty() {
@@ -501,7 +506,7 @@ fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
     }
 }
 
-/// The Runtime pane: every name of the program as a tree of values, with the values given
+/// The notebook's Values view: every name of the program as a tree of values, with the values given
 /// so far (`given`: `[[path, text, kind]]`). A field nothing decides (what a struct Rust
 /// runs takes as an input) is an input: it starts at the `Default` of its store (or the
 /// least member of its set that can be named) and can be edited; the program is compiled
@@ -546,14 +551,21 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
         // and the values of the program (names not written as sets, `form`, not `Item`)
         // that Rust cannot run yet (a field of a kind with no store, such as a map): what
         // they wait for is given here all the same
+        let mut values_of_program = Vec::new();
         for n in names {
             if !runners.contains(n) && n.chars().next().is_some_and(|c| c.is_lowercase()) {
                 runners.push(n.clone());
+                values_of_program.push(n.clone());
             }
         }
         for r in &runners {
             if let Ok(t) = p0.tree(r, 6, 50) {
                 let mut found = Vec::new();
+                // a value of the program that is still a set (`age: Int32 & >= 18;`) is
+                // an input itself, given with a statement of its own (`age: 40;`)
+                if t.kind == "set" && values_of_program.contains(r) {
+                    found.push((r.clone(), t.default.clone(), t.text.clone(), t.shape.as_ref().map(shape_json)));
+                }
                 sets(&t, r, &mut found);
                 for (path, d, text, shape) in found {
                     set_text.insert(path.clone(), text);
@@ -608,6 +620,10 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
             if !sub.is_empty() {
                 out.push_str(&format!("\n{t}: {};", nested(&sub)));
             }
+            // a name given whole
+            if let Some((_, v)) = split.iter().rev().find(|(p, _)| p[0] == t && p.len() == 1) {
+                out.push_str(&format!("\n{t}: {v};"));
+            }
         }
         out
     };
@@ -639,28 +655,37 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
             candidates.push((path.clone(), d.clone(), *plain));
         }
     }
-    // every input started at once; when the program refuses that, one at a time
+    // every input started at once; when the program refuses that, half of them at a time,
+    // in order, each half split again until the one input it refuses is found (one compile
+    // per input refused and its halves, not one per input: the sensor's 140 inputs, 24 of
+    // them refused, were 140 compiles on every edit)
     let mut started: Vec<(String, String, bool)> = Vec::new();
     let mut p = p;
-    if !candidates.is_empty() {
+    let mut groups = vec![candidates];
+    while let Some(group) = groups.pop() {
+        if group.is_empty() {
+            continue;
+        }
         let mut all = values.clone();
-        all.extend(candidates.iter().map(|(a, b, _)| (a.clone(), b.clone())));
+        all.extend(
+            started
+                .iter()
+                .chain(&group)
+                .map(|(a, b, _)| (a.clone(), b.clone())),
+        );
         match compile(&with(&all), Files::Refused) {
             Ok(q) => {
                 p = q;
-                started = candidates;
+                started.extend(group);
             }
-            Err(_) => {
-                for c in candidates {
-                    let mut all = values.clone();
-                    all.extend(started.iter().map(|(a, b, _)| (a.clone(), b.clone())));
-                    all.push((c.0.clone(), c.1.clone()));
-                    if let Ok(q) = compile(&with(&all), Files::Refused) {
-                        p = q;
-                        started.push(c);
-                    }
-                }
+            Err(_) if group.len() > 1 => {
+                let mut first = group;
+                let second = first.split_off(first.len() / 2);
+                // the first half is tried first (the stack's top)
+                groups.push(second);
+                groups.push(first);
             }
+            Err(_) => {}
         }
     }
     let mut all = values.clone();
@@ -709,7 +734,7 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
         })
         .collect();
     // Questions are evaluated after discovering and applying the program's inputs. A bad
-    // question must not stop the Runtime tree or another cell's preview from updating.
+    // question must not stop the Values tree or another cell's preview from updating.
     let questions: Vec<&Value> = questions.as_array().into_iter().flatten().collect();
     let query_source = |qs: &[&Value]| {
         let mut text = with(&all);
@@ -1083,6 +1108,14 @@ impl App {
             }
             // the page before the notebook, kept while the new one settles
             ("GET", "/classic") => return page(PAGE_CLASSIC),
+            ("GET", "/api/library") => {
+                let groups: Vec<Value> = library::GROUPS.iter().map(|(id, title)| json!({ "id": id, "title": title })).collect();
+                let entries: Vec<Value> = library::ENTRIES
+                    .iter()
+                    .map(|e| json!({ "group": e.group, "name": e.name, "give": e.give, "read": e.read, "about": e.about, "example": e.example }))
+                    .collect();
+                return Response::json(json!({ "groups": groups, "entries": entries }));
+            }
             ("GET", "/api/examples") => {
                 return Response::json(json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title, "dropped": e.dropped })).collect::<Vec<_>>() }))
             }
@@ -1357,7 +1390,7 @@ impl App {
         }
     }
 
-    /// The Runtime pane's tree of every name, with the values given (`given`: JSON
+    /// The Values view's tree of every name, with the values given (`given`: JSON
     /// `[[path, text, kind]]`).
     fn tree(&self, s: &Session, given: &str) -> Response {
         let given: Value = serde_json::from_str(given).unwrap_or(json!([]));

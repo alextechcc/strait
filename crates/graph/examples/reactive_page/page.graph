@@ -31,14 +31,14 @@ esc: { of: Str,
 };
 
 attr_html: { a: Attr,
-    html: (format & { text: " {}=\"{}\"", with: [a.name, (esc & { of: a.value }).html] }).value };
+    html: f" {a.name}=\"{(esc & { of: a.value }).html}\"" };
 
 node_html: { n: _, html: match n {
     o & Open  => (format & { text: "<{}{}>", with: [
                     o.kind, (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text,
                  ] }).value,
     t & Text  => (esc & { of: t.words }).html,
-    c & Close => (format & { text: "</{}>", with: [c.kind] }).value,
+    c & Close => f"</{c.kind}>",
 } };
 
 render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
@@ -94,7 +94,7 @@ page: {
     top:  (header & { show_user: profile, current: selected }).html,
     side: (sidebar & { show_user: profile, current: selected }).html,
     talk: (comment_list & { show_user: profile, items: comments }).html,
-    html: (format & { text: "<main>{}<div class=\"body\">{}{}</div></main>", with: [top, side, talk] }).value,
+    html: f"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
 
     // the same header and sidebar as lists of nodes, for Rust to write out itself
     // (graph-html's `render`)

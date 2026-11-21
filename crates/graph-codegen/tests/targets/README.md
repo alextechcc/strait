@@ -20,12 +20,14 @@ as `crates/cargo-graph/tests/targets_compare.rs` counts them. "Generated" is
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/units.graph` (`export pace;`) | 88 | 76 |
-| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 82 | 93 |
-| `monitor.rs` | `sensor/sensor.graph` | 348 | 270 |
-| `page.rs` | `reactive_page/page.graph` | 477 | 311 |
-| `scale_counter.rs` | `scale` + `acc` | 225 | 189 |
-| `clamp.rs` | `clamp` (door), `room`, `s`, the book's `clamp` with a `match` | 333 | 269 |
+| `pace.rs` | `units_book/units.graph` (`export pace;`) | 88 | 80 |
+| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 82 | 115 |
+| `monitor.rs` | `sensor/sensor.graph` | 348 | 280 |
+| `page.rs` | `reactive_page/page.graph` | 477 | 322 |
+| `scale_counter.rs` | `scale` + `acc` | 225 | 197 |
+| `clamp.rs` | `clamp` (door), `room`, `s`, the book's `clamp` with a `match` | 333 | 281 |
+
+The targets column is after TARGETS_ROUND_A1.md (the generated column is unchanged).
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
 line, as the generated code does (`support.rs` carries a copy of the macro); its last word,
@@ -62,11 +64,19 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
 5. **No caches.** Nothing in these programs repeats work across settles, so there is no memo
    table, no hashing of values, no identity keys. `with_memo_capacity` and
    `template_evaluations` are gone.
-6. **Fold everything known, into `const`s.** Calibration and units become `OFFSET`,
-   `VOLTS_PER_COUNT`, `ZERO`, `SENSITIVITY`, `LIMIT`; known events and HTML nodes are `const`
-   values (`BACK_BELOW`, `close("span")`, `CLASS_PROFILE`); a known list is a `&'static [T]`
-   in a `VecList::from_static`, so a node list is a `Vec` of six nodes of which only the name's
-   text allocates.
+6. **Fold everything known into `const` items, evaluated in const context.** A known
+   value is a named `const` (or associated `const`) whose initializer Rust evaluates when
+   compiling, never a `const fn` called at run time with known arguments. Calibration and
+   units become `CAL_OFFSET`, `CAL_GAIN_VOLTS_PER_COUNT`, `SENSOR_ZERO`, `SENSITIVITY`,
+   `LIMIT`; whole known event lists are `const` `Events` (`NO_EVENTS`, `BACK_BELOW`, built by
+   `PoolVec`'s `const fn`s); every known HTML node is a `const Node` (`SPAN_USER`,
+   `SPAN_CLOSE`, `HEADER: [Node; 3]`), so a node list copies five constants and allocates the
+   shown name only; a field known per alternative is an associated `const` (`Inc::KIND`);
+   a refusal is a `const Mismatch` named for what failed (`VALUE_NOT_INT8`, `LEFT_EMPTY`);
+   a pool size is a named `const` used as the const generic (`Window = PoolVec<u16,
+   WINDOW_LEN>`); and what the code relies on but Rust would not check is a compile-time
+   assertion (`const _: () = assert!(…)`: the `u32` sum of a full window,
+   `i32::MIN.wrapping_rem(-1) == 0`).
 7. **Everything that can be `const fn` is.** Constructors, setters, `settle`, getters and
    `to_outputs` of the scalar structs are `const fn`, so a struct given known inputs runs in a
    `const` block with the same code (`pace`, `run`, `scale`, `acc` and `clamp` each have a test doing so). Where a store's method
@@ -80,7 +90,13 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
    mean's sum is a `u32` (eight `u16`s fit), the same float as today's `i128` sum.
 9. **Plain data.** A struct is a struct of its stored fields, a choice an `enum` of them, and
    their derives are `Clone, Debug, PartialEq` (plus `Copy, Eq, Hash` when every field has
-   them). No `…Parts` struct that repeats the store; no `…Look` struct when every field is a
+   them, and `Default` on `…Inputs` when the default inputs pass the door). The running
+   struct derives `Clone, Debug`; the `…Settled<'a>` view, a shared borrow, `Clone, Copy`.
+   `#[must_use]` on `new` (when it returns the struct, not a `Result`) and on `to_outputs`.
+   No `#[inline]`: the code is expanded in the crate that calls it. An input range tested at
+   the door is a range pattern (`-128..=127 => n as i8`), which is also how a `match` on
+   ranges is written; an input proven non-zero is kept as `NonZeroI32`. A lookup that may be
+   `Missing` is an `Option`. No `…Parts` struct that repeats the store; no `…Look` struct when every field is a
    `Copy` value: then the value is its own look, like a number's (`type IncLook<'a> = Inc;`).
 10. **A `Store` impl only where something needs it.** `Event` has one because `PoolVec`
     asks its members to be stores; `Step`, `Inc` and `Dbl` because the program exports `Step`
@@ -91,9 +107,10 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
     straight into the output (`Esc(s)`), not four `replace`s with a `String` each. A comment
     list is one `String` written with `write!`; `html` is one `String` of known capacity.
     Lookups return `&str` into the map.
-12. **`HashMap` only for data keyed at run time** (`page`'s users). Choices are `enum`s, or a
-    `bool` when the choice is two-way (`Who::missing`). No `dyn` was needed anywhere: every
-    choice in these programs is closed.
+12. **`HashMap` only for data keyed at run time** (`page`'s users). Choices are `enum`s; a value
+    or `Missing` is an `Option` (`Who::user`); a two-way test with no data a `bool`. No `dyn`
+    was needed anywhere: every choice in these programs is closed, so dispatch is a `match`
+    and everything else is monomorphic.
 13. **API.** Setters of `Copy` inputs take the type itself (`set_a(v: f64)`, which `const fn`
     needs); setters of `String` and list inputs keep `impl Into<…>`. Getters return `Copy`
     values by value and texts as `&str`. `settled()` returns the view of the last settle
@@ -120,6 +137,10 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
 
 ### `step_run.rs`
 
+- `kind` is `Inc::KIND`/`Dbl::KIND` and `Step::kind()`; `result` is `Inc::result`,
+  `Dbl::result`, and `Step::result` matches and delegates (all `pub const fn`), since the
+  program exports `Step` and these are its fields.
+
 - `Step` is an `enum` of two `Copy` structs of one `i32` each. `kind` and `result` are not
   stored. `Step::result` is a `const fn` `match`; `out` is an exact `i64`.
 - The program exports `Step`, so the three types are stores; since every field is a `Copy`
@@ -134,6 +155,9 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
   `match Store::look(step)`; all `const fn`.
 
 ### `monitor.rs`
+
+- `Window` and `Events` are `pub type` aliases (the program names and exports them), with
+  their limits as `WINDOW_LEN`/`EVENTS_LEN`; the two known event lists are `const`s.
 
 - Kept: the mean `count` (not the window), the kept fields as one `Kept`, `carry`, the six
   worked-out values as one `Copy` struct `Floats`, the events, `stale`, and the `Changed`
@@ -160,13 +184,14 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
   `comments` (read again when the map changes), `selected`, the six outputs, two dirty
   flags (`who_stale`, `talk_stale`), three changed flags (`who_changed`, `talk_changed`,
   `html_changed`).
-- `HashMap` because the ids arrive at run time. `Who { missing, shown: &str }` is the
+- `HashMap` because the ids arrive at run time. `Who { user_id, user: Option<&str> }` is the
   component with its database given: a lookup that borrows.
 - Rendering: one `format!`/`write!` per output with every known tag, attribute and class in
   its text; `Esc` escapes into the formatter in one pass (the same result as the four
   `replace`s in order).
-- Nodes: `const fn` constructors over `Cow::Borrowed` texts; the class attribute is one of
-  three `const` `&[Attr]`s in `VecList::from_static`, so a node list allocates its `Vec` and
+- Nodes: every known node is a `const Node` built by `const fn` constructors over
+  `Cow::Borrowed` texts (`SPAN_USER`, `SPAN_MISSING`, `SPAN_CLOSE`, `HEADER`, `SIDEBAR`);
+  the class attribute is one of three `const` `&[Attr]`s, so a node list allocates its `Vec` and
   the shown name only.
 - Granularity: `set_users` marks the selected user's group if their lookup changed and the
   comments if any author's did (the comments are not walked when they are already marked); renaming a user nobody shows leaves the page not stale.
@@ -194,6 +219,9 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
   type.
 
 ### `clamp.rs`
+
+- `room` keeps `h` as a `NonZeroI32`; the refusals are `pub const Mismatch`es
+  (`door::VALUE_NOT_INT8`, `room::LEFT_EMPTY`, `both::SMALL_NOT_INT8`, `both::N_NOT_POSITIVE`).
 
 - `clamp` (door): `new` and `set_n` test `Int8 & n` with a range test (`const fn int8`)
   and return `Err(Mismatch)` (same sites as today); the field is the `i8`.

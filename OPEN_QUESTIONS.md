@@ -880,3 +880,16 @@ Also decided: iteration helpers are ordinary list fields written in the library,
 (`thing.items.sorted.enumerated`): `enumerated` (`[[i, x], …]`), `pairs` (neighbours), and a
 library struct `zip`; mapping and filtering stay `for`, and a `for` in braces builds a map from
 pairs. Queued.
+
+## 46. May a `match` leave values out?
+
+The REPL session's change lets a `match` whose arms miss some values mean "no value here"
+(`never`) instead of being refused, and dropped `_ => NotMine` from the units example. The
+review (DESIGN_ANALYSIS.md, Question 46; full runs in tmp/analysis/F-match.md) found that a
+forgotten arm then builds silently, values from Rust are never checked at compile time, a
+later `Matrix` type can no longer define `Quantity * Matrix`, and the exemption for
+operator-named fields is a special case covering an older emptiness bug. Recommended:
+arms cover everything the value is known to be (counting the struct's conditions); leave
+values out by narrowing the input or `_ => never`; operators end with `_ => NotMine` or
+`_ => never`; one general emptiness rule for fields holding structs with open fields.
+Awaiting the designer.

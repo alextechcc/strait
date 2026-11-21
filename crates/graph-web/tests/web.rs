@@ -418,7 +418,7 @@ fn the_memory_limit_holds_in_the_child() {
 }
 
 #[test]
-fn the_definitions_drawer_and_defs() {
+fn defs_and_the_library_panel() {
     let app = app(Limits::default());
     let mut sid = None;
     // with nothing typed, there is nothing defined (and asking makes no session)
@@ -451,14 +451,14 @@ fn the_definitions_drawer_and_defs() {
     assert_eq!(out, "typed:\n  age: 30");
     assert!(line(&app, &mut sid, ":defs").contains("\nunits.graph:\n"));
     assert!(line(&app, &mut sid, ":help").contains(":defs"));
-    // the page has the drawer
+    // the page shows the library as a panel of its own (`/api/library`); `:defs` stays
     let page = app.handle(&Request {
         method: "GET".into(),
         path: "/".into(),
         ..Default::default()
     });
-    assert!(page.body.contains("id=\"defsgo\""));
-    assert!(page.body.contains("/api/defs?of="));
+    assert!(page.body.contains("id=\"t-library\""));
+    assert!(page.body.contains("/api/library"));
 }
 
 #[test]

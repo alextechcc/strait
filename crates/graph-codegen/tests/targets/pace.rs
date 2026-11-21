@@ -7,7 +7,7 @@
 use crate::graph_runtime; // see targets.rs
 use core::convert::Infallible;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct PaceInputs {
     pub distance_amount: f64,
     pub taken_amount: f64,
@@ -18,6 +18,7 @@ pub struct PaceOutputs {
     pub speed_amount: f64,
 }
 
+#[derive(Clone, Debug)]
 pub struct Pace {
     distance_amount: f64,
     taken_amount: f64,
@@ -26,6 +27,7 @@ pub struct Pace {
     speed_amount_changed: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct PaceSettled<'a> {
     g: &'a Pace,
 }
@@ -36,6 +38,7 @@ const fn speed_amount(distance_amount: f64, taken_amount: f64) -> f64 {
 }
 
 impl Pace {
+    #[must_use]
     pub const fn new(inputs: PaceInputs) -> Pace {
         let PaceInputs { distance_amount, taken_amount } = inputs;
         Pace {
@@ -88,6 +91,7 @@ impl PaceSettled<'_> {
     pub const fn speed_amount_changed(&self) -> bool {
         self.g.speed_amount_changed
     }
+    #[must_use]
     pub const fn to_outputs(&self) -> PaceOutputs {
         PaceOutputs { speed_amount: self.g.speed_amount }
     }

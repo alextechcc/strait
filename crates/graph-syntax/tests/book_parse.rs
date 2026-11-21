@@ -494,3 +494,135 @@ fn dump_book() {
         println!("--- line {line}\n{}", parse_program_str(&text).unwrap());
     }
 }
+
+// ---------------------------------------------------------------- texts with holes
+
+#[test]
+fn f_texts_are_short_for_format() {
+    assert_eq!(
+        ex(r#"f"{a} of {b:?}""#),
+        r#"(format & { text: "{} of {:?}", with: [a, b] }).value"#
+    );
+    assert_eq!(
+        ex(r#"t"<p>{name}</p>""#),
+        r#"{ text: "<p>{}</p>", with: [name] }"#
+    );
+    assert_eq!(
+        ex(r#"Html & t"<p>{name}</p>""#),
+        r#"(Html & { text: "<p>{}</p>", with: [name] })"#
+    );
+    // any expression in a hole; `{{` and `}}` are braces
+    assert_eq!(
+        ex(r#"f"{{{c.kind}}} {a * 2 + 1} {xs.len} {(c & { x: 1 }).y} {[x for x in xs]:?}""#),
+        r#"(format & { text: "{{{}}} {} {} {} {:?}", with: [c.kind, ((a * 2) + 1), xs.len, (c & { x: 1 }).y, [x for x in xs]] }).value"#
+    );
+    // a text inside a hole, its quotes escaped as in any text
+    assert_eq!(
+        ex(r#"f"{(join & { parts: xs, by: \", \" }).text}!""#),
+        r#"(format & { text: "{}!", with: [(join & { parts: xs, by: ", " }).text] }).value"#
+    );
+    // an f text inside a hole
+    assert_eq!(
+        ex(r#"f"<{f\"{a}\"}>""#),
+        r#"(format & { text: "<{}>", with: [(format & { text: "{}", with: [a] }).value] }).value"#
+    );
+    // Rust's whole spec, after the first `:` outside brackets and texts
+    assert_eq!(
+        ex(r#"f"{a:+05} {b:#x} {c:*^9.3} {d:#?} {e:.2e} {g:<8}""#),
+        r#"(format & { text: "{:+05} {:#x} {:*^9.3} {:#?} {:.2e} {:<8}", with: [a, b, c, d, e, g] }).value"#
+    );
+    assert_eq!(
+        ex(r#"f"{({ x: 1 }).x:>3}""#),
+        r#"(format & { text: "{:>3}", with: [{ x: 1 }.x] }).value"#
+    );
+    // `name$`: a position of a value put after the holes' values, once for each name
+    assert_eq!(
+        ex(r#"f"{x:>w$.p$} {y:w$}""#),
+        r#"(format & { text: "{:>2$.3$} {:2$}", with: [x, y, w, p] }).value"#
+    );
+    // the same escapes as any text, read before the holes are (as Rust's `format!` reads them)
+    assert_eq!(
+        ex(r#"f"\t{a}\n\u{7b}\u{7b}""#),
+        r#"(format & { text: "\t{}\n{{", with: [a] }).value"#
+    );
+    // a text with no holes, and `f` and `t` as names
+    assert_eq!(
+        ex(r#"f"plain""#),
+        r#"(format & { text: "plain", with: [] }).value"#
+    );
+    assert_eq!(ex("f + t"), "(f + t)");
+    // the parts are read where they are: `.len` of the text
+    assert_eq!(
+        ex(r#"f"{a}".len"#),
+        r#"(format & { text: "{}", with: [a] }).value.len"#
+    );
+}
+
+#[test]
+fn names_in_a_hole_are_those_where_the_text_is() {
+    // `text` and `with` are not the fields of the struct `t"…"` is short for
+    assert_eq!(
+        ex(r#"f"{text} {with} {^text} {[text for text in xs]} {({ text }).text}""#),
+        r#"(format & { text: "{} {} {} {} {}", with: [^text, ^with, ^^text, [text for text in xs], { text: ^^text }.text] }).value"#
+    );
+}
+
+#[test]
+fn hole_errors() {
+    let e = parse_error(r#"x: f"{}";"#);
+    assert!(e.contains("empty hole"), "{e}");
+    let e = parse_error(r#"x: f"{0} {1:?}";"#);
+    assert!(e.contains("position of `with`"), "{e}");
+    let e = parse_error(r#"x: f"{a";"#);
+    assert!(e.contains("not closed"), "{e}");
+    let e = parse_error(r#"x: t"a }";"#);
+    assert!(e.contains("closes no hole"), "{e}");
+    let e = parse_error(r#"x: f"{a:q}";"#);
+    assert!(e.contains("not a spec Rust knows"), "{e}");
+    let e = parse_error(r#"x: f"{a:5.}";"#);
+    assert!(e.contains("precision"), "{e}");
+    let e = parse_error(r#"x: f"{a:.*}";"#);
+    assert!(e.contains("`.p$`"), "{e}");
+    let e = parse_error(r#"x: f"{a:1$}";"#);
+    assert!(e.contains("`w$`"), "{e}");
+    let e = parse_error(r#"x: f"{a:70000}";"#);
+    assert!(e.contains("65535"), "{e}");
+    let e = parse_error(r#"x: f"{a b}";"#);
+    assert!(e.contains("in the hole"), "{e}");
+}
+
+#[test]
+fn errors_in_a_hole_point_at_its_code() {
+    // the `+` has nothing after it: the error is at the end of the hole's code
+    let src = "a: 1;\nb:  f\"ab {a + } c {d:q}\";";
+    let e = parse_program_str(src).unwrap_err();
+    assert_eq!(line_col(e.span), (2, 15), "{}", e.msg);
+    // a name that is a word of the language, at its place
+    let e = parse_program_str("a: 1;\nb: f\"{a} {a + match}\";").unwrap_err();
+    assert_eq!(line_col(e.span).0, 2, "{}", e.msg);
+    // the code of a hole keeps its places, escaped quotes before it included
+    let p = prog("a: 1;\nb: f\"{\\\"x\\\"} {a.len}\";");
+    let Item::Statement(s) = &p.items[1] else {
+        panic!()
+    };
+    let ExprKind::Field { base, .. } = &s.right.kind else {
+        panic!()
+    };
+    let ExprKind::Binary { right, .. } = &base.kind else {
+        panic!()
+    };
+    let ExprKind::Struct { entries } = &right.kind else {
+        panic!()
+    };
+    let Entry::Statement(w) = &entries[1] else {
+        panic!()
+    };
+    let ExprKind::List { items, .. } = &w.right.kind else {
+        panic!()
+    };
+    assert_eq!(line_col(items[0].span), (2, 7));
+    assert_eq!(line_col(items[1].span), (2, 15));
+    // a bad spec points at the spec
+    let e = parse_program_str("b: f\"{a:q}\";").unwrap_err();
+    assert_eq!(line_col(e.span), (1, 9), "{}", e.msg);
+}

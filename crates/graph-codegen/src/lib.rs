@@ -109,6 +109,20 @@ struct Gen<'c> {
     ref_tpls: BTreeSet<usize>,
     /// In the template being written, its slots that may hold no value (under a guard).
     tpl_slot_opt: BTreeSet<TermId>,
+    /// The fields of plain stores' structs worked out from their stored fields, by the
+    /// store's `Cx::extern_tys` index: field name and its Rust form.
+    store_fns: BTreeMap<usize, Vec<(String, book::FieldFn)>>,
+    /// The terms of those methods: field name, term, and the stored field each input is.
+    store_terms: BTreeMap<usize, Vec<(String, TermId, Vec<String>)>>,
+    /// Inside a value built in a `const` block: its parts are not hoisted again.
+    in_const: bool,
+    /// The compile-time assertions written (`const _: () = assert!(…)`), by their text.
+    asserts: BTreeSet<String>,
+    /// The aliases of stores the program names and exports (`pub type Window = …`), by
+    /// their `Cx::extern_tys` index: the alias, and the name of its pool's size, if any.
+    aliases: BTreeMap<usize, (Ident, Option<Ident>)>,
+    /// The struct's refusals, each a named `Mismatch` constant: name, item, site.
+    refusals: Vec<(String, TokenStream, (u64, u64))>,
     /// What a first writing of the struct found out, for the second (see `graph`).
     pre: Prepass,
     /// In a value's own `fn`: the inputs it is given by value (it owns them, and walks them
@@ -249,7 +263,10 @@ impl<'c> Gen<'c> {
                 let (k, v) = (self.ty(k), self.ty(v));
                 quote!(::std::collections::HashMap<#k, #v>)
             }
-            Repr::Extern(i) => self.cx.extern_tys[*i].tokens.clone(),
+            Repr::Extern(i) => match self.aliases.get(i) {
+                Some((a, _)) => quote!(#a),
+                None => self.cx.extern_tys[*i].tokens.clone(),
+            },
         }
     }
 
@@ -433,16 +450,6 @@ impl<'c> Gen<'c> {
         let rt = rt();
         let (line, column) = self.site_at(i);
         quote!(#rt::Site { line: #line, column: #column })
-    }
-
-    /// A place of the program, as `line, column` (for `Mismatch::at`).
-    fn site_args(&self, i: u32) -> TokenStream {
-        let (line, column) = self.site_at(i);
-        let (line, column) = (
-            Literal::u32_unsuffixed(line),
-            Literal::u32_unsuffixed(column),
-        );
-        quote!(#line, #column)
     }
 
     fn site_at(&self, i: u32) -> (u32, u32) {
@@ -778,13 +785,52 @@ impl<'c> Gen<'c> {
             let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
             return Ok(if copy { quote!(#c) } else { quote!(#c.clone()) });
         }
+        let term = self.cx.terms[t as usize].clone();
+        if let (Some((fc, side)), Term::Select(c, a, b)) = (self.fixed_cond, &term) {
+            if fc == *c && self.in_const {
+                return self.expr(if side { *a } else { *b }, cx, root);
+            }
+        }
         if !root && cx.plan.slots.contains(&t) {
             return Ok(self.slot_read(t, cx));
         }
         let rt = rt();
         let r = self.repr(t)?;
         let copy = Self::is_copy(&r);
-        let term = self.cx.terms[t as usize].clone();
+        // a value with nothing unknown in it (a list, a struct, an alternative) is built once,
+        // by Rust, when compiling: at run time it is a copy of the constant
+        if !self.in_const && !copy && matches!(term, Term::MkRecord(_) | Term::Cast(_)) {
+            match self.known_but(t, cx) {
+                Some(None) => {
+                    self.in_const = true;
+                    let e = self.expr(t, cx, root);
+                    self.in_const = false;
+                    let e = e?;
+                    return Ok(if const_capable(&e) {
+                        quote!(const { #e })
+                    } else {
+                        e
+                    });
+                }
+                // known but for one choice: a constant for each side, and the choice
+                // between the two constants
+                Some(Some(c)) if self.fixed_cond.is_none() => {
+                    let ce = self.expr_as(c, &Repr::Bool, cx)?;
+                    self.in_const = true;
+                    self.fixed_cond = Some((c, true));
+                    let a = self.expr(t, cx, root);
+                    self.fixed_cond = Some((c, false));
+                    let b = self.expr(t, cx, root);
+                    self.fixed_cond = None;
+                    self.in_const = false;
+                    let (a, b) = (a?, b?);
+                    if const_capable(&a) && const_capable(&b) {
+                        return Ok(quote!((if #ce { const { #a } } else { const { #b } })));
+                    }
+                }
+                _ => {}
+            }
+        }
         match term {
             // a value of a `Copy` type is copied; any other is cloned
             Term::Port(i) => {
@@ -843,7 +889,52 @@ impl<'c> Gen<'c> {
                 let g = self.got(m, k, cx)?;
                 let some = self.coerce(quote!(__x.clone()), &vr, &r)?;
                 let de = self.expr_as(d, &r, cx)?;
+                // the value found, copied, or the other one
+                if some.to_string() == quote!(__x.clone()).to_string() {
+                    return Ok(quote!(#g.cloned().unwrap_or_else(|| #de)));
+                }
                 Ok(quote!((match #g { Some(__x) => #some, None => #de })))
+            }
+            // a test that a whole number is in a range is a range pattern, and a choice by
+            // ranges of one number a `match` with range arms
+            Term::Select(c, a, b) if self.int_range(c).is_some() => {
+                let (x, _) = self.int_range(c).unwrap();
+                let xr = self.repr(x)?;
+                let Repr::Int(it) = xr else { unreachable!() };
+                if r == Repr::Bool
+                    && self.cx.term_const_bool(b) == Some(false)
+                    && self.int_range(t).is_some_and(|(y, _)| y == x)
+                {
+                    let (_, rg) = self.int_range(t).unwrap();
+                    let xe = self.expr(x, cx, false)?;
+                    let pat = range_pattern(rg, it);
+                    return Ok(quote!(matches!(#xe, #pat)));
+                }
+                let mut arms = Vec::new();
+                let (mut c, mut a, mut b) = (c, a, b);
+                loop {
+                    let (_, rg) = self.int_range(c).unwrap();
+                    let pat = range_pattern(rg, it);
+                    let ae = self.expr_as(a, &r, cx)?;
+                    arms.push(quote!(#pat => #ae,));
+                    match self.cx.terms[b as usize].clone() {
+                        Term::Select(c2, a2, b2)
+                            if !cx.plan.slots.contains(&b)
+                                && self.int_range(c2).is_some_and(|(y, _)| y == x) =>
+                        {
+                            (c, a, b) = (c2, a2, b2);
+                        }
+                        _ => break,
+                    }
+                }
+                let be = self.expr_as(b, &r, cx)?;
+                let xe = self.expr(x, cx, false)?;
+                if arms.len() == 1 {
+                    let ce = self.expr_as(c, &Repr::Bool, cx)?;
+                    let ae = self.expr_as(a, &r, cx)?;
+                    return Ok(quote!((if #ce { #ae } else { #be })));
+                }
+                Ok(quote!((match #xe { #(#arms)* _ => #be })))
             }
             Term::Select(c, a, b) => {
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
@@ -1181,7 +1272,14 @@ impl<'c> Gen<'c> {
                     Op::Sub => quote!((#x - #y)),
                     Op::Mul => quote!((#x * #y)),
                     Op::Quot => quote!((#x).wrapping_div(#y)),
-                    Op::Rem => quote!((#x).wrapping_rem(#y)),
+                    Op::Rem => {
+                        // what makes it exact, checked by Rust when compiling
+                        let t = self.ty(&ct);
+                        if !matches!(cty, IntTy::U8 | IntTy::U16 | IntTy::U32 | IntTy::U64) {
+                            self.assert_once(quote!(#t::MIN.wrapping_rem(-1) == 0));
+                        }
+                        quote!((#x).wrapping_rem(#y))
+                    }
                     _ => quote!(#x.max(#y)),
                 };
                 self.coerce(e, &ct, r)
@@ -2099,6 +2197,7 @@ impl<'c> Gen<'c> {
         self.gets.clear();
         self.guards_seen.clear();
         self.clause_lets.clear();
+        self.refusals.clear();
         let name = Ident::new(&ge.rust_name, ge.span);
         let inputs_name = Ident::new(&format!("{}Inputs", ge.rust_name), ge.span);
         let settled_name = Ident::new(&format!("{}Settled", ge.rust_name), ge.span);
@@ -2397,11 +2496,13 @@ impl<'c> Gen<'c> {
                 quote!(#f(&mut __door_memo, #(#args),*).unwrap_or(false))
             }
         };
-        for (tpl, reads, cspan) in &ge.checks {
+        for (k, (tpl, reads, cspan)) in ge.checks.iter().enumerate() {
             let (f, plain) = self.door_template(*tpl)?;
             door_memo |= !plain;
             let site = self.cx.site(*cspan);
-            let site = self.site_args(site);
+            let field = ge.check_fields.get(k).cloned().flatten();
+            let names: Vec<String> = reads.iter().map(|j| ge.ports[*j].name.clone()).collect();
+            let site = self.refusal(*tpl, &names, field.as_deref(), None, site);
             let copies: Vec<bool> = reads
                 .iter()
                 .map(|j| {
@@ -2425,7 +2526,7 @@ impl<'c> Gen<'c> {
             let test = call(&f, plain, at_new);
             new_checks.push(quote! {
                 if !#test {
-                    return Err(#rt::Mismatch::at(#site));
+                    return Err(Self::#site);
                 }
             });
             cond_fns.push((f, reads.clone(), site, plain));
@@ -3360,7 +3461,7 @@ impl<'c> Gen<'c> {
                         let test = call(f, *plain, args);
                         cond_tests.push(quote! {
                             if !#test {
-                                return Err(#rt::Mismatch::at(#site));
+                                return Err(Self::#site);
                             }
                         });
                     }
@@ -3370,7 +3471,8 @@ impl<'c> Gen<'c> {
                         let (f, plain) = self.door_template(tpl)?;
                         door_memo |= !plain;
                         let site = self.cx.site(port.span);
-                        let site = self.site_args(site);
+                        let site =
+                            self.refusal(tpl, &[port.name.clone()], None, Some(&port.name), site);
                         // the test reads the value as its plain fields
                         let seen = diag(
                             self.cx
@@ -3391,18 +3493,19 @@ impl<'c> Gen<'c> {
                             (call(&f, plain, vec![at_new]), call(&f, plain, vec![at_set]));
                         new_checks.push(quote! {
                             if !#tn {
-                                return Err(#rt::Mismatch::at(#site));
+                                return Err(Self::#site);
                             }
                         });
                         tests.push(quote! {
                             if !#ts {
-                                return Err(#rt::Mismatch::at(#site));
+                                return Err(Self::#site);
                             }
                         });
                     }
                     tests.extend(cond_tests);
                     // a refusal names the first statement, in the program's order, that fails
-                    tests.sort_by_key(site_key);
+                    let sites = self.refusal_sites();
+                    tests.sort_by_key(|t| refusal_key(t, &sites));
                     let memo_decl = if door_memo {
                         quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
                     } else {
@@ -4160,7 +4263,10 @@ impl<'c> Gen<'c> {
         fields.retain(|f| !lead(f).is_some_and(|n| dropped.contains(&n)));
         inits.retain(|f| !lead(f).is_some_and(|n| dropped.contains(&n)));
         let mut new_checks_sorted = new_checks.clone();
-        new_checks_sorted.sort_by_key(site_key);
+        let sites = self.refusal_sites();
+        new_checks_sorted.sort_by_key(|t| refusal_key(t, &sites));
+        let refusal_items: Vec<TokenStream> = self.refusals.iter().map(|r| r.1.clone()).collect();
+        let new_lets = merge_input_lets(new_lets, &inputs_name, input_fields.len());
         let (new_ret, new_ok) = if any_door {
             (
                 quote!(::core::result::Result<#name, #rt::Mismatch>),
@@ -4381,9 +4487,17 @@ impl<'c> Gen<'c> {
                 quote!(Ok(#name::#m_new(inputs))),
             )
         };
+        // a `Result` is must-use already
+        let new_must = if any_door {
+            quote!()
+        } else {
+            quote!(#[must_use])
+        };
         self.helpers.push(quote! {
             #[allow(unused, non_snake_case, clippy::all)]
             impl #name {
+                #(#refusal_items)*
+                #new_must
                 pub #constness fn #m_new(inputs: #inputs_name) -> #new_ret {
                     #door_store
                     #(#new_checks_sorted)*
@@ -4408,6 +4522,7 @@ impl<'c> Gen<'c> {
             impl<'a> #settled_name<'a> {
                 #(#getters)*
                 /// The outputs by value.
+                #[must_use]
                 pub #constness fn #m_to_outputs(&self) -> #outputs_name {
                     #outputs_name { #(#out_inits,)* }
                 }
@@ -4420,22 +4535,30 @@ impl<'c> Gen<'c> {
         let mut all_default = true;
         let mut all_ours = true;
         let mut no_float = true;
+        let mut all_copy = true;
         for port in &ge.ports {
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
             all_default &= self.has_default(&pr, 0);
             all_ours &= self.has_default(&pr, 0)
                 || matches!(pr, Repr::Extern(id) if self.stores.get(&id).is_some_and(|s| s.plain));
             no_float &= self.no_float(&pr, 0);
+            all_copy &= Self::is_copy(&pr);
         }
-        let refuses = !ge.doors.is_empty() || !ge.checks.is_empty();
+        // `Default` exactly when the default inputs pass the door: each test, worked out
+        // here on the default values, holds
+        let defaults_pass = all_default && self.defaults_pass(ge);
         let mut ds = Vec::new();
         if all_ours {
-            ds.extend([quote!(Clone), quote!(Debug), quote!(PartialEq)]);
+            ds.push(quote!(Clone));
+            if all_copy {
+                ds.push(quote!(Copy));
+            }
+            ds.extend([quote!(Debug), quote!(PartialEq)]);
             if no_float {
                 ds.extend([quote!(Eq), quote!(Hash)]);
             }
         }
-        if all_default && !refuses {
+        if defaults_pass {
             ds.push(quote!(Default));
         }
         let inputs_derive = if ds.is_empty() {
@@ -4445,15 +4568,25 @@ impl<'c> Gen<'c> {
         };
         let mut out_ours = true;
         let mut out_no_float = true;
+        let mut out_copy = true;
         for r in &out_reprs {
             out_ours &= self.has_default(r, 0)
                 || matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| s.plain));
             out_no_float &= self.no_float(r, 0);
+            out_copy &= Self::is_copy(r);
         }
+        let out_copy = if out_copy { quote!(Copy,) } else { quote!() };
         let outputs_derive = match (out_ours, out_no_float) {
-            (true, true) => quote!(#[derive(Clone, Debug, PartialEq, Eq, Hash)]),
-            (true, false) => quote!(#[derive(Clone, Debug, PartialEq)]),
-            _ => quote!(#[derive(Clone, Debug)]),
+            (true, true) => quote!(#[derive(Clone, #out_copy Debug, PartialEq, Eq, Hash)]),
+            (true, false) => quote!(#[derive(Clone, #out_copy Debug, PartialEq)]),
+            _ => quote!(#[derive(Clone, #out_copy Debug)]),
+        };
+        // the running struct is plain data: `Clone, Debug` when its values' types have them
+        // (no memo of template instances)
+        let main_derive = if all_ours && out_ours && !has_tpl {
+            quote!(#[derive(Clone, Debug)])
+        } else {
+            quote!()
         };
         // `#[allow]` only where a program's name is not written as Rust writes names
         let allow = |ty: &Ident, fs: &[TokenStream]| -> TokenStream {
@@ -4489,6 +4622,7 @@ impl<'c> Gen<'c> {
             allow(&outputs_name, &out_fields),
         );
         Ok(Ok(quote! {
+            #main_derive
             #a_main
             pub struct #name {
                 #(#fields,)*
@@ -4498,6 +4632,7 @@ impl<'c> Gen<'c> {
             pub struct #inputs_name {
                 #(#input_fields,)*
             }
+            #[derive(Clone, Copy)]
             #a_set
             pub struct #settled_name<'a> {
                 g: &'a #name,
@@ -5881,6 +6016,379 @@ impl<'c> Gen<'c> {
 
     /// Whether settling can stop: a `trap`, or run-time recursion (which traps if it does
     /// not terminate), anywhere in the residual program.
+    /// A test that a whole number is in a range of known bounds (`lo <= x`, `x < hi`, and
+    /// both): the number's term and the bounds, inclusive, within its Rust type.
+    fn int_range(&mut self, c: TermId) -> Option<(TermId, (Option<i128>, Option<i128>))> {
+        use num_traits::ToPrimitive;
+        let whole = |g: &Self, t: TermId| match &g.cx.terms[t as usize] {
+            Term::Const(Value::Num(n)) if is_whole(n) => n.to_integer().to_i128(),
+            _ => None,
+        };
+        let (x, lo, hi) = match self.cx.terms[c as usize].clone() {
+            Term::Prim(op @ (Op::Lt | Op::Le), v) if v.len() == 2 => {
+                let strict = i128::from(op == Op::Lt);
+                match (whole(self, v[0]), whole(self, v[1])) {
+                    (Some(k), None) => (v[1], Some(k.checked_add(strict)?), None),
+                    (None, Some(k)) => (v[0], None, Some(k.checked_sub(strict)?)),
+                    _ => return None,
+                }
+            }
+            Term::Select(p, q, f) if self.cx.term_const_bool(f) == Some(false) => {
+                let (x, (l1, h1)) = self.int_range(p)?;
+                let (y, (l2, h2)) = self.int_range(q)?;
+                if x != y {
+                    return None;
+                }
+                let lo = match (l1, l2) {
+                    (Some(a), Some(b)) => Some(a.max(b)),
+                    (a, b) => a.or(b),
+                };
+                let hi = match (h1, h2) {
+                    (Some(a), Some(b)) => Some(a.min(b)),
+                    (a, b) => a.or(b),
+                };
+                (x, lo, hi)
+            }
+            _ => return None,
+        };
+        let Ok(Repr::Int(t)) = self.repr(x) else {
+            return None;
+        };
+        // bounds outside the type are no bounds; an empty range is left to `<`
+        let (tl, th) = int_bounds(t);
+        let lo = lo.filter(|l| *l > tl);
+        let hi = hi.filter(|h| *h < th);
+        if lo.is_some_and(|l| l > th) || hi.is_some_and(|h| h < tl) {
+            return None;
+        }
+        if lo.zip(hi).is_some_and(|(l, h)| l > h) || (lo.is_none() && hi.is_none()) {
+            return None;
+        }
+        Some((x, (lo, hi)))
+    }
+
+    /// The refusal of a door test, as a constant of the struct named for what fails: the
+    /// field that is empty without it (`VALUE_NOT_INT8`, `LEFT_EMPTY`), the input it
+    /// tests and how (`N_NOT_POSITIVE`), or the input not in its set. Its name.
+    fn refusal(
+        &mut self,
+        tpl: usize,
+        params: &[String],
+        field: Option<&str>,
+        port: Option<&str>,
+        site: u32,
+    ) -> Ident {
+        let (line, column) = self.site_at(site);
+        let body = self.cx.templates[tpl].body;
+        // `c == true` is `c`
+        let body = body.map(|mut b| loop {
+            match &self.cx.terms[b as usize] {
+                Term::Prim(Op::Eq, v)
+                    if v.len() == 2 && self.cx.term_const_bool(v[1]) == Some(true) =>
+                {
+                    b = v[0]
+                }
+                _ => break b,
+            }
+        });
+        // what the test says of one input: its subject and why it fails
+        let why = body.and_then(|b| self.test_why(b, params));
+        let shown = body
+            .and_then(|b| self.show_test(b, params, 0))
+            .unwrap_or_else(|| "the test".into());
+        let up = |s: &str| s.to_uppercase();
+        let (name, doc) = match (field, port, &why) {
+            (Some(f), _, Some((x, w))) if w.starts_with("NOT_INT") || w.starts_with("NOT_UINT") => {
+                let ty = w["NOT_".len()..]
+                    .replace("UINT", "UInt")
+                    .replace("INT", "Int");
+                (
+                    format!("{}_{w}", up(f)),
+                    format!(" `{f}` is empty: `{x}` is not an `{ty}`."),
+                )
+            }
+            (Some(f), _, _) => (
+                format!("{}_EMPTY", up(f)),
+                format!(" `{f}` is empty: `{shown}` does not hold."),
+            ),
+            (None, Some(p), Some((_, w))) => (
+                format!("{}_{w}", up(p)),
+                format!(" `{p}` is not in its set: `{shown}` does not hold."),
+            ),
+            (None, Some(p), None) => (
+                format!("{}_NOT_IN_SET", up(p)),
+                format!(" `{p}` is not in its set."),
+            ),
+            (None, None, Some((x, w))) => (
+                format!("{}_{w}", up(x)),
+                format!(" `{shown}: true` does not hold."),
+            ),
+            (None, None, None) => (
+                format!("CONDITION_{line}_{column}"),
+                format!(" `{shown}: true` does not hold."),
+            ),
+        };
+        let mut unique = name.clone();
+        let mut n = 2;
+        while self.refusals.iter().any(|r| r.0 == unique) {
+            unique = format!("{name}_{n}");
+            n += 1;
+        }
+        let id = format_ident!("{}", unique);
+        let rt = rt();
+        let (l, c) = (
+            Literal::u32_unsuffixed(line),
+            Literal::u32_unsuffixed(column),
+        );
+        self.refusals.push((
+            unique,
+            quote! {
+                #[doc = #doc]
+                pub const #id: #rt::Mismatch = #rt::Mismatch::at(#l, #c);
+            },
+            (line as u64, column as u64),
+        ));
+        id
+    }
+
+    /// Whether a value reads nothing that arrives while the program runs (no input, no
+    /// parameter, no slot, no loop): all of it is known when compiling.
+    /// `Some(None)` when it is; `Some(Some(c))` when it is but for one choice on the
+    /// condition `c` (each side known).
+    fn known_but(&self, t: TermId, cx: &Ctx) -> Option<Option<TermId>> {
+        let mut stack = vec![t];
+        let mut seen = BTreeSet::new();
+        let mut cond = None;
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            // (a slot that is the choice itself is read as its side)
+            let choice =
+                matches!(self.cx.terms[x as usize], Term::Select(c, ..) if !self.known_cond(c));
+            if x != t && cx.plan.slots.contains(&x) && !choice {
+                return None;
+            }
+            if cx.leaves.contains(&x) || self.subst.iter().any(|(y, _)| *y == x) {
+                return None;
+            }
+            match &self.cx.terms[x as usize] {
+                Term::Const(_) => {}
+                Term::Select(c, a, b) if !self.known_cond(*c) => {
+                    if cond.is_some_and(|k| k != *c) {
+                        return None;
+                    }
+                    cond = Some(*c);
+                    stack.extend([*a, *b]);
+                }
+                Term::MkRecord(_) | Term::Cast(_) | Term::Select(..) | Term::Field(..) => {
+                    stack.extend(self.cx.terms[x as usize].children())
+                }
+                _ => return None,
+            }
+        }
+        Some(cond)
+    }
+
+    /// Whether a condition reads nothing that arrives while the program runs.
+    fn known_cond(&self, c: TermId) -> bool {
+        !reads_input(self.cx, c, &mut BTreeSet::new())
+    }
+
+    /// A bound the generated code relies on and Rust would not check otherwise, asserted
+    /// when compiling (once).
+    pub(crate) fn assert_once(&mut self, cond: TokenStream) {
+        if self.asserts.insert(cond.to_string()) {
+            self.helpers.push(quote!(
+                const _: () = assert!(#cond);
+            ));
+        }
+    }
+
+    fn refusal_sites(&self) -> BTreeMap<String, (u64, u64)> {
+        self.refusals.iter().map(|r| (r.0.clone(), r.2)).collect()
+    }
+
+    /// What a door test says of one input, when it says something simple: the input and
+    /// why it fails, in a constant's words (`NOT_INT8`, `NOT_POSITIVE`, `ZERO`).
+    fn test_why(&mut self, t: TermId, params: &[String]) -> Option<(String, String)> {
+        let param = |g: &Self, mut x: TermId| loop {
+            match g.cx.terms[x as usize] {
+                Term::Cast(y) => x = y,
+                Term::Param(_, j) => return params.get(j).cloned(),
+                _ => return None,
+            }
+        };
+        if let Term::Prim(Op::Not, a) = self.cx.terms[t as usize].clone() {
+            if let Term::Prim(Op::Eq, v) = self.cx.terms[a[0] as usize].clone() {
+                let zero = |g: &Self, x: TermId| matches!(&g.cx.terms[x as usize], Term::Const(Value::Num(n)) if n == &Rat::from_integer(0.into()));
+                let x = if zero(self, v[1]) {
+                    v[0]
+                } else if zero(self, v[0]) {
+                    v[1]
+                } else {
+                    return None;
+                };
+                return Some((param(self, x)?, "ZERO".into()));
+            }
+        }
+        let (x, (lo, hi)) = self.int_range(t)?;
+        let p = param(self, x)?;
+        let sized = [
+            IntTy::I8,
+            IntTy::I16,
+            IntTy::I32,
+            IntTy::I64,
+            IntTy::U8,
+            IntTy::U16,
+            IntTy::U32,
+            IntTy::U64,
+        ];
+        let Ok(Repr::Int(xt)) = self.repr(x) else {
+            return None;
+        };
+        let (xl, xh) = int_bounds(xt);
+        for b in sized {
+            let (bl, bh) = int_bounds(b);
+            let want = ((bl > xl).then_some(bl), (bh < xh).then_some(bh));
+            if want == (lo, hi) && want != (None, None) {
+                return Some((p, format!("NOT_{}", b.sized_name().to_uppercase())));
+            }
+        }
+        let w = match (lo, hi) {
+            (Some(1), None) => "NOT_POSITIVE".to_string(),
+            (Some(0), None) => "NEGATIVE".to_string(),
+            (None, Some(-1)) => "NOT_NEGATIVE".to_string(),
+            (None, Some(0)) => "POSITIVE".to_string(),
+            _ => "OUT_OF_RANGE".to_string(),
+        };
+        Some((p, w))
+    }
+
+    /// A door test as the program would write it (`n > 0`, `-128 <= n && n <= 127`), when
+    /// it is made of comparisons of inputs and numbers.
+    fn show_test(&self, t: TermId, params: &[String], depth: usize) -> Option<String> {
+        if depth > 8 {
+            return None;
+        }
+        let sh = |x: TermId| self.show_test(x, params, depth + 1);
+        Some(match &self.cx.terms[t as usize] {
+            Term::Param(_, j) => params.get(*j)?.clone(),
+            Term::Cast(x) => sh(*x)?,
+            Term::Const(Value::Num(n)) => n.to_string(),
+            Term::Prim(Op::Not, a) => match &self.cx.terms[a[0] as usize] {
+                Term::Prim(Op::Eq, v) => format!("{} != {}", sh(v[0])?, sh(v[1])?),
+                _ => format!("!({})", sh(a[0])?),
+            },
+            Term::Prim(op @ (Op::Lt | Op::Le | Op::Eq), v) if v.len() == 2 => {
+                let (a, b) = (sh(v[0])?, sh(v[1])?);
+                // a number first reads as the input compared with it
+                let num_first = matches!(self.cx.terms[v[0] as usize], Term::Const(_));
+                match (op, num_first) {
+                    (Op::Lt, true) => format!("{b} > {a}"),
+                    (Op::Le, true) => format!("{b} >= {a}"),
+                    (Op::Lt, false) => format!("{a} < {b}"),
+                    (Op::Le, false) => format!("{a} <= {b}"),
+                    _ => format!("{a} == {b}"),
+                }
+            }
+            Term::Select(c, a, f) if self.cx.term_const_bool(*f) == Some(false) => {
+                format!("{} && {}", sh(*c)?, sh(*a)?)
+            }
+            _ => return None,
+        })
+    }
+
+    /// The default value of an input of this representation, as a known value (numbers,
+    /// Bools and texts only).
+    fn default_value(&self, r: &Repr) -> Option<Value> {
+        Some(match r {
+            Repr::Int(_) => Value::Num(Rat::from_integer(0.into())),
+            Repr::F64 => Value::F64(0.0),
+            Repr::F32 => Value::F32(0.0),
+            Repr::Bool => self.cx.bool_val(false),
+            Repr::Str => Value::Str("".into()),
+            _ => return None,
+        })
+    }
+
+    /// A test's value for known parameters, worked out here (numbers, comparisons and Bools;
+    /// `None` for anything else).
+    fn eval_known(&self, t: TermId, params: &[Value], depth: usize) -> Option<Value> {
+        use num_traits::Zero;
+        if depth > 64 {
+            return None;
+        }
+        let ev = |x: TermId| self.eval_known(x, params, depth + 1);
+        let num = |v: Value| match v {
+            Value::Num(n) => Some(n),
+            _ => None,
+        };
+        Some(match &self.cx.terms[t as usize] {
+            Term::Param(_, j) => params.get(*j)?.clone(),
+            Term::Const(v) => v.clone(),
+            Term::Cast(x) => ev(*x)?,
+            Term::Select(c, a, b) => match self.cx.as_bool(&ev(*c)?)? {
+                true => ev(*a)?,
+                false => ev(*b)?,
+            },
+            Term::Prim(op, a) => {
+                let vs: Vec<Value> = a.iter().map(|x| ev(*x)).collect::<Option<_>>()?;
+                match (op, vs.as_slice()) {
+                    (Op::Not, [x]) => self.cx.bool_val(!self.cx.as_bool(x)?),
+                    (Op::Neg, [x]) => Value::Num(-num(x.clone())?),
+                    (Op::Eq, [x, y]) => self.cx.bool_val(x == y),
+                    (Op::Lt | Op::Le | Op::Add | Op::Sub | Op::Mul | Op::Rem, [x, y]) => {
+                        let (x, y) = (num(x.clone())?, num(y.clone())?);
+                        match op {
+                            Op::Lt => self.cx.bool_val(x < y),
+                            Op::Le => self.cx.bool_val(x <= y),
+                            Op::Add => Value::Num(x + y),
+                            Op::Sub => Value::Num(x - y),
+                            Op::Mul => Value::Num(x * y),
+                            _ if y.is_zero() => return None,
+                            _ => Value::Num(x.clone() - (x / y.clone()).trunc() * y),
+                        }
+                    }
+                    _ => return None,
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    /// Whether the default inputs (`0`, `false`, `""`) pass every door test of the struct.
+    fn defaults_pass(&mut self, ge: &GraphExport) -> bool {
+        let mut defaults = Vec::new();
+        for p in &ge.ports {
+            let Ok(r) = self.cx.repr_of(&p.ty, p.span) else {
+                return false;
+            };
+            defaults.push(self.default_value(&r));
+        }
+        let holds = |g: &Self, tpl: usize, args: Option<Vec<Value>>| -> bool {
+            let (Some(args), Some(b)) = (args, g.cx.templates[tpl].body) else {
+                return false;
+            };
+            g.eval_known(b, &args, 0)
+                .is_some_and(|v| g.cx.as_bool(&v) == Some(true))
+        };
+        for (tpl, reads, _) in &ge.checks {
+            let args = reads.iter().map(|j| defaults[*j].clone()).collect();
+            if !holds(self, *tpl, args) {
+                return false;
+            }
+        }
+        for (i, tpl) in &ge.doors {
+            if ge.ports[*i].kind == PortKind::Value
+                && !holds(self, *tpl, defaults[*i].clone().map(|d| vec![d]))
+            {
+                return false;
+            }
+        }
+        true
+    }
+
     fn can_trap(&self, roots: &[TermId]) -> bool {
         let mut seen = BTreeSet::new();
         let mut stack: Vec<TermId> = roots.to_vec();
@@ -5975,6 +6483,12 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         known_lists: Vec::new(),
         ref_tpls: BTreeSet::new(),
         tpl_slot_opt: BTreeSet::new(),
+        refusals: Vec::new(),
+        asserts: BTreeSet::new(),
+        in_const: false,
+        store_fns: BTreeMap::new(),
+        store_terms: BTreeMap::new(),
+        aliases: BTreeMap::new(),
     };
     // Only what the program exports is written (section 12), with what it needs: each item
     // keyed by the name it is in the program, or by the Rust names (or path) it defines
@@ -5992,6 +6506,21 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
     let mut notes_item = quote!();
     if let Some(b) = &c.book {
         g.stores = book::infos(b);
+        // a store the program names and exports is a `pub type` of that name, and a pool's
+        // size a named constant (`Window = PoolVec<u16, WINDOW_LEN>`)
+        for st in &b.stores {
+            if st.ext.is_some()
+                && matches!(st.kind, graph_compiler::book::lower::StoreKind::List { .. })
+                && exported.contains(&st.name)
+                && !g.aliases.contains_key(&st.ty)
+            {
+                let len = g
+                    .pool_size(st.ty)
+                    .map(|_| format_ident!("{}_LEN", upper_snake(&st.name), span = st.span));
+                g.aliases
+                    .insert(st.ty, (Ident::new(&st.name, st.span), len));
+            }
+        }
         // what got no Rust item, and why, for the names exported: readable in the expansion
         let notes: Vec<String> = b
             .notes
@@ -6002,7 +6531,7 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || *c == '_')
                     .collect();
-                exported.contains(&name)
+                exported.contains(&name) && !g.aliases.values().any(|(a, _)| *a == name)
             })
             .cloned()
             .collect();
@@ -6247,6 +6776,26 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         });
     }
     let helpers = dedup_fns(std::mem::take(&mut g.helpers));
+    // the few types every struct names, `use`d once in the block (which shadows any item of
+    // the same name around it) and written by their names
+    let mut used = BTreeSet::new();
+    let helpers: Vec<TokenStream> = helpers
+        .into_iter()
+        .map(|h| short_paths(h, &mut used))
+        .collect();
+    let uses: Vec<TokenStream> = SHORT_PATHS
+        .iter()
+        .filter(|(_, n)| used.contains(*n))
+        .map(|(p, _)| {
+            let p: TokenStream = p.parse().unwrap();
+            quote!(use #p;)
+        })
+        .collect();
+    let uses = if uses.is_empty() {
+        quote!()
+    } else {
+        quote!(#(#uses)*)
+    };
     let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;
     let anchors = match &c.book {
@@ -6256,6 +6805,7 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
     Ok(quote! {
         #(#items)*
         const _: () = {
+            #uses
             #(#helpers)*
             #anchors
         };
@@ -6264,6 +6814,200 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
 
 #[allow(dead_code)]
 fn _unused(_: Rc<Desc>) {}
+
+/// A range of whole numbers as a Rust range pattern (`-128..=127`, `128..`, `..=-1`).
+fn range_pattern((lo, hi): (Option<i128>, Option<i128>), _t: IntTy) -> TokenStream {
+    let lit = |n: i128| -> TokenStream {
+        let l = Literal::i128_unsuffixed(n.abs());
+        if n < 0 {
+            quote!(-#l)
+        } else {
+            quote!(#l)
+        }
+    };
+    match (lo, hi) {
+        (Some(l), Some(h)) if l == h => lit(l),
+        (Some(l), Some(h)) => {
+            let (l, h) = (lit(l), lit(h));
+            quote!(#l..=#h)
+        }
+        (Some(l), None) => {
+            let l = lit(l);
+            quote!(#l..)
+        }
+        (None, Some(h)) => {
+            let h = lit(h);
+            quote!(..=#h)
+        }
+        (None, None) => quote!(_),
+    }
+}
+
+/// The paths written in full where they are made, and the names they are `use`d by.
+const SHORT_PATHS: &[(&str, &str)] = &[
+    ("::graph_runtime::Mismatch", "Mismatch"),
+    ("::core::result::Result", "Result"),
+    ("::core::convert::Infallible", "Infallible"),
+    ("::core::option::Option", "Option"),
+];
+
+/// These tokens with each of `SHORT_PATHS` written by its name; the names used.
+fn short_paths(ts: TokenStream, used: &mut BTreeSet<&'static str>) -> TokenStream {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    let mut i = 0;
+    'next: while i < v.len() {
+        for (path, name) in SHORT_PATHS {
+            // `::a::b::C`: three `::` and three names
+            let parts: Vec<&str> = path.trim_start_matches("::").split("::").collect();
+            let mut j = i;
+            let mut ok = true;
+            for p in &parts {
+                let colons = matches!((v.get(j), v.get(j + 1)),
+                    (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)))
+                        if a.as_char() == ':' && b.as_char() == ':');
+                let ident = matches!(v.get(j + 2), Some(TokenTree::Ident(x)) if x == p);
+                if !(colons && ident) {
+                    ok = false;
+                    break;
+                }
+                j += 3;
+            }
+            // not the middle of a longer path (`x::core::…`)
+            let after_path = i > 0 && matches!(&v[i - 1], TokenTree::Ident(_));
+            if ok && !after_path {
+                used.insert(name);
+                if let TokenTree::Ident(last) = &v[j - 1] {
+                    out.push(TokenTree::Ident(last.clone()));
+                }
+                i = j;
+                continue 'next;
+            }
+        }
+        out.push(match &v[i] {
+            TokenTree::Group(g) => {
+                let mut ng = proc_macro2::Group::new(g.delimiter(), short_paths(g.stream(), used));
+                ng.set_span(g.span());
+                TokenTree::Group(ng)
+            }
+            t => t.clone(),
+        });
+        i += 1;
+    }
+    out.into_iter().collect()
+}
+
+/// Whether these tokens are an expression Rust can work out in a `const` block: literals,
+/// struct and variant constructors, borrowed texts and the `const fn`s of the stores, with
+/// no conversion, allocation, copy of a run-time value or trait method.
+fn const_capable(e: &TokenStream) -> bool {
+    const DENY: &[&str] = &[
+        "self",
+        "into",
+        "Into",
+        "format",
+        "String",
+        "clone",
+        "to_string",
+        "to_owned",
+        "Owned",
+        "from_vec",
+        "vec",
+        "from_members",
+        "make",
+        "from_look",
+        "iter",
+        "collect",
+        "expect",
+        "unwrap",
+        "Store",
+        "ListStore",
+        "get",
+        "contains_key",
+    ];
+    fn ok(ts: TokenStream) -> bool {
+        ts.into_iter().all(|t| match t {
+            proc_macro2::TokenTree::Ident(i) => {
+                let s = i.to_string();
+                !DENY.contains(&s.as_str())
+            }
+            proc_macro2::TokenTree::Group(g) => ok(g.stream()),
+            _ => true,
+        })
+    }
+    ok(e.clone())
+}
+
+/// `let a = inputs.a; let b = inputs.b;` as one `let Inputs { a, b, .. } = inputs;`.
+fn merge_input_lets(lets: Vec<TokenStream>, inputs_name: &Ident, all: usize) -> Vec<TokenStream> {
+    use proc_macro2::TokenTree;
+    let field_let = |l: &TokenStream| -> Option<(Ident, Ident)> {
+        let v: Vec<TokenTree> = l.clone().into_iter().collect();
+        match v.as_slice() {
+            [TokenTree::Ident(k), TokenTree::Ident(x), TokenTree::Punct(eq), TokenTree::Ident(i), TokenTree::Punct(dot), TokenTree::Ident(f), TokenTree::Punct(semi)]
+                if k == "let"
+                    && eq.as_char() == '='
+                    && i == "inputs"
+                    && dot.as_char() == '.'
+                    && semi.as_char() == ';' =>
+            {
+                Some((x.clone(), f.clone()))
+            }
+            _ => None,
+        }
+    };
+    let pairs: Vec<(Ident, Ident)> = lets.iter().map_while(field_let).collect();
+    if pairs.len() < 2 {
+        return lets;
+    }
+    let binds: Vec<TokenStream> = pairs
+        .iter()
+        .map(|(x, f)| if x == f { quote!(#x) } else { quote!(#f: #x) })
+        .collect();
+    let rest = if pairs.len() < all {
+        quote!(..)
+    } else {
+        quote!()
+    };
+    let mut out = vec![quote!(let #inputs_name { #(#binds,)* #rest } = inputs;)];
+    out.extend(lets.into_iter().skip(pairs.len()));
+    out
+}
+
+/// An expression without the parentheses around the whole of it.
+pub(crate) fn unparen(e: TokenStream) -> TokenStream {
+    let v: Vec<proc_macro2::TokenTree> = e.clone().into_iter().collect();
+    match v.as_slice() {
+        [proc_macro2::TokenTree::Group(g)]
+            if g.delimiter() == proc_macro2::Delimiter::Parenthesis
+                && !g.stream().into_iter().any(
+                    |t| matches!(t, proc_macro2::TokenTree::Punct(p) if p.as_char() == ','),
+                ) =>
+        {
+            g.stream()
+        }
+        _ => e,
+    }
+}
+
+/// A program's name as a Rust constant's (`Window` → `WINDOW`, `cal.offset` → `CAL_OFFSET`).
+pub(crate) fn upper_snake(n: &str) -> String {
+    let mut out = String::new();
+    let mut prev_lower = false;
+    for c in n.chars() {
+        if c.is_ascii_uppercase() && prev_lower {
+            out.push('_');
+        }
+        prev_lower = c.is_ascii_lowercase() || c.is_ascii_digit();
+        if c.is_alphanumeric() {
+            out.extend(c.to_uppercase());
+        } else {
+            out.push('_');
+        }
+    }
+    out
+}
 
 /// The size and sign of a Rust integer type.
 fn int_bits(t: IntTy) -> (u32, bool) {
@@ -6730,38 +7474,22 @@ fn self_fields_as_locals(ts: TokenStream, names: &BTreeSet<String>) -> TokenStre
     out.into_iter().collect()
 }
 
-/// Where in the program a door test's refusal points (`Mismatch::at(line, column)`).
-fn site_key(ts: &TokenStream) -> (u64, u64) {
-    use proc_macro2::TokenTree;
-    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
-    for (i, t) in v.iter().enumerate() {
-        if let TokenTree::Group(g) = t {
-            let k = site_key(&g.stream());
-            if k != (u64::MAX, u64::MAX) {
-                return k;
-            }
-        }
-        if let (TokenTree::Ident(a), Some(TokenTree::Group(g))) = (t, v.get(i + 1)) {
-            if a == "at" {
-                let nums: Vec<u64> = g
-                    .stream()
-                    .into_iter()
-                    .filter_map(|x| match x {
-                        TokenTree::Literal(l) => l
-                            .to_string()
-                            .trim_end_matches(|c: char| c.is_alphabetic())
-                            .parse()
-                            .ok(),
-                        _ => None,
-                    })
-                    .collect();
-                if nums.len() == 2 {
-                    return (nums[0], nums[1]);
-                }
-            }
-        }
+/// Where in the program a door test's refusal points: the site of the refusal constant it
+/// returns (`Err(Self::NAME)`).
+fn refusal_key(ts: &TokenStream, sites: &BTreeMap<String, (u64, u64)>) -> (u64, u64) {
+    let mut found = (u64::MAX, u64::MAX);
+    for t in ts.clone() {
+        let k = match t {
+            proc_macro2::TokenTree::Group(g) => refusal_key(&g.stream(), sites),
+            proc_macro2::TokenTree::Ident(i) => sites
+                .get(&i.to_string())
+                .copied()
+                .unwrap_or((u64::MAX, u64::MAX)),
+            _ => continue,
+        };
+        found = found.min(k);
     }
-    (u64::MAX, u64::MAX)
+    found
 }
 
 /// The arguments of `::std::format!(…)` when these tokens are that and nothing else.

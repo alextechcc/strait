@@ -56,8 +56,7 @@ monitor: {
     // once per crossing: only when `high` differs from what was kept
     events:  Events & match [high, alarm] {
         [true, false] => [Event & { level: "warn",
-                                    message: (format & { text: "pressure {:.1} kPa is above {} kPa",
-                                                         with: [smooth, limit] }).value }],
+                                    message: f"pressure {smooth:.1} kPa is above {limit} kPa" }],
         [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
         _             => [],
     },

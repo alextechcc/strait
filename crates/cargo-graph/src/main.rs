@@ -155,6 +155,14 @@ impl rustyline::hint::Hinter for Completion {
 }
 
 impl rustyline::highlight::Highlighter for Completion {
+    /// Texts, numbers, words of the language and comments; the holes of `f"…"` and `t"…"`
+    /// as code.
+    fn highlight<'l>(&self, line: &'l str, _pos: usize) -> std::borrow::Cow<'l, str> {
+        std::borrow::Cow::Owned(cargo_graph::highlight::highlight(line))
+    }
+    fn highlight_char(&self, _line: &str, _pos: usize, _forced: bool) -> bool {
+        true
+    }
     fn highlight_hint<'h>(&self, hint: &'h str) -> std::borrow::Cow<'h, str> {
         std::borrow::Cow::Owned(format!("\x1b[2m{hint}\x1b[0m"))
     }

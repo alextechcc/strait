@@ -183,15 +183,16 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
     assert!(!code.contains("compile_error"), "{code}");
     // `export run;` brings the types its input needs: `Step`, `Inc` and `Dbl`
     assert!(code.contains("pub enum Step"), "{code}");
-    // one match on which alternative the step is, read in place, each arm reading the bound alternative
-    let m = code
-        .find("match step {")
-        .expect(&code);
+    // `result` is a `const fn` of each alternative, and of the choice one match on which
+    // alternative it is, delegating; `out` reads it
+    assert!(code.contains("pub const fn result (self) -> i64 { (self . x as i64) + 1i64 }"), "{code}");
+    let m = code.find("match self {").expect(&code);
     let arms = &code[m..];
-    assert!(arms.contains("Step :: Inc (__alt0) =>"), "{arms}");
-    assert!(arms.contains("Step :: Dbl (__alt1) =>"), "{arms}");
-    assert!(arms.contains("__alt0 . x"), "{arms}");
-    assert!(arms.contains("__alt1 . x"), "{arms}");
+    assert!(arms.contains("Step :: Inc (s) => s . result ()"), "{arms}");
+    assert!(arms.contains("Step :: Dbl (s) => s . result ()"), "{arms}");
+    assert!(code.contains("step . result ()"), "{code}");
+    // `kind` is known per alternative: a constant of each
+    assert!(code.contains("pub const KIND : & 'static str = \"inc\""), "{code}");
     // nothing dispatches on kinds of value: `kind` and `result` are not stored
     assert!(!code.contains("pub kind :"), "{code}");
     assert!(!code.contains("pub result :"), "{code}");
@@ -1209,15 +1210,15 @@ fn pace_expansion_is_only_what_the_program_does() {
 }
 
 const PACE_EXPANSION: &str = r##"
-pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [derive (Clone , Debug , PartialEq , Default)]
+pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [derive (Clone , Copy , Debug , PartialEq , Default)]
 pub struct PaceInputs {
 pub distance_amount : f64 ,
-pub taken_amount : f64 , }
-pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug , PartialEq)]
+pub taken_amount : f64 , } # [derive (Clone , Copy)]
+pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Copy , Debug , PartialEq)]
 pub struct PaceOutputs {
-pub speed_amount : f64 , } const _ : () = { # [allow (unused , non_snake_case , clippy :: all)]
-impl Pace {
-pub const fn new (inputs : PaceInputs) -> Pace { let distance_amount = inputs . distance_amount ; let taken_amount = inputs . taken_amount ; let speed_amount : f64 = Self :: __speed_amount (distance_amount , taken_amount) ; Pace { speed_amount , speed_amount_changed : false , stale : false , distance_amount , taken_amount , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
+pub speed_amount : f64 , } const _ : () = { use :: core :: convert :: Infallible ; # [allow (unused , non_snake_case , clippy :: all)]
+impl Pace { # [must_use]
+pub const fn new (inputs : PaceInputs) -> Pace { let PaceInputs { distance_amount , taken_amount , } = inputs ; let speed_amount : f64 = Self :: __speed_amount (distance_amount , taken_amount) ; Pace { speed_amount , speed_amount_changed : false , stale : false , distance_amount , taken_amount , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
 pub const fn set_distance_amount (& mut self , v : f64) { if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . stale = true ; } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
 pub const fn set_taken_amount (& mut self , v : f64) { if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . stale = true ; } } const fn __speed_amount (distance_amount : f64 , taken_amount : f64) -> f64 { (distance_amount / taken_amount) } # [doc = r" Would `settle` do any work?"]
 pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every output up to date with the current inputs."]
@@ -1225,8 +1226,8 @@ pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_cha
 pub const fn settled (& self) -> PaceSettled < '_ > { PaceSettled { g : self } } } # [allow (non_snake_case , clippy :: all)]
 impl < 'a > PaceSettled < 'a > {
 pub const fn speed_amount (& self) -> f64 { self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
-pub const fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."]
-pub const fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , :: core :: convert :: Infallible , ok , :: core :: convert :: Infallible , ok , view) ; 
+pub const fn speed_amount_changed (& self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."] # [must_use]
+pub const fn to_outputs (& self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ;
 "##;
 
 #[test]

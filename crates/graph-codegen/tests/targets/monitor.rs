@@ -1,12 +1,13 @@
 //! Target for the sensor's `monitor` (book section 14,
 //! `crates/graph/examples/sensor/sensor.graph`).
 //!
-//! Units, the calibration of channel 0 and the converter fold into two constants; what runs
+//! Units, the calibration of channel 0 and the converter fold into `const`s; what runs
 //! is a mean of at most eight counts and a handful of float operations. So there is one
 //! `stale` flag, not one per output: a settle works out every float, and compares each with
 //! its old value for `…_changed`. The samples are read only through their mean, so the mean
 //! is what is kept: the window itself is not stored. The events list is a `PoolVec` (the
-//! program chose that store), built from `const` events; only a warning formats a message.
+//! program chose that store); the two known lists are `const`s built by `PoolVec`'s `const
+//! fn`s, and only a warning is built as the program runs.
 
 use crate::{graph_runtime, graph_std}; // see targets.rs
 use core::convert::Infallible;
@@ -43,25 +44,39 @@ impl Store for Event {
     }
 }
 
-const BACK_BELOW: Event = Event {
+/// `Window: [UInt16 for _ in Finite] & { len: <= 8 }`, exported as `PoolVec<u16, 8>`.
+pub type Window = PoolVec<u16, WINDOW_LEN>;
+/// `Events: [Event for _ in Finite] & { len: <= 2 }`, exported as `PoolVec<Event, 2>`.
+pub type Events = PoolVec<Event, EVENTS_LEN>;
+const WINDOW_LEN: usize = 8;
+const EVENTS_LEN: usize = 2;
+
+// The mean sums the counts as `u32`s: proven exact for a full window.
+const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);
+
+/// The two event lists that are known, built when compiling (`from_array` refuses, also
+/// when compiling, a list longer than `EVENTS_LEN`).
+const NO_EVENTS: Events = PoolVec::new();
+const BACK_BELOW: Events = PoolVec::from_array([Event {
     level: Cow::Borrowed("info"),
     message: Cow::Borrowed("pressure is back below the limit"),
-};
+}]);
 
-/// `(count - cal.offset) * (cal.gain * volts_per_count)`, `cal` = `calibration[0]`.
-const OFFSET: f64 = 12.0;
-const VOLTS_PER_COUNT: f64 = 0.00080735595703125;
-/// `(volts - sensor_zero) / sensitivity`
-const ZERO: f64 = 0.2;
+/// `(count - cal.offset) * (cal.gain * volts_per_count)`, `cal` = `calibration[0]`: the
+/// product of the two rationals is worked out exactly and rounded once.
+const CAL_OFFSET: f64 = 12.0;
+const CAL_GAIN_VOLTS_PER_COUNT: f64 = 0.00080735595703125;
+/// `(volts - sensor_zero) / sensitivity`, in volts and volts per kPa.
+const SENSOR_ZERO: f64 = 0.2;
 const SENSITIVITY: f64 = 0.03;
 const LIMIT: f64 = 80.0;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct MonitorInputs {
     pub alarm: bool,
     pub avg: f64,
     pub last: f64,
-    pub samples: PoolVec<u16, 8>,
+    pub samples: Window,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -69,7 +84,7 @@ pub struct MonitorOutputs {
     pub alarm: bool,
     pub avg: f64,
     pub last: f64,
-    pub events: PoolVec<Event, 2>,
+    pub events: Events,
     pub high: bool,
     pub p: f64,
     pub rate: f64,
@@ -80,7 +95,7 @@ pub struct MonitorOutputs {
 }
 
 /// What the kept fields are at a settle.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 struct Kept {
     avg: f64,
     last: f64,
@@ -89,7 +104,7 @@ struct Kept {
 
 /// The outputs that are worked out (the others are these under other names: `p` is
 /// `sensor.pressure.amount` and `next.last`, `smooth` is `next.avg`, `high` is `next.alarm`).
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 struct Floats {
     count: f64,
     volts: f64,
@@ -99,7 +114,7 @@ struct Floats {
     high: bool,
 }
 
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Debug, Default)]
 struct Changed {
     count: bool,
     volts: bool,
@@ -110,6 +125,7 @@ struct Changed {
     events: bool,
 }
 
+#[derive(Clone, Debug)]
 pub struct Monitor {
     /// `samples.sum.float / samples.len.float`: all the program reads of the samples.
     count: f64,
@@ -118,37 +134,39 @@ pub struct Monitor {
     /// settle, which reports what `new` worked out from the kept values Rust gave.
     carry: bool,
     out: Floats,
-    events: PoolVec<Event, 2>,
+    events: Events,
     stale: bool,
     changed: Changed,
 }
 
+#[derive(Clone, Copy)]
 pub struct MonitorSettled<'a> {
     g: &'a Monitor,
 }
 
-fn mean(samples: &PoolVec<u16, 8>) -> f64 {
+/// `samples.sum.float / samples.len.float`. Not `const`: `PoolVec::as_slice` is not.
+fn mean(samples: &Window) -> f64 {
     let xs = samples.as_slice();
-    // at most eight `u16`s: the sum fits a `u32`, exactly
     xs.iter().map(|&x| x as u32).sum::<u32>() as f64 / xs.len() as f64
 }
 
 const fn floats(count: f64, k: Kept) -> Floats {
-    let volts = (count - OFFSET) * VOLTS_PER_COUNT;
-    let p = (volts - ZERO) / SENSITIVITY;
+    let volts = (count - CAL_OFFSET) * CAL_GAIN_VOLTS_PER_COUNT;
+    let p = (volts - SENSOR_ZERO) / SENSITIVITY;
     let smooth = k.avg + (p - k.avg) * 0.25;
     Floats { count, volts, p, smooth, rate: p - k.last, high: LIMIT < smooth }
 }
 
-/// `events`: once per crossing, when `high` differs from the kept `alarm`.
-fn events(f: &Floats, alarm: bool) -> PoolVec<Event, 2> {
+/// `events`: once per crossing, when `high` differs from the kept `alarm`. Only the warning
+/// is built as the program runs, since its message holds `smooth`.
+fn events(f: &Floats, alarm: bool) -> Events {
     match (f.high, alarm) {
         (true, false) => PoolVec::from_array([Event {
             level: Cow::Borrowed("warn"),
             message: Cow::Owned(format!("pressure {:.1} kPa is above 80 kPa", f.smooth)),
         }]),
-        (false, true) => PoolVec::from_array([BACK_BELOW]),
-        _ => PoolVec::new(),
+        (false, true) => BACK_BELOW,
+        _ => NO_EVENTS,
     }
 }
 
@@ -157,6 +175,7 @@ const fn same(a: f64, b: f64) -> bool {
 }
 
 impl Monitor {
+    #[must_use]
     pub fn new(inputs: MonitorInputs) -> Monitor {
         let MonitorInputs { alarm, avg, last, samples } = inputs;
         let kept = Kept { avg, last, alarm };
@@ -190,7 +209,7 @@ impl Monitor {
         self.next().last
     }
 
-    pub fn set_samples(&mut self, v: impl Into<PoolVec<u16, 8>>) {
+    pub fn set_samples(&mut self, v: impl Into<Window>) {
         let count = mean(&v.into());
         if !same(count, self.count) {
             self.count = count;
@@ -250,7 +269,7 @@ impl MonitorSettled<'_> {
     pub const fn last_changed(&self) -> bool {
         self.g.changed.p
     }
-    pub const fn events(&self) -> &PoolVec<Event, 2> {
+    pub const fn events(&self) -> &Events {
         &self.g.events
     }
     pub const fn events_changed(&self) -> bool {
@@ -298,6 +317,7 @@ impl MonitorSettled<'_> {
     pub const fn smooth_changed(&self) -> bool {
         self.g.changed.smooth
     }
+    #[must_use]
     pub fn to_outputs(&self) -> MonitorOutputs {
         let o = &self.g.out;
         MonitorOutputs {
@@ -323,7 +343,7 @@ graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, MonitorSettle
 
 use graph_std::{ListStore, ListView};
 
-fn window(xs: &[u16]) -> PoolVec<u16, 8> {
+fn window(xs: &[u16]) -> Window {
     PoolVec::from_members(xs.iter().copied())
 }
 

@@ -34,6 +34,9 @@ use super::lists::list_of;
 use super::val::*;
 use crate::value::{Desc, Value};
 use graph_syntax::book as ast;
+use graph_syntax::fmtspec;
+use num_bigint::BigInt;
+use num_traits::Signed;
 use proc_macro2::Span;
 use std::collections::BTreeSet;
 use std::rc::Rc;
@@ -1051,154 +1054,272 @@ impl Ev {
 
     // ------------------------------------------------------------------ format
 
-    /// Rust's `format!` (section 10): `{}` for text, numbers and Bools, `{:?}` for `show`,
-    /// with fill, alignment, width and precision. `None` when a value is not known.
+    /// Rust's `format!` (section 10): `{}` reads `display`, `{:?}` reads `repr`, with Rust's
+    /// whole spec (`fmtspec`). `None` when a value is not known.
     fn format_text(&mut self, t: &str, with: &[V], span: Span) -> R<Option<String>> {
+        let pieces = fmtspec::split(t).map_err(|m| format_error(m, span))?;
         let mut out = String::new();
         let mut next = 0usize;
-        let cs: Vec<char> = t.chars().collect();
-        let mut i = 0;
-        while i < cs.len() {
-            let c = cs[i];
-            if c == '{' && cs.get(i + 1) == Some(&'{') {
-                out.push('{');
-                i += 2;
-                continue;
+        for p in pieces {
+            match p {
+                fmtspec::Piece::Lit(s) => out.push_str(&s),
+                fmtspec::Piece::Hole { arg, spec } => {
+                    let Some((v, spec)) = self.format_hole(arg, spec, with, &mut next, span)?
+                    else {
+                        return Ok(None);
+                    };
+                    match self.format_one(&v, &spec, span)? {
+                        Some(s) => out.push_str(&s),
+                        None => return Ok(None),
+                    }
+                }
             }
-            if c == '}' && cs.get(i + 1) == Some(&'}') {
-                out.push('}');
-                i += 2;
-                continue;
+        }
+        Ok(Some(out))
+    }
+
+    /// The value a hole writes, and its spec with each width and precision written out
+    /// (`1$` and `.*` read from `with`, as in Rust). `None` when a width or precision is not
+    /// known when compiling.
+    pub fn format_hole(
+        &mut self,
+        arg: Option<usize>,
+        mut spec: fmtspec::Spec,
+        with: &[V],
+        next: &mut usize,
+        span: Span,
+    ) -> R<Option<(V, fmtspec::Spec)>> {
+        let take = |i: usize| {
+            with.get(i).cloned().ok_or_else(|| {
+                format_error(
+                    "the format text has more holes than `with` has members".into(),
+                    span,
+                )
+            })
+        };
+        if spec.precision == Some(fmtspec::Count::Star) {
+            // `.*`: the precision is the next member, before the value
+            spec.precision = Some(fmtspec::Count::Index(*next));
+            *next += 1;
+        }
+        let idx = match arg {
+            Some(n) => n,
+            None => {
+                *next += 1;
+                *next - 1
             }
-            if c != '{' {
-                out.push(c);
-                i += 1;
-                continue;
+        };
+        let v = take(idx)?;
+        let v = self.need(v, span)?;
+        for c in [&mut spec.width, &mut spec.precision].into_iter().flatten() {
+            match c {
+                fmtspec::Count::Lit(_) => {}
+                fmtspec::Count::Index(i) => {
+                    let n = take(*i)?;
+                    let n = self.need(n, span)?;
+                    match &n {
+                        V::Val(Value::Num(r))
+                            if crate::value::is_whole(r)
+                                && !r.is_negative()
+                                && r.numer() <= &BigInt::from(fmtspec::MAX_COUNT) =>
+                        {
+                            *c = fmtspec::Count::Lit(num_traits::ToPrimitive::to_usize(r.numer()).unwrap());
+                        }
+                        V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => {
+                            return Err(format_error(
+                                "a width or precision is a whole number from 0 to 65535 (as in Rust)".into(),
+                                span,
+                            ))
+                        }
+                        _ => return Ok(None),
+                    }
+                }
+                fmtspec::Count::Name(n) => {
+                    return Err(format_error(
+                        format!("`{n}$` names a value, and `format` has its values in `with`: write its position, as `1$` (or write the text as `f\"…\"`)"),
+                        span,
+                    ))
+                }
+                fmtspec::Count::Star => {
+                    return Err(format_error("`*` is a precision only".into(), span))
+                }
             }
-            let Some(end) = cs[i..].iter().position(|x| *x == '}') else {
-                return err("E-FORMAT", span, "a `{` in the format text is not closed");
-            };
-            let spec: String = cs[i + 1..i + end].iter().collect();
-            i += end + 1;
-            let (pos, spec) = match spec.split_once(':') {
-                Some((p, s)) => (p.to_string(), s.to_string()),
-                None => (spec.clone(), String::new()),
-            };
-            let idx = if pos.is_empty() {
-                next += 1;
-                next - 1
+        }
+        Ok(Some((v, spec)))
+    }
+
+    /// One value written as a hole with this spec says (its counts written out), as Rust's
+    /// `format!` writes it. `None` when the value is not known.
+    pub fn format_one(&mut self, v: &V, sp: &fmtspec::Spec, span: Span) -> R<Option<String>> {
+        use fmtspec::{Count, Kind};
+        let lit = |c: &Option<Count>| match c {
+            Some(Count::Lit(n)) => Some(*n),
+            _ => None,
+        };
+        let (width, prec) = (lit(&sp.width).unwrap_or(0), lit(&sp.precision));
+        let kind = sp.kind;
+        let upper = matches!(kind, Kind::UpperHex | Kind::DebugUpperHex | Kind::UpperExp);
+        let numeric = matches!(v, V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)));
+        let (mut sign, mut prefix) = ("", "");
+        let body = if numeric {
+            let s = if let Some(radix) = kind.radix() {
+                let V::Val(Value::Num(r)) = v else {
+                    return Err(format_error(
+                        format!(
+                            "`{{:{}}}` writes a whole number in base {radix}, not a float",
+                            kind.text()
+                        ),
+                        span,
+                    ));
+                };
+                if !crate::value::is_whole(r) {
+                    return Err(format_error(
+                        format!(
+                            "`{{:{}}}` writes a whole number in base {radix}",
+                            kind.text()
+                        ),
+                        span,
+                    ));
+                }
+                if r.is_negative() {
+                    return unsupported(
+                        span,
+                        "a negative number written in base 16, 8 or 2: Rust writes the bits of the integer that keeps it, which depend on its size",
+                    );
+                }
+                if sp.alt {
+                    prefix = match radix {
+                        16 => "0x",
+                        8 => "0o",
+                        _ => "0b",
+                    };
+                }
+                let d = r.numer().to_str_radix(radix);
+                if upper {
+                    d.to_uppercase()
+                } else {
+                    d
+                }
+            } else if matches!(kind, Kind::LowerExp | Kind::UpperExp) {
+                fn exp<T: std::fmt::LowerExp + std::fmt::UpperExp>(
+                    x: T,
+                    upper: bool,
+                    p: Option<usize>,
+                ) -> String {
+                    match (upper, p) {
+                        (false, None) => format!("{x:e}"),
+                        (false, Some(p)) => format!("{x:.p$e}"),
+                        (true, None) => format!("{x:E}"),
+                        (true, Some(p)) => format!("{x:.p$E}"),
+                    }
+                }
+                match v {
+                    V::Val(Value::Num(r)) if crate::value::is_whole(r) => {
+                        let Some(i) = num_traits::ToPrimitive::to_i128(r.numer()) else {
+                            return unsupported(span, "`{:e}` of a whole number beyond 128 bits");
+                        };
+                        exp(i, upper, prec)
+                    }
+                    V::Val(Value::Num(r)) => exp(
+                        num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN),
+                        upper,
+                        prec,
+                    ),
+                    V::Val(Value::F64(f)) => exp(*f, upper, prec),
+                    V::Val(Value::F32(f)) => exp(*f, upper, prec),
+                    _ => unreachable!("a number"),
+                }
             } else {
-                match pos.parse::<usize>() {
-                    Ok(n) => n,
-                    Err(_) => return err("E-FORMAT", span, "a hole is `{}`, `{n}` or `{:spec}`"),
+                let debug = kind.is_debug();
+                match (v, prec) {
+                    // a whole number is written as Rust writes an integer: a precision does
+                    // not change it
+                    (V::Val(Value::Num(r)), _) if crate::value::is_whole(r) => {
+                        r.numer().to_string()
+                    }
+                    (V::Val(Value::Num(r)), Some(p)) => {
+                        let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
+                        format!("{f:.p$}")
+                    }
+                    (V::Val(Value::F64(f)), Some(p)) => format!("{f:.p$}"),
+                    (V::Val(Value::F32(f)), Some(p)) => format!("{f:.p$}"),
+                    _ if debug => match self.debug_text(v, sp.alt, span)? {
+                        Some(s) => s,
+                        None => return Ok(None),
+                    },
+                    _ => match self.display_text(v, span)? {
+                        Some(s) => s,
+                        None => return Ok(None),
+                    },
                 }
             };
-            let Some(v) = with.get(idx) else {
-                return err(
-                    "E-FORMAT",
+            match s.strip_prefix('-') {
+                Some(rest) => {
+                    sign = "-";
+                    rest.to_string()
+                }
+                None => {
+                    if sp.plus && s != "NaN" {
+                        sign = "+";
+                    }
+                    s
+                }
+            }
+        } else {
+            if kind.radix().is_some() || matches!(kind, Kind::LowerExp | Kind::UpperExp) {
+                if matches!(kind, Kind::DebugLowerHex | Kind::DebugUpperHex) {
+                    return unsupported(span, "`{:x?}` of a value that is not a number");
+                }
+                if !self.known(v) {
+                    return Ok(None);
+                }
+                return Err(format_error(
+                    format!("`{{:{}}}` writes a number", kind.text()),
                     span,
-                    "the format text has more holes than `with` has members",
-                );
-            };
-            let v = self.need(v.clone(), span)?;
-            let mut sp: Vec<char> = spec.chars().collect();
-            let debug = sp.last() == Some(&'?');
-            if debug {
-                sp.pop();
+                ));
             }
-            // `{:#?}`: the whole value, with no bounds
-            let full = debug && sp.last() == Some(&'#');
-            if full {
-                sp.pop();
-            }
-            // fill and alignment
-            let mut fill = ' ';
-            let mut align: Option<char> = None;
-            if sp.len() >= 2 && matches!(sp[1], '<' | '^' | '>') {
-                fill = sp[0];
-                align = Some(sp[1]);
-                sp.drain(0..2);
-            } else if !sp.is_empty() && matches!(sp[0], '<' | '^' | '>') {
-                align = Some(sp[0]);
-                sp.remove(0);
-            }
-            let rest: String = sp.iter().collect();
-            let (w, prec) = match rest.split_once('.') {
-                Some((w, p)) => (w.to_string(), Some(p.to_string())),
-                None => (rest.clone(), None),
-            };
-            let zero = w.starts_with('0') && w.len() > 1;
-            // a width and a precision are at most 65535, as in Rust's `format!`
-            let width = format_count(w.trim_start_matches('0'), "width", span)?;
-            let prec = match prec {
-                Some(p) => Some(format_count(&p, "precision", span)?),
-                None => None,
-            };
-            let body = if debug {
-                match self.debug_text(&v, full, span)? {
+            if kind.is_debug() {
+                match self.debug_text(v, sp.alt, span)? {
                     Some(s) => s,
                     None => return Ok(None),
                 }
             } else {
-                match &v {
-                    V::Val(Value::Str(s)) => match prec {
-                        Some(p) => s.chars().take(p).collect(),
-                        None => s.to_string(),
+                match (v, prec) {
+                    (V::Val(Value::Str(s)), Some(p)) => s.chars().take(p).collect(),
+                    _ => match self.display_text(v, span)? {
+                        Some(s) => s,
+                        None => return Ok(None),
                     },
-                    V::Val(Value::Num(r)) => match prec {
-                        // a whole number is written as Rust writes an integer: a
-                        // precision does not change it
-                        Some(_) if crate::value::is_whole(r) => super::show::fmt_rat(r),
-                        Some(p) => {
-                            let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
-                            format!("{f:.p$}")
-                        }
-                        None => super::show::fmt_rat(r),
-                    },
-                    V::Val(Value::F64(f)) => match prec {
-                        Some(p) => format!("{f:.p$}"),
-                        None => format!("{f}"),
-                    },
-                    V::Val(Value::F32(f)) => match prec {
-                        Some(p) => format!("{f:.p$}"),
-                        None => format!("{f}"),
-                    },
-                    V::Val(x) if self.cx.as_bool(x).is_some() => {
-                        format!("{}", self.cx.as_bool(x).unwrap())
-                    }
-                    V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => {
-                        match self.display_text(&v, span)? {
-                            Some(s) => s,
-                            None => return Ok(None),
-                        }
-                    }
-                    _ => return Ok(None),
                 }
-            };
-            let n = body.chars().count();
-            let s = if n >= width {
-                body
-            } else if zero && align.is_none() {
-                let pad: String = std::iter::repeat_n('0', width - n).collect();
-                match body.strip_prefix('-') {
-                    Some(b) => format!("-{pad}{b}"),
-                    None => format!("{pad}{body}"),
-                }
-            } else {
-                let numeric = matches!(v, V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)));
-                let a = align.unwrap_or(if numeric && !debug { '>' } else { '<' });
-                let padn = width - n;
-                let (l, r) = match a {
-                    '<' => (0, padn),
-                    '>' => (padn, 0),
-                    _ => (padn / 2, padn - padn / 2),
-                };
-                let f = |k: usize| std::iter::repeat_n(fill, k).collect::<String>();
-                format!("{}{}{}", f(l), body, f(r))
-            };
-            out.push_str(&s);
+            }
+        };
+        let n = sign.chars().count() + prefix.chars().count() + body.chars().count();
+        if n >= width {
+            return Ok(Some(format!("{sign}{prefix}{body}")));
         }
-        Ok(Some(out))
+        let pad = width - n;
+        if sp.zero && numeric {
+            // zeros after the sign and the `0x`, whatever the alignment, as in Rust
+            let z: String = std::iter::repeat_n('0', pad).collect();
+            return Ok(Some(format!("{sign}{prefix}{z}{body}")));
+        }
+        let a = sp.align.unwrap_or(if numeric { '>' } else { '<' });
+        let (l, r) = match a {
+            '<' => (0, pad),
+            '>' => (pad, 0),
+            _ => (pad / 2, pad - pad / 2),
+        };
+        let f = |k: usize| std::iter::repeat_n(sp.fill, k).collect::<String>();
+        Ok(Some(format!("{}{sign}{prefix}{body}{}", f(l), f(r))))
+    }
+}
+
+/// An error of a format text.
+pub fn format_error(msg: String, span: Span) -> super::BookError {
+    super::BookError {
+        code: "E-FORMAT".into(),
+        message: msg,
+        line: super::eval::line_of(span),
     }
 }
 
@@ -1253,21 +1374,6 @@ fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
                 })
         }
         K::Match { subject, arms } => m(subject) || arms.iter().any(|a| inner(&a.result)),
-    }
-}
-
-/// A width or precision of a format spec: digits, at most 65535 (Rust's limit); none is 0.
-pub fn format_count(digits: &str, what: &str, span: Span) -> R<usize> {
-    if digits.is_empty() {
-        return Ok(0);
-    }
-    match digits.parse::<u16>() {
-        Ok(n) => Ok(n as usize),
-        Err(_) => err(
-            "E-FORMAT",
-            span,
-            format!("a {what} in a format text is at most 65535 (as in Rust), not `{digits}`"),
-        ),
     }
 }
 

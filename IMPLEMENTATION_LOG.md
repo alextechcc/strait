@@ -927,3 +927,70 @@ notebook.rs`, `page_example.rs`.
   clamp 1.24 (ceilings lowered). Open: Copy derives and settled() doc (need the pinned pace
   expansion in crates/graph/tests/book_rust.rs regenerated — agent's edit was blocked);
   building side/node lists only if top changed; program names in generated code (lowering).
+- Texts with holes: `f"{a} of {b:?}"` and `t"…"` (book §2, §10 "Texts with holes"). Pure
+  notation, read by the parser (`graph-syntax/src/book/parse/holes.rs`): `t"…"` is the struct
+  `{ text: "{} of {:?}", with: [a, b] }`, `f"…"` is `(format & t"…").value`, so the code made,
+  what is left and the errors are `format`'s (tests check the Rust made is the same text).
+  A hole is any expression, its spec after the first `:` outside brackets and texts; `name$`
+  widths become positions after the holes' values; `{}` and `{0}` are refused; the code of a
+  hole keeps its source lines and columns for errors; a `text` or `with` in a hole is the one
+  where the text is written (one `^` more). `format` itself now reads Rust's whole spec
+  (`graph-syntax/src/fmtspec.rs`): sign, `#`, `0`, `x X o b e E`, `x?`, `N$` and `.*`
+  counts; a known value is written in when compiling whatever its spec. Not built: a width
+  arriving at run time, a negative number in hex/octal/binary, `{:x?}` of non-numbers.
+  Inside `graph!` Rust reserves the `f"` prefix: there it is written `f "…"`, and text read
+  inside the macro (included files, the library) gets that space added before Rust's
+  tokenizer sees it. Case studies, html.graph, the join of library.graph and the web
+  examples now use them; generated code unchanged. Terminal REPL gained colours
+  (`cargo-graph/src/highlight.rs`); both REPLs colour holes as code.
+- Notebook assistant (web REPL): an **Assistant** panel (Panels… → Assistant, works on a
+  phone) where you ask a local model (Swift Bonsai 2 on llama.cpp in Docker,
+  `deploy/llm/`) for changes to the notebook. It reads the cells, searches the book and the
+  library, tries its change in the same sandboxed child process every compile runs in, and
+  proposes edits, new cells or deletions. Each proposal shows as a diff with whether the
+  notebook still runs with it; nothing changes until you press Accept, which applies it as
+  your own edit (the notebook runs again). It cannot touch files, run commands or reach the
+  network. Answers stream in (thinking folded away), Stop works, one request at a time
+  goes to the model and others wait with their place shown; a sleeping or loading model is
+  waited for. The key is read from `NEWLANG_LLM_KEY_FILE` and never reaches the browser.
+  Code: `crates/graph-web/src/assistant.rs` (+ `assistant/`, `assistant.js`, `.css`);
+  tests: `crates/graph-web/tests/assistant.rs` (16 against a mock server, one against the
+  real model, which proposed `point: { x: 3, y: 4, double_x: x * 2 };` for "add a field
+  doubling x" in ~20 s). Docs: `crates/graph-web/README.md`.
+- Web REPL, Values view and Library panel: the separate Runtime panel is gone; the
+  notebook has a **Cells | Values** toggle instead, two views of one program (the cells as
+  written, and every name with its value). Inputs are edited in Values (starting at Rust's
+  `Default`, as before; a name that is still a set, like `age: Int32 & >= 18;`, is now an
+  input too, given with `age: 40;`), and what changes flashes briefly there, in HTML
+  previews and in the Visualizer. The Definitions drawer became a **Library** panel: the
+  library by group, searchable, each entry with what you give and read, a line from the
+  book and an example you can **try** (a test runs every example; `/api/library`). Saved
+  layouts naming the old panel are migrated. Three rounds of use-and-fix at desktop and
+  phone widths are listed in `crates/graph-web/UX_ROUNDS.md` (among them: examples losing
+  cells after "new notebook", text inputs needing quotes, refused values sticking to the
+  wrong field, unreadable list values, a squeezed phone top bar).
+- The reactive page (section 15) in the web REPL ran out of time and memory. Three causes in
+  the compiler, one in the web REPL, none special to the page:
+  1. A field whose working out ended in an error was not remembered, so every place that
+     asked for it (and caught the error, as the check that a struct has a value does)
+     worked it out again; a chain of such fields (`esc`'s `amp`, `lt`, `gt`, `html`) was
+     worked out 3 × 3 × 3 … times: 1 million errors for one compile. The error is now kept
+     as a value is (`Slot::Failed`); only "too deep" is not, since it depends on where it
+     was asked from.
+  2. Checking whether a list is a `Cons` or `Empty` compared the fields in name order, so
+     `enumerated` (as long as the list) was worked out before `len: 0` said no. Fields the
+     value already holds are now compared first.
+  3. `[q, ..more]` was a new list whose rest was a new copy, so what was known about `more`
+     (that it is a `Finite` of texts) was found again at every step of a written `join` or
+     `split`: a list was walked once per member. The rest of `[q, ..more]` is now `more`
+     itself, and a list checked against a struct set uses the same rest `.rest` reads.
+  4. The Values view started each input that the program refuses one at a time (140
+     compiles per edit for the sensor); it now halves the group until the refused one is
+     found.
+  Numbers (release; the web REPL's child process is capped at 1 GiB and 15 s): the page
+  with one 166-character comment, notebook 77 s and 7.4 GiB → 0.7 s and 190 MiB; the Values
+  view with nothing given 9.7 s and 570 MiB → 0.45 s and 100 MiB (debug 12.8 s → 0.6 s);
+  the Rust pane 0.6 s → 0.2 s (its expansion and formatting were never the problem: 20 KB
+  of Rust); `join` of 160 texts 1.8 s → 9 ms, `split` of 160 characters 5.5 s → 32 ms. An
+  input edit in the Values view: units 1.4 s → 0.45 s, sensor 1.9 s → 0.7 s (debug
+  2.1 → 0.7 s and 2.7 → 1.0 s). Guard: `crates/graph-web/tests/page_speed.rs`.

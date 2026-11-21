@@ -7,8 +7,8 @@
 //! run:  { step: Step, out: step.result };
 //! ```
 //!
-//! A choice of structs is an `enum` of plain structs; `kind` (known per alternative) and
-//! `result` (computed) are not stored. `x + 1` and `x * 2` of an `Int32` are exact, so the
+//! A choice of structs is an `enum` of plain structs; `kind` (known per alternative) is an
+//! associated `const`, and `result` (computed) a `const fn`: neither is stored. `x + 1` and `x * 2` of an `Int32` are exact, so the
 //! result is an `i64`: it cannot overflow. All `const`.
 //!
 //! `step` is read only through `step.result`, so the setter reduces it (README rule 1):
@@ -36,12 +36,36 @@ pub enum Step {
     Dbl(Dbl),
 }
 
+impl Inc {
+    /// `kind`, known: a constant, not a field.
+    pub const KIND: &'static str = "inc";
+    /// `result: x + 1`, exact.
+    pub const fn result(self) -> i64 {
+        self.x as i64 + 1
+    }
+}
+
+impl Dbl {
+    pub const KIND: &'static str = "dbl";
+    /// `result: x * 2`, exact.
+    pub const fn result(self) -> i64 {
+        self.x as i64 * 2
+    }
+}
+
 impl Step {
-    /// `step.result`: one `match`, each arm the alternative's own `result`.
-    const fn result(self) -> i64 {
+    /// `step.kind`: the alternative's constant.
+    pub const fn kind(self) -> &'static str {
         match self {
-            Step::Inc(Inc { x }) => x as i64 + 1,
-            Step::Dbl(Dbl { x }) => x as i64 * 2,
+            Step::Inc(_) => Inc::KIND,
+            Step::Dbl(_) => Dbl::KIND,
+        }
+    }
+    /// `step.result`: each alternative's own `result`.
+    pub const fn result(self) -> i64 {
+        match self {
+            Step::Inc(s) => s.result(),
+            Step::Dbl(s) => s.result(),
         }
     }
 }
@@ -82,17 +106,20 @@ pub struct RunOutputs {
     pub out: i64,
 }
 
+#[derive(Clone, Debug)]
 pub struct Run {
     next_out: i64,
     out: i64,
     out_changed: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct RunSettled<'a> {
     g: &'a Run,
 }
 
 impl Run {
+    #[must_use]
     pub const fn new(inputs: RunInputs) -> Run {
         let out = inputs.step.result();
         Run { next_out: out, out, out_changed: false }
@@ -124,6 +151,7 @@ impl RunSettled<'_> {
     pub const fn out_changed(&self) -> bool {
         self.g.out_changed
     }
+    #[must_use]
     pub const fn to_outputs(&self) -> RunOutputs {
         RunOutputs { out: self.g.out }
     }
@@ -142,6 +170,9 @@ fn a_choice_of_structs_is_an_enum() {
     assert_eq!(g.settle().out(), 6);
     // the stores answer the looks of the definition
     assert!(matches!(Step::Inc(Inc { x: 1 }).look(), StepLook::Inc(IncLook { x: 1 })));
+    // the known field is a constant of its alternative
+    const KIND: &str = Step::Dbl(Dbl { x: 0 }).kind();
+    assert_eq!((Inc::KIND, KIND), ("inc", "dbl"));
 }
 
 #[test]

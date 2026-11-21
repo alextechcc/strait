@@ -322,3 +322,28 @@ fn a_missing_field_says_what_to_write() {
     assert_eq!(r.line("s: in [1, 2]"), "");
     assert!(r.line("s.values").contains("`members`"));
 }
+
+#[test]
+fn completes_and_answers_in_the_holes_of_a_text() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("p: { width: 1, height: 2 }"), "");
+    // in a hole, as anywhere: names and fields
+    for line in [
+        "x: f\"{p.wi",
+        "x: t\"<b>{p.wi",
+        "x: f\"{(p & { height: 2 }).wi",
+    ] {
+        assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
+    }
+    assert_eq!(r.complete("f\"{a} {p", 8).1, Vec::<String>::new());
+    assert!(r
+        .complete("f\"{a} {spl", 10)
+        .1
+        .contains(&"split".to_string()));
+    // a question written with `f"…"` is answered as its `format`
+    assert_eq!(r.line("f\"{p.width}x{p.height:>3}\""), "\"1x  2\"");
+    assert_eq!(
+        r.line("(Template & t\"<p>{p.width}</p>\").value"),
+        "\"<p>1</p>\""
+    );
+}

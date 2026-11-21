@@ -19,7 +19,7 @@ use core::convert::Infallible;
 
 // ================================================================ scale
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ScaleInputs {
     pub a: f64,
     pub b: f64,
@@ -34,6 +34,7 @@ pub struct ScaleOutputs {
 /// `a` is read only through `double` and `b` only through `triple`, so each setter reduces
 /// its input (README rule 1): `next_double` is `double` of the `a` given last, `double` what
 /// the last settle reported, and the struct is stale exactly when they differ.
+#[derive(Clone, Debug)]
 pub struct Scale {
     next_double: f64,
     next_triple: f64,
@@ -43,6 +44,7 @@ pub struct Scale {
     triple_changed: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct ScaleSettled<'a> {
     g: &'a Scale,
 }
@@ -52,6 +54,7 @@ const fn same(a: f64, b: f64) -> bool {
 }
 
 impl Scale {
+    #[must_use]
     pub const fn new(inputs: ScaleInputs) -> Scale {
         let (double, triple) = (inputs.a * 2.0, inputs.b * 3.0);
         Scale {
@@ -101,6 +104,7 @@ impl ScaleSettled<'_> {
     pub const fn triple_changed(&self) -> bool {
         self.g.triple_changed
     }
+    #[must_use]
     pub const fn to_outputs(&self) -> ScaleOutputs {
         ScaleOutputs { double: self.g.double, triple: self.g.triple }
     }
@@ -110,7 +114,7 @@ graph_runtime::impl_graph!(Scale, ScaleInputs, ScaleOutputs, ScaleSettled, Infal
 
 // ================================================================ acc: kept state
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct AccInputs {
     pub total: i64,
     pub step: i32,
@@ -123,6 +127,7 @@ pub struct AccOutputs {
     pub grown: i128,
 }
 
+#[derive(Clone, Debug)]
 pub struct Acc {
     step: i32,
     /// The kept field: what this settle starts from.
@@ -140,6 +145,7 @@ pub struct Acc {
     big_changed: bool,
 }
 
+#[derive(Clone, Copy)]
 pub struct AccSettled<'a> {
     g: &'a Acc,
 }
@@ -158,6 +164,7 @@ const fn next_total(total: i64, step: i32) -> i64 {
 }
 
 impl Acc {
+    #[must_use]
     pub const fn new(inputs: AccInputs) -> Acc {
         let AccInputs { total, step } = inputs;
         let next = next_total(total, step);
@@ -239,6 +246,7 @@ impl AccSettled<'_> {
     pub const fn grown_changed(&self) -> bool {
         self.g.grown_changed
     }
+    #[must_use]
     pub const fn to_outputs(&self) -> AccOutputs {
         AccOutputs { total: self.g.next_total, big: self.g.big, grown: self.g.grown }
     }

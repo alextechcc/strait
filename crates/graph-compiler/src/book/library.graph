@@ -173,8 +173,7 @@ by_fields: {
 join: { parts: [Str for _ in Finite], by: Str, text: match parts {
     []             => "",
     [only]         => only,
-    [p, q, ..more] => (format & { text: "{}{}{}",
-                         with: [p, by, (join & { parts: [q, ..more], by }).text] }).value,
+    [p, q, ..more] => f"{p}{by}{(join & { parts: [q, ..more], by }).text}",
 } };
 
 // The members of two lists side by side, `[[x, y], …]`, as long as the shorter.

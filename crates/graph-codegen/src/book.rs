@@ -10,6 +10,81 @@
 use super::*;
 use graph_compiler::book::lower::{BookItems, StoreKind};
 
+/// A field of a store's struct worked out from its stored fields, as Rust has it: an
+/// associated constant (and its type), or a method (its type, and whether it is `const`).
+#[derive(Clone)]
+pub enum FieldFn {
+    Const(Ident, TokenStream),
+    Method(Ident, TokenStream, bool),
+}
+
+impl FieldFn {
+    fn ty(&self) -> &TokenStream {
+        match self {
+            FieldFn::Const(_, t) | FieldFn::Method(_, t, _) => t,
+        }
+    }
+}
+
+const RUST_KEYWORDS: &[&str] = &[
+    "as",
+    "break",
+    "const",
+    "continue",
+    "crate",
+    "else",
+    "enum",
+    "extern",
+    "false",
+    "fn",
+    "for",
+    "if",
+    "impl",
+    "in",
+    "let",
+    "loop",
+    "match",
+    "mod",
+    "move",
+    "mut",
+    "pub",
+    "ref",
+    "return",
+    "self",
+    "Self",
+    "static",
+    "struct",
+    "super",
+    "trait",
+    "true",
+    "type",
+    "unsafe",
+    "use",
+    "where",
+    "while",
+    "async",
+    "await",
+    "dyn",
+    "abstract",
+    "become",
+    "box",
+    "do",
+    "final",
+    "macro",
+    "override",
+    "priv",
+    "typeof",
+    "unsized",
+    "virtual",
+    "yield",
+    "try",
+    "gen",
+    "new",
+    "look",
+    "make",
+    "from_look",
+];
+
 /// What the generator needs to know about one store while writing expressions.
 #[derive(Clone)]
 pub struct StoreInfo {
@@ -584,6 +659,11 @@ impl Gen<'_> {
                 continue;
             }
             let ex = self.expr(*e, cx, false)?;
+            // a text worked out as the program runs, owned by the plain store's `Cow`
+            if plain && self.repr(*e)? == Repr::Str {
+                inits.push(quote!(#f: ::std::borrow::Cow::Owned(#ex)));
+                continue;
+            }
             inits.push(quote!(#f: ::core::convert::Into::into(#ex)));
         }
         let gs = gs();
@@ -847,6 +927,30 @@ impl Gen<'_> {
                 })
                 .unwrap_or(IntTy::I128);
             let sty = self.ty(&Repr::Int(st));
+            // the sum is exact because no full pool's sum leaves its type: checked by Rust
+            let Repr::Extern(id) = xr else { unreachable!() };
+            let n_e = match self.aliases.get(&id) {
+                Some((_, Some(len))) => quote!(#len),
+                _ => {
+                    let l = Literal::i128_unsuffixed(n);
+                    quote!(#l)
+                }
+            };
+            let ety = self.ty(&Repr::Int(et));
+            let unsigned = |t: IntTy| matches!(t, IntTy::U8 | IntTy::U16 | IntTy::U32 | IntTy::U64);
+            if unsigned(et) && unsigned(st) {
+                let w = if matches!(et, IntTy::U64) || matches!(st, IntTy::U64) {
+                    quote!(u128)
+                } else {
+                    quote!(u64)
+                };
+                self.assert_once(quote!(#n_e as #w * #ety::MAX as #w <= #sty::MAX as #w));
+            } else {
+                self.assert_once(quote!(
+                    #n_e as i128 * #ety::MAX as i128 <= #sty::MAX as i128
+                        && #n_e as i128 * #ety::MIN as i128 >= #sty::MIN as i128
+                ));
+            }
             let sum = quote!((#xe).as_slice().iter().map(|&__v| __v as #sty).sum::<#sty>());
             return Ok(if Repr::Int(st) == *r {
                 sum
@@ -862,7 +966,12 @@ impl Gen<'_> {
     /// The number of members a pool (`PoolVec<T, N>`) holds at most.
     fn pool_capacity(&self, r: &Repr) -> Option<i128> {
         let Repr::Extern(id) = r else { return None };
-        let p = self.cx.extern_tys[*id].tokens.to_string().replace(' ', "");
+        self.pool_size(*id)
+    }
+
+    /// The size of the pool of this `Cx::extern_tys` entry, if it is a `PoolVec<T, N>`.
+    pub(crate) fn pool_size(&self, id: usize) -> Option<i128> {
+        let p = self.cx.extern_tys[id].tokens.to_string().replace(' ', "");
         if !p.contains("PoolVec<") {
             return None;
         }
@@ -942,6 +1051,14 @@ impl Gen<'_> {
             .filter(|j| !arms.iter().any(|z| z.0 == *j))
             .collect();
         let last = if left.len() == 1 { Some(left[0]) } else { None };
+        // each arm the same field of its alternative: that field of the choice, a method
+        if let Some(m) = self.alt_field(x, &arms, last.map(|l| (l, rest)), &alts) {
+            let xe = self.expr(x, cx, false)?;
+            let m = Ident::new(&m, Span::call_site());
+            let e = quote!(#xe.#m());
+            let fr = self.repr(_t)?;
+            return self.coerce(e, &fr, r);
+        }
         let look = self.look_ty(&name);
         // a `Copy` value is matched as itself
         let xe = if self.repr(x).is_ok_and(|r| Self::is_copy(&r)) {
@@ -985,6 +1102,268 @@ impl Gen<'_> {
         Ok(quote!((match #gs::Store::look(#xe) { #(#out)* })))
     }
 
+    /// The field every arm of a match on which alternative `x` is works out, when each arm
+    /// is that field of its alternative (the same term, read from the alternative's stored
+    /// fields) and the choice has it as a method of its own.
+    fn alt_field(
+        &mut self,
+        x: TermId,
+        arms: &[(usize, TermId)],
+        last: Option<(usize, TermId)>,
+        alts: &[(Ident, usize)],
+    ) -> Option<String> {
+        let Ok(Repr::Extern(own)) = self.repr(x) else {
+            return None;
+        };
+        let own_fns = self.store_fns.get(&own)?;
+        let all: Vec<(usize, TermId)> = arms.iter().copied().chain(last).collect();
+        if all.len() != alts.len() {
+            return None;
+        }
+        'field: for (fname, f) in own_fns {
+            if !matches!(f, FieldFn::Method(..)) {
+                continue;
+            }
+            for (j, body) in &all {
+                let aty = alts[*j].1;
+                let Some(ts) = self.store_terms.get(&aty) else {
+                    continue 'field;
+                };
+                let Some((_, mt, names)) = ts.iter().find(|t| &t.0 == fname) else {
+                    continue 'field;
+                };
+                let ad = Rc::new(Desc::Extern(self.cx.extern_tys[aty].clone()));
+                let Some(view) = self.cx.find_term(Term::Cast(x), &ad) else {
+                    continue 'field;
+                };
+                if !self.same_shape(*body, *mt, view, names, 0) {
+                    continue 'field;
+                }
+            }
+            return Some(fname.clone());
+        }
+        None
+    }
+
+    /// Whether `a` is `m` with each input `k` of `m` read as the field `names[k]` of `view`.
+    fn same_shape(
+        &self,
+        a: TermId,
+        m: TermId,
+        view: TermId,
+        names: &[String],
+        depth: usize,
+    ) -> bool {
+        if depth > 64 {
+            return false;
+        }
+        let (ta, tm) = (&self.cx.terms[a as usize], &self.cx.terms[m as usize]);
+        if let Term::Port(k) = tm {
+            return match ta {
+                Term::Field(v, Value::Kw(n)) => {
+                    *v == view && names.get(*k).is_some_and(|x| **x == **n)
+                }
+                Term::Cast(y) => self.same_shape(*y, m, view, names, depth + 1),
+                _ => false,
+            };
+        }
+        let (ka, km) = (ta.children(), tm.children());
+        if ka.len() != km.len() || tm.with_children(&ka) != *ta {
+            return false;
+        }
+        ka.iter()
+            .zip(&km)
+            .all(|(x, y)| self.same_shape(*x, *y, view, names, depth + 1))
+    }
+
+    /// The fields of a plain store's struct worked out from its stored fields: a known one is
+    /// an associated `const` (`Inc::KIND`), a computed one a method (`Inc::result`), `const`
+    /// where its body is.
+    fn store_field_fns(&mut self, b: &BookItems, si: usize) -> G<TokenStream> {
+        let Some((_, ge)) = b.store_fields.iter().find(|(i, _)| *i == si) else {
+            return Ok(quote!());
+        };
+        let st = &b.stores[si];
+        let StoreKind::Struct { fields } = &st.kind else {
+            return Ok(quote!());
+        };
+        // every input is a stored field of the struct
+        if !ge
+            .ports
+            .iter()
+            .all(|p| fields.iter().any(|f| f.name == p.name))
+        {
+            return Ok(quote!());
+        }
+        let copy = Self::is_copy(&Repr::Extern(st.ty));
+        let saved = std::mem::replace(
+            &mut self.port_fields,
+            ge.ports
+                .iter()
+                .map(|p| Ident::new(&p.name, p.span))
+                .collect(),
+        );
+        let (mut consts, mut items) = (Vec::new(), Vec::new());
+        let mut fns = Vec::new();
+        for o in &ge.outputs {
+            if RUST_KEYWORDS.contains(&o.name.as_str())
+                || o.name.contains('_') && o.name.starts_with('_')
+            {
+                continue;
+            }
+            let Ok(r) = self.cx.repr_of(&o.desc, ge.span) else {
+                continue;
+            };
+            let mut k = o.term;
+            while let Term::Cast(x) = self.cx.terms[k as usize] {
+                k = x;
+            }
+            let doc = format!(" `{}`, worked out from the stored fields.", o.name);
+            if let Term::Const(v) = self.cx.terms[k as usize].clone() {
+                // known: a constant of the struct
+                let c = format_ident!("{}", super::upper_snake(&o.name), span = ge.span);
+                let (ty, e) = match (&v, &r) {
+                    (Value::Str(t), _) => {
+                        let t: &str = t;
+                        (quote!(&'static str), quote!(#t))
+                    }
+                    (_, Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool) => {
+                        (self.ty(&r), self.const_expr(&v, &r)?)
+                    }
+                    _ => continue,
+                };
+                let doc = format!(" `{}`, known: a constant, not a field.", o.name);
+                consts.push(quote!(#[doc = #doc] pub const #c: #ty = #e;));
+                fns.push((o.name.clone(), FieldFn::Const(c, ty)));
+                continue;
+            }
+            if !Self::is_copy(&r) {
+                continue;
+            }
+            let roots = vec![o.term];
+            let p = plan(self.cx, &roots, &BTreeSet::new());
+            if p.slots.iter().any(|t| *t != o.term) {
+                continue;
+            }
+            let cx = Ctx {
+                plan: &p,
+                tpl: None,
+                leaves: &[],
+                ports: &ge.ports,
+                locals: false,
+            };
+            let Ok(tr) = self.repr(o.term) else { continue };
+            let Ok(body) = self
+                .expr(o.term, &cx, true)
+                .and_then(|e| self.coerce(e, &tr, &r))
+            else {
+                continue;
+            };
+            let body = super::unparen(body);
+            let names: Vec<String> = ge.ports.iter().map(|p| p.name.clone()).collect();
+            self.store_terms
+                .entry(st.ty)
+                .or_default()
+                .push((o.name.clone(), o.term, names));
+            let ty = self.ty(&r);
+            let m = Ident::new(&o.name, ge.span);
+            let constness = Self::const_body(&body);
+            let kw = if constness { quote!(const) } else { quote!() };
+            let recv = if copy { quote!(self) } else { quote!(&self) };
+            items.push(quote! {
+                #[doc = #doc]
+                pub #kw fn #m(#recv) -> #ty {
+                    #body
+                }
+            });
+            fns.push((o.name.clone(), FieldFn::Method(m, ty, constness)));
+        }
+        self.port_fields = saved;
+        self.store_fns.insert(st.ty, fns);
+        if items.is_empty() && consts.is_empty() {
+            return Ok(quote!());
+        }
+        let name = Ident::new(&st.name, st.span);
+        Ok(quote! {
+            impl #name {
+                #(#consts)*
+                #(#items)*
+            }
+        })
+    }
+
+    /// The fields every alternative of a choice works out, as the choice's own: each
+    /// alternative's constant, or its method, by a `match`.
+    fn choice_field_fns(
+        &mut self,
+        name: &Ident,
+        vars: &[Ident],
+        alts: &[(String, Span, usize)],
+        tys: &[usize],
+        own: usize,
+    ) -> TokenStream {
+        let Some(first) = tys.first().and_then(|t| self.store_fns.get(t)).cloned() else {
+            return quote!();
+        };
+        let copy = tys.iter().all(|t| Self::is_copy(&Repr::Extern(*t)));
+        let recv = if copy { quote!(self) } else { quote!(&self) };
+        let mut items = Vec::new();
+        let mut fns = Vec::new();
+        for (fname, f0) in &first {
+            let per: Option<Vec<FieldFn>> = tys
+                .iter()
+                .map(|t| {
+                    self.store_fns
+                        .get(t)
+                        .and_then(|fs| fs.iter().find(|(n, _)| n == fname))
+                        .map(|(_, f)| f.clone())
+                })
+                .collect();
+            let Some(per) = per else { continue };
+            let ty0 = f0.ty().to_string();
+            if per.iter().any(|f| f.ty().to_string() != ty0) {
+                continue;
+            }
+            let ty = f0.ty();
+            let alt_tys: Vec<TokenStream> = alts
+                .iter()
+                .map(|(n, sp, _)| Ident::new(n, *sp).into_token_stream())
+                .collect();
+            let arms: Vec<TokenStream> = per
+                .iter()
+                .zip(vars)
+                .zip(&alt_tys)
+                .map(|((f, v), at)| match f {
+                    FieldFn::Const(c, _) => quote!(#name::#v(_) => #at::#c,),
+                    FieldFn::Method(m, _, _) => quote!(#name::#v(s) => s.#m(),),
+                })
+                .collect();
+            let constness = per.iter().all(|f| match f {
+                FieldFn::Const(..) => true,
+                FieldFn::Method(_, _, c) => *c,
+            });
+            let kw = if constness { quote!(const) } else { quote!() };
+            let m = Ident::new(fname, name.span());
+            let doc = format!(" `{fname}` of the alternative it is.");
+            items.push(quote! {
+                #[doc = #doc]
+                pub #kw fn #m(#recv) -> #ty {
+                    match self { #(#arms)* }
+                }
+            });
+            fns.push((fname.clone(), FieldFn::Method(m, ty.clone(), constness)));
+        }
+        self.store_fns.insert(own, fns);
+        if items.is_empty() {
+            return quote!();
+        }
+        quote! {
+            impl #name {
+                #(#items)*
+            }
+        }
+    }
+
     /// The Rust type of a stored field.
     fn field_ty(&mut self, d: &Rc<Desc>, span: Span) -> G<TokenStream> {
         let r = diag(self.cx.repr_of(d, span))?;
@@ -1003,7 +1382,7 @@ impl Gen<'_> {
         };
         let needs_store = self.plain_needing_store();
         super::COPY_STORES.with(|c| c.borrow_mut().clear());
-        for s in &b.stores {
+        for (si, s) in b.stores.iter().enumerate() {
             // a store is written when something written names it (or its path)
             let mut defines = vec![
                 s.name.clone(),
@@ -1028,6 +1407,26 @@ impl Gen<'_> {
                 // `List`'s own store also keeps lists of texts (`String`, not a `Store`), which
                 // generated code only reads as a whole.
                 let ty = s.ext.clone().unwrap();
+                // the program's name for the store, and its pool's size
+                if let Some((alias, len)) = self.aliases.get(&s.ty).cloned() {
+                    let doc = format!(" `{}`, as the program names it.", s.name);
+                    let (aty, len_item) = match (len, self.pool_size(s.ty)) {
+                        (Some(len), Some(n)) => {
+                            let n = Literal::usize_unsuffixed(n as usize);
+                            let ldoc = format!(" The most members `{}` holds.", s.name);
+                            (
+                                with_last_literal(ty.clone(), quote!(#len)),
+                                quote!(#[doc = #ldoc] pub const #len: usize = #n;),
+                            )
+                        }
+                        _ => (ty.clone(), quote!()),
+                    };
+                    out.push(quote! {
+                        #[doc = #doc]
+                        pub type #alias = #aty;
+                        #len_item
+                    });
+                }
                 // (graph-std's own list stores are list stores: nothing to check)
                 let path = ty.to_string().replace(' ', "");
                 if path.starts_with("graph_std::") || path.starts_with("::graph_std::") {
@@ -1177,10 +1576,12 @@ impl Gen<'_> {
                         } else {
                             quote!()
                         };
+                        let field_fns = self.store_field_fns(b, si)?;
                         out.push(quote! {
                             #[derive(Clone, #copy #default Debug, PartialEq, #eq)]
                             #[allow(non_snake_case)]
                             pub struct #name { #(pub #names: #tys,)* }
+                            #field_fns
                             #store
                             #shape
                         });
@@ -1300,9 +1701,13 @@ impl Gen<'_> {
                         } else {
                             quote!()
                         };
+                        let atys: Vec<usize> =
+                            alts.iter().map(|(_, _, i)| b.stores[*i].ty).collect();
+                        let field_fns = self.choice_field_fns(&name, &vars, alts, &atys, s.ty);
                         out.push(quote! {
                             #[derive(Clone, #copy Debug, PartialEq, #eq)]
                             pub enum #name { #(#vars(#tys),)* }
+                            #field_fns
                             #store
                         });
                         continue;
@@ -1461,6 +1866,20 @@ impl Gen<'_> {
 /// constant or a struct Rust runs, by its name in the program (written when exported), or a
 /// type, by the Rust names (or path) it defines (written when exported or named by something
 /// written).
+/// A type path with its last literal argument replaced (`PoolVec<u16, 8>` → `PoolVec<u16,
+/// N>`).
+fn with_last_literal(ts: TokenStream, by: TokenStream) -> TokenStream {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let Some(k) = v.iter().rposition(|t| matches!(t, TokenTree::Literal(_))) else {
+        return v.into_iter().collect();
+    };
+    let mut out: TokenStream = v[..k].iter().cloned().collect();
+    out.extend(by);
+    out.extend(v[k + 1..].iter().cloned());
+    out
+}
+
 #[derive(Clone, Debug)]
 pub enum ItemKey {
     Value(String),

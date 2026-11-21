@@ -276,7 +276,7 @@ fn errors_reach_the_user_as_compile_errors() {
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };\nexport f;");
     assert!(
-        out.contains("Result < F , :: graph_runtime :: Mismatch >"),
+        out.contains("Result < F , Mismatch >"),
         "{out}"
     );
     // was E-UNBOUNDED: an `Int` with no size the compiler can show has no Rust form

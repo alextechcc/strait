@@ -370,6 +370,22 @@ impl Ev {
         }
     }
 
+    /// The rest of a list with a member written out: the list after its first member, made
+    /// once per list value (or the `r` of `[a, ..r]`, `make_list`), so the same rest is the
+    /// same value each time it is read and what is worked out about it is kept.
+    pub fn list_rest(&mut self, l: &Rc<ListV>) -> V {
+        let k = Rc::as_ptr(l) as usize;
+        if let Some((_, r)) = self.rests.get(&k) {
+            return V::List(r.clone());
+        }
+        let r = Rc::new(ListV {
+            items: l.items[1..].to_vec(),
+            tail: l.tail.clone(),
+        });
+        self.rests.insert(k, (l.clone(), r.clone()));
+        V::List(r)
+    }
+
     /// The view of a list kept as members, one per list value: so the list seen from each
     /// position is the same value each time it is asked for (and its fields are kept).
     pub fn of_gen(&mut self, l: &Rc<ListV>) -> Rc<Gen> {
@@ -396,8 +412,10 @@ impl Ev {
                 name: "first".into(),
                 val: x,
             });
-            // the rest is a view of the same members, one position on: nothing is copied
+            // the rest is the same value `.rest` reads (so what is known about it is shared
+            // with every list that has it as its rest), or a view of the same members
             let rest = match v {
+                V::List(l) if !l.items.is_empty() => self.list_rest(l),
                 V::List(l) => V::Gen(self.of_gen(l), 1),
                 V::Gen(g, off) => V::Gen(g.clone(), off + 1),
                 _ => self.get_field(v.clone(), "rest", span)?,

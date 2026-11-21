@@ -376,6 +376,25 @@ fn only_template_values_get_notebook_previews() {
 }
 
 #[test]
+fn a_t_text_previews_as_html() {
+    let app = app();
+    let mut sid = None;
+    let r = run(&app, &mut sid, &[
+        ("1", "card: { who: Str, html: Html & t\"<p id=\\\"w\\\">{who}</p>\" }; sam: card & { who: \"S{a}m\" };"),
+        ("2", "sam.html"),
+        ("3", "f\"<b>{sam.who}</b>\""),
+        ("4", "(Template & t\"Hello, {sam.who:>6}!\")"),
+    ]);
+    assert!(r["error"].is_null(), "{r}");
+    let res = &r["results"];
+    // the values are kept apart from the text: a `{` in them is only a character
+    assert_eq!(res[1]["html"], "<p id=\"w\">S{a}m</p>", "{r}");
+    assert!(res[2]["html"].is_null(), "an f text is a text: {r}");
+    assert_eq!(res[2]["output"], "\"<b>S{a}m</b>\"", "{r}");
+    assert_eq!(res[3]["template"], "Hello,  S{a}m!", "{r}");
+}
+
+#[test]
 fn steps_carry_the_path_of_what_they_compute() {
     let app = app();
     let mut sid = None;
@@ -777,4 +796,45 @@ fn an_impossible_question_does_not_break_runtime_or_other_previews() {
         .as_str()
         .unwrap()
         .contains("<output id=\"twice\">6</output>"));
+}
+
+#[test]
+fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
+    let app = app();
+    let mut sid = None;
+    run(
+        &app,
+        &mut sid,
+        &[
+            ("1", "age: Int32 & >= 18;"),
+            ("2", "age + 1"),
+            ("3", "kind: \"x\";"),
+        ],
+    );
+    // `age` starts at the least value it can be, and the question follows it
+    let t = tree(&app, &mut sid, json!([]));
+    let age = root(&t, "age");
+    assert_eq!(age["input"]["start"], "18", "{age}");
+    assert!(
+        root(&t, "kind").get("input").is_none(),
+        "a known value is not an input"
+    );
+    let answer = |t: &Value| {
+        t["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "2")
+            .unwrap()["output"]
+            .clone()
+    };
+    assert_eq!(answer(&t), "19");
+    // given whole, with a statement of its own
+    let t = tree(&app, &mut sid, json!([["age", "40", "Int32"]]));
+    assert_eq!(answer(&t), "41");
+    assert_eq!(root(&t, "age")["input"]["given"], "40");
+    // a value outside its set is not taken
+    let t = tree(&app, &mut sid, json!([["age", "3", "Int32"]]));
+    assert!(t["refused"].is_string(), "{t}");
+    assert_eq!(answer(&t), "19");
 }

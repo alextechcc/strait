@@ -595,6 +595,36 @@ fn s10_fields_a_value_has() {
 }
 
 #[test]
+fn s10_texts_with_holes() {
+    let src = r#"n: 3; total: 12; w: 6;
+label: f"{n} of {total}";                                          // "3 of 12"
+same:  (format & { text: "{} of {}", with: [n, total] }).value;    // the same text
+cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]"
+"#;
+    shows(src, "label", "\"3 of 12\"");
+    shows(src, "same", "\"3 of 12\"");
+    shows(src, "cell", "\"[    25%]\"");
+    shows(
+        &format!("{src}r: t\"{{n}} of {{total}}\";"),
+        "r",
+        "{ text: \"{} of {}\", with: [3, 12] }",
+    );
+    // the template example
+    let page = "page: { name: \"hello\", html: Html & t\"<p>{name}</p>\" };";
+    shows(
+        &format!("{page}r: page.html.value;"),
+        "r",
+        "\"<p>hello</p>\"",
+    );
+    // a quantity's display (section 10, written with section 11's units)
+    shows(
+        "q: { amount: 12.5, unit: { short_name: \"km\" }, display: f\"{amount} {unit.short_name}\" };\nr: f\"{q}\";",
+        "r",
+        "\"12.5 km\"",
+    );
+}
+
+#[test]
 fn s10_sets_held_as_data() {
     let src = "names: [\"ann\", \"bo\", \"ann\"];\nusers: in names;                     // \"ann\" | \"bo\"\n\
                known: \"ann\" is users;               // true\ncount: users.len;                    // 2\n";

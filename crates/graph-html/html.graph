@@ -24,9 +24,9 @@ txt: { of: Str, nodes: [Text & { words: of }] };
 // element whose id is `target` with its new self. The result is a list of attributes.
 on: { event: Str, trigger: Str, target: Str, attrs: [
     { name: "hx-post", value: "/event" },
-    { name: "hx-vals", value: (format & { text: "{{\"event\":\"{}\"}}", with: [event] }).value },
+    { name: "hx-vals", value: f"{{\"event\":\"{event}\"}}" },
     { name: "hx-trigger", value: trigger },
-    { name: "hx-target", value: (format & { text: "#{}", with: [target] }).value },
+    { name: "hx-target", value: f"#{target}" },
     { name: "hx-swap", value: "outerHTML" },
 ] };
 
@@ -68,15 +68,15 @@ graph_label: { s: Step, label: match s.op {
     "constant" => s.text,
     "add" => "+", "sub" => "−", "mul" => "×", "div" => "÷",
     "lt" => "<", "le" => "≤", "eq" => "=", "not" => "not",
-    "format" => (format & { text: "format {:?}", with: [s.text] }).value,
-    "field"  => (format & { text: ".{}", with: [s.text] }).value,
-    "is"     => (format & { text: "is {}?", with: [s.text] }).value,
+    "format" => f"format {s.text:?}",
+    "field"  => f".{s.text}",
+    "is"     => f"is {s.text}?",
     "record" => "result",
     other => other,
 } };
 
 // A number as an attribute: `{ name }` is the `name` given (section 3).
-graph_number: { name: Str, n: Int, attr: { name, value: (format & { text: "{}", with: [n] }).value } };
+graph_number: { name: Str, n: Int, attr: { name, value: f"{n}" } };
 
 // The picture: a row for each distance from the inputs, a line for each thing read.
 // `(graph_view & { steps: v.graph }).nodes` is the list of nodes.
@@ -110,7 +110,7 @@ graph_view: {
     nodes: (el & {
         kind: "svg",
         attrs: [{ name: "class", value: "graph" },
-                { name: "viewBox", value: (format & { text: "0 0 {} {}", with: [120 + widest * 130, 60 + deepest * 70] }).value },
+                { name: "viewBox", value: f"0 0 {120 + widest * 130} {60 + deepest * 70}" },
                 { name: "role", value: "img" }],
         children: [c for part in [lines, boxes], c in part],
     }).nodes,

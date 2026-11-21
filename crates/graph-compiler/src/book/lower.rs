@@ -59,6 +59,10 @@ pub struct BookItems {
     pub warnings: Vec<super::BookError>,
     /// The `export` lines: the names Rust sees (section 12).
     pub exported: Vec<ast::Export>,
+    /// The fields of a store's struct worked out from its stored fields (known, like
+    /// `kind: "inc"`, or computed, like `result: x + 1`): by the store's index, as a struct
+    /// Rust runs whose inputs are the stored fields and whose outputs are these fields.
+    pub store_fields: Vec<(usize, GraphExport)>,
 }
 
 /// A struct Rust runs (section 12), as the program names it: its inputs, outputs and kept
@@ -293,6 +297,7 @@ fn compile_program(
         notes: vec![],
         output_spans: vec![],
         runners: vec![],
+        store_fields: vec![],
         ext: externs
             .iter()
             .map(|(n, p)| (n.name.clone(), (n.span, p.clone())))
@@ -318,6 +323,7 @@ fn compile_program(
         notes,
         output_spans,
         runners,
+        store_fields,
         ..
     } = lw;
     // The evaluator's values are kept as long chains of structs and their memos; dropping
@@ -347,6 +353,7 @@ fn compile_program(
             runners,
             warnings,
             exported: export_lines,
+            store_fields,
         }),
     })
 }
@@ -373,6 +380,7 @@ struct Lower<'a> {
     notes: Vec<String>,
     output_spans: Vec<(Span, Vec<(String, Span)>)>,
     runners: Vec<RunnerInfo>,
+    store_fields: Vec<(usize, GraphExport)>,
     ext: BTreeMap<String, (Span, Option<ast::RustPath>)>,
     /// A symbol the evaluator made for a struct given whole (a field read before it was
     /// looked at here), and the field of the value it is: (value's term, field name).
@@ -390,7 +398,7 @@ struct Lower<'a> {
     walking: Vec<Vec<usize>>,
     /// The tests under which the computed fields of the struct being built have a value:
     /// Rust's inputs are tested against them where they are given (rule 4).
-    empty_tests: Vec<(TermId, Span)>,
+    empty_tests: Vec<(TermId, Span, String)>,
     /// The struct being run, and the output being written, for naming the stores made for them.
     runner: String,
     cur_field: String,
@@ -629,7 +637,49 @@ impl Lower<'_> {
                         self.notes.push(format!("`{}`: {}: {}", self.ev.defs[i].name, d.code, d.msg));
                     }
                 }
-                V::Struct(_) | V::Union(_) => {}
+                // a store's struct with fields worked out from its stored ones: those fields,
+                // lowered as a struct Rust runs would be, but not one (nothing of it is kept
+                // but the fields)
+                V::Struct(sv) => {
+                    let sv = sv.clone();
+                    let Some(&s) = self.store_by_keys.get(&sv.lit_keys()) else {
+                        continue;
+                    };
+                    if self.stores[s].ext.is_some() {
+                        continue;
+                    }
+                    let (ne, nn, no, nr) = (
+                        self.exports.len(),
+                        self.notes.len(),
+                        self.output_spans.len(),
+                        self.runners.len(),
+                    );
+                    let made = self.struct_item(i, &sv, span);
+                    self.notes.truncate(nn);
+                    self.output_spans.truncate(no);
+                    self.runners.truncate(nr);
+                    if made.is_ok() && self.exports.len() == ne + 1 {
+                        if let Some(Export::Graph(mut ge)) = self.exports.pop() {
+                            // and the fields known to one value (`kind: "inc"`), as constants
+                            for f in sv.fields() {
+                                if OPERATOR_FIELDS.contains(&f.as_str())
+                                    || ge.outputs.iter().any(|o| o.name == f)
+                                    || ge.ports.iter().any(|p| p.name == f)
+                                {
+                                    continue;
+                                }
+                                if let Ok(V::Val(v)) = self.ev.field(&sv, &f, span) {
+                                    let desc = self.ev.to_desc(&V::Val(v.clone()));
+                                    let term = self.ev.cx.const_term(v);
+                                    ge.outputs.push(Output { name: f, term, desc });
+                                }
+                            }
+                            self.store_fields.push((s, ge));
+                        }
+                    }
+                    self.exports.truncate(ne);
+                }
+                V::Union(_) => {}
                 // a set made with `in` from a known list: a constant of the set store
                 V::Listed(l) if matches!(&l.list, V::List(xs) if xs.tail.is_none() && xs.items.iter().all(|x| matches!(x, V::Val(Value::Num(_)) | V::Val(Value::Str(_))))) => {
                     let V::List(xs) = &l.list else { unreachable!() };
@@ -1081,7 +1131,7 @@ impl Lower<'_> {
         // inputs it reads, as the evaluator tests it (`fits` of the condition's value)
         let mut cond_terms = Vec::new();
         // every field that may be empty has a value for the inputs given
-        for (c, csp) in std::mem::take(&mut self.empty_tests) {
+        for (c, csp, field) in std::mem::take(&mut self.empty_tests) {
             let nt = self.subst(&mut sub, c, &[], csp)?;
             if !self.runs_in_rust(nt, csp) {
                 return Err(diag(
@@ -1090,7 +1140,7 @@ impl Lower<'_> {
                     "a field may have no value for some inputs, and the test for it cannot be made while the program runs (narrow it with a `match`)",
                 ));
             }
-            cond_terms.push((nt, csp));
+            cond_terms.push((nt, csp, Some(field)));
         }
         let conds = self.ev.struct_conditions(&a.this).map_err(book_diag)?;
         for (ca, cb, csp) in conds {
@@ -1098,7 +1148,7 @@ impl Lower<'_> {
                 Fit::Yes => {}
                 Fit::Test(c) => {
                     let nt = self.subst(&mut sub, c, &[], csp)?;
-                    cond_terms.push((nt, csp));
+                    cond_terms.push((nt, csp, None));
                 }
                 Fit::No => return Err(diag("E-NEVER", csp, "this condition does not hold")),
                 Fit::Partly => {
@@ -1190,11 +1240,13 @@ impl Lower<'_> {
             outputs,
             doors: vec![],
             checks: vec![],
+            check_fields: vec![],
             span,
         };
-        for (t, csp) in cond_terms {
+        for (t, csp, field) in cond_terms {
             let check = self.check_template(t, &ge.ports, csp);
             ge.checks.push(check);
+            ge.check_fields.push(field);
         }
         // an input whose set says more than its Rust type is tested when it is given: the
         // test is the evaluator's own (`fits` of a value of the Rust type against the input's
@@ -1903,7 +1955,7 @@ impl Lower<'_> {
             // struct): the test is made where Rust gives the inputs (rule 4), the value is
             // the output
             V::Guarded(c, inner) => {
-                self.empty_tests.push((*c, span));
+                self.empty_tests.push((*c, span, path.join("_")));
                 let inner = (**inner).clone();
                 self.flatten(path, inner, outs, span, depth)
             }

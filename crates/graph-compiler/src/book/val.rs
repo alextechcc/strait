@@ -247,6 +247,9 @@ pub enum Piece {
 pub enum Slot {
     Busy,
     Done(V),
+    /// Worked out, and found to be an error: kept as a value is, so asking again gives the
+    /// same error without the work.
+    Failed(super::BookError),
 }
 
 pub struct StructV {

@@ -157,7 +157,7 @@ fn load(
                 format!("cannot read `{}`: {why}", full.display()),
             )
         })?;
-        let ts: TokenStream = text.parse().map_err(|_| {
+        let ts: TokenStream = graph_syntax::tokens(&text).map_err(|_| {
             error(
                 inc.file_span,
                 format!("`{}` is not made of Rust tokens", full.display()),

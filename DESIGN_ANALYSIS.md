@@ -14,6 +14,13 @@ book; and what it would take to build.
 
 ## The recommendations at a glance
 
+### `match` and operators (new)
+- **Q46:** a `match` must cover everything its value is known to be, counting the struct's
+  conditions; to leave values out, narrow the input or write `_ => never`. Every operator ends
+  with `_ => NotMine` (later types may answer) or `_ => never` (no one may), so `Quantity`
+  gets its `_ => NotMine` back. One rule for fields that hold structs replaces the list of
+  exempt names. Seven bugs to fix either way.
+
 ### Part C: sets as values, equality
 - **Q1 (the most important):** add `set p`, "this set, as one value". `NumberKind: set Rational
   | set Float32 | set Float64`; `area: in number_type`; `wrap` takes `into: set Int32`; generics
@@ -46,6 +53,450 @@ book; and what it would take to build.
 - **Q30, Q24:** exact numbers are written as decimals when they end, else as fractions; precision
   rounds the exact value. **Q17:** text `len` counts characters; halves round away from zero;
   `[].sum` is 0. **Q16:** `not` > `and` > `or`. **Q23, Q34, Q33:** smaller points.
+
+# `match` and operators
+
+Questions covered: 46 (new). It comes from the last commit, "partial match gives never", which
+changed how `match` and operators work. Every output below was produced by running the
+compiler from just before that commit ("before") and the compiler of that commit ("after"),
+each built in a scratch folder. A line in a code block is what was typed; the answer follows it.
+
+## Question 46: May a `match` leave values out?
+
+### 1. In two sentences
+
+When none of a `match`'s arms fits a value, is that a mistake the compiler reports at the
+`match`, or does it quietly mean "this struct has no value here"? The last commit switched from
+the first answer to the second, and this question is whether to keep that.
+
+```
+sign: { n: Int32, word: match n { 0 => "zero", > 0 => "positive" } };   // negative forgotten
+```
+
+Before the commit, this line does not build. After it, it builds, and `sign` now quietly
+means "the sign of a number that is not negative".
+
+### 2. Background, from zero
+
+#### Sets, values and `never`
+
+Every name in the language stands for a set of values. `n: Int32` says `n` is some 32-bit
+whole number. `n: Int32 & > 0` narrows it to the positive ones. A set can be empty:
+`Int8 & > 200` has no members. The empty set is named **`never`**.
+
+A set may be empty, but a value may not. A name, a field, the value a `match` looks at: each
+must be known not to be empty. The book (section 3) already settles what happens when one is:
+
+- **An empty value is an error where it is written.** `odd: Int8 & > 200;` does not build.
+- **A struct with an empty field is empty.** A struct is a set of values, and each one holds a
+  value in every field. If a field is empty only for some inputs, those inputs are simply not
+  in the struct. `clamp: { n: Int32, value: Int8 & n }` holds only the structs whose `n` fits
+  in an `Int8`. This is what "narrowing the struct" means.
+
+#### `match`, arms, and the default arm
+
+```
+sign: { n: Int32, word: match n {
+    0   => "zero",
+    > 0 => "positive",
+    _   => "negative",
+} };
+```
+
+`match` finds out which set a value is in. Each **arm** is a pattern and a result. An arm fits
+when the value is known to be in its set. A value must never fit two arms; if the compiler
+cannot see that, the program does not build. An arm that is only `_` (or only a new name) is
+the **default arm**: it is taken when no other arm fits.
+
+#### Exhaustive and partial
+
+A `match` is **exhaustive** when its arms together cover every value the matched value could
+be. It is **partial** when some values fit no arm. The `sign` above, with its `_` arm, is
+exhaustive. The `sign` with only `0` and `> 0` is partial: negative numbers fit no arm.
+
+"Could be" means what is known, not just the declared set. `match 5 { > 0 => 1 }` is
+exhaustive: the value is known to be 5, and 5 fits. Both compilers build it and give `1`.
+
+#### Doors
+
+A **door** is where Rust hands values to a struct the program exports: its `new(…)` and its
+`set_…(…)`. The compiler writes a test at each door. Rust's input is refused there, with
+`Err(Mismatch)`, for any reason the struct would have no value. `Clamp::new` with `n: 300`
+gives `Err`, because 300 is not in `clamp`.
+
+#### Operators, `NotMine`, and deferring
+
+`a * b` is not built in. It reads a field `mul` on each side. Each side answers with a result,
+or with the tag **`NotMine`**, which means "I do not know this pair; ask the other side".
+Answering `NotMine` is **deferring**. The book spells `a * b` out as an ordinary `match`
+on the two answers (section 9):
+
+```
+match (a.mul & { left: a, right: b }).value {
+    NotMine => match (b.mul & { left: a, right: b }).value {
+        NotMine => never,
+        y       => y,
+    },
+    x => …
+}
+```
+
+A number's `mul` knows only two numbers and defers on everything else. So in `trip * 2`
+(`trip` is 12.5 km), the number answers `NotMine` and the quantity's `mul` gives 25 km.
+
+An operator's implementation is itself usually a `match` on `[left, right]`. Its last arm
+decides what happens to the pairs it does not know: `_ => NotMine` leaves them to the other
+side; `_ => never` says no one may combine them.
+
+#### What the commit changed
+
+1. **Partial `match`.** Before: a partial `match` did not build (error `E-MATCH`). After: if no
+   arm fits, the result is `never`, which then narrows the struct.
+2. **Empty answers from operators.** After: an operator answer that is `never` gives `never` at
+   once; it no longer counts as `NotMine`.
+3. **A list of exempt names.** The emptiness check now skips fields named `add sub mul div rem
+   eq cmp repr display`, so a partial operator does not make its owner empty.
+4. **Examples.** The units library in the book (section 11) and `Vec2` (section 9) dropped
+   their `_ => NotMine` arms.
+
+### 3. The problem, in three examples
+
+#### Example 1: the forgotten negative arm
+
+```
+sign: { n: Int32, word: match n { 0 => "zero", > 0 => "positive" } };
+```
+
+**Before**, at the `match` itself:
+
+```
+error E-MATCH: the arms of this `match` do not cover everything the value could be (add an arm that is only a name, such as `_`)
+```
+
+**After**, the definition builds. The REPL shows it as `sign: { n: Int32, word: _ }`, with no
+hint that anything is missing. Then:
+
+```
+(sign & { n: 4 }).word      // "positive"
+(sign & { n: -4 }).word     // error E-NEVER: this struct has no value: its field `word` is empty
+(sign & { n: -4 }).n        // error E-NEVER: this struct has no value: its field `word` is empty
+```
+
+In a file (`cargo graph lint`), the error lands on the line that uses a negative number, not
+on the `match`:
+
+```
+l3.graph:1:1: error E-NEVER: this struct has no value: its field `word` is empty (line 2 of the program)
+```
+
+The message says a field is empty. It does not say a `match` has no arm for negative numbers.
+If no line ever gives a known negative `n`, nothing is reported at all.
+
+The same thing hides a real bug in regex arms. `match t { r".*" => 1 }` used to fail to build,
+because `.` does not match a new line. The compiler found that bug for you. After the commit it
+builds, and a text with a new line just has no value.
+
+#### Example 2: the same mistake behind a door
+
+```
+positive: { n: Int32, value: Int32 & match n { m & > 0 => m } };
+export positive;
+```
+
+**After**, `cargo graph lint` gives no error and no warning. The generated Rust has a door test:
+
+```rust
+const fn __condition0(p0: i32) -> bool { (0i32 < p0) }
+pub const fn new(inputs: PositiveInputs) -> Result<Positive, Mismatch> {
+    if !__condition0(inputs.n) { return Err(Mismatch::at(1, 0)); }
+```
+
+`new` with `n: 0` gives `Err(Mismatch)` pointing at the start of the statement, with no reason.
+So a forgotten arm is never caught while compiling; it turns into a `Result` the Rust author
+must handle.
+
+But that gap could already be written on purpose, before the commit:
+
+```
+positive: { n: Int32, value: Int32 & match n { m & > 0 => m, _ => never } };
+```
+
+Both compilers build this and generate the **same** door test, character for character. So the
+commit adds no program that could not be written before. It only saves typing `_ => never`,
+at the cost of no longer telling a deliberate gap from a forgotten one.
+
+#### Example 3: `trip * 2` and a later `Matrix` type
+
+`(trip * 2).amount` and `(2 * trip).amount` give `25` in both compilers. The number defers
+with an explicit `NotMine`, so nothing changed there.
+
+Now someone writes a new library type that knows how to multiply a quantity by itself:
+
+```
+Matrix: { a: Rational, mul: { left: _, right: _, value: match [left, right] {
+    [qq & Quantity, mm & Matrix] => 42,
+    _                            => NotMine,
+} } };
+mx: Matrix & { a: 1 };
+```
+
+| typed | before (`Quantity` ends with `_ => NotMine`) | after (no last arm) |
+| --- | --- | --- |
+| `(trip.mul & { left: trip, right: mx }).value` | `NotMine` | `` error E-NEVER: this struct has no value: its field `value` is empty `` |
+| `trip * mx` | `42` | `` error E-NEVER: this struct has no value: its field `value` is empty `` |
+
+After the commit, `Quantity`'s `mul` turns down every pair it does not know, instead of
+deferring. The author of `Matrix` cannot fix that from their own side. Only the author of
+`Quantity` can, by putting `_ => NotMine` back (checked: with it back, the "after" compiler
+gives `42` again).
+
+The error message also got worse. For `r: hot * trip;` (a temperature times a length, which
+has no meaning), before: `` error E-NEVER: `r` has no value: its set is empty (`never`) ``.
+After: `` error E-NEVER: this struct has no value: its field `value` is empty ``. That `value` is
+a field inside the operator, which the user never wrote.
+
+#### The pattern behind all three
+
+A `match` should split what the value is known to be into pieces that do not overlap and
+together make up the whole. The book already demands the first half (no value may fit two
+arms) and reports it at the `match`. Coverage is the second half. A partial `match` is one with
+a hidden last arm, `_ => never`, that the compiler adds without being told. That is the kind of
+quiet extra the language otherwise avoids, and it makes the two halves unequal: an overlap is
+an error at the `match`, a gap is not.
+
+Narrowing a struct is fine when the program says so in so many words: `Int8 & n` says "an
+`Int8`". A list of arms says "these are the cases". Leaving a case out of a list of cases is
+the commonest mistake in every language that has `match`. The book even offers `match` as the
+way to accept every input (section 6: "To accept every `Int32` and bring it into range
+instead, `match` is what narrows it"). If a `match` can also narrow by leaving a case out,
+nothing in the language says "this accepts everything" any more.
+
+### 4. What other languages do
+
+- **Rust.** `match` must cover every value of the type (error E0004). A deliberate gap is
+  written: `_ => unreachable!()`. `#[non_exhaustive]` forces other crates to write a `_` arm so
+  a library can grow, the same worry as `_ => NotMine`.
+- **Haskell and OCaml.** A partial match builds and fails while the program runs. Both warn
+  (Haskell with `-Wall`; OCaml by default, showing an example value that is not covered), and
+  most OCaml projects turn that warning into an error.
+- **Python.** A `match` statement where no `case` fits does nothing. For operators,
+  `__mul__` returns the marker `NotImplemented` to defer, then the other side's `__rmul__` is
+  asked; an exception does not defer. Libraries end with `return NotImplemented` by habit, so
+  that later types can join in. `NotMine` is the same idea; dropping it from `Quantity` is
+  like a Python class that raises `TypeError` for every operand it does not know.
+- **Scala.** A partial match builds, with a warning for closed types, and fails while running
+  (`MatchError`). Partial blocks of cases can be tested for "is this input covered"
+  (`isDefinedAt`) and chained (`orElse`).
+- **Lean and Agda.** Every case must be covered, or shown impossible (`nomatch` in Lean, the
+  `()` pattern in Agda). A narrower domain is written on the input instead:
+  `{n : Nat // n > 0}`.
+
+**What fits here.** Lean and Agda fit best, with Rust close behind. This language has no
+"fails while running": an empty value is an error where it is written, and Rust's input is
+checked at the door. So Haskell's and Scala's run-time failure has no place, and a warning
+would be a second, softer kind of rule. The Lean and Agda answer, "cover everything, and write
+a narrower input when you mean one", is what the book already says ("structs say what is
+known"). Python fits the operator half: one explicit marker to defer, and a habit of ending
+with it.
+
+### 5. Options
+
+#### Option A: keep the commit as it is
+
+A partial `match` gives `never`; operators are exempt by name.
+
+- **Writing programs:** saves writing `_ => never` where a gap is meant.
+- **Errors:** a forgotten arm is reported far from the `match`, as an empty field, or never
+  (example 1). Regex arms lose their check for new lines.
+- **Rust exports:** a forgotten arm silently becomes a door test and an `Err` with no reason
+  (example 2).
+- **Units library:** an operator with no last arm quietly closes its type to every later type
+  (example 3). Forgetting `_ => NotMine` gives no error anywhere, so nothing reminds the author.
+- **Keeps the list of exempt names**, a special case (see "Found along the way").
+
+#### Option B: plain revert
+
+Go back to the state before the commit: a partial `match` is `E-MATCH`; `_ => NotMine` comes
+back in the examples.
+
+- **Writing programs and errors:** the early error at the `match` and the regex check return.
+- **Rust exports:** a gap behind a door exists only if written (`_ => never` or a narrower
+  input).
+- **Units library:** `Matrix` can join in again.
+- **Keeps two old gaps.** A struct's conditions do not count as knowledge:
+  `{ n: Int32, n > 0: true, value: Int32 & match n { m & > 0 => m } }` is refused, though `n`
+  is known to be positive. And before the commit, an operator with `_ => never` as its last arm
+  was refused ("this struct may have no value: its field `add`, whose field `value` may be
+  empty"), so a deliberately closed operator could not be written at all.
+
+#### Option C: cover everything that is known; leave values out only by saying so (recommended)
+
+The arms must cover everything the value is known to be: its set, narrowed by every condition
+of the struct. To leave values out, narrow the input (`n: Int32 & > 0`) or write `_ => never`.
+
+- **Writing programs:** one extra arm, `_ => never`, where a gap is meant. A gap on the input
+  shows up in the struct's own fields, its Rust doc and its door test.
+- **Errors:** a forgotten arm is an error at the `match`. Where the compiler can find one, the
+  message can name a value that is not covered (proposed: "not covered: `n` below 0"; the
+  solver and the regex automata can already produce such values).
+- **Known values:** unchanged. `match 5 { > 0 => 1 }` still builds.
+- **Rust exports:** a deliberate gap gives exactly the Rust of option A (example 2, checked).
+  A forgotten one gives no Rust, only an error.
+- **Units library:** an operator's `match` on `[left, right]`, with `left` and `right` open,
+  must have a last arm, so every operator author has to choose: `_ => NotMine` (later types
+  may answer) or `_ => never` (no one may). The choice is written down where others can read
+  it.
+- **Fixes option B's two gaps:** conditions count, and `_ => never` in an operator is allowed
+  (by the emptiness rule in the recommendation, part 3).
+
+#### Option D: allow partial matches, with a warning
+
+- **Writing programs and errors:** like Haskell and OCaml. The program builds; a warning
+  appears at the `match`. Silencing it means writing `_ => never`, which is option C's arm.
+- **Rust exports:** same Rust as option A.
+- **Units library:** same problem as option A; the warning might remind the author.
+- **Against the book:** it creates a second, softer kind of rule, for programs the compiler
+  knows may have no value. That goes against "an empty value is an error where it is written".
+
+#### An idea that does not work: defer by the declared sets
+
+One could say: in `mul: { left: Quantity | Numeric, right: …, value: … }`, a pair outside the
+declared sets counts as `NotMine`, and a pair inside them that no arm fits is `never`. But as
+sets these two cases are the same: the operator's struct is empty for that pair. Telling them
+apart means reading which line of the program said what, which is a special case. And the pairs
+a type knows are not two separate sets anyway (`Quantity` knows quantity with number but not
+number with number). Keep `NotMine` as the one way to defer.
+
+#### At a glance
+
+| | A: keep | B: revert | C: cover what is known | D: warn |
+| --- | --- | --- | --- | --- |
+| Forgotten arm reported | far away, or never | at the `match` | at the `match`, with an example | warning at the `match` |
+| Deliberate gap written as | nothing | `_ => never` (refused in operators), or a narrower input | `_ => never` or a narrower input | `_ => never` |
+| Struct conditions count | n/a | no | yes | n/a |
+| Rust door when an arm is forgotten | silent `Err` | none: does not build | none: does not build | `Err`, after a warning |
+| Later types (`Matrix`) can join | only if the author remembers `_ => NotMine` | yes | yes, the author must choose | only if remembered |
+| Special cases | list of exempt names | none, but two gaps | none | a second kind of rule |
+
+### 6. Recommendation
+
+**Option C. Keep change 2. Put `_ => NotMine` back in the examples. Replace the list of exempt
+names with one general rule.**
+
+1. **A `match` must cover everything its value is known to be, including the struct's
+   conditions.** The arms then split the value into pieces with no overlap and no gap, one
+   property checked in one place. The two ways to leave values out on purpose already work and
+   give Rust the same door test.
+2. **Every operator says what happens to pairs it does not know**, `_ => NotMine` or
+   `_ => never`. That choice matters to other people's libraries, so it should be written, not
+   picked silently.
+3. **Emptiness of a field that holds a struct with open fields of its own** (like `mul`, with
+   its open `left` and `right`) follows one rule: such a field is empty only when no choice of
+   those inner fields leaves a value. What it says about its own inner fields narrows it, not
+   the struct that holds it. This covers `add`, `mul`, `scale_by` and any other name, and the
+   list of exempt names goes. This part is needed under every option.
+4. **Change 2 stays, but not as a rule of its own.** The book's expansion of `a * b` is a
+   `match`, and the book already says "A `match` therefore never looks at an empty value"
+   (section 3). So an empty answer can never be taken for `NotMine`. The book should say that
+   this follows, not state it as an extra rule.
+
+This matches your first intent ("underspecify a match and it fails at compile time"), and it is
+the only option where nothing changes meaning without being written down.
+
+#### What changes in the book
+
+**Section 5.** Replace
+
+> - **If no arm fits, the result is `never`.** A partial match describes values only within its
+>   arms; needing its result outside that domain is an error.
+
+with
+
+> - **The arms must cover everything the value is known to be**: its set, narrowed by what the
+>   struct says about it. A value known to be 5 needs only an arm for 5. To give no result for
+>   some values, say so: narrow the input (`n: Int32 & > 0`), or write `_ => never`. Then those
+>   values have no struct (section 3), and Rust's door refuses them (section 12).
+
+**Section 9.** Replace the two bullets
+
+> - **An implementation may be a partial match.** If no arm fits the pair, its result is
+>   `never`, and the operator has no value. This is an impossible implementation, not a request
+>   to try the other side. Behaviour fields describe relations over their own arguments; a
+>   partial relation does not make the value carrying it empty.
+> - **A side can explicitly answer `NotMine` to defer to the other side.** The library uses
+>   this for a number's `mul`: in `trip * 2`, the number defers and the quantity gives the
+>   result. A partial match does not need this tag or a default arm.
+
+with
+
+> - **A side answers `NotMine` for the pairs it does not know.** That is usually a `match` on
+>   `[left, right]` whose last arm is `_ => NotMine`, so that a type written later can answer
+>   for the pair from its own side. A number's `mul` knows two numbers, so in `trip * 2` the
+>   number answers `NotMine` and the other side gives the result. A last arm `_ => never`
+>   instead says that no other type may: the pair has no result, whoever is asked. An answer
+>   that is `never` is not `NotMine`: a `match` never looks at an empty value (section 3).
+
+and put `_ => NotMine` back as the last arm of `Vec2`'s `add`.
+
+**Section 11.** Put back the five `_ => NotMine` arms of `Quantity` (`add`, `sub`, `mul`,
+`div`, `cmp`), and change two sentences back:
+
+- "no meaning, so no arm fits and the result is `never`." becomes "no meaning, so it falls to
+  `NotMine`."
+- "takes the pair, and the result is `never`." becomes "takes the pair, and both sides answer
+  `NotMine`."
+
+**Section 3.** After the bullet "A struct with an empty field is empty", add:
+
+> A field may hold a struct whose own fields are still open, like an operator's `left` and
+> `right`. Such a field holds a set of structs, and it is empty only when no choice of those
+> fields leaves a value. What it says about its own open fields narrows it, not the struct that
+> holds it.
+
+#### What changes in the examples and tests
+
+- `crates/graph/examples/units_book/units.graph`: put the five `_ => NotMine` arms back. (The
+  sensor's copy, `crates/graph/examples/sensor/units.graph`, still has them.)
+- `book_core.rs`, `features.rs`, `book_ops.rs`: the tests the commit changed go back to "does
+  not build". Add a test that `_ => never` and a struct condition each make a `match` cover
+  everything.
+- `total_door.rs`: its new test keeps working once written with `_ => never` or
+  `n: Int32 & > 0`.
+
+#### What it would take to build
+
+- `matching.rs`: restore the two `E-MATCH` errors; give the coverage check the struct's
+  conditions; name an uncovered value in the message when one is found. Small (30 to 60 lines).
+- `strict.rs`: the inner/outer rule of part 3, then delete the list of exempt names (it stays
+  only where the REPL uses it for display, in `view.rs`). Medium: about 50 lines plus tests. A
+  condition that mixes inner and outer fields is refused honestly at first.
+- `opfields.rs`: keep change 2; its comment should say it agrees with how every `match` treats
+  an empty value.
+
+### 7. Found along the way
+
+These need fixing whichever option you choose.
+
+1. **A partial `match` with two arms loses its "or nothing".** `match a { > 0 => 1 }` shows as
+   `1 (or nothing)`, but `match a { > 0 => 1, 0 => 2 }` shows as `_`; the emptiness check does
+   not look inside it, so the struct is not narrowed and an export fails with
+   `E-UNSUPPORTED: not built yet`.
+2. **The emptiness check puts an inner struct's condition on its owner.** `{ v: Int32,
+   scale_by: { k: Int32, value: Int8 & k } }` is refused, though `k: 1` gives a value; the list
+   of exempt names hides this only for nine names, and nearly identical operators are accepted
+   or refused by small details.
+3. **Kept fields are never checked after `new`.** A value carried into `next` that has no value,
+   or does not fit, is written without a test (`grown as i64`) and wraps around.
+4. **An exported struct can vanish.** With a regex door test (`match t { r".*" => 1 }`),
+   `expand` produces no Rust struct at all and says nothing.
+5. **A door's `Mismatch` points at the start of the statement**, not at the `match` or
+   condition that refused the input.
+6. **An operator's empty result names a field `value`** the user never wrote, instead of the
+   name being defined (`r`).
+7. **The two copies of the units library disagree**: the book's copy lost its `_ => NotMine`
+   arms; the sensor's copy kept them.
+
+---
 
 # Group C: sets as values, equality and comparison
 

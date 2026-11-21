@@ -299,3 +299,26 @@ fn copies_and_arms_inside_structs() {
         "{ a: 1, b: { c: 2 } }"
     );
 }
+
+#[test]
+fn an_f_text_leaves_what_its_format_leaves() {
+    let s = |e: &str| format!("s: {{ k: Int32, x: Float64, r: {e} }};");
+    for (short, long) in [
+        ("f\"k is {k:>5}!\"", "(format & { text: \"k is {:>5}!\", with: [k] }).value"),
+        (
+            "f\"k={k:?} {k:x} {k * 2:+e} {(2):>3} {x:.2e}\"",
+            "(format & { text: \"k={:?} {:x} {:+e} {:>3} {:.2e}\", with: [k, k, k * 2, 2, x] }).value",
+        ),
+    ] {
+        assert_eq!(residual(&s(short), "s.r"), residual(&s(long), "s.r"), "{short}");
+    }
+    // a known value is written in when compiling, whatever its spec; an `f"…"` inside a hole
+    // is one `format!` with the outer one
+    assert_eq!(
+        residual(&s("f\"{k:x} {(2):>3} <{f\\\"{k}\\\"}>\""), "s.r"),
+        "Format(\"{:x}   2 <{}>\", x..k, x..k)"
+    );
+    // a width that arrives while the program runs is not built
+    assert_eq!(build_error(&s("f\"{1.5:k$}\"")), "builds");
+    assert_eq!(show(&s("f\"{1.5:k$}\""), "s.r"), "ERR E-UNSUPPORTED");
+}

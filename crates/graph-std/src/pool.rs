@@ -50,8 +50,8 @@ impl<T, const N: usize> PoolVec<T, N> {
         out
     }
 
-    /// The members, side by side.
-    pub fn as_slice(&self) -> &[T] {
+    /// The members, side by side (in `const` code too).
+    pub const fn as_slice(&self) -> &[T] {
         // SAFETY: the first `len` slots are initialised.
         unsafe { core::slice::from_raw_parts(self.buf.as_ptr() as *const T, self.len) }
     }

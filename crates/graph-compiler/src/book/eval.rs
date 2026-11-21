@@ -154,7 +154,8 @@ pub struct Ev {
     /// The view of each list kept as members seen from a position on (`of_gen`), with the
     /// list kept alive.
     pub of_gens: HashMap<usize, (Rc<ListV>, Rc<Gen>)>,
-    /// The `rest` of each list kept as members, by the list (kept alive with it).
+    /// The `rest` of each list kept as members, by the list (kept alive with it):
+    /// `list_rest`.
     pub rests: HashMap<usize, (Rc<ListV>, Rc<ListV>)>,
     /// The struct values made before this evaluator (`val::structs_made`): those made since
     /// are its own, their memos emptied when it is dropped.
@@ -915,6 +916,12 @@ impl Ev {
 
     /// `[a, b, ..rest]`, flattened when the rest is a list kept as members.
     pub fn make_list(&mut self, mut items: Vec<V>, tail: Option<V>) -> V {
+        // `[a, ..r]` with `r` a list: its rest is `r` itself, the same value, so what is
+        // known about `r` (the sets it was found in) is known about the rest
+        let rest_is = match (&tail, items.len()) {
+            (Some(V::List(l)), 1) => Some(l.clone()),
+            _ => None,
+        };
         let tail = match tail {
             Some(V::List(l)) => {
                 items.extend(l.items.iter().cloned());
@@ -922,7 +929,12 @@ impl Ev {
             }
             other => other,
         };
-        V::List(Rc::new(ListV { items, tail }))
+        let list = Rc::new(ListV { items, tail });
+        if let Some(r) = rest_is {
+            self.rests
+                .insert(Rc::as_ptr(&list) as usize, (list.clone(), r));
+        }
+        V::List(list)
     }
 
     // ------------------------------------------------------------------ structs
@@ -1248,6 +1260,7 @@ impl Ev {
         }
         match sv.memo.borrow().get(f) {
             Some(Slot::Done(v)) => return Ok(v.clone()),
+            Some(Slot::Failed(e)) => return Err(e.clone()),
             // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
             // itself": a field whose value needs itself has none. When its other statements
             // (those not being worked out) give it a known value, that is its value.
@@ -1297,7 +1310,17 @@ impl Ev {
         let v = match r {
             Ok(v) => v,
             Err(e) => {
-                sv.memo.borrow_mut().remove(f);
+                // the error is the field's answer, kept as a value is (otherwise each place
+                // that asks, and catches it, works the field out again, and a chain of
+                // such fields is worked out a number of times that grows with its length);
+                // going too deep is not kept: it depends on how deep the question was asked
+                if e.code == "E-DEPTH" {
+                    sv.memo.borrow_mut().remove(f);
+                } else {
+                    sv.memo
+                        .borrow_mut()
+                        .insert(f.to_string(), Slot::Failed(e.clone()));
+                }
                 return Err(e);
             }
         };
@@ -1637,18 +1660,7 @@ impl Ev {
                         None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
                     }
                 } else {
-                    // the rest is a view of the same members (section 10): made once per
-                    // list value, so the same rest is the same value each time it is read
-                    let k = Rc::as_ptr(l) as usize;
-                    if let Some((_, r)) = self.rests.get(&k) {
-                        return Ok(V::List(r.clone()));
-                    }
-                    let r = Rc::new(ListV {
-                        items: l.items[1..].to_vec(),
-                        tail: l.tail.clone(),
-                    });
-                    self.rests.insert(k, (l.clone(), r.clone()));
-                    Ok(V::List(r))
+                    Ok(self.list_rest(l))
                 }
             }
             _ => match self.library_list_field(&V::List(l.clone()), name, span)? {

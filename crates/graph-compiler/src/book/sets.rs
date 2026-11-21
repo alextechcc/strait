@@ -1190,6 +1190,18 @@ impl Ev {
                 return Ok(Fit::No);
             }
         }
+        // The fields the value already holds (given to it, or worked out before) are
+        // compared first: one that does not fit answers the question without the others
+        // being worked out (a list is told from `Empty` by its `len`, before its
+        // `enumerated` is worked out).
+        let held = |f: &String| {
+            matches!(v.memo.borrow().get(f.as_str()), Some(Slot::Done(_)))
+                || v.pieces
+                    .iter()
+                    .any(|p| matches!(p, Piece::Given { name, .. } if name == f))
+        };
+        let (mut fields, later): (Vec<String>, Vec<String>) = fields.into_iter().partition(held);
+        fields.extend(later);
         self.assuming.push(key);
         let r = (|| -> R<Fit> {
             let mut acc = Fit::Yes;

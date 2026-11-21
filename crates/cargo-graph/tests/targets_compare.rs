@@ -94,11 +94,38 @@ const FORBIDDEN: &[&str] = &[
     "mix(",
     "clone().0",
     "clone().1",
+    // a refusal is a named constant, not a `Mismatch` made where it is returned
+    "Err(Mismatch::at(",
+    "Err(::graph_runtime::Mismatch::at(",
+    // a range test is a range pattern
+    "(i8::MIN as i32) <=",
+    // a set the program names and exports has a Rust item: its alias
+    "has no Rust item of its own",
 ];
 
+/// What every target has and the generated code must have too (compared without spaces):
+/// `Clone, Copy` on the settled view, `#[must_use]` on `to_outputs`.
+const EVERYWHERE: &[&str] = &["#[derive(Clone,Copy)]pubstruct", "#[must_use]"];
+
+/// Whether the code has this, compared without spaces (`prettyplease` spaces the tokens of a
+/// macro's arguments as it likes).
+fn has(code: &str, want: &str) -> bool {
+    let squeeze = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    squeeze(code).contains(&squeeze(want))
+}
+
 fn check(name: &str, code: &str, ceiling: f64) {
+    check_with(name, code, ceiling, &[]);
+}
+
+/// `check`, and each of `wanted` is in the code: what the target has that the generator
+/// must keep writing.
+fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
     for bad in FORBIDDEN {
         assert!(!code.contains(bad), "{name}: `{bad}` in\n{code}");
+    }
+    for want in EVERYWHERE.iter().chain(wanted) {
+        assert!(has(code, want), "{name}: no `{want}` in\n{code}");
     }
     let (got, want) = (lines(code), target(name));
     let ratio = got as f64 / want as f64;
@@ -111,30 +138,119 @@ fn check(name: &str, code: &str, ceiling: f64) {
 
 #[test]
 fn pace_against_its_target() {
-    check("pace", &example("units_book", "units.graph"), 1.16);
+    check_with(
+        "pace",
+        &example("units_book", "units.graph"),
+        PACE,
+        &[
+            "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct PaceInputs",
+            "#[derive(Clone, Debug)] pub struct Pace",
+            "#[must_use] pub const fn new",
+        ],
+    );
 }
 
 #[test]
 fn step_run_against_its_target() {
-    check("step_run", &expand(STEP, None), 0.89);
+    check_with(
+        "step_run",
+        &expand(STEP, None),
+        STEP_RUN,
+        &[
+            // a known field is a constant of its alternative, a computed one a `const fn`
+            "pub const KIND: &'static str = \"inc\";",
+            "pub const KIND: &'static str = \"dbl\";",
+            "pub const fn result(self) -> i64",
+            // the choice's fields match and delegate; the struct reads them
+            "pub const fn kind(self) -> &'static str",
+            "Step::Inc(_) => Inc::KIND",
+            "Step::Inc(s) => s.result()",
+            "step.result()",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct RunInputs",
+        ],
+    );
 }
 
 #[test]
 fn monitor_against_its_target() {
-    check("monitor", &example("sensor", "sensor.graph"), 1.29);
+    check_with(
+        "monitor",
+        &example("sensor", "sensor.graph"),
+        MONITOR,
+        &[
+            // the program's names for its pools, their sizes named constants
+            "pub type Window = graph_std::PoolVec<u16, WINDOW_LEN>;",
+            "pub const WINDOW_LEN: usize = 8;",
+            "pub type Events = graph_std::PoolVec<Event, EVENTS_LEN>;",
+            "pub samples: Window",
+            // the bound the `u32` sum relies on, checked when compiling
+            "const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);",
+            // the known event lists built when compiling
+            "const { <Events>::new() }",
+            "const { <Events>::from_array([",
+        ],
+    );
 }
 
 #[test]
 fn page_against_its_target() {
-    check("page", &example("reactive_page", "page.graph"), 1.54);
+    check_with(
+        "page",
+        &example("reactive_page", "page.graph"),
+        PAGE,
+        &[
+            // every known node built when compiling, a choice of two known ones a choice of
+            // two constants
+            "const { Node::Close(Close {",
+            "} else { const { Node::Open(Open {",
+            "::std::borrow::Cow::Owned(",
+            "#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)] pub struct PageInputs",
+        ],
+    );
 }
 
 #[test]
 fn scale_counter_against_its_target() {
-    check("scale_counter", &expand(SCALE_ACC, None), 1.20);
+    check_with(
+        "scale_counter",
+        &expand(SCALE_ACC, None),
+        SCALE_COUNTER,
+        &["#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs"],
+    );
 }
 
 #[test]
 fn clamp_against_its_target() {
-    check("clamp", &expand(CLAMP, None), 1.24);
+    check_with(
+        "clamp",
+        &expand(CLAMP, None),
+        CLAMP_CEILING,
+        &[
+            // refusals named for what fails, written once
+            "pub const VALUE_NOT_INT8: Mismatch = Mismatch::at(",
+            "pub const LEFT_EMPTY: Mismatch",
+            "pub const SMALL_NOT_INT8: Mismatch",
+            "pub const N_NOT_POSITIVE: Mismatch",
+            "return Err(Self::VALUE_NOT_INT8);",
+            // a range test is a range pattern, a match on ranges range arms
+            "matches!(p0, -128..=127)",
+            "-128..=127 => (n as i8),",
+            "128.. => 127i8,",
+            // what makes `wrapping_rem` exact, checked when compiling
+            "const _: () = assert!(i32::MIN.wrapping_rem(-1) == 0);",
+            // `Default` exactly where the default inputs pass the door
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)] pub struct ClampInputs",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct RoomInputs",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct SInputs",
+        ],
+    );
 }
+
+// The ceilings: where the generator is today (TARGETS_ROUND_A1.md), lowered as it comes
+// closer to its targets.
+const PACE: f64 = 1.14;
+const STEP_RUN: f64 = 0.95;
+const MONITOR: f64 = 1.20;
+const PAGE: f64 = 1.54;
+const SCALE_COUNTER: f64 = 1.18;
+const CLAMP_CEILING: f64 = 1.20;

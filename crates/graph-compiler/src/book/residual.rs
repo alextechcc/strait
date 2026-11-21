@@ -800,63 +800,38 @@ impl Ev {
     /// `format` with values not known when compiling: Rust's `format!` at run time. The text
     /// must be known; each hole that is not known is left to Rust with its spec.
     pub fn res_format(&mut self, text: &str, with: &[V], span: Span) -> R<V> {
+        use graph_syntax::fmtspec::{self, Kind, Piece};
+        let pieces = fmtspec::split(text).map_err(|m| super::library::format_error(m, span))?;
         let mut lit = String::new();
         let mut holes = Vec::new();
-        let cs: Vec<char> = text.chars().collect();
-        let (mut i, mut next) = (0, 0usize);
-        while i < cs.len() {
-            let c = cs[i];
-            if (c == '{' || c == '}') && cs.get(i + 1) == Some(&c) {
-                lit.push(c);
-                lit.push(c);
-                i += 2;
-                continue;
-            }
-            if c != '{' {
-                lit.push(c);
-                i += 1;
-                continue;
-            }
-            let Some(end) = cs[i..].iter().position(|x| *x == '}') else {
-                return err("E-FORMAT", span, "a `{` in the format text is not closed");
+        let mut next = 0usize;
+        for p in pieces {
+            let (arg, spec) = match p {
+                Piece::Lit(s) => {
+                    lit.push_str(&fmtspec::escape(&s));
+                    continue;
+                }
+                Piece::Hole { arg, spec } => (arg, spec),
             };
-            let spec: String = cs[i + 1..i + end].iter().collect();
-            i += end + 1;
-            let (pos, spec) = match spec.split_once(':') {
-                Some((p, s)) => (p.to_string(), s.to_string()),
-                None => (spec, String::new()),
-            };
-            let idx = if pos.is_empty() {
-                next += 1;
-                next - 1
-            } else {
-                pos.parse::<usize>().map_err(|_| super::BookError {
-                    code: "E-FORMAT".into(),
-                    message: "a hole is `{}`, `{n}` or `{:spec}`".into(),
-                    line: super::eval::line_of(span),
-                })?
-            };
-            let Some(v) = with.get(idx) else {
-                return err(
-                    "E-FORMAT",
+            let Some((v, mut spec)) = self.format_hole(arg, spec, with, &mut next, span)? else {
+                return unsupported(
                     span,
-                    "the format text has more holes than `with` has members",
+                    "a width or precision of `format` that is not known when compiling",
                 );
             };
+            let v = &v;
             // a known value is written in when compiling: no run-time step for it
-            if matches!(v, V::Val(_)) && (spec.is_empty() || spec == "?") {
-                let k = if spec == "?" {
-                    self.debug_text(v, false, span)?
-                } else {
-                    self.display_text(v, span)?
-                };
-                if let Some(k) = k {
-                    lit.push_str(&k.replace('{', "{{").replace('}', "}}"));
+            if matches!(v, V::Val(_)) {
+                if let Some(k) = self.format_one(v, &spec, span)? {
+                    lit.push_str(&fmtspec::escape(&k));
                     continue;
                 }
             }
+            if matches!(spec.kind, Kind::DebugLowerHex | Kind::DebugUpperHex) {
+                return unsupported(span, "`{:x?}` of a value not known when compiling");
+            }
             // `{:?}` writes the value as the language writes it (its `repr`), as the program runs
-            let t = if spec.ends_with('?') {
+            let t = if spec.kind.is_debug() {
                 let t = self.materialize(v, span)?;
                 let d = self.cx.term_desc[t as usize].clone();
                 let kind = match super::ops::set_nk(v) {
@@ -882,16 +857,36 @@ impl Ev {
                 );
                 self.cx.term(Term::Extern(i, vec![t]), Rc::new(Desc::Str))
             } else {
-                self.materialize(v, span)?
+                let t = self.materialize(v, span)?;
+                let exp = matches!(spec.kind, Kind::LowerExp | Kind::UpperExp);
+                if spec.kind.radix().is_some() || exp {
+                    let ok = match super::ops::set_nk(v) {
+                        super::ops::NK::F64 | super::ops::NK::F32 => exp,
+                        super::ops::NK::Exact => self.cx.whole(t, true),
+                        _ => false,
+                    };
+                    if !ok {
+                        return err(
+                            "E-FORMAT",
+                            span,
+                            format!(
+                                "`{{:{}}}` writes {}",
+                                spec.kind.text(),
+                                if exp { "a number" } else { "a whole number" }
+                            ),
+                        );
+                    }
+                }
+                t
             };
-            let spec = if spec.ends_with('?') {
-                spec.trim_end_matches('?').to_string()
-            } else {
-                spec
-            };
+            if spec.kind.is_debug() {
+                // the `repr` is a text, written as one
+                spec.kind = Kind::Display;
+                spec.alt = false;
+            }
             // a hole whose value is itself written by `format!`: its text goes in here, so
             // one `format!` writes both
-            if spec.is_empty() {
+            if spec.is_plain() {
                 if let Term::Prim(Op::Format, inner) = self.cx.terms[t as usize].clone() {
                     if let Term::Const(Value::Str(l2)) = &self.cx.terms[inner[0] as usize] {
                         lit.push_str(l2);
@@ -901,20 +896,9 @@ impl Ev {
                 }
             }
             holes.push(t);
-            if spec.is_empty() {
+            if spec.is_plain() {
                 lit.push_str("{}");
             } else {
-                // a width and a precision are at most 65535, as in Rust
-                for run in spec
-                    .split(|c: char| !c.is_ascii_digit())
-                    .filter(|r| !r.is_empty())
-                {
-                    super::library::format_count(
-                        run.trim_start_matches('0'),
-                        "width or precision",
-                        span,
-                    )?;
-                }
                 lit.push_str(&format!("{{:{spec}}}"));
             }
         }

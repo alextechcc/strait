@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="/vendor/golden-layout/base.css">
 <link rel="stylesheet" href="/vendor/golden-layout/light.css" media="(prefers-color-scheme: light)">
 <link rel="stylesheet" href="/vendor/golden-layout/dark.css" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/assistant.css">
 <style>
   :root { --bg:#f7f8fa; --fg:#1d2330; --muted:#6b7385; --card:#fff; --line:#e1e4ea; --accent:#3b5bdb; --sel:#e7ecff; --warn:#c92a2a; --chg:#fff3bf;
           --kw:#8839ef; --def:#1e66f5; --fld:#04a5e5; --set:#d20f39; --tag:#df8e1d; --num:#fe640b; --str:#40a02b; --cmt:#9ca0b0; --op:#6c6f85; }
@@ -28,6 +29,13 @@
   .pane > header .sp { flex:1; }
   .pane > header button { padding:1px 7px; font-size:12px; }
   .pane > .body { flex:1; min-height:0; overflow:auto; padding:8px 10px; }
+  .busy { flex:none; animation:pulse 1s ease-in-out infinite alternate; }
+  @keyframes pulse { from { opacity:.35; } to { opacity:1; } }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; flex:none; }
+  .pane > header .seg button { border:0; border-radius:0; padding:2px 11px; font-size:12.5px; }
+  .seg button + button { border-left:1px solid var(--line) !important; }
+  .seg button[aria-selected="true"] { background:var(--sel); color:var(--accent); font-weight:600; }
+  .pane > header .hint { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
   .lm_content { background:var(--card); }
   .lm_header .lm_tab { font:13px system-ui, sans-serif; }
   /* notebook */
@@ -43,6 +51,7 @@
   .cell:focus-within .ed { background:var(--bg); border-radius:6px; }
   .res { padding:2px 8px 0 18px; color:var(--muted); white-space:pre-wrap; word-break:break-word; }
   .res.err { color:var(--warn); }
+  .withinputs { padding-left:18px; font-size:12px; }
   .res.changed { animation:flash 1.2s; }
   @keyframes flash { from { background:var(--chg); } to { background:transparent; } }
   .ctl { position:absolute; right:4px; top:2px; display:none; gap:3px; z-index:2; }
@@ -66,6 +75,7 @@
   .tree input.v.pick { border-style:dashed; }
   .tree input.v.bad { border-color:var(--warn); }
   .tree .sed { display:inline-block; vertical-align:top; }
+  .tree .sed + .note { display:block; margin-left:18px; }
   .tree .sed.badbox { outline:1px solid var(--warn); }
   .tree .srow button.tiny, .tree .slist > button { padding:0 5px; font-size:11px; }
   .note { color:var(--muted); font-size:12px; font-family:system-ui, sans-serif; margin-left:6px; }
@@ -73,6 +83,10 @@
   details.loaded summary { color:var(--muted); cursor:pointer; }
   /* visualizer */
   #viz svg { width:100%; height:auto; }
+  #vizinfo { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .welcome { color:var(--muted); font-size:13.5px; margin:10px 2px; max-width:60ch; }
+  .welcome code { background:var(--bg); border-radius:4px; padding:0 4px; }
+  .welcome p { margin:6px 0; }
   #viz .node rect { fill:var(--bg); stroke:var(--line); }
   #viz .node.input rect { fill:var(--sel); }
   #viz .node.sel rect { stroke:var(--accent); stroke-width:2; }
@@ -83,16 +97,29 @@
   .k-kw { color:var(--kw); } .k-def { color:var(--def); font-weight:600; } .k-fld { color:var(--fld); } .k-set { color:var(--set); }
   .k-tag { color:var(--tag); } .k-num { color:var(--num); } .k-str { color:var(--str); } .k-cmt { color:var(--cmt); font-style:italic; } .k-op { color:var(--op); }
   .k-rk { color:var(--kw); } .k-rt { color:var(--set); } .k-rm { color:var(--def); }
-  #defs { position:fixed; inset:0; display:none; z-index:10; background:rgba(0,0,0,.3); }
-  #defs.on { display:block; }
-  #defs .panel { position:absolute; right:0; top:0; bottom:0; width:min(440px, 100%); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line); }
-  #defs .top { display:flex; gap:6px; align-items:center; padding:8px; background:var(--card); border-bottom:1px solid var(--line); }
-  #defs .top input { flex:1; padding:6px; }
-  #defs .top button.on { background:var(--sel); color:var(--accent); }
-  #defslist { flex:1; overflow:auto; padding:6px 10px 16px; }
-  #defslist h5 { margin:12px 0 4px; color:var(--muted); font-size:12px; }
-  #defslist .def { display:block; width:100%; text-align:left; margin:3px 0; }
-  #defslist .what { display:block; color:var(--muted); font-family: ui-monospace, monospace; font-size:12.5px; overflow-wrap:anywhere; }
+  /* library */
+  #libtop { display:flex; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); }
+  #vizname { padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  #libfilter { flex:1; min-width:0; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  #liblist { padding:4px 10px 16px; }
+  #liblist details { border-bottom:1px solid var(--line); }
+  #liblist summary { cursor:pointer; padding:6px 0; font-weight:600; font-size:13.5px; }
+  #liblist summary .note { font-weight:400; }
+  .lib { padding:5px 0 7px 8px; border-top:1px dashed var(--line); }
+  .lib .nm { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-weight:600; color:var(--def); }
+  .lib .io { font-size:12.5px; color:var(--muted); }
+  .lib .io b { font-weight:600; color:var(--fg); }
+  .lib .about { font-size:13px; }
+  .lib .ex { display:flex; gap:6px; align-items:flex-start; margin-top:3px; }
+  .lib .ex code { flex:1; min-width:0; background:var(--bg); border-radius:5px; padding:2px 6px; white-space:pre-wrap; overflow-wrap:anywhere; font-size:12.5px; }
+  .lib .ex button { padding:0 7px; font-size:12px; flex:none; }
+  @media (max-width: 600px) {
+    #top { gap:6px; padding:5px 8px; }
+    #top b, #runall { display:none; }
+    #examples { flex:1 1 100%; min-width:0; }
+    #panels { flex:1; min-width:0; }
+    #rustcode { white-space:pre-wrap; overflow-wrap:anywhere; }
+  }
   @media (max-width: 900px) {
     .ctl { display:flex; position:static; justify-content:flex-end; }
     .runbtn { display:inline-block; }
@@ -106,35 +133,33 @@
   <select id="examples"><option value="">Examples…</option></select>
   <button id="skip" hidden>skip</button>
   <button id="runall" title="run every cell (Shift+Enter in a cell)">run all</button>
-  <button id="reset">new session</button>
-  <button id="defsgo">definitions</button>
-  <select id="panels" aria-label="show panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="runtime">Runtime</option><option value="viz">Visualizer</option><option value="rust">Rust</option></select>
-  <button id="layoutreset" title="restore the default panel layout">reset layout</button>
-  <a href="/api/export" download="session.graph">export as .graph</a>
+  <button id="reset" title="clear every cell and start again">new notebook</button>
+  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="library">Library</option><option value="viz">Visualizer</option><option value="rust">Rust</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
+  <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
   <span class="note" id="status"></span>
 </div>
 <div id="work" aria-label="REPL panels"></div>
 <div id="parkedpanes" hidden></div>
 
-<div id="defs" aria-hidden="true">
-  <div class="panel" role="dialog" aria-label="definitions">
-    <div class="top">
-      <input id="defsfilter" class="v" placeholder="names starting with…" autocapitalize="off" autocorrect="off" spellcheck="false">
-      <button id="defsmine" class="on">defined</button><button id="defslib">library</button><button id="defsclose" aria-label="close">✕</button>
-    </div>
-    <div id="defslist"></div>
-  </div>
-</div>
-<template id="t-notebook"><div class="pane" data-id="notebook"><header><span class="note">Shift+Enter runs · Ctrl+Enter runs in place · Tab completes</span></header>
-  <div class="body"><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button></div></div></template>
-<template id="t-runtime"><div class="pane" data-id="runtime"><header><span class="sp"></span><button id="settle" hidden>settle</button><button id="treego">refresh</button></header>
-  <div class="body"><div id="tree" class="tree"></div><div id="treeerr" class="bad"></div></div></div></template>
+<template id="t-notebook"><div class="pane" data-id="notebook"><header>
+  <div class="seg" role="tablist" aria-label="what the notebook shows"><button role="tab" id="vcells" aria-selected="true" title="the cells as written, with what each expression gives">Cells</button><button role="tab" id="vvalues" aria-selected="false" title="every name with its value: inputs you can edit, outputs worked out from them">Values</button></div>
+  <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes</span>
+  <span class="note hint" id="valueshint" hidden>boxes are inputs: edit one and what depends on it is worked out again</span>
+  <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="settle" hidden title="each kept field takes what its next value says">settle</button><button id="inputsreset" hidden title="give every input its starting value again">reset inputs</button></header>
+  <div class="body" id="cellsview"><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button>
+    <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. <b>Values</b> shows every name with its value; edit an input there.</p></div></div>
+  <div class="body" id="valuesview" hidden><div id="tree" class="tree"></div><div id="treeerr" class="bad"></div></div></div></template>
+<template id="t-library"><div class="pane" data-id="library"><div id="libtop"><input id="libfilter" type="search" placeholder="search the library: split, sorted, Html…" aria-label="search the library" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div class="body" id="liblist"><p class="note">loading…</p></div></div></template>
 <template id="t-viz"><div class="pane" data-id="viz">
-  <div class="body" id="viz"><div style="display:flex;gap:6px"><input id="vizname" class="v" placeholder="a name, e.g. pace" style="flex:1"><button id="vizgo">show</button></div>
+  <div class="body" id="viz"><div style="display:flex;gap:6px"><input id="vizname" class="v" placeholder="a name, e.g. pace" style="flex:1;min-width:0" list="viznames" autocapitalize="off" autocorrect="off" spellcheck="false"><datalist id="viznames"></datalist><button id="vizgo">show</button></div>
   <div id="vizsvg"></div><pre id="vizinfo" class="mono"></pre></div></div></template>
 <template id="t-rust"><div class="pane" data-id="rust"><header><span class="sp"></span><button id="rustgo">generate</button><button id="copy">copy</button></header>
   <div class="body"><pre id="rustcode" class="mono"></pre></div></div></template>
 
+<!-- the Assistant panel: its template and window.graphAssistant, before the module below -->
+<script src="/assistant.js"></script>
 <script src="/vendor/golden-layout/golden-layout.min.js"></script>
 <script type="module">
 "use strict";
@@ -153,17 +178,54 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? 
 // texts and regexes, `//` comments, `^name`, punctuation. Which word is what is read from
 // where it stands: before `:` it is being defined (at the start of a statement) or a field.
 const KW = new Set("match for in is and or not export extern include tag here never true false".split(" "));
-function hl(src) {
-  let out = "", i = 0, depth = 0, start = true;
+// `f"…"` and `t"…"` are texts whose holes are code: each hole's code is highlighted as code
+// (`inner`, where a quote is written `\"`), its braces and spec as punctuation.
+function hl(src, inner) {
+  let out = "", i = 0, depth = 0, start = !inner;
   const n = src.length;
   const span = (k, t) => `<span class="k-${k}">${esc(t)}</span>`;
+  const isQ = k => inner ? src[k] === "\\" && src[k + 1] === '"' : src[k] === '"';
+  const q = inner ? 2 : 1;
+  const hole = j => {
+    let k = j + 1, d = 0, inText = false, colon = -1;
+    while (k < n) {
+      const x = src[k];
+      if (x === "\\" && src[k + 1] === '"') { inText = !inText; k += 2; continue; }
+      if (x === '"' && !inText) break;
+      if (!inText) {
+        if ("([{".includes(x)) d++;
+        else if (")]".includes(x)) d = Math.max(0, d - 1);
+        else if (x === "}") { if (d === 0) break; d--; }
+        else if (x === ":" && d === 0) { colon = k; break; }
+      }
+      k++;
+    }
+    let end = k;
+    if (colon >= 0) while (end < n && src[end] !== "}" && src[end] !== '"') end++;
+    let h = span("op", "{") + hl(src.slice(j + 1, k), true);
+    if (end > k) h += span("op", src.slice(k, end));
+    if (src[end] === "}") { h += span("op", "}"); end++; }
+    return [h, end];
+  };
   while (i < n) {
     const c = src[i];
-    if (c === "/" && src[i + 1] === "/") { let j = src.indexOf("\n", i); if (j < 0) j = n; out += span("cmt", src.slice(i, j)); i = j; continue; }
-    if (c === '"' || (c === "r" && src[i + 1] === '"')) {
-      let j = i + (c === "r" ? 2 : 1);
-      while (j < n && src[j] !== '"') { if (src[j] === "\\") j++; j++; }
-      out += span("str", src.slice(i, j + 1)); i = j + 1; start = false; continue;
+    if (!inner && c === "/" && src[i + 1] === "/") { let j = src.indexOf("\n", i); if (j < 0) j = n; out += span("cmt", src.slice(i, j)); i = j; continue; }
+    if ((c === "f" || c === "t") && !/[A-Za-z0-9_]/.test(src[i - 1] || "") && isQ(i + 1)) {
+      let j = i + 1 + q, run = i;
+      while (j < n && !isQ(j)) {
+        const x = src[j];
+        if ((x === "{" || x === "}") && src[j + 1] === x) j += 2;
+        else if (x === "{") { out += span("str", src.slice(run, j)); const [h, e] = hole(j); out += h; j = e; run = j; }
+        else if (x === "\\" && !inner) j += 2;
+        else j++;
+      }
+      const e = Math.min(n, j + q);
+      out += span("str", src.slice(run, e)); i = e; start = false; continue;
+    }
+    if (isQ(i) || (c === "r" && isQ(i + 1))) {
+      let j = i + (c === "r" ? 1 : 0) + q;
+      while (j < n && !isQ(j)) { if (!inner && src[j] === "\\") j++; j++; }
+      out += span("str", src.slice(i, Math.min(n, j + q))); i = j + q; start = false; continue;
     }
     if (/[0-9]/.test(c)) { const m = /^[0-9][0-9_]*(\.[0-9]+)?/.exec(src.slice(i)); out += span("num", m[0]); i += m[0].length; start = false; continue; }
     if (/[A-Za-z_^]/.test(c)) {
@@ -201,8 +263,9 @@ function hlRust(src) {
 // ---------------------------------------------------------------- dockable panes
 // Golden Layout owns docking, tabs, splitters and maximising. Keep each pane's DOM when
 // restoring a layout so editors and their event handlers stay attached.
-const PANES = ["notebook", "runtime", "viz", "rust"];
-const TITLES = { notebook:"Notebook", runtime:"Runtime", viz:"Visualizer", rust:"Rust" };
+// A panel is a template `t-<id>` and an entry here; the layouts below take any number.
+const PANES = ["notebook", "library", "viz", "rust", "assistant"];
+const TITLES = { notebook:"Notebook", library:"Library", viz:"Visualizer", rust:"Rust", assistant:"Assistant" };
 const paneEl = {}, paneContainers = {};
 const dock = new goldenLayout.GoldenLayout($("work"));
 for (const p of PANES) {
@@ -219,16 +282,36 @@ for (const p of PANES) {
   });
 }
 function defaultLayout() {
-  const component = p => ({ type:"component", componentType:p, title:TITLES[p] });
+  const component = p => ({ type:"component", componentType:p, title:TITLES[p], isClosable:p !== "notebook" });
   return {
     header:{ popout:false },
     settings:{ responsiveMode:"always" },
-    root:innerWidth <= 900 ? { type:"stack", content:PANES.map(component) } : {
-      type:"row", content:[component("notebook"), {
-        type:"column", content:[component("runtime"), { type:"stack", content:[component("viz"), component("rust")] }]
-      }]
+    root:narrow ? { type:"stack", content:PANES.map(component) } : {
+      type:"row", content:[{ ...component("notebook"), size:"58%" }, { type:"stack", size:"42%", content:PANES.slice(1).map(component) }]
     }
   };
+}
+// Layouts saved before the Runtime panel became the notebook's Values view still name it:
+// it is taken out, and rows, columns and stacks it leaves empty or alone are folded away.
+function withoutRuntime(config) {
+  if (!config || typeof config !== "object" || !config.root) return config;
+  function prune(item) {
+    if (!item || typeof item !== "object") return item;
+    if (item.type === "component") return item.componentType === "runtime" ? null : item;
+    if (!Array.isArray(item.content)) return item;
+    const before = item.content.length;
+    item.content = item.content.map(prune).filter(Boolean);
+    if (!item.content.length) return null;
+    if (item.type === "stack") {
+      if (typeof item.activeItemIndex === "number") item.activeItemIndex = Math.min(item.activeItemIndex, item.content.length - 1);
+      return item;
+    }
+    // a row or column of one is that one, at the row's size
+    if (item.content.length === 1 && before !== 1) { const only = item.content[0]; if (item.size) only.size = item.size; return only; }
+    return item;
+  }
+  config.root = prune(config.root);
+  return config;
 }
 // Ignore old/custom or damaged layouts. A panel may be closed and reopened from the menu.
 function validLayout(config) {
@@ -237,7 +320,8 @@ function validLayout(config) {
     if (!item || typeof item !== "object") throw new Error("invalid layout");
     if (item.type === "component") {
       if (!PANES.includes(item.componentType)) throw new Error("unknown panel");
-      item.isClosable = true;
+      // the notebook is the program: it can be moved and maximised, not closed
+      item.isClosable = item.componentType !== "notebook";
       found.push(item.componentType);
     } else {
       if (!["row", "column", "stack"].includes(item.type) || !Array.isArray(item.content)) throw new Error("invalid layout");
@@ -249,25 +333,93 @@ function validLayout(config) {
     return found.length > 0 && new Set(found).size === found.length;
   } catch (e) { return false; }
 }
-const savedLayout = store.get("graph.dock.v1", null);
+// Layouts of version 1 had a Runtime panel and no Library: the Runtime is taken out and the
+// Library put with the Visualizer (or the Rust panel), once; version 2 is kept as it is.
+function fromVersion1(config) {
+  config = withoutRuntime(config);
+  if (!config?.root) return null;
+  if (config.root.type === "component") config.root = { type:"stack", content:[config.root] };
+  const lib = { type:"component", componentType:"library", title:TITLES.library };
+  function stackOf(item) {
+    if (!item || !Array.isArray(item.content)) return null;
+    if (item.type === "stack" && item.content.some(c => c.componentType === "viz" || c.componentType === "rust")) return item;
+    for (const c of item.content) { const f = stackOf(c); if (f) return f; }
+    return null;
+  }
+  const st = stackOf(config.root);
+  if (st) { st.content.unshift(lib); st.activeItemIndex = 0; }
+  else if (config.root.type === "stack") config.root.content.push(lib);
+  else config.root.content.push({ type:"stack", content:[lib] });
+  return config;
+}
+// a phone and a wide screen keep a layout each (a split saved on one is no use on the other)
+const narrow = innerWidth <= 900;
+const LAYOUT_KEY = narrow ? "graph.dock.v2.narrow" : "graph.dock.v2";
+let savedLayout = store.get(LAYOUT_KEY, null);
+if (narrow) { try { localStorage.removeItem("graph.dock.v1"); } catch (e) {} }
+else if (!savedLayout) {
+  const old = store.get("graph.dock.v1", null);
+  if (old) { savedLayout = fromVersion1(old); try { localStorage.removeItem("graph.dock.v1"); } catch (e) {} }
+}
 try {
   dock.loadLayout(validLayout(savedLayout) ? savedLayout : defaultLayout());
 } catch (e) { dock.loadLayout(defaultLayout()); }
 let layoutTimer;
 dock.on("stateChanged", () => {
   clearTimeout(layoutTimer);
-  layoutTimer = setTimeout(() => store.set("graph.dock.v1", goldenLayout.LayoutConfig.fromResolved(dock.saveLayout())), 200);
+  layoutTimer = setTimeout(() => store.set(LAYOUT_KEY, goldenLayout.LayoutConfig.fromResolved(dock.saveLayout())), 200);
 });
 const workSize = new ResizeObserver(() => dock.setSize($("work").clientWidth, $("work").clientHeight));
 workSize.observe($("work"));
-$("layoutreset").onclick = () => dock.loadLayout(defaultLayout());
+function resetLayout() { dock.loadLayout(defaultLayout()); }
+// A panel opened again goes into a stack of the other panels, not on top of the notebook.
 function showTab(p) {
-  if (!paneContainers[p]) dock.addComponent(p, undefined, TITLES[p]);
-  paneContainers[p].focus();
+  if (!paneContainers[p]) {
+    const stacks = [];
+    (function walk(item) { if (!item) return; if (item.isStack) stacks.push(item); (item.contentItems || []).forEach(walk); })(dock.rootItem);
+    const others = stacks.find(st => st.contentItems.some(c => c.componentType && c.componentType !== "notebook"));
+    const solo = stacks.length === 1 && stacks[0].contentItems.every(c => c.componentType === "notebook");
+    if (p !== "notebook" && others) others.addComponent(p, undefined, TITLES[p]);
+    else if (p !== "notebook" && solo && !narrow && dock.rootItem) {
+      // only the notebook is open: the panel goes beside it
+      try { dock.rootItem.isRow ? dock.rootItem.addComponent(p, undefined, TITLES[p]) : dock.addComponent(p, undefined, TITLES[p]); }
+      catch (e) { dock.addComponent(p, undefined, TITLES[p]); }
+    } else dock.addComponent(p, undefined, TITLES[p]);
+  }
+  paneContainers[p]?.focus();
 }
 $("panels").onchange = () => {
   const p = $("panels").value; $("panels").value = "";
-  if (p) showTab(p);
+  if (p === "-reset") resetLayout(); else if (p) showTab(p);
+};
+
+// ---- the notebook's two views of one program: the cells as written, and every name with
+// its value (inputs edited in place, outputs worked out from them)
+let view = store.get("graph.view", "cells") === "values" ? "values" : "cells";
+function setView(v) {
+  view = v === "values" ? "values" : "cells"; store.set("graph.view", view);
+  $("vcells").setAttribute("aria-selected", String(view === "cells"));
+  $("vvalues").setAttribute("aria-selected", String(view === "values"));
+  $("cellsview").hidden = $("cellshint").hidden = view !== "cells";
+  $("valuesview").hidden = $("valueshint").hidden = view !== "values";
+  headerButtons();
+  if (view === "cells") hideChips();
+}
+function headerButtons() {
+  const values = view === "values";
+  $("settle").hidden = !values || !Object.values(treeData?.inputs || {}).some(i => i.kept);
+  $("inputsreset").hidden = !values || !treeGiven.length;
+}
+$("vcells").onclick = () => setView("cells");
+$("vvalues").onclick = () => setView("values");
+for (const b of [$("vcells"), $("vvalues")]) b.onkeydown = e => {
+  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const to = view === "cells" ? "values" : "cells"; setView(to); $(to === "cells" ? "vcells" : "vvalues").focus(); }
+};
+$("inputsreset").onclick = () => {
+  treeGiven = []; lastEdited = null; lastRefused = null; sentText = {};
+  for (const k of Object.keys(editors)) delete editors[k];
+  $("tree").querySelectorAll(".sed").forEach(b => b.replaceChildren());
+  loadTree();
 };
 
 // ---------------------------------------------------------------- the notebook
@@ -277,10 +429,10 @@ const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
   const d = document.createElement("div"); d.className = "cell"; d.dataset.id = c.id;
   d.innerHTML = `<div class="ctl"><button data-a="run" class="runbtn" title="run">▶</button><button data-a="up" title="move up">↑</button><button data-a="down" title="move down">↓</button><button data-a="above" title="add a cell above">+↑</button><button data-a="below" title="add a cell below">+↓</button><button data-a="fold" title="hide the result">▾</button><button data-a="del" title="delete">✕</button></div>
-    <div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="a statement, or an expression to see its value"></textarea></div><div class="out"></div>`;
+    <div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="a statement, or an expression to see"></textarea></div><div class="out"></div>`;
   const ta = d.querySelector("textarea");
   ta.value = c.code; paint(d);
-  ta.oninput = () => { c.code = ta.value; paint(d); queueCompletion(ta); queueNotebook(); };
+  ta.oninput = () => { c.code = ta.value; edited = true; paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
   ta.onkeydown = e => keys(e, c, ta);
   d.querySelectorAll(".ctl button").forEach(b => b.onclick = () => act(b.dataset.a, c));
   return d;
@@ -289,7 +441,10 @@ function paint(d) { const ta = d.querySelector("textarea"); d.querySelector("pre
 function renderCells() {
   const box = $("cells"); box.innerHTML = "";
   for (const c of cells) { const d = cellEl(c); box.appendChild(d); showResult(c.id, false); }
+  showWelcome();
 }
+// a word of help while the notebook is empty
+function showWelcome() { $("welcome").hidden = cells.some(c => c.code.trim()); }
 function cellDiv(id) { return document.querySelector(`.cell[data-id="${id}"]`); }
 function showResult(id, flash) {
   const d = cellDiv(id); if (!d) return; const r = results[id]; const out = d.querySelector(".out");
@@ -299,7 +454,13 @@ function showResult(id, flash) {
   // the document would load again)
   let tx = out.querySelector(".restext"), box = out.querySelector(".pagebox");
   if (!tx) { tx = document.createElement("div"); tx.className = "restext"; out.prepend(tx); }
-  tx.innerHTML = r.output && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${r.error ? esc(r.output) : hl(r.output)}</div>` : "";
+  // an answer that waits for inputs is worked out again with the inputs of the Values view
+  // (that answer follows); one that differs from the program as written says so
+  const waits = r.error && /^error E-NOT-KNOWN/.test(r.output) && !r.fromInputs;
+  const withInputs = r.fromInputs && r.base !== undefined && r.output !== r.base && !r.error;
+  tx.innerHTML = r.output && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error && !waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${waits ? '<span class="note">waiting for its inputs…</span>' : r.error ? esc(r.output) : hl(r.output)}</div>` : "";
+  if (withInputs && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs"><a href="#" title="this answer uses the inputs given (or started) in the Values view">with the inputs in Values</a></div>`);
+  tx.querySelector(".withinputs a")?.addEventListener("click", e => { e.preventDefault(); setView("values"); });
   if (r.html != null && !(c && c.fold)) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
     showPage(box, r.html);
@@ -343,8 +504,11 @@ async function runAll() {
 async function runNotebook() {
   const sent = cells.map(c => ({ id:c.id, code:c.code }));
   const asked = ++running;
-  $("status").textContent = "running…";
-  const r = await api("POST", "/api/notebook", { cells: JSON.stringify(sent) });
+  setBusy(1);
+  let r;
+  try { r = await api("POST", "/api/notebook", { cells: JSON.stringify(sent) }); }
+  catch (e) { r = { error:"the server could not be reached: " + e.message }; }
+  finally { setBusy(-1); }
   if (asked !== running) return;
   if (JSON.stringify(sent) !== JSON.stringify(cells.map(c => ({ id:c.id, code:c.code })))) { runAgain = true; return; }
   $("status").textContent = r.error || "";
@@ -352,12 +516,40 @@ async function runNotebook() {
   // `:undo` and `:drop` change the cells
   const same = r.cells.length === cells.length && r.cells.every((x, k) => x.id === cells[k].id && x.code === cells[k].code);
   if (!same) { const old = Object.fromEntries(cells.map(c => [c.id, c])); cells = r.cells.map(x => Object.assign(old[x.id] || {}, x)); renderCells(); }
-  results = Object.fromEntries(r.results.map(x => [x.id, x]));
+  results = Object.fromEntries(r.results.map(x => [x.id, { ...x, base:x.output }]));
   for (const x of r.results) showResult(x.id, true);
   refreshPanes();
 }
-function refreshPanes() { treeGiven = treeGiven || []; loadTree(); if ($("rustcode").textContent) loadRust(); }
-$("reset").onclick = async () => { await api("POST", "/api/reset", {}); cells = []; results = {}; treeGiven = []; renderCells(); addCell(0, ""); loadTree(); $("rustcode").textContent = ""; };
+// The Assistant panel (assistant.js) reads the cells, and applies a proposal the person
+// accepts as their own edit would be: the cell changes and the notebook runs again.
+window.graphAssistant?.attach({
+  cells: () => cells.map(c => ({ id:c.id, code:c.code })),
+  edit(id, code) { const c = cells.find(x => x.id === id); if (!c) return false; c.code = code; edited = true; renderCells(); runAll(); return true; },
+  insert(afterId, code) {
+    const k = afterId ? cells.findIndex(x => x.id === afterId) : cells.length - 1;
+    if (afterId && k < 0) return null;
+    const c = { id:newId(), code }; cells.splice(k + 1, 0, c); edited = true; renderCells(); runAll(); return c.id;
+  },
+  remove(id) { const k = cells.findIndex(x => x.id === id); if (k < 0) return false; cells.splice(k, 1); renderCells(); runAll(); return true; },
+  highlight: hl,
+});
+function refreshPanes() { treeGiven = treeGiven || []; loadTree(); if ($("rustcode").textContent) loadRust(); if (vizShown) loadViz(vizShown); }
+// A new notebook: what is on the page is cleared at once, and answers still on their way for
+// the old one are not shown (a run or tree asked before is counted out).
+let resetting = null, edited = false, exampleRun = 0;
+function newNotebook() {
+  exampleRun++; skipping = true; $("skip").hidden = true;
+  clearTimeout(notebookTimer); clearTimeout(treeTimer); running++; treeAsked++;
+  cells = []; results = {}; treeGiven = []; lastTexts = {}; lastEdited = lastRefused = null; edited = false; sentText = {};
+  for (const k of Object.keys(editors)) delete editors[k];
+  $("tree").innerHTML = ""; $("treeerr").textContent = ""; $("status").textContent = "";
+  $("rustcode").textContent = ""; steps = []; vizShown = ""; $("vizsvg").innerHTML = ""; $("vizinfo").textContent = "";
+  renderCells(); addCell(0, "");
+  resetting = api("POST", "/api/reset", {}).catch(() => {}).then(() => { resetting = null; loadTree(); });
+  return resetting;
+}
+const keepCells = () => !edited || confirm("Clear the notebook? The cells you wrote will be gone (use “export as .graph” to keep them).");
+$("reset").onclick = () => { if (keepCells()) newNotebook(); };
 
 // ---- completion inside cells (the lists agent's `/api/complete`): the line the caret is on
 let compAsked = 0, compTimer = null, comp = null;
@@ -396,50 +588,71 @@ let skipping = false;
 })();
 $("examples").onchange = async () => {
   const id = $("examples").value; $("examples").value = ""; if (!id) return;
+  // an example starts a notebook of its own (names of two examples would clash)
+  if (cells.some(c => c.code.trim())) { if (!keepCells()) return; await newNotebook(); }
+  else if (resetting) await resetting;
+  const mine = ++exampleRun;
   const r = await api("GET", "/api/example?id=" + encodeURIComponent(id));
+  if (mine !== exampleRun) return;
   if (r.error) { $("status").textContent = r.error; return; }
-  if (r.dropped) $("status").textContent = "left out: " + r.dropped;
+  setView("cells"); if (innerWidth <= 900) showTab("notebook");
   skipping = false; $("skip").hidden = false;
   // an empty last cell is used first
   if (cells.length && !cells[cells.length - 1].code.trim()) { cells.pop(); renderCells(); }
   for (const code of r.cells) {
     const c = addCell(cells.length, ""); const d = cellDiv(c.id), ta = d.querySelector("textarea");
     for (let k = 0; k < code.length && !skipping; k += 12) { ta.value = code.slice(0, k + 12); c.code = ta.value; paint(d); await new Promise(f => setTimeout(f, 6)); }
+    if (mine !== exampleRun) return;
     ta.value = c.code = code; paint(d);
   }
   $("skip").hidden = true;
+  edited = false; showWelcome();
   await runAll();
+  if (r.dropped && mine === exampleRun && !$("status").textContent) $("status").textContent = "left out: " + r.dropped;
 };
 $("skip").onclick = () => { skipping = true; };
 
-// ---- definitions (`:defs`): a name tapped goes into the cell being written
-let lastTa = null, defsLibrary = false, defsTimer = null, defsAsked = 0;
+// ---- the Library pane: what the library gives, by group; an example goes into a new cell
+let lastTa = null, library = null;
 document.addEventListener("focusin", e => { if (e.target.matches(".cell textarea")) lastTa = e.target; });
-async function loadDefs() {
-  const prefix = $("defsfilter").value.trim(), of = (defsLibrary ? "library " : "") + prefix, asked = ++defsAsked;
-  const r = await api("GET", "/api/defs?of=" + encodeURIComponent(of));
-  if (asked !== defsAsked) return;
-  if (r.error) { $("defslist").innerHTML = `<p class="bad">${esc(r.error)}</p>`; return; }
-  let html = "", group = null;
-  for (const d of r.defs || []) {
-    if (d.group !== group) { group = d.group; html += `<h5>${esc(group)}</h5>`; }
-    html += `<button class="def" data-name="${esc(d.name)}"><b class="mono">${esc(d.name)}</b>${d.runs ? ' <span class="note">Rust runs it</span>' : ""}<span class="what">${hl(d.answer)}</span></button>`;
-  }
-  $("defslist").innerHTML = html || '<p class="note">nothing is defined yet</p>';
-  $("defslist").querySelectorAll(".def").forEach(b => b.onclick = () => {
-    const ta = lastTa || document.querySelector(".cell textarea"); if (!ta) return;
-    const at = ta.selectionStart ?? ta.value.length, v = ta.value;
-    ta.value = v.slice(0, at) + b.dataset.name + v.slice(at); ta.dispatchEvent(new Event("input"));
-    closeDefs(); ta.focus();
-  });
+async function loadLibrary() {
+  try { library = await api("GET", "/api/library"); } catch (e) { $("liblist").innerHTML = '<p class="bad">the library could not be loaded</p>'; return; }
+  drawLibrary();
 }
-function closeDefs() { $("defs").classList.remove("on"); }
-$("defsgo").onclick = () => { $("defs").classList.add("on"); loadDefs(); };
-$("defsclose").onclick = closeDefs;
-$("defs").onclick = e => { if (e.target === $("defs")) closeDefs(); };
-$("defsmine").onclick = () => { defsLibrary = false; $("defsmine").classList.add("on"); $("defslib").classList.remove("on"); loadDefs(); };
-$("defslib").onclick = () => { defsLibrary = true; $("defslib").classList.add("on"); $("defsmine").classList.remove("on"); loadDefs(); };
-$("defsfilter").oninput = () => { clearTimeout(defsTimer); defsTimer = setTimeout(loadDefs, 200); };
+function drawLibrary() {
+  if (!library) return;
+  const q = $("libfilter").value.trim().toLowerCase(), open = store.get("graph.libopen", {});
+  let html = "";
+  for (const g of library.groups) {
+    const es = library.entries.map((e, k) => [e, k]).filter(([e]) => e.group === g.id && (!q || (e.name + " " + e.about + " " + e.give + " " + e.read).toLowerCase().includes(q)));
+    if (!es.length) continue;
+    html += `<details data-g="${esc(g.id)}"${q || open[g.id] ? " open" : ""}><summary>${esc(g.title)} <span class="note">${es.length}</span></summary>`;
+    for (const [e, k] of es) {
+      const io = [e.give && `<span>give <b>${esc(e.give)}</b></span>`, e.read && `<span>read <b>${esc(e.read)}</b></span>`].filter(Boolean).join(" · ");
+      html += `<div class="lib"><span class="nm">${esc(e.name)}</span>${io ? ` <span class="io">${io}</span>` : ""}`
+        + (e.about ? `<div class="about">${esc(e.about).replace(/`([^`]+)`/g, "<code>$1</code>")}</div>` : "")
+        + (e.example ? `<div class="ex"><code>${hl(e.example)}</code><button data-k="${k}" title="put this example in a new cell and run it">try</button></div>` : "") + "</div>";
+    }
+    html += "</details>";
+  }
+  $("liblist").innerHTML = html || `<p class="note">nothing in the library matches “${esc(q)}”</p>`;
+  $("liblist").querySelectorAll("details").forEach(d => d.ontoggle = () => { if (q) return; const o = store.get("graph.libopen", {}); o[d.dataset.g] = d.open; store.set("graph.libopen", o); });
+  $("liblist").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => tryExample(library.entries[+b.dataset.k].example));
+}
+// the example goes into a new cell below the one last written in (or at the end), and runs
+function tryExample(code) {
+  setView("cells");
+  const from = lastTa && lastTa.isConnected ? cells.find(c => c.id === lastTa.closest(".cell").dataset.id) : null;
+  let k = from ? cells.indexOf(from) + 1 : cells.length;
+  if (!from && cells.length && !cells[cells.length - 1].code.trim()) { cells[cells.length - 1].code = code; k = -1; renderCells(); focusCell(cells[cells.length - 1]); }
+  if (k >= 0) addCell(k, code);
+  const d = document.activeElement?.closest?.(".cell"); if (d) d.scrollIntoView({ block:"nearest" });
+  if (innerWidth <= 900) showTab("notebook");
+  runAll();
+}
+let libTimer = null;
+$("libfilter").oninput = () => { clearTimeout(libTimer); libTimer = setTimeout(drawLibrary, 120); };
+loadLibrary();
 
 // ---------------------------------------------------------------- HTML pages
 // A page is shown in a frame that runs no script (`sandbox` allows only same-origin); a new
@@ -460,7 +673,7 @@ function showPage(box, html) {
       };
     };
     f.srcdoc = "<!doctype html><html><head><meta charset=utf-8></head><body>" + html + "</body></html>";
-  } else { morphPage(f, html); bindPage(f); }
+  } else { morphPage(f, html, true); bindPage(f); }
   box.querySelector("pre").textContent = html;
   box.querySelector(".previewerror").textContent = treeData?.refused ? "not taken: " + treeData.refused : "";
 }
@@ -471,11 +684,20 @@ function fit(f) {
     f.style.height = Math.max(60, f.contentDocument.documentElement.scrollHeight + 4) + "px";
   } catch (e) {}
 }
-function morphPage(f, html) {
+function morphPage(f, html, flash) {
   let doc; try { doc = f.contentDocument; } catch (e) { doc = null; }
   if (!doc || !doc.body) return;
   const next = new DOMParser().parseFromString("<body>" + html + "</body>", "text/html").body;
-  morph(doc.body, next, doc); fit(f);
+  const changed = flash ? [] : null;
+  morph(doc.body, next, doc, changed); fit(f);
+  if (changed) flashAll(changed.filter(el => el !== doc.body && el !== doc.activeElement));
+}
+// A part that changed is lit for a moment (the page's own classes and styles stay as they are).
+function flashAll(els) {
+  for (const el of new Set(els)) {
+    if (!el || !el.animate) continue;
+    try { el.animate([{ backgroundColor:"rgba(250, 204, 21, .55)", outline:"2px solid rgba(250, 204, 21, .9)" }, { backgroundColor:"transparent", outline:"2px solid transparent" }], { duration:1200, easing:"ease-out" }); } catch (e) {}
+  }
 }
 // The host connects ordinary form controls to known Graph inputs. The preview itself
 // cannot run scripts. Every derived output still comes from the Graph program.
@@ -505,10 +727,11 @@ function bindPage(f) {
 }
 // Makes `from` look like `to`, keeping the nodes that stay: children are matched by `id`,
 // else by position and tag; attributes and texts are set only where they differ.
-function morph(from, to, doc) {
-  if (from.nodeType === 3 || to.nodeType === 3) { if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue; return; }
-  for (const a of Array.from(from.attributes)) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);
-  for (const a of Array.from(to.attributes)) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);
+// `changed`, when given, collects the elements whose text or attributes changed, and those added.
+function morph(from, to, doc, changed) {
+  if (from.nodeType === 3 || to.nodeType === 3) { if (from.nodeValue !== to.nodeValue) { from.nodeValue = to.nodeValue; changed?.push(from.parentElement); } return; }
+  for (const a of Array.from(from.attributes)) if (!to.hasAttribute(a.name)) { from.removeAttribute(a.name); changed?.push(from); }
+  for (const a of Array.from(to.attributes)) if (from.getAttribute(a.name) !== a.value) { from.setAttribute(a.name, a.value); changed?.push(from); }
   // a page shown in the tree keeps its frame: only its attributes change
   if (from.classList && from.classList.contains("pagebox") && from.querySelector("iframe")) return;
   // a structured editor keeps its rows and what is typed in them
@@ -519,43 +742,53 @@ function morph(from, to, doc) {
     let m = null;
     if (t.id && byId[t.id]) m = byId[t.id];
     else if (cur && cur.nodeType === t.nodeType && (cur.nodeType === 3 || (cur.nodeName === t.nodeName && !cur.id))) m = cur;
-    if (m) { if (m !== cur) from.insertBefore(m, cur); morph(m, t, doc); cur = m.nextSibling; }
-    else from.insertBefore(doc.importNode(t, true), cur);
+    if (m) { if (m !== cur) from.insertBefore(m, cur); morph(m, t, doc, changed); cur = m.nextSibling; }
+    else { const n = from.insertBefore(doc.importNode(t, true), cur); changed?.push(n.nodeType === 1 ? n : from); }
   }
   while (cur) { const n = cur.nextSibling; from.removeChild(cur); cur = n; }
 }
 
-// ---------------------------------------------------------------- Runtime: the tree of values
+// ---------------------------------------------------------------- Values: the tree of values
 let lastEdited = null, lastRefused = null, treeGiven = [], lastTexts = {}, treeData = null, treeOpen = store.get("graph.open", {}), treeTimer = null, treeAsked = 0;
+// what is being worked out on the server, shown in the notebook's header
+let busy = 0;
+function setBusy(d) { busy = Math.max(0, busy + d); $("busy").hidden = !busy; }
 async function loadTree(focusPath) {
   const asked = ++treeAsked;
-  const r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(treeGiven)));
+  let r;
+  setBusy(1);
+  try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(treeGiven))); }
+  catch (e) { r = { error:"the server could not be reached: " + e.message, names:[] }; }
+  finally { setBusy(-1); }
   if (asked !== treeAsked) return;
-  $("treeerr").textContent = r.error || (r.refused ? "not taken: " + r.refused : "");
+  // a refusal is shown at the input it is about; here only when there is none
+  $("treeerr").textContent = r.error || (r.refused && !lastEdited ? "not taken: " + r.refused : "");
   // a value the program refuses is not taken: the editor shows the refusal, the tree what was
   lastRefused = r.refused ? { path:lastEdited, text:lastEdited ? (treeGiven.find(g => g[0] === lastEdited) || [])[1] : null, why:r.refused } : null;
   if (r.refused) treeGiven = (r.given || []).map(([p, v]) => [p, v, "value"]);
   treeData = r; drawTree(focusPath);
+  $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
     const old = results[result.id];
-    results[result.id] = { ...result, changed:old?.output !== result.output };
+    results[result.id] = { ...result, base:old?.base, fromInputs:true, changed:!!old?.fromInputs && old.output !== result.output };
     showResult(result.id, true);
   }
 }
-$("treego").onclick = () => loadTree();
 function drawTree(focusPath) {
   const r = treeData; if (!r) return;
   const texts = {}; let html = "";
   for (const n of r.names || []) html += node(n, 0, texts, true);
   if ((r.loaded || []).length) html += `<details class="loaded"><summary>loaded files</summary>${r.loaded.map(n => node(n, 0, texts, true)).join("")}</details>`;
-  if (!html) html = '<span class="note">nothing defined yet: write a statement in a cell</span>';
+  if (!html) html = '<span class="note">nothing defined yet: write a statement in a cell, such as <code>age: 30;</code></span>';
   // the tree is patched, not written again: what is open, typed or shown stays (a page's
   // frame keeps its scroll and nodes, and is patched below)
   const next = $("tree").cloneNode(false); next.innerHTML = html;
   morph($("tree"), next, document);
   $("tree").querySelectorAll("input.v[data-in]").forEach(i => { if (i !== document.activeElement) i.value = i.getAttribute("value") ?? ""; });
-  for (const p in texts) if (lastTexts[p] !== undefined && lastTexts[p] !== texts[p]) { const row = rowOf(p); if (row) row.classList.add("changed"); }
+  const changedPaths = Object.keys(texts).filter(p => lastTexts[p] !== undefined && lastTexts[p] !== texts[p]);
+  if (view === "values") for (const p of changedPaths) { const row = rowOf(p); if (row) row.classList.add("changed"); }
   lastTexts = texts;
+  flashViz(changedPaths);
   $("tree").querySelectorAll(".tg").forEach(t => t.onclick = () => { const p = t.dataset.p; treeOpen[p] = !isOpen(p, t.dataset.o === "1"); store.set("graph.open", treeOpen); drawTree(); });
   $("tree").querySelectorAll("[data-in]").forEach(bindInput);
   $("tree").querySelectorAll(".sed").forEach(mountEditor);
@@ -565,13 +798,17 @@ function drawTree(focusPath) {
     loadTree();
   });
   if (lastRefused && lastRefused.path) {
+    // a value outside the input's set is said plainly; the compiler's words stay in the title
+    const set = r.inputs?.[lastRefused.path]?.set;
+    const plain = /^E-NEVER/.test(lastRefused.why) && set ? `${lastRefused.text ?? "this"} is not ${set}` : lastRefused.why;
+    if (!lastRefused.full) lastRefused = { ...lastRefused, why:plain, full:lastRefused.why };
     const sed = $("tree").querySelector(`.sed[data-sed="${CSS.escape(lastRefused.path)}"]`);
-    if (sed) { sed.classList.add("badbox"); sed.title = lastRefused.why; sed.insertAdjacentHTML("afterend", `<span class="note bad">not taken: ${esc(lastRefused.why)}</span>`); }
+    if (sed) { sed.classList.add("badbox"); sed.title = lastRefused.full; sed.insertAdjacentHTML("afterend", `<span class="note bad">not taken: ${esc(lastRefused.why)}</span>`); }
     const el = $("tree").querySelector(`[data-in="${CSS.escape(lastRefused.path)}"]`);
-    if (el) { el.classList.add("bad"); el.title = lastRefused.why; if (lastRefused.text != null) el.value = lastRefused.text;
+    if (el) { el.classList.add("bad"); el.title = lastRefused.full; if (lastRefused.text != null) el.value = lastRefused.text;
       el.insertAdjacentHTML("afterend", `<span class="note bad">not taken: ${esc(lastRefused.why)}</span>`); }
   }
-  $("settle").hidden = !Object.values(r.inputs || {}).some(i => i.kept);
+  headerButtons();
   if (focusPath) reveal(focusPath);
 }
 function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
@@ -582,21 +819,49 @@ function node(n, depth, texts, top) {
   const head = isTop ? `<span class="k-def">${esc(label)}</span>: ` : (/^[0-9]+$/.test(label) ? "" : `<span class="k-fld">${esc(label)}</span>: `);
   const end = isTop ? ";" : ",";
   texts[p] = n.text;
-  if (n.input) return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${editor(n)}${end}</div>`;
+  if (n.input) {
+    // the `,` or `;` follows the value, before the note about it
+    const ed = editor(n), k = ed.lastIndexOf('<span class="note">');
+    return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${k < 0 ? ed + end : ed.slice(0, k) + end + " " + ed.slice(k)}</div>`;
+  }
   const many = (n.kind === "struct" || n.kind === "list") && n.children.length;
   if (!many) return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${n.kind === "error" ? `<span class="bad">${esc(n.text)}</span>` : hl(n.text)}${end}</div>`;
-  const open = isOpen(p, n.open);
+  // a list or struct short enough to write on one line stays on one line unless it is opened
+  const line = inline(n, 72);
+  // what holds an input is open, so every input can be reached
+  const dflt = (n.open || hasInput(n)) && line == null, open = isOpen(p, dflt);
   const [o, c] = n.kind === "list" ? ["[", "]"] : ["{", "}"];
-  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${n.open ? 1 : 0}">▸</span>${head}${hl(n.text)}${end}</div>`;
+  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▸</span>${head}${hl(line ?? n.text)}${end}</div>`;
   let inner = n.children.map(ch => `<div class="n">${node(ch, depth + 1, texts, false)}</div>`).join("");
   if (n.more) inner += `<div class="n"><span class="note">… ${n.more} more</span></div>`;
-  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${n.open ? 1 : 0}">▾</span>${head}<span class="k-op">${o}</span></div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
+  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▾</span>${head}<span class="k-op">${o}</span></div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
+}
+const hasInput = n => !!n.input || (n.children || []).some(hasInput);
+// A value written on one line from its entries, or null when it holds an input or is longer
+// than `room` characters.
+function inline(n, room) {
+  if (n.input || n.kind === "error") return null;
+  if (!(n.kind === "struct" || n.kind === "list") || !(n.children || []).length) return n.text.length <= room ? n.text : null;
+  if (n.more) return null;
+  const parts = [];
+  let used = 4;
+  for (const ch of n.children) {
+    const v = inline(ch, room - used); if (v == null) return null;
+    const label = ch.label ?? "";
+    const part = n.kind === "list" || /^[0-9]+$/.test(label) ? v : `${label}: ${v}`;
+    used += part.length + 2; if (used > room) return null;
+    parts.push(part);
+  }
+  return n.kind === "list" ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
 }
 // an input: an editor of its own kind, written as the language writes the value
+// a set of texts (`Str`, `Str & r"…"`, a regex): its inputs are edited as the text itself
+const isTextSet = set => /^\s*(Str\b|r")/.test(set || "");
+const unquote = v => { if (/^"[\s\S]*"$/.test(v)) { try { return JSON.parse(v); } catch (e) {} } return v; };
 function editor(n) {
   const i = n.input, p = n.path, val = i.given ?? i.start ?? "";
   const kindTxt = i.set || i.kind || n.text;
-  const note = i.pick ? `<span class="note">pick a value: ${esc(kindTxt)}</span>` : (i.given == null ? `<span class="note">${i.rust_default ? "Default" : "least member"} · ${esc(kindTxt)}</span>` : `<span class="note">${esc(kindTxt)}</span>`);
+  const note = i.pick ? `<span class="note">give a value · ${esc(kindTxt)}</span>` : (i.given == null ? `<span class="note">${i.rust_default ? "starts at its Default" : "starts at its first value"} · ${esc(kindTxt)}</span>` : `<span class="note">${esc(kindTxt)}</span>`);
   // lists, structs, choices of structs, maps and sets held as data: an editor of rows and
   // fields, mounted after the tree is drawn
   const sh = i.shape;
@@ -606,15 +871,23 @@ function editor(n) {
   if (i.kind === "Bool" || kindTxt === "true | false" || kindTxt === "Bool") return `<select class="v" data-in="${esc(p)}" data-kind="Bool"><option${val === "false" ? " selected" : ""}>false</option><option${val === "true" ? " selected" : ""}>true</option></select>${note}`;
   // a choice of tags (`A | B | C`): a list to pick from
   const alts = kindTxt.split(" | ").map(x => x.trim());
-  if (alts.length > 1 && alts.every(a => /^[A-Z][A-Za-z0-9_]*$/.test(a))) {
+  // (the input's shape says so; without one, capitalised names that are not kinds of number,
+  // text or Bool)
+  const kinds = /^(U?Int(8|16|32|64)?|Nat|Rational|Float(32|64)|Str|Bool)$/;
+  const tags = sh ? sh.kind === "tags" : alts.every(a => /^[A-Z][A-Za-z0-9_]*$/.test(a) && !kinds.test(a));
+  if (alts.length > 1 && tags) {
     return `<select class="v" data-in="${esc(p)}" data-kind="value">${alts.map(a => `<option${a === val ? " selected" : ""}>${esc(a)}</option>`).join("")}</select>${note}`;
   }
   // `T | None`: None, or a value
   if (alts.length > 1 && alts.includes("None")) {
-    return `<select class="v" data-none="${esc(p)}"><option${val === "None" ? " selected" : ""}>None</option><option${val !== "None" ? " selected" : ""}>a value</option></select> ${val === "None" ? "" : `<input class="v" data-in="${esc(p)}" data-kind="value" value="${esc(val)}" style="width:${Math.max(4, String(val).length + 2)}ch" spellcheck="false">`}${note}`;
+    const text = isTextSet(alts[0]), shownV = text ? unquote(val) : val;
+    return `<select class="v" data-none="${esc(p)}"><option${val === "None" ? " selected" : ""}>None</option><option${val !== "None" ? " selected" : ""}>a value</option></select> ${val === "None" ? "" : `<input class="v" data-in="${esc(p)}" data-kind="${text ? "Str" : "value"}" value="${esc(shownV)}" style="width:${Math.max(6, String(shownV).length + 3)}ch" spellcheck="false" autocapitalize="off" autocorrect="off">`}${note}`;
   }
-  const w = Math.max(4, Math.min(40, String(val).length + 2));
-  return `<input class="v${i.pick ? " pick" : ""}" data-in="${esc(p)}" data-kind="${esc(i.kind)}" value="${esc(val)}" style="width:${w}ch" spellcheck="false" autocapitalize="off" autocorrect="off" title="${esc(kindTxt)}">${note}`;
+  // a text is edited as the text itself, without its quotes (the server writes them)
+  const kind = i.kind === "Str" || isTextSet(i.set) ? "Str" : i.kind;
+  const shown = kind === "Str" ? unquote(val) : val;
+  const w = Math.max(kind === "Str" && !shown ? 13 : 6, Math.min(40, String(shown).length + 3));
+  return `<input class="v${i.pick ? " pick" : ""}" data-in="${esc(p)}" data-kind="${esc(kind)}" value="${esc(shown)}"${kind === "Str" ? ` placeholder="${i.pick ? "a text" : "(empty text)"}"` : ""} style="width:${w}ch" spellcheck="false" autocapitalize="off" autocorrect="off" title="${esc(kindTxt)}">${note}`;
 }
 // ---- structured editors: each makes the value it holds as the language writes it
 const editors = {};
@@ -704,16 +977,23 @@ function make(sh, changed) {
         } };
     }
     default: {
-      const inp = h("input", "v"); inp.value = sh.start ?? ""; inp.placeholder = sh.set || ""; inp.spellcheck = false;
-      inp.style.width = Math.max(6, (inp.value || inp.placeholder).length + 2) + "ch"; inp.title = sh.set || "";
+      // a text is written without its quotes, as in the tree
+      const text = isTextSet(sh.set) || /^"[\s\S]*"$/.test(sh.start ?? "");
+      const inp = h("input", "v"); inp.value = text ? unquote(sh.start ?? "") : sh.start ?? ""; inp.placeholder = text ? "(empty text)" : sh.set || ""; inp.spellcheck = false;
+      inp.autocapitalize = "off"; inp.setAttribute("autocorrect", "off");
+      inp.style.width = Math.max(6, (inp.value || inp.placeholder).length + 3) + "ch"; inp.title = sh.set || "";
       inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 250); };
-      return { el:inp, text:() => inp.value.trim() || (sh.start ?? "") };
+      return { el:inp, text:() => text ? (inp.value.startsWith('"') ? inp.value : JSON.stringify(inp.value)) : inp.value.trim() || (sh.start ?? "") };
     }
   }
 }
+let sentText = {};
 function bindInput(el) {
   const change = () => {
-    const p = el.dataset.in, v = el.value; lastEdited = p;
+    const p = el.dataset.in, v = el.value;
+    // `change` also comes when the box loses focus: only a new value is sent
+    if (sentText[p] === v) return;
+    sentText[p] = v; lastEdited = p;
     treeGiven = treeGiven.filter(g => g[0] !== p); treeGiven.push([p, v, el.dataset.kind]);
     clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 250);
   };
@@ -725,7 +1005,8 @@ $("settle").onclick = () => {
   loadTree();
 };
 function reveal(path) {
-  // open every entry on the way, then show the row
+  // open every entry on the way, then show the row in the notebook's Values view
+  setView("values"); showTab("notebook");
   const parts = path.split("."); for (let k = 1; k < parts.length; k++) treeOpen[parts.slice(0, k).join(".")] = true;
   store.set("graph.open", treeOpen);
   let row = rowOf(path);
@@ -734,18 +1015,21 @@ function reveal(path) {
   if (!row) return;
   document.querySelectorAll(".row.hl").forEach(x => x.classList.remove("hl"));
   row.classList.add("hl"); row.scrollIntoView({ block:"center", behavior:"smooth" });
-  showTab("runtime");
 }
 
 // ---------------------------------------------------------------- Visualizer
 let steps = [];
-$("vizgo").onclick = async () => {
-  const name = $("vizname").value.trim(); if (!name) return;
+let vizShown = "";
+async function loadViz(name) {
+  name = (name ?? $("vizname").value).trim(); if (!name) { $("vizinfo").innerHTML = '<span class="note">write a name the program defines, then show</span>'; return; }
   const r = await api("GET", "/api/steps?name=" + encodeURIComponent(name));
+  vizShown = r.error ? "" : name;
   steps = r.steps || [];
-  $("vizinfo").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : (steps.length ? '<span class="note">click a node: it opens in the Runtime tree</span>' : '<span class="note">nothing is left for run time: everything is known</span>');
+  $("vizinfo").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : (steps.length ? '<span class="note">the steps left when the program runs; click one to see its value in the notebook’s Values view</span>' : '<span class="note">nothing is left for run time: everything is known when the program is compiled</span>');
   draw();
-};
+}
+$("vizgo").onclick = () => loadViz();
+$("vizname").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); loadViz(); } };
 function draw() {
   const layer = steps.map(() => 0);
   steps.forEach((s, i) => { for (const r of s.reads) layer[i] = Math.max(layer[i], layer[r] + 1); });
@@ -756,13 +1040,24 @@ function draw() {
   let svg = `<svg style="max-width:${width}px" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`;
   steps.forEach((s, i) => s.reads.forEach(r => { const [x1, y1] = pos[r], [x2, y2] = pos[i]; svg += `<line x1="${x1 + W / 2}" y1="${y1 + H}" x2="${x2 + W / 2}" y2="${y2}"/>`; }));
   steps.forEach((s, i) => { const [x, y] = pos[i]; const label = (s.op + (s.text ? " " + s.text : "")).slice(0, 18);
-    svg += `<g class="node${s.op === "input" ? " input" : ""}" data-i="${i}"><title>${esc(s.path || "")}</title><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7"/><text x="${x + W / 2}" y="${y + H / 2 + 4}" text-anchor="middle">${esc(label)}</text></g>`; });
+    svg += `<g class="node${s.op === "input" ? " input" : ""}" data-i="${i}" data-path="${esc(s.path || "")}"><title>${esc(s.path || "")}</title><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7"/><text x="${x + W / 2}" y="${y + H / 2 + 4}" text-anchor="middle">${esc(label)}</text></g>`; });
   $("vizsvg").innerHTML = svg + "</svg>";
   document.querySelectorAll("#vizsvg .node").forEach(g => g.onclick = () => {
     document.querySelectorAll("#vizsvg .node").forEach(x => x.classList.remove("sel")); g.classList.add("sel");
     const s = steps[+g.dataset.i];
     $("vizinfo").innerHTML = `${esc(s.op)}${s.text ? " " + hl(s.text) : ""}${s.path ? ` <span class="note">${esc(s.path)}</span>` : ""}\n` + (s.line ? `line ${s.line}: ${hl(s.statement)}` : '<span class="note">(no statement: an input or a constant)</span>');
     if (s.path) { if (!treeData) loadTree(s.path); else reveal(s.path); }
+  });
+}
+
+// the steps whose value changed (or holds a value that changed) are lit for a moment
+function flashViz(paths) {
+  if (!paths.length) return;
+  document.querySelectorAll("#vizsvg .node").forEach(g => {
+    const p = g.dataset.path; if (!p) return;
+    if (!paths.some(c => c === p || c.startsWith(p + ".") || p.startsWith(c + "."))) return;
+    const rect = g.querySelector("rect"), from = getComputedStyle(rect).fill;
+    try { rect.animate([{ fill:"rgb(250, 204, 21)" }, { fill:from }], { duration:1200, easing:"ease-out" }); } catch (e) {}
   });
 }
 
@@ -777,6 +1072,7 @@ dock.on("activeContentItemChanged", item => {
 
 // ---------------------------------------------------------------- start
 (async () => {
+  setView(view);
   const s = await api("GET", "/api/notebook");
   cells = (s.cells || []).map(c => ({ id:c.id, code:c.code }));
   for (const r of s.results || []) results[r.id] = r;
