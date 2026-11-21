@@ -1,0 +1,392 @@
+//! The syntax tree of the book's notation (`Language.md`, sections 2 to 13).
+//!
+//! The tree follows what is written: statements stay in source order and are never merged,
+//! every node carries the span of the text it was read from, and nothing is rewritten into
+//! another construct. Joining the statements about one name, looking names up and working
+//! things out are left to the evaluator.
+
+use num_rational::BigRational;
+use proc_macro2::{Span, TokenStream};
+
+/// The 1-based line a span starts on.
+pub fn line(span: Span) -> usize {
+    span.start().line
+}
+
+/// The 1-based line and 1-based column a span starts at.
+pub fn line_col(span: Span) -> (usize, usize) {
+    let s = span.start();
+    (s.line, s.column + 1)
+}
+
+/// A whole program, or the text of one file: its items in source order.
+#[derive(Debug, Clone)]
+pub struct Program {
+    pub items: Vec<Item>,
+}
+
+impl Program {
+    /// The statements of the program, in source order.
+    pub fn statements(&self) -> impl Iterator<Item = &Statement> {
+        self.items.iter().filter_map(|i| match i {
+            Item::Statement(s) => Some(s),
+            _ => None,
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub enum Item {
+    /// `left: right;` or `right -> left;`
+    Statement(Statement),
+    /// `tag Name;` (section 4: short for `Name: here;`).
+    Tag(Tag),
+    /// `include "file";` or `include "file" as name;` (section 12).
+    Include(Include),
+    /// `extern Name = rust::Path;` or `extern Name;`: the Rust type that keeps the values of
+    /// `Name` (sections 10 and 12).
+    ExternType(ExternType),
+    /// `extern name: fn (A, B) => C = rust::path;`, or without `= path` (section 12).
+    ExternRustFn(ExternRustFn),
+}
+
+impl Item {
+    pub fn span(&self) -> Span {
+        match self {
+            Item::Statement(s) => s.span,
+            Item::Tag(t) => t.span,
+            Item::Include(i) => i.span,
+            Item::ExternType(e) => e.span,
+            Item::ExternRustFn(e) => e.span,
+        }
+    }
+}
+
+/// A name as written. Raw identifiers (`r#x`) are stored without the `r#`.
+#[derive(Debug, Clone)]
+pub struct Name {
+    pub name: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Tag {
+    pub name: Name,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct Include {
+    /// The file name, as the text between the quotes says it.
+    pub file: String,
+    pub file_span: Span,
+    /// `as name`: the file's statements become one struct of that name.
+    pub as_name: Option<Name>,
+    pub span: Span,
+}
+
+/// A Rust path or type after `=` in an `extern` item, kept as the tokens written
+/// (it may have generic arguments: `firmware::PoolVec<Reading, 64>`).
+#[derive(Debug, Clone)]
+pub struct RustPath {
+    pub tokens: TokenStream,
+    /// The tokens as text, for messages.
+    pub text: String,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternType {
+    pub name: Name,
+    /// `None` for `extern Name;`: the Rust item of the same name is meant.
+    pub path: Option<RustPath>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ExternRustFn {
+    pub name: Name,
+    /// The sets in the parentheses after `fn`.
+    pub inputs: Vec<Expr>,
+    /// The set after `=>`.
+    pub output: Expr,
+    /// `None` when no `= path` is written: the Rust item of the same name is meant.
+    pub path: Option<RustPath>,
+    pub span: Span,
+}
+
+/// A statement `left: right`, or `right -> left` (then `arrow` is true). Several statements
+/// about one name stay separate.
+#[derive(Debug, Clone)]
+pub struct Statement {
+    pub left: Left,
+    pub right: Expr,
+    /// Written the other way round, as `right -> left`.
+    pub arrow: bool,
+    pub span: Span,
+}
+
+/// What stands on the left of `:` (or after `->`).
+#[derive(Debug, Clone)]
+pub enum Left {
+    /// A pattern that takes the value on the right apart (section 4, "Taking apart"):
+    /// a name, `_`, `p & set`, or a list or struct of patterns. `name: …` is the simplest
+    /// case.
+    Pattern(Pattern),
+    /// Any other expression: a condition the value meets (section 3, "Conditions"), such as
+    /// `lo <= hi: true` or `b + 1: 10`.
+    Condition(Expr),
+}
+
+impl Left {
+    pub fn span(&self) -> Span {
+        match self {
+            Left::Pattern(p) => p.span,
+            Left::Condition(e) => e.span,
+        }
+    }
+    /// The name, when the left is one plain name.
+    pub fn as_name(&self) -> Option<&Name> {
+        match self {
+            Left::Pattern(Pattern {
+                kind: PatternKind::Name(n),
+                ..
+            }) => Some(n),
+            _ => None,
+        }
+    }
+}
+
+/// A pattern that takes a value apart: the left of a statement, a `match` arm, and what
+/// stands between `for` and `in` (section 4, "Taking apart").
+#[derive(Debug, Clone)]
+pub struct Pattern {
+    pub kind: PatternKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum PatternKind {
+    /// A name: fits anything and names the value.
+    Name(Name),
+    /// `_`: fits anything, names nothing.
+    Any,
+    /// `p & set`: fits what `p` fits and what is in `set`; names what `p` names.
+    /// `set` is an ordinary expression: names in it are looked up, not made.
+    Within {
+        pattern: Box<Pattern>,
+        set: Box<Expr>,
+    },
+    /// `[p, q]`, `[p, ..more]`: a list of exactly these members, or of these and a rest.
+    List {
+        items: Vec<Pattern>,
+        rest: Option<Box<Pattern>>,
+    },
+    /// `{ x: p, y: q }`: a struct that has these fields.
+    Struct { fields: Vec<FieldPattern> },
+    /// Any other expression (`0`, `> 0`, `== a`, `0 | 1`, `in xs`): fits what is in the set
+    /// it writes, names nothing. Names in it are looked up.
+    Test(Expr),
+}
+
+#[derive(Debug, Clone)]
+pub struct FieldPattern {
+    pub field: Name,
+    pub pattern: Pattern,
+    pub span: Span,
+}
+
+impl Pattern {
+    /// The names this pattern makes, in the order written.
+    pub fn names(&self) -> Vec<&Name> {
+        let mut out = Vec::new();
+        self.collect_names(&mut out);
+        out
+    }
+    fn collect_names<'a>(&'a self, out: &mut Vec<&'a Name>) {
+        match &self.kind {
+            PatternKind::Name(n) => out.push(n),
+            PatternKind::Any | PatternKind::Test(_) => {}
+            PatternKind::Within { pattern, .. } => pattern.collect_names(out),
+            PatternKind::List { items, rest } => {
+                for p in items {
+                    p.collect_names(out);
+                }
+                if let Some(r) = rest {
+                    r.collect_names(out);
+                }
+            }
+            PatternKind::Struct { fields } => {
+                for f in fields {
+                    f.pattern.collect_names(out);
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Expr {
+    pub kind: ExprKind,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub enum ExprKind {
+    /// A number written out, exact: `42`, `1609.344`, `-128`.
+    Number(BigRational),
+    /// Text in double quotes.
+    Text(String),
+    /// `true` or `false`.
+    Bool(bool),
+    /// A name.
+    Name(Name),
+    /// `_`: anything.
+    Any,
+    /// `never`: the set with nothing in it.
+    Never,
+    /// `here`: the expression whose definition is the place it is written.
+    Here,
+    /// `.x` on its own: a field name as a value.
+    FieldName(Name),
+    /// `base.name`. The field name may be any word, `type` included.
+    Field { base: Box<Expr>, name: Name },
+    /// `base[index]`: the member at a position.
+    Index { base: Box<Expr>, index: Box<Expr> },
+    /// `base[from..to]`, `base[..to]`, `base[from..]`: the part of a list at those positions.
+    Slice {
+        base: Box<Expr>,
+        from: Option<Box<Expr>>,
+        to: Option<Box<Expr>>,
+    },
+    /// `from..to`, or `from..` with no end.
+    Range {
+        from: Box<Expr>,
+        to: Option<Box<Expr>>,
+    },
+    /// `-x`, before something that is not a number written out.
+    Neg(Box<Expr>),
+    /// `not x`.
+    Not(Box<Expr>),
+    /// `> 0`, `<= hi`, `== a`, `!= b`: everything that compares so.
+    Bound {
+        op: Compare,
+        op_span: Span,
+        value: Box<Expr>,
+    },
+    /// `in xs`: every member of the list `xs`.
+    In(Box<Expr>),
+    /// `left op right`.
+    Binary {
+        op: BinOp,
+        op_span: Span,
+        left: Box<Expr>,
+        right: Box<Expr>,
+    },
+    /// `[a, b, ..rest]`. `rest` is the list after the members written.
+    List {
+        items: Vec<Expr>,
+        rest: Option<Box<Expr>>,
+    },
+    /// `{ … }`: statements and copies (`..x`), in the order written.
+    Struct { entries: Vec<Entry> },
+    /// `[e for p in xs, …]`.
+    ListFor(For),
+    /// `{ e for p in xs, … }`.
+    StructFor(For),
+    /// `match subject { pattern => result, … }`.
+    Match { subject: Box<Expr>, arms: Vec<Arm> },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Compare {
+    Eq,
+    Ne,
+    Lt,
+    Le,
+    Gt,
+    Ge,
+}
+
+impl Compare {
+    pub fn text(self) -> &'static str {
+        match self {
+            Compare::Eq => "==",
+            Compare::Ne => "!=",
+            Compare::Lt => "<",
+            Compare::Le => "<=",
+            Compare::Gt => ">",
+            Compare::Ge => ">=",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BinOp {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    Compare(Compare),
+    And,
+    Or,
+    /// `&`: what is in both.
+    Both,
+    /// `|`: what is in either.
+    Either,
+}
+
+impl BinOp {
+    pub fn text(self) -> &'static str {
+        match self {
+            BinOp::Add => "+",
+            BinOp::Sub => "-",
+            BinOp::Mul => "*",
+            BinOp::Div => "/",
+            BinOp::Rem => "%",
+            BinOp::Compare(c) => c.text(),
+            BinOp::And => "and",
+            BinOp::Or => "or",
+            BinOp::Both => "&",
+            BinOp::Either => "|",
+        }
+    }
+}
+
+/// One entry of the braces of a struct.
+#[derive(Debug, Clone)]
+pub enum Entry {
+    /// A field statement or a condition: exactly like a statement of a program.
+    Statement(Statement),
+    /// `..from`: copies the fields of `from` into the braces.
+    Copy { from: Expr, span: Span },
+}
+
+/// What follows the opening bracket or brace in `[e for …]` and `{ e for … }`.
+#[derive(Debug, Clone)]
+pub struct For {
+    /// What each member kept writes.
+    pub body: Box<Expr>,
+    /// The `in` parts and conditions, in order. The first is always a `Walk`.
+    pub clauses: Vec<Clause>,
+}
+
+#[derive(Debug, Clone)]
+pub enum Clause {
+    /// `pattern in list`.
+    Walk {
+        pattern: Pattern,
+        list: Expr,
+        span: Span,
+    },
+    /// A condition after an `in` part, written as in a struct: `x % 2: 0`.
+    Condition(Statement),
+}
+
+#[derive(Debug, Clone)]
+pub struct Arm {
+    pub pattern: Pattern,
+    pub result: Expr,
+    pub span: Span,
+}

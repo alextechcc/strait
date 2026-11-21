@@ -1,0 +1,1364 @@
+//! The evaluator: names, statements, structs, lists and fields (book sections 2 to 4).
+//!
+//! Nothing is worked out until it is asked for. A name of the file is worked out the first
+//! time it is used, a field the first time it is read (per struct value), and both are kept.
+
+use super::val::*;
+use super::BookError;
+use crate::cx::{Cx, TagKey, Term};
+use crate::value::{range, rat, Desc, TermId, Value};
+use graph_syntax::book as ast;
+use proc_macro2::Span;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+
+pub type R<T> = Result<T, BookError>;
+
+pub fn line_of(span: Span) -> usize {
+    ast::line(span)
+}
+
+pub fn err<T>(code: &str, span: Span, msg: impl Into<String>) -> R<T> {
+    Err(BookError {
+        code: code.into(),
+        message: msg.into(),
+        line: line_of(span),
+    })
+}
+
+pub fn unsupported<T>(span: Span, what: &str) -> R<T> {
+    err("E-UNSUPPORTED", span, format!("not built yet: {what}"))
+}
+
+pub enum Source {
+    /// `name: right` (or `right -> name`).
+    Stmt(Rc<ast::Statement>),
+    /// A pattern on the left that makes this name among others.
+    Pat(Rc<ast::Statement>),
+    /// `tag Name;`
+    Tag(Span),
+}
+
+pub enum DefState {
+    Todo,
+    Busy,
+    Done(V),
+}
+
+/// A name of the file: every statement about it, as pieces of one definition.
+pub struct NameDef {
+    pub name: String,
+    pub sources: Vec<Source>,
+    pub state: RefCell<DefState>,
+    pub used: Cell<bool>,
+    /// A name of the library (`library.graph`), not of the program.
+    pub lib: bool,
+    pub line: usize,
+}
+
+/// Where a term for a value not known comes from.
+#[derive(Clone)]
+pub enum Origin {
+    /// A field (or position) of a value not known.
+    Field(TermId, Value),
+    /// Some member of a set, with nothing else known about it.
+    Sym,
+}
+
+/// The parts of the evaluator's state that belong to the place being worked out, saved and
+/// restored around the work on a name of the file.
+pub struct Ctx {
+    pub lenient: u32,
+    pub residual: u32,
+    pub declare: u32,
+    pub active: Vec<(usize, String)>,
+}
+
+pub struct Ev {
+    pub cx: Cx,
+    pub file: Env,
+    pub defs: Vec<Rc<NameDef>>,
+    pub by_name: HashMap<String, usize>,
+    pub lits: HashMap<usize, Rc<Lit>>,
+    pub here: HashMap<(usize, usize), Value>,
+    /// Above zero while a field is worked out: an empty set where a value is needed makes the
+    /// field empty, and the error comes where the field's value is needed (section 3: "A
+    /// computed field may be empty for some inputs").
+    pub lenient: u32,
+    /// Above zero inside the arm of a `match` decided as the program runs.
+    pub residual: u32,
+    /// Above zero while working out only the set a field says it is in (a struct that combines
+    /// with itself, section 8): `match` gives `_`.
+    pub declare: u32,
+    /// Fields being worked out: (literal, field).
+    pub active: Vec<(usize, String)>,
+    pub depth: u32,
+    pub pat_memo: HashMap<usize, (Vec<(String, V)>, Fit)>,
+    /// Conditions written at the top of the file.
+    pub conds: Vec<Rc<ast::Statement>>,
+    pub warnings: Vec<BookError>,
+    /// Membership questions being answered (a set that mentions itself, section 8).
+    pub assuming: Assuming,
+    /// Statements of fields being worked out: (struct value, statement).
+    pub working: Vec<(usize, usize)>,
+    /// How many times a name being worked out was read (a list that reads itself waits).
+    pub busy_seen: u64,
+    /// The names of the program come first in `defs`; the library's follow.
+    pub n_user: usize,
+    /// Whether a list that ends fits a struct set, by (list, position, set): a list is asked
+    /// once however often a `match` asks. The list is kept alive with its answer.
+    pub list_fits: HashMap<(usize, usize, Vec<usize>), (V, Fit)>,
+    /// The library's names, each to its definition (whether or not the program hides it).
+    pub lib_by_name: HashMap<String, usize>,
+    /// The library's scope.
+    pub lib_env: Env,
+    /// A list value seen with the fields the library's `List` writes (`sum`, `sorted`, …),
+    /// by (list, position): kept so each field is worked out once per list.
+    pub list_views: HashMap<(usize, usize), (V, Rc<StructV>)>,
+    /// Templates of structs that combine with themselves, by (definition, field).
+    pub self_tpls: HashMap<(Vec<usize>, String), usize>,
+}
+
+const MAX_DEPTH: u32 = 50_000;
+
+impl Ev {
+    pub fn new(program: &ast::Program) -> R<Ev> {
+        let (cx, _) = Cx::new();
+        let mut ev = Ev {
+            cx,
+            file: Rc::new(EnvNode {
+                frame: Frame::File,
+                parent: None,
+            }),
+            defs: vec![],
+            by_name: HashMap::new(),
+            lits: HashMap::new(),
+            here: HashMap::new(),
+            lenient: 0,
+            residual: 0,
+            declare: 0,
+            active: vec![],
+            depth: 0,
+            pat_memo: HashMap::new(),
+            conds: vec![],
+            warnings: vec![],
+            assuming: Assuming::default(),
+            working: vec![],
+            busy_seen: 0,
+            n_user: 0,
+            list_fits: HashMap::new(),
+            lib_by_name: HashMap::new(),
+            lib_env: Rc::new(EnvNode {
+                frame: Frame::Library,
+                parent: None,
+            }),
+            list_views: HashMap::new(),
+            self_tpls: HashMap::new(),
+        };
+        for item in &program.items {
+            match item {
+                ast::Item::Statement(s) => {
+                    let s = Rc::new(s.clone());
+                    match &s.left {
+                        ast::Left::Condition(_) => ev.conds.push(s.clone()),
+                        ast::Left::Pattern(p) => {
+                            if let ast::PatternKind::Name(n) = &p.kind {
+                                ev.add_source(&n.name, Source::Stmt(s.clone()), n.span);
+                            } else {
+                                let mut seen = BTreeSet::new();
+                                for n in p.names() {
+                                    if seen.insert(n.name.clone()) {
+                                        ev.add_source(&n.name, Source::Pat(s.clone()), n.span);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                ast::Item::Tag(t) => ev.add_source(&t.name.name, Source::Tag(t.name.span), t.span),
+                ast::Item::Include(i) => return unsupported(i.span, "`include` (section 12)"),
+                ast::Item::ExternType(e) => {
+                    return unsupported(e.span, "`extern` (sections 10 and 12)")
+                }
+                ast::Item::ExternRustFn(e) => return unsupported(e.span, "`extern` (section 12)"),
+            }
+        }
+        ev.n_user = ev.defs.len();
+        ev.load_library()?;
+        Ok(ev)
+    }
+
+    /// Reads the library's statements (`library.graph`). A name the program defines hides
+    /// the library's name of the same spelling (section 3: a name made in a scope hides one
+    /// outside it).
+    fn load_library(&mut self) -> R<()> {
+        let lib = graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE)
+            .map_err(|e| BookError {
+                code: e.code.to_string(),
+                message: format!("in the library: {}", e.msg),
+                line: 0,
+            })?;
+        for item in &lib.items {
+            if let ast::Item::Statement(s) = item {
+                if let Some(n) = s.left.as_name() {
+                    let s = Rc::new(s.clone());
+                    let i = match self.lib_by_name.get(&n.name) {
+                        Some(i) => *i,
+                        None => {
+                            let i = self.defs.len();
+                            self.defs.push(Rc::new(NameDef {
+                                name: n.name.clone(),
+                                sources: vec![],
+                                state: RefCell::new(DefState::Todo),
+                                used: Cell::new(false),
+                                lib: true,
+                                line: 0,
+                            }));
+                            self.lib_by_name.insert(n.name.clone(), i);
+                            // the program sees it unless it defines the name itself
+                            self.by_name.entry(n.name.clone()).or_insert(i);
+                            i
+                        }
+                    };
+                    Rc::get_mut(&mut self.defs[i])
+                        .expect("definitions are built before use")
+                        .sources
+                        .push(Source::Stmt(s));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn add_source(&mut self, name: &str, s: Source, span: Span) {
+        let i = match self.by_name.get(name) {
+            Some(i) => *i,
+            None => {
+                let i = self.defs.len();
+                self.defs.push(Rc::new(NameDef {
+                    name: name.to_string(),
+                    sources: vec![],
+                    state: RefCell::new(DefState::Todo),
+                    used: Cell::new(false),
+                    lib: false,
+                    line: line_of(span),
+                }));
+                self.by_name.insert(name.to_string(), i);
+                i
+            }
+        };
+        Rc::get_mut(&mut self.defs[i])
+            .expect("definitions are built before use")
+            .sources
+            .push(s);
+    }
+
+    pub fn save(&mut self) -> Ctx {
+        Ctx {
+            lenient: std::mem::take(&mut self.lenient),
+            residual: std::mem::take(&mut self.residual),
+            declare: std::mem::take(&mut self.declare),
+            active: std::mem::take(&mut self.active),
+        }
+    }
+    pub fn restore(&mut self, c: Ctx) {
+        self.lenient = c.lenient;
+        self.residual = c.residual;
+        self.declare = c.declare;
+        self.active = c.active;
+    }
+
+    fn enter(&mut self, span: Span) -> R<()> {
+        self.depth += 1;
+        if self.depth > MAX_DEPTH {
+            self.depth = 0;
+            return err("E-DEPTH", span, "working this out goes too deep (a name or struct that mentions itself without end?)");
+        }
+        Ok(())
+    }
+    fn leave(&mut self) {
+        self.depth = self.depth.saturating_sub(1);
+    }
+
+    // ------------------------------------------------------------------ names of the file
+
+    /// The value of the i-th name of the file. While it is being worked out, a use of it is a
+    /// set that mentions itself, kept as `Lazy`.
+    pub fn name_value(&mut self, i: usize) -> R<V> {
+        let def = self.defs[i].clone();
+        match &*def.state.borrow() {
+            DefState::Done(v) => return Ok(v.clone()),
+            DefState::Busy => {
+                self.busy_seen += 1;
+                return Ok(V::Lazy(i));
+            }
+            DefState::Todo => {}
+        }
+        *def.state.borrow_mut() = DefState::Busy;
+        let saved = self.save();
+        let r = self.compute_def(&def);
+        self.restore(saved);
+        match r {
+            Ok(v) => {
+                *def.state.borrow_mut() = DefState::Done(v.clone());
+                Ok(v)
+            }
+            Err(e) => {
+                *def.state.borrow_mut() = DefState::Todo;
+                Err(e)
+            }
+        }
+    }
+
+    fn compute_def(&mut self, def: &NameDef) -> R<V> {
+        let group = Rc::new(Group::default());
+        let mut acc = V::Any;
+        // the library's statements are seen from the library's own scope
+        let file = if def.lib {
+            self.lib_env.clone()
+        } else {
+            self.file.clone()
+        };
+        for s in &def.sources {
+            let v = match s {
+                // `metres: here;` makes a value known by the name it is given
+                Source::Stmt(st) if matches!(st.right.kind, ast::ExprKind::Here) => {
+                    V::Val(self.here_value(st.right.span, &def.name))
+                }
+                Source::Stmt(st) => self.eval_def(&st.right, &file, &group)?,
+                Source::Pat(st) => self.pattern_piece(st, &def.name, &file, true)?,
+                Source::Tag(span) => V::Val(self.here_value(*span, &def.name)),
+            };
+            acc = self.meet(acc, v, def_span(s))?;
+        }
+        // the library's provided part: fields worked out from the others (section 10)
+        if def.lib {
+            let pf = super::library::provided_fields(&def.name);
+            if let (false, V::Struct(sv)) = (pf.is_empty(), &acc) {
+                let mut pieces = sv.pieces.clone();
+                for (name, op) in pf {
+                    pieces.push(Piece::Provided {
+                        name: name.to_string(),
+                        op: *op,
+                    });
+                }
+                acc = V::Struct(StructV::new(pieces, None));
+            }
+        }
+        Ok(acc)
+    }
+
+    /// The value of a name of the file as another statement sees it: "a name defined outside
+    /// every struct means its whole set". A value not known becomes the set it is in, and a
+    /// struct is a new value of the same definition.
+    pub fn top_ref(&mut self, v: V) -> V {
+        match v {
+            V::Res(_, s) => (*s).clone(),
+            V::Choice(_, a, b) => {
+                let a = self.top_ref((*a).clone());
+                let b = self.top_ref((*b).clone());
+                V::union(vec![a, b])
+            }
+            V::Guarded(_, x) => self.top_ref((*x).clone()),
+            V::Struct(sv) => V::Struct(sv.fresh()),
+            V::List(l) => {
+                let items = l.items.iter().map(|x| self.top_ref(x.clone())).collect();
+                let tail = l.tail.clone().map(|t| self.top_ref(t));
+                V::List(Rc::new(ListV { items, tail }))
+            }
+            other => other,
+        }
+    }
+
+    pub fn resolve_lazy(&mut self, i: usize) -> R<Option<V>> {
+        let def = self.defs[i].clone();
+        let st = def.state.borrow();
+        match &*st {
+            DefState::Done(v) => Ok(Some(v.clone())),
+            _ => Ok(None),
+        }
+    }
+
+    /// The tag made by `here` at this place (or by `tag Name;`).
+    pub fn here_value(&mut self, span: Span, name: &str) -> Value {
+        let s = span.start();
+        let key = (s.line, s.column);
+        if let Some(v) = self.here.get(&key) {
+            return v.clone();
+        }
+        let t = self.cx.new_tag(name, false, false, true, span);
+        let v = Value::Tag(t, None);
+        self.here.insert(key, v.clone());
+        v
+    }
+
+    // ------------------------------------------------------------------ lookup
+
+    pub fn lookup(&mut self, name: &ast::Name, env: &Env) -> R<V> {
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            match &e.frame {
+                Frame::Struct { group, this } => {
+                    if group.names.borrow().contains(&name.name) {
+                        let this = this.clone();
+                        return self.field(&this, &name.name, name.span);
+                    }
+                }
+                Frame::Local(m) => {
+                    if let Some(v) = m.get(&name.name) {
+                        return Ok(v.clone());
+                    }
+                }
+                Frame::Library => {
+                    if let Some(i) = self.lib_by_name.get(&name.name).copied() {
+                        let v = self.name_value(i)?;
+                        return Ok(self.top_ref(v));
+                    }
+                }
+                Frame::File => {
+                    if let Some(i) = self.by_name.get(&name.name).copied() {
+                        self.defs[i].used.set(true);
+                        let v = self.name_value(i)?;
+                        return Ok(self.top_ref(v));
+                    }
+                }
+            }
+            cur = e.parent.clone();
+        }
+        if let Some(v) = self.builtin(&name.name) {
+            return Ok(v);
+        }
+        // a Rust function or a Rust type named with `extern` (section 12; `externs.rs`)
+        if let Some(v) = self.extern_name(&name.name, name.span)? {
+            return Ok(v);
+        }
+        err(
+            "E-NAME",
+            name.span,
+            format!("nothing called `{}` is here", name.name),
+        )
+    }
+
+    /// The sets that come with the language (section 2).
+    pub fn builtin(&mut self, name: &str) -> Option<V> {
+        let sized = |bits: u32, signed: bool| {
+            let iv = crate::facts::sized_iv(bits, signed);
+            V::Ty(range(iv.lo, iv.hi, true))
+        };
+        Some(match name {
+            "Int8" => sized(8, true),
+            "Int16" => sized(16, true),
+            "Int32" => sized(32, true),
+            "Int64" => sized(64, true),
+            "UInt8" => sized(8, false),
+            "UInt16" => sized(16, false),
+            "UInt32" => sized(32, false),
+            "UInt64" => sized(64, false),
+            "Int" => V::Ty(range(None, None, true)),
+            "Nat" => V::Ty(range(Some(rat(0)), None, true)),
+            "Rational" => V::Ty(range(None, None, false)),
+            "Float64" => V::Ty(Rc::new(Desc::F64)),
+            "Float32" => V::Ty(Rc::new(Desc::F32)),
+            "Numeric" => V::Union(Rc::new(vec![
+                V::Ty(range(None, None, false)),
+                V::Ty(Rc::new(Desc::F32)),
+                V::Ty(Rc::new(Desc::F64)),
+            ])),
+            "Str" => V::Ty(Rc::new(Desc::Str)),
+            "Bool" => V::Union(Rc::new(vec![
+                V::Val(self.cx.bool_val(true)),
+                V::Val(self.cx.bool_val(false)),
+            ])),
+            // the library's tags (section 10), kept in `opfields.rs`
+            _ => return self.library_tag(name).map(V::Val),
+        })
+    }
+
+    // ------------------------------------------------------------------ expressions
+
+    /// The right of a statement: struct literals that are operands of `&` at its top are
+    /// pieces of the one definition, and share its scope (section 3, "Saying it in pieces").
+    pub fn eval_def(&mut self, e: &ast::Expr, env: &Env, group: &Rc<Group>) -> R<V> {
+        match &e.kind {
+            ast::ExprKind::Binary {
+                op: ast::BinOp::Both,
+                left,
+                right,
+                ..
+            } => {
+                let a = self.eval_def(left, env, group)?;
+                let b = self.eval_def(right, env, group)?;
+                self.meet(a, b, e.span)
+            }
+            ast::ExprKind::Struct { entries } => {
+                self.make_struct(e, entries, env, Some(group.clone()))
+            }
+            _ => self.eval(e, env),
+        }
+    }
+
+    pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        self.enter(e.span)?;
+        let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.eval_inner(e, env));
+        self.leave();
+        r
+    }
+
+    fn eval_inner(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
+        use ast::ExprKind as K;
+        match &e.kind {
+            K::Number(r) => Ok(V::Val(Value::Num(r.clone()))),
+            K::Text(s) => Ok(V::Val(Value::Str(Rc::from(s.as_str())))),
+            K::Bool(b) => Ok(V::Val(self.cx.bool_val(*b))),
+            K::Name(n) => self.lookup(n, env),
+            K::Any => Ok(V::Any),
+            K::Never => Ok(V::Never),
+            K::Here => Ok(V::Val(self.here_value(e.span, "here"))),
+            // a field name as a value: its text (OPEN_QUESTIONS 8)
+            K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
+            K::Field { base, name } => {
+                let b = self.eval(base, env)?;
+                self.get_field(b, &name.name, name.span)
+            }
+            K::Index { base, index } => {
+                let b = self.eval(base, env)?;
+                let i = self.eval(index, env)?;
+                self.index(b, i, e.span)
+            }
+            K::Slice { base, from, to } => {
+                let b = self.eval(base, env)?;
+                let f = match from {
+                    Some(x) => Some(self.eval(x, env)?),
+                    None => None,
+                };
+                let t = match to {
+                    Some(x) => Some(self.eval(x, env)?),
+                    None => None,
+                };
+                self.slice(b, f, t, e.span)
+            }
+            K::Range { from, to } => {
+                let f = self.eval(from, env)?;
+                let t = match to {
+                    Some(x) => Some(self.eval(x, env)?),
+                    None => None,
+                };
+                self.range(f, t, e.span)
+            }
+            K::Neg(x) => {
+                let v = self.eval(x, env)?;
+                self.arith(ast::BinOp::Mul, v, V::Val(Value::Num(rat(-1))), e.span)
+            }
+            K::Not(x) => {
+                let v = self.eval(x, env)?;
+                self.not(v, e.span)
+            }
+            K::Bound { op, value, .. } => {
+                let v = self.eval(value, env)?;
+                let v = self.need(v, value.span)?;
+                Ok(V::Cmp(*op, Rc::new(v)))
+            }
+            K::In(xs) => {
+                let v = self.eval(xs, env)?;
+                self.members_in(v, e.span)
+            }
+            K::Binary {
+                op, left, right, ..
+            } => {
+                let a = self.eval(left, env)?;
+                let b = self.eval(right, env)?;
+                match op {
+                    ast::BinOp::Both => self.meet(a, b, e.span),
+                    ast::BinOp::Either => Ok(V::union(vec![a, b])),
+                    ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
+                    ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
+                    _ => self.arith(*op, a, b, e.span),
+                }
+            }
+            K::List { items, rest } => {
+                let mut vs = Vec::with_capacity(items.len());
+                for it in items {
+                    vs.push(self.eval(it, env)?);
+                }
+                let tail = match rest {
+                    Some(r) => Some(self.eval(r, env)?),
+                    None => None,
+                };
+                Ok(self.make_list(vs, tail))
+            }
+            K::Struct { entries } => self.make_struct(e, entries, env, None),
+            K::ListFor(f) => self.eval_list_for(f, env, e.span),
+            K::StructFor(f) => self.eval_struct_for(f, env, e.span),
+            K::Match { subject, arms } => {
+                if self.declare > 0 {
+                    return Ok(V::Any);
+                }
+                self.eval_match(subject, arms, env, e.span)
+            }
+        }
+    }
+
+    /// `[a, b, ..rest]`, flattened when the rest is a list kept as members.
+    pub fn make_list(&mut self, mut items: Vec<V>, tail: Option<V>) -> V {
+        let tail = match tail {
+            Some(V::List(l)) => {
+                items.extend(l.items.iter().cloned());
+                l.tail.clone()
+            }
+            other => other,
+        };
+        V::List(Rc::new(ListV { items, tail }))
+    }
+
+    // ------------------------------------------------------------------ structs
+
+    pub fn lit(&mut self, e: &ast::Expr, entries: &[ast::Entry]) -> Rc<Lit> {
+        let key = e as *const ast::Expr as usize;
+        if let Some(l) = self.lits.get(&key) {
+            return l.clone();
+        }
+        let mut lit = Lit {
+            key,
+            stmts: vec![],
+            conds: vec![],
+            copies: vec![],
+            written: BTreeSet::new(),
+            line: line_of(e.span),
+        };
+        for en in entries {
+            match en {
+                ast::Entry::Statement(s) => match &s.left {
+                    ast::Left::Pattern(p) => {
+                        for n in p.names() {
+                            lit.written.insert(n.name.clone());
+                        }
+                        lit.stmts.push(Rc::new(s.clone()));
+                    }
+                    ast::Left::Condition(_) => lit.conds.push(Rc::new(s.clone())),
+                },
+                ast::Entry::Copy { from, .. } => lit.copies.push(from.clone()),
+            }
+        }
+        let l = Rc::new(lit);
+        self.lits.insert(key, l.clone());
+        l
+    }
+
+    pub fn make_struct(
+        &mut self,
+        e: &ast::Expr,
+        entries: &[ast::Entry],
+        env: &Env,
+        group: Option<Rc<Group>>,
+    ) -> R<V> {
+        let lit = self.lit(e, entries);
+        let group = group.unwrap_or_default();
+        // `{ abs: _ }` says nothing about `abs`, and is how the book writes "has `abs`"
+        // (section 10); a statement that says something about such a field is refused
+        let reserved = lit.stmts.iter().find_map(|st| {
+            let n = st.left.as_name()?;
+            (super::library::RESERVED_FIELDS.contains(&n.name.as_str())
+                && !matches!(st.right.kind, ast::ExprKind::Any))
+            .then(|| n.name.clone())
+        });
+        if let Some(r) = reserved {
+            return err(
+                "E-RESERVED",
+                e.span,
+                format!("`{r}` is a field every value already has (section 10), and no struct may have a field of that name"),
+            );
+        }
+        group.names.borrow_mut().extend(lit.written.iter().cloned());
+        let mut pieces = Vec::new();
+        let lit_rc = lit.clone();
+        for c in lit_rc.copies.iter() {
+            let from = self.eval(c, env)?;
+            let from = match from {
+                V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+                other => other,
+            };
+            let sv = match from {
+                V::Struct(sv) => sv,
+                V::Never => {
+                    return self.empty_needed(c.span, "`..` copies a struct, and this set is empty")
+                }
+                _ => {
+                    return unsupported(
+                        c.span,
+                        "`..` in braces copying something that is not a struct",
+                    )
+                }
+            };
+            for p in &sv.pieces {
+                match p {
+                    Piece::Lit {
+                        lit: l2,
+                        skip,
+                        env: e2,
+                        group: g2,
+                        ..
+                    } => {
+                        if !l2.conds.is_empty() {
+                            return err(
+                                "E-UNSUPPORTED",
+                                c.span,
+                                "copying a struct that has conditions is on hold (OPEN_QUESTIONS 5)",
+                            );
+                        }
+                        let mut s2: BTreeSet<String> = (**skip).clone();
+                        s2.extend(lit.written.iter().cloned());
+                        pieces.push(Piece::Lit {
+                            lit: l2.clone(),
+                            skip: Rc::new(s2),
+                            env: e2.clone(),
+                            group: g2.clone(),
+                            copied: true,
+                        });
+                    }
+                    Piece::Given { name, val } => {
+                        if !lit.written.contains(name) {
+                            pieces.push(Piece::Given {
+                                name: name.clone(),
+                                val: val.clone(),
+                            });
+                        }
+                    }
+                    Piece::Provided { name, op } => {
+                        if !lit.written.contains(name) {
+                            pieces.push(Piece::Provided {
+                                name: name.clone(),
+                                op: *op,
+                            });
+                        }
+                    }
+                }
+            }
+            group.names.borrow_mut().extend(sv.fields());
+        }
+        pieces.push(Piece::Lit {
+            lit,
+            skip: Rc::new(BTreeSet::new()),
+            env: env.clone(),
+            group,
+            copied: false,
+        });
+        Ok(V::Struct(StructV::new(pieces, None)))
+    }
+
+    /// The term standing for a struct not known when compiling.
+    pub fn inst(&mut self, sv: &StructV) -> TermId {
+        if let Some(t) = sv.inst.get() {
+            return t;
+        }
+        let t = self.fresh_sym(crate::types::any());
+        sv.inst.set(Some(t));
+        t
+    }
+
+    pub fn fresh_sym(&mut self, d: Rc<Desc>) -> TermId {
+        self.cx.next_sym += 1;
+        let n = self.cx.next_sym;
+        self.cx.term(Term::Sym(n), d)
+    }
+
+    pub fn origin_term(&mut self, o: &Origin, d: Rc<Desc>) -> TermId {
+        match o {
+            Origin::Field(t, k) => self.cx.term(Term::Field(*t, k.clone()), d),
+            Origin::Sym => self.fresh_sym(d),
+        }
+    }
+
+    /// One member of the set `s`, standing for a value not known: the value of a field
+    /// given as a set, or something a set is used as where a value is needed.
+    pub fn make_member(&mut self, s: V, o: Origin) -> R<V> {
+        Ok(match s {
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never => s,
+            V::Lazy(i) => match self.resolve_lazy(i)? {
+                Some(v) => self.make_member(v, o)?,
+                None => {
+                    let t = self.origin_term(&o, crate::types::any());
+                    V::Res(t, Rc::new(V::Lazy(i)))
+                }
+            },
+            V::Struct(sv) => {
+                if sv.inst.get().is_some() {
+                    V::Struct(sv)
+                } else {
+                    let t = self.origin_term(&o, crate::types::any());
+                    V::Struct(StructV::new(sv.pieces.clone(), Some(t)))
+                }
+            }
+            _ => {
+                let d = self.to_desc(&s);
+                let t = self.origin_term(&o, d);
+                self.view(t, s)?
+            }
+        })
+    }
+
+    /// A value not known, `t`, seen through the set it is in: a struct set gives a struct
+    /// whose fields are read from `t`, a list set a list of its positions, a choice of
+    /// structs the run-time choice of which one it is.
+    pub fn view(&mut self, t: TermId, s: V) -> R<V> {
+        Ok(match s {
+            V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t))),
+            V::List(l) => {
+                let mut items = Vec::new();
+                for (i, it) in l.items.iter().enumerate() {
+                    items.push(
+                        self.make_member(it.clone(), Origin::Field(t, Value::int(i as i64)))?,
+                    );
+                }
+                let tail = match &l.tail {
+                    Some(tl) => {
+                        Some(self.make_member(tl.clone(), Origin::Field(t, Value::kw("rest")))?)
+                    }
+                    None => None,
+                };
+                V::List(Rc::new(ListV { items, tail }))
+            }
+            V::Union(alts) if alts.iter().any(structural) => {
+                let mut out: Option<V> = None;
+                for (i, a) in alts.iter().enumerate().rev() {
+                    let m = self.view_alt(t, a.clone())?;
+                    out = Some(match out {
+                        None => m,
+                        Some(rest) => {
+                            let b = self.cx.d_bool.clone();
+                            let c = self.cx.term(Term::TagIs(t, TagKey::Alt(i)), b);
+                            V::Choice(c, Rc::new(m), Rc::new(rest))
+                        }
+                    });
+                }
+                out.unwrap_or(V::Never)
+            }
+            other => V::Res(t, Rc::new(other)),
+        })
+    }
+
+    fn view_alt(&mut self, t: TermId, a: V) -> R<V> {
+        if structural(&a) {
+            self.view(t, a)
+        } else {
+            Ok(V::Res(t, Rc::new(a)))
+        }
+    }
+
+    /// The field `f` of a struct value: the meet of every statement about `f` in every piece,
+    /// each seen from its own scope, where field names mean what the fields hold in this
+    /// same value (section 3).
+    pub fn field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
+        if !sv.has(f) {
+            return err(
+                "E-NO-FIELD",
+                span,
+                format!("nothing says this struct has a field `{f}`"),
+            );
+        }
+        match sv.memo.borrow().get(f) {
+            Some(Slot::Done(v)) => return Ok(v.clone()),
+            // "In `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
+            // itself": a field whose value needs itself has none. When its other statements
+            // (those not being worked out) give it a known value, that is its value.
+            Some(Slot::Busy) => {
+                let v = self.field_statements(sv, f, span, true)?;
+                return Ok(match v {
+                    V::Val(_) => v,
+                    _ => V::Never,
+                });
+            }
+            None => {}
+        }
+        // A struct that combines with itself (section 8): when the same field of the same
+        // definition is asked for again inside a choice made as the program runs, what is
+        // known is the set its statements say it is in.
+        let keys: Vec<usize> = sv
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, skip, .. } if lit.written.contains(f) && !skip.contains(f) => {
+                    Some(lit.key)
+                }
+                _ => None,
+            })
+            .collect();
+        let again = self.residual > 0
+            && keys
+                .iter()
+                .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f));
+        sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
+        self.lenient += 1;
+        if again {
+            self.declare += 1;
+        }
+        for k in &keys {
+            self.active.push((*k, f.to_string()));
+        }
+        let r = self.field_statements(sv, f, span, false);
+        for _ in &keys {
+            self.active.pop();
+        }
+        if again {
+            self.declare -= 1;
+        }
+        self.lenient -= 1;
+        let v = match r {
+            Ok(v) => v,
+            Err(e) => {
+                sv.memo.borrow_mut().remove(f);
+                return Err(e);
+            }
+        };
+        let v = if again {
+            match self.self_call(sv, f, &keys, &v, span)? {
+                Some(x) => x,
+                None => {
+                    let d = self.to_desc(&v);
+                    let t = self.fresh_sym(d);
+                    self.view(t, v)?
+                }
+            }
+        } else if v.is_value() {
+            v
+        } else {
+            let base = self.inst(sv);
+            self.make_member(v, Origin::Field(base, Value::kw(f)))?
+        };
+        sv.memo
+            .borrow_mut()
+            .insert(f.to_string(), Slot::Done(v.clone()));
+        Ok(v)
+    }
+
+    /// The meet of the statements about `f`. With `others`, only those not being worked out
+    /// now.
+    fn field_statements(&mut self, sv: &Rc<StructV>, f: &str, span: Span, others: bool) -> R<V> {
+        let mut acc = V::Any;
+        let me = Rc::as_ptr(sv) as usize;
+        for p in sv.pieces.clone() {
+            match p {
+                Piece::Lit {
+                    lit,
+                    skip,
+                    env,
+                    group,
+                    ..
+                } => {
+                    if skip.contains(f) || !lit.written.contains(f) {
+                        continue;
+                    }
+                    let env2 = push(
+                        &env,
+                        Frame::Struct {
+                            group,
+                            this: sv.clone(),
+                        },
+                    );
+                    let fg = Rc::new(Group::default());
+                    for st in &lit.stmts {
+                        let about_f = match &st.left {
+                            ast::Left::Pattern(ast::Pattern {
+                                kind: ast::PatternKind::Name(n),
+                                ..
+                            }) => n.name == f,
+                            ast::Left::Pattern(p) => p.names().iter().any(|n| n.name == f),
+                            ast::Left::Condition(_) => false,
+                        };
+                        if !about_f {
+                            continue;
+                        }
+                        let key = (me, Rc::as_ptr(st) as usize);
+                        if others && self.working.contains(&key) {
+                            continue;
+                        }
+                        self.working.push(key);
+                        let n0 = self.cx.terms.len();
+                        let v = match &st.left {
+                            ast::Left::Pattern(ast::Pattern {
+                                kind: ast::PatternKind::Name(_),
+                                ..
+                            }) => self.eval_def(&st.right, &env2, &fg),
+                            _ => self.pattern_piece(st, f, &env2, false),
+                        };
+                        // the steps made here remember this statement (section 13; `left.rs`)
+                        super::left::note_origin(n0, self.cx.terms.len(), st);
+                        self.working.pop();
+                        let v = v?;
+                        acc = self.meet(acc, v, st.span)?;
+                    }
+                }
+                Piece::Given { name, val } => {
+                    if name == f {
+                        acc = self.meet(acc, val, span)?;
+                    }
+                }
+                Piece::Provided { name, op } => {
+                    if name == f {
+                        let v = self.provided_field(op, sv, span)?;
+                        acc = self.meet(acc, v, span)?;
+                    }
+                }
+            }
+        }
+        Ok(acc)
+    }
+
+    /// The conditions of a struct value, each worked out in its own piece's scope.
+    pub fn struct_conditions(&mut self, sv: &Rc<StructV>) -> R<Vec<(V, V, Span)>> {
+        let mut out = Vec::new();
+        for p in sv.pieces.clone() {
+            if let Piece::Lit {
+                lit,
+                env,
+                group,
+                copied: false,
+                ..
+            } = p
+            {
+                if lit.conds.is_empty() {
+                    continue;
+                }
+                let env2 = push(
+                    &env,
+                    Frame::Struct {
+                        group,
+                        this: sv.clone(),
+                    },
+                );
+                for c in &lit.conds {
+                    if let ast::Left::Condition(l) = &c.left {
+                        self.lenient += 1;
+                        let a = self.eval(l, &env2).and_then(|a| self.need(a, l.span));
+                        let b = a.and_then(|a| self.eval(&c.right, &env2).map(|b| (a, b)));
+                        self.lenient -= 1;
+                        let (a, b) = b?;
+                        out.push((a, b, c.span));
+                    }
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// A pattern on the left of a statement: the value for one of the names it makes. A
+    /// value that does not fit leaves every name in it empty (section 4).
+    pub fn pattern_piece(
+        &mut self,
+        st: &Rc<ast::Statement>,
+        name: &str,
+        env: &Env,
+        memo: bool,
+    ) -> R<V> {
+        let key = Rc::as_ptr(st) as usize;
+        let cached = if memo {
+            self.pat_memo.get(&key).cloned()
+        } else {
+            None
+        };
+        let (binds, fit) = match cached {
+            Some(x) => x,
+            None => {
+                let ast::Left::Pattern(p) = &st.left else {
+                    unreachable!()
+                };
+                let r = self.eval(&st.right, env)?;
+                let mut binds = Vec::new();
+                let fit = self.walk(&r, p, env, &mut binds, false)?;
+                if memo {
+                    self.pat_memo.insert(key, (binds.clone(), fit));
+                }
+                (binds, fit)
+            }
+        };
+        let mut v = V::Any;
+        for (n, b) in binds {
+            if n == name {
+                v = self.meet(v, b, st.span)?;
+            }
+        }
+        Ok(match fit {
+            Fit::Yes | Fit::Partly => v,
+            Fit::No => V::Never,
+            Fit::Test(c) => V::Guarded(c, Rc::new(v)),
+        })
+    }
+
+    // ------------------------------------------------------------------ reading fields
+
+    /// `v.name` (section 3: "A field can be read only when the value is known to have it").
+    pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        if let Some(x) = self.library_value_field(&v, name, span)? {
+            return Ok(x);
+        }
+        match v {
+            V::Gen(g, off) => self.gen_field(&g, off, name, span),
+            V::Struct(sv) => self.field(&sv, name, span),
+            V::List(l) => self.list_field(&l, name, span),
+            V::Choice(c, a, b) => {
+                let x = self.get_field((*a).clone(), name, span)?;
+                let y = self.get_field((*b).clone(), name, span)?;
+                Ok(self.choice(c, x, y))
+            }
+            V::Guarded(c, x) => {
+                let y = self.get_field((*x).clone(), name, span)?;
+                Ok(guard(c, y))
+            }
+            V::Union(alts) => {
+                let mut out = Vec::new();
+                for a in alts.iter() {
+                    out.push(self.get_field(a.clone(), name, span)?);
+                }
+                Ok(V::union(out))
+            }
+            V::Never => {
+                self.empty_needed::<()>(
+                    span,
+                    format!("`.{name}` reads a value whose set is empty"),
+                )?;
+                Ok(V::Never)
+            }
+            V::Lazy(i) => match self.resolve_lazy(i)? {
+                Some(v) => self.get_field(v, name, span),
+                None => err(
+                    "E-NEVER",
+                    span,
+                    format!("`.{name}` reads a value that mentions itself"),
+                ),
+            },
+            V::Res(t, s) => match &*s {
+                V::Struct(_) | V::List(_) | V::Union(_) => {
+                    let w = self.view(t, (*s).clone())?;
+                    if matches!(w, V::Res(..)) {
+                        self.scalar_field(w, name, span)
+                    } else {
+                        self.get_field(w, name, span)
+                    }
+                }
+                V::Rec(fs) => match fs.iter().find(|(f, _)| f == name) {
+                    Some((_, fs_)) => {
+                        self.make_member(fs_.clone(), Origin::Field(t, Value::kw(name)))
+                    }
+                    None => err(
+                        "E-NO-FIELD",
+                        span,
+                        format!("nothing says this value has a field `{name}`"),
+                    ),
+                },
+                V::Inter(parts) => {
+                    // a field known from any of the sets it is in
+                    for p in parts.iter() {
+                        if matches!(p, V::Struct(_) | V::Rec(_) | V::List(_)) {
+                            return self.get_field(V::Res(t, Rc::new(p.clone())), name, span);
+                        }
+                    }
+                    self.scalar_field(V::Res(t, s.clone()), name, span)
+                }
+                _ => self.scalar_field(V::Res(t, s.clone()), name, span),
+            },
+            V::Any => err(
+                "E-NO-FIELD",
+                span,
+                format!("nothing says this value has a field `{name}`"),
+            ),
+            V::Rec(fs) => match fs.iter().find(|(f, _)| f == name) {
+                Some((_, x)) => Ok(x.clone()),
+                None => err(
+                    "E-NO-FIELD",
+                    span,
+                    format!("nothing says this value has a field `{name}`"),
+                ),
+            },
+            other => self.scalar_field(other, name, span),
+        }
+    }
+
+    fn list_field(&mut self, l: &Rc<ListV>, name: &str, span: Span) -> R<V> {
+        match name {
+            "len" => {
+                if l.tail.is_none() {
+                    return Ok(V::Val(Value::int(l.items.len() as i64)));
+                }
+                self.list_len(&V::List(l.clone()), span)
+            }
+            "first" => match l.items.first() {
+                Some(x) => Ok(x.clone()),
+                None => match &l.tail {
+                    Some(t) => self.get_field(t.clone(), "first", span),
+                    None => err("E-NO-FIELD", span, "the empty list has no `first`"),
+                },
+            },
+            "rest" => {
+                if l.items.is_empty() {
+                    match &l.tail {
+                        Some(t) => self.get_field(t.clone(), "rest", span),
+                        None => err("E-NO-FIELD", span, "the empty list has no `rest`"),
+                    }
+                } else {
+                    Ok(V::List(Rc::new(ListV {
+                        items: l.items[1..].to_vec(),
+                        tail: l.tail.clone(),
+                    })))
+                }
+            }
+            _ => match self.library_list_field(&V::List(l.clone()), name, span)? {
+                Some(v) => Ok(v),
+                None => self.library_field(name, span),
+            },
+        }
+    }
+
+    fn library_field(&mut self, name: &str, span: Span) -> R<V> {
+        match name {
+            "type" | "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
+            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "keys" | "trim"
+            | "upper" | "lower" | "chars" | "int" => {
+                unsupported(span, &format!("the library's `.{name}` (section 10)"))
+            }
+            _ => err(
+                "E-NO-FIELD",
+                span,
+                format!("nothing says this value has a field `{name}`"),
+            ),
+        }
+    }
+
+    /// `xs[i]`: `rest` `i` times, then `first`.
+    pub fn index(&mut self, b: V, i: V, span: Span) -> R<V> {
+        let i = self.need(i, span)?;
+        // a list not known when compiling: a position read as the program runs
+        if let V::Res(t, set) = &b {
+            if self.res_member_set(set).is_some() {
+                let (t, set) = (*t, set.clone());
+                return self.res_index(t, &set, &i, span);
+            }
+        }
+        let k = match &i {
+            V::Val(Value::Num(r)) if crate::value::is_whole(r) => r.clone(),
+            V::Never => return Ok(V::Never),
+            V::Val(_) => return err("E-NO-FIELD", span, "a position is a whole number"),
+            _ => return self.index_unknown(b, i, span),
+        };
+        if num_traits::Signed::is_negative(&k) {
+            return err("E-NO-FIELD", span, "a position counts from 0");
+        }
+        let n = num_traits::ToPrimitive::to_usize(k.numer()).unwrap_or(usize::MAX);
+        let mut cur = b;
+        for _ in 0..n {
+            cur = self.index_rest(cur, span)?;
+        }
+        self.get_field(cur, "first", span)
+    }
+
+    fn index_rest(&mut self, v: V, span: Span) -> R<V> {
+        match &v {
+            V::List(l) if l.items.is_empty() && l.tail.is_none() => err(
+                "E-NO-FIELD",
+                span,
+                "the list is not known to have a member at this position",
+            ),
+            _ => match self.get_field(v, "rest", span) {
+                Err(e) if e.code == "E-NO-FIELD" => err(
+                    "E-NO-FIELD",
+                    span,
+                    "the list is not known to have a member at this position",
+                ),
+                other => other,
+            },
+        }
+    }
+
+    // ------------------------------------------------------------------ values where needed
+
+    /// An empty set where a value is needed: an error, or, while a field is worked out, an
+    /// empty field (the error comes where the field is needed).
+    pub fn empty_needed<T: Default>(&mut self, span: Span, msg: impl Into<String>) -> R<T> {
+        if self.lenient > 0 {
+            Ok(T::default())
+        } else {
+            err("E-NEVER", span, msg)
+        }
+    }
+
+    /// The value of `v`, where a value is needed (read, worked out from): it must be known
+    /// not to be empty (section 3). A set of many values stands for one member of it, not
+    /// known when compiling.
+    pub fn need(&mut self, v: V, span: Span) -> R<V> {
+        match v {
+            V::Never => {
+                self.empty_needed::<()>(span, "this has no value: its set is empty")?;
+                Ok(V::Never)
+            }
+            V::Lazy(i) => match self.resolve_lazy(i)? {
+                Some(v) => self.need(v, span),
+                None => {
+                    self.empty_needed::<()>(
+                        span,
+                        "this value needs itself: nothing is worked out from itself",
+                    )?;
+                    Ok(V::Never)
+                }
+            },
+            V::Guarded(c, x) => {
+                if self.cx.prove(c) == crate::facts::V3::Yes {
+                    return self.need((*x).clone(), span);
+                }
+                if self.lenient > 0 {
+                    let y = self.need((*x).clone(), span)?;
+                    return Ok(guard(c, y));
+                }
+                err(
+                    "E-NEVER",
+                    span,
+                    "this may have no value: its set may be empty (narrow it with a `match`)",
+                )
+            }
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Struct(_) => Ok(v),
+            V::List(_) if v.is_value() => Ok(v),
+            other => self.make_member(other, Origin::Sym),
+        }
+    }
+
+    /// `choice(c, a, b)` with the plain cases folded.
+    pub fn choice(&mut self, c: TermId, a: V, b: V) -> V {
+        if let Some(k) = self.cx.term_const_bool(c) {
+            return if k { a } else { b };
+        }
+        match (&a, &b) {
+            (V::Never, V::Never) => V::Never,
+            (V::Never, _) => {
+                let n = self.cx.not_term(c);
+                guard(n, b)
+            }
+            (_, V::Never) => guard(c, a),
+            (V::Val(x), V::Val(y)) if super::ops::same_value(x, y) => a,
+            (V::Res(x, _), V::Res(y, _)) if x == y => a,
+            _ => V::Choice(c, Rc::new(a), Rc::new(b)),
+        }
+    }
+}
+
+pub fn guard(c: TermId, v: V) -> V {
+    match v {
+        V::Never => V::Never,
+        other => V::Guarded(c, Rc::new(other)),
+    }
+}
+
+/// Whether a set is of structs or lists (its members are told apart by which one they are).
+pub fn structural(v: &V) -> bool {
+    matches!(v, V::Struct(_) | V::List(_) | V::Rec(_))
+}
+
+fn def_span(s: &Source) -> Span {
+    match s {
+        Source::Stmt(st) | Source::Pat(st) => st.span,
+        Source::Tag(sp) => *sp,
+    }
+}
+
+impl Default for V {
+    fn default() -> V {
+        V::Never
+    }
+}

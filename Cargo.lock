@@ -57,6 +57,7 @@ dependencies = [
  "graph-compiler",
  "graph-macros",
  "graph-runtime",
+ "graph-std",
  "proc-macro2",
 ]
 
@@ -105,6 +106,13 @@ dependencies = [
 [[package]]
 name = "graph-runtime"
 version = "0.1.0"
+
+[[package]]
+name = "graph-std"
+version = "0.1.0"
+dependencies = [
+ "graph-macros",
+]
 
 [[package]]
 name = "graph-syntax"

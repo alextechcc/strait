@@ -1,6 +1,7 @@
 //! The compiler as a library: Rust tokens in, a description of the finished graphs out.
 //! The macro, the lint command and tests are front doors to `compile`.
 
+pub mod book;
 pub mod cx;
 pub mod eval;
 pub mod facts;
@@ -61,6 +62,8 @@ pub struct Compiled {
     pub unit_env: Env,
     /// The unit's items, with included files in place.
     pub items: Vec<Item>,
+    /// For a program in the book's notation (`book::lower`): its stores and its tree.
+    pub book: Option<book::lower::BookItems>,
 }
 
 pub const DEFAULT_BUDGET: u64 = 10_000_000;
@@ -547,7 +550,7 @@ pub fn compile(ts: TokenStream, manifest_dir: Option<PathBuf>) -> Result<Compile
     let (mut cx, prelude) = Cx::new();
     cx.manifest_dir = manifest_dir;
     match cx.compile_unit(unit, &prelude) {
-        Ok((exports, unit_env, items)) => Ok(Compiled { cx, exports, unit_env, items }),
+        Ok((exports, unit_env, items)) => Ok(Compiled { cx, exports, unit_env, items, book: None }),
         Err(Stop::Diag(d)) => Err(d),
         Err(Stop::Exit(_)) => Err(Diag { code: "E-QUESTION-OUTSIDE", msg: "`?` occurs outside any function".into(), span: Span::call_site() }),
     }

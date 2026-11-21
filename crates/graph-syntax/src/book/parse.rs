@@ -1,0 +1,1161 @@
+//! The parser of the book's notation. Input is Rust tokens, so comments are already gone and
+//! brackets, braces and parentheses arrive as groups.
+//!
+//! Ranks, loosest first (section 2, with the places the book leaves open filled in as noted):
+//!
+//! | rank | written | groups |
+//! | --- | --- | --- |
+//! | `\|` | `a \| b` | from the left |
+//! | `&` | `a & b` | from the left |
+//! | `or` | `a or b` | from the left |
+//! | `and` | `a and b` | from the left |
+//! | `not` | `not a` | prefix |
+//! | comparisons | `a < b`, and the prefixes `> 0`, `in xs` | from the left |
+//! | ranges | `a..b`, `a..` | not repeated |
+//! | `+ -` | `a + b` | from the left |
+//! | `* / %` | `a * b` | from the left |
+//! | minus | `-a` | prefix |
+//! | `.` and `[ ]` | `a.b`, `xs[i]` | from the left |
+
+use super::ast::*;
+use crate::SynError;
+use num_bigint::BigInt;
+use num_rational::BigRational;
+use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
+
+type R<T> = Result<T, SynError>;
+
+fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
+    Err(SynError {
+        code: "E-SYNTAX",
+        msg: msg.into(),
+        span,
+    })
+}
+
+/// The words that belong to the language and cannot be names (section 2).
+pub const RESERVED: &[&str] = &[
+    "match", "for", "in", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
+    "any", "never", "type", "if", "then", "else", "where", "impl", "static",
+];
+
+/// Parses a whole program: its items, in source order.
+pub fn parse_program(ts: TokenStream) -> R<Program> {
+    let mut p = Parser::new(ts, Span::call_site());
+    let mut items = Vec::new();
+    while !p.at_end() {
+        items.push(p.item()?);
+    }
+    Ok(Program { items })
+}
+
+/// Parses a program from its text. `//` comments are dropped by the Rust tokenizer.
+pub fn parse_program_str(src: &str) -> R<Program> {
+    let ts: TokenStream = src.parse().map_err(|e: proc_macro2::LexError| SynError {
+        code: "E-SYNTAX",
+        msg: format!("the text cannot be read as tokens: {e}"),
+        span: e.span(),
+    })?;
+    parse_program(ts)
+}
+
+/// Parses one expression (handy for tests and tools).
+pub fn parse_expr_str(src: &str) -> R<Expr> {
+    let ts: TokenStream = src.parse().map_err(|e: proc_macro2::LexError| SynError {
+        code: "E-SYNTAX",
+        msg: format!("the text cannot be read as tokens: {e}"),
+        span: e.span(),
+    })?;
+    let mut p = Parser::new(ts, Span::call_site());
+    let e = p.expr()?;
+    p.done("after the expression")?;
+    Ok(e)
+}
+
+fn join(a: Span, b: Span) -> Span {
+    a.join(b).unwrap_or(a)
+}
+
+fn mk(kind: ExprKind, span: Span) -> Expr {
+    Expr { kind, span }
+}
+
+struct Parser {
+    toks: Vec<TokenTree>,
+    pos: usize,
+    /// Where the tokens end: the closing delimiter of the group, or the call site.
+    end: Span,
+    /// While reading the value a `match` looks at: a `{` there opens the arms.
+    no_brace: bool,
+}
+
+impl Parser {
+    fn new(ts: TokenStream, end: Span) -> Self {
+        Parser {
+            toks: ts.into_iter().collect(),
+            pos: 0,
+            end,
+            no_brace: false,
+        }
+    }
+    fn sub(&self, ts: TokenStream, end: Span) -> Self {
+        Parser::new(ts, end)
+    }
+
+    // ---- tokens ----
+
+    fn at_end(&self) -> bool {
+        self.pos >= self.toks.len()
+    }
+    fn span(&self) -> Span {
+        self.toks
+            .get(self.pos)
+            .map(|t| t.span())
+            .unwrap_or(self.end)
+    }
+    fn tok(&self, i: usize) -> Option<&TokenTree> {
+        self.toks.get(self.pos + i)
+    }
+    fn punct_at(&self, i: usize, c: char) -> bool {
+        matches!(self.tok(i), Some(TokenTree::Punct(p)) if p.as_char() == c)
+    }
+    fn joint_at(&self, i: usize) -> bool {
+        matches!(self.tok(i), Some(TokenTree::Punct(p)) if p.spacing() == Spacing::Joint)
+    }
+    /// Two punctuation characters written together, like `==` or `..`.
+    fn op2(&self, a: char, b: char) -> bool {
+        self.punct_at(0, a) && self.joint_at(0) && self.punct_at(1, b)
+    }
+    /// One punctuation character that is not the start of one of the listed pairs.
+    fn op1(&self, a: char, not_before: &[char]) -> bool {
+        self.punct_at(0, a)
+            && !(self.joint_at(0) && not_before.iter().any(|b| self.punct_at(1, *b)))
+    }
+    fn eat_op1(&mut self, a: char, not_before: &[char]) -> bool {
+        if self.op1(a, not_before) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn eat_op2(&mut self, a: char, b: char) -> bool {
+        if self.op2(a, b) {
+            self.pos += 2;
+            true
+        } else {
+            false
+        }
+    }
+    fn word(&self) -> Option<String> {
+        match self.tok(0) {
+            Some(TokenTree::Ident(i)) => Some(i.to_string()),
+            _ => None,
+        }
+    }
+    fn is_word(&self, w: &str) -> bool {
+        self.word().as_deref() == Some(w)
+    }
+    fn eat_word(&mut self, w: &str) -> bool {
+        if self.is_word(w) {
+            self.pos += 1;
+            true
+        } else {
+            false
+        }
+    }
+    fn group(&self, d: Delimiter) -> bool {
+        matches!(self.tok(0), Some(TokenTree::Group(g)) if g.delimiter() == d)
+    }
+    /// Takes the group at the cursor: its tokens, its whole span, its closing span.
+    fn take_group(&mut self) -> (TokenStream, Span, Span) {
+        match self.toks[self.pos].clone() {
+            TokenTree::Group(g) => {
+                self.pos += 1;
+                (g.stream(), g.span(), g.span_close())
+            }
+            _ => unreachable!("take_group without a group"),
+        }
+    }
+    fn eat_comma(&mut self) -> bool {
+        self.eat_op1(',', &[])
+    }
+    /// A single `:` (not `::`).
+    fn colon(&self) -> bool {
+        self.op1(':', &[':'])
+    }
+    fn arrow(&self) -> bool {
+        self.op2('-', '>')
+    }
+    fn done(&self, what: &str) -> R<()> {
+        if self.at_end() {
+            Ok(())
+        } else {
+            err(
+                self.span(),
+                format!("unexpected `{}` {what}", self.toks[self.pos]),
+            )
+        }
+    }
+    fn describe(&self) -> String {
+        match self.tok(0) {
+            None => "the end".into(),
+            Some(TokenTree::Group(g)) => match g.delimiter() {
+                Delimiter::Brace => "`{`".into(),
+                Delimiter::Bracket => "`[`".into(),
+                Delimiter::Parenthesis => "`(`".into(),
+                Delimiter::None => "a group".into(),
+            },
+            Some(t) => format!("`{t}`"),
+        }
+    }
+
+    /// A name: an identifier that is not a word of the language.
+    fn name(&mut self, what: &str) -> R<Name> {
+        match self.tok(0) {
+            Some(TokenTree::Ident(i)) => {
+                let s = i.to_string();
+                let span = i.span();
+                if RESERVED.contains(&s.as_str()) || s == "_" || s == "true" || s == "false" {
+                    return err(
+                        span,
+                        format!("`{s}` is a word of the language and cannot be {what}"),
+                    );
+                }
+                self.pos += 1;
+                Ok(Name {
+                    name: s.strip_prefix("r#").unwrap_or(&s).to_string(),
+                    span,
+                })
+            }
+            _ => err(
+                self.span(),
+                format!("expected {what}, found {}", self.describe()),
+            ),
+        }
+    }
+
+    // ---- items ----
+
+    fn item(&mut self) -> R<Item> {
+        let start = self.span();
+        if self.eat_word("tag") {
+            let name = self.name("the name of a tag")?;
+            let span = join(start, self.end_item("`tag Name`")?);
+            return Ok(Item::Tag(Tag { name, span }));
+        }
+        if self.eat_word("include") {
+            let (file, file_span) = match self.tok(0) {
+                Some(TokenTree::Literal(l)) => {
+                    let s = l.to_string();
+                    let span = l.span();
+                    match text_literal(&s, span)? {
+                        Some(t) => (t, span),
+                        None => {
+                            return err(
+                                span,
+                                "`include` is followed by a file name in double quotes",
+                            )
+                        }
+                    }
+                }
+                _ => {
+                    return err(
+                        self.span(),
+                        "`include` is followed by a file name in double quotes",
+                    )
+                }
+            };
+            self.pos += 1;
+            let as_name = if self.eat_word("as") {
+                Some(self.name("the name after `as`")?)
+            } else {
+                None
+            };
+            let span = join(start, self.end_item("`include`")?);
+            return Ok(Item::Include(Include {
+                file,
+                file_span,
+                as_name,
+                span,
+            }));
+        }
+        if self.eat_word("extern") {
+            let name = self.name("the name after `extern`")?;
+            if self.colon() {
+                self.pos += 1;
+                if !self.eat_word("fn") {
+                    return err(
+                        self.span(),
+                        "after `extern name:` comes the Rust signature, `fn (A, B) => C`",
+                    );
+                }
+                if !self.group(Delimiter::Parenthesis) {
+                    return err(
+                        self.span(),
+                        "after `fn` come the input sets in parentheses: `fn (A, B) => C`",
+                    );
+                }
+                let (ts, _, close) = self.take_group();
+                let mut sp = self.sub(ts, close);
+                let mut inputs = Vec::new();
+                while !sp.at_end() {
+                    inputs.push(sp.expr()?);
+                    if !sp.eat_comma() {
+                        sp.done("in the inputs: separate them with `,`")?;
+                    }
+                }
+                if !self.eat_op2('=', '>') {
+                    return err(
+                        self.span(),
+                        "expected `=>` and the output set after the inputs",
+                    );
+                }
+                let output = self.expr()?;
+                let path = self.rust_path()?;
+                let span = join(start, self.end_item("the `extern`")?);
+                return Ok(Item::ExternRustFn(ExternRustFn {
+                    name,
+                    inputs,
+                    output,
+                    path,
+                    span,
+                }));
+            }
+            let path = self.rust_path()?;
+            let span = join(start, self.end_item("the `extern`")?);
+            return Ok(Item::ExternType(ExternType { name, path, span }));
+        }
+        let s = self.statement()?;
+        self.end_item("the statement")?;
+        Ok(Item::Statement(s))
+    }
+
+    /// The `;` that ends an item; gives its span.
+    fn end_item(&mut self, what: &str) -> R<Span> {
+        let span = self.span();
+        if self.eat_op1(';', &[]) {
+            Ok(span)
+        } else {
+            err(
+                span,
+                format!(
+                    "expected `;` at the end of {what}, found {}",
+                    self.describe()
+                ),
+            )
+        }
+    }
+
+    /// `= rust::path` up to the `;`, if there is one.
+    fn rust_path(&mut self) -> R<Option<RustPath>> {
+        if !self.op1('=', &['=', '>']) {
+            return Ok(None);
+        }
+        self.pos += 1;
+        let first = self.span();
+        let mut toks = Vec::new();
+        while !self.at_end() && !self.punct_at(0, ';') {
+            toks.push(self.toks[self.pos].clone());
+            self.pos += 1;
+        }
+        if toks.is_empty() {
+            return err(first, "expected a Rust path after `=`");
+        }
+        let span = join(first, toks.last().unwrap().span());
+        let tokens: TokenStream = toks.into_iter().collect();
+        let text = tokens.to_string();
+        Ok(Some(RustPath { tokens, text, span }))
+    }
+
+    // ---- statements ----
+
+    fn statement(&mut self) -> R<Statement> {
+        let first = self.expr()?;
+        self.statement_after(first)
+    }
+
+    /// The rest of a statement whose first expression has been read.
+    fn statement_after(&mut self, first: Expr) -> R<Statement> {
+        if self.colon() {
+            self.pos += 1;
+            let right = self.expr()?;
+            let span = join(first.span, right.span);
+            return Ok(Statement {
+                left: left_of(first),
+                right,
+                arrow: false,
+                span,
+            });
+        }
+        if self.arrow() {
+            self.pos += 2;
+            let target = self.expr()?;
+            let span = join(first.span, target.span);
+            return Ok(Statement {
+                left: left_of(target),
+                right: first,
+                arrow: true,
+                span,
+            });
+        }
+        err(
+            self.span(),
+            format!(
+                "expected `:` or `->` in the statement, found {}",
+                self.describe()
+            ),
+        )
+    }
+
+    // ---- expressions, loosest first ----
+
+    fn expr(&mut self) -> R<Expr> {
+        self.either()
+    }
+
+    fn binary(op: BinOp, op_span: Span, left: Expr, right: Expr) -> Expr {
+        let span = join(left.span, right.span);
+        mk(
+            ExprKind::Binary {
+                op,
+                op_span,
+                left: Box::new(left),
+                right: Box::new(right),
+            },
+            span,
+        )
+    }
+
+    fn either(&mut self) -> R<Expr> {
+        let mut e = self.both()?;
+        loop {
+            if self.op2('|', '|') {
+                return err(self.span(), "`||` is not part of the language: `|` is what is in either, `or` combines Bools");
+            }
+            let s = self.span();
+            if !self.eat_op1('|', &[]) {
+                return Ok(e);
+            }
+            let r = self.both()?;
+            e = Self::binary(BinOp::Either, s, e, r);
+        }
+    }
+
+    fn both(&mut self) -> R<Expr> {
+        let mut e = self.or()?;
+        loop {
+            if self.op2('&', '&') {
+                return err(self.span(), "`&&` is not part of the language: `&` is what is in both, `and` combines Bools");
+            }
+            let s = self.span();
+            if !self.eat_op1('&', &[]) {
+                return Ok(e);
+            }
+            let r = self.or()?;
+            e = Self::binary(BinOp::Both, s, e, r);
+        }
+    }
+
+    fn or(&mut self) -> R<Expr> {
+        let mut e = self.and()?;
+        loop {
+            let s = self.span();
+            if !self.eat_word("or") {
+                return Ok(e);
+            }
+            let r = self.and()?;
+            e = Self::binary(BinOp::Or, s, e, r);
+        }
+    }
+
+    fn and(&mut self) -> R<Expr> {
+        let mut e = self.not()?;
+        loop {
+            let s = self.span();
+            if !self.eat_word("and") {
+                return Ok(e);
+            }
+            let r = self.not()?;
+            e = Self::binary(BinOp::And, s, e, r);
+        }
+    }
+
+    fn not(&mut self) -> R<Expr> {
+        let s = self.span();
+        if self.eat_word("not") {
+            let e = self.not()?;
+            let span = join(s, e.span);
+            return Ok(mk(ExprKind::Not(Box::new(e)), span));
+        }
+        self.compare()
+    }
+
+    /// A comparison operator at the cursor, and how many tokens it takes.
+    fn compare_op(&self) -> Option<(Compare, usize)> {
+        if self.op2('=', '=') {
+            Some((Compare::Eq, 2))
+        } else if self.op2('!', '=') {
+            Some((Compare::Ne, 2))
+        } else if self.op2('<', '=') {
+            Some((Compare::Le, 2))
+        } else if self.op2('>', '=') {
+            Some((Compare::Ge, 2))
+        } else if self.op1('<', &['=', '<']) {
+            Some((Compare::Lt, 1))
+        } else if self.op1('>', &['=', '>']) {
+            Some((Compare::Gt, 1))
+        } else {
+            None
+        }
+    }
+
+    fn compare(&mut self) -> R<Expr> {
+        let s = self.span();
+        let mut e = if let Some((op, n)) = self.compare_op() {
+            // `> 0`, `<= hi`, `== a`: a bound
+            self.pos += n;
+            let v = self.range()?;
+            let span = join(s, v.span);
+            mk(
+                ExprKind::Bound {
+                    op,
+                    op_span: s,
+                    value: Box::new(v),
+                },
+                span,
+            )
+        } else if self.eat_word("in") {
+            let v = self.range()?;
+            let span = join(s, v.span);
+            mk(ExprKind::In(Box::new(v)), span)
+        } else {
+            self.range()?
+        };
+        while let Some((op, n)) = self.compare_op() {
+            let os = self.span();
+            self.pos += n;
+            let r = self.range()?;
+            e = Self::binary(BinOp::Compare(op), os, e, r);
+        }
+        Ok(e)
+    }
+
+    fn range(&mut self) -> R<Expr> {
+        let from = self.add()?;
+        if !self.op2('.', '.') {
+            return Ok(from);
+        }
+        let dots = self.span();
+        self.pos += 2;
+        let to = if self.starts_operand() {
+            Some(Box::new(self.add()?))
+        } else {
+            None
+        };
+        if self.op2('.', '.') {
+            return err(
+                self.span(),
+                "a range has one `..`; put parentheses around a range used inside another",
+            );
+        }
+        let span = join(from.span, to.as_ref().map(|t| t.span).unwrap_or(dots));
+        Ok(mk(
+            ExprKind::Range {
+                from: Box::new(from),
+                to,
+            },
+            span,
+        ))
+    }
+
+    /// Whether the cursor is at something that can begin an operand of `+`: used to tell
+    /// `1..` (no end) from `1..n`.
+    fn starts_operand(&self) -> bool {
+        match self.tok(0) {
+            None => false,
+            Some(TokenTree::Literal(_)) => true,
+            Some(TokenTree::Group(g)) => g.delimiter() != Delimiter::Brace || !self.no_brace,
+            Some(TokenTree::Ident(i)) => {
+                let s = i.to_string();
+                !RESERVED.contains(&s.as_str()) || matches!(s.as_str(), "match" | "never" | "here")
+            }
+            Some(TokenTree::Punct(p)) => match p.as_char() {
+                '-' => !self.arrow(),
+                '.' => !self.op2('.', '.'),
+                _ => false,
+            },
+        }
+    }
+
+    fn add(&mut self) -> R<Expr> {
+        let mut e = self.mul()?;
+        loop {
+            let s = self.span();
+            let op = if self.eat_op1('+', &['=']) {
+                BinOp::Add
+            } else if self.eat_op1('-', &['>', '=']) {
+                BinOp::Sub
+            } else {
+                return Ok(e);
+            };
+            let r = self.mul()?;
+            e = Self::binary(op, s, e, r);
+        }
+    }
+
+    fn mul(&mut self) -> R<Expr> {
+        let mut e = self.unary()?;
+        loop {
+            let s = self.span();
+            let op = if self.eat_op1('*', &['=']) {
+                BinOp::Mul
+            } else if self.eat_op1('/', &['=']) {
+                BinOp::Div
+            } else if self.eat_op1('%', &['=']) {
+                BinOp::Rem
+            } else {
+                return Ok(e);
+            };
+            let r = self.unary()?;
+            e = Self::binary(op, s, e, r);
+        }
+    }
+
+    fn unary(&mut self) -> R<Expr> {
+        if !self.op1('-', &['>']) {
+            return self.postfix();
+        }
+        let minus = self.span();
+        // A minus sign written straight before a number is part of it (section 2).
+        if let Some(TokenTree::Literal(l)) = self.tok(1) {
+            if minus.end() == l.span().start() {
+                let (s, ls) = (l.to_string(), l.span());
+                if let Some(n) = number_literal(&s, ls)? {
+                    self.pos += 2;
+                    let e = mk(ExprKind::Number(-n), join(minus, ls));
+                    return self.postfix_after(e);
+                }
+            }
+        }
+        self.pos += 1;
+        let e = self.unary()?;
+        let span = join(minus, e.span);
+        Ok(mk(ExprKind::Neg(Box::new(e)), span))
+    }
+
+    fn postfix(&mut self) -> R<Expr> {
+        let e = self.primary()?;
+        self.postfix_after(e)
+    }
+
+    fn postfix_after(&mut self, mut e: Expr) -> R<Expr> {
+        loop {
+            if self.punct_at(0, '.') && !self.op2('.', '.') {
+                self.pos += 1;
+                let name = self.field_name()?;
+                let span = join(e.span, name.span);
+                e = mk(
+                    ExprKind::Field {
+                        base: Box::new(e),
+                        name,
+                    },
+                    span,
+                );
+            } else if self.group(Delimiter::Bracket) {
+                let (ts, gspan, close) = self.take_group();
+                let span = join(e.span, gspan);
+                e = self.index(e, ts, gspan, close, span)?;
+            } else {
+                return Ok(e);
+            }
+        }
+    }
+
+    /// The word after `.`: any identifier, words of the language included (`v.type`).
+    fn field_name(&mut self) -> R<Name> {
+        match self.tok(0) {
+            Some(TokenTree::Ident(i)) => {
+                let s = i.to_string();
+                let span = i.span();
+                self.pos += 1;
+                Ok(Name {
+                    name: s.strip_prefix("r#").unwrap_or(&s).to_string(),
+                    span,
+                })
+            }
+            Some(TokenTree::Literal(l))
+                if l.to_string().starts_with(|c: char| c.is_ascii_digit()) =>
+            {
+                err(
+                    l.span(),
+                    "a position of a list is read with brackets, as `xs[1]`, not with `.`",
+                )
+            }
+            _ => err(
+                self.span(),
+                format!("expected a field name after `.`, found {}", self.describe()),
+            ),
+        }
+    }
+
+    fn index(
+        &mut self,
+        base: Expr,
+        ts: TokenStream,
+        gspan: Span,
+        close: Span,
+        span: Span,
+    ) -> R<Expr> {
+        let mut sp = self.sub(ts, close);
+        if sp.at_end() {
+            return err(gspan, "expected a position between the brackets");
+        }
+        if sp.eat_op2('.', '.') {
+            // `xs[..3]`
+            if sp.at_end() {
+                return err(gspan, "`xs[..]` is the whole list: write `xs`");
+            }
+            let to = sp.add()?;
+            sp.done("in the brackets")?;
+            return Ok(mk(
+                ExprKind::Slice {
+                    base: Box::new(base),
+                    from: None,
+                    to: Some(Box::new(to)),
+                },
+                span,
+            ));
+        }
+        let i = sp.expr()?;
+        sp.done("in the brackets")?;
+        Ok(match i.kind {
+            ExprKind::Range { from, to } => mk(
+                ExprKind::Slice {
+                    base: Box::new(base),
+                    from: Some(from),
+                    to,
+                },
+                span,
+            ),
+            _ => mk(
+                ExprKind::Index {
+                    base: Box::new(base),
+                    index: Box::new(i),
+                },
+                span,
+            ),
+        })
+    }
+
+    fn primary(&mut self) -> R<Expr> {
+        let span = self.span();
+        let tok = match self.tok(0) {
+            Some(t) => t.clone(),
+            None => return err(span, "expected a value here, found the end"),
+        };
+        match tok {
+            TokenTree::Literal(l) => {
+                let s = l.to_string();
+                if let Some(n) = number_literal(&s, span)? {
+                    self.pos += 1;
+                    return Ok(mk(ExprKind::Number(n), span));
+                }
+                if let Some(t) = text_literal(&s, span)? {
+                    self.pos += 1;
+                    return Ok(mk(ExprKind::Text(t), span));
+                }
+                err(span, format!("`{s}` is not a number or a text the language knows"))
+            }
+            TokenTree::Ident(i) => {
+                let s = i.to_string();
+                let kind = match s.as_str() {
+                    "true" => ExprKind::Bool(true),
+                    "false" => ExprKind::Bool(false),
+                    "_" => ExprKind::Any,
+                    "never" => ExprKind::Never,
+                    "here" => ExprKind::Here,
+                    "match" if !(self.punct_at(1, ':') || self.punct_at(1, ';') || self.punct_at(1, ',')) => {
+                        self.pos += 1;
+                        return self.match_rest(span);
+                    }
+                    _ => ExprKind::Name(self.name("a name")?),
+                };
+                if !matches!(kind, ExprKind::Name(_)) {
+                    self.pos += 1;
+                }
+                Ok(mk(kind, span))
+            }
+            TokenTree::Punct(p) if p.as_char() == '.' && !self.op2('.', '.') => {
+                // `.x`: a field name as a value
+                self.pos += 1;
+                let name = self.field_name()?;
+                let span = join(span, name.span);
+                Ok(mk(ExprKind::FieldName(name), span))
+            }
+            TokenTree::Punct(_) if self.op2('.', '.') => err(
+                span,
+                "`..` here needs something before it (`0..5`), or belongs inside brackets or braces (`[1, ..rest]`, `{ ..origin }`, `xs[..3]`)",
+            ),
+            TokenTree::Punct(p) => err(span, format!("expected a value here, found `{}`", p.as_char())),
+            TokenTree::Group(g) => match g.delimiter() {
+                Delimiter::Parenthesis => {
+                    let (ts, gspan, close) = self.take_group();
+                    let mut sp = self.sub(ts, close);
+                    if sp.at_end() {
+                        return err(gspan, "empty parentheses: they only group");
+                    }
+                    let mut e = sp.expr()?;
+                    sp.done("in the parentheses")?;
+                    e.span = gspan;
+                    Ok(e)
+                }
+                Delimiter::Bracket => {
+                    let (ts, gspan, close) = self.take_group();
+                    self.sub(ts, close).list_body(gspan)
+                }
+                Delimiter::Brace => {
+                    if self.no_brace {
+                        return err(
+                            span,
+                            "a `{` right after the value a `match` looks at opens the arms: put a struct written there in parentheses",
+                        );
+                    }
+                    let (ts, gspan, close) = self.take_group();
+                    self.sub(ts, close).struct_body(gspan)
+                }
+                Delimiter::None => {
+                    let (ts, gspan, close) = self.take_group();
+                    let mut sp = self.sub(ts, close);
+                    let mut e = sp.expr()?;
+                    sp.done("in the group")?;
+                    e.span = gspan;
+                    Ok(e)
+                }
+            },
+        }
+    }
+
+    /// `[ … ]`, with this parser over the tokens inside.
+    fn list_body(&mut self, gspan: Span) -> R<Expr> {
+        let mut items = Vec::new();
+        let mut rest = None;
+        while !self.at_end() {
+            if self.eat_op2('.', '.') {
+                let r = self.expr()?;
+                rest = Some(Box::new(r));
+                self.eat_comma();
+                if !self.at_end() {
+                    return err(
+                        self.span(),
+                        "`..rest` is the rest of the list, so it comes last in the brackets",
+                    );
+                }
+                break;
+            }
+            let e = self.expr()?;
+            if items.is_empty() && self.is_word("for") {
+                let f = self.for_rest(e)?;
+                return Ok(mk(ExprKind::ListFor(f), gspan));
+            }
+            items.push(e);
+            if !self.eat_comma() && !self.at_end() {
+                return err(
+                    self.span(),
+                    format!(
+                        "expected `,` between the members of a list, found {}",
+                        self.describe()
+                    ),
+                );
+            }
+        }
+        Ok(mk(ExprKind::List { items, rest }, gspan))
+    }
+
+    /// `{ … }`, with this parser over the tokens inside.
+    fn struct_body(&mut self, gspan: Span) -> R<Expr> {
+        let mut entries = Vec::new();
+        while !self.at_end() {
+            let start = self.span();
+            if self.eat_op2('.', '.') {
+                let from = self.expr()?;
+                let span = join(start, from.span);
+                entries.push(Entry::Copy { from, span });
+            } else {
+                let e = self.expr()?;
+                if entries.is_empty() && self.is_word("for") {
+                    let f = self.for_rest(e)?;
+                    return Ok(mk(ExprKind::StructFor(f), gspan));
+                }
+                if !self.colon() && !self.arrow() {
+                    return err(
+                        self.span(),
+                        format!(
+                            "expected `:` after a field or condition in the braces, found {}",
+                            self.describe()
+                        ),
+                    );
+                }
+                entries.push(Entry::Statement(self.statement_after(e)?));
+            }
+            if !self.eat_comma() && !self.at_end() {
+                return err(
+                    self.span(),
+                    format!(
+                        "expected `,` between the fields of a struct, found {}",
+                        self.describe()
+                    ),
+                );
+            }
+        }
+        Ok(mk(ExprKind::Struct { entries }, gspan))
+    }
+
+    /// `for p in xs, q in ys, cond: set` after the body, up to the end of the group.
+    fn for_rest(&mut self, body: Expr) -> R<For> {
+        self.pos += 1; // `for`
+        let mut clauses = Vec::new();
+        loop {
+            if self.at_end() {
+                if clauses.is_empty() {
+                    return err(self.span(), "expected `pattern in list` after `for`");
+                }
+                break;
+            }
+            let start = self.span();
+            let e = self.expr()?;
+            if self.eat_word("in") {
+                let list = self.expr()?;
+                let span = join(start, list.span);
+                clauses.push(Clause::Walk {
+                    pattern: to_pattern(e),
+                    list,
+                    span,
+                });
+            } else if clauses.is_empty() {
+                return err(
+                    self.span(),
+                    format!(
+                        "expected `in` after the pattern of `for`, found {}",
+                        self.describe()
+                    ),
+                );
+            } else if self.colon() || self.arrow() {
+                clauses.push(Clause::Condition(self.statement_after(e)?));
+            } else {
+                return err(
+                    self.span(),
+                    format!(
+                        "expected `in` or a condition `value: set` in the `for`, found {}",
+                        self.describe()
+                    ),
+                );
+            }
+            if !self.eat_comma() && !self.at_end() {
+                return err(
+                    self.span(),
+                    format!(
+                        "expected `,` between the parts of a `for`, found {}",
+                        self.describe()
+                    ),
+                );
+            }
+        }
+        Ok(For {
+            body: Box::new(body),
+            clauses,
+        })
+    }
+
+    /// After `match`: the value looked at, then the arms in braces.
+    fn match_rest(&mut self, start: Span) -> R<Expr> {
+        let saved = self.no_brace;
+        self.no_brace = true;
+        let subject = self.expr();
+        self.no_brace = saved;
+        let subject = subject?;
+        if !self.group(Delimiter::Brace) {
+            return err(
+                self.span(),
+                format!(
+                    "expected the arms of the `match` in braces, found {}",
+                    self.describe()
+                ),
+            );
+        }
+        let (ts, gspan, close) = self.take_group();
+        let mut sp = self.sub(ts, close);
+        let mut arms = Vec::new();
+        while !sp.at_end() {
+            let pe = sp.expr()?;
+            if !sp.eat_op2('=', '>') {
+                return err(
+                    sp.span(),
+                    format!(
+                        "expected `=>` after the pattern of an arm, found {}",
+                        sp.describe()
+                    ),
+                );
+            }
+            let result = sp.expr()?;
+            let span = join(pe.span, result.span);
+            arms.push(Arm {
+                pattern: to_pattern(pe),
+                result,
+                span,
+            });
+            if !sp.eat_comma() && !sp.at_end() {
+                return err(
+                    sp.span(),
+                    format!(
+                        "expected `,` between the arms of a `match`, found {}",
+                        sp.describe()
+                    ),
+                );
+            }
+        }
+        if arms.is_empty() {
+            return err(gspan, "a `match` needs at least one arm");
+        }
+        Ok(mk(
+            ExprKind::Match {
+                subject: Box::new(subject),
+                arms,
+            },
+            join(start, gspan),
+        ))
+    }
+}
+
+// ---- patterns ----
+
+/// Whether an expression has the shape of a pattern that takes a value apart (section 4):
+/// a name, `_`, `p & set` with `p` of that shape, a list, or a struct of `field: pattern`.
+fn takes_apart(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Name(_) | ExprKind::Any | ExprKind::List { .. } => true,
+        ExprKind::Binary {
+            op: BinOp::Both,
+            left,
+            ..
+        } => takes_apart(left),
+        ExprKind::Struct { entries } => entries.iter().all(|en| {
+            matches!(
+                en,
+                Entry::Statement(Statement {
+                    left: Left::Pattern(Pattern {
+                        kind: PatternKind::Name(_),
+                        ..
+                    }),
+                    arrow: false,
+                    ..
+                })
+            )
+        }),
+        _ => false,
+    }
+}
+
+/// An expression read where a pattern stands (an arm, between `for` and `in`, the left of a
+/// statement), as that pattern.
+pub(crate) fn to_pattern(e: Expr) -> Pattern {
+    let span = e.span;
+    if !takes_apart(&e) {
+        return Pattern {
+            kind: PatternKind::Test(e),
+            span,
+        };
+    }
+    let kind = match e.kind {
+        ExprKind::Name(n) => PatternKind::Name(n),
+        ExprKind::Any => PatternKind::Any,
+        ExprKind::List { items, rest } => PatternKind::List {
+            items: items.into_iter().map(to_pattern).collect(),
+            rest: rest.map(|r| Box::new(to_pattern(*r))),
+        },
+        ExprKind::Binary {
+            op: BinOp::Both,
+            left,
+            right,
+            ..
+        } => PatternKind::Within {
+            pattern: Box::new(to_pattern(*left)),
+            set: right,
+        },
+        ExprKind::Struct { entries } => PatternKind::Struct {
+            fields: entries
+                .into_iter()
+                .map(|en| match en {
+                    Entry::Statement(Statement {
+                        left:
+                            Left::Pattern(Pattern {
+                                kind: PatternKind::Name(field),
+                                ..
+                            }),
+                        right,
+                        span,
+                        ..
+                    }) => FieldPattern {
+                        field,
+                        pattern: to_pattern(right),
+                        span,
+                    },
+                    _ => unreachable!("checked by takes_apart"),
+                })
+                .collect(),
+        },
+        _ => unreachable!("checked by takes_apart"),
+    };
+    Pattern { kind, span }
+}
+
+/// The left of a statement: a pattern when it has that shape, otherwise a condition.
+fn left_of(e: Expr) -> Left {
+    let p = to_pattern(e);
+    match p.kind {
+        PatternKind::Test(e) => Left::Condition(e),
+        _ => Left::Pattern(p),
+    }
+}
+
+// ---- literals ----
+
+/// A number written out, as an exact rational: digits, with an optional `.` and digits.
+/// `None` when the literal is not a number.
+fn number_literal(s: &str, span: Span) -> R<Option<BigRational>> {
+    let (neg, body) = match s.strip_prefix('-') {
+        Some(b) => (true, b),
+        None => (false, s),
+    };
+    if !body.starts_with(|c: char| c.is_ascii_digit()) {
+        return Ok(None);
+    }
+    let clean: String = body.chars().filter(|c| *c != '_').collect();
+    let (int, frac) = match clean.split_once('.') {
+        Some((i, f)) => (i.to_string(), f.to_string()),
+        None => (clean.clone(), String::new()),
+    };
+    if int.is_empty()
+        || !int.bytes().all(|b| b.is_ascii_digit())
+        || !frac.bytes().all(|b| b.is_ascii_digit())
+        || (clean.contains('.') && frac.is_empty())
+    {
+        return err(span, format!("`{s}` is not a number the language knows: write digits, with a decimal point if needed"));
+    }
+    let mant = BigInt::parse_bytes(format!("{int}{frac}").as_bytes(), 10).expect("digits");
+    let den = num_traits::pow(BigInt::from(10), frac.len());
+    let r = BigRational::new(mant, den);
+    Ok(Some(if neg { -r } else { r }))
+}
+
+/// Text in double quotes (or a raw string). `None` when the literal is not text.
+fn text_literal(s: &str, span: Span) -> R<Option<String>> {
+    if s.starts_with('"') {
+        return Ok(Some(crate::unescape(&s[1..s.len() - 1], span)?));
+    }
+    if s.starts_with("r\"") || s.starts_with("r#") {
+        let hashes = s[1..].bytes().take_while(|c| *c == b'#').count();
+        return Ok(Some(s[2 + hashes..s.len() - 1 - hashes].to_string()));
+    }
+    Ok(None)
+}

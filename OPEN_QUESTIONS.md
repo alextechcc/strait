@@ -1,0 +1,591 @@
+# Open questions
+
+Places where the book (`Language.md`) does not say clearly what a program means, found while
+building it. Nothing that depends on an answer has been built; each question says what is on
+hold. The most important come first. Section numbers are the book's.
+
+Each question stands on its own: it gives a small program, says what is unclear about it, and
+lists the possible answers.
+
+---
+
+## 1. Does a list or struct written with set names hold sets, or members of them?
+
+The book uses the same notation for two different things.
+
+- Section 4: `[Str, Int32]` is "a text followed by a number". So a set name written as a member
+  of a list means *some member of that set*: the list holds a text and a number.
+- Section 3: `number_kinds: [Rational, Float32, Float64]; NumberKind: in number_kinds;` is
+  "one of the three sets". Here the same notation is meant to make a list that holds *the three
+  sets themselves*, so that a field `number_type: NumberKind` holds a set, not a number.
+- Section 10: `(wrap & { n: …, into: Int32 }).value`. Here `into: Int32` is meant to hold the
+  set `Int32` (which size to wrap into). But section 3 says `number_type: Float64` "would say it
+  holds a float", so by that rule `into: Int32` says `into` is some 32-bit number.
+
+Read by the section 4 rule, `number_kinds` is a list of three numbers, so `NumberKind` is just
+`Numeric` (any number), and the `Rectangle` / `FloatRect` example of section 3 does not work.
+Read by the section 3 intent, `[Str, Int32]` would be a list of two sets, not "a text followed
+by a number".
+
+Possible answers:
+- (a) Always members. To hold a set itself, write `==`: `[== Rational, == Float32, == Float64]`
+  and `into: == Int32`. (Section 3 already uses `number_type: == Float64` to choose one.)
+- (b) A new way to write "this set, as a value", used in both places.
+- (c) Something else you prefer.
+
+**On hold:** fields that hold sets (`number_type`), `NumberKind`, the `Rectangle`/`FloatRect`
+example, and the `into` of `wrap` and `saturate`.
+
+---
+
+## 2. When a field of a struct is empty, is the whole struct empty?
+
+"Empty" means the set with nothing in it, `never` (section 3). The book's examples point both
+ways.
+
+The whole struct is empty:
+- `Room & { w: "wide" }` "is `never`" (section 3): only the field `w` is empty, but the book
+  calls the whole struct empty.
+- `[10, 20] & [10, 20, 30]` "leaves nothing" (section 4): only the computed `len` disagrees.
+- `trip + time` is `never` (section 11): only the field `dims` is empty.
+
+Only the field is empty:
+- `{ n: Int32, small: Int8 & n }` given 300: "`small` is `never`" and "nothing is wrong with
+  the definition itself" (section 3). If the whole struct were empty, reading `n` (300) would
+  fail too.
+- `clamp: { n: Int32, value: Int8 & n }` (section 6): only "wherever `value` is needed" does
+  it not build.
+
+So: may a program read `(trip + time).amount`? Or `(Room & { w: "wide" }).h`?
+
+Possible answers:
+- (a) A struct is empty when any of its fields is empty. Then `{ n: 300, small: Int8 & n }.n`
+  does not build either, against section 3.
+- (b) Only the field is empty. Then `Room & { w: "wide" }` is a struct whose `w` is empty, and
+  the first two members of `[10, 20] & [10, 20, 30]` can still be read.
+- (c) A struct is empty when a field that is *given* (written with a value or a set, like `w`)
+  or a condition is empty, but not when a *computed* field is.
+- (d) Something else.
+
+**On hold:** reading the other fields of a struct one of whose fields is empty. What is built:
+an empty field gives an error where its value is needed.
+
+---
+
+## 3. What does `match` do with an empty value, and so what do operators give?
+
+Section 9 writes `a * b` as a `match` on `(a.mul & { left: a, right: b }).value`. Section 3
+says a value must not be empty wherever it is needed, and a `match` needs the value it matches.
+In section 11, `(DegreesC & { amount: 20 }) * trip` is meant to be `never` (20 °C times a length
+has no meaning) and to fail only where its value is needed. But the left side's `mul` answers
+with an empty set there (its condition fails), and matching that empty set is itself a place
+where a value is needed. So by the letter of the book the program fails where the `*` is
+written, even if nothing reads the product.
+
+Also, an empty set lies inside every set, so it fits both arms of that `match` (`_ & NotMine`
+and `x`), which section 5 forbids.
+
+Possible answers:
+- (a) A `match` on an empty set is itself empty, and the error comes only where its result is
+  needed. This makes the expansion in section 9 work as written.
+- (b) A `match` needs its value, as written: then `(DegreesC & { amount: 20 }) * trip` fails
+  where it is written.
+
+**On hold:** whether the "does not build" examples of section 11 fail where they are written or
+only where they are read. The tests only check that they do not build when read.
+
+---
+
+## 4. Pieces of a definition, and `..` copying
+
+Section 3 says a field written in the same braces as `..x` replaces the copied one, and that
+what is said "in another piece of the definition … narrows it as usual". Example:
+
+```
+A: { x: 1 };
+B: { ..A };
+B: { x: 2 };
+```
+
+Is `B.x` 2 (the second piece replaces the copied `x`) or `never` (it narrows `x: 1` with
+`x: 2`)? The sentence in section 3 points to `never`; please confirm.
+
+And in
+
+```
+R: Shape & { w: Int32 };
+R: { a: number_type };
+```
+
+does the second piece see `number_type`, which only comes in through the `Shape &` side? The
+book says the pieces of a definition share a scope, and also that the two sides of `&` do not
+see each other's fields.
+
+**On hold:** nothing. The build reads the first example as `never` (the sentence in section 3),
+and lets a piece see only the fields written or copied (`..`) into the pieces of that name.
+
+---
+
+## 5. Does `..` copy conditions?
+
+Section 3 says `..name` "copies every field". A condition such as `lo <= hi: true` is a
+statement in the braces, but not a field.
+
+```
+Span: { lo: Int32, hi: Int32, lo <= hi: true };
+t:    { ..Span, lo: 9, hi: 2 };
+```
+
+Is `t` an ordinary struct with `lo` 9 and `hi` 2, or `never` because the copied condition fails?
+
+**On hold:** copying conditions.
+
+---
+
+## 6. A list written out by hand: does it have `len`?
+
+Section 10: `written_out: { first: 10, rest: { first: 20, rest: { len: 0 } } }; // the same as
+[10, 20]`. But a struct has only the fields said about it, and nothing here says `len` for the
+outer two levels (section 4: "`len` is computed, so it is never written out"). A field can be
+read only when the value is known to have it. So is `written_out.len` 2, or does it not build?
+The same goes for `eq` and `cmp`, which lists have and structs do not.
+
+Possible answers:
+- (a) Any struct with `first` and `rest` is a `List` and has its fields. (A rule the language
+  cannot state: nothing says the struct is a `List`.)
+- (b) Brackets mean `List & { … }`, and a struct written out by hand is a list only when
+  combined with `List`: `List & { first: 10, … }`.
+
+**On hold:** the "same as `[10, 20]`" claim for structs written out by hand.
+
+---
+
+## 7. What does `fields` list?
+
+Section 10: `fields` lists "the fields the struct is known to have". With
+`Point: { ..by_fields, x: Int32, y: Int32 }`, a `Point` also has the fields `eq` and `cmp`
+copied from `by_fields`, and a `Quantity` (section 11) has `add`, `sub`, `mul`, `div`, `cmp` and
+its computed `dims`. Does `p.fields` list those too? If so, `by_fields`, which compares "field
+by field", would compare the `eq` and `cmp` fields themselves.
+
+Possible answers: (a) all fields, computed and operator fields included; (b) given fields only;
+(c) all but the operator fields.
+
+**On hold:** `by_fields`, and `fields`/`keys` of structs that have computed fields.
+
+---
+
+## 8. What is a field name as a value?
+
+Section 7: "`.x` on its own is a field name as a value." Field names may also be numbers, and
+maps get their names from texts (`{ [name, None] for name in names }`, with `names` a list of
+texts). Is `.x` the same value as the text `"x"`?
+
+**On hold:** nothing yet. The build treats a field name as its text, which the map examples
+need.
+
+---
+
+## 9. A name that mentions itself: a set or a value?
+
+Section 8 says a statement that mentions its own name means different things "depending on
+whether the name is a set of many values or one value". But whether it is one value is what is
+being worked out. Example: `zs: [Int32, ..zs];` Is `zs` a set (every endless list of `Int32`s)
+or one list that is not known?
+
+**On hold:** statements that are used both ways.
+
+---
+
+## 10. When are two sets equal?
+
+`number_type: == Float64` (section 3) compares two sets. Section 3 also says "`Int8 | Int16` is
+the same set as `Int16`", so sets are equal when they hold the same members. That cannot always
+be decided: `Int & > 2` and `Int & >= 3` are the same set, and two struct definitions may hold
+the same values without being written alike.
+
+Possible answers: (a) sets are equal when the compiler can show they hold the same members, and
+a comparison it cannot decide does not build; (b) equal only when written the same way after
+simple tidying.
+
+**On hold:** comparing sets other than named sets with each other.
+
+---
+
+## 11. Smaller points
+
+- **`%` with negative numbers.** Section 2 does not say whether `-7 % 2` is `-1` (as in Rust)
+  or `1`. The build follows Rust for now.
+- **`counter` in section 12.** `total: count + clicks.len * step` is an `Int` (exact sums have
+  no size), and an `Int` has no Rust form, yet `total` is an output. Should the example wrap it
+  (`wrap & { n: …, into: Int64 }`), or may an output be an `Int` whose size the compiler can
+  show?
+- **`clicks` in section 12** is "what happened since the last settle". Is a list input reset to
+  empty after each settle, or must Rust set it each time?
+- **Sources (section 12)**, "fields with no fields known that are read with `get`": what set
+  does a value read from a source lie in? Nothing in the program says.
+- **A pool of memory shared by several stores (section 10)** can run out even when each value
+  fits its own set. The book marks this as not settled; nothing about it is built.
+
+---
+
+## 12. Is an empty value an error where it is used, even if nothing reads the result?
+
+Section 3:
+
+```
+odd: Int8 & > 200;      // builds: odd is never
+a:   odd;               // builds, while nothing reads a
+b:   a + 1;             // does not build: a has no value to add 1 to
+```
+
+Nothing reads `b`, yet `b: a + 1` "does not build", because working out `a + 1` needs the value
+of `a`. But section 8 says `{ n: n - 1 }` "is never" (and so builds until something reads it),
+although working out `n - 1` needs the value of `n` in the same way. Which is it: is working
+out from an empty value an error where it is written (as for `b`), or does it just make another
+empty value (as for `n`)?
+
+**On hold:** nothing; the tests follow each sentence as written, so they may disagree with each
+other once this is decided.
+
+---
+
+## 13. The example of a value that fits two arms is itself empty
+
+Section 5: "A match is refused when a value could fit two arms, as
+`Circle & Square & { r: 1.float, side: 1.float }` would here." But that value's `area` must be
+both `r * r * 3.0` (3.0) and `side * side` (1.0), so it is `never`: there is no value, so it
+fits no arm. Should the example use a value whose two areas agree (for example
+`{ r: 1.float, side: 3.0.float … }` with a square root, which exact numbers do not have), or a
+different pair of interfaces? The rule itself is clear; only the example is in question.
+
+---
+
+## 14. How is a value written out by `show`?
+
+Section 10 gives one example (`{ a: [1, 2], b: "x" }`). Not said:
+- a float: a plain `3.0` is an exact number in the language, so how is the float 3.0 written?
+  (`3.0.float`? `3.0`?)
+- an exact third: `1 / 3`?
+- a text containing `"`: there is no way to write it in the language;
+- a tag, and a value made by `here`;
+- whether computed fields and operator fields (`add`, `mul`, …) are written: section 9's
+  `q: p + p; // { x: 2, y: 4 }` suggests they are left out;
+- the order of fields: as written, or the order of `fields` (numbers first, then alphabetical);
+- a set (`Int & >= 18`): does `show` work on a set that is not one value?
+- operator fields: as built, `show` writes every field, so showing any `Quantity` or `Vec2`
+  reaches its `add` field, which is not one value, and fails. Options: leave operator fields
+  out; leave out every field that is not one value; or write them as they are.
+
+---
+
+## 15. Do sets and known structs have `eq`?
+
+Section 9: "Numbers, text, Bools, lists, tags and sets have `eq` already. … A struct has neither
+until it gives them." Section 1: a known value is a set of one. So is a known struct, like
+`point: { x: 3, y: 4 }`, a set (and so has `eq`), or a struct (and so does not)? This decides
+whether `point == point` builds, and whether section 11's `trip == metres` (both known) "does
+not build at all".
+
+---
+
+## 16. Order of `not`, `and`, `or`
+
+Section 2 lists "then `not`, `and` and `or`" and says operators of the same rank group from the
+left. If the three share one rank, `a or b and c` is `(a or b) and c`, unlike most languages.
+The parser reads them as three ranks, `not` tightest, then `and`, then `or`. Please confirm.
+
+---
+
+## 17. Smaller library details the book does not fix
+
+- `len` of a text: characters or bytes? (`"°C".len`)
+- `round` of a half (`2.5.round`): away from zero, or to even?
+- `[].sum`: 0, or does it need a list not known to be empty?
+- the order of Bools and of texts for `cmp`; lists of different lengths (`[1, 2] < [1, 2, 0]`);
+- "alphabetical" order in `fields` with capital letters (section 11's `Dims` has `A` and `K`);
+- may a `Float32` be compared with a `Float64`? (Section 2 only says they do not meet in
+  arithmetic.)
+- `%` of exact numbers that are not whole (`1.5 % 1`): section 2 says `%` is "the remainder of
+  two whole numbers".
+
+---
+
+## 18. Stores (section 10): three points
+
+A "store" is the Rust type that keeps the values of a set (section 10).
+
+- **Which store keeps `rest`?** With `Readings: [Reading for _ in Finite] & { len: <= 64 };`
+  kept in a fixed pool, the `rest` of a `Readings` value is said to be a `List`, not a
+  `Readings`. The book says "a field is kept by the store of the set it is said to be in", so
+  `rest` would be kept by the default `Vec` store and reading it would copy the members out of
+  the pool, while the same section says `rest` is "a view of the same members … so nothing is
+  copied". The store library built reading `rest` as a view into the same store, and copying
+  only when a value is put in a field of another set. Is that what you mean?
+- **"Nothing about lists is built into the compiler."** The store library has a Rust trait
+  written by hand for list stores (which shape, `first`, `rest`, `len`, `xs[i]`). A set of your
+  own that mentions itself, such as `Tree`, has no such trait, so a store of your own for it
+  cannot be written the same way. The general version would be a trait generated from any
+  definition that mentions itself; it is not designed. Is the hand-written list trait
+  acceptable for now?
+- **`extern List = graph_std::VecList;`** names no member type, while
+  `extern Readings = firmware::PoolVec<Reading, 64>;` does. The build assumes the compiler adds
+  the member's store as the first type argument when none is written.
+
+
+---
+
+## 19. `Shape.number_type` instead of `..Shape` (raised by you, 2026-11-20)
+
+You said the preferred spelling for section 3's `Rectangle` is a path to `Shape`'s field rather
+than copying with `..Shape`:
+
+```
+Rectangle: Shape & {
+    width:     Shape.number_type,
+    height:    Shape.number_type,
+    area:      width * height,
+    perimeter: width * 2 + height * 2,
+};
+```
+
+Under the book as written, `Shape` is a name defined outside every struct, so `Shape.number_type`
+means its whole set: any of `Rational`, `Float32`, `Float64`, separately at each place. Then
+`width` and `height` are not tied to one kind of number, nor to the `number_type` of the value
+(which comes from the `Shape &` side). With `..Shape`, the copied `number_type` is a field of
+this value, so all of them use the one set it holds.
+
+For the path spelling to work, the rule would become: inside `S & { … }`, a path `S.f` means
+the field `f` of this same value, seen as an `S`. Points to settle with it:
+- outside such braces, does `Shape.number_type` still mean the whole set?
+- what if the same name is combined with `&` twice, or reached through another name?
+- does it replace "the two sides of `&` do not see each other's fields"?
+
+**On hold:** nothing is built for the path reading; `..Shape` works as section 3 says.
+
+---
+
+## 20. Does a bare name in a pattern make a new name? (raised by you, 2026-11-20)
+
+You said a bare name in a pattern does not make a new name. The book currently says it does:
+section 4, "A bare name fits anything", and in a `match` arm or a `for` "its names are always
+new"; section 5, an arm that is only a name is the default; membership is tested with
+`_ & Circle`.
+
+Rust's rule, for comparison: a bare identifier in a pattern is first looked up; if it names a
+constant, unit struct or enum variant in scope (`None`, `MAX`), the pattern compares with it;
+otherwise it makes a new binding. A misspelt constant silently becomes a catch-all.
+
+Options:
+1. **Rust's rule.** A name that already means something is matched as that set (`Circle =>`,
+   `Odd =>`); any other name is new. Defining a name elsewhere (even in an outer scope) then
+   changes a binding into a test, and it clashes with section 3's "a name made in a scope hides
+   any name of the same spelling outside it".
+2. **As written.** Names in patterns are always new; tests are `_ & Circle`, `== Odd`.
+3. **Bare names never make names.** A name in a pattern always means what it already means, and
+   making a name needs its own notation, also in `[head, ..tail]: longer`.
+
+**Decided by you (2026-11-20): Rust's rule.** Built as: in a `match` arm or between `for` and
+`in`, a bare name that refers to a name defined at the top level of the program (a statement
+of the file, a `tag`, or a library name such as `Int32` or `None`) is that name's set, and the
+arm fits when the value is known to be in it. Any other bare name (one made by an outer
+pattern, a field of a struct around it, or a name defined nowhere) makes a new name, as in
+Rust, where only items such as constants and enum variants are compared and local names are
+shadowed. The left side of a plain statement is unchanged. The book's sections 4, 5, 9 and 10 have
+been reworded to match (in the working copy).
+
+---
+
+## 21. Is an endless list `Finite`, given that `never` lies inside every set?
+
+Section 10: `List: { len: 0 } | { first: _, rest: List, len: rest.len + 1 }` and
+`Finite: List & { len: Nat }`. The `len` of an endless list such as `powers` would be one more
+than itself, so it is `never` (the empty set). But the empty set lies inside every set,
+including `Nat`, so by the letter of "is the value's `len` inside `Nat`?" an endless list is
+`Finite`, which the book says it is not.
+
+What was built (a new rule, please confirm or replace): a field with no value fits no statement
+that asks something of it (`len: Nat`), but agrees with a statement that gives nothing either
+(`len: rest.len + 1`). So `powers` is a `List` but not `Finite`, as the book says. Under answer
+(a) of question 2 ("a struct with an empty field is empty"), `powers` would itself be empty.
+
+---
+
+## 22. Reserved field names, and the book's own `{ abs: _ }`
+
+Section 10: "no struct of yours may have a field called `type`, `min`, `fields` or any other of
+them". The same section writes "`3` is not in `{ abs: _ }`". The build refuses a reserved name
+only when the field is narrowed to something (so `{ abs: _ }` is allowed). Options: keep that;
+or change the example.
+
+---
+
+## 23. `for` details
+
+- **Walking a set with a name.** "`[Int32 for _ in Finite]` is as long as any list that ends."
+  What is `x` in `[x * 2 for x in Finite]`? Built: only `_`, or a name standing for anything.
+- **A condition written `name: set`.** In `[x for x in xs, x: > 1]`, the build reads `x: > 1`
+  as one more statement about `x`, so a member is left out when nothing is left. Should it
+  instead be refused, or read as a condition like `x > 1: true`?
+- **Rust's rule for pattern names meets `for`.** Under question 20's decision, a program with a
+  top-level `x` turns the `x` in `[x * x for x in 1..10]` into a test against that `x`, not a new
+  name. This is the cost of Rust's rule that was accepted; it is noted here because it is easy
+  to trip over (one of the target tests did).
+
+---
+
+## 24. `format` with a precision on an exact number
+
+`(format & { text: "{:.2}", with: [1 / 3] }).value`: Rust has no exact numbers. Built: the
+number is turned into a float first, giving `0.33`. Options: write the exact decimal rounded to
+the precision (same answer here, but different for large numbers), or refuse.
+
+---
+
+## 25. The Rust side (section 12): names and shapes the book does not fix
+
+- **The Rust name of a definition.** "Every name the program defines becomes a Rust item of
+  the same name", but section 12's own example writes `Scale::new(…)` for `scale`. And in
+  section 6, `Inc: { kind: "inc", x: Int32, result: x + 1 }` has a computed field, so it would
+  become a type that runs it, while `Step: Inc | Dbl` needs `Inc` as the store inside
+  `enum Step { Inc(Inc), Dbl(Dbl) }`: two Rust items with one name. Built: names in UpperCamel
+  (`scale` -> `Scale`), and a struct used inside a choice gets only the store.
+- **A computed field that is known.** In `T: { a: Int32, b: a, c: a - b }`, `c` is always 0.
+  Built: no output for it. Options: an output that never changes; a Rust constant.
+- **A computed struct with some fields known.** `pace.speed` has a known unit and an amount that
+  varies. Built: one output per varying field, named by its path (`speed_amount`). Option: a
+  generated Rust struct for the result.
+- **A given struct: one input or its fields?** Section 11 says `distance` and `taken` "cross as
+  two f64s", and section 12 that "a value that arrives from Rust is of the Rust type of an
+  input". Built: one input of the store's type when the struct's set has a store of its own
+  (a named definition, or an `extern`), otherwise its varying fields, one input each.
+- **When is a condition across several inputs tested?** For
+  `{ lo: Int32, hi: Int32, lo <= hi: true }`: at each `set_lo`/`set_hi` (then setting one before
+  the other can fail on the way), or at `settle`?
+- **Text in a store.** Section 12's table says `Str` becomes `String`; section 10 says the
+  library's store for `Str` is a `String` kept its own way. Built: `String`.
+- **Names with no default Rust form**, such as `ratio: 1 / 3` (an exact fraction) or
+  `tag Odd;`: built as nothing on the Rust side (with a note). Options: a Rust form for exact
+  numbers (a pair of integers), and a unit struct for a tag.
+
+---
+
+## 26. Comparing a value that could be anything with a bound
+
+A pattern such as `< 0` reads the value's `cmp` field (section 9). A value as wide as `_`,
+arriving while the program runs, is not known to have `cmp`, so strictly `match v { < 0 => … }`
+should not build. The build keeps one exception inside membership tests (for example checking
+that something is in `Rational & > 0`): it tests at run time "is it a number, and does it
+compare so". Without that, section 11's `scale: Rational & > 0` could not be checked against a
+value of unknown kind. Options: (a) keep that; (b) refuse it, and require a `match` on the kind
+first. This is the kind of exception the design tries to avoid, so it is flagged.
+
+
+---
+
+## 27. How does the REPL write `trip / time` as `50 km/h`?
+
+**Decided by you (2026-11-20):** the REPL does not print with `show`; it shows what the value
+is (what is left, written in the language). The book's REPL example now asks for
+`(trip / time).amount` and `(trip / time).unit.short_name` instead. Then, also by you: follow Rust,
+with two fields, `repr` (like Rust's `Debug`: the value as written in the language) and
+`display` (like Rust's `Display`: text for people). Written into section 10: numbers, texts and
+Bools have both; lists have `repr` when their members do; tags have `repr`; a struct has
+neither until it gives them, like the operator fields; `format`'s `{}` reads `display` and
+`{:?}` reads `repr`. Still open: a library default a struct can take in (like Rust's
+`#[derive(Debug)]`), which needs a way for the struct to name itself (see below).
+
+Section 13's REPL example answers `trip / time` with `50 km/h`. Nothing in the language says a
+quantity is written that way: `show` (section 10) writes a value as you would write it in the
+language, so a quantity would come out as its whole struct (`{ amount: 50, dims: { … }, unit:
+{ … } }`). Options: (a) the example is shorthand for the struct; (b) a value can say how it is
+shown (for example a `show` field a struct gives, like the operator fields of section 9 — but
+`show` is a reserved library name); (c) the REPL writes values differently from `show`.
+
+Your idea (2026-11-20, marked "maybe"): `show` becomes a field a struct may give, like the
+operator fields of section 9, with no default for structs; a library default that walks the
+fields could be combined in with `&`. Then a quantity gives
+`show: (format & { text: "{} {}", with: [amount, unit.short_name] }).value` and is written
+`50 km/h` with no special rule. Points to settle: a default that walks "this struct's fields"
+needs a way to name the struct itself, which the language does not have (the reason operator
+fields take `left`), so it would be shaped like an operator (`show: { of: _, text: … }`, with
+`v.show` meaning `(v.show & { of: v }).text`) or need a new way to say "my fields"; `show` would
+stop being a reserved name; the default should list only given fields (question 7). Nothing is
+built for this; `show` stays as section 10 says.
+
+---
+
+## 28. Outputs whose size is not stated, and lists from Rust
+
+- **An output that is an `Int`.** Section 8's `fact` (`n: Nat`, `value: Int & …`) cannot run
+  from Rust as written: `Nat` and `Int` have no Rust form, and even with `n: UInt8` the value is
+  an `Int` with no size. It runs only when narrowed to a sized set with a `match`. Same question
+  as the `counter` point in 11: may an output be an `Int` whose size the compiler can prove, or
+  must every such value be brought into a sized set by the program?
+- **The length of a list or text from Rust.** Nothing says how long it may be. Built: below
+  2^63, as for a Rust `Vec`, so `xs.len` and `xs.sum` have a Rust form. Option: the program says
+  a bound (`len: <= …`).
+
+---
+
+## 29. Two Rust-side points
+
+- **A field named like an operator.** A struct field called `add` or `mul` is read as an
+  operator field (section 9). May a struct also have an ordinary given field of that name
+  (`{ add: Int32 }`)? Built: no, such a field is never an input.
+- **A value from Rust and the bound of its set.** A value given for
+  `Small: [Int32 for _ in Finite] & { len: <= 4 }` kept in a 4-place pool is in its set by the
+  store's limit ("a store's limits are part of its set"). May the program assume the bound, or
+  must the value be tested when it is given?
+
+
+Your follow-up (2026-11-20, undecided): a struct would get `repr`/`display` only by "deriving"
+them, combining with `&` a library-provided derive written in the language itself (with a
+comprehension over the fields), which you could also write yourself. You framed it as "at
+declaration vs at combine". Notes: both are the same mechanism here (`Point: {…} & derive_repr;`
+at declaration, `(p & derive_repr).repr` at combine); the real choice is whether combining is
+allowed for structs you did not write (Rust forbids that, its "orphan rule"), since two
+different derives meeting give `never`. Either way a derive must walk the struct's own fields,
+and a struct has no name for itself; the shape that works is the operators' one:
+`derive_repr: { repr: { of: _, text: … of.fields … } }`, with `v.repr` meaning
+`(v.repr & { of: v }).text`. Nothing about derives is built.
+
+---
+
+## 30. `display` of an exact number, and small `repr`/`display` points
+
+- `(1 / 3).display`: built as the language writes it, `1 / 3`. Should `display` (text for
+  people) give a decimal instead (`0.333…`, to what precision?), or refuse?
+- A float's `display` is Rust's (`2.5`); its `repr` is the language's (`2.5.float`).
+- A struct that gives `repr` is written with its own text inside a list's `repr`. A `repr` or
+  `display` field that is empty or not a text is refused where the text is needed.
+
+---
+
+## 31. Smaller points found while moving the old tests
+
+- **`same` on two definitions whose fields are not known.** `f` and `g` both
+  `{ x: Rational, value: x + 1 }`: section 1 says two things with the same definition are the
+  same thing; section 10 says `same` compares field by field, and the fields are not known.
+  Is `(same & { a: f, b: g }).value` true, or does it not build?
+- **Numbers with exponents** (`2.5e-3`) are not in the book, and nothing says what an exact
+  number too large for a float becomes when it meets one.
+- **`format`:** which codes beyond `{}`, `{:?}`, width, alignment, precision are allowed
+  (`{:x}`, `{:+05}`)?
+- **A Rust function that returns a list** gives the runtime's list type, while list inputs and
+  outputs are `graph_std::VecList`: two Rust list types at the edge (to be unified; not a book
+  question, noted so it is not lost).
+
+---
+
+## 32. Section 13 details
+
+- **The name of a worked-out constant.** The book writes what is left of `pace` with a constant
+  named `km_per_h`. The compiler cannot make that name up; built: named by where it sits
+  (`pace_speed_unit`). A known struct that is the value of a name in the program is written by
+  that name (`unit: kilometre`).
+- **How `given` is written.** "What is left of `given` is its value": built as the whole value
+  written out; it could also be `pace & { … }` with the inputs.
+- **What "waiting" covers in the REPL.** A value worked out in the language from a set whose
+  store is your own Rust type (`level.y` where `level` is a `Reading` kept by your type): built
+  as answered normally; only names that need the Rust directly are shown as waiting.

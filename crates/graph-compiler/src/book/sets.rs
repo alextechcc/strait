@@ -1,0 +1,1485 @@
+//! Sets: what is in both (`&`), whether a value fits a set, and what the compiler can see
+//! about two sets (one inside the other, or nothing in both).
+
+use super::eval::{guard, structural, Ev, R};
+use super::ops::same_value;
+use super::val::*;
+use crate::cx::{Op, TagKey, Term};
+use crate::facts::V3;
+use crate::value::{is_whole, range, union_of, Desc, Rat, TermId, Value};
+use graph_syntax::book as ast;
+use num_traits::Zero;
+use proc_macro2::Span;
+use std::rc::Rc;
+
+// ---------------------------------------------------------------------- number summaries
+
+const KE: u8 = 1;
+const KF64: u8 = 2;
+const KF32: u8 = 4;
+
+/// A set of numbers as one interval: which kinds, the bounds (with strictness), whether its
+/// exact members are whole, and whether it may hold a float that is not a number or endless.
+#[derive(Clone, Debug)]
+struct NS {
+    kinds: u8,
+    lo: Option<(Rat, bool)>,
+    hi: Option<(Rat, bool)>,
+    whole: bool,
+    nan: bool,
+}
+
+impl NS {
+    fn all(kinds: u8, nan: bool) -> NS {
+        NS {
+            kinds,
+            lo: None,
+            hi: None,
+            whole: false,
+            nan,
+        }
+    }
+    fn point(r: Rat, kinds: u8) -> NS {
+        let w = is_whole(&r) && kinds == KE;
+        NS {
+            kinds,
+            lo: Some((r.clone(), false)),
+            hi: Some((r, false)),
+            whole: w,
+            nan: false,
+        }
+    }
+    fn meet(&self, o: &NS) -> NS {
+        let lo = match (&self.lo, &o.lo) {
+            (None, x) | (x, None) => x.clone(),
+            (Some(a), Some(b)) => Some(if a.0 > b.0 || (a.0 == b.0 && a.1) {
+                a.clone()
+            } else {
+                b.clone()
+            }),
+        };
+        let hi = match (&self.hi, &o.hi) {
+            (None, x) | (x, None) => x.clone(),
+            (Some(a), Some(b)) => Some(if a.0 < b.0 || (a.0 == b.0 && a.1) {
+                a.clone()
+            } else {
+                b.clone()
+            }),
+        };
+        NS {
+            kinds: self.kinds & o.kinds,
+            lo,
+            hi,
+            whole: self.whole || o.whole,
+            nan: self.nan && o.nan,
+        }
+    }
+    fn empty(&self) -> bool {
+        if self.kinds == 0 {
+            return true;
+        }
+        if let (Some((l, ls)), Some((h, hs))) = (&self.lo, &self.hi) {
+            if l > h || (l == h && (*ls || *hs)) {
+                return true;
+            }
+            if self.whole && self.kinds == KE {
+                // no whole number between the bounds
+                let lo_i = if *ls {
+                    l.floor() + Rat::from_integer(1.into())
+                } else {
+                    l.ceil()
+                };
+                let hi_i = if *hs {
+                    h.ceil() - Rat::from_integer(1.into())
+                } else {
+                    h.floor()
+                };
+                if lo_i > hi_i {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+    /// `self ⊆ o`
+    fn within(&self, o: &NS) -> bool {
+        if self.empty() {
+            return true;
+        }
+        if self.kinds & !o.kinds != 0 {
+            return false;
+        }
+        let lo_ok = match (&self.lo, &o.lo) {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some((a, as_)), Some((b, bs))) => a > b || (a == b && (*as_ || !*bs)),
+        };
+        let hi_ok = match (&self.hi, &o.hi) {
+            (_, None) => true,
+            (None, Some(_)) => false,
+            (Some((a, as_)), Some((b, bs))) => a < b || (a == b && (*as_ || !*bs)),
+        };
+        let whole_ok = !o.whole || self.kinds & KE == 0 || self.whole;
+        let nan_ok = !self.nan || (o.nan && o.lo.is_none() && o.hi.is_none());
+        lo_ok && hi_ok && whole_ok && nan_ok
+    }
+}
+
+fn float_rat(v: &Value) -> Option<Rat> {
+    match v {
+        Value::F64(f) => crate::value::f64_to_rat(*f),
+        Value::F32(f) => crate::value::f64_to_rat(*f as f64),
+        _ => None,
+    }
+}
+
+/// The interval of a set of numbers. With `loose`, parts that cannot be summed up are left
+/// out (the summary is then a set around it, which is sound for "inside" on the left and for
+/// "nothing in both").
+fn ns_of(v: &V, loose: bool) -> Option<NS> {
+    match v {
+        V::Ty(d) => match &**d {
+            Desc::Range { lo, hi, whole } => Some(NS {
+                kinds: KE,
+                lo: lo.clone().map(|x| (x, false)),
+                hi: hi.clone().map(|x| (x, false)),
+                whole: *whole,
+                nan: false,
+            }),
+            Desc::F64 => Some(NS::all(KF64, true)),
+            Desc::F32 => Some(NS::all(KF32, true)),
+            _ => None,
+        },
+        V::Val(Value::Num(r)) => Some(NS::point(r.clone(), KE)),
+        V::Val(x @ Value::F64(_)) => float_rat(x).map(|r| NS::point(r, KF64)),
+        V::Val(x @ Value::F32(_)) => float_rat(x).map(|r| NS::point(r, KF32)),
+        V::Cmp(op, x) => {
+            let r = match &**x {
+                V::Val(Value::Num(r)) => r.clone(),
+                V::Val(f @ (Value::F64(_) | Value::F32(_))) => float_rat(f)?,
+                _ => return None,
+            };
+            let k = KE | KF64 | KF32;
+            let mut n = NS::all(k, false);
+            match op {
+                ast::Compare::Gt => n.lo = Some((r, true)),
+                ast::Compare::Ge => n.lo = Some((r, false)),
+                ast::Compare::Lt => n.hi = Some((r, true)),
+                ast::Compare::Le => n.hi = Some((r, false)),
+                ast::Compare::Eq => {
+                    n.lo = Some((r.clone(), false));
+                    n.hi = Some((r, false));
+                }
+                ast::Compare::Ne => return None,
+            }
+            Some(n)
+        }
+        V::Inter(ps) => {
+            let mut acc: Option<NS> = None;
+            for p in ps.iter() {
+                match ns_of(p, loose) {
+                    Some(n) => {
+                        acc = Some(match acc {
+                            None => n,
+                            Some(a) => a.meet(&n),
+                        })
+                    }
+                    None if loose => {}
+                    None => return None,
+                }
+            }
+            acc
+        }
+        V::Res(_, s) => ns_of(s, loose),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------- kinds
+
+const M_EXACT: u16 = 1;
+const M_F64: u16 = 2;
+const M_F32: u16 = 4;
+const M_STR: u16 = 8;
+const M_TAG: u16 = 16;
+const M_STRUCT: u16 = 32;
+const M_LIST: u16 = 64;
+const M_NUM: u16 = M_EXACT | M_F64 | M_F32;
+const M_ALL: u16 = 0xffff;
+
+fn value_mask(v: &Value) -> u16 {
+    match v {
+        Value::Num(_) => M_EXACT,
+        Value::F64(_) => M_F64,
+        Value::F32(_) => M_F32,
+        Value::Str(_) => M_STR,
+        Value::Tag(..) => M_TAG,
+        _ => M_ALL,
+    }
+}
+
+/// Which kinds of value a set may hold.
+fn kmask(v: &V) -> u16 {
+    match v {
+        V::Never => 0,
+        V::Any | V::Lazy(_) => M_ALL,
+        V::Val(x) => value_mask(x),
+        V::Ty(d) => match &**d {
+            Desc::Range { .. } => M_EXACT,
+            Desc::F64 => M_F64,
+            Desc::F32 => M_F32,
+            Desc::Str => M_STR,
+            _ => M_ALL,
+        },
+        V::Cmp(op, x) => {
+            let m = kmask(x);
+            if *op == ast::Compare::Ne {
+                M_ALL
+            } else if m & M_NUM != 0 {
+                M_NUM
+            } else {
+                m
+            }
+        }
+        V::Res(_, s) => kmask(s),
+        V::Struct(_) | V::Rec(_) => M_STRUCT,
+        V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST,
+        V::Members(_) => M_ALL,
+        V::Union(xs) => xs.iter().fold(0, |a, x| a | kmask(x)),
+        V::Inter(xs) => xs.iter().fold(M_ALL, |a, x| a & kmask(x)),
+        V::Choice(_, a, b) => kmask(a) | kmask(b),
+        V::Guarded(_, x) => kmask(x),
+    }
+}
+
+impl Ev {
+    // ------------------------------------------------------------------ Fit helpers
+
+    pub fn fit_term(&mut self, f: Fit) -> Option<TermId> {
+        match f {
+            Fit::Yes => Some(self.cx.const_bool(true)),
+            Fit::No => Some(self.cx.const_bool(false)),
+            Fit::Test(t) => Some(t),
+            Fit::Partly => None,
+        }
+    }
+    fn from_term(&mut self, t: TermId) -> Fit {
+        match self.cx.term_const_bool(t) {
+            Some(true) => Fit::Yes,
+            Some(false) => Fit::No,
+            None => match self.cx.prove(t) {
+                V3::Yes => Fit::Yes,
+                V3::No => Fit::No,
+                V3::Unknown => Fit::Test(t),
+            },
+        }
+    }
+    pub fn fit_and(&mut self, a: Fit, b: Fit) -> Fit {
+        match (a, b) {
+            (Fit::No, _) | (_, Fit::No) => Fit::No,
+            (Fit::Yes, x) | (x, Fit::Yes) => x,
+            (Fit::Partly, _) | (_, Fit::Partly) => Fit::Partly,
+            (Fit::Test(x), Fit::Test(y)) => {
+                let t = self.cx.and_term(x, y);
+                self.from_term(t)
+            }
+        }
+    }
+    pub fn fit_or(&mut self, a: Fit, b: Fit) -> Fit {
+        match (a, b) {
+            (Fit::Yes, _) | (_, Fit::Yes) => Fit::Yes,
+            (Fit::No, x) | (x, Fit::No) => x,
+            (Fit::Partly, _) | (_, Fit::Partly) => Fit::Partly,
+            (Fit::Test(x), Fit::Test(y)) => {
+                let t = self.cx.or_term(x, y);
+                self.from_term(t)
+            }
+        }
+    }
+    pub fn fit_not(&mut self, a: Fit) -> Fit {
+        match a {
+            Fit::Yes => Fit::No,
+            Fit::No => Fit::Yes,
+            Fit::Partly => Fit::Partly,
+            Fit::Test(t) => {
+                let n = self.cx.not_term(t);
+                Fit::Test(n)
+            }
+        }
+    }
+    pub fn fit_select(&mut self, c: TermId, a: Fit, b: Fit) -> Fit {
+        if a == b {
+            return a;
+        }
+        match (self.fit_term(a), self.fit_term(b)) {
+            (Some(x), Some(y)) => {
+                let d = self.cx.d_bool.clone();
+                let t = self.cx.select(c, x, y, d);
+                self.from_term(t)
+            }
+            _ => Fit::Partly,
+        }
+    }
+
+    // ------------------------------------------------------------------ descriptors
+
+    /// The descriptor of the residual layer for a set (what a term of it is recorded as).
+    pub fn to_desc(&mut self, v: &V) -> Rc<Desc> {
+        match v {
+            V::Never => Rc::new(Desc::Never),
+            V::Val(Value::Num(r)) => range(Some(r.clone()), Some(r.clone()), is_whole(r)),
+            V::Val(x) => crate::value::single(x.clone()),
+            V::Ty(d) => d.clone(),
+            V::Res(_, s) => self.to_desc(&s.clone()),
+            V::Union(xs) => {
+                let ds = xs.iter().map(|x| self.to_desc(x)).collect();
+                union_of(ds)
+            }
+            V::Choice(_, a, b) => {
+                let x = self.to_desc(a);
+                let y = self.to_desc(b);
+                union_of(vec![x, y])
+            }
+            V::Guarded(_, x) => self.to_desc(x),
+            // a list that ends, of members of one set: a Rust `Vec` (section 12)
+            V::ListSet(ls) => {
+                let ls = ls.clone();
+                let m = self.to_desc(&ls.member);
+                Rc::new(Desc::VecT(vec![], Some(m)))
+            }
+            V::Inter(ps) => {
+                let mut acc: Option<Rc<Desc>> = None;
+                for p in ps.iter() {
+                    let d = self.to_desc(p);
+                    if matches!(*d, Desc::Any) {
+                        continue;
+                    }
+                    acc = Some(match acc {
+                        None => d,
+                        Some(a) => match (&*a, &*d) {
+                            (
+                                Desc::Range {
+                                    lo: l1,
+                                    hi: h1,
+                                    whole: w1,
+                                },
+                                Desc::Range {
+                                    lo: l2,
+                                    hi: h2,
+                                    whole: w2,
+                                },
+                            ) => {
+                                let lo = match (l1, l2) {
+                                    (Some(a), Some(b)) => Some(a.max(b).clone()),
+                                    (a, b) => a.clone().or(b.clone()),
+                                };
+                                let hi = match (l1.is_some() as u8, h1, h2) {
+                                    (_, Some(a), Some(b)) => Some(a.min(b).clone()),
+                                    (_, a, b) => a.clone().or(b.clone()),
+                                };
+                                range(lo, hi, *w1 || *w2)
+                            }
+                            _ => a,
+                        },
+                    });
+                }
+                acc.unwrap_or_else(crate::types::any)
+            }
+            V::Cmp(op, x) => match (op, &**x) {
+                (ast::Compare::Gt | ast::Compare::Ge, V::Val(Value::Num(r))) => {
+                    range(Some(r.clone()), None, false)
+                }
+                (ast::Compare::Lt | ast::Compare::Le, V::Val(Value::Num(r))) => {
+                    range(None, Some(r.clone()), false)
+                }
+                _ => crate::types::any(),
+            },
+            _ => crate::types::any(),
+        }
+    }
+
+    /// A term for a value (a constant for one known).
+    pub fn term_of(&mut self, v: &V) -> Option<TermId> {
+        match v {
+            V::Val(x) => Some(self.cx.const_term(x.clone())),
+            V::Res(t, _) => Some(*t),
+            V::Choice(c, a, b) => {
+                let x = self.term_of(a)?;
+                let y = self.term_of(b)?;
+                let d = self.to_desc(v);
+                Some(self.cx.select(*c, x, y, d))
+            }
+            V::Struct(sv) => sv.inst.get(),
+            _ => None,
+        }
+    }
+
+    // ------------------------------------------------------------------ meet
+
+    /// `a & b`: what is in both (section 3).
+    pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
+        use V::*;
+        if !matches!(a, Never | Any | Lazy(_) | Choice(..) | Guarded(..))
+            && !matches!(b, Never | Any | Lazy(_) | Choice(..) | Guarded(..))
+        {
+            if let Some(r) = self.meet_list_forms(&a, &b, span)? {
+                return Ok(r);
+            }
+        }
+        Ok(match (a, b) {
+            (Never, _) | (_, Never) => Never,
+            (Any, x) | (x, Any) => x,
+            (Lazy(i), x) | (x, Lazy(i)) => match self.resolve_lazy(i)? {
+                Some(v) => self.meet(v, x, span)?,
+                None => V::inter(vec![Lazy(i), x]),
+            },
+            (Choice(c, x, y), s) | (s, Choice(c, x, y)) => {
+                let a = self.meet((*x).clone(), s.clone(), span)?;
+                let b = self.meet((*y).clone(), s, span)?;
+                self.choice(c, a, b)
+            }
+            (Guarded(c, x), s) | (s, Guarded(c, x)) => {
+                let y = self.meet((*x).clone(), s, span)?;
+                guard(c, y)
+            }
+            (Val(x), Val(y)) => {
+                if same_value(&x, &y) {
+                    Val(x)
+                } else {
+                    Never
+                }
+            }
+            (Val(x), s) | (s, Val(x)) => match self.fits(&Val(x.clone()), &s, span)? {
+                Fit::Yes | Fit::Partly => Val(x),
+                Fit::No => Never,
+                Fit::Test(c) => guard(c, Val(x)),
+            },
+            (Res(t, s1), Res(u, s2)) => {
+                if t == u {
+                    let s = self.meet_sets((*s1).clone(), (*s2).clone(), span)?;
+                    Res(t, Rc::new(s))
+                } else {
+                    let f = self.fits(&Res(t, s1.clone()), &Res(u, s2.clone()), span)?;
+                    let s = self.meet_sets((*s1).clone(), (*s2).clone(), span)?;
+                    self.narrowed_res(t, s, f)?
+                }
+            }
+            (Res(t, s1), s) | (s, Res(t, s1)) => {
+                let f = self.fits(&Res(t, s1.clone()), &s, span)?;
+                let s = self.meet_sets((*s1).clone(), s, span)?;
+                self.narrowed_res(t, s, f)?
+            }
+            (Struct(a), Struct(b)) => {
+                let mut pieces = a.pieces.clone();
+                pieces.extend(b.pieces.iter().cloned());
+                let inst = a.inst.get().or(b.inst.get());
+                Struct(StructV::new(pieces, inst))
+            }
+            (List(a), List(b)) => self.meet_lists(&a, &b, span)?,
+            (a, b) => self.meet_sets(a, b, span)?,
+        })
+    }
+
+    fn narrowed_res(&mut self, t: TermId, s: V, f: Fit) -> R<V> {
+        if s.is_never() {
+            return Ok(V::Never);
+        }
+        Ok(match f {
+            Fit::No => V::Never,
+            Fit::Yes | Fit::Partly => self.res_in(t, s)?,
+            Fit::Test(c) => {
+                let v = self.res_in(t, s)?;
+                guard(c, v)
+            }
+        })
+    }
+
+    /// A value not known, now known to be in `s`.
+    pub fn res_in(&mut self, t: TermId, s: V) -> R<V> {
+        if structural(&s) || matches!(&s, V::Union(xs) if xs.iter().any(structural)) {
+            return self.view(t, s);
+        }
+        let old = self.cx.term_desc[t as usize].clone();
+        let d = self.to_desc(&s);
+        let t2 = if old == d {
+            t
+        } else {
+            self.cx.term(Term::Cast(t), d)
+        };
+        Ok(V::Res(t2, Rc::new(s)))
+    }
+
+    fn meet_lists(&mut self, a: &ListV, b: &ListV, span: Span) -> R<V> {
+        let n = a.items.len().min(b.items.len());
+        let mut items = Vec::new();
+        for i in 0..n {
+            items.push(self.meet(a.items[i].clone(), b.items[i].clone(), span)?);
+        }
+        let ra = V::List(Rc::new(ListV {
+            items: a.items[n..].to_vec(),
+            tail: a.tail.clone(),
+        }));
+        let rb = V::List(Rc::new(ListV {
+            items: b.items[n..].to_vec(),
+            tail: b.tail.clone(),
+        }));
+        // A list that ends where the other goes on leaves the `rest` there empty: only that
+        // field is empty (OPEN_QUESTIONS 2 is open; an empty field gives an error where its
+        // value is needed).
+        let empty = || {
+            V::List(Rc::new(ListV {
+                items: vec![],
+                tail: None,
+            }))
+        };
+        let tail = match (
+            a.items.len() == n && a.tail.is_none(),
+            b.items.len() == n && b.tail.is_none(),
+        ) {
+            (true, true) => None,
+            (true, false) => {
+                if b.items.len() > n {
+                    Some(V::Never)
+                } else {
+                    let t = self.meet(empty(), b.tail.clone().unwrap(), span)?;
+                    if t.is_never() {
+                        Some(V::Never)
+                    } else {
+                        None
+                    }
+                }
+            }
+            (false, true) => {
+                if a.items.len() > n {
+                    Some(V::Never)
+                } else {
+                    let t = self.meet(a.tail.clone().unwrap(), empty(), span)?;
+                    if t.is_never() {
+                        Some(V::Never)
+                    } else {
+                        None
+                    }
+                }
+            }
+            (false, false) => {
+                let ta = if a.items.len() > n {
+                    ra
+                } else {
+                    a.tail.clone().unwrap()
+                };
+                let tb = if b.items.len() > n {
+                    rb
+                } else {
+                    b.tail.clone().unwrap()
+                };
+                Some(self.meet(ta, tb, span)?)
+            }
+        };
+        Ok(self.make_list(items, tail))
+    }
+
+    /// `&` of two sets with no one value.
+    pub fn meet_sets(&mut self, a: V, b: V, span: Span) -> R<V> {
+        use V::*;
+        match (&a, &b) {
+            (Never, _) | (_, Never) => return Ok(Never),
+            (Any, _) => return Ok(b),
+            (_, Any) => return Ok(a),
+            (Union(xs), _) => {
+                // "a choice that can never be two things at once" (section 6): an alternative
+                // the compiler sees has nothing in common with the other side is left out
+                let mut out = Vec::new();
+                for x in xs.iter() {
+                    if self.disjoint(x, &b)? {
+                        continue;
+                    }
+                    out.push(self.meet(x.clone(), b.clone(), span)?);
+                }
+                return Ok(V::union(out));
+            }
+            (_, Union(_)) => return self.meet_sets(b, a, span),
+            _ => {}
+        }
+        if self.disjoint(&a, &b)? {
+            return Ok(Never);
+        }
+        if self.includes(&a, &b)? {
+            return Ok(a);
+        }
+        if self.includes(&b, &a)? {
+            return Ok(b);
+        }
+        if let (Some(x), Some(y)) = (range_of(&a), range_of(&b)) {
+            // two intervals of exact numbers
+            let n = x.meet(&y);
+            if n.lo.as_ref().is_none_or(|l| !l.1) && n.hi.as_ref().is_none_or(|h| !h.1) || n.whole {
+                return Ok(ns_to_range(&n));
+            }
+        }
+        let range_side = if range_of(&a).is_some() && matches!(b, Cmp(..)) {
+            Some((&a, &b))
+        } else if range_of(&b).is_some() && matches!(a, Cmp(..)) {
+            Some((&b, &a))
+        } else {
+            None
+        };
+        if let Some((r, c)) = range_side {
+            if let (Some(x), Some(mut y)) = (range_of(r), ns_of(c, false)) {
+                y.kinds = KE;
+                let n = x.meet(&y);
+                if n.whole
+                    || (n.lo.as_ref().is_none_or(|l| !l.1) && n.hi.as_ref().is_none_or(|h| !h.1))
+                {
+                    return Ok(ns_to_range(&n));
+                }
+            }
+        }
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let List(shape) = y {
+                if let Some(r) = self.meet_listset_shape(x, shape, span)? {
+                    return Ok(r);
+                }
+            }
+        }
+        match (a, b) {
+            (Struct(x), Struct(y)) => self.meet(Struct(x), Struct(y), span),
+            (List(x), List(y)) => self.meet_lists(&x, &y, span),
+            (Rec(x), Rec(y)) => {
+                let mut fs: Vec<(String, V)> = (*x).clone();
+                for (f, s) in y.iter() {
+                    if let Some(i) = fs.iter().position(|(g, _)| g == f) {
+                        let m = self.meet(fs[i].1.clone(), s.clone(), span)?;
+                        fs[i].1 = m;
+                    } else {
+                        fs.push((f.clone(), s.clone()));
+                    }
+                }
+                Ok(Rec(Rc::new(fs)))
+            }
+            (a, b) => Ok(V::inter(vec![a, b])),
+        }
+    }
+
+    // ------------------------------------------------------------------ fits
+
+    /// Whether the value `v` is known to be in the set `s`.
+    pub fn fits(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
+        // a list is checked a step at a time, one step deeper for each member
+        stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || self.fits_inner(v, s, span))
+    }
+
+    fn fits_inner(&mut self, v: &V, s: &V, span: Span) -> R<Fit> {
+        use V::*;
+        match s {
+            Any => return Ok(Fit::Yes),
+            Never => return Ok(if v.is_never() { Fit::Yes } else { Fit::No }),
+            Lazy(i) => {
+                return match self.resolve_lazy(*i)? {
+                    Some(x) => self.fits(v, &x, span),
+                    None => Ok(Fit::Yes),
+                }
+            }
+            Union(xs) => {
+                let mut acc = Fit::No;
+                for x in xs.iter() {
+                    let f = self.fits(v, x, span)?;
+                    acc = self.fit_or(acc, f);
+                    if acc == Fit::Yes {
+                        break;
+                    }
+                }
+                // a set as wide as the union may lie in it without lying in any one part
+                if acc != Fit::Yes && !v.is_value() && self.includes(v, s)? {
+                    return Ok(Fit::Yes);
+                }
+                return Ok(acc);
+            }
+            Inter(ps) => {
+                let mut acc = Fit::Yes;
+                for p in ps.iter() {
+                    let f = self.fits(v, p, span)?;
+                    acc = self.fit_and(acc, f);
+                    if acc == Fit::No {
+                        break;
+                    }
+                }
+                return Ok(acc);
+            }
+            Choice(..) | Guarded(..) | Res(..) if !v.is_value() => {
+                // a set compared with a value not known
+                return Ok(Fit::Partly);
+            }
+            _ => {}
+        }
+        match v {
+            Never => return Ok(Fit::Yes),
+            Choice(c, a, b) => {
+                let fa = self.fits(a, s, span)?;
+                let fb = self.fits(b, s, span)?;
+                return Ok(self.fit_select(*c, fa, fb));
+            }
+            Guarded(_, x) => return self.fits(x, s, span),
+            Lazy(i) => {
+                return match self.resolve_lazy(*i)? {
+                    Some(x) => self.fits(&x, s, span),
+                    None => Ok(Fit::Partly),
+                }
+            }
+            Union(xs) => {
+                let mut all_yes = true;
+                let mut all_no = true;
+                for x in xs.iter() {
+                    match self.fits(x, s, span)? {
+                        Fit::Yes => all_no = false,
+                        Fit::No => all_yes = false,
+                        _ => {
+                            all_yes = false;
+                            all_no = false;
+                        }
+                    }
+                }
+                return Ok(if all_yes {
+                    Fit::Yes
+                } else if all_no {
+                    Fit::No
+                } else {
+                    Fit::Partly
+                });
+            }
+            _ => {}
+        }
+        if let Some(f) = self.fits_list_forms(v, s, span)? {
+            return Ok(f);
+        }
+        if let Members(l) = s {
+            let l = (**l).clone();
+            return self.fits_members(v, &l, span);
+        }
+        match (v, s) {
+            (Val(x), Val(y)) => Ok(if same_value(x, y) { Fit::Yes } else { Fit::No }),
+            (Val(x), Ty(d)) => Ok(if value_in_desc(x, d) {
+                Fit::Yes
+            } else {
+                Fit::No
+            }),
+            // `< 0`, `== a`: read from the same fields as the comparison (opfields.rs)
+            (Val(_) | Res(..) | Struct(_) | List(_), Cmp(op, y)) => {
+                self.fits_compare(v, *op, y, span)
+            }
+            (Res(t, vs), _) => {
+                if self.includes(vs, s)? {
+                    return Ok(Fit::Yes);
+                }
+                if self.disjoint(vs, s)? {
+                    return Ok(Fit::No);
+                }
+                self.test_res(*t, vs, s, span)
+            }
+            (Val(_), Res(u, _)) => {
+                let x = self.term_of(v).unwrap();
+                let b = self.cx.d_bool.clone();
+                let t = self.cx.term(Term::Prim(Op::Eq, vec![x, *u]), b);
+                Ok(self.from_term(t))
+            }
+            (Val(_), Choice(..) | Guarded(..)) => {
+                let r = self.compare(ast::Compare::Eq, v.clone(), s.clone(), span)?;
+                Ok(match self.term_of(&r) {
+                    Some(t) => self.from_term(t),
+                    None => Fit::No,
+                })
+            }
+            (Val(_), _) => Ok(Fit::No),
+            (Struct(a), Struct(b)) => self.fits_struct(a, b, span),
+            (Struct(a), Rec(fs)) => {
+                let mut acc = Fit::Yes;
+                for (f, fs_) in fs.iter() {
+                    if !a.has(f) {
+                        return Ok(Fit::No);
+                    }
+                    let x = self.field(a, f, span)?;
+                    let r = self.fits(&x, fs_, span)?;
+                    acc = self.fit_and(acc, r);
+                }
+                Ok(acc)
+            }
+            (List(a), List(b)) => self.fits_list(a, b, span),
+            (List(a), Rec(fs)) => {
+                let mut acc = Fit::Yes;
+                for (f, fs_) in fs.iter() {
+                    let x = match self.get_field(List(a.clone()), f, span) {
+                        Ok(x) => x,
+                        Err(e) if e.code == "E-NO-FIELD" => return Ok(Fit::No),
+                        Err(e) => return Err(e),
+                    };
+                    let r = self.fits(&x, fs_, span)?;
+                    acc = self.fit_and(acc, r);
+                }
+                Ok(acc)
+            }
+            (List(_), Struct(_)) => super::eval::unsupported(
+                span,
+                "whether a list is in a struct set written with braces (OPEN_QUESTIONS 6)",
+            ),
+            (Struct(_) | List(_), Ty(_)) => Ok(Fit::No),
+            (Struct(_), List(_)) => Ok(Fit::No),
+            (Struct(_) | List(_), Res(..) | Choice(..) | Guarded(..)) => {
+                super::eval::unsupported(span, "comparing a struct with a value not known")
+            }
+            // the subject is a set of many values
+            (a, b) => {
+                if self.includes(a, b)? {
+                    Ok(Fit::Yes)
+                } else if self.disjoint(a, b)? {
+                    Ok(Fit::No)
+                } else {
+                    Ok(Fit::Partly)
+                }
+            }
+        }
+    }
+
+    /// A value not known tested against a set, as the program runs.
+    fn test_res(&mut self, t: TermId, vs: &V, s: &V, span: Span) -> R<Fit> {
+        use V::*;
+        let b = self.cx.d_bool.clone();
+        let exact_only = kmask(vs) == M_EXACT;
+        let term = match s {
+            Val(x) => {
+                let c = self.cx.const_term(x.clone());
+                self.cx.term(Term::Prim(Op::Eq, vec![t, c]), b)
+            }
+            Ty(d) => match &**d {
+                Desc::Range { lo, hi, whole } => {
+                    let w = *whole && !self.cx.whole(t, true);
+                    let r = self.cx.range_test(t, lo, hi, w);
+                    if exact_only {
+                        r
+                    } else {
+                        let k = self.cx.term(Term::TagIs(t, TagKey::Rational), b);
+                        self.cx.and_term(k, r)
+                    }
+                }
+                Desc::F64 => self.cx.term(Term::TagIs(t, TagKey::F64), b),
+                Desc::F32 => self.cx.term(Term::TagIs(t, TagKey::F32), b),
+                Desc::Str => self.cx.term(Term::TagIs(t, TagKey::Str), b),
+                _ => return super::eval::unsupported(span, "this test as the program runs"),
+            },
+            Res(u, _) => self.cx.term(Term::Prim(Op::Eq, vec![t, *u]), b),
+            Struct(ss) => {
+                // a set that mentions itself (section 8): where checking a value against it
+                // comes to the same set again, the check takes it as holding there
+                let key = (0usize, ss.lit_keys());
+                if self.assuming.contains(&key) {
+                    return Ok(Fit::Yes);
+                }
+                self.assuming.push(key);
+                // what is tested is the set each field is said to be in: a `match` that
+                // works a field out stands for `_` here, as for a struct that combines with
+                // itself (section 8)
+                self.declare += 1;
+                let r = (|| -> R<Fit> {
+                    let view = StructV::new(ss.pieces.clone(), Some(t));
+                    let mut acc = Fit::Yes;
+                    for f in ss.fields() {
+                        let k = self.cx.term(Term::KeyIn(t, Value::kw(&f)), b.clone());
+                        let sub = self
+                            .cx
+                            .term(Term::Field(t, Value::kw(&f)), crate::types::any());
+                        let want = self.statements_for(&ss, &view, &f)?;
+                        // a field the set works out from the value's other fields is not
+                        // kept with the value (section 6: "A computed value is not stored"):
+                        // it is what the set says, and there is nothing to test
+                        if matches!(want, Res(..) | Choice(..) | Guarded(..)) {
+                            continue;
+                        }
+                        let fit = self.fits(&V::Res(sub, Rc::new(V::Any)), &want, span)?;
+                        let kf = self.from_term(k);
+                        let both = self.fit_and(kf, fit);
+                        acc = self.fit_and(acc, both);
+                    }
+                    Ok(acc)
+                })();
+                self.declare -= 1;
+                self.assuming.pop();
+                return r;
+            }
+            Rec(fs) => {
+                let mut acc = Fit::Yes;
+                for (f, want) in fs.iter() {
+                    let k = self.cx.term(Term::KeyIn(t, Value::kw(f)), b.clone());
+                    let sub = self
+                        .cx
+                        .term(Term::Field(t, Value::kw(f)), crate::types::any());
+                    let fit = self.fits(&V::Res(sub, Rc::new(V::Any)), want, span)?;
+                    let kf = self.from_term(k);
+                    let both = self.fit_and(kf, fit);
+                    acc = self.fit_and(acc, both);
+                }
+                return Ok(acc);
+            }
+            List(l) => {
+                let k = self.cx.term(Term::TagIs(t, TagKey::Map), b.clone());
+                let mut acc = self.from_term(k);
+                let len_t = self.cx.term(
+                    Term::Prim(Op::Len, vec![t]),
+                    range(Some(Rat::zero()), None, true),
+                );
+                let n = self.cx.const_term(Value::int(l.items.len() as i64));
+                let len_ok = if l.tail.is_none() {
+                    self.cx.term(Term::Prim(Op::Eq, vec![len_t, n]), b.clone())
+                } else {
+                    self.cx.term(Term::Prim(Op::Le, vec![n, len_t]), b.clone())
+                };
+                let lf = self.from_term(len_ok);
+                acc = self.fit_and(acc, lf);
+                for (i, it) in l.items.iter().enumerate() {
+                    let sub = self
+                        .cx
+                        .term(Term::Field(t, Value::int(i as i64)), crate::types::any());
+                    let f = self.fits(&V::Res(sub, Rc::new(V::Any)), it, span)?;
+                    acc = self.fit_and(acc, f);
+                }
+                return Ok(acc);
+            }
+            Union(..) | Inter(..) | Lazy(_) | Any | Never | Cmp(..) => {
+                return self.fits(&V::Res(t, Rc::new(vs.clone())), s, span)
+            }
+            _ => return super::eval::unsupported(span, "this test as the program runs"),
+        };
+        Ok(self.from_term(term))
+    }
+
+    /// Every statement a struct set makes about `f`, worked out with `this` as the value its
+    /// field names mean.
+    pub fn statements_for(&mut self, set: &StructV, this: &Rc<StructV>, f: &str) -> R<V> {
+        let each = self.statements_each(set, this, f)?;
+        let mut acc = V::Any;
+        for v in each {
+            acc = self.meet(acc, v, Span::call_site())?;
+        }
+        Ok(acc)
+    }
+
+    /// Each statement a struct set makes about `f`, worked out with `this` as the value its
+    /// field names mean.
+    pub fn statements_each(&mut self, set: &StructV, this: &Rc<StructV>, f: &str) -> R<Vec<V>> {
+        let mut acc: Vec<V> = Vec::new();
+        self.lenient += 1;
+        let r = (|| -> R<Vec<V>> {
+            for p in set.pieces.clone() {
+                match p {
+                    Piece::Lit {
+                        lit,
+                        skip,
+                        env,
+                        group,
+                        ..
+                    } => {
+                        if skip.contains(f) || !lit.written.contains(f) {
+                            continue;
+                        }
+                        let env2 = push(
+                            &env,
+                            Frame::Struct {
+                                group,
+                                this: this.clone(),
+                            },
+                        );
+                        let fg = Rc::new(Group::default());
+                        for st in &lit.stmts {
+                            if let ast::Left::Pattern(ast::Pattern {
+                                kind: ast::PatternKind::Name(n),
+                                ..
+                            }) = &st.left
+                            {
+                                if n.name == f {
+                                    let v = self.eval_def(&st.right, &env2, &fg)?;
+                                    acc.push(v);
+                                }
+                            } else if let ast::Left::Pattern(p) = &st.left {
+                                if p.names().iter().any(|n| n.name == f) {
+                                    let v = self.pattern_piece(st, f, &env2, false)?;
+                                    acc.push(v);
+                                }
+                            }
+                        }
+                    }
+                    Piece::Given { name, val } => {
+                        if name == f {
+                            acc.push(val);
+                        }
+                    }
+                    Piece::Provided { name, op } => {
+                        if name == f {
+                            let v = self.provided_field(op, this, Span::call_site())?;
+                            acc.push(v);
+                        }
+                    }
+                }
+            }
+            Ok(acc)
+        })();
+        self.lenient -= 1;
+        r
+    }
+
+    /// A struct value is in a struct set when it has every field the set names, each in
+    /// the set's statement about it (worked out with this value's fields), and the set's
+    /// conditions hold for it.
+    fn fits_struct(&mut self, v: &Rc<StructV>, set: &Rc<StructV>, span: Span) -> R<Fit> {
+        let key = (Rc::as_ptr(v) as usize, set.lit_keys());
+        if self.assuming.contains(&key) {
+            return Ok(Fit::Yes);
+        }
+        let fields = set.fields();
+        for f in &fields {
+            if !v.has(f) {
+                return Ok(Fit::No);
+            }
+        }
+        self.assuming.push(key);
+        let r = (|| -> R<Fit> {
+            let mut acc = Fit::Yes;
+            for f in &fields {
+                // a statement of the set that is one of v's own pieces holds for v
+                let Some(rest) = super::opfields::pieces_not_in(v, set, f) else {
+                    continue;
+                };
+                let have = self.field(v, f, span)?;
+                let r = if have.is_never() {
+                    // A field with no value fits no statement that asks for something. It
+                    // agrees with a statement that gives nothing too, as `len: rest.len + 1`
+                    // does for a list that does not end (section 8: no step goes wrong).
+                    let each = self.statements_each(&rest, v, f)?;
+                    if each.iter().all(|w| w.is_never()) {
+                        Fit::Yes
+                    } else {
+                        Fit::No
+                    }
+                } else {
+                    let want = self.statements_for(&rest, v, f)?;
+                    self.fits(&have, &want, span)?
+                };
+                acc = self.fit_and(acc, r);
+                if acc == Fit::No {
+                    return Ok(acc);
+                }
+            }
+            // the set's conditions, worked out with this value's fields
+            for p in set.pieces.clone() {
+                if super::opfields::has_condition_piece(v, &p) {
+                    continue;
+                }
+                if let Piece::Lit {
+                    lit,
+                    env,
+                    group,
+                    copied: false,
+                    ..
+                } = p
+                {
+                    for c in &lit.conds {
+                        if let ast::Left::Condition(l) = &c.left {
+                            let env2 = push(
+                                &env,
+                                Frame::Struct {
+                                    group: group.clone(),
+                                    this: v.clone(),
+                                },
+                            );
+                            self.lenient += 1;
+                            let a = self.eval(l, &env2).and_then(|a| self.need(a, l.span));
+                            let b = a.and_then(|a| self.eval(&c.right, &env2).map(|b| (a, b)));
+                            self.lenient -= 1;
+                            let (a, b) = b?;
+                            let r = self.fits(&a, &b, span)?;
+                            acc = self.fit_and(acc, r);
+                        }
+                    }
+                }
+            }
+            Ok(acc)
+        })();
+        self.assuming.pop();
+        r
+    }
+
+    fn fits_list(&mut self, a: &Rc<ListV>, b: &Rc<ListV>, span: Span) -> R<Fit> {
+        let mut acc = Fit::Yes;
+        let n = a.items.len().min(b.items.len());
+        for i in 0..n {
+            let f = self.fits(&a.items[i], &b.items[i], span)?;
+            acc = self.fit_and(acc, f);
+            if acc == Fit::No {
+                return Ok(acc);
+            }
+        }
+        let ra = V::List(Rc::new(ListV {
+            items: a.items[n..].to_vec(),
+            tail: a.tail.clone(),
+        }));
+        let rb = V::List(Rc::new(ListV {
+            items: b.items[n..].to_vec(),
+            tail: b.tail.clone(),
+        }));
+        let a_done = a.items.len() == n && a.tail.is_none();
+        let b_done = b.items.len() == n && b.tail.is_none();
+        let rest = match (a_done, b_done) {
+            (true, true) => Fit::Yes,
+            (true, false) => {
+                if b.items.len() > n {
+                    Fit::No
+                } else {
+                    let e = V::List(Rc::new(ListV {
+                        items: vec![],
+                        tail: None,
+                    }));
+                    self.fits(&e, b.tail.as_ref().unwrap(), span)?
+                }
+            }
+            (false, true) => {
+                if a.items.len() > n {
+                    Fit::No
+                } else {
+                    let tl = a.tail.clone().unwrap();
+                    let e = V::List(Rc::new(ListV {
+                        items: vec![],
+                        tail: None,
+                    }));
+                    self.fits(&tl, &e, span)?
+                }
+            }
+            (false, false) => {
+                let ta = if a.items.len() > n {
+                    ra
+                } else {
+                    a.tail.clone().unwrap()
+                };
+                let tb = if b.items.len() > n {
+                    rb
+                } else {
+                    b.tail.clone().unwrap()
+                };
+                self.fits(&ta, &tb, span)?
+            }
+        };
+        Ok(self.fit_and(acc, rest))
+    }
+
+    // ------------------------------------------------------------------ what the compiler sees
+
+    /// Whether the compiler can see that nothing is in both sets.
+    pub fn disjoint(&mut self, a: &V, b: &V) -> R<bool> {
+        use V::*;
+        // a list is a struct (section 4): a list value and a struct set or a set of lists are
+        // apart when the list does not fit
+        for (x, y) in [(a, b), (b, a)] {
+            if super::lists::is_list_value(x) && matches!(y, Struct(_) | ListSet(_)) {
+                return Ok(self.fits(x, y, Span::call_site())? == Fit::No);
+            }
+            // a list is a struct: a set of lists and a struct set may share members
+            if matches!(x, ListSet(_)) && matches!(y, Struct(_) | Rec(_)) {
+                return Ok(false);
+            }
+        }
+        if kmask(a) & kmask(b) == 0 {
+            return Ok(true);
+        }
+        let span = Span::call_site();
+        match (a, b) {
+            (Never, _) | (_, Never) => return Ok(true),
+            (Any, _) | (_, Any) => return Ok(false),
+            (Lazy(i), x) | (x, Lazy(i)) => {
+                return match self.resolve_lazy(*i)? {
+                    Some(v) => self.disjoint(&v, x),
+                    None => Ok(false),
+                }
+            }
+            (Union(xs), y) | (y, Union(xs)) => {
+                for x in xs.iter() {
+                    if !self.disjoint(x, y)? {
+                        return Ok(false);
+                    }
+                }
+                return Ok(true);
+            }
+            (Choice(_, p, q), y) | (y, Choice(_, p, q)) => {
+                return Ok(self.disjoint(p, y)? && self.disjoint(q, y)?)
+            }
+            (Guarded(_, x), y) | (y, Guarded(_, x)) => return self.disjoint(x, y),
+            (Res(_, x), y) | (y, Res(_, x)) => return self.disjoint(x, y),
+            (Inter(ps), y) | (y, Inter(ps)) => {
+                for p in ps.iter() {
+                    if self.disjoint(p, y)? {
+                        return Ok(true);
+                    }
+                }
+                if let (Some(x), Some(z)) = (ns_of(a, true), ns_of(b, true)) {
+                    return Ok(x.meet(&z).empty());
+                }
+                return Ok(false);
+            }
+            (Val(x), Val(y)) => return Ok(!same_value(x, y)),
+            (Val(_), y) => return Ok(self.fits(a, y, span)? == Fit::No),
+            (x, Val(_)) => return Ok(self.fits(b, x, span)? == Fit::No),
+            _ => {}
+        }
+        if let (Some(x), Some(y)) = (ns_of(a, true), ns_of(b, true)) {
+            return Ok(x.meet(&y).empty());
+        }
+        match (a, b) {
+            (List(x), List(y)) => {
+                let (lx, ly) = (x.items.len(), y.items.len());
+                if (x.tail.is_none() && y.tail.is_none() && lx != ly)
+                    || (x.tail.is_none() && lx < ly)
+                    || (y.tail.is_none() && ly < lx)
+                {
+                    return Ok(true);
+                }
+                for i in 0..lx.min(ly) {
+                    if self.disjoint(&x.items[i], &y.items[i])? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            (Struct(x), Struct(y)) => {
+                let fx = x.fields();
+                let fy = y.fields();
+                let (vx, vy) = (x.fresh(), y.fresh());
+                for f in fx.intersection(&fy) {
+                    // a computed field follows from the others: only given fields are
+                    // compared (a set that mentions itself, like `List`, would otherwise
+                    // work out its computed fields without end)
+                    if !self.field_is_given(&vx, f) || !self.field_is_given(&vy, f) {
+                        continue;
+                    }
+                    self.lenient += 1;
+                    let p = self.field(&vx, f, span);
+                    let q = p.and_then(|p| self.field(&vy, f, span).map(|q| (p, q)));
+                    self.lenient -= 1;
+                    let (p, q) = q?;
+                    let p = self.top_ref(p);
+                    let q = self.top_ref(q);
+                    if self.disjoint(&p, &q)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            (Struct(x), Rec(fs)) | (Rec(fs), Struct(x)) => {
+                let vx = x.fresh();
+                for (f, s) in fs.iter() {
+                    if vx.has(f) && self.field_is_given(&vx, f) {
+                        self.lenient += 1;
+                        let p = self.field(&vx, f, span);
+                        self.lenient -= 1;
+                        let p = self.top_ref(p?);
+                        if self.disjoint(&p, s)? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            }
+            (Rec(x), Rec(y)) => {
+                for (f, s) in x.iter() {
+                    if let Some((_, t)) = y.iter().find(|(g, _)| g == f) {
+                        if self.disjoint(s, t)? {
+                            return Ok(true);
+                        }
+                    }
+                }
+                Ok(false)
+            }
+            (Cmp(op1, x), Cmp(op2, y)) => {
+                // `== a` and `== b` with a and b apart
+                if *op1 == ast::Compare::Eq && *op2 == ast::Compare::Eq {
+                    return self.disjoint(x, y);
+                }
+                Ok(false)
+            }
+            (Cmp(ast::Compare::Eq, x), y) | (y, Cmp(ast::Compare::Eq, x)) => {
+                if matches!(**x, Val(Value::Tag(..))) {
+                    return self.disjoint(x, y);
+                }
+                Ok(false)
+            }
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether the compiler can see that every member of `s` is in `c`.
+    pub fn includes(&mut self, s: &V, c: &V) -> R<bool> {
+        use V::*;
+        let span = Span::call_site();
+        match (s, c) {
+            (_, Any) | (Never, _) => return Ok(true),
+            (_, Never) => return Ok(false),
+            (Lazy(i), Lazy(j)) if i == j => return Ok(true),
+            (Lazy(i), _) => {
+                return match self.resolve_lazy(*i)? {
+                    Some(v) => self.includes(&v, c),
+                    None => Ok(false),
+                }
+            }
+            (_, Lazy(j)) => {
+                return match self.resolve_lazy(*j)? {
+                    Some(v) => self.includes(s, &v),
+                    None => Ok(false),
+                }
+            }
+            (Union(xs), _) => {
+                for x in xs.iter() {
+                    if !self.includes(x, c)? {
+                        return Ok(false);
+                    }
+                }
+                return Ok(true);
+            }
+            (Choice(_, p, q), _) => return Ok(self.includes(p, c)? && self.includes(q, c)?),
+            (Guarded(_, x), _) => return self.includes(x, c),
+            (Res(_, x), _) => return self.includes(x, c),
+            (_, Inter(ps)) => {
+                for p in ps.iter() {
+                    if !self.includes(s, p)? {
+                        return Ok(false);
+                    }
+                }
+                return Ok(true);
+            }
+            (Val(_), _) => return Ok(self.fits(s, c, span)? == Fit::Yes),
+            (Gen(..), _) => return Ok(self.fits(s, c, span)? == Fit::Yes),
+            (List(_), Struct(_) | ListSet(_)) if super::lists::is_list_value(s) => {
+                return Ok(self.fits(s, c, span)? == Fit::Yes)
+            }
+            (ListSet(x), ListSet(y)) => {
+                let (x, y) = (x.clone(), y.clone());
+                return Ok(self.includes(&x.source, &y.source)? && self.includes(&x.member, &y.member)?);
+            }
+            (ListSet(x), _) => {
+                let x = x.clone();
+                if self.includes(&x.source, c)? {
+                    return Ok(true);
+                }
+            }
+            _ => {}
+        }
+        if let (Some(x), Some(y)) = (ns_of(s, true), ns_of(c, false)) {
+            if x.within(&y) {
+                return Ok(true);
+            }
+        }
+        match (s, c) {
+            (_, Union(xs)) => {
+                for x in xs.iter() {
+                    if self.includes(s, x)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            (Inter(ps), _) => {
+                for p in ps.iter() {
+                    if self.includes(p, c)? {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            }
+            (Ty(a), Ty(b)) => Ok(a == b),
+            (Cmp(o1, x), Cmp(o2, y)) => {
+                Ok(o1 == o2 && matches!((&**x, &**y), (Val(p), Val(q)) if same_value(p, q)))
+            }
+            (Struct(a), Struct(b)) => {
+                let ka = a.lit_keys();
+                Ok(b.lit_keys().iter().all(|k| ka.contains(k))
+                    && b.pieces.iter().all(|p| !matches!(p, Piece::Given { .. })))
+            }
+            (List(a), List(b)) => {
+                if a.items.len() != b.items.len() || a.tail.is_some() || b.tail.is_some() {
+                    return Ok(false);
+                }
+                for i in 0..a.items.len() {
+                    if !self.includes(&a.items[i], &b.items[i])? {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            (Rec(x), Rec(y)) => {
+                for (f, t) in y.iter() {
+                    match x.iter().find(|(g, _)| g == f) {
+                        Some((_, s2)) => {
+                            if !self.includes(s2, t)? {
+                                return Ok(false);
+                            }
+                        }
+                        None => return Ok(false),
+                    }
+                }
+                Ok(true)
+            }
+            _ => Ok(false),
+        }
+    }
+}
+
+/// An interval of exact numbers, when the set is one.
+fn range_of(v: &V) -> Option<NS> {
+    match v {
+        V::Ty(d) if matches!(**d, Desc::Range { .. }) => ns_of(v, false),
+        _ => None,
+    }
+}
+
+fn ns_to_range(n: &NS) -> V {
+    if n.empty() {
+        return V::Never;
+    }
+    let one = Rat::from_integer(1.into());
+    let lo = n.lo.clone().map(|(x, s)| {
+        if n.whole {
+            if s {
+                x.floor() + one.clone()
+            } else {
+                x.ceil()
+            }
+        } else {
+            x
+        }
+    });
+    let hi = n.hi.clone().map(|(x, s)| {
+        if n.whole {
+            if s {
+                x.ceil() - one.clone()
+            } else {
+                x.floor()
+            }
+        } else {
+            x
+        }
+    });
+    if let (Some(l), Some(h)) = (&lo, &hi) {
+        if l == h {
+            return V::Val(Value::Num(l.clone()));
+        }
+    }
+    V::Ty(range(lo, hi, n.whole))
+}
+
+/// Whether a known scalar is in a set written by a descriptor.
+pub fn value_in_desc(x: &Value, d: &Desc) -> bool {
+    match (x, d) {
+        (_, Desc::Any) => true,
+        (Value::Num(r), Desc::Range { lo, hi, whole }) => {
+            (!*whole || is_whole(r))
+                && lo.as_ref().is_none_or(|l| r >= l)
+                && hi.as_ref().is_none_or(|h| r <= h)
+        }
+        (Value::F64(_), Desc::F64) => true,
+        (Value::F32(_), Desc::F32) => true,
+        (Value::Str(_), Desc::Str) => true,
+        _ => false,
+    }
+}

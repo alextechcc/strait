@@ -1,0 +1,387 @@
+//! Walking with `for` (book section 7), in brackets and in braces.
+//!
+//! `[e for p in xs, …]` walks `xs`. The pattern between `for` and `in` chooses as well as
+//! changes (a member that does not fit it is left out), conditions after the `in` parts keep
+//! a member only when they hold, several `in` parts give every combination, and a name made in
+//! two `in` parts must be the same in both, which joins two walks. A bare name in the pattern
+//! follows Rust's rule (section 4), as in a `match` arm: the pattern is walked by `walk` with
+//! the same rule.
+//!
+//! Members are worked out when they are read (section 6). A list that ends, whose members can
+//! all be worked out at once, is kept as its members; otherwise (an endless list, or a list
+//! that reads itself, like `sums` in section 8) it is kept as a `Gen` and worked out a member
+//! at a time.
+//!
+//! `{ e for p in xs, … }` gives a struct from `[name, value]` pairs, or the tag `NotUnique`
+//! when two pairs give one name different values.
+
+use super::eval::{err, unsupported, Ev, R};
+use super::lists::{is_list_value, list_of, new_gen};
+use super::val::*;
+use crate::value::Value;
+use graph_syntax::book as ast;
+use proc_macro2::Span;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+impl Ev {
+    /// `[e for p in xs, …]`
+    pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
+        let ast::Clause::Walk { list, pattern, .. } = &f.clauses[0] else {
+            return err("E-SYNTAX", span, "a `for` starts with an `in` part");
+        };
+        let src = self.eval(list, env)?;
+        let src = match src {
+            V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
+            other => other,
+        };
+        match &src {
+            V::Never => {
+                return self.empty_needed(span, "`for` walks a list, and this set is empty");
+            }
+            V::Lazy(_) => {
+                // the list walked is the one being worked out: its members are read later
+                return Ok(self.lazy_for(f, env, src));
+            }
+            _ => {}
+        }
+        // a list that arrives while the program runs: walked as the program runs
+        if let V::Res(t, set) = &src {
+            if let Some(member) = self.res_member_set(set) {
+                let t = *t;
+                return self.for_residual(f, env, t, member, span);
+            }
+        }
+        if !is_list_value(&src) {
+            return self.walk_set(f, pattern, env, src, list.span);
+        }
+        if self.list_ends(&src)? != Some(true) {
+            return Ok(self.lazy_for(f, env, src));
+        }
+        // Try to work every member out now. A member that reads a name being worked out (a
+        // list that reads itself), or that cannot be worked out, waits until it is read.
+        let before = self.busy_seen;
+        let saved_lenient = self.lenient;
+        let attempt = (|| -> R<Vec<V>> {
+            let items = self.list_items(&src, span)?.unwrap_or_default();
+            let mut out = Vec::new();
+            for x in items {
+                self.for_first_member(f, env, x, &mut out)?;
+            }
+            Ok(out)
+        })();
+        self.lenient = saved_lenient;
+        match attempt {
+            Ok(out) if self.busy_seen == before => Ok(list_of(out)),
+            // a name that is nowhere is wrong however the members are read
+            Err(e) if e.code == "E-NAME" => Err(e),
+            Ok(_) | Err(_) => Ok(self.lazy_for(f, env, src)),
+        }
+    }
+
+    fn lazy_for(&mut self, f: &ast::For, env: &Env, source: V) -> V {
+        V::Gen(
+            new_gen(GenKind::For {
+                f: AstRef(f as *const ast::For),
+                env: env.clone(),
+                source,
+            }),
+            0,
+        )
+    }
+
+    /// Walking a set of lists, not one list (section 7, "Lists not known yet"): a set of
+    /// lists as long as those walked. `[Int32 for _ in Finite]` is every list of `Int32`s
+    /// that ends.
+    fn walk_set(
+        &mut self,
+        f: &ast::For,
+        pattern: &ast::Pattern,
+        env: &Env,
+        src: V,
+        span: Span,
+    ) -> R<V> {
+        if matches!(src, V::Val(_) | V::Ty(_) | V::Cmp(..))
+            || matches!(&src, V::Struct(sv) if !sv.has("len"))
+        {
+            return err(
+                "E-NOT-LIST",
+                span,
+                "`for` walks a list, and this is not one",
+            );
+        }
+        if let V::Union(alts) = &src {
+            if alts.iter().any(|a| {
+                matches!(a, V::Val(_) | V::Ty(_) | V::Cmp(..))
+                    || matches!(a, V::Struct(sv) if !sv.has("len"))
+            }) {
+                return err(
+                    "E-NOT-LIST",
+                    span,
+                    "`for` walks a list, and this is not one",
+                );
+            }
+        }
+        if f.clauses.len() > 1 {
+            return unsupported(
+                span,
+                "conditions or more `in` parts when walking a set of lists",
+            );
+        }
+        let mut m = HashMap::new();
+        match &pattern.kind {
+            ast::PatternKind::Any => {}
+            ast::PatternKind::Name(n) if !self.is_top_level_name(&n.name, env)? => {
+                m.insert(n.name.clone(), V::Any);
+            }
+            _ => {
+                return unsupported(
+                    span,
+                    "a pattern that chooses members, when walking a set of lists",
+                )
+            }
+        }
+        let env2 = push(env, Frame::Local(m));
+        let member = self.eval(&f.body, &env2)?;
+        if matches!(src, V::Res(..)) {
+            return unsupported(span, "walking a list not known when compiling");
+        }
+        let source_name = match &f.clauses[0] {
+            ast::Clause::Walk { list, .. } => match &list.kind {
+                ast::ExprKind::Name(n) => Some(n.name.clone()),
+                _ => None,
+            },
+            _ => None,
+        };
+        Ok(V::ListSet(Rc::new(ListSetV {
+            source_name,
+            source: src,
+            member,
+        })))
+    }
+
+    /// What one member of the first `in` part gives: every combination with the other `in`
+    /// parts whose conditions hold, each written by the body.
+    pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<V>) -> R<()> {
+        let names = HashMap::new();
+        self.for_clauses(f, 0, env, names, Some(x), out)
+    }
+
+    fn for_clauses(
+        &mut self,
+        f: &ast::For,
+        k: usize,
+        env: &Env,
+        names: HashMap<String, V>,
+        first: Option<V>,
+        out: &mut Vec<V>,
+    ) -> R<()> {
+        if k == f.clauses.len() {
+            let env2 = push(env, Frame::Local(names));
+            let v = self.eval(&f.body, &env2)?;
+            out.push(v);
+            return Ok(());
+        }
+        match &f.clauses[k] {
+            ast::Clause::Walk {
+                pattern,
+                list,
+                span,
+            } => {
+                let members = match first {
+                    Some(x) => vec![x],
+                    None => {
+                        let env2 = push(env, Frame::Local(names.clone()));
+                        let l = self.eval(list, &env2)?;
+                        if !is_list_value(&l) {
+                            return err(
+                                "E-NOT-LIST",
+                                *span,
+                                "`for` walks a list, and this is not one",
+                            );
+                        }
+                        match self.list_ends(&l)? {
+                            Some(true) => self.list_items(&l, *span)?.unwrap_or_default(),
+                            Some(false) => {
+                                return err(
+                                    "E-ENDLESS",
+                                    *span,
+                                    "an `in` part after the first walks a list that does not end, so the walk never gets past it",
+                                )
+                            }
+                            None => {
+                                return unsupported(*span, "walking a list not known when compiling")
+                            }
+                        }
+                    }
+                };
+                for x in members {
+                    let env2 = push(env, Frame::Local(names.clone()));
+                    let mut binds = Vec::new();
+                    let fit = self.walk(&x, pattern, &env2, &mut binds, true)?;
+                    match fit {
+                        Fit::No => continue,
+                        Fit::Yes => {}
+                        _ => {
+                            return unsupported(
+                                *span,
+                                "a `for` pattern whose fit is decided as the program runs",
+                            )
+                        }
+                    }
+                    let Some(n2) = self.for_join(&names, binds, *span)? else {
+                        continue;
+                    };
+                    self.for_clauses(f, k + 1, env, n2, None, out)?;
+                }
+                Ok(())
+            }
+            ast::Clause::Condition(st) => {
+                let env2 = push(env, Frame::Local(names.clone()));
+                match &st.left {
+                    ast::Left::Condition(l) => {
+                        let a = self.eval(l, &env2)?;
+                        let a = self.need(a, l.span)?;
+                        let b = self.eval(&st.right, &env2)?;
+                        match self.fits(&a, &b, st.span)? {
+                            Fit::Yes => self.for_clauses(f, k + 1, env, names, None, out),
+                            Fit::No => Ok(()),
+                            _ => unsupported(
+                                st.span,
+                                "a `for` condition decided as the program runs",
+                            ),
+                        }
+                    }
+                    ast::Left::Pattern(p) => {
+                        // a statement about a name of the `for`: one more piece of it
+                        let r = self.eval(&st.right, &env2)?;
+                        let mut binds = Vec::new();
+                        let fit = self.walk(&r, p, &env2, &mut binds, false)?;
+                        if fit == Fit::No {
+                            return Ok(());
+                        }
+                        match self.for_join(&names, binds, st.span)? {
+                            Some(n2) => self.for_clauses(f, k + 1, env, n2, None, out),
+                            None => Ok(()),
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    /// The names of the `for` with those a pattern made added. A name said twice must be the
+    /// same in both: when nothing is in both, the combination is left out (`None`).
+    fn for_join(
+        &mut self,
+        names: &HashMap<String, V>,
+        binds: Vec<(String, V)>,
+        span: Span,
+    ) -> R<Option<HashMap<String, V>>> {
+        let mut n2 = names.clone();
+        for (n, v) in binds {
+            let v = match n2.remove(&n) {
+                Some(old) => self.meet(old, v, span)?,
+                None => v,
+            };
+            match &v {
+                V::Never => return Ok(None),
+                V::Guarded(..) => {
+                    return unsupported(
+                        span,
+                        "joining two walks on values not known when compiling",
+                    )
+                }
+                _ => {}
+            }
+            n2.insert(n, v);
+        }
+        Ok(Some(n2))
+    }
+
+    /// `{ e for p in xs, … }`: the struct the `[name, value]` pairs give, or `NotUnique`.
+    pub fn eval_struct_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
+        let pairs = self.eval_list_for(f, env, span)?;
+        let Some(items) = self.list_items(&pairs, span)? else {
+            return match self.list_ends(&pairs)? {
+                Some(false) => err(
+                    "E-ENDLESS",
+                    span,
+                    "a `for` in braces walks a list that does not end",
+                ),
+                _ => unsupported(span, "a map from pairs that arrive while the program runs"),
+            };
+        };
+        let mut fields: Vec<(String, V)> = Vec::new();
+        for p in items {
+            let name = self.get_field(p.clone(), "first", span)?;
+            let rest = self.get_field(p.clone(), "rest", span)?;
+            let value = self.get_field(rest.clone(), "first", span)?;
+            let more = self.get_field(rest, "rest", span)?;
+            if self.list_at(&more, 0, span)?.is_some() {
+                return err(
+                    "E-NOT-PAIR",
+                    span,
+                    "each member of a `for` in braces is a `[name, value]` pair",
+                );
+            }
+            let name = self.need(name, span)?;
+            let key = match field_name_of(&name) {
+                Some(k) => k,
+                None if matches!(name, V::Val(_)) => {
+                    return err(
+                        "E-NOT-PAIR",
+                        span,
+                        "a field name is a word or a whole number from 0",
+                    )
+                }
+                None => {
+                    return unsupported(span, "a map whose names arrive while the program runs")
+                }
+            };
+            match fields.iter().position(|(k, _)| *k == key) {
+                None => fields.push((key, value)),
+                Some(i) => match self.known_same(&fields[i].1, &value, span)? {
+                    Some(true) => {}
+                    Some(false) => {
+                        let t = self.library_tag("NotUnique").expect("a library tag");
+                        return Ok(V::Val(t));
+                    }
+                    None => {
+                        return unsupported(
+                            span,
+                            "a name given twice, with values not known when compiling",
+                        )
+                    }
+                },
+            }
+        }
+        let pieces = fields
+            .into_iter()
+            .map(|(name, val)| Piece::Given { name, val })
+            .collect();
+        Ok(V::Struct(StructV::new(pieces, None)))
+    }
+}
+
+/// The field name a value stands for: a text (as `.x` is, OPEN_QUESTIONS 8) or a whole number
+/// from 0.
+pub fn field_name_of(v: &V) -> Option<String> {
+    match v {
+        V::Val(Value::Str(s)) => Some(s.to_string()),
+        V::Val(Value::Num(r))
+            if crate::value::is_whole(r) && !num_traits::Signed::is_negative(r) =>
+        {
+            Some(r.numer().to_string())
+        }
+        _ => None,
+    }
+}
+
+/// A field name as a value: a whole number for a name that is one, a text otherwise.
+pub fn field_name_value(name: &str) -> V {
+    match name.parse::<u64>() {
+        Ok(n) => V::Val(Value::int(n as i64)),
+        Err(_) => V::Val(Value::Str(Rc::from(name))),
+    }
+}

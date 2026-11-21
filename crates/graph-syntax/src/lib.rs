@@ -7,6 +7,7 @@ use num_traits::{One, Zero};
 use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
 use std::rc::Rc;
 
+pub mod book;
 pub mod surface;
 
 #[derive(Debug, Clone)]
@@ -1455,7 +1456,7 @@ fn parse_literal(s: &str, span: Span) -> R<Expr> {
     }
 }
 
-fn unescape(s: &str, span: Span) -> R<String> {
+pub(crate) fn unescape(s: &str, span: Span) -> R<String> {
     let mut out = String::new();
     let mut it = s.chars().peekable();
     while let Some(c) = it.next() {

@@ -1,0 +1,300 @@
+//! Unit tests of the book's evaluator. The conformance tests of the book's claims are in
+//! `crates/graph/tests/book_*.rs`; these look at how the evaluator does it: the sets it
+//! keeps, the residual terms it leaves for run time, and its error codes.
+
+use super::compile_book;
+use crate::cx::Term;
+
+fn show(src: &str, path: &str) -> String {
+    match compile_book(src) {
+        Ok(p) => p.show(path).unwrap_or_else(|e| format!("ERR {}", e.code)),
+        Err(e) => format!("BUILD {}", e.code),
+    }
+}
+
+fn ty(src: &str, path: &str) -> String {
+    match compile_book(src) {
+        Ok(p) => p
+            .type_of(path)
+            .unwrap_or_else(|e| format!("ERR {}", e.code)),
+        Err(e) => format!("BUILD {e}"),
+    }
+}
+
+fn build_error(src: &str) -> String {
+    match compile_book(src) {
+        Ok(_) => "builds".into(),
+        Err(e) => e.code,
+    }
+}
+
+/// The residual term left for the value at `path`, written out.
+fn residual(src: &str, path: &str) -> String {
+    let p = compile_book(src).unwrap_or_else(|e| panic!("{e}"));
+    let mut ev = p.ev.borrow_mut();
+    let v = ev.read_path(path).unwrap();
+    let t = ev.term_of(&v).expect("a term");
+    fn w(cx: &crate::cx::Cx, t: u32) -> String {
+        match &cx.terms[t as usize] {
+            Term::Const(v) => format!("{v}"),
+            Term::Sym(_) => "x".into(),
+            Term::Field(b, k) => format!("{}.{}", w(cx, *b), k),
+            Term::Cast(x) => format!("cast({})", w(cx, *x)),
+            Term::Prim(op, a) => format!(
+                "{op:?}({})",
+                a.iter().map(|x| w(cx, *x)).collect::<Vec<_>>().join(", ")
+            ),
+            Term::Select(c, a, b) => format!("select({}, {}, {})", w(cx, *c), w(cx, *a), w(cx, *b)),
+            Term::TagIs(x, k) => format!("is({}, {k:?})", w(cx, *x)),
+            other => format!("{other:?}"),
+        }
+    }
+    w(&ev.cx, t)
+}
+
+#[test]
+fn statements_in_pieces_and_any_order() {
+    assert_eq!(show("b: a * 2;\na: Int32;\na: > 0;\na: 3;", "b"), "6");
+    assert_eq!(show("a: Int8;\na: > 200;\nb: 1;", "a"), "ERR E-NEVER");
+    assert_eq!(build_error("a: Int8 & > 200;\nb: a + 1;"), "E-NEVER");
+}
+
+#[test]
+fn numbers_are_exact_and_floats_apart() {
+    assert_eq!(show("x: 1 / 3;", "x"), "1 / 3");
+    assert_eq!(show("x: 1609.344;", "x"), "1609.344");
+    assert_eq!(show("x: -1 / 8;", "x"), "-0.125");
+    assert_eq!(show("x: 2.5.float;", "x"), "2.5.float");
+    assert_eq!(show("x: 1.float32 + 1;", "x"), "2.float32");
+    assert_eq!(show("x: Float64 & 1.5;", "x"), "ERR E-NEVER");
+    assert_eq!(show("x: 1.float + 1.float32;", "x"), "ERR E-NEVER");
+    assert_eq!(show("x: 0.1.float == 0.1;", "x"), "false");
+    assert_eq!(show("x: 1 / 0;", "x"), "ERR E-NEVER");
+}
+
+#[test]
+fn sets_print_as_written() {
+    assert_eq!(ty("x: Int32;", "x"), "Int32");
+    assert_eq!(ty("x: Int & >= 0;", "x"), "Nat");
+    assert_eq!(ty("x: Int & > 2 & < 10;", "x"), "Int & >= 3 & <= 9");
+    assert_eq!(ty("x: 1 | 2;", "x"), "1 | 2");
+    assert_eq!(ty("x: Float64 & >= 0;", "x"), "Float64 & >= 0");
+}
+
+#[test]
+fn a_field_means_what_it_holds_in_the_same_value() {
+    // inside braces, `a` is one value; outside every struct, a name is its whole set
+    assert_eq!(show("T: { a: Int32, b: a, c: a - b };\nz: T.c;", "z"), "0");
+    assert_eq!(
+        ty("w: Int32;\nd: w - w;", "d"),
+        "Int & >= -4294967295 & <= 4294967295"
+    );
+    assert_eq!(show("x: { n: n - 1 };", "x.n"), "ERR E-NEVER");
+}
+
+#[test]
+fn structs_pieces_copies_and_ampersand() {
+    let room = "Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room & { w: 3, h: 4 };\n";
+    assert_eq!(
+        show(&format!("{room}r: {{ ..kitchen, w: 5 }};"), "r.area"),
+        "20"
+    );
+    assert_eq!(
+        show(&format!("{room}r: Room & {{ w: \"wide\" }};"), "r"),
+        "ERR E-NEVER"
+    );
+    assert_eq!(
+        ty(&format!("{room}r: Room & {{ w: 10 }};"), "r.area"),
+        "Int & >= -21474836480 & <= 21474836470"
+    );
+    assert_eq!(
+        show("A: { x: 1 };\nB: { ..A };\nB: { x: 2 };", "B.x"),
+        "ERR E-NEVER"
+    );
+    assert_eq!(
+        build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T & { lo: 1 };\nv: t.lo;"),
+        "E-UNSUPPORTED"
+    );
+}
+
+#[test]
+fn match_on_a_value_not_known_leaves_a_choice() {
+    let clamp = "clamp: { n: Int32, value: Int8 & match n {\n m & Int8 => m,\n > 127 => 127,\n _ => -128,\n} };";
+    assert_eq!(ty(clamp, "clamp.value"), "Int8");
+    assert_eq!(
+        residual(clamp, "clamp.value"),
+        "select(select(Le(-128, x..n), Le(x..n, 127), false), cast(x..n), select(Lt(127, x..n), 127, -128))"
+    );
+    assert_eq!(show(clamp, "clamp.value"), "ERR E-NOT-KNOWN");
+    // without the match, `value` may be empty
+    assert_eq!(
+        show("clamp: { n: Int32, value: Int8 & n };", "clamp.value"),
+        "ERR E-NEVER"
+    );
+}
+
+#[test]
+fn one_of_several_is_a_choice_of_which() {
+    let step = "Inc: { kind: \"inc\", x: Int32, result: x + 1 };\nDbl: { kind: \"dbl\", x: Int32, result: x * 2 };\n\
+                Step: Inc | Dbl;\nrun: { step: Step, out: step.result };\n";
+    assert_eq!(ty(step, "run.out"), "Int & >= -4294967296 & <= 4294967294");
+    assert_eq!(
+        residual(step, "run.out"),
+        "select(is(x..step, Alt(0)), Add(x..step..x, 1), Mul(x..step..x, 2))"
+    );
+    assert_eq!(
+        show(
+            &format!("{step}v: (run & {{ step: Dbl & {{ x: 4 }} }}).out;"),
+            "v"
+        ),
+        "8"
+    );
+}
+
+#[test]
+fn a_struct_that_combines_with_itself() {
+    let fact = "fact: { n: Nat, value: Int & match n {\n 0 | 1 => 1,\n m & > 1 => m * (fact & { n: m - 1 }).value,\n} };\n";
+    assert_eq!(
+        show(&format!("{fact}f: (fact & {{ n: 5 }}).value;"), "f"),
+        "120"
+    );
+    assert_eq!(
+        show(&format!("{fact}f: (fact & {{ n: 30 }}).value;"), "f"),
+        "265252859812191058636308480000000"
+    );
+    assert_eq!(ty(fact, "fact.value"), "Int");
+}
+
+#[test]
+fn match_rules() {
+    assert_eq!(
+        build_error("x: match 5 { > 0 => 1, > 3 => 2, _ => 0 };"),
+        "E-MATCH"
+    );
+    assert_eq!(
+        build_error("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };"),
+        "E-MATCH"
+    );
+    assert_eq!(
+        build_error("s: { n: Int32, w: match n { > 0 => 1, <= 0 => 2 } };"),
+        "builds"
+    );
+    assert_eq!(build_error("x: match 1 { a => 1, b => 2 };"), "E-MATCH");
+    // `true` and `false` in an arm are values, not names
+    assert_eq!(show("x: match 3 > 2 { true => 1, false => 0 };", "x"), "1");
+    // an arm does not narrow the value matched
+    assert_eq!(
+        build_error(
+            "s: { n: Int32, v: match n { m & Int8 => Int8 & n, _ => 0 } };\nx: (s & { n: 3 }).v;"
+        ),
+        "builds"
+    );
+}
+
+#[test]
+fn taking_apart() {
+    assert_eq!(show("[a, ..b]: [1, 2, 3];", "b"), "[2, 3]");
+    assert_eq!(show("{ x: a }: { x: 1, y: 2 };", "a"), "1");
+    assert_eq!(show("[a, b]: [1];", "a"), "ERR E-NEVER");
+    assert_eq!(
+        show("limit: 10;\n[limit, x]: [11, 2];", "limit"),
+        "ERR E-NEVER"
+    );
+}
+
+#[test]
+fn here_and_tags() {
+    assert_eq!(show("metres: here;", "metres"), "metres");
+    assert_eq!(show("tag Odd;\nx: Odd;", "x"), "Odd");
+    assert_eq!(show("a: here;\nb: here;\nx: a == b;", "x"), "false");
+}
+
+#[test]
+fn unused_empty_set_is_noted() {
+    let p = compile_book("odd: Int8 & > 200;\nc: 1;").unwrap();
+    let w = p.warnings();
+    assert_eq!(w.len(), 1);
+    assert_eq!(w[0].code, "W-EMPTY");
+}
+
+#[test]
+fn lists_are_seen_as_first_rest_len() {
+    assert_eq!(
+        show("x: match [1, 2] { { first: a, rest: r } => a };", "x"),
+        "1"
+    );
+    assert_eq!(show("x: match [] { { len: 0 } => 1, _ => 2 };", "x"), "1");
+    assert_eq!(show("xs: [1, 2, 3];\nx: xs.rest.rest.rest.len;", "x"), "0");
+    assert_eq!(show("x: [Str, Int32];", "x"), "ERR E-NOT-KNOWN");
+    assert_eq!(ty("x: [Str, Int32];", "x"), "[Str, Int32]");
+    assert_eq!(show("x: [1, 2] == [1, 2];", "x"), "true");
+}
+
+#[test]
+fn sets_that_mention_themselves() {
+    let ints = "Ints: [] | [Int32, ..Ints];\n";
+    assert_eq!(
+        show(
+            &format!("{ints}ok: match [1, \"a\"] {{ _ & Ints => true, _ => false }};"),
+            "ok"
+        ),
+        "false"
+    );
+    let tree = "tag Leaf;\nTree: Leaf | { left: Tree, right: Tree };\n";
+    let t = |v: &str| {
+        show(
+            &format!("{tree}t: {v};\nok: match t {{ _ & Tree => true, _ => false }};"),
+            "ok",
+        )
+    };
+    assert_eq!(
+        t("{ left: Leaf, right: { left: Leaf, right: Leaf } }"),
+        "true"
+    );
+    assert_eq!(t("{ left: Leaf, right: 3 }"), "false");
+}
+
+#[test]
+fn fields_whose_sets_mention_each_other() {
+    let s = "S: { lo: Int32 & <= hi, hi: Int32 & >= lo };\n";
+    assert_eq!(
+        show(&format!("{s}s: S & {{ lo: 1, hi: 2 }};"), "s"),
+        "{ hi: 2, lo: 1 }"
+    );
+    assert_eq!(
+        show(&format!("{s}s: S & {{ lo: 2, hi: 1 }};"), "s.lo"),
+        "ERR E-NEVER"
+    );
+}
+
+#[test]
+fn values_of_kinds_that_do_not_compare() {
+    // neither side knows the pair: both answer NotMine, so the result is empty (section 9)
+    assert_eq!(show("x: 3 == \"a\";", "x"), "ERR E-NEVER");
+    // a struct has no `eq` until it gives one, so it cannot be a side of `==` (section 9)
+    assert_eq!(build_error("p: { x: 1 };\nq: p == p;"), "E-NO-FIELD");
+    assert_eq!(build_error("x: _;\ny: x + 1;"), "E-NO-FIELD");
+    assert_eq!(show("x: 7 % 2.5;", "x"), "ERR E-NEVER");
+}
+
+#[test]
+fn copies_and_arms_inside_structs() {
+    assert_eq!(
+        show(
+            "P: { x: Int32 };\nm: { p: P, q: { ..p, x: 10 } };\nv: (m & { p: { x: 1 } }).q.x;",
+            "v"
+        ),
+        "10"
+    );
+    assert_eq!(
+        show(
+            "v: (match 3 { n & > 2 => { k: n }, _ => { k: 0 } }).k;",
+            "v"
+        ),
+        "3"
+    );
+    assert_eq!(
+        show("x: { a: 1, b: { c: a + 1 } };", "x"),
+        "{ a: 1, b: { c: 2 } }"
+    );
+}

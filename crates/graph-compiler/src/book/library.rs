@@ -1,0 +1,675 @@
+//! The library (book section 10).
+//!
+//! The library is fields and structs. What can be said in the language is said in
+//! `library.graph`, read with the program: `List`, `Finite`, and the structs `split`, `join`,
+//! `replace`, `format`, `same` and `get` with the sets of their fields. This file is the
+//! library's **provided part**: what cannot be said in the language.
+//!
+//! - the fields every value, number, text, list and struct already has (`show`, `type`,
+//!   `trim`, `upper`, `sum`, `sorted`, `fields`, `keys`, …; a number's `abs`, `floor` and the
+//!   like are in `ops.rs`);
+//! - the fields of the library's structs marked "provided" in `library.graph`, each worked
+//!   out from the other fields of the same value (`ProvidedOp`).
+
+use super::eval::{err, unsupported, Ev, R};
+use super::forc::field_name_value;
+use super::lists::list_of;
+use super::val::*;
+use crate::value::Value;
+use graph_syntax::book as ast;
+use proc_macro2::Span;
+use std::collections::BTreeSet;
+use std::rc::Rc;
+
+/// The library's statements, in the book's notation.
+pub const LIBRARY_SOURCE: &str = include_str!("library.graph");
+
+/// Field names no struct of a program may have (section 10: "These names are reserved").
+/// `first`, `rest` and `len` make a struct a list, `next` belongs to Rust, and the operator
+/// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
+/// are not here.
+pub const RESERVED_FIELDS: &[&str] = &[
+    "type", "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min",
+    "max", "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields", "keys",
+];
+
+/// A field of a library struct that the provided part works out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ProvidedOp {
+    Split,
+    Join,
+    Replace,
+    Format,
+    Same,
+    Get,
+    /// The `value` of a Rust function named with `extern` (section 12): the function applied
+    /// to `of`, as the program runs (`externs.rs`).
+    Extern(usize),
+}
+
+/// The provided fields of a library struct, by the struct's name.
+pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
+    match name {
+        "split" => &[("parts", ProvidedOp::Split)],
+        "join" => &[("text", ProvidedOp::Join)],
+        "replace" => &[("text_after", ProvidedOp::Replace)],
+        "format" => &[("value", ProvidedOp::Format)],
+        "same" => &[("value", ProvidedOp::Same)],
+        "get" => &[("value", ProvidedOp::Get)],
+        _ => &[],
+    }
+}
+
+fn text(s: impl Into<String>) -> V {
+    V::Val(Value::Str(Rc::from(s.into().as_str())))
+}
+
+fn known_text(v: &V) -> Option<String> {
+    match v {
+        V::Val(Value::Str(s)) => Some(s.to_string()),
+        _ => None,
+    }
+}
+
+impl Ev {
+    /// The value of a provided field of a library struct. When what it is worked out from is
+    /// not known when compiling, only the set the library's statement says is known.
+    pub fn provided_field(&mut self, op: ProvidedOp, sv: &Rc<StructV>, span: Span) -> R<V> {
+        let get = |ev: &mut Ev, f: &str| -> R<V> {
+            let v = ev.field(sv, f, span)?;
+            ev.need(v, span)
+        };
+        Ok(match op {
+            ProvidedOp::Extern(i) => return self.extern_value(i, sv, span),
+            ProvidedOp::Split => {
+                let (t, b) = (get(self, "text")?, get(self, "by")?);
+                match (known_text(&t), known_text(&b)) {
+                    (Some(t), Some(b)) => {
+                        if b.is_empty() {
+                            return err("E-NEVER", span, "`split` needs a `by` that is not empty");
+                        }
+                        list_of(t.split(b.as_str()).map(text).collect())
+                    }
+                    _ => self.res_text(crate::value::TextOp::Split, &[t, b], span)?,
+                }
+            }
+            ProvidedOp::Join => {
+                let parts = get(self, "parts")?;
+                let b = get(self, "by")?;
+                if matches!(parts, V::Res(..)) {
+                    return self.res_text(crate::value::TextOp::Join, &[parts, b], span);
+                }
+                let Some(b) = known_text(&b) else {
+                    return Ok(V::Any);
+                };
+                let Some(items) = self.list_items(&parts, span)? else {
+                    return Ok(V::Any);
+                };
+                let mut out = Vec::new();
+                for x in items {
+                    match known_text(&x) {
+                        Some(s) => out.push(s),
+                        None => return Ok(V::Any),
+                    }
+                }
+                text(out.join(&b))
+            }
+            ProvidedOp::Replace => {
+                let (t, a, w) = (get(self, "text")?, get(self, "this")?, get(self, "with")?);
+                match (known_text(&t), known_text(&a), known_text(&w)) {
+                    (Some(t), Some(a), Some(w)) => text(t.replace(&a, &w)),
+                    _ => self.res_text(crate::value::TextOp::Replace, &[t, a, w], span)?,
+                }
+            }
+            ProvidedOp::Format => {
+                let t = get(self, "text")?;
+                let w = get(self, "with")?;
+                let Some(t) = known_text(&t) else {
+                    return Ok(V::Any);
+                };
+                let Some(items) = self.list_items(&w, span)? else {
+                    return Ok(V::Any);
+                };
+                match self.format_text(&t, &items, span)? {
+                    Some(s) => text(s),
+                    None => self.res_format(&t, &items, span)?,
+                }
+            }
+            ProvidedOp::Same => {
+                let (a, b) = (get(self, "a")?, get(self, "b")?);
+                match self.known_same(&a, &b, span)? {
+                    Some(k) => V::Val(self.cx.bool_val(k)),
+                    None => V::Any,
+                }
+            }
+            ProvidedOp::Get => {
+                let from = get(self, "from")?;
+                let at = get(self, "at")?;
+                let Some(name) = super::forc::field_name_of(&at) else {
+                    return unsupported(span, "`get` with a name not known when compiling");
+                };
+                match &from {
+                    V::Struct(m) if m.has(&name) => self.field(m, &name, span)?,
+                    V::Struct(_) => V::Val(self.library_tag("Missing").expect("a library tag")),
+                    _ => return unsupported(span, "`get` from a struct not known when compiling"),
+                }
+            }
+        })
+    }
+
+    /// Whether two values are the same, field by field, when the compiler can see it.
+    pub fn known_same(&mut self, a: &V, b: &V, span: Span) -> R<Option<bool>> {
+        Ok(match (a, b) {
+            (V::Val(x), V::Val(y)) => Some(super::ops::same_value(x, y)),
+            (V::Struct(x), V::Struct(y)) => {
+                let (fx, fy) = (x.fields(), y.fields());
+                if fx != fy {
+                    return Ok(Some(false));
+                }
+                let mut all = Some(true);
+                for f in fx {
+                    let p = self.field(x, &f, span)?;
+                    let q = self.field(y, &f, span)?;
+                    match self.known_same(&p, &q, span)? {
+                        Some(true) => {}
+                        Some(false) => return Ok(Some(false)),
+                        None => all = None,
+                    }
+                }
+                all
+            }
+            (V::List(_) | V::Gen(..), V::List(_) | V::Gen(..)) => {
+                match (self.list_items(a, span)?, self.list_items(b, span)?) {
+                    (Some(xs), Some(ys)) => {
+                        if xs.len() != ys.len() {
+                            return Ok(Some(false));
+                        }
+                        let mut all = Some(true);
+                        for (x, y) in xs.iter().zip(ys.iter()) {
+                            match self.known_same(x, y, span)? {
+                                Some(true) => {}
+                                Some(false) => return Ok(Some(false)),
+                                None => all = None,
+                            }
+                        }
+                        all
+                    }
+                    _ => None,
+                }
+            }
+            (V::Val(_), V::Struct(_) | V::List(_) | V::Gen(..))
+            | (V::Struct(_) | V::List(_) | V::Gen(..), V::Val(_))
+            | (V::Struct(_), V::List(_) | V::Gen(..))
+            | (V::List(_) | V::Gen(..), V::Struct(_)) => Some(false),
+            _ => None,
+        })
+    }
+
+    // ------------------------------------------------------------------ fields values have
+
+    /// The fields a value already has (section 10), when `name` is one of them and the value
+    /// is of a kind that has it. `None` leaves the field to the other readers.
+    pub fn library_value_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<V>> {
+        match name {
+            "type" => {
+                return Ok(Some(match v {
+                    V::Res(_, s) => (**s).clone(),
+                    other => other.clone(),
+                }))
+            }
+            // a struct has `repr` and `display` only when it gives them (section 10)
+            "repr" | "display" if !matches!(v, V::Struct(_)) => {
+                if let V::Res(t, s) = v {
+                    let (t, s) = (*t, s.clone());
+                    return self.res_text_form(t, &s, name == "repr", span).map(Some);
+                }
+                if !matches!(v, V::Val(_) | V::List(_) | V::Gen(..)) {
+                    return Ok(None);
+                }
+                let r = if name == "repr" {
+                    self.repr_text(v, span)?
+                } else {
+                    self.display_text(v, span)?
+                };
+                return match r {
+                    Some(s) => Ok(Some(text(s))),
+                    None => unsupported(span, &format!("the `{name}` of a value not known when compiling")),
+                };
+            }
+            "graph" => return Ok(Some(self.graph_of(v, span)?)),
+            _ => {}
+        }
+        match v {
+            V::Res(t, s) => {
+                let (t, s) = (*t, s.clone());
+                if let Some(x) = self.res_list_field(t, &s, name, span)? {
+                    return Ok(Some(x));
+                }
+                self.res_scalar_field(t, &s, name, span)
+            }
+            V::Val(Value::Str(s)) => self.text_field(s, name, span),
+            V::List(_) | V::Gen(..) => self.library_list_field(v, name, span),
+            V::Struct(sv) if !sv.has(name) && (name == "fields" || name == "keys") => {
+                let sv = sv.clone();
+                let names = super::show::sorted_fields(sv.fields());
+                for f in &names {
+                    if !self.field_is_given(&sv, f) {
+                        return unsupported(
+                            span,
+                            "`fields` and `keys` of a struct with computed fields (OPEN_QUESTIONS 7)",
+                        );
+                    }
+                }
+                let mut out = Vec::new();
+                for f in names {
+                    let k = field_name_value(&f);
+                    if name == "keys" {
+                        out.push(k);
+                    } else {
+                        let x = self.field(&sv, &f, span)?;
+                        out.push(list_of(vec![k, x]));
+                    }
+                }
+                Ok(Some(list_of(out)))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    fn text_field(&mut self, s: &str, name: &str, _span: Span) -> R<Option<V>> {
+        Ok(Some(match name {
+            "trim" => text(s.trim()),
+            "upper" => text(s.to_uppercase()),
+            "lower" => text(s.to_lowercase()),
+            "chars" => list_of(s.chars().map(|c| text(c.to_string())).collect()),
+            "int" => match s.trim().parse::<num_bigint::BigInt>() {
+                Ok(n) => V::Val(Value::Num(crate::value::Rat::from_integer(n))),
+                Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
+            },
+            "float" => match s.trim().parse::<f64>() {
+                Ok(f) => V::Val(Value::F64(f)),
+                Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
+            },
+            _ => return Ok(None),
+        }))
+    }
+
+    /// `sum`, `min`, `max`, `sorted` and `reversed` of a list (section 10). They need a list
+    /// known to be `Finite`; `min` and `max` one known not to be empty.
+    pub fn library_list_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<V>> {
+        if !matches!(name, "sum" | "min" | "max" | "sorted" | "reversed") {
+            return Ok(None);
+        }
+        let items = self.finite_items(v, &format!("`{name}`"), span)?;
+        Ok(Some(match name {
+            "sum" => {
+                if items.is_empty() {
+                    return unsupported(span, "the `sum` of an empty list (OPEN_QUESTIONS 17)");
+                }
+                let mut acc = items[0].clone();
+                for x in items.into_iter().skip(1) {
+                    acc = self.arith(ast::BinOp::Add, acc, x, span)?;
+                }
+                acc
+            }
+            "min" | "max" => {
+                if items.is_empty() {
+                    return err(
+                        "E-NO-FIELD",
+                        span,
+                        format!("`{name}` needs a list known not to be empty"),
+                    );
+                }
+                let op = if name == "min" {
+                    ast::Compare::Lt
+                } else {
+                    ast::Compare::Gt
+                };
+                let mut acc = items[0].clone();
+                for x in items.into_iter().skip(1) {
+                    let c = self.compare(op, x.clone(), acc.clone(), span)?;
+                    acc = match c.bool_val() {
+                        Some(true) => x,
+                        Some(false) => acc,
+                        None => match self.term_of(&c) {
+                            Some(t) => self.choice(t, x, acc),
+                            None => {
+                                return unsupported(span, &format!("`{name}` of these members"))
+                            }
+                        },
+                    };
+                }
+                acc
+            }
+            "sorted" => {
+                let mut out: Vec<V> = Vec::new();
+                for x in items {
+                    // the members before `x` that are not greater stay before it
+                    let mut at = out.len();
+                    for (i, y) in out.iter().enumerate() {
+                        let c = self.compare(ast::Compare::Lt, x.clone(), y.clone(), span)?;
+                        match c.bool_val() {
+                            Some(true) => {
+                                at = i;
+                                break;
+                            }
+                            Some(false) => {
+                                let d =
+                                    self.compare(ast::Compare::Le, y.clone(), x.clone(), span)?;
+                                if d.bool_val() != Some(true) {
+                                    return err(
+                                        "E-UNORDERED",
+                                        span,
+                                        "`sorted` needs members no two of which are `Unordered`",
+                                    );
+                                }
+                            }
+                            None => {
+                                return unsupported(
+                                    span,
+                                    "`sorted` of members not known when compiling",
+                                )
+                            }
+                        }
+                    }
+                    out.insert(at, x);
+                }
+                list_of(out)
+            }
+            _ => {
+                let mut out = items;
+                out.reverse();
+                list_of(out)
+            }
+        }))
+    }
+
+    /// Whether a field of a struct is given (written with a value or a set) rather than
+    /// computed from the other fields.
+    pub fn field_is_given(&self, sv: &StructV, f: &str) -> bool {
+        for p in &sv.pieces {
+            match p {
+                Piece::Lit {
+                    lit, skip, group, ..
+                } => {
+                    if skip.contains(f) || !lit.written.contains(f) {
+                        continue;
+                    }
+                    let mut names: BTreeSet<String> = group.names.borrow().clone();
+                    names.extend(lit.written.iter().cloned());
+                    for st in &lit.stmts {
+                        match &st.left {
+                            ast::Left::Pattern(ast::Pattern {
+                                kind: ast::PatternKind::Name(n),
+                                ..
+                            }) if n.name == f => {
+                                if mentions(&st.right, &names) {
+                                    return false;
+                                }
+                            }
+                            ast::Left::Pattern(p) if p.names().iter().any(|n| n.name == f) => {
+                                return false
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                Piece::Given { .. } => {}
+                Piece::Provided { name, .. } => {
+                    if name == f {
+                        return false;
+                    }
+                }
+            }
+        }
+        true
+    }
+
+    // ------------------------------------------------------------------ repr and display
+
+    /// `repr` (section 10, like Rust's `Debug`): the value written in the language. A list
+    /// has one when its members do; a struct when it gives one. `None` when the value is not
+    /// known when compiling.
+    pub fn repr_text(&mut self, v: &V, span: Span) -> R<Option<String>> {
+        match v {
+            V::Val(x) => Ok(Some(super::show::fmt_value(x))),
+            V::List(_) | V::Gen(..) => {
+                let Some(items) = self.list_items(v, span)? else {
+                    return match self.list_ends(v)? {
+                        Some(false) => err("E-ENDLESS", span, "a list that does not end has no `repr`: it cannot be written out"),
+                        _ => Ok(None),
+                    };
+                };
+                let mut parts = Vec::new();
+                for x in items {
+                    match self.repr_text(&x, span)? {
+                        Some(s) => parts.push(s),
+                        None => return Ok(None),
+                    }
+                }
+                Ok(Some(format!("[{}]", parts.join(", "))))
+            }
+            V::Struct(_) => self.own_text_field(v, "repr", span),
+            V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
+            _ => Ok(None),
+        }
+    }
+
+    /// `display` (section 10, like Rust's `Display`): a text for people. Numbers, texts and
+    /// Bools have one; a struct when it gives one; lists and tags have none.
+    pub fn display_text(&mut self, v: &V, span: Span) -> R<Option<String>> {
+        match v {
+            V::Val(Value::Str(s)) => Ok(Some(s.to_string())),
+            V::Val(Value::Num(r)) => Ok(Some(super::show::fmt_rat(r))),
+            V::Val(Value::F64(f)) => Ok(Some(format!("{f}"))),
+            V::Val(Value::F32(f)) => Ok(Some(format!("{f}"))),
+            V::Val(x) if self.cx.as_bool(x).is_some() => {
+                Ok(Some(format!("{}", self.cx.as_bool(x).unwrap())))
+            }
+            V::Val(_) => err("E-NO-FIELD", span, "a tag has no `display` (only `repr`)"),
+            V::List(_) | V::Gen(..) => err("E-NO-FIELD", span, "a list has no `display` (only `repr`)"),
+            V::Struct(_) => self.own_text_field(v, "display", span),
+            V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
+            _ => Ok(None),
+        }
+    }
+
+    /// A struct's own `repr` or `display`: the text it gives.
+    fn own_text_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<String>> {
+        let V::Struct(sv) = v else { return Ok(None) };
+        if !sv.has(name) {
+            return err(
+                "E-NO-FIELD",
+                span,
+                format!("this struct gives no `{name}`, so it cannot be written that way (section 10)"),
+            );
+        }
+        let sv = sv.clone();
+        let x = self.field(&sv, name, span)?;
+        let x = self.need(x, span)?;
+        match x {
+            V::Val(Value::Str(s)) => Ok(Some(s.to_string())),
+            V::Res(..) | V::Choice(..) => Ok(None),
+            _ => err("E-NOT-TEXT", span, format!("a struct's `{name}` is a text")),
+        }
+    }
+
+    // ------------------------------------------------------------------ format
+
+    /// Rust's `format!` (section 10): `{}` for text, numbers and Bools, `{:?}` for `show`,
+    /// with fill, alignment, width and precision. `None` when a value is not known.
+    fn format_text(&mut self, t: &str, with: &[V], span: Span) -> R<Option<String>> {
+        let mut out = String::new();
+        let mut next = 0usize;
+        let cs: Vec<char> = t.chars().collect();
+        let mut i = 0;
+        while i < cs.len() {
+            let c = cs[i];
+            if c == '{' && cs.get(i + 1) == Some(&'{') {
+                out.push('{');
+                i += 2;
+                continue;
+            }
+            if c == '}' && cs.get(i + 1) == Some(&'}') {
+                out.push('}');
+                i += 2;
+                continue;
+            }
+            if c != '{' {
+                out.push(c);
+                i += 1;
+                continue;
+            }
+            let Some(end) = cs[i..].iter().position(|x| *x == '}') else {
+                return err("E-FORMAT", span, "a `{` in the format text is not closed");
+            };
+            let spec: String = cs[i + 1..i + end].iter().collect();
+            i += end + 1;
+            let (pos, spec) = match spec.split_once(':') {
+                Some((p, s)) => (p.to_string(), s.to_string()),
+                None => (spec.clone(), String::new()),
+            };
+            let idx = if pos.is_empty() {
+                next += 1;
+                next - 1
+            } else {
+                match pos.parse::<usize>() {
+                    Ok(n) => n,
+                    Err(_) => return err("E-FORMAT", span, "a hole is `{}`, `{n}` or `{:spec}`"),
+                }
+            };
+            let Some(v) = with.get(idx) else {
+                return err(
+                    "E-FORMAT",
+                    span,
+                    "the format text has more holes than `with` has members",
+                );
+            };
+            let v = self.need(v.clone(), span)?;
+            let mut sp: Vec<char> = spec.chars().collect();
+            let debug = sp.last() == Some(&'?');
+            if debug {
+                sp.pop();
+            }
+            // fill and alignment
+            let mut fill = ' ';
+            let mut align: Option<char> = None;
+            if sp.len() >= 2 && matches!(sp[1], '<' | '^' | '>') {
+                fill = sp[0];
+                align = Some(sp[1]);
+                sp.drain(0..2);
+            } else if !sp.is_empty() && matches!(sp[0], '<' | '^' | '>') {
+                align = Some(sp[0]);
+                sp.remove(0);
+            }
+            let rest: String = sp.iter().collect();
+            let (w, prec) = match rest.split_once('.') {
+                Some((w, p)) => (w.to_string(), p.parse::<usize>().ok()),
+                None => (rest.clone(), None),
+            };
+            let zero = w.starts_with('0') && w.len() > 1;
+            let width = w.trim_start_matches('0').parse::<usize>().unwrap_or(0);
+            let body =
+                if debug {
+                    match self.repr_text(&v, span)? {
+                        Some(s) => s,
+                        None => return Ok(None),
+                    }
+                } else {
+                    match &v {
+                        V::Val(Value::Str(s)) => match prec {
+                            Some(p) => s.chars().take(p).collect(),
+                            None => s.to_string(),
+                        },
+                        V::Val(Value::Num(r)) => match prec {
+                            Some(p) => {
+                                let f = num_traits::ToPrimitive::to_f64(r).unwrap_or(f64::NAN);
+                                format!("{f:.p$}")
+                            }
+                            None => super::show::fmt_rat(r),
+                        },
+                        V::Val(Value::F64(f)) => match prec {
+                            Some(p) => format!("{f:.p$}"),
+                            None => format!("{f}"),
+                        },
+                        V::Val(Value::F32(f)) => match prec {
+                            Some(p) => format!("{f:.p$}"),
+                            None => format!("{f}"),
+                        },
+                        V::Val(x) if self.cx.as_bool(x).is_some() => {
+                            format!("{}", self.cx.as_bool(x).unwrap())
+                        }
+                        V::Val(_) | V::Struct(_) | V::List(_) | V::Gen(..) => {
+                            match self.display_text(&v, span)? {
+                                Some(s) => s,
+                                None => return Ok(None),
+                            }
+                        }
+                        _ => return Ok(None),
+                    }
+                };
+            let n = body.chars().count();
+            let s = if n >= width {
+                body
+            } else if zero && align.is_none() {
+                let pad: String = std::iter::repeat_n('0', width - n).collect();
+                match body.strip_prefix('-') {
+                    Some(b) => format!("-{pad}{b}"),
+                    None => format!("{pad}{body}"),
+                }
+            } else {
+                let numeric = matches!(v, V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)));
+                let a = align.unwrap_or(if numeric && !debug { '>' } else { '<' });
+                let padn = width - n;
+                let (l, r) = match a {
+                    '<' => (0, padn),
+                    '>' => (padn, 0),
+                    _ => (padn / 2, padn - padn / 2),
+                };
+                let f = |k: usize| std::iter::repeat_n(fill, k).collect::<String>();
+                format!("{}{}{}", f(l), body, f(r))
+            };
+            out.push_str(&s);
+        }
+        Ok(Some(out))
+    }
+}
+
+/// Whether an expression mentions any of these names (conservatively: a name anywhere in it,
+/// even one an inner scope makes).
+pub fn mentions(e: &ast::Expr, names: &BTreeSet<String>) -> bool {
+    use ast::ExprKind as K;
+    let m = |x: &ast::Expr| mentions(x, names);
+    match &e.kind {
+        K::Name(n) => names.contains(&n.name),
+        K::Number(_) | K::Text(_) | K::Bool(_) | K::Any | K::Never | K::Here | K::FieldName(_) => {
+            false
+        }
+        K::Field { base, .. } => m(base),
+        K::Index { base, index } => m(base) || m(index),
+        K::Slice { base, from, to } => {
+            m(base) || from.as_ref().is_some_and(|x| m(x)) || to.as_ref().is_some_and(|x| m(x))
+        }
+        K::Range { from, to } => m(from) || to.as_ref().is_some_and(|x| m(x)),
+        K::Neg(x) | K::Not(x) | K::In(x) => m(x),
+        K::Bound { value, .. } => m(value),
+        K::Binary { left, right, .. } => m(left) || m(right),
+        K::List { items, rest } => items.iter().any(m) || rest.as_ref().is_some_and(|x| m(x)),
+        K::Struct { entries } => entries.iter().any(|en| match en {
+            ast::Entry::Statement(s) => {
+                m(&s.right) || matches!(&s.left, ast::Left::Condition(c) if m(c))
+            }
+            ast::Entry::Copy { from, .. } => m(from),
+        }),
+        K::ListFor(f) | K::StructFor(f) => {
+            m(&f.body)
+                || f.clauses.iter().any(|c| match c {
+                    ast::Clause::Walk { list, .. } => m(list),
+                    ast::Clause::Condition(s) => {
+                        m(&s.right) || matches!(&s.left, ast::Left::Condition(x) if m(x))
+                    }
+                })
+        }
+        K::Match { subject, arms } => m(subject) || arms.iter().any(|a| m(&a.result)),
+    }
+}

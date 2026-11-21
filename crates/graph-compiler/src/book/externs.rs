@@ -1,0 +1,221 @@
+//! `extern` items as the evaluator sees them (book section 12, "Files and Rust items").
+//!
+//! - `extern name: fn (A, B) => C = path;` is a struct with one field to give, `of`, and one
+//!   to read, `value`: `{ of: [A, B], value: C }`, whose `value` is the Rust function applied
+//!   to `of` as the program runs (`Term::Extern`). It is never worked out when compiling: the
+//!   compiler does not run Rust.
+//! - `extern Name;` or `extern Name = path;` for a name with no definition in the program: the
+//!   set of the values of that Rust type. They can be carried and given to Rust, but not looked
+//!   inside (no field of one can be read).
+//!
+//! The Rust boundary (`lower`) registers the items with `register` before any name is worked
+//! out; the evaluator finds a name here when nothing in the program or the language has it
+//! (`Ev::extern_name`).
+
+use super::eval::{unsupported, Ev, R};
+use super::val::*;
+use crate::cx::{ExternFn, Term};
+use crate::value::{Desc, ExternTy};
+use graph_syntax::book as ast;
+use proc_macro2::{Span, TokenStream};
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+/// What the program says about one `extern` name.
+#[derive(Clone)]
+enum Item {
+    /// A Rust function: its index in `Cx::extern_fns`, the struct literal it is, and the set
+    /// of its `value`.
+    Fn(usize, &'static ast::Expr, V),
+    /// A Rust type with no definition in the program.
+    Ty(Rc<Desc>),
+}
+
+thread_local! {
+    // The items of the program being compiled. One program is compiled at a time on a thread
+    // (`register` starts afresh).
+    static ITEMS: RefCell<HashMap<String, Item>> = RefCell::new(HashMap::new());
+}
+
+fn path_tokens(name: &ast::Name, path: &Option<ast::RustPath>) -> TokenStream {
+    match path {
+        Some(p) => p.tokens.clone(),
+        None => TokenStream::from(proc_macro2::TokenTree::Ident(proc_macro2::Ident::new(
+            &name.name, name.span,
+        ))),
+    }
+}
+
+/// Registers the program's Rust functions, and its Rust types that have no definition.
+pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType]) -> R<()> {
+    ITEMS.with(|m| m.borrow_mut().clear());
+    for e in tys {
+        if ev.by_name.contains_key(&e.name.name) {
+            continue; // a definition: its values are looked at through it (lower.rs)
+        }
+        let tokens = path_tokens(&e.name, &e.path);
+        let id = ev.cx.extern_tys.len();
+        let t = Rc::new(ExternTy {
+            id,
+            name: e.name.name.clone(),
+            path: tokens.to_string(),
+            tokens,
+        });
+        ev.cx.extern_tys.push(t.clone());
+        let d = Rc::new(Desc::Extern(t));
+        ITEMS.with(|m| m.borrow_mut().insert(e.name.name.clone(), Item::Ty(d)));
+    }
+    let file = ev.file.clone();
+    for e in fns {
+        let sp = e.span;
+        let mut inputs = Vec::new();
+        for a in &e.inputs {
+            let v = ev.eval(a, &file)?;
+            inputs.push(ev.to_desc(&v));
+        }
+        let out = ev.eval(&e.output, &file)?;
+        let result = ev.to_desc(&out);
+        let i = ev.cx.extern_fns.len();
+        let tokens = path_tokens(&e.name, &e.path);
+        ev.cx.extern_fns.push(ExternFn {
+            name: e.name.name.clone(),
+            path: tokens.to_string(),
+            tokens,
+            inputs,
+            result,
+            dependent: None,
+            span: e.name.span,
+        });
+        // `{ of: [A, B], value: C }`, kept for as long as the compiler runs
+        let name = |n: &str| ast::Name {
+            name: n.to_string(),
+            span: sp,
+        };
+        let stmt = |n: &str, right: ast::Expr| {
+            ast::Entry::Statement(ast::Statement {
+                left: ast::Left::Pattern(ast::Pattern {
+                    kind: ast::PatternKind::Name(name(n)),
+                    span: sp,
+                }),
+                right,
+                arrow: false,
+                span: sp,
+            })
+        };
+        let lit = ast::Expr {
+            kind: ast::ExprKind::Struct {
+                entries: vec![
+                    stmt(
+                        "of",
+                        ast::Expr {
+                            kind: ast::ExprKind::List {
+                                items: e.inputs.clone(),
+                                rest: None,
+                            },
+                            span: sp,
+                        },
+                    ),
+                    stmt("value", e.output.clone()),
+                ],
+            },
+            span: sp,
+        };
+        let lit: &'static ast::Expr = Box::leak(Box::new(lit));
+        ITEMS.with(|m| {
+            m.borrow_mut()
+                .insert(e.name.name.clone(), Item::Fn(i, lit, out))
+        });
+    }
+    Ok(())
+}
+
+impl Ev {
+    /// A name the program names with `extern` and nothing else has.
+    pub fn extern_name(&mut self, name: &str, span: Span) -> R<Option<V>> {
+        let Some(item) = ITEMS.with(|m| m.borrow().get(name).cloned()) else {
+            return Ok(None);
+        };
+        Ok(Some(match item {
+            Item::Ty(d) => V::Ty(d),
+            Item::Fn(i, lit, _) => {
+                let ast::ExprKind::Struct { entries } = &lit.kind else {
+                    unreachable!()
+                };
+                let file = self.file.clone();
+                let V::Struct(sv) = self.make_struct(lit, entries, &file, None)? else {
+                    return unsupported(span, "this `extern` function");
+                };
+                let mut pieces = sv.pieces.clone();
+                pieces.push(Piece::Provided {
+                    name: "value".into(),
+                    op: super::library::ProvidedOp::Extern(i),
+                });
+                V::Struct(StructV::new(pieces, None))
+            }
+        }))
+    }
+
+    /// The `value` of a Rust function's struct: the function applied to `of`, as the program
+    /// runs.
+    pub fn extern_value(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> R<V> {
+        let name = self.cx.extern_fns[i].name.clone();
+        let out = ITEMS.with(|m| match m.borrow().get(&name) {
+            Some(Item::Fn(_, _, out)) => Some(out.clone()),
+            _ => None,
+        });
+        let Some(out) = out else {
+            return unsupported(span, "this `extern` function");
+        };
+        let of = self.field(sv, "of", span)?;
+        let of = self.need(of, span)?;
+        let items = match &of {
+            V::List(l) if l.tail.is_none() => l.items.clone(),
+            _ => {
+                return unsupported(
+                    span,
+                    "`of` of a Rust function that is not a list written out",
+                )
+            }
+        };
+        let mut args = Vec::new();
+        for x in items {
+            let x = self.need(x, span)?;
+            match self.term_of(&x) {
+                Some(t) => args.push(t),
+                None => {
+                    return unsupported(
+                        span,
+                        "giving a Rust function a value that has no run-time term yet",
+                    )
+                }
+            }
+        }
+        let d = self.cx.extern_fns[i].result.clone();
+        let t = self.cx.term(Term::Extern(i, args), d);
+        Ok(V::Res(t, Rc::new(out)))
+    }
+}
+
+/// `compile_book` for a program that may name Rust items with `extern`: they are registered
+/// here (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
+/// since the compiler has no Rust loaded (section 13, "Rust is the edge").
+pub fn compile_book_with_externs(src: &str) -> Result<super::BookProgram, super::BookError> {
+    let program = ast::parse_program_str(src).map_err(|e| super::BookError {
+        code: e.code.to_string(),
+        message: e.msg,
+        line: ast::line(e.span),
+    })?;
+    let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
+    for it in program.items {
+        match it {
+            ast::Item::ExternRustFn(e) => fns.push(e),
+            ast::Item::ExternType(e) => tys.push(e),
+            other => items.push(other),
+        }
+    }
+    let stripped = ast::Program { items };
+    let mut bp = super::compile_parsed_with(&stripped, |ev| register(ev, &fns, &tys))?;
+    bp.source = src.to_string();
+    Ok(bp)
+}

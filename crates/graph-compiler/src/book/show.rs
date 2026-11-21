@@ -1,0 +1,348 @@
+//! Writing a value as the language writes it (`show`, section 10), and writing the set a
+//! value is known to be in.
+
+use super::eval::{err, Ev, R};
+use super::val::*;
+use crate::facts::V3;
+use crate::value::{is_whole, Desc, Rat, Value};
+use num_bigint::BigInt;
+use num_traits::{One, Signed, Zero};
+use proc_macro2::Span;
+use std::collections::BTreeSet;
+
+/// An exact number as it is written: whole, a decimal that ends, or `n / d`.
+pub fn fmt_rat(r: &Rat) -> String {
+    if is_whole(r) {
+        return r.numer().to_string();
+    }
+    let mut d = r.denom().clone();
+    let (mut twos, mut fives) = (0u32, 0u32);
+    let two = BigInt::from(2);
+    let five = BigInt::from(5);
+    while (&d % &two).is_zero() {
+        d /= &two;
+        twos += 1;
+    }
+    while (&d % &five).is_zero() {
+        d /= &five;
+        fives += 1;
+    }
+    if d.is_one() {
+        let digits = twos.max(fives) as usize;
+        let scaled = r * Rat::from_integer(num_traits::pow(BigInt::from(10), digits));
+        let n = scaled.numer().abs();
+        let s = format!("{:0>width$}", n.to_string(), width = digits + 1);
+        let (int, frac) = s.split_at(s.len() - digits);
+        let frac = frac.trim_end_matches('0');
+        let sign = if r.is_negative() { "-" } else { "" };
+        return format!("{sign}{int}.{frac}");
+    }
+    format!("{} / {}", r.numer(), r.denom())
+}
+
+fn fmt_float(f: f64, suffix: &str) -> String {
+    if f.is_nan() {
+        return format!("(0.{suffix} / 0.{suffix})");
+    }
+    if f.is_infinite() {
+        return if f > 0.0 {
+            format!("(1.{suffix} / 0.{suffix})")
+        } else {
+            format!("(-1.{suffix} / 0.{suffix})")
+        };
+    }
+    format!("{f}.{suffix}")
+}
+
+/// A known scalar as the language writes it. A float is written as the exact number it
+/// is nearest to, made a float: `2.5.float`.
+pub fn fmt_value(v: &Value) -> String {
+    match v {
+        Value::Num(r) => fmt_rat(r),
+        Value::F64(f) => fmt_float(*f, "float"),
+        Value::F32(f) => {
+            if f.is_nan() || f.is_infinite() {
+                fmt_float(*f as f64, "float32")
+            } else {
+                format!("{f}.float32")
+            }
+        }
+        Value::Str(s) => format!("{:?}", &**s),
+        Value::Tag(t, None) => t.name.clone(),
+        other => format!("{other}"),
+    }
+}
+
+/// The name a range of exact numbers has, or how it is written.
+fn range_text(lo: &Option<Rat>, hi: &Option<Rat>, whole: bool) -> String {
+    if let (Some(l), Some(h)) = (lo, hi) {
+        if l == h {
+            return fmt_rat(l);
+        }
+    }
+    if whole {
+        for (name, bits, signed) in [
+            ("Int8", 8, true),
+            ("Int16", 16, true),
+            ("Int32", 32, true),
+            ("Int64", 64, true),
+            ("UInt8", 8, false),
+            ("UInt16", 16, false),
+            ("UInt32", 32, false),
+            ("UInt64", 64, false),
+        ] {
+            let iv = crate::facts::sized_iv(bits, signed);
+            if &iv.lo == lo && &iv.hi == hi {
+                return name.to_string();
+            }
+        }
+        if lo.is_none() && hi.is_none() {
+            return "Int".into();
+        }
+        if lo.as_ref().is_some_and(|l| l.is_zero()) && hi.is_none() {
+            return "Nat".into();
+        }
+    } else if lo.is_none() && hi.is_none() {
+        return "Rational".into();
+    }
+    let mut s = String::from(if whole { "Int" } else { "Rational" });
+    if let Some(l) = lo {
+        s.push_str(&format!(" & >= {}", fmt_rat(l)));
+    }
+    if let Some(h) = hi {
+        s.push_str(&format!(" & <= {}", fmt_rat(h)));
+    }
+    s
+}
+
+pub fn desc_text(d: &Desc) -> String {
+    match d {
+        Desc::Range { lo, hi, whole } => range_text(lo, hi, *whole),
+        Desc::F64 => "Float64".into(),
+        Desc::F32 => "Float32".into(),
+        Desc::Str => "Str".into(),
+        Desc::Any => "_".into(),
+        Desc::Never => "never".into(),
+        other => format!("{other}"),
+    }
+}
+
+impl Ev {
+    /// The value, where it is needed: known, and not empty (section 3).
+    pub fn show_value(&mut self, v: &V, span: Span) -> R<String> {
+        match v {
+            V::Val(x) => Ok(fmt_value(x)),
+            V::Never => err("E-NEVER", span, "this has no value: its set is empty"),
+            V::Lazy(i) => match self.resolve_lazy(*i)? {
+                Some(x) => self.show_value(&x, span),
+                None => err("E-NEVER", span, "this value needs itself"),
+            },
+            V::Guarded(c, x) => {
+                if self.cx.prove(*c) == V3::Yes {
+                    self.show_value(x, span)
+                } else {
+                    err("E-NEVER", span, "this may have no value: its set may be empty")
+                }
+            }
+            V::Struct(sv) => {
+                // the conditions first: a struct whose condition fails has no value at all
+                for (a, b, sp) in self.struct_conditions(sv)? {
+                    match self.fits(&a, &b, sp)? {
+                        Fit::Yes => {}
+                        Fit::No => return err("E-NEVER", sp, "this struct has no value: one of its conditions does not hold"),
+                        _ => return err("E-NOT-KNOWN", sp, "whether this struct's condition holds is not known when compiling"),
+                    }
+                }
+                let mut parts = Vec::new();
+                let fields = sorted_fields(sv.fields());
+                for f in fields {
+                    let x = self.field(sv, &f, span)?;
+                    let s = self.show_value(&x, span).map_err(|mut e| {
+                        e.message = format!("field `{f}`: {}", e.message);
+                        e
+                    })?;
+                    parts.push(format!("{f}: {s}"));
+                }
+                if parts.is_empty() {
+                    Ok("{}".into())
+                } else {
+                    Ok(format!("{{ {} }}", parts.join(", ")))
+                }
+            }
+            V::List(l) => {
+                let mut parts = Vec::new();
+                for x in &l.items {
+                    parts.push(self.show_value(x, span)?);
+                }
+                if let Some(t) = &l.tail {
+                    let rest = self.show_value(t, span)?;
+                    let inner = rest.trim_start_matches('[').trim_end_matches(']');
+                    if !inner.is_empty() {
+                        parts.push(inner.to_string());
+                    }
+                }
+                Ok(format!("[{}]", parts.join(", ")))
+            }
+            V::Gen(..) => match self.list_ends(v)? {
+                Some(false) => err("E-ENDLESS", span, "this list does not end, so it cannot be written out"),
+                _ => match self.list_items(v, span)? {
+                    Some(xs) => self.show_value(&super::lists::list_of(xs), span),
+                    None => err("E-NOT-KNOWN", span, "this list is not known when compiling"),
+                },
+            },
+            V::Res(..) | V::Choice(..) => err(
+                "E-NOT-KNOWN",
+                span,
+                "this is not known when compiling: it waits for a value that arrives while the program runs",
+            ),
+            _ => err("E-NOT-KNOWN", span, "this is a set of many values, not one value"),
+        }
+    }
+
+    /// The set a value is known to be in, as the language writes it.
+    pub fn set_text(&mut self, v: &V, depth: u32) -> String {
+        if depth > 6 {
+            return "…".into();
+        }
+        match v {
+            V::Never => "never".into(),
+            V::Any => "_".into(),
+            V::Val(x) => fmt_value(x),
+            V::Ty(d) => desc_text(d),
+            V::Cmp(op, x) => format!("{} {}", op.text(), self.set_text(x, depth + 1)),
+            V::Res(_, s) => self.set_text(&s.clone(), depth),
+            V::Lazy(i) => self.defs[*i].name.clone(),
+            V::Gen(..) => match self.list_items(v, Span::call_site()) {
+                Ok(Some(xs)) => self.set_text(&super::lists::list_of(xs), depth),
+                _ => "a list worked out a member at a time".into(),
+            },
+            V::Members(l) => format!("in {}", self.set_text(&l.clone(), depth + 1)),
+            V::ListSet(ls) => {
+                let ls = ls.clone();
+                let src = match &ls.source_name {
+                    Some(n) => n.clone(),
+                    None => self.set_text(&ls.source, depth + 1),
+                };
+                format!("[{} for _ in {}]", self.set_text(&ls.member, depth + 1), src)
+            }
+            V::Rec(fs) => {
+                let parts: Vec<String> = fs
+                    .iter()
+                    .map(|(f, s)| format!("{f}: {}", self.set_text(s, depth + 1)))
+                    .collect();
+                format!("{{ {} }}", parts.join(", "))
+            }
+            V::Inter(ps) => {
+                let parts: Vec<String> = ps.iter().map(|p| self.set_text(p, depth + 1)).collect();
+                parts.join(" & ")
+            }
+            V::Struct(sv) => {
+                let mut parts = Vec::new();
+                for f in sorted_fields(sv.fields()) {
+                    self.lenient += 1;
+                    let x = self.field(sv, &f, Span::call_site());
+                    self.lenient -= 1;
+                    let t = match x {
+                        Ok(x) => self.set_text(&x, depth + 1),
+                        Err(_) => "?".into(),
+                    };
+                    parts.push(format!("{f}: {t}"));
+                }
+                if parts.is_empty() {
+                    "{}".into()
+                } else {
+                    format!("{{ {} }}", parts.join(", "))
+                }
+            }
+            V::List(l) => {
+                let mut parts: Vec<String> = l
+                    .items
+                    .iter()
+                    .map(|x| self.set_text(x, depth + 1))
+                    .collect();
+                if let Some(t) = &l.tail {
+                    parts.push(format!("..{}", self.set_text(t, depth + 1)));
+                }
+                format!("[{}]", parts.join(", "))
+            }
+            V::Union(_) | V::Choice(..) | V::Guarded(..) => {
+                let mut leaves = Vec::new();
+                collect_leaves(v, &mut leaves);
+                // numbers of one kind: the smallest interval around them
+                let mut lo: Option<Option<Rat>> = None;
+                let mut hi: Option<Option<Rat>> = None;
+                let mut whole = true;
+                let mut all_exact = true;
+                for l in &leaves {
+                    let (a, b, w) = match l {
+                        V::Val(Value::Num(r)) => (Some(r.clone()), Some(r.clone()), is_whole(r)),
+                        V::Ty(d) => match &**d {
+                            Desc::Range { lo, hi, whole } => (lo.clone(), hi.clone(), *whole),
+                            _ => {
+                                all_exact = false;
+                                break;
+                            }
+                        },
+                        _ => {
+                            all_exact = false;
+                            break;
+                        }
+                    };
+                    whole &= w;
+                    lo = Some(match lo {
+                        None => a,
+                        Some(x) => match (x, a) {
+                            (Some(x), Some(a)) => Some(x.min(a)),
+                            _ => None,
+                        },
+                    });
+                    hi = Some(match hi {
+                        None => b,
+                        Some(x) => match (x, b) {
+                            (Some(x), Some(b)) => Some(x.max(b)),
+                            _ => None,
+                        },
+                    });
+                }
+                if all_exact && leaves.len() > 1 && leaves.iter().any(|l| matches!(l, V::Ty(_))) {
+                    return range_text(&lo.flatten(), &hi.flatten(), whole);
+                }
+                let mut seen = BTreeSet::new();
+                let mut parts = Vec::new();
+                for l in &leaves {
+                    let t = self.set_text(l, depth + 1);
+                    if seen.insert(t.clone()) {
+                        parts.push(t);
+                    }
+                }
+                parts.join(" | ")
+            }
+        }
+    }
+}
+
+fn collect_leaves(v: &V, out: &mut Vec<V>) {
+    match v {
+        V::Union(xs) => xs.iter().for_each(|x| collect_leaves(x, out)),
+        V::Choice(_, a, b) => {
+            collect_leaves(a, out);
+            collect_leaves(b, out);
+        }
+        V::Guarded(_, x) => collect_leaves(x, out),
+        V::Res(_, s) => collect_leaves(s, out),
+        V::Never => {}
+        other => out.push(other.clone()),
+    }
+}
+
+/// Names that are numbers first, in order, then the others in alphabetical order (section 10).
+pub fn sorted_fields(fs: BTreeSet<String>) -> Vec<String> {
+    let mut v: Vec<String> = fs.into_iter().collect();
+    v.sort_by(|a, b| match (a.parse::<u64>(), b.parse::<u64>()) {
+        (Ok(x), Ok(y)) => x.cmp(&y),
+        (Ok(_), Err(_)) => std::cmp::Ordering::Less,
+        (Err(_), Ok(_)) => std::cmp::Ordering::Greater,
+        _ => a.cmp(b),
+    });
+    v
+}

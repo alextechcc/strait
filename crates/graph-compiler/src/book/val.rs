@@ -1,0 +1,365 @@
+//! What the evaluator knows about a name: a set, which may be one value (known), a value not
+//! known yet (wide, with a residual term), or a set of many values (a type).
+//!
+//! Book section 1: "Every name stands for a set of values it could be." The forms below are the
+//! ways the evaluator keeps such a set. Scalars that are known are kept as the old pipeline's
+//! `Value`s (`Num`, `F64`, `F32`, `Str`, `Tag`), so that the residual layer (`Term::Const`) and
+//! the code generator can take them as they are. A value not known while compiling is kept as
+//! a residual term (`Cx::term`) together with the set it is known to be in.
+
+use crate::value::{Desc, TermId, Value};
+use graph_syntax::book as ast;
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeSet, HashMap};
+use std::rc::Rc;
+
+/// A set, as the evaluator keeps it.
+#[derive(Clone)]
+pub enum V {
+    /// The set with nothing in it.
+    Never,
+    /// `_`: anything.
+    Any,
+    /// One known scalar: a number, a float, a text, a Bool or a tag.
+    Val(Value),
+    /// A set of scalars written by a descriptor: `Desc::Range` (exact numbers), `Desc::F64`,
+    /// `Desc::F32` or `Desc::Str`. Nothing else is kept here.
+    Ty(Rc<Desc>),
+    /// `> x`, `== x`, …: everything that compares so with `x`.
+    Cmp(ast::Compare, Rc<V>),
+    /// A value not known when compiling: its residual term and the set it is known to be in.
+    Res(TermId, Rc<V>),
+    /// A struct: values by name.
+    Struct(Rc<StructV>),
+    /// A list kept as its members side by side.
+    List(Rc<ListV>),
+    /// Every struct that has these fields, each in its set (a struct pattern of `match`).
+    Rec(Rc<Vec<(String, V)>>),
+    /// What is in either.
+    Union(Rc<Vec<V>>),
+    /// What is in all of these (kept apart when they cannot be merged into one form).
+    Inter(Rc<Vec<V>>),
+    /// A run-time choice: the first value when the Bool term holds, else the second.
+    Choice(TermId, Rc<V>, Rc<V>),
+    /// The value when the Bool term holds, and nothing otherwise.
+    Guarded(TermId, Rc<V>),
+    /// A name of the file not worked out yet: a set that mentions itself (section 8).
+    Lazy(usize),
+    /// A list worked out a member at a time (section 8: endless lists, lists that mention
+    /// themselves), seen from the given position on.
+    Gen(Rc<Gen>, usize),
+    /// A set of lists made by walking a set of lists (section 7, "Lists not known yet"):
+    /// every list as long as one in `source`, each member in `member`.
+    ListSet(Rc<ListSetV>),
+    /// `in xs` for a list that does not end (section 8): never listed out; asking whether
+    /// something is in it walks the list until it finds it.
+    Members(Rc<V>),
+}
+
+impl V {
+    pub fn is_never(&self) -> bool {
+        matches!(self, V::Never)
+    }
+    pub fn bool_val(&self) -> Option<bool> {
+        match self {
+            V::Val(Value::Tag(t, None)) if t.id == 0 => Some(true),
+            V::Val(Value::Tag(t, None)) if t.id == 1 => Some(false),
+            _ => None,
+        }
+    }
+    pub fn union(alts: Vec<V>) -> V {
+        let mut out: Vec<V> = Vec::new();
+        for a in alts {
+            match a {
+                V::Never => {}
+                V::Union(xs) => out.extend(xs.iter().cloned()),
+                other => out.push(other),
+            }
+        }
+        // drop repeated known values
+        let mut kept: Vec<V> = Vec::new();
+        for a in out {
+            if let V::Val(x) = &a {
+                if kept
+                    .iter()
+                    .any(|k| matches!(k, V::Val(y) if crate::book::ops::same_value(x, y)))
+                {
+                    continue;
+                }
+            }
+            if matches!(a, V::Any) {
+                return V::Any;
+            }
+            kept.push(a);
+        }
+        match kept.len() {
+            0 => V::Never,
+            1 => kept.pop().unwrap(),
+            _ => V::Union(Rc::new(kept)),
+        }
+    }
+    pub fn inter(parts: Vec<V>) -> V {
+        let mut out: Vec<V> = Vec::new();
+        for p in parts {
+            match p {
+                V::Never => return V::Never,
+                V::Any => {}
+                V::Inter(xs) => out.extend(xs.iter().cloned()),
+                other => out.push(other),
+            }
+        }
+        match out.len() {
+            0 => V::Any,
+            1 => out.pop().unwrap(),
+            _ => V::Inter(Rc::new(out)),
+        }
+    }
+    /// Whether this is a value (one member, known or not) rather than a set of many.
+    pub fn is_value(&self) -> bool {
+        match self {
+            V::Val(_) | V::Res(..) | V::Choice(..) | V::Guarded(..) | V::Never => true,
+            V::Struct(_) | V::Gen(..) => true,
+            V::List(l) => {
+                l.items.iter().all(|i| i.is_value()) && l.tail.as_ref().is_none_or(|t| t.is_value())
+            }
+            _ => false,
+        }
+    }
+}
+
+/// A list kept as a vector: the members written, then (when there is one) the list after them.
+/// The language sees `{ len: 0 } | { first, rest, len }`; this is only how it is kept.
+/// A list produced a member at a time (endless or lazy lists) can be added as another form of
+/// `tail`.
+pub struct ListV {
+    pub items: Vec<V>,
+    /// The list after `items`: another list value, or a set of lists (`..Ints`).
+    pub tail: Option<V>,
+}
+
+/// A list worked out a member at a time. The members worked out so far are kept, so each is
+/// worked out once however often it is read.
+pub struct Gen {
+    pub kind: GenKind,
+    /// Members worked out so far.
+    pub memo: RefCell<Vec<V>>,
+    /// The next position of the walked list to look at (for `GenKind::For`).
+    pub cursor: Cell<usize>,
+    /// The walked list has ended: `memo` is the whole list.
+    pub ended: Cell<bool>,
+    /// Being worked out (a list whose length needs itself does not end).
+    pub busy: Cell<bool>,
+}
+
+pub enum GenKind {
+    /// `from..`: from a number on, one at a time, without end.
+    Count { from: V },
+    /// The members of a list kept side by side, seen from a position on without copying
+    /// them (the `rest` of a long list).
+    Of { list: Rc<ListV> },
+    /// `[e for p in xs, …]` whose members are worked out as they are read.
+    For {
+        f: AstRef<ast::For>,
+        env: Env,
+        /// The list of the first `in` part.
+        source: V,
+    },
+}
+
+/// A node of the source tree, kept by address. The evaluator keeps every statement of the
+/// program alive for as long as it lives (`Ev::defs`, `Ev::lits`), so the address stays good.
+pub struct AstRef<T>(pub *const T);
+impl<T> AstRef<T> {
+    pub fn get(&self) -> &T {
+        // SAFETY: the tree is owned by the evaluator for its whole life (see above)
+        unsafe { &*self.0 }
+    }
+}
+impl<T> Clone for AstRef<T> {
+    fn clone(&self) -> Self {
+        AstRef(self.0)
+    }
+}
+
+pub struct ListSetV {
+    pub source: V,
+    pub member: V,
+    /// The name the walked set was written with (`Finite`), for writing the set out.
+    pub source_name: Option<String>,
+}
+
+/// One struct literal of the source: its statements, conditions and copies.
+pub struct Lit {
+    /// Identity of the literal in the source (its address), used to see a struct that
+    /// combines with itself.
+    pub key: usize,
+    /// Statements whose left is a pattern: `name: e`, or a pattern taking `e` apart.
+    pub stmts: Vec<Rc<ast::Statement>>,
+    /// Statements whose left is a condition.
+    pub conds: Vec<Rc<ast::Statement>>,
+    /// `..from`
+    pub copies: Vec<ast::Expr>,
+    /// The names its statements make.
+    pub written: BTreeSet<String>,
+    pub line: usize,
+}
+
+/// The names of one scope of braces: those written, copied in, and those of the other pieces
+/// of the same definition.
+#[derive(Default)]
+pub struct Group {
+    pub names: RefCell<BTreeSet<String>>,
+}
+
+/// One piece of a struct's definition.
+#[derive(Clone)]
+pub enum Piece {
+    /// The statements of a literal, seen from `env` (the scope around the braces), with the
+    /// fields in `skip` replaced by a copy (`..`) and so left out.
+    Lit {
+        lit: Rc<Lit>,
+        skip: Rc<BTreeSet<String>>,
+        env: Env,
+        group: Rc<Group>,
+        copied: bool,
+    },
+    /// A field whose value is already worked out (a given field copied from a value).
+    Given { name: String, val: V },
+    /// A field the library's provided part works out from the other fields of the same value
+    /// (section 10: what cannot be said in the language, such as splitting a text).
+    Provided {
+        name: String,
+        op: super::library::ProvidedOp,
+    },
+}
+
+pub enum Slot {
+    Busy,
+    Done(V),
+}
+
+pub struct StructV {
+    pub pieces: Vec<Piece>,
+    /// The term that stands for this struct when it is a value not known when compiling.
+    pub inst: Cell<Option<TermId>>,
+    pub memo: RefCell<HashMap<String, Slot>>,
+}
+
+impl StructV {
+    pub fn new(pieces: Vec<Piece>, inst: Option<TermId>) -> Rc<StructV> {
+        Rc::new(StructV {
+            pieces,
+            inst: Cell::new(inst),
+            memo: RefCell::new(HashMap::new()),
+        })
+    }
+    /// The fields this struct is known to have.
+    pub fn fields(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for p in &self.pieces {
+            match p {
+                Piece::Lit { lit, skip, .. } => {
+                    for n in &lit.written {
+                        if !skip.contains(n) {
+                            out.insert(n.clone());
+                        }
+                    }
+                }
+                Piece::Given { name, .. } | Piece::Provided { name, .. } => {
+                    out.insert(name.clone());
+                }
+            }
+        }
+        out
+    }
+    pub fn has(&self, f: &str) -> bool {
+        self.pieces.iter().any(|p| match p {
+            Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
+            Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
+        })
+    }
+    /// The same definition, as a new value (nothing worked out yet).
+    pub fn fresh(&self) -> Rc<StructV> {
+        StructV::new(self.pieces.clone(), None)
+    }
+    /// The literals the definition is made of, for telling definitions apart.
+    pub fn lit_keys(&self) -> Vec<usize> {
+        let mut ks: Vec<usize> = self
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, .. } => Some(lit.key),
+                _ => None,
+            })
+            .collect();
+        ks.sort();
+        ks.dedup();
+        ks
+    }
+}
+
+/// A scope (book section 3, "Where a name is looked for").
+pub enum Frame {
+    /// The file: its names are the program's definitions.
+    File,
+    /// The library's own scope (`library.graph`): its names are the library's definitions,
+    /// and the program's names are not seen, so a program cannot change what the library
+    /// means by defining a name of the same spelling.
+    Library,
+    /// The braces of a struct: its names are the fields of `this`.
+    Struct { group: Rc<Group>, this: Rc<StructV> },
+    /// A `match` arm: the names its pattern makes.
+    Local(HashMap<String, V>),
+}
+
+pub struct EnvNode {
+    pub frame: Frame,
+    pub parent: Option<Env>,
+}
+pub type Env = Rc<EnvNode>;
+
+pub fn push(env: &Env, frame: Frame) -> Env {
+    Rc::new(EnvNode {
+        frame,
+        parent: Some(env.clone()),
+    })
+}
+
+/// Membership questions being answered (a set that mentions itself, section 8): a stack
+/// that also answers quickly whether a question is on it.
+#[derive(Default)]
+pub struct Assuming {
+    stack: Vec<(usize, Vec<usize>)>,
+    count: HashMap<(usize, Vec<usize>), usize>,
+}
+
+impl Assuming {
+    pub fn push(&mut self, k: (usize, Vec<usize>)) {
+        *self.count.entry(k.clone()).or_default() += 1;
+        self.stack.push(k);
+    }
+    pub fn pop(&mut self) -> Option<(usize, Vec<usize>)> {
+        let k = self.stack.pop()?;
+        if let Some(c) = self.count.get_mut(&k) {
+            *c -= 1;
+            if *c == 0 {
+                self.count.remove(&k);
+            }
+        }
+        Some(k)
+    }
+    pub fn contains(&self, k: &(usize, Vec<usize>)) -> bool {
+        self.count.contains_key(k)
+    }
+}
+
+/// Whether a value fits a set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fit {
+    Yes,
+    No,
+    /// Decided as the program runs, by this Bool term.
+    Test(TermId),
+    /// Some members of a set fit and some do not (a set has no one value to test).
+    Partly,
+}

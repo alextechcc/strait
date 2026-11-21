@@ -1,0 +1,19 @@
+[package]
+name = "graph-std"
+version.workspace = true
+edition.workspace = true
+description = "The library's stores: the Rust types that keep the values of the language's sets."
+
+[lib]
+name = "graph_std"
+
+[dependencies]
+# `library_anchors!`: the library's definitions as Rust items, for go-to-definition.
+graph-macros.workspace = true
+
+[features]
+default = ["std"]
+# `VecList` and `Str` need a heap.
+alloc = []
+# The map and set stores need `HashMap` and `HashSet`.
+std = ["alloc"]

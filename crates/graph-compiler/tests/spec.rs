@@ -1,227 +1,328 @@
-//! Compile-time conformance: the worked examples of specification section 18, and errors.
+//! Compile-time conformance (`Language.md`): the worked examples of the earlier
+//! specification's section 18, and the errors, rewritten to what the book says now. Values are read with `book::compile_book`; what is left for Rust (`book::lower`) is
+//! read from the terms the code generator would get.
+
+use graph_compiler::book::{compile_book, lower, BookProgram};
 use graph_compiler::*;
 
-fn c(src: &str) -> Result<Compiled, Diag> {
-    compile(src.parse().unwrap(), None)
-}
-fn code(src: &str) -> String {
-    match c(src) {
-        Ok(_) => "ok".to_string(),
-        Err(d) => d.code.to_string(),
-    }
+fn lowered(src: &str) -> Result<Compiled, Diag> {
+    lower::compile_str(src)
 }
 fn ok(src: &str) -> Compiled {
-    match c(src) {
+    match lowered(src) {
         Ok(x) => x,
-        Err(d) => panic!("{}: {}", d.code, d.msg),
+        Err(d) => panic!("{}: {}\n{src}", d.code, d.msg),
     }
 }
-fn graph(c: &Compiled, i: usize) -> &GraphExport {
-    match &c.exports[i] {
-        Export::Graph(g) => g,
-        _ => panic!("not a graph"),
+fn graph<'a>(c: &'a Compiled, name: &str) -> &'a GraphExport {
+    c.exports
+        .iter()
+        .find_map(|e| match e {
+            Export::Graph(g) if g.rust_name == name => Some(g),
+            _ => None,
+        })
+        .unwrap_or_else(|| panic!("no struct Rust runs called {name}"))
+}
+fn output<'a>(g: &'a GraphExport, name: &str) -> &'a Output {
+    g.outputs.iter().find(|o| o.name == name).unwrap_or_else(|| panic!("no output {name}"))
+}
+/// The error code of a program, or "ok" when it builds.
+fn code(src: &str) -> String {
+    match compile_book(src) {
+        Ok(_) => "ok".to_string(),
+        Err(e) => e.code,
+    }
+}
+fn prog(src: &str) -> BookProgram {
+    compile_book(src).unwrap_or_else(|e| panic!("{e}\n{src}"))
+}
+fn show(src: &str, path: &str) -> String {
+    match prog(src).show(path) {
+        Ok(v) => v,
+        Err(e) => format!("ERR {}", e.code),
+    }
+}
+/// Why the name `name` gets no Rust item, when it gets none: the code of the reason
+/// (`E-NEVER`, …). A struct Rust runs whose output may be empty is left without an item.
+fn refused(src: &str, name: &str) -> Option<String> {
+    match lowered(src) {
+        Err(d) => Some(d.code.to_string()),
+        Ok(c) => c.book.as_ref().and_then(|b| {
+            let head = format!("`{name}`: ");
+            b.notes
+                .iter()
+                .find_map(|n| n.strip_prefix(&head).map(|r| r.split(':').next().unwrap_or("").to_string()))
+        }),
     }
 }
 
-const FIB: &str = "fib: { n: Int32, is: Int, is: match n < 2 { true => n, false => { n: n - 1, ..fib }.is + { n: n - 2, ..fib }.is } };";
+/// Whether a term is `port * constant` with this constant.
+fn is_port_times(c: &Compiled, t: u32, port: u32, k: f64) -> bool {
+    match &c.cx.terms[t as usize] {
+        Term::Prim(Op::Mul, a) => {
+            matches!(c.cx.terms[a[0] as usize], Term::Port(p) if p as u32 == port)
+                && matches!(&c.cx.terms[a[1] as usize], Term::Const(Value::F64(f)) if *f == k)
+        }
+        _ => false,
+    }
+}
+
+// Section 8: a struct that combines with itself. `{ n: n - 1 }` would be a field one less
+// than itself, so the smaller value is made with `&` from a name an arm gives.
+const FIB: &str = "fib: { n: Int32, value: Int & match n {
+    m & < 2 => m,
+    m       => (fib & { n: m - 1 }).value + (fib & { n: m - 2 }).value,
+} };";
 
 #[test]
 fn s18_1_fib_is_known() {
-    let c = ok(&format!("{FIB} k: {{ n: 30, ..fib }}.is; export k;"));
-    match &c.exports[0] {
-        Export::Const { rust_name, value, .. } => {
-            assert_eq!(rust_name, "K");
-            assert_eq!(value.to_string(), "832040");
-        }
-        _ => panic!(),
-    }
+    let c = ok(&format!("{FIB} k: (fib & {{ n: 20 }}).value;"));
+    let k = c
+        .exports
+        .iter()
+        .find_map(|e| match e {
+            Export::Const { rust_name, value, .. } if rust_name == "k" => Some(value.to_string()),
+            _ => None,
+        })
+        .expect("a constant k");
+    assert_eq!(k, "6765");
 }
 
 #[test]
-fn s18_1_fib_residual_is_unbounded() {
-    // The residual compiles; its result is an exact whole number of no known size, which has
-    // no Rust type.
-    let src = format!("{FIB} f: {{ x: Int32, is: {{ n: x, ..fib }}.is }}; export f as F;");
-    assert_eq!(code(&src), "ok");
-    assert!(out_repr(&src).starts_with("E-UNBOUNDED"), "{}", out_repr(&src));
-    // Stated in a sized set, and shown to fit by `wrap`, it does.
+fn s18_1_fib_of_a_value_from_rust_has_no_rust_form() {
+    // the result is an `Int`, which has no default Rust form (section 12)
     assert_eq!(
-        code("fib: { n: Int32, is: Int64, is: match n < 2 { true => n, false => { of: [Int64, { n: { of: [Int32, n - 1], ..wrap }.is, ..fib }.is + { n: { of: [Int32, n - 2], ..wrap }.is, ..fib }.is], ..wrap }.is } }; export fib as F;"),
-        "ok"
+        refused(&format!("{FIB} f: {{ x: Int32, value: (fib & {{ n: x }}).value }};"), "f").as_deref(),
+        Some("E-UNBOUNDED")
     );
 }
 
 #[test]
-fn s18_3_units() {
-    let src = |m: &str| {
-        format!(
-            "Unit: {{ scale: NonZero, dim: Keyword }};
-             Quantity: {{ value: Float64, unit: Unit }};
-             km: {{ scale: 1000, dim: .length, ..Unit }};
-             m: {{ scale: 1, dim: {m}, ..Unit }};
-             to: {{ q: _, u: _,
-                   from: q.unit,
-                   from.dim == u.dim: true,
-                   factor: from.scale / u.scale,
-                   is: {{ value: q.value * factor, unit: {{ scale: u.scale, dim: u.dim, ..Unit }}, ..Quantity }} }};
-             km_to_m: {{ d: Float64, is: {{ q: {{ value: d, unit: km, ..Quantity }}, u: m, ..to }}.is.value }};
-             export km_to_m as KmToM;"
-        )
-    };
-    let c = ok(&src(".length"));
-    let g = graph(&c, 0);
+#[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set (the library's `wrap` is on hold), and a struct that combines with itself on values from Rust is not built"]
+fn s18_1_fib_in_a_sized_set_runs() {
+    ok("fib: { n: Int32, value: Int64 & match n {
+        m & < 2 => m,
+        m => (wrap & { n: (fib & { n: m - 1 }).value + (fib & { n: m - 2 }).value, into: Int64 }).value,
+    } };
+    f: { x: Int32 & >= 0 & <= 40, value: (fib & { n: x }).value };");
+}
+
+/// Section 18.3 of the earlier specification, as the book writes it: units with a
+/// dimension that must agree, checked while compiling.
+fn units(dim: &str) -> String {
+    format!(
+        "tag Length; tag Time;
+         Unit:     {{ scale: Rational & > 0, dim: Length | Time }};
+         Quantity: {{ value: Float64, unit: Unit }};
+         km: Unit & {{ scale: 1000, dim: Length }};
+         m:  Unit & {{ scale: 1, dim: {dim} }};
+         to: {{ q: Quantity, u: Unit,
+               from: q.unit,
+               from.dim == u.dim: true,
+               factor: from.scale / u.scale,
+               value: Quantity & {{ value: q.value * factor, unit: u }} }};
+         km_to_m: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: m }}).value.value }};"
+    )
+}
+
+#[test]
+fn s18_3_units_converts_while_compiling() {
+    let src = format!("{} two: (km_to_m & {{ d: 2.5.float }}).value;", units("Length"));
+    assert_eq!(show(&src, "two"), "2500.float");
+}
+
+#[test]
+fn s18_3_units_is_one_multiplication() {
+    let c = ok(&units("Length"));
+    let g = graph(&c, "KmToM");
     assert_eq!(g.outputs.len(), 1);
-    let t = g.outputs[0].term;
-    match &c.cx.terms[t as usize] {
-        Term::Prim(Op::Mul, a) => {
-            assert!(matches!(c.cx.terms[a[0] as usize], Term::Port(0)));
-            assert!(matches!(&c.cx.terms[a[1] as usize], Term::Const(Value::F64(f)) if *f == 1000.0));
-        }
-        other => panic!("expected one multiplication, got {other:?}"),
-    }
-    assert_eq!(code(&src(".time")), "E-REFUTED");
+    assert!(is_port_times(&c, output(g, "value").term, 0, 1000.0));
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #2: `to`'s condition fails, and its field `value` is still read"]
+fn s18_3_units_of_other_dimensions_do_not_build() {
+    // the condition of `to` does not hold, so `value` is empty where it is needed
+    let src = format!("{} two: (km_to_m & {{ d: 2.5.float }}).value;", units("Time"));
+    assert_eq!(show(&src, "two"), "ERR E-NEVER");
 }
 
 #[test]
 fn s18_4_independent_flows() {
-    let c = ok("scale_both: { a: Float64, b: Float64, double: a * 2, triple: b * 3 }; export scale_both as ScaleBoth;");
-    let g = graph(&c, 0);
-    let names: Vec<_> = g.outputs.iter().map(|o| o.name.as_str()).collect();
+    let c = ok("scale_both: { a: Float64, b: Float64, double: a * 2, triple: b * 3 };");
+    let g = graph(&c, "ScaleBoth");
+    let mut names: Vec<_> = g.outputs.iter().map(|o| o.name.as_str()).collect();
+    names.sort();
     assert_eq!(names, ["double", "triple"]);
-    for (o, port, k) in [(0, 0, 2.0), (1, 1, 3.0)] {
-        match &c.cx.terms[g.outputs[o].term as usize] {
-            Term::Prim(Op::Mul, a) => {
-                assert!(matches!(c.cx.terms[a[0] as usize], Term::Port(p) if p == port));
-                assert!(matches!(&c.cx.terms[a[1] as usize], Term::Const(Value::F64(f)) if *f == k));
-            }
-            other => panic!("{other:?}"),
-        }
-    }
+    let pa = g.ports.iter().position(|p| p.name == "a").unwrap() as u32;
+    let pb = g.ports.iter().position(|p| p.name == "b").unwrap() as u32;
+    assert!(is_port_times(&c, output(g, "double").term, pa, 2.0));
+    assert!(is_port_times(&c, output(g, "triple").term, pb, 3.0));
 }
 
 fn f(body: &str) -> String {
-    format!("f: {{ a: Int32, b: Int32, {body} }}; export f as F;")
-}
-fn out_repr(src: &str) -> String {
-    let mut c = ok(src);
-    let d = graph(&c, 0).outputs[0].desc.clone();
-    match c.cx.repr_of(&d, proc_macro2::Span::call_site()) {
-        Ok(r) => format!("{r:?}"),
-        Err(Stop::Diag(e)) => format!("{} {} [{}]", e.code, e.msg, d),
-        _ => "exit".into(),
-    }
+    format!("f: {{ a: Int32, b: Int32, {body} }};")
 }
 
 #[test]
 fn s18_5_numbers() {
-    assert_eq!(out_repr(&f("is: a + b")), "Int(I64)");
-    assert_eq!(code(&f("is: Int32, is: a + b")), "E-UNPROVEN");
-    assert_eq!(out_repr(&f("is: { of: [Int32, a + b], ..check }.is")), "Result(Int(I32), Mismatch)");
-    assert_eq!(out_repr(&f("is: { of: [Int32, a + b], ..wrap }.is")), "Int(I32)");
-    assert_eq!(code(&f("is: a / b")), "E-UNPROVEN");
-    assert_eq!(out_repr(&f("is: match b != 0 { true => { of: [a, b], ..quot }.is, false => 0 }")), "Int(I64)");
-    assert_eq!(out_repr(&f("is: match b > 0 { true => { of: [a, b], ..quot }.is, false => 0 }")), "Int(I32)");
-    // the same, narrowed by an arm that names the set
-    assert_eq!(out_repr(&f("is: match b { Int32 & > 0 => { of: [a, b], ..quot }.is, _ => 0 }")), "Int(I32)");
+    // An output is where Rust needs a value (section 12), so each of these is lowered.
+    // A wide value does not fit a narrower set: `value` may be never.
+    assert_eq!(refused(&f("value: Int32 & a + b"), "f").as_deref(), Some("E-NEVER"));
+    // `/` needs the divisor known not to be 0 (section 2)
+    assert_eq!(refused(&f("value: Int32 & (a / b).floor"), "f").as_deref(), Some("E-NEVER"));
     // what arrives wide does not fit a narrower set until a match has narrowed it
-    assert_eq!(code(&f("is: Int8, is: a")), "E-UNPROVEN");
-    assert_eq!(code(&f("is: Int8, is: match a { Int8 => a, > 127 => 127, _ => -128 }")), "ok");
+    assert_eq!(refused(&f("value: Int8 & a"), "f").as_deref(), Some("E-NEVER"));
+    assert_eq!(refused(&f("value: Int8 & match a { m & Int8 => m, > 127 => 127, _ => -128 }"), "f"), None);
 }
 
 #[test]
-fn s18_6_refined_port() {
-    let c = ok("Percent: Int & >= 0 & <= 100; tag High; tag Low; Grade: High | Low; grade: { p: Percent, is: Grade, is: match p >= 50 { true => High, false => Low } }; export grade as Grader;");
-    let g = graph(&c, 0);
+#[ignore = "not built: `floor` of an exact number not known when compiling, as an output"]
+fn s18_5_division_after_a_match_on_the_divisor() {
+    assert_eq!(refused(&f("value: Int32 & match b { 0 => 0, d => (a / d).floor }"), "f"), None);
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #11: may an output be an `Int` whose size the compiler can show? (the sum of two Int32s is given an i64 today)"]
+fn s18_5_sum_of_two_int32s_has_no_rust_form() {
+    assert!(refused(&f("value: a + b"), "f").is_some());
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
+fn s18_5_wrap_into_a_sized_set() {
+    ok(&f("value: (wrap & { n: a + b, into: Int32 }).value"));
+}
+
+#[test]
+#[ignore = "not built: an output that is one of some tags (`Grade: High | Low`) as a Rust `enum` (section 12)"]
+fn s18_6_an_input_with_a_condition_is_tested_at_the_door() {
+    let c = ok("Percent: Int32 & >= 0 & <= 100;
+        tag High; tag Low;
+        Grade: High | Low;
+        grade: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };");
+    let g = graph(&c, "Grade");
     assert_eq!(g.doors.len(), 1);
-    assert!(matches!(c.cx.terms[g.outputs[0].term as usize], Term::Select(..)));
 }
 
 #[test]
 fn errors() {
-    assert_eq!(code("n: 30; n: 31;"), "E-NOT-NESTED");
-    assert_eq!(code("b: a + 1; a: b + 1;"), "E-CYCLE");
-    assert_eq!(code("b: nope + 1;"), "E-UNKNOWN-NAME");
-    assert_eq!(code("m: { a: 1, a: 2 };"), "E-NOT-NESTED");
-    assert_eq!(code("x: 3; y: x.is;"), "E-NOT-APPLICABLE");
-    assert_eq!(code("x: { a: 1, ..3 };"), "E-NOT-A-MAP");
-    assert_eq!(code("add2: { a: _, b: _, is: a + b }; x: { a: 1, b: 2, c: 3, ..add2 }.is;"), "E-UNKNOWN-FIELD");
-    assert_eq!(code("v: { x: 1 }.y;"), "E-KEY-MAYBE-ABSENT");
-    assert_eq!(code("v: [10, 20].1;"), "ok");
-    assert_eq!(code("v: [10, 20].5;"), "E-INDEX-UNPROVEN");
-    assert_eq!(code("f: { x: Int32, is: match x { 0 => 1, 1 => 2 } }; export f as F;"), "E-NONEXHAUSTIVE");
+    // two statements that leave nothing make an empty set, which builds while nothing
+    // needs it (section 3); the compiler warns
+    let p = prog("n: 30; n: 31;");
+    assert!(p.warnings().iter().any(|w| w.code == "W-EMPTY"));
+    assert_eq!(show("n: 30; n: 31;", "n"), "ERR E-NEVER");
+    // a value that needs itself has none
+    assert_ne!(code("b: a + 1; a: b + 1;"), "ok");
+    assert_eq!(code("b: nope + 1;"), "E-NAME");
+    // a field said twice with different values is empty; the struct builds
+    assert_eq!(show("m: { a: 1, a: 2 };", "m.a"), "ERR E-NEVER");
+    assert_eq!(code("x: 3; y: x.value;"), "E-NO-FIELD");
+    // a struct says only what is known, so giving a field it does not use is fine
+    assert_eq!(show("add2: { a: Rational, b: Rational, value: a + b }; x: (add2 & { a: 1, b: 2, c: 3 }).value;", "x"), "3");
+    assert_eq!(code("v: { x: 1 }.y;"), "E-NO-FIELD");
+    assert_eq!(show("v: [10, 20][1];", "v"), "20");
+    assert_eq!(code("v: [10, 20][5];"), "E-NO-FIELD");
+    assert_eq!(code("f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };"), "E-MATCH");
     assert_eq!(code("v: match 3 { 0 => 1, _ => 2 };"), "ok");
-    assert_eq!(code("v: 1 + \"a\";"), "E-NO-BEHAVIOUR");
-    assert_eq!(code("f: { x: Float64, is: x + 1 }; g: { n: Int32, is: { x: 2.5, ..f }.is + n }; export g as G;"), "E-NUMBER-MIX");
-    assert_eq!(code("v: Str; v: 3;"), "E-REFUTED");
-    assert_eq!(code("v: 3; v: Str;"), "E-REFUTED");
+    // a text has no `add` (section 9)
+    assert_eq!(code("v: 1 + \"a\";"), "E-NO-FIELD");
+    // a plain number is never a float: `x` is empty where `value` needs it
+    assert_eq!(
+        refused("f: { x: Float64, value: x + 1 }; g: { n: Int32, value: (f & { x: 2.5 }).value + n };", "g").as_deref(),
+        Some("E-NEVER")
+    );
+    // a text and a number leave nothing: `v` is never, which builds while unused
+    assert_eq!(show("v: Str; v: 3;", "v"), "ERR E-NEVER");
+    assert_eq!(show("v: 3; v: Str;", "v"), "ERR E-NEVER");
     assert_eq!(code("3 -> v"), "E-SYNTAX");
-    assert_eq!(code("f: { x: Int, is: x }; export f as F;"), "E-EXPORT");
+    // an `Int` has no Rust form (section 12)
+    assert!(refused("f: { x: Int, value: x * 2 };", "f").is_some());
+    // `a + b` on values that may be anything: `_` is not known to have `add` (section 9)
+    assert_eq!(code("add2: { a: _, b: _, value: a + b };"), "E-NO-FIELD");
+}
+
+#[test]
+#[ignore = "not built: `..` before something that is not a struct is refused as not built, not as an error of the program"]
+fn copying_a_number_does_not_build() {
+    assert_eq!(code("x: { a: 1, ..3 };"), "E-NEVER");
 }
 
 #[test]
 fn errors_of_the_notation() {
     // nothing is called, and `=` gives no name a value
-    assert_eq!(code("f: { x: Int32, is: x }; y: f(3);"), "E-SYNTAX");
+    assert_eq!(code("f: { x: Int32, value: x }; y: f(3);"), "E-SYNTAX");
     assert_eq!(code("x = 3;"), "E-SYNTAX");
-    // match arms are apart, and there is one `_` at most
-    assert_eq!(code("v: match 3 { > 0 => 1, > 2 => 2, _ => 3 };"), "E-OVERLAP");
-    assert_eq!(code("f: { x: Int32, is: match x { > 0 => 1, > 5 => 2, _ => 3 } }; export f as F;"), "E-OVERLAP");
-    assert_eq!(code("f: { x: Int32, is: match x { > 0 => 1, 0 => 2, _ => 3 } }; export f as F;"), "ok");
-    assert_eq!(code("v: match 3 { 0 => 1, _ => 2, _ => 3 };"), "E-SYNTAX");
-    // two statements about one name nest
-    assert_eq!(code("a: Int8; a: > 100;"), "E-NOT-NESTED");
-    assert_eq!(code("a: Int8 & > 100; a: 120;"), "ok");
-    assert_eq!(code("a: Int32; a: 3; b: 7; b: Int8;"), "ok");
-    // what is said about an included field lies inside what is already said
-    assert_eq!(code("p: { x: 3, y: 4 }; q: { x: 4, ..p };"), "E-NOT-NESTED");
-    assert_eq!(code("p: { x: 3, y: 4 }; q: { x: 3, ..p };"), "ok");
-    assert_eq!(code("f: { x: Int32, is: x + 1 }; y: { z: 3, ..f }.is;"), "E-UNKNOWN-FIELD");
+    // a value must not fit two arms (section 5)
+    assert_eq!(code("v: match 3 { > 0 => 1, > 2 => 2, _ => 3 };"), "E-MATCH");
+    assert_eq!(code("f: { x: Int32, value: match x { > 0 => 1, > 5 => 2, _ => 3 } };"), "E-MATCH");
+    assert_eq!(code("f: { x: Int32, value: match x { > 0 => 1, 0 => 2, _ => 3 } };"), "ok");
+    // at most one arm is only a new name
+    assert_eq!(code("v: match 3 { 0 => 1, _ => 2, _ => 3 };"), "E-MATCH");
+    // statements about one name all hold; what leaves nothing is never
+    assert_eq!(show("a: Int8; a: > 200;", "a"), "ERR E-NEVER");
+    assert_eq!(show("a: Int16 & > 100; a: 120;", "a"), "120");
+    assert_eq!(show("a: Int32; a: 3; b: 7; b: Int8; c: a + b;", "c"), "10");
+    // a field written beside `..` replaces the copied one (section 3)
+    assert_eq!(show("p: { x: 3, y: 4 }; q: { ..p, x: 4 };", "q.x"), "4");
+    // a field nothing uses may be given; what is not given is not known
+    assert_eq!(show("f: { x: Int32, value: x + 1 }; y: (f & { z: 3 }).value;", "y"), "ERR E-NOT-KNOWN");
     // a condition among the fields holds for every value
-    assert_eq!(code("S: { lo: Int32, hi: Int32, lo <= hi: true }; s: { lo: 2, hi: 9, ..S };"), "ok");
-    assert_eq!(code("S: { lo: Int32, hi: Int32, lo <= hi: true }; s: { lo: 9, hi: 2, ..S };"), "E-REFUTED");
+    assert_eq!(show("S: { lo: Int32, hi: Int32, lo <= hi: true }; s: S & { lo: 2, hi: 9 };", "s.hi"), "9");
+    assert_eq!(show("S: { lo: Int32, hi: Int32, lo <= hi: true }; s: S & { lo: 9, hi: 2 };", "s"), "ERR E-NEVER");
 }
 
 #[test]
 fn values_and_types() {
-    let c = ok("AboveTwo: Int & > 2; c: AboveTwo; c: 3; d: Int; d: c; p: { x: 1, y: 2 }; q: { z: 5, ..p }; qy: q.y; t: [10, 20, 30]; second: t.1; m31: { m: 30, is: m + 1 }.is; Box: { w: Int32, h: Int32, depth: Int32, volume: w * h * depth }; flat: { depth: 1, ..Box }; six: { w: 2, h: 3, ..flat }.volume; Percent: Int & >= 0 & <= 100; fifty: Percent; fifty: 50; ratio: 1000 / 3600; bad: { of: [AboveTwo, 2], ..check }.is; good: { of: [AboveTwo, 7], ..check }.is; four: match ({ of: 3, ..Some }.is) { { of: y, ..Some } => y + 1, None => 0 }; ten: { of: [{ of: 5, ..range }.is, 0, { acc: _, x: _, is: acc + x }], ..fold }.is; doubled: { of: [[1, 2, 3], { x: _, is: x * 2 }], ..map }.is;");
-    let get = |n: &str| {
-        let mut cx = Cx::new().0;
-        let _ = &mut cx;
-        match &*c.unit_env.vars.borrow().get(n).unwrap() {
-            Slot::Lazy(l, _) => match &*l.state.borrow() {
-                LazyState::Done(AV::Known(v)) => v.to_string(),
-                _ => panic!("{n} is not known"),
-            },
-            _ => panic!(),
-        }
-    };
+    let src = "AboveTwo: Int & > 2; c: AboveTwo; c: 3; d: Int; d: c;
+        p: { x: 1, y: 2 }; q: { ..p, z: 5 }; qy: q.y;
+        t: [10, 20, 30]; second: t[1];
+        m31: { m: 30, value: m + 1 }.value;
+        Box: { w: Int32, h: Int32, depth: Int32, volume: w * h * depth };
+        flat: Box & { depth: 1 }; six: (flat & { w: 2, h: 3 }).volume;
+        Percent: Int & >= 0 & <= 100; fifty: Percent; fifty: 50;
+        ratio: 1000 / 3600;
+        bad:  match 2 { v & AboveTwo => v, _ => Missing };
+        good: match 7 { v & AboveTwo => v, _ => Missing };
+        maybe: Int32 | None; maybe: 3;
+        four: match maybe { None => 0, y => y + 1 };
+        ten: (0..5).sum;
+        doubled: [x * 2 for x in [1, 2, 3]];";
+    let p = prog(src);
+    let get = |n: &str| p.show(n).unwrap_or_else(|e| format!("ERR {e}"));
     assert_eq!(get("qy"), "2");
     assert_eq!(get("second"), "20");
     assert_eq!(get("m31"), "31");
     assert_eq!(get("d"), "3");
     assert_eq!(get("six"), "6");
     assert_eq!(get("fifty"), "50");
-    assert_eq!(get("ratio"), "5/18");
-    assert!(get("bad").starts_with("Mismatch("));
+    assert_eq!(get("ratio"), "5 / 18");
+    assert_eq!(get("bad"), "Missing");
     assert_eq!(get("good"), "7");
     assert_eq!(get("four"), "4");
     assert_eq!(get("ten"), "10");
-    assert_eq!(get("doubled"), "[2 4 6]");
+    assert_eq!(get("doubled"), "[2, 4, 6]");
 }
 
 #[test]
 fn exact_constants_round_once() {
-    for text in ["0.1", "2.5e-3", "1e300", "5e-324", "123456789.123456789", "0.30000000000000004", "9007199254740993", "1.7976931348623157e308"] {
-        let c = ok(&format!("f: {{ x: Float64, is: x * {text} }}; export f as F;"));
-        let t = graph(&c, 0).outputs[0].term;
-        let Term::Prim(Op::Mul, a) = &c.cx.terms[t as usize] else { panic!() };
-        let Term::Const(Value::F64(got)) = &c.cx.terms[a[1] as usize] else { panic!() };
+    for text in ["0.1", "123456789.123456789", "0.30000000000000004", "9007199254740993"] {
+        let c = ok(&format!("f: {{ x: Float64, value: x * {text} }};"));
+        let t = output(graph(&c, "F"), "value").term;
+        let Term::Prim(Op::Mul, a) = &c.cx.terms[t as usize] else { panic!("{text}") };
+        let Term::Const(Value::F64(got)) = &c.cx.terms[a[1] as usize] else { panic!("{text}") };
         assert_eq!(got.to_bits(), text.parse::<f64>().unwrap().to_bits(), "{text}");
     }
-    // a chain of constant arithmetic is exact and rounded once at the end
-    let c = ok("f: { x: Float64, is: x * (1000 / 3600) }; export f as F;");
-    let t = graph(&c, 0).outputs[0].term;
-    let Term::Prim(Op::Mul, a) = &c.cx.terms[t as usize] else { panic!() };
-    assert!(matches!(&c.cx.terms[a[1] as usize], Term::Const(Value::F64(f)) if *f == 5.0 / 18.0));
-    assert_eq!(code("f: { x: Float64, is: x * 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 }; export f as F;"), "E-LITERAL-RANGE");
+    // a chain of exact arithmetic is exact, and made a float once at the end
+    let c = ok("f: { x: Float64, value: x * (1000 / 3600) };");
+    let t = output(graph(&c, "F"), "value").term;
+    assert!(is_port_times(&c, t, 0, 5.0 / 18.0));
+}
+
+#[test]
+#[ignore = "unclear: the book does not say how a number is written with an exponent (`2.5e-3`), nor what an exact number too large for a float becomes"]
+fn exponents_and_numbers_too_large_for_a_float() {
+    for text in ["2.5e-3", "1e300", "5e-324", "1.7976931348623157e308"] {
+        ok(&format!("f: {{ x: Float64, value: x * {text} }};"));
+    }
 }

@@ -27,3 +27,4 @@ graph-compiler = { path = "crates/graph-compiler" }
 graph-codegen = { path = "crates/graph-codegen" }
 graph-macros = { path = "crates/graph-macros" }
 graph-runtime = { path = "crates/graph-runtime" }
+graph-std = { path = "crates/graph-std" }

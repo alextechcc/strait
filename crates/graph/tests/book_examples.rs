@@ -1,0 +1,550 @@
+//! The examples of `Language.md`, as the book writes them now, building. This file takes the
+//! place of `book.rs`, which held the book's examples in the earlier notation.
+//!
+//! Each test is one code block of the book (or the blocks of a section that build on each
+//! other), compiled with `compile_book`, with the results its comments give. Where an
+//! example makes Rust items (section 12, and the structs Rust runs of sections 5 and 6), it
+//! is also run through `graph!`. What the conformance tests (`book_core.rs`,
+//! `book_lists.rs`, `book_ops.rs`, `book_units.rs`) check claim by claim is not checked again
+//! here: this file is about the examples themselves building.
+
+mod book_support;
+use book_support::*;
+
+// ---------------------------------------------------------------- 2. Basic syntax
+
+#[test]
+fn s2_statements() {
+    let src = "answer:   42;\ngreeting: \"hello\";\nratio:    1 / 3;           // exact: one third, not 0.333…\n";
+    shows(src, "answer", "42");
+    shows(src, "greeting", "\"hello\"");
+    shows(&format!("{src}three: ratio * 3;"), "three", "1");
+    // value first
+    shows(&format!("{src}answer + 1 -> after;"), "after", "43");
+}
+
+#[test]
+fn s2_patterns() {
+    let src = "Small: 1 | 2 | 3;\nAdult: Int & >= 18;\nTeen:  Int & >= 13 & < 20;\n\n\
+               primes: [2, 3, 5, 7];\nPrime:  in primes;          // the same set as 2 | 3 | 5 | 7\n";
+    builds(src);
+    // Rust's rule: a bare name of the top level in an arm is a test
+    let m = |e: &str| format!("{src}r: match {e};");
+    shows(&m("2 { Small => true, _ => false }"), "r", "true");
+    shows(&m("9 { Small => true, _ => false }"), "r", "false");
+    shows(&m("5 { Prime => true, _ => false }"), "r", "true");
+    shows(&m("15 { Teen => true, _ => false }"), "r", "true");
+    shows(&m("40 { Adult => true, _ => false }"), "r", "true");
+}
+
+// ---------------------------------------------------------------- 3. Narrowing, combining and copying
+
+#[test]
+fn s3_narrowing() {
+    let src = "a: Int32;\na: > 0;\na: 3;              // a is 3: it is an Int32, above zero, and 3\n";
+    shows(src, "a", "3");
+    shows(&format!("{src}b: a & Int8;"), "b", "3");
+}
+
+#[test]
+fn s3_a_set_may_be_empty_a_value_may_not() {
+    let built = "odd: Int8 & > 200;      // builds: odd is never\na:   odd;               // builds, while nothing reads a\n";
+    builds(built);
+    does_not_build(&format!("{built}b:   a + 1;             // does not build: a has no value to add 1 to\n"));
+}
+
+#[test]
+fn s3_structs() {
+    let src = "point: { x: 3, y: 4 };\npx:    point.x;             // 3\n\
+               Point: { x: Int32, y: Int32 };\n\
+               room:  { w: 3, h: 4, area: w * h };\nroom_area: room.area;   // 12\n\
+               T: { a: Int32, b: a, c: a - b };         // b is what a holds, so c is always 0\n";
+    shows(src, "px", "3");
+    shows(src, "room_area", "12");
+    shows(&format!("{src}c: (T & {{ a: 7 }}).c;"), "c", "0");
+    does_not_build(&format!("{src}bad: point.colour;"));
+}
+
+const ROOM: &str = "\
+Point: { x: Int32, y: Int32 };
+origin_x: Point & { x: 0 };              // the Points whose x is 0
+named:    Point & { name: Str };         // the Points that also have a name
+Room:    { w: Int32, h: Int32, area: w * h };
+kitchen: Room & { w: 3, h: 4 };
+size:    kitchen.area;                   // 12
+wide: Room & { w: 10 };                  // still waits for h
+hall: wide & { h: 2 };                   // area 20
+origin: { x: 0, y: 0 };
+above:  { ..origin, y: 5 };              // { x: 0, y: 5 }
+room2:  { ..kitchen, w: 5 };             // area 20: the copied area is w * h, with the new w
+Room3:  { ..Room, d: Int32, volume: area * d };
+";
+
+#[test]
+fn s3_combining_and_copying() {
+    builds(ROOM);
+    shows(ROOM, "size", "12");
+    shows(ROOM, "hall.area", "20");
+    shows(ROOM, "above", "{ x: 0, y: 5 }");
+    shows(ROOM, "room2.area", "20");
+    shows(&format!("{ROOM}v: (Room3 & {{ w: 2, h: 3, d: 4 }}).volume;"), "v", "24");
+    fails(&format!("{ROOM}bad: Room & {{ w: \"wide\" }};"), "bad.w");
+    // `..` checks nothing: the copy need not be a Room
+    builds(&format!("{ROOM}big: {{ ..kitchen, area: \"big\" }};"));
+}
+
+const SHAPE: &str = "\
+number_kinds: [Rational, Float32, Float64];
+NumberKind:   in number_kinds;             // one of the three sets
+
+Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
+
+Rectangle: Shape & {
+    ..Shape,
+    width:     number_type,
+    height:    number_type,
+    area:      width * height,
+    perimeter: width * 2 + height * 2,
+};
+FloatRect: Rectangle & { number_type: == Float64 };
+my_box:    FloatRect & { width: 1.float, height: 3.float };
+box_area:  my_box.area;                  // 3.0
+";
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #1: fields that hold sets (`number_type`)"]
+fn s3_shape_and_rectangle() {
+    shows(SHAPE, "box_area", "3.float");
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #1: fields that hold sets (`number_type`)"]
+fn s3_rectangle_in_pieces() {
+    let src = "number_kinds: [Rational, Float32, Float64];\nNumberKind: in number_kinds;\n\
+               Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };\n\
+               Rectangle: Shape & { ..Shape, width: number_type, height: number_type };\n\
+               Rectangle: { area: width * height };\n\
+               Rectangle: { perimeter: width * 2 + height * 2 };\n\
+               r: Rectangle & { number_type: == Float64, width: 1.float, height: 3.float };\n";
+    shows(src, "r.area", "3.float");
+}
+
+#[test]
+fn s3_conditions() {
+    let src = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns:    Span & { lo: 2, hi: 9 };\n\
+               Window: { from: Int32 & <= to, to: Int32 };\n";
+    shows(src, "s.hi", "9");
+    fails(&format!("{src}t: Span & {{ lo: 9, hi: 2 }};"), "t");
+    shows(&format!("{src}w: (Window & {{ from: 1, to: 5 }}).to;"), "w", "5");
+}
+
+// ---------------------------------------------------------------- 4. Data structures
+
+const DATA: &str = "\
+pair:   [10, 20];           // { first: 10, rest: { first: 20, rest: { len: 0 } } }
+empty:  [];                 // { len: 0 }
+longer: [1, 2, ..pair];     // 1, 2, 10, 20
+point:  { x: 3, y: 4 };
+[one, two]:         pair;           // one is 10, two is 20
+[head, ..tail]:     longer;         // head is 1, tail is [2, 10, 20]
+{ x: left, y: up }: point;          // left is 3, up is 4
+{ x: across }:      point;          // only the field wanted
+[[a, b], { y: c }]: [pair, point];  // patterns nest
+";
+
+#[test]
+fn s4_lists_and_taking_apart() {
+    shows(DATA, "longer", "[1, 2, 10, 20]");
+    shows(DATA, "pair.len", "2");
+    shows(DATA, "empty.len", "0");
+    shows(&format!("{DATA}second: pair[1];"), "second", "20");
+    shows(DATA, "one", "10");
+    shows(DATA, "two", "20");
+    shows(DATA, "head", "1");
+    shows(DATA, "tail", "[2, 10, 20]");
+    shows(DATA, "left", "3");
+    shows(DATA, "up", "4");
+    shows(DATA, "across", "3");
+    shows(DATA, "b", "20");
+    shows(DATA, "c", "4");
+}
+
+#[test]
+fn s4_structs_are_types_and_interfaces() {
+    let src = "Point: { x: Int32, y: Int32 };\n\
+               mirror: { p: Point, flipped: Point & { x: p.y, y: p.x } };\n\
+               there:  (mirror & { p: { x: 1, y: 2 } }).flipped;     // { x: 2, y: 1 }\n\
+               HasArea: { area: Float64 };\n\
+               Circle:  { r: Float64, area: r * r * 3.0 };\n\
+               Square:  { side: Float64, area: side * side };\n\
+               measure: { shape: HasArea, twice: shape.area * 2.0 };\n\
+               m1: (measure & { shape: Circle & { r: 1.float } }).twice;   // 6.0\n";
+    shows(src, "there", "{ x: 2, y: 1 }");
+    holds(&format!("{src}ok: m1 == 6.float;"), "ok");
+}
+
+#[test]
+fn s4_brands() {
+    let src = "metres: here;\nfeet:   here;\n\
+               Metres: { brand: metres, value: Float64 };\n\
+               Feet:   { brand: feet,   value: Float64 };\n";
+    builds(src);
+    holds(&format!("{src}ok: metres != feet;"), "ok");
+    holds(
+        &format!("{src}m: Metres & {{ value: 1.float }};\nok: match m {{ Feet => false, _ => true }};"),
+        "ok",
+    );
+}
+
+// ---------------------------------------------------------------- 5. Match
+
+const MATCH: &str = "\
+sign: { n: Int32, word: match n {
+    0   => \"zero\",
+    > 0 => \"positive\",
+    _   => \"negative\",
+} };
+describe: { v: _, word: match v {
+    0         => \"zero\",
+    [p, q]    => \"a pair\",
+    []        => \"empty\",
+    Str       => \"text\",
+    _         => \"something else\",
+} };
+";
+
+#[test]
+fn s5_match() {
+    let w = |e: &str, word: &str| shows(&format!("{MATCH}r: {e};"), "r", &format!("\"{word}\""));
+    w("(sign & { n: -4 }).word", "negative");
+    w("(sign & { n: 0 }).word", "zero");
+    w("(describe & { v: [1, 2] }).word", "a pair");
+    w("(describe & { v: \"s\" }).word", "text");
+    w("(describe & { v: 2.5 }).word", "something else");
+}
+
+mod sign {
+    graph::graph! {
+        sign: { n: Int32, word: match n {
+            0   => "zero",
+            > 0 => "positive",
+            _   => "negative",
+        } };
+    }
+}
+
+#[test]
+fn s5_sign_runs() {
+    let mut g = sign::Sign::new(sign::SignInputs { n: -4 });
+    assert_eq!(g.settle().word(), "negative");
+    g.set_n(0);
+    assert_eq!(g.settle().word(), "zero");
+}
+
+const ARMS: &str = "\
+HasArea: { area: Float64 };
+Circle:  { r: Float64, area: r * r * 3.0 };
+Square:  { side: Float64, area: side * side };
+c: Circle & { r: 1.float };
+kind: match c {
+    Circle => \"circle\",
+    Square => \"square\",
+};                                  // \"circle\"
+tag Odd;
+half: { n: Int, value: match n % 2 {
+    0 => (n / 2).floor,
+    _ => Odd,
+} };
+quarter: { of: Int, value: match (half & { n: of }).value {
+    Odd => Odd,
+    h   => (half & { n: h }).value,
+} };
+tag NoArea;
+area_of: { thing: _, area: match thing {
+    s & HasArea => s.area,
+    _           => NoArea,
+} };
+";
+
+#[test]
+fn s5_arms_over_structs_failures_and_interfaces() {
+    shows(ARMS, "kind", "\"circle\"");
+    shows(&format!("{ARMS}r: (quarter & {{ of: 12 }}).value;"), "r", "3");
+    shows(&format!("{ARMS}r: (quarter & {{ of: 6 }}).value;"), "r", "Odd");
+    shows(&format!("{ARMS}r: (area_of & {{ thing: 5 }}).area;"), "r", "NoArea");
+    holds(&format!("{ARMS}ok: (area_of & {{ thing: c }}).area == 3.float;"), "ok");
+}
+
+// ---------------------------------------------------------------- 6. Compile time and run time
+
+#[test]
+fn s6_clamp_needs_a_match() {
+    // `value` may be never for an `n` from Rust, so where it is needed it does not build
+    fails("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).value;", "v");
+    shows("clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 5 }).value;", "v", "5");
+}
+
+mod run_time {
+    graph::graph! {
+        clamp: { n: Int32, value: Int8 & match n {
+            m & Int8 => m,
+            > 127    => 127,
+            _        => -128,
+        } };
+        Inc:  { kind: "inc", x: Int32, result: x + 1 };
+        Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
+        Step: Inc | Dbl;
+        run:  { step: Step, out: step.result };
+    }
+}
+
+#[test]
+fn s6_what_arrives_while_the_program_runs() {
+    use run_time::*;
+    let mut c = Clamp::new(ClampInputs { n: 300 });
+    assert_eq!(*c.settle().value(), 127);
+    c.set_n(-5);
+    assert_eq!(*c.settle().value(), -5);
+
+    let mut r = Run::new(RunInputs { step: Step::Dbl(Dbl { x: 21 }) });
+    assert_eq!(*r.settle().out(), 42);
+    r.set_step(Step::Inc(Inc { x: 21 }));
+    assert_eq!(*r.settle().out(), 22);
+}
+
+#[test]
+#[ignore = "not built: a float compared with an exact bound that is not whole (`Float64 & >= -273.15`) as the program runs"]
+fn s6_warmer_runs() {
+    let code = expand(
+        "Celsius: Float64 & >= -273.15;
+        warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
+            ok & Celsius => ok,
+            _            => t,
+        } };",
+    );
+    assert!(!code.contains("compile_error"), "{code}");
+    // Run from Rust: `Warmer::new(WarmerInputs { t: 20.0, by: 1.5 })` gives a value of 21.5;
+    // `by: -400.0` leaves `t` (below absolute zero); `t: -300.0` is refused by `new`.
+}
+
+#[test]
+fn s6_warmer_while_compiling() {
+    let src = "Celsius: Float64 & >= -273.15;
+               warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
+                   ok & Celsius => ok,
+    _            => t,
+} };
+";
+    holds(&format!("{src}ok: (warmer & {{ t: 20.float, by: 1.5.float }}).value == 21.5.float;"), "ok");
+    holds(&format!("{src}ok: (warmer & {{ t: 20.float, by: -400.float }}).value == 20.float;"), "ok");
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #1: `FloatRect` (a field that holds a set)"]
+fn s6_box_area_is_a_constant() {
+    shows(&format!("{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};"), "box_area", "3.float");
+}
+
+#[test]
+fn s6_graph_is_a_list_of_steps() {
+    let src = "trip:  { km: Float64, hours: Float64, speed: km / hours, fast: speed > 100.0 };\nsteps: trip.graph;\n";
+    holds(&format!("{src}ok: steps.len > 2;"), "ok");
+}
+
+// ---------------------------------------------------------------- 7. Walking with for
+
+const FOR: &str = "\
+xs:      [3, 1, 2];
+doubled: [x * 2 for x in xs];             // [6, 2, 4]
+big:    [x for x & > 1 in xs];            // [3, 2]
+pairs:  [[1, \"one\"], [2, \"two\"]];
+firsts: [a for [a, b] in pairs];          // [1, 2]
+evens: [x for x in xs, x % 2: 0];         // [2]
+grid: [[x, y] for x in 0..3, y in 0..2];
+prices: { apple: 3, pear: 2 };
+counts: { apple: 4, pear: 5 };
+cost:   { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };
+point:  { x: 3, y: 4 };
+twice: { [k, v * 2] for [k, v] in point.fields };     // { x: 6, y: 8 }
+numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
+";
+
+#[test]
+fn s7_for() {
+    shows(FOR, "doubled", "[6, 2, 4]");
+    shows(FOR, "big", "[3, 2]");
+    shows(FOR, "firsts", "[1, 2]");
+    shows(FOR, "evens", "[2]");
+    shows(FOR, "grid.len", "6");
+    shows(FOR, "cost", "{ apple: 12, pear: 10 }");
+    shows(FOR, "twice", "{ x: 6, y: 8 }");
+    shows(FOR, "numbered", "[[0, 3], [1, 1], [2, 2]]");
+}
+
+// ---------------------------------------------------------------- 8. Sets, and names that mention themselves
+
+#[test]
+fn s8_sets_written_as_lists() {
+    let src = "Vowel:   in [\"a\", \"e\", \"i\", \"o\", \"u\"];\nSquares: in [x * x for x in 1..10];\n";
+    shows(&format!("{src}r: match \"e\" {{ Vowel => true, _ => false }};"), "r", "true");
+    shows(&format!("{src}r: match 49 {{ Squares => true, _ => false }};"), "r", "true");
+    shows(&format!("{src}r: match 50 {{ Squares => true, _ => false }};"), "r", "false");
+}
+
+#[test]
+fn s8_names_that_mention_themselves() {
+    let src = "tag Leaf;\nInts: [] | [Int32, ..Ints];\nTree: Leaf | { left: Tree, right: Tree };\n\
+               naturals: [0, ..[n + 1 for n in naturals]];      // 0, 1, 2, 3, …\n\
+               powers:   [1, ..[p * 2 for p in powers]];        // 1, 2, 4, 8, …\n\
+               tenth:    powers[10];                            // 1024\n\
+               facts: [1, ..[facts[n - 1] * n for n in 1..]];   // 1, 1, 2, 6, 24, 120, …\n\
+               f5:    facts[5];                                 // 120\n\
+               xs:    [3, 1, 2];\n\
+               sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];\n\
+               total: sums[xs.len];                             // 6\n\
+               fact: { n: Nat, value: Int & match n {\n    0 | 1   => 1,\n    m & > 1 => m * (fact & { n: m - 1 }).value,\n} };\n\
+               f5b: (fact & { n: 5 }).value;                     // 120\n";
+    shows(src, "tenth", "1024");
+    shows(src, "f5", "120");
+    shows(src, "total", "6");
+    shows(src, "f5b", "120");
+    shows(&format!("{src}seventh: naturals[7];"), "seventh", "7");
+    shows(&format!("{src}r: match [1, 2] {{ Ints => true, _ => false }};"), "r", "true");
+}
+
+// ---------------------------------------------------------------- 9. Operators
+
+#[test]
+fn s9_vec2() {
+    let src = "Vec2: { x: Rational, y: Rational };\n\
+               Vec2: { add: { left: _, right: _, value: match [left, right] {\n\
+                   [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },\n\
+                   _                    => NotMine,\n} } };\n\
+               p: Vec2 & { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
+    shows(src, "q.x", "2");
+    shows(src, "q.y", "4");
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #7: `by_fields`"]
+fn s9_by_fields() {
+    builds("Point: { ..by_fields, x: Int32, y: Int32 };");
+}
+
+// ---------------------------------------------------------------- 10. The library
+
+#[test]
+fn s10_fields_a_value_has() {
+    let src = "line:  \"  two words \";\nshout: line.trim.upper;         // \"TWO WORDS\"\nlow:   [4, 9].min;              // 4\n\
+               words: (split & { text: line.trim, by: \" \" }).parts;            // [\"two\", \"words\"]\n\
+               label: (format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
+               maybe: Int32 | None;\n\
+               names: [\"ann\", \"bo\", \"ann\"];\n\
+               seen:  { [name, None] for name in names };    // { ann: None, bo: None }\n";
+    shows(src, "shout", "\"TWO WORDS\"");
+    shows(src, "low", "4");
+    shows(src, "words", "[\"two\", \"words\"]");
+    shows(src, "label", "\"2 of \\\"three\\\"\"");
+    shows(src, "seen", "{ ann: None, bo: None }");
+    shows(&format!("{src}r: [1, \"x\"].repr;"), "r", "\"[1, \\\"x\\\"]\"");
+    shows(&format!("{src}r: \"x\".display;"), "r", "\"x\"");
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
+fn s10_wrap() {
+    shows("sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;", "sum32", "-294967296");
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #6: a list written out by hand"]
+fn s10_written_out_is_a_list() {
+    shows(
+        "written_out: { first: 10, rest: { first: 20, rest: { len: 0 } } };   // the same as [10, 20]\n",
+        "written_out.len",
+        "2",
+    );
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #18: stores (`extern List = graph_std::VecList;`, `Readings`)"]
+fn s10_stores() {}
+
+#[test]
+#[ignore = "not built: maps made from pairs that arrive from Rust (`rates`, which may be `NotUnique`)"]
+fn s10_maps_from_rust() {
+    builds(
+        "incoming: [[Str, Float64] for _ in Finite];\n\
+         rates:    { [k, v] for [k, v] in incoming };\n\
+         use:      match rates { NotUnique => 0.0, m => 1.0 };\n",
+    );
+}
+
+// ---------------------------------------------------------------- 11. Case study: units
+
+const UNITS: &str = include_str!("../examples/units_book/units.graph");
+
+#[test]
+fn s11_units_examples() {
+    let src = format!(
+        "{UNITS}\ntrip:  Kilometres & {{ amount: 12.5 }};\ntime:  Hours & {{ amount: 1 / 4 }};\n\
+         extra: Metres & {{ amount: 500 }};\n\
+         speed:  trip / time;\nlonger: trip + extra;\narea:   trip * trip;\ndouble: 2 * trip;\n\
+         metres: (convert & {{ from: trip, to: metre }}).value;\nfurther: trip > extra;\n\
+         near:   (close & {{ a: trip, b: metres,\n                   within: Metres & {{ amount: 1 }} }}).value;\n"
+    );
+    shows(&src, "speed.amount", "50");
+    shows(&src, "speed.unit.short_name", "\"km/h\"");
+    shows(&src, "longer.amount", "13");
+    shows(&src, "area.unit.short_name", "\"km·km\"");
+    shows(&src, "double.amount", "25");
+    shows(&src, "metres.amount", "12500");
+    shows(&src, "further", "true");
+    shows(&src, "near", "true");
+}
+
+// ---------------------------------------------------------------- 12. Rust
+
+mod scale {
+    graph::graph! {
+        scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+    }
+}
+
+#[test]
+fn s12_scale() {
+    use scale::*;
+    let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
+    g.settle();
+    g.set_a(4.0);
+    let s = g.settle(); // only `double` is recomputed
+    assert!(s.double_changed() && !s.triple_changed());
+}
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #11: counter's `total` is an `Int`, and whether `clicks` is reset after each settle"]
+fn s12_counter() {
+    let code = expand(
+        "counter: {
+            clicks: [Int32 for _ in Finite],
+            step:   Int32,
+            count:  Int64,
+            total:  count + clicks.len * step,
+            next:   { count: (wrap & { n: total, into: Int64 }).value },
+            big:    next.count > 5,
+        };",
+    );
+    assert!(!code.contains("compile_error"), "{code}");
+}
+
+fn expand(src: &str) -> String {
+    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+}
+
+#[test]
+fn s12_extern_store() {
+    // `extern Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
+    // here the definition alone gets a generated store
+    let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };");
+    assert!(code.contains("pub struct Reading"), "{code}");
+}

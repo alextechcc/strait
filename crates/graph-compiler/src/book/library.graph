@@ -1,0 +1,28 @@
+// The library (book section 10), written in the book's own notation. The evaluator reads
+// these statements after the program's own: a name the program defines hides the library's
+// name of the same spelling.
+//
+// What cannot be said in the language is the library's provided part (`library.rs`): the
+// fields of numbers, texts, lists and structs (`floor`, `upper`, `sum`, `fields`, …), and the
+// fields marked "provided" below, which are worked out from the other fields of the same
+// value. The statements here still say what set each of those fields is in.
+// The library's tags (`None`, `Missing`, …) are kept with the operators, in `opfields.rs`.
+
+// Every list, and the lists that end (section 10, "Lists").
+List:   { len: 0 } | { first: _, rest: List, len: rest.len + 1 };
+Finite: List & { len: Nat };
+
+// The store of every list, unless a program names another (section 10, "Stores"). The
+// evaluator does not read this line; the Rust boundary (`lower.rs`) does. The member's store
+// is added as the first type argument.
+extern List = graph_std::VecList;
+
+// What needs more than one value (section 10).
+split:   { text: Str, by: Str, parts: [Str for _ in Finite] };          // parts: provided
+join:    { parts: [Str for _ in Finite], by: Str, text: Str };          // text: provided
+replace: { text: Str, this: Str, with: Str, text_after: Str };          // text_after: provided
+format:  { text: Str, with: Finite, value: Str };                       // value: provided
+same:    { a: _, b: _, value: Bool };                                   // value: provided
+get:     { from: {}, at: _, value: _ };                                 // value: provided
+
+// `wrap` and `saturate` wait for OPEN_QUESTIONS 1 (what `into: Int32` holds).

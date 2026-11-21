@@ -30,6 +30,10 @@ impl SourceSpans {
     pub fn binder(&self, name: &str) -> Span {
         self.binders.get(name).copied().unwrap_or_else(Span::call_site)
     }
+    /// Where the outputs of a struct Rust runs are written (the new pipeline).
+    pub fn add_outputs(&mut self, export: Span, keys: &[(String, Span)]) {
+        self.outputs.insert(format!("{export:?}"), (keys.iter().cloned().collect(), export));
+    }
     pub fn output(&self, export: Span, name: &str) -> Span {
         match self.outputs.get(&format!("{export:?}")) {
             Some((keys, binder)) => keys.get(name).copied().unwrap_or(*binder),
@@ -96,7 +100,7 @@ pub fn source_spans(items: &[Item]) -> SourceSpans {
 }
 
 /// Prelude names that are a Rust type: a use shows that type and goes to it.
-fn prelude_type(n: &str) -> Option<TokenStream> {
+pub(crate) fn prelude_type(n: &str) -> Option<TokenStream> {
     Some(match n {
         "Float64" => quote!(f64),
         "Float32" => quote!(f32),
@@ -129,7 +133,7 @@ struct Nav<'a> {
     is_prelude: &'a dyn Fn(&str) -> bool,
 }
 
-fn respan_last(path: &TokenStream, span: Span) -> TokenStream {
+pub(crate) fn respan_last(path: &TokenStream, span: Span) -> TokenStream {
     let mut toks: Vec<TokenTree> = path.clone().into_iter().collect();
     if let Some(TokenTree::Ident(i)) = toks.last_mut() {
         i.set_span(span);
@@ -137,7 +141,7 @@ fn respan_last(path: &TokenStream, span: Span) -> TokenStream {
     toks.into_iter().collect()
 }
 
-fn ident(name: &str, span: Span) -> Option<Ident> {
+pub(crate) fn ident(name: &str, span: Span) -> Option<Ident> {
     // names that are not valid Rust identifiers have no anchor
     if name == "_" || name == "self" || name == "Self" || name == "crate" || name == "super" {
         return None;
@@ -463,4 +467,9 @@ pub fn anchors(c: &Compiled, emitted: &std::collections::BTreeSet<String>) -> To
             #(#out)*
         }
     }
+}
+
+/// Navigation for a program in the book's notation: filled in by `book_nav`.
+pub fn book_anchors(b: &graph_compiler::book::lower::BookItems) -> TokenStream {
+    crate::book::nav(b)
 }

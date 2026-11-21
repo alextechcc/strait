@@ -10,6 +10,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 mod nav;
+mod book;
+
+pub use book::{book_expand, library_anchors};
 
 type G<T> = Result<T, Diag>;
 
@@ -55,6 +58,11 @@ struct Gen<'c> {
     /// Where the source declares the things that get Rust names.
     src: nav::SourceSpans,
     uid: String,
+    /// The stores of a program in the book's notation, by their `Cx::extern_tys` index.
+    stores: BTreeMap<usize, book::StoreInfo>,
+    /// Inside the arm of a match on which alternative a value is: the term of the value
+    /// seen as that alternative, and the name its look is bound to.
+    alt_bind: Vec<(TermId, Ident)>,
 }
 
 fn reprs_vec(el: &Repr) -> Repr {
@@ -405,6 +413,9 @@ impl<'c> Gen<'c> {
         if from == to || matches!(from, Repr::Never) {
             return Ok(e);
         }
+        if let Some(r) = self.list_coerce(e.clone(), from, to) {
+            return r;
+        }
         let rt = rt();
         let tt = self.ty(to);
         match (from, to) {
@@ -722,10 +733,18 @@ impl<'c> Gen<'c> {
             }
             Term::Sym(_) => bug("a proof symbol in the residual program"),
             Term::Const(v) => self.const_expr(&v, &r),
+            Term::Select(c, a, b) if self.alt_test(c).is_some() => self.alt_match(t, c, a, b, &r, cx),
             Term::Select(c, a, b) => {
                 let ce = self.expr_as(c, &Repr::Bool, cx)?;
                 let (ae, be) = (self.expr_as(a, &r, cx)?, self.expr_as(b, &r, cx)?);
                 Ok(quote!((if #ce { #ae } else { #be })))
+            }
+            Term::TagIs(x, TagKey::Alt(i)) if self.enum_store(x).is_some() => {
+                let (path, alts) = self.enum_store(x).unwrap();
+                let xe = self.expr(x, cx, false)?;
+                let look = format_ident!("{}Look", path.0);
+                let v = alts[i].clone();
+                Ok(quote!(matches!(::graph_std::Store::look(&#xe), #look::#v(_))))
             }
             Term::TagIs(x, TagKey::Alt(i)) => {
                 let (xe, xr) = (self.expr(x, cx, false)?, self.repr(x)?);
@@ -824,6 +843,9 @@ impl<'c> Gen<'c> {
                 }
                 Ok(quote!((#(#parts,)*)))
             }
+            Term::Field(x, k) if self.list_store(x) => self.list_at(x, &k, &r, cx),
+            Term::Prim(Op::Len, args) if self.list_store(args[0]) => self.list_len(args[0], &r, cx),
+            Term::Field(x, k) if self.struct_store(x).is_some() => self.store_field(x, &k, &r, cx),
             Term::Field(x, k) => {
                 let (xe, xr) = (self.expr(x, cx, false)?, self.repr(x)?);
                 let mut xd = self.cx.term_desc[x as usize].clone();
@@ -844,6 +866,11 @@ impl<'c> Gen<'c> {
                 let (Some(idx), Repr::Tuple(rs)) = (idx, &xr) else { return bug("a field of a non-record") };
                 let lit = Literal::usize_unsuffixed(idx);
                 self.coerce(quote!(#xe.#lit), &rs[idx], &r)
+            }
+            Term::Cast(x) if self.enum_store(x).is_some() && self.struct_store(t).is_some() => {
+                let look = self.look_of(t, cx)?;
+                let ty = self.ty(&r);
+                Ok(quote!(<#ty as ::graph_std::Store>::from_look(#look)))
             }
             Term::Cast(x) => self.expr_as(x, &r, cx),
             Term::Extern(i, args) => {
@@ -1020,7 +1047,13 @@ impl<'c> Gen<'c> {
     fn prim(&mut self, op: Op, a: &[TermId], r: &Repr, cx: &Ctx) -> G<TokenStream> {
         let rt = rt();
         let tt = self.ty(r);
-        let reprs: Vec<Repr> = a.iter().map(|x| self.repr(*x)).collect::<G<_>>()?;
+        let mut reprs: Vec<Repr> = a.iter().map(|x| self.repr(*x)).collect::<G<_>>()?;
+        // a list kept by a store is read as a run-time vector of its members
+        for r in reprs.iter_mut() {
+            if let Some(el) = self.list_elem_repr(r) {
+                *r = Repr::Vector(Box::new(el));
+            }
+        }
         let float = matches!(reprs.first(), Some(Repr::F64 | Repr::F32));
         match op {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Quot | Op::Rem | Op::Min | Op::Max => {
@@ -1768,7 +1801,15 @@ impl<'c> Gen<'c> {
                 }
                 PortKind::Kept => {
                     let nn = format_ident!("n_{}", port.name);
-                    let start = self.const_or_value(port.start.as_ref().unwrap(), &pr)?;
+                    // the first value: written in the language (the old pipeline), or given
+                    // by Rust with the inputs (book section 12)
+                    let start = match &port.start {
+                        Some(v) => self.const_or_value(v, &pr)?,
+                        None => {
+                            input_fields.push(quote!(pub #user: #pt));
+                            quote!(inputs.#user.clone())
+                        }
+                    };
                     fields.push(quote!(#nn: #pt));
                     inits.push(quote!(#pn: #start));
                     inits.push(quote!(#nn: #start));
@@ -2118,12 +2159,32 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
         .next()
         .unwrap_or_else(|| "unit".into());
     let exports = std::mem::take(&mut c.exports);
-    let mut g = Gen { cx: &mut c.cx, helpers: vec![], same_fns: BTreeMap::new(), id_fns: BTreeMap::new(), tpl_done: BTreeSet::new(), clauses: BTreeMap::new(), guards_seen: BTreeMap::new(), clause_lets: vec![], src_reprs: BTreeMap::new(), emitted: BTreeSet::new(), span: Span::call_site(), uid, src: nav::source_spans(&c.items) };
+    let mut g = Gen { cx: &mut c.cx, helpers: vec![], same_fns: BTreeMap::new(), id_fns: BTreeMap::new(), tpl_done: BTreeSet::new(), clauses: BTreeMap::new(), guards_seen: BTreeMap::new(), clause_lets: vec![], src_reprs: BTreeMap::new(), emitted: BTreeSet::new(), span: Span::call_site(), uid, src: nav::source_spans(&c.items), stores: BTreeMap::new(), alt_bind: vec![] };
     let mut items = Vec::new();
+    if let Some(b) = &c.book {
+        g.stores = book::infos(b);
+        // what got no Rust item, and why: readable in the expansion
+        let notes: Vec<String> = b.notes.clone();
+        if !notes.is_empty() {
+            items.push(quote! {
+                #[doc(hidden)]
+                #[allow(non_snake_case)]
+                pub mod __graph_notes {
+                    #(#[doc = #notes])*
+                    pub struct Notes;
+                }
+            });
+        }
+        for (sp, keys) in &b.output_spans {
+            g.src.add_outputs(*sp, keys);
+        }
+        items.push(g.store_items(b)?);
+    }
     for e in &exports {
         match e {
             Export::Const { rust_name, value, span } => {
                 let name = Ident::new(rust_name, *span);
+                let allow = quote!(#[allow(non_upper_case_globals)]);
                 g.span = *span;
                 let item = match value {
                     Value::Num(n) => {
@@ -2133,17 +2194,17 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
                         let d = range(Some(n.clone()), Some(n.clone()), true);
                         let Repr::Int(t) = diag(g.cx.repr_of(&d, *span))? else { unreachable!() };
                         let (ty, lit) = (g.ty(&Repr::Int(t)), int_lit(n, t));
-                        quote!(pub const #name: #ty = #lit;)
+                        quote!(#allow pub const #name: #ty = #lit;)
                     }
-                    Value::F64(f) => quote!(pub const #name: f64 = #f;),
-                    Value::F32(f) => quote!(pub const #name: f32 = #f;),
+                    Value::F64(f) => quote!(#allow pub const #name: f64 = #f;),
+                    Value::F32(f) => quote!(#allow pub const #name: f32 = #f;),
                     Value::Str(s) => {
                         let s: &str = s;
-                        quote!(pub const #name: &str = #s;)
+                        quote!(#allow pub const #name: &str = #s;)
                     }
                     other => {
                         let b = g.cx.as_bool(other) == Some(true);
-                        quote!(pub const #name: bool = #b;)
+                        quote!(#allow pub const #name: bool = #b;)
                     }
                 };
                 items.push(item);
@@ -2156,7 +2217,10 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
     let helpers = std::mem::take(&mut g.helpers);
     let emitted = std::mem::take(&mut g.emitted);
     c.exports = exports;
-    let anchors = nav::anchors(c, &emitted);
+    let anchors = match &c.book {
+        Some(b) => nav::book_anchors(b),
+        None => nav::anchors(c, &emitted),
+    };
     Ok(quote! {
         #(#items)*
         const _: () = {

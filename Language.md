@@ -20,7 +20,7 @@ things in different sections. A section that uses another's examples says so.
 8. [Sets, and names that mention themselves](#8-sets-and-names-that-mention-themselves)
 9. [Operators](#9-operators)
 10. [The library](#10-the-library)
-11. [Units](#11-units)
+11. [Case study: units](#11-case-study-units)
 12. [Rust](#12-rust)
 13. [Seeing what is left](#13-seeing-what-is-left)
 14. [What is not built](#14-what-is-not-built)
@@ -120,7 +120,7 @@ Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, the
 of the same rank group from the left: `a - b - c` is `(a - b) - c`.
 
 These words belong to the language and cannot be names: `match` `for` `in` `and`
-`or` `not` `export` `include` `extern` `store` `tag` `here` `as` `fn` `any` `never` `type` `if`
+`or` `not` `include` `extern` `tag` `here` `as` `fn` `any` `never` `type` `if`
 `then` `else` `where` `impl` `static`.
 
 ## 3. Narrowing, combining and copying
@@ -465,7 +465,8 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 
 | Pattern | Fits | Names |
 | --- | --- | --- |
-| `n` (a name) | anything | the value |
+| `n` (a name not defined at the top level) | anything | the value |
+| `Str`, `Odd` (a name defined at the top level), in a `match` arm or a `for` | what is in that set | nothing |
 | `n & > 5` | what is in the set | the value |
 | `0`, `> 0`, `== a`, `_ & Str` | what is in the set | nothing |
 | `_` | anything | nothing |
@@ -477,19 +478,23 @@ A name in a pattern is a statement like any other. On the left of a statement, t
 pattern is in the scope around it, so a name already said there is narrowed further:
 with `limit: 10;` beside it, `[limit, x]: pair;` also says `limit` is the first member of
 `pair`, and if the two differ, `limit` is `never`. In a `match` arm or a `for`, the pattern has a
-scope of its own, so its names are always new.
+scope of its own, so the names it makes are new.
 
-A bare name fits anything. To ask whether a piece is in a named set, write the set after
-`&`: `_ & Str`, or `s & Str` to name it as well. To ask whether it equals a value, compare
-it: `== limit`.
+In a `match` arm or a `for`, a bare name follows Rust's rule. A name defined at the top level
+of the program (a statement of the file, a `tag`, or a library name such as `Str` or `None`)
+means its set there, as it does anywhere else: the pattern `Str` fits a value known to be a
+text, and `Odd` fits the tag `Odd`. Any other bare name makes a new name, which fits anything,
+and hides a name of the same spelling made by a pattern or a field around it. To test a piece
+and name it too, write the set after `&`: `s & Str`. To ask whether a piece equals a value
+that has no top-level name, compare it: `== limit`.
 
 A value that does not fit the pattern leaves the names in it empty: `[one]: pair;` makes
 `one` `never`, because `pair` has two members. Where a value may or may not fit, use
 `match` (section 5).
 
 These are the only patterns that name things. They are used in three places, and mean the
-same in each: the left of a statement, the arm of a `match`, and between `for` and `in`
-(section 7).
+same in each, except that a bare top-level name is a test only in the last two: the left of
+a statement, the arm of a `match`, and between `for` and `in` (section 7).
 
 ### Sameness and brands
 
@@ -529,7 +534,8 @@ sign: { n: Int32, word: match n {
 - **The arms are not tried in order.** A value must not fit two arms. If the compiler
   cannot see that none will, the program does not build, so the order you write them in
   never matters.
-- **An arm that is only a name, like `_`, is taken when no other arm fits.** There is at
+- **An arm that is only `_`, or only a name that makes a new name, is taken when no other
+  arm fits.** There is at
   most one. Inside it, the value is known to be in none of the other arms' sets.
 - **The arms must cover everything** the value could be.
 - **An arm does not narrow the value matched.** It names a new value: in
@@ -544,7 +550,7 @@ describe: { v: _, word: match v {
     0         => "zero",
     [p, q]    => "a pair",
     []        => "empty",
-    _ & Str   => "text",
+    Str       => "text",
     _         => "something else",
 } };
 ```
@@ -559,8 +565,8 @@ Two structs may be told apart even though neither rules out the other's fields:
 ```
 c: Circle & { r: 1.float };
 kind: match c {
-    a & Circle => "circle",
-    b & Square => "square",
+    Circle => "circle",
+    Square => "square",
 };                                  // "circle"
 ```
 
@@ -583,8 +589,8 @@ half: { n: Int, value: match n % 2 {
     _ => Odd,
 } };
 quarter: { of: Int, value: match (half & { n: of }).value {
-    == Odd => Odd,
-    h      => (half & { n: h }).value,
+    Odd => Odd,
+    h   => (half & { n: h }).value,
 } };
 ```
 
@@ -719,7 +725,7 @@ reading a field, taking it apart, walking its fields (section 7), and the fields
 To look at more, first narrow it with a `match`.
 
 Narrowing never throws a field away: `Point & t` is `t`, with every field `t` has. And a
-value that arrives from Rust is of a type exported to Rust, with exactly that type's
+value that arrives from Rust is of the Rust type of an input, with exactly that type's
 fields (section 12), so the compiler always knows which fields a value has, even when
 it does not know what is in them. What is seen is therefore the same at compile time and
 as the program runs.
@@ -925,19 +931,20 @@ it does not know that pair:
 a * b    is short for
 
 match (a.mul & { left: a, right: b }).value {
-    _ & NotMine => match (b.mul & { left: a, right: b }).value {
-        _ & NotMine => never,
-        y           => y,
+    NotMine => match (b.mul & { left: a, right: b }).value {
+        NotMine => never,
+        y       => y,
     },
     x => match (b.mul & { left: a, right: b }).value {
-        _ & NotMine => x,
-        y           => x & y,
+        NotMine => x,
+        y       => x & y,
     },
 }
 ```
 
-`_ & NotMine` asks whether an answer is the tag, without comparing it to anything. An arm
-that is only a name, like `y`, is taken when the other arm does not fit (section 5).
+`NotMine` in an arm asks whether an answer is that tag, since it is a name defined at the
+top level (section 4). An arm that is only a new name, like `y`, is taken when the other arm
+does not fit (section 5).
 
 `a` and `b` here are the two values, worked out where the operator is written. They are
 not names looked up again inside the braces.
@@ -1011,10 +1018,12 @@ Something computed from one value alone is a field of that value:
 
 | On | Fields |
 | --- | --- |
-| any value | `type` `show` `graph` |
-| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` |
-| a list | `sum` `min` `max` `sorted` `reversed` (`first`, `rest` and `len` are its own) |
-| a text | `len` `trim` `upper` `lower` `chars` `int` `float` |
+| any value | `type` `graph` |
+| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr` `display` |
+| a list | `sum` `min` `max` `sorted` `reversed`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
+| a Bool | `repr` `display` |
+| a tag | `repr` |
 | a struct | `fields` `keys` |
 
 ```
@@ -1025,16 +1034,20 @@ low:   [4, 9].min;              // 4
 
 These names are **reserved**: no struct of yours may have a field called `type`, `min`,
 `fields` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `eq`
-`cmp` are the exception that is not one: any struct may give them, which is what section
-9 is for.
+`cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
+them, which is what section 9 is for.
 `first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
 (section 12).
 
 Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit
 a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not everything.
 
-- `show` is the value as you would write it in the language: `{ a: [1, 2], b: "x" }.show`
-  is the text `{ a: [1, 2], b: "x" }`.
+- `repr` and `display` follow Rust's `Debug` and `Display`. `repr` is a text that writes
+  the value as you would write it in the language: `[1, "x"].repr` is the text `[1, "x"]`.
+  `display` is a text for people to read: `"x".display` is `x`, without the quotes. Like the
+  operator fields, a struct has neither until it gives them, as a text computed from its
+  fields: a quantity (section 11) could give
+  `display: (format & { text: "{} {}", with: [amount, unit.short_name] }).value`.
 - `fields` is a list of `[name, value]` pairs, and `keys` the names alone, for the fields
   the struct is known to have. Names that are numbers come first, in order, then the
   others in alphabetical order.
@@ -1069,8 +1082,9 @@ words: (split & { text: line.trim, by: " " }).parts;            // ["two", "word
 label: (format & { text: "{} of {:?}", with: [2, "three"] }).value;
 ```
 
-`format` follows Rust's `format!`: `{}` for text, numbers and Bools, `{:?}` for `show`,
-and width, alignment and precision as in Rust.
+`format` follows Rust's `format!`: `{}` reads a value's `display` and `{:?}` its `repr`, so a
+value without the field cannot be written that way. Width, alignment and precision are as
+in Rust.
 
 There is no `map`, `filter` or `fold`. They are `for` (section 7) and a list that
 mentions itself (section 8).
@@ -1101,24 +1115,39 @@ written_out: { first: 10, rest: { first: 20, rest: { len: 0 } } };   // the same
 
 ### Stores
 
-How the values of a set are kept can be given by a Rust type, called a **store**:
+Every value the program keeps is kept by a **store**: a Rust type that holds it. By
+default the compiler makes one for every set it keeps values of, of the plain kind
+section 12 lists: a Rust struct for a struct, an `enum` for a choice, a `Vec` for a
+list. That is only a default. Any set can be given a store of your own:
 
 ```
-extern store List = graph_std::VecList;
+extern List = graph_std::VecList;                 // the library's own default
+
+Readings: [Reading for _ in Finite] & { len: <= 64 };
+extern Readings = firmware::PoolVec<Reading, 64>;  // a fixed pool: no heap
+log:      { latest: Readings, … };
 ```
 
-The definition of `List` stays what a list means. The store is how its values are kept:
-here, in a `Vec`, members side by side. Nothing about lists is built into the compiler;
-it reads this line, as it would one for any other set.
+`log.latest` is kept in the pool, because it is said to be a `Readings`. Every other list
+keeps the default. This is how a program fits a small machine with no heap: give the
+sets it keeps stores that allocate from fixed pools, sized for each type.
 
-- **A store answers what the definition lets you look at.** For `List`: which of the two
-  shapes a value is, its `first` and `rest` (for a `Vec`, `rest` is a view of the same
-  members, one position on, so nothing is copied), and making `{ first: x, rest: r }`.
+- **The definition is the meaning; the store is how it is kept.** A store answers what
+  the definition lets you look at. For `List`: which of the two shapes a value is, its
+  `first` and `rest` (for a `Vec`, `rest` is a view of the same members, one position
+  on, so nothing is copied), and making `{ first: x, rest: r }`. Nothing about lists or
+  any other set is built into the compiler: it reads these lines.
 - **A store may answer a field more quickly than its definition.** `VecList` gives `len`
   as the `Vec`'s length, and `xs[i]` as a direct read. The definition is what the answer
   means, and the store must give the same answer. The compiler cannot prove that it
   does; it trusts a store as it trusts an `extern` Rust function, and can test the store
   against the definition on many values.
+- **A store's limits are part of its set.** A pool that holds at most 64 readings is the
+  store of a set that says `len: <= 64`. A longer list is not in that set, so it is
+  `never`, and fails where its value is needed, when the program is compiled or through
+  a `match`. A store never fails on its own.
+- **A field is kept by the store of the set it is said to be in.** A value moved from a
+  field of one set to a field of another is copied from one store to the other.
 - **A store is closed.** It holds exactly the fields of its definition. A value with an
   extra field, such as `[1, 2] & { colour: "red" }`, does not fit it. Peel the extra off
   first, by making a new list: `[x for x in xs]`.
@@ -1133,7 +1162,10 @@ The library's stores:
 | `Str` | a `String` | a text as a list of characters, without copying |
 
 A store of your own is a Rust type that implements the library's `Store` trait, named
-with `extern store` in the same way.
+with `extern` in the same way.
+
+One thing is not settled: a pool shared by many values can run out even when each value
+fits its own set. How that shows in the language is still to be decided.
 
 ### Values that may be missing, maps and sets
 
@@ -1153,7 +1185,7 @@ are not known to give each name one value, so the result may be the tag `NotUniq
 incoming: [[Str, Float64] for _ in Finite];          // given by Rust
 rates:    { [k, v] for [k, v] in incoming };         // a map, or NotUnique
 use:      match rates {
-    _ & NotUnique => 0.0,                            // a name came twice, with two values
+    NotUnique     => 0.0,                            // a name came twice, with two values
     m             => …,                              // m is the map
 };
 ```
@@ -1174,12 +1206,15 @@ it has. `get` gives `None` for a name that is there and `Missing` for one that i
 This is a different thing from the sets of section 1, which say what a name could be:
 `in seen.keys` is the set of the names in `seen`.
 
-## 11. Units
+## 11. Case study: units
 
-The library's units of measure are written in the language, with nothing but sections 1
-to 10. A quantity is a plain value: its dimensions, its unit and an amount. The
-dimensions and the unit are almost always known to the compiler, so every check on them
-is made when the program is compiled, and as the program runs a quantity is a bare
+This section is a case study, not part of the library: a units-of-measure library
+written in the language with nothing but sections 1 to 10, as anyone could write it.
+It lives with the examples.
+
+A quantity is a plain value: its dimensions, its unit and an amount. The dimensions and
+the unit are almost always known to the compiler, so every check on them is made when
+the program is compiled, and as the program runs a quantity is a bare
 number (section 6).
 
 ```
@@ -1351,76 +1386,61 @@ pace: { distance: Kilometres & { amount: Float64 },
         speed:    distance / taken };
 ```
 
-```
-export pace as Pace { input distance.amount, input taken.amount, output speed.amount };
-```
-
-`distance` and `taken` cross as two `f64`s, and the amount of `speed` is one division.
-No quantity type has to be exported: the paths reach the numbers inside. The unit of
+Run from Rust (section 12), `pace` takes two `f64`s, `distance.amount` and
+`taken.amount`, since `speed` needs them, and the amount of `speed` is one division. No
+quantity type crosses: only the numbers inside vary. The unit of
 `speed`, km/h, and its dimensions are known to the compiler: nothing about them is
 stored, and nothing about them is checked as the program runs.
 
 ## 12. Rust
 
-The language lives inside Rust's `graph! { … }`. Everything that crosses between the two
-is said explicitly: which types exist on both sides, and which fields of a struct Rust
-gives and which it reads. The compiler does not guess.
+The language lives inside Rust's `graph! { … }`. Every name the program defines becomes a
+Rust item of the same name, made by the compiler, and go-to-definition from the Rust item
+lands on the statement. There is no `export`: defining a name is what makes it visible to
+Rust.
 
-`export name;` turns a known number, text or Bool into a Rust constant.
+### What the compiler makes
 
-### Types Rust can see
+How a name looks in Rust is the compiler's choice, unless you fix it with `extern`
+(below). Its defaults:
 
-`export type Name;` makes a Rust type from a set or struct of the program. The Rust code
-is generated, and go-to-definition from the Rust type lands on the statement. Only shapes
-Rust can hold can be exported, and each has exactly one Rust form:
-
-| In the language | In Rust |
+| In the language | In Rust, by default |
 | --- | --- |
+| a known number, text or Bool | a constant |
 | `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
-| a struct whose fields are all of this table | a struct with exactly those fields |
-| `[T for _ in Finite]` | `Vec<T>` |
+| a struct | a struct of the fields that are given and not known to one value |
+| a list that ends | `Vec<T>` |
 | `T \| None` | `Option<T>` |
 | a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
-| a choice of exported structs with a field that tells them apart, like `Step` (section 6) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
+| a choice of structs with a field that tells them apart, like `Step` (section 6) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
 
-```
-Reading: { x: Int32, y: Int32, z: Int32 };
-export type Reading;
-```
+A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
+computed field, like their `result`, are not stored, so the Rust struct does not hold
+them. `Rational`, `Int` and `Nat` values, endless lists and fields that hold sets have no
+default Rust form: what uses them must be known when the program is compiled, or given a
+store with `extern`.
 
-```rust
-pub struct Reading { pub x: i32, pub y: i32, pub z: i32 }      // generated
-```
+Values known when the program is compiled are worked out then: by this compiler, or by
+Rust `const` code it writes, which Rust runs in a `const {}` block. Which of the two is
+the compiler's choice; the answer is the same.
 
-Only given fields appear in Rust. A field known to be one value, like the `kind` that
-tells `Inc` from `Dbl`, and a computed field, like their `result`, are not stored, so
-Rust does not hold them. `Rational`, `Int`, `Nat`, endless lists, `_`, and fields that
-hold sets have no Rust form and cannot be exported.
+### Structs Rust runs
 
-A value Rust gives is of an exported type, and so it has exactly the fields of that type.
-The compiler knows its shape as fully as that of a value written in the program; only the
-values in it are not known yet.
+A struct with fields still to give becomes a Rust type that runs it. What each field is
+to Rust follows from the struct itself:
 
-### Structs Rust can run
-
-`export name as Name { … }` makes a Rust type that runs a struct. Each line in the braces
-says what one field is to Rust:
-
-| Line | Meaning | In Rust |
-| --- | --- | --- |
-| `input path` | Rust gives it | given to `new`; `set_…(…)` |
-| `kept path` | Rust gives its first value; after that it is what `next` said at the settle before | given to `new`; read with `…()` |
-| `output path` | Rust reads it | read after `settle` |
-| `source path: T` | a lookup by name that Rust fills when asked | `provide_…(…)` |
-
-Each input and output must be of a type from the table above. A path may reach inside a
-field, as `distance.amount` does in section 11, so only the parts that vary need a Rust
-type. Nothing that is not listed crosses: it is worked out inside, and Rust does not see
-it.
+- **Inputs** are the fields that nothing decides and that something needs. Rust gives
+  them, to `new` and with `set_…(…)`. In section 11's `pace`, `speed` needs
+  `distance.amount` and `taken.amount`, so those are its inputs. The `left` and `right`
+  inside its operator fields are never needed as values, so they are not.
+- **Outputs** are the computed fields. Rust reads them after `settle`.
+- **Kept fields** are the fields named in `next`: Rust gives their first value, and after
+  that each is what `next` said at the settle before.
+- **Sources** are fields with no fields known that are read with `get`: a lookup by name
+  that Rust fills when asked, with `provide_…(…)`.
 
 ```
 scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
-export scale as Scale { input a, input b, output double, output triple };
 ```
 
 ```rust
@@ -1437,19 +1457,12 @@ assert!(s.double_changed() && !s.triple_changed());
 
 ```
 counter: {
-    clicks: [Int32 for _ in Finite],
+    clicks: [Int32 for _ in Finite],     // what happened since the last settle
     step:   Int32,
     count:  Int64,
     total:  count + clicks.len * step,
     next:   { count: (wrap & { n: total, into: Int64 }).value },
     big:    next.count > 5,
-};
-export counter as Counter {
-    input  clicks,          // Vec<i32>: what happened since the last settle
-    input  step,
-    kept   count,
-    output total,
-    output big,
 };
 ```
 
@@ -1458,12 +1471,38 @@ was at the one before. Nothing is changed in place: `count` is what was kept, an
 `next.count` is a new value. The sum has a name of its own, `total`, because inside the
 braces of `next` the name `count` would mean `next.count` itself (section 3).
 
-A source, like `prices` in `source prices: Float64`, is a struct with no fields known.
-The program asks Rust for the names it reads with `get`, and `get` gives `Missing` until
-Rust has provided that one.
+A source is asked for the names the program reads with `get`, and `get` gives `Missing`
+until Rust has provided that one.
 
 An input whose set has a condition is tested when it is set, and `new` returns a
-`Result`. An output that is a value or one of some tags crosses as an `enum`.
+`Result`. An output that is a value or one of some tags is an `enum`.
+
+### Fixing the Rust form with `extern`
+
+`extern Name = rust::Path;` fixes the Rust type that keeps the values of `Name`. The
+compiler must use it, and Rust code can rely on it. It is a store (section 10): it
+answers what the definition of `Name` lets you look at, and it is closed. When `Name` has
+no definition in the program, its values can be carried and given to Rust, but not
+looked inside.
+
+```
+Reading: { x: Int32, y: Int32, z: Int32 };
+extern Reading = crate::Reading;          // your struct, with the store derived for it
+```
+
+Fixing a type with `extern` does not stop the compiler from working out what is known. A
+known value of an `extern` type is still worked out when the program is compiled, and
+built with the store's `const` code in a `const {}` block. So a store must be able to
+make its values in `const` code. A list known in a program for a small machine then
+lands in fixed memory, with nothing done as the program runs.
+
+Everything that is not fixed with `extern` belongs to the compiler, and its Rust form
+may change. For a Rust type that other Rust code relies on, write the type yourself and
+`extern` it.
+
+A value that arrives from Rust is of the Rust type of an input, so it has exactly that
+type's fields: the compiler knows its shape as fully as that of a value written in the
+program, and only the values in it are not known yet.
 
 ### Files and Rust items
 
@@ -1472,9 +1511,9 @@ An input whose set has a condition is tested when it is set, and `new` returns a
 - `extern name: fn (A, B) => C = rust::path;` names a Rust function. In the language it
   is a struct with one field to give, `of`, and one to read, `value`:
   `(name & { of: [a, b] }).value`.
-- `extern type Name = rust::Path;` names a Rust type the program can carry.
-- `extern store Name = rust::Path;` names the Rust type that keeps the values of a set
-  (section 10).
+- `extern Name = rust::Path;` says which Rust type keeps the values of `Name` (section
+  10). When `Name` has no definition in the program, its values can be carried and
+  given to Rust, but not looked inside.
 
 Without `= path`, the Rust item of the same name is meant.
 
@@ -1547,6 +1586,41 @@ reads. That decides how the program runs:
   the arm it takes. Only a list without end, read at a position that arrives while the
   program runs, needs its members worked out as they are read.
 
+### A REPL (a stretch goal)
+
+Since a program, its types and what is left of it are all written in the language, the
+same compiler can be used a line at a time: a REPL, where you type statements and ask
+about names.
+
+```
+> Adult: Int & >= 18;
+> Adult                       // a set is shown as what it is
+Int & >= 18
+> age: Adult;
+> age + 1                     // not known yet: what is left is shown
+age + 1, where age: Int & >= 18
+> age: 30;
+> age + 1
+31
+> (trip / time).amount        // with section 11 loaded
+50
+> (trip / time).unit.short_name
+"km/h"
+```
+
+- **A line is a statement added to the program**, and an expression on its own is a
+  question about it. The answer is what is left (this section): a value when everything
+  it needs is known, and otherwise the part still waiting, with what is known about it.
+  It is the value itself, written in the language, not its `display` or `repr`: those are
+  fields like any other, and you see them by asking for them.
+- **A statement about a name already given narrows it, as anywhere else.** `age: 30`
+  after `age: Adult` says more about `age`. It does not replace it. To change your mind,
+  the REPL takes a statement back, which a program never does.
+- **Rust is the edge.** The language, the library and stores written in it all run in
+  the REPL. A Rust function named with `extern`, or a store that is your own Rust type,
+  needs that Rust compiled first and loaded, so a REPL that only has the language itself
+  shows such names as waiting.
+
 ## 14. What is not built
 
 The compiler builds sections 2, 4, 5, 6 and 12 as written, apart from the points below.
@@ -1563,7 +1637,6 @@ library, in the notation the compiler accepts today.
 | `Room & { d: Int32, volume: area * d }` | `{ d: Int32, volume: area * d, ..Room }`: `..name` must come last |
 | `value: Int8 & match n { … }` in a struct | `value: Int8, value: match n { … }` |
 | `{ x: across }: point;` | `{ x: across, .. }: point;` |
-| `_ & Str`, `== Odd` in a `match` arm | `Str`, `Odd`: a name that already means something is matched as that |
 | `1.float` given to a float field | `1.0`: a plain number given to a float field is taken as that float |
 | `in primes` | `{ of: primes, ..one_of }.is` |
 | `[x * 2 for x in xs]` | `{ of: [xs, { x: _, is: x * 2 }], ..map }.is` |
@@ -1572,7 +1645,7 @@ library, in the notation the compiler accepts today.
 | a list that mentions itself, to carry a value | `{ of: [xs, 0, { acc: Int64, x: _, is: … }], ..fold }.is` |
 | `xs[1]`, `xs[i]`, `xs[2..5]` | `pair.1`, `{ of: [xs, i], ..at }.is`, `{ of: [xs, 2, 5], ..slice }.is` |
 | `0..5` | `{ of: 5, ..range }.is` |
-| `xs.len`, `line.trim`, `v.show` | `{ of: xs, ..len }.is`, `{ of: line, ..text.trim }.is`, `{ of: v, ..show }.is` |
+| `xs.len`, `line.trim`, `v.repr` | `{ of: xs, ..len }.is`, `{ of: line, ..text.trim }.is`, `{ of: v, ..show }.is` |
 | `(wrap & { n: a + b, into: Int32 }).value` | `{ of: [Int32, a + b], ..wrap }.is` |
 | `(split & { text: line, by: " " }).parts` | `{ of: [line, " "], ..text.split }.is` |
 | `(n / 2).floor` | `{ of: [n, 2], ..quot }.is` |
@@ -1602,14 +1675,15 @@ the result. Neither is part of the language. They go when the left column is bui
 - **Adding a computed field** to a struct that still has fields to give, as `Room3` does
   to `Room`. Adding to a fully known struct works.
 - **A field that holds a set**, like `number_type`.
-- **`export type` and `export … as … { … }` with its lines.** Today `export name as Name;`
-  works out the inputs and outputs from the struct's shape.
+- **Rust items for every name, and inputs worked out as section 12 says.** Today
+  `export name;` and `export name as Name;` choose what Rust sees, and the inputs are
+  every field nothing decides.
 - **Seeing a list as `first`, `rest` and `len`.** Today a list is a structure of its
   own to the compiler, kept side by side. `[10, 20]` cannot be written or matched as
   `{ first: 10, rest: { first: 20, rest: { len: 0 } } }`, and it has no `first` or
   `rest` fields. `List` and `Finite` are not definitions.
-- **Stores** (`extern store`, section 10). Today the compiler keeps lists, and nothing
-  else, in its own way.
+- **Stores** (`extern Name = rust::Path;`, section 10). Today the compiler chooses how
+  every value is kept, and `extern type` names a Rust type the program only carries.
 - **Reading a set that mentions itself step by step**, as section 8 says.
 - **Maps and sets as data** made with a `for` in braces, and `NotUnique`.
 - **Laziness for fields.** Every field of a struct is worked out, and `settle` computes
@@ -1628,6 +1702,7 @@ the result. Neither is part of the language. They go when the left column is bui
   `by_fields`. Today `+ - * / %` and the comparisons work only on the kinds of value the
   compiler knows.
 - **Writing what is left as source, and expanding the nodes of the graph** (section 13).
+- **The REPL** (section 13), a stretch goal.
 
 ### Built, with limits
 
@@ -1646,7 +1721,7 @@ the result. Neither is part of the language. They go when the left column is bui
   book has no `Some`: a value that may be missing is `Int32 | None`.
 - **A struct with computed fields is not a Rust struct of its name.** It crosses the
   boundary as a tuple.
-- **Every computed field of an exported struct is an output.** There is no way to keep
+- **Every computed field of a struct Rust runs is an output.** There is no way to keep
   one private.
 - **A field said to be of a struct type forgets what the compiler knew about the value
   given.** `q: _` keeps it.

@@ -6,6 +6,7 @@ edition.workspace = true
 [dependencies]
 graph-macros.workspace = true
 graph-runtime.workspace = true
+graph-std.workspace = true
 
 [dev-dependencies]
 graph-codegen.workspace = true

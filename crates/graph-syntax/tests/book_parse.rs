@@ -1,0 +1,486 @@
+//! The parser of the book's notation (`graph_syntax::book`): every program in `Language.md`
+//! parses, and the grouping, patterns and spans are as the book says.
+
+use graph_syntax::book::*;
+
+/// Blocks of the book that are not programs, found by a snippet of their text.
+const NOT_PROGRAMS: &[(&str, &str)] = &[
+    // Section 9 shows what `a * b` stands for: prose ("is short for") and a bare expression.
+    (
+        "a * b    is short for",
+        "an illustration in prose, not a program",
+    ),
+    // Section 10: `…` stands for fields left out.
+    (
+        "log:      { latest: Readings, … };",
+        "`…` stands for fields left out",
+    ),
+    // Section 10: `…` stands for the rest of an arm.
+    (
+        "m             => …,",
+        "`…` stands for an arm's result left out",
+    ),
+    // Section 13: a REPL session, with prompts and answers.
+    (
+        "> Adult: Int & >= 18;",
+        "a REPL session with prompts and answers",
+    ),
+];
+
+/// The fenced code blocks of the book: (line of the opening fence, info string, text).
+fn blocks() -> Vec<(usize, String, String)> {
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Language.md");
+    let book = std::fs::read_to_string(path).expect("Language.md is readable");
+    let mut out = Vec::new();
+    let mut open: Option<(usize, String, String)> = None;
+    for (i, line) in book.lines().enumerate() {
+        let t = line.trim_start();
+        if let Some(info) = t.strip_prefix("```") {
+            match open.take() {
+                None => open = Some((i + 1, info.trim().to_string(), String::new())),
+                Some(b) => out.push(b),
+            }
+        } else if let Some((_, _, text)) = open.as_mut() {
+            text.push_str(line);
+            text.push('\n');
+        }
+    }
+    assert!(open.is_none(), "a code block of the book is not closed");
+    out
+}
+
+#[test]
+fn every_program_of_the_book_parses() {
+    let mut failures = Vec::new();
+    let mut parsed = 0;
+    let mut skipped = Vec::new();
+    for (line, info, text) in blocks() {
+        if info == "rust" {
+            continue;
+        }
+        if let Some((snip, why)) = NOT_PROGRAMS.iter().find(|(s, _)| text.contains(s)) {
+            skipped.push(format!("line {line}: {snip:?}: {why}"));
+            continue;
+        }
+        match parse_program_str(&text) {
+            Ok(p) => {
+                assert!(
+                    !p.items.is_empty(),
+                    "the block at line {line} gives no items"
+                );
+                parsed += 1;
+            }
+            Err(e) => failures.push(format!(
+                "block at Language.md line {line}, its line {}: {}",
+                line_col(e.span).0,
+                e.msg
+            )),
+        }
+    }
+    assert!(
+        failures.is_empty(),
+        "blocks that do not parse:\n{}",
+        failures.join("\n")
+    );
+    assert!(parsed > 40, "only {parsed} blocks were parsed");
+    // Every snippet listed still names a block, so the list does not go stale unseen.
+    for (snip, _) in NOT_PROGRAMS {
+        assert!(
+            skipped.iter().any(|s| s.contains(&format!("{snip:?}"))),
+            "no block of the book contains {snip:?}"
+        );
+    }
+}
+
+fn ex(src: &str) -> String {
+    match parse_expr_str(src) {
+        Ok(e) => e.to_string(),
+        Err(e) => panic!("{src:?} does not parse: {}", e.msg),
+    }
+}
+
+fn prog(src: &str) -> Program {
+    match parse_program_str(src) {
+        Ok(p) => p,
+        Err(e) => panic!("{src:?} does not parse: {}", e.msg),
+    }
+}
+
+fn stmt(src: &str) -> Statement {
+    let p = prog(src);
+    assert_eq!(p.items.len(), 1, "{src:?}");
+    match p.items.into_iter().next().unwrap() {
+        Item::Statement(s) => s,
+        other => panic!("{src:?} is not a statement: {other}"),
+    }
+}
+
+fn parse_error(src: &str) -> String {
+    match parse_program_str(src) {
+        Ok(p) => panic!("{src:?} parses, as {p}"),
+        Err(e) => {
+            for w in ["function", "call"] {
+                assert!(
+                    !e.msg.contains(w),
+                    "message for {src:?} says {w:?}: {}",
+                    e.msg
+                );
+            }
+            e.msg
+        }
+    }
+}
+
+#[test]
+fn ranks_as_section_2_says() {
+    // `.` most tightly, then `* / %`, then `+ -`, then comparisons, `not`, `and`, `or`, `&`, `|`
+    assert_eq!(ex("a + b * c"), "(a + (b * c))");
+    assert_eq!(ex("(a + b) * c"), "((a + b) * c)");
+    assert_eq!(ex("a * b.c"), "(a * b.c)");
+    assert_eq!(ex("a.b.c * 2"), "(a.b.c * 2)");
+    assert_eq!(ex("a - b - c"), "((a - b) - c)");
+    assert_eq!(ex("a / b * c % d"), "(((a / b) * c) % d)");
+    assert_eq!(ex("a + 1 < b * 2"), "((a + 1) < (b * 2))");
+    assert_eq!(ex("not a == b"), "(not (a == b))");
+    assert_eq!(ex("not a and b"), "((not a) and b)");
+    assert_eq!(ex("a or b and c"), "(a or (b and c))");
+    assert_eq!(ex("a and b or c"), "((a and b) or c)");
+    assert_eq!(ex("a == 0 and b == 0"), "((a == 0) and (b == 0))");
+    assert_eq!(ex("a or b & c"), "((a or b) & c)");
+    assert_eq!(ex("a & b | c & d"), "((a & b) | (c & d))");
+    assert_eq!(ex("a | b | c"), "((a | b) | c)");
+    assert_eq!(ex("Int & >= 13 & < 20"), "((Int & (>= 13)) & (< 20))");
+    assert_eq!(ex("1 | 2 | 3"), "((1 | 2) | 3)");
+    assert_eq!(
+        ex("gap.amount.abs <= (c & { x: 1 }).value.amount"),
+        "(gap.amount.abs <= (c & { x: 1 }).value.amount)"
+    );
+    assert_eq!(ex("Room & { w: 3 }.area"), "(Room & { w: 3 }.area)");
+    assert_eq!(ex("a != b"), "(a != b)");
+    assert_eq!(ex("a >= b"), "(a >= b)");
+}
+
+#[test]
+fn minus_signs() {
+    // a minus straight before a number is part of it
+    assert_eq!(ex("-128"), "-128");
+    assert_eq!(ex("-5.abs"), "-5.abs");
+    assert!(matches!(
+        parse_expr_str("-5.abs").unwrap().kind,
+        ExprKind::Field { .. }
+    ));
+    assert_eq!(ex("- 5.abs"), "(-5.abs)");
+    assert!(matches!(
+        parse_expr_str("- 5.abs").unwrap().kind,
+        ExprKind::Neg(_)
+    ));
+    // before anything else, a minus is `-x`, tighter than `*`, looser than `.`
+    assert_eq!(ex("-x * y"), "((-x) * y)");
+    assert_eq!(ex("-x.abs"), "(-x.abs)");
+    // between two values it subtracts
+    assert_eq!(ex("a -1"), "(a - 1)");
+    assert_eq!(ex("a - -1"), "(a - -1)");
+    assert_eq!(ex("Float64 & >= -273.15"), "(Float64 & (>= -273.15))");
+}
+
+#[test]
+fn numbers_are_exact() {
+    use num_rational::BigRational;
+    let n = |s: &str| match parse_expr_str(s).unwrap().kind {
+        ExprKind::Number(r) => r,
+        k => panic!("{s}: {k:?}"),
+    };
+    assert_eq!(n("1609.344"), BigRational::new(1609344.into(), 1000.into()));
+    assert_eq!(n("273.15"), BigRational::new(27315.into(), 100.into()));
+    assert_eq!(n("-128"), BigRational::from_integer((-128).into()));
+    assert_eq!(n("1_000"), BigRational::from_integer(1000.into()));
+    assert_eq!(ex("1.float"), "1.float");
+    assert_eq!(ex("12.5.float"), "12.5.float");
+    assert_eq!(ex("0.25.float32"), "0.25.float32");
+    assert!(parse_expr_str("1.5f64").is_err());
+}
+
+#[test]
+fn lists_ranges_and_positions() {
+    assert_eq!(ex("[1, 2, ..pair]"), "[1, 2, ..pair]");
+    assert_eq!(ex("[]"), "[]");
+    assert_eq!(ex("0..5"), "(0..5)");
+    assert_eq!(ex("1.."), "(1..)");
+    assert_eq!(ex("0..xs.len"), "(0..xs.len)");
+    assert_eq!(ex("0..n + 1"), "(0..(n + 1))");
+    assert_eq!(ex("0..3 == r"), "((0..3) == r)");
+    assert_eq!(ex("xs[i]"), "xs[i]");
+    assert_eq!(ex("facts[n - 1] * n"), "(facts[(n - 1)] * n)");
+    assert!(matches!(
+        parse_expr_str("xs[2..5]").unwrap().kind,
+        ExprKind::Slice {
+            from: Some(_),
+            to: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        parse_expr_str("xs[..3]").unwrap().kind,
+        ExprKind::Slice {
+            from: None,
+            to: Some(_),
+            ..
+        }
+    ));
+    assert!(matches!(
+        parse_expr_str("xs[2..]").unwrap().kind,
+        ExprKind::Slice {
+            from: Some(_),
+            to: None,
+            ..
+        }
+    ));
+    assert_eq!(ex("in powers[..64]"), "(in powers[..64])");
+    assert_eq!(ex("in xs & > 3"), "((in xs) & (> 3))");
+    assert_eq!(ex("[x * x for x in 1..10]"), "[(x * x) for x in (1..10)]");
+    assert_eq!(
+        ex("[1, ..[p * 2 for p in powers]]"),
+        "[1, ..[(p * 2) for p in powers]]"
+    );
+    assert_eq!(
+        ex("[facts[n - 1] * n for n in 1..]"),
+        "[(facts[(n - 1)] * n) for n in (1..)]"
+    );
+    assert!(parse_error("x: [..a, 1];").contains("comes last"));
+    assert!(parse_expr_str("pair.1").is_err());
+}
+
+#[test]
+fn structs_and_copies() {
+    let e = parse_expr_str("{ ..Shape, width: number_type, lo <= hi: true, ..more }").unwrap();
+    let ExprKind::Struct { entries } = e.kind else {
+        panic!()
+    };
+    assert_eq!(entries.len(), 4);
+    assert!(
+        matches!(&entries[0], Entry::Copy { from: Expr { kind: ExprKind::Name(n), .. }, .. } if n.name == "Shape")
+    );
+    assert!(
+        matches!(&entries[1], Entry::Statement(s) if s.left.as_name().unwrap().name == "width")
+    );
+    assert!(matches!(
+        &entries[2],
+        Entry::Statement(Statement {
+            left: Left::Condition(_),
+            ..
+        })
+    ));
+    assert!(matches!(&entries[3], Entry::Copy { .. }));
+    assert_eq!(ex("{}"), "{}");
+    assert_eq!(ex(".x"), ".x");
+    assert_eq!(ex("{ len: <= 64 }"), "{ len: (<= 64) }");
+}
+
+#[test]
+fn walks() {
+    let e = parse_expr_str("[x for x & > 1 in xs, y in ys, x % 2: 0]").unwrap();
+    let ExprKind::ListFor(f) = e.kind else {
+        panic!()
+    };
+    assert_eq!(f.clauses.len(), 3);
+    match &f.clauses[0] {
+        Clause::Walk { pattern, list, .. } => {
+            assert_eq!(pattern.to_string(), "(x & (> 1))");
+            assert_eq!(list.to_string(), "xs");
+            assert_eq!(
+                pattern
+                    .names()
+                    .iter()
+                    .map(|n| n.name.as_str())
+                    .collect::<Vec<_>>(),
+                ["x"]
+            );
+        }
+        c => panic!("{c:?}"),
+    }
+    assert!(matches!(
+        &f.clauses[2],
+        Clause::Condition(Statement {
+            left: Left::Condition(_),
+            ..
+        })
+    ));
+    let e = parse_expr_str("{ [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields }")
+        .unwrap();
+    let ExprKind::StructFor(f) = e.kind else {
+        panic!()
+    };
+    assert_eq!(
+        f.to_string(),
+        "[k, (p * c)] for [k, p] in prices.fields, [k, c] in counts.fields"
+    );
+    assert_eq!(ex("[Int32 for _ in Finite]"), "[Int32 for _ in Finite]");
+}
+
+#[test]
+fn matches() {
+    let e = parse_expr_str(
+        "match n { 0 => \"zero\", > 0 => \"positive\", m & Int8 => m, [p, ..q] => p, { x: a } => a, 0 | 1 => 1, _ & Str => 2, == Odd => Odd, _ => -128 }",
+    )
+    .unwrap();
+    let ExprKind::Match { subject, arms } = e.kind else {
+        panic!()
+    };
+    assert_eq!(subject.to_string(), "n");
+    let shown: Vec<String> = arms.iter().map(|a| a.pattern.to_string()).collect();
+    assert_eq!(
+        shown,
+        [
+            "0",
+            "(> 0)",
+            "(m & Int8)",
+            "[p, ..q]",
+            "{ x: a }",
+            "(0 | 1)",
+            "(_ & Str)",
+            "(== Odd)",
+            "_"
+        ]
+    );
+    assert!(matches!(arms[0].pattern.kind, PatternKind::Test(_)));
+    assert!(matches!(arms[2].pattern.kind, PatternKind::Within { .. }));
+    assert!(matches!(arms[5].pattern.kind, PatternKind::Test(_)));
+    assert!(matches!(arms[8].pattern.kind, PatternKind::Any));
+    // trailing comma optional; the value looked at may be any expression but a bare struct
+    assert_eq!(
+        ex("match (a - b).amount { < 0 => Less, _ => Same }"),
+        "match (a - b).amount { (< 0) => Less, _ => Same }"
+    );
+    assert_eq!(
+        ex("match [left, right] { [a, b] => a, }"),
+        "match [left, right] { [a, b] => a }"
+    );
+    assert_eq!(
+        ex("Int8 & match n { m => m }"),
+        "(Int8 & match n { m => m })"
+    );
+    assert!(parse_error("x: match a & { y: 1 } { _ => 1 };").contains("parentheses"));
+}
+
+#[test]
+fn left_sides() {
+    // a name, a pattern that takes apart, or a condition
+    assert!(stmt("a: 3;").left.as_name().is_some());
+    let s = stmt("[head, ..tail]: longer;");
+    let Left::Pattern(p) = &s.left else { panic!() };
+    assert_eq!(
+        p.names()
+            .iter()
+            .map(|n| n.name.as_str())
+            .collect::<Vec<_>>(),
+        ["head", "tail"]
+    );
+    let s = stmt("[[a, b], { y: c }]: [pair, point];");
+    let Left::Pattern(p) = &s.left else { panic!() };
+    assert_eq!(
+        p.names()
+            .iter()
+            .map(|n| n.name.as_str())
+            .collect::<Vec<_>>(),
+        ["a", "b", "c"]
+    );
+    assert!(matches!(
+        stmt("{ x: across }: point;").left,
+        Left::Pattern(Pattern {
+            kind: PatternKind::Struct { .. },
+            ..
+        })
+    ));
+    assert!(matches!(stmt("lo <= hi: true;").left, Left::Condition(_)));
+    assert!(matches!(stmt("b + 1: 10;").left, Left::Condition(_)));
+    // `value -> name` is the same statement the other way round
+    let s = stmt("answer + 1 -> after;");
+    assert!(s.arrow);
+    assert_eq!(s.left.as_name().unwrap().name, "after");
+    assert_eq!(s.right.to_string(), "(answer + 1)");
+    // several statements about one name stay separate, in order
+    let p = prog("a: Int32; a: > 0; b: a; a: 3;");
+    let names: Vec<_> = p
+        .statements()
+        .map(|s| s.left.as_name().unwrap().name.clone())
+        .collect();
+    assert_eq!(names, ["a", "a", "b", "a"]);
+}
+
+#[test]
+fn items() {
+    let p = prog(
+        "tag Leaf;\ninclude \"geo.graph\";\ninclude \"geo.graph\" as geo;\nextern List = graph_std::VecList;\nextern Readings = firmware::PoolVec<Reading, 64>;\nextern Thing;\nextern hypot: fn (Float64, Float64) => Float64 = libm::hypot;\nextern clock: fn () => Int64;\n",
+    );
+    let shown: Vec<String> = p.items.iter().map(|i| i.to_string()).collect();
+    assert_eq!(
+        shown,
+        [
+            "tag Leaf;",
+            "include \"geo.graph\";",
+            "include \"geo.graph\" as geo;",
+            "extern List = graph_std :: VecList;",
+            "extern Readings = firmware :: PoolVec < Reading , 64 >;",
+            "extern Thing;",
+            "extern hypot: fn (Float64, Float64) => Float64 = libm :: hypot;",
+            "extern clock: fn () => Int64;",
+        ]
+    );
+    // the words of the language are not names; `store` and `export` are not words of the book
+    assert!(parse_error("match: 1;").contains("word of the language"));
+    assert!(parse_error("for: 1;").contains("word of the language"));
+    assert!(parse_error("x: type;").contains("word of the language"));
+    assert_eq!(ex("v.type"), "v.type");
+    assert!(prog("store: 1; export: 2;").items.len() == 2);
+    assert!(parse_error("export x;").contains("expected"));
+}
+
+#[test]
+fn spans_give_lines() {
+    let p = prog("a: 1;\n\nroom: { w: 3,\n  area: w * h };\n");
+    let Item::Statement(s) = &p.items[1] else {
+        panic!()
+    };
+    assert_eq!(line(s.span), 3);
+    assert_eq!(line(s.left.span()), 3);
+    let ExprKind::Struct { entries } = &s.right.kind else {
+        panic!()
+    };
+    let Entry::Statement(area) = &entries[1] else {
+        panic!()
+    };
+    assert_eq!(line_col(area.span), (4, 3));
+    let ExprKind::Binary {
+        op, op_span, right, ..
+    } = &area.right.kind
+    else {
+        panic!()
+    };
+    assert_eq!(*op, BinOp::Mul);
+    assert_eq!(line_col(*op_span), (4, 11));
+    assert_eq!(line_col(right.span), (4, 13));
+    // an error names where it is
+    let e = parse_program_str("a: 1;\nb: (1 + ;\n").unwrap_err();
+    assert_eq!(line(e.span), 2);
+}
+
+#[test]
+fn errors_are_plain() {
+    assert!(parse_error("a: 1").contains("`;`"));
+    assert!(parse_error("a 1;").contains("`:`"));
+    assert!(parse_error("a: f(x);").contains("`;`"));
+    assert!(parse_error("a: b || c;").contains("`||`"));
+    assert!(parse_error("a: match x { 1 2 };").contains("`=>`"));
+    assert!(parse_error("a: { x: 1 y: 2 };").contains("`,`"));
+}
+
+#[test]
+#[ignore = "prints every book program as parsed, for reading"]
+fn dump_book() {
+    for (line, info, text) in blocks() {
+        if info == "rust" || NOT_PROGRAMS.iter().any(|(s, _)| text.contains(s)) {
+            continue;
+        }
+        println!("--- line {line}\n{}", parse_program_str(&text).unwrap());
+    }
+}
