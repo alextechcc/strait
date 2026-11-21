@@ -909,3 +909,10 @@ notebook.rs`, `page_example.rs`.
   per (map, key) in each value function and loop body; the unused folded-flag parameter gone.
   Page ratio rose 1.64 → 1.67 (each function binds its lookup) and its ceiling was raised to
   match; others unchanged. Open: as before, plus the empty `match` blocks, `!x.is_some()`.
+- Codegen review round 3 (independent): crates/graph-codegen/tests/targets/REVIEW3.md. Nearly
+  all remaining run-time cost is in `page` (cloned user strings in set_users/new; 5 lookups,
+  7 allocations, 4 comparisons per selected-user change vs 1/1/1; html new String compared
+  whole; unsized comment buffer; dead html_stale). Others match their targets once optimised
+  apart from repeated comparisons in settle and `__big` redoing `checked_add`. REVIEW2: 3
+  fixed, 5 partly, 2 open. Targets to follow the generator on `settled()` returning the view
+  and Eq/Hash derives. Fixes grouped into general changes A–I.
