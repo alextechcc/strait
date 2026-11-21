@@ -56,10 +56,8 @@ fn enc(s: &str) -> String {
 fn the_books_repl_session_through_the_web() {
     let app = app(Limits::default());
     let mut sid = None;
-    assert_eq!(
-        req(&app, &mut sid, "POST", "/api/units", &[("on", "1")])["ok"],
-        true
-    );
+    let r = req(&app, &mut sid, "POST", "/api/units", &[("on", "1")]);
+    assert_eq!(r["ok"], true, "{r}");
     for (line, want) in [
         ("Adult: Int & >= 18;", ""),
         ("Adult", "Int & >= 18"),
@@ -411,4 +409,48 @@ fn the_memory_limit_holds_in_the_child() {
     assert!(out.starts_with("error"), "{out}");
     let ok = app(Limits::default());
     assert_eq!(line(&ok, &mut sid, "1 + 1"), "2");
+}
+
+#[test]
+fn the_definitions_drawer_and_defs() {
+    let app = app(Limits::default());
+    let mut sid = None;
+    // with nothing typed, there is nothing defined (and asking makes no session)
+    let r = req(&app, &mut sid, "GET", "/api/defs", &[]);
+    assert_eq!(r["defs"].as_array().unwrap().len(), 0, "{r}");
+    assert!(sid.is_none());
+    req(&app, &mut sid, "POST", "/api/units", &[("on", "1")]);
+    assert_eq!(line(&app, &mut sid, "age: 30;"), "");
+    assert_eq!(
+        line(&app, &mut sid, "scale: { a: Float64, double: a * 2.0 };"),
+        ""
+    );
+    let r = req(&app, &mut sid, "GET", "/api/defs", &[]);
+    let defs = r["defs"].as_array().unwrap();
+    assert_eq!(defs[0]["name"], "age");
+    assert_eq!(defs[0]["answer"], "30");
+    assert_eq!(defs[0]["group"], "typed");
+    assert_eq!(defs[1]["name"], "scale");
+    assert_eq!(defs[1]["runs"], true);
+    assert!(defs
+        .iter()
+        .any(|d| d["name"] == "Kilometres" && d["group"] == "units.graph"));
+    // a prefix, and the library
+    let r = req(&app, &mut sid, "GET", "/api/defs?of=sc", &[]);
+    assert_eq!(r["defs"].as_array().unwrap().len(), 1, "{r}");
+    let r = req(&app, &mut sid, "GET", "/api/defs?of=library%20jo", &[]);
+    assert_eq!(r["defs"][0]["name"], "join", "{r}");
+    // the same through the REPL's line
+    let out = line(&app, &mut sid, ":defs a");
+    assert_eq!(out, "typed:\n  age: 30");
+    assert!(line(&app, &mut sid, ":defs").contains("\nunits.graph:\n"));
+    assert!(line(&app, &mut sid, ":help").contains(":defs"));
+    // the page has the drawer
+    let page = app.handle(&Request {
+        method: "GET".into(),
+        path: "/".into(),
+        ..Default::default()
+    });
+    assert!(page.body.contains("id=\"defsgo\""));
+    assert!(page.body.contains("/api/defs?of="));
 }

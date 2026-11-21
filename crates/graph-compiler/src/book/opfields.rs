@@ -203,6 +203,23 @@ impl Ev {
         self.get_field(q, "value", span)
     }
 
+    /// Whether the two sides' field `name` is one definition, the same wherever it is made
+    /// (`strict.rs`, `definition_key`).
+    fn same_field_definition(&mut self, a: &V, b: &V, name: &str, span: Span) -> R<bool> {
+        let fa = match self.get_field(a.clone(), name, span) {
+            Ok(V::Struct(s)) => s,
+            _ => return Ok(false),
+        };
+        let fb = match self.get_field(b.clone(), name, span) {
+            Ok(V::Struct(s)) => s,
+            _ => return Ok(false),
+        };
+        Ok(match (self.definition_key(&fa), self.definition_key(&fb)) {
+            (Some(x), Some(y)) => x == y,
+            _ => false,
+        })
+    }
+
     /// Whether an answer is the tag `NotMine`.
     fn is_not_mine(&mut self, x: &V, span: Span) -> R<Fit> {
         let nm = self.tag_v("NotMine");
@@ -357,6 +374,12 @@ impl Ev {
             }
             return self.number_arith(op, a, b, span);
         }
+        // both sides give the field with one definition (two quantities' `div`): the two
+        // answers have the same definition and the same `left` and `right`, so they are the
+        // same thing (section 1) and are worked out once, as for two numbers
+        if sa == Side::Fields && sb == Side::Fields && self.same_field_definition(&a, &b, name, span)? {
+            return self.field_answer(&a, name, &a, &b, span);
+        }
         let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
         let y = self.arith_answer(&b, sb, name, &a, &b, span)?;
         self.combine_answers(x, y, span)
@@ -504,9 +527,16 @@ impl Ev {
             // fields the compiler provides on both sides
             return self.provided_compare(op, a, sa, b, sb, span);
         }
-        let x = self.compare_answer(&a, sa, name, &a, &b, span)?;
-        let y = self.compare_answer(&b, sb, name, &a, &b, span)?;
-        let ans = self.combine_answers(x, y, span)?;
+        let ans = if sa == Side::Fields
+            && sb == Side::Fields
+            && self.same_field_definition(&a, &b, name, span)?
+        {
+            self.field_answer(&a, name, &a, &b, span)?
+        } else {
+            let x = self.compare_answer(&a, sa, name, &a, &b, span)?;
+            let y = self.compare_answer(&b, sb, name, &a, &b, span)?;
+            self.combine_answers(x, y, span)?
+        };
         if !order {
             return if op == ast::Compare::Ne {
                 self.not(ans, span)

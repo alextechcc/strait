@@ -16,6 +16,8 @@ pub struct StoreInfo {
     /// The Rust name of the store's `Look` and `Parts` (`{name}Look`).
     pub name: String,
     pub kind: InfoKind,
+    /// A struct store's fields' sets, by name.
+    pub field_descs: BTreeMap<String, Rc<Desc>>,
 }
 
 #[derive(Clone)]
@@ -64,6 +66,13 @@ pub fn infos(b: &BookItems) -> BTreeMap<usize, StoreInfo> {
             StoreInfo {
                 name: s.name.clone(),
                 kind,
+                field_descs: match &s.kind {
+                    StoreKind::Struct { fields } => fields
+                        .iter()
+                        .map(|f| (f.name.clone(), f.desc.clone()))
+                        .collect(),
+                    _ => BTreeMap::new(),
+                },
             },
         );
     }
@@ -156,7 +165,16 @@ impl Gen<'_> {
             }
             None if *r == Repr::Str => Ok(quote!(#look.#f.to_string())),
             None => {
-                // a number or Bool: its look is the value; the evaluator's set may be narrower
+                // a number or Bool: its look is the value, converted only when the evaluator
+                // reads it at another Rust type (its set may be narrower)
+                let kept = self
+                    .store_of(x)
+                    .and_then(|s| s.field_descs.get(key.as_ref()).cloned());
+                if let Some(d) = kept {
+                    if self.cx.repr_of(&d, self.span).ok().as_ref() == Some(r) {
+                        return Ok(quote!(#look.#f));
+                    }
+                }
                 let ty = self.ty(r);
                 Ok(quote!((#look.#f as #ty)))
             }
@@ -582,7 +600,7 @@ impl Gen<'_> {
                     }
                     let e = e?;
                     let v = vars[j].clone();
-                    out.push(quote!(#look::#v(#bind) => { let _ = &#bind; #e }));
+                    out.push(quote!(#look::#v(#bind) => #e,));
                 }
                 None => {
                     let e = self.expr_as(body, r, cx)?;
@@ -938,8 +956,18 @@ pub fn book_expand_in(
     manifest_dir: Option<std::path::PathBuf>,
     files: graph_compiler::book::include::Files,
 ) -> TokenStream {
+    book_expand_with(ts, manifest_dir, files, true)
+}
+
+/// `book_expand_in`; `nav` adds the items only Rust tooling reads.
+pub fn book_expand_with(
+    ts: TokenStream,
+    manifest_dir: Option<std::path::PathBuf>,
+    files: graph_compiler::book::include::Files,
+    nav: bool,
+) -> TokenStream {
     let r = graph_compiler::book::lower::compile_tokens_in(ts, manifest_dir, files)
-        .and_then(|mut c| generate(&mut c));
+        .and_then(|mut c| super::generate_with(&mut c, nav));
     match r {
         Ok(t) => t,
         Err(d) => {
@@ -1020,19 +1048,28 @@ pub fn nav(b: &BookItems) -> TokenStream {
             n.statement(st, false);
         }
     }
-    let out = n.out;
-    // in a module of its own, so that the program's names as locals do not meet the Rust
-    // items of the same names
-    // the Rust items named with `extern` are read where the program's own items are in
-    // scope (a path such as `graph_std::PoolVec<Event, 2>` names a generated `Event`)
+    // each binder and use once (a statement met by several paths is written once)
+    let mut seen = BTreeSet::new();
+    let out: Vec<TokenStream> = n
+        .out
+        .into_iter()
+        .filter(|t| seen.insert(format!("{t:?}")))
+        .collect();
+    // Only for Rust tooling: rust-analyzer sets `cfg(rust_analyzer)`, so a build (and
+    // `cargo graph expand`) has none of it. In a module of its own, so that the program's
+    // names as locals do not meet the Rust items of the same names; the Rust items named
+    // with `extern` are read where the program's own items are in scope (a path such as
+    // `graph_std::PoolVec<Event, 2>` names a generated `Event`).
     let outer = n.outer;
     quote! {
+        #[cfg(rust_analyzer)]
         #[allow(warnings, clippy::all)]
         mod __graph_navigation {
             fn __graph_navigation() {
                 #(#out)*
             }
         }
+        #[cfg(rust_analyzer)]
         #[allow(warnings, clippy::all)]
         fn __graph_rust_items() {
             #(#outer)*

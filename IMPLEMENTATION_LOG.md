@@ -675,3 +675,47 @@ Rust that the language can state, and stale docs and wording. All are being fixe
   differs between compile time and run time until question 42 is decided; a run-time quotient
   rounded or compared is not built.
 - Whole workspace: 610 pass, 0 fail, 65 ignored. `cargo build --workspace --examples` passes.
+- Final: web REPL rehosted on the reviewed compiler (http://192.168.0.136:8790/), report page updated, phone notified. Backup branch `book-implementation-wip` in the team's copy is committed but not pushed (no Forgejo repository yet).
+
+## Generated Rust: cutting it down to what the program does
+
+You pointed out (2026-11-21) that almost all of the generated Rust does nothing. For `pace` the
+only work is one division; the rest is go-to-definition scaffolding (never run, but in every
+build and in `cargo graph expand`), a template cache and error plumbing in a struct with no
+templates and nothing that can fail, shadow copies of every input compared bit by bit at every
+settle, and bookkeeping arrays for a single output. Also, known values such as `metre` got no
+Rust constant at all. Being reworked so the generated code is only what the program does, with
+a test that pins the whole expansion of `pace` and `Step`.
+
+### Question 2 finished: full checking, fast
+
+A struct is now `never` when any field, given or computed, at any depth (structs in structs,
+structs in lists), is empty. It stays fast (units 0.07 s; the earlier attempt took 141 s)
+because a struct definition is checked once, not once per value (section 1: two things with
+the same definition are the same thing): every quantity's `add`/`mul`/… field is checked once
+for the whole program. Results that changed: `u.x` of a struct whose nested struct is empty no
+longer builds (was 1); `xs.len` of a list with an empty struct member no longer builds (was 2).
+No book example changed result and no program in the repository stopped building. A field the
+compiler cannot work out yet ("not built") is not counted against the struct here; its own error
+comes where it is read (a limit of the compiler, not of the program; a one-line change if you
+prefer the strict reading). Section 16's line about the nested-struct shortcut is removed.
+- `DESIGN_ANALYSIS.md` (repo root; also at https://claude.ai/artifact/8ZxnoN4CHDLadaHG14vUpW): every open question analysed from zero by five analysts, with other languages, consequences and a recommendation; a summary of recommendations at the top.
+
+### Generated Rust cut down to what the program does
+
+- `pace` now generates: a struct with its two inputs, the output and two flags; `new` works the
+  output out (one division); each setter compares and marks the output stale; `settle` redoes
+  the one division if marked. No template cache, no error plumbing, no shadow copies, no arrays.
+  A test pins the whole expansion (`pace_expansion_is_only_what_the_program_does`). `Step`/`run`
+  is one `match` on the enum in the same shape.
+- Go-to-definition scaffolding is compiled only under rust-analyzer (`#[cfg(rust_analyzer)]`);
+  `cargo graph expand`, the REPL's `:rust` and the web REPL leave it out.
+- Known values are constants: `no_dims`, `length_dims`, `metre`, `kilometre`, `hour` … are now
+  Rust constants of plain types (`Dims`, `Unit`). `celsius` is not yet (273.15 is an exact number
+  that is not whole, which has no Rust form in the book).
+- Soundness: a kept field whose `next` value may leave the field's set no longer builds (it
+  used to be cut silently with `as`).
+- Reactive page 3,370 -> 2,925 lines of generated Rust; compile time units 89 -> 69 ms.
+- Still to do: constant records hoisted to `const` (built once in `new` today); the reactive
+  page keeps optional slots and its template cache (it has templates).
+- 626 pass, 0 fail, 60 ignored.

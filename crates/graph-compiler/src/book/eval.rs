@@ -76,6 +76,9 @@ pub struct Ctx {
 }
 
 pub struct Ev {
+    /// Whether a struct of a definition that does not depend on the place it is written has
+    /// a value, by its pieces (`strict.rs`): `None` it has, `Some(why)` it is empty.
+    pub strict_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
     pub cx: Cx,
     pub file: Env,
     pub defs: Vec<Rc<NameDef>>,
@@ -94,6 +97,8 @@ pub struct Ev {
     /// Fields being worked out: (literal, field).
     pub active: Vec<(usize, String)>,
     pub depth: u32,
+    /// The deepest `depth` allowed now (`strict.rs` lowers it while deciding emptiness).
+    pub depth_limit: u32,
     pub pat_memo: HashMap<usize, (Vec<(String, V)>, Fit)>,
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
@@ -159,6 +164,7 @@ impl Ev {
             declare: 0,
             active: vec![],
             depth: 0,
+            depth_limit: MAX_DEPTH,
             pat_memo: HashMap::new(),
             conds: vec![],
             warnings: vec![],
@@ -181,6 +187,7 @@ impl Ev {
             expanding: Vec::new(),
             show_depth: 0,
             of_gens: HashMap::new(),
+            strict_memo: HashMap::new(),
             rests: HashMap::new(),
         };
         for item in &program.items {
@@ -323,7 +330,7 @@ impl Ev {
 
     fn enter(&mut self, span: Span) -> R<()> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > MAX_DEPTH.min(self.depth_limit) {
             self.depth = 0;
             return err("E-DEPTH", span, "working this out goes too deep (a name or struct that mentions itself without end?)");
         }

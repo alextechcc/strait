@@ -41,6 +41,18 @@
   #viz .node.sel rect { stroke:var(--accent); stroke-width:2; }
   #viz text { fill:var(--fg); font-size:12px; }
   #viz line { stroke:var(--muted); }
+  #defs { position:fixed; inset:0; display:none; z-index:10; background:rgba(0,0,0,.35); }
+  #defs.on { display:block; }
+  #defs .panel { position:absolute; right:0; top:0; bottom:0; width:min(440px, 100%); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line); padding-bottom:env(safe-area-inset-bottom); }
+  #defs .top { display:flex; gap:6px; align-items:center; padding:8px; background:var(--card); border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  #defs .top input { flex:1; min-width:8em; padding:10px; font-size:16px; border:1px solid var(--line); border-radius:8px; background:var(--bg); color:var(--fg); }
+  #defs .top button.on { background:var(--mine); color:var(--accent); font-weight:600; }
+  #defslist { flex:1; overflow:auto; padding:6px 10px 16px; }
+  #defslist h5 { margin:12px 0 4px; color:var(--muted); font-weight:600; font-size:13px; }
+  #defslist .def { display:block; width:100%; text-align:left; padding:8px 10px; margin:3px 0; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); font-size:14px; }
+  #defslist .def b { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  #defslist .def .what { display:block; color:var(--muted); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; overflow-wrap:anywhere; }
+  #defslist .runs { color:var(--accent); font-size:12px; margin-left:6px; }
   #rustcode { white-space:pre; overflow:auto; background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:75vh; }
 </style>
 </head>
@@ -56,7 +68,8 @@
     <div class="row">
       <button class="small" id="units">load units</button>
       <button class="small" id="reset">new session</button>
-      <span class="muted">:undo · :drop name · :left name · :steps name · :rust</span>
+      <button class="small" id="defsgo">definitions</button>
+      <span class="muted">:defs · :undo · :drop name · :left name · :steps name · :rust · :help</span>
     </div>
     <div id="log"></div>
   </section>
@@ -79,6 +92,17 @@
     <pre id="rustcode"></pre>
   </section>
 </main>
+<div id="defs" aria-hidden="true">
+  <div class="panel" role="dialog" aria-label="definitions">
+    <div class="top">
+      <input id="defsfilter" placeholder="names starting with…" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button class="small on" id="defsmine">defined</button>
+      <button class="small" id="defslib">library</button>
+      <button class="small" id="defsclose" aria-label="close">✕</button>
+    </div>
+    <div id="defslist"></div>
+  </div>
+</div>
 <div id="bar" class="on">
   <textarea id="input" rows="1" placeholder="a statement; or a question" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
   <button class="big" id="send">send</button>
@@ -139,6 +163,41 @@ $("reset").onclick = async () => { await api("POST", "/api/reset", {}); $("log")
   units = s.units; $("units").textContent = units ? "unload units" : "load units";
   for (const t of s.typed) bubble(t, true);
 })();
+
+// ---- definitions (`:defs`): tap a name to put it in the line being typed
+let defsLibrary = false, defsTimer = null, defsAsked = 0;
+async function loadDefs() {
+  const prefix = $("defsfilter").value.trim();
+  const of = (defsLibrary ? "library " : "") + prefix;
+  const asked = ++defsAsked;
+  $("defslist").innerHTML = '<p class="muted">…</p>';
+  const r = await api("GET", "/api/defs?of=" + encodeURIComponent(of));
+  if (asked !== defsAsked) return;
+  const defs = r.defs || [];
+  if (r.error) { $("defslist").innerHTML = `<p class="err">${esc(r.error)}</p>`; return; }
+  if (!defs.length) { $("defslist").innerHTML = `<p class="muted">${prefix ? "no name starts with " + esc(prefix) : "nothing is defined yet"}</p>`; return; }
+  let html = "", group = null;
+  for (const d of defs) {
+    if (d.group !== group) { group = d.group; html += `<h5>${esc(group)}</h5>`; }
+    html += `<button class="def" data-name="${esc(d.name)}"><b>${esc(d.name)}</b>${d.runs ? '<span class="runs">Rust runs it</span>' : ""}<span class="what">${esc(d.answer)}</span></button>`;
+  }
+  $("defslist").innerHTML = html;
+  $("defslist").querySelectorAll(".def").forEach(b => b.onclick = () => {
+    const i = $("input"), v = i.value;
+    i.value = v + (v && !/\s$/.test(v) ? " " : "") + b.dataset.name;
+    closeDefs(); i.focus();
+  });
+}
+function openDefs() { $("defs").classList.add("on"); $("defs").setAttribute("aria-hidden", "false"); loadDefs(); }
+function closeDefs() { $("defs").classList.remove("on"); $("defs").setAttribute("aria-hidden", "true"); }
+function defsKind(lib) { defsLibrary = lib; $("defsmine").classList.toggle("on", !lib); $("defslib").classList.toggle("on", lib); loadDefs(); }
+$("defsgo").onclick = openDefs;
+$("defsclose").onclick = closeDefs;
+$("defs").onclick = e => { if (e.target === $("defs")) closeDefs(); };
+$("defsmine").onclick = () => defsKind(false);
+$("defslib").onclick = () => defsKind(true);
+$("defsfilter").oninput = () => { clearTimeout(defsTimer); defsTimer = setTimeout(loadDefs, 200); };
+document.addEventListener("keydown", e => { if (e.key === "Escape") closeDefs(); });
 
 // ---- Runtime
 let runners = [], kept = {}, timer = null;

@@ -85,7 +85,6 @@ fn show_of_known_values() {
 }
 
 #[test]
-#[ignore = "not built: `{:?}` of a value not known when compiling (`about` is checked for any `Shape`)"]
 fn show_while_compiling() {
     holds(&format!("{SHAPES}ok: (about & {{ s: Square & {{ side: 2.float }} }}).area == 4.float;"), "ok");
     holds(&format!("{SHAPES}ok: (about & {{ s: Circle & {{ r: 1.float }} }}).area == 3.float;"), "ok");
@@ -188,7 +187,6 @@ const LISTS: &str = "l: { xs: [Int32 for _ in Finite], ys: [Str for _ in Finite]
 };";
 
 #[test]
-#[ignore = "not built: `l` is checked for lists not known when compiling, and taking apart such a list (`[f, ..rest]`), its parts (`xs[..n]`) and ranges of its length are not built"]
 fn list_fields_while_compiling() {
     let src = format!("{LISTS}r: l & {{ xs: [1, 2, 3], ys: [\"a\", \"b\"], n: 2 }};");
     shows(&src, "r.any_big", "true");

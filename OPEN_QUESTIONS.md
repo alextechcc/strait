@@ -764,3 +764,16 @@ and `w` is always `true`; testing against the value of `b` is written `a is == b
   for sets of values (lists, structs), not for a struct like `split` that is used by giving it
   fields. Options: (a) extend `extern` to such definitions; (b) a table keyed by the definition,
   not its spelling; (c) leave it as it is.
+
+---
+
+## Your answers of 2026-11-21 (being worked on)
+
+- **2:** check nested structs fully, and make it fast. Being built; consequences will be listed.
+- **25:** "you decide": the choices described there stand.
+- **39:** "it's in Rust so use Rust rules": a store for a type from another crate follows Rust's
+  orphan rule (the `Store` implementation lives in a crate that owns the type or the trait).
+- **7:** `fields` lists all fields; your idea of metadata on built-in fields (for example `eq`
+  marked as an operator) is being analysed.
+- All other open questions are being analysed in full (no assumed knowledge, what other
+  languages do, consequences, a recommendation), with your comments as input.

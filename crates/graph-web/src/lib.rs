@@ -1,6 +1,7 @@
 //! A web REPL for the language (`cargo run -p graph-web -- [address]`): one page, four tabs.
 //!
-//! - **REPL**: the terminal REPL of book section 13, a line at a time, as messages.
+//! - **REPL**: the terminal REPL of book section 13, a line at a time, as messages; its
+//!   "definitions" drawer lists the names defined and the library's (`:defs`).
 //! - **Runtime**: the structs Rust would run (section 12); give their inputs, read their
 //!   outputs, see which changed, advance the kept fields.
 //! - **Visualizer**: the steps left for a name (section 13), one node each, with the
@@ -267,6 +268,15 @@ pub fn worker_main() -> i32 {
     0
 }
 
+/// A session's REPL in the worker: the units library, when loaded, named as its file.
+fn session_repl(base: &str, typed: Vec<String>) -> Repl {
+    let mut repl = Repl::from_parts(base, typed);
+    if base == UNITS {
+        repl.name_loaded("units.graph");
+    }
+    repl
+}
+
 fn work(job: &Value) -> Result<Value, String> {
     use graph_compiler::book::externs::compile_book_with_externs_in as compile;
     use graph_compiler::book::include::Files;
@@ -274,9 +284,18 @@ fn work(job: &Value) -> Result<Value, String> {
     let src = text("src");
     match job["job"].as_str().unwrap_or("") {
         "line" => {
-            let mut repl = Repl::from_parts(&text("base"), strs(&job["typed"]));
+            let mut repl = session_repl(&text("base"), strs(&job["typed"]));
             let output = repl.line(&text("line"));
             Ok(json!({ "output": output, "typed": repl.typed() }))
+        }
+        "defs" => {
+            let repl = session_repl(&text("base"), strs(&job["typed"]));
+            Ok(Value::Array(
+                repl.defs(&text("of"))
+                    .into_iter()
+                    .map(|d| json!({ "group": d.group, "name": d.name, "answer": d.answer, "runs": d.runs }))
+                    .collect(),
+            ))
         }
         "units" => {
             let mut repl = Repl::from_parts("", strs(&job["typed"]));
@@ -635,6 +654,7 @@ impl App {
             ("POST", "/api/run") => self.run(&mut s, &form(&req.body)),
             ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
             ("GET", "/api/rust") => self.rust(&s),
+            ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
             _ => Response::not_found(),
         };
         if req.session.as_deref() != id.as_deref() {
@@ -776,6 +796,19 @@ impl App {
         match self.job(json!({ "job": "steps", "src": s.repl.program_text(), "name": name })) {
             Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "steps": [], "error": e })),
+        }
+    }
+
+    /// The names `:defs` lists (`of`: a prefix, or `library` and a prefix), for the drawer.
+    fn defs(&self, s: &Session, of: &str) -> Response {
+        if of.len() > 200 {
+            return Response::json(json!({ "defs": [], "error": "name a prefix" }));
+        }
+        let job =
+            json!({ "job": "defs", "base": s.repl.base(), "typed": s.repl.typed(), "of": of });
+        match self.job(job) {
+            Ok(list) => Response::json(json!({ "defs": list })),
+            Err(e) => Response::json(json!({ "defs": [], "error": e })),
         }
     }
 

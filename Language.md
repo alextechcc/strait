@@ -2085,9 +2085,6 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
 - **Kept fields whose sum is an `Int`, a list input reset at each settle, and sources**
   read with `get` (section 12): the mechanism of kept fields is built; sources are not.
 - **Equality of sets** other than named sets.
-- **A struct nested in a struct, or a struct that is a member of a list,** is checked only on
-  its given fields when the outer value is needed: an inner struct whose computed field is
-  empty empties the inner struct, but not the outer one (section 3 says it should).
 - **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
   this is decided.
 - **A pool of memory shared by several stores** (section 10).

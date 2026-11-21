@@ -467,3 +467,31 @@ fn the_library_tags_and_operator_fields_are_written_in_the_library() {
     // the program's own names do not reach the library's: a top-level `x` is not a test there
     assert_eq!(show("x: 7;\ny: (2.add & { left: 2, right: 3 }).value;", "y"), "5");
 }
+
+// ---------------------------------------------------------------- OPEN_QUESTIONS #2, full checking
+
+#[test]
+fn a_struct_inside_a_struct_with_an_empty_computed_field_makes_both_empty() {
+    // the inner struct's computed `b` is `never` given 300, so `inner` is empty, and so is `u`:
+    // its `x` cannot be read either
+    let src = "t: { inner: { a: Int32, b: Int8 & a }, x: 1 };\nu: t & { inner: { a: 300 } };\nr: u.x;\n";
+    assert_eq!(code(src), "E-NEVER");
+    let src = "t: { inner: { a: Int32, b: Int8 & a }, x: 1 };\nu: t & { inner: { a: 5 } };\nr: u.x;\n";
+    assert_eq!(show(src, "r"), "1");
+}
+
+#[test]
+fn a_list_with_an_empty_struct_member_is_empty() {
+    let s = "S: { n: Int32, small: Int8 & n };\n";
+    assert_eq!(code(&format!("{s}xs: [S & {{ n: 300 }}, S & {{ n: 5 }}];\nr: xs.len;")), "E-NEVER");
+    assert_eq!(show(&format!("{s}xs: [S & {{ n: 5 }}];\nr: xs.len;"), "r"), "1");
+}
+
+#[test]
+fn two_sides_with_one_operator_definition_answer_once() {
+    // both quantities give `div` with one definition (section 11): one answer, so the
+    // compiler need not see that two run-time answers are equal
+    let units = include_str!("../../graph/examples/units_book/units.graph");
+    let src = format!("{units}\nok: pace.speed.dims.m == 1 and pace.speed.dims.s == -1;\n");
+    assert_eq!(show(&src, "ok"), "true");
+}

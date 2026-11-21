@@ -239,7 +239,7 @@ fn s18_3_generated_code_is_one_multiplication() {
     assert!(code.contains("* 1000f64"), "{code}");
     assert!(!code.contains("Quantity") && !code.contains("Unit"), "no unit or quantity remains: {code}");
     // the struct itself, its settle and its outputs: one multiplication
-    let settle = &code[code.find("fn __settle").unwrap()..];
+    let settle = &code[code.find("pub fn settle").unwrap()..];
     let settle = &settle[..settle.find("fn settled").unwrap()];
     assert_eq!(settle.matches(" * ").count(), 1, "{settle}");
 }
@@ -280,7 +280,6 @@ fn maps_and_ranges_while_compiling() {
 }
 
 #[test]
-#[ignore = "not built: `get` with a name not known when compiling (`at: extra` in a struct)"]
 fn get_with_a_name_given_later() {
     shows(
         "s: { prices: { apple: Int32, pear: Int32 }, extra: Str, found: (get & { from: prices, at: extra }).value };\n\
@@ -297,7 +296,6 @@ fn ranges_and_parts_while_compiling() {
 }
 
 #[test]
-#[ignore = "not built: a range whose end is not known when compiling (`0..n` in a struct)"]
 fn ranges_of_a_length_given_later() {
     shows("s: { n: UInt8, idx: 0..n };\nr: (s & { n: 3 }).idx;", "r", "[0, 1, 2]");
 }
@@ -524,7 +522,6 @@ fn format_sign_and_zero_padding() {
 }
 
 #[test]
-#[ignore = "not built: `format` of values that arrive from Rust, given to Rust"]
 fn format_at_run_time() {
     makes_rust(
         "report: { name: Str, n: Int32, x: Float64, ok: Bool,

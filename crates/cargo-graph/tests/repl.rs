@@ -122,3 +122,99 @@ fn lines_typed_read_no_files() {
     assert_eq!(r.line("a + 1"), "42");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn defs_lists_the_names_defined() {
+    let mut r = Repl::new();
+    assert_eq!(r.line(":defs"), "nothing is defined yet");
+    for l in [
+        "Adult: Int & >= 18;",
+        "age: Adult;",
+        "scale: { a: Float64, double: a * 2.0 };",
+        "n: 3;",
+        "age: 30;",
+        "tag Red;",
+    ] {
+        assert_eq!(r.line(l), "", "{l}");
+    }
+    // in source order, each name once, with what the REPL answers for it, and the structs
+    // Rust runs marked
+    assert_eq!(
+        r.line(":defs"),
+        "typed:\n  Adult: Int & >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: a tag"
+    );
+    // by prefix
+    assert_eq!(r.line(":defs a"), "typed:\n  age: 30");
+    assert_eq!(r.line(":defs zz"), "no name starts with `zz`");
+    let d = r.defs("s");
+    assert_eq!(d.len(), 1);
+    assert!(d[0].runs && d[0].group == "typed");
+}
+
+#[test]
+fn defs_groups_the_names_of_files_loaded() {
+    let units = include_str!("../../graph/examples/units_book/units.graph");
+    let files = vec![
+        ("units.graph".to_string(), units.to_string()),
+        ("mine.graph".to_string(), "mine: metre;\n".to_string()),
+    ];
+    let mut r = Repl::with_files_in(&files, cargo_graph::repl::Files::Refused).expect("loads");
+    assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
+    let d = r.defs("");
+    assert_eq!(d[0].name, "trip");
+    assert_eq!(d[0].group, "typed");
+    let groups: Vec<&str> = d.iter().map(|x| x.group.as_str()).collect();
+    let first_mine = groups.iter().position(|g| *g == "mine.graph").unwrap();
+    assert!(groups[1..first_mine].iter().all(|g| *g == "units.graph"));
+    assert!(d
+        .iter()
+        .any(|x| x.name == "Kilometres" && x.group == "units.graph"));
+    assert!(d.iter().any(|x| x.name == "pace" && x.runs), "{d:?}");
+    // every answer is one line
+    assert!(d.iter().all(|x| !x.answer.contains('\n')));
+    let text = r.line(":defs");
+    assert!(text.starts_with("typed:\n  trip: "), "{text}");
+    assert!(text.contains("\nunits.graph:\n  Dims: "), "{text}");
+    assert!(text.contains("\nmine.graph:\n  mine: "), "{text}");
+}
+
+#[test]
+fn defs_library_lists_the_library() {
+    let mut r = Repl::new();
+    let text = r.line(":defs library");
+    for want in [
+        "lists:\n  List: ",
+        "  Finite: List & { len: Nat }",
+        "structs:\n",
+        "  split: { text, by, parts }: ",
+        "  format: { text: Str, with: Finite, value: Str }",
+        "  get: ",
+        "  same: ",
+        "  join: ",
+        "tags:\n  None: ",
+        "  Missing: ",
+        "fields of a number:\n  abs: ",
+        "fields of a text:\n",
+        "fields of a list:\n",
+        "fields of a struct:\n  fields: ",
+    ] {
+        assert!(text.contains(want), "{want:?} in\n{text}");
+    }
+    assert!(text.lines().all(|l| l.chars().count() < 200));
+    // a prefix after `library`
+    let d = r.defs("library sp");
+    let names: Vec<&str> = d.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, ["split", "split_from"]);
+}
+
+#[test]
+fn help_lists_the_commands() {
+    let mut r = Repl::new();
+    let h = r.line(":help");
+    for c in [
+        ":undo", ":drop", ":left", ":steps", ":rust", ":defs", ":help",
+    ] {
+        assert!(h.contains(c), "{c} in {h}");
+    }
+    assert!(r.line(":nope").contains(":help"));
+}

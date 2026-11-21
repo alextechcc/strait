@@ -12,7 +12,7 @@ use std::rc::Rc;
 mod book;
 mod nav;
 
-pub use book::{book_expand, book_expand_in, library_anchors};
+pub use book::{book_expand, book_expand_in, book_expand_with, library_anchors};
 
 type G<T> = Result<T, Diag>;
 
@@ -40,6 +40,8 @@ struct Ctx<'a> {
     tpl: Option<usize>,
     leaves: &'a [TermId],
     ports: &'a [Port],
+    /// Inside `new`: inputs and slots are local variables, not fields of `self`.
+    locals: bool,
 }
 
 struct Gen<'c> {
@@ -64,6 +66,11 @@ struct Gen<'c> {
     /// Inside the arm of a match on which alternative a value is: the term of the value
     /// seen as that alternative, and the name its look is bound to.
     alt_bind: Vec<(TermId, Ident)>,
+    /// The struct being generated: the field of each input, and of each slot (an output's
+    /// slot is named after it), and the slots that may hold no value (`Option`).
+    port_fields: Vec<Ident>,
+    slot_names: BTreeMap<TermId, Ident>,
+    slot_opt: BTreeSet<TermId>,
 }
 
 fn reprs_vec(el: &Repr) -> Repr {
@@ -333,15 +340,49 @@ impl<'c> Gen<'c> {
         best
     }
 
+    /// Where a slot is read: a local of a template (an `Option`), or the struct's field (an
+    /// `Option` only when it may hold no value), or a local of `new`.
+    fn slot_place(&self, t: TermId, cx: &Ctx) -> (TokenStream, bool) {
+        if cx.tpl.is_some() {
+            let v = format_ident!("s{}", t);
+            return (quote!(#v), true);
+        }
+        let v = self
+            .slot_names
+            .get(&t)
+            .cloned()
+            .unwrap_or_else(|| format_ident!("s{}", t));
+        let opt = self.slot_opt.contains(&t);
+        if cx.locals {
+            (quote!(#v), opt)
+        } else {
+            (quote!(self.#v), opt)
+        }
+    }
+
     /// The value of a slot: copied when its Rust type is `Copy`, else cloned.
     fn slot_read(&mut self, t: TermId, cx: &Ctx) -> TokenStream {
-        let v = format_ident!("s{}", t);
+        let (v, opt) = self.slot_place(t, cx);
         let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
-        match (cx.tpl.is_some(), copy) {
+        match (opt, copy) {
             (true, true) => quote!(#v.expect("slot evaluated")),
             (true, false) => quote!(#v.clone().expect("slot evaluated")),
-            (false, true) => quote!(self.#v.expect("slot evaluated")),
-            (false, false) => quote!(self.#v.clone().expect("slot evaluated")),
+            (false, true) => quote!(#v),
+            (false, false) => quote!(#v.clone()),
+        }
+    }
+
+    /// An input, read where it is kept.
+    fn port_place(&self, i: usize, cx: &Ctx) -> TokenStream {
+        let p = self
+            .port_fields
+            .get(i)
+            .cloned()
+            .unwrap_or_else(|| format_ident!("p_{}", cx.ports[i].name));
+        if cx.locals {
+            quote!(#p)
+        } else {
+            quote!(self.#p)
         }
     }
 
@@ -353,17 +394,17 @@ impl<'c> Gen<'c> {
             return Ok(quote!((&#e)));
         }
         if cx.plan.slots.contains(&t) {
-            let v = format_ident!("s{}", t);
-            return Ok(if cx.tpl.is_some() {
+            let (v, opt) = self.slot_place(t, cx);
+            return Ok(if opt {
                 quote!(#v.as_ref().expect("slot evaluated"))
             } else {
-                quote!(self.#v.as_ref().expect("slot evaluated"))
+                quote!((&#v))
             });
         }
         match self.cx.terms[t as usize].clone() {
             Term::Port(i) if cx.tpl.is_none() => {
-                let p = format_ident!("p_{}", cx.ports[i].name);
-                Ok(quote!((&self.#p)))
+                let p = self.port_place(i, cx);
+                Ok(quote!((&#p)))
             }
             Term::Param(_, i) => {
                 let p = format_ident!("p{}", i);
@@ -379,6 +420,8 @@ impl<'c> Gen<'c> {
     fn store(&self, cx: &Ctx) -> TokenStream {
         if cx.tpl.is_some() {
             quote!(&mut *st)
+        } else if cx.locals {
+            quote!(&mut memo)
         } else {
             quote!(&mut self.memo)
         }
@@ -404,6 +447,51 @@ impl<'c> Gen<'c> {
         let e = self.expr(t, cx, false)?;
         let from = self.repr(t)?;
         self.coerce(e, &from, to)
+    }
+
+    /// A whole number converted to a narrower Rust integer type (an `as`) must be proven to
+    /// fit it: by its set, or by what the prover knows of it. One that may not fit is a value
+    /// that may be outside the set it is needed in, and the program does not build.
+    fn check_narrowing(&mut self, t: TermId, from: &Repr, to: &Repr) -> G<()> {
+        let (Repr::Int(_), Repr::Int(it)) = (from, to) else {
+            return Ok(());
+        };
+        if !Self::narrows(from, to) {
+            return Ok(());
+        }
+        let (bits, signed) = int_bits(*it);
+        let want = graph_compiler::facts::sized_iv(bits, signed);
+        let have = self.cx.interval(t, false);
+        let inside = match (&have.lo, &have.hi, &want.lo, &want.hi) {
+            (Some(l), Some(h), Some(wl), Some(wh)) => l >= wl && h <= wh,
+            _ => false,
+        };
+        if inside {
+            return Ok(());
+        }
+        Err(Diag {
+            code: "E-NEVER",
+            msg: format!(
+                "a value that may be outside `{}` is used where a `{}` is needed (its set is `{}`): narrow it with a `match`, or use `wrap` or `saturate`",
+                it.sized_name(),
+                it.sized_name(),
+                self.cx.term_desc[t as usize]
+            ),
+            span: self.span,
+        })
+    }
+
+    /// Whether some value of `from` is not a value of `to` (both Rust integer types).
+    fn narrows(from: &Repr, to: &Repr) -> bool {
+        let (Repr::Int(a), Repr::Int(b)) = (from, to) else {
+            return false;
+        };
+        let (fa, fb) = (int_bits(*a), int_bits(*b));
+        let (ia, ib) = (
+            graph_compiler::facts::sized_iv(fa.0, fa.1),
+            graph_compiler::facts::sized_iv(fb.0, fb.1),
+        );
+        !(ia.lo >= ib.lo && ia.hi <= ib.hi)
     }
 
     fn tag_test(&mut self, e: TokenStream, r: &Repr, key: TagKey) -> G<TokenStream> {
@@ -450,12 +538,8 @@ impl<'c> Gen<'c> {
         match term {
             // a value of a `Copy` type is copied; any other is cloned
             Term::Port(i) => {
-                let p = format_ident!("p_{}", cx.ports[i].name);
-                Ok(if copy {
-                    quote!(self.#p)
-                } else {
-                    quote!(self.#p.clone())
-                })
+                let p = self.port_place(i, cx);
+                Ok(if copy { quote!(#p) } else { quote!(#p.clone()) })
             }
             Term::Param(_, i) => {
                 let p = format_ident!("p{}", i);
@@ -1210,15 +1294,17 @@ impl<'c> Gen<'c> {
             let key_lits = lits.clone();
             for (c, truth) in lits {
                 if cx.plan.slots.contains(&c) {
-                    let v = format_ident!("s{}", c);
+                    let (v, opt) = self.slot_place(c, cx);
                     let cr = self.repr(c)?;
                     if cr != Repr::Bool {
                         return bug("a non-boolean condition");
                     }
-                    parts.push(if cx.tpl.is_some() {
+                    parts.push(if opt {
                         quote!(#v == Some(#truth))
+                    } else if truth {
+                        quote!(#v)
                     } else {
-                        quote!(self.#v == Some(#truth))
+                        quote!((!#v))
                     });
                 } else {
                     let e = self.expr_as(c, &Repr::Bool, cx)?;
@@ -1296,6 +1382,7 @@ impl<'c> Gen<'c> {
             tpl: Some(tpl),
             leaves: &captured,
             ports: &ports,
+            locals: false,
         };
         let rr = diag(
             self.cx
@@ -1397,16 +1484,89 @@ impl<'c> Gen<'c> {
                 "a value needed only under a condition that itself depends on that value lazily",
             );
         }
+        // the struct's fields: each input by its own name, each output's slot by the
+        // output's, other slots by their term; nothing clashes
+        let mut taken: BTreeSet<String> = BTreeSet::new();
+        for n in ["memo", "ok", "g"] {
+            taken.insert(n.to_string());
+        }
+        let mut fresh = |want: String| -> Ident {
+            let mut n = want;
+            while !taken.insert(n.clone()) {
+                n.push('_');
+            }
+            format_ident!("{}", n)
+        };
+        self.port_fields = ge.ports.iter().map(|p| fresh(p.name.clone())).collect();
+        self.slot_names.clear();
+        for (o, out) in ge.outputs.iter().enumerate() {
+            if !self.slot_names.contains_key(&roots[o]) {
+                let n = fresh(out.name.clone());
+                self.slot_names.insert(roots[o], n);
+            }
+        }
+        for t in &p.order {
+            if !self.slot_names.contains_key(t) {
+                let n = fresh(format!("s{t}"));
+                self.slot_names.insert(*t, n);
+            }
+        }
+        let dirty: Vec<Ident> = p
+            .order
+            .iter()
+            .map(|t| fresh(format!("{}_dirty", self.slot_names[t])))
+            .collect();
+        // one flag for each value outputs are read from (outputs of one value share it)
+        let mut changed_of: BTreeMap<TermId, Ident> = BTreeMap::new();
+        let mut changed: Vec<Ident> = Vec::new();
+        for (o, out) in ge.outputs.iter().enumerate() {
+            let c = match changed_of.get(&roots[o]) {
+                Some(c) => c.clone(),
+                None => {
+                    let c = fresh(format!("{}_changed", out.name));
+                    changed_of.insert(roots[o], c.clone());
+                    c
+                }
+            };
+            changed.push(c);
+        }
+        let flags: Vec<Ident> = changed_of.values().cloned().collect();
+        let kept_next: Vec<Option<Ident>> = ge
+            .ports
+            .iter()
+            .map(|p| (p.kind == PortKind::Kept).then(|| fresh(format!("next_{}", p.name))))
+            .collect();
+        // Templates need the memo (and a `Result` from each instance): without them, `new`
+        // works everything out and a slot always holds its value.
+        let has_tpl = self.uses_templates(&roots);
+        let eager = !has_tpl;
+        self.slot_opt = p
+            .order
+            .iter()
+            .filter(|t| !eager || !guard_is_true(&p.guards[t]))
+            .copied()
+            .collect();
+        // values that read no input, directly or through others: worked out once, in `new`
+        let mut fixed: BTreeSet<TermId> = BTreeSet::new();
+        if eager {
+            for t in &p.order {
+                if p.reads_ports[t].is_empty()
+                    && p.reads_slots[t].iter().all(|x| fixed.contains(x))
+                    && !self.slot_opt.contains(t)
+                {
+                    fixed.insert(*t);
+                }
+            }
+        }
         let cx = Ctx {
             plan: &p,
             tpl: None,
             leaves: &[],
             ports: &ge.ports,
+            locals: false,
         };
         let index: BTreeMap<TermId, usize> =
             p.order.iter().enumerate().map(|(i, t)| (*t, i)).collect();
-        let n_nodes = p.order.len();
-        let n_out = roots.len();
 
         let mut fields = Vec::new();
         let mut inits = Vec::new();
@@ -1421,8 +1581,8 @@ impl<'c> Gen<'c> {
                 .doors
                 .iter()
                 .any(|d| ge.ports[d.0].kind == PortKind::Value);
-        // the struct's conditions: each a template over the ports it reads, tested in `new`
-        // on the inputs, and in the setter of each port it reads on the value being set
+        // the struct's conditions: each a template over the inputs it reads, tested in `new`
+        // on the inputs, and in the setter of each input it reads on the value being set
         let mut cond_fns = Vec::new();
         for (tpl, reads, cspan) in &ge.checks {
             self.template(*tpl)?;
@@ -1445,38 +1605,33 @@ impl<'c> Gen<'c> {
         }
 
         for (i, port) in ge.ports.iter().enumerate() {
-            let pn = format_ident!("p_{}", port.name);
-            let qn = format_ident!("q_{}", port.name);
+            let pf = self.port_fields[i].clone();
             let user = Ident::new(&port.name, port.span);
-            let readers: Vec<usize> = p
+            let marks: Vec<TokenStream> = p
                 .order
                 .iter()
                 .enumerate()
                 .filter(|(_, t)| p.reads_ports[t].contains(&i))
-                .map(|(j, _)| j)
+                .map(|(j, _)| {
+                    let d = &dirty[j];
+                    quote!(self.#d = true;)
+                })
                 .collect();
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
-            let (pt, same) = (self.ty(&pr), self.same_fn(&pr)?);
-            fields.push(quote!(#pn: #pt));
-            fields.push(quote!(#qn: ::core::option::Option<#pt>));
-            inits.push(quote!(#qn: None));
-            let marks: Vec<_> = readers
-                .iter()
-                .map(|j| quote!(self.stale[#j] = true;))
-                .collect();
-            let compare = quote! {
-                if !self.#qn.as_ref().is_some_and(|q| #same(q, &self.#pn)) {
-                    #(#marks)*
-                    self.#qn = Some(self.#pn.clone());
-                }
-            };
-            stale_checks.push(quote!(!self.#qn.as_ref().is_some_and(|q| #same(q, &self.#pn))));
+            let pt = self.ty(&pr);
+            // a setter marks what reads the input, when the value is a new one
+            let set_differs = self.differs_tokens(&pr, quote!(self.#pf), quote!(v))?;
+            fields.push(quote!(#pf: #pt));
+            input_fields.push(quote!(pub #user: #pt));
+            if eager {
+                inits.push(quote!(#pf));
+            } else {
+                inits.push(quote!(#pf: inputs.#user.clone()));
+            }
             match port.kind {
                 PortKind::Value => {
-                    input_fields.push(quote!(pub #user: #pt));
-                    inits.push(quote!(#pn: inputs.#user));
                     let setter = Ident::new(&format!("set_{}", port.name), port.span);
-                    // the conditions that read this port, on the value being set
+                    // the conditions that read this input, on the value being set
                     let mut cond_tests = Vec::new();
                     for (f, reads, site) in cond_fns.iter().filter(|c| c.1.contains(&i)) {
                         let args: Vec<TokenStream> = reads
@@ -1485,7 +1640,7 @@ impl<'c> Gen<'c> {
                                 if *j == i {
                                     quote!(v.clone())
                                 } else {
-                                    let o = format_ident!("p_{}", ge.ports[*j].name);
+                                    let o = &self.port_fields[*j];
                                     quote!(self.#o.clone())
                                 }
                             })
@@ -1496,26 +1651,17 @@ impl<'c> Gen<'c> {
                             }
                         });
                     }
-                    if !cond_tests.is_empty() && !ge.doors.iter().any(|d| d.0 == i) {
-                        methods.push(quote! {
-                            /// Set this input. The struct's conditions that read it are tested.
-                            pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) -> ::core::result::Result<(), #rt::Mismatch> {
-                                let v = v.into();
-                                let mut __door_memo = #rt::TemplateMemo::new(1);
-                                #(#cond_tests)*
-                                self.#pn = v;
-                                Ok(())
-                            }
-                        });
-                    } else if let Some((_, tpl)) = ge.doors.iter().find(|d| d.0 == i) {
-                        self.template(*tpl)?;
+                    let door = ge.doors.iter().find(|d| d.0 == i).map(|d| d.1);
+                    let mut tests = Vec::new();
+                    if let Some(tpl) = door {
+                        self.template(tpl)?;
                         let f = format_ident!("__tpl_{}_{}", self.uid, tpl);
                         let site = self.cx.site(port.span);
                         let site = self.site_tokens(site);
                         // the test reads the value as its plain fields
                         let seen = diag(
                             self.cx
-                                .repr_of(&self.cx.templates[*tpl].params[0].clone(), port.span),
+                                .repr_of(&self.cx.templates[tpl].params[0].clone(), port.span),
                         )?;
                         let (at_new, at_set) = (
                             self.coerce(quote!(inputs.#user.clone()), &pr, &seen)?,
@@ -1526,65 +1672,151 @@ impl<'c> Gen<'c> {
                                 return Err(#rt::Mismatch { site: #site });
                             }
                         });
+                        tests.push(quote! {
+                            if !#f(&mut __door_memo, #at_set).unwrap_or(false) {
+                                return Err(#rt::Mismatch { site: #site });
+                            }
+                        });
+                    }
+                    tests.extend(cond_tests);
+                    if tests.is_empty() {
                         methods.push(quote! {
-                            /// Set this input. The value is tested against the input's set.
-                            pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) -> ::core::result::Result<(), #rt::Mismatch> {
+                            /// Set this input; what reads it is worked out again by `settle`.
+                            pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) {
                                 let v = v.into();
-                                let mut __door_memo = #rt::TemplateMemo::new(1);
-                                if !#f(&mut __door_memo, #at_set).unwrap_or(false) {
-                                    return Err(#rt::Mismatch { site: #site });
+                                if #set_differs {
+                                    self.#pf = v;
+                                    #(#marks)*
                                 }
-                                #(#cond_tests)*
-                                self.#pn = v;
-                                Ok(())
                             }
                         });
                     } else {
                         methods.push(quote! {
-                            /// Set this input. Nothing is computed until `settle`.
-                            pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) {
-                                self.#pn = v.into();
+                            /// Set this input, if it is in its set and the struct's conditions
+                            /// hold; what reads it is worked out again by `settle`.
+                            pub fn #setter(&mut self, v: impl ::core::convert::Into<#pt>) -> ::core::result::Result<(), #rt::Mismatch> {
+                                let v = v.into();
+                                let mut __door_memo = #rt::TemplateMemo::new(1);
+                                #(#tests)*
+                                if #set_differs {
+                                    self.#pf = v;
+                                    #(#marks)*
+                                }
+                                Ok(())
                             }
                         });
                     }
-                    snapshot.push(compare);
                 }
                 PortKind::Kept => {
-                    let nn = format_ident!("n_{}", port.name);
-                    // the first value is given by Rust with the inputs (book section 12)
-                    input_fields.push(quote!(pub #user: #pt));
-                    let start = quote!(inputs.#user.clone());
-                    fields.push(quote!(#nn: #pt));
-                    inits.push(quote!(#pn: #start));
-                    inits.push(quote!(#nn: #start));
+                    // given by Rust with the inputs (book section 12); after each settle it is
+                    // what `next` said, from the next settle on
+                    let nf = kept_next[i].clone().unwrap();
+                    fields.push(quote!(#nf: #pt));
+                    // the first settle does not advance it: `next` starts as the given value
+                    let copy = Self::is_copy(&pr);
+                    inits.push(match (eager, copy) {
+                        (true, true) => quote!(#nf: #pf),
+                        (true, false) => quote!(#nf: #pf.clone()),
+                        (false, _) => quote!(#nf: inputs.#user),
+                    });
                     methods.push(quote! {
-                        /// This kept port's value in the next snapshot.
+                        /// This kept field's value at the next settle.
                         pub fn #user(&self) -> &#pt {
-                            &self.#nn
+                            &self.#nf
                         }
                     });
-                    snapshot.push(quote!(self.#pn = self.#nn.clone(); #compare));
+                    let differs = self.differs_tokens(&pr, quote!(self.#nf), quote!(self.#pf))?;
+                    let take = if copy {
+                        quote!(self.#nf)
+                    } else {
+                        quote!(self.#nf.clone())
+                    };
+                    snapshot.push(quote! {
+                        if #differs {
+                            self.#pf = #take;
+                            #(#marks)*
+                        }
+                    });
+                    stale_checks.push(differs);
                     let oi = ge.outputs.iter().position(|o| o.name == port.name).unwrap();
-                    let slot = format_ident!("s{}", roots[oi]);
-                    let conv = self.coerce(
-                        quote!(self.#slot.clone().expect("output settled")),
-                        &out_reprs[oi],
-                        &pr,
-                    )?;
-                    finish.push(quote!(self.#nn = #conv;));
-                    stale_checks.push(quote!(!#same(&self.#nn, &self.#pn)));
+                    let read = self.slot_read(roots[oi], &cx);
+                    self.check_narrowing(roots[oi], &out_reprs[oi], &pr)?;
+                    let conv = self.coerce(read, &out_reprs[oi], &pr)?;
+                    finish.push(quote!(self.#nf = #conv;));
                 }
             }
         }
 
-        // nodes
+        // `new`: everything worked out from the inputs, as locals, when nothing needs `settle`
+        let mut new_lets = Vec::new();
+        if eager {
+            let lcx = Ctx {
+                plan: &p,
+                tpl: None,
+                leaves: &[],
+                ports: &ge.ports,
+                locals: true,
+            };
+            for (i, port) in ge.ports.iter().enumerate() {
+                let (pf, user) = (&self.port_fields[i], Ident::new(&port.name, port.span));
+                new_lets.push(quote!(let #pf = inputs.#user;));
+            }
+            for (j, t) in p.order.iter().enumerate() {
+                let slot = self.slot_names[t].clone();
+                let tr = self.repr(*t)?;
+                let ty = self.ty(&tr);
+                let e = self.expr(*t, &lcx, true)?;
+                let g = self.guard_expr(&p.guards[t], &lcx)?;
+                new_lets.append(&mut self.clause_lets);
+                let d = &dirty[j];
+                if self.slot_opt.contains(t) {
+                    new_lets.push(quote! {
+                        let #slot: ::core::option::Option<#ty> = if #g { Some(#e) } else { None };
+                    });
+                    inits.push(quote!(#d: #slot.is_none()));
+                } else {
+                    new_lets.push(quote!(let #slot: #ty = #e;));
+                    if !fixed.contains(t) {
+                        inits.push(quote!(#d: false));
+                    }
+                }
+                inits.push(quote!(#slot));
+            }
+            self.clauses.clear();
+            self.guards_seen.clear();
+        } else {
+            for (j, t) in p.order.iter().enumerate() {
+                let (slot, d) = (&self.slot_names[t], &dirty[j]);
+                inits.push(quote!(#slot: None));
+                inits.push(quote!(#d: true));
+            }
+            inits.push(quote!(ok: false));
+            if has_tpl {
+                inits.push(quote!(memo: #rt::TemplateMemo::new(#rt::DEFAULT_MEMO_CAPACITY)));
+            }
+        }
+        for c in &flags {
+            inits.push(quote!(#c: false));
+        }
+
+        // nodes: each worked out when something it reads has changed
         let mut node_code = Vec::new();
         for (j, t) in p.order.iter().enumerate() {
-            let slot = format_ident!("s{}", t);
+            let slot = self.slot_names[t].clone();
             let tr = self.repr(*t)?;
-            let (ty, same) = (self.ty(&tr), self.same_fn(&tr)?);
-            fields.push(quote!(#slot: ::core::option::Option<#ty>));
-            inits.push(quote!(#slot: None));
+            let ty = self.ty(&tr);
+            let opt = self.slot_opt.contains(t);
+            fields.push(if opt {
+                quote!(#slot: ::core::option::Option<#ty>)
+            } else {
+                quote!(#slot: #ty)
+            });
+            if fixed.contains(t) {
+                continue;
+            }
+            let d = &dirty[j];
+            fields.push(quote!(#d: bool));
+            stale_checks.push(quote!(self.#d));
             let e = self.expr(*t, &cx, true)?;
             let g = self.guard_expr(&p.guards[t], &cx)?;
             node_code.append(&mut self.clause_lets);
@@ -1593,33 +1825,55 @@ impl<'c> Gen<'c> {
                 .iter()
                 .filter(|r| p.reads_slots[r].contains(t))
                 .map(|r| {
-                    let k = index[r];
-                    quote!(self.stale[#k] = true;)
+                    let k = &dirty[index[r]];
+                    quote!(self.#k = true;)
                 })
                 .collect();
             let outs: Vec<_> = roots
                 .iter()
                 .enumerate()
                 .filter(|(_, r)| *r == t)
-                .map(|(o, _)| quote!(self.changed[#o] = true;))
+                .take(1)
+                .map(|(o, _)| {
+                    let c = &changed[o];
+                    quote!(self.#c = true;)
+                })
                 .collect();
-            // a node with no guard is worked out whenever it is stale
             let cond = if g.to_string() == "true" {
-                quote!(self.stale[#j])
+                quote!(self.#d)
             } else {
-                quote!(self.stale[#j] && #g)
+                quote!(self.#d && #g)
+            };
+            let (differs, store) = if opt {
+                let same = self.same_tokens(&tr, quote!((*old)), quote!(__v))?;
+                (
+                    quote!(!self.#slot.as_ref().is_some_and(|old| #same)),
+                    quote!(self.#slot = Some(__v);),
+                )
+            } else {
+                let differs = self.differs_tokens(&tr, quote!(self.#slot), quote!(__v))?;
+                (differs, quote!(self.#slot = __v;))
             };
             node_code.push(quote! {
                 if #cond {
                     let __v: #ty = #e;
-                    if !self.#slot.as_ref().is_some_and(|old| #same(old, &__v)) {
-                        self.#slot = Some(__v);
+                    if #differs {
+                        #store
                         #(#marks)*
                         #(#outs)*
                     }
-                    self.stale[#j] = false;
+                    self.#d = false;
                 }
             });
+        }
+        for c in &flags {
+            fields.push(quote!(#c: bool));
+        }
+        if !eager {
+            fields.push(quote!(ok: bool));
+        }
+        if has_tpl {
+            fields.push(quote!(memo: #rt::TemplateMemo));
         }
 
         // outputs
@@ -1627,76 +1881,160 @@ impl<'c> Gen<'c> {
         let mut out_fields = Vec::new();
         let mut out_inits = Vec::new();
         for (o, out) in ge.outputs.iter().enumerate() {
-            {
-                let (g, ty) = (
-                    Ident::new(&out.name, self.src.output(ge.span, &out.name)),
-                    self.ty(&out_reprs[o]),
-                );
-                out_fields.push(quote!(pub #g: #ty));
-                out_inits.push(quote!(#g: self.#g().clone()));
-            }
             let osp = self.src.output(ge.span, &out.name);
             let (g, gc) = (
                 Ident::new(&out.name, osp),
                 Ident::new(&format!("{}_changed", out.name), osp),
             );
-            let slot = format_ident!("s{}", roots[o]);
             let ty = self.ty(&out_reprs[o]);
+            out_fields.push(quote!(pub #g: #ty));
+            out_inits.push(quote!(#g: self.#g().clone()));
+            let slot = &self.slot_names[&roots[o]];
+            let read = if self.slot_opt.contains(&roots[o]) {
+                quote!(self.g.#slot.as_ref().expect("output settled"))
+            } else {
+                quote!(&self.g.#slot)
+            };
+            let c = &changed[o];
             getters.push(quote! {
                 pub fn #g(&self) -> &#ty {
-                    self.g.#slot.as_ref().expect("output settled")
+                    #read
                 }
                 /// Whether this output changed in the last settle.
                 pub fn #gc(&self) -> bool {
-                    self.g.changed[#o]
+                    self.g.#c
                 }
             });
         }
 
         // methods are found at the struct that makes them
         let m = |n: &str| Ident::new(n, ge.span);
-        let (m_new, m_settle, m_settled, m_is_stale, m_to_outputs, m_cap, m_evals) = (
+        let (m_new, m_settle, m_settled, m_is_stale, m_to_outputs) = (
             m("new"),
             m("settle"),
             m("settled"),
             m("is_stale"),
             m("to_outputs"),
-            m("with_memo_capacity"),
-            m("template_evaluations"),
         );
         let (new_ret, new_ok) = if any_door {
             (
                 quote!(::core::result::Result<#name, #rt::Mismatch>),
-                quote!(Ok(__g)),
+                quote!(Ok(#name { #(#inits,)* })),
             )
         } else {
-            (quote!(#name), quote!(__g))
+            (quote!(#name), quote!(#name { #(#inits,)* }))
         };
         let door_store = if any_door {
             quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
         } else {
             quote!()
         };
+        if !eager {
+            stale_checks.insert(0, quote!(!self.ok));
+        }
         let stale_any = if stale_checks.is_empty() {
             quote!(false)
         } else {
             quote!(#(#stale_checks)||*)
         };
+        let resets: Vec<_> = flags.iter().map(|c| quote!(self.#c = false;)).collect();
+        let (memo_reset, ok_false, ok_true) = (
+            if has_tpl {
+                quote!(self.memo.reset_progress();)
+            } else {
+                quote!()
+            },
+            if eager {
+                quote!()
+            } else {
+                quote!(self.ok = false;)
+            },
+            if eager {
+                quote!()
+            } else {
+                quote!(self.ok = true;)
+            },
+        );
+        let work = quote! {
+            #ok_false
+            #(#resets)*
+            #memo_reset
+            #(#snapshot)*
+            #(#node_code)*
+            #(#finish)*
+            #ok_true
+        };
         let fallible = self.can_trap(&roots);
-        let (settle_ret, settle_body, trap_ty, try_settle) = if fallible {
+        let (settle_ret, settle_fns, trap_ty, try_settle) = if has_tpl {
+            // template instances return `Result`: a trap, or (when none can trap) never
+            let body = if fallible {
+                quote!(self.__settle()?; Ok(#settled_name { g: self }))
+            } else {
+                quote!(if self.__settle().is_err() { unreachable!("nothing here can trap") } #settled_name { g: self })
+            };
+            let ret = if fallible {
+                quote!(::core::result::Result<#settled_name<'_>, #rt::Trap>)
+            } else {
+                quote!(#settled_name<'_>)
+            };
             (
-                quote!(::core::result::Result<#settled_name<'_>, #rt::Trap>),
-                quote!(self.__settle()?; Ok(#settled_name { g: self })),
-                quote!(#rt::Trap),
-                quote!(self.#m_settle()),
+                ret.clone(),
+                quote! {
+                    /// Bring every output up to date with the current inputs.
+                    pub fn #m_settle(&mut self) -> #ret {
+                        #body
+                    }
+                    fn __settle(&mut self) -> ::core::result::Result<(), #rt::Trap> {
+                        #work
+                        Ok(())
+                    }
+                },
+                if fallible {
+                    quote!(#rt::Trap)
+                } else {
+                    quote!(::core::convert::Infallible)
+                },
+                if fallible {
+                    quote!(self.#m_settle())
+                } else {
+                    quote!(Ok(self.#m_settle()))
+                },
             )
         } else {
+            let ret = quote!(#settled_name<'_>);
             (
-                quote!(#settled_name<'_>),
-                quote!(if self.__settle().is_err() { unreachable!("this graph contains nothing that can trap") } #settled_name { g: self }),
+                ret.clone(),
+                quote! {
+                    /// Bring every output up to date with the current inputs.
+                    pub fn #m_settle(&mut self) -> #ret {
+                        #work
+                        #settled_name { g: self }
+                    }
+                },
                 quote!(::core::convert::Infallible),
                 quote!(Ok(self.#m_settle())),
             )
+        };
+        let _ = settle_ret;
+        let settled_body = if eager {
+            quote!(Some(#settled_name { g: self }))
+        } else {
+            quote!(if self.ok { Some(#settled_name { g: self }) } else { None })
+        };
+        let memo_methods = if has_tpl {
+            quote! {
+                /// Set how many template instances are remembered.
+                pub fn with_memo_capacity(mut self, entries: usize) -> Self {
+                    self.memo = #rt::TemplateMemo::new(entries);
+                    self
+                }
+                /// How many template instances have been worked out; for tests and tuning.
+                pub fn template_evaluations(&self) -> u64 {
+                    self.memo.evaluations
+                }
+            }
+        } else {
+            quote!()
         };
         let (input_err, try_new) = if any_door {
             (quote!(#rt::Mismatch), quote!(#name::#m_new(inputs)))
@@ -1712,47 +2050,19 @@ impl<'c> Gen<'c> {
                 pub fn #m_new(inputs: #inputs_name) -> #new_ret {
                     #door_store
                     #(#new_checks)*
-                    let __g = #name {
-                        #(#inits,)*
-                        stale: [true; #n_nodes],
-                        changed: [false; #n_out],
-                        ok: false,
-                        memo: #rt::TemplateMemo::new(#rt::DEFAULT_MEMO_CAPACITY),
-                    };
+                    #(#new_lets)*
                     #new_ok
                 }
-                /// Set how many template instances are remembered (book section 12).
-                pub fn #m_cap(mut self, entries: usize) -> Self {
-                    self.memo = #rt::TemplateMemo::new(entries);
-                    self
-                }
+                #memo_methods
                 #(#methods)*
                 /// Would `settle` do any work?
                 pub fn #m_is_stale(&self) -> bool {
-                    !self.ok || #stale_any
+                    #stale_any
                 }
-                /// Bring every output up to date with the current inputs.
-                /// Returns the outputs directly when nothing in the graph can trap.
-                pub fn #m_settle(&mut self) -> #settle_ret {
-                    #settle_body
-                }
-                fn __settle(&mut self) -> ::core::result::Result<(), #rt::Trap> {
-                    self.ok = false;
-                    self.changed = [false; #n_out];
-                    self.memo.reset_progress();
-                    #(#snapshot)*
-                    #(#node_code)*
-                    #(#finish)*
-                    self.ok = true;
-                    Ok(())
-                }
-                /// The last successful settle, if the graph has not trapped since.
+                #settle_fns
+                /// The last successful settle, if the struct has not trapped since.
                 pub fn #m_settled(&self) -> ::core::option::Option<#settled_name<'_>> {
-                    if self.ok { Some(#settled_name { g: self }) } else { None }
-                }
-                /// How many template instances have been evaluated; for tests and tuning.
-                pub fn #m_evals(&self) -> u64 {
-                    self.memo.evaluations
+                    #settled_body
                 }
             }
             #[allow(non_snake_case, clippy::all)]
@@ -1791,10 +2101,6 @@ impl<'c> Gen<'c> {
             #[allow(non_snake_case, non_camel_case_types)]
             pub struct #name {
                 #(#fields,)*
-                stale: [bool; #n_nodes],
-                changed: [bool; #n_out],
-                ok: bool,
-                memo: #rt::TemplateMemo,
             }
             #[allow(non_snake_case, non_camel_case_types)]
             pub struct #inputs_name {
@@ -1809,6 +2115,47 @@ impl<'c> Gen<'c> {
             pub struct #outputs_name {
                 #(#out_fields,)*
             }
+        })
+    }
+
+    /// Whether working out these values instantiates templates (and so needs the memo).
+    fn uses_templates(&self, roots: &[TermId]) -> bool {
+        let mut seen = BTreeSet::new();
+        let mut stack: Vec<TermId> = roots.to_vec();
+        while let Some(t) = stack.pop() {
+            if !seen.insert(t) {
+                continue;
+            }
+            if matches!(self.cx.terms[t as usize], Term::Call(..) | Term::Each(..)) {
+                return true;
+            }
+            stack.extend(self.cx.terms[t as usize].children());
+        }
+        false
+    }
+
+    /// Whether `a` and `b` (places holding a `T`) are different values.
+    fn differs_tokens(&mut self, r: &Repr, a: TokenStream, b: TokenStream) -> G<TokenStream> {
+        Ok(match r {
+            Repr::F64 | Repr::F32 => quote!(#a.to_bits() != #b.to_bits()),
+            Repr::Vector(_) | Repr::Map(..) | Repr::Tuple(_) => {
+                let f = self.same_fn(r)?;
+                quote!(!#f(&#a, &#b))
+            }
+            _ => quote!(#a != #b),
+        })
+    }
+
+    /// Whether `a` and `b` (places holding a `T`) are the same value: floats by their bits,
+    /// lists and maps by their identities, everything else by `==`.
+    fn same_tokens(&mut self, r: &Repr, a: TokenStream, b: TokenStream) -> G<TokenStream> {
+        Ok(match r {
+            Repr::F64 | Repr::F32 => quote!(#a.to_bits() == #b.to_bits()),
+            Repr::Vector(_) | Repr::Map(..) | Repr::Tuple(_) => {
+                let f = self.same_fn(r)?;
+                quote!(#f(&#a, &#b))
+            }
+            _ => quote!(#a == #b),
         })
     }
 
@@ -1846,7 +2193,15 @@ impl<'c> Gen<'c> {
     }
 }
 
+/// The Rust for a compiled program, with the items Rust tooling reads for go-to-definition
+/// (what the macro writes).
 pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
+    generate_with(c, true)
+}
+
+/// The Rust for a compiled program; `nav` adds the items only Rust tooling reads (under
+/// `cfg(rust_analyzer)`), which `cargo graph expand` and the REPLs leave out.
+pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
     let uid = c
         .exports
         .iter()
@@ -1872,6 +2227,9 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
         src: nav::SourceSpans::default(),
         stores: BTreeMap::new(),
         alt_bind: vec![],
+        port_fields: vec![],
+        slot_names: BTreeMap::new(),
+        slot_opt: BTreeSet::new(),
     };
     let mut items = Vec::new();
     if let Some(b) = &c.book {
@@ -1892,6 +2250,7 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
             g.src.add_outputs(*sp, keys);
         }
         items.push(g.store_items(b)?);
+        items.push(plain_items(b));
     }
     for e in &exports {
         match e {
@@ -1941,8 +2300,8 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
     let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;
     let anchors = match &c.book {
-        Some(b) => nav::book_anchors(b),
-        None => quote!(),
+        Some(b) if nav => nav::book_anchors(b),
+        _ => quote!(),
     };
     Ok(quote! {
         #(#items)*
@@ -1955,6 +2314,112 @@ pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
 
 #[allow(dead_code)]
 fn _unused(_: Rc<Desc>) {}
+
+/// The size and sign of a Rust integer type.
+fn int_bits(t: IntTy) -> (u32, bool) {
+    match t {
+        IntTy::I8 => (8, true),
+        IntTy::I16 => (16, true),
+        IntTy::I32 => (32, true),
+        IntTy::I64 => (64, true),
+        IntTy::I128 => (128, true),
+        IntTy::U8 => (8, false),
+        IntTy::U16 => (16, false),
+        IntTy::U32 => (32, false),
+        IntTy::U64 => (64, false),
+    }
+}
+
+/// Known structs of no store: a plain struct for each of their types, and a constant each.
+fn plain_items(b: &graph_compiler::book::lower::BookItems) -> TokenStream {
+    use graph_compiler::book::lower::{PlainTy, PlainVal};
+    let ty = |t: &PlainTy| -> TokenStream {
+        match t {
+            PlainTy::Int(i) => i.name().parse().unwrap(),
+            PlainTy::F64 => quote!(f64),
+            PlainTy::F32 => quote!(f32),
+            PlainTy::Str => quote!(&'static str),
+            PlainTy::Bool => quote!(bool),
+            PlainTy::Named(n) => format_ident!("{}", n).into_token_stream(),
+        }
+    };
+    fn val(
+        v: &PlainVal,
+        b: &graph_compiler::book::lower::BookItems,
+        want: Option<&PlainTy>,
+    ) -> TokenStream {
+        match v {
+            PlainVal::Scalar(Value::Num(n)) => {
+                // the field's type says which integer
+                let _ = want;
+                let i: i128 = n.to_integer().try_into().unwrap_or(0);
+                let l = Literal::i128_unsuffixed(i.abs());
+                if i < 0 {
+                    quote!(-#l)
+                } else {
+                    quote!(#l)
+                }
+            }
+            PlainVal::Scalar(Value::F64(f)) => quote!(#f),
+            PlainVal::Scalar(Value::F32(f)) => quote!(#f),
+            PlainVal::Scalar(Value::Str(t)) => {
+                let t: &str = t;
+                quote!(#t)
+            }
+            PlainVal::Scalar(Value::Tag(k, _)) => {
+                let t = k.name == "true";
+                quote!(#t)
+            }
+            PlainVal::Scalar(_) => quote!(false),
+            PlainVal::Struct(n, fs) => {
+                let def = b.plain_types.iter().find(|t| &t.name == n);
+                let name = format_ident!("{}", n);
+                let inits = fs.iter().map(|(f, x)| {
+                    let want = def
+                        .and_then(|d| d.fields.iter().find(|y| &y.0 == f))
+                        .map(|y| &y.1);
+                    let (f, e) = (format_ident!("{}", f), val(x, b, want));
+                    quote!(#f: #e)
+                });
+                quote!(#name { #(#inits),* })
+            }
+        }
+    }
+    let mut out = Vec::new();
+    for t in &b.plain_types {
+        let name = Ident::new(&t.name, t.span);
+        let fs = t.fields.iter().map(|(f, x)| {
+            let (f, x) = (format_ident!("{}", f), ty(x));
+            quote!(pub #f: #x)
+        });
+        out.push(quote! {
+            /// The type of known values of the program (their fields as written).
+            #[derive(Clone, Copy, Debug, PartialEq)]
+            #[allow(non_snake_case)]
+            pub struct #name { #(#fs,)* }
+        });
+    }
+    // a value written out once: where another constant holds the same value, its name
+    let mut named: Vec<(String, Ident)> = Vec::new();
+    for c in &b.plain_consts {
+        let name = Ident::new(&c.name, c.span);
+        let PlainVal::Struct(t, _) = &c.value else {
+            continue;
+        };
+        let t = format_ident!("{}", t);
+        let mut e = val(&c.value, b, None).to_string();
+        for (text, n) in &named {
+            e = e.replace(text.as_str(), &n.to_string());
+        }
+        let e: TokenStream = e.parse().unwrap();
+        named.push((val(&c.value, b, None).to_string(), name.clone()));
+        out.push(quote! {
+            #[allow(non_upper_case_globals)]
+            pub const #name: #t = #e;
+        });
+    }
+    quote!(#(#out)*)
+}
 
 /// The run-time steps of a program's structs Rust runs that read no input: each would be the
 /// same at every settle, so the compiler should have worked it out (the designer: "write the

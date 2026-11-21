@@ -13,6 +13,9 @@
 //! - `:left name` writes what is left of a name as source; `:steps name` its steps, each with
 //!   the line of the statement it came from; `:rust` the Rust `graph!` would write for the
 //!   program so far.
+//! - `:defs` lists the names defined (typed here, then those of each file loaded), each with
+//!   what it is on one line; `:defs prefix` only the names starting with `prefix`;
+//!   `:defs library` the library's. `:help` lists the commands.
 //! - Rust is the edge: a name given with `extern` (a Rust function, or a Rust type) has no
 //!   Rust loaded here, so an answer that needs it is shown as waiting for it.
 
@@ -30,7 +33,36 @@ pub struct Repl {
     /// Whether `include` may read files: only when the person at the terminal named files to
     /// load; never for lines typed in (and never for the web REPL).
     files: Files,
+    /// The files loaded, each by its name and the line of the program it starts at (for
+    /// `:defs`). Empty when the files are not named.
+    loaded: Vec<(String, usize)>,
 }
+
+/// One name `:defs` lists.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Def {
+    /// Where it comes from: `typed` (this session), the name of a file loaded, or a part of
+    /// the library (`lists`, `structs`, `tags`, `fields of a number`, ...).
+    pub group: String,
+    pub name: String,
+    /// What it is, on one line: its value when known, else its set, as the REPL answers it
+    /// (for the library: its statement, or what it is for).
+    pub answer: String,
+    /// Whether it is a struct Rust would run (section 12).
+    pub runs: bool,
+}
+
+/// What `:help` says.
+pub const HELP: &str = "\
+:defs              the names defined: those typed here, then those of each file loaded
+:defs prefix       only the names that start with prefix
+:defs library      the library: List, Finite, its structs, its tags, and the fields values have
+:undo              take back the last statement typed
+:drop name         take back every statement typed about name
+:left name         what is left of name, written as source
+:steps name        the steps left for name, each with the line of its statement
+:rust              the Rust `graph!` would write for the program so far
+:help              this list";
 
 const ANSWER: &str = "__answer";
 
@@ -75,6 +107,7 @@ impl Repl {
     /// The files loaded first (the units library, say), replaced; the statements typed stay.
     pub fn set_base(&mut self, src: &str) -> Result<(), String> {
         let old = std::mem::replace(&mut self.base, src.to_string());
+        self.loaded.clear();
         if let Err(e) = self.build(None) {
             self.base = old;
             return Err(error_text(&e));
@@ -93,6 +126,7 @@ impl Repl {
             base: String::new(),
             typed: vec![],
             files: Files::Refused,
+            loaded: vec![],
         }
     }
 
@@ -107,6 +141,7 @@ impl Repl {
             base: src.to_string(),
             typed: vec![],
             files,
+            loaded: vec![],
         };
         r.build(None).map_err(|e| error_text(&e))?;
         Ok(r)
@@ -119,7 +154,28 @@ impl Repl {
             base: base.to_string(),
             typed,
             files: Files::Refused,
+            loaded: vec![],
         }
+    }
+
+    /// A REPL with these files (name and text) loaded first, `include` reading files or
+    /// refused; `:defs` lists their names under each file.
+    pub fn with_files_in(files: &[(String, String)], include: Files) -> Result<Repl, String> {
+        let mut src = String::new();
+        let mut loaded = Vec::new();
+        for (name, text) in files {
+            loaded.push((name.clone(), src.matches('\n').count() + 1));
+            src.push_str(text);
+            src.push('\n');
+        }
+        let mut r = Repl::with_source_in(&src, include)?;
+        r.loaded = loaded;
+        Ok(r)
+    }
+
+    /// Names the files loaded first as one file (`:defs` lists their names under it).
+    pub fn name_loaded(&mut self, name: &str) {
+        self.loaded = vec![(name.to_string(), 1)];
     }
 
     /// The files loaded first.
@@ -232,20 +288,24 @@ impl Repl {
                     .join("\n"),
                 Err(e) => error_text(&e),
             },
-            other => format!(
-                "unknown command `:{other}` (try :undo, :drop name, :left name, :steps name, :rust)"
-            ),
+            "defs" => defs_text(&self.defs(rest), rest),
+            "help" => HELP.into(),
+            other => format!("unknown command `:{other}` (:help lists them)"),
         }
     }
 
     /// The right-hand sides of the statements about a name, as written.
     fn definition(&self, name: &str) -> Option<String> {
-        let src = self.program(None);
+        Self::definition_in(&self.statements(), &self.program(None), name)
+    }
+
+    /// `definition`, from the program's statements already read.
+    fn definition_in(items: &[ast::Item], src: &str, name: &str) -> Option<String> {
         let mut parts = Vec::new();
-        for it in self.statements() {
+        for it in items {
             if let ast::Item::Statement(st) = it {
                 if st.left.as_name().is_some_and(|n| n.name == name) {
-                    parts.push(text_of(&src, st.right.span)?);
+                    parts.push(text_of(src, st.right.span)?);
                 }
             }
         }
@@ -259,7 +319,12 @@ impl Repl {
     /// What is known of a name not known: a set as what it is (following names that only name
     /// another set), or a Rust item waiting for its Rust.
     fn known_of(&self, name: &str, depth: u32) -> String {
-        for it in self.statements() {
+        Self::known_of_in(&self.statements(), &self.program(None), name, depth)
+    }
+
+    /// `known_of`, from the program's statements already read.
+    fn known_of_in(items: &[ast::Item], src: &str, name: &str, depth: u32) -> String {
+        for it in items {
             match it {
                 ast::Item::ExternRustFn(e) if e.name.name == name => {
                     let p = e
@@ -281,27 +346,22 @@ impl Repl {
             }
         }
         // the program's own statements about it: a narrowing of one other name is that name's set
-        let defs: Vec<String> = {
-            let src = self.program(None);
-            self.statements()
-                .into_iter()
-                .filter_map(|it| match it {
-                    ast::Item::Statement(st)
-                        if st.left.as_name().is_some_and(|n| n.name == name) =>
-                    {
-                        text_of(&src, st.right.span)
-                    }
-                    _ => None,
-                })
-                .collect()
-        };
+        let defs: Vec<String> = items
+            .iter()
+            .filter_map(|it| match it {
+                ast::Item::Statement(st) if st.left.as_name().is_some_and(|n| n.name == name) => {
+                    text_of(src, st.right.span)
+                }
+                _ => None,
+            })
+            .collect();
         let parts: Vec<String> = defs
             .iter()
             .map(|d| {
                 let d = d.trim();
                 let is_name = !d.is_empty() && d.chars().all(|c| c.is_alphanumeric() || c == '_');
-                match (is_name && depth < 8, self.definition(d)) {
-                    (true, Some(_)) => self.known_of(d, depth + 1),
+                match (is_name && depth < 8, Self::definition_in(items, src, d)) {
+                    (true, Some(_)) => Self::known_of_in(items, src, d, depth + 1),
                     _ => d.to_string(),
                 }
             })
@@ -347,11 +407,8 @@ impl Repl {
         // a name alone: a struct with fields still to give is what is left of it; any other
         // name not known is a set, shown as what it is (`Adult` -> `Int & >= 18`)
         if let ast::ExprKind::Name(n) = &parsed.kind {
-            if self.is_struct_with_fields_to_give(&p, &n.name) {
-                return match p.what_is_left(&n.name) {
-                    Ok(s) => s.trim_end().to_string(),
-                    Err(e) => error_text(&e),
-                };
+            if let Some((left, _)) = struct_left(&p, &n.name) {
+                return left;
             }
             if self.definition(&n.name).is_some() || self.known_of(&n.name, 0) != "_" {
                 return self.known_of(&n.name, 0);
@@ -372,7 +429,7 @@ impl Repl {
             if rust.contains("waiting for its Rust")
                 || (self.definition(&n).is_some()
                     && p.show(&n).is_err()
-                    && !self.is_struct_with_fields_to_give(&p, &n))
+                    && struct_left(&p, &n).is_none())
             {
                 wheres.push(format!("{n}: {rust}"));
             }
@@ -384,10 +441,131 @@ impl Repl {
         }
     }
 
-    fn is_struct_with_fields_to_give(&self, p: &BookProgram, name: &str) -> bool {
-        p.type_of(name)
-            .is_ok_and(|t| t.trim_start().starts_with('{'))
-            && p.show(name).is_err()
+    /// The names `:defs` lists: `library` (and a prefix after it) for the library's, else
+    /// the program's, starting with the prefix given.
+    pub fn defs(&self, arg: &str) -> Vec<Def> {
+        let arg = arg.trim();
+        match arg.strip_prefix("library") {
+            Some(rest) if rest.is_empty() || rest.starts_with(' ') => {
+                let prefix = rest.trim();
+                library_defs()
+                    .into_iter()
+                    .filter(|d| d.name.starts_with(prefix))
+                    .collect()
+            }
+            _ => self.program_defs(arg),
+        }
+    }
+
+    /// The names the program defines, in source order: those typed first, then those of the
+    /// files loaded, by file. The program is read and worked out once for all of them.
+    fn program_defs(&self, prefix: &str) -> Vec<Def> {
+        let src = self.program(None);
+        let items = ast::parse_program_str(&src)
+            .map(|p| p.items)
+            .unwrap_or_default();
+        // the first line of the statements typed (each typed statement follows a new line)
+        let typed_from = self.base.matches('\n').count() + 2;
+        let group = |line: usize| -> String {
+            if line >= typed_from {
+                return "typed".into();
+            }
+            self.loaded
+                .iter()
+                .rev()
+                .find(|(_, from)| *from <= line)
+                .map(|(n, _)| n.clone())
+                .unwrap_or_else(|| "loaded".into())
+        };
+        // (name, line, is a tag) in source order, each name once
+        let mut names: Vec<(String, usize, bool)> = Vec::new();
+        for it in &items {
+            let (n, tag) = match it {
+                ast::Item::Statement(st) => match st.left.as_name() {
+                    Some(n) => (n, false),
+                    None => continue,
+                },
+                ast::Item::Tag(t) => (&t.name, true),
+                ast::Item::ExternRustFn(e) => (&e.name, false),
+                ast::Item::ExternType(e) => (&e.name, false),
+                _ => continue,
+            };
+            if n.name.starts_with(prefix) && !names.iter().any(|x| x.0 == n.name) {
+                names.push((n.name.clone(), ast::line(n.span), tag));
+            }
+        }
+        if names.is_empty() {
+            return vec![];
+        }
+        let p = self.build(None);
+        let mut answers = Vec::new();
+        let mut structs = false;
+        for (name, line, tag) in names {
+            let (answer, is_struct) = match &p {
+                _ if tag => ("a tag".to_string(), false),
+                Ok(p) => self.short_answer(p, &items, &src, &name),
+                Err(e) => (error_text(e), false),
+            };
+            structs |= is_struct;
+            answers.push((name, line, answer));
+        }
+        // the structs Rust runs: only a struct with fields still to give is one, so the
+        // program is compiled for Rust only when there is such a struct
+        let runs: Vec<String> = if structs {
+            graph_compiler::book::lower::compile_str_in(&src, self.files)
+                .ok()
+                .and_then(|c| c.book)
+                .map(|b| b.runners.into_iter().map(|r| r.name).collect())
+                .unwrap_or_default()
+        } else {
+            vec![]
+        };
+        let mut typed = Vec::new();
+        let mut loaded = Vec::new();
+        for (name, line, answer) in answers {
+            let d = Def {
+                group: group(line),
+                runs: runs.contains(&name),
+                answer: one_line(&answer),
+                name,
+            };
+            if line >= typed_from {
+                typed.push(d);
+            } else {
+                loaded.push(d);
+            }
+        }
+        // the files loaded keep their order; `typed` comes first
+        typed.extend(loaded);
+        typed
+    }
+
+    /// What the REPL answers for a name alone, worked out from a program already built, and
+    /// whether it is a struct with fields still to give.
+    fn short_answer(
+        &self,
+        p: &BookProgram,
+        items: &[ast::Item],
+        src: &str,
+        name: &str,
+    ) -> (String, bool) {
+        let known = Self::known_of_in(items, src, name, 0);
+        if known.contains("waiting for its Rust") {
+            return (known, false);
+        }
+        match p.show(name) {
+            Ok(v) => (v, false),
+            Err(e) if e.code == "E-NEVER" => ("never".into(), false),
+            Err(e) if e.code == "E-NOT-KNOWN" => {
+                // a struct with fields still to give is shown as its own statement of what is
+                // left; any other set as what it is
+                match struct_left(p, name) {
+                    Some((_, own)) => (own, true),
+                    None => (known, false),
+                }
+            }
+            Err(e) => (error_text(&e), false),
+        }
     }
 
     fn waits_for_rust(&self, e: &ast::Expr) -> bool {
@@ -397,6 +575,261 @@ impl Repl {
             .iter()
             .any(|n| self.known_of(n, 0).contains("waiting for its Rust"))
     }
+}
+
+/// What is left of a name that is a struct with fields still to give: all of it (the
+/// statements of the names it reads, then its own), and its own statement on one line without
+/// `name:` and `;`. `None` for any other name. (What is left is read, rather than the set's
+/// text: writing a struct's set out in full is slow.)
+fn struct_left(p: &BookProgram, name: &str) -> Option<(String, String)> {
+    if p.show(name).is_ok() {
+        return None;
+    }
+    let s = p.what_is_left(name).ok()?;
+    let head = format!("{name}:");
+    let at = s
+        .match_indices(&head)
+        .find(|(i, _)| *i == 0 || s[..*i].ends_with('\n'))
+        .map_or(0, |(i, _)| i + head.len());
+    let own = one_line(s[at..].trim().trim_end_matches(';')).replace(", }", " }");
+    own.starts_with('{')
+        .then(|| (s.trim_end().to_string(), own))
+}
+
+/// A text on one line: its spaces and line breaks made single spaces, cut at 80 characters.
+fn one_line(s: &str) -> String {
+    cut(s, 80)
+}
+
+/// A text on one line, cut at `n` characters.
+fn cut(s: &str, n: usize) -> String {
+    let s = s.split_whitespace().collect::<Vec<_>>().join(" ");
+    if s.chars().count() <= n {
+        s
+    } else {
+        let mut t: String = s.chars().take(n - 1).collect();
+        t.push('…');
+        t
+    }
+}
+
+/// What `:defs` shows: the names under their groups, one per line.
+fn defs_text(defs: &[Def], arg: &str) -> String {
+    if defs.is_empty() {
+        return match arg.trim() {
+            "" => "nothing is defined yet".into(),
+            a => format!("no name starts with `{a}`"),
+        };
+    }
+    let mut out = String::new();
+    let mut group = None;
+    for d in defs {
+        if group != Some(&d.group) {
+            out.push_str(&d.group);
+            out.push_str(":\n");
+            group = Some(&d.group);
+        }
+        out.push_str(&format!("  {}: {}", d.name, d.answer));
+        if d.runs {
+            out.push_str("   (Rust runs it)");
+        }
+        out.push('\n');
+    }
+    out.pop();
+    out
+}
+
+/// The fields every value of a kind has (book section 10, "What a value already has"), each
+/// with what it is.
+const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
+    (
+        "fields of any value",
+        &[
+            ("type", "the set the value is known to be in"),
+            (
+                "graph",
+                "the steps the value follows from what is not known yet",
+            ),
+        ],
+    ),
+    (
+        "fields of a number",
+        &[
+            ("abs", "the number without its sign"),
+            ("floor", "the whole number at or below it"),
+            ("ceil", "the whole number at or above it"),
+            ("round", "the nearest whole number"),
+            ("float", "the number as a Float64"),
+            ("float32", "the number as a Float32"),
+            ("add", "operator field: `x + y`"),
+            ("sub", "operator field: `x - y`"),
+            ("mul", "operator field: `x * y`"),
+            ("div", "operator field: `x / y`"),
+            ("rem", "operator field: `x % y`"),
+            ("eq", "operator field: `x == y`"),
+            (
+                "cmp",
+                "operator field: `Less`, `Same`, `Greater` or `Unordered`",
+            ),
+            (
+                "repr",
+                "the number written as in the language (Rust's Debug)",
+            ),
+            ("display", "the number written for people (Rust's Display)"),
+        ],
+    ),
+    (
+        "fields of a list",
+        &[
+            ("first", "its first member (its own field)"),
+            ("rest", "the list after the first member (its own field)"),
+            ("len", "how many members it has (its own field)"),
+            ("sum", "the members added (a Finite list, not empty)"),
+            ("min", "the least member (a Finite list, not empty)"),
+            ("max", "the greatest member (a Finite list, not empty)"),
+            (
+                "sorted",
+                "the members in the order their `cmp` gives (a Finite list)",
+            ),
+            ("reversed", "the members last to first (a Finite list)"),
+            (
+                "repr",
+                "the list written as in the language, when its members have one",
+            ),
+        ],
+    ),
+    (
+        "fields of a text",
+        &[
+            ("len", "how many characters it has"),
+            ("trim", "the text without spaces at either end"),
+            ("upper", "the text in capitals"),
+            ("lower", "the text in small letters"),
+            ("chars", "its characters, each a text"),
+            ("int", "the whole number it spells, or `NotANumber`"),
+            ("float", "the number it spells, or `NotANumber`"),
+            ("repr", "the text in quotes, as written in the language"),
+            ("display", "the text itself"),
+        ],
+    ),
+    (
+        "fields of a Bool",
+        &[
+            ("repr", "`true` or `false`"),
+            ("display", "`true` or `false`"),
+        ],
+    ),
+    ("fields of a tag", &[("repr", "its name")]),
+    (
+        "fields of a struct",
+        &[
+            (
+                "fields",
+                "the [name, value] pairs of the fields it is known to have",
+            ),
+            ("keys", "the names of its fields"),
+        ],
+    ),
+    (
+        "fields of a set made from a list that ends",
+        &[("len", "how many members it has")],
+    ),
+];
+
+/// The library's names (`library.graph`, then the fields every value of a kind has).
+fn library_defs() -> Vec<Def> {
+    let src = graph_compiler::book::library::LIBRARY_SOURCE;
+    let lines: Vec<&str> = src.lines().collect();
+    let items = ast::parse_program_str(src)
+        .map(|p| p.items)
+        .unwrap_or_default();
+    // the first sentence of the comment just above a line, if there is one
+    let comment_above = |line: usize| -> Option<String> {
+        let mut parts = Vec::new();
+        let mut l = line.checked_sub(1)?;
+        while l >= 1 {
+            let t = lines.get(l - 1)?.trim();
+            let Some(c) = t.strip_prefix("//") else { break };
+            parts.push(c.trim());
+            l -= 1;
+        }
+        parts.reverse();
+        let text = parts.join(" ");
+        let first = match text.find(". ") {
+            Some(i) => &text[..=i],
+            None => text.as_str(),
+        };
+        (!first.is_empty()).then(|| first.to_string())
+    };
+    let (mut lists, mut structs, mut tags) = (Vec::new(), Vec::new(), Vec::new());
+    for it in &items {
+        match it {
+            ast::Item::Tag(t) => tags.push(Def {
+                group: "tags".into(),
+                name: t.name.name.clone(),
+                answer: "a tag: a value equal only to itself".into(),
+                runs: false,
+            }),
+            ast::Item::Statement(st) => {
+                let Some(n) = st.left.as_name() else { continue };
+                let stmt = one_line(&text_of(src, st.right.span).unwrap_or_default());
+                // a long statement: the names of its fields (for a struct), and what the
+                // comment above it says it is for
+                let answer = if stmt.chars().count() < 80 {
+                    stmt
+                } else {
+                    let fields = match &st.right.kind {
+                        ast::ExprKind::Struct { entries } => {
+                            let names: Vec<&str> = entries
+                                .iter()
+                                .filter_map(|e| match e {
+                                    ast::Entry::Statement(f) => {
+                                        f.left.as_name().map(|n| n.name.as_str())
+                                    }
+                                    _ => None,
+                                })
+                                .collect();
+                            Some(format!("{{ {} }}", names.join(", ")))
+                        }
+                        _ => None,
+                    };
+                    match (fields, comment_above(ast::line(st.span))) {
+                        (Some(f), Some(c)) => format!("{f}: {c}"),
+                        (Some(f), None) => f,
+                        (None, Some(c)) => c,
+                        (None, None) => stmt,
+                    }
+                };
+                let list = n.name == "List" || n.name == "Finite";
+                let d = Def {
+                    group: if list { "lists" } else { "structs" }.into(),
+                    name: n.name.clone(),
+                    answer: cut(&answer, 160),
+                    runs: false,
+                };
+                if list {
+                    lists.push(d)
+                } else {
+                    structs.push(d)
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = lists;
+    out.extend(structs);
+    out.extend(tags);
+    for (group, fields) in VALUE_FIELDS {
+        for (name, what) in *fields {
+            out.push(Def {
+                group: group.to_string(),
+                name: name.to_string(),
+                answer: what.to_string(),
+                runs: false,
+            });
+        }
+    }
+    out
 }
 
 fn text_of(src: &str, sp: proc_macro2::Span) -> Option<String> {
@@ -480,7 +913,7 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
         Ok(t) => t,
         Err(e) => return format!("error: the program is not Rust tokens: {e}"),
     };
-    let out = graph_codegen::book_expand_in(ts, None, files);
+    let out = graph_codegen::book_expand_with(ts, None, files, false);
     match syn::parse2::<syn::File>(out.clone()) {
         Ok(f) => prettyplease::unparse(&f),
         Err(_) => out.to_string(),

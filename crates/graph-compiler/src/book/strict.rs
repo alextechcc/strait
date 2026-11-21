@@ -13,13 +13,26 @@
 //!   be empty) instead, and the error comes where that is needed, as for any empty value.
 //!
 //! Fields are still worked out only when asked for; asking for the struct asks for all of
-//! them (each once: a field's value is kept). A field that holds a struct is checked when
-//! that struct is itself needed; a list is empty when a member or its rest is.
+//! them (each once: a field's value is kept). A field that holds a struct is empty when that
+//! struct is, at any depth, and a list is empty when a member or its rest is.
+//!
+//! Made fast by "two things with the same definition are the same thing" (section 1): a struct
+//! whose pieces do not depend on the place they are written (no name in them is a field of
+//! a struct around them or a name an arm made), and that has no field given as a value, is
+//! the same set wherever it is made, so whether it has a value is worked out once per
+//! definition. The operator fields of every quantity of section 11, `{ left: _, right: _,
+//! value: … }`, are such structs: they are checked once, not once per quantity.
 //!
 //! How the check ends for structs that mention themselves (section 8): while a struct is
 //! being checked, a struct of the same definition met inside it is taken as not empty, as a
 //! set that mentions itself takes the question being asked as holding there. A struct being
 //! checked that is met again (its own field reads it) is likewise taken as not empty.
+//!
+//! A field the compiler cannot work out yet (not built, or worked out without end: a struct
+//! that combines with itself on values not known, such as a list's `sorted` for a list of no
+//! known length) cannot be decided: it is taken as having a value, and its own error comes
+//! where it is read. While a field is worked out for this question, the evaluator may go
+//! `STRICT_DEPTH` deeper than where it is, so such a field is given up early.
 //!
 //! Everything here is reached from two places in `eval.rs`: `need` and `get_field`.
 
@@ -27,8 +40,10 @@ use super::eval::{guard, Ev, R};
 use super::val::*;
 use crate::facts::V3;
 use crate::value::{TermId, Value};
+use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::cell::RefCell;
+use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// What is known about whether a struct has a value.
@@ -41,6 +56,10 @@ enum State {
 
 /// How deep structs inside structs are checked before the rest is taken as not empty.
 const MAX_NEST: usize = 64;
+
+/// How much deeper the evaluator may go while one field is worked out to decide whether a
+/// struct has a value.
+const STRICT_DEPTH: u32 = 4000;
 
 thread_local! {
     /// Why the last struct found to be "may be empty" may be, for the error message.
@@ -66,6 +85,10 @@ impl Ev {
                     return Ok(guard(c, V::Struct(sv)));
                 }
                 let why = MAYBE.with(|m| m.borrow().clone());
+                if std::env::var("STRICT_DEBUG").is_ok() {
+                    let lines: Vec<usize> = sv.pieces.iter().filter_map(|p| match p { Piece::Lit { lit, .. } => Some(lit.line), _ => None }).collect();
+                    eprintln!("DEBUG maybe-empty struct of lines {lines:?} inst {:?} cond {:?}", sv.inst.get(), self.cx.terms[c as usize]);
+                }
                 super::eval::err(
                     "E-NEVER",
                     span,
@@ -121,6 +144,16 @@ impl Ev {
             Some(Slot::Done(V::Guarded(c, _))) => return Ok(State::Maybe(*c)),
             _ => {}
         }
+        // a definition that is the same wherever it is made: once per definition
+        let def_key = self.definition_key(sv);
+        if let Some(k) = &def_key {
+            if let Some(found) = self.strict_memo.get(k) {
+                return Ok(match found {
+                    None => State::Full,
+                    Some(why) => State::Empty(why.clone()),
+                });
+            }
+        }
         let keys = sv.lit_keys();
         let skip = CHECKING.with(|c| {
             let c = c.borrow();
@@ -142,6 +175,19 @@ impl Ev {
                 return Err(e);
             }
         };
+        // (a struct that may be empty is not kept by definition: what it waits for is this
+        // struct's own values)
+        if let Some(k) = def_key {
+            match &st {
+                State::Full => {
+                    self.strict_memo.insert(k, None);
+                }
+                State::Empty(why) => {
+                    self.strict_memo.insert(k, Some(why.clone()));
+                }
+                State::Maybe(_) => {}
+            }
+        }
         let kept = match &st {
             State::Full => V::Any,
             State::Empty(why) => V::Val(Value::Str(Rc::from(why.as_str()))),
@@ -154,8 +200,29 @@ impl Ev {
     fn struct_state_inner(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
         let mut cond: Option<TermId> = None;
         for f in sv.fields() {
-            let v = self.field(sv, &f, span)?;
-            match self.value_state(&v, span)? {
+            // A field the compiler cannot work out yet ("not built", or a struct that combines
+            // with itself on values not known, worked out without end) cannot be decided: it
+            // is taken as having a value here, and the error comes where the field itself is
+            // read. (Otherwise one such field, deep in a struct nobody reads, would stop every
+            // program that needs the struct around it.)
+            // (a field worked out without end is cut short here: going as deep as the
+            // evaluator allows leaves a chain of values so long that letting go of it overflows
+            // the stack)
+            let saved = self.depth_limit;
+            self.depth_limit = self.depth_limit.min(self.depth.saturating_add(STRICT_DEPTH));
+            let r = self
+                .field(sv, &f, span)
+                .and_then(|v| self.value_state(&v, span).map(|st| (v, st)));
+            self.depth_limit = saved;
+            let st = match r {
+                Ok(x) => x,
+                // not built yet, or worked out without end (a struct that combines with
+                // itself on values not known, section 8): not decided here
+                Err(e) if e.code == "E-UNSUPPORTED" || e.code == "E-DEPTH" => continue,
+                Err(e) => return Err(e),
+            };
+            let (v, st) = st;
+            match st {
                 State::Full => {}
                 State::Empty(why) => {
                     return Ok(State::Empty(if why.starts_with("its field") {
@@ -166,7 +233,15 @@ impl Ev {
                 }
                 State::Maybe(c) => {
                     cond = Some(self.and_cond(cond, c));
-                    MAYBE.with(|m| *m.borrow_mut() = format!("its field `{f}` may be empty"));
+                    // the innermost reason first, then the fields around it
+                    MAYBE.with(|m| {
+                        let inner = m.borrow().clone();
+                        *m.borrow_mut() = if inner.starts_with("its field") && matches!(v, V::Struct(_) | V::List(_)) {
+                            format!("its field `{f}`, whose {}", inner.trim_start_matches("its "))
+                        } else {
+                            format!("its field `{f}` may be empty")
+                        };
+                    });
                 }
             }
         }
@@ -190,37 +265,29 @@ impl Ev {
         })
     }
 
-    /// Whether the given fields of a struct inside a struct are known to have values.
-    fn given_state(&mut self, sv: &Rc<StructV>, span: Span) -> R<State> {
-        let keys = sv.lit_keys();
-        let skip = CHECKING.with(|c| {
-            let c = c.borrow();
-            c.len() >= MAX_NEST || c.contains(&keys)
-        });
-        if skip {
-            return Ok(State::Full);
-        }
-        CHECKING.with(|c| c.borrow_mut().push(keys));
-        let r = (|| -> R<State> {
-            let mut cond: Option<TermId> = None;
-            for f in sv.fields() {
-                if !self.field_is_given(sv, &f) {
-                    continue;
+    /// The pieces of a struct as a key, when the struct is the same set wherever it is made:
+    /// every piece is a literal (or a field the library provides) that mentions no field of a
+    /// struct around it and no name an arm made, and no field is given as a worked-out value.
+    pub(crate) fn definition_key(&self, sv: &StructV) -> Option<Vec<(usize, Vec<String>)>> {
+        let mut key = Vec::new();
+        for p in &sv.pieces {
+            match p {
+                Piece::Lit { lit, skip, env, copied, .. } => {
+                    let outer = place_names(env);
+                    if !outer.is_empty() && lit_mentions(lit, &outer) {
+                        return None;
+                    }
+                    let mut k: Vec<String> = skip.iter().cloned().collect();
+                    if *copied {
+                        k.push("\u{0}copied".into());
+                    }
+                    key.push((lit.key, k));
                 }
-                let v = self.field(sv, &f, span)?;
-                match self.value_state(&v, span)? {
-                    State::Full => {}
-                    State::Empty(_) => return Ok(State::Empty(format!("its field `{f}` is empty"))),
-                    State::Maybe(c) => cond = Some(self.and_cond(cond, c)),
-                }
+                Piece::Provided { name, .. } => key.push((0, vec![name.clone()])),
+                _ => return None,
             }
-            Ok(match cond {
-                None => State::Full,
-                Some(c) => State::Maybe(c),
-            })
-        })();
-        CHECKING.with(|c| c.borrow_mut().pop());
-        r
+        }
+        Some(key)
     }
 
     fn and_cond(&mut self, acc: Option<TermId>, c: TermId) -> TermId {
@@ -239,14 +306,8 @@ impl Ev {
                 State::Empty(why) => State::Empty(why),
                 State::Maybe(d) => State::Maybe(self.cx.and_term(*c, d)),
             },
-            // A field that holds a struct is empty when one of that struct's given fields is
-            // (or a given field of a struct inside it). Its computed fields are checked when
-            // that struct is itself needed (read, matched, given to Rust). Working them out
-            // here as well would work out the computed fields of every struct inside, such as
-            // the operator fields of a quantity (section 11) for values not known: the units
-            // tests become some 700 times slower, and a field that is not built yet in such a
-            // struct stops the program (see the report on OPEN_QUESTIONS #2).
-            V::Struct(inner) => self.given_state(inner, span)?,
+            // a field that holds a struct is empty when that struct is (at any depth)
+            V::Struct(inner) => self.struct_state(inner, span)?,
             V::List(l) => {
                 let mut cond: Option<TermId> = None;
                 let l = l.clone();
@@ -268,5 +329,168 @@ impl Ev {
             }
             _ => State::Full,
         })
+    }
+}
+
+/// The names a place gives that are not the file's or the library's: the fields of the structs
+/// around it and the names arms made.
+fn place_names(env: &Env) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut cur = Some(env.clone());
+    while let Some(e) = cur {
+        match &e.frame {
+            Frame::Struct { group, .. } => out.extend(group.names.borrow().iter().cloned()),
+            Frame::Local(m) => out.extend(m.keys().cloned()),
+            _ => {}
+        }
+        cur = e.parent.clone();
+    }
+    out
+}
+
+/// Whether a literal mentions any of `names` freely: not counting names made inside it (its
+/// own fields, and the names its patterns make).
+fn lit_mentions(lit: &Lit, names: &BTreeSet<String>) -> bool {
+    let mut free = BTreeSet::new();
+    let bound: BTreeSet<String> = lit.written.iter().cloned().collect();
+    for st in lit.stmts.iter().chain(lit.conds.iter()) {
+        free_in_stmt(st, &bound, &mut free);
+    }
+    for c in &lit.copies {
+        free_in(c, &bound, &mut free);
+    }
+    free.iter().any(|n| names.contains(n))
+}
+
+fn free_in_stmt(st: &ast::Statement, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+    free_in(&st.right, bound, free);
+    match &st.left {
+        ast::Left::Condition(c) => free_in(c, bound, free),
+        ast::Left::Pattern(p) => free_in_pat(p, bound, free),
+    }
+}
+
+/// The names an expression mentions that are not made inside it or in `bound`.
+fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+    use ast::ExprKind as K;
+    let f = |x: &ast::Expr, free: &mut BTreeSet<String>| free_in(x, bound, free);
+    match &e.kind {
+        K::Name(n) => {
+            if !bound.contains(&n.name) {
+                free.insert(n.name.clone());
+            }
+        }
+        K::Number(_) | K::Text(_) | K::Regex(_) | K::Bool(_) | K::Any | K::Never | K::Here
+        | K::FieldName(_) => {}
+        K::Is { value, pattern } => {
+            f(value, free);
+            free_in_pat(pattern, bound, free);
+        }
+        K::Field { base, .. } => f(base, free),
+        K::Index { base, index } => {
+            f(base, free);
+            f(index, free);
+        }
+        K::Slice { base, from, to } => {
+            f(base, free);
+            if let Some(x) = from {
+                f(x, free);
+            }
+            if let Some(x) = to {
+                f(x, free);
+            }
+        }
+        K::Range { from, to } => {
+            f(from, free);
+            if let Some(x) = to {
+                f(x, free);
+            }
+        }
+        K::Neg(x) | K::Not(x) | K::In(x) => f(x, free),
+        K::Bound { value, .. } => f(value, free),
+        K::Binary { left, right, .. } => {
+            f(left, free);
+            f(right, free);
+        }
+        K::List { items, rest } => {
+            for i in items {
+                f(i, free);
+            }
+            if let Some(r) = rest {
+                f(r, free);
+            }
+        }
+        K::Struct { entries } => {
+            // the braces make their fields
+            let mut inner = bound.clone();
+            for en in entries {
+                if let ast::Entry::Statement(s) = en {
+                    if let ast::Left::Pattern(p) = &s.left {
+                        inner.extend(p.names().iter().map(|n| n.name.clone()));
+                    }
+                }
+            }
+            for en in entries {
+                match en {
+                    ast::Entry::Statement(s) => free_in_stmt(s, &inner, free),
+                    ast::Entry::Copy { from, .. } => free_in(from, &inner, free),
+                }
+            }
+        }
+        K::ListFor(fo) | K::StructFor(fo) => {
+            // a `for` is one scope: the names its patterns make
+            let mut inner = bound.clone();
+            for c in &fo.clauses {
+                if let ast::Clause::Walk { pattern, .. } = c {
+                    inner.extend(pattern.names().iter().map(|n| n.name.clone()));
+                }
+            }
+            for c in &fo.clauses {
+                match c {
+                    ast::Clause::Walk { pattern, list, .. } => {
+                        free_in(list, &inner, free);
+                        free_in_pat(pattern, &inner, free);
+                    }
+                    ast::Clause::Condition(s) => free_in_stmt(s, &inner, free),
+                }
+            }
+            free_in(&fo.body, &inner, free);
+        }
+        K::Match { subject, arms } => {
+            f(subject, free);
+            for a in arms {
+                let mut inner = bound.clone();
+                inner.extend(a.pattern.names().iter().map(|n| n.name.clone()));
+                free_in_pat(&a.pattern, &inner, free);
+                free_in(&a.result, &inner, free);
+            }
+        }
+    }
+}
+
+/// The names a pattern looks up (in its sets and tests; a bare name is made, or is a
+/// top-level name, which is no name of the place).
+fn free_in_pat(p: &ast::Pattern, bound: &BTreeSet<String>, free: &mut BTreeSet<String>) {
+    use ast::PatternKind as P;
+    match &p.kind {
+        P::Name(_) | P::Any => {}
+        P::Test(e) => free_in(e, bound, free),
+        P::Within { pattern, set } => {
+            free_in_pat(pattern, bound, free);
+            free_in(set, bound, free);
+        }
+        P::List { items, rest } => {
+            for i in items {
+                free_in_pat(i, bound, free);
+            }
+            if let Some(r) = rest {
+                free_in_pat(r, bound, free);
+            }
+        }
+        P::Struct { fields } => {
+            for fp in fields {
+                free_in_pat(&fp.pattern, bound, free);
+            }
+        }
     }
 }

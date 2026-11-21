@@ -38,21 +38,18 @@ fn units(ts: TokenStream, out: &mut Vec<TokenStream>) {
 
 fn repl(files: &[String]) {
     use std::io::{BufRead, IsTerminal};
-    let mut src = String::new();
+    let mut texts = Vec::new();
     for f in files {
         match std::fs::read_to_string(f) {
-            Ok(t) => {
-                src.push_str(&t);
-                src.push('\n');
-            }
+            Ok(t) => texts.push((f.clone(), t)),
             Err(e) => {
                 eprintln!("{f}: {e}");
                 std::process::exit(1);
             }
         }
     }
-    let mut r = match cargo_graph::repl::Repl::with_source_in(
-        &src,
+    let mut r = match cargo_graph::repl::Repl::with_files_in(
+        &texts,
         // `include` reads files only when files were named on the command line
         if files.is_empty() {
             cargo_graph::repl::Files::Refused
@@ -233,7 +230,7 @@ fn main() {
                     }
                     match cmd.as_str() {
                         "dot" => dot(&c),
-                        "lint" | "expand" => match graph_codegen::generate(&mut c) {
+                        "lint" | "expand" => match graph_codegen::generate_with(&mut c, false) {
                             Ok(t) if cmd == "expand" => println!("{t}"),
                             Ok(_) => {}
                             Err(d) => {

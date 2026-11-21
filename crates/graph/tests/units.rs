@@ -40,7 +40,7 @@ fn pace_is_one_division() {
     let code = expand(include_str!("../examples/units_book/units.graph"));
     let start = code.find("pub struct Pace ").expect(&code);
     let pace = &code[start..];
-    let settle = &pace[pace.find("fn __settle").unwrap()..];
+    let settle = &pace[pace.find("pub fn settle").unwrap()..];
     let settle = &settle[..settle.find("fn settled").unwrap()];
     assert_eq!(settle.matches(" / ").count(), 1, "{settle}");
     assert!(!settle.contains("NotMine"), "{settle}");

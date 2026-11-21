@@ -148,3 +148,49 @@ fn a_pool_needs_no_length_test() {
     let mut g: pooled::W = pooled::W::new(pooled::WInputs { xs: pool(5) });
     assert_eq!(*g.settle().n(), 5);
 }
+
+// a value that may be outside the set it is needed in does not build: no narrowing `as`
+// that could truncate (book sections 3 and 6)
+#[test]
+fn a_kept_field_that_may_leave_its_set_does_not_build() {
+    let code = graph_codegen::book_expand(
+        "counter: { count: Int64, step: Int64, total: count + step, next: { count: total } };"
+            .parse()
+            .unwrap(),
+        None,
+    )
+    .to_string();
+    assert!(
+        code.contains("E-NEVER") && code.contains("`next.count` may be outside"),
+        "{code}"
+    );
+    assert!(!code.contains("pub struct Counter "), "{code}");
+    // proven to fit: it builds
+    let code = graph_codegen::book_expand(
+        "counter: { count: Int32, step: Int8 & >= 0, total: Int64 & match count + step { n & Int32 => n, _ => 0 }, next: { count: total } };"
+            .parse()
+            .unwrap(),
+        None,
+    )
+    .to_string();
+    assert!(!code.contains("compile_error"), "{code}");
+}
+
+mod counter {
+    graph::graph! {
+        counter: { count: Int32, step: Int8 & >= 0,
+                   total: match count + step { n & Int32 => n, _ => 0 },
+                   next: { count: total } };
+    }
+}
+
+#[test]
+fn a_kept_field_proven_to_fit_runs() {
+    let mut g = counter::Counter::new(counter::CounterInputs {
+        count: i32::MAX - 1,
+        step: 1,
+    })
+    .unwrap();
+    assert_eq!(*g.settle().total(), i32::MAX);
+    assert_eq!(*g.settle().total(), 0, "past `Int32`, the match gives 0");
+}

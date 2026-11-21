@@ -38,6 +38,10 @@ use std::rc::Rc;
 pub struct BookItems {
     pub stores: Vec<StoreDef>,
     pub knowns: Vec<KnownDef>,
+    /// Known structs of no store, each a constant of a plain struct type of its own field
+    /// values (the type of the definition it narrows, `Dims`, or else its own, `Metre`).
+    pub plain_types: Vec<PlainType>,
+    pub plain_consts: Vec<PlainConst>,
     /// Known sets made with `in` from a list (`vowels: in ["a", "e"]`): constants of the
     /// library's set store.
     pub known_sets: Vec<KnownSet>,
@@ -125,6 +129,37 @@ pub struct KnownSet {
 }
 
 /// A known value of a set that has a store: a constant built with the store's `const` code.
+/// A plain struct type for known values: each field with its Rust type.
+pub struct PlainType {
+    pub name: String,
+    pub span: Span,
+    pub fields: Vec<(String, PlainTy)>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum PlainTy {
+    Int(crate::graph::IntTy),
+    F64,
+    F32,
+    Str,
+    Bool,
+    /// Another plain type, by name.
+    Named(String),
+}
+
+/// A known value of a plain type.
+#[derive(Clone, Debug)]
+pub enum PlainVal {
+    Scalar(Value),
+    Struct(String, Vec<(String, PlainVal)>),
+}
+
+pub struct PlainConst {
+    pub name: String,
+    pub span: Span,
+    pub value: PlainVal,
+}
+
 pub struct KnownDef {
     pub name: String,
     pub span: Span,
@@ -245,6 +280,7 @@ fn compile_program(
         stores: vec![],
         store_by_keys: HashMap::new(),
         knowns: vec![],
+        plain: vec![],
         known_sets: vec![],
         exports: vec![],
         notes: vec![],
@@ -265,6 +301,7 @@ fn compile_program(
         cur_list_set: None,
     };
     lw.run()?;
+    let (plain_types, plain_consts) = lw.plain_items();
     let Lower {
         stores,
         knowns,
@@ -292,6 +329,8 @@ fn compile_program(
         book: Some(BookItems {
             stores,
             knowns,
+            plain_types,
+            plain_consts,
             known_sets,
             program,
             externs,
@@ -318,6 +357,8 @@ struct Lower<'a> {
     /// The store of each struct definition, by the literals it is made of.
     store_by_keys: HashMap<Vec<usize>, usize>,
     knowns: Vec<KnownDef>,
+    /// Known structs of no store: (name, span, value with its plain types).
+    plain: Vec<(String, Span, PlainVal)>,
     known_sets: Vec<KnownSet>,
     exports: Vec<Export>,
     notes: Vec<String>,
@@ -839,6 +880,30 @@ impl Lower<'_> {
                     ));
                 }
                 let v = self.ev.field(&nsv, &k, span).map_err(book_diag)?;
+                // the next value is the field's value at the next settle: it must be in the
+                // field's set (sections 3 and 6), or `next.k` may be empty where it is needed
+                if let Some(set) = a.given_vals.get(&k).cloned() {
+                    let set = match set {
+                        V::Res(_, s) => (*s).clone(),
+                        other => other,
+                    };
+                    let ksp = field_span(&nsv, &k).unwrap_or(span);
+                    // every value `next.k` may have, against the field's set
+                    let may = match &v {
+                        V::Res(_, s) => (**s).clone(),
+                        other => other.clone(),
+                    };
+                    match self.ev.fits(&may, &set, ksp).map_err(book_diag)? {
+                        Fit::Yes => {}
+                        _ => {
+                            return Err(diag(
+                                "E-NEVER",
+                                ksp,
+                                format!("`next.{k}` may be outside the set of `{k}`, so it may have no value where it is needed (narrow it with a `match`, or use `wrap` or `saturate`)"),
+                            ))
+                        }
+                    }
+                }
                 let n0 = outs.len();
                 self.flatten(vec![k.clone()], v, &mut outs, span, 0)?;
                 if outs.len() != n0 + 1 {
@@ -1433,9 +1498,13 @@ impl Lower<'_> {
             }
         }
         let Some(s) = found else {
-            self.notes.push(format!(
-                "`{name}`: a known struct whose set has no store has no Rust item yet"
-            ));
+            // a constant of a plain struct of its values
+            match self.plain_value(sv, name, span, 0) {
+                Ok(v) => self.plain.push((name.to_string(), span, v)),
+                Err(why) => self
+                    .notes
+                    .push(format!("`{name}`: {why}, so it has no Rust item")),
+            }
             return Ok(());
         };
         let StoreKind::Struct { fields } = &self.stores[s].kind else {
@@ -1462,6 +1531,209 @@ impl Lower<'_> {
             fields: vals,
         });
         Ok(())
+    }
+
+    /// A known struct as a value of a plain type: the type of the definition it narrows
+    /// (`no_dims` is a `Dims`), or else one named after it (`metre`, a `Metre`; a struct in
+    /// a field, after the field: `MetreDims`).
+    fn plain_value(
+        &mut self,
+        sv: &Rc<StructV>,
+        own: &str,
+        span: Span,
+        depth: u32,
+    ) -> Result<PlainVal, String> {
+        if depth > 16 || self.walking_into(sv) {
+            return Err("it holds a struct of its own definition".into());
+        }
+        let keys = sv.lit_keys();
+        // the sets of the program that are structs (not known values)
+        let mut sets: Vec<(String, Rc<StructV>)> = Vec::new();
+        for i in 0..self.ev.n_user {
+            let d = match &*self.ev.defs[i].state.borrow() {
+                super::eval::DefState::Done(V::Struct(d)) => d.clone(),
+                _ => continue,
+            };
+            if !self.known_struct_value(&d, span, 0) {
+                sets.push((self.ev.defs[i].name.clone(), d));
+            }
+        }
+        // the one it narrows, or else the one it is in
+        let narrows = sets
+            .iter()
+            .filter(|(_, d)| {
+                let dk = d.lit_keys();
+                !dk.is_empty() && dk.iter().all(|k| keys.contains(k))
+            })
+            .max_by_key(|(_, d)| d.lit_keys().len())
+            .map(|x| x.0.clone());
+        let fits = || -> Option<String> {
+            let mut found = None;
+            for (n, d) in &sets {
+                let f = self
+                    .ev
+                    .fits(&V::Struct(sv.clone()), &V::Struct(d.clone()), span)
+                    .ok()?;
+                if matches!(f, Fit::Yes) {
+                    if found.is_some() {
+                        return None;
+                    }
+                    found = Some(n.clone());
+                }
+            }
+            found
+        };
+        let ty = upper_camel(&narrows.or_else(fits).unwrap_or_else(|| own.to_string()));
+        self.walking.push(keys);
+        let r = (|| {
+            let mut fields = Vec::new();
+            for f in sv.fields() {
+                if OPERATOR_FIELDS.contains(&f.as_str()) {
+                    continue;
+                }
+                let v = self.ev.field(sv, &f, span).map_err(|e| e.message)?;
+                let pv = match v {
+                    V::Val(Value::Num(r)) if !crate::value::is_whole(&r) => {
+                        return Err(format!(
+                            "its field `{f}` is an exact number that is not whole, which has no Rust form"
+                        ))
+                    }
+                    V::Val(x @ (Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_))) => {
+                        PlainVal::Scalar(x)
+                    }
+                    V::Val(x) if self.ev.cx.as_bool(&x).is_some() => PlainVal::Scalar(x),
+                    V::Struct(s2) => self.plain_value(&s2, &format!("{own}_{f}"), span, depth + 1)?,
+                    _ => return Err(format!("its field `{f}` is not a known number, text, Bool or struct")),
+                };
+                fields.push((f, pv));
+            }
+            Ok(PlainVal::Struct(ty, fields))
+        })();
+        self.walking.pop();
+        r
+    }
+
+    /// The plain types the known structs of no store need, and their constants: a field's
+    /// type is the narrowest that holds the value of every constant of the type.
+    fn plain_items(&mut self) -> (Vec<PlainType>, Vec<PlainConst>) {
+        use crate::graph::IntTy;
+        let mut types: Vec<PlainType> = Vec::new();
+        fn walk(
+            v: &PlainVal,
+            span: Span,
+            types: &mut Vec<PlainType>,
+            cx: &crate::Cx,
+            clash: &mut bool,
+        ) -> Option<PlainTy> {
+            match v {
+                PlainVal::Scalar(Value::Num(n)) => {
+                    let fits = |bits: u32| {
+                        *n >= -crate::value::pow2(bits - 1) && *n < crate::value::pow2(bits - 1)
+                    };
+                    Some(PlainTy::Int(if fits(64) {
+                        IntTy::I64
+                    } else {
+                        IntTy::I128
+                    }))
+                }
+                PlainVal::Scalar(Value::F64(_)) => Some(PlainTy::F64),
+                PlainVal::Scalar(Value::F32(_)) => Some(PlainTy::F32),
+                PlainVal::Scalar(Value::Str(_)) => Some(PlainTy::Str),
+                PlainVal::Scalar(_) => Some(PlainTy::Bool),
+                PlainVal::Struct(name, fs) => {
+                    let mut fields = Vec::new();
+                    for (f, x) in fs {
+                        fields.push((f.clone(), walk(x, span, types, cx, clash)?));
+                    }
+                    match types.iter_mut().find(|t| &t.name == name) {
+                        Some(t) => {
+                            if t.fields.len() != fields.len()
+                                || t.fields.iter().zip(&fields).any(|(a, b)| a.0 != b.0)
+                            {
+                                *clash = true;
+                                return None;
+                            }
+                            for (a, b) in t.fields.iter_mut().zip(fields) {
+                                // the wider of two integer types; any other difference clashes
+                                match (&a.1, &b.1) {
+                                    (PlainTy::Int(x), PlainTy::Int(y)) => {
+                                        if *y == IntTy::I128 || *x == IntTy::I128 {
+                                            a.1 = PlainTy::Int(IntTy::I128);
+                                        }
+                                    }
+                                    (x, y) if x == y => {}
+                                    _ => {
+                                        *clash = true;
+                                        return None;
+                                    }
+                                }
+                            }
+                        }
+                        None => types.push(PlainType {
+                            name: name.clone(),
+                            span,
+                            fields,
+                        }),
+                    }
+                    Some(PlainTy::Named(name.clone()))
+                }
+            }
+        }
+        let mut consts = Vec::new();
+        for (name, span, v) in std::mem::take(&mut self.plain) {
+            let mut clash = false;
+            let before = types.len();
+            let ok = walk(&v, span, &mut types, &self.ev.cx, &mut clash).is_some();
+            if !ok || clash {
+                types.truncate(before);
+                self.notes.push(format!(
+                    "`{name}`: its fields do not match those of another constant of the same type, so it has no Rust item"
+                ));
+                continue;
+            }
+            consts.push(PlainConst {
+                name,
+                span,
+                value: v,
+            });
+        }
+        // a type the program already has an item of keeps that item; the constant goes
+        let taken: BTreeSet<String> = self
+            .stores
+            .iter()
+            .map(|s| s.name.clone())
+            .chain(self.exports.iter().filter_map(|e| match e {
+                Export::Graph(g) => Some(g.rust_name.clone()),
+                _ => None,
+            }))
+            .collect();
+        let bad: BTreeSet<String> = types
+            .iter()
+            .filter(|t| taken.contains(&t.name))
+            .map(|t| t.name.clone())
+            .collect();
+        if !bad.is_empty() {
+            fn uses(v: &PlainVal, bad: &BTreeSet<String>) -> bool {
+                match v {
+                    PlainVal::Scalar(_) => false,
+                    PlainVal::Struct(n, fs) => {
+                        bad.contains(n) || fs.iter().any(|f| uses(&f.1, bad))
+                    }
+                }
+            }
+            consts.retain(|c| {
+                let keep = !uses(&c.value, &bad);
+                if !keep {
+                    self.notes.push(format!(
+                        "`{}`: its type's name is another item's, so it has no Rust item",
+                        c.name
+                    ));
+                }
+                keep
+            });
+            types.retain(|t| !bad.contains(&t.name));
+        }
+        (types, consts)
     }
 
     /// The outputs a computed value gives: itself when it is a number, text or Bool, or each

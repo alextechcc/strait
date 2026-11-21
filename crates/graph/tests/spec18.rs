@@ -75,7 +75,6 @@ mod report {
         bump(2);
         *t > 100
     }
-
 }
 
 mod report_graph {
@@ -102,14 +101,26 @@ mod report_graph {
 fn s18_2() {
     use report::{take, Order};
     use report_graph::*;
-    let orders = vec![Order { amount: 20, comment: "a" }, Order { amount: 30, comment: "b" }];
-    let mut g = Report::new(ReportInputs { orders: orders.clone().into(), rates: 1, style: "plain" });
-    assert!(g.is_stale());
+    let orders = vec![
+        Order {
+            amount: 20,
+            comment: "a",
+        },
+        Order {
+            amount: 30,
+            comment: "b",
+        },
+    ];
+    let mut g = Report::new(ReportInputs {
+        orders: orders.clone().into(),
+        rates: 1,
+        style: "plain",
+    });
+    // `new` works everything out: each Rust function runs once, and nothing is left to do
     {
-        let s = g.settle();
+        let s = g.settled().expect("worked out by new");
         assert_eq!(s.table(), "plain:50");
         assert!(!*s.alerts());
-        assert!(s.table_changed() && s.alerts_changed());
     }
     assert_eq!(take(), [1, 1, 1]);
     assert!(!g.is_stale());
@@ -121,12 +132,19 @@ fn s18_2() {
         assert_eq!(s.table(), "bold:50");
         assert!(s.table_changed() && !s.alerts_changed());
     }
-    assert_eq!(take(), [0, 1, 0], "a different style runs render_table only");
+    assert_eq!(
+        take(),
+        [0, 1, 0],
+        "a different style runs render_table only"
+    );
     g.set_style("bold");
     g.settle();
     assert_eq!(take(), [0, 0, 0], "an equal style runs nothing");
     let mut more = orders.clone();
-    more.push(Order { amount: 70, comment: "c" });
+    more.push(Order {
+        amount: 70,
+        comment: "c",
+    });
     g.set_orders(more);
     assert!(*g.settle().alerts());
     assert_eq!(take(), [1, 1, 1], "different totals run everything");
@@ -135,7 +153,11 @@ fn s18_2() {
     same_total[1].comment = "edited";
     g.set_orders(same_total);
     g.settle();
-    assert_eq!(take(), [1, 0, 0], "equal totals stop the change at summarize");
+    assert_eq!(
+        take(),
+        [1, 0, 0],
+        "equal totals stop the change at summarize"
+    );
 }
 
 mod units {
@@ -197,12 +219,18 @@ mod numbers {
 fn s18_5() {
     let (a, b) = (i32::MAX, 1);
     // OPEN_QUESTIONS #11: the sum of two Int32s is an `Int`; today it is given an i64
-    let v: i64 = *numbers::sum::F::new(numbers::sum::FInputs { a, b }).settle().value();
+    let v: i64 = *numbers::sum::F::new(numbers::sum::FInputs { a, b })
+        .settle()
+        .value();
     assert_eq!(v, 2147483648);
     // was `check`: whether the sum fits is a `match`
-    let v: i32 = *numbers::narrowed::F::new(numbers::narrowed::FInputs { a, b }).settle().value();
+    let v: i32 = *numbers::narrowed::F::new(numbers::narrowed::FInputs { a, b })
+        .settle()
+        .value();
     assert_eq!(v, 0);
-    let v: i32 = *numbers::narrowed::F::new(numbers::narrowed::FInputs { a: 2, b: 3 }).settle().value();
+    let v: i32 = *numbers::narrowed::F::new(numbers::narrowed::FInputs { a: 2, b: 3 })
+        .settle()
+        .value();
     assert_eq!(v, 5);
 }
 
@@ -215,7 +243,10 @@ fn s18_5_wrap_and_division() {
         "f: { a: Int32, b: Int32, value: Int32 & match b { d & > 0 => (a / d).floor, _ => 0 } };",
     ] {
         let code = expand(src);
-        assert!(!code.contains("compile_error") && !code.contains("`f`: E-"), "{code}");
+        assert!(
+            !code.contains("compile_error") && !code.contains("`f`: E-"),
+            "{code}"
+        );
     }
     // Run: wrap of i32::MAX + 1 is i32::MIN; i32::MIN / -1 is 2147483648 as an Int64;
     // 7 / 0 gives 0; -7 / 2 floored is -4 (the earlier `quot` gave -3).
