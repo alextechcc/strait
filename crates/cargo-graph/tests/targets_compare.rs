@@ -101,6 +101,34 @@ const FORBIDDEN: &[&str] = &[
     "(i8::MIN as i32) <=",
     // a set the program names and exports has a Rust item: its alias
     "has no Rust item of its own",
+    // a struct's items are in a module of its own, not a `const _` block; with nothing to
+    // hide, no `#[allow]`; the expansion's diagnostics are not an item of the crate
+    "const _: () = {",
+    "#[allow(",
+    "__graph_notes",
+    // no parameter is a `&String` where a `&str` would do, no prelude item is imported, and a
+    // type with no arguments is not written as `<T>::`
+    "use ::core::result::Result",
+    "use ::core::option::Option",
+    "<Events>::",
+    // the view's getters take it by value (it is a `Copy` borrow)
+    "(&self) -> &str",
+    // a literal beside a typed operand has no suffix
+    "f64 *",
+    "2f64",
+];
+
+/// Patterns compared without spaces that no target has: a parenthesised `if`, `match` or
+/// cast as a whole value, `else { if`, a getter that takes the view by reference.
+const FORBIDDEN_SQUEEZED: &[&str] = &[
+    "=(if",
+    "=(match",
+    "{(match",
+    "{(if",
+    "asi8)",
+    "else{if",
+    "(&self)->&'a",
+    "(&self)->&str",
 ];
 
 /// What every target has and the generated code must have too (compared without spaces):
@@ -124,6 +152,16 @@ fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
     for bad in FORBIDDEN {
         assert!(!code.contains(bad), "{name}: `{bad}` in\n{code}");
     }
+    for bad in FORBIDDEN_SQUEEZED {
+        assert!(!has(code, bad), "{name}: `{bad}` in\n{code}");
+    }
+    // helpers have plain names inside their struct's module: no item is `__`-named
+    for line in code.lines() {
+        let l = line.trim_start();
+        for kw in ["fn __", "const __", "struct __", "mod __", "static __"] {
+            assert!(!l.contains(kw), "{name}: `{kw}` in `{l}`");
+        }
+    }
     for want in EVERYWHERE.iter().chain(wanted) {
         assert!(has(code, want), "{name}: no `{want}` in\n{code}");
     }
@@ -146,6 +184,14 @@ fn pace_against_its_target() {
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct PaceInputs",
             "#[derive(Clone, Debug)] pub struct Pace",
             "#[must_use] pub const fn new",
+            // the struct's items in its module, re-exported
+            "pub use pace::*; mod pace {",
+            // the view's getters take the view by value; no lifetime where none is returned
+            "impl PaceSettled<'_> {",
+            "pub const fn speed_amount(self) -> f64",
+            "pub const fn to_outputs(self) -> PaceOutputs",
+            "pub const fn new(inputs: PaceInputs) -> Self",
+            "The outputs of the last settle.",
         ],
     );
 }
@@ -166,6 +212,8 @@ fn step_run_against_its_target() {
             "Step::Inc(_) => Inc::KIND",
             "Step::Inc(s) => s.result()",
             "step.result()",
+            // a one-call value is written where it is worked out, with no rebinding
+            "self.next_out = v.result();",
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct RunInputs",
         ],
     );
@@ -186,8 +234,18 @@ fn monitor_against_its_target() {
             // the bound the `u32` sum relies on, checked when compiling
             "const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);",
             // the known event lists built when compiling
-            "const { <Events>::new() }",
-            "const { <Events>::from_array([",
+            "const { Events::new() }",
+            "const { Events::from_array([",
+            // the module imports what it names of the expansion's items
+            "use super::{Event, Events, WINDOW_LEN, Window};",
+            // literals as Rust spells them, the program's order, format arguments inline
+            "0.000_807_355_957_031_25",
+            // a known value the program names is a constant of that name
+            "const LIMIT: f64 = 80.0;",
+            "avg > LIMIT",
+            "\"pressure {avg:.1} kPa is above 80 kPa\"",
+            "} else if !alarm && kept_alarm {",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct EventLook",
         ],
     );
 }
@@ -203,8 +261,14 @@ fn page_against_its_target() {
             // two constants
             "const { Node::Close(Close {",
             "} else { const { Node::Open(Open {",
-            "::std::borrow::Cow::Owned(",
+            "Cow::Owned(",
             "#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)] pub struct PageInputs",
+            // a borrowed output borrows from the struct, so it outlives the view
+            "impl<'a> PageSettled<'a> {",
+            "pub const fn html(self) -> &'a str",
+            // a known list named by its texts
+            "const CLASS_USER_MISSING: &[Attr] = &[",
+            "graph_std::VecList::from_static(CLASS_USER)",
         ],
     );
 }
@@ -215,7 +279,13 @@ fn scale_counter_against_its_target() {
         "scale_counter",
         &expand(SCALE_ACC, None),
         SCALE_COUNTER,
-        &["#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs"],
+        &[
+            "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
+            // a one-operation value is written where it is worked out
+            "pub const fn set_a(&mut self, v: f64) { self.next_double = v * 2.0; }",
+            // the literal the program writes, on its side
+            "total > 5",
+        ],
     );
 }
 
@@ -232,10 +302,16 @@ fn clamp_against_its_target() {
             "pub const SMALL_NOT_INT8: Mismatch",
             "pub const N_NOT_POSITIVE: Mismatch",
             "return Err(Self::VALUE_NOT_INT8);",
+            // a fallible `fn` says what it returns
+            "/// # Errors",
+            "/// [`Self::LEFT_EMPTY`] when `h != 0` does not hold; the struct keeps the old `h`.",
+            "pub const fn new(inputs: ClampInputs) -> Result<Self, Mismatch>",
             // a range test is a range pattern, a match on ranges range arms
             "matches!(p0, -128..=127)",
-            "-128..=127 => (n as i8),",
-            "128.. => 127i8,",
+            "-128..=127 => n as i8,",
+            "128.. => 127,",
+            "w.wrapping_rem(h)",
+            "if inputs.h == 0 {",
             // what makes `wrapping_rem` exact, checked when compiling
             "const _: () = assert!(i32::MIN.wrapping_rem(-1) == 0);",
             // `Default` exactly where the default inputs pass the door
@@ -246,11 +322,12 @@ fn clamp_against_its_target() {
     );
 }
 
-// The ceilings: where the generator is today (TARGETS_ROUND_A1.md), lowered as it comes
-// closer to its targets.
-const PACE: f64 = 1.14;
-const STEP_RUN: f64 = 0.95;
-const MONITOR: f64 = 1.20;
-const PAGE: f64 = 1.54;
-const SCALE_COUNTER: f64 = 1.18;
-const CLAMP_CEILING: f64 = 1.20;
+// The ceilings: where the generator is today (TARGETS_ROUND_A2.md, then the generator's
+// round after it: modules per struct, one-operation values written where they are used,
+// expression tidying), lowered as it comes closer to its targets.
+const PACE: f64 = 0.99;
+const STEP_RUN: f64 = 0.84;
+const MONITOR: f64 = 1.13;
+const PAGE: f64 = 1.37;
+const SCALE_COUNTER: f64 = 1.17;
+const CLAMP_CEILING: f64 = 1.12;

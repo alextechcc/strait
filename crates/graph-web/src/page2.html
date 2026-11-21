@@ -11,9 +11,11 @@
 <link rel="stylesheet" href="/assistant.css">
 <style>
   :root { --bg:#f7f8fa; --fg:#1d2330; --muted:#6b7385; --card:#fff; --line:#e1e4ea; --accent:#3b5bdb; --sel:#e7ecff; --warn:#c92a2a; --chg:#fff3bf;
-          --kw:#8839ef; --def:#1e66f5; --fld:#04a5e5; --set:#d20f39; --tag:#df8e1d; --num:#fe640b; --str:#40a02b; --cmt:#9ca0b0; --op:#6c6f85; }
+          --kw:#8839ef; --def:#1e66f5; --fld:#04a5e5; --set:#d20f39; --tag:#df8e1d; --num:#fe640b; --str:#40a02b; --cmt:#9ca0b0; --op:#6c6f85;
+          --viz-in:#3b5bdb; --viz-in-bg:#e7ecff; --viz-out:#2b8a3e; --viz-out-bg:#ebfbee; --viz-calc:#868e96; --viz-known:#adb5bd; --viz-test:#e8590c; --viz-test-bg:#fff4e6; --chg-strong:#ffd43b; }
   @media (prefers-color-scheme: dark) { :root { --bg:#14161b; --fg:#e6e8ee; --muted:#9aa2b2; --card:#1b1e25; --line:#2c313b; --accent:#7c94ff; --sel:#26304f; --warn:#ff8787; --chg:#4a3f12;
-          --kw:#cba6f7; --def:#89b4fa; --fld:#89dceb; --set:#f38ba8; --tag:#f9e2af; --num:#fab387; --str:#a6e3a1; --cmt:#6c7086; --op:#9399b2; } }
+          --kw:#cba6f7; --def:#89b4fa; --fld:#89dceb; --set:#f38ba8; --tag:#f9e2af; --num:#fab387; --str:#a6e3a1; --cmt:#6c7086; --op:#9399b2;
+          --viz-in:#7c94ff; --viz-in-bg:#26304f; --viz-out:#69db7c; --viz-out-bg:#1b3324; --viz-calc:#7d8597; --viz-known:#5c6370; --viz-test:#ffa94d; --viz-test-bg:#3a2a17; --chg-strong:#b08900; } }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
   body { display:flex; flex-direction:column; }
@@ -81,18 +83,26 @@
   .note { color:var(--muted); font-size:12px; font-family:system-ui, sans-serif; margin-left:6px; }
   .bad { color:var(--warn); }
   details.loaded summary { color:var(--muted); cursor:pointer; }
-  /* visualizer */
-  #viz svg { width:100%; height:auto; }
-  #vizinfo { white-space:pre-wrap; overflow-wrap:anywhere; }
+  /* visualizer: the toolbar, the graph (Cytoscape.js) taking what room is left, a key, the note */
+  #viz { display:flex; flex-direction:column; flex:1; min-height:0; padding:8px 10px; gap:6px; }
+  .vizrow { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
+  #vizname, #vizfind { flex:1 1 9em; min-width:0; }
+  #vizfind { padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); font:inherit; font-size:13.5px; }
+  .vizbtns { display:flex; gap:4px; flex-wrap:wrap; }
+  .vizbtns button { min-width:2.1em; padding:3px 8px; }
+  #vizgroup[aria-pressed="true"] { background:var(--sel); border-color:var(--accent); }
+  #vizgraph { flex:1; min-height:180px; border:1px solid var(--line); border-radius:8px; background:var(--bg); touch-action:none; overflow:hidden; }
+  .vizkey { display:flex; flex-wrap:wrap; gap:4px 10px; font-size:11.5px; color:var(--muted); }
+  .vizkey span::before { content:""; display:inline-block; width:11px; height:9px; margin-right:4px; border-radius:3px; border:2px solid var(--viz-calc); vertical-align:-1px; }
+  .vizkey .k-in::before { border-color:var(--viz-in); background:var(--viz-in-bg); }
+  .vizkey .k-out::before { border:3px double var(--viz-out); background:var(--viz-out-bg); }
+  .vizkey .k-known::before { border-style:dashed; border-color:var(--viz-known); border-radius:0; }
+  .vizkey .k-test::before { border-color:var(--viz-test); background:var(--viz-test-bg); }
+  .vizkey .k-choose::before { border-style:dashed; border-color:var(--viz-test); background:var(--viz-test-bg); border-radius:6px; }
+  #vizinfo { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; max-height:30%; overflow:auto; flex:none; }
   .welcome { color:var(--muted); font-size:13.5px; margin:10px 2px; max-width:60ch; }
   .welcome code { background:var(--bg); border-radius:4px; padding:0 4px; }
   .welcome p { margin:6px 0; }
-  #viz .node rect { fill:var(--bg); stroke:var(--line); }
-  #viz .node.input rect { fill:var(--sel); }
-  #viz .node.sel rect { stroke:var(--accent); stroke-width:2; }
-  #viz .node { cursor:pointer; }
-  #viz text { fill:var(--fg); font-size:12px; }
-  #viz line { stroke:var(--muted); }
   /* highlighting */
   .k-kw { color:var(--kw); } .k-def { color:var(--def); font-weight:600; } .k-fld { color:var(--fld); } .k-set { color:var(--set); }
   .k-tag { color:var(--tag); } .k-num { color:var(--num); } .k-str { color:var(--str); } .k-cmt { color:var(--cmt); font-style:italic; } .k-op { color:var(--op); }
@@ -152,15 +162,22 @@
   <div class="body" id="valuesview" hidden><div id="tree" class="tree"></div><div id="treeerr" class="bad"></div></div></div></template>
 <template id="t-library"><div class="pane" data-id="library"><div id="libtop"><input id="libfilter" type="search" placeholder="search the library: split, sorted, Html…" aria-label="search the library" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <div class="body" id="liblist"><p class="note">loading…</p></div></div></template>
-<template id="t-viz"><div class="pane" data-id="viz">
-  <div class="body" id="viz"><div style="display:flex;gap:6px"><input id="vizname" class="v" placeholder="a name, e.g. pace" style="flex:1;min-width:0" list="viznames" autocapitalize="off" autocorrect="off" spellcheck="false"><datalist id="viznames"></datalist><button id="vizgo">show</button></div>
-  <div id="vizsvg"></div><pre id="vizinfo" class="mono"></pre></div></div></template>
+<template id="t-viz"><div class="pane" data-id="viz"><div id="viz">
+  <div class="vizrow"><input id="vizname" class="v" placeholder="a name, e.g. pace" list="viznames" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="the name whose steps to show"><datalist id="viznames"></datalist><button id="vizgo">show</button></div>
+  <div class="vizrow" id="viztools" hidden><input id="vizfind" type="search" placeholder="find a step…" aria-label="find a step by name" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="note" id="vizfindn"></span>
+    <span class="vizbtns"><button id="vizout" title="zoom out" aria-label="zoom out">−</button><button id="vizin" title="zoom in" aria-label="zoom in">+</button><button id="vizfit" title="fit the whole graph in view">fit</button><button id="vizdir">auto</button><button id="vizgroup" aria-pressed="false" title="frame the steps of each statement; tap a frame to close it into one box">groups</button><button id="vizreset" title="lay the graph out again and fit it">reset</button></span></div>
+  <div id="vizgraph" hidden></div>
+  <div class="vizkey" aria-hidden="true"><span class="k-in">input</span><span class="k-out">output</span><span class="k-calc">computed</span><span class="k-known">known</span><span class="k-test">test</span><span class="k-choose">choose</span></div>
+  <pre id="vizinfo" class="mono"></pre></div></div></template>
 <template id="t-rust"><div class="pane" data-id="rust"><header><span class="sp"></span><button id="rustgo">generate</button><button id="copy">copy</button></header>
   <div class="body"><pre id="rustcode" class="mono"></pre></div></div></template>
 
 <!-- the Assistant panel: its template and window.graphAssistant, before the module below -->
 <script src="/assistant.js"></script>
 <script src="/vendor/golden-layout/golden-layout.min.js"></script>
+<!-- the Visualizer's graph: Cytoscape.js 3.34.4 draws it, elkjs 0.12.0 lays it out (src/vendor) -->
+<script src="/vendor/cytoscape/cytoscape.min.js?v=3.34.4"></script>
+<script src="/vendor/elkjs/elk-api.js?v=0.12.0"></script>
 <script type="module">
 "use strict";
 const $ = id => document.getElementById(id);
@@ -543,7 +560,7 @@ function newNotebook() {
   cells = []; results = {}; treeGiven = []; lastTexts = {}; lastEdited = lastRefused = null; edited = false; sentText = {};
   for (const k of Object.keys(editors)) delete editors[k];
   $("tree").innerHTML = ""; $("treeerr").textContent = ""; $("status").textContent = "";
-  $("rustcode").textContent = ""; steps = []; vizShown = ""; $("vizsvg").innerHTML = ""; $("vizinfo").textContent = "";
+  $("rustcode").textContent = ""; steps = []; vizShown = ""; drawViz(true); $("vizinfo").textContent = "";
   renderCells(); addCell(0, "");
   resetting = api("POST", "/api/reset", {}).catch(() => {}).then(() => { resetting = null; loadTree(); });
   return resetting;
@@ -1018,48 +1035,340 @@ function reveal(path) {
 }
 
 // ---------------------------------------------------------------- Visualizer
+// The steps left when the program runs (`/api/steps`), drawn as a graph. Cytoscape.js
+// draws it (wheel and pinch zoom, drag and touch pan) and ELK's layered layout places it,
+// in a Web Worker (both vendored: /vendor/cytoscape, /vendor/elkjs). Each step keeps an id
+// made from what it is and what it reads, so a new answer for the same program only
+// changes labels, and a changed program moves what stayed rather than starting over.
 let steps = [];
 let vizShown = "";
+let vizChosen = "", cy = null, elk = null, vizIds = [], vizSig = "", vizAuto = true, layoutRun = 0, vizNeedsFit = false;
+let vizDir = store.get("graph.vizdir", ""), vizGroups = store.get("graph.vizgroups", false);
+const vizShut = new Set();
+const TESTS = new Set(["tagis", "is", "has", "same", "eq", "ne", "lt", "le", "gt", "ge", "not", "and", "or"]);
+const SYMBOL = { add:"+", sub:"−", mul:"×", div:"÷", neg:"−", rem:"%", abs:"abs", lt:"<", le:"≤", gt:">", ge:"≥", eq:"=", ne:"≠", tof64:"to Float64" };
+const VIZ_FONT = "12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace";
 async function loadViz(name) {
   name = (name ?? $("vizname").value).trim(); if (!name) { $("vizinfo").innerHTML = '<span class="note">write a name the program defines, then show</span>'; return; }
   const r = await api("GET", "/api/steps?name=" + encodeURIComponent(name));
+  const fresh = name !== vizShown;
   vizShown = r.error ? "" : name;
   steps = r.steps || [];
-  $("vizinfo").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : (steps.length ? '<span class="note">the steps left when the program runs; click one to see its value in the notebook’s Values view</span>' : '<span class="note">nothing is left for run time: everything is known when the program is compiled</span>');
-  draw();
+  $("vizinfo").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : (steps.length ? '<span class="note">the steps left when the program runs: wheel or pinch to zoom, drag to move, click a step to see its value in the notebook’s Values view</span>' : '<span class="note">nothing is left for run time: everything is known when the program is compiled</span>');
+  if (fresh) { vizShut.clear(); vizAuto = true; }
+  drawViz(fresh);
 }
 $("vizgo").onclick = () => loadViz();
 $("vizname").onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); loadViz(); } };
-function draw() {
-  const layer = steps.map(() => 0);
-  steps.forEach((s, i) => { for (const r of s.reads) layer[i] = Math.max(layer[i], layer[r] + 1); });
-  const rows = []; steps.forEach((s, i) => (rows[layer[i]] = rows[layer[i]] || []).push(i));
-  const W = 120, H = 30, GX = 14, GY = 40, maxRow = Math.max(1, ...rows.map(r => r.length));
-  const width = maxRow * (W + GX) + GX, height = rows.length * (H + GY) + GY, pos = {};
-  rows.forEach((r, y) => r.forEach((i, x) => { const off = (width - r.length * (W + GX) + GX) / 2; pos[i] = [off + x * (W + GX), GY / 2 + y * (H + GY)]; }));
-  let svg = `<svg style="max-width:${width}px" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`;
-  steps.forEach((s, i) => s.reads.forEach(r => { const [x1, y1] = pos[r], [x2, y2] = pos[i]; svg += `<line x1="${x1 + W / 2}" y1="${y1 + H}" x2="${x2 + W / 2}" y2="${y2}"/>`; }));
-  steps.forEach((s, i) => { const [x, y] = pos[i]; const label = (s.op + (s.text ? " " + s.text : "")).slice(0, 18);
-    svg += `<g class="node${s.op === "input" ? " input" : ""}" data-i="${i}" data-path="${esc(s.path || "")}"><title>${esc(s.path || "")}</title><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7"/><text x="${x + W / 2}" y="${y + H / 2 + 4}" text-anchor="middle">${esc(label)}</text></g>`; });
-  $("vizsvg").innerHTML = svg + "</svg>";
-  document.querySelectorAll("#vizsvg .node").forEach(g => g.onclick = () => {
-    document.querySelectorAll("#vizsvg .node").forEach(x => x.classList.remove("sel")); g.classList.add("sel");
-    const s = steps[+g.dataset.i];
-    $("vizinfo").innerHTML = `${esc(s.op)}${s.text ? " " + hl(s.text) : ""}${s.path ? ` <span class="note">${esc(s.path)}</span>` : ""}\n` + (s.line ? `line ${s.line}: ${hl(s.statement)}` : '<span class="note">(no statement: an input or a constant)</span>');
-    if (s.path) { if (!treeData) loadTree(s.path); else reveal(s.path); }
+
+function vizKind(s, read) {
+  if (s.op === "input") return "input";
+  if (s.op === "constant") return "known";
+  if (TESTS.has(s.op)) return "test";
+  if (s.op === "choose") return "choose";
+  return s.path || !read ? "output" : "computed";
+}
+const cut = (t, n) => t.length > n ? t.slice(0, n - 1) + "…" : t;
+// A step's label: what it is, the field it computes and its value now. Its size depends
+// only on the first two lines (the value is cut to fit), so a new value never moves it.
+let measureCtx = null;
+const textWidth = t => { measureCtx = measureCtx || document.createElement("canvas").getContext("2d"); measureCtx.font = VIZ_FONT; return measureCtx.measureText(t).width; };
+function vizLabel(s) {
+  const own = s.path && vizShown && s.path.startsWith(vizShown + ".") ? s.path.slice(vizShown.length + 1) : s.path;
+  const head = s.op === "input" ? s.text || own : s.op === "constant" ? s.text : s.op === "field" ? "." + s.text : (SYMBOL[s.op] ?? s.op) + (s.text ? " " + s.text : "");
+  const lines = [cut(head || s.op, 22)];
+  if (s.path && s.op !== "input") lines.push(cut(own, 24));
+  let w = Math.max(...lines.map(textWidth));
+  if (s.path && s.op !== "constant") {
+    const ch = textWidth("0"); w = Math.max(w, ch * 14);
+    const v = vizValue(s.path);
+    lines.push(v === undefined ? "= …" : "= " + cut(String(v).replace(/\s+/g, " "), Math.floor(w / ch) - 2));
+  }
+  return { label:lines.join("\n"), w:Math.ceil(w) + 22, h:lines.length * 15 + 12 };
+}
+// The value of a path as the Values view has it (an input: what it was given or starts at),
+// whether or not its row is open there.
+let valuesOf = null, valuesFrom = null;
+function vizValue(path) {
+  if (valuesFrom !== treeData) {
+    valuesFrom = treeData; valuesOf = {};
+    (function walk(ns) { for (const n of ns || []) { if (n.path) valuesOf[n.path] = n.text; walk(n.children); } })(treeData?.names);
+  }
+  const i = treeData?.inputs?.[path];
+  return i ? i.given ?? i.start ?? valuesOf[path] : valuesOf[path];
+}
+function textSize(label) {
+  const lines = label.split("\n");
+  return { w:Math.ceil(Math.max(...lines.map(textWidth))) + 22, h:lines.length * 15 + 12 };
+}
+// An id for each step from what it is and what it reads (the same step of a changed
+// program keeps its id); equal steps are told apart by their order.
+function stepIds(list) {
+  const ids = [], seen = {};
+  list.forEach((s, i) => {
+    let h = 2166136261 >>> 0;
+    const text = [s.op, s.text, s.path, s.statement, ...s.reads.map(r => ids[r])].join("\u0001");
+    for (let k = 0; k < text.length; k++) { h ^= text.charCodeAt(k); h = Math.imul(h, 16777619) >>> 0; }
+    let id = "s" + h.toString(36);
+    seen[id] = (seen[id] || 0) + 1; if (seen[id] > 1) id += "_" + seen[id];
+    ids[i] = id;
   });
+  return ids;
+}
+// Groups: the steps of one statement, when grouping is on and a statement made two or more.
+function vizElements() {
+  const ids = stepIds(steps), readBy = steps.map(() => false);
+  steps.forEach(s => s.reads.forEach(r => readBy[r] = true));
+  const groupOf = steps.map(() => null), count = {};
+  if (vizGroups) {
+    steps.forEach(s => { if (s.line) count[s.line] = (count[s.line] || 0) + 1; });
+    steps.forEach((s, i) => { if (count[s.line] > 1) groupOf[i] = "g" + s.line; });
+  }
+  const nodes = [], edges = [], groups = {}, at = i => groupOf[i] && vizShut.has(groupOf[i]) ? groupOf[i] : ids[i];
+  steps.forEach((s, i) => {
+    const g = groupOf[i];
+    if (g && !groups[g]) groups[g] = { id:g, line:s.line, statement:s.statement, members:[], paths:[] };
+    if (g) { groups[g].members.push(i); if (s.path) groups[g].paths.push(s.path); }
+    if (g && vizShut.has(g)) return;
+    const { label, w, h } = vizLabel(s);
+    nodes.push({ data:{ id:ids[i], i, label, kind:vizKind(s, readBy[i]), path:s.path || "", w, h, parent:g || undefined } });
+  });
+  for (const g of Object.values(groups)) {
+    const shut = vizShut.has(g.id);
+    const label = shut ? `line ${g.line} · ${g.members.length} steps\n${cut(g.statement.replace(/\s+/g, " "), 30)}` : `line ${g.line}: ${cut(g.statement.replace(/\s+/g, " "), 40)}`;
+    const size = textSize(label);
+    nodes.push({ data:{ id:g.id, group:true, shut, label, kind:shut ? "group" : "frame", paths:g.paths, w:size.w, h:size.h, line:g.line, statement:g.statement, members:g.members.length } });
+  }
+  const seenEdge = new Set();
+  steps.forEach((s, i) => s.reads.forEach(r => {
+    const a = at(r), b = at(i); if (a === b) return;
+    const id = a + ">" + b; if (seenEdge.has(id)) return; seenEdge.add(id);
+    edges.push({ data:{ id, source:a, target:b } });
+  }));
+  return { nodes, edges, ids };
+}
+function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function vizStyle() {
+  const c = n => cssVar("--" + n);
+  return [
+    { selector:"node", style:{ shape:"round-rectangle", width:"data(w)", height:"data(h)", label:"data(label)", "text-wrap":"wrap", "text-valign":"center", "text-halign":"center",
+      "font-family":"ui-monospace, SFMono-Regular, Menlo, Consolas, monospace", "font-size":12, "line-height":1.25, color:c("fg"), "background-color":c("card"), "border-width":1.5, "border-color":c("viz-calc"),
+      "min-zoomed-font-size":5, "transition-property":"background-color", "transition-duration":"1.1s" } },
+    { selector:'node[kind="input"]', style:{ "background-color":c("viz-in-bg"), "border-color":c("viz-in"), "border-width":2.5, "font-weight":"bold" } },
+    { selector:'node[kind="output"]', style:{ "background-color":c("viz-out-bg"), "border-color":c("viz-out"), "border-width":4, "border-style":"double" } },
+    { selector:'node[kind="known"]', style:{ shape:"rectangle", "border-style":"dashed", "border-color":c("viz-known"), color:c("muted"), "background-color":c("bg") } },
+    { selector:'node[kind="test"]', style:{ shape:"round-hexagon", "border-color":c("viz-test"), "background-color":c("viz-test-bg"), "border-width":2, "padding":0 } },
+    { selector:'node[kind="choose"]', style:{ shape:"barrel", "border-color":c("viz-test"), "border-style":"dashed", "border-width":2, "background-color":c("viz-test-bg") } },
+    { selector:'node[kind="frame"]', style:{ shape:"round-rectangle", "background-color":c("bg"), "background-opacity":0.55, "border-color":c("line"), "border-style":"dashed", "border-width":1,
+      "text-valign":"top", "text-halign":"center", "text-margin-y":-4, color:c("muted"), "font-size":11, "padding":10 } },
+    { selector:'node[kind="group"]', style:{ shape:"round-rectangle", "background-color":c("sel"), "border-color":c("accent"), "border-style":"double", "border-width":4, color:c("fg") } },
+    { selector:"edge", style:{ width:1.5, "line-color":c("muted"), "target-arrow-color":c("muted"), "target-arrow-shape":"triangle", "arrow-scale":0.9, "curve-style":"bezier", opacity:0.85 } },
+    { selector:"node:selected", style:{ "border-color":c("accent"), "border-width":3, "underlay-color":c("accent"), "underlay-opacity":0.18, "underlay-padding":5 } },
+    { selector:"edge.near", style:{ "line-color":c("accent"), "target-arrow-color":c("accent"), width:2.5, opacity:1, "z-index":10 } },
+    { selector:".faded", style:{ opacity:0.18 } },
+    { selector:"node.match", style:{ "underlay-color":c("viz-test"), "underlay-opacity":0.35, "underlay-padding":6 } },
+    { selector:"node.flash", style:{ "background-color":c("chg-strong"), "transition-duration":"0s" } },
+  ];
+}
+function vizCy() {
+  if (cy) return cy;
+  cy = cytoscape({ container:$("vizgraph"), style:vizStyle(), minZoom:0.05, maxZoom:4, boxSelectionEnabled:false, autoungrabify:true, selectionType:"single" });
+  elk = new ELK({ workerUrl:"/vendor/elkjs/elk-worker.min.js?v=0.12.0" });
+  const user = () => { vizAuto = false; };
+  cy.on("scrollzoom pinchzoom dragpan", user);
+  // a drag that starts on a step moves the view too (steps stay where the layout put them),
+  // so a phone pans wherever the finger lands
+  let from = null;
+  cy.on("tapstart", "node", e => { from = e.renderedPosition && { ...e.renderedPosition }; });
+  cy.on("tapdrag", e => {
+    const t = e.originalEvent?.touches; if (!from || !e.renderedPosition || t && t.length > 1) { from = null; return; }
+    const p = e.renderedPosition; cy.panBy({ x:p.x - from.x, y:p.y - from.y }); from = { ...p }; vizAuto = false;
+  });
+  cy.on("tapend", () => { from = null; });
+  cy.on("tap", e => { if (e.target === cy) cy.elements().removeClass("near"); else if (e.target.isNode()) vizTap(e.target); });
+  cy.on("mouseover", "node", e => { if (!e.target.data("group")) $("vizgraph").title = e.target.data("path") || ""; });
+  let turned;
+  new ResizeObserver(() => {
+    if (!cy) return; cy.resize();
+    if (vizNeedsFit && $("vizgraph").clientWidth) { vizNeedsFit = false; vizFit(false); }
+    // with the direction left to the panel's shape, a panel turned tall or wide is laid out again
+    clearTimeout(turned); turned = setTimeout(() => { if (!vizDir && steps.length && !vizSig.startsWith(vizShape() + " ")) drawViz(false); }, 250);
+  }).observe($("vizgraph"));
+  matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => cy && cy.style(vizStyle()));
+  return cy;
+}
+function vizTap(n) {
+  cy.elements().removeClass("near"); n.connectedEdges().addClass("near");
+  if (n.data("group")) {
+    // a statement's group opens and closes
+    const g = n.id(); if (vizShut.has(g)) vizShut.delete(g); else vizShut.add(g);
+    $("vizinfo").innerHTML = `line ${n.data("line")}: ${hl(n.data("statement"))} <span class="note">${n.data("members")} steps; ${vizShut.has(g) ? "closed: tap to open" : "tap its title to close"}</span>`;
+    drawViz(false); return;
+  }
+  const s = vizInfo(n);
+  if (s && s.path) { if (!treeData) loadTree(s.path); else reveal(s.path); }
+}
+// what a step is, its value and the statement it came from, under the graph
+function vizInfo(n) {
+  const s = steps[n.data("i")]; if (!s) return null;
+  const now = s.path ? vizValue(s.path) : undefined;
+  const value = now !== undefined ? ` = ${hl(String(now))}` : "";
+  $("vizinfo").innerHTML = `${esc(s.op)}${s.text ? " " + hl(s.text) : ""}${s.path ? ` <span class="note">${esc(s.path)}</span>` : ""}${value}\n` + (s.line ? `line ${s.line}: ${hl(s.statement)}` : '<span class="note">(no statement: an input or a constant)</span>');
+  return s;
+}
+function vizFit(animate) {
+  if (!cy || !cy.elements().length) return;
+  vizAuto = true;
+  // the whole graph in view, centred, but a small one not blown up past 1.6×
+  const bb = cy.elements().boundingBox(), w = cy.width(), h = cy.height(), pad = 24;
+  const zoom = Math.max(cy.minZoom(), Math.min(1.6, (w - 2 * pad) / Math.max(bb.w, 1), (h - 2 * pad) / Math.max(bb.h, 1)));
+  const pan = { x:w / 2 - zoom * (bb.x1 + bb.w / 2), y:h / 2 - zoom * (bb.y1 + bb.h / 2) };
+  if (animate) cy.animate({ zoom, pan, duration:250 }); else cy.viewport({ zoom, pan });
+}
+// The direction asked for, or with "auto" the panel's shape (wide or tall): a change of
+// shape lays the graph out again.
+function vizShape() {
+  if (vizDir) return vizDir;
+  const el = $("vizgraph"); return el.clientHeight > el.clientWidth * 1.1 ? "tall" : "wide";
+}
+// Draws `steps`: the same elements only take their new labels (and flash); otherwise what
+// went is taken out, what came is added next to what it reads, and ELK places them all.
+function drawViz(fresh, flash) {
+  const box = $("vizgraph");
+  box.hidden = !steps.length; $("viztools").hidden = !steps.length;
+  if (!steps.length) { if (cy) cy.elements().remove(); vizSig = ""; return; }
+  vizCy();
+  const { nodes, edges, ids } = vizElements();
+  const sig = [vizShape(), ...nodes.map(n => n.data.id + ":" + n.data.w + "x" + n.data.h + (n.data.parent || "")), ...edges.map(e => e.data.id)].join(" ");
+  const keep = new Set(nodes.map(n => n.data.id).concat(edges.map(e => e.data.id))), relabelled = [];
+  cy.batch(() => {
+    // new groups first, so what moves into them has somewhere to go; old ones go last
+    for (const n of nodes) if (n.data.group && !cy.getElementById(n.data.id).length) cy.add({ group:"nodes", data:n.data, position:{ x:cy.width() / 2, y:cy.height() / 2 } });
+    for (const n of nodes) {
+      const old = cy.getElementById(n.data.id);
+      if (!old.length) {
+        // a new step starts next to the first step it reads
+        const near = (steps[n.data.i]?.reads || []).map(r => cy.getElementById(ids[r])).find(x => x.length);
+        const pos = near ? { x:near.position("x") + 40, y:near.position("y") + 20 } : { x:cy.width() / 2, y:cy.height() / 2 };
+        cy.add({ group:"nodes", data:n.data, position:pos });
+        continue;
+      }
+      if (!n.data.group && (old.data("parent") || null) !== (n.data.parent || null)) old.move({ parent:n.data.parent || null });
+      const now = cy.getElementById(n.data.id), { parent, ...rest } = n.data;
+      if (flash && !fresh && now.data("label") !== rest.label) relabelled.push(n.data.id);
+      now.data(rest);
+    }
+    for (const e of edges) if (!cy.getElementById(e.data.id).length) cy.add({ group:"edges", data:e.data });
+    cy.elements().filter(e => !keep.has(e.id())).remove();
+  });
+  if (relabelled.length) vizFlash(cy.collection(relabelled.map(id => cy.getElementById(id))));
+  if (sig === vizSig && !fresh) return;
+  vizSig = sig;
+  vizLayout(fresh);
+}
+function vizLayout(fresh) {
+  const run = ++layoutRun, box = $("vizgraph");
+  const framed = cy.nodes().some(n => n.data("kind") === "frame");
+  // Separate pieces of the graph are packed into rows to the panel's shape. ELK does that
+  // only when it lays out one level at a time, so frames (statements' groups) lay out the
+  // whole graph at once instead.
+  const graph = { id:"root", layoutOptions:{
+      "elk.algorithm":"layered", "elk.hierarchyHandling":framed ? "INCLUDE_CHILDREN" : "SEPARATE_CHILDREN",
+      "elk.separateConnectedComponents":"true", "elk.aspectRatio":String(box.clientWidth && box.clientHeight ? Math.min(4, Math.max(0.4, box.clientWidth / box.clientHeight)) : 1.6),
+      "elk.layered.spacing.nodeNodeBetweenLayers":"36", "elk.spacing.nodeNode":"14", "elk.spacing.edgeNode":"10",
+      "elk.layered.considerModelOrder.strategy":"NODES_AND_EDGES", "elk.layered.nodePlacement.strategy":"BRANDES_KOEPF",
+      "elk.spacing.componentComponent":"28", "elk.padding":"[top=8,left=8,bottom=8,right=8]" }, children:[], edges:[] };
+  const byId = { root:graph };
+  // groups first, then their members inside them
+  cy.nodes().filter(n => n.data("kind") === "frame").forEach(n => { const g = { id:n.id(), children:[], layoutOptions:{ "elk.padding":"[top=26,left=10,bottom=10,right=10]" } }; byId[n.id()] = g; graph.children.push(g); });
+  cy.nodes().filter(n => n.data("kind") !== "frame").forEach(n => (byId[n.data("parent")] || graph).children.push({ id:n.id(), width:n.data("w"), height:n.data("h") }));
+  cy.edges().forEach(e => graph.edges.push({ id:e.id(), sources:[e.data("source")], targets:[e.data("target")] }));
+  // "auto" lays it out both ways and keeps the one shown larger in the panel (the one it had
+  // unless the other is clearly better, so a small change does not turn the graph round)
+  const dirs = vizDir ? [vizDir] : ["RIGHT", "DOWN"];
+  const fitZoom = o => Math.min((box.clientWidth || 400) / Math.max(o.width, 1), (box.clientHeight || 300) / Math.max(o.height, 1));
+  Promise.all(dirs.map(d => elk.layout({ ...graph, layoutOptions:{ ...graph.layoutOptions, "elk.direction":d } }))).then(outs => {
+    if (run !== layoutRun || !cy) return;
+    let k = outs.reduce((b, o, i) => fitZoom(o) > fitZoom(outs[b]) ? i : b, 0);
+    const was = dirs.indexOf(vizChosen);
+    if (was >= 0 && was !== k && fitZoom(outs[was]) > 0.85 * fitZoom(outs[k])) k = was;
+    vizChosen = dirs[k]; vizDirButton();
+    const out = outs[k];
+    const pos = {};
+    (function walk(g, dx, dy) {
+      for (const n of g.children || []) {
+        if (n.children && n.children.length) walk(n, dx + n.x, dy + n.y);
+        else pos[n.id] = { x:dx + n.x + n.width / 2, y:dy + n.y + n.height / 2 };
+      }
+    })(out, 0, 0);
+    const shown = box.clientWidth > 0;
+    const animate = !fresh && shown && cy.nodes().length < 400;
+    if (!shown) vizNeedsFit = true;
+    cy.nodes().filter(n => pos[n.id()]).layout({ name:"preset", positions:n => pos[n.id()], animate, animationDuration:320, animationEasing:"ease-out-cubic", fit:false }).run();
+    if (vizAuto && shown) setTimeout(() => vizFit(animate), animate ? 330 : 0);
+  }).catch(e => { $("vizinfo").innerHTML = `<span class="bad">the layout failed: ${esc(e.message || e)}</span>`; });
+}
+// the buttons, the search, the direction and the groups
+function vizZoom(by) { if (!cy) return; vizAuto = false; cy.animate({ zoom:{ level:Math.min(4, Math.max(0.05, cy.zoom() * by)), renderedPosition:{ x:cy.width() / 2, y:cy.height() / 2 } }, duration:150 }); }
+$("vizin").onclick = () => vizZoom(1.3);
+$("vizout").onclick = () => vizZoom(1 / 1.3);
+$("vizfit").onclick = () => vizFit(true);
+$("vizreset").onclick = () => { vizShut.clear(); vizAuto = true; vizSig = ""; if (cy) cy.elements().unselect().removeClass("near match faded"); $("vizfind").value = ""; drawViz(false); };
+function vizDirButton() {
+  const arrow = { RIGHT:"→", DOWN:"↓" }, words = { RIGHT:"left to right", DOWN:"top to bottom" };
+  $("vizdir").textContent = vizDir ? arrow[vizDir] : "auto" + (vizChosen ? " " + arrow[vizChosen] : "");
+  $("vizdir").title = "layout direction: " + (vizDir ? words[vizDir] : "whichever shows the graph larger in the panel" + (vizChosen ? " (now " + words[vizChosen] + ")" : "")) + "; click to change";
+}
+$("vizdir").onclick = () => { vizDir = vizDir === "" ? "RIGHT" : vizDir === "RIGHT" ? "DOWN" : ""; store.set("graph.vizdir", vizDir); vizDirButton(); vizAuto = true; drawViz(false); };
+vizDirButton();
+$("vizgroup").setAttribute("aria-pressed", String(vizGroups));
+$("vizgroup").onclick = () => { vizGroups = !vizGroups; store.set("graph.vizgroups", vizGroups); $("vizgroup").setAttribute("aria-pressed", String(vizGroups)); vizShut.clear(); vizAuto = true; drawViz(false); };
+let vizHit = -1;
+function vizMatches() {
+  const q = $("vizfind").value.trim().toLowerCase(); if (!cy) return [];
+  cy.elements().removeClass("match faded");
+  if (!q) return [];
+  const hits = cy.nodes().filter(n => !n.data("group") || n.data("shut")).filter(n => (n.data("label") + " " + (n.data("path") || "") + " " + (n.data("paths") || []).join(" ")).toLowerCase().includes(q));
+  cy.elements().not(hits).not(hits.ancestors()).addClass("faded"); hits.addClass("match");
+  return hits;
+}
+$("vizfind").oninput = () => { vizHit = -1; const h = vizMatches(); $("vizfindn").textContent = $("vizfind").value.trim() ? `${h.length} found` : ""; };
+$("vizfind").onkeydown = e => {
+  if (e.key === "Escape") { $("vizfind").value = ""; $("vizfind").oninput(); return; }
+  if (e.key !== "Enter") return; e.preventDefault();
+  const hits = vizMatches(); if (!hits.length) return;
+  vizHit = (vizHit + (e.shiftKey ? hits.length - 1 : 1)) % hits.length;
+  const n = hits[vizHit]; vizAuto = false;
+  cy.elements().unselect(); n.select(); vizInfo(n);
+  cy.animate({ center:{ eles:n }, zoom:Math.max(cy.zoom(), 1), duration:250 });
+  $("vizfindn").textContent = `${vizHit + 1} of ${hits.length}`;
+};
+// for a look from the browser's console (and the headless checks): the graph, read only
+window.graphViz = { get cy() { return cy; }, get steps() { return steps; } };
+// a row of the Values view picked there is shown here too
+$("tree").addEventListener("click", e => {
+  if (e.target.closest("input, select, textarea, button, .tg, .sed")) return;
+  const row = e.target.closest(".row[data-p]"); if (row) vizPick(row.dataset.p);
+});
+function vizPick(path) {
+  if (!cy || !path) return;
+  const hit = cy.nodes().filter(n => { const p = n.data("path"); return p && (p === path || p.startsWith(path + ".")) || (n.data("paths") || []).includes(path); });
+  if (!hit.length) return;
+  cy.elements().unselect(); hit.select();
+  const ext = cy.extent(), bb = hit.boundingBox();
+  if (bb.x1 < ext.x1 || bb.x2 > ext.x2 || bb.y1 < ext.y1 || bb.y2 > ext.y2) cy.animate({ center:{ eles:hit }, duration:250 });
 }
 
-// the steps whose value changed (or holds a value that changed) are lit for a moment
+// the steps whose value changed (or holds a value that changed) are lit for a moment, and
+// their labels take the new values (nothing moves)
 function flashViz(paths) {
+  if (!cy || !steps.length) return;
+  drawViz(false, true);
   if (!paths.length) return;
-  document.querySelectorAll("#vizsvg .node").forEach(g => {
-    const p = g.dataset.path; if (!p) return;
-    if (!paths.some(c => c === p || c.startsWith(p + ".") || p.startsWith(c + "."))) return;
-    const rect = g.querySelector("rect"), from = getComputedStyle(rect).fill;
-    try { rect.animate([{ fill:"rgb(250, 204, 21)" }, { fill:from }], { duration:1200, easing:"ease-out" }); } catch (e) {}
-  });
+  const touches = p => p && paths.some(c => c === p || c.startsWith(p + ".") || p.startsWith(c + "."));
+  vizFlash(cy.nodes().filter(n => touches(n.data("path")) || (n.data("shut") && (n.data("paths") || []).some(touches))));
 }
+function vizFlash(lit) { lit.addClass("flash"); setTimeout(() => lit.removeClass("flash"), 150); }
 
 // ---------------------------------------------------------------- Rust
 async function loadRust() { $("rustcode").textContent = "…"; const r = await api("GET", "/api/rust"); $("rustcode").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : hlRust(r.rust || ""); }

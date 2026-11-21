@@ -742,31 +742,119 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
 }
 
 #[test]
-fn docking_assets_are_served_locally_without_a_session() {
+fn vendored_libraries_are_served_locally_without_a_session() {
     let app = app();
-    for (file, content_type) in [
-        ("golden-layout.min.js", "text/javascript; charset=utf-8"),
-        ("base.css", "text/css; charset=utf-8"),
-        ("light.css", "text/css; charset=utf-8"),
-        ("dark.css", "text/css; charset=utf-8"),
-        ("LICENSE", "text/plain; charset=utf-8"),
-    ] {
-        let response = call(
-            &app,
-            &mut None,
-            "GET",
-            &format!("/vendor/golden-layout/{file}"),
-            &[],
-        );
+    // (path, type, smallest and largest sane size in bytes, a text the file must hold)
+    let js = "text/javascript; charset=utf-8";
+    let css = "text/css; charset=utf-8";
+    let text = "text/plain; charset=utf-8";
+    let files: [(&str, &str, usize, usize, &str); 10] = [
+        (
+            "golden-layout/golden-layout.min.js",
+            js,
+            50_000,
+            400_000,
+            "GoldenLayout",
+        ),
+        ("golden-layout/base.css", css, 1_000, 50_000, ".lm_"),
+        ("golden-layout/light.css", css, 500, 50_000, ".lm_"),
+        ("golden-layout/dark.css", css, 500, 50_000, ".lm_"),
+        ("golden-layout/LICENSE", text, 500, 5_000, "MIT"),
+        (
+            "cytoscape/cytoscape.min.js",
+            js,
+            200_000,
+            1_000_000,
+            "cytoscape",
+        ),
+        (
+            "cytoscape/LICENSE",
+            text,
+            500,
+            5_000,
+            "Cytoscape Consortium",
+        ),
+        ("elkjs/elk-api.js", js, 2_000, 50_000, "workerUrl"),
+        (
+            "elkjs/elk-worker.min.js",
+            js,
+            500_000,
+            4_000_000,
+            "org.eclipse.elk",
+        ),
+        (
+            "elkjs/LICENSE.md",
+            text,
+            5_000,
+            50_000,
+            "Eclipse Public License",
+        ),
+    ];
+    for (file, content_type, least, most, holds) in files {
+        let response = call(&app, &mut None, "GET", &format!("/vendor/{file}"), &[]);
         assert_eq!(response.status, 200, "{file}");
         assert_eq!(response.content_type, content_type, "{file}");
-        assert!(!response.body.is_empty());
-        assert!(response.set_session.is_none());
+        let n = response.body.len();
+        assert!((least..=most).contains(&n), "{file}: {n} bytes");
+        assert!(response.body.contains(holds), "{file}");
+        assert!(response.set_session.is_none(), "{file}");
+        // pinned files may be kept by the browser; the page and the answers may not
+        let head = String::from_utf8_lossy(&response.to_bytes()[..400.min(n)]).to_string();
+        assert!(
+            head.contains("Cache-Control: public, max-age=86400"),
+            "{file}: {head}"
+        );
     }
-    assert_eq!(
-        call(&app, &mut None, "GET", "/vendor/golden-layout/missing", &[]).status,
-        404
-    );
+    // everything the server serves under /vendor/ is in the list above
+    assert_eq!(graph_web::VENDOR.len(), files.len());
+    for path in [
+        "/vendor/golden-layout/missing",
+        "/vendor/cytoscape/README.md",
+        "/vendor/elkjs/../lib.rs",
+        "/vendor/",
+    ] {
+        assert_eq!(
+            call(&app, &mut None, "GET", path, &[]).status,
+            404,
+            "{path}"
+        );
+    }
+    let page = call(&app, &mut None, "GET", "/", &[]);
+    assert!(String::from_utf8_lossy(&page.to_bytes()).contains("Cache-Control: no-store"));
+}
+
+#[test]
+fn the_page_loads_every_script_it_names_from_this_server() {
+    // every `src=` and `href=` of the page is a path served here: no CDN, works offline
+    let app = app();
+    let page = graph_web::PAGE;
+    let mut found = 0;
+    for attr in ["src=\"", "href=\""] {
+        for (k, _) in page.match_indices(attr) {
+            let rest = &page[k + attr.len()..];
+            let url = &rest[..rest.find('"').unwrap()];
+            if url.starts_with("data:") || url.starts_with('#') || url.starts_with("${") {
+                continue;
+            }
+            assert!(
+                url.starts_with('/'),
+                "the page names {url}, not on this server"
+            );
+            let path = url.split('?').next().unwrap();
+            if path.starts_with("/assistant.") {
+                // answered by `Assistant::handle` (tests/assistant.rs)
+                continue;
+            }
+            assert_eq!(call(&app, &mut None, "GET", path, &[]).status, 200, "{url}");
+            found += 1;
+        }
+    }
+    for lib in ["cytoscape.min.js", "elk-api.js"] {
+        assert!(page.contains(lib), "{lib}");
+    }
+    // the layout worker is started from the page's script, not a tag
+    assert!(page.contains("/vendor/elkjs/elk-worker.min.js"));
+    assert!(found >= 7, "{found}");
 }
 
 #[test]

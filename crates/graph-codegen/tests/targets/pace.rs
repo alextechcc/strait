@@ -3,101 +3,114 @@
 //! Units, dimensions and the choice of `Quantity.div` are all known when compiling, so what
 //! runs is one `f64` division. Every function is `const`: a pace known when compiling is
 //! worked out by Rust in a `const` block, the same code.
+//!
+//! The struct's items are in a private module named as the program names the struct
+//! (`mod pace`), re-exported: the helper (`speed_amount`) cannot collide with anything of
+//! the crate the macro expands in (README, "Where the items go").
+
+// The re-exports are the public API; in this test crate nothing outside the file uses them.
+#![allow(unused_imports)]
 
 use crate::graph_runtime; // see targets.rs
-use core::convert::Infallible;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct PaceInputs {
-    pub distance_amount: f64,
-    pub taken_amount: f64,
-}
+pub use pace::{Pace, PaceInputs, PaceOutputs, PaceSettled};
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PaceOutputs {
-    pub speed_amount: f64,
-}
+mod pace {
+    use super::*;
+    use core::convert::Infallible;
 
-#[derive(Clone, Debug)]
-pub struct Pace {
-    distance_amount: f64,
-    taken_amount: f64,
-    speed_amount: f64,
-    stale: bool,
-    speed_amount_changed: bool,
-}
+    #[derive(Clone, Copy, Debug, Default, PartialEq)]
+    pub struct PaceInputs {
+        pub distance_amount: f64,
+        pub taken_amount: f64,
+    }
 
-#[derive(Clone, Copy)]
-pub struct PaceSettled<'a> {
-    g: &'a Pace,
-}
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct PaceOutputs {
+        pub speed_amount: f64,
+    }
 
-/// `speed.amount`: km / h, both amounts already in the units of the result.
-const fn speed_amount(distance_amount: f64, taken_amount: f64) -> f64 {
-    distance_amount / taken_amount
-}
+    #[derive(Clone, Debug)]
+    pub struct Pace {
+        distance_amount: f64,
+        taken_amount: f64,
+        speed_amount: f64,
+        stale: bool,
+        speed_amount_changed: bool,
+    }
 
-impl Pace {
-    #[must_use]
-    pub const fn new(inputs: PaceInputs) -> Pace {
-        let PaceInputs { distance_amount, taken_amount } = inputs;
-        Pace {
-            distance_amount,
-            taken_amount,
-            speed_amount: speed_amount(distance_amount, taken_amount),
-            stale: false,
-            speed_amount_changed: false,
+    #[derive(Clone, Copy)]
+    pub struct PaceSettled<'a> {
+        g: &'a Pace,
+    }
+
+    /// `speed.amount`: km / h, both amounts already in the units of the result.
+    const fn speed_amount(distance_amount: f64, taken_amount: f64) -> f64 {
+        distance_amount / taken_amount
+    }
+
+    impl Pace {
+        #[must_use]
+        pub const fn new(inputs: PaceInputs) -> Self {
+            let PaceInputs { distance_amount, taken_amount } = inputs;
+            Self {
+                distance_amount,
+                taken_amount,
+                speed_amount: speed_amount(distance_amount, taken_amount),
+                stale: false,
+                speed_amount_changed: false,
+            }
+        }
+
+        pub const fn set_distance_amount(&mut self, v: f64) {
+            if self.distance_amount.to_bits() != v.to_bits() {
+                self.distance_amount = v;
+                self.stale = true;
+            }
+        }
+
+        pub const fn set_taken_amount(&mut self, v: f64) {
+            if self.taken_amount.to_bits() != v.to_bits() {
+                self.taken_amount = v;
+                self.stale = true;
+            }
+        }
+
+        pub const fn is_stale(&self) -> bool {
+            self.stale
+        }
+
+        pub const fn settle(&mut self) -> PaceSettled<'_> {
+            self.speed_amount_changed = false;
+            if self.stale {
+                let v = speed_amount(self.distance_amount, self.taken_amount);
+                self.speed_amount_changed = v.to_bits() != self.speed_amount.to_bits();
+                self.speed_amount = v;
+                self.stale = false;
+            }
+            PaceSettled { g: self }
+        }
+
+        pub const fn settled(&self) -> PaceSettled<'_> {
+            PaceSettled { g: self }
         }
     }
 
-    pub const fn set_distance_amount(&mut self, v: f64) {
-        if self.distance_amount.to_bits() != v.to_bits() {
-            self.distance_amount = v;
-            self.stale = true;
+    impl PaceSettled<'_> {
+        pub const fn speed_amount(self) -> f64 {
+            self.g.speed_amount
+        }
+        pub const fn speed_amount_changed(self) -> bool {
+            self.g.speed_amount_changed
+        }
+        #[must_use]
+        pub const fn to_outputs(self) -> PaceOutputs {
+            PaceOutputs { speed_amount: self.g.speed_amount }
         }
     }
 
-    pub const fn set_taken_amount(&mut self, v: f64) {
-        if self.taken_amount.to_bits() != v.to_bits() {
-            self.taken_amount = v;
-            self.stale = true;
-        }
-    }
-
-    pub const fn is_stale(&self) -> bool {
-        self.stale
-    }
-
-    pub const fn settle(&mut self) -> PaceSettled<'_> {
-        self.speed_amount_changed = false;
-        if self.stale {
-            let v = speed_amount(self.distance_amount, self.taken_amount);
-            self.speed_amount_changed = v.to_bits() != self.speed_amount.to_bits();
-            self.speed_amount = v;
-            self.stale = false;
-        }
-        PaceSettled { g: self }
-    }
-
-    pub const fn settled(&self) -> PaceSettled<'_> {
-        PaceSettled { g: self }
-    }
+    graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, PaceSettled, Infallible, ok, Infallible, ok, view);
 }
-
-impl PaceSettled<'_> {
-    pub const fn speed_amount(&self) -> f64 {
-        self.g.speed_amount
-    }
-    pub const fn speed_amount_changed(&self) -> bool {
-        self.g.speed_amount_changed
-    }
-    #[must_use]
-    pub const fn to_outputs(&self) -> PaceOutputs {
-        PaceOutputs { speed_amount: self.g.speed_amount }
-    }
-}
-
-graph_runtime::impl_graph!(Pace, PaceInputs, PaceOutputs, PaceSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 

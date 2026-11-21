@@ -3,7 +3,7 @@
 //! graph-codegen does not depend on graph-std or graph-runtime, not even for its tests, and
 //! these targets add no dependency. So the stores the targets use are graph-std's own source
 //! files, included with `#[path]` (`PoolVec`, `VecList`, the list traits, the number
-//! stores), and the few items of `graph-std/src/lib.rs` and `graph-runtime/src/lib.rs` they
+//! stores, `text::CharMap`), and the few items of `graph-std/src/lib.rs` and `graph-runtime/src/lib.rs` they
 //! need are copied here verbatim, without their docs (`impl_graph!` names `Graph` through
 //! `$crate::graph_runtime`, since here `$crate` is the test crate). With
 //! `[dev-dependencies] graph-std, graph-runtime` in graph-codegen's `Cargo.toml`, this file
@@ -18,12 +18,15 @@ mod list;
 mod pool;
 #[path = "../../../graph-std/src/scalar.rs"]
 mod scalar;
+#[path = "../../../graph-std/src/text.rs"]
+pub mod text;
 #[path = "../../../graph-std/src/vec_list.rs"]
 mod vec_list;
 
 pub mod graph_std {
     pub use super::list::{ListIter, ListParts, ListStore, ListView, Slice, SliceView};
     pub use super::pool::PoolVec;
+    pub use super::text;
     pub use super::vec_list::VecList;
 
     pub mod tag {

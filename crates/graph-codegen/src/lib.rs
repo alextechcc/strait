@@ -11,6 +11,7 @@ use std::rc::Rc;
 
 mod book;
 mod nav;
+mod tidy;
 
 pub use book::{book_expand, book_expand_in, book_expand_with, library_anchors};
 
@@ -123,6 +124,14 @@ struct Gen<'c> {
     aliases: BTreeMap<usize, (Ident, Option<Ident>)>,
     /// The struct's refusals, each a named `Mismatch` constant: name, item, site.
     refusals: Vec<(String, TokenStream, (u64, u64))>,
+    /// The named constants of the module being written: name, and its type and literal.
+    named_consts: BTreeMap<String, String>,
+    /// In the template being written, the names of its locals.
+    tpl_locals: BTreeMap<TermId, Ident>,
+    /// The names of the expansion's items a struct's module may not take.
+    mod_taken: BTreeSet<String>,
+    /// When each refusal is returned, in words for its `# Errors` line, by its name.
+    refusal_when: BTreeMap<String, String>,
     /// What a first writing of the struct found out, for the second (see `graph`).
     pre: Prepass,
     /// In a value's own `fn`: the inputs it is given by value (it owns them, and walks them
@@ -289,7 +298,7 @@ impl<'c> Gen<'c> {
         if let Some(i) = self.same_fns.get(r) {
             return Ok(i.clone());
         }
-        let name = format_ident!("__same_{}_{}", self.uid, self.same_fns.len());
+        let name = format_ident!("same_{}", self.same_fns.len());
         self.same_fns.insert(r.clone(), name.clone());
         let t = self.ty(r);
         let body = match r {
@@ -352,7 +361,6 @@ impl<'c> Gen<'c> {
             quote!()
         };
         self.helpers.push(quote! {
-            #[allow(unused, non_snake_case, clippy::all)]
             #constness fn #name(a: &#t, b: &#t) -> bool { #body }
         });
         Ok(name)
@@ -395,7 +403,6 @@ impl<'c> Gen<'c> {
             _ => quote!(#rt::id_of(a)),
         };
         self.helpers.push(quote! {
-            #[allow(unused, non_snake_case, clippy::all)]
             fn #name(a: &#t) -> u128 { #body }
         });
         Ok(name)
@@ -522,11 +529,73 @@ impl<'c> Gen<'c> {
         best
     }
 
+    /// The operation `t` written as `e`, with each known operand the program wrote as a name
+    /// (`cal.offset`) read as a constant of that name (`CAL_OFFSET`), declared once in the
+    /// module. A literal the program writes stays a literal.
+    fn named_operands(&mut self, t: TermId, args: &[TermId], mut e: TokenStream) -> TokenStream {
+        for (i, x) in args.iter().enumerate() {
+            let Some(name) = self.cx.operand_names.get(&(t, i as u8)).cloned() else {
+                continue;
+            };
+            let want = match &self.cx.terms[*x as usize] {
+                Term::Const(Value::Num(n)) => graph_compiler::value::rat_to_f64(n),
+                Term::Const(Value::F64(f)) => *f,
+                Term::Const(Value::F32(f)) => *f as f64,
+                _ => continue,
+            };
+            let Some((lit, ty)) = first_number(&e, want) else { continue };
+            let base = upper_snake(&name.replace(['.', ' '], "_"));
+            let base = if base.starts_with(|c: char| c.is_ascii_digit()) { format!("K_{base}") } else { base };
+            // one name, one value: another value of the same name takes a number
+            let key = format!("{ty}={lit}");
+            let mut id = base.clone();
+            let mut k = 2;
+            loop {
+                match self.named_consts.get(&id) {
+                    Some(v) if *v == key => break,
+                    Some(_) => {
+                        id = format!("{base}_{k}");
+                        k += 1;
+                    }
+                    None => {
+                        self.named_consts.insert(id.clone(), key.clone());
+                        let (n, tt) = (format_ident!("{}", id), format_ident!("{}", ty));
+                        let lit: TokenStream = lit.parse().unwrap();
+                        let doc = (!name.contains(' ')).then(|| format!(" `{name}`"));
+                        let doc = doc.map(|d| quote!(#[doc = #d]));
+                        self.helpers.push(quote!(#doc const #n: #tt = #lit;));
+                        break;
+                    }
+                }
+            }
+            e = replace_number(e, &lit, &format_ident!("{}", id));
+        }
+        e
+    }
+
+    /// What a value is called in Rust: the field the program reads it through, or `s` and
+    /// its number.
+    fn term_name(&self, t: TermId) -> String {
+        match self.cx.term_names.get(&t) {
+            Some(n)
+                if n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                    && n.starts_with(|c: char| c.is_ascii_lowercase()) =>
+            {
+                if is_keyword(n) { format!("{n}_") } else { n.clone() }
+            }
+            _ => format!("s{t}"),
+        }
+    }
+
     /// Where a slot is read: a local of a template (an `Option`), or the struct's field (an
     /// `Option` only when it may hold no value), or a local of `new`.
     fn slot_place(&self, t: TermId, cx: &Ctx) -> (TokenStream, bool) {
         if cx.tpl.is_some() {
-            let v = format_ident!("s{}", t);
+            let v = self
+                .tpl_locals
+                .get(&t)
+                .cloned()
+                .unwrap_or_else(|| format_ident!("s{}", t));
             return (quote!(#v), self.tpl_slot_opt.contains(&t));
         }
         let v = self
@@ -1203,7 +1272,10 @@ impl<'c> Gen<'c> {
                 let m = self.char_map(t, cx)?.unwrap();
                 Ok(quote!(#m.to_string()))
             }
-            Term::Prim(op, args) => self.prim(op, &args, &r, cx),
+            Term::Prim(op, args) => {
+                let e = self.prim(op, &args, &r, cx)?;
+                Ok(self.named_operands(t, &args, e))
+            }
         }
     }
 
@@ -1456,6 +1528,15 @@ impl<'c> Gen<'c> {
             Op::IsWhole => Ok(quote!(true)),
             Op::ToF64 | Op::ToF32 => {
                 let x = self.expr(a[0], cx, false)?;
+                // by `From` where it is lossless (a `u32` to an `f64`) and the value is not one
+                // a `const fn` can work out anyway (`From` is not `const`)
+                if let Repr::Int(it) = self.repr(a[0])? {
+                    let (bits, _) = int_bits(it);
+                    let fits = if matches!(op, Op::ToF64) { bits <= 32 } else { bits <= 16 };
+                    if fits && !Self::const_body(&x) && uncast(x.clone()).to_string() == x.to_string() {
+                        return Ok(quote!(#tt::from(#x)));
+                    }
+                }
                 let x = if matches!(self.repr(a[0])?, Repr::Int(_)) {
                     uncast(x)
                 } else {
@@ -1983,6 +2064,7 @@ impl<'c> Gen<'c> {
             std::mem::take(&mut self.clause_lets),
             std::mem::take(&mut self.tpl_slot_opt),
             std::mem::take(&mut self.gets),
+            std::mem::take(&mut self.tpl_locals),
         );
         let r = self.template_body(tpl);
         (
@@ -1991,6 +2073,7 @@ impl<'c> Gen<'c> {
             self.clause_lets,
             self.tpl_slot_opt,
             self.gets,
+            self.tpl_locals,
         ) = saved;
         r
     }
@@ -2057,11 +2140,21 @@ impl<'c> Gen<'c> {
             quote!(st.put(__key, __r.clone());),
         );
         let mut lets = Vec::new();
+        // its locals named as the program reads them, apart from its parameters
+        let mut taken: BTreeSet<String> = inputs.iter().map(|(n, _)| n.to_string()).collect();
+        self.tpl_locals.clear();
+        for t in &p.order {
+            let mut n = self.term_name(*t);
+            while !taken.insert(n.clone()) {
+                n.push('_');
+            }
+            self.tpl_locals.insert(*t, format_ident!("{}", n));
+        }
         for t in &p.order {
             if *t == body {
                 continue;
             }
-            let (v, tr) = (format_ident!("s{}", t), self.repr(*t)?);
+            let (v, tr) = (self.tpl_locals[t].clone(), self.repr(*t)?);
             if !guard_is_true(&p.guards[t]) {
                 self.tpl_slot_opt.insert(*t);
             }
@@ -2127,7 +2220,6 @@ impl<'c> Gen<'c> {
                 quote!()
             };
             self.helpers.push(quote! {
-                #[allow(unused, non_snake_case, clippy::all)]
                 #constness fn #name(#(#sig),*) -> #rty {
                     #(#lets)*
                     #be
@@ -2138,10 +2230,9 @@ impl<'c> Gen<'c> {
             if let Some(args) = format_args_of(&be) {
                 let into = format_ident!("{}_into", name);
                 self.helpers.push(quote! {
-                    #[allow(unused, non_snake_case, clippy::all)]
-                    fn #into(__out: &mut ::std::string::String, #(#sig),*) {
+                    fn #into(out: &mut ::std::string::String, #(#sig),*) {
                         #(#lets)*
-                        let _ = ::core::fmt::Write::write_fmt(__out, ::core::format_args!(#args));
+                        let _ = ::core::fmt::Write::write_fmt(out, ::core::format_args!(#args));
                     }
                 });
                 self.into_tpls.insert(tpl);
@@ -2149,7 +2240,6 @@ impl<'c> Gen<'c> {
             return Ok(());
         }
         self.helpers.push(quote! {
-            #[allow(unused, non_snake_case, clippy::all)]
             fn #name(st: &mut #rt::TemplateMemo, #(#sig),*) -> ::core::result::Result<#rty, #rt::Trap> {
                 let __key = #key;
                 #lookup
@@ -2174,20 +2264,80 @@ impl<'c> Gen<'c> {
     /// A struct Rust runs. It is written twice when a first writing finds what its values'
     /// own `fn`s should have known (an input one of them may own, see `Prepass`): the
     /// second writes them knowing it.
+    ///
+    /// Its items go in a private module of the program's name for it, re-exported: helpers
+    /// take plain names there (an item of the module shadows whatever `use super::*` brings
+    /// in) and nothing of the module but the struct's types reaches the crate. A helper two
+    /// structs need is written in each.
     fn graph(&mut self, ge: &GraphExport) -> G<TokenStream> {
+        let outer = std::mem::take(&mut self.helpers);
+        self.module_reset();
         self.pre = Prepass::default();
-        let r = match self.graph_pass(ge)? {
-            Ok(ts) => Ok(ts),
-            Err(pre) => {
+        let r = match self.graph_pass(ge) {
+            Ok(Ok(ts)) => Ok(ts),
+            Ok(Err(pre)) => {
                 self.pre = pre;
-                match self.graph_pass(ge)? {
-                    Ok(ts) => Ok(ts),
-                    Err(_) => bug("a struct written a third time"),
+                match self.graph_pass(ge) {
+                    Ok(Ok(ts)) => Ok(ts),
+                    Ok(Err(_)) => bug("a struct written a third time"),
+                    Err(e) => Err(e),
                 }
             }
+            Err(e) => Err(e),
         };
         self.pre = Prepass::default();
-        r
+        let inner = std::mem::replace(&mut self.helpers, outer);
+        self.module_reset();
+        let decls = r?;
+        let helpers = dedup_fns(inner);
+        let mut used = BTreeSet::new();
+        let decls = short_paths(decls, &mut used);
+        let helpers: Vec<TokenStream> = helpers
+            .into_iter()
+            .map(|h| short_paths(h, &mut used))
+            .collect();
+        let uses: Vec<TokenStream> = SHORT_PATHS
+            .iter()
+            .filter(|(_, n, import)| *import && used.contains(*n))
+            .map(|(p, _, _)| {
+                let p: TokenStream = p.parse().unwrap();
+                quote!(use #p;)
+            })
+            .collect();
+        // (not the name of another item of the expansion: an included file's module)
+        let mut mn = ge.name.clone();
+        while self.mod_taken.contains(&mn) {
+            mn.push('_');
+        }
+        self.mod_taken.insert(mn.clone());
+        let m = match nav::ident(&mn, ge.span) {
+            Some(m) => m,
+            None => format_ident!("{}_", mn),
+        };
+        let n = &ge.rust_name;
+        // (all of the module's public items: its struct's four types; a re-export a crate does
+        // not use is no warning when it is one `use` of them all)
+        let _ = n;
+        Ok(quote! {
+            pub use #m::*;
+            mod #m {
+                use super::*;
+                #(#uses)*
+                #decls
+                #(#helpers)*
+            }
+        })
+    }
+
+    /// Forget what the module being written holds (its helpers are written again in the
+    /// next).
+    fn module_reset(&mut self) {
+        self.tpl_done.clear();
+        self.same_fns.clear();
+        self.id_fns.clear();
+        self.asserts.clear();
+        self.known_lists.clear();
+        self.named_consts.clear();
     }
 
     fn graph_pass(&mut self, ge: &GraphExport) -> G<Result<TokenStream, Prepass>> {
@@ -2328,7 +2478,20 @@ impl<'c> Gen<'c> {
             }
             format_ident!("{}", n)
         };
-        self.port_fields = ge.ports.iter().map(|p| fresh(p.name.clone())).collect();
+        // (a kept field's output is named as the field: what the struct keeps of it is
+        // `kept_…`, so that a getter returns the field of its own name)
+        self.port_fields = ge
+            .ports
+            .iter()
+            .map(|p| {
+                let out = ge.outputs.iter().any(|o| o.name == p.name);
+                if p.kind == PortKind::Kept && out {
+                    fresh(format!("kept_{}", p.name))
+                } else {
+                    fresh(p.name.clone())
+                }
+            })
+            .collect();
         self.slot_names.clear();
         for (o, out) in ge.outputs.iter().enumerate() {
             if !self.slot_names.contains_key(&roots[o]) {
@@ -2337,17 +2500,15 @@ impl<'c> Gen<'c> {
                     .ports
                     .iter()
                     .any(|p| p.kind == PortKind::Kept && p.name == out.name);
-                let n = if kept {
-                    fresh(format!("next_{}", out.name))
-                } else {
-                    fresh(out.name.clone())
-                };
+                let _ = kept;
+                let n = fresh(out.name.clone());
                 self.slot_names.insert(roots[o], n);
             }
         }
+        // other values by the field the program reads them through (`db`, `class`)
         for t in &p.order {
             if !self.slot_names.contains_key(t) {
-                let n = fresh(format!("s{t}"));
+                let n = fresh(self.term_name(*t));
                 self.slot_names.insert(*t, n);
             }
         }
@@ -2806,7 +2967,6 @@ impl<'c> Gen<'c> {
                         }
                     }
                 }
-                let f = format_ident!("__{}", slot);
                 let (ret, body) = if opt {
                     (
                         quote!(::core::option::Option<#ty>),
@@ -2814,6 +2974,18 @@ impl<'c> Gen<'c> {
                     )
                 } else {
                     (quote!(#ty), quote!(#(#lets)* #e))
+                };
+                // a free `fn` of the module, named as the value (not as anything it reads)
+                let f = {
+                    // (nor what the methods that call it name their own: a setter's `v`)
+                    let mut names: BTreeSet<String> =
+                        ["v", "inputs", "memo"].map(String::from).into();
+                    token_idents(quote!(#(#params)* #body), &mut names);
+                    let mut n = slot.to_string();
+                    while names.contains(&n) || names.contains(&format!("{n}_into")) {
+                        n.push('_');
+                    }
+                    format_ident!("{}", n)
                 };
                 // a value made with templates: their memo, and their `Result` (which, with no
                 // instance that demands itself, is never an error)
@@ -2826,7 +2998,7 @@ impl<'c> Gen<'c> {
                     && format_args_of(&e).is_some();
                 if into {
                     let args = format_args_of(&e).unwrap();
-                    let fi = format_ident!("__{}_into", slot);
+                    let fi = format_ident!("{}_into", f);
                     let lit = match &self.cx.terms[*t as usize] {
                         Term::Prim(Op::Format, a) => match &self.cx.terms[a[0] as usize] {
                             Term::Const(Value::Str(text)) => {
@@ -2862,17 +3034,23 @@ impl<'c> Gen<'c> {
                         })
                         .collect();
                     let lit = Literal::usize_unsuffixed(lit);
+                    // the text written onto: `out`, unless the value reads something so named
+                    let buf = {
+                        let mut ids = BTreeSet::new();
+                        token_idents(quote!(#(#params)* #args), &mut ids);
+                        format_ident!("{}", if ids.contains("out") { "buf" } else { "out" })
+                    };
                     node_fns.push(quote! {
-                        fn #fi(__out: &mut ::std::string::String, #(#params),*) {
-                            __out.clear();
-                            __out.reserve(#lit #(+ #lens)*);
-                            let _ = ::core::fmt::Write::write_fmt(__out, ::core::format_args!(#args));
+                        fn #fi(#buf: &mut ::std::string::String, #(#params),*) {
+                            #buf.clear();
+                            #buf.reserve(#lit #(+ #lens)*);
+                            let _ = ::core::fmt::Write::write_fmt(#buf, ::core::format_args!(#args));
                         }
                     });
-                    node_calls.insert(*t, quote!(Self::#fi(&mut self.#slot, #(#at_settle),*);));
+                    node_calls.insert(*t, quote!(#fi(&mut self.#slot, #(#at_settle),*);));
                     into_written.insert(*t);
                     new_lets.push(quote!(let mut #slot = ::std::string::String::new();));
-                    new_lets.push(quote!(Self::#fi(&mut #slot, #(#at_new),*);));
+                    new_lets.push(quote!(#fi(&mut #slot, #(#at_new),*);));
                     inits.push(quote!(#slot));
                     continue;
                 }
@@ -2884,14 +3062,14 @@ impl<'c> Gen<'c> {
                         }
                     });
                     (
-                        quote!(match Self::#f(&mut memo, #(#at_new),*) { Ok(v) => v, Err(_) => unreachable!("nothing here can trap") }),
-                        quote!(match Self::#f(&mut self.memo, #(#at_settle),*) { Ok(v) => v, Err(_) => unreachable!("nothing here can trap") }),
+                        quote!(match #f(&mut memo, #(#at_new),*) { Ok(v) => v, Err(_) => unreachable!("nothing here can trap") }),
+                        quote!(match #f(&mut self.memo, #(#at_settle),*) { Ok(v) => v, Err(_) => unreachable!("nothing here can trap") }),
                     )
                 } else {
                     fn_parts.push((f.clone(), params.clone(), ret.clone(), body.clone()));
                     (
-                        quote!(Self::#f(#(#at_new),*)),
-                        quote!(Self::#f(#(#at_settle),*)),
+                        quote!(#f(#(#at_new),*)),
+                        quote!(#f(#(#at_settle),*)),
                     )
                 };
                 node_calls.insert(*t, call_settle);
@@ -2992,7 +3170,7 @@ impl<'c> Gen<'c> {
             .iter()
             .map(|t| self.slot_names[t].to_string())
             .collect();
-        fn_parts.retain(|(f, ..)| !dead_names.contains(f.to_string().trim_start_matches("__")));
+        fn_parts.retain(|(f, ..)| !dead_names.contains(&f.to_string()));
         new_lets.retain(|l| {
             let mut it = l.clone().into_iter();
             !matches!((it.next(), it.next()),
@@ -3506,6 +3684,7 @@ impl<'c> Gen<'c> {
                     // a refusal names the first statement, in the program's order, that fails
                     let sites = self.refusal_sites();
                     tests.sort_by_key(|t| refusal_key(t, &sites));
+                    let errs = self.errors_doc(&tests, Some(&port.name));
                     let memo_decl = if door_memo {
                         quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
                     } else {
@@ -3552,6 +3731,7 @@ impl<'c> Gen<'c> {
                         };
                         methods.push(quote! {
                             /// Set this input: what the struct reads of it is worked out now.
+                            #errs
                             pub #constness fn #setter(&mut self, #arg) #ret {
                                 #conv
                                 #memo_decl
@@ -3647,6 +3827,7 @@ impl<'c> Gen<'c> {
                         methods.push(quote! {
                             /// Set this input: what is worked out from it alone is worked out
                             /// now; what reads that, by `settle`, if it changed.
+                            #errs
                             pub #constness fn #setter(&mut self, #arg) #ret {
                                 #conv
                                 #memo_decl
@@ -3672,6 +3853,7 @@ impl<'c> Gen<'c> {
                         methods.push(quote! {
                             /// Set this input, if it is in its set and the struct's conditions
                             /// hold; what reads it is worked out again by `settle`.
+                            #errs
                             pub #constness fn #setter(&mut self, #arg) -> ::core::result::Result<(), #rt::Mismatch> {
                                 #conv
                                 #memo_decl
@@ -4192,6 +4374,7 @@ impl<'c> Gen<'c> {
 
         // outputs
         let mut getters = Vec::new();
+        let mut borrows_struct = false;
         let mut out_fields = Vec::new();
         let mut out_inits = Vec::new();
         for (o, out) in ge.outputs.iter().enumerate() {
@@ -4212,17 +4395,19 @@ impl<'c> Gen<'c> {
                 (false, true) => quote!(#g: self.g.#slot.clone().expect("output settled")),
             });
             // a `Copy` value by value, a text as a `&str`, anything else by reference
+            // (a borrow of the struct, not of the view: it outlives the view)
+            borrows_struct |= !copy;
             let (ret, read) = match (copy, out_reprs[o] == Repr::Str, opt) {
                 (true, _, false) => (quote!(#ty), quote!(self.g.#slot)),
                 (true, _, true) => (quote!(#ty), quote!(self.g.#slot.expect("output settled"))),
-                (false, true, false) => (quote!(&str), quote!(self.g.#slot.as_str())),
+                (false, true, false) => (quote!(&'a str), quote!(self.g.#slot.as_str())),
                 (false, true, true) => (
-                    quote!(&str),
+                    quote!(&'a str),
                     quote!(self.g.#slot.as_deref().expect("output settled")),
                 ),
-                (false, false, false) => (quote!(&#ty), quote!(&self.g.#slot)),
+                (false, false, false) => (quote!(&'a #ty), quote!(&self.g.#slot)),
                 (false, false, true) => (
-                    quote!(&#ty),
+                    quote!(&'a #ty),
                     quote!(self.g.#slot.as_ref().expect("output settled")),
                 ),
             };
@@ -4234,11 +4419,11 @@ impl<'c> Gen<'c> {
                 quote!(const)
             };
             getters.push(quote! {
-                pub #gconst fn #g(&self) -> #ret {
+                pub #gconst fn #g(self) -> #ret {
                     #read
                 }
                 /// Whether this output changed in the last settle.
-                pub const fn #gc(&self) -> bool {
+                pub const fn #gc(self) -> bool {
                     self.g.#c
                 }
             });
@@ -4266,14 +4451,75 @@ impl<'c> Gen<'c> {
         let sites = self.refusal_sites();
         new_checks_sorted.sort_by_key(|t| refusal_key(t, &sites));
         let refusal_items: Vec<TokenStream> = self.refusals.iter().map(|r| r.1.clone()).collect();
+        // a number worked out from numbers, read once, by the literal: worked out there
+        let prim_ports: BTreeSet<String> = ge
+            .ports
+            .iter()
+            .zip(&self.port_fields)
+            .filter(|(p, _)| {
+                matches!(
+                    self.cx.repr_of(&p.ty, p.span),
+                    Ok(Repr::Bool | Repr::F64 | Repr::F32 | Repr::Int(_))
+                )
+            })
+            .map(|(_, f)| f.to_string())
+            .collect();
+        let (new_lets, inits) = inline_scalar_lets(new_lets, inits, &prim_ports);
+        let mut inits = inits;
         let new_lets = merge_input_lets(new_lets, &inputs_name, input_fields.len());
+        // the literal lists the fields as the struct declares them
+        let field_at = |ts: &TokenStream| -> usize {
+            lead(ts)
+                .and_then(|n| fields.iter().position(|f| lead(f).as_deref() == Some(n.as_str())))
+                .unwrap_or(usize::MAX)
+        };
+        // (unless a field's value reads a local an earlier field moves: then as worked out)
+        let mut sorted = inits.clone();
+        sorted.sort_by_key(|i| field_at(i));
+        let prim_field = |n: &str| {
+            fields.iter().any(|f| {
+                lead(f).as_deref() == Some(n)
+                    && matches!(
+                        f.clone().into_iter().nth(2),
+                        Some(proc_macro2::TokenTree::Ident(t)) if matches!(
+                            t.to_string().as_str(),
+                            "f64" | "f32" | "bool" | "i8" | "i16" | "i32" | "i64" | "i128"
+                                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+                        )
+                    )
+            })
+        };
+        let mut moved: BTreeSet<String> = BTreeSet::new();
+        let mut safe = true;
+        for i in &sorted {
+            let toks: Vec<proc_macro2::TokenTree> = i.clone().into_iter().collect();
+            let mut read = BTreeSet::new();
+            token_idents(toks.iter().skip(2).cloned().collect(), &mut read);
+            if read.iter().any(|r| moved.contains(r)) {
+                safe = false;
+                break;
+            }
+            let local = match toks.as_slice() {
+                [proc_macro2::TokenTree::Ident(n)] => Some(n.to_string()),
+                [_, _, proc_macro2::TokenTree::Ident(n)] => Some(n.to_string()),
+                _ => None,
+            };
+            if let Some(n) = local {
+                if !prim_field(&lead(i).unwrap_or_default()) {
+                    moved.insert(n);
+                }
+            }
+        }
+        if safe {
+            inits = sorted;
+        }
         let (new_ret, new_ok) = if any_door {
             (
-                quote!(::core::result::Result<#name, #rt::Mismatch>),
-                quote!(Ok(#name { #(#inits,)* })),
+                quote!(::core::result::Result<Self, #rt::Mismatch>),
+                quote!(Ok(Self { #(#inits,)* })),
             )
         } else {
-            (quote!(#name), quote!(#name { #(#inits,)* }))
+            (quote!(Self), quote!(Self { #(#inits,)* }))
         };
         let door_store = if any_door && door_memo {
             quote!(let mut __door_memo = #rt::TemplateMemo::new(1);)
@@ -4493,10 +4739,23 @@ impl<'c> Gen<'c> {
         } else {
             quote!(#[must_use])
         };
+        let settled_doc = if eager {
+            " The outputs of the last settle."
+        } else {
+            " The last successful settle, if the struct has not trapped since."
+        };
+        let new_errors = self.errors_doc(&new_checks_sorted, None);
+        // the view's lifetime is named only where a getter returns a borrow of the struct
+        let view_impl = if borrows_struct {
+            quote!(impl<'a> #settled_name<'a>)
+        } else {
+            quote!(impl #settled_name<'_>)
+        };
         self.helpers.push(quote! {
-            #[allow(unused, non_snake_case, clippy::all)]
+            #(#node_fns)*
             impl #name {
                 #(#refusal_items)*
+                #new_errors
                 #new_must
                 pub #constness fn #m_new(inputs: #inputs_name) -> #new_ret {
                     #door_store
@@ -4506,24 +4765,22 @@ impl<'c> Gen<'c> {
                 }
                 #memo_methods
                 #(#methods)*
-                #(#node_fns)*
                 #carry_fn
                 /// Would `settle` do any work?
                 pub #stale_const fn #m_is_stale(&self) -> bool {
                     #stale_any
                 }
                 #settle_fns
-                /// The last successful settle, if the struct has not trapped since.
+                #[doc = #settled_doc]
                 pub const fn #m_settled(&self) -> #settled_ret {
                     #settled_body
                 }
             }
-            #[allow(non_snake_case, clippy::all)]
-            impl<'a> #settled_name<'a> {
+            #view_impl {
                 #(#getters)*
                 /// The outputs by value.
                 #[must_use]
-                pub #constness fn #m_to_outputs(&self) -> #outputs_name {
+                pub #constness fn #m_to_outputs(self) -> #outputs_name {
                     #outputs_name { #(#out_inits,)* }
                 }
             }
@@ -4654,7 +4911,12 @@ impl<'c> Gen<'c> {
             .map(|c| if c.is_alphanumeric() { c } else { '_' })
             .collect();
         let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
-        format_ident!("__{}{}", name, tpl)
+        // (a free `fn` of the struct's module: not the name of one of its values' `fn`s)
+        let mut n = format!("{name}{tpl}");
+        while self.slot_names.values().any(|s| *s == n) || self.port_fields.iter().any(|s| *s == n) {
+            n.push('_');
+        }
+        format_ident!("{}", n)
     }
 
     /// Whether a template, or one it instantiates, instantiates a template that demands its
@@ -6097,6 +6359,17 @@ impl<'c> Gen<'c> {
             .and_then(|b| self.show_test(b, params, 0))
             .unwrap_or_else(|| "the test".into());
         let up = |s: &str| s.to_uppercase();
+        let when = match (field, port, &why) {
+            (Some(_), _, Some((x, w))) if w.starts_with("NOT_INT") || w.starts_with("NOT_UINT") => {
+                let ty = w["NOT_".len()..]
+                    .replace("UINT", "UInt")
+                    .replace("INT", "Int");
+                format!("when `{x}` is not an `{ty}`")
+            }
+            (Some(_), _, _) | (None, Some(_), Some(_)) => format!("when `{shown}` does not hold"),
+            (None, Some(p), None) => format!("when `{p}` is not in its set"),
+            (None, None, _) => format!("when `{shown}: true` does not hold"),
+        };
         let (name, doc) = match (field, port, &why) {
             (Some(f), _, Some((x, w))) if w.starts_with("NOT_INT") || w.starts_with("NOT_UINT") => {
                 let ty = w["NOT_".len()..]
@@ -6135,6 +6408,7 @@ impl<'c> Gen<'c> {
             n += 1;
         }
         let id = format_ident!("{}", unique);
+        self.refusal_when.insert(unique.clone(), when);
         let rt = rt();
         let (l, c) = (
             Literal::u32_unsuffixed(line),
@@ -6203,6 +6477,30 @@ impl<'c> Gen<'c> {
                 const _: () = assert!(#cond);
             ));
         }
+    }
+
+    /// The `# Errors` section of a `fn` that returns the refusals named in these tests (the
+    /// input a setter is given, if it is one: the struct keeps its old value).
+    fn errors_doc(&self, tests: &[TokenStream], setter: Option<&str>) -> TokenStream {
+        let mut ids = BTreeSet::new();
+        for t in tests {
+            token_idents(t.clone(), &mut ids);
+        }
+        let mut lines = vec![" # Errors".to_string(), String::new()];
+        for (name, ..) in &self.refusals {
+            if !ids.contains(name) {
+                continue;
+            }
+            let when = self.refusal_when.get(name).cloned().unwrap_or_default();
+            lines.push(match setter {
+                Some(p) => format!(" [`Self::{name}`] {when}; the struct keeps the old `{p}`."),
+                None => format!(" [`Self::{name}`] {when}."),
+            });
+        }
+        if lines.len() == 2 {
+            return quote!();
+        }
+        quote!(#(#[doc = #lines])*)
     }
 
     fn refusal_sites(&self) -> BTreeMap<String, (u64, u64)> {
@@ -6484,6 +6782,10 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         ref_tpls: BTreeSet::new(),
         tpl_slot_opt: BTreeSet::new(),
         refusals: Vec::new(),
+        refusal_when: BTreeMap::new(),
+        mod_taken: BTreeSet::new(),
+        tpl_locals: BTreeMap::new(),
+        named_consts: BTreeMap::new(),
         asserts: BTreeSet::new(),
         in_const: false,
         store_fns: BTreeMap::new(),
@@ -6537,12 +6839,9 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
             .collect();
         if !notes.is_empty() {
             notes_item = quote! {
-                #[doc(hidden)]
-                #[allow(non_snake_case)]
-                pub mod __graph_notes {
-                    #(#[doc = #notes])*
-                    pub struct Notes;
-                }
+                #[cfg(rust_analyzer)]
+                #(#[doc = #notes])*
+                mod __graph_notes {}
             };
         }
         for (sp, keys) in &b.output_spans {
@@ -6561,6 +6860,18 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         .flatten()
         .collect();
     g.choose_hash_maps(&out_terms);
+    for e in &exports {
+        if let Export::Graph(ge) = e {
+            g.mod_taken.insert(ge.rust_name.clone());
+        }
+    }
+    for (k, t) in &keyed {
+        defined_names(t.clone(), &mut g.mod_taken);
+        if let book::ItemKey::Defines(ds) = k {
+            g.mod_taken
+                .extend(ds.iter().filter_map(|d| d.strip_prefix("mod:")).map(String::from));
+        }
+    }
     for e in &exports {
         match e {
             Export::Const {
@@ -6706,7 +7017,7 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
     }
     // the items of an included file in a module of its own, `use`d from the top unless the
     // program defines the same name there
-    let mut items = vec![notes_item];
+    let mut items = Vec::new();
     let mut modules: BTreeMap<String, (Vec<TokenStream>, Vec<String>)> = BTreeMap::new();
     let mut top_names: BTreeSet<String> = BTreeSet::new();
     for ((k, t), w) in keyed.into_iter().zip(written) {
@@ -6775,45 +7086,233 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
             pub use #mi::{#(#uses),*};
         });
     }
+    // what no struct's module holds (the structs' helpers are in their modules)
     let helpers = dedup_fns(std::mem::take(&mut g.helpers));
-    // the few types every struct names, `use`d once in the block (which shadows any item of
-    // the same name around it) and written by their names
-    let mut used = BTreeSet::new();
-    let helpers: Vec<TokenStream> = helpers
-        .into_iter()
-        .map(|h| short_paths(h, &mut used))
-        .collect();
-    let uses: Vec<TokenStream> = SHORT_PATHS
-        .iter()
-        .filter(|(_, n)| used.contains(*n))
-        .map(|(p, _)| {
-            let p: TokenStream = p.parse().unwrap();
-            quote!(use #p;)
-        })
-        .collect();
-    let uses = if uses.is_empty() {
-        quote!()
-    } else {
-        quote!(#(#uses)*)
-    };
     let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;
-    let anchors = match &c.book {
-        Some(b) if nav => nav::book_anchors(b),
+    // only for Rust tooling (`cfg(rust_analyzer)`): the navigation, and what got no Rust
+    // item and why, in a block of their own so that two expansions in one module do not meet
+    let tooling = match &c.book {
+        Some(b) if nav => {
+            let anchors = nav::book_anchors(b);
+            quote! {
+                const _: () = {
+                    #notes_item
+                    #anchors
+                };
+            }
+        }
         _ => quote!(),
     };
-    Ok(quote! {
+    // a struct's module imports what it names of the expansion's own items, by name; it
+    // takes all of the invocation's names only where it names a Rust item by a relative path
+    let mut defined = BTreeSet::new();
+    for it in items.iter().chain(&helpers) {
+        defined_names(it.clone(), &mut defined);
+    }
+    let roots = ["crate", "self", "super", "std", "core", "alloc", "graph_std", "graph_runtime"];
+    let relative: BTreeSet<String> = g
+        .cx
+        .extern_fns
+        .iter()
+        .map(|f| &f.tokens)
+        .chain(g.cx.extern_tys.iter().map(|t| &t.tokens))
+        .filter_map(|ts| match ts.clone().into_iter().next() {
+            Some(proc_macro2::TokenTree::Ident(i)) => Some(i.to_string()),
+            _ => None,
+        })
+        .filter(|n| !roots.contains(&n.as_str()) && !defined.contains(n))
+        .collect();
+    let items: Vec<TokenStream> = items
+        .into_iter()
+        .map(|it| narrow_super_glob(it, &defined, &relative))
+        .collect();
+    Ok(tidy::tidy(quote! {
         #(#items)*
-        const _: () = {
-            #uses
-            #(#helpers)*
-            #anchors
-        };
-    })
+        #(#helpers)*
+        #tooling
+    }))
 }
 
 #[allow(dead_code)]
 fn _unused(_: Rc<Desc>) {}
+
+/// The first number literal with a type suffix in these tokens whose value is `want`: its
+/// text, and the type its suffix names.
+fn first_number(ts: &TokenStream, want: f64) -> Option<(String, String)> {
+    const TYS: &[&str] = &[
+        "f64", "f32", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
+        "usize", "isize",
+    ];
+    for t in ts.clone() {
+        match t {
+            proc_macro2::TokenTree::Literal(l) => {
+                let s = l.to_string();
+                let Some(ty) = TYS.iter().find(|ty| s.ends_with(*ty)) else { continue };
+                let digits = s[..s.len() - ty.len()].replace('_', "");
+                if digits.parse::<f64>().is_ok_and(|v| v.to_bits() == want.to_bits()) {
+                    return Some((s, ty.to_string()));
+                }
+            }
+            proc_macro2::TokenTree::Group(g) => {
+                if let Some(x) = first_number(&g.stream(), want) {
+                    return Some(x);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// These tokens with the first literal of this text as the name.
+fn replace_number(ts: TokenStream, lit: &str, name: &Ident) -> TokenStream {
+    fn go(ts: TokenStream, lit: &str, name: &Ident, done: &mut bool) -> TokenStream {
+        ts.into_iter()
+            .map(|t| match t {
+                proc_macro2::TokenTree::Literal(l) if !*done && l.to_string() == lit => {
+                    *done = true;
+                    proc_macro2::TokenTree::Ident(name.clone())
+                }
+                proc_macro2::TokenTree::Group(g) if !*done => {
+                    let mut n = proc_macro2::Group::new(g.delimiter(), go(g.stream(), lit, name, done));
+                    n.set_span(g.span());
+                    proc_macro2::TokenTree::Group(n)
+                }
+                t => t,
+            })
+            .collect()
+    }
+    go(ts, lit, name, &mut false)
+}
+
+/// Whether a name is one of Rust's keywords (a program's name that is one takes a `_`).
+fn is_keyword(n: &str) -> bool {
+    matches!(
+        n,
+        "as" | "break" | "const" | "continue" | "crate" | "else" | "enum" | "extern" | "false"
+            | "fn" | "for" | "if" | "impl" | "in" | "let" | "loop" | "match" | "mod" | "move"
+            | "mut" | "pub" | "ref" | "return" | "self" | "static" | "struct" | "super"
+            | "trait" | "true" | "type" | "unsafe" | "use" | "where" | "while" | "async"
+            | "await" | "dyn" | "abstract" | "become" | "box" | "do" | "final" | "macro"
+            | "override" | "priv" | "typeof" | "unsized" | "virtual" | "yield" | "try" | "gen"
+    )
+}
+
+/// The names these items define: of a `struct`, `enum`, `type`, `const`, `static`, `fn`,
+/// `trait` or `macro_rules!`, and those a `use` brings in by name.
+fn defined_names(ts: TokenStream, out: &mut BTreeSet<String>) {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut i = 0;
+    while i < v.len() {
+        if let TokenTree::Ident(k) = &v[i] {
+            let k = k.to_string();
+            let kw = matches!(
+                k.as_str(),
+                "struct" | "enum" | "type" | "const" | "static" | "fn" | "trait"
+            );
+            if kw {
+                if let Some(TokenTree::Ident(n)) = v.get(i + 1) {
+                    if n != "_" {
+                        out.insert(n.to_string());
+                    }
+                }
+            }
+            if k == "macro_rules" {
+                if let Some(TokenTree::Ident(n)) = v.get(i + 2) {
+                    out.insert(n.to_string());
+                }
+            }
+            if k == "use" {
+                // the last name of each path up to the `;`
+                let mut j = i + 1;
+                fn lasts(ts: &[TokenTree], out: &mut BTreeSet<String>) {
+                    let mut last: Option<String> = None;
+                    for t in ts {
+                        match t {
+                            TokenTree::Ident(n) => last = Some(n.to_string()),
+                            TokenTree::Group(g) => {
+                                let inner: Vec<TokenTree> = g.stream().into_iter().collect();
+                                lasts(&inner, out);
+                                last = None;
+                            }
+                            TokenTree::Punct(p) if p.as_char() == ',' => {
+                                out.extend(last.take());
+                            }
+                            _ => {}
+                        }
+                    }
+                    out.extend(last);
+                }
+                while j < v.len() && !matches!(&v[j], TokenTree::Punct(p) if p.as_char() == ';') {
+                    j += 1;
+                }
+                // (a glob's names are not known here)
+                let glob = matches!(v.get(j.wrapping_sub(1)), Some(TokenTree::Punct(p)) if p.as_char() == '*');
+                if !glob {
+                    lasts(&v[i + 1..j], out);
+                }
+                i = j;
+            }
+        }
+        i += 1;
+    }
+}
+
+/// Each struct module's `use super::*;` as the names it reads of the expansion's items
+/// (`use super::{Event, Window};`), or none; kept whole where the module names something of
+/// the invocation's own by a relative path.
+fn narrow_super_glob(
+    ts: TokenStream,
+    defined: &BTreeSet<String>,
+    relative: &BTreeSet<String>,
+) -> TokenStream {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    for (i, t) in v.iter().enumerate() {
+        let in_mod = i >= 2
+            && matches!(&v[i - 2], TokenTree::Ident(k) if k == "mod")
+            && matches!(&v[i - 1], TokenTree::Ident(_));
+        match t {
+            TokenTree::Group(g) if in_mod && g.delimiter() == proc_macro2::Delimiter::Brace => {
+                let body: Vec<TokenTree> = g.stream().into_iter().collect();
+                let glob = quote!(use super::*;).to_string();
+                let head: TokenStream = body.iter().take(6).cloned().collect();
+                if head.to_string() != glob {
+                    out.push(t.clone());
+                    continue;
+                }
+                let rest: TokenStream = body[6..].iter().cloned().collect();
+                let mut named = BTreeSet::new();
+                token_idents(rest.clone(), &mut named);
+                let mut own = BTreeSet::new();
+                defined_names(rest.clone(), &mut own);
+                own.insert(v[i - 1].to_string());
+                let head = if named.iter().any(|n| relative.contains(n)) {
+                    quote!(use super::*;)
+                } else {
+                    let names: Vec<Ident> = named
+                        .iter()
+                        .filter(|n| defined.contains(*n) && !own.contains(*n))
+                        .map(|n| format_ident!("{}", n))
+                        .collect();
+                    match names.as_slice() {
+                        [] => quote!(),
+                        [one] => quote!(use super::#one;),
+                        _ => quote!(use super::{#(#names),*};),
+                    }
+                };
+                let mut ng = proc_macro2::Group::new(g.delimiter(), quote!(#head #rest));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+            }
+            t => out.push(t.clone()),
+        }
+    }
+    out.into_iter().collect()
+}
 
 /// A range of whole numbers as a Rust range pattern (`-128..=127`, `128..`, `..=-1`).
 fn range_pattern((lo, hi): (Option<i128>, Option<i128>), _t: IntTy) -> TokenStream {
@@ -6844,11 +7343,20 @@ fn range_pattern((lo, hi): (Option<i128>, Option<i128>), _t: IntTy) -> TokenStre
 }
 
 /// The paths written in full where they are made, and the names they are `use`d by.
-const SHORT_PATHS: &[(&str, &str)] = &[
-    ("::graph_runtime::Mismatch", "Mismatch"),
-    ("::core::result::Result", "Result"),
-    ("::core::convert::Infallible", "Infallible"),
-    ("::core::option::Option", "Option"),
+/// (The prelude's names are written as they are, with no `use`.)
+const SHORT_PATHS: &[(&str, &str, bool)] = &[
+    ("::graph_runtime::Mismatch", "Mismatch", true),
+    ("::core::result::Result", "Result", false),
+    ("::core::convert::Infallible", "Infallible", true),
+    ("::core::option::Option", "Option", false),
+    ("::core::convert::Into", "Into", false),
+    ("::std::string::String", "String", false),
+    ("::std::format", "format", false),
+    ("::core::format_args", "format_args", false),
+    ("::std::vec", "vec", false),
+    ("::std::vec::Vec", "Vec", false),
+    ("::std::borrow::Cow", "Cow", true),
+    ("::std::collections::HashMap", "HashMap", true),
 ];
 
 /// These tokens with each of `SHORT_PATHS` written by its name; the names used.
@@ -6858,7 +7366,7 @@ fn short_paths(ts: TokenStream, used: &mut BTreeSet<&'static str>) -> TokenStrea
     let mut out: Vec<TokenTree> = Vec::new();
     let mut i = 0;
     'next: while i < v.len() {
-        for (path, name) in SHORT_PATHS {
+        for (path, name, _) in SHORT_PATHS {
             // `::a::b::C`: three `::` and three names
             let parts: Vec<&str> = path.trim_start_matches("::").split("::").collect();
             let mut j = i;
@@ -6875,8 +7383,17 @@ fn short_paths(ts: TokenStream, used: &mut BTreeSet<&'static str>) -> TokenStrea
                 j += 3;
             }
             // not the middle of a longer path (`x::core::…`)
-            let after_path = i > 0 && matches!(&v[i - 1], TokenTree::Ident(_));
-            if ok && !after_path {
+            let after_path = i > 0
+                && matches!(&v[i - 1], TokenTree::Ident(k) if !matches!(
+                    k.to_string().as_str(),
+                    "mut" | "dyn" | "impl" | "as" | "in" | "return" | "else" | "move" | "ref"
+                        | "const" | "static" | "type" | "where" | "for" | "if" | "match"
+                        | "while" | "break" | "use"
+                ));
+            // (a macro's path only before its `!`: `::std::vec::Vec` is not `vec!`)
+            let is_macro = matches!(*name, "vec" | "format" | "format_args");
+            let bang = matches!(v.get(j), Some(TokenTree::Punct(p)) if p.as_char() == '!');
+            if ok && !after_path && is_macro == bang {
                 used.insert(name);
                 if let TokenTree::Ident(last) = &v[j - 1] {
                     out.push(TokenTree::Ident(last.clone()));
@@ -6937,6 +7454,85 @@ fn const_capable(e: &TokenStream) -> bool {
         })
     }
     ok(e.clone())
+}
+
+/// `let x: f64 = e;` read only by the struct's literal (`Self { x, … }`), as `x: e` there:
+/// where `e` reads only numbers and Bools (inputs, or such lets), so that working it out
+/// later is the same.
+fn inline_scalar_lets(
+    lets: Vec<TokenStream>,
+    mut inits: Vec<TokenStream>,
+    prim_ports: &BTreeSet<String>,
+) -> (Vec<TokenStream>, Vec<TokenStream>) {
+    use proc_macro2::TokenTree;
+    const PRIM: &[&str] = &[
+        "f64", "f32", "bool", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64",
+        "u128", "usize",
+    ];
+    // `let name: prim = expr;`
+    let parse = |l: &TokenStream| -> Option<(String, TokenStream)> {
+        let v: Vec<TokenTree> = l.clone().into_iter().collect();
+        match v.as_slice() {
+            [TokenTree::Ident(k), TokenTree::Ident(n), TokenTree::Punct(c), TokenTree::Ident(t), TokenTree::Punct(eq), rest @ .., TokenTree::Punct(semi)]
+                if k == "let"
+                    && c.as_char() == ':'
+                    && PRIM.contains(&t.to_string().as_str())
+                    && eq.as_char() == '='
+                    && semi.as_char() == ';' =>
+            {
+                Some((n.to_string(), rest.iter().cloned().collect()))
+            }
+            _ => None,
+        }
+    };
+    let scalars: BTreeSet<String> = lets
+        .iter()
+        .filter_map(|l| parse(l).map(|p| p.0))
+        .chain(prim_ports.iter().cloned())
+        .collect();
+    let mut out = Vec::new();
+    for (k, l) in lets.iter().enumerate() {
+        let Some((n, e)) = parse(l) else {
+            out.push(l.clone());
+            continue;
+        };
+        let reads = lets
+            .iter()
+            .enumerate()
+            .filter(|(j, _)| *j != k)
+            .map(|(_, x)| ident_count(x.clone(), &n))
+            .sum::<usize>()
+            + inits.iter().map(|x| ident_count(x.clone(), &n)).sum::<usize>();
+        let at = inits
+            .iter()
+            .position(|i| matches!(i.clone().into_iter().collect::<Vec<_>>().as_slice(), [TokenTree::Ident(x)] if *x == n));
+        // what it reads: numbers, or what it calls (a name before `(`)
+        let v: Vec<TokenTree> = e.clone().into_iter().collect();
+        let plain = {
+            fn ok(v: &[TokenTree], scalars: &BTreeSet<String>) -> bool {
+                v.iter().enumerate().all(|(i, t)| match t {
+                    TokenTree::Ident(x) => {
+                        let s = x.to_string();
+                        let called = matches!(v.get(i + 1), Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis);
+                        let path_or_field = i > 0 && matches!(&v[i - 1], TokenTree::Punct(p) if p.as_char() == '.' || p.as_char() == ':');
+                        called || path_or_field || scalars.contains(&s) || ["as", "true", "false"].contains(&s.as_str())
+                            || PRIM.contains(&s.as_str())
+                    }
+                    TokenTree::Group(g) => ok(&g.stream().into_iter().collect::<Vec<_>>(), scalars),
+                    _ => true,
+                })
+            }
+            ok(&v, &scalars)
+        };
+        match at {
+            Some(i) if reads == 1 && plain => {
+                let id = format_ident!("{}", n);
+                inits[i] = quote!(#id: #e);
+            }
+            _ => out.push(l.clone()),
+        }
+    }
+    (out, inits)
 }
 
 /// `let a = inputs.a; let b = inputs.b;` as one `let Inputs { a, b, .. } = inputs;`.

@@ -44,8 +44,10 @@ fn pace_is_one_division() {
     let start = code.find("pub struct Pace ").expect(&code);
     let pace = &code[start..];
     let pace = &pace[..pace.find("# [cfg (rust_analyzer)]").unwrap_or(pace.len())];
-    // written once, in the speed's own `fn`, which `new` and `settle` both use
-    assert_eq!(pace.matches(" / ").count(), 1, "{pace}");
+    // one division where the speed is worked out: in `new` and in `settle` (one operation is
+    // written where it is used, not in a `fn` of its own)
+    assert_eq!(pace.matches(" / ").count(), 2, "{pace}");
+    assert_eq!(pace.matches("distance_amount / taken_amount").count(), 1, "{pace}");
     assert!(!pace.contains("NotMine"), "{pace}");
 }
 
@@ -72,13 +74,15 @@ fn a_static_conversion_is_one_multiplication() {
     let start = out.find("pub struct F ").expect(&out);
     let f = &out[start..];
     let f = &f[..f.find("mod __graph_navigation").unwrap_or(f.len())];
-    assert!(f.contains("* 1000f64"), "{f}");
+    // one multiplication where the value is worked out (`new` and the setter), nothing else
+    assert!(f.contains("* 1000.0"), "{f}");
+    assert_eq!(f.matches(" * ").count(), f.matches(" * 1000.0").count(), "{f}");
     assert!(
         !f.contains("Unit") && !f.contains("Quantity") && !f.contains("Mismatch"),
         "{f}"
     );
     assert!(
-        f.contains("fn value (& self) -> f64"),
+        f.contains("fn value (self) -> f64"),
         "the output is a plain number: {f}"
     );
     // its `Graph` impl says neither giving it inputs nor settling can fail

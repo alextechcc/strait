@@ -1,0 +1,840 @@
+//! The expansion read back as Rust and written as a person writes it: parentheses only where
+//! precedence needs them (syn's printer puts back exactly those), a literal beside a typed
+//! operand without its suffix and in Rust's spelling (`2.0`, `0.000_807_355_957_031_25`),
+//! a comparison with its literal on the right, no borrow a method call or a format argument
+//! makes anyway, and format arguments that are plain names written in the text.
+//!
+//! What does not read back as Rust (it always should) is left as it was.
+
+use proc_macro2::{Span, TokenStream};
+use quote::{ToTokens, quote};
+use syn::punctuated::Punctuated;
+use syn::visit_mut::{self, VisitMut};
+use syn::{BinOp, Expr, ExprLit, Lit, Token, UnOp};
+
+pub(crate) fn tidy(ts: TokenStream) -> TokenStream {
+    let Ok(mut f) = syn::parse2::<syn::File>(ts.clone()) else {
+        return ts;
+    };
+    Tidy.visit_file_mut(&mut f);
+    f.into_token_stream()
+}
+
+struct Tidy;
+
+/// A literal, or a negated one: its literal.
+fn lit_of(e: &Expr) -> Option<&Lit> {
+    match e {
+        Expr::Lit(ExprLit { lit, .. }) => Some(lit),
+        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => lit_of(&u.expr),
+        _ => None,
+    }
+}
+
+fn lit_mut(e: &mut Expr) -> Option<&mut Lit> {
+    match e {
+        Expr::Lit(ExprLit { lit, .. }) => Some(lit),
+        Expr::Unary(u) if matches!(u.op, UnOp::Neg(_)) => lit_mut(&mut u.expr),
+        _ => None,
+    }
+}
+
+/// Digits in groups of three, counted from the point, where a part is longer than five.
+fn grouped(digits: &str, from_left: bool) -> String {
+    if digits.len() <= 5 || !digits.bytes().all(|b| b.is_ascii_digit()) {
+        return digits.to_string();
+    }
+    let b: Vec<char> = digits.chars().collect();
+    let mut out = String::new();
+    for (i, c) in b.iter().enumerate() {
+        let k = if from_left { i } else { b.len() - i };
+        if i > 0 && k % 3 == 0 {
+            out.push('_');
+        }
+        out.push(*c);
+    }
+    out
+}
+
+/// A literal without its suffix (the operand beside it gives the type), as Rust spells it.
+fn unsuffixed(l: &mut Lit) {
+    match l {
+        Lit::Float(f) if !f.suffix().is_empty() => {
+            let d = f.base10_digits().to_string();
+            if d.contains(['e', 'E']) {
+                *f = syn::LitFloat::new(&d, f.span());
+                return;
+            }
+            let (int, frac) = match d.split_once('.') {
+                Some((i, f)) => (i.to_string(), f.to_string()),
+                None => (d.clone(), "0".to_string()),
+            };
+            let text = format!("{}.{}", grouped(&int, false), grouped(&frac, true));
+            *f = syn::LitFloat::new(&text, f.span());
+        }
+        Lit::Int(i) if matches!(i.suffix(), "f32" | "f64") => {
+            let d = i.base10_digits().to_string();
+            *l = Lit::Float(syn::LitFloat::new(
+                &format!("{}.0", grouped(&d, false)),
+                i.span(),
+            ));
+        }
+        Lit::Int(i) if !i.suffix().is_empty() => {
+            let d = i.base10_digits().to_string();
+            *i = syn::LitInt::new(&grouped(&d, false), i.span());
+        }
+        Lit::Float(f) => {
+            let d = f.base10_digits().to_string();
+            if let Some((int, frac)) = d.split_once('.') {
+                if !d.contains(['e', 'E']) && (int.len() > 5 || frac.len() > 5) {
+                    let text = format!("{}.{}", grouped(int, false), grouped(frac, true));
+                    *f = syn::LitFloat::new(&text, f.span());
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+fn flipped(op: &BinOp) -> Option<BinOp> {
+    let s = Span::call_site();
+    Some(match op {
+        BinOp::Lt(_) => BinOp::Gt(syn::token::Gt(s)),
+        BinOp::Le(_) => BinOp::Ge(syn::token::Ge(s)),
+        BinOp::Gt(_) => BinOp::Lt(syn::token::Lt(s)),
+        BinOp::Ge(_) => BinOp::Le(syn::token::Le(s)),
+        BinOp::Eq(_) | BinOp::Ne(_) => op.clone(),
+        _ => return None,
+    })
+}
+
+/// A method that reads its receiver by reference, so that `(&x).m()` is `x.m()`.
+const BORROWING: &[&str] = &[
+    "as_slice",
+    "as_str",
+    "len",
+    "is_empty",
+    "iter",
+    "get",
+    "contains",
+    "contains_key",
+];
+
+impl VisitMut for Tidy {
+    fn visit_item_mod_mut(&mut self, m: &mut syn::ItemMod) {
+        visit_mut::visit_item_mod_mut(self, m);
+        if let Some((_, items)) = &mut m.content {
+            if inline_small_fns(items) {
+                // (what the calls now read as, tidied where they are)
+                for it in items.iter_mut() {
+                    self.visit_item_mut(it);
+                }
+            }
+        }
+    }
+
+    fn visit_item_const_mut(&mut self, c: &mut syn::ItemConst) {
+        visit_mut::visit_item_const_mut(self, c);
+        // `const LIMIT: f64 = 80.0;`: the type is written, the literal needs no suffix
+        if let syn::Type::Path(tp) = &*c.ty {
+            if tp
+                .path
+                .get_ident()
+                .is_some_and(|i| SCALARS.contains(&i.to_string().as_str()))
+            {
+                if let Some(l) = lit_mut(&mut c.expr) {
+                    unsuffixed(l);
+                }
+            }
+        }
+    }
+
+    fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
+        visit_mut::visit_item_fn_mut(self, f);
+        tail_literals(&f.sig.output, &mut f.block);
+    }
+
+    fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
+        visit_mut::visit_impl_item_fn_mut(self, f);
+        tail_literals(&f.sig.output, &mut f.block);
+    }
+
+    fn visit_block_mut(&mut self, b: &mut syn::Block) {
+        visit_mut::visit_block_mut(self, b);
+        drop_rebindings(b);
+    }
+
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        // `<T>::f(…)` is `T::f(…)` (a type's arguments go where the call's do not give them)
+        if let Expr::Call(c) = e {
+            let given = !c.args.is_empty();
+            if let Expr::Path(p) = &mut *c.func {
+                unqualify(p, given);
+            }
+        }
+        visit_mut::visit_expr_mut(self, e);
+        match e {
+            // `else { if … }` is `else if …`
+            Expr::If(i) => {
+                if let Some((_, els)) = &mut i.else_branch {
+                    if let Expr::Block(b) = &**els {
+                        if b.attrs.is_empty() && b.label.is_none() {
+                            if let [syn::Stmt::Expr(inner @ Expr::If(_), None)] =
+                                b.block.stmts.as_slice()
+                            {
+                                *els = Box::new(inner.clone());
+                            }
+                        }
+                    }
+                }
+            }
+            // `!(a != b)` is `a == b`; `!(n > 0)` is `n <= 0` for a whole number (not for a
+            // float: NaN)
+            Expr::Unary(u) if matches!(u.op, UnOp::Not(_)) => {
+                let inner = match &*u.expr {
+                    Expr::Paren(p) => &*p.expr,
+                    x => x,
+                };
+                if let Expr::Binary(b) = inner {
+                    let whole = [&b.left, &b.right].iter().any(|x| {
+                        matches!(lit_of(x), Some(Lit::Int(i)) if !matches!(i.suffix(), "f32" | "f64"))
+                    });
+                    let s = Span::call_site();
+                    let op = match b.op {
+                        BinOp::Eq(_) => Some(BinOp::Ne(syn::token::Ne(s))),
+                        BinOp::Ne(_) => Some(BinOp::Eq(syn::token::EqEq(s))),
+                        BinOp::Lt(_) if whole => Some(BinOp::Ge(syn::token::Ge(s))),
+                        BinOp::Le(_) if whole => Some(BinOp::Gt(syn::token::Gt(s))),
+                        BinOp::Gt(_) if whole => Some(BinOp::Le(syn::token::Le(s))),
+                        BinOp::Ge(_) if whole => Some(BinOp::Lt(syn::token::Lt(s))),
+                        _ => None,
+                    };
+                    if let Some(op) = op {
+                        let mut nb = b.clone();
+                        nb.op = op;
+                        *e = Expr::Binary(nb);
+                    }
+                }
+            }
+            // `*&x` is `x`
+            Expr::Unary(u) if matches!(u.op, UnOp::Deref(_)) => {
+                if let Expr::Reference(r) = &*u.expr {
+                    if r.mutability.is_none() {
+                        let inner = (*r.expr).clone();
+                        *e = inner;
+                    }
+                }
+            }
+            Expr::Path(p) => unqualify(p, false),
+            Expr::Paren(p) if p.attrs.is_empty() => {
+                let inner = (*p.expr).clone();
+                *e = inner;
+            }
+            Expr::Binary(b) => {
+                let (l, r) = (lit_of(&b.left).is_some(), lit_of(&b.right).is_some());
+                // the literal (or named constant) on the right, as the program writes it
+                let named = |e: &Expr| {
+                    matches!(e, Expr::Path(p) if p.path.get_ident().is_some_and(|i| {
+                        let s = i.to_string();
+                        s.len() > 1 && s.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+                    }))
+                };
+                if (l || named(&b.left)) && !(r || named(&b.right)) {
+                    if let Some(op) = flipped(&b.op) {
+                        std::mem::swap(&mut b.left, &mut b.right);
+                        b.op = op;
+                    }
+                }
+                let (l, r) = (lit_of(&b.left).is_some(), lit_of(&b.right).is_some());
+                if l && !r {
+                    if let Some(op) = flipped(&b.op) {
+                        std::mem::swap(&mut b.left, &mut b.right);
+                        b.op = op;
+                    }
+                }
+                let typed_by_the_other = !matches!(
+                    b.op,
+                    BinOp::Shl(_) | BinOp::Shr(_) | BinOp::And(_) | BinOp::Or(_)
+                );
+                if l != r && typed_by_the_other {
+                    for side in [&mut b.left, &mut b.right] {
+                        if let Some(lit) = lit_mut(side) {
+                            unsuffixed(lit);
+                        }
+                    }
+                }
+            }
+            Expr::MethodCall(m) => {
+                let name = m.method.to_string();
+                if BORROWING.contains(&name.as_str()) {
+                    if let Expr::Reference(r) = &*m.receiver {
+                        if r.mutability.is_none() {
+                            m.receiver = r.expr.clone();
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn visit_lit_mut(&mut self, l: &mut Lit) {
+        // a long unsuffixed float in digit groups
+        if let Lit::Float(f) = l {
+            if f.suffix().is_empty() {
+                unsuffixed(l);
+            }
+        }
+    }
+
+    fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+        let Some(name) = m.path.segments.last().map(|s| s.ident.to_string()) else {
+            return;
+        };
+        match name.as_str() {
+            "vec" => {
+                if let Ok(mut args) =
+                    m.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
+                {
+                    for a in args.iter_mut() {
+                        self.visit_expr_mut(a);
+                    }
+                    m.tokens = args.into_token_stream();
+                }
+            }
+            "format" | "format_args" | "write" | "writeln" | "panic" => {
+                let Ok(mut args) =
+                    m.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated)
+                else {
+                    return;
+                };
+                let dest = matches!(name.as_str(), "write" | "writeln");
+                let at = usize::from(dest);
+                for a in args.iter_mut() {
+                    self.visit_expr_mut(a);
+                }
+                // a format argument is read by reference already
+                for a in args.iter_mut().skip(at + 1) {
+                    if let Expr::Reference(r) = a {
+                        if r.mutability.is_none() {
+                            *a = (*r.expr).clone();
+                        }
+                    }
+                }
+                inline_names(&mut args, at);
+                m.tokens = args.into_token_stream();
+            }
+            "matches" => {
+                let parsed = m.parse_body_with(|input: syn::parse::ParseStream| {
+                    let mut e: Expr = input.parse()?;
+                    let _: Token![,] = input.parse()?;
+                    let p = syn::Pat::parse_multi_with_leading_vert(input)?;
+                    let _: Option<Token![,]> = input.parse()?;
+                    if !input.is_empty() {
+                        return Err(input.error("more"));
+                    }
+                    Tidy.visit_expr_mut(&mut e);
+                    Ok(quote!(#e, #p))
+                });
+                if let Ok(t) = parsed {
+                    m.tokens = t;
+                }
+            }
+            "assert" => {
+                if let Ok(mut e) = m.parse_body::<Expr>() {
+                    self.visit_expr_mut(&mut e);
+                    m.tokens = e.into_token_stream();
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// `<T>::f` as `T::f`: `T`'s arguments left out where they are all types and the call's
+/// arguments give them, else written `T::<A>::f`.
+fn unqualify(p: &mut syn::ExprPath, given: bool) {
+    let Some(q) = &p.qself else { return };
+    if q.position != 0 || p.path.leading_colon.is_none() {
+        return;
+    }
+    let syn::Type::Path(tp) = &*q.ty else { return };
+    if tp.qself.is_some() {
+        return;
+    }
+    let mut path = tp.path.clone();
+    if let Some(last) = path.segments.last_mut() {
+        if let syn::PathArguments::AngleBracketed(a) = &mut last.arguments {
+            let all_types = a
+                .args
+                .iter()
+                .all(|g| matches!(g, syn::GenericArgument::Type(_)));
+            if given && all_types {
+                last.arguments = syn::PathArguments::None;
+            } else {
+                a.colon2_token = Some(Default::default());
+            }
+        }
+    }
+    for seg in std::mem::take(&mut p.path.segments) {
+        path.segments.push(seg);
+    }
+    p.qself = None;
+    p.path = path;
+}
+
+/// In a `fn` that returns a number, the literals it returns without their suffix: the
+/// return type gives it (`128.. => 127`).
+fn tail_literals(out: &syn::ReturnType, b: &mut syn::Block) {
+    let syn::ReturnType::Type(_, t) = out else {
+        return;
+    };
+    let syn::Type::Path(tp) = &**t else { return };
+    if !tp
+        .path
+        .get_ident()
+        .is_some_and(|i| SCALARS.contains(&i.to_string().as_str()))
+    {
+        return;
+    }
+    fn tail(e: &mut Expr) {
+        match e {
+            Expr::Match(m) => {
+                for a in &mut m.arms {
+                    tail(&mut a.body);
+                }
+            }
+            Expr::If(i) => {
+                tail_block(&mut i.then_branch);
+                if let Some((_, e)) = &mut i.else_branch {
+                    tail(e);
+                }
+            }
+            Expr::Block(b) => tail_block(&mut b.block),
+            e => {
+                if let Some(l) = lit_mut(e) {
+                    unsuffixed(l);
+                }
+            }
+        }
+    }
+    fn tail_block(b: &mut syn::Block) {
+        if let Some(syn::Stmt::Expr(e, None)) = b.stmts.last_mut() {
+            tail(e);
+        }
+    }
+    tail_block(b);
+}
+
+/// How many operations an expression makes, where it is a plain one (`None` for a choice,
+/// a block, a closure, a macro, anything else).
+fn ops(e: &Expr) -> Option<usize> {
+    Some(match e {
+        Expr::Lit(_) | Expr::Path(_) => 0,
+        Expr::Field(f) => ops(&f.base)?,
+        Expr::Reference(r) => ops(&r.expr)?,
+        Expr::Paren(p) => ops(&p.expr)?,
+        Expr::Cast(c) => ops(&c.expr)?,
+        Expr::Unary(u) => 1 + ops(&u.expr)?,
+        Expr::Binary(b) => 1 + ops(&b.left)? + ops(&b.right)?,
+        Expr::MethodCall(m) => {
+            1 + ops(&m.receiver)? + m.args.iter().map(ops).sum::<Option<usize>>()?
+        }
+        Expr::Call(c) => {
+            if !matches!(&*c.func, Expr::Path(_)) {
+                return None;
+            }
+            1 + c.args.iter().map(ops).sum::<Option<usize>>()?
+        }
+        _ => return None,
+    })
+}
+
+const SCALARS: &[&str] = &[
+    "f64", "f32", "bool", "i8", "i16", "i32", "i64", "i128", "u8", "u16", "u32", "u64", "u128",
+    "usize", "isize", "char",
+];
+
+/// A free `fn` of a module that is one operation (or one call) on its parameters, with a
+/// number or a Bool for a result, written where it is called; dropped when nothing else
+/// calls it. A person names work worth a name, not `a * 2.0`.
+fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
+    let mut small: Vec<(String, Vec<String>, Expr)> = Vec::new();
+    for it in items.iter() {
+        let syn::Item::Fn(f) = it else { continue };
+        let ret_scalar = match &f.sig.output {
+            syn::ReturnType::Type(_, t) => match &**t {
+                syn::Type::Path(tp) => tp
+                    .path
+                    .get_ident()
+                    .is_some_and(|i| SCALARS.contains(&i.to_string().as_str())),
+                _ => false,
+            },
+            _ => false,
+        };
+        if !ret_scalar
+            || !f.sig.generics.params.is_empty()
+            || f.sig.asyncness.is_some()
+            || f.sig.unsafety.is_some()
+        {
+            continue;
+        }
+        let [syn::Stmt::Expr(body, None)] = f.block.stmts.as_slice() else {
+            continue;
+        };
+        if ops(body).is_none_or(|n| n > 1) {
+            continue;
+        }
+        let params: Option<Vec<String>> = f
+            .sig
+            .inputs
+            .iter()
+            .map(|a| match a {
+                syn::FnArg::Typed(t) => match &*t.pat {
+                    syn::Pat::Ident(pi) if pi.by_ref.is_none() && pi.mutability.is_none() => {
+                        Some(pi.ident.to_string())
+                    }
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect();
+        let Some(params) = params else { continue };
+        let name = f.sig.ident.to_string();
+        let mut inner = std::collections::BTreeSet::new();
+        crate::token_idents(body.to_token_stream(), &mut inner);
+        if inner.contains(&name) {
+            continue;
+        }
+        small.push((name, params, body.clone()));
+    }
+    if small.is_empty() {
+        return false;
+    }
+    struct Inline<'a>(&'a [(String, Vec<String>, Expr)]);
+    impl VisitMut for Inline<'_> {
+        fn visit_expr_mut(&mut self, e: &mut Expr) {
+            visit_mut::visit_expr_mut(self, e);
+            let Expr::Call(c) = e else { return };
+            let Expr::Path(p) = &*c.func else { return };
+            let Some(id) = p.path.get_ident() else { return };
+            let Some((_, params, body)) = self.0.iter().find(|s| *id == s.0) else {
+                return;
+            };
+            if params.len() != c.args.len() {
+                return;
+            }
+            let args: Vec<Expr> = c.args.iter().cloned().collect();
+            let mut b = body.clone();
+            Subst(params, &args).visit_expr_mut(&mut b);
+            Tidy.visit_expr_mut(&mut b);
+            *e = b;
+        }
+    }
+    for it in items.iter_mut() {
+        if let syn::Item::Fn(f) = it {
+            if small.iter().any(|s| f.sig.ident == s.0) {
+                continue;
+            }
+        }
+        Inline(&small).visit_item_mut(it);
+    }
+    // what nothing calls any more
+    struct Calls(std::collections::BTreeSet<String>);
+    impl VisitMut for Calls {
+        fn visit_expr_call_mut(&mut self, c: &mut syn::ExprCall) {
+            if let Expr::Path(p) = &*c.func {
+                if let Some(id) = p.path.get_ident() {
+                    self.0.insert(id.to_string());
+                }
+            }
+            visit_mut::visit_expr_call_mut(self, c);
+        }
+        fn visit_macro_mut(&mut self, m: &mut syn::Macro) {
+            crate::token_idents(m.tokens.clone(), &mut self.0);
+        }
+    }
+    let mut calls = Calls(Default::default());
+    for it in items.iter_mut() {
+        if let syn::Item::Fn(f) = it {
+            if small.iter().any(|s| f.sig.ident == s.0) {
+                continue;
+            }
+        }
+        calls.visit_item_mut(it);
+    }
+    let named = calls.0;
+    items.retain(|it| match it {
+        syn::Item::Fn(f) => {
+            let n = f.sig.ident.to_string();
+            !small.iter().any(|s| s.0 == n) || named.contains(&n)
+        }
+        _ => true,
+    });
+    true
+}
+
+/// Each parameter's name, in an expression, as its argument.
+struct Subst<'a>(&'a [String], &'a [Expr]);
+
+impl VisitMut for Subst<'_> {
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        if let Expr::Path(p) = e {
+            if let Some(id) = p.path.get_ident() {
+                if let Some(k) = self.0.iter().position(|n| *id == n) {
+                    *e = self.1[k].clone();
+                    return;
+                }
+            }
+        }
+        visit_mut::visit_expr_mut(self, e);
+    }
+
+    fn visit_field_value_mut(&mut self, f: &mut syn::FieldValue) {
+        // `S { n }` with `n` given as `v` is `S { n: v }`
+        if f.colon_token.is_none() {
+            if let syn::Member::Named(m) = &f.member {
+                if self.0.iter().any(|n| m == n) {
+                    f.colon_token = Some(Default::default());
+                }
+            }
+        }
+        visit_mut::visit_field_value_mut(self, f);
+    }
+}
+
+/// `let n = v;` followed by reads of `n` as reads of `v` (a setter's input, named as the
+/// program names it only to be read): where nothing after it binds or sets either name, or
+/// names one in a macro.
+fn drop_rebindings(b: &mut syn::Block) {
+    let mut k = 0;
+    while k < b.stmts.len() {
+        let pair = match &b.stmts[k] {
+            syn::Stmt::Local(l) if l.attrs.is_empty() => match (&l.pat, &l.init) {
+                (syn::Pat::Ident(pi), Some(init))
+                    if pi.by_ref.is_none()
+                        && pi.mutability.is_none()
+                        && pi.subpat.is_none()
+                        && init.diverge.is_none() =>
+                {
+                    match &*init.expr {
+                        Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
+                            let v = p.path.get_ident().unwrap().to_string();
+                            (v != "self").then(|| (pi.ident.to_string(), v))
+                        }
+                        // `let n = self.n;`: a copy of a field (a move out of `self` would
+                        // not build)
+                        Expr::Field(f)
+                            if matches!(&*f.base, Expr::Path(p) if p.path.is_ident("self"))
+                                && matches!(f.member, syn::Member::Named(_)) =>
+                        {
+                            let syn::Member::Named(m) = &f.member else {
+                                unreachable!()
+                            };
+                            Some((pi.ident.to_string(), format!("self.{m}")))
+                        }
+                        _ => None,
+                    }
+                }
+                _ => None,
+            },
+            _ => None,
+        };
+        let Some((n, v)) = pair else {
+            k += 1;
+            continue;
+        };
+        let rest: TokenStream = b.stmts[k + 1..]
+            .iter()
+            .map(|s| s.to_token_stream())
+            .collect();
+        let field_set = v
+            .strip_prefix("self.")
+            .is_some_and(|f| sets_self_field(&rest, f));
+        if binds_or_sets(&rest, &n)
+            || (!v.starts_with("self.") && binds_or_sets(&rest, &v))
+            || field_set
+        {
+            k += 1;
+            continue;
+        }
+        let (names, args) = ([n], [syn::parse_str::<Expr>(&v).unwrap()]);
+        for s in &mut b.stmts[k + 1..] {
+            Subst(&names, &args).visit_stmt_mut(s);
+        }
+        b.stmts.remove(k);
+    }
+}
+
+/// Whether tokens assign to `self.f`, or call a method of `self` (which might).
+fn sets_self_field(ts: &TokenStream, f: &str) -> bool {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    for i in 0..v.len() {
+        if let TokenTree::Group(g) = &v[i] {
+            if sets_self_field(&g.stream(), f) {
+                return true;
+            }
+        }
+        let is_self = matches!(&v[i], TokenTree::Ident(s) if s == "self")
+            && matches!(v.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '.');
+        if !is_self {
+            continue;
+        }
+        let Some(TokenTree::Ident(m)) = v.get(i + 2) else {
+            continue;
+        };
+        let after = v.get(i + 3);
+        if matches!(after, Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis)
+        {
+            return true;
+        }
+        if m != f {
+            continue;
+        }
+        let assign = matches!(after, Some(TokenTree::Punct(p)) if p.as_char() == '=' && p.spacing() == proc_macro2::Spacing::Alone)
+            || matches!((after, v.get(i + 4)), (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)))
+                if "+-*/%&|^".contains(a.as_char()) && b.as_char() == '=');
+        if assign {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether tokens bind this name (`let`, a pattern, a closure's parameter), assign to it,
+/// or name it inside a macro, where a rename cannot follow.
+fn binds_or_sets(ts: &TokenStream, name: &str) -> bool {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    // (a pattern that is not one name: a `match`, an `if let`, a closure; not followed here)
+    let mut ids = std::collections::BTreeSet::new();
+    crate::token_idents(ts.clone(), &mut ids);
+    let patterns = v.iter().enumerate().any(|(i, t)| match t {
+        TokenTree::Ident(k) if k == "match" => true,
+        TokenTree::Ident(k) if k == "let" => !matches!(v.get(i + 1), Some(TokenTree::Ident(_))),
+        TokenTree::Punct(p) => p.as_char() == '|' && p.spacing() == proc_macro2::Spacing::Alone,
+        _ => false,
+    });
+    if patterns && ids.contains(name) {
+        return true;
+    }
+    for (i, t) in v.iter().enumerate() {
+        match t {
+            TokenTree::Ident(id) if id == name => {
+                let prev = i.checked_sub(1).map(|j| &v[j]);
+                let next = v.get(i + 1);
+                let bound = matches!(prev, Some(TokenTree::Ident(k)) if k == "let" || k == "mut")
+                    || matches!(prev, Some(TokenTree::Punct(p)) if p.as_char() == '|')
+                    || matches!(next, Some(TokenTree::Punct(p)) if p.as_char() == '|' || p.as_char() == '@')
+                    || matches!(next, Some(TokenTree::Punct(p)) if p.as_char() == '=' && p.spacing() == proc_macro2::Spacing::Alone)
+                    || matches!((next, v.get(i + 2)), (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)))
+                        if "+-*/%&|^".contains(a.as_char()) && b.as_char() == '=');
+                if bound {
+                    return true;
+                }
+            }
+            TokenTree::Group(g) => {
+                let macro_body = matches!(i.checked_sub(1).map(|j| &v[j]), Some(TokenTree::Punct(p)) if p.as_char() == '!');
+                if macro_body {
+                    let mut ids = std::collections::BTreeSet::new();
+                    crate::token_idents(g.stream(), &mut ids);
+                    if ids.contains(name) {
+                        return true;
+                    }
+                } else if binds_or_sets(&g.stream(), name) {
+                    return true;
+                }
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+/// Format arguments that are plain names, written in the text (`{next_avg:.1}`): where each
+/// `{}` takes the next argument and the text names none itself.
+fn inline_names(args: &mut Punctuated<Expr, Token![,]>, at: usize) {
+    let Some(Expr::Lit(ExprLit {
+        lit: Lit::Str(text),
+        ..
+    })) = args.iter().nth(at)
+    else {
+        return;
+    };
+    let s = text.value();
+    let span = text.span();
+    // the holes, each `{` … `}` not doubled
+    let mut holes: Vec<(usize, usize)> = Vec::new();
+    let b: Vec<char> = s.chars().collect();
+    let mut i = 0;
+    while i < b.len() {
+        match b[i] {
+            '{' if b.get(i + 1) == Some(&'{') => i += 2,
+            '}' if b.get(i + 1) == Some(&'}') => i += 2,
+            '{' => {
+                let Some(j) = (i..b.len()).find(|j| b[*j] == '}') else {
+                    return;
+                };
+                holes.push((i, j));
+                i = j + 1;
+            }
+            _ => i += 1,
+        }
+    }
+    let rest: Vec<Expr> = args.iter().skip(at + 1).cloned().collect();
+    // every hole positional (`{}` or `{:…}`), one argument each
+    if holes.len() != rest.len()
+        || holes.iter().any(|(i, j)| {
+            let inner: String = b[i + 1..*j].iter().collect();
+            !(inner.is_empty() || inner.starts_with(':')) || inner.contains('$')
+        })
+    {
+        return;
+    }
+    let name_of = |e: &Expr| -> Option<String> {
+        match e {
+            Expr::Path(p) if p.qself.is_none() && p.path.get_ident().is_some() => {
+                let n = p.path.get_ident().unwrap().to_string();
+                (n != "self").then_some(n)
+            }
+            _ => None,
+        }
+    };
+    if rest.iter().all(|e| name_of(e).is_none()) {
+        return;
+    }
+    // positional arguments that are not names are numbered after inlining: only when every
+    // argument is a name, or the names come after all the others
+    let first_name = rest.iter().position(|e| name_of(e).is_some()).unwrap();
+    if rest[first_name..].iter().any(|e| name_of(e).is_none()) {
+        return;
+    }
+    let mut out = String::new();
+    let mut last = 0;
+    for (k, (i, j)) in holes.iter().enumerate() {
+        out.extend(&b[last..*i]);
+        let inner: String = b[i + 1..*j].iter().collect();
+        match name_of(&rest[k]) {
+            Some(n) => out.push_str(&format!("{{{n}{inner}}}")),
+            None => out.push_str(&format!("{{{inner}}}")),
+        }
+        last = j + 1;
+    }
+    out.extend(&b[last..]);
+    let mut new: Punctuated<Expr, Token![,]> = Punctuated::new();
+    for a in args.iter().take(at) {
+        new.push(a.clone());
+    }
+    new.push(syn::parse_quote_spanned!(span=> #out));
+    if let Expr::Lit(ExprLit {
+        lit: Lit::Str(l), ..
+    }) = new.last_mut().unwrap()
+    {
+        *l = syn::LitStr::new(&out, span);
+    }
+    for e in &rest[..first_name] {
+        new.push(e.clone());
+    }
+    *args = new;
+}

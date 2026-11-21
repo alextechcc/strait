@@ -259,6 +259,13 @@ pub struct Cx {
     pub d_bool: Rc<Desc>,
     /// The library's sized integer sets by name (`Int32`), for their Rust types.
     pub sized: Vec<(String, Rc<Desc>)>,
+    /// A name for a term the program reaches through a field: the first field it was read
+    /// as (`db`, `class`), for the Rust local or field that holds it.
+    pub term_names: std::collections::HashMap<TermId, String>,
+    /// Operand `i` of the operation `t`, a known value the program reaches through a name:
+    /// that name as written (`cal.offset`, `limit`), for the Rust constant it becomes. On
+    /// the use, not the term: one interned constant serves every place it is written.
+    pub operand_names: std::collections::HashMap<(TermId, u8), String>,
 }
 
 impl Cx {

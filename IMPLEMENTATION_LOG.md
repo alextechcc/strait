@@ -994,3 +994,32 @@ notebook.rs`, `page_example.rs`.
   of Rust); `join` of 160 texts 1.8 s → 9 ms, `split` of 160 characters 5.5 s → 32 ms. An
   input edit in the Values view: units 1.4 s → 0.45 s, sensor 1.9 s → 0.7 s (debug
   2.1 → 0.7 s and 2.7 → 1.0 s). Guard: `crates/graph-web/tests/page_speed.rs`.
+- The web REPL's Visualizer is now a real graph view (asked for: "a normal graph
+  visualizer, so i can zoom"). Cytoscape.js 3.34.4 (MIT) draws the steps left (zoom by
+  wheel/pinch, pan by drag/touch, fit/zoom/reset buttons) and elkjs 0.12.0 (EPL-2.0) places
+  them with ELK's layered layout in a Web Worker; both are vendored under
+  `crates/graph-web/src/vendor/` with their licenses and update notes, compiled in and served
+  from `/vendor/` (one table, `graph_web::VENDOR`; these answers may be cached for a day,
+  everything else stays `no-store`). Steps are styled by kind (input, output, computed,
+  known, test, choice), follow the light/dark theme, show their values, keep an id made
+  from what they are and read, so Values edits only relabel and flash them and program
+  edits animate what moved; a find box, statement groups that close into one box, and
+  auto direction (the one shown larger) were added. The units example's `close` went from a
+  7665 px strip to about 1500 × 2100; a 363-step graph lays out in ~0.3 s and zooms at
+  60 fps. Checked in headless Chromium at desktop and phone widths on every example (see
+  `crates/graph-web/UX_ROUNDS.md`, round 4; why these libraries: `crates/graph-web/README.md`).
+  Tests: `crates/graph-web/tests/notebook.rs` (every vendored file served with type, size
+  bounds and cache header; every script and stylesheet the page names is served here).
+- Codegen rounds A1/A2 (designer: "const used extensively, ideally in const context"): targets
+  rewritten twice by an independent agent (TARGETS_ROUND_A1.md, TARGETS_ROUND_A2.md), generator
+  followed. Now: one private module per exported struct re-exported (no `const _` wrapper, no
+  `#[allow]`, no `__` items); named refusal consts; `const {}` for wholly known values and choices
+  between consts; compile-time asserts for relied-on bounds; associated KIND consts and const fn
+  results; pool aliases with named lengths; range patterns; Copy/Default only where right; view
+  getters `fn x(self) -> &'a str` (fixes E0716 on `p.settle().top()`); top-level constants by
+  name (`LIMIT`); value names from the field first read through; a syn tidy pass (parens,
+  borrows, literal order, digit groups). Ratios: pace 0.99, step_run 0.84, monitor 1.13, page
+  1.37, scale 1.17, clamp 1.12. Clippy pedantic on generated code 114 → 97 (84 must_use_candidate).
+  Open: door test + narrowing in one match, NonZero, shared `Who` lookup, one …Outputs value,
+  constants named inside units definitions; caveats: bare `Result` vs a user alias under
+  `use super::*`, relative `super::` paths in extern declarations now one module deeper.

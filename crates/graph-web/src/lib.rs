@@ -108,6 +108,9 @@ pub struct Response {
     pub set_session: Option<String>,
     /// A file name: the answer is a file to save (`Content-Disposition: attachment`).
     pub download: Option<String>,
+    /// The browser may keep the answer for a day (the vendored libraries, which change only
+    /// with a new build); everything else is `no-store`.
+    pub cache: bool,
 }
 
 impl Response {
@@ -118,6 +121,7 @@ impl Response {
             body: v.to_string(),
             set_session: None,
             download: None,
+            cache: false,
         }
     }
     fn not_found() -> Response {
@@ -131,6 +135,7 @@ impl Response {
             body: body.into(),
             set_session: None,
             download: None,
+            cache: false,
         }
     }
     /// The response as HTTP/1.1 bytes.
@@ -145,11 +150,12 @@ impl Response {
             _ => "Error",
         };
         let mut head = format!(
-            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: no-store\r\nConnection: close\r\n",
+            "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nCache-Control: {}\r\nConnection: close\r\n",
             self.status,
             reason,
             self.content_type,
-            self.body.len()
+            self.body.len(),
+            if self.cache { "public, max-age=86400" } else { "no-store" }
         );
         if let Some(s) = &self.set_session {
             head.push_str(&format!(
@@ -157,8 +163,13 @@ impl Response {
             ));
         }
         if let Some(f) = &self.download {
-            let f: String = f.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_').collect();
-            head.push_str(&format!("Content-Disposition: attachment; filename=\"{f}\"\r\n"));
+            let f: String = f
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_')
+                .collect();
+            head.push_str(&format!(
+                "Content-Disposition: attachment; filename=\"{f}\"\r\n"
+            ));
         }
         head.push_str("\r\n");
         let mut out = head.into_bytes();
@@ -413,7 +424,13 @@ fn work(job: &Value) -> Result<Value, String> {
                 "typed": run.typed,
             }))
         }
-        "tree" => tree_job(&src, &strs(&job["names"]), &strs(&job["base_names"]), &job["given"], &job["questions"]),
+        "tree" => tree_job(
+            &src,
+            &strs(&job["names"]),
+            &strs(&job["base_names"]),
+            &job["given"],
+            &job["questions"],
+        ),
         _ => Err("no such job".into()),
     }
 }
@@ -424,7 +441,11 @@ fn cell_result_json(r: &notebook::CellResult) -> Value {
 
 /// The tree of a node of the Values view, as JSON: its path, what it is, how it is written,
 /// whether the view opens it, its page when it is `Html`, and its entries.
-fn tree_json(n: &graph_compiler::book::view::TreeNode, at: &str, inputs: &HashMap<String, Value>) -> Value {
+fn tree_json(
+    n: &graph_compiler::book::view::TreeNode,
+    at: &str,
+    inputs: &HashMap<String, Value>,
+) -> Value {
     let path = if n.path.is_empty() {
         at.to_string()
     } else {
@@ -472,7 +493,10 @@ pub fn render_nodes(nodes: &[graph_compiler::book::view::HtmlNode]) -> String {
                 kind: kind.clone(),
                 attrs: attrs
                     .iter()
-                    .map(|(name, value)| graph_html::Attr { name: name.clone(), value: value.clone() })
+                    .map(|(name, value)| graph_html::Attr {
+                        name: name.clone(),
+                        value: value.clone(),
+                    })
                     .collect::<Vec<_>>()
                     .into(),
             }),
@@ -491,7 +515,9 @@ fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
         S::Bool => json!({ "kind": "bool" }),
         S::Tags(t) => json!({ "kind": "tags", "tags": t }),
         S::Optional(x) => json!({ "kind": "optional", "inner": shape_json(x) }),
-        S::List { member, max } => json!({ "kind": "list", "member": shape_json(member), "max": max }),
+        S::List { member, max } => {
+            json!({ "kind": "list", "member": shape_json(member), "max": max })
+        }
         S::Struct { name, fields } => json!({
             "kind": "struct", "name": name,
             "fields": fields.iter().map(|(f, x)| json!([f, shape_json(x)])).collect::<Vec<_>>(),
@@ -501,7 +527,9 @@ fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
             "alts": alts.iter().map(shape_json).collect::<Vec<_>>(),
             "tell": tell.as_ref().map(|(f, vals)| json!({ "field": f, "values": vals })),
         }),
-        S::Map { key, value } => json!({ "kind": "map", "key": shape_json(key), "value": shape_json(value) }),
+        S::Map { key, value } => {
+            json!({ "kind": "map", "key": shape_json(key), "value": shape_json(value) })
+        }
         S::SetData { member } => json!({ "kind": "set", "member": shape_json(member) }),
     }
 }
@@ -511,7 +539,13 @@ fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
 /// runs takes as an input) is an input: it starts at the `Default` of its store (or the
 /// least member of its set that can be named) and can be edited; the program is compiled
 /// again with every input given (section 13: running is giving more).
-fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, questions: &Value) -> Result<Value, String> {
+fn tree_job(
+    src: &str,
+    names: &[String],
+    base_names: &[String],
+    given: &Value,
+    questions: &Value,
+) -> Result<Value, String> {
     use graph_compiler::book::externs::compile_book_with_externs_in as compile;
     use graph_compiler::book::include::Files;
     // the inputs: the given fields of each struct Rust would run
@@ -534,7 +568,9 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
         type Found = Vec<(String, Option<(String, bool)>, String, Option<Value>)>;
         fn sets(n: &graph_compiler::book::view::TreeNode, at: &str, out: &mut Found) {
             // a field of a member of a list is part of that list's value, given with it
-            if n.kind == "set" && n.given && !n.path.is_empty()
+            if n.kind == "set"
+                && n.given
+                && !n.path.is_empty()
                 && !n.path.iter().any(|x| x.chars().all(|c| c.is_ascii_digit()))
             {
                 out.push((
@@ -564,7 +600,12 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
                 // a value of the program that is still a set (`age: Int32 & >= 18;`) is
                 // an input itself, given with a statement of its own (`age: 40;`)
                 if t.kind == "set" && values_of_program.contains(r) {
-                    found.push((r.clone(), t.default.clone(), t.text.clone(), t.shape.as_ref().map(shape_json)));
+                    found.push((
+                        r.clone(),
+                        t.default.clone(),
+                        t.text.clone(),
+                        t.shape.as_ref().map(shape_json),
+                    ));
                 }
                 sets(&t, r, &mut found);
                 for (path, d, text, shape) in found {
@@ -641,7 +682,8 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
                 Ok(p) => p,
                 Err(_) => {
                     values.clear();
-                    compile(src, Files::Refused).map_err(|e| format!("{}: {}", e.code, e.message))?
+                    compile(src, Files::Refused)
+                        .map_err(|e| format!("{}: {}", e.code, e.message))?
                 }
             }
         }
@@ -713,7 +755,9 @@ fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value, q
     let tree = |n: &str| -> Value {
         match p.tree(n, 6, 50) {
             Ok(t) => tree_json(&t, n, &input_info),
-            Err(e) => json!({ "path": n, "kind": "error", "text": format!("{}: {}", e.code, e.message), "children": [] }),
+            Err(e) => {
+                json!({ "path": n, "kind": "error", "text": format!("{}: {}", e.code, e.message), "children": [] })
+            }
         }
     };
     let names_v: Vec<Value> = names
@@ -1074,42 +1118,27 @@ impl App {
             body: body.to_string(),
             set_session: None,
             download: None,
+            cache: false,
         };
         match path {
             ("GET", "/") => return page(PAGE),
-            ("GET", path) if path.starts_with("/vendor/golden-layout/") => {
-                let (body, content_type) = match path.trim_start_matches("/vendor/golden-layout/") {
-                    "golden-layout.min.js" => (
-                        include_str!("vendor/golden-layout/golden-layout.min.js"),
-                        "text/javascript; charset=utf-8",
-                    ),
-                    "base.css" => (
-                        include_str!("vendor/golden-layout/base.css"),
-                        "text/css; charset=utf-8",
-                    ),
-                    "light.css" => (
-                        include_str!("vendor/golden-layout/light.css"),
-                        "text/css; charset=utf-8",
-                    ),
-                    "dark.css" => (
-                        include_str!("vendor/golden-layout/dark.css"),
-                        "text/css; charset=utf-8",
-                    ),
-                    "LICENSE" => (
-                        include_str!("vendor/golden-layout/LICENSE"),
-                        "text/plain; charset=utf-8",
-                    ),
-                    _ => return Response::not_found(),
-                };
-                return Response {
-                    content_type,
-                    ..Response::plain(200, body)
+            ("GET", path) if path.starts_with("/vendor/") => {
+                return match VENDOR.iter().find(|(p, _, _)| *p == path) {
+                    Some((_, content_type, body)) => Response {
+                        content_type,
+                        cache: true,
+                        ..Response::plain(200, body)
+                    },
+                    None => Response::not_found(),
                 };
             }
             // the page before the notebook, kept while the new one settles
             ("GET", "/classic") => return page(PAGE_CLASSIC),
             ("GET", "/api/library") => {
-                let groups: Vec<Value> = library::GROUPS.iter().map(|(id, title)| json!({ "id": id, "title": title })).collect();
+                let groups: Vec<Value> = library::GROUPS
+                    .iter()
+                    .map(|(id, title)| json!({ "id": id, "title": title }))
+                    .collect();
                 let entries: Vec<Value> = library::ENTRIES
                     .iter()
                     .map(|e| json!({ "group": e.group, "name": e.name, "give": e.give, "read": e.read, "about": e.about, "example": e.example }))
@@ -1117,14 +1146,19 @@ impl App {
                 return Response::json(json!({ "groups": groups, "entries": entries }));
             }
             ("GET", "/api/examples") => {
-                return Response::json(json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title, "dropped": e.dropped })).collect::<Vec<_>>() }))
+                return Response::json(
+                    json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title, "dropped": e.dropped })).collect::<Vec<_>>() }),
+                )
             }
             ("GET", "/api/example") => {
                 let q = form(&req.query);
                 let id = get(&q, "id").unwrap_or("");
                 return match examples::example_cells(id) {
                     Some(cells) => {
-                        let dropped = examples::EXAMPLES.iter().find(|e| e.id == id).map_or("", |e| e.dropped);
+                        let dropped = examples::EXAMPLES
+                            .iter()
+                            .find(|e| e.id == id)
+                            .map_or("", |e| e.dropped);
                         Response::json(json!({ "cells": cells, "dropped": dropped }))
                     }
                     None => Response::json(json!({ "error": "no such example" })),
@@ -1163,7 +1197,9 @@ impl App {
                 "cells": s.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
                 "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
             })),
-            ("POST", "/api/notebook") => self.notebook(&mut s, get(&form(&req.body), "cells").unwrap_or("[]")),
+            ("POST", "/api/notebook") => {
+                self.notebook(&mut s, get(&form(&req.body), "cells").unwrap_or("[]"))
+            }
             ("GET", "/api/tree") => self.tree(&s, get(&form(&req.query), "given").unwrap_or("[]")),
             ("GET", "/api/export") => {
                 let mut r = Response::plain(200, &s.repl.program_text());
@@ -1173,7 +1209,9 @@ impl App {
             ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
             ("GET", "/api/complete") => {
                 let q = form(&req.query);
-                let pos = get(&q, "pos").and_then(|p| p.parse().ok()).unwrap_or(usize::MAX);
+                let pos = get(&q, "pos")
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(usize::MAX);
                 self.complete(&s, get(&q, "line").unwrap_or(""), pos)
             }
             _ => Response::not_found(),
@@ -1354,9 +1392,15 @@ impl App {
             Ok(v @ Value::Array(_)) => v,
             _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
         };
-        let size: usize = cells.as_array().map_or(0, |a| a.iter().map(|c| c["code"].as_str().map_or(0, str::len)).sum());
+        let size: usize = cells.as_array().map_or(0, |a| {
+            a.iter()
+                .map(|c| c["code"].as_str().map_or(0, str::len))
+                .sum()
+        });
         if size + s.repl.base().len() > self.limits.max_program {
-            return Response::json(json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }));
+            return Response::json(
+                json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
+            );
         }
         let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells });
         match self.job(job) {
@@ -1376,7 +1420,10 @@ impl App {
                 let mut results = Vec::new();
                 for r in v["results"].as_array().cloned().unwrap_or_default() {
                     let id = r["id"].as_str().unwrap_or("").to_string();
-                    let changed = s.outputs.get(&id).is_some_and(|old| old["output"] != r["output"]);
+                    let changed = s
+                        .outputs
+                        .get(&id)
+                        .is_some_and(|old| old["output"] != r["output"]);
                     let mut r = r.clone();
                     r["changed"] = json!(changed);
                     s.outputs.insert(id, r.clone());
@@ -1458,3 +1505,64 @@ fn limit_child(_: &mut std::process::Command, _: u64, _: Duration) {}
 pub const PAGE: &str = include_str!("page2.html");
 /// The page before the notebook (tabs only), at `/classic`.
 pub const PAGE_CLASSIC: &str = include_str!("page.html");
+
+const JS: &str = "text/javascript; charset=utf-8";
+const CSS: &str = "text/css; charset=utf-8";
+const TEXT: &str = "text/plain; charset=utf-8";
+/// The libraries the page uses, compiled in and served from `/vendor/` (path, type, body),
+/// so the page needs no network beyond this server. Each directory's `README.md` says
+/// where its files come from and how to update them.
+pub const VENDOR: &[(&str, &str, &str)] = &[
+    // the docking panels
+    (
+        "/vendor/golden-layout/golden-layout.min.js",
+        JS,
+        include_str!("vendor/golden-layout/golden-layout.min.js"),
+    ),
+    (
+        "/vendor/golden-layout/base.css",
+        CSS,
+        include_str!("vendor/golden-layout/base.css"),
+    ),
+    (
+        "/vendor/golden-layout/light.css",
+        CSS,
+        include_str!("vendor/golden-layout/light.css"),
+    ),
+    (
+        "/vendor/golden-layout/dark.css",
+        CSS,
+        include_str!("vendor/golden-layout/dark.css"),
+    ),
+    (
+        "/vendor/golden-layout/LICENSE",
+        TEXT,
+        include_str!("vendor/golden-layout/LICENSE"),
+    ),
+    // the Visualizer's graph: Cytoscape.js draws it, ELK's layered layout places it
+    (
+        "/vendor/cytoscape/cytoscape.min.js",
+        JS,
+        include_str!("vendor/cytoscape/cytoscape.min.js"),
+    ),
+    (
+        "/vendor/cytoscape/LICENSE",
+        TEXT,
+        include_str!("vendor/cytoscape/LICENSE"),
+    ),
+    (
+        "/vendor/elkjs/elk-api.js",
+        JS,
+        include_str!("vendor/elkjs/elk-api.js"),
+    ),
+    (
+        "/vendor/elkjs/elk-worker.min.js",
+        JS,
+        include_str!("vendor/elkjs/elk-worker.min.js"),
+    ),
+    (
+        "/vendor/elkjs/LICENSE.md",
+        TEXT,
+        include_str!("vendor/elkjs/LICENSE.md"),
+    ),
+];

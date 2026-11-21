@@ -259,15 +259,16 @@ fn s18_3_generated_code_is_one_multiplication() {
     let out = expand(KM_TO_M);
     let start = out.find("pub struct KmToM ").expect(&out);
     let code = &out[start..out.find("mod __graph_navigation").unwrap_or(out.len())];
-    assert!(code.contains("* 1000f64"), "{code}");
+    assert!(code.contains("* 1000.0"), "{code}");
     assert!(
         !code.contains("Quantity") && !code.contains("Unit"),
         "no unit or quantity remains: {code}"
     );
-    // the struct itself, its settle and its outputs: one multiplication, in the value's
-    // own `fn`
+    // the struct itself, its settle and its outputs: one multiplication where the value is
+    // worked out (in `new` and in the setter: one operation is written where it is used)
     let code = &code[..code.find("# [cfg (rust_analyzer)]").unwrap_or(code.len())];
-    assert_eq!(code.matches(" * ").count(), 1, "{code}");
+    assert_eq!(code.matches(" * ").count(), 2, "{code}");
+    assert_eq!(code.matches(" * 1000.0").count(), 2, "{code}");
 }
 
 #[test]
@@ -276,7 +277,7 @@ fn errors_reach_the_user_as_compile_errors() {
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };\nexport f;");
     assert!(
-        out.contains("Result < F , Mismatch >"),
+        out.contains("Result < Self , Mismatch >"),
         "{out}"
     );
     // was E-UNBOUNDED: an `Int` with no size the compiler can show has no Rust form

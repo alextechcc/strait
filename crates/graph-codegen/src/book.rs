@@ -591,10 +591,44 @@ impl Gen<'_> {
             let c = match self.known_lists.iter().find(|k| k.0 == key) {
                 Some(k) => k.1.clone(),
                 None => {
-                    let c = format_ident!("__KNOWN_{}", self.known_lists.len());
+                    // named for its texts when they are short (`CLASS_USER_MISSING`)
+                    let mut texts = Vec::new();
+                    fn strs(ts: TokenStream, out: &mut Vec<String>) {
+                        for t in ts {
+                            match t {
+                                proc_macro2::TokenTree::Literal(l) => {
+                                    let s = l.to_string();
+                                    if let Some(x) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+                                        out.push(x.to_string());
+                                    }
+                                }
+                                proc_macro2::TokenTree::Group(g) => strs(g.stream(), out),
+                                _ => {}
+                            }
+                        }
+                    }
+                    strs(body.clone(), &mut texts);
+                    let words: String = texts
+                        .join("_")
+                        .chars()
+                        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+                        .collect();
+                    let words: Vec<&str> = words.split('_').filter(|w| !w.is_empty()).collect();
+                    let n = self.known_lists.len();
+                    let mut name = if !words.is_empty()
+                        && words.len() <= 4
+                        && !words[0].starts_with(|c: char| c.is_ascii_digit())
+                    {
+                        words.join("_")
+                    } else {
+                        format!("KNOWN_{n}")
+                    };
+                    if self.known_lists.iter().any(|k| k.1 == name) {
+                        name = format!("{name}_{n}");
+                    }
+                    let c = format_ident!("{}", name);
                     self.known_lists.push((key, c.clone()));
                     self.helpers.push(quote! {
-                        #[allow(non_upper_case_globals)]
                         const #c: &[#et] = #body;
                     });
                     c
@@ -951,9 +985,18 @@ impl Gen<'_> {
                         && #n_e as i128 * #ety::MIN as i128 >= #sty::MIN as i128
                 ));
             }
-            let sum = quote!((#xe).as_slice().iter().map(|&__v| __v as #sty).sum::<#sty>());
+            // widened by `From` where it is lossless (`u16` to `u32`), else by `as`
+            let ((eb, es), (sb, ss)) = (crate::int_bits(et), crate::int_bits(st));
+            let widen = et == st || (sb > eb && (ss || !es));
+            let sum = if widen {
+                quote!((#xe).as_slice().iter().copied().map(#sty::from).sum::<#sty>())
+            } else {
+                quote!((#xe).as_slice().iter().map(|&__v| __v as #sty).sum::<#sty>())
+            };
             return Ok(if Repr::Int(st) == *r {
                 sum
+            } else if matches!(r, Repr::F64) && sb <= 32 {
+                quote!(f64::from(#sum))
             } else {
                 quote!((#sum as #ty))
             });
@@ -1496,6 +1539,21 @@ impl Gen<'_> {
                         quote!()
                     };
                     let copy = if texts { quote!() } else { quote!(Copy,) };
+                    // (only where a program's field is not named as Rust names fields)
+                    let allow_snake = if fields.iter().all(|f| {
+                        f.name
+                            .chars()
+                            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+                    }) {
+                        quote!()
+                    } else {
+                        quote!(#[allow(non_snake_case)])
+                    };
+                    let look_eq = if self.no_float(&Repr::Extern(s.ty), 0) {
+                        quote!(Eq, Hash,)
+                    } else {
+                        quote!()
+                    };
                     if s.ext.is_none() {
                         // chosen by the compiler: a plain struct, looked at in place, and a known
                         // value of it a plain `const`
@@ -1530,8 +1588,8 @@ impl Gen<'_> {
                             }
                             quote! {
                                 /// A look at a value of this set, whichever store keeps it.
-                                #[derive(Clone, Copy, Debug, PartialEq)]
-                                #[allow(non_snake_case)]
+                                #[derive(Clone, Copy, Debug, PartialEq, #look_eq)]
+                                #allow_snake
                                 pub struct #look<'a> { #(pub #names: #lt,)* #life }
                                 /// The program keeps it in a store that asks its members to be
                                 /// stores.
@@ -1579,7 +1637,7 @@ impl Gen<'_> {
                         let field_fns = self.store_field_fns(b, si)?;
                         out.push(quote! {
                             #[derive(Clone, #copy #default Debug, PartialEq, #eq)]
-                            #[allow(non_snake_case)]
+                            #allow_snake
                             pub struct #name { #(pub #names: #tys,)* }
                             #field_fns
                             #store
@@ -1589,6 +1647,7 @@ impl Gen<'_> {
                     }
                     // a list's look (a view) is not compared
                     let look_eq = if lists { quote!() } else { quote!(PartialEq,) };
+                    let _ = &allow_snake;
                     let shape = self.shape_trait(
                         &name,
                         fields,
@@ -1600,11 +1659,11 @@ impl Gen<'_> {
                     out.push(quote! {
                         /// A look at a value of this set, whichever store keeps it (graph-std `Store`).
                         #[derive(Clone, Copy, Debug, #look_eq)]
-                        #[allow(non_snake_case)]
+                        #allow_snake
                         pub struct #look<'a> { #(pub #names: #look_tys,)* #life }
                         /// What it takes to make a value of this set.
                         #[derive(Clone, #copy Debug, PartialEq)]
-                        #[allow(non_snake_case)]
+                        #allow_snake
                         pub struct #parts { #(pub #names: #tys,)* }
                     });
                     if s.ext.is_none() {
@@ -1631,7 +1690,7 @@ impl Gen<'_> {
                         out.push(quote! {
                             /// The default store: its given fields that are not known to one value.
                             #[derive(Clone, #copy Debug, PartialEq)]
-                            #[allow(non_snake_case)]
+                            #allow_snake
                             pub struct #name { #(pub #names: #tys,)* }
                             impl #gs::Store for #name {
                                 type Look<'a> = #look<'a>;

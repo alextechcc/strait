@@ -110,9 +110,11 @@ fn rule6_a_kept_field_is_not_kept_twice() {
     );
     let fields = &code[code.find("pub struct Smooth {").unwrap()..];
     let fields = &fields[..fields.find('}').unwrap()];
-    // `next.avg` is the output `out` (`next_avg`): read there once a settle has carried
-    // it, not copied into a field of its own
-    assert_eq!(fields.matches("next_").count(), 1, "{fields}");
+    // `next.avg` is the output `out` (the field `avg`): read there once a settle has carried
+    // it, not copied into a field of its own; what Rust gave is `kept_avg`
+    assert_eq!(fields.matches(": f64").count(), 3, "{fields}");
+    assert!(fields.contains("kept_avg : f64") && fields.contains(", avg : f64"), "{fields}");
+    assert!(!fields.contains("next_"), "{fields}");
     assert!(fields.contains("carry : bool"), "{fields}");
     let mut g = smooth::Smooth::new(smooth::SmoothInputs { x: 4.0, avg: 0.0 });
     // before the first settle, `avg` is what Rust gave
@@ -143,7 +145,7 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
          export acc;",
     );
     assert!(
-        code.contains("total . checked_add ((step as i64))"),
+        code.contains("total . checked_add (step as i64)"),
         "{code}"
     );
     let mut g = acc::Acc::new(acc::AccInputs {
@@ -159,7 +161,7 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
 #[test]
 fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
     let code = expand("room: { w: Int32, h: Int32, left: w % h }; export room;");
-    assert!(code.contains("(w) . wrapping_rem (h)"), "{code}");
+    assert!(code.contains("w . wrapping_rem (h)"), "{code}");
     let mut g = acc::Room::new(acc::RoomInputs { w: i32::MIN, h: -1 }).unwrap();
     assert_eq!(g.settle().left(), 0);
     g.set_w(-7);

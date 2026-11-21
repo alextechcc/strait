@@ -2325,7 +2325,23 @@ impl Lower<'_> {
         if nk == kids && nd == desc {
             return Ok(t);
         }
-        Ok(self.ev.cx.term(nt, nd))
+        let r = self.ev.cx.term(nt, nd);
+        // the names the program reads it and its known operands by go with it
+        let cx = &mut self.ev.cx;
+        if let Some(n) = cx.term_names.get(&t).cloned() {
+            cx.term_names.entry(r).or_insert(n);
+        }
+        if matches!(term, Term::Prim(..)) {
+            for (i, (k, n)) in kids.iter().zip(&nk).enumerate() {
+                if k != n {
+                    continue;
+                }
+                if let Some(name) = cx.operand_names.get(&(t, i as u8)).cloned() {
+                    cx.operand_names.entry((r, i as u8)).or_insert(name);
+                }
+            }
+        }
+        Ok(r)
     }
 
     /// `t` seen at the set `d`: a known value is written at that set (no step is left for a

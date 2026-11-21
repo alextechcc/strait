@@ -153,3 +153,17 @@ fn nothing_left_for_run_time_could_have_been_worked_out_while_compiling() {
         .unwrap();
     assert_eq!(steps, Vec::<String>::new());
 }
+
+/// A borrowed output borrows the struct, not the view: it outlives the view it came from
+/// (`fn top(self) -> &'a str`; with `&self` this was E0716, a temporary dropped while
+/// borrowed).
+#[test]
+fn an_output_outlives_the_view() {
+    let mut p = page();
+    let top = p.settle().top();
+    assert!(top.contains("Ann"), "{top}");
+    // and two views' outputs at once
+    let (nodes, html) = (p.settled().top_nodes(), p.settled().html());
+    assert_eq!(nodes.len(), 6);
+    assert!(html.starts_with("<main><header>"), "{html}");
+}

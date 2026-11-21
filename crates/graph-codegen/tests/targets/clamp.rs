@@ -5,7 +5,7 @@
 //! clamp: { n: Int32, value: Int8 & n };                      // door: n must be an Int8
 //! room:  { w: Int32, h: Int32, left: w % h };                // door: h must not be 0
 //! s:     { n: Int32, n > 0: true, small: Int8 & n };         // door: both
-//! clamp: { n: Int32, value: Int8 & match n { m & Int8 => m, > 127 => 127, _ => -128 } };
+//! clamped: { n: Int32, value: Int8 & match n { m & Int8 => m, > 127 => 127, _ => -128 } };
 //! ```
 //!
 //! The door is a range test in `new` and in the setter; a refused setter keeps the old
@@ -15,25 +15,27 @@
 //! reports, and the output, what the last settle reported (`settled()` is "the outputs of
 //! the last successful settle", so the output must not move before a settle). Then there
 //! is no `stale` flag: the struct is stale exactly when the two differ. All `const`.
+//!
+//! A refusal is an associated `const Mismatch` of its struct, named for what fails
+//! (`Clamp::VALUE_NOT_INT8`). Each struct's items are in a private module named as the
+//! program names the struct, re-exported (README, "Where the items go").
+
+// The re-exports are the public API; in this test crate nothing outside the file uses them.
+#![allow(unused_imports)]
 
 use crate::graph_runtime; // see targets.rs
-use core::convert::Infallible;
-use core::num::NonZeroI32;
 use graph_runtime::Mismatch;
 
-/// `Int8 & n` for an `Int32` `n`: the value, or `None` when there is none. `Int8` is the
-/// range pattern, so the cast cannot truncate.
-const fn int8(n: i32) -> Option<i8> {
-    match n {
-        -128..=127 => Some(n as i8),
-        _ => None,
-    }
-}
+pub use clamp::{Clamp, ClampInputs, ClampOutputs, ClampSettled};
+pub use clamped::{Clamped, ClampedInputs, ClampedOutputs, ClampedSettled};
+pub use room::{Room, RoomInputs, RoomOutputs, RoomSettled};
+pub use s::{S, SInputs, SOutputs, SSettled};
 
 // ================================================================ clamp: { n: Int32, value: Int8 & n }
 
-pub mod door {
+mod clamp {
     use super::*;
+    use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
     pub struct ClampInputs {
@@ -58,19 +60,34 @@ pub mod door {
         g: &'a Clamp,
     }
 
-    /// `value: Int8 & n` is empty.
-    pub const VALUE_NOT_INT8: Mismatch = Mismatch::at(1, 0);
+    /// `Int8 & n` for an `Int32` `n`: the value, or `None` when there is none. `Int8` is the
+    /// range pattern, so the cast cannot truncate.
+    const fn int8(n: i32) -> Option<i8> {
+        match n {
+            -128..=127 => Some(n as i8),
+            _ => None,
+        }
+    }
 
     impl Clamp {
-        pub const fn new(inputs: ClampInputs) -> Result<Clamp, Mismatch> {
+        /// `value: Int8 & n` is empty.
+        pub const VALUE_NOT_INT8: Mismatch = Mismatch::at(1, 0);
+
+        /// # Errors
+        ///
+        /// [`Self::VALUE_NOT_INT8`] when `n` is not an `Int8`.
+        pub const fn new(inputs: ClampInputs) -> Result<Self, Mismatch> {
             match int8(inputs.n) {
-                Some(n) => Ok(Clamp { next: n, value: n, value_changed: false }),
-                None => Err(VALUE_NOT_INT8),
+                Some(n) => Ok(Self { next: n, value: n, value_changed: false }),
+                None => Err(Self::VALUE_NOT_INT8),
             }
         }
 
+        /// # Errors
+        ///
+        /// [`Self::VALUE_NOT_INT8`] when `v` is not an `Int8`; the struct keeps the old `n`.
         pub const fn set_n(&mut self, v: i32) -> Result<(), Mismatch> {
-            let Some(v) = int8(v) else { return Err(VALUE_NOT_INT8) };
+            let Some(v) = int8(v) else { return Err(Self::VALUE_NOT_INT8) };
             self.next = v;
             Ok(())
         }
@@ -92,14 +109,14 @@ pub mod door {
     }
 
     impl ClampSettled<'_> {
-        pub const fn value(&self) -> i8 {
+        pub const fn value(self) -> i8 {
             self.g.value
         }
-        pub const fn value_changed(&self) -> bool {
+        pub const fn value_changed(self) -> bool {
             self.g.value_changed
         }
         #[must_use]
-        pub const fn to_outputs(&self) -> ClampOutputs {
+        pub const fn to_outputs(self) -> ClampOutputs {
             ClampOutputs { value: self.g.value }
         }
     }
@@ -109,8 +126,10 @@ pub mod door {
 
 // ================================================================ room: { w: Int32, h: Int32, left: w % h }
 
-pub mod room {
+mod room {
     use super::*;
+    use core::convert::Infallible;
+    use core::num::NonZeroI32;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct RoomInputs {
@@ -138,9 +157,6 @@ pub mod room {
         g: &'a Room,
     }
 
-    /// `left: w % h` is empty: `h` is 0.
-    pub const LEFT_EMPTY: Mismatch = Mismatch::at(1, 0);
-
     /// `w % h`. `wrapping_rem` is exact here: the one case where `%` overflows,
     /// `i32::MIN % -1`, has the remainder 0, which is what it gives (checked when compiling).
     const fn left(w: i32, h: NonZeroI32) -> i32 {
@@ -149,10 +165,16 @@ pub mod room {
     const _: () = assert!(i32::MIN.wrapping_rem(-1) == 0);
 
     impl Room {
-        pub const fn new(inputs: RoomInputs) -> Result<Room, Mismatch> {
-            let Some(h) = NonZeroI32::new(inputs.h) else { return Err(LEFT_EMPTY) };
+        /// `left: w % h` is empty: `h` is 0.
+        pub const LEFT_EMPTY: Mismatch = Mismatch::at(1, 0);
+
+        /// # Errors
+        ///
+        /// [`Self::LEFT_EMPTY`] when `h` is 0.
+        pub const fn new(inputs: RoomInputs) -> Result<Self, Mismatch> {
+            let Some(h) = NonZeroI32::new(inputs.h) else { return Err(Self::LEFT_EMPTY) };
             let w = inputs.w;
-            Ok(Room { w, h, left: left(w, h), stale: false, left_changed: false })
+            Ok(Self { w, h, left: left(w, h), stale: false, left_changed: false })
         }
 
         pub const fn set_w(&mut self, v: i32) {
@@ -162,8 +184,11 @@ pub mod room {
             }
         }
 
+        /// # Errors
+        ///
+        /// [`Self::LEFT_EMPTY`] when `v` is 0; the struct keeps the old `h`.
         pub const fn set_h(&mut self, v: i32) -> Result<(), Mismatch> {
-            let Some(v) = NonZeroI32::new(v) else { return Err(LEFT_EMPTY) };
+            let Some(v) = NonZeroI32::new(v) else { return Err(Self::LEFT_EMPTY) };
             if self.h.get() != v.get() {
                 self.h = v;
                 self.stale = true;
@@ -192,14 +217,14 @@ pub mod room {
     }
 
     impl RoomSettled<'_> {
-        pub const fn left(&self) -> i32 {
+        pub const fn left(self) -> i32 {
             self.g.left
         }
-        pub const fn left_changed(&self) -> bool {
+        pub const fn left_changed(self) -> bool {
             self.g.left_changed
         }
         #[must_use]
-        pub const fn to_outputs(&self) -> RoomOutputs {
+        pub const fn to_outputs(self) -> RoomOutputs {
             RoomOutputs { left: self.g.left }
         }
     }
@@ -209,8 +234,9 @@ pub mod room {
 
 // ================================================================ s: { n: Int32, n > 0: true, small: Int8 & n }
 
-pub mod both {
+mod s {
     use super::*;
+    use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct SInputs {
@@ -234,29 +260,36 @@ pub mod both {
         g: &'a S,
     }
 
-    /// `small: Int8 & n` is empty.
-    pub const SMALL_NOT_INT8: Mismatch = Mismatch::at(1, 0);
-    /// `n > 0: true` does not hold.
-    pub const N_NOT_POSITIVE: Mismatch = Mismatch::at(1, 15);
-
     /// Both tests as one range `match`. Where both fail (`n < -128`), the error is the one
     /// today's code gives, `SMALL_NOT_INT8` (which is meant is open, REVIEW.md C5).
     const fn door(n: i32) -> Result<i8, Mismatch> {
         match n {
             1..=127 => Ok(n as i8),
-            -128..=0 => Err(N_NOT_POSITIVE),
-            _ => Err(SMALL_NOT_INT8),
+            -128..=0 => Err(S::N_NOT_POSITIVE),
+            _ => Err(S::SMALL_NOT_INT8),
         }
     }
 
     impl S {
-        pub const fn new(inputs: SInputs) -> Result<S, Mismatch> {
+        /// `small: Int8 & n` is empty.
+        pub const SMALL_NOT_INT8: Mismatch = Mismatch::at(1, 0);
+        /// `n > 0: true` does not hold.
+        pub const N_NOT_POSITIVE: Mismatch = Mismatch::at(1, 15);
+
+        /// # Errors
+        ///
+        /// [`Self::N_NOT_POSITIVE`] when `n <= 0` and `n` is an `Int8`, else
+        /// [`Self::SMALL_NOT_INT8`] when `n` is not an `Int8`.
+        pub const fn new(inputs: SInputs) -> Result<Self, Mismatch> {
             match door(inputs.n) {
-                Ok(n) => Ok(S { next: n, small: n, small_changed: false }),
+                Ok(n) => Ok(Self { next: n, small: n, small_changed: false }),
                 Err(e) => Err(e),
             }
         }
 
+        /// # Errors
+        ///
+        /// As [`Self::new`]; the struct keeps the old `n`.
         pub const fn set_n(&mut self, v: i32) -> Result<(), Mismatch> {
             match door(v) {
                 Ok(v) => {
@@ -283,14 +316,14 @@ pub mod both {
     }
 
     impl SSettled<'_> {
-        pub const fn small(&self) -> i8 {
+        pub const fn small(self) -> i8 {
             self.g.small
         }
-        pub const fn small_changed(&self) -> bool {
+        pub const fn small_changed(self) -> bool {
             self.g.small_changed
         }
         #[must_use]
-        pub const fn to_outputs(&self) -> SOutputs {
+        pub const fn to_outputs(self) -> SOutputs {
             SOutputs { small: self.g.small }
         }
     }
@@ -300,31 +333,32 @@ pub mod both {
 
 // ================================================================ the book's clamp, with a `match`: no door
 
-pub mod clamped {
+mod clamped {
     use super::*;
+    use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
-    pub struct ClampInputs {
+    pub struct ClampedInputs {
         pub n: i32,
     }
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-    pub struct ClampOutputs {
+    pub struct ClampedOutputs {
         pub value: i8,
     }
 
     /// `n` is read only through `value`, so the setter reduces it: `next` is `value` of the
     /// `n` given last. `set_n(300)` then `set_n(1000)` leaves the struct not stale.
     #[derive(Clone, Debug)]
-    pub struct Clamp {
+    pub struct Clamped {
         next: i8,
         value: i8,
         value_changed: bool,
     }
 
     #[derive(Clone, Copy)]
-    pub struct ClampSettled<'a> {
-        g: &'a Clamp,
+    pub struct ClampedSettled<'a> {
+        g: &'a Clamped,
     }
 
     /// The `match`, arm for arm: `m & Int8 => m`, `> 127 => 127`, `_ => -128`.
@@ -336,11 +370,11 @@ pub mod clamped {
         }
     }
 
-    impl Clamp {
+    impl Clamped {
         #[must_use]
-        pub const fn new(inputs: ClampInputs) -> Clamp {
+        pub const fn new(inputs: ClampedInputs) -> Self {
             let v = value(inputs.n);
-            Clamp { next: v, value: v, value_changed: false }
+            Self { next: v, value: v, value_changed: false }
         }
 
         pub const fn set_n(&mut self, v: i32) {
@@ -351,31 +385,31 @@ pub mod clamped {
             self.next != self.value
         }
 
-        pub const fn settle(&mut self) -> ClampSettled<'_> {
+        pub const fn settle(&mut self) -> ClampedSettled<'_> {
             self.value_changed = self.next != self.value;
             self.value = self.next;
-            ClampSettled { g: self }
+            ClampedSettled { g: self }
         }
 
-        pub const fn settled(&self) -> ClampSettled<'_> {
-            ClampSettled { g: self }
+        pub const fn settled(&self) -> ClampedSettled<'_> {
+            ClampedSettled { g: self }
         }
     }
 
-    impl ClampSettled<'_> {
-        pub const fn value(&self) -> i8 {
+    impl ClampedSettled<'_> {
+        pub const fn value(self) -> i8 {
             self.g.value
         }
-        pub const fn value_changed(&self) -> bool {
+        pub const fn value_changed(self) -> bool {
             self.g.value_changed
         }
         #[must_use]
-        pub const fn to_outputs(&self) -> ClampOutputs {
-            ClampOutputs { value: self.g.value }
+        pub const fn to_outputs(self) -> ClampedOutputs {
+            ClampedOutputs { value: self.g.value }
         }
     }
 
-    graph_runtime::impl_graph!(Clamp, ClampInputs, ClampOutputs, ClampSettled, Infallible, ok, Infallible, ok, view);
+    graph_runtime::impl_graph!(Clamped, ClampedInputs, ClampedOutputs, ClampedSettled, Infallible, ok, Infallible, ok, view);
 }
 
 // ---------------------------------------------------------------- the scenarios
@@ -383,7 +417,6 @@ pub mod clamped {
 
 #[test]
 fn rule4_clamp_from_rust() {
-    use door::*;
     let mut g = Clamp::new(ClampInputs { n: 5 }).expect("5 is an Int8");
     assert_eq!(g.settle().value(), 5);
     assert!(Clamp::new(ClampInputs { n: 300 }).is_err());
@@ -393,7 +426,6 @@ fn rule4_clamp_from_rust() {
 
 #[test]
 fn rule4_room_with_h_zero_is_refused() {
-    use room::*;
     assert!(Room::new(RoomInputs { w: 7, h: 0 }).is_err());
     let mut g = Room::new(RoomInputs { w: 7, h: 2 }).unwrap();
     assert_eq!(g.settle().left(), 1);
@@ -404,17 +436,16 @@ fn rule4_room_with_h_zero_is_refused() {
 
 #[test]
 fn rule4_a_condition_and_a_computed_emptiness_together() {
-    use both::*;
-    assert_eq!(S::new(SInputs { n: -1 }).err(), Some(N_NOT_POSITIVE), "the condition");
-    assert_eq!(S::new(SInputs { n: 300 }).err(), Some(SMALL_NOT_INT8), "the empty field");
-    assert_eq!(S::new(SInputs { n: -300 }).err(), Some(SMALL_NOT_INT8), "both");
+    assert_eq!(S::new(SInputs { n: -1 }).err(), Some(S::N_NOT_POSITIVE), "the condition");
+    assert_eq!(S::new(SInputs { n: 300 }).err(), Some(S::SMALL_NOT_INT8), "the empty field");
+    assert_eq!(S::new(SInputs { n: -300 }).err(), Some(S::SMALL_NOT_INT8), "both");
     let mut g = S::new(SInputs { n: 5 }).unwrap();
     assert_eq!(g.settle().small(), 5);
 }
 
 #[test]
 fn rule4_a_setter_that_would_empty_the_struct_is_refused_and_keeps_the_old_value() {
-    let mut g = door::Clamp::new(door::ClampInputs { n: 5 }).unwrap();
+    let mut g = Clamp::new(ClampInputs { n: 5 }).unwrap();
     assert!(g.set_n(300).is_err());
     {
         let s = g.settle();
@@ -427,16 +458,15 @@ fn rule4_a_setter_that_would_empty_the_struct_is_refused_and_keeps_the_old_value
         assert_eq!(s.value(), -7);
         assert!(s.value_changed());
     }
-    let mut r = room::Room::new(room::RoomInputs { w: 7, h: 3 }).unwrap();
+    let mut r = Room::new(RoomInputs { w: 7, h: 3 }).unwrap();
     assert!(r.set_h(0).is_err());
     assert_eq!(r.settle().left(), 1);
 }
 
 #[test]
 fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
-    use clamped::*;
     // `new` returns the struct itself, not a `Result`
-    let mut g: Clamp = Clamp::new(ClampInputs { n: 300 });
+    let mut g: Clamped = Clamped::new(ClampedInputs { n: 300 });
     assert_eq!(g.settle().value(), 127);
     g.set_n(-1000);
     assert_eq!(g.settle().value(), -128);
@@ -448,7 +478,7 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
 /// `settled()` is the last settle's outputs: a setter does not move them.
 #[test]
 fn a_setter_does_not_move_the_settled_outputs() {
-    let mut g = door::Clamp::new(door::ClampInputs { n: 5 }).unwrap();
+    let mut g = Clamp::new(ClampInputs { n: 5 }).unwrap();
     g.settle();
     g.set_n(-7).unwrap();
     assert!(g.is_stale());
@@ -458,7 +488,7 @@ fn a_setter_does_not_move_the_settled_outputs() {
     g.set_n(9).unwrap();
     g.set_n(-7).unwrap();
     assert!(!g.is_stale());
-    let mut s = both::S::new(both::SInputs { n: 5 }).unwrap();
+    let mut s = S::new(SInputs { n: 5 }).unwrap();
     s.set_n(6).unwrap();
     assert_eq!(s.settled().small(), 5);
 }
@@ -466,8 +496,7 @@ fn a_setter_does_not_move_the_settled_outputs() {
 /// `book_rust.rs`, `a_match_on_a_value_from_rust_is_tested_while_running`.
 #[test]
 fn a_match_on_a_value_from_rust_is_tested_while_running() {
-    use clamped::*;
-    let mut g = Clamp::new(ClampInputs { n: 5 });
+    let mut g = Clamped::new(ClampedInputs { n: 5 });
     assert_eq!(g.settle().value(), 5);
     g.set_n(1000);
     assert_eq!(g.settle().value(), 127);
@@ -477,12 +506,12 @@ fn a_match_on_a_value_from_rust_is_tested_while_running() {
 
 #[test]
 fn the_door_is_const_capable() {
-    const REFUSED: bool = door::Clamp::new(door::ClampInputs { n: 300 }).is_err();
-    const VALUE: i8 = match door::Clamp::new(door::ClampInputs { n: -3 }) {
+    const REFUSED: bool = Clamp::new(ClampInputs { n: 300 }).is_err();
+    const VALUE: i8 = match Clamp::new(ClampInputs { n: -3 }) {
         Ok(mut g) => g.settle().value(),
         Err(_) => 0,
     };
     assert!(REFUSED);
     assert_eq!(VALUE, -3);
-    assert!(<room::Room as graph_runtime::Graph>::eval(room::RoomInputs { w: 1, h: 0 }).is_err());
+    assert!(<Room as graph_runtime::Graph>::eval(RoomInputs { w: 1, h: 0 }).is_err());
 }

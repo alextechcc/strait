@@ -117,6 +117,8 @@ impl Cx {
             building: vec![],
             d_bool,
             sized: vec![],
+            term_names: Default::default(),
+            operand_names: Default::default(),
         };
         // the book's evaluator has its own sets: the residual layer needs only the sized
         // integer sets (to choose Rust's integer types) and `Int`

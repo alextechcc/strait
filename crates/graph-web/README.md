@@ -2,6 +2,53 @@
 
     cargo run -p graph-web -- 0.0.0.0:8790
 
+## The Visualizer panel
+
+The **Visualizer** (Panels… → Visualizer) draws the steps left when the program runs for a
+name (`/api/steps?name=…`: each step's operation, text, the steps it reads, its statement and
+the field it computes) as a directed graph. Wheel or pinch zooms, dragging pans (on a step
+too, so a phone pans wherever the finger lands), and the buttons zoom, **fit** the whole
+graph, change the direction (**auto** picks whichever of left-to-right or top-to-bottom
+shows the graph larger in the panel; **→** and **↓** fix it) and **reset** (open every group,
+lay out again, fit). **find a step…** fades all but the matching steps; Enter goes to the
+next one (Shift+Enter back). **groups** frames the steps of each statement; tapping a frame
+closes it into one box, and tapping that opens it again.
+
+Inputs, outputs (the fields of the value asked for, and steps nothing reads), computed
+steps, known constants, tests (`<`, `==`, `is`, `has`, …) and choices are drawn each in
+their own shape and colour (the key is under the graph), in the page's light or dark
+colours. A step that is a field shows its value from the Values view; clicking a step opens
+it there, and clicking a row there selects its steps here. When an input is edited, the
+steps whose value changed flash and take their new values without moving. When the program
+changes, steps keep their identity (made from what they are and what they read): what
+stayed moves to its new place, what is new appears next to what it reads, and the zoom
+stays where you put it (until then the graph is kept fitted).
+
+**Libraries.** [Cytoscape.js](https://js.cytoscape.org/) 3.34.4 (MIT) draws the graph and
+[elkjs](https://github.com/kieler/elkjs) 0.12.0 (EPL-2.0) places it with ELK's `layered`
+algorithm, in a Web Worker. Both are vendored in `src/vendor/` (with their licenses and a
+README saying where they come from and how to update them), compiled into the binary and
+served from `/vendor/` (cached by the browser for a day), so the page works offline on the
+LAN. Why these:
+
+- ELK `layered` is the strongest open layered (Sugiyama) layout for directed dataflow
+  graphs: crossing minimisation across layers, Brandes–Köpf node placement, nested groups
+  laid out with the edges between them (`INCLUDE_CHILDREN`), separate pieces packed to the
+  panel's shape, and a model-order option that keeps a relayout close to the last one.
+  dagre (the usual alternative, through `cytoscape-dagre`) is smaller but has weaker
+  crossing minimisation, poor support for groups, and has seen little maintenance.
+- Cytoscape.js draws on a canvas, so hundreds of nodes zoom and pan at 60 fps (a 363-step
+  graph: laid out and drawn in about 0.3 s, 16 ms a frame while zooming), with touch
+  gestures built in and styles given per kind of node. ELK is called directly (no
+  `cytoscape-elk` adapter), so the page decides how positions are applied: animated, and
+  not at all when only values change.
+- The cost is size: `elk-worker.min.js` is 1.6 MB (fetched once, by the worker, then cached),
+  `cytoscape.min.js` 0.4 MB.
+
+A graph whose steps mostly read the same one or two inputs (a struct of many fields each
+worked out from `a` and `b`) is still long in one direction; zoom, **find** and **groups**
+are the way around it.
+
 ## The Assistant panel
 
 The **Assistant** panel (Panels… → Assistant) is a chat with a local model about the

@@ -883,13 +883,20 @@ impl Ev {
             } => {
                 let a = self.eval(left, env)?;
                 let b = self.eval(right, env)?;
-                match op {
+                let sides = [(left, a.clone()), (right, b.clone())];
+                let r = match op {
                     ast::BinOp::Both => self.meet(a, b, e.span),
                     ast::BinOp::Either => Ok(V::union(vec![a, b])),
                     ast::BinOp::And | ast::BinOp::Or => self.logic(*op, a, b, e.span),
                     ast::BinOp::Compare(c) => self.compare(*c, a, b, e.span),
                     _ => self.arith(*op, a, b, e.span),
+                };
+                if let Ok(V::Res(t, _)) = &r {
+                    if !in_library(env) {
+                        self.name_operands(*t, &sides, env);
+                    }
                 }
+                r
             }
             K::List { items, rest } => {
                 let mut vs = Vec::with_capacity(items.len());
@@ -910,6 +917,79 @@ impl Ev {
                     return Ok(V::Any);
                 }
                 self.eval_match(subject, arms, env, e.span)
+            }
+        }
+    }
+
+    /// The known operands of the operation `t` that the program wrote as names of its own
+    /// definitions, recorded by those names (`Cx::operand_names`): a definition's name
+    /// (`limit`), a field of one (`cal.offset`), a member at a written position
+    /// (`calibration_0`), or an operation on two such names that is itself known
+    /// (`gain * volts_per_count`). A field of the struct being worked out is not one: it is
+    /// whatever that struct is given, named where it is given.
+    fn name_operands(&mut self, t: TermId, sides: &[(&Box<ast::Expr>, V); 2], env: &Env) {
+        use ast::ExprKind as K;
+        // whether a name is the program's definition here (no struct or arm around it makes it)
+        fn global(n: &str, env: &Env) -> bool {
+            let mut cur = Some(env.clone());
+            while let Some(e) = cur {
+                match &e.frame {
+                    Frame::File | Frame::Scope(_) => return true,
+                    Frame::Library => return false,
+                    Frame::Struct { group, .. } if group.names.borrow().contains(n) => {
+                        return false;
+                    }
+                    Frame::Local(m) if m.contains_key(n) => return false,
+                    _ => {}
+                }
+                cur = e.parent.clone();
+            }
+            false
+        }
+        fn path(e: &ast::Expr, env: &Env, leaf: bool) -> Option<String> {
+            match &e.kind {
+                K::Name(n) if global(&n.name, env) => Some(n.name.clone()),
+                K::Field { base, name } => Some(format!("{}.{}", path(base, env, true)?, name.name)),
+                K::Index { base, index } => match &index.kind {
+                    K::Number(r) if r.is_integer() => {
+                        Some(format!("{}_{}", path(base, env, true)?, r))
+                    }
+                    _ => None,
+                },
+                K::Binary { left, right, .. } if leaf => Some(format!(
+                    "{} {}",
+                    path(left, env, false)?,
+                    path(right, env, false)?
+                )),
+                _ => None,
+            }
+        }
+        let path = |e: &ast::Expr| path(e, env, true);
+        fn same(a: &Value, b: &Value) -> bool {
+            match (a, b) {
+                (Value::Num(x), Value::Num(y)) => x == y,
+                (Value::F64(x), Value::F64(y)) => x.to_bits() == y.to_bits(),
+                (Value::F32(x), Value::F32(y)) => x.to_bits() == y.to_bits(),
+                (Value::Num(x), Value::F64(y)) | (Value::F64(y), Value::Num(x)) => {
+                    crate::value::rat_to_f64(x).to_bits() == y.to_bits()
+                }
+                (Value::Str(x), Value::Str(y)) => x == y,
+                _ => false,
+            }
+        }
+        let Term::Prim(_, args) = self.cx.terms[t as usize].clone() else {
+            return;
+        };
+        for (i, x) in args.iter().enumerate() {
+            let Term::Const(c) = &self.cx.terms[*x as usize] else {
+                continue;
+            };
+            let named = sides.iter().find_map(|(e, v)| match v {
+                V::Val(v) if same(v, c) => path(e),
+                _ => None,
+            });
+            if let Some(n) = named {
+                self.cx.operand_names.entry((t, i as u8)).or_insert(n);
             }
         }
     }
@@ -1508,7 +1588,15 @@ impl Ev {
     /// `v.name` (section 3: "A field can be read only when the value is known to have it").
     pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
         let keep = v.clone();
-        match self.get_field_inner(v, name, span) {
+        let r = self.get_field_inner(v, name, span);
+        // the first field a value is reached through names it (for the Rust that holds it)
+        if let Ok(V::Res(t, _)) = &r {
+            self.cx
+                .term_names
+                .entry(*t)
+                .or_insert_with(|| name.to_string());
+        }
+        match r {
             Err(mut e)
                 if e.code == "E-NO-FIELD" && e.message.starts_with("nothing says this") =>
             {

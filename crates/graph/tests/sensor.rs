@@ -171,7 +171,15 @@ fn the_calibration_is_folded_into_one_constant() {
     // channel 0's gain times the volts per count, worked out when compiling
     use graph_compiler::value::{rat, rat_to_f64};
     let k = rat_to_f64(&(rat(10021) / rat(10000) * rat(33) / rat(10) / rat(4096)));
-    assert!(code.contains(&format!("{k}f64")), "no `{k}` in the code");
+    // (written as Rust spells a long literal: in digit groups)
+    let (int, frac) = format!("{k}").split_once('.').map(|(a, b)| (a.to_string(), b.to_string())).unwrap();
+    let frac: String = frac
+        .chars()
+        .enumerate()
+        .flat_map(|(i, c)| (i > 0 && i % 3 == 0).then_some('_').into_iter().chain([c]))
+        .collect();
+    let k = format!("{int}.{frac}");
+    assert!(code.contains(&k), "no `{k}` in the code");
     // and nothing about units is left: no `NotMine`, no scale division
     assert!(!code.contains("NotMine"));
 }

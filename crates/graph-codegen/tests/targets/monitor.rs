@@ -8,22 +8,27 @@
 //! is what is kept: the window itself is not stored. The events list is a `PoolVec` (the
 //! program chose that store); the two known lists are `const`s built by `PoolVec`'s `const
 //! fn`s, and only a warning is built as the program runs.
+//!
+//! `Event`, `Window` and `Events` are the program's data, at the top; what belongs to
+//! `monitor` is in a private module of that name, re-exported (README, "Where the items go").
+
+// The re-exports are the public API; in this test crate nothing outside the file uses them.
+#![allow(unused_imports)]
 
 use crate::{graph_runtime, graph_std}; // see targets.rs
-use core::convert::Infallible;
 use graph_std::{PoolVec, Store};
 use std::borrow::Cow;
 
 /// `Event: { level: Str, message: Str }`. The texts are `Cow`: the known ones are borrowed
 /// from the program, with no allocation.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Event {
     pub level: Cow<'static, str>,
     pub message: Cow<'static, str>,
 }
 
 /// A look at an event, whichever store keeps it.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct EventLook<'a> {
     pub level: &'a str,
     pub message: &'a str,
@@ -32,15 +37,15 @@ pub struct EventLook<'a> {
 /// The program keeps events in a `PoolVec`, which asks its members to be stores.
 impl Store for Event {
     type Look<'a> = EventLook<'a>;
-    type Parts = Event;
+    type Parts = Self;
     fn look(&self) -> EventLook<'_> {
         EventLook { level: &self.level, message: &self.message }
     }
-    fn make(parts: Event) -> Event {
+    fn make(parts: Self) -> Self {
         parts
     }
-    fn from_look(l: EventLook<'_>) -> Event {
-        Event { level: Cow::Owned(l.level.into()), message: Cow::Owned(l.message.into()) }
+    fn from_look(l: EventLook<'_>) -> Self {
+        Self { level: Cow::Owned(l.level.into()), message: Cow::Owned(l.message.into()) }
     }
 }
 
@@ -48,295 +53,306 @@ impl Store for Event {
 pub type Window = PoolVec<u16, WINDOW_LEN>;
 /// `Events: [Event for _ in Finite] & { len: <= 2 }`, exported as `PoolVec<Event, 2>`.
 pub type Events = PoolVec<Event, EVENTS_LEN>;
-const WINDOW_LEN: usize = 8;
-const EVENTS_LEN: usize = 2;
+/// The most counts a `Window` holds.
+pub const WINDOW_LEN: usize = 8;
+/// The most events an `Events` holds.
+pub const EVENTS_LEN: usize = 2;
 
-// The mean sums the counts as `u32`s: proven exact for a full window.
-const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);
+pub use monitor::{Monitor, MonitorInputs, MonitorOutputs, MonitorSettled};
 
-/// The two event lists that are known, built when compiling (`from_array` refuses, also
-/// when compiling, a list longer than `EVENTS_LEN`).
-const NO_EVENTS: Events = PoolVec::new();
-const BACK_BELOW: Events = PoolVec::from_array([Event {
-    level: Cow::Borrowed("info"),
-    message: Cow::Borrowed("pressure is back below the limit"),
-}]);
+mod monitor {
+    use super::*;
+    use core::convert::Infallible;
 
-/// `(count - cal.offset) * (cal.gain * volts_per_count)`, `cal` = `calibration[0]`: the
-/// product of the two rationals is worked out exactly and rounded once.
-const CAL_OFFSET: f64 = 12.0;
-const CAL_GAIN_VOLTS_PER_COUNT: f64 = 0.00080735595703125;
-/// `(volts - sensor_zero) / sensitivity`, in volts and volts per kPa.
-const SENSOR_ZERO: f64 = 0.2;
-const SENSITIVITY: f64 = 0.03;
-const LIMIT: f64 = 80.0;
+    // The mean sums the counts as `u32`s: proven exact for a full window.
+    const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct MonitorInputs {
-    pub alarm: bool,
-    pub avg: f64,
-    pub last: f64,
-    pub samples: Window,
-}
+    /// The two event lists that are known, built when compiling (`from_array` refuses, also
+    /// when compiling, a list longer than `EVENTS_LEN`).
+    const NO_EVENTS: Events = PoolVec::new();
+    const BACK_BELOW: Events = PoolVec::from_array([Event {
+        level: Cow::Borrowed("info"),
+        message: Cow::Borrowed("pressure is back below the limit"),
+    }]);
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct MonitorOutputs {
-    pub alarm: bool,
-    pub avg: f64,
-    pub last: f64,
-    pub events: Events,
-    pub high: bool,
-    pub p: f64,
-    pub rate: f64,
-    pub sensor_count: f64,
-    pub sensor_pressure_amount: f64,
-    pub sensor_volts_amount: f64,
-    pub smooth: f64,
-}
+    /// `(count - cal.offset) * (cal.gain * volts_per_count)`, `cal` = `calibration[0]`: the
+    /// product of the two rationals is worked out exactly and rounded once.
+    const CAL_OFFSET: f64 = 12.0;
+    const CAL_GAIN_VOLTS_PER_COUNT: f64 = 0.000_807_355_957_031_25;
+    /// `(volts - sensor_zero) / sensitivity`, in volts and volts per kPa.
+    const SENSOR_ZERO: f64 = 0.2;
+    const SENSITIVITY: f64 = 0.03;
+    const LIMIT: f64 = 80.0;
 
-/// What the kept fields are at a settle.
-#[derive(Clone, Copy, Debug)]
-struct Kept {
-    avg: f64,
-    last: f64,
-    alarm: bool,
-}
-
-/// The outputs that are worked out (the others are these under other names: `p` is
-/// `sensor.pressure.amount` and `next.last`, `smooth` is `next.avg`, `high` is `next.alarm`).
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct Floats {
-    count: f64,
-    volts: f64,
-    p: f64,
-    smooth: f64,
-    rate: f64,
-    high: bool,
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-struct Changed {
-    count: bool,
-    volts: bool,
-    p: bool,
-    smooth: bool,
-    rate: bool,
-    high: bool,
-    events: bool,
-}
-
-#[derive(Clone, Debug)]
-pub struct Monitor {
-    /// `samples.sum.float / samples.len.float`: all the program reads of the samples.
-    count: f64,
-    kept: Kept,
-    /// Whether the next settle takes `next` as its kept fields: false until the first
-    /// settle, which reports what `new` worked out from the kept values Rust gave.
-    carry: bool,
-    out: Floats,
-    events: Events,
-    stale: bool,
-    changed: Changed,
-}
-
-#[derive(Clone, Copy)]
-pub struct MonitorSettled<'a> {
-    g: &'a Monitor,
-}
-
-/// `samples.sum.float / samples.len.float`. Not `const`: `PoolVec::as_slice` is not.
-fn mean(samples: &Window) -> f64 {
-    let xs = samples.as_slice();
-    xs.iter().map(|&x| x as u32).sum::<u32>() as f64 / xs.len() as f64
-}
-
-const fn floats(count: f64, k: Kept) -> Floats {
-    let volts = (count - CAL_OFFSET) * CAL_GAIN_VOLTS_PER_COUNT;
-    let p = (volts - SENSOR_ZERO) / SENSITIVITY;
-    let smooth = k.avg + (p - k.avg) * 0.25;
-    Floats { count, volts, p, smooth, rate: p - k.last, high: LIMIT < smooth }
-}
-
-/// `events`: once per crossing, when `high` differs from the kept `alarm`. Only the warning
-/// is built as the program runs, since its message holds `smooth`.
-fn events(f: &Floats, alarm: bool) -> Events {
-    match (f.high, alarm) {
-        (true, false) => PoolVec::from_array([Event {
-            level: Cow::Borrowed("warn"),
-            message: Cow::Owned(format!("pressure {:.1} kPa is above 80 kPa", f.smooth)),
-        }]),
-        (false, true) => BACK_BELOW,
-        _ => NO_EVENTS,
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct MonitorInputs {
+        pub alarm: bool,
+        pub avg: f64,
+        pub last: f64,
+        pub samples: Window,
     }
-}
 
-const fn same(a: f64, b: f64) -> bool {
-    a.to_bits() == b.to_bits()
-}
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct MonitorOutputs {
+        pub alarm: bool,
+        pub avg: f64,
+        pub last: f64,
+        pub events: Events,
+        pub high: bool,
+        pub p: f64,
+        pub rate: f64,
+        pub sensor_count: f64,
+        pub sensor_pressure_amount: f64,
+        pub sensor_volts_amount: f64,
+        pub smooth: f64,
+    }
 
-impl Monitor {
-    #[must_use]
-    pub fn new(inputs: MonitorInputs) -> Monitor {
-        let MonitorInputs { alarm, avg, last, samples } = inputs;
-        let kept = Kept { avg, last, alarm };
-        let out = floats(mean(&samples), kept);
-        Monitor {
-            count: out.count,
-            kept,
-            carry: false,
-            events: events(&out, alarm),
-            out,
-            stale: false,
-            changed: Changed::default(),
+    /// What the kept fields are at a settle.
+    #[derive(Clone, Copy, Debug)]
+    struct Kept {
+        avg: f64,
+        last: f64,
+        alarm: bool,
+    }
+
+    /// The outputs that are worked out (the others are these under other names: `p` is
+    /// `sensor.pressure.amount` and `next.last`, `smooth` is `next.avg`, `high` is `next.alarm`).
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    struct Floats {
+        count: f64,
+        volts: f64,
+        p: f64,
+        smooth: f64,
+        rate: f64,
+        high: bool,
+    }
+
+    #[derive(Clone, Copy, Debug, Default)]
+    struct Changed {
+        count: bool,
+        volts: bool,
+        p: bool,
+        smooth: bool,
+        rate: bool,
+        high: bool,
+        events: bool,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Monitor {
+        /// `samples.sum.float / samples.len.float`: all the program reads of the samples.
+        count: f64,
+        kept: Kept,
+        /// Whether the next settle takes `next` as its kept fields: false until the first
+        /// settle, which reports what `new` worked out from the kept values Rust gave.
+        carry: bool,
+        out: Floats,
+        events: Events,
+        stale: bool,
+        changed: Changed,
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct MonitorSettled<'a> {
+        g: &'a Monitor,
+    }
+
+    /// `samples.sum.float / samples.len.float`. Not a `const fn`: it could be one (with a
+    /// `while` loop; `PoolVec::as_slice` is `const`), but what calls it, `new` and
+    /// `set_samples`, drop a `PoolVec`, whose `Drop` is not `const`, so no `const` would run it.
+    fn mean(samples: &Window) -> f64 {
+        let xs = samples.as_slice();
+        f64::from(xs.iter().copied().map(u32::from).sum::<u32>()) / xs.len() as f64
+    }
+
+    const fn floats(count: f64, k: Kept) -> Floats {
+        let volts = (count - CAL_OFFSET) * CAL_GAIN_VOLTS_PER_COUNT;
+        let p = (volts - SENSOR_ZERO) / SENSITIVITY;
+        let smooth = k.avg + (p - k.avg) * 0.25;
+        Floats { count, volts, p, smooth, rate: p - k.last, high: smooth > LIMIT }
+    }
+
+    /// `events`: once per crossing, when `high` differs from the kept `alarm`. Only the warning
+    /// is built as the program runs, since its message holds `smooth`.
+    fn events(f: &Floats, alarm: bool) -> Events {
+        match (f.high, alarm) {
+            (true, false) => PoolVec::from_array([Event {
+                level: Cow::Borrowed("warn"),
+                message: Cow::Owned(format!("pressure {:.1} kPa is above 80 kPa", f.smooth)),
+            }]),
+            (false, true) => BACK_BELOW,
+            _ => NO_EVENTS,
         }
     }
 
-    /// The kept fields' values at the next settle.
-    const fn next(&self) -> Kept {
-        if self.carry {
-            Kept { avg: self.out.smooth, last: self.out.p, alarm: self.out.high }
-        } else {
-            self.kept
+    const fn same(a: f64, b: f64) -> bool {
+        a.to_bits() == b.to_bits()
+    }
+
+    impl Monitor {
+        #[must_use]
+        pub fn new(inputs: MonitorInputs) -> Self {
+            let MonitorInputs { alarm, avg, last, samples } = inputs;
+            let kept = Kept { avg, last, alarm };
+            let out = floats(mean(&samples), kept);
+            Self {
+                count: out.count,
+                kept,
+                carry: false,
+                events: events(&out, alarm),
+                out,
+                stale: false,
+                changed: Changed::default(),
+            }
+        }
+
+        /// The kept fields' values at the next settle.
+        const fn next(&self) -> Kept {
+            if self.carry {
+                Kept { avg: self.out.smooth, last: self.out.p, alarm: self.out.high }
+            } else {
+                self.kept
+            }
+        }
+        pub const fn alarm(&self) -> bool {
+            self.next().alarm
+        }
+        pub const fn avg(&self) -> f64 {
+            self.next().avg
+        }
+        pub const fn last(&self) -> f64 {
+            self.next().last
+        }
+
+        pub fn set_samples(&mut self, v: impl Into<Window>) {
+            let count = mean(&v.into());
+            if !same(count, self.count) {
+                self.count = count;
+                self.stale = true;
+            }
+        }
+
+        pub const fn is_stale(&self) -> bool {
+            let (n, k) = (self.next(), self.kept);
+            self.stale || n.alarm != k.alarm || !same(n.avg, k.avg) || !same(n.last, k.last)
+        }
+
+        pub fn settle(&mut self) -> MonitorSettled<'_> {
+            self.changed = Changed::default();
+            if self.is_stale() {
+                self.kept = self.next();
+                let (a, b) = (self.out, floats(self.count, self.kept));
+                let events = events(&b, self.kept.alarm);
+                self.changed = Changed {
+                    count: !same(a.count, b.count),
+                    volts: !same(a.volts, b.volts),
+                    p: !same(a.p, b.p),
+                    smooth: !same(a.smooth, b.smooth),
+                    rate: !same(a.rate, b.rate),
+                    high: a.high != b.high,
+                    events: events != self.events,
+                };
+                self.out = b;
+                self.events = events;
+                self.stale = false;
+            }
+            self.carry = true;
+            MonitorSettled { g: self }
+        }
+
+        pub const fn settled(&self) -> MonitorSettled<'_> {
+            MonitorSettled { g: self }
         }
     }
-    pub const fn alarm(&self) -> bool {
-        self.next().alarm
-    }
-    pub const fn avg(&self) -> f64 {
-        self.next().avg
-    }
-    pub const fn last(&self) -> f64 {
-        self.next().last
-    }
 
-    pub fn set_samples(&mut self, v: impl Into<Window>) {
-        let count = mean(&v.into());
-        if !same(count, self.count) {
-            self.count = count;
-            self.stale = true;
+    impl<'a> MonitorSettled<'a> {
+        pub const fn alarm(self) -> bool {
+            self.g.out.high
+        }
+        pub const fn alarm_changed(self) -> bool {
+            self.g.changed.high
+        }
+        pub const fn avg(self) -> f64 {
+            self.g.out.smooth
+        }
+        pub const fn avg_changed(self) -> bool {
+            self.g.changed.smooth
+        }
+        pub const fn last(self) -> f64 {
+            self.g.out.p
+        }
+        pub const fn last_changed(self) -> bool {
+            self.g.changed.p
+        }
+        pub const fn events(self) -> &'a Events {
+            &self.g.events
+        }
+        pub const fn events_changed(self) -> bool {
+            self.g.changed.events
+        }
+        pub const fn high(self) -> bool {
+            self.g.out.high
+        }
+        pub const fn high_changed(self) -> bool {
+            self.g.changed.high
+        }
+        pub const fn p(self) -> f64 {
+            self.g.out.p
+        }
+        pub const fn p_changed(self) -> bool {
+            self.g.changed.p
+        }
+        pub const fn rate(self) -> f64 {
+            self.g.out.rate
+        }
+        pub const fn rate_changed(self) -> bool {
+            self.g.changed.rate
+        }
+        pub const fn sensor_count(self) -> f64 {
+            self.g.out.count
+        }
+        pub const fn sensor_count_changed(self) -> bool {
+            self.g.changed.count
+        }
+        pub const fn sensor_pressure_amount(self) -> f64 {
+            self.g.out.p
+        }
+        pub const fn sensor_pressure_amount_changed(self) -> bool {
+            self.g.changed.p
+        }
+        pub const fn sensor_volts_amount(self) -> f64 {
+            self.g.out.volts
+        }
+        pub const fn sensor_volts_amount_changed(self) -> bool {
+            self.g.changed.volts
+        }
+        pub const fn smooth(self) -> f64 {
+            self.g.out.smooth
+        }
+        pub const fn smooth_changed(self) -> bool {
+            self.g.changed.smooth
+        }
+        #[must_use]
+        pub fn to_outputs(self) -> MonitorOutputs {
+            let o = &self.g.out;
+            MonitorOutputs {
+                alarm: o.high,
+                avg: o.smooth,
+                last: o.p,
+                events: self.g.events.clone(),
+                high: o.high,
+                p: o.p,
+                rate: o.rate,
+                sensor_count: o.count,
+                sensor_pressure_amount: o.p,
+                sensor_volts_amount: o.volts,
+                smooth: o.smooth,
+            }
         }
     }
 
-    pub const fn is_stale(&self) -> bool {
-        let (n, k) = (self.next(), self.kept);
-        self.stale || n.alarm != k.alarm || !same(n.avg, k.avg) || !same(n.last, k.last)
-    }
-
-    pub fn settle(&mut self) -> MonitorSettled<'_> {
-        self.changed = Changed::default();
-        if self.is_stale() {
-            self.kept = self.next();
-            let (a, b) = (self.out, floats(self.count, self.kept));
-            let events = events(&b, self.kept.alarm);
-            self.changed = Changed {
-                count: !same(a.count, b.count),
-                volts: !same(a.volts, b.volts),
-                p: !same(a.p, b.p),
-                smooth: !same(a.smooth, b.smooth),
-                rate: !same(a.rate, b.rate),
-                high: a.high != b.high,
-                events: events != self.events,
-            };
-            self.out = b;
-            self.events = events;
-            self.stale = false;
-        }
-        self.carry = true;
-        MonitorSettled { g: self }
-    }
-
-    pub const fn settled(&self) -> MonitorSettled<'_> {
-        MonitorSettled { g: self }
-    }
+    graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Infallible, ok, Infallible, ok, view);
 }
-
-impl MonitorSettled<'_> {
-    pub const fn alarm(&self) -> bool {
-        self.g.out.high
-    }
-    pub const fn alarm_changed(&self) -> bool {
-        self.g.changed.high
-    }
-    pub const fn avg(&self) -> f64 {
-        self.g.out.smooth
-    }
-    pub const fn avg_changed(&self) -> bool {
-        self.g.changed.smooth
-    }
-    pub const fn last(&self) -> f64 {
-        self.g.out.p
-    }
-    pub const fn last_changed(&self) -> bool {
-        self.g.changed.p
-    }
-    pub const fn events(&self) -> &Events {
-        &self.g.events
-    }
-    pub const fn events_changed(&self) -> bool {
-        self.g.changed.events
-    }
-    pub const fn high(&self) -> bool {
-        self.g.out.high
-    }
-    pub const fn high_changed(&self) -> bool {
-        self.g.changed.high
-    }
-    pub const fn p(&self) -> f64 {
-        self.g.out.p
-    }
-    pub const fn p_changed(&self) -> bool {
-        self.g.changed.p
-    }
-    pub const fn rate(&self) -> f64 {
-        self.g.out.rate
-    }
-    pub const fn rate_changed(&self) -> bool {
-        self.g.changed.rate
-    }
-    pub const fn sensor_count(&self) -> f64 {
-        self.g.out.count
-    }
-    pub const fn sensor_count_changed(&self) -> bool {
-        self.g.changed.count
-    }
-    pub const fn sensor_pressure_amount(&self) -> f64 {
-        self.g.out.p
-    }
-    pub const fn sensor_pressure_amount_changed(&self) -> bool {
-        self.g.changed.p
-    }
-    pub const fn sensor_volts_amount(&self) -> f64 {
-        self.g.out.volts
-    }
-    pub const fn sensor_volts_amount_changed(&self) -> bool {
-        self.g.changed.volts
-    }
-    pub const fn smooth(&self) -> f64 {
-        self.g.out.smooth
-    }
-    pub const fn smooth_changed(&self) -> bool {
-        self.g.changed.smooth
-    }
-    #[must_use]
-    pub fn to_outputs(&self) -> MonitorOutputs {
-        let o = &self.g.out;
-        MonitorOutputs {
-            alarm: o.high,
-            avg: o.smooth,
-            last: o.p,
-            events: self.g.events.clone(),
-            high: o.high,
-            p: o.p,
-            rate: o.rate,
-            sensor_count: o.count,
-            sensor_pressure_amount: o.p,
-            sensor_volts_amount: o.volts,
-            smooth: o.smooth,
-        }
-    }
-}
-
-graph_runtime::impl_graph!(Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Infallible, ok, Infallible, ok, view);
 
 // ---------------------------------------------------------------- the scenarios
 // `crates/graph/tests/sensor.rs`

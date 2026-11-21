@@ -74,6 +74,36 @@ page example (section 15) is left to the agent fixing its compile cost.
   across a reload, the toggle works with the arrow keys, "try" from the Library lands in the
   notebook (and switches to it on a phone), preview edits flash only what changed.
 
+## Round 4: the Visualizer as a real graph view
+
+Asked for: "the graph view - use a normal graph visualizer - the best one available, so i can
+zoom". The hand-drawn SVG (a large graph was a wide strip, no zoom) is replaced by
+Cytoscape.js 3.34.4 with ELK's layered layout (elkjs 0.12.0, in a Web Worker), both vendored
+and served from `/vendor/` (README: why these two).
+
+- Wheel and pinch zoom, drag pan (also starting on a step, so a phone pans anywhere), and
+  − / + / fit / reset buttons. The graph is kept fitted until you zoom or pan; then a
+  redraw leaves the view where you put it.
+- Direction: **auto** lays the graph out left to right and top to bottom and keeps the one
+  shown larger (and keeps its last choice unless the other is clearly better); → and ↓ fix
+  it. Separate pieces of a graph are packed to the panel's shape: `close` in the units
+  example was a 7665-pixel strip of `sym`/field pieces, now about 1500 × 2100.
+- Inputs, outputs, computed steps, known constants, tests and choices each have a shape and
+  colour (a key under the graph), from the page's light/dark colours. Field steps show their
+  value from the Values view (an input: what it was given or starts at).
+- Values edits: changed steps flash and take their new values; nothing moves (a step's size
+  does not depend on its value). Program edits: steps keep their identity, so what stayed
+  slides to its new place and new steps appear next to what they read.
+- **find a step…**, Enter / Shift+Enter between matches; **groups** frames each
+  statement's steps, a tap closes a frame into one box (and opens it again).
+- Clicking a step opens it in the Values view (as before); clicking a Values row selects
+  its steps in the graph.
+- Checked at 1400×900 and 390×844 (and in dark mode) in headless Chromium on every example,
+  the reactive page (section 15) too: no overlapping steps, every graph fitted, no console
+  error from the page (the one logged is a sandboxed preview frame refusing a script in the
+  plain-page example's HTML, as before). Pinch, touch pan and touch tap checked on the
+  phone. A 363-step graph lays out and draws in about 0.3 s and zooms at 60 fps.
+
 ## Still rough
 
 - Values edits on the units and sensor examples take about 2 s each (the program is
@@ -81,4 +111,5 @@ page example (section 15) is left to the agent fixing its compile cost.
 - In the units example some fields of the same struct start at their Default and others
   ask for a value (the server starts inputs one at a time when all at once is refused).
 - Long set texts in notes (`Int & >= 1 & <= 2147483647`) are exact but noisy.
-- The Visualizer draws small graphs well; a large one (sensor `monitor`) is a wide strip.
+- A graph whose steps mostly read the same one or two inputs (many fields worked out from
+  `a` and `b`) is still long in one direction: zoom, find and groups help, the layout cannot.
