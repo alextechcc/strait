@@ -111,30 +111,30 @@ fn check(name: &str, code: &str, ceiling: f64) {
 
 #[test]
 fn pace_against_its_target() {
-    check("pace", &example("units_book", "units.graph"), 1.0);
+    check("pace", &example("units_book", "units.graph"), 0.95);
 }
 
 #[test]
 fn step_run_against_its_target() {
-    check("step_run", &expand(STEP, None), 0.80);
+    check("step_run", &expand(STEP, None), 0.76);
 }
 
 #[test]
 fn monitor_against_its_target() {
-    check("monitor", &example("sensor", "sensor.graph"), 1.20);
+    check("monitor", &example("sensor", "sensor.graph"), 1.17);
 }
 
 #[test]
 fn page_against_its_target() {
-    check("page", &example("reactive_page", "page.graph"), 1.80);
+    check("page", &example("reactive_page", "page.graph"), 1.69);
 }
 
 #[test]
 fn scale_counter_against_its_target() {
-    check("scale_counter", &expand(SCALE_ACC, None), 1.02);
+    check("scale_counter", &expand(SCALE_ACC, None), 0.98);
 }
 
 #[test]
 fn clamp_against_its_target() {
-    check("clamp", &expand(CLAMP, None), 1.20);
+    check("clamp", &expand(CLAMP, None), 1.16);
 }

@@ -24,6 +24,9 @@
   #log { padding-bottom:8px; }
   #bar { display:none; gap:6px; padding:8px; background:var(--card); border-top:1px solid var(--line); position:sticky; bottom:0; }
   #bar.on { display:flex; }
+  #chips { display:none; gap:6px; padding:6px 8px 0; overflow-x:auto; white-space:nowrap; background:var(--card); position:sticky; bottom:62px; }
+  #chips.on { display:flex; }
+  #chips button { flex:none; padding:6px 10px; border:1px solid var(--line); border-radius:14px; background:var(--bg); color:var(--fg); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:14px; }
   #bar textarea { flex:1; min-height:44px; max-height:30vh; padding:10px; border:1px solid var(--line); border-radius:10px; background:var(--bg); color:var(--fg); resize:vertical; }
   button.big { padding:10px 16px; border:0; border-radius:10px; background:var(--accent); color:#fff; font-size:16px; }
   button.small { padding:6px 10px; border:1px solid var(--line); border-radius:8px; background:var(--card); color:var(--fg); }
@@ -103,6 +106,7 @@
     <div id="defslist"></div>
   </div>
 </div>
+<div id="chips" role="listbox" aria-label="suggestions"></div>
 <div id="bar" class="on">
   <textarea id="input" rows="1" placeholder="a statement; or a question" autocapitalize="off" autocorrect="off" spellcheck="false"></textarea>
   <button class="big" id="send">send</button>
@@ -146,8 +150,68 @@ async function send() {
   if (r.output) bubble(r.output, false, r.output.startsWith("error"));
 }
 $("send").onclick = send;
+// ---- completion: Tab completes in the input (focus stays there; Shift+Tab moves on as
+// usual), and a row of suggestions above it follows what is typed (for a phone)
+let compAsked = 0, compTimer = null, comp = { start: 0, candidates: [], line: "", pos: 0 };
+function chars(s) { return Array.from(s); }
+async function askCompletion() {
+  const el = $("input"), v = el.value;
+  const pos = chars(v.slice(0, el.selectionStart)).length;
+  const asked = ++compAsked;
+  const r = await api("GET", "/api/complete?line=" + encodeURIComponent(v) + "&pos=" + pos);
+  if (asked !== compAsked) return null;
+  comp = { start: r.start || 0, candidates: r.candidates || [], line: v, pos };
+  return comp;
+}
+function applyCompletion(word) {
+  const el = $("input"), cs = chars(comp.line);
+  const before = cs.slice(0, comp.start).join(""), after = cs.slice(comp.pos).join("");
+  el.value = before + word + after;
+  const caret = (before + word).length;
+  el.setSelectionRange(caret, caret);
+  el.focus();
+}
+function commonPrefix(ws) {
+  if (!ws.length) return "";
+  let p = ws[0];
+  for (const w of ws) { while (!w.startsWith(p)) p = p.slice(0, -1); }
+  return p;
+}
+function showChips(cs) {
+  const box = $("chips");
+  box.innerHTML = cs.slice(0, 30).map(c => `<button type="button">${esc(c)}</button>`).join("");
+  box.classList.toggle("on", cs.length > 0);
+  box.querySelectorAll("button").forEach((b, i) => b.onclick = () => { applyCompletion(cs[i]); hideChips(); queueCompletion(); });
+}
+function hideChips() { $("chips").classList.remove("on"); $("chips").innerHTML = ""; }
+function queueCompletion() {
+  clearTimeout(compTimer);
+  compTimer = setTimeout(async () => {
+    const el = $("input"), v = el.value.slice(0, el.selectionStart);
+    if (!/[\w.{,&]\s*$/.test(v) || /^\s*$/.test(v)) { hideChips(); return; }
+    const c = await askCompletion();
+    if (c) showChips(c.candidates);
+  }, 200);
+}
+$("input").addEventListener("input", queueCompletion);
+$("input").addEventListener("keydown", async e => {
+  if (e.key === "Tab" && !e.shiftKey) {
+    e.preventDefault();
+    const c = await askCompletion();
+    if (!c) return;
+    const typed = chars(c.line).slice(c.start, c.pos).join("");
+    if (c.candidates.length === 1) { applyCompletion(c.candidates[0]); hideChips(); }
+    else if (c.candidates.length > 1) {
+      const p = commonPrefix(c.candidates);
+      if (p.length > typed.length) applyCompletion(p);
+      showChips(c.candidates);
+    }
+    return;
+  }
+  if (e.key === "Escape") { hideChips(); return; }
+});
 $("input").addEventListener("keydown", e => {
-  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); hideChips(); send(); }
   else if (e.key === "ArrowUp" && !$("input").value.includes("\n") && hpos > 0) { e.preventDefault(); hpos--; $("input").value = history[hpos]; }
   else if (e.key === "ArrowDown" && hpos < history.length) { e.preventDefault(); hpos++; $("input").value = history[hpos] || ""; }
 });

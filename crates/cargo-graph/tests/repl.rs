@@ -244,3 +244,81 @@ fn a_struct_name_is_answered_quickly() {
     let took = t.elapsed();
     assert!(took.as_millis() < 700, "took {took:?}");
 }
+
+#[test]
+fn completes_names() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("apples: 3;"), "");
+    assert_eq!(r.line("apricot: 4;"), "");
+    let (start, cs) = r.complete("x: ap", 5);
+    assert_eq!(start, 3);
+    assert_eq!(cs, ["apples", "apricot"]);
+    // the library's names, the language's sets and words, and commands
+    assert!(r.complete("spl", 3).1.contains(&"split".to_string()));
+    assert!(r.complete("Fin", 3).1.contains(&"Finite".to_string()));
+    assert!(r.complete("Int3", 4).1.contains(&"Int32".to_string()));
+    assert!(r.complete("mat", 3).1.contains(&"match".to_string()));
+    assert_eq!(r.complete(":de", 3).1, [":defs"]);
+}
+
+#[test]
+fn completes_the_fields_of_a_list() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("a: [1, 2, 3]"), "");
+    let (start, cs) = r.complete("a.", 2);
+    assert_eq!(start, 2);
+    for f in [
+        "len",
+        "first",
+        "rest",
+        "sum",
+        "sorted",
+        "enumerated",
+        "pairs",
+    ] {
+        assert!(cs.contains(&f.to_string()), "{f} in {cs:?}");
+    }
+    // the fields that back notation come last
+    let add = cs.iter().position(|c| c == "eq").unwrap();
+    assert!(cs.iter().position(|c| c == "sum").unwrap() < add);
+    assert_eq!(r.complete("a.so", 4).1, ["sorted"]);
+    assert_eq!(r.complete("[1, 2].en", 9).1, ["enumerated"]);
+    // a struct's own fields
+    assert_eq!(r.line("p: { width: 1, height: 2 }"), "");
+    assert_eq!(r.complete("p.wi", 4).1, ["width"]);
+}
+
+#[test]
+fn completes_the_fields_of_a_unit() {
+    let units = include_str!("../../graph/examples/units_book/units.graph");
+    let mut r = Repl::with_source(units).expect("the units file loads");
+    assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
+    let line = "trip.unit.";
+    let (start, cs) = r.complete(line, line.len());
+    assert_eq!(start, line.len());
+    for f in ["dims", "offset", "scale", "short_name"] {
+        assert!(cs.contains(&f.to_string()), "{f} in {cs:?}");
+    }
+    assert_eq!(r.complete("trip.unit.sh", 12).1, ["short_name"]);
+}
+
+#[test]
+fn completes_the_fields_still_to_give() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("Room: { w: Int32, h: Int32, area: w * h };"), "");
+    let line = "Room & { w: 1, ";
+    let (start, cs) = r.complete(line, line.len());
+    assert_eq!(start, line.len());
+    assert_eq!(cs, ["h"]);
+    assert_eq!(r.complete("Room & { ", 9).1, ["h", "w"]);
+}
+
+#[test]
+fn a_missing_field_says_what_to_write() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("a: [1, 2]"), "");
+    assert!(r.line("a.members").contains("a list is its own members"));
+    assert!(r.line("a.lenn").contains("did you mean `len`?"));
+    assert_eq!(r.line("s: in [1, 2]"), "");
+    assert!(r.line("s.values").contains("`members`"));
+}

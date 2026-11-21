@@ -9,8 +9,12 @@
 //! ```
 //!
 //! The door is a range test in `new` and in the setter; a refused setter keeps the old
-//! value. An input proven narrower at the door is kept at its narrow type (`n: i8`), and
-//! then the output is that input, with no conversion left. All `const`.
+//! value. An input proven narrower at the door is kept at its narrow type (`n: i8`), with
+//! no conversion left. An input read only through one value (`value`, `small`) is reduced
+//! to that value by its setter, so a struct keeps two of them: `next`, what the next settle
+//! reports, and the output, what the last settle reported (`settled()` is "the outputs of
+//! the last successful settle", so the output must not move before a settle). Then there
+//! is no `stale` flag: the struct is stale exactly when the two differ. All `const`.
 
 use crate::graph_runtime; // see targets.rs
 use graph_runtime::{Mismatch, Site};
@@ -71,10 +75,10 @@ pub mod door {
         pub value: i8,
     }
 
-    /// `value` is `n` itself, so `n` is the one field kept; its output is a look at it.
+    /// `value` is `n` itself: `next` is `n` as given, `value` what the last settle reported.
     pub struct Clamp {
-        n: i8,
-        stale: bool,
+        next: i8,
+        value: i8,
         value_changed: bool,
     }
 
@@ -87,28 +91,25 @@ pub mod door {
     impl Clamp {
         pub const fn new(inputs: ClampInputs) -> Result<Clamp, Mismatch> {
             match int8(inputs.n) {
-                Some(n) => Ok(Clamp { n, stale: false, value_changed: false }),
+                Some(n) => Ok(Clamp { next: n, value: n, value_changed: false }),
                 None => Err(REFUSED),
             }
         }
 
         pub const fn set_n(&mut self, v: i32) -> Result<(), Mismatch> {
             let Some(v) = int8(v) else { return Err(REFUSED) };
-            if self.n != v {
-                self.n = v;
-                self.stale = true;
-            }
+            self.next = v;
             Ok(())
         }
 
         pub const fn is_stale(&self) -> bool {
-            self.stale
+            self.next != self.value
         }
 
         /// Nothing to work out: `value` is `n`. The settle only says whether it changed.
         pub const fn settle(&mut self) -> ClampSettled<'_> {
-            self.value_changed = self.stale;
-            self.stale = false;
+            self.value_changed = self.next != self.value;
+            self.value = self.next;
             ClampSettled { g: self }
         }
 
@@ -119,13 +120,13 @@ pub mod door {
 
     impl ClampSettled<'_> {
         pub const fn value(&self) -> &i8 {
-            &self.g.n
+            &self.g.value
         }
         pub const fn value_changed(&self) -> bool {
             self.g.value_changed
         }
         pub const fn to_outputs(&self) -> ClampOutputs {
-            ClampOutputs { value: self.g.n }
+            ClampOutputs { value: self.g.value }
         }
     }
 
@@ -244,8 +245,8 @@ pub mod both {
     }
 
     pub struct S {
-        n: i8,
-        stale: bool,
+        next: i8,
+        small: i8,
         small_changed: bool,
     }
 
@@ -265,30 +266,28 @@ pub mod both {
     impl S {
         pub const fn new(inputs: SInputs) -> Result<S, Mismatch> {
             match door(inputs.n) {
-                Ok(n) => Ok(S { n, stale: false, small_changed: false }),
+                Ok(n) => Ok(S { next: n, small: n, small_changed: false }),
                 Err(e) => Err(e),
             }
         }
 
         pub const fn set_n(&mut self, v: i32) -> Result<(), Mismatch> {
-            let v = match door(v) {
-                Ok(v) => v,
-                Err(e) => return Err(e),
-            };
-            if self.n != v {
-                self.n = v;
-                self.stale = true;
+            match door(v) {
+                Ok(v) => {
+                    self.next = v;
+                    Ok(())
+                }
+                Err(e) => Err(e),
             }
-            Ok(())
         }
 
         pub const fn is_stale(&self) -> bool {
-            self.stale
+            self.next != self.small
         }
 
         pub const fn settle(&mut self) -> SSettled<'_> {
-            self.small_changed = self.stale;
-            self.stale = false;
+            self.small_changed = self.next != self.small;
+            self.small = self.next;
             SSettled { g: self }
         }
 
@@ -299,13 +298,13 @@ pub mod both {
 
     impl SSettled<'_> {
         pub const fn small(&self) -> &i8 {
-            &self.g.n
+            &self.g.small
         }
         pub const fn small_changed(&self) -> bool {
             self.g.small_changed
         }
         pub const fn to_outputs(&self) -> SOutputs {
-            SOutputs { small: self.g.n }
+            SOutputs { small: self.g.small }
         }
     }
 
@@ -326,10 +325,11 @@ pub mod clamped {
         pub value: i8,
     }
 
+    /// `n` is read only through `value`, so the setter reduces it: `next` is `value` of the
+    /// `n` given last. `set_n(300)` then `set_n(1000)` leaves the struct not stale.
     pub struct Clamp {
-        n: i32,
+        next: i8,
         value: i8,
-        stale: bool,
         value_changed: bool,
     }
 
@@ -348,28 +348,21 @@ pub mod clamped {
 
     impl Clamp {
         pub const fn new(inputs: ClampInputs) -> Clamp {
-            Clamp { n: inputs.n, value: value(inputs.n), stale: false, value_changed: false }
+            let v = value(inputs.n);
+            Clamp { next: v, value: v, value_changed: false }
         }
 
         pub const fn set_n(&mut self, v: i32) {
-            if self.n != v {
-                self.n = v;
-                self.stale = true;
-            }
+            self.next = value(v);
         }
 
         pub const fn is_stale(&self) -> bool {
-            self.stale
+            self.next != self.value
         }
 
         pub const fn settle(&mut self) -> ClampSettled<'_> {
-            self.value_changed = false;
-            if self.stale {
-                let v = value(self.n);
-                self.value_changed = v != self.value;
-                self.value = v;
-                self.stale = false;
-            }
+            self.value_changed = self.next != self.value;
+            self.value = self.next;
             ClampSettled { g: self }
         }
 
@@ -461,6 +454,27 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
     assert_eq!(*g.settle().value(), 127);
     g.set_n(-1000);
     assert_eq!(*g.settle().value(), -128);
+    // another `n` with the same `value`: nothing to do
+    g.set_n(-5000);
+    assert!(!g.is_stale());
+}
+
+/// `settled()` is the last settle's outputs: a setter does not move them.
+#[test]
+fn a_setter_does_not_move_the_settled_outputs() {
+    let mut g = door::Clamp::new(door::ClampInputs { n: 5 }).unwrap();
+    g.settle();
+    g.set_n(-7).unwrap();
+    assert!(g.is_stale());
+    assert_eq!(*g.settled().unwrap().value(), 5);
+    assert_eq!(*g.settle().value(), -7);
+    // back to the settled value before a settle: nothing to do
+    g.set_n(9).unwrap();
+    g.set_n(-7).unwrap();
+    assert!(!g.is_stale());
+    let mut s = both::S::new(both::SInputs { n: 5 }).unwrap();
+    s.set_n(6).unwrap();
+    assert_eq!(*s.settled().unwrap().small(), 5);
 }
 
 /// `book_rust.rs`, `a_match_on_a_value_from_rust_is_tested_while_running`.

@@ -1198,7 +1198,7 @@ fn pace_expansion_is_only_what_the_program_does() {
                  taken:    Hours & { amount: Float64 },
                  speed:    distance / taken };",
     ));
-    let start = code.find("# [allow (non_snake_case , non_camel_case_types)] pub struct Pace ").expect(&code);
+    let start = code.find("pub struct Pace ").expect(&code);
     let end = code[start..].find("# [cfg (rust_analyzer)]").map(|e| start + e).expect(&code);
     let got = code[start..end].replace(" impl ", "\nimpl ").replace(" pub ", "\npub ");
     if std::env::var_os("SHOW_PACE").is_some() {
@@ -1209,12 +1209,11 @@ fn pace_expansion_is_only_what_the_program_does() {
 }
 
 const PACE_EXPANSION: &str = r##"
-# [allow (non_snake_case , non_camel_case_types)]
-pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [allow (non_snake_case , non_camel_case_types)]
+pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [derive (Default)]
 pub struct PaceInputs {
 pub distance_amount : f64 ,
-pub taken_amount : f64 , } # [allow (non_camel_case_types)]
-pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug)] # [allow (non_snake_case , non_camel_case_types)]
+pub taken_amount : f64 , }
+pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Debug)]
 pub struct PaceOutputs {
 pub speed_amount : f64 , } const _ : () = { # [allow (unused , non_snake_case , clippy :: all)]
 impl Pace {

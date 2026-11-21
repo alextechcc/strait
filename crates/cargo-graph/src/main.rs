@@ -75,14 +75,21 @@ fn repl(files: &[String]) {
         }
         return;
     }
-    // a terminal: line editing, history kept across sessions, Ctrl-R search (rustyline)
-    let mut ed = match rustyline::DefaultEditor::new() {
-        Ok(e) => e,
-        Err(e) => {
-            eprintln!("cannot start line editing: {e}");
-            std::process::exit(1);
-        }
-    };
+    // a terminal: line editing, history kept across sessions, Ctrl-R search, and Tab
+    // completion with a dim hint of the one word that fits (rustyline)
+    let r = std::rc::Rc::new(std::cell::RefCell::new(r));
+    let config = rustyline::Config::builder()
+        .completion_type(rustyline::CompletionType::List)
+        .build();
+    let mut ed: rustyline::Editor<Completion, rustyline::history::DefaultHistory> =
+        match rustyline::Editor::with_config(config) {
+            Ok(e) => e,
+            Err(e) => {
+                eprintln!("cannot start line editing: {e}");
+                std::process::exit(1);
+            }
+        };
+    ed.set_helper(Some(Completion { repl: r.clone() }));
     let history = history_file();
     if let Some(h) = &history {
         let _ = ed.load_history(h);
@@ -93,7 +100,7 @@ fn repl(files: &[String]) {
                 if !line.trim().is_empty() {
                     let _ = ed.add_history_entry(line.as_str());
                 }
-                let out = r.line(&line);
+                let out = r.borrow_mut().line(&line);
                 if !out.is_empty() {
                     println!("{out}");
                 }
@@ -114,6 +121,47 @@ fn repl(files: &[String]) {
         let _ = ed.save_history(h);
     }
 }
+
+/// Tab completion for the terminal REPL: the session's own answer (`Repl::complete`).
+struct Completion {
+    repl: std::rc::Rc<std::cell::RefCell<cargo_graph::repl::Repl>>,
+}
+
+impl rustyline::completion::Completer for Completion {
+    type Candidate = String;
+    fn complete(
+        &self,
+        line: &str,
+        pos: usize,
+        _: &rustyline::Context<'_>,
+    ) -> rustyline::Result<(usize, Vec<String>)> {
+        Ok(self.repl.borrow().complete(line, pos))
+    }
+}
+
+impl rustyline::hint::Hinter for Completion {
+    type Hint = String;
+    /// The rest of the one word that fits, at the end of the line.
+    fn hint(&self, line: &str, pos: usize, _: &rustyline::Context<'_>) -> Option<String> {
+        if pos != line.len() || line.trim().is_empty() {
+            return None;
+        }
+        let (start, cs) = self.repl.borrow().complete(line, pos);
+        match cs.as_slice() {
+            [one] if pos > start => one.get(pos - start..).map(|s| s.to_string()),
+            _ => None,
+        }
+    }
+}
+
+impl rustyline::highlight::Highlighter for Completion {
+    fn highlight_hint<'h>(&self, hint: &'h str) -> std::borrow::Cow<'h, str> {
+        std::borrow::Cow::Owned(format!("\x1b[2m{hint}\x1b[0m"))
+    }
+}
+
+impl rustyline::validate::Validator for Completion {}
+impl rustyline::Helper for Completion {}
 
 /// Where the REPL keeps its history: `$XDG_DATA_HOME/newlang/repl_history`, else
 /// `~/.local/share/newlang/repl_history`.

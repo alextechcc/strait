@@ -73,14 +73,20 @@ fn rule2_an_input_proven_at_the_door_is_kept_at_its_narrow_type() {
     let code = expand("clamp: { n: Int32, value: Int8 & n }; export clamp;");
     let fields = &code[code.find("pub struct Clamp {").unwrap()..];
     let fields = &fields[..fields.find('}').unwrap()];
-    // kept as an `i8`; the output is a look at it, not kept again
-    assert!(fields.contains("n : i8"), "{fields}");
-    assert!(!fields.contains("value :"), "{fields}");
+    // what the setter gave, as an `i8`, and what the last settle reported; no input, no flag
+    assert!(fields.contains("next_value : i8"), "{fields}");
+    assert!(fields.contains("value : i8"), "{fields}");
+    assert!(
+        !fields.contains(" n :") && !fields.contains("stale"),
+        "{fields}"
+    );
     let mut g = clamp::Clamp::new(clamp::ClampInputs { n: -5 }).unwrap();
     assert_eq!(*g.settle().value(), -5);
     assert!(g.set_n(300).is_err());
     assert!(!g.is_stale());
     g.set_n(7).unwrap();
+    // a setter does not move the settled outputs
+    assert_eq!(*g.settled().unwrap().value(), -5);
     let s = g.settle();
     assert!(s.value_changed());
     assert_eq!(*s.value(), 7);
@@ -104,8 +110,9 @@ fn rule6_a_kept_field_is_not_kept_twice() {
     );
     let fields = &code[code.find("pub struct Smooth {").unwrap()..];
     let fields = &fields[..fields.find('}').unwrap()];
-    // `next.avg` is the output `out`: read there once a settle has carried it
-    assert!(!fields.contains("next_"), "{fields}");
+    // `next.avg` is the output `out` (`next_avg`): read there once a settle has carried
+    // it, not copied into a field of its own
+    assert_eq!(fields.matches("next_").count(), 1, "{fields}");
     assert!(fields.contains("carry : bool"), "{fields}");
     let mut g = smooth::Smooth::new(smooth::SmoothInputs { x: 4.0, avg: 0.0 });
     // before the first settle, `avg` is what Rust gave
@@ -189,4 +196,59 @@ fn q18_an_underscore_in_an_export_path_is_the_members_store() {
         ys: graph::graph_std::VecList::from_vec(vec![5, 6, 7]),
     });
     assert_eq!(*g.settle().n(), 5);
+}
+
+// ---------------------------------------------------------------- rule 5: a choice of numbers is `const`
+
+mod step {
+    graph::graph! {
+        Inc:  { kind: "inc", x: Int32, result: x + 1 };
+        Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
+        Step: Inc | Dbl;
+        run:  { step: Step, out: step.result };
+        export run;
+        export Step;
+    }
+}
+
+#[test]
+fn rule5_a_struct_of_plain_copy_choices_is_const() {
+    use step::*;
+    // made, set and settled in `const` code
+    const OUT: i64 = {
+        let mut g = Run::new(RunInputs {
+            step: Step::Inc(Inc { x: 3 }),
+        });
+        g.set_step(Step::Dbl(Dbl { x: 4 }));
+        *g.settle().out()
+    };
+    assert_eq!(OUT, 8);
+    let mut g = Run::new(RunInputs {
+        step: Step::Dbl(Dbl { x: 4 }),
+    });
+    g.settle();
+    g.set_step(Step::Dbl(Dbl { x: 4 }));
+    assert!(!g.is_stale());
+}
+
+// ---------------------------------------------------------------- `Default` for the inputs
+
+mod defaults {
+    graph::graph! {
+        Point: { x: Int32, y: Int32 };
+        Label: { at: Point, text: Str };
+        d: { p: Point, l: Label, xs: [Int32 for _ in Finite], n: Float64, total: xs.len + p.x };
+        export d;
+        export Point;
+        export Label;
+    }
+}
+
+#[test]
+fn the_inputs_and_plain_stores_have_a_default() {
+    use defaults::*;
+    let mut g = D::new(Default::default());
+    assert_eq!(*g.settle().total(), 0);
+    let l: Label = Default::default();
+    assert_eq!(l.at, Point { x: 0, y: 0 });
 }

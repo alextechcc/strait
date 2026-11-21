@@ -84,6 +84,14 @@ struct Gen<'c> {
     owned_locals: BTreeSet<TermId>,
     /// Of those, the ones read once, by a value that is made of them: moved into it.
     moved_locals: BTreeSet<TermId>,
+    /// A condition being written out one side at a time (a known list for each side).
+    fixed_cond: Option<(TermId, bool)>,
+    /// Terms written as an expression already made (`__t`, a checked sum).
+    subst: Vec<(TermId, TokenStream)>,
+    /// Locals of a template that are references to a part of a member given by reference.
+    ref_slots: BTreeSet<TermId>,
+    /// The known lists written as constants, by their members.
+    known_lists: Vec<(String, Ident)>,
     /// Plain templates whose inputs (not `Copy`) are given by reference: a loop's body.
     ref_tpls: BTreeSet<usize>,
     /// In the template being written, its slots that may hold no value (under a guard).
@@ -95,12 +103,40 @@ fn reprs_vec(el: &Repr) -> Repr {
 }
 
 fn int_lit(v: &Rat, ty: IntTy) -> TokenStream {
+    use num_traits::ToPrimitive;
     let n = v.to_integer();
     let t: TokenStream = ty.name().parse().unwrap();
+    // a bound of a sized type is written as that bound (`i8::MIN as i32`)
+    if let Some(x) = n.to_i128() {
+        for b in [
+            IntTy::I8,
+            IntTy::I16,
+            IntTy::I32,
+            IntTy::I64,
+            IntTy::U8,
+            IntTy::U16,
+            IntTy::U32,
+            IntTy::U64,
+        ] {
+            let (lo, hi) = int_bounds(b);
+            let name: TokenStream = b.name().parse().unwrap();
+            let which = if x == lo && lo != 0 {
+                quote!(MIN)
+            } else if x == hi && x >= i32::MAX as i128 {
+                quote!(MAX)
+            } else {
+                continue;
+            };
+            return if b == ty {
+                quote!(#name::#which)
+            } else {
+                quote!((#name::#which as #t))
+            };
+        }
+    }
     if n.is_negative() {
-        // written as an offset from zero so that the type's minimum is expressible
-        let m: TokenStream = format!("{}{}", -(&n + 1), ty.name()).parse().unwrap();
-        quote!((-#m - 1 as #t))
+        let m: TokenStream = format!("{}{}", -&n, ty.name()).parse().unwrap();
+        quote!((-#m))
     } else {
         let m: TokenStream = format!("{}{}", n, ty.name()).parse().unwrap();
         quote!(#m)
@@ -166,7 +202,12 @@ impl<'c> Gen<'c> {
     }
 
     fn is_copy(r: &Repr) -> bool {
-        matches!(r, Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool)
+        match r {
+            Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool => true,
+            // a plain struct or enum of such values (it derives `Copy`)
+            Repr::Extern(id) => COPY_STORES.with(|c| c.borrow().contains(id)),
+            _ => false,
+        }
     }
 
     // ------------------------------------------------------------ sameness and identity
@@ -180,6 +221,46 @@ impl<'c> Gen<'c> {
         let t = self.ty(r);
         let body = match r {
             Repr::F64 | Repr::F32 => quote!(a.to_bits() == b.to_bits()),
+            Repr::Int(_) | Repr::Bool => quote!(*a == *b),
+            // a plain `Copy` struct or enum: field by field, alternative by alternative, so
+            // that it is `const` (a derived `PartialEq` is not)
+            Repr::Extern(id) if Self::is_copy(r) => {
+                let info = self.stores.get(id).cloned();
+                match info.map(|i| (i.kind.clone(), i.field_descs.clone())) {
+                    Some((book::InfoKind::Struct(fs), descs)) => {
+                        let mut parts = Vec::new();
+                        for (n, _) in fs {
+                            let Some(d) = descs.get(&n) else { continue };
+                            let fr = diag(self.cx.repr_of(d, self.span))?;
+                            let n = Ident::new(&n, Span::call_site());
+                            parts.push(match fr {
+                                Repr::Int(_) | Repr::Bool => quote!(a.#n == b.#n),
+                                Repr::F64 | Repr::F32 => {
+                                    quote!(a.#n.to_bits() == b.#n.to_bits())
+                                }
+                                _ => {
+                                    let f = self.same_fn(&fr)?;
+                                    quote!(#f(&a.#n, &b.#n))
+                                }
+                            });
+                        }
+                        if parts.is_empty() {
+                            quote!(true)
+                        } else {
+                            quote!(#(#parts)&&*)
+                        }
+                    }
+                    Some((book::InfoKind::Enum(alts), _)) => {
+                        let mut arms = Vec::new();
+                        for (v, aid) in alts {
+                            let f = self.same_fn(&Repr::Extern(aid))?;
+                            arms.push(quote!((#t::#v(x), #t::#v(y)) => #f(x, y),));
+                        }
+                        quote!(match (a, b) { #(#arms)* _ => false })
+                    }
+                    _ => quote!(a == b),
+                }
+            }
             Repr::Tuple(rs) => {
                 let mut parts = vec![quote!(true)];
                 for (i, x) in rs.iter().enumerate() {
@@ -191,9 +272,15 @@ impl<'c> Gen<'c> {
             Repr::Vector(_) | Repr::Map(..) => quote!(a == b),
             _ => quote!(a == b),
         };
+        // `const` for numbers, Bools and plain `Copy` stores (an `==` of other types is not)
+        let constness = if Self::is_copy(r) && Self::const_body(&body) {
+            quote!(const)
+        } else {
+            quote!()
+        };
         self.helpers.push(quote! {
             #[allow(unused, non_snake_case, clippy::all)]
-            fn #name(a: &#t, b: &#t) -> bool { #body }
+            #constness fn #name(a: &#t, b: &#t) -> bool { #body }
         });
         Ok(name)
     }
@@ -392,6 +479,9 @@ impl<'c> Gen<'c> {
     /// The value of a slot: copied when its Rust type is `Copy`, else cloned.
     fn slot_read(&mut self, t: TermId, cx: &Ctx) -> TokenStream {
         let (v, opt) = self.slot_place(t, cx);
+        if cx.tpl.is_some() && self.ref_slots.contains(&t) {
+            return quote!(#v.clone());
+        }
         let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
         match (opt, copy) {
             (true, true) => quote!(#v.expect("slot evaluated")),
@@ -432,6 +522,9 @@ impl<'c> Gen<'c> {
         }
         if cx.plan.slots.contains(&t) {
             let (v, opt) = self.slot_place(t, cx);
+            if cx.tpl.is_some() && self.ref_slots.contains(&t) {
+                return Ok(quote!(#v));
+            }
             // in a value's own `fn`, a slot not `Copy` is given by reference (unless it is
             // worked out there)
             let by_ref = cx.locals
@@ -457,6 +550,44 @@ impl<'c> Gen<'c> {
                     Ok(quote!(#p))
                 } else {
                     Ok(quote!((&#p)))
+                }
+            }
+            // a map's value at a proven key, read where the map keeps it
+            Term::Prim(Op::MapAt, a)
+                if matches!(self.repr(a[0])?, Repr::Map(_, ref vr) if **vr == self.repr(t)?)
+                    && !(cx.plan.slots.contains(&t) && cx.tpl.is_none()) =>
+            {
+                let m = self.expr_ref(a[0], cx)?;
+                let Repr::Map(kr, _) = self.repr(a[0])? else {
+                    unreachable!()
+                };
+                let k = if self.repr(a[1])? == *kr {
+                    self.expr_ref(a[1], cx)?
+                } else {
+                    let e = self.expr_as(a[1], &kr, cx)?;
+                    quote!(&#e)
+                };
+                Ok(quote!(#m.get(#k).expect("key proven present")))
+            }
+            // a member of a record, read where the record is (nothing copied)
+            Term::Field(x, k)
+                if !self.list_store(x)
+                    && self.struct_store(x).is_none()
+                    && matches!(&*self.cx.term_desc[x as usize], Desc::VecT(..)) =>
+            {
+                let idx = k
+                    .as_num()
+                    .and_then(|n| usize::try_from(n.to_integer()).ok());
+                match (idx, self.repr(x)?, self.repr(t)?) {
+                    (Some(idx), Repr::Tuple(rs), r) if rs.get(idx) == Some(&r) => {
+                        let xe = self.expr_ref(x, cx)?;
+                        let lit = Literal::usize_unsuffixed(idx);
+                        Ok(quote!((&(#xe).#lit)))
+                    }
+                    _ => {
+                        let e = self.expr(t, cx, false)?;
+                        Ok(quote!((&#e)))
+                    }
                 }
             }
             _ => {
@@ -573,6 +704,9 @@ impl<'c> Gen<'c> {
 
     /// The Rust expression for a term, of the term's own representation.
     fn expr(&mut self, t: TermId, cx: &Ctx, root: bool) -> G<TokenStream> {
+        if let Some((_, e)) = self.subst.iter().find(|(x, _)| *x == t) {
+            return Ok(e.clone());
+        }
         if let Some(j) = cx.leaves.iter().position(|x| *x == t) {
             let c = format_ident!("c{}", j);
             let copy = self.repr(t).is_ok_and(|r| Self::is_copy(&r));
@@ -603,12 +737,16 @@ impl<'c> Gen<'c> {
             // `x & T` of a sum, difference or product of two `T`s, else another value: Rust's
             // checked operation (`None` exactly when the answer is not a `T`)
             Term::Select(c, a, b) if self.checked_op(c, a).is_some() => {
-                let (op, p, q, ty) = self.checked_op(c, a).unwrap();
+                let (op, p, q, ty, cast) = self.checked_op(c, a).unwrap();
                 let tr = Repr::Int(ty);
                 let (pe, qe) = (self.expr_as(p, &tr, cx)?, self.expr_as(q, &tr, cx)?);
                 let be = self.expr_as(b, &r, cx)?;
                 let m = format_ident!("checked_{}", op);
-                let some = self.coerce(quote!(__t), &tr, &r)?;
+                // the sum read as a `T` is the checked answer
+                self.subst.push((cast, quote!(__t)));
+                let some = self.expr_as(a, &r, cx);
+                self.subst.pop();
+                let some = some?;
                 Ok(quote!((match #pe.#m(#qe) { Some(__t) => #some, None => #be })))
             }
             Term::Select(c, a, b) => {
@@ -1188,6 +1326,42 @@ impl<'c> Gen<'c> {
                     let x = self.expr_as(a[1], &el, cx)?;
                     return Ok(quote!({ let __x = #x; #v.iter().any(|__m| *__m == __x) }));
                 }
+                // a map from `[name, value]` pairs, or whether no name has two values: the
+                // pairs walked where they are (a copy of a list made member by member is the
+                // list)
+                if matches!(op, L::ToMap | L::UniqueKeys) {
+                    if let Some(it) = self.pairs_walk(a[0], cx)? {
+                        let Repr::Vector(el) = &reprs[0] else {
+                            return bug("pairs that are not a list");
+                        };
+                        let Repr::Tuple(rs) = &**el else {
+                            return bug("pairs that are not tuples");
+                        };
+                        let (kt, vt) = (self.ty(&rs[0]), self.ty(&rs[1]));
+                        return Ok(if op == L::ToMap {
+                            quote!({
+                                let mut __m: #rt::Map<#kt, #vt> = #rt::Map::new();
+                                for __p in #it {
+                                    __m = __m.insert(__p.0.clone(), __p.1.clone());
+                                }
+                                __m
+                            })
+                        } else {
+                            quote!({
+                                let mut __m: ::std::collections::HashMap<&#kt, &#vt> =
+                                    ::std::collections::HashMap::new();
+                                let mut __ok = true;
+                                for __p in #it {
+                                    if *__m.entry(&__p.0).or_insert(&__p.1) != &__p.1 {
+                                        __ok = false;
+                                        break;
+                                    }
+                                }
+                                __ok
+                            })
+                        });
+                    }
+                }
                 // each list input as a run-time vector, with the type of its elements
                 let mut xs = Vec::new();
                 for (i, t) in a.iter().enumerate() {
@@ -1262,6 +1436,37 @@ impl<'c> Gen<'c> {
                         r,
                     )?,
                     L::Sum => quote!(#x.iter().map(|v| *v as #tt).sum::<#tt>()),
+                    // each member with its position, or with the one after it, or beside the
+                    // member of another list: one walk, into a list of pairs
+                    L::Enumerated | L::Pairs | L::Zip => {
+                        let Repr::Vector(pr) = r else {
+                            return bug("pairs that are not a list");
+                        };
+                        let Repr::Tuple(ps) = &**pr else {
+                            return bug("pairs that are not pairs");
+                        };
+                        let (a0, a1) = (self.ty(&ps[0]), self.ty(&ps[1]));
+                        let (ps0, ps1) = (ps[0].clone(), ps[1].clone());
+                        let el2 = xs.get(1).map(|x| x.1.clone()).unwrap_or(el.clone());
+                        let body = match op {
+                            L::Enumerated => {
+                                let m = self.coerce(quote!(__m.clone()), el, &ps1)?;
+                                quote!(#x.iter().enumerate().map(|(__i, __m)| (__i as #a0, #m)))
+                            }
+                            L::Pairs => {
+                                let a = self.coerce(quote!(__a.clone()), el, &ps0)?;
+                                let b = self.coerce(quote!(__b.clone()), el, &ps1)?;
+                                quote!(#x.iter().zip(#x.iter().skip(1)).map(|(__a, __b)| (#a, #b)))
+                            }
+                            _ => {
+                                let y = &xs[1].0;
+                                let a = self.coerce(quote!(__a.clone()), el, &ps0)?;
+                                let b = self.coerce(quote!(__b.clone()), &el2, &ps1)?;
+                                quote!(#x.iter().zip(#y.iter()).map(|(__a, __b)| (#a, #b)))
+                            }
+                        };
+                        quote!(#rt::Vector::from(#body.collect::<::std::vec::Vec<(#a0, #a1)>>()))
+                    }
                     L::Sort => {
                         let cmp = by(el);
                         self.coerce(quote!({ let mut __v = #x.to_vec(); __v.sort_by(#cmp); #rt::Vector::from(__v) }), &reprs_vec(el), r)?
@@ -1309,10 +1514,18 @@ impl<'c> Gen<'c> {
                 for t in &a[1..] {
                     // a replaced text, a text, or a slot, written without a copy
                     if !cx.plan.slots.contains(t) || cx.tpl.is_some() {
-                        if let Some(m) = self.char_map(*t, cx)? {
+                        if let Some(m) = self.display_arg(*t, false, cx)? {
                             xs.push(m);
                             continue;
                         }
+                    }
+                    // one of some known texts: borrowed from fixed memory
+                    if (!cx.plan.slots.contains(t) || cx.tpl.is_some())
+                        && matches!(self.cx.terms[*t as usize], Term::Select(..))
+                        && self.is_static_text(*t)
+                    {
+                        xs.push(self.static_text(*t, cx)?.unwrap());
+                        continue;
                     }
                     if self.repr(*t)? == Repr::Str {
                         xs.push(self.expr_ref(*t, cx)?);
@@ -1586,6 +1799,38 @@ impl<'c> Gen<'c> {
             if !guard_is_true(&p.guards[t]) {
                 self.tpl_slot_opt.insert(*t);
             }
+            // a part of a member given by reference: borrowed, not copied
+            let field_of = match self.cx.terms[*t as usize] {
+                Term::Field(x, _) if matches!(self.cx.terms[x as usize], Term::Param(..)) => {
+                    Some(x)
+                }
+                _ => None,
+            };
+            let part_of_param = !self.tpl_slot_opt.contains(t)
+                && by_ref
+                && !Self::is_copy(&tr)
+                && field_of.is_some_and(|x| matches!(self.repr(x), Ok(Repr::Tuple(_))));
+            if part_of_param {
+                let ty = self.ty(&tr);
+                let x = field_of.unwrap();
+                let Term::Field(_, k) = self.cx.terms[*t as usize].clone() else {
+                    unreachable!()
+                };
+                let idx = k
+                    .as_num()
+                    .and_then(|n| usize::try_from(n.to_integer()).ok());
+                let Ok(Repr::Tuple(rs)) = self.repr(x) else {
+                    unreachable!()
+                };
+                if let Some(idx) = idx.filter(|i| rs.get(*i) == Some(&tr)) {
+                    let xe = self.expr_ref(x, &cx)?;
+                    let lit = Literal::usize_unsuffixed(idx);
+                    lets.append(&mut self.clause_lets);
+                    lets.push(quote!(let #v: &#ty = &(#xe).#lit;));
+                    self.ref_slots.insert(*t);
+                    continue;
+                }
+            }
             let (ty, e) = (self.ty(&tr), self.expr(*t, &cx, true)?);
             if self.tpl_slot_opt.contains(t) {
                 let g = self.guard_expr(&p.guards[t], &cx)?;
@@ -1698,7 +1943,16 @@ impl<'c> Gen<'c> {
         self.slot_names.clear();
         for (o, out) in ge.outputs.iter().enumerate() {
             if !self.slot_names.contains_key(&roots[o]) {
-                let n = fresh(out.name.clone());
+                // the output of a kept field is its `next`
+                let kept = ge
+                    .ports
+                    .iter()
+                    .any(|p| p.kind == PortKind::Kept && p.name == out.name);
+                let n = if kept {
+                    fresh(format!("next_{}", out.name))
+                } else {
+                    fresh(out.name.clone())
+                };
                 self.slot_names.insert(roots[o], n);
             }
         }
@@ -1781,42 +2035,6 @@ impl<'c> Gen<'c> {
                 }
             }
         }
-        // An output that is the one input itself, or the input read at a narrower type its
-        // door proves it fits (rule 2), is a look at the input: the input is kept at that
-        // type and the output is not kept again. (With one input the `stale` flag says
-        // whether it changed.)
-        let mut alias: BTreeMap<TermId, usize> = BTreeMap::new();
-        let mut narrowed: BTreeMap<usize, Repr> = BTreeMap::new();
-        if grouped && ge.ports.len() == 1 && ge.ports[0].kind == PortKind::Value {
-            let pr = diag(self.cx.repr_of(&ge.ports[0].ty, ge.ports[0].span))?;
-            for t in roots.iter() {
-                if !guard_is_true(&p.guards[t]) || self.slot_opt.contains(t) {
-                    continue;
-                }
-                let tr = self.repr(*t)?;
-                match self.cx.terms[*t as usize].clone() {
-                    Term::Port(0) if tr == pr => {
-                        alias.insert(*t, 0);
-                    }
-                    Term::Cast(x)
-                        if matches!(self.cx.terms[x as usize], Term::Port(0))
-                            && matches!((&tr, &pr), (Repr::Int(_), Repr::Int(_)))
-                            && tr != pr
-                            && narrowed.get(&0).is_none_or(|r| *r == tr) =>
-                    {
-                        narrowed.insert(0, tr.clone());
-                        alias.insert(*t, 0);
-                    }
-                    _ => {}
-                }
-            }
-        }
-        // (one read by nothing else is not worked out at all)
-        let unread_alias: BTreeSet<TermId> = alias
-            .keys()
-            .copied()
-            .filter(|t| !p.order.iter().any(|r| p.reads_slots[r].contains(t)))
-            .collect();
         // A value read by one other value only (not an output, not fixed) is worked out
         // inside the value that reads it, its host: a local there (or, under a guard, written
         // where it is read), not a field of the struct.
@@ -1939,7 +2157,7 @@ impl<'c> Gen<'c> {
                 inits.push(quote!(memo));
             }
             for (j, t) in p.order.iter().enumerate() {
-                if host_of.contains_key(t) || unread_alias.contains(t) {
+                if host_of.contains_key(t) {
                     continue;
                 }
                 let slot = self.slot_names[t].clone();
@@ -2184,6 +2402,48 @@ impl<'c> Gen<'c> {
             && tests_const
             && fn_parts.iter().all(|(_, _, _, b)| Self::const_body(b));
         let constness = if const_ok { quote!(const) } else { quote!() };
+        // a value nothing reads any more (a copy of a list that what read it now walks in
+        // its place) is not worked out
+        let mut dead: BTreeSet<TermId> = BTreeSet::new();
+        if eager {
+            loop {
+                let mut more = false;
+                for t in p.order.iter().rev() {
+                    if root_set.contains(t)
+                        || host_of.contains_key(t)
+                        || dead.contains(t)
+                        || !eff_reads.contains_key(t)
+                    {
+                        continue;
+                    }
+                    let read = p.order.iter().any(|r| {
+                        !dead.contains(r)
+                            && match eff_reads.get(r) {
+                                Some(er) => er.1.contains(t),
+                                None => p.reads_slots[r].contains(t),
+                            }
+                    });
+                    if !read {
+                        dead.insert(*t);
+                        more = true;
+                    }
+                }
+                if !more {
+                    break;
+                }
+            }
+        }
+        let dead_names: BTreeSet<String> = dead
+            .iter()
+            .map(|t| self.slot_names[t].to_string())
+            .collect();
+        fn_parts.retain(|(f, ..)| !dead_names.contains(f.to_string().trim_start_matches("__")));
+        new_lets.retain(|l| {
+            let mut it = l.clone().into_iter();
+            !matches!((it.next(), it.next()),
+                (Some(proc_macro2::TokenTree::Ident(k)), Some(proc_macro2::TokenTree::Ident(n)))
+                    if k == "let" && dead_names.contains(&n.to_string()))
+        });
         for (f, params, ret, body) in std::mem::take(&mut fn_parts) {
             node_fns.push(quote! {
                 #constness fn #f(#(#params),*) -> #ret {
@@ -2213,7 +2473,7 @@ impl<'c> Gen<'c> {
         let mut group_sets: Vec<BTreeSet<usize>> = Vec::new();
         if use_groups {
             for t in &p.order {
-                if fixed.contains(t) || host_of.contains_key(t) {
+                if fixed.contains(t) || host_of.contains_key(t) || dead.contains(t) {
                     continue;
                 }
                 let set = tports.get(t).cloned().unwrap_or_default();
@@ -2232,7 +2492,12 @@ impl<'c> Gen<'c> {
             let first = p
                 .order
                 .iter()
-                .find(|t| !fixed.contains(t) && !host_of.contains_key(t) && group_of(t) == Some(g))
+                .find(|t| {
+                    !fixed.contains(t)
+                        && !host_of.contains_key(t)
+                        && !dead.contains(t)
+                        && group_of(t) == Some(g)
+                })
                 .unwrap();
             group_flags.push(fresh(format!("{}_dirty", self.slot_names[first])));
         }
@@ -2306,11 +2571,12 @@ impl<'c> Gen<'c> {
         let mut reduced_one: BTreeMap<usize, (TermId, Ident)> = BTreeMap::new();
         if grouped {
             for (i, port) in ge.ports.iter().enumerate() {
-                // (a reduction is kept in the place of an input that owns memory: a number
-                // kept as itself costs no more than what is worked out from it)
+                // (a condition on this input alone is tested on the value given; one that
+                // also reads another input reads this one where it is kept)
                 let copy =
                     diag(self.cx.repr_of(&port.ty, port.span)).is_ok_and(|r| Self::is_copy(&r));
-                if port.kind != PortKind::Value || copy || cond_fns.iter().any(|c| c.1.contains(&i))
+                if port.kind != PortKind::Value
+                    || cond_fns.iter().any(|c| c.1.contains(&i) && c.1.len() > 1)
                 {
                     continue;
                 }
@@ -2328,21 +2594,39 @@ impl<'c> Gen<'c> {
                 let only_i = eff_reads
                     .get(m)
                     .is_some_and(|er| er.0.len() == 1 && er.1.is_empty());
-                if !only_i || self.slot_opt.contains(m) {
+                // (a number is reduced only to an output: kept as itself it costs no more than
+                // a value worked out from it)
+                if !only_i || self.slot_opt.contains(m) || (copy && !root_set.contains(m)) {
                     continue;
                 }
                 let n = &self.slot_names[m];
                 let field = if root_set.contains(m) {
-                    format_ident!("{}_of_{}", n, self.port_fields[i])
+                    // what the setter worked out; the output is what the last settle reported
+                    fresh(format!("next_{}", n))
                 } else {
                     n.clone()
                 };
                 reduced_one.insert(i, (*m, field));
             }
         }
-        let mut dropped: BTreeSet<String> = BTreeSet::new();
-        for t in alias.keys() {
-            dropped.insert(self.slot_names[t].to_string());
+        // every input reduced to an output, nothing kept: the struct is stale exactly when
+        // what a setter worked out differs from what the last settle reported (no flag)
+        let no_stale = !reduced_one.is_empty()
+            && (0..ge.ports.len()).all(|i| reduced_one.contains_key(&i))
+            && reduced_one.values().all(|(m, f)| *f != self.slot_names[m]);
+        let mut stale_test = quote!(self.#stale_f);
+        if no_stale {
+            let mut ds = Vec::new();
+            for (m, f) in reduced_one.values() {
+                let n = self.slot_names[m].clone();
+                let mr = self.repr(*m)?;
+                ds.push(self.differs_tokens(&mr, quote!(self.#f), quote!(self.#n))?);
+            }
+            stale_test = quote!(#(#ds)||*);
+        }
+        let mut dropped: BTreeSet<String> = dead_names.clone();
+        if no_stale {
+            dropped.insert(stale_f.to_string());
         }
         for i in reduced_one.keys() {
             dropped.insert(self.port_fields[*i].to_string());
@@ -2415,15 +2699,8 @@ impl<'c> Gen<'c> {
             // a setter marks what reads the input, when the value is a new one
             let set_differs = self.differs_tokens(&pr, quote!(self.#pf), quote!(v))?;
             input_fields.push(quote!(pub #user: #pt));
-            let narrow_ty = narrowed.get(&i).map(|r| self.ty(r));
-            if let Some(nt) = &narrow_ty {
-                fields.push(quote!(#pf: #nt));
-            } else {
-                fields.push(quote!(#pf: #pt));
-            }
-            if let Some(nt) = &narrow_ty {
-                inits.push(quote!(#pf: #pf as #nt));
-            } else if eager {
+            fields.push(quote!(#pf: #pt));
+            if eager {
                 inits.push(quote!(#pf));
             } else {
                 inits.push(quote!(#pf: inputs.#user.clone()));
@@ -2522,23 +2799,30 @@ impl<'c> Gen<'c> {
                         } else {
                             quote!(-> ::core::result::Result<(), #rt::Mismatch>)
                         };
+                        let update = if no_stale {
+                            quote!(self.#field = #call;)
+                        } else {
+                            quote! {
+                                let #n = #call;
+                                if #differs {
+                                    self.#field = #n;
+                                    #(#marks)*
+                                }
+                            }
+                        };
                         let (conv, take) = if tests.is_empty() && !conv.is_empty() {
                             (quote!(), quote!(let #pf = v.into();))
                         } else {
                             (conv.clone(), quote!(let #pf = v;))
                         };
                         methods.push(quote! {
-                            /// Set this input: all the struct reads of it is worked out now.
+                            /// Set this input: what the struct reads of it is worked out now.
                             pub #constness fn #setter(&mut self, #arg) #ret {
                                 #conv
                                 #memo_decl
                                 #(#tests)*
                                 #take
-                                let #n = #call;
-                                if #differs {
-                                    self.#field = #n;
-                                    #(#marks)*
-                                }
+                                #update
                                 #ok
                             }
                         });
@@ -2584,28 +2868,78 @@ impl<'c> Gen<'c> {
                             }
                             reach.insert(*t, set);
                         }
-                        let mut by_cond: BTreeMap<BTreeSet<usize>, Vec<Ident>> = BTreeMap::new();
+                        // what a group reads of the kept values: a map it only looks keys
+                        // up in reaches it only if one of those keys now finds another
+                        // value (rule 4); anything else, if it changed; and what reaches
+                        // the groups whose values it reads
+                        let mut conds: BTreeMap<usize, (Ident, BTreeSet<String>)> = BTreeMap::new();
+                        let mut marks: Vec<TokenStream> = Vec::new();
                         for (g, f) in group_flags.iter().enumerate() {
                             if reduced_groups.contains(&g) || !group_sets[g].contains(&i) {
                                 continue;
                             }
-                            let ks: BTreeSet<usize> = p
+                            let gm: Vec<TermId> = p
                                 .order
                                 .iter()
+                                .copied()
                                 .filter(|t| !host_of.contains_key(t) && group_of(t) == Some(g))
-                                .flat_map(|t| reach[t].iter().copied())
                                 .collect();
-                            if !ks.is_empty() {
-                                by_cond.entry(ks).or_default().push(f.clone());
+                            let mut direct: Vec<TokenStream> = Vec::new();
+                            let mut inherited: BTreeSet<usize> = BTreeSet::new();
+                            for t in &gm {
+                                let Some(er) = eff_reads.get(t) else { continue };
+                                for x in er.1.iter() {
+                                    if let Some(k) = kept.iter().position(|m| m == x) {
+                                        match self.key_test(&gm, *x, i, &p, &host_of, &cx)? {
+                                            Some(test) => direct.push(test),
+                                            None => {
+                                                let c = &cs[k];
+                                                direct.push(quote!(#c));
+                                            }
+                                        }
+                                    } else if group_of(x) != Some(g)
+                                        && reach.get(x).is_some_and(|r| !r.is_empty())
+                                    {
+                                        match group_of(x).filter(|h| conds.contains_key(h)) {
+                                            Some(h) => {
+                                                inherited.insert(h);
+                                            }
+                                            None => {
+                                                for k in &reach[x] {
+                                                    let c = &cs[*k];
+                                                    direct.push(quote!(#c));
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                            // what another group's test already asks is not asked again
+                            let mut asked: BTreeSet<String> = BTreeSet::new();
+                            let mut parts: Vec<TokenStream> = Vec::new();
+                            for h in &inherited {
+                                let (c, set) = &conds[h];
+                                asked.extend(set.iter().cloned());
+                                parts.push(quote!(#c));
+                            }
+                            let mut own = BTreeSet::new();
+                            for d in direct {
+                                let k = d.to_string();
+                                if asked.insert(k.clone()) {
+                                    own.insert(k);
+                                    parts.push(d);
+                                }
+                            }
+                            if parts.is_empty() {
+                                continue;
+                            }
+                            let c = format_ident!("__reaches{}", g);
+                            work.push(quote!(let #c = #(#parts)||*;));
+                            marks.push(quote!(if #c { self.#f = true; }));
+                            conds.insert(g, (c, asked));
                         }
-                        let marks: Vec<TokenStream> = by_cond
-                            .iter()
-                            .map(|(ks, fs)| {
-                                let cs: Vec<&Ident> = ks.iter().map(|k| &cs[*k]).collect();
-                                quote!(if #(#cs)||* { #(self.#fs = true;)* })
-                            })
-                            .collect();
+                        let tail: Vec<TokenStream> = keep.iter().chain(&marks).cloned().collect();
+                        let work = prune_lets(work, &tail.iter().collect::<Vec<_>>());
                         let ok = if tests.is_empty() {
                             quote!()
                         } else {
@@ -2626,33 +2960,6 @@ impl<'c> Gen<'c> {
                                 #(#work)*
                                 #(#keep)*
                                 #(#marks)*
-                                #ok
-                            }
-                        });
-                    } else if let Some(nt) = &narrow_ty {
-                        // kept at the type its door proves it fits
-                        let ret = if tests.is_empty() {
-                            quote!()
-                        } else {
-                            quote!(-> ::core::result::Result<(), #rt::Mismatch>)
-                        };
-                        let ok = if tests.is_empty() {
-                            quote!()
-                        } else {
-                            quote!(Ok(()))
-                        };
-                        methods.push(quote! {
-                            /// Set this input, if it is in its set and the struct's conditions
-                            /// hold; what reads it is worked out again by `settle`.
-                            pub #constness fn #setter(&mut self, #arg) #ret {
-                                #conv
-                                #memo_decl
-                                #(#tests)*
-                                let v = v as #nt;
-                                if self.#pf != v {
-                                    self.#pf = v;
-                                    #(#marks)*
-                                }
                                 #ok
                             }
                         });
@@ -2703,7 +3010,7 @@ impl<'c> Gen<'c> {
                     }
                     methods.push(quote! {
                         /// This kept field's value at the next settle.
-                        pub fn #user(&self) -> &#pt {
+                        pub #constness fn #user(&self) -> &#pt {
                             if self.#carry_f { &self.#slot } else { &self.#pf }
                         }
                     });
@@ -2767,7 +3074,7 @@ impl<'c> Gen<'c> {
         let mut group_code: Vec<Vec<TokenStream>> = vec![Vec::new(); group_sets.len()];
         for (j, t) in p.order.iter().enumerate() {
             // a hosted value is worked out inside its host
-            if host_of.contains_key(t) || unread_alias.contains(t) {
+            if host_of.contains_key(t) || dead.contains(t) {
                 continue;
             }
             let slot = self.slot_names[t].clone();
@@ -2937,20 +3244,11 @@ impl<'c> Gen<'c> {
                 let pf = &self.port_fields[i];
                 let copy =
                     diag(self.cx.repr_of(&port.ty, port.span)).is_ok_and(|r| Self::is_copy(&r));
-                let read = p.order.iter().any(|t| {
-                    !unread_alias.contains(t)
-                        && match eff_reads.get(t) {
-                            Some(er) => er.0.contains(&i),
-                            None => !host_of.contains_key(t) && p.reads_ports[t].contains(&i),
-                        }
+                let read = p.order.iter().any(|t| match eff_reads.get(t) {
+                    Some(er) => er.0.contains(&i),
+                    None => !host_of.contains_key(t) && p.reads_ports[t].contains(&i),
                 });
                 if !read {
-                    continue;
-                }
-                if narrowed.contains_key(&i) {
-                    let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
-                    let pt = self.ty(&pr);
-                    group_body.push(quote!(let #pf = self.#pf as #pt;));
                     continue;
                 }
                 group_body.push(if copy {
@@ -2989,9 +3287,6 @@ impl<'c> Gen<'c> {
                 if !root_set.contains(t) {
                     continue;
                 }
-                if alias.contains_key(t) {
-                    continue;
-                }
                 let n = self.slot_names[t].clone();
                 let tr = self.repr(*t)?;
                 match roots
@@ -3013,19 +3308,17 @@ impl<'c> Gen<'c> {
                     None => group_body.push(quote!(self.#n = #n;)),
                 }
             }
-            // an output that is the input itself: it changed, or the settle had nothing to do
-            for t in alias.keys() {
-                if let Some(o) = roots.iter().position(|r| r == t) {
-                    let c = &changed[o];
-                    group_body.push(quote!(self.#c = true;));
-                }
-            }
             fields.push(quote!(#stale_f: bool));
-            stale_checks.push(quote!(self.#stale_f));
+            stale_checks.push(stale_test.clone());
+            let clear = if no_stale {
+                quote!()
+            } else {
+                quote!(self.#stale_f = false;)
+            };
             node_code.push(quote! {
-                if self.#stale_f {
+                if #stale_test {
                     #(#group_body)*
-                    self.#stale_f = false;
+                    #clear
                 }
             });
         }
@@ -3051,10 +3344,7 @@ impl<'c> Gen<'c> {
             );
             let ty = self.ty(&out_reprs[o]);
             out_fields.push(quote!(pub #g: #ty));
-            let slot = match alias.get(&roots[o]) {
-                Some(i) => self.port_fields[*i].clone(),
-                None => self.slot_names[&roots[o]].clone(),
-            };
+            let slot = self.slot_names[&roots[o]].clone();
             if Self::is_copy(&out_reprs[o]) && !self.slot_opt.contains(&roots[o]) {
                 out_inits.push(quote!(#g: self.g.#slot));
             } else {
@@ -3306,21 +3596,66 @@ impl<'c> Gen<'c> {
             }
             #rt::impl_graph!(#name, #inputs_name, #outputs_name, #settled_name, #input_err, #new_mode, #trap_ty, #settle_mode);
         });
+        // the inputs: `Default` when each has one (`X::new(Default::default())`)
+        let mut all_default = true;
+        for port in &ge.ports {
+            let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
+            all_default &= self.has_default(&pr, 0);
+        }
+        let inputs_derive = if all_default {
+            quote!(#[derive(Default)])
+        } else {
+            quote!()
+        };
+        // `#[allow]` only where a program's name is not written as Rust writes names
+        let allow = |ty: &Ident, fs: &[TokenStream]| -> TokenStream {
+            let camel = {
+                let n = ty.to_string();
+                n.starts_with(|c: char| c.is_ascii_uppercase()) && !n.contains('_')
+            };
+            let snake = fs.iter().all(|f| {
+                let mut it = f.clone().into_iter();
+                let mut first = it.next();
+                if matches!(&first, Some(proc_macro2::TokenTree::Ident(i)) if i == "pub") {
+                    first = it.next();
+                }
+                match first {
+                    Some(proc_macro2::TokenTree::Ident(i)) => i
+                        .to_string()
+                        .chars()
+                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+                    _ => true,
+                }
+            });
+            match (camel, snake) {
+                (true, true) => quote!(),
+                (true, false) => quote!(#[allow(non_snake_case)]),
+                (false, true) => quote!(#[allow(non_camel_case_types)]),
+                (false, false) => quote!(#[allow(non_snake_case, non_camel_case_types)]),
+            }
+        };
+        let (a_main, a_in, a_set, a_out) = (
+            allow(&name, &fields),
+            allow(&inputs_name, &input_fields),
+            allow(&settled_name, &[]),
+            allow(&outputs_name, &out_fields),
+        );
         Ok(quote! {
-            #[allow(non_snake_case, non_camel_case_types)]
+            #a_main
             pub struct #name {
                 #(#fields,)*
             }
-            #[allow(non_snake_case, non_camel_case_types)]
+            #inputs_derive
+            #a_in
             pub struct #inputs_name {
                 #(#input_fields,)*
             }
-            #[allow(non_camel_case_types)]
+            #a_set
             pub struct #settled_name<'a> {
                 g: &'a #name,
             }
             #[derive(Clone, Debug)]
-            #[allow(non_snake_case, non_camel_case_types)]
+            #a_out
             pub struct #outputs_name {
                 #(#out_fields,)*
             }
@@ -3379,10 +3714,6 @@ impl<'c> Gen<'c> {
         Ok((self.tpl_ident(tpl), plain))
     }
 
-    /// A loop over a list (`Term::Each`): what binds the list (and a list made for it),
-    /// the list, the captured values, the call of the body for `__x`, and the Rust forms of
-    /// a member and of the body's result.
-    #[allow(clippy::type_complexity)]
     /// A list of texts made by a loop and read only by the join of it: written into the
     /// joined text as it is made, never kept as a list.
     fn joined_only(&self, x: TermId, readers: &BTreeMap<TermId, Vec<TermId>>) -> bool {
@@ -3393,6 +3724,10 @@ impl<'c> Gen<'c> {
                         if a.len() == 2 && a[0] == x && a[1] != x))
     }
 
+    /// A loop over a list (`Term::Each`): what binds the list (and a list made for it),
+    /// the list, the captured values, the call of the body for `__x`, and the Rust forms of
+    /// a member and of the body's result.
+    #[allow(clippy::type_complexity)]
     fn each_parts(
         &mut self,
         tpl: usize,
@@ -3525,6 +3860,42 @@ impl<'c> Gen<'c> {
         Ok(Some(quote!(::graph_std::text::CharMap(#b, &[#(#ps),*]))))
     }
 
+    /// A text written out by `format` with its characters replaced as it is written: one
+    /// replaced text, or a choice of such (a text not replaced is one with no replacements),
+    /// so that nothing is made for it.
+    fn display_arg(&mut self, t: TermId, plain: bool, cx: &Ctx) -> G<Option<TokenStream>> {
+        if cx.plan.slots.contains(&t) && cx.tpl.is_none() && plain {
+            let e = self.expr_ref(t, cx)?;
+            return Ok(Some(quote!(::graph_std::text::CharMap(#e, &[]))));
+        }
+        if let Some(m) = self.char_map(t, cx)? {
+            return Ok(Some(m));
+        }
+        if let Term::Select(c, a, b) = self.cx.terms[t as usize].clone() {
+            if self.alt_test(c).is_none()
+                && (self.replace_chain(a).is_some() || self.replace_chain(b).is_some())
+                && self.repr(a)? == Repr::Str
+                && self.repr(b)? == Repr::Str
+                && (!cx.plan.slots.contains(&a) || cx.tpl.is_some())
+                && (!cx.plan.slots.contains(&b) || cx.tpl.is_some())
+            {
+                let ce = self.expr_as(c, &Repr::Bool, cx)?;
+                let (Some(ae), Some(be)) = (
+                    self.display_arg(a, true, cx)?,
+                    self.display_arg(b, true, cx)?,
+                ) else {
+                    return Ok(None);
+                };
+                return Ok(Some(quote!((if #ce { #ae } else { #be }))));
+            }
+        }
+        if plain && self.repr(t)? == Repr::Str {
+            let e = self.expr_ref(t, cx)?;
+            return Ok(Some(quote!(::graph_std::text::CharMap(#e, &[]))));
+        }
+        Ok(None)
+    }
+
     /// Whether code may be in a `const fn`: it names nothing `const` code may not call (a
     /// store, a text, an allocation, a method of floats that is not `const`).
     fn const_body(body: &TokenStream) -> bool {
@@ -3647,37 +4018,8 @@ impl<'c> Gen<'c> {
         &mut self,
         c: TermId,
         a: TermId,
-    ) -> Option<(&'static str, TermId, TermId, IntTy)> {
-        let Term::Cast(x) = self.cx.terms[a as usize].clone() else {
-            return None;
-        };
-        let Ok(Repr::Int(ty)) = self.repr(a) else {
-            return None;
-        };
-        if !matches!(
-            ty,
-            IntTy::I8 | IntTy::I16 | IntTy::I32 | IntTy::I64 | IntTy::I128
-        ) {
-            return None;
-        }
-        let (op, p, q) = match &self.cx.terms[x as usize] {
-            Term::Prim(Op::Add, v) if v.len() == 2 => ("add", v[0], v[1]),
-            Term::Prim(Op::Sub, v) if v.len() == 2 => ("sub", v[0], v[1]),
-            Term::Prim(Op::Mul, v) if v.len() == 2 => ("mul", v[0], v[1]),
-            _ => return None,
-        };
-        let fits = |g: &mut Self, t: TermId| match g.repr(t) {
-            Ok(Repr::Int(u)) => {
-                let (lo, hi) = int_bounds(u);
-                let (tlo, thi) = int_bounds(ty);
-                tlo <= lo && hi <= thi
-            }
-            _ => false,
-        };
-        if !fits(self, p) || !fits(self, q) {
-            return None;
-        }
-        // `lo <= x and x <= hi`, the bounds of `T`
+    ) -> Option<(&'static str, TermId, TermId, IntTy, TermId)> {
+        // `lo <= x and x <= hi`
         let num = |g: &Self, t: TermId| -> Option<i128> {
             use num_traits::ToPrimitive;
             match &g.cx.terms[t as usize] {
@@ -3697,19 +4039,337 @@ impl<'c> Gen<'c> {
         if self.cx.term_const_bool(f) != Some(false) {
             return None;
         }
-        let (lo, hi) = int_bounds(ty);
-        let mut seen = (false, false);
+        let (mut x, mut lo, mut hi) = (None, None, None);
         for t in [c1, c2] {
             let (l, r) = le(self, t)?;
-            if r == x && num(self, l) == Some(lo) {
-                seen.0 = true;
-            } else if l == x && num(self, r) == Some(hi) {
-                seen.1 = true;
+            if let Some(n) = num(self, l) {
+                lo = Some(n);
+                x = Some(r);
+            } else if let Some(n) = num(self, r) {
+                hi = Some(n);
+                if x.is_some_and(|y| y != l) {
+                    return None;
+                }
+                x = Some(l);
             } else {
                 return None;
             }
         }
-        (seen == (true, true)).then_some((op, p, q, ty))
+        let (x, lo, hi) = (x?, lo?, hi?);
+        // the bounds of `T`
+        let ty = [IntTy::I8, IntTy::I16, IntTy::I32, IntTy::I64, IntTy::I128]
+            .into_iter()
+            .find(|t| int_bounds(*t) == (lo, hi))?;
+        let (op, p, q) = match &self.cx.terms[x as usize] {
+            Term::Prim(Op::Add, v) if v.len() == 2 => ("add", v[0], v[1]),
+            Term::Prim(Op::Sub, v) if v.len() == 2 => ("sub", v[0], v[1]),
+            Term::Prim(Op::Mul, v) if v.len() == 2 => ("mul", v[0], v[1]),
+            _ => return None,
+        };
+        let fits = |g: &mut Self, t: TermId| match g.repr(t) {
+            Ok(Repr::Int(u)) => {
+                let (l, h) = int_bounds(u);
+                lo <= l && h <= hi
+            }
+            _ => false,
+        };
+        if !fits(self, p) || !fits(self, q) {
+            return None;
+        }
+        // where `a` reads `x` as a `T` (and reads `x` no other way)
+        fn find(
+            g: &mut Gen,
+            t: TermId,
+            x: TermId,
+            ty: IntTy,
+            depth: usize,
+        ) -> Result<Option<TermId>, ()> {
+            if t == x {
+                return Err(());
+            }
+            if depth > 12 {
+                return Ok(None);
+            }
+            if let Term::Cast(y) = g.cx.terms[t as usize] {
+                if y == x && g.repr(t).is_ok_and(|r| r == Repr::Int(ty)) {
+                    return Ok(Some(t));
+                }
+            }
+            let mut found = None;
+            for k in g.cx.terms[t as usize].children() {
+                if let Some(f) = find(g, k, x, ty, depth + 1)? {
+                    if found.is_some_and(|o| o != f) {
+                        return Err(());
+                    }
+                    found = Some(f);
+                }
+            }
+            Ok(found)
+        }
+        let cast = find(self, a, x, ty, 0).ok()??;
+        Some((op, p, q, ty, cast))
+    }
+
+    /// For a map `m` (kept by a setter, the old one in `self`, the new one a local of that
+    /// name) that the values `gm` read only by looking keys up, where each key is worked out
+    /// from inputs other than `port` (or from the member of a list input a loop walks): the
+    /// test that one of those keys finds another value now. `None` when `gm` read `m`
+    /// otherwise.
+    fn key_test(
+        &mut self,
+        gm: &[TermId],
+        m: TermId,
+        port: usize,
+        p: &Plan,
+        host_of: &BTreeMap<TermId, TermId>,
+        cx: &Ctx,
+    ) -> G<Option<TokenStream>> {
+        let Ok(Repr::Map(_, vr)) = self.repr(m) else {
+            return Ok(None);
+        };
+        if matches!(*vr, Repr::F64 | Repr::F32) {
+            return Ok(None);
+        }
+        // (the loop around a key: its template and the list it walks)
+        type Keys = Vec<(Option<(usize, TermId)>, TermId)>;
+        fn walk(
+            g: &Gen,
+            t: TermId,
+            m: TermId,
+            ctx: Option<(usize, TermId)>,
+            p: &Plan,
+            host_of: &BTreeMap<TermId, TermId>,
+            top: bool,
+            seen: &mut BTreeSet<(TermId, Option<usize>)>,
+            keys: &mut Keys,
+        ) -> bool {
+            if t == m {
+                return false;
+            }
+            if !top && p.slots.contains(&t) && !host_of.contains_key(&t) {
+                return true;
+            }
+            if !seen.insert((t, ctx.map(|c| c.0))) {
+                return true;
+            }
+            match g.cx.terms[t as usize].clone() {
+                Term::Prim(Op::Has | Op::MapAt, a) if a.len() == 2 && a[0] == m => {
+                    keys.push((ctx, a[1]));
+                    walk(g, a[1], m, ctx, p, host_of, false, seen, keys)
+                }
+                Term::Each(_, tpl, args) => {
+                    // `m` given to the loop's body is followed there
+                    if !args
+                        .iter()
+                        .filter(|a| **a != m)
+                        .all(|a| walk(g, *a, m, ctx, p, host_of, false, seen, keys))
+                    {
+                        return false;
+                    }
+                    let Some(body) = g.cx.templates[tpl].body else {
+                        return true;
+                    };
+                    // inside, `m` is the captured value it is given as
+                    let cap = &g.cx.templates[tpl].captured;
+                    let inner_m = args
+                        .iter()
+                        .skip(1)
+                        .position(|a| *a == m)
+                        .and_then(|j| cap.get(j).copied())
+                        .unwrap_or(m);
+                    let mut inner = Vec::new();
+                    if !walk(
+                        g,
+                        body,
+                        inner_m,
+                        Some((tpl, args[0])),
+                        p,
+                        host_of,
+                        false,
+                        seen,
+                        &mut inner,
+                    ) {
+                        return false;
+                    }
+                    // a loop inside a loop: not followed
+                    if ctx.is_some() && !inner.is_empty() {
+                        return false;
+                    }
+                    keys.extend(inner);
+                    true
+                }
+                Term::Call(tpl, args) => {
+                    let mut inner = Vec::new();
+                    let ok = args
+                        .iter()
+                        .all(|a| walk(g, *a, m, ctx, p, host_of, false, seen, keys))
+                        && g.cx.templates[tpl].body.is_none_or(|b| {
+                            walk(g, b, m, None, p, host_of, false, seen, &mut inner)
+                        });
+                    ok && inner.is_empty()
+                }
+                other => other
+                    .children()
+                    .into_iter()
+                    .all(|c| walk(g, c, m, ctx, p, host_of, false, seen, keys)),
+            }
+        }
+        let mut keys: Keys = Vec::new();
+        let mut seen = BTreeSet::new();
+        for t in gm {
+            if !walk(self, *t, m, None, p, host_of, true, &mut seen, &mut keys) {
+                return Ok(None);
+            }
+        }
+        // a key is worked out from inputs other than the one being set, or the member walked
+        let key_ok = |g: &Gen, k: TermId, tpl: Option<usize>| -> bool {
+            let mut stack = vec![k];
+            while let Some(x) = stack.pop() {
+                match &g.cx.terms[x as usize] {
+                    Term::Port(j) if *j == port => return false,
+                    Term::Param(tp, _) if Some(*tp) != tpl => return false,
+                    Term::Each(..) | Term::Call(..) | Term::Extern(..) => return false,
+                    _ if p.slots.contains(&x) => return false,
+                    t => stack.extend(t.children()),
+                }
+            }
+            true
+        };
+        let n = self.slot_names[&m].clone();
+        let mut tests = Vec::new();
+        let mut seen_tests = BTreeSet::new();
+        for (ctx, k) in keys {
+            if !key_ok(self, k, ctx.map(|c| c.0)) {
+                return Ok(None);
+            }
+            let test = match ctx {
+                None => {
+                    let ke = self.expr_ref(k, cx)?;
+                    quote!(self.#n.get(#ke) != #n.get(#ke))
+                }
+                Some((tpl, coll)) => {
+                    // the list a loop walks: an input other than this one, kept by a store
+                    let ok_coll =
+                        matches!(self.cx.terms[coll as usize], Term::Port(j) if j != port);
+                    if !ok_coll || !self.ref_tpls.contains(&tpl) {
+                        return Ok(None);
+                    }
+                    let ce = self.expr_ref(coll, cx)?;
+                    let cr = self.repr(coll)?;
+                    let walk = if self.list_elem_repr(&cr).is_some() {
+                        quote!((#ce).as_slice().iter())
+                    } else {
+                        quote!((#ce).iter())
+                    };
+                    let params = self.cx.templates[tpl].params.clone();
+                    let pi = params.len() - 1;
+                    let er = diag(self.cx.repr_of(&params[pi], self.span))?;
+                    let pn = format_ident!("p{}", pi);
+                    let tcx = Ctx {
+                        plan: cx.plan,
+                        tpl: Some(tpl),
+                        leaves: &[],
+                        ports: cx.ports,
+                        locals: false,
+                    };
+                    let ke = self.expr_ref(k, &tcx)?;
+                    let bind = if Self::is_copy(&er) {
+                        quote!(&#pn)
+                    } else {
+                        quote!(#pn)
+                    };
+                    quote!(#walk.any(|#bind| self.#n.get(#ke) != #n.get(#ke)))
+                }
+            };
+            if seen_tests.insert(test.to_string()) {
+                tests.push(test);
+            }
+        }
+        if tests.is_empty() {
+            return Ok(Some(quote!(false)));
+        }
+        Ok(Some(quote!((#(#tests)||*))))
+    }
+
+    /// A list of pairs walked where it is kept: the list itself, or the list a loop that
+    /// copies it member by member walks. `None` when it is made otherwise.
+    fn pairs_walk(&mut self, t: TermId, cx: &Ctx) -> G<Option<TokenStream>> {
+        let mut src = t;
+        if let Term::Each(EachKind::Map, tpl, args) = self.cx.terms[t as usize].clone() {
+            if args.len() == 1 && self.tpl_is_identity(tpl) {
+                src = args[0];
+            }
+        }
+        let sr = self.repr(src)?;
+        let xe = self.expr_ref(src, cx)?;
+        Ok(match &sr {
+            Repr::Vector(_) => Some(quote!((#xe).iter())),
+            Repr::Extern(_) if self.default_list_repr(&sr) => Some(quote!((#xe).as_slice().iter())),
+            _ => None,
+        })
+    }
+
+    /// Whether a loop's body gives back the member it is given (`[a, b]` for `[a, b]`).
+    fn tpl_is_identity(&self, tpl: usize) -> bool {
+        let t = &self.cx.templates[tpl];
+        let Some(body) = t.body else { return false };
+        let last = t.params.len() - 1;
+        let is_param = |x: TermId| matches!(self.cx.terms[x as usize], Term::Param(p, i) if p == tpl && i == last);
+        if is_param(body) {
+            return true;
+        }
+        let Term::MkRecord(es) = &self.cx.terms[body as usize] else {
+            return false;
+        };
+        let Desc::VecT(items, _) = &*t.params[last] else {
+            return false;
+        };
+        es.len() == items.len()
+            && es.iter().enumerate().all(|(i, (k, e))| {
+                k.as_num()
+                    .is_some_and(|n| n == &Rat::from_integer(i.into()))
+                    && matches!(&self.cx.terms[*e as usize],
+                        Term::Field(x, f) if is_param(*x)
+                            && f.as_num().is_some_and(|n| n == &Rat::from_integer(i.into())))
+            })
+    }
+
+    /// Whether the Rust type of these values has a `Default` (numbers, Bools, texts, the
+    /// library's lists and maps, and a plain struct of such): then a struct of them derives it.
+    fn has_default(&mut self, r: &Repr, depth: usize) -> bool {
+        if depth > 8 {
+            return false;
+        }
+        match r {
+            Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str => true,
+            Repr::Vector(_) | Repr::Map(..) => true,
+            Repr::Tuple(rs) => rs.len() <= 12 && rs.iter().all(|x| self.has_default(x, depth + 1)),
+            Repr::Extern(id) => {
+                let Some(info) = self.stores.get(id).cloned() else {
+                    return false;
+                };
+                match &info.kind {
+                    book::InfoKind::List(_) => {
+                        let p = self.cx.extern_tys[*id].tokens.to_string().replace(' ', "");
+                        p.starts_with("graph_std::") || p.starts_with("::graph_std::")
+                    }
+                    book::InfoKind::Option(_) => true,
+                    book::InfoKind::Struct(_) if info.plain => info
+                        .field_descs
+                        .values()
+                        .cloned()
+                        .collect::<Vec<_>>()
+                        .iter()
+                        .all(|d| {
+                            self.cx
+                                .repr_of(d, self.span)
+                                .is_ok_and(|fr| self.has_default(&fr, depth + 1))
+                        }),
+                    _ => false,
+                }
+            }
+            _ => false,
+        }
     }
 
     /// Whether working out `r` reads the value `x` once: `x` is named once in its work (up to
@@ -3806,7 +4466,9 @@ impl<'c> Gen<'c> {
     fn differs_tokens(&mut self, r: &Repr, a: TokenStream, b: TokenStream) -> G<TokenStream> {
         Ok(match r {
             Repr::F64 | Repr::F32 => quote!(#a.to_bits() != #b.to_bits()),
-            Repr::Tuple(_) => {
+            Repr::Tuple(_) | Repr::Extern(_)
+                if !matches!(r, Repr::Extern(_)) || Self::is_copy(r) =>
+            {
                 let f = self.same_fn(r)?;
                 quote!(!#f(&#a, &#b))
             }
@@ -3819,7 +4481,9 @@ impl<'c> Gen<'c> {
     fn same_tokens(&mut self, r: &Repr, a: TokenStream, b: TokenStream) -> G<TokenStream> {
         Ok(match r {
             Repr::F64 | Repr::F32 => quote!(#a.to_bits() == #b.to_bits()),
-            Repr::Tuple(_) => {
+            Repr::Tuple(_) | Repr::Extern(_)
+                if !matches!(r, Repr::Extern(_)) || Self::is_copy(r) =>
+            {
                 let f = self.same_fn(r)?;
                 quote!(#f(&#a, &#b))
             }
@@ -3907,6 +4571,10 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         const_tpls: BTreeSet::new(),
         owned_locals: BTreeSet::new(),
         moved_locals: BTreeSet::new(),
+        fixed_cond: None,
+        subst: Vec::new(),
+        ref_slots: BTreeSet::new(),
+        known_lists: Vec::new(),
         ref_tpls: BTreeSet::new(),
         tpl_slot_opt: BTreeSet::new(),
     };
@@ -4107,7 +4775,7 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
             .filter(|(_, w)| *w)
             .map(|((_, t), _)| t),
     );
-    let helpers = std::mem::take(&mut g.helpers);
+    let helpers = dedup_fns(std::mem::take(&mut g.helpers));
     let _ = std::mem::take(&mut g.emitted);
     c.exports = exports;
     let anchors = match &c.book {
@@ -4347,4 +5015,102 @@ fn prune_lets(lets: Vec<TokenStream>, tail: &[&TokenStream]) -> Vec<TokenStream>
     }
     kept.reverse();
     kept
+}
+
+thread_local! {
+    /// The plain stores of the program being written that derive `Copy` (their values are
+    /// passed and compared like numbers).
+    static COPY_STORES: std::cell::RefCell<BTreeSet<usize>> = Default::default();
+}
+
+/// Free `fn`s written twice with the same body under two names (two conditions that say the
+/// same) written once, and the other name's uses pointed at it.
+fn dedup_fns(helpers: Vec<TokenStream>) -> Vec<TokenStream> {
+    use proc_macro2::TokenTree;
+    fn name_of(ts: &TokenStream) -> Option<String> {
+        let mut prev_fn = false;
+        for t in ts.clone() {
+            match t {
+                TokenTree::Ident(i) if prev_fn => return Some(i.to_string()),
+                TokenTree::Ident(i) if i == "fn" => prev_fn = true,
+                TokenTree::Ident(i) if i == "impl" => return None,
+                _ => {}
+            }
+        }
+        None
+    }
+    fn rename(ts: TokenStream, map: &BTreeMap<String, String>) -> TokenStream {
+        ts.into_iter()
+            .map(|t| match t {
+                TokenTree::Ident(i) => match map.get(&i.to_string()) {
+                    Some(n) => TokenTree::Ident(Ident::new(n, i.span())),
+                    None => TokenTree::Ident(i),
+                },
+                TokenTree::Group(g) => {
+                    let mut n = proc_macro2::Group::new(g.delimiter(), rename(g.stream(), map));
+                    n.set_span(g.span());
+                    TokenTree::Group(n)
+                }
+                t => t,
+            })
+            .collect()
+    }
+    let mut first: BTreeMap<String, String> = BTreeMap::new();
+    let mut map: BTreeMap<String, String> = BTreeMap::new();
+    let mut out = Vec::new();
+    for h in helpers {
+        if let Some(n) = name_of(&h) {
+            let one: BTreeMap<String, String> = [(n.clone(), "__self".to_string())].into();
+            let key = rename(h.clone(), &one).to_string();
+            if let Some(f) = first.get(&key) {
+                map.insert(n, f.clone());
+                continue;
+            }
+            first.insert(key, n);
+        }
+        out.push(h);
+    }
+    let mut out: Vec<TokenStream> = if map.is_empty() {
+        out
+    } else {
+        out.into_iter().map(|h| rename(h, &map)).collect()
+    };
+    // and a free `fn` nothing names (a comparison a setter that reduces its input does not
+    // make) is not written
+    loop {
+        let names: Vec<Option<String>> = out.iter().map(name_of).collect();
+        let mut used = BTreeSet::new();
+        for (h, n) in out.iter().zip(&names) {
+            let mut ids = BTreeSet::new();
+            token_idents(h.clone(), &mut ids);
+            if let Some(n) = n {
+                // its own name, once, is its definition
+                let mut count = 0;
+                fn count_ident(ts: TokenStream, n: &str, c: &mut usize) {
+                    for t in ts {
+                        match t {
+                            TokenTree::Ident(i) if i == n => *c += 1,
+                            TokenTree::Group(g) => count_ident(g.stream(), n, c),
+                            _ => {}
+                        }
+                    }
+                }
+                count_ident(h.clone(), n, &mut count);
+                if count < 2 {
+                    ids.remove(n);
+                }
+            }
+            used.extend(ids);
+        }
+        let before = out.len();
+        out = out
+            .into_iter()
+            .zip(names)
+            .filter(|(_, n)| n.as_ref().is_none_or(|n| used.contains(n)))
+            .map(|(h, _)| h)
+            .collect();
+        if out.len() == before {
+            return out;
+        }
+    }
 }

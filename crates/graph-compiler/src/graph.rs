@@ -88,6 +88,26 @@ pub enum Repr {
     Extern(usize),
 }
 
+/// The sized integer type narrower than 32 bits whose bounds are exactly these.
+fn sized_exactly(lo: &Rat, hi: &Rat) -> Option<IntTy> {
+    for (bits, signed, ty) in [
+        (8, true, IntTy::I8),
+        (16, true, IntTy::I16),
+        (8, false, IntTy::U8),
+        (16, false, IntTy::U16),
+    ] {
+        let (l, h) = if signed {
+            (-pow2(bits - 1), pow2(bits - 1) - rat(1))
+        } else {
+            (rat(0), pow2(bits) - rat(1))
+        };
+        if *lo == l && *hi == h {
+            return Some(ty);
+        }
+    }
+    None
+}
+
 fn int_for(lo: &Rat, hi: &Rat) -> Option<IntTy> {
     for (bits, ty) in [(32, IntTy::I32), (64, IntTy::I64), (128, IntTy::I128)] {
         if *lo >= -pow2(bits - 1) && *hi <= pow2(bits - 1) - rat(1) {
@@ -150,6 +170,11 @@ impl Cx {
                         _ => self.desc_iv(d, span)?,
                     };
                     match (&iv.lo, &iv.hi, whole) {
+                        // a set whose bounds are exactly a sized set's is that size (`Int8 &
+                        // match n { … }` that covers the whole of `Int8`)
+                        (Some(l), Some(h), true) if sized_exactly(l, h).is_some() => {
+                            Ok(Repr::Int(sized_exactly(l, h).unwrap()))
+                        }
                         (Some(l), Some(h), true) => int_for(l, h).map(Repr::Int).ok_or(()),
                         _ => Err(()),
                     }

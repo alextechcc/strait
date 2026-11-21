@@ -10,6 +10,11 @@
 //! A choice of structs is an `enum` of plain structs; `kind` (known per alternative) and
 //! `result` (computed) are not stored. `x + 1` and `x * 2` of an `Int32` are exact, so the
 //! result is an `i64`: it cannot overflow. All `const`.
+//!
+//! `step` is read only through `step.result`, so the setter reduces it (README rule 1):
+//! `next_out` is the result of the step given last, `out` what the last settle reported.
+//! A different step with the same result (`Inc { x: 3 }`, `Dbl { x: 2 }`) leaves the struct
+//! not stale, and there is no `stale` flag: the struct is stale exactly when they differ.
 
 use crate::{graph_runtime, graph_std}; // see targets.rs
 use graph_runtime::Graph;
@@ -77,9 +82,8 @@ pub struct RunOutputs {
 }
 
 pub struct Run {
-    step: Step,
+    next_out: i64,
     out: i64,
-    stale: bool,
     out_changed: bool,
 }
 
@@ -89,34 +93,21 @@ pub struct RunSettled<'a> {
 
 impl Run {
     pub const fn new(inputs: RunInputs) -> Run {
-        Run { step: inputs.step, out: inputs.step.result(), stale: false, out_changed: false }
+        let out = inputs.step.result();
+        Run { next_out: out, out, out_changed: false }
     }
 
     pub const fn set_step(&mut self, v: Step) {
-        // `Step` is `Copy`: compare by matching, which `const fn` can do
-        let same = match (self.step, v) {
-            (Step::Inc(a), Step::Inc(b)) => a.x == b.x,
-            (Step::Dbl(a), Step::Dbl(b)) => a.x == b.x,
-            _ => false,
-        };
-        if !same {
-            self.step = v;
-            self.stale = true;
-        }
+        self.next_out = v.result();
     }
 
     pub const fn is_stale(&self) -> bool {
-        self.stale
+        self.next_out != self.out
     }
 
     pub const fn settle(&mut self) -> RunSettled<'_> {
-        self.out_changed = false;
-        if self.stale {
-            let v = self.step.result();
-            self.out_changed = v != self.out;
-            self.out = v;
-            self.stale = false;
-        }
+        self.out_changed = self.next_out != self.out;
+        self.out = self.next_out;
         RunSettled { g: self }
     }
 
@@ -182,6 +173,11 @@ fn the_result_is_exact() {
     // the same step again: nothing to do
     g.set_step(Step::Dbl(Dbl { x: i32::MIN }));
     assert!(!g.is_stale());
+    // another step with the same result: nothing to do either
+    let mut g = Run::new(RunInputs { step: Step::Inc(Inc { x: 3 }) });
+    g.set_step(Step::Dbl(Dbl { x: 2 }));
+    assert!(!g.is_stale());
+    assert!(!g.settle().out_changed());
 }
 
 #[test]

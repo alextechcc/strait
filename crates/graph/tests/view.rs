@@ -45,8 +45,8 @@ fn a_quantity_prints_without_its_operators() {
 
 #[test]
 fn breadth_first_within_the_budget() {
-    // the top level is written whole, then one depth more while the text stays within the
-    // budget; the depth that would go over stays collapsed as a whole
+    // the top level is written whole, then one depth at a time, each entry opened left to
+    // right while the text stays within the budget
     let t = "a text that takes the room of the next depth";
     let src = &format!("deep: {{ a: 1, b: {{ c: 2, d: {{ e: 3, f: {{ g: \"{t}\", h: \"{t}\", i: \"{t}\" }} }} }} }};\n");
     let t = view(src, "deep");
@@ -57,11 +57,12 @@ fn breadth_first_within_the_budget() {
         view("p: { x: 1, y: { z: 2 } };", "p"),
         "{ x: 1, y: { z: 2 } }"
     );
-    // a list collapsed says how many members it has
+    // a list collapsed says how many members it has; an entry that does not fit stays
+    // collapsed, and one no longer than its marker is written out
     let x = "x".repeat(32);
     let src = format!("w: {{ a: \"{x}\", b: \"{x}\", c: \"{x}\", xs: [[1000000, 2000000, 3000000], [4000000]] }};");
     let t = view(&src, "w");
-    assert!(t.ends_with("xs: [[… 3 members], [… 1 member]] }"), "{t}");
+    assert!(t.ends_with("xs: [[… 3 members], [4000000]] }"), "{t}");
     // a long list: its first ten members, then how many more
     assert_eq!(
         view("xs: [x for x in 0..25];", "xs"),
@@ -71,6 +72,21 @@ fn breadth_first_within_the_budget() {
     let long = "y".repeat(80);
     let t = view(&format!("t: {{ s: \"{long}\" }};"), "t");
     assert_eq!(t, format!("{{ s: \"{}…\" }}", "y".repeat(60)));
+}
+
+#[test]
+fn short_entries_are_written_out() {
+    // each entry of a depth is opened while the text fits: short pairs are written, the long
+    // one stays collapsed, and nothing costs a marker longer than its members
+    let big = format!("[{}]", (0..40).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
+    let src = format!(
+        "ps: [[\"cmp\", {{ a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }}], [\"long\", {big}], [\"first\", 1], [\"len\", 3]];"
+    );
+    let t = view(&src, "ps");
+    assert!(t.contains("[\"first\", 1]"), "{t}");
+    assert!(t.contains("[\"len\", 3]"), "{t}");
+    assert!(!t.contains("[… 2 members]"), "{t}");
+    assert!(t.chars().count() <= 160, "{t}");
 }
 
 #[test]

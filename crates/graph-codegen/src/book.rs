@@ -272,12 +272,14 @@ impl Gen<'_> {
     /// number, a Bool, a text kept by a plain store, a plain struct of such, or a `List` of
     /// them (in fixed memory).
     pub(crate) fn known_const(&mut self, t: TermId) -> bool {
+        let t = self.resolve(t);
         match self.cx.terms[t as usize].clone() {
             Term::Const(Value::Num(_) | Value::F64(_) | Value::F32(_)) => true,
             Term::MkRecord(es) if self.plain_store(t) && self.struct_store(t).is_some() => {
                 es.iter().all(|(_, e)| {
-                    matches!(&self.cx.terms[*e as usize], Term::Const(Value::Str(_)))
-                        || self.known_const(*e)
+                    let e = self.resolve(*e);
+                    matches!(&self.cx.terms[e as usize], Term::Const(Value::Str(_)))
+                        || self.known_const(e)
                 })
             }
             // an alternative made into its choice
@@ -292,6 +294,48 @@ impl Gen<'_> {
                     })
             }
             _ => false,
+        }
+    }
+
+    /// A choice on the condition being written out both ways (`fixed_cond`): the side taken.
+    pub(crate) fn resolve(&self, mut t: TermId) -> TermId {
+        loop {
+            match self.cx.terms[t as usize] {
+                Term::Select(c, a, b) => match self.fixed_cond {
+                    Some((fc, side)) if fc == c => t = if side { a } else { b },
+                    _ => return t,
+                },
+                // a text seen as a text: the side taken, when it is a known text
+                Term::Cast(x) if self.fixed_cond.is_some() => {
+                    let y = self.resolve(x);
+                    if matches!(self.cx.terms[y as usize], Term::Const(Value::Str(_))) {
+                        return y;
+                    }
+                    return t;
+                }
+                _ => return t,
+            }
+        }
+    }
+
+    /// The condition of a choice between known texts somewhere in a list's members.
+    fn text_choice_in(&self, t: TermId, depth: usize) -> Option<TermId> {
+        if depth > 6 {
+            return None;
+        }
+        if let Term::Select(c, a, b) = self.cx.terms[t as usize] {
+            let is_text =
+                |x: TermId| matches!(self.cx.terms[x as usize], Term::Const(Value::Str(_)));
+            if is_text(a) && is_text(b) {
+                return Some(c);
+            }
+        }
+        match &self.cx.terms[t as usize] {
+            Term::MkRecord(es) => es
+                .iter()
+                .find_map(|(_, e)| self.text_choice_in(*e, depth + 1)),
+            Term::Cast(x) => self.text_choice_in(*x, depth + 1),
+            _ => None,
         }
     }
 
@@ -337,14 +381,53 @@ impl Gen<'_> {
         let Some(el) = self.list_elem_repr(&r) else {
             return bug("a list store with no members' type");
         };
+        // known but for one choice between known texts: one known list for each side
+        if self.fixed_cond.is_none() && !self.known_const(t) {
+            if let Some(c) = self.text_choice_in(t, 0) {
+                self.fixed_cond = Some((c, true));
+                let yes = self.known_const(t);
+                self.fixed_cond = Some((c, false));
+                let no = self.known_const(t);
+                self.fixed_cond = None;
+                if yes && no {
+                    let ce = self.expr_as(c, &Repr::Bool, cx)?;
+                    self.fixed_cond = Some((c, true));
+                    let a = self.make_list_value(t, es, cx);
+                    self.fixed_cond = Some((c, false));
+                    let b = self.make_list_value(t, es, cx);
+                    self.fixed_cond = None;
+                    let (a, b) = (a?, b?);
+                    return Ok(quote!((if #ce { #a } else { #b })));
+                }
+            }
+        }
         let mut parts = Vec::new();
         for (_, e) in es {
             parts.push(self.expr_as(*e, &el, cx)?);
         }
         let gs = gs();
         if self.known_const(t) {
-            // known: its members stay in fixed memory, nothing is made at run time
-            return Ok(quote!(<#ty>::from_static(const { &[#(#parts),*] })));
+            // known: its members stay in fixed memory, nothing is made at run time; the same
+            // known list is one constant
+            if parts.is_empty() {
+                return Ok(quote!(<#ty>::EMPTY));
+            }
+            let et = self.ty(&el);
+            let body = quote!(&[#(#parts),*]);
+            let key = body.to_string();
+            let c = match self.known_lists.iter().find(|k| k.0 == key) {
+                Some(k) => k.1.clone(),
+                None => {
+                    let c = format_ident!("__KNOWN_{}", self.known_lists.len());
+                    self.known_lists.push((key, c.clone()));
+                    self.helpers.push(quote! {
+                        #[allow(non_upper_case_globals)]
+                        const #c: &[#et] = #body;
+                    });
+                    c
+                }
+            };
+            return Ok(quote!(<#ty>::from_static(#c)));
         }
         let pool = matches!(&r, Repr::Extern(id)
             if self.cx.extern_tys[*id].tokens.to_string().contains("PoolVec"));
@@ -382,6 +465,7 @@ impl Gen<'_> {
             };
             let f = Ident::new(n, Span::call_site());
             // a known text is borrowed from fixed memory, not made at each settle
+            let e = &self.resolve(*e);
             if let Term::Const(Value::Str(t)) = &self.cx.terms[*e as usize] {
                 let t: &str = t;
                 if plain {
@@ -633,10 +717,14 @@ impl Gen<'_> {
         None
     }
 
-    /// `xs.len` and `xs[i]` of a list kept by a store: its view's quick answers.
-    /// Whether a list is kept by `List`'s own store (`VecList`), which keeps any member.
+    /// Whether a list is kept by graph-std's `VecList` (whichever set names it), which keeps
+    /// any member and is read as a slice.
     pub(crate) fn default_list_repr(&self, r: &Repr) -> bool {
-        matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| s.name == "List"))
+        matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| matches!(s.kind, InfoKind::List(_)))
+        && {
+            let p = self.cx.extern_tys[*id].tokens.to_string().replace(' ', "");
+            p.starts_with("graph_std::VecList") || p.starts_with("::graph_std::VecList")
+        })
     }
 
     /// `xs.sum` of a list kept by a store: walked where it is kept, nothing copied (a pool
@@ -647,15 +735,47 @@ impl Gen<'_> {
         if self.default_list_repr(&xr) {
             return Ok(quote!((#xe).iter().map(|__v| *__v as #ty).sum::<#ty>()));
         }
+        // a pool of at most `N` numbers: summed in the narrowest type that holds any such
+        // sum exactly, over the members where they are
+        if let (Some(n), Some(Repr::Int(et))) = (self.pool_capacity(&xr), self.list_elem_repr(&xr))
+        {
+            let (lo, hi) = super::int_bounds(et);
+            let (lo, hi) = (lo.saturating_mul(n), hi.saturating_mul(n));
+            let st = [IntTy::U32, IntTy::I32, IntTy::U64, IntTy::I64, IntTy::I128]
+                .into_iter()
+                .find(|t| {
+                    let (l, h) = super::int_bounds(*t);
+                    l <= lo && hi <= h
+                })
+                .unwrap_or(IntTy::I128);
+            let sty = self.ty(&Repr::Int(st));
+            let sum = quote!((#xe).as_slice().iter().map(|&__v| __v as #sty).sum::<#sty>());
+            return Ok(if Repr::Int(st) == *r {
+                sum
+            } else {
+                quote!((#sum as #ty))
+            });
+        }
         Ok(
             quote!(#gs::ListView::iter(#gs::ListStore::view(#xe)).map(|__v| __v as #ty).sum::<#ty>()),
         )
     }
 
+    /// The number of members a pool (`PoolVec<T, N>`) holds at most.
+    fn pool_capacity(&self, r: &Repr) -> Option<i128> {
+        let Repr::Extern(id) = r else { return None };
+        let p = self.cx.extern_tys[*id].tokens.to_string().replace(' ', "");
+        if !p.contains("PoolVec<") {
+            return None;
+        }
+        let inner = p.rsplit(',').next()?.trim_end_matches('>');
+        inner.parse().ok()
+    }
+
     pub(crate) fn list_len(&mut self, x: TermId, r: &Repr, cx: &Ctx) -> G<TokenStream> {
         let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
-        if self.default_list_repr(&xr) {
+        if self.default_list_repr(&xr) || self.pool_capacity(&xr).is_some() {
             return Ok(quote!(((#xe).len() as #ty)));
         }
         Ok(quote!((#gs::ListView::len(#gs::ListStore::view(#xe)) as #ty)))
@@ -725,7 +845,12 @@ impl Gen<'_> {
             .collect();
         let last = if left.len() == 1 { Some(left[0]) } else { None };
         let look = self.look_ty(&name);
-        let xe = self.expr_ref(x, cx)?;
+        // a `Copy` value is matched as itself
+        let xe = if self.repr(x).is_ok_and(|r| Self::is_copy(&r)) {
+            self.expr(x, cx, false)?
+        } else {
+            self.expr_ref(x, cx)?
+        };
         let mut out = Vec::new();
         let all: Vec<(Option<usize>, TermId)> = arms
             .iter()
@@ -779,6 +904,7 @@ impl Gen<'_> {
             items: Vec::new(),
         };
         let needs_store = self.plain_needing_store();
+        super::COPY_STORES.with(|c| c.borrow_mut().clear());
         for s in &b.stores {
             // a store is written when something written names it (or its path)
             let mut defines = vec![
@@ -798,9 +924,6 @@ impl Gen<'_> {
                 // the library's store, or one named with `extern`: a `ListStore` already.
                 // `List`'s own store also keeps lists of texts (`String`, not a `Store`), which
                 // generated code only reads as a whole.
-                if s.name == "List" {
-                    continue;
-                }
                 let ty = s.ext.clone().unwrap();
                 // (graph-std's own list stores are list stores: nothing to check)
                 let path = ty.to_string().replace(' ', "");
@@ -876,8 +999,16 @@ impl Gen<'_> {
                         // value of it a plain `const`
                         let _ = (&looks, &backs, &life_init, lists);
                         let store = self.plain_store_impl(&name, &needs_store);
+                        if !texts {
+                            super::COPY_STORES.with(|c| c.borrow_mut().insert(s.ty));
+                        }
+                        let default = if self.has_default(&Repr::Extern(s.ty), 0) {
+                            quote!(Default,)
+                        } else {
+                            quote!()
+                        };
                         out.push(quote! {
-                            #[derive(Clone, #copy Debug, PartialEq)]
+                            #[derive(Clone, #copy #default Debug, PartialEq)]
                             #[allow(non_snake_case)]
                             pub struct #name { #(pub #names: #tys,)* }
                             #store
@@ -987,6 +1118,9 @@ impl Gen<'_> {
                     if s.ext.is_none() {
                         // chosen by the compiler: a plain enum of its alternatives
                         let store = self.plain_store_impl(&name, &needs_store);
+                        if all_plain {
+                            super::COPY_STORES.with(|c| c.borrow_mut().insert(s.ty));
+                        }
                         out.push(quote! {
                             #[derive(Clone, #copy Debug, PartialEq)]
                             pub enum #name { #(#vars(#tys),)* }

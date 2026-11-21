@@ -81,6 +81,12 @@ pub enum ListOp {
     ToMap,
     /// Whether no name of a list of `[name, value]` pairs comes with two different values.
     UniqueKeys,
+    /// Each member with its position, `[[0, a], [1, b], …]`.
+    Enumerated,
+    /// Each member with the one after it, `[[a, b], [b, c], …]`.
+    Pairs,
+    /// The members of two lists side by side, as long as the shorter.
+    Zip,
 }
 
 #[derive(Clone)]

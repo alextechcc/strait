@@ -92,7 +92,7 @@ impl<'a> Who<'a> {
     fn view(self) -> [Node; 3] {
         let attrs = if self.missing { CLASS_MISSING } else { CLASS_USER };
         [
-            Node::Open(Open { kind: Cow::Borrowed("span"), attrs: VecList::from_static(attrs) }),
+            open("span", attrs),
             Node::Text(Text { words: Cow::Owned(self.shown.to_owned()) }),
             close("span"),
         ]
@@ -207,12 +207,16 @@ fn talk(db: &HashMap<String, String>, comments: &VecList<(String, String)>) -> S
     s
 }
 
-fn html(top: &str, side: &str, talk: &str) -> String {
-    let mut s = String::with_capacity(36 + top.len() + side.len() + talk.len());
-    for part in ["<main>", top, "<div class=\"body\">", side, talk, "</div></main>"] {
+/// `html`, written into `s` (a settle reuses the old page's buffer).
+fn html_into(s: &mut String, top: &str, side: &str, talk: &str) {
+    const OPEN: &str = "<main>";
+    const BODY: &str = "<div class=\"body\">";
+    const CLOSE: &str = "</div></main>";
+    s.clear();
+    s.reserve(OPEN.len() + BODY.len() + CLOSE.len() + top.len() + side.len() + talk.len());
+    for part in [OPEN, top, BODY, side, talk, CLOSE] {
         s.push_str(part);
     }
-    s
 }
 
 impl Page {
@@ -224,7 +228,8 @@ impl Page {
         let top_nodes = nodes(open("header", &[]), "Signed in as ", "header", w);
         let side_nodes = nodes(open("aside", CLASS_PROFILE), "Profile: ", "aside", w);
         let talk = talk(&db, &comments);
-        let html = html(&top, &side, &talk);
+        let mut html = String::new();
+        html_into(&mut html, &top, &side, &talk);
         Page {
             db,
             comments,
@@ -269,7 +274,7 @@ impl Page {
         }
     }
 
-    pub fn is_stale(&self) -> bool {
+    pub const fn is_stale(&self) -> bool {
         self.who_stale || self.talk_stale
     }
 
@@ -299,54 +304,56 @@ impl Page {
             }
             self.talk_stale = false;
         }
+        // `top` ends at its first `</header>` and `side` at its first `</aside>` (escaping
+        // keeps `<` out of the texts), so `html` changes exactly when one of its parts does:
+        // no comparison, and the old buffer is written over
         if self.who_changed || self.talk_changed {
-            let html = html(&self.top, &self.side, &self.talk);
-            self.html_changed = html != self.html;
-            self.html = html;
+            html_into(&mut self.html, &self.top, &self.side, &self.talk);
+            self.html_changed = true;
         }
         PageSettled { g: self }
     }
 
-    pub fn settled(&self) -> Option<PageSettled<'_>> {
+    pub const fn settled(&self) -> Option<PageSettled<'_>> {
         Some(PageSettled { g: self })
     }
 }
 
 impl PageSettled<'_> {
-    pub fn html(&self) -> &String {
+    pub const fn html(&self) -> &String {
         &self.g.html
     }
-    pub fn html_changed(&self) -> bool {
+    pub const fn html_changed(&self) -> bool {
         self.g.html_changed
     }
-    pub fn side(&self) -> &String {
+    pub const fn side(&self) -> &String {
         &self.g.side
     }
-    pub fn side_changed(&self) -> bool {
+    pub const fn side_changed(&self) -> bool {
         self.g.who_changed
     }
-    pub fn side_nodes(&self) -> &VecList<Node> {
+    pub const fn side_nodes(&self) -> &VecList<Node> {
         &self.g.side_nodes
     }
-    pub fn side_nodes_changed(&self) -> bool {
+    pub const fn side_nodes_changed(&self) -> bool {
         self.g.who_changed
     }
-    pub fn talk(&self) -> &String {
+    pub const fn talk(&self) -> &String {
         &self.g.talk
     }
-    pub fn talk_changed(&self) -> bool {
+    pub const fn talk_changed(&self) -> bool {
         self.g.talk_changed
     }
-    pub fn top(&self) -> &String {
+    pub const fn top(&self) -> &String {
         &self.g.top
     }
-    pub fn top_changed(&self) -> bool {
+    pub const fn top_changed(&self) -> bool {
         self.g.who_changed
     }
-    pub fn top_nodes(&self) -> &VecList<Node> {
+    pub const fn top_nodes(&self) -> &VecList<Node> {
         &self.g.top_nodes
     }
-    pub fn top_nodes_changed(&self) -> bool {
+    pub const fn top_nodes_changed(&self) -> bool {
         self.g.who_changed
     }
     pub fn to_outputs(&self) -> PageOutputs {

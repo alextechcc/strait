@@ -38,9 +38,13 @@ once with a `macro_rules!` for its four structs.
    setter compares the reduction with the old one, so a new window with the same mean, or new
    users with the same names, leaves the struct as it was.
 2. **An input proven narrower at the door is kept at its narrow type.** `clamp`'s `n` passes
-   `Int8 & n`, so it is kept as an `i8`, and `value` *is* `n`: there is no field for it and no
-   conversion left. `settle` only says whether it changed.
-3. **One `stale` flag for a group of cheap outputs; a dirty flag per group only where
+   `Int8 & n`, so it is kept as an `i8`, and `value` *is* `n`: no conversion is left. It is
+   still two fields, `next` (what the setter gave) and `value` (what the last settle
+   reported), because `settled()` is the outputs of the last settle and must not move before
+   one; `settle` only copies and says whether it changed. (REVIEW.md, finding C1.)
+3. **No `stale` flag where the struct keeps the reduced input next to the output**
+   (`run`, the three `clamp`s): it is stale exactly when `next != output`.
+   **One `stale` flag for a group of cheap outputs; a dirty flag per group only where
    recomputing is not cheap.** `pace`, `run`, `scale`, `acc`, `room`, `monitor`: a settle
    works every output out again (a few float or integer operations) and compares each with
    its old value for `…_changed`. A dirty bit per output costs as much as the operation it
@@ -118,7 +122,9 @@ once with a `macro_rules!` for its four structs.
   number, each value is its own look and parts (one `macro_rules!` for the three impls), and
   `IncLook`, `DblLook`, `StepLook` are aliases, so `StepLook::Inc(IncLook { x: 1 })` still
   matches.
-- `set_step` compares by `match` (`PartialEq::eq` is not `const`).
+- `step` is read only through `step.result`, so `set_step` reduces it at the door (rule 1):
+  the struct keeps `next_out` and `out`, and is stale when they differ. A different step
+  with the same result is not a change. (REVIEW.md, finding S1.)
 - Differences from today: no `IncLook`/`IncParts`/`DblLook`/`DblParts`/`StepLook`/`StepParts`
   types (6 types, about 70 lines), no `FromKnown` impls; `match step` instead of
   `match Store::look(step)`; all `const fn`.
@@ -190,7 +196,7 @@ once with a `macro_rules!` for its four structs.
 - `room`: door `h != 0`; `left` is `wrapping_rem` (exact, see rule 8).
 - `s`: both tests in the program's order, each with its own site; kept as `i8`.
 - The book's `clamp` with a `match`: no door, `new` returns the struct; `value` is an `i8`
-  (today's is an `i32`: its type is `Int8`).
+  (today's is an `i32`: its type is `Int8`); `set_n` reduces `n` to `value` at the door.
 - All `const fn`, including `new` returning `Result`.
 - Differences from today: no `__tpl_*`/`__id_*` helpers (a `const fn` per test, or an inline
   `if`), no `.clone()` of `i32` inputs before testing them, no `value` field where it is the

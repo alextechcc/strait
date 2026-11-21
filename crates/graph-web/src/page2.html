@@ -1,0 +1,634 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>graph notebook</title>
+<style>
+  :root { --bg:#f7f8fa; --fg:#1d2330; --muted:#6b7385; --card:#fff; --line:#e1e4ea; --accent:#3b5bdb; --sel:#e7ecff; --warn:#c92a2a; --chg:#fff3bf;
+          --kw:#8839ef; --def:#1e66f5; --fld:#04a5e5; --set:#d20f39; --tag:#df8e1d; --num:#fe640b; --str:#40a02b; --cmt:#9ca0b0; --op:#6c6f85; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#14161b; --fg:#e6e8ee; --muted:#9aa2b2; --card:#1b1e25; --line:#2c313b; --accent:#7c94ff; --sel:#26304f; --warn:#ff8787; --chg:#4a3f12;
+          --kw:#cba6f7; --def:#89b4fa; --fld:#89dceb; --set:#f38ba8; --tag:#f9e2af; --num:#fab387; --str:#a6e3a1; --cmt:#6c7086; --op:#9399b2; } }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
+  body { display:flex; flex-direction:column; }
+  .mono, pre, code, textarea, input.v, select.v { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
+  #top { display:flex; gap:8px; align-items:center; padding:6px 10px; border-bottom:1px solid var(--line); background:var(--card); flex-wrap:wrap; }
+  #top b { margin-right:6px; }
+  button, select { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:6px; padding:4px 9px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  a { color:var(--accent); }
+  #tabs { display:none; gap:4px; padding:4px 6px; background:var(--card); border-bottom:1px solid var(--line); }
+  #tabs button { flex:1; border:0; }
+  #tabs button.on { background:var(--sel); color:var(--accent); font-weight:600; }
+  #work { flex:1; display:flex; min-height:0; }
+  .col { display:flex; flex-direction:column; min-width:0; min-height:0; }
+  .vsplit { width:6px; cursor:col-resize; background:transparent; flex:none; }
+  .vsplit:hover, .hsplit:hover { background:var(--sel); }
+  .hsplit { height:6px; cursor:row-resize; flex:none; }
+  .pane { display:flex; flex-direction:column; min-height:28px; background:var(--card); border:1px solid var(--line); border-radius:8px; margin:4px; overflow:hidden; }
+  .pane > header { display:flex; align-items:center; gap:6px; padding:3px 8px; border-bottom:1px solid var(--line); cursor:grab; user-select:none; font-size:13px; color:var(--muted); }
+  .pane > header .t { font-weight:600; color:var(--fg); }
+  .pane > header .sp { flex:1; }
+  .pane > header button { padding:1px 7px; font-size:12px; }
+  .pane.collapsed { flex:0 0 auto !important; }
+  .pane.collapsed > .body { display:none; }
+  .pane > .body { flex:1; overflow:auto; padding:8px 10px; }
+  .pane.drop { outline:2px dashed var(--accent); }
+  .col.drop { background:var(--sel); }
+  /* notebook */
+  .cell { position:relative; padding:4px 0 6px; border-bottom:1px solid var(--line); }
+  .cell:last-child { border-bottom:0; }
+  .ed { position:relative; }
+  .ed pre, .ed textarea { margin:0; padding:6px 8px; white-space:pre-wrap; word-break:break-word; line-height:1.45; border:0; }
+  .ed pre { pointer-events:none; min-height:1.45em; }
+  .ed textarea::placeholder { color:var(--muted); }
+  .ed { border-left:2px solid var(--line); }
+  .cell:focus-within .ed { border-left-color:var(--accent); }
+  .ed textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; background:transparent; color:transparent; caret-color:var(--fg); outline:none; overflow:hidden; }
+  .cell:focus-within .ed { background:var(--bg); border-radius:6px; }
+  .res { padding:2px 8px 0 18px; color:var(--muted); white-space:pre-wrap; word-break:break-word; }
+  .res.err { color:var(--warn); }
+  .res.changed { animation:flash 1.2s; }
+  @keyframes flash { from { background:var(--chg); } to { background:transparent; } }
+  .ctl { position:absolute; right:4px; top:2px; display:none; gap:3px; z-index:2; }
+  .cell:hover .ctl, .cell:focus-within .ctl { display:flex; }
+  .ctl button { padding:0 6px; font-size:12px; opacity:.85; }
+  .runbtn { display:none; }
+  iframe.page { width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; margin-top:4px; min-height:60px; }
+  .htmlbar { font-size:12px; color:var(--muted); padding-left:18px; }
+  #chips { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
+  #chips:empty { display:none; }
+  #chips button { padding:1px 8px; border-radius:12px; font-family: ui-monospace, monospace; font-size:12.5px; }
+  .addcell { margin:8px 0; color:var(--muted); }
+  /* runtime tree */
+  .tree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
+  .tree .n { padding-left:16px; }
+  .tree .row { white-space:pre-wrap; border-radius:4px; }
+  .tree .row.hl { background:var(--sel); outline:1px solid var(--accent); }
+  .tree .row.changed { animation:flash 1.2s; }
+  .tree .tg { cursor:pointer; color:var(--muted); display:inline-block; width:14px; user-select:none; }
+  .tree input.v, .tree select.v { padding:0 4px; border:1px solid var(--line); border-radius:4px; background:var(--bg); color:var(--fg); min-width:4ch; }
+  .tree input.v.pick { border-style:dashed; }
+  .tree input.v.bad { border-color:var(--warn); }
+  .note { color:var(--muted); font-size:12px; font-family:system-ui, sans-serif; margin-left:6px; }
+  .bad { color:var(--warn); }
+  details.loaded summary { color:var(--muted); cursor:pointer; }
+  /* visualizer */
+  #viz svg { width:100%; height:auto; }
+  #viz .node rect { fill:var(--bg); stroke:var(--line); }
+  #viz .node.input rect { fill:var(--sel); }
+  #viz .node.sel rect { stroke:var(--accent); stroke-width:2; }
+  #viz .node { cursor:pointer; }
+  #viz text { fill:var(--fg); font-size:12px; }
+  #viz line { stroke:var(--muted); }
+  /* highlighting */
+  .k-kw { color:var(--kw); } .k-def { color:var(--def); font-weight:600; } .k-fld { color:var(--fld); } .k-set { color:var(--set); }
+  .k-tag { color:var(--tag); } .k-num { color:var(--num); } .k-str { color:var(--str); } .k-cmt { color:var(--cmt); font-style:italic; } .k-op { color:var(--op); }
+  .k-rk { color:var(--kw); } .k-rt { color:var(--set); } .k-rm { color:var(--def); }
+  #defs { position:fixed; inset:0; display:none; z-index:10; background:rgba(0,0,0,.3); }
+  #defs.on { display:block; }
+  #defs .panel { position:absolute; right:0; top:0; bottom:0; width:min(440px, 100%); display:flex; flex-direction:column; background:var(--bg); border-left:1px solid var(--line); }
+  #defs .top { display:flex; gap:6px; align-items:center; padding:8px; background:var(--card); border-bottom:1px solid var(--line); }
+  #defs .top input { flex:1; padding:6px; }
+  #defs .top button.on { background:var(--sel); color:var(--accent); }
+  #defslist { flex:1; overflow:auto; padding:6px 10px 16px; }
+  #defslist h5 { margin:12px 0 4px; color:var(--muted); font-size:12px; }
+  #defslist .def { display:block; width:100%; text-align:left; margin:3px 0; }
+  #defslist .what { display:block; color:var(--muted); font-family: ui-monospace, monospace; font-size:12.5px; overflow-wrap:anywhere; }
+  @media (max-width: 900px) {
+    #tabs { display:flex; }
+    #work { display:block; overflow:auto; }
+    .vsplit, .hsplit, .pane > header { display:none; }
+    .col { display:contents; }
+    .pane { display:none; margin:0; border:0; border-radius:0; min-height:calc(100vh - 100px); }
+    .pane.on { display:flex; }
+    .ctl { display:flex; position:static; justify-content:flex-end; }
+    .runbtn { display:inline-block; }
+    textarea, input.v { font-size:16px; }
+  }
+</style>
+</head>
+<body>
+<div id="top">
+  <b>graph</b>
+  <select id="examples"><option value="">Examples…</option></select>
+  <button id="skip" hidden>skip</button>
+  <button id="runall" title="run every cell (Shift+Enter in a cell)">run all</button>
+  <button id="reset">new session</button>
+  <button id="defsgo">definitions</button>
+  <a href="/api/export" download="session.graph">export as .graph</a>
+  <span class="note" id="status"></span>
+</div>
+<div id="tabs">
+  <button data-p="notebook" class="on">Notebook</button><button data-p="runtime">Runtime</button><button data-p="viz">Visualizer</button><button data-p="rust">Rust</button>
+</div>
+<div id="work">
+  <div class="col" id="left"></div>
+  <div class="vsplit" id="vs"></div>
+  <div class="col" id="right"></div>
+</div>
+
+<div id="defs" aria-hidden="true">
+  <div class="panel" role="dialog" aria-label="definitions">
+    <div class="top">
+      <input id="defsfilter" class="v" placeholder="names starting with…" autocapitalize="off" autocorrect="off" spellcheck="false">
+      <button id="defsmine" class="on">defined</button><button id="defslib">library</button><button id="defsclose" aria-label="close">✕</button>
+    </div>
+    <div id="defslist"></div>
+  </div>
+</div>
+<template id="t-notebook"><div class="pane" data-id="notebook"><header><span class="t">Notebook</span><span class="sp"></span><span class="note">Shift+Enter runs · Ctrl+Enter runs in place · Tab completes</span><button data-c>–</button></header>
+  <div class="body"><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button></div></div></template>
+<template id="t-runtime"><div class="pane" data-id="runtime"><header><span class="t">Runtime</span><span class="sp"></span><button id="settle" hidden>settle</button><button id="treego">refresh</button><button data-c>–</button></header>
+  <div class="body"><div id="tree" class="tree"></div><div id="treeerr" class="bad"></div></div></div></template>
+<template id="t-viz"><div class="pane" data-id="viz"><header><span class="t">Visualizer</span><span class="sp"></span><button data-c>–</button></header>
+  <div class="body" id="viz"><div style="display:flex;gap:6px"><input id="vizname" class="v" placeholder="a name, e.g. pace" style="flex:1"><button id="vizgo">show</button></div>
+  <div id="vizsvg"></div><pre id="vizinfo" class="mono"></pre></div></div></template>
+<template id="t-rust"><div class="pane" data-id="rust"><header><span class="t">Rust</span><span class="sp"></span><button id="rustgo">generate</button><button id="copy">copy</button><button data-c>–</button></header>
+  <div class="body"><pre id="rustcode" class="mono"></pre></div></div></template>
+
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
+async function api(method, path, data) {
+  const opt = { method, credentials:"same-origin" };
+  if (data) { opt.headers = { "Content-Type":"application/x-www-form-urlencoded" }; opt.body = new URLSearchParams(data).toString(); }
+  return (await fetch(path, opt)).json();
+}
+const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+                set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} } };
+
+// ---------------------------------------------------------------- highlighting
+// A small tokenizer that follows the book's lexer: words, numbers (`2.5`, `2.5.float`),
+// texts and regexes, `//` comments, `^name`, punctuation. Which word is what is read from
+// where it stands: before `:` it is being defined (at the start of a statement) or a field.
+const KW = new Set("match for in is and or not export extern include tag here never true false".split(" "));
+function hl(src) {
+  let out = "", i = 0, depth = 0, start = true;
+  const n = src.length;
+  const span = (k, t) => `<span class="k-${k}">${esc(t)}</span>`;
+  while (i < n) {
+    const c = src[i];
+    if (c === "/" && src[i + 1] === "/") { let j = src.indexOf("\n", i); if (j < 0) j = n; out += span("cmt", src.slice(i, j)); i = j; continue; }
+    if (c === '"' || (c === "r" && src[i + 1] === '"')) {
+      let j = i + (c === "r" ? 2 : 1);
+      while (j < n && src[j] !== '"') { if (src[j] === "\\") j++; j++; }
+      out += span("str", src.slice(i, j + 1)); i = j + 1; start = false; continue;
+    }
+    if (/[0-9]/.test(c)) { const m = /^[0-9][0-9_]*(\.[0-9]+)?/.exec(src.slice(i)); out += span("num", m[0]); i += m[0].length; start = false; continue; }
+    if (/[A-Za-z_^]/.test(c)) {
+      const m = /^\^?[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i)); const w = m[0]; const rest = src.slice(i + w.length);
+      const colon = /^\s*:(?!:)/.test(rest);
+      let k = "";
+      if (KW.has(w)) k = "kw";
+      else if (colon && depth === 0 && start) k = "def";
+      else if (colon) k = "fld";
+      else if (/^\^/.test(w)) k = "op";
+      else if (/^[A-Z]/.test(w)) k = /^\s*(&|\||;|,|\}|\)|=>|$)/.test(rest) && !/[a-z]/.test(w.slice(1)) ? "tag" : "set";
+      else if (src[i - 1] === ".") k = "fld";
+      out += k ? span(k, w) : esc(w); i += w.length; start = false; continue;
+    }
+    if ("{[(".includes(c)) depth++;
+    if ("}])".includes(c)) depth--;
+    if (c === ";") start = true;
+    else if (!/\s/.test(c)) start = false;
+    out += /[{}\[\]();,:&|=<>+\-*\/%.!]/.test(c) ? span("op", c) : esc(c);
+    i++;
+  }
+  return out;
+}
+const RK = new Set("as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while dyn".split(" "));
+function hlRust(src) {
+  return src.replace(/(\/\/[^\n]*)|("(?:[^"\\]|\\.)*")|(\b[0-9][0-9_]*(?:\.[0-9]+)?\w*\b)|(\b[A-Za-z_][A-Za-z0-9_]*!?)|([&<>])/g, (m, cm, st, nu, w, sp) => {
+    if (cm) return `<span class="k-cmt">${esc(cm)}</span>`;
+    if (st) return `<span class="k-str">${esc(st)}</span>`;
+    if (nu) return `<span class="k-num">${esc(nu)}</span>`;
+    if (w) return RK.has(w) ? `<span class="k-rk">${w}</span>` : w.endsWith("!") ? `<span class="k-rm">${w}</span>` : /^[A-Z]/.test(w) ? `<span class="k-rt">${w}</span>` : w;
+    return esc(sp);
+  });
+}
+
+// ---------------------------------------------------------------- dockable panes
+const PANES = ["notebook", "runtime", "viz", "rust"];
+let layout = store.get("graph.layout", { left:["notebook"], right:["runtime", "viz", "rust"], width:0.5, sizes:{}, collapsed:{} });
+if (!PANES.every(p => layout.left.includes(p) || layout.right.includes(p))) layout = { left:["notebook"], right:["runtime", "viz", "rust"], width:0.5, sizes:{}, collapsed:{} };
+const paneEl = {};
+for (const p of PANES) { paneEl[p] = $("t-" + p).content.firstElementChild.cloneNode(true); }
+function saveLayout() { store.set("graph.layout", layout); }
+function placePanes() {
+  for (const side of ["left", "right"]) {
+    const col = $(side); col.innerHTML = "";
+    layout[side].forEach((p, k) => {
+      if (k > 0) { const s = document.createElement("div"); s.className = "hsplit"; s.dataset.side = side; s.dataset.k = k; col.appendChild(s); }
+      const el = paneEl[p]; el.style.flex = `${layout.sizes[p] || 1} 1 0`;
+      el.classList.toggle("collapsed", !!layout.collapsed[p]);
+      col.appendChild(el);
+    });
+  }
+  $("left").style.flex = `${layout.width} 1 0`; $("right").style.flex = `${1 - layout.width} 1 0`;
+  $("left").style.display = layout.left.length ? "" : "none"; $("right").style.display = layout.right.length ? "" : "none";
+  bindSplitters();
+}
+function bindSplitters() {
+  $("vs").onpointerdown = e => {
+    const W = $("work").getBoundingClientRect();
+    const move = ev => { layout.width = Math.min(.85, Math.max(.15, (ev.clientX - W.left) / W.width)); placeWidths(); };
+    drag(move);
+  };
+  document.querySelectorAll(".hsplit").forEach(s => s.onpointerdown = () => {
+    const side = s.dataset.side, k = +s.dataset.k, a = layout[side][k - 1], b = layout[side][k];
+    const A = paneEl[a].getBoundingClientRect(), B = paneEl[b].getBoundingClientRect(), total = (layout.sizes[a] || 1) + (layout.sizes[b] || 1);
+    const move = ev => { const f = Math.min(.9, Math.max(.1, (ev.clientY - A.top) / (B.bottom - A.top))); layout.sizes[a] = total * f; layout.sizes[b] = total * (1 - f);
+      paneEl[a].style.flex = `${layout.sizes[a]} 1 0`; paneEl[b].style.flex = `${layout.sizes[b]} 1 0`; };
+    drag(move);
+  });
+}
+function placeWidths() { $("left").style.flex = `${layout.width} 1 0`; $("right").style.flex = `${1 - layout.width} 1 0`; }
+function drag(move) {
+  const up = () => { removeEventListener("pointermove", move); removeEventListener("pointerup", up); saveLayout(); };
+  addEventListener("pointermove", move); addEventListener("pointerup", up);
+}
+// a pane's header is dragged to another place: before the pane it is dropped on, or at the
+// end of a column
+for (const p of PANES) {
+  const h = paneEl[p].querySelector("header");
+  h.querySelector("[data-c]").onclick = e => { e.stopPropagation(); layout.collapsed[p] = !layout.collapsed[p]; paneEl[p].classList.toggle("collapsed", layout.collapsed[p]); saveLayout(); };
+  h.onpointerdown = e => {
+    if (e.target.closest("button,input,select")) return;
+    let target = null;
+    const move = ev => {
+      document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
+      const el = document.elementFromPoint(ev.clientX, ev.clientY);
+      const pane = el && el.closest(".pane"), col = el && el.closest(".col");
+      if (pane && pane !== paneEl[p]) { pane.classList.add("drop"); target = { before:pane.dataset.id }; }
+      else if (col && !pane) { col.classList.add("drop"); target = { side:col.id }; }
+      else target = null;
+    };
+    const up = () => {
+      removeEventListener("pointermove", move); removeEventListener("pointerup", up);
+      document.querySelectorAll(".drop").forEach(x => x.classList.remove("drop"));
+      if (!target) return;
+      for (const side of ["left", "right"]) layout[side] = layout[side].filter(x => x !== p);
+      if (target.before) { for (const side of ["left", "right"]) { const k = layout[side].indexOf(target.before); if (k >= 0) layout[side].splice(k, 0, p); } }
+      else layout[target.side].push(p);
+      saveLayout(); placePanes();
+    };
+    addEventListener("pointermove", move); addEventListener("pointerup", up);
+  };
+}
+placePanes();
+// phone: tabs
+function showTab(p) {
+  document.querySelectorAll("#tabs button").forEach(b => b.classList.toggle("on", b.dataset.p === p));
+  for (const q of PANES) paneEl[q].classList.toggle("on", q === p);
+  if (p === "runtime") loadTree(); if (p === "rust") loadRust();
+}
+document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => showTab(b.dataset.p));
+showTab("notebook");
+
+// ---------------------------------------------------------------- the notebook
+let cells = [], results = {}, nextId = 1, running = 0;
+const newId = () => "c" + Date.now().toString(36) + (nextId++);
+function cellEl(c) {
+  const d = document.createElement("div"); d.className = "cell"; d.dataset.id = c.id;
+  d.innerHTML = `<div class="ctl"><button data-a="run" class="runbtn" title="run">▶</button><button data-a="up" title="move up">↑</button><button data-a="down" title="move down">↓</button><button data-a="above" title="add a cell above">+↑</button><button data-a="below" title="add a cell below">+↓</button><button data-a="fold" title="hide the result">▾</button><button data-a="del" title="delete">✕</button></div>
+    <div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="a statement, or an expression to see its value"></textarea></div><div class="out"></div>`;
+  const ta = d.querySelector("textarea");
+  ta.value = c.code; paint(d);
+  ta.oninput = () => { c.code = ta.value; paint(d); queueCompletion(ta); };
+  ta.onkeydown = e => keys(e, c, ta);
+  d.querySelectorAll(".ctl button").forEach(b => b.onclick = () => act(b.dataset.a, c));
+  return d;
+}
+function paint(d) { const ta = d.querySelector("textarea"); d.querySelector("pre").innerHTML = hl(ta.value) + "\n"; }
+function renderCells() {
+  const box = $("cells"); box.innerHTML = "";
+  for (const c of cells) { const d = cellEl(c); box.appendChild(d); showResult(c.id, false); }
+}
+function cellDiv(id) { return document.querySelector(`.cell[data-id="${id}"]`); }
+function showResult(id, flash) {
+  const d = cellDiv(id); if (!d) return; const r = results[id]; const out = d.querySelector(".out");
+  if (!r || (!r.output && r.html == null)) { out.innerHTML = ""; return; }
+  const c = cells.find(x => x.id === id);
+  // the text is written again; a page already shown is patched in place (a frame moved in
+  // the document would load again)
+  let tx = out.querySelector(".restext"), box = out.querySelector(".pagebox");
+  if (!tx) { tx = document.createElement("div"); tx.className = "restext"; out.prepend(tx); }
+  tx.innerHTML = r.output ? `<div class="res mono${r.error ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${r.error ? esc(r.output) : hl(r.output)}</div>` : "";
+  if (r.html != null && !(c && c.fold)) {
+    if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
+    showPage(box, r.html);
+  } else if (box) box.remove();
+}
+function keys(e, c, ta) {
+  if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll().then(() => { const k = cells.indexOf(c); if (k === cells.length - 1) addCell(k + 1, ""); else focusCell(cells[k + 1]); }); }
+  else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runAll(); }
+  else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); complete(ta, true); }
+  else if (e.key === "Escape") hideChips();
+}
+function focusCell(c) { const d = cellDiv(c.id); if (d) d.querySelector("textarea").focus(); }
+function addCell(k, code) { const c = { id:newId(), code }; cells.splice(k, 0, c); renderCells(); focusCell(c); return c; }
+function act(a, c) {
+  const k = cells.indexOf(c);
+  if (a === "run") runAll();
+  if (a === "up" && k > 0) { cells.splice(k, 1); cells.splice(k - 1, 0, c); renderCells(); }
+  if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); renderCells(); }
+  if (a === "above") addCell(k, "");
+  if (a === "below") addCell(k + 1, "");
+  if (a === "fold") { c.fold = !c.fold; showResult(c.id, false); }
+  if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
+}
+$("addcell").onclick = () => addCell(cells.length, "");
+$("runall").onclick = () => runAll();
+async function runAll() {
+  const asked = ++running;
+  $("status").textContent = "running…";
+  const r = await api("POST", "/api/notebook", { cells: JSON.stringify(cells.map(c => ({ id:c.id, code:c.code }))) });
+  if (asked !== running) return;
+  $("status").textContent = r.error || "";
+  if (r.error) return;
+  // `:undo` and `:drop` change the cells
+  const same = r.cells.length === cells.length && r.cells.every((x, k) => x.id === cells[k].id && x.code === cells[k].code);
+  if (!same) { const old = Object.fromEntries(cells.map(c => [c.id, c])); cells = r.cells.map(x => Object.assign(old[x.id] || {}, x)); renderCells(); }
+  for (const x of r.results) { results[x.id] = x; showResult(x.id, true); }
+  refreshPanes();
+}
+function refreshPanes() { treeGiven = treeGiven || []; loadTree(); if ($("rustcode").textContent) loadRust(); }
+$("reset").onclick = async () => { await api("POST", "/api/reset", {}); cells = []; results = {}; treeGiven = []; renderCells(); addCell(0, ""); loadTree(); $("rustcode").textContent = ""; };
+
+// ---- completion inside cells (the lists agent's `/api/complete`): the line the caret is on
+let compAsked = 0, compTimer = null, comp = null;
+async function askCompletion(ta) {
+  const v = ta.value, at = ta.selectionStart, ls = v.lastIndexOf("\n", at - 1) + 1, le = v.indexOf("\n", at) < 0 ? v.length : v.indexOf("\n", at);
+  const line = v.slice(ls, le), pos = Array.from(v.slice(ls, at)).length, asked = ++compAsked;
+  const r = await api("GET", "/api/complete?line=" + encodeURIComponent(line) + "&pos=" + pos);
+  if (asked !== compAsked) return null;
+  comp = { ta, ls, line, pos, start:r.start || 0, candidates:r.candidates || [] }; return comp;
+}
+function applyCompletion(w) {
+  const { ta, ls, line, pos, start } = comp, cs = Array.from(line);
+  const before = ta.value.slice(0, ls) + cs.slice(0, start).join(""), after = cs.slice(pos).join("") + ta.value.slice(ls + line.length);
+  ta.value = before + w + after; ta.setSelectionRange((before + w).length, (before + w).length); ta.dispatchEvent(new Event("input")); ta.focus();
+}
+function chipsBox(ta) { let b = $("chips"); if (!b) { b = document.createElement("div"); b.id = "chips"; } ta.closest(".cell").appendChild(b); return b; }
+function hideChips() { const b = $("chips"); if (b) b.innerHTML = ""; }
+async function complete(ta, tab) {
+  const c = await askCompletion(ta); if (!c) return;
+  const typed = Array.from(c.line).slice(c.start, c.pos).join("");
+  if (tab && c.candidates.length === 1) { applyCompletion(c.candidates[0]); hideChips(); return; }
+  if (tab && c.candidates.length > 1) { let p = c.candidates[0]; for (const w of c.candidates) while (!w.startsWith(p)) p = p.slice(0, -1); if (p.length > typed.length) applyCompletion(p); }
+  const box = chipsBox(ta); box.innerHTML = c.candidates.slice(0, 30).map(x => `<button type="button">${esc(x)}</button>`).join("");
+  box.querySelectorAll("button").forEach((b, k) => b.onmousedown = e => { e.preventDefault(); applyCompletion(c.candidates[k]); hideChips(); });
+}
+function queueCompletion(ta) {
+  clearTimeout(compTimer);
+  compTimer = setTimeout(() => { const v = ta.value.slice(0, ta.selectionStart); if (/[\w.{,&]\s*$/.test(v)) complete(ta, false); else hideChips(); }, 220);
+}
+
+// ---- examples: typed into cells, as if written by hand
+let skipping = false;
+(async () => {
+  const r = await api("GET", "/api/examples");
+  $("examples").innerHTML += (r.examples || []).map(e => `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join("");
+})();
+$("examples").onchange = async () => {
+  const id = $("examples").value; $("examples").value = ""; if (!id) return;
+  const r = await api("GET", "/api/example?id=" + encodeURIComponent(id));
+  if (r.error) { $("status").textContent = r.error; return; }
+  if (r.dropped) $("status").textContent = "left out: " + r.dropped;
+  skipping = false; $("skip").hidden = false;
+  // an empty last cell is used first
+  if (cells.length && !cells[cells.length - 1].code.trim()) { cells.pop(); renderCells(); }
+  for (const code of r.cells) {
+    const c = addCell(cells.length, ""); const d = cellDiv(c.id), ta = d.querySelector("textarea");
+    for (let k = 0; k < code.length && !skipping; k += 12) { ta.value = code.slice(0, k + 12); c.code = ta.value; paint(d); await new Promise(f => setTimeout(f, 6)); }
+    ta.value = c.code = code; paint(d);
+  }
+  $("skip").hidden = true;
+  await runAll();
+};
+$("skip").onclick = () => { skipping = true; };
+
+// ---- definitions (`:defs`): a name tapped goes into the cell being written
+let lastTa = null, defsLibrary = false, defsTimer = null, defsAsked = 0;
+document.addEventListener("focusin", e => { if (e.target.matches(".cell textarea")) lastTa = e.target; });
+async function loadDefs() {
+  const prefix = $("defsfilter").value.trim(), of = (defsLibrary ? "library " : "") + prefix, asked = ++defsAsked;
+  const r = await api("GET", "/api/defs?of=" + encodeURIComponent(of));
+  if (asked !== defsAsked) return;
+  if (r.error) { $("defslist").innerHTML = `<p class="bad">${esc(r.error)}</p>`; return; }
+  let html = "", group = null;
+  for (const d of r.defs || []) {
+    if (d.group !== group) { group = d.group; html += `<h5>${esc(group)}</h5>`; }
+    html += `<button class="def" data-name="${esc(d.name)}"><b class="mono">${esc(d.name)}</b>${d.runs ? ' <span class="note">Rust runs it</span>' : ""}<span class="what">${hl(d.answer)}</span></button>`;
+  }
+  $("defslist").innerHTML = html || '<p class="note">nothing is defined yet</p>';
+  $("defslist").querySelectorAll(".def").forEach(b => b.onclick = () => {
+    const ta = lastTa || document.querySelector(".cell textarea"); if (!ta) return;
+    const at = ta.selectionStart ?? ta.value.length, v = ta.value;
+    ta.value = v.slice(0, at) + b.dataset.name + v.slice(at); ta.dispatchEvent(new Event("input"));
+    closeDefs(); ta.focus();
+  });
+}
+function closeDefs() { $("defs").classList.remove("on"); }
+$("defsgo").onclick = () => { $("defs").classList.add("on"); loadDefs(); };
+$("defsclose").onclick = closeDefs;
+$("defs").onclick = e => { if (e.target === $("defs")) closeDefs(); };
+$("defsmine").onclick = () => { defsLibrary = false; $("defsmine").classList.add("on"); $("defslib").classList.remove("on"); loadDefs(); };
+$("defslib").onclick = () => { defsLibrary = true; $("defslib").classList.add("on"); $("defsmine").classList.remove("on"); loadDefs(); };
+$("defsfilter").oninput = () => { clearTimeout(defsTimer); defsTimer = setTimeout(loadDefs, 200); };
+
+// ---------------------------------------------------------------- HTML pages
+// A page is shown in a frame that runs no script (`sandbox` allows only same-origin); a new
+// page of the same frame is patched into it (keyed by `id`), so scroll and unchanged nodes
+// stay.
+function showPage(box, html) {
+  let f = box.querySelector("iframe.page");
+  if (!f) {
+    box.insertAdjacentHTML("beforeend", `<div class="htmlbar">page <a href="#" data-src>source</a></div><iframe class="page" sandbox="allow-same-origin"></iframe><pre class="mono" hidden></pre>`);
+    f = box.querySelector("iframe.page");
+    box.querySelector("[data-src]").onclick = e => { e.preventDefault(); const p = box.querySelector("pre"); p.hidden = !p.hidden; };
+    f.srcdoc = "<!doctype html><html><head><meta charset=utf-8></head><body>" + html + "</body></html>";
+    f.onload = () => fit(f);
+  } else morphPage(f, html);
+  box.querySelector("pre").textContent = html;
+}
+function fit(f) { try { f.style.height = (f.contentDocument.documentElement.scrollHeight + 4) + "px"; } catch (e) {} }
+function morphPage(f, html) {
+  let doc; try { doc = f.contentDocument; } catch (e) { doc = null; }
+  if (!doc || !doc.body) { f.srcdoc = "<!doctype html><html><body>" + html + "</body></html>"; return; }
+  const next = new DOMParser().parseFromString("<body>" + html + "</body>", "text/html").body;
+  morph(doc.body, next, doc); fit(f);
+}
+// Makes `from` look like `to`, keeping the nodes that stay: children are matched by `id`,
+// else by position and tag; attributes and texts are set only where they differ.
+function morph(from, to, doc) {
+  if (from.nodeType === 3 || to.nodeType === 3) { if (from.nodeValue !== to.nodeValue) from.nodeValue = to.nodeValue; return; }
+  for (const a of Array.from(from.attributes)) if (!to.hasAttribute(a.name)) from.removeAttribute(a.name);
+  for (const a of Array.from(to.attributes)) if (from.getAttribute(a.name) !== a.value) from.setAttribute(a.name, a.value);
+  // a page shown in the tree keeps its frame: only its attributes change
+  if (from.classList && from.classList.contains("pagebox") && from.querySelector("iframe")) return;
+  const byId = {}; for (const c of Array.from(from.childNodes)) if (c.id) byId[c.id] = c;
+  let cur = from.firstChild;
+  for (const t of Array.from(to.childNodes)) {
+    let m = null;
+    if (t.id && byId[t.id]) m = byId[t.id];
+    else if (cur && cur.nodeType === t.nodeType && (cur.nodeType === 3 || (cur.nodeName === t.nodeName && !cur.id))) m = cur;
+    if (m) { if (m !== cur) from.insertBefore(m, cur); morph(m, t, doc); cur = m.nextSibling; }
+    else from.insertBefore(doc.importNode(t, true), cur);
+  }
+  while (cur) { const n = cur.nextSibling; from.removeChild(cur); cur = n; }
+}
+
+// ---------------------------------------------------------------- Runtime: the tree of values
+let lastEdited = null, lastRefused = null, treeGiven = [], lastTexts = {}, treeData = null, treeOpen = store.get("graph.open", {}), treeTimer = null, treeAsked = 0;
+async function loadTree(focusPath) {
+  const asked = ++treeAsked;
+  const r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(treeGiven)));
+  if (asked !== treeAsked) return;
+  $("treeerr").textContent = r.error || (r.refused ? "not taken: " + r.refused : "");
+  // a value the program refuses is not taken: the editor shows the refusal, the tree what was
+  lastRefused = r.refused ? { path:lastEdited, text:lastEdited ? (treeGiven.find(g => g[0] === lastEdited) || [])[1] : null, why:r.refused } : null;
+  if (r.refused) treeGiven = (r.given || []).map(([p, v]) => [p, v, "value"]);
+  treeData = r; drawTree(focusPath);
+}
+$("treego").onclick = () => loadTree();
+function drawTree(focusPath) {
+  const r = treeData; if (!r) return;
+  const texts = {}; let html = "";
+  for (const n of r.names || []) html += node(n, 0, texts, true);
+  if ((r.loaded || []).length) html += `<details class="loaded"><summary>loaded files</summary>${r.loaded.map(n => node(n, 0, texts, true)).join("")}</details>`;
+  if (!html) html = '<span class="note">nothing defined yet: write a statement in a cell</span>';
+  // the tree is patched, not written again: what is open, typed or shown stays (a page's
+  // frame keeps its scroll and nodes, and is patched below)
+  const next = $("tree").cloneNode(false); next.innerHTML = html;
+  morph($("tree"), next, document);
+  $("tree").querySelectorAll("input.v").forEach(i => { if (i !== document.activeElement) i.value = i.getAttribute("value") ?? ""; });
+  for (const p in texts) if (lastTexts[p] !== undefined && lastTexts[p] !== texts[p]) { const row = rowOf(p); if (row) row.classList.add("changed"); }
+  lastTexts = texts;
+  $("tree").querySelectorAll(".tg").forEach(t => t.onclick = () => { const p = t.dataset.p; treeOpen[p] = !isOpen(p, t.dataset.o === "1"); store.set("graph.open", treeOpen); drawTree(); });
+  $("tree").querySelectorAll("[data-in]").forEach(bindInput);
+  $("tree").querySelectorAll("[data-none]").forEach(el => el.onchange = () => {
+    const p = el.dataset.none; treeGiven = treeGiven.filter(g => g[0] !== p);
+    treeGiven.push([p, el.value === "None" ? "None" : (treeData.inputs[p].set || "").split(" | ")[0] === "Str" ? '""' : "0", "value"]);
+    loadTree();
+  });
+  $("tree").querySelectorAll(".pagebox").forEach(b => showPage(b, b.dataset.html));
+  if (lastRefused && lastRefused.path) {
+    const el = $("tree").querySelector(`[data-in="${CSS.escape(lastRefused.path)}"]`);
+    if (el) { el.classList.add("bad"); el.title = lastRefused.why; if (lastRefused.text != null) el.value = lastRefused.text;
+      el.insertAdjacentHTML("afterend", `<span class="note bad">not taken: ${esc(lastRefused.why)}</span>`); }
+  }
+  $("settle").hidden = !Object.values(r.inputs || {}).some(i => i.kept);
+  if (focusPath) reveal(focusPath);
+}
+function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
+function rowOf(p) { return $("tree").querySelector(`.row[data-p="${CSS.escape(p)}"]`); }
+function node(n, depth, texts, top) {
+  const label = n.label ?? "", p = n.path;
+  const isTop = top;
+  const head = isTop ? `<span class="k-def">${esc(label)}</span>: ` : (/^[0-9]+$/.test(label) ? "" : `<span class="k-fld">${esc(label)}</span>: `);
+  const end = isTop ? ";" : ",";
+  texts[p] = n.text;
+  if (n.input) return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${editor(n)}${end}</div>`;
+  const many = (n.kind === "struct" || n.kind === "list") && n.children.length;
+  if (!many) return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${n.kind === "error" ? `<span class="bad">${esc(n.text)}</span>` : hl(n.text)}${end}${n.html != null ? pageBox(n) : ""}</div>`;
+  const open = isOpen(p, n.open);
+  const [o, c] = n.kind === "list" ? ["[", "]"] : ["{", "}"];
+  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${n.open ? 1 : 0}">▸</span>${head}${hl(n.text)}${end}</div>`;
+  let inner = n.children.map(ch => `<div class="n">${node(ch, depth + 1, texts, false)}</div>`).join("");
+  if (n.more) inner += `<div class="n"><span class="note">… ${n.more} more</span></div>`;
+  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${n.open ? 1 : 0}">▾</span>${head}<span class="k-op">${o}</span>${n.html != null ? pageBox(n) : ""}</div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
+}
+function pageBox(n) { return `<div class="pagebox" id="pg-${esc(n.path)}" data-html="${esc(n.html)}"></div>`; }
+// an input: an editor of its own kind, written as the language writes the value
+function editor(n) {
+  const i = n.input, p = n.path, val = i.given ?? i.start ?? "";
+  const kindTxt = i.set || i.kind || n.text;
+  const note = i.pick ? `<span class="note">pick a value: ${esc(kindTxt)}</span>` : (i.given == null ? `<span class="note">${i.rust_default ? "Default" : "least member"} · ${esc(kindTxt)}</span>` : `<span class="note">${esc(kindTxt)}</span>`);
+  if (i.kind === "Bool" || kindTxt === "true | false" || kindTxt === "Bool") return `<select class="v" data-in="${esc(p)}" data-kind="Bool"><option${val === "false" ? " selected" : ""}>false</option><option${val === "true" ? " selected" : ""}>true</option></select>${note}`;
+  // a choice of tags (`A | B | C`): a list to pick from
+  const alts = kindTxt.split(" | ").map(x => x.trim());
+  if (alts.length > 1 && alts.every(a => /^[A-Z][A-Za-z0-9_]*$/.test(a))) {
+    return `<select class="v" data-in="${esc(p)}" data-kind="value">${alts.map(a => `<option${a === val ? " selected" : ""}>${esc(a)}</option>`).join("")}</select>${note}`;
+  }
+  // `T | None`: None, or a value
+  if (alts.length > 1 && alts.includes("None")) {
+    return `<select class="v" data-none="${esc(p)}"><option${val === "None" ? " selected" : ""}>None</option><option${val !== "None" ? " selected" : ""}>a value</option></select> ${val === "None" ? "" : `<input class="v" data-in="${esc(p)}" data-kind="value" value="${esc(val)}" style="width:${Math.max(4, String(val).length + 2)}ch" spellcheck="false">`}${note}`;
+  }
+  const w = Math.max(4, Math.min(40, String(val).length + 2));
+  return `<input class="v${i.pick ? " pick" : ""}" data-in="${esc(p)}" data-kind="${esc(i.kind)}" value="${esc(val)}" style="width:${w}ch" spellcheck="false" autocapitalize="off" autocorrect="off" title="${esc(kindTxt)}">${note}`;
+}
+function bindInput(el) {
+  const change = () => {
+    const p = el.dataset.in, v = el.value; lastEdited = p;
+    treeGiven = treeGiven.filter(g => g[0] !== p); treeGiven.push([p, v, el.dataset.kind]);
+    clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 250);
+  };
+  el.oninput = change; el.onchange = change;
+}
+$("settle").onclick = () => {
+  // each kept field takes what `next` said at this settle
+  for (const [p, i] of Object.entries(treeData.inputs || {})) if (i.kept && i.next != null) { treeGiven = treeGiven.filter(g => g[0] !== p); treeGiven.push([p, i.next, "value"]); }
+  loadTree();
+};
+function reveal(path) {
+  // open every entry on the way, then show the row
+  const parts = path.split("."); for (let k = 1; k < parts.length; k++) treeOpen[parts.slice(0, k).join(".")] = true;
+  store.set("graph.open", treeOpen);
+  let row = rowOf(path);
+  if (!row) { drawTree(); row = rowOf(path); }
+  if (!row) { const ps = path.split("."); while (ps.length > 1 && !row) { ps.pop(); row = rowOf(ps.join(".")); } }
+  if (!row) return;
+  document.querySelectorAll(".row.hl").forEach(x => x.classList.remove("hl"));
+  row.classList.add("hl"); row.scrollIntoView({ block:"center", behavior:"smooth" });
+  if (innerWidth <= 900) showTab("runtime");
+}
+
+// ---------------------------------------------------------------- Visualizer
+let steps = [];
+$("vizgo").onclick = async () => {
+  const name = $("vizname").value.trim(); if (!name) return;
+  const r = await api("GET", "/api/steps?name=" + encodeURIComponent(name));
+  steps = r.steps || [];
+  $("vizinfo").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : (steps.length ? '<span class="note">click a node: it opens in the Runtime tree</span>' : '<span class="note">nothing is left for run time: everything is known</span>');
+  draw();
+};
+function draw() {
+  const layer = steps.map(() => 0);
+  steps.forEach((s, i) => { for (const r of s.reads) layer[i] = Math.max(layer[i], layer[r] + 1); });
+  const rows = []; steps.forEach((s, i) => (rows[layer[i]] = rows[layer[i]] || []).push(i));
+  const W = 120, H = 30, GX = 14, GY = 40, maxRow = Math.max(1, ...rows.map(r => r.length));
+  const width = maxRow * (W + GX) + GX, height = rows.length * (H + GY) + GY, pos = {};
+  rows.forEach((r, y) => r.forEach((i, x) => { const off = (width - r.length * (W + GX) + GX) / 2; pos[i] = [off + x * (W + GX), GY / 2 + y * (H + GY)]; }));
+  let svg = `<svg style="max-width:${width}px" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">`;
+  steps.forEach((s, i) => s.reads.forEach(r => { const [x1, y1] = pos[r], [x2, y2] = pos[i]; svg += `<line x1="${x1 + W / 2}" y1="${y1 + H}" x2="${x2 + W / 2}" y2="${y2}"/>`; }));
+  steps.forEach((s, i) => { const [x, y] = pos[i]; const label = (s.op + (s.text ? " " + s.text : "")).slice(0, 18);
+    svg += `<g class="node${s.op === "input" ? " input" : ""}" data-i="${i}"><title>${esc(s.path || "")}</title><rect x="${x}" y="${y}" width="${W}" height="${H}" rx="7"/><text x="${x + W / 2}" y="${y + H / 2 + 4}" text-anchor="middle">${esc(label)}</text></g>`; });
+  $("vizsvg").innerHTML = svg + "</svg>";
+  document.querySelectorAll("#vizsvg .node").forEach(g => g.onclick = () => {
+    document.querySelectorAll("#vizsvg .node").forEach(x => x.classList.remove("sel")); g.classList.add("sel");
+    const s = steps[+g.dataset.i];
+    $("vizinfo").innerHTML = `${esc(s.op)}${s.text ? " " + hl(s.text) : ""}${s.path ? ` <span class="note">${esc(s.path)}</span>` : ""}\n` + (s.line ? `line ${s.line}: ${hl(s.statement)}` : '<span class="note">(no statement: an input or a constant)</span>');
+    if (s.path) { if (!treeData) loadTree(s.path); else reveal(s.path); }
+  });
+}
+
+// ---------------------------------------------------------------- Rust
+async function loadRust() { $("rustcode").textContent = "…"; const r = await api("GET", "/api/rust"); $("rustcode").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : hlRust(r.rust || ""); }
+$("rustgo").onclick = loadRust;
+$("copy").onclick = async () => { try { await navigator.clipboard.writeText($("rustcode").textContent); $("copy").textContent = "copied"; } catch (e) {} setTimeout(() => $("copy").textContent = "copy", 1500); };
+
+// ---------------------------------------------------------------- start
+(async () => {
+  const s = await api("GET", "/api/notebook");
+  cells = (s.cells || []).map(c => ({ id:c.id, code:c.code }));
+  for (const r of s.results || []) results[r.id] = r;
+  if (!cells.length) cells.push({ id:newId(), code:"" });
+  renderCells(); loadTree();
+})();
+</script>
+</body>
+</html>

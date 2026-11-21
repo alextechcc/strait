@@ -203,7 +203,13 @@ fn the_page_and_the_limits() {
         path: "/".into(),
         ..Default::default()
     });
-    assert!(page.body.contains("<title>graph REPL</title>"));
+    assert!(page.body.contains("<title>graph notebook</title>"));
+    let classic = app.handle(&Request {
+        method: "GET".into(),
+        path: "/classic".into(),
+        ..Default::default()
+    });
+    assert!(classic.body.contains("<title>graph REPL</title>"));
     // looking makes no session: one is made when something is sent
     assert!(page.set_session.is_none());
     let r = req(
@@ -453,4 +459,42 @@ fn the_definitions_drawer_and_defs() {
     });
     assert!(page.body.contains("id=\"defsgo\""));
     assert!(page.body.contains("/api/defs?of="));
+}
+
+#[test]
+fn completion_through_the_web() {
+    let app = app(Limits::default());
+    let mut sid = None;
+    // asking makes no session
+    let r = req(&app, &mut sid, "GET", "/api/complete?line=spl&pos=3", &[]);
+    assert!(sid.is_none());
+    assert_eq!(r["start"], 0);
+    assert!(r["candidates"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|c| c == "split"));
+    // a statement typed without its `;`
+    assert_eq!(line(&app, &mut sid, "a: [1, 2, 3]"), "");
+    let r = req(&app, &mut sid, "GET", "/api/complete?line=a.so&pos=4", &[]);
+    assert_eq!(r["start"], 2);
+    assert_eq!(r["candidates"], serde_json::json!(["sorted"]));
+    // positions are counted in characters
+    let r = req(
+        &app,
+        &mut sid,
+        "GET",
+        "/api/complete?line=%22%C3%A9%22%3B%20a.su&pos=9",
+        &[],
+    );
+    assert_eq!(r["start"], 7, "{r}");
+    assert_eq!(r["candidates"], serde_json::json!(["sum"]));
+    // the page completes with Tab in the input and shows suggestions
+    let page = app.handle(&Request {
+        method: "GET".into(),
+        path: "/".into(),
+        ..Default::default()
+    });
+    assert!(page.body.contains("e.key === \"Tab\" && !e.shiftKey"));
+    assert!(page.body.contains("id=\"chips\""));
 }

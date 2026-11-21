@@ -172,20 +172,20 @@ impl Monitor {
     }
 
     /// The kept fields' values at the next settle.
-    fn next(&self) -> Kept {
+    const fn next(&self) -> Kept {
         if self.carry {
             Kept { avg: self.out.smooth, last: self.out.p, alarm: self.out.high }
         } else {
             self.kept
         }
     }
-    pub fn alarm(&self) -> &bool {
+    pub const fn alarm(&self) -> &bool {
         if self.carry { &self.out.high } else { &self.kept.alarm }
     }
-    pub fn avg(&self) -> &f64 {
+    pub const fn avg(&self) -> &f64 {
         if self.carry { &self.out.smooth } else { &self.kept.avg }
     }
-    pub fn last(&self) -> &f64 {
+    pub const fn last(&self) -> &f64 {
         if self.carry { &self.out.p } else { &self.kept.last }
     }
 
@@ -197,7 +197,7 @@ impl Monitor {
         }
     }
 
-    pub fn is_stale(&self) -> bool {
+    pub const fn is_stale(&self) -> bool {
         let (n, k) = (self.next(), self.kept);
         self.stale || n.alarm != k.alarm || !same(n.avg, k.avg) || !same(n.last, k.last)
     }
@@ -225,76 +225,76 @@ impl Monitor {
         MonitorSettled { g: self }
     }
 
-    pub fn settled(&self) -> Option<MonitorSettled<'_>> {
+    pub const fn settled(&self) -> Option<MonitorSettled<'_>> {
         Some(MonitorSettled { g: self })
     }
 }
 
 impl MonitorSettled<'_> {
-    pub fn alarm(&self) -> &bool {
+    pub const fn alarm(&self) -> &bool {
         &self.g.out.high
     }
-    pub fn alarm_changed(&self) -> bool {
+    pub const fn alarm_changed(&self) -> bool {
         self.g.changed.high
     }
-    pub fn avg(&self) -> &f64 {
+    pub const fn avg(&self) -> &f64 {
         &self.g.out.smooth
     }
-    pub fn avg_changed(&self) -> bool {
+    pub const fn avg_changed(&self) -> bool {
         self.g.changed.smooth
     }
-    pub fn last(&self) -> &f64 {
+    pub const fn last(&self) -> &f64 {
         &self.g.out.p
     }
-    pub fn last_changed(&self) -> bool {
+    pub const fn last_changed(&self) -> bool {
         self.g.changed.p
     }
-    pub fn events(&self) -> &PoolVec<Event, 2> {
+    pub const fn events(&self) -> &PoolVec<Event, 2> {
         &self.g.events
     }
-    pub fn events_changed(&self) -> bool {
+    pub const fn events_changed(&self) -> bool {
         self.g.changed.events
     }
-    pub fn high(&self) -> &bool {
+    pub const fn high(&self) -> &bool {
         &self.g.out.high
     }
-    pub fn high_changed(&self) -> bool {
+    pub const fn high_changed(&self) -> bool {
         self.g.changed.high
     }
-    pub fn p(&self) -> &f64 {
+    pub const fn p(&self) -> &f64 {
         &self.g.out.p
     }
-    pub fn p_changed(&self) -> bool {
+    pub const fn p_changed(&self) -> bool {
         self.g.changed.p
     }
-    pub fn rate(&self) -> &f64 {
+    pub const fn rate(&self) -> &f64 {
         &self.g.out.rate
     }
-    pub fn rate_changed(&self) -> bool {
+    pub const fn rate_changed(&self) -> bool {
         self.g.changed.rate
     }
-    pub fn sensor_count(&self) -> &f64 {
+    pub const fn sensor_count(&self) -> &f64 {
         &self.g.out.count
     }
-    pub fn sensor_count_changed(&self) -> bool {
+    pub const fn sensor_count_changed(&self) -> bool {
         self.g.changed.count
     }
-    pub fn sensor_pressure_amount(&self) -> &f64 {
+    pub const fn sensor_pressure_amount(&self) -> &f64 {
         &self.g.out.p
     }
-    pub fn sensor_pressure_amount_changed(&self) -> bool {
+    pub const fn sensor_pressure_amount_changed(&self) -> bool {
         self.g.changed.p
     }
-    pub fn sensor_volts_amount(&self) -> &f64 {
+    pub const fn sensor_volts_amount(&self) -> &f64 {
         &self.g.out.volts
     }
-    pub fn sensor_volts_amount_changed(&self) -> bool {
+    pub const fn sensor_volts_amount_changed(&self) -> bool {
         self.g.changed.volts
     }
-    pub fn smooth(&self) -> &f64 {
+    pub const fn smooth(&self) -> &f64 {
         &self.g.out.smooth
     }
-    pub fn smooth_changed(&self) -> bool {
+    pub const fn smooth_changed(&self) -> bool {
         self.g.changed.smooth
     }
     pub fn to_outputs(&self) -> MonitorOutputs {

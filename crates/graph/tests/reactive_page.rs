@@ -118,6 +118,20 @@ fn rule1_the_users_are_kept_as_the_map_the_page_reads() {
 }
 
 #[test]
+fn rule4_a_new_name_reaches_only_what_shows_that_user() {
+    let mut p = page();
+    p.settle();
+    // `u3` is neither selected nor the author of a comment: nothing to do
+    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
+    assert!(!p.is_stale());
+    // `u2` wrote a comment: the comments only
+    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
+    assert!(p.is_stale());
+    let s = p.settle();
+    assert!(s.talk_changed() && !s.top_changed() && !s.top_nodes_changed());
+}
+
+#[test]
 fn an_id_given_twice_with_two_names_leaves_nobody_known() {
     let mut p = page();
     p.set_users(pairs(&[("u1", "Ann"), ("u1", "Annie")]));

@@ -844,3 +844,23 @@ comparing each expansion with its target.
   target: pace 0.95, Step 0.76, scale+counter 1.01, clamp 1.15, monitor 1.18, page 1.78.
   751 pass, 0 fail. Not built yet: per-definition store traits (Q18), a Rust module per included
   file.
+- Lists helpers: enumerated, pairs (list fields) and zip (library struct) written in the language, chainable (`[3, 1, 2].sorted.pairs.enumerated`); a map from enumerated names works; not yet on lists from Rust (needs run-time steps). Also fixed: a list from Rust given to a field declared `List` lost its `len`. Tests: list_helpers.rs (6).
+- Independent quality review of generated vs hand-written Rust (`crates/graph-codegen/tests/
+  targets/REVIEW.md`): found real waste in the page (users copied into persistent structures
+  with hashing, every comment re-rendered on any user change, six allocations per comment, the
+  selected user looked up six times per settle), a correctness bug (`settled()` outputs changing
+  before `settle()` in structs whose output is an input checked at the door), a wrong output type
+  (`i32` where the program says `Int8`), and smaller ones. It also improved four targets (one had
+  an off-by-one buffer size). Handed to the generator for the next round.
+- Generator round 4 (after the independent review): fixed the correctness bug (outputs moving
+  before `settle()`); inputs reduced at the door (`run` keeps `next_out`/`out`, all `const`); the
+  book's `clamp` outputs `i8`; the page no longer copies the users into persistent structures,
+  and changing users re-looks-up only the selected user and each comment author (renaming a user
+  nobody shows leaves the page unchanged; tested); class attributes are shared `const` lists;
+  `Step`/`run` can be made, set and settled in a `const` block. Ratios: pace 0.95, Step 0.79,
+  scale 0.99, clamp 1.19, monitor 1.18, page 1.69. 747 pass.
+- Generator round 5: `…Inputs` and plain structs derive `Default` (so `X::new(Default::default())`
+  works); the overflow-guarded comparison in `acc` is one `checked_add`; a pool of numbers is
+  summed in the narrowest exact type over its slice; `enumerated` and `pairs` work on lists from
+  Rust (`zip` not yet); the generator no longer finds the list store by the name `List`.
+  Ratios: pace 0.92, Step 0.75, scale 0.97, clamp 1.15, monitor 1.16, page 1.68. 772 pass.

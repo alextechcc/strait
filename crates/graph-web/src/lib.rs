@@ -1,12 +1,19 @@
-//! A web REPL for the language (`cargo run -p graph-web -- [address]`): one page, four tabs.
+//! A web REPL for the language (`cargo run -p graph-web -- [address]`): one page. On a wide
+//! screen its panes are docked in two columns (resized by their splitters, folded, and moved
+//! by their headers; the layout is kept in the browser); on a phone they are tabs.
 //!
-//! - **REPL**: the terminal REPL of book section 13, a line at a time, as messages; its
-//!   "definitions" drawer lists the names defined and the library's (`:defs`).
-//! - **Runtime**: the structs Rust would run (section 12); give their inputs, read their
-//!   outputs, see which changed, advance the kept fields.
-//! - **Visualizer**: the steps left for a name (section 13), one node each, with the
-//!   statement each came from.
+//! - **Notebook**: the REPL of book section 13 as cells that are added, edited later and run
+//!   again (`notebook.rs`). The session is the statements of every cell; an expression on its
+//!   own shows its value, a value in the library's `Html` as its page. The Examples menu types
+//!   the book's examples into cells (`examples.rs`).
+//! - **Runtime**: every name of the program as a tree of values written in the language; a
+//!   field nothing decides is an input, edited in place, and everything that depends on it
+//!   is worked out again (`/api/tree`).
+//! - **Visualizer**: the steps left for a name (section 13); a step opens the value it
+//!   computes in the Runtime tree.
 //! - **Rust**: what `graph!` would write for the session's program.
+//!
+//! The page before the notebook is kept at `/classic`.
 //!
 //! Everything here is testable without a socket: [`App::handle`] takes a [`Request`] and
 //! gives a [`Response`]; `main.rs` only moves bytes.
@@ -24,6 +31,9 @@
 //! - A session is made only when something is sent that changes it; its requests are
 //!   answered one at a time.
 //! - A request is read from bytes; nothing it holds makes the server panic.
+
+pub mod examples;
+pub mod notebook;
 
 use cargo_graph::repl::Repl;
 use serde_json::{json, Value};
@@ -91,6 +101,8 @@ pub struct Response {
     pub body: String,
     /// A new session id to set as the `sid` cookie.
     pub set_session: Option<String>,
+    /// A file name: the answer is a file to save (`Content-Disposition: attachment`).
+    pub download: Option<String>,
 }
 
 impl Response {
@@ -100,6 +112,7 @@ impl Response {
             content_type: "application/json; charset=utf-8",
             body: v.to_string(),
             set_session: None,
+            download: None,
         }
     }
     fn not_found() -> Response {
@@ -112,6 +125,7 @@ impl Response {
             content_type: "text/plain; charset=utf-8",
             body: body.into(),
             set_session: None,
+            download: None,
         }
     }
     /// The response as HTTP/1.1 bytes.
@@ -136,6 +150,10 @@ impl Response {
             head.push_str(&format!(
                 "Set-Cookie: sid={s}; Path=/; SameSite=Strict; HttpOnly\r\n"
             ));
+        }
+        if let Some(f) = &self.download {
+            let f: String = f.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '.' || *c == '_').collect();
+            head.push_str(&format!("Content-Disposition: attachment; filename=\"{f}\"\r\n"));
         }
         head.push_str("\r\n");
         let mut out = head.into_bytes();
@@ -288,6 +306,19 @@ fn work(job: &Value) -> Result<Value, String> {
             let output = repl.line(&text("line"));
             Ok(json!({ "output": output, "typed": repl.typed() }))
         }
+        "complete" => {
+            // positions are counted in characters, as the page counts them
+            let repl = session_repl(&text("base"), strs(&job["typed"]));
+            let line = text("line");
+            let pos_chars = job["pos"].as_u64().unwrap_or(0) as usize;
+            let pos = line
+                .char_indices()
+                .nth(pos_chars)
+                .map_or(line.len(), |(i, _)| i);
+            let (start, candidates) = repl.complete(&line, pos);
+            let start_chars = line[..start].chars().count();
+            Ok(json!({ "start": start_chars, "candidates": candidates }))
+        }
         "defs" => {
             let repl = session_repl(&text("base"), strs(&job["typed"]));
             Ok(Value::Array(
@@ -353,13 +384,283 @@ fn work(job: &Value) -> Result<Value, String> {
             let left = p.what_is_left(&name).unwrap_or_default();
             let list: Vec<Value> = steps
                 .iter()
-                .map(|st| json!({ "op": st.op, "text": st.text, "reads": st.reads, "line": st.line, "statement": st.statement }))
+                .map(|st| json!({ "op": st.op, "text": st.text, "reads": st.reads, "line": st.line, "statement": st.statement, "path": st.path }))
                 .collect();
             Ok(json!({ "steps": list, "left": left }))
         }
         "rust" => Ok(json!(cargo_graph::repl::rust_of(&src))),
+        "notebook" => {
+            let cells: Vec<notebook::Cell> = job["cells"]
+                .as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|c| notebook::Cell {
+                            id: c["id"].as_str().unwrap_or("").to_string(),
+                            code: c["code"].as_str().unwrap_or("").to_string(),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let run = notebook::run(&text("base"), cells);
+            Ok(json!({
+                "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
+                "results": run.results.iter().map(|r| json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html })).collect::<Vec<_>>(),
+                "typed": run.typed,
+            }))
+        }
+        "tree" => tree_job(&src, &strs(&job["names"]), &strs(&job["base_names"]), &job["given"]),
         _ => Err("no such job".into()),
     }
+}
+
+/// The tree of a node of the Runtime pane, as JSON: its path, what it is, how it is written,
+/// whether the view opens it, its page when it is `Html`, and its entries.
+fn tree_json(n: &graph_compiler::book::view::TreeNode, at: &str, inputs: &HashMap<String, Value>) -> Value {
+    let path = if n.path.is_empty() {
+        at.to_string()
+    } else {
+        format!("{at}.{}", n.path.join("."))
+    };
+    let mut v = json!({
+        "path": path,
+        "kind": n.kind,
+        "text": n.text,
+        "open": n.open,
+        "more": n.more,
+        "children": n.children.iter().map(|(label, c)| {
+            let mut c = tree_json(c, at, inputs);
+            c["label"] = json!(label);
+            c
+        }).collect::<Vec<_>>(),
+    });
+    if let Some(h) = &n.html {
+        v["html"] = json!(h);
+    }
+    if let Some(i) = inputs.get(&path) {
+        v["input"] = i.clone();
+    }
+    if let Some((d, plain)) = &n.default {
+        v["default"] = json!({ "text": d, "rust_default": plain });
+    }
+    v
+}
+
+/// The Runtime pane: every name of the program as a tree of values, with the values given
+/// so far (`given`: `[[path, text, kind]]`). A field nothing decides (what a struct Rust
+/// runs takes as an input) is an input: it starts at the `Default` of its store (or the
+/// least member of its set that can be named) and can be edited; the program is compiled
+/// again with every input given (section 13: running is giving more).
+fn tree_job(src: &str, names: &[String], base_names: &[String], given: &Value) -> Result<Value, String> {
+    use graph_compiler::book::externs::compile_book_with_externs_in as compile;
+    use graph_compiler::book::include::Files;
+    // the inputs: the given fields of each struct Rust would run
+    let mut inputs: Vec<(String, String, bool)> = Vec::new();
+    let mut runners = Vec::new();
+    if let Ok(c) = graph_compiler::book::lower::compile_str_in(src, Files::Refused) {
+        for r in c.book.map(|b| b.runners).unwrap_or_default() {
+            for (p, k, kept) in &r.inputs {
+                inputs.push((format!("{}.{}", r.name, p.join(".")), k.clone(), *kept));
+            }
+            runners.push(r.name.clone());
+        }
+    }
+    // every field of such a struct that nothing decides is an input too (one no output
+    // reads yet), with where it starts
+    let mut starts: HashMap<String, (String, bool)> = HashMap::new();
+    let mut set_text: HashMap<String, String> = HashMap::new();
+    if let Ok(p0) = compile(src, Files::Refused) {
+        type Found = Vec<(String, Option<(String, bool)>, String)>;
+        fn sets(n: &graph_compiler::book::view::TreeNode, at: &str, out: &mut Found) {
+            // a field of a member of a list is part of that list's value, given with it
+            if n.kind == "set" && n.given && !n.path.is_empty()
+                && !n.path.iter().any(|x| x.chars().all(|c| c.is_ascii_digit()))
+            {
+                out.push((format!("{at}.{}", n.path.join(".")), n.default.clone(), n.text.clone()));
+            }
+            for (_, c) in &n.children {
+                sets(c, at, out);
+            }
+        }
+        for r in &runners {
+            if let Ok(t) = p0.tree(r, 6, 50) {
+                let mut found = Vec::new();
+                sets(&t, r, &mut found);
+                for (path, d, text) in found {
+                    set_text.insert(path.clone(), text);
+                    if !inputs.iter().any(|(p, _, _)| *p == path) {
+                        inputs.push((path.clone(), "value".into(), false));
+                    }
+                    if let Some(d) = d {
+                        starts.insert(path, d);
+                    }
+                }
+            }
+        }
+    }
+    let mut values: Vec<(String, String)> = given
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .map(|x| {
+                    let path = x[0].as_str().unwrap_or("").to_string();
+                    let kind = x[2].as_str().unwrap_or("value");
+                    (path, literal(kind, x[1].as_str().unwrap_or("")))
+                })
+                .filter(|(p, v)| !p.is_empty() && !v.trim().is_empty())
+                .collect()
+        })
+        .unwrap_or_default();
+    let with = |values: &[(String, String)]| -> String {
+        let mut out = src.to_string();
+        if values.is_empty() {
+            return out;
+        }
+        let split: Vec<(Vec<String>, String)> = values
+            .iter()
+            .map(|(p, v)| (p.split('.').map(|x| x.to_string()).collect(), v.clone()))
+            .collect();
+        // one statement for each name: `name: { field: value, … };`
+        let mut tops: Vec<String> = Vec::new();
+        for (p, _) in &split {
+            if !tops.contains(&p[0]) {
+                tops.push(p[0].clone());
+            }
+        }
+        for t in tops {
+            let sub: Vec<(Vec<String>, String)> = split
+                .iter()
+                .filter(|(p, _)| p[0] == t && p.len() > 1)
+                .map(|(p, v)| (p[1..].to_vec(), v.clone()))
+                .collect();
+            if !sub.is_empty() {
+                out.push_str(&format!("\n{t}: {};", nested(&sub)));
+            }
+        }
+        out
+    };
+    // the inputs not given start at their defaults
+    let first = compile(&with(&values), Files::Refused);
+    let mut refused = None;
+    let p = match first {
+        Ok(p) => p,
+        Err(e) => {
+            // a value given that the program refuses is not taken: the last one given (the
+            // one just edited) is taken back, or, if that is not enough, all of them
+            refused = Some(format!("{}: {}", e.code, e.message));
+            values.pop();
+            match compile(&with(&values), Files::Refused) {
+                Ok(p) => p,
+                Err(_) => {
+                    values.clear();
+                    compile(src, Files::Refused).map_err(|e| format!("{}: {}", e.code, e.message))?
+                }
+            }
+        }
+    };
+    let mut candidates: Vec<(String, String, bool)> = Vec::new();
+    for (path, _, _) in &inputs {
+        if values.iter().any(|(p, _)| p == path) {
+            continue;
+        }
+        if let Some((d, plain)) = starts.get(path) {
+            candidates.push((path.clone(), d.clone(), *plain));
+        }
+    }
+    // every input started at once; when the program refuses that, one at a time
+    let mut started: Vec<(String, String, bool)> = Vec::new();
+    let mut p = p;
+    if !candidates.is_empty() {
+        let mut all = values.clone();
+        all.extend(candidates.iter().map(|(a, b, _)| (a.clone(), b.clone())));
+        match compile(&with(&all), Files::Refused) {
+            Ok(q) => {
+                p = q;
+                started = candidates;
+            }
+            Err(_) => {
+                for c in candidates {
+                    let mut all = values.clone();
+                    all.extend(started.iter().map(|(a, b, _)| (a.clone(), b.clone())));
+                    all.push((c.0.clone(), c.1.clone()));
+                    if let Ok(q) = compile(&with(&all), Files::Refused) {
+                        p = q;
+                        started.push(c);
+                    }
+                }
+            }
+        }
+    }
+    let mut all = values.clone();
+    all.extend(started.iter().map(|(a, b, _)| (a.clone(), b.clone())));
+    let input_info: HashMap<String, Value> = inputs
+        .iter()
+        .map(|(path, kind, kept)| {
+            let given = values.iter().find(|(p, _)| p == path).map(|(_, v)| v.clone());
+            let st = started.iter().find(|(p, _, _)| p == path);
+            let start = st.map(|(_, v, _)| v.clone());
+            let rust_default = st.is_some_and(|(_, _, d)| *d);
+            let next = if *kept {
+                let (head, rest) = path.split_once('.').unwrap_or((path, ""));
+                p.view(&format!("{head}.next.{rest}")).ok()
+            } else {
+                None
+            };
+            (
+                path.clone(),
+                json!({ "kind": kind, "kept": kept, "given": given, "start": start, "rust_default": rust_default, "set": set_text.get(path),
+                        "pick": given.is_none() && start.is_none(), "next": next }),
+            )
+        })
+        .collect();
+    let tree = |n: &str| -> Value {
+        match p.tree(n, 6, 50) {
+            Ok(t) => tree_json(&t, n, &input_info),
+            Err(e) => json!({ "path": n, "kind": "error", "text": format!("{}: {}", e.code, e.message), "children": [] }),
+        }
+    };
+    let names_v: Vec<Value> = names
+        .iter()
+        .map(|n| {
+            let mut t = tree(n);
+            t["label"] = json!(n);
+            t
+        })
+        .collect();
+    let base_v: Vec<Value> = base_names
+        .iter()
+        .map(|n| {
+            let mut t = tree(n);
+            t["label"] = json!(n);
+            t["open"] = json!(false);
+            t
+        })
+        .collect();
+    Ok(json!({
+        "names": names_v,
+        "loaded": base_v,
+        "inputs": input_info,
+        "given": all.iter().map(|(p, v)| json!([p, v])).collect::<Vec<_>>(),
+        "refused": refused,
+    }))
+}
+
+/// The names the statements of a program define, in order, each once.
+pub fn defined_names(src: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for (_, st) in examples::statements(src) {
+        if let Ok(p) = graph_syntax::book::parse_program_str(&st) {
+            for i in p.items {
+                if let graph_syntax::book::Item::Statement(s) = i {
+                    if let Some(n) = s.left.as_name() {
+                        if !out.contains(&n.name) && !n.name.starts_with("__") {
+                            out.push(n.name.clone());
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 // ---------------------------------------------------------------- sessions and the server
@@ -371,6 +672,9 @@ struct Session {
     units: bool,
     /// The outputs of the last run of each struct, to say which changed.
     last: HashMap<String, HashMap<String, String>>,
+    /// The notebook: its cells, and the last output of each (by the cell's id).
+    cells: Vec<notebook::Cell>,
+    outputs: HashMap<String, Value>,
 }
 
 impl Session {
@@ -379,6 +683,8 @@ impl Session {
             repl: Repl::new(),
             units: false,
             last: HashMap::new(),
+            cells: Vec::new(),
+            outputs: HashMap::new(),
         }
     }
 }
@@ -619,19 +925,38 @@ impl App {
     /// Answers one request.
     pub fn handle(&self, req: &Request) -> Response {
         let path = (req.method.as_str(), req.path.as_str());
-        if path == ("GET", "/") {
-            return Response {
-                status: 200,
-                content_type: "text/html; charset=utf-8",
-                body: PAGE.to_string(),
-                set_session: None,
-            };
+        let page = |body: &str| Response {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: body.to_string(),
+            set_session: None,
+            download: None,
+        };
+        match path {
+            ("GET", "/") => return page(PAGE),
+            // the page before the notebook, kept while the new one settles
+            ("GET", "/classic") => return page(PAGE_CLASSIC),
+            ("GET", "/api/examples") => {
+                return Response::json(json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title, "dropped": e.dropped })).collect::<Vec<_>>() }))
+            }
+            ("GET", "/api/example") => {
+                let q = form(&req.query);
+                let id = get(&q, "id").unwrap_or("");
+                return match examples::example_cells(id) {
+                    Some(cells) => {
+                        let dropped = examples::EXAMPLES.iter().find(|e| e.id == id).map_or("", |e| e.dropped);
+                        Response::json(json!({ "cells": cells, "dropped": dropped }))
+                    }
+                    None => Response::json(json!({ "error": "no such example" })),
+                };
+            }
+            _ => {}
         }
         let changes = matches!(
             path,
             (
                 "POST",
-                "/api/line" | "/api/units" | "/api/reset" | "/api/run"
+                "/api/line" | "/api/units" | "/api/reset" | "/api/run" | "/api/notebook"
             )
         );
         let (id, session) = match self.session(req, changes) {
@@ -654,7 +979,23 @@ impl App {
             ("POST", "/api/run") => self.run(&mut s, &form(&req.body)),
             ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
             ("GET", "/api/rust") => self.rust(&s),
+            ("GET", "/api/notebook") => Response::json(json!({
+                "cells": s.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
+                "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
+            })),
+            ("POST", "/api/notebook") => self.notebook(&mut s, get(&form(&req.body), "cells").unwrap_or("[]")),
+            ("GET", "/api/tree") => self.tree(&s, get(&form(&req.query), "given").unwrap_or("[]")),
+            ("GET", "/api/export") => {
+                let mut r = Response::plain(200, &s.repl.program_text());
+                r.download = Some("session.graph".into());
+                r
+            }
             ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
+            ("GET", "/api/complete") => {
+                let q = form(&req.query);
+                let pos = get(&q, "pos").and_then(|p| p.parse().ok()).unwrap_or(usize::MAX);
+                self.complete(&s, get(&q, "line").unwrap_or(""), pos)
+            }
             _ => Response::not_found(),
         };
         if req.session.as_deref() != id.as_deref() {
@@ -799,6 +1140,20 @@ impl App {
         }
     }
 
+    /// What may stand at the cursor (`Repl::complete`), for Tab and the suggestion chips:
+    /// where the word being written starts and the words it may become, in characters.
+    fn complete(&self, s: &Session, line: &str, pos: usize) -> Response {
+        if line.len() > 2000 {
+            return Response::json(json!({ "start": 0, "candidates": [] }));
+        }
+        let pos = pos.min(line.chars().count());
+        let job = json!({ "job": "complete", "base": s.repl.base(), "typed": s.repl.typed(), "line": line, "pos": pos });
+        match self.job(job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "start": pos, "candidates": [], "error": e })),
+        }
+    }
+
     /// The names `:defs` lists (`of`: a prefix, or `library` and a prefix), for the drawer.
     fn defs(&self, s: &Session, of: &str) -> Response {
         if of.len() > 200 {
@@ -809,6 +1164,70 @@ impl App {
         match self.job(job) {
             Ok(list) => Response::json(json!({ "defs": list })),
             Err(e) => Response::json(json!({ "defs": [], "error": e })),
+        }
+    }
+
+    /// Runs the notebook: every cell's statements make the program, and each cell's result
+    /// is worked out again; `changed` says which differ from the last run.
+    fn notebook(&self, s: &mut Session, cells: &str) -> Response {
+        let cells: Value = match serde_json::from_str(cells) {
+            Ok(v @ Value::Array(_)) => v,
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.as_array().map_or(0, |a| a.iter().map(|c| c["code"].as_str().map_or(0, str::len)).sum());
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }));
+        }
+        let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells });
+        match self.job(job) {
+            Ok(v) => {
+                s.cells = v["cells"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|c| notebook::Cell {
+                                id: c["id"].as_str().unwrap_or("").to_string(),
+                                code: c["code"].as_str().unwrap_or("").to_string(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                s.repl = Repl::from_parts(s.repl.base(), strs(&v["typed"]));
+                let mut results = Vec::new();
+                for r in v["results"].as_array().cloned().unwrap_or_default() {
+                    let id = r["id"].as_str().unwrap_or("").to_string();
+                    let changed = s.outputs.get(&id).is_some_and(|old| old["output"] != r["output"]);
+                    let mut r = r.clone();
+                    r["changed"] = json!(changed);
+                    s.outputs.insert(id, r.clone());
+                    results.push(r);
+                }
+                let keep: Vec<String> = s.cells.iter().map(|c| c.id.clone()).collect();
+                s.outputs.retain(|k, _| keep.contains(k));
+                Response::json(json!({ "cells": v["cells"], "results": results }))
+            }
+            Err(e) => Response::json(json!({ "error": e })),
+        }
+    }
+
+    /// The Runtime pane's tree of every name, with the values given (`given`: JSON
+    /// `[[path, text, kind]]`).
+    fn tree(&self, s: &Session, given: &str) -> Response {
+        let given: Value = serde_json::from_str(given).unwrap_or(json!([]));
+        if given.to_string().len() > 64 << 10 {
+            return Response::json(json!({ "error": "too much given" }));
+        }
+        let typed = s.repl.typed().join("\n");
+        let job = json!({
+            "job": "tree",
+            "src": s.repl.program_text(),
+            "names": defined_names(&typed),
+            "base_names": defined_names(s.repl.base()),
+            "given": given,
+        });
+        match self.job(job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),
         }
     }
 
@@ -848,4 +1267,6 @@ fn limit_child(cmd: &mut std::process::Command, memory: u64, timeout: Duration) 
 fn limit_child(_: &mut std::process::Command, _: u64, _: Duration) {}
 
 /// The page: four tabs, inline CSS and JavaScript (works offline on a phone).
-pub const PAGE: &str = include_str!("page.html");
+pub const PAGE: &str = include_str!("page2.html");
+/// The page before the notebook (tabs only), at `/classic`.
+pub const PAGE_CLASSIC: &str = include_str!("page.html");

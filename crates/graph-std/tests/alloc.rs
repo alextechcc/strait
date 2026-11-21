@@ -161,3 +161,15 @@ fn a_known_map_takes_nothing() {
         HashMapStore::from_entries_in([(1, 5), (2, 7)], Counting)
     );
 }
+
+#[test]
+fn every_store_has_a_default_that_takes_nothing() {
+    let before = taken();
+    let m: HashMapStore<i32, i32, Counting> = Default::default();
+    let s: HashSetStore<i32, Counting> = Default::default();
+    let t: Str<Counting> = Default::default();
+    let l: graph_std::VecList<i32, Counting> = Default::default();
+    let p: graph_std::PoolVec<i32, 4> = Default::default();
+    assert_eq!((m.len(), s.len(), t.as_str(), l.len(), p.len()), (0, 0, "", 0, 0));
+    assert_eq!(taken(), before);
+}

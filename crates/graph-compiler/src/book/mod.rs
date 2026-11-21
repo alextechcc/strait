@@ -333,12 +333,49 @@ impl BookProgram {
         let b = view::Bounds { bounded: true, known: true };
         ev.view_text(&v, b, proc_macro2::Span::call_site())
     }
+    /// The value at `path` as a tree of entries (the web REPL's Runtime pane): opened as the
+    /// view opens it, and further, closed, down to `depth` levels with up to `members`
+    /// members of a list; each struct in the library's `Html` with its page.
+    pub fn tree(&self, path: &str, depth: usize, members: usize) -> Result<view::TreeNode, BookError> {
+        let mut ev = self.ev.borrow_mut();
+        let v = ev.read_path(path)?;
+        let sp = proc_macro2::Span::call_site();
+        let saved = ev.save();
+        let r = ev.view_tree(&v, depth, members, sp);
+        ev.restore(saved);
+        r
+    }
     /// The view of the value at `path` with no bounds (`{:#?}`).
     pub fn view_full(&self, path: &str) -> Result<String, BookError> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         let b = view::Bounds { bounded: false, known: true };
         ev.view_text(&v, b, proc_macro2::Span::call_site())
+    }
+    /// Every field name the value at `path` is known to have (its own, then those its kind
+    /// has, section 10; the names that back notation last): for completion.
+    pub fn field_names(&self, path: &str) -> Result<Vec<String>, BookError> {
+        let mut ev = self.ev.borrow_mut();
+        let v = ev.read_path(path)?;
+        Ok(ev.known_field_names(&v))
+    }
+    /// The given fields of the struct at `path` whose values are not known yet: what is still
+    /// to give it with `&`.
+    pub fn fields_to_give(&self, path: &str) -> Result<Vec<String>, BookError> {
+        let mut ev = self.ev.borrow_mut();
+        let v = ev.read_path(path)?;
+        let V::Struct(sv) = v else { return Ok(vec![]) };
+        let mut out = Vec::new();
+        for f in show::sorted_fields(sv.fields()) {
+            if !ev.field_is_given(&sv, &f) {
+                continue;
+            }
+            let x = ev.field(&sv, &f, proc_macro2::Span::call_site());
+            if !matches!(x, Ok(V::Val(_))) {
+                out.push(f);
+            }
+        }
+        Ok(out)
     }
     /// The set the value at `path` is known to be in, as text.
     pub fn type_of(&self, path: &str) -> Result<String, BookError> {

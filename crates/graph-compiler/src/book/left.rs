@@ -74,6 +74,9 @@ pub struct Step {
     pub line: usize,
     /// The statement it came from, as written (empty when not known).
     pub statement: String,
+    /// The path of the value it computes or reads (`pace.minutes`), when it is one of the
+    /// fields of the value asked for; empty otherwise.
+    pub path: String,
 }
 
 /// The text of a span of `src` (1-based lines, 0-based columns).
@@ -112,6 +115,8 @@ struct Writer<'a> {
     /// What each term of a value being written stands for: a path of fields.
     paths: HashMap<TermId, String>,
     span: Span,
+    /// The full path of the field each term computes (the `path` of its step).
+    computes: HashMap<TermId, String>,
 }
 
 fn err_text(e: BookError) -> BookError {
@@ -495,12 +500,14 @@ impl Writer<'_> {
                 None => (0, String::new()),
             };
             index.insert(t, out.len());
+            let path = w.computes.get(&t).cloned().unwrap_or_default();
             out.push(Step {
                 op,
                 text,
                 reads: kids.iter().map(|k| index[k]).collect(),
                 line,
                 statement,
+                path,
             });
         }
         for r in roots {
@@ -642,6 +649,7 @@ impl BookProgram {
             consts: vec![],
             paths: HashMap::new(),
             span: Span::call_site(),
+            computes: HashMap::new(),
         };
         if let Some(i) = inst {
             // every term that is a path of fields of the value is written as that path
@@ -709,9 +717,10 @@ impl BookProgram {
             note_paths(&mut ev, sv, i, "", &mut syms, 0);
         }
         let mut roots = Vec::new();
-        let mut leaves: Vec<V> = vec![v.clone()];
+        let mut computes: HashMap<TermId, String> = HashMap::new();
+        let mut leaves: Vec<(V, String)> = vec![(v.clone(), path.to_string())];
         let mut seen = 0;
-        while let Some(x) = leaves.pop() {
+        while let Some((x, at)) = leaves.pop() {
             seen += 1;
             if seen > 200 {
                 break;
@@ -723,13 +732,14 @@ impl BookProgram {
                             continue;
                         }
                         if let Ok(y) = ev.field(sv, &f, Span::call_site()) {
-                            leaves.push(y);
+                            leaves.push((y, format!("{at}.{f}")));
                         }
                     }
                 }
                 V::Res(..) | V::Choice(..) => {
                     if let Some(t) = ev.term_of(&x) {
                         roots.push(t);
+                        computes.entry(t).or_insert(at);
                     }
                 }
                 _ => {}
@@ -741,12 +751,15 @@ impl BookProgram {
             consts: vec![],
             paths: HashMap::new(),
             span: Span::call_site(),
+            computes,
         };
         if let Some(i) = inst {
             let n = w.ev.cx.terms.len();
             for t in 0..n as TermId {
                 if let Some(p) = path_text(w.ev, t, i, &syms) {
                     if !p.is_empty() {
+                        // an input's step names the field it is
+                        w.computes.entry(t).or_insert(format!("{path}.{p}"));
                         w.paths.insert(t, p);
                     }
                 }

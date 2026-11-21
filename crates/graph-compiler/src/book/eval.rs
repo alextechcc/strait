@@ -1451,6 +1451,21 @@ impl Ev {
 
     /// `v.name` (section 3: "A field can be read only when the value is known to have it").
     pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        let keep = v.clone();
+        match self.get_field_inner(v, name, span) {
+            Err(mut e)
+                if e.code == "E-NO-FIELD" && e.message.starts_with("nothing says this") =>
+            {
+                if let Some(h) = self.field_hint(&keep, name) {
+                    e.message = format!("{}: {h}", e.message);
+                }
+                Err(e)
+            }
+            other => other,
+        }
+    }
+
+    fn get_field_inner(&mut self, v: V, name: &str, span: Span) -> R<V> {
         // every list ends (section 8), so the `len` of a list in `List` is a whole number:
         // the set of the `len`s of every list is `Nat`
         if name == "len" && self.every_list(&v)?.is_some() {

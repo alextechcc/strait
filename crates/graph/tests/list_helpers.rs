@@ -62,21 +62,45 @@ fn a_map_from_enumerated_names() {
 
 // ---------------------------------------------------------------- on a list from Rust
 
-// `enumerated`, `pairs` and `zip` of lists that arrive while the program runs need a range
-// whose end arrives too, which has no run-time step yet: they are refused, not wrong.
-#[test]
-fn helpers_on_lists_from_rust_are_not_built_yet() {
-    for f in [
-        "e: xs.enumerated",
-        "e: xs.pairs",
-        "e: (zip & { left: xs, right: xs }).value",
-    ] {
-        let src = format!("s: {{ xs: [Int32 for _ in Finite], {f} }};\nexport s;\n");
-        let c = graph_compiler::book::lower::compile_str(&src).expect("builds");
-        let notes = c.book.map(|b| b.notes).unwrap_or_default();
-        assert!(
-            notes.iter().any(|n| n.contains("E-UNSUPPORTED")),
-            "{f}: {notes:?}"
-        );
+// `enumerated` and `pairs` of a list that arrives while the program runs: one step each.
+mod helpers {
+    graph::graph! {
+        helpers: {
+            xs:       [Int32 for _ in Finite],
+            weighted: [i * x for [i, x] in xs.enumerated],
+            rises:    [b - a for [a, b] in xs.pairs],
+        };
+        export helpers;
     }
+}
+
+#[test]
+fn enumerated_and_pairs_run_on_lists_from_rust() {
+    use graph::graph_std::VecList;
+    use helpers::*;
+    let mut g = Helpers::new(HelpersInputs {
+        xs: VecList::from(vec![3, 1, 4]),
+    });
+    let s = g.settle();
+    let w: Vec<i128> = s.weighted().iter().map(|x| *x as i128).collect();
+    assert_eq!(w, [0, 1, 8]);
+    let r: Vec<i128> = s.rises().iter().map(|x| *x as i128).collect();
+    assert_eq!(r, [-2, 3]);
+    g.set_xs(VecList::from(vec![5]));
+    let s = g.settle();
+    assert_eq!(s.weighted().len(), 1);
+    assert!(s.rises().is_empty());
+}
+
+// `zip` of lists that arrive needs a range whose end arrives too, which has no run-time
+// step yet: refused, not wrong.
+#[test]
+fn zip_on_lists_from_rust_is_not_built_yet() {
+    let src = "s: { xs: [Int32 for _ in Finite], e: (zip & { left: xs, right: xs }).value };\nexport s;\n";
+    let c = graph_compiler::book::lower::compile_str(src).expect("builds");
+    let notes = c.book.map(|b| b.notes).unwrap_or_default();
+    assert!(
+        notes.iter().any(|n| n.contains("E-UNSUPPORTED")),
+        "{notes:?}"
+    );
 }

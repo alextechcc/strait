@@ -102,6 +102,11 @@ impl Repl {
         self.program(None)
     }
 
+    /// Whether the program (files loaded and statements typed) builds: its error, if not.
+    pub fn check(&self) -> Result<(), String> {
+        self.build(None).map(|_| ()).map_err(|e| error_text(&e))
+    }
+
     /// The statements typed, in order.
     pub fn typed(&self) -> &[String] {
         &self.typed
@@ -960,4 +965,235 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
         Ok(f) => prettyplease::unparse(&f),
         Err(_) => out.to_string(),
     }
+}
+
+// ---------------------------------------------------------------- completion
+
+/// The sets that come with the language (section 2), for completion.
+const BUILTIN_SETS: &[&str] = &[
+    "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Int", "Nat",
+    "Rational", "Float64", "Float32", "Numeric", "Str", "Bool",
+];
+
+/// The REPL's commands, for completion.
+const COMMANDS: &[&str] = &[
+    ":defs", ":undo", ":drop", ":left", ":steps", ":rust", ":help",
+];
+
+fn is_word_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// Where the expression that ends at `end` (just before a `.` or a `&`) starts: back over
+/// names, paths, positions and anything in brackets, to the first thing at the same depth
+/// that is not part of it.
+fn expr_start(s: &str, end: usize) -> usize {
+    let chars: Vec<(usize, char)> = s[..end].char_indices().collect();
+    let mut depth = 0i32;
+    let mut in_text = false;
+    let mut i = chars.len();
+    while i > 0 {
+        let (at, c) = chars[i - 1];
+        if in_text {
+            if c == '"' {
+                in_text = false;
+            }
+        } else if c == '"' {
+            in_text = true;
+        } else if matches!(c, ')' | ']' | '}') {
+            depth += 1;
+        } else if matches!(c, '(' | '[' | '{') {
+            if depth == 0 {
+                return at + c.len_utf8();
+            }
+            depth -= 1;
+        } else if depth == 0 && !(is_word_char(c) || c == '.' || c == '^') {
+            // `xs .len` is not written; a space ends it unless brackets are open
+            return at + c.len_utf8();
+        }
+        i -= 1;
+    }
+    0
+}
+
+impl Repl {
+    /// What may stand at the cursor (Tab completion, in both REPLs): where the word being
+    /// written starts, and the words it may become.
+    ///
+    /// - After `x.`: the fields `x` is known to have, worked out in the session (its own,
+    ///   then those its kind has, section 10; the operators last).
+    /// - In the braces of `X & { … }`, where a field is named: the given fields of `X` still
+    ///   to give.
+    /// - Otherwise: the names of the session and of the files loaded, the library's, the
+    ///   sets of the language, its words, and the REPL's commands at the start of a line.
+    pub fn complete(&self, line: &str, pos: usize) -> (usize, Vec<String>) {
+        let mut pos = pos.min(line.len());
+        while !line.is_char_boundary(pos) {
+            pos -= 1;
+        }
+        let before = &line[..pos];
+        let start = before
+            .char_indices()
+            .rev()
+            .take_while(|(_, c)| is_word_char(*c))
+            .last()
+            .map_or(pos, |(i, _)| i);
+        let word = &before[start..];
+        let keep = |names: Vec<String>| -> Vec<String> {
+            let mut out: Vec<String> = Vec::new();
+            for n in names {
+                if n.starts_with(word) && n != word && !out.contains(&n) {
+                    out.push(n);
+                }
+            }
+            out
+        };
+        // a command
+        if before.trim_start().starts_with(':') && !before.contains(' ') {
+            let typed = before.trim_start();
+            let s = before.len() - typed.len();
+            let cs = COMMANDS
+                .iter()
+                .filter(|c| c.starts_with(typed) && **c != typed)
+                .map(|c| c.to_string())
+                .collect();
+            return (s, cs);
+        }
+        let head = &before[..start];
+        // a field: after `x.`
+        if head.ends_with('.') && !head.ends_with("..") {
+            let dot = head.len() - 1;
+            let s = expr_start(head, dot);
+            let base = head[s..dot].trim();
+            if base.is_empty() {
+                return (start, vec![]);
+            }
+            let names = self.fields_of_expr(base, false);
+            return (start, keep(names));
+        }
+        // a field still to give, in the braces of `X & { … }`
+        if let Some(open) = open_brace(head) {
+            let inside = &head[open + 1..];
+            let at_name = inside.trim_end().is_empty() || inside.trim_end().ends_with(',');
+            let left = head[..open].trim_end();
+            if at_name && left.ends_with('&') {
+                let before_amp = left[..left.len() - 1].trim_end();
+                let s = expr_start(before_amp, before_amp.len());
+                let base = before_amp[s..].trim();
+                if !base.is_empty() {
+                    let written = written_names(inside);
+                    let names: Vec<String> = self
+                        .fields_of_expr(base, true)
+                        .into_iter()
+                        .filter(|n| !written.contains(n))
+                        .collect();
+                    return (start, keep(names));
+                }
+            }
+        }
+        if word.is_empty() {
+            return (start, vec![]);
+        }
+        (start, keep(self.names_here()))
+    }
+
+    /// The fields of the value an expression writes, worked out in the session; with
+    /// `to_give`, the given fields it still waits for.
+    fn fields_of_expr(&self, base: &str, to_give: bool) -> Vec<String> {
+        // a question about the session, not a statement of it
+        if ast::parse_expr_str(base).is_err() {
+            return vec![];
+        }
+        let Ok(p) = self.build(Some(&format!("__complete: {base};"))) else {
+            return vec![];
+        };
+        let r = if to_give {
+            p.fields_to_give("__complete")
+        } else {
+            p.field_names("__complete")
+        };
+        r.unwrap_or_default()
+    }
+
+    /// Every name a bare word may be here, sorted.
+    fn names_here(&self) -> Vec<String> {
+        let mut names: Vec<String> = Vec::new();
+        for it in self.statements() {
+            match it {
+                ast::Item::Statement(st) => {
+                    if let ast::Left::Pattern(p) = &st.left {
+                        for n in p.names() {
+                            names.push(n.name.clone());
+                        }
+                    }
+                }
+                ast::Item::Tag(t) => names.push(t.name.name.clone()),
+                ast::Item::ExternRustFn(e) => names.push(e.name.name.clone()),
+                ast::Item::ExternType(e) => names.push(e.name.name.clone()),
+                _ => {}
+            }
+        }
+        for d in library_defs() {
+            if matches!(d.group.as_str(), "lists" | "structs" | "tags") {
+                names.push(d.name);
+            }
+        }
+        names.extend(BUILTIN_SETS.iter().map(|s| s.to_string()));
+        names.extend(ast::RESERVED.iter().map(|s| s.to_string()));
+        names.extend(["true", "false"].iter().map(|s| s.to_string()));
+        names.retain(|n| !n.starts_with("__"));
+        names.sort();
+        names.dedup();
+        names
+    }
+}
+
+/// The `{` the cursor is inside, nearest first, when there is one.
+fn open_brace(s: &str) -> Option<usize> {
+    let mut depth = 0i32;
+    let mut in_text = false;
+    for (i, c) in s.char_indices().rev() {
+        if in_text {
+            if c == '"' {
+                in_text = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => in_text = true,
+            '}' | ')' | ']' => depth += 1,
+            '(' | '[' if depth > 0 => depth -= 1,
+            '(' | '[' => return None,
+            '{' if depth > 0 => depth -= 1,
+            '{' => return Some(i),
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The field names already written in braces (`w: 1, h` gives `w`).
+fn written_names(inside: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut depth = 0i32;
+    let mut word = String::new();
+    let chars: Vec<char> = inside.chars().collect();
+    for (k, &c) in chars.iter().enumerate() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            _ => {}
+        }
+        if depth == 0 && is_word_char(c) {
+            word.push(c);
+        } else {
+            if depth == 0 && c == ':' && !word.is_empty() && chars.get(k + 1) != Some(&':') {
+                out.push(word.clone());
+            }
+            if !c.is_whitespace() || depth != 0 {
+                word.clear();
+            }
+        }
+    }
+    out
 }

@@ -32,7 +32,7 @@ use super::eval::{err, unsupported, Ev, R};
 use super::forc::field_name_value;
 use super::lists::list_of;
 use super::val::*;
-use crate::value::Value;
+use crate::value::{Desc, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::collections::BTreeSet;
@@ -56,6 +56,48 @@ pub const RESERVED_FIELDS: &[&str] = &[
 /// (section 10).
 pub const NOTATION: &[&str] = &[
     "add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display",
+];
+
+/// The fields every value of a kind has (section 10), by kind: what completion offers after
+/// `x.`, and what a "did you mean" looks among.
+pub const KIND_FIELDS: &[(&str, &[&str])] = &[
+    (
+        "number",
+        &[
+            "abs", "floor", "ceil", "round", "float", "float32", "repr", "display", "add", "sub",
+            "mul", "div", "rem", "eq", "cmp",
+        ],
+    ),
+    (
+        "list",
+        &[
+            "first",
+            "rest",
+            "len",
+            "sum",
+            "min",
+            "max",
+            "sorted",
+            "reversed",
+            "enumerated",
+            "pairs",
+            "repr",
+            "eq",
+            "cmp",
+        ],
+    ),
+    (
+        "text",
+        &[
+            "len", "trim", "upper", "lower", "chars", "int", "float", "repr", "display", "eq",
+            "cmp",
+        ],
+    ),
+    ("bool", &["repr", "display", "eq", "cmp"]),
+    ("tag", &["repr", "eq"]),
+    ("struct", &["fields"]),
+    ("set", &["members", "len"]),
+    ("map", &["fields", "len"]),
 ];
 
 /// A field of a library struct that the provided part works out.
@@ -219,6 +261,89 @@ impl Ev {
     pub fn known(&mut self, v: &V) -> bool {
         let mut busy = Vec::new();
         self.known_in(v, &mut busy, false)
+    }
+
+    /// What kind of value `v` is (a key of `KIND_FIELDS`), and the fields it is known to
+    /// have of its own: for completion and for "did you mean".
+    pub fn value_shape(&mut self, v: &V) -> (&'static str, Vec<String>) {
+        let v = match v {
+            V::Lazy(i) => match self.resolve_lazy(*i) {
+                Ok(Some(x)) => x,
+                _ => return ("unknown", vec![]),
+            },
+            other => other.clone(),
+        };
+        match &v {
+            V::Val(Value::Num(_) | Value::F64(_) | Value::F32(_)) => ("number", vec![]),
+            V::Val(Value::Str(_)) => ("text", vec![]),
+            V::Val(x) if self.cx.as_bool(x).is_some() => ("bool", vec![]),
+            V::Val(_) => ("tag", vec![]),
+            V::List(_) | V::Gen(..) | V::ListSet(_) => ("list", vec![]),
+            V::Listed(_) => ("set", vec![]),
+            V::Map(m) => ("map", m.known.iter().map(|(k, _)| k.clone()).collect()),
+            V::Struct(sv) => {
+                let own: Vec<String> = super::show::sorted_fields(sv.fields())
+                    .into_iter()
+                    .filter(|f| !matches!(f.as_str(), "type" | "graph" | "fields"))
+                    .collect();
+                if sv.has("first") && sv.has("rest") {
+                    ("list", own)
+                } else {
+                    ("struct", own)
+                }
+            }
+            V::Res(_, s) => match &**s {
+                V::ListSet(_) | V::Inter(_) if self.res_member_set(s).is_some() => ("list", vec![]),
+                V::Ty(d) if matches!(**d, Desc::Str) => ("text", vec![]),
+                V::Ty(d) if matches!(**d, Desc::F64 | Desc::F32 | Desc::Range { .. }) => {
+                    ("number", vec![])
+                }
+                V::Struct(sv) => {
+                    let own = super::show::sorted_fields(sv.fields());
+                    ("struct", own)
+                }
+                _ => ("unknown", vec![]),
+            },
+            V::Ty(d) if matches!(**d, Desc::Str) => ("text", vec![]),
+            V::Ty(_) => ("number", vec![]),
+            _ => ("unknown", vec![]),
+        }
+    }
+
+    /// Every field name `v` is known to have: its own, then its kind's (section 10), with
+    /// the names that back notation last.
+    pub fn known_field_names(&mut self, v: &V) -> Vec<String> {
+        let (kind, own) = self.value_shape(v);
+        let mut out: Vec<String> = own;
+        if let Some((_, fs)) = KIND_FIELDS.iter().find(|(k, _)| *k == kind) {
+            for f in fs.iter() {
+                if !out.iter().any(|o| o == f) {
+                    out.push(f.to_string());
+                }
+            }
+        }
+        if !matches!(kind, "unknown") {
+            for f in ["type", "graph"] {
+                out.push(f.to_string());
+            }
+        }
+        let (data, notation): (Vec<String>, Vec<String>) = out
+            .into_iter()
+            .partition(|f| !NOTATION.contains(&f.as_str()));
+        data.into_iter().chain(notation).collect()
+    }
+
+    /// What to say when `v` has no field `name`: why, and what to write instead.
+    pub fn field_hint(&mut self, v: &V, name: &str) -> Option<String> {
+        let (kind, _) = self.value_shape(v);
+        if kind == "list" && matches!(name, "members" | "values" | "items" | "elements") {
+            return Some("a list is its own members: use the list itself (`for x in xs`)".into());
+        }
+        if kind == "set" && matches!(name, "values" | "items" | "elements") {
+            return Some("a set's members are its field `members`".into());
+        }
+        let names = self.known_field_names(v);
+        closest(name, &names).map(|c| format!("did you mean `{c}`?"))
     }
 
     /// `known`, of the data of a value only: its fields that back the language's notation
@@ -416,6 +541,8 @@ impl Ev {
                 };
             }
             "graph" => return Ok(Some(self.graph_of(v, span)?)),
+            // a list is a struct (section 4): its `fields` are those of its shape
+            "fields" if self.is_a_list(v) => return self.list_fields(v, span).map(Some),
             _ => {}
         }
         match v {
@@ -434,6 +561,53 @@ impl Ev {
             }
             _ => Ok(None),
         }
+    }
+
+    fn is_a_list(&self, v: &V) -> bool {
+        match v {
+            V::List(_) | V::Gen(..) => true,
+            V::Res(_, s) => self.res_member_set(s).is_some(),
+            _ => false,
+        }
+    }
+
+    /// `fields` of a list (section 10): a `[name, value]` pair for every field of its shape,
+    /// `Cons` or `Empty`: its own (`first`, `rest`, `len`) and those the library writes for
+    /// it, the ones that back notation included. A field that has no value for this list
+    /// (the `sum` of texts) is not one it has.
+    fn list_fields(&mut self, v: &V, span: Span) -> R<V> {
+        let empty = matches!(v, V::List(_) | V::Gen(..)) && self.list_at(v, 0, span)?.is_none();
+        let mut names: Vec<&str> = if empty {
+            vec!["len", "reversed", "sorted", "repr", "enumerated", "pairs"]
+        } else {
+            vec![
+                "first",
+                "rest",
+                "len",
+                "sum",
+                "min",
+                "max",
+                "reversed",
+                "sorted",
+                "repr",
+                "enumerated",
+                "pairs",
+            ]
+        };
+        names.extend(["eq", "cmp"]);
+        let mut sorted: Vec<String> = names.iter().map(|s| s.to_string()).collect();
+        sorted.sort();
+        let mut out = Vec::new();
+        for f in sorted {
+            self.lenient += 1;
+            let x = self.get_field(v.clone(), &f, span);
+            self.lenient -= 1;
+            match x {
+                Ok(x) if !x.is_never() => out.push(list_of(vec![field_name_value(&f), x])),
+                _ => {}
+            }
+        }
+        Ok(list_of(out))
     }
 
     fn text_field(&mut self, s: &str, name: &str, _span: Span) -> R<Option<V>> {
@@ -1088,4 +1262,32 @@ pub fn format_count(digits: &str, what: &str, span: Span) -> R<usize> {
             format!("a {what} in a format text is at most 65535 (as in Rust), not `{digits}`"),
         ),
     }
+}
+
+/// The name in `names` closest to `name` by edits, when it is close enough to be a slip.
+fn closest<'a>(name: &str, names: &'a [String]) -> Option<&'a str> {
+    fn dist(a: &str, b: &str) -> usize {
+        let a: Vec<char> = a.chars().collect();
+        let b: Vec<char> = b.chars().collect();
+        let mut row: Vec<usize> = (0..=b.len()).collect();
+        for i in 1..=a.len() {
+            let mut prev = row[0];
+            row[0] = i;
+            for j in 1..=b.len() {
+                let cur = row[j];
+                row[j] = (row[j] + 1)
+                    .min(row[j - 1] + 1)
+                    .min(prev + usize::from(a[i - 1] != b[j - 1]));
+                prev = cur;
+            }
+        }
+        row[b.len()]
+    }
+    let limit = ((name.chars().count() + 2) / 3).max(1);
+    names
+        .iter()
+        .map(|n| (dist(name, n), n))
+        .filter(|(d, _)| *d <= limit)
+        .min_by_key(|(d, _)| *d)
+        .map(|(_, n)| n.as_str())
 }

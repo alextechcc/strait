@@ -139,6 +139,10 @@ order: { a: _, b: _, value: match a < b {
 // `type`, `graph` and `fields` itself.
 Struct: { fields: Finite };
 
+// A page of HTML: any struct with an `html` text. A REPL shows a value in it as the page
+// it is (section 13).
+Html: { html: Str };
+
 // The names that back the language's notation (sections 9 and 10): the operators and
 // comparisons, and the holes of `format`. A field of one of these names is behaviour; every
 // other field is data.
@@ -172,7 +176,7 @@ join: { parts: [Str for _ in Finite], by: Str, text: match parts {
 } };
 
 // The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
-zip: { left: _, right: _, value: [[left[i], right[i]] for i in 0..(match left.len <= right.len {
+zip: { left: List, right: List, value: [[left[i], right[i]] for i in 0..(match left.len <= right.len {
     true  => left.len,
     false => right.len,
 })] };

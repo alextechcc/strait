@@ -452,6 +452,14 @@ impl Ev {
         if let Some(r) = self.meet_listed(&a, &b, span)? {
             return Ok(r);
         }
+        // a list not known when compiling, kept by the list store, is in `List`: every list
+        // is (section 10)
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if matches!(x, Res(_, s) if matches!(&**s, ListSet(_))) && self.every_list(y)?.is_some()
+            {
+                return Ok(x.clone());
+            }
+        }
         if let (Map(m), Struct(sv)) | (Struct(sv), Map(m)) = (&a, &b) {
             let (m, sv) = (m.clone(), sv.clone());
             return self.meet_map_struct(&m, &sv, span);
@@ -1209,10 +1217,7 @@ impl Ev {
                     continue;
                 }
                 if let Piece::Lit {
-                    lit,
-                    env,
-                    group,
-                                        ..
+                    lit, env, group, ..
                 } = p
                 {
                     for c in &lit.conds {

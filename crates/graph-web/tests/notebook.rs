@@ -1,0 +1,384 @@
+//! The notebook page: cells run together, the examples typed into cells, the Runtime tree
+//! with its inputs, and the Visualizer's steps carrying the path of what they compute.
+
+use graph_web::{App, Limits, Request};
+use serde_json::{json, Value};
+
+fn app() -> App {
+    App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"))
+}
+
+fn enc(s: &str) -> String {
+    s.bytes()
+        .map(|b| {
+            if b.is_ascii_alphanumeric() {
+                (b as char).to_string()
+            } else {
+                format!("%{b:02X}")
+            }
+        })
+        .collect()
+}
+
+fn call(
+    app: &App,
+    sid: &mut Option<String>,
+    method: &str,
+    path: &str,
+    body: &[(&str, &str)],
+) -> graph_web::Response {
+    let (path, query) = match path.split_once('?') {
+        Some((p, q)) => (p.to_string(), q.to_string()),
+        None => (path.to_string(), String::new()),
+    };
+    let body = body
+        .iter()
+        .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+        .collect::<Vec<_>>()
+        .join("&");
+    let r = app.handle(&Request {
+        method: method.into(),
+        path,
+        query,
+        body,
+        session: sid.clone(),
+        client: None,
+    });
+    if let Some(s) = &r.set_session {
+        *sid = Some(s.clone());
+    }
+    r
+}
+
+fn req(
+    app: &App,
+    sid: &mut Option<String>,
+    method: &str,
+    path: &str,
+    body: &[(&str, &str)],
+) -> Value {
+    let r = call(app, sid, method, path, body);
+    assert_eq!(r.status, 200, "{}", r.body);
+    serde_json::from_str(&r.body).expect("json")
+}
+
+fn run(app: &App, sid: &mut Option<String>, cells: &[(&str, &str)]) -> Value {
+    let cells: Vec<Value> = cells
+        .iter()
+        .map(|(id, code)| json!({ "id": id, "code": code }))
+        .collect();
+    req(
+        app,
+        sid,
+        "POST",
+        "/api/notebook",
+        &[("cells", &Value::Array(cells).to_string())],
+    )
+}
+
+fn out(r: &Value, id: &str) -> String {
+    r["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|x| x["id"] == id)
+        .map(|x| x["output"].as_str().unwrap().to_string())
+        .unwrap_or_default()
+}
+
+#[test]
+fn cells_run_together_and_only_expressions_answer() {
+    let app = app();
+    let mut sid = None;
+    // order does not matter: `b` reads `a`, defined in a later cell
+    let r = run(
+        &app,
+        &mut sid,
+        &[
+            ("1", "b: a + 1;\nb * 2"),
+            ("2", "a: 20;"),
+            ("3", "p: { x: a, y: b };\np"),
+        ],
+    );
+    assert_eq!(out(&r, "1"), "42");
+    assert_eq!(
+        out(&r, "2"),
+        "",
+        "a statement that binds a name shows nothing"
+    );
+    assert_eq!(out(&r, "3"), "{ x: 20, y: 21 }");
+    // editing a cell runs everything again, and says which results changed
+    let r = run(
+        &app,
+        &mut sid,
+        &[
+            ("1", "b: a + 1;\nb * 2"),
+            ("2", "a: 1;"),
+            ("3", "p: { x: a, y: b };\np"),
+        ],
+    );
+    assert_eq!(out(&r, "1"), "4");
+    let changed: Vec<&Value> = r["results"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|x| x["changed"] == true)
+        .collect();
+    assert_eq!(changed.len(), 2);
+    // the session is the statements of all cells
+    let s = req(&app, &mut sid, "GET", "/api/session", &[]);
+    assert_eq!(s["typed"].as_array().unwrap().len(), 3);
+    // an error shows under its cell; the other cells still run
+    let r = run(
+        &app,
+        &mut sid,
+        &[("1", "a: 1;"), ("2", "z: nothing_here;"), ("3", "a + 1")],
+    );
+    let bad = &r["results"][1];
+    assert_eq!(bad["error"], true, "{r}");
+    assert_eq!(out(&r, "3"), "2");
+    // commands work in a cell
+    let r = run(
+        &app,
+        &mut sid,
+        &[("1", "q: { n: Int32, d: n * 2 };"), ("2", ":left q")],
+    );
+    assert!(out(&r, "2").contains("q:"), "{r}");
+    // `:undo` takes back the cell above; `:drop name` every statement about it
+    let r = run(
+        &app,
+        &mut sid,
+        &[("1", "a: 1;"), ("2", "b: 2;"), ("3", ":undo"), ("4", "a")],
+    );
+    assert_eq!(r["cells"].as_array().unwrap().len(), 2);
+    let r = run(
+        &app,
+        &mut sid,
+        &[
+            ("1", "a: 1;\nc: 3;"),
+            ("2", "a: 1;"),
+            ("3", ":drop a"),
+            ("4", "c"),
+        ],
+    );
+    assert_eq!(r["cells"].as_array().unwrap().len(), 2, "{r}");
+    assert_eq!(r["cells"][0]["code"], "c: 3;");
+    // the notebook is kept with the session
+    let s = req(&app, &mut sid, "GET", "/api/notebook", &[]);
+    assert_eq!(s["cells"].as_array().unwrap().len(), 2);
+    // and its program is exported as a file
+    let e = call(&app, &mut sid, "GET", "/api/export", &[]);
+    assert_eq!(e.body.trim(), "c: 3;");
+    assert!(String::from_utf8_lossy(&e.to_bytes())
+        .contains("Content-Disposition: attachment; filename=\"session.graph\""));
+}
+
+#[test]
+fn every_example_types_into_cells_that_build() {
+    let app = app();
+    let ex = req(&app, &mut None, "GET", "/api/examples", &[]);
+    for e in ex["examples"].as_array().unwrap() {
+        let id = e["id"].as_str().unwrap();
+        let mut sid = None;
+        let r = req(&app, &mut sid, "GET", &format!("/api/example?id={id}"), &[]);
+        let cells: Vec<String> = r["cells"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap().to_string())
+            .collect();
+        assert!(!cells.is_empty(), "{id}");
+        let ids: Vec<String> = (0..cells.len()).map(|k| format!("c{k}")).collect();
+        let pairs: Vec<(&str, &str)> = ids
+            .iter()
+            .map(String::as_str)
+            .zip(cells.iter().map(String::as_str))
+            .collect();
+        let r = run(&app, &mut sid, &pairs);
+        for x in r["results"].as_array().unwrap() {
+            assert_eq!(x["error"], false, "example {id}: {x}");
+        }
+        // the same session as typing its statements a line at a time
+        let typed = req(&app, &mut sid, "GET", "/api/session", &[])["typed"].clone();
+        let mut other = None;
+        for c in &cells {
+            for (_, st) in graph_web::examples::statements(c) {
+                let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
+                assert_eq!(o["output"], "", "example {id}: typing `{st}`");
+            }
+        }
+        let typed2 = req(&app, &mut other, "GET", "/api/session", &[])["typed"].clone();
+        assert_eq!(typed, typed2, "example {id}");
+    }
+}
+
+fn find<'a>(t: &'a Value, path: &str) -> Option<&'a Value> {
+    if t["path"] == path {
+        return Some(t);
+    }
+    t["children"].as_array()?.iter().find_map(|c| find(c, path))
+}
+
+fn tree(app: &App, sid: &mut Option<String>, given: Value) -> Value {
+    req(
+        app,
+        sid,
+        "GET",
+        &format!("/api/tree?given={}", enc(&given.to_string())),
+        &[],
+    )
+}
+
+fn root<'a>(t: &'a Value, name: &str) -> &'a Value {
+    t["names"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["label"] == name)
+        .unwrap_or_else(|| panic!("no {name} in {t}"))
+}
+
+#[test]
+fn the_runtime_tree_gives_inputs_defaults_and_recomputes() {
+    let app = app();
+    let mut sid = None;
+    run(&app, &mut sid, &[("1", "scale: { a: Float64, n: Int32 & > 2, on: Bool, label: Str, double: a * 2.0, more: n + 1 };\nk: 5;")]);
+    let t = tree(&app, &mut sid, json!([]));
+    let s = root(&t, "scale");
+    // every value written as the language writes it, with its path
+    assert_eq!(find(root(&t, "k"), "k").unwrap()["text"], "5");
+    // the inputs start at Rust's Default when it is in their set, else the least member
+    let a = find(s, "scale.a").unwrap();
+    assert_eq!(a["input"]["start"], "0.float", "{a}");
+    assert_eq!(a["input"]["rust_default"], true);
+    let n = find(s, "scale.n").unwrap();
+    assert_eq!(n["input"]["start"], "3", "{n}");
+    assert_eq!(n["input"]["rust_default"], false);
+    assert_eq!(find(s, "scale.on").unwrap()["input"]["start"], "false");
+    assert_eq!(find(s, "scale.label").unwrap()["input"]["start"], "\"\"");
+    // what depends on them is worked out from the defaults
+    assert_eq!(find(s, "scale.more").unwrap()["text"], "4");
+    // an edit is given, and everything that depends on it changes
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([["scale.a", "2.5", "Float64"], ["scale.n", "10", "Int32"]]),
+    );
+    let s = root(&t, "scale");
+    assert_eq!(find(s, "scale.double").unwrap()["text"], "5.float");
+    assert_eq!(find(s, "scale.more").unwrap()["text"], "11");
+    assert_eq!(find(s, "scale.n").unwrap()["input"]["given"], "10");
+    // a value outside the set is not taken
+    let t = tree(&app, &mut sid, json!([["scale.n", "1", "Int32"]]));
+    assert!(t["refused"].is_string(), "{t}");
+    assert_eq!(find(root(&t, "scale"), "scale.more").unwrap()["text"], "4");
+}
+
+#[test]
+fn input_shapes_start_at_their_defaults_and_can_be_edited() {
+    let app = app();
+    let mut sid = None;
+    let r = req(&app, &mut sid, "GET", "/api/example?id=inputs", &[]);
+    let cells: Vec<String> = r["cells"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|c| c.as_str().unwrap().to_string())
+        .collect();
+    let ids: Vec<String> = (0..cells.len()).map(|k| format!("c{k}")).collect();
+    let pairs: Vec<(&str, &str)> = ids
+        .iter()
+        .map(String::as_str)
+        .zip(cells.iter().map(String::as_str))
+        .collect();
+    run(&app, &mut sid, &pairs);
+    let t = tree(&app, &mut sid, json!([]));
+    let o = root(&t, "order");
+    let start = |p: &str| find(o, p).unwrap_or_else(|| panic!("{p} in {o}"))["input"].clone();
+    assert_eq!(start("order.id")["start"], "1");
+    assert_eq!(start("order.note")["start"], "None");
+    assert_eq!(start("order.rush")["start"], "false");
+    assert_eq!(start("order.items")["start"], "[]");
+    assert_eq!(start("order.size")["start"], "Small");
+    assert_eq!(
+        start("order.code")["pick"],
+        true,
+        "a regex text: pick a value"
+    );
+    // edits of each shape, written as the language writes values
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([
+            ["order.code", "\"ABC\"", "value"],
+            ["order.note", "\"fragile\"", "value"],
+            ["order.size", "Large", "value"],
+            [
+                "order.items",
+                "[{ name: \"tea\", qty: 2 }, { name: \"jam\", qty: 1 }]",
+                "value"
+            ],
+        ]),
+    );
+    assert!(t["refused"].is_null(), "{t}");
+    let o = root(&t, "order");
+    assert_eq!(find(o, "order.count").unwrap()["text"], "2");
+    assert_eq!(find(o, "order.label").unwrap()["text"], "\"ABC x2\"");
+    // refused: a text the regex does not match, a list member outside its set
+    for bad in [
+        json!([["order.code", "\"abc\"", "value"]]),
+        json!([["order.items", "[{ name: \"tea\", qty: 0 }]", "value"]]),
+    ] {
+        let t = tree(&app, &mut sid, bad.clone());
+        assert!(t["refused"].is_string(), "{bad}: {t}");
+    }
+}
+
+#[test]
+fn html_results_and_tree_nodes_carry_their_page() {
+    let app = app();
+    let mut sid = None;
+    let r = run(&app, &mut sid, &[("1", "card: { who: Str, html: (format & { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] }).value };\nsam: card & { who: \"Sam\" };"), ("2", "sam"), ("3", "sam.html")]);
+    let res = &r["results"];
+    assert_eq!(res[1]["html"], "<p id=\"w\">Sam</p>", "{r}");
+    assert!(res[2]["html"].is_null(), "a text is not a page");
+    let t = tree(&app, &mut sid, json!([]));
+    assert_eq!(root(&t, "sam")["html"], "<p id=\"w\">Sam</p>");
+    // the page shows it in a frame that runs no script, patched in place
+    let page = call(&app, &mut None, "GET", "/", &[]).body;
+    assert!(page.contains("sandbox=\"allow-same-origin\""));
+    assert!(!page.contains("allow-scripts"));
+    assert!(page.contains("function morph("));
+}
+
+#[test]
+fn steps_carry_the_path_of_what_they_compute() {
+    let app = app();
+    let mut sid = None;
+    run(
+        &app,
+        &mut sid,
+        &[(
+            "1",
+            "pace: { km: Float64, minutes: Float64, per_km: minutes / km };",
+        )],
+    );
+    let r = req(&app, &mut sid, "GET", "/api/steps?name=pace", &[]);
+    let paths: Vec<String> = r["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|s| s["path"].as_str().unwrap().to_string())
+        .collect();
+    assert!(paths.contains(&"pace.per_km".to_string()), "{r}");
+    assert!(paths.contains(&"pace.km".to_string()), "{r}");
+    // each path is a node of the Runtime tree
+    run(&app, &mut sid, &[("1", "pace: { km: Float64, minutes: Float64, per_km: minutes / km, nested: { twice: per_km * 2.0 } };")]);
+    let t = tree(&app, &mut sid, json!([]));
+    // a field computed from others, even inside a struct of its own, is not an input
+    let inputs: Vec<&String> = t["inputs"].as_object().unwrap().keys().collect();
+    assert_eq!(inputs, vec!["pace.km", "pace.minutes"], "{t}");
+    for p in paths.iter().filter(|p| !p.is_empty()) {
+        assert!(find(root(&t, "pace"), p).is_some(), "{p}");
+    }
+}

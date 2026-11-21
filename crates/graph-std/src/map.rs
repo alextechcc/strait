@@ -328,6 +328,21 @@ where
     }
 }
 
+/// The map with no names (Rust's `Default`, where an input starts): it takes nothing from
+/// the allocator.
+impl<K: 'static, V: 'static, A: Allocator> Default for HashMapStore<K, V, A> {
+    fn default() -> Self {
+        HashMapStore(MapRepr::Static(&[]))
+    }
+}
+
+/// The set with no names (Rust's `Default`): it takes nothing from the allocator.
+impl<K: 'static, A: Allocator> Default for HashSetStore<K, A> {
+    fn default() -> Self {
+        HashSetStore(SetRepr::Static(&[]))
+    }
+}
+
 /// A known map: its pairs written out, sorted by name. It takes nothing from the allocator.
 impl<K: 'static, V: 'static, A: Allocator, Kn: Known<Data = &'static [(K, V)]>> FromKnown<Kn>
     for HashMapStore<K, V, A>

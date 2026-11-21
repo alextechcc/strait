@@ -399,15 +399,32 @@ impl Ev {
         let Some(member) = self.res_member_set(s) else {
             return Ok(None);
         };
-        // `enumerated` and `pairs` of a list that arrives: the library writes them with a range
-        // as long as the list, and a range whose end arrives has no step yet
-        if matches!(name, "enumerated" | "pairs") {
-            return super::eval::unsupported(
-                span,
-                &format!("`.{name}` of a list that arrives while the program runs"),
-            );
-        }
         let ed = self.to_desc(&member);
+        // `enumerated` (`[[0, a], [1, b], …]`) and `pairs` (`[[a, b], [b, c], …]`) of a list
+        // that arrives: one step each, walking the list once
+        if matches!(name, "enumerated" | "pairs") {
+            let first = if name == "enumerated" {
+                // a position in a `Vec`: below 2^63
+                range(Some(rat(0)), Some(rat(i64::MAX)), true)
+            } else {
+                ed.clone()
+            };
+            let first_v = if name == "enumerated" {
+                V::Ty(first.clone())
+            } else {
+                member.clone()
+            };
+            let pair_v = super::lists::list_of(vec![first_v, member.clone()]);
+            let pair = Rc::new(Desc::VecT(vec![first, ed.clone()], None));
+            let op = if name == "enumerated" {
+                ListOp::Enumerated
+            } else {
+                ListOp::Pairs
+            };
+            let d = Rc::new(Desc::VecT(vec![], Some(pair.clone())));
+            let t1 = self.cx.term(Term::Prim(Op::List(op), vec![t]), d);
+            return Ok(Some(self.res_list(t1, pair_v)?));
+        }
         Ok(Some(match name {
             "len" => {
                 // a `Vec` holds fewer than 2^63 members
@@ -505,7 +522,7 @@ impl Ev {
                     format!(
                         "`{name}` needs a list known not to be empty (narrow it with a `match`)"
                     ),
-                )
+                );
             }
             "reversed" => {
                 return unsupported(span, "`reversed` of a list not known when compiling")

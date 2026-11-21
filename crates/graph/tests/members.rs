@@ -160,3 +160,44 @@ fn map_key_fields_is_refused() {
         does_not_build(&format!("m: {{ [k, v] for [k, v] in [[\"{name}\", 1]] }};"));
     }
 }
+
+#[test]
+fn a_list_has_fields_and_data() {
+    // a list is a struct (section 4): its `fields` are those of its shape, `Cons` here
+    let src = "a: [1, 2];\n";
+    shows(
+        &format!("{src}v: [k for [k, _] in a.fields];"),
+        "v",
+        "[\"cmp\", \"enumerated\", \"eq\", \"first\", \"len\", \"max\", \"min\", \"pairs\", \"repr\", \"rest\", \"reversed\", \"sorted\", \"sum\"]",
+    );
+    holds(
+        &format!("{src}ok: (get & {{ from: a, at: \"sum\" }}).value == 3;"),
+        "ok",
+    );
+    // `data` leaves out the fields that back notation
+    shows(
+        &format!("{src}v: [k for [k, _] in (data & {{ of: a }}).value];"),
+        "v",
+        "[\"enumerated\", \"first\", \"len\", \"max\", \"min\", \"pairs\", \"rest\", \"reversed\", \"sorted\", \"sum\"]",
+    );
+    // a list from Rust: the fields it is known to have, worked out as the program runs
+    shows(
+        "s: { xs: [Int32 for _ in Finite], ks: [k for [k, _] in xs.fields] };\nv: s.ks;",
+        "v",
+        "[\"cmp\", \"enumerated\", \"eq\", \"len\", \"pairs\", \"sorted\", \"sum\"]",
+    );
+}
+
+#[test]
+fn an_empty_list_has_fields() {
+    shows(
+        "v: [k for [k, _] in [].fields];",
+        "v",
+        "[\"cmp\", \"enumerated\", \"eq\", \"len\", \"pairs\", \"repr\", \"reversed\", \"sorted\"]",
+    );
+    shows(
+        "v: [k for [k, _] in (data & { of: [] }).value];",
+        "v",
+        "[\"enumerated\", \"len\", \"pairs\", \"reversed\", \"sorted\"]",
+    );
+}

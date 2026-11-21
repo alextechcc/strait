@@ -443,6 +443,36 @@ impl Ev {
 
 /// The names a place gives that are not the file's or the library's: the fields of the structs
 /// around it and the names arms made.
+impl Ev {
+    /// Whether a field is one nothing decides: given (written with a set or a value), and
+    /// not computed from a field of its struct or of any struct or pattern around it
+    /// (`twice: per_km * 2.0` inside `pace` is computed; `km: Float64` is given). What the
+    /// web REPL lets a person edit.
+    pub fn field_is_input(&self, sv: &StructV, f: &str) -> bool {
+        if !self.field_is_given(sv, f) {
+            return false;
+        }
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, skip, env, group, .. } = p {
+                if skip.contains(f) || !lit.written.contains(f) {
+                    continue;
+                }
+                let mut names = place_names(env);
+                names.extend(group.names.borrow().iter().cloned());
+                names.extend(lit.written.iter().cloned());
+                for st in &lit.stmts {
+                    if let ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) = &st.left {
+                        if n.name == f && super::library::mentions(&st.right, &names) {
+                            return false;
+                        }
+                    }
+                }
+            }
+        }
+        true
+    }
+}
+
 fn place_names(env: &Env) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     let mut cur = Some(env.clone());
