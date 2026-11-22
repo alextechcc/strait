@@ -1,0 +1,218 @@
+//! Section 4, "Lists" and "Again and again": `[items; n]`, `..` anywhere in brackets, and what
+//! the compiler sees of sets of lists (OPEN_QUESTIONS 48). Section 8's "Again and again, as a
+//! name": `[items; _]` is the set a name that mentions itself last in its brackets writes.
+
+use crate::support::*;
+
+// ---------------------------------------------------------------- [items; n]
+
+#[test]
+fn a_known_count_writes_the_members_out() {
+    shows("z: [0; 4];", "z", "[0, 0, 0, 0]");
+    shows("z: [0, 1; 2];", "z", "[0, 1, 0, 1]");
+    shows("z: [7; 0];", "z", "[]");
+    // the count is a whole number: `[x; -1]` is no list
+    fails("z: [7; -1];", "z");
+    // a set name stands for some member at each place, as if typed out
+    assert_eq!(type_of("t: [Int32; 3];", "t"), "[Int32, Int32, Int32]");
+    shows("ok: [1, 2, 3] is [Int32; 3];", "ok", "true");
+    shows("ok: [1, 2] is [Int32; 3];", "ok", "false");
+}
+
+#[test]
+fn any_number_of_members() {
+    let src = "I: [Int32; _];\n";
+    assert_eq!(type_of(&format!("{src}t: I;"), "t"), "[Int32; _]");
+    holds(&format!("{src}ok: [1, 2] is I;"), "ok");
+    holds(&format!("{src}ok: [] is I;"), "ok");
+    shows(&format!("{src}ok: [1, \"a\"] is I;"), "ok", "false");
+    // `[_; _]` is every list
+    holds("ok: [1, \"a\", [2]] is [_; _];", "ok");
+}
+
+#[test]
+fn a_count_that_is_a_set() {
+    let src = "K: [Int32; >= 1 & <= 3];\n";
+    holds(&format!("{src}ok: [1, 2] is K;"), "ok");
+    shows(&format!("{src}ok: [] is K;"), "ok", "false");
+    shows(&format!("{src}ok: [1, 2, 3, 4] is K;"), "ok", "false");
+    // `in` a list of counts
+    let src = "P: [_; in [2, 4, 8]];\n";
+    holds(&format!("{src}ok: [1, 2, 3, 4] is P;"), "ok");
+    shows(&format!("{src}ok: [1, 2, 3] is P;"), "ok", "false");
+}
+
+#[test]
+fn a_repeating_group() {
+    let src = "R: [Int32, Str; _];\n";
+    assert_eq!(type_of(&format!("{src}t: R;"), "t"), "[Int32, Str; _]");
+    holds(&format!("{src}ok: [1, \"a\", 2, \"b\"] is R;"), "ok");
+    holds(&format!("{src}ok: [] is R;"), "ok");
+    shows(&format!("{src}ok: [1, \"a\", 2] is R;"), "ok", "false");
+    shows(&format!("{src}ok: [\"a\", 1] is R;"), "ok", "false");
+    // the count counts copies of the group, not members
+    holds("ok: [1, \"a\", 2, \"b\"] is [Int32, Str; 2];", "ok");
+    // a length that is a multiple of 3
+    let src = "T: [_, _, _; _];\n";
+    holds(&format!("{src}ok: [1, \"a\", true] is T;"), "ok");
+    shows(&format!("{src}ok: [1, 2] is T;"), "ok", "false");
+}
+
+#[test]
+fn a_count_from_another_field() {
+    let src = "Packet: { count: UInt8, body: [UInt8; count] };\n";
+    shows(
+        &format!("{src}b: (Packet & {{ count: 2, body: [5, 6] }}).body;"),
+        "b",
+        "[5, 6]",
+    );
+    fails(
+        &format!("{src}b: (Packet & {{ count: 3, body: [5, 6] }}).body;"),
+        "b",
+    );
+}
+
+// ---------------------------------------------------------------- `..` anywhere
+
+#[test]
+fn a_set_of_lists_spread_before_the_end() {
+    let src = "Header: Str;\nChecksum: Int32;\nFrame: [Header, ..[Int32, Str; _], Checksum];\n";
+    holds(&format!("{src}ok: [\"h\", 1, \"a\", 2, \"b\", 99] is Frame;"), "ok");
+    holds(&format!("{src}ok: [\"h\", 99] is Frame;"), "ok");
+    shows(&format!("{src}ok: [\"h\", 1, 99] is Frame;"), "ok", "false");
+    // (was: a syntax error, then `E-UNSUPPORTED`)
+    holds("C: [..[Int32; _], Str];\nok: [1, 2, \"end\"] is C;", "ok");
+    // some member is 0
+    holds("ok: [5, 0, 6] is [.._, 0, .._];", "ok");
+    shows("ok: [5, 1, 6] is [.._, 0, .._];", "ok", "false");
+}
+
+#[test]
+fn taking_apart_with_a_spread_before_the_end() {
+    let src = "xs: [1, 2, 3, 4];\n[first, ..middle, last]: xs;\n";
+    shows(src, "first", "1");
+    shows(src, "middle", "[2, 3]");
+    shows(src, "last", "4");
+    shows(
+        "e: match [1, 2, 3] { [a, .._, b] => a + b, _ => 0 };",
+        "e",
+        "4",
+    );
+    shows(
+        "k: match [\"h\", 7] { [Str, ..[Int32, Str; _], Int32] => \"frame\", _ => \"other\" };",
+        "k",
+        "\"frame\"",
+    );
+}
+
+#[test]
+fn a_pattern_that_names_things_fits_in_one_way_only() {
+    // `[..a, ..b]` could cut `[1, 2, 3]` in four places: `a` would hold four values
+    does_not_build("t: match [1, 2, 3] { [..a, ..b] => 1, _ => 2 };");
+    // with no names, any one way is enough
+    holds("ok: [1, 2, 3] is [.._, .._];", "ok");
+}
+
+// ---------------------------------------------------------------- vary or uniform
+
+#[test]
+fn members_that_vary_or_one_kind_for_all() {
+    holds("ok: [1, \"a\", 2] is [Int32 | Str; _];", "ok");
+    shows("ok: [1, \"a\"] is ([Int32; _] | [Str; _]);", "ok", "false");
+    holds("ok: [1, 2] is ([Int32; _] | [Str; _]);", "ok");
+    let src = "same: { k: Int32, xs: [k; _] };\n";
+    shows(&format!("{src}x: (same & {{ k: 7, xs: [7, 7] }}).xs;"), "x", "[7, 7]");
+    fails(&format!("{src}x: (same & {{ k: 7, xs: [7, 8] }}).xs;"), "x");
+}
+
+// ---------------------------------------------------------------- & of sets of lists
+
+#[test]
+fn combining_sets_of_lists() {
+    // Int32s in threes
+    let src = "M: [Int32; _] & [_, _, _; _];\n";
+    holds(&format!("{src}ok: [1, 2, 3] is M;"), "ok");
+    shows(&format!("{src}ok: [1, 2, 3, 4] is M;"), "ok", "false");
+    shows(&format!("{src}ok: [1, 2, \"c\"] is M;"), "ok", "false");
+    // a group of three narrowed to six members is two groups
+    assert_eq!(
+        type_of("t: [Int32, Str, Bool; _] & { len: 6 };", "t"),
+        "[Int32, Str, true | false, Int32, Str, true | false]"
+    );
+    // no list of a group of two has three members
+    does_not_build("E: [Int32, Int64; _] & { len: 3 };");
+    // starts with a text and ends with a number
+    let src = "W: [Str, ..List] & [..List, Int32];\n";
+    holds(&format!("{src}ok: [\"a\", 2] is W;"), "ok");
+    shows(&format!("{src}ok: [2, \"a\"] is W;"), "ok", "false");
+}
+
+#[test]
+fn match_arms_over_sets_of_lists_are_told_apart() {
+    shows(
+        "k: match [1, 2] { [Int32; _] => 1, [Str; _] => 2, _ => 3 };",
+        "k",
+        "1",
+    );
+}
+
+// ---------------------------------------------------------------- the bugs it fixed
+
+// `L3: List & { len: 3 }` grew without end in the REPL (more than 1 GB); then it was a set
+// whose `len` the compiler could not see had a value. It is the lists of three members.
+#[test]
+fn list_narrowed_to_three_members() {
+    let src = "L3: List & { len: 3 };\n";
+    assert_eq!(type_of(&format!("{src}t: L3;"), "t"), "[_, _, _]");
+    holds(&format!("{src}ok: [1, 2, 3] is L3;"), "ok");
+    shows(&format!("{src}ok: [1, 2] is L3;"), "ok", "false");
+    holds(&format!("{src}x: L3;\nok: x.len == 3;"), "ok");
+}
+
+// `B: Ints & { len: <= 2 }; [1, 2] is B` gave `false`.
+#[test]
+fn a_name_that_mentions_itself_narrowed_by_len() {
+    let src = "Ints: [] | [Int32, ..Ints];\nB: Ints & { len: <= 2 };\n";
+    assert_eq!(type_of(&format!("{src}t: B;"), "t"), "[] | [Int32] | [Int32, Int32]");
+    holds(&format!("{src}ok: [1, 2] is B;"), "ok");
+    shows(&format!("{src}ok: [1, 2, 3] is B;"), "ok", "false");
+    // inline: the name before `&` in a pattern is a new name, so the set is written after
+    // `_ &` (section 4)
+    holds(&format!("{src}ok: [1, 2] is (_ & Ints & {{ len: <= 2 }});"), "ok");
+}
+
+// `X: Ints & Triples` was `E-DEPTH`: the two names were unfolded without end.
+#[test]
+fn two_names_that_mention_themselves_combined() {
+    let src = "Ints: [] | [Int32, ..Ints];\nTriples: [] | [_, _, _, ..Triples];\nX: Ints & Triples;\n";
+    holds(&format!("{src}ok: [1, 2, 3] is X;"), "ok");
+    holds(&format!("{src}ok: [1, 2, 3, 4, 5, 6] is X;"), "ok");
+    shows(&format!("{src}ok: [1, 2] is X;"), "ok", "false");
+    shows(&format!("{src}ok: [1, \"a\", 3] is X;"), "ok", "false");
+    // the named form and `[_; _]` forms are the same sets
+    holds(
+        "Ints: [] | [Int32, ..Ints];\nok: [1, 2] is ([Int32; _] & Ints);",
+        "ok",
+    );
+    // two such names with no list in common but `[]`
+    let src = "Ints: [] | [Int32, ..Ints];\nStrs: [] | [Str, ..Strs];\nE: Ints & Strs;\n";
+    holds(&format!("{src}ok: [] is E;"), "ok");
+    shows(&format!("{src}ok: [1] is E;"), "ok", "false");
+}
+
+#[test]
+fn a_name_that_mentions_itself_before_the_end_is_still_checked() {
+    // as many `A`s as `B`s: not a set the automaton keeps, but a known list is checked by
+    // the definition
+    let src = "S: [] | [0, ..S, 1];\n";
+    holds(&format!("{src}ok: [0, 0, 1, 1] is S;"), "ok");
+    shows(&format!("{src}ok: [0, 1, 1] is S;"), "ok", "false");
+}
+
+// The work is bounded: a count far past what is written out is not unfolded.
+#[test]
+fn a_large_count_is_not_written_out_between_sets() {
+    holds("ok: [1, 2] is [Int32; <= 1000000];", "ok");
+    let src = "Big: [Int32; <= 1000000] & [_, _, ..List];\n";
+    builds(src);
+}

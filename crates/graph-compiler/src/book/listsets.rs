@@ -167,7 +167,13 @@ impl Ev {
                     let v = match v {
                         V::Lazy(i) => match self.resolve_lazy(i)? {
                             Some(x) => x,
-                            None => return self.eval(walk, env),
+                            // a name being worked out, put between other parts: a set that
+                            // mentions itself (`S: [] | [0, ..S, 1];`); a list that is its
+                            // own part would never end
+                            None => {
+                                a_set = true;
+                                V::Lazy(i)
+                            }
                         },
                         other => other,
                     };
@@ -415,7 +421,93 @@ impl Ev {
         let Some(items) = self.list_items(v, span)? else {
             return Ok(None);
         };
-        self.fits_by_automaton(&items, s, span)
+        if let Some(f) = self.fits_by_automaton(&items, s, span)? {
+            return Ok(Some(f));
+        }
+        // no automaton (a name that mentions itself before the end of its brackets): the
+        // parts tried at each place they can take the members, each a smaller list
+        let V::Seq(sq) = s else { unreachable!() };
+        let sq = sq.clone();
+        Ok(Some(self.parts_fit(&items, &sq.parts, span)?))
+    }
+
+    /// Whether the members `items` are, in turn, what `parts` say.
+    fn parts_fit(&mut self, items: &[V], parts: &[SeqPart], span: Span) -> R<Fit> {
+        let Some((p, more)) = parts.split_first() else {
+            return Ok(if items.is_empty() { Fit::Yes } else { Fit::No });
+        };
+        match p {
+            SeqPart::One(l) => {
+                let Some((x, rest)) = items.split_first() else {
+                    return Ok(Fit::No);
+                };
+                let f = self.fits(x, l, span)?;
+                if f == Fit::No {
+                    return Ok(f);
+                }
+                let r = self.parts_fit(rest, more, span)?;
+                Ok(self.fit_and(f, r))
+            }
+            SeqPart::Many(s) => {
+                let mut acc = Fit::No;
+                for cut in 0..=items.len() {
+                    let r = self.parts_fit(&items[cut..], more, span)?;
+                    if r == Fit::No {
+                        continue;
+                    }
+                    let f = self.fits(&list_of(items[..cut].to_vec()), s, span)?;
+                    let both = self.fit_and(f, r);
+                    acc = self.fit_or(acc, both);
+                    if acc == Fit::Yes {
+                        break;
+                    }
+                }
+                Ok(acc)
+            }
+            SeqPart::Rep { group, count } => {
+                let mut acc = Fit::No;
+                for cut in 0..=items.len() {
+                    let r = self.parts_fit(&items[cut..], more, span)?;
+                    if r == Fit::No {
+                        continue;
+                    }
+                    let f = self.copies_fit(&items[..cut], group, count, 0, span)?;
+                    let both = self.fit_and(f, r);
+                    acc = self.fit_or(acc, both);
+                    if acc == Fit::Yes {
+                        break;
+                    }
+                }
+                Ok(acc)
+            }
+        }
+    }
+
+    /// Whether `items` are some number of copies of `group`, `done` copies already read, that
+    /// number in `count`.
+    fn copies_fit(&mut self, items: &[V], group: &V, count: &V, done: usize, span: Span) -> R<Fit> {
+        let here = if items.is_empty() {
+            self.fits(&V::Val(Value::int(done as i64)), count, span)?
+        } else {
+            Fit::No
+        };
+        if items.is_empty() || here == Fit::Yes {
+            return Ok(here);
+        }
+        let mut acc = here;
+        for cut in 1..=items.len() {
+            let f = self.fits(&list_of(items[..cut].to_vec()), group, span)?;
+            if f == Fit::No {
+                continue;
+            }
+            let r = self.copies_fit(&items[cut..], group, count, done + 1, span)?;
+            let both = self.fit_and(f, r);
+            acc = self.fit_or(acc, both);
+            if acc == Fit::Yes {
+                break;
+            }
+        }
+        Ok(acc)
     }
 }
 
