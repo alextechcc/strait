@@ -1396,3 +1396,11 @@ errors count the session's lines, not the user's.
   lists (recommended: keep "every list ends"), braces straight after a value as short for
   `(S & { … })`, `if … then … else …`, and smaller points. Tests: `tests/sections/
   s04_ranges.rs`, `crates/graph/tests/ranges_rust.rs`, parser and book examples.
+
+- Question 48, fourth round. A given list of several parts of any length is a tuple of its
+  members and a `VecList` per repeat (`listsets::LPart`, `parts_of`): each part tested at the
+  door, `len` the sum of the parts', taken apart part by part when the pattern's parts are the
+  list's. Test in `list_forms_rust.rs`. Not built: the store for a choice of several values
+  (`[A | B; _]` as a `Vec` of an `enum`, `[A; _] | [B; _]` as an `enum` of `Vec`s): the store
+  for a value or tags (`StoreKind::Choice`, one `Value(T)` variant) would need a variant per
+  value kind through its look, parts, tag tests, casts and equality in `graph-codegen`.

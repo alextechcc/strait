@@ -993,10 +993,14 @@ long enough (a test in an arm; a name that may be empty elsewhere). The `len` of
 groups is in the narrowest type its count allows (`[A, B; <= 3]` is an `i32`), and a door
 test no longer repeats a bound its Rust type keeps.
 
+**Fourth round**: a list of several parts of any length given by Rust
+(`[..[Int32; _], Str, ..[Str, Bool; <= 2]]`) is a tuple of its members and a `VecList` per
+repeat, each part tested where Rust gives it, its `len` the sum of the parts', and taken apart
+part by part (`[..a, s, ..b]: xs`).
+
 **Still to build** (refused with "not built yet", never silently): `[A | B; _]` as a `Vec` of an
 `enum` and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store for a choice of several values,
-beside today's choice of one value and tags); a list made of parts with more than one part of
-any length given by Rust; and a count written by arithmetic (`Even: 0 | Even + 2`), which
+beside today's choice of one value and tags); and a count written by arithmetic (`Even: 0 | Even + 2`), which
 waits for sets built from themselves by arithmetic (section 16). A `for` with two `in` parts
 over a set of lists (`[m for _ in List, m in [A, B]]`) stays `E-UNSUPPORTED`; `[A, B; _]` says
 it.

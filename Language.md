@@ -1807,6 +1807,7 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `[Str, Int32]`, and a list of known length whose members differ | `(String, i32)` |
 | `[A, B, C; _]` | `Vec<(A, B, C)>`, or a `Vec` of a struct when the parts need names |
 | `[Header, ..[A, B; _], Checksum]` | a tuple of the parts: `(Header, Vec<(A, B)>, Checksum)` |
+| `[..[A; _], Sep, ..[B; _]]` | a tuple of the parts: `(Vec<A>, Sep, Vec<B>)` |
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
@@ -2527,9 +2528,9 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 ### Not built yet
 
 - **Two Rust forms of section 12's table**: `[A | B; _]` given by Rust as a `Vec` of an
-  `enum` of values, and `[A; _] | [B; _]` as an `enum` of `Vec`s; and a list made of parts
-  with more than one part of any length (`[..[A; _], ..[B; _]]`) given by Rust. Each is
-  refused with "not built yet".
+  `enum` of values, and `[A; _] | [B; _]` as an `enum` of `Vec`s. Each is refused with
+  "not built yet". A list made of several parts of any length (`[..[A; _], Str, ..[B; _]]`)
+  given by Rust is a tuple of its members and a `Vec` for each repeat.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
   set member by member, a member at a position not known when compiling, parts and ranges
   whose ends are not known, sorting or taking apart such a list inside a definition, and a
