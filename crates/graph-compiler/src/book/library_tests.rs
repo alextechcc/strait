@@ -11,12 +11,14 @@
 
 use super::eval::Ev;
 use super::val::*;
-use super::{compile_book, BookProgram};
+use super::BookProgram;
 use crate::value::Value;
 use proc_macro2::Span;
 
 fn program(src: &str) -> BookProgram {
-    compile_book(src).unwrap_or_else(|e| panic!("{e}\n{src}"))
+    crate::Source::text(src)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}\n{src}"))
 }
 
 fn show(p: &BookProgram, path: &str) -> String {

@@ -10,7 +10,11 @@ fn expand(src: &str) -> String {
         .stack_size(256 << 20)
         .spawn(move || {
             let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
-            graph_codegen::book_expand(ts, None).to_string()
+            graph_codegen::expand(
+                graph_compiler::Source::tokens(ts).relative_to(None),
+                graph_codegen::Tooling::With,
+            )
+            .to_string()
         })
         .unwrap()
         .join()
@@ -113,7 +117,10 @@ fn rule6_a_kept_field_is_not_kept_twice() {
     // `next.avg` is the output `out` (the field `avg`): read there once a settle has carried
     // it, not copied into a field of its own; what Rust gave is `kept_avg`
     assert_eq!(fields.matches(": f64").count(), 3, "{fields}");
-    assert!(fields.contains("kept_avg : f64") && fields.contains(", avg : f64"), "{fields}");
+    assert!(
+        fields.contains("kept_avg : f64") && fields.contains(", avg : f64"),
+        "{fields}"
+    );
     assert!(!fields.contains("next_"), "{fields}");
     assert!(fields.contains("carry : bool"), "{fields}");
     let mut g = smooth::Smooth::new(smooth::SmoothInputs { x: 4.0, avg: 0.0 });
@@ -144,10 +151,7 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
                 next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } } };
          export acc;",
     );
-    assert!(
-        code.contains("total . checked_add (step as i64)"),
-        "{code}"
-    );
+    assert!(code.contains("total . checked_add (step as i64)"), "{code}");
     let mut g = acc::Acc::new(acc::AccInputs {
         step: 1,
         total: i64::MAX - 1,
@@ -165,7 +169,10 @@ fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
     // divide-by-zero branch
     assert!(code.contains("w . wrapping_rem (h . get ())"), "{code}");
     assert!(code.contains("h : NonZeroI32"), "{code}");
-    assert!(code.contains("let Some (h) = NonZeroI32 :: new (inputs . h) else"), "{code}");
+    assert!(
+        code.contains("let Some (h) = NonZeroI32 :: new (inputs . h) else"),
+        "{code}"
+    );
     let mut g = acc::Room::new(acc::RoomInputs { w: i32::MIN, h: -1 }).unwrap();
     assert_eq!(g.settle().left(), 0);
     g.set_w(-7);
@@ -195,7 +202,10 @@ fn q18_an_underscore_in_an_export_path_is_the_members_store() {
          w: { xs: Window, ys: [Int32 for _ in Finite], n: xs.len + ys.len };
          export w;",
     );
-    assert!(code.contains("graph_std :: PoolVec < u16 , WINDOW_LEN >"), "{code}");
+    assert!(
+        code.contains("graph_std :: PoolVec < u16 , WINDOW_LEN >"),
+        "{code}"
+    );
     assert!(code.contains("pub const WINDOW_LEN : usize = 4"), "{code}");
     assert!(code.contains("graph_std :: VecList < i32 >"), "{code}");
     let mut g = underscore::W::new(underscore::WInputs {

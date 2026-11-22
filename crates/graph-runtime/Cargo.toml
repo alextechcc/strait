@@ -2,6 +2,7 @@
 name = "graph-runtime"
 version.workspace = true
 edition.workspace = true
+description = "The Graph trait, Vector and Map, the memo of template instances, Mismatch and Trap"
 
 [dependencies]
 regex = "1"

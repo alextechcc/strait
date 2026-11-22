@@ -89,11 +89,14 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
 
 #[test]
 fn rule4_an_emptiness_rust_cannot_test_stays_refused_with_a_note() {
-    let code = graph_codegen::book_expand(
-        "r: { w: Int32, h: Int32, q: Int64 & w / h };\nexport r;"
-            .parse()
-            .unwrap(),
-        None,
+    let code = graph_codegen::expand(
+        graph_compiler::Source::tokens(
+            "r: { w: Int32, h: Int32, q: Int64 & w / h };\nexport r;"
+                .parse()
+                .unwrap(),
+        )
+        .relative_to(None),
+        graph_codegen::Tooling::With,
     )
     .to_string();
     assert!(

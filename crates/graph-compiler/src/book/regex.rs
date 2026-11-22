@@ -249,7 +249,10 @@ impl Ev {
             self.check_hiding_names(
                 &ast::Arm {
                     pattern: pattern.clone(),
-                    result: ast::Expr { kind: ast::ExprKind::Bool(true), span: e.span },
+                    result: ast::Expr {
+                        kind: ast::ExprKind::Bool(true),
+                        span: e.span,
+                    },
                     span: e.span,
                 },
                 env,

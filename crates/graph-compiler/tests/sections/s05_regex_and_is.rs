@@ -47,7 +47,10 @@ fn unmatched_texts_make_a_partial_regex_match_empty() {
     builds("S: { t: Str, k: match t { r\"(?s).*\" => 1 } };");
     // `.` does not match a new line
     builds("S: { t: Str, k: match t { r\".*\" => 1 } };");
-    fails("S: { t: Str, k: match t { r\".*\" => 1 } }; x: (S & { t: \"\\n\" }).k;", "x");
+    fails(
+        "S: { t: Str, k: match t { r\".*\" => 1 } }; x: (S & { t: \"\\n\" }).k;",
+        "x",
+    );
     // "" is in neither
     builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };");
     fails("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } }; x: (S & { t: \"\" }).k;", "x");
@@ -83,5 +86,8 @@ fn is_is_reserved() {
 
 #[test]
 fn is_on_a_value_not_known_is_a_run_time_bool() {
-    assert_eq!(type_of("S: { n: Int32, small: n is < 4 };", "S.small"), "true | false");
+    assert_eq!(
+        type_of("S: { n: Int32, small: n is < 4 };", "S.small"),
+        "true | false"
+    );
 }

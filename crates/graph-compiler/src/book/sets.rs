@@ -549,7 +549,7 @@ impl Ev {
                     }
                 }
                 let inst = a.inst.get().or(b.inst.get());
-                Struct(StructV::new(pieces, inst))
+                Struct(StructV::new(pieces, inst, &self.made))
             }
             (List(a), List(b)) => self.meet_lists(&a, &b, span)?,
             (a, b) => self.meet_sets(a, b, span)?,
@@ -1002,7 +1002,7 @@ impl Ev {
                 // itself (section 8)
                 self.declare += 1;
                 let r = (|| -> R<Fit> {
-                    let view = StructV::new(ss.pieces.clone(), Some(t));
+                    let view = StructV::new(ss.pieces.clone(), Some(t), &self.made);
                     let mut acc = Fit::Yes;
                     for f in ss.fields() {
                         let k = self.cx.term(Term::KeyIn(t, Value::kw(&f)), b.clone());
@@ -1098,13 +1098,8 @@ impl Ev {
         Ok(acc)
     }
 
-    /// Each statement a struct set makes about `f`, worked out with `this` as the value its
-    /// field names mean.
-    pub fn statements_each(&mut self, set: &StructV, this: &Rc<StructV>, f: &str) -> R<Vec<V>> {
-        self.statements_each_pieces(&set.pieces, this, f)
-    }
-
-    /// `statements_each` over some pieces of a definition.
+    /// Each statement some pieces of a struct set make about `f`, worked out with `this` as
+    /// the value its field names mean.
     pub fn statements_each_pieces(
         &mut self,
         pieces: &[Piece],
@@ -1416,7 +1411,7 @@ impl Ev {
             (Struct(x), Struct(y)) => {
                 let fx = x.fields();
                 let fy = y.fields();
-                let (vx, vy) = (x.fresh(), y.fresh());
+                let (vx, vy) = (x.fresh(&self.made), y.fresh(&self.made));
                 for f in fx.intersection(&fy) {
                     // a computed field follows from the others: only given fields are
                     // compared (a set that mentions itself, like `List`, would otherwise
@@ -1438,7 +1433,7 @@ impl Ev {
                 Ok(false)
             }
             (Struct(x), Rec(fs)) | (Rec(fs), Struct(x)) => {
-                let vx = x.fresh();
+                let vx = x.fresh(&self.made);
                 for (f, s) in fs.iter() {
                     if vx.has(f) && self.field_is_given(&vx, f) {
                         self.lenient += 1;

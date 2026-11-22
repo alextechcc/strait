@@ -10,6 +10,6 @@ fn a_long_sum_of_one_name() {
     let t = Instant::now();
     graph_compiler::Source::text(&src)
         .lower()
-        .unwrap_or_else(|d| panic!("{}", d.msg));
+        .unwrap_or_else(|d| panic!("{}", d.message));
     assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
 }

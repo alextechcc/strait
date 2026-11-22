@@ -486,7 +486,7 @@ impl Ev {
                 for p in parts {
                     if let V::Struct(sv) = p {
                         if sv.has("len") && self.field_is_given(&sv, "len") {
-                            let probe = sv.fresh();
+                            let probe = sv.fresh(&self.made);
                             let w = self.statements_for(&sv, &probe, "len")?;
                             let w = self.top_ref(w);
                             set = self.meet(set, w, span)?;
@@ -639,11 +639,16 @@ impl Ev {
                     };
                     let set = V::Union(Rc::new(vec![V::Ty(num.clone()), V::Val(nan)]));
                     let d = self.to_desc(&set);
+                    // Rust gives `None` for `NotANumber`
+                    let edge = crate::cx::Edge::Option {
+                        inner: num.clone(),
+                        rust: if name == "float" { "f64" } else { "i64" },
+                    };
                     let i = self.library_rust_fn(
-                        &format!("__text_{name}"),
                         &format!("::graph_std::text::parse_{name}"),
                         vec![Rc::new(Desc::Str)],
                         d.clone(),
+                        Some(edge),
                     );
                     let t1 = self.cx.term(Term::Extern(i, vec![t]), d);
                     return Ok(Some(V::Res(t1, Rc::new(set))));
@@ -852,10 +857,10 @@ impl Ev {
                     _ => d,
                 };
                 let i = self.library_rust_fn(
-                    &format!("__repr_{kind}"),
                     &format!("::graph_std::text::repr_{kind}"),
                     vec![input],
                     Rc::new(Desc::Str),
+                    None,
                 );
                 self.cx.term(Term::Extern(i, vec![t]), Rc::new(Desc::Str))
             } else {
@@ -945,7 +950,7 @@ impl Ev {
             .filter(|p| matches!(p, Piece::Lit { lit, .. } if keys.contains(&lit.key)))
             .cloned()
             .collect();
-        let def = StructV::new(def_pieces.clone(), None);
+        let def = StructV::new(def_pieces.clone(), None, &self.made);
         let given: Vec<String> = super::show::sorted_fields(sv.fields())
             .into_iter()
             .filter(|g| g != f && self.field_is_given(sv, g))
@@ -964,7 +969,7 @@ impl Ev {
             .iter()
             .all(|t| matches!(self.cx.terms[*t as usize], Term::Const(_)))
         {
-            let fresh = sv.fresh();
+            let fresh = sv.fresh(&self.made);
             let saved = self.save();
             let r = self.field(&fresh, f, span);
             self.restore(saved);
@@ -981,7 +986,7 @@ impl Ev {
             None => {
                 // the sets the definition says the given fields are in
                 let mut sets = Vec::new();
-                let probe = def.fresh();
+                let probe = def.fresh(&self.made);
                 for g in &given {
                     let s = if def.has(g) {
                         self.statements_for(&def, &probe, g)?
@@ -1008,7 +1013,7 @@ impl Ev {
                                 val: v,
                             });
                         }
-                        let this = StructV::new(pieces, None);
+                        let this = StructV::new(pieces, None, &ev.made);
                         let saved = ev.save();
                         let r = ev.field(&this, &f2, span);
                         ev.restore(saved);
@@ -1131,7 +1136,7 @@ impl Ev {
                     val: V::Val(Value::Str(Rc::from(text.as_str()))),
                 },
             ];
-            out.push(V::Struct(StructV::new(pieces, None)));
+            out.push(V::Struct(StructV::new(pieces, None, &self.made)));
         }
         Ok(super::lists::list_of(out))
     }
@@ -1382,7 +1387,9 @@ fn made_name(e: &ast::Expr) -> Option<&str> {
             ..
         } => match &left.kind {
             ast::ExprKind::Name(n)
-                if n.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') =>
+                if n.name
+                    .chars()
+                    .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') =>
             {
                 Some(n.name.as_str())
             }

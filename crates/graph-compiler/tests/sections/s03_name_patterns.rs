@@ -7,8 +7,15 @@ use crate::support::*;
 fn copy_takes_conditions_along() {
     // `..` copies every statement, conditions included (section 3, "Copying")
     let span = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\n";
-    shows(&format!("{span}u: {{ ..Span, lo: 2, hi: 9 }};\nr: u.hi;"), "r", "9");
-    fails(&format!("{span}t: {{ ..Span, lo: 9, hi: 2 }};\nr: t.hi;"), "r");
+    shows(
+        &format!("{span}u: {{ ..Span, lo: 2, hi: 9 }};\nr: u.hi;"),
+        "r",
+        "9",
+    );
+    fails(
+        &format!("{span}t: {{ ..Span, lo: 9, hi: 2 }};\nr: t.hi;"),
+        "r",
+    );
 }
 
 #[test]
@@ -53,15 +60,27 @@ fn an_unused_pattern_name_that_hides_another_is_refused() {
     does_not_build("F: { a: Int8, b: Int32, w: a is b };");
     does_not_build("G: { a: Int8, b: Int32, w: match a { b => 1 } };");
     // a new name that hides nothing, or that is used, is fine
-    shows("H: { k: Int32, w: match k { x => 1 } };\nr: (H & { k: 1 }).w;", "r", "1");
-    shows("H: { k: Int32, w: match k { k => k + 1 } };\nr: (H & { k: 1 }).w;", "r", "2");
+    shows(
+        "H: { k: Int32, w: match k { x => 1 } };\nr: (H & { k: 1 }).w;",
+        "r",
+        "1",
+    );
+    shows(
+        "H: { k: Int32, w: match k { k => k + 1 } };\nr: (H & { k: 1 }).w;",
+        "r",
+        "2",
+    );
 }
 
 #[test]
 fn a_pattern_name_that_tests_a_constant_gives_a_warning() {
-    let p = graph_compiler::book::compile_book("limit: 10;\nx: match 3 { limit => 1, _ => 0 };").unwrap();
+    let p = graph_compiler::Source::text("limit: 10;\nx: match 3 { limit => 1, _ => 0 };")
+        .evaluate()
+        .unwrap();
     assert!(p.warnings().iter().any(|w| w.code == "W-PATTERN-CONSTANT"));
     // a tag is what such a name is meant to test: no warning
-    let p = graph_compiler::book::compile_book("tag Odd;\nx: match 3 { Odd => 1, _ => 0 };").unwrap();
+    let p = graph_compiler::Source::text("tag Odd;\nx: match 3 { Odd => 1, _ => 0 };")
+        .evaluate()
+        .unwrap();
     assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-CONSTANT"));
 }

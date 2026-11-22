@@ -8,12 +8,16 @@ fn the_page_compiles_on_an_8_mib_stack() {
         .stack_size(8 << 20)
         .spawn(move || {
             let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
+            // its `include` is relative to its own directory
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/reactive_page");
             let mut c = graph_compiler::Source::tokens(ts)
+                .relative_to(Some(dir))
                 .lower()
-                .map_err(|d| d.msg)?;
+                .map_err(|d| d.message)?;
             graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
                 .map(|_| ())
-                .map_err(|d| d.msg)
+                .map_err(|d| d.message)
         })
         .unwrap()
         .join();
@@ -34,10 +38,10 @@ fn the_included_page_compiles_on_an_8_mib_stack() {
             let mut c = graph_compiler::Source::tokens(ts)
                 .relative_to(Some(dir))
                 .lower()
-                .map_err(|d| d.msg)?;
+                .map_err(|d| d.message)?;
             graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
                 .map(|_| ())
-                .map_err(|d| d.msg)
+                .map_err(|d| d.message)
         })
         .unwrap()
         .join();

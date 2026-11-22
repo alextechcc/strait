@@ -8,7 +8,8 @@ use proc_macro::TokenStream;
 #[proc_macro]
 pub fn graph(input: TokenStream) -> TokenStream {
     let dir = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from);
-    graph_codegen::book_expand(input.into(), dir).into()
+    let source = graph_codegen::Source::tokens(input.into()).relative_to(dir);
+    graph_codegen::expand(source, graph_codegen::Tooling::With).into()
 }
 
 /// The library's definitions (`library.graph`, read by the compiler) as Rust items, one per

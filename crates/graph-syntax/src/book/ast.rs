@@ -69,6 +69,8 @@ pub struct Scope {
     /// The Rust module its items are written in: the file's name (`units` for
     /// `"units.graph"`); `None` for a file included `as` a name (a struct, not items).
     pub module: Option<String>,
+    /// The file's text, when this is where it is read (its statements are written from it).
+    pub text: Option<std::rc::Rc<str>>,
 }
 
 impl Item {
@@ -431,4 +433,124 @@ pub struct Arm {
     pub pattern: Pattern,
     pub result: Expr,
     pub span: Span,
+}
+
+impl Expr {
+    /// Every expression written in this one, itself first, then those inside it in order
+    /// (in patterns too: a set a pattern names is an expression).
+    pub fn each(&self, f: &mut dyn FnMut(&Expr)) {
+        f(self);
+        match &self.kind {
+            ExprKind::Number(_)
+            | ExprKind::Text(_)
+            | ExprKind::Regex(_)
+            | ExprKind::Bool(_)
+            | ExprKind::Name(_)
+            | ExprKind::Outer { .. }
+            | ExprKind::Any
+            | ExprKind::Never
+            | ExprKind::Here
+            | ExprKind::FieldName(_) => {}
+            ExprKind::Field { base, .. } => base.each(f),
+            ExprKind::Index { base, index } => {
+                base.each(f);
+                index.each(f);
+            }
+            ExprKind::Slice { base, from, to } => {
+                base.each(f);
+                for e in [from, to].into_iter().flatten() {
+                    e.each(f);
+                }
+            }
+            ExprKind::Range { from, to } => {
+                from.each(f);
+                if let Some(t) = to {
+                    t.each(f);
+                }
+            }
+            ExprKind::Neg(e) | ExprKind::Not(e) | ExprKind::In(e) => e.each(f),
+            ExprKind::Bound { value, .. } => value.each(f),
+            ExprKind::Is { value, pattern } => {
+                value.each(f);
+                pattern.each_expr(f);
+            }
+            ExprKind::Binary { left, right, .. } => {
+                left.each(f);
+                right.each(f);
+            }
+            ExprKind::List { items, rest } => {
+                for e in items {
+                    e.each(f);
+                }
+                if let Some(r) = rest {
+                    r.each(f);
+                }
+            }
+            ExprKind::Struct { entries } => {
+                for en in entries {
+                    match en {
+                        Entry::Statement(st) => st.each_expr(f),
+                        Entry::Copy { from, .. } => from.each(f),
+                    }
+                }
+            }
+            ExprKind::ListFor(fo) | ExprKind::StructFor(fo) => {
+                fo.body.each(f);
+                for c in &fo.clauses {
+                    match c {
+                        Clause::Walk { pattern, list, .. } => {
+                            pattern.each_expr(f);
+                            list.each(f);
+                        }
+                        Clause::Condition(st) => st.each_expr(f),
+                    }
+                }
+            }
+            ExprKind::Match { subject, arms } => {
+                subject.each(f);
+                for a in arms {
+                    a.pattern.each_expr(f);
+                    a.result.each(f);
+                }
+            }
+        }
+    }
+}
+
+impl Statement {
+    /// Every expression written in the statement (`Expr::each`), its left first.
+    pub fn each_expr(&self, f: &mut dyn FnMut(&Expr)) {
+        match &self.left {
+            Left::Pattern(p) => p.each_expr(f),
+            Left::Condition(e) => e.each(f),
+        }
+        self.right.each(f);
+    }
+}
+
+impl Pattern {
+    /// Every expression written in the pattern (`Expr::each`).
+    pub fn each_expr(&self, f: &mut dyn FnMut(&Expr)) {
+        match &self.kind {
+            PatternKind::Name(_) | PatternKind::Any => {}
+            PatternKind::Within { pattern, set } => {
+                pattern.each_expr(f);
+                set.each(f);
+            }
+            PatternKind::List { items, rest } => {
+                for p in items {
+                    p.each_expr(f);
+                }
+                if let Some(r) = rest {
+                    r.each_expr(f);
+                }
+            }
+            PatternKind::Struct { fields } => {
+                for fp in fields {
+                    fp.pattern.each_expr(f);
+                }
+            }
+            PatternKind::Test(e) => e.each(f),
+        }
+    }
 }

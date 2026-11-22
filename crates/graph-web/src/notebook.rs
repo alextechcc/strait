@@ -13,7 +13,6 @@
 //! carried out on the cells, and their own cells go.
 
 use crate::examples::statements;
-use graph_repl::repl::Repl;
 use graph_syntax::book as ast;
 
 /// One cell: an id the page keeps, and its code.
@@ -178,7 +177,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
     let mut good = vec![false; cells.len()];
     let mut errors: Vec<Option<String>> = vec![None; cells.len()];
     let all: Vec<String> = (0..cells.len()).flat_map(stmts).collect();
-    if Repl::from_parts(base, all).check().is_ok() {
+    if crate::repl_of(base, all).check().is_ok() {
         good.iter_mut().for_each(|g| *g = true);
     } else {
         loop {
@@ -192,7 +191,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
                     .flat_map(stmts)
                     .collect();
                 typed.extend(stmts(i));
-                match Repl::from_parts(base, typed).check() {
+                match crate::repl_of(base, typed).check() {
                     Ok(()) => {
                         good[i] = true;
                         errors[i] = None;
@@ -210,7 +209,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
         .filter(|j| good[*j])
         .flat_map(stmts)
         .collect();
-    let mut repl = Repl::from_parts(base, typed.clone());
+    let mut repl = crate::repl_of(base, typed.clone());
     // every question of every cell, asked in one program: `__q<i>_<k>: question;`
     let mut asked = String::new();
     for (i, ps) in parts.iter().enumerate() {
@@ -225,8 +224,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
     }
     let compile = |src: String| {
         graph_compiler::Source::text(&src)
-            .files(graph_compiler::book::include::Files::Refused)
-            .with_externs()
+            .files(crate::files())
             .evaluate()
             .ok()
     };

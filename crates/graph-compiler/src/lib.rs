@@ -1,5 +1,6 @@
-//! The compiler as a library: a program in the book's notation in (`book`), a description
-//! of what Rust runs out (`Compiled`), for the code generator.
+//! The compiler as a library: a program in the book's notation in (`Source`), a description
+//! of what Rust runs out (`Compiled`), for the code generator; or its values (`BookProgram`),
+//! for the REPLs.
 
 pub mod book;
 pub mod cx;
@@ -10,7 +11,10 @@ pub mod support;
 pub mod types;
 pub mod value;
 
-pub use cx::*;
+// what the code generator reads of the compiler's context
+pub use cx::{
+    err, Cx, EachKind, Edge, Error, Fact, Op, Port, PortKind, Stop, TagKey, Template, Term, R,
+};
 pub use source::Source;
 pub use value::*;
 
@@ -53,14 +57,14 @@ pub enum Export {
 pub struct Compiled {
     pub cx: Cx,
     pub exports: Vec<Export>,
-    /// For a program in the book's notation (`book::lower`): its stores and its tree.
-    pub book: Option<book::lower::BookItems>,
+    /// The program's stores and its tree (`book::lower`).
+    pub items: book::lower::BookItems,
 }
 
 pub const DEFAULT_BUDGET: u64 = 10_000_000;
 impl Cx {
     /// The compiler context the book's evaluator uses.
-    pub fn new_book() -> Cx {
+    pub fn new() -> Cx {
         let sp = Span::call_site();
         let mk = |id: usize, name: &str, has_payload: bool, failure: bool| {
             Rc::new(TagDef {

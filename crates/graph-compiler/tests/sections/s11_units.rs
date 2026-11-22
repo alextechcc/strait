@@ -3,7 +3,7 @@
 //!
 //! The case study is an example library, not part of the standard library: its whole
 //! program is in `crates/graph/examples/units/units.graph` and `units_book/pace.graph`,
-//! copied from the book (`book_support::units` joins them). Each
+//! copied from the book (`support::units` and `support::pace` include them). Each
 //! test appends a small program to it and checks one result the section gives, or one
 //! claim that something does not build. Results are checked inside the language where the
 //! book does not fix how a value is written.
@@ -18,8 +18,9 @@ extra: Metres & { amount: 500 };
 ";
 
 fn with(extra: &str) -> String {
-    let units = crate::support::units();
-    format!("{units}\n{TRIP}\n{extra}\n")
+    // `pace` includes the units library, whose names it sees (section 12)
+    let pace = crate::support::pace();
+    format!("{pace}\n{TRIP}\n{extra}\n")
 }
 
 #[test]

@@ -48,7 +48,12 @@ fn repl(files: &[String]) {
             }
         }
     }
-    let mut r = match graph_repl::repl::Repl::with_files_in(
+    // `include`s are relative to the (first) file's directory, as for `cargo graph lint`
+    let dir = files
+        .first()
+        .and_then(|f| std::path::Path::new(f).parent())
+        .map(|p| p.to_path_buf());
+    let mut r = match graph_repl::repl::Repl::with_files_at(
         &texts,
         // `include` reads files only when files were named on the command line
         if files.is_empty() {
@@ -56,6 +61,7 @@ fn repl(files: &[String]) {
         } else {
             graph_repl::repl::Files::Read
         },
+        dir,
     ) {
         Ok(r) => r,
         Err(e) => {
@@ -290,15 +296,12 @@ fn main() {
                 .lower();
             match r {
                 Err(d) => {
-                    println!("{file}:{}: error {}: {}", pos(d.span), d.code, d.msg);
+                    println!("{file}:{}: error {}: {}", pos(d.at), d.code, d.message);
                     failed = true;
                 }
                 Ok(mut c) => {
-                    for w in c.book.iter().flat_map(|b| &b.warnings) {
-                        println!(
-                            "{file}: line {} of the program: {}: {}",
-                            w.line, w.code, w.message
-                        );
+                    for w in &c.items.warnings {
+                        println!("{file}:{}: warning {}: {}", pos(w.at), w.code, w.message);
                     }
                     match cmd.as_str() {
                         "dot" => dot(&c),
@@ -307,7 +310,12 @@ fn main() {
                                 Ok(t) if cmd == "expand" => println!("{t}"),
                                 Ok(_) => {}
                                 Err(d) => {
-                                    println!("{file}:{}: error {}: {}", pos(d.span), d.code, d.msg);
+                                    println!(
+                                        "{file}:{}: error {}: {}",
+                                        pos(d.at),
+                                        d.code,
+                                        d.message
+                                    );
                                     failed = true;
                                 }
                             }

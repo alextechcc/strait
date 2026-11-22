@@ -42,9 +42,9 @@ fn main() {
         let mut c = graph_compiler::Source::tokens(ts)
             .relative_to(Some(dir.clone()))
             .lower()
-            .unwrap_or_else(|d| panic!("{}", d.msg));
+            .unwrap_or_else(|d| panic!("{}", d.message));
         let out = graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
-            .unwrap_or_else(|d| panic!("{}", d.msg));
+            .unwrap_or_else(|d| panic!("{}", d.message));
         code = out.to_string();
         len = code.len();
         best = best.min(t0.elapsed().as_millis());

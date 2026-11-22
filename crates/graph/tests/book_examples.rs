@@ -810,40 +810,6 @@ fn program_blocks(section: &str) -> Vec<String> {
 
 /// The code of a program's text, line by line: without comments, `include` lines and empty
 /// lines, and with its spaces made one (a file may align columns otherwise).
-/// The statement of `name` in a program (from the line that starts with `name:` to its `;`
-/// outside brackets and texts), its code lines joined, or empty.
-fn statement_of(text: &str, name: &str) -> String {
-    let Some(start) = text
-        .lines()
-        .position(|l| l.starts_with(&format!("{name}:")))
-    else {
-        return String::new();
-    };
-    let mut depth = 0i32;
-    let mut out = Vec::new();
-    for line in code_lines(&text.lines().skip(start).collect::<Vec<_>>().join("\n")) {
-        let mut in_str = false;
-        let mut esc = false;
-        let mut end = false;
-        for c in line.chars() {
-            match c {
-                _ if esc => esc = false,
-                '\\' if in_str => esc = true,
-                '"' => in_str = !in_str,
-                '{' | '[' | '(' if !in_str => depth += 1,
-                '}' | ']' | ')' if !in_str => depth -= 1,
-                ';' if !in_str && depth == 0 => end = true,
-                _ => {}
-            }
-        }
-        out.push(line);
-        if end {
-            break;
-        }
-    }
-    out.join("\n")
-}
-
 fn code_lines(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -952,7 +918,7 @@ fn s14_the_sensor_is_the_example_and_builds() {
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/sensor/sensor.graph\";").lower()
     {
-        panic!("{}: {}", d.code, d.msg);
+        panic!("{}: {}", d.code, d.message);
     }
 }
 
@@ -967,36 +933,20 @@ fn s15_the_reactive_page_is_the_example_and_builds() {
             include_str!("../../graph-html/html.graph"),
         ],
     );
-    // the HTML shapes and writing of the page are those of the HTML library, statement for
-    // statement
-    let page = include_str!("../examples/reactive_page/page.graph");
-    let html = include_str!("../../graph-html/html.graph");
-    for name in [
-        "Attr",
-        "Open",
-        "Text",
-        "Close",
-        "Node",
-        "txt",
-        "el",
-        "esc",
-        "attr_html",
-        "node_html",
-        "render",
-    ] {
-        let (p, h) = (statement_of(page, name), statement_of(html, name));
-        assert!(!p.is_empty() && p == h, "`{name}` differs:\n{p}\n{h}");
-    }
     // through the Rust boundary, which reads its `export` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/reactive_page/page.graph\";").lower()
     {
-        panic!("{}: {}", d.code, d.msg);
+        panic!("{}: {}", d.code, d.message);
     }
 }
 
 fn expand(src: &str) -> String {
-    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().expect("tokens")).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
 }
 
 #[test]

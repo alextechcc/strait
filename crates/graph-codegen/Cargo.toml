@@ -2,6 +2,7 @@
 name = "graph-codegen"
 version.workspace = true
 edition.workspace = true
+description = "What is left for run time, written as Rust: stores, the types that run structs, settle, getters"
 
 [dependencies]
 graph-syntax.workspace = true

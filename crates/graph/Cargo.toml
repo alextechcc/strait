@@ -2,6 +2,7 @@
 name = "graph"
 version.workspace = true
 edition.workspace = true
+description = "Facade: the graph! macro, the runtime types and graph_std"
 
 [dependencies]
 graph-macros.workspace = true

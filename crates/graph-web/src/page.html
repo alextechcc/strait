@@ -871,7 +871,6 @@ $("examples").onchange = async () => {
   $("skip").hidden = true;
   edited = false; showWelcome();
   await runAll();
-  if (r.dropped && mine === exampleRun && !$("status").textContent) $("status").textContent = "left out: " + r.dropped;
 };
 $("skip").onclick = () => { skipping = true; };
 
@@ -1092,12 +1091,15 @@ function node(n, depth, texts, top) {
   // a list or struct short enough to write on one line stays on one line unless it is opened
   const line = inline(n, 72);
   // what holds an input is open, so every input can be reached
-  const dflt = (n.open || hasInput(n)) && line == null, open = isOpen(p, dflt);
+  // a struct the program gives fields to where it uses it is folded, with where: it is
+  // opened like any other, and then its inputs can be given
+  const dflt = !n.folded && (n.open || hasInput(n)) && line == null, open = isOpen(p, dflt);
+  const fold = n.folded ? ` <span class="note">${esc(n.folded)}</span>` : "";
   const [o, c] = n.kind === "list" ? ["[", "]"] : ["{", "}"];
-  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▸</span>${head}${hl(line ?? n.text)}${end}</div>`;
+  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▸</span>${head}${hl(line ?? n.text)}${end}${fold}</div>`;
   let inner = n.children.map(ch => `<div class="n">${node(ch, depth + 1, texts, false)}</div>`).join("");
   if (n.more) inner += `<div class="n"><span class="note">… ${n.more} more</span></div>`;
-  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▾</span>${head}<span class="k-op">${o}</span></div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
+  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▾</span>${head}<span class="k-op">${o}</span>${fold}</div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
 }
 const hasInput = n => !!n.input || (n.children || []).some(hasInput);
 // A value written on one line from its entries, or null when it holds an input or is longer

@@ -15,7 +15,7 @@ firsts: [a for [a, b] in pairs];
 // The library gives every list `sorted`, `enumerated` (each member with its position)
 // and more (section 10).
 names:  ["cy", "ann", "bo"];
-ranked: [[i, n] for [i, n] in names.sorted.enumerated];
+ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];   // a pair taken apart, and a new one made
 place:  { [n, i] for [i, n] in names.enumerated };
 first:  ranked[0];
 
@@ -24,6 +24,6 @@ first:  ranked[0];
 //   big => [3, 2]
 //   evens => [2]
 //   firsts => [1, 2]
-//   first => [0, "ann"]
+//   first => [1, "ann"]
 //   place.bo => 2
 //   xs.len => 3

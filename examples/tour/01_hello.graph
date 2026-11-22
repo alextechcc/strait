@@ -17,6 +17,9 @@ answer + 1 -> next;         // the same statement as `next: answer + 1;`
 // a float: `x.float` is the `Float64` nearest to `x`, and the REPL writes floats so.
 third: (1 / 3).float;
 
+// The REPL writes a float with `.float`, so that what it writes reads back as the same
+// value.
+//
 // What the REPL answers:
 //   greeting => "hello"
 //   answer => 42

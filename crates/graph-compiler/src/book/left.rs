@@ -21,44 +21,65 @@ use super::eval::{Ev, R};
 use super::lower::{expr_names, field_statements_ast};
 use super::show::{fmt_value, sorted_fields};
 use super::val::*;
-use super::{BookError, BookProgram};
+use super::{BookProgram, Error};
 use crate::cx::{Op, TagKey, Term};
 use crate::value::{TermId, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::cell::RefCell;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::rc::Rc;
 
 /// The operator fields (one list, kept in `opfields.rs`).
 use super::opfields::OP_FIELDS as OPERATOR_FIELDS;
 
-thread_local! {
-    // (first term, end, statement): terms first..end were made while it was worked out.
-    static ORIGINS: RefCell<Vec<(usize, usize, Rc<ast::Statement>)>> = const { RefCell::new(Vec::new()) };
+/// The file a statement is written in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InFile {
+    Program,
+    /// An included file's scope.
+    Scope(usize),
+    Library,
 }
 
-/// Forgets the statements of the program compiled before.
-pub fn clear_origins() {
-    ORIGINS.with(|o| o.borrow_mut().clear());
-}
-
-/// Terms `from..to` were made while `st` was worked out.
-pub fn note_origin(from: usize, to: usize, st: &Rc<ast::Statement>) {
-    if from < to {
-        ORIGINS.with(|o| o.borrow_mut().push((from, to, st.clone())));
+impl Ev {
+    /// Terms `from..to` were made while `st`, written where `env` is, was worked out.
+    pub(crate) fn note_origin(
+        &mut self,
+        from: usize,
+        to: usize,
+        st: &Rc<ast::Statement>,
+        env: &Env,
+    ) {
+        if from < to {
+            let mut e = Some(env);
+            let mut file = InFile::Program;
+            while let Some(n) = e {
+                match n.frame {
+                    Frame::File => break,
+                    Frame::Scope(k) => {
+                        file = InFile::Scope(k);
+                        break;
+                    }
+                    Frame::Library => {
+                        file = InFile::Library;
+                        break;
+                    }
+                    _ => e = n.parent.as_ref(),
+                }
+            }
+            self.origins.push((from, to, st.clone(), file));
+        }
     }
-}
 
-/// The statement a term was made in: the innermost (noted first) that covers it.
-pub fn origin_of(t: TermId) -> Option<Rc<ast::Statement>> {
-    let t = t as usize;
-    ORIGINS.with(|o| {
-        o.borrow()
+    /// The statement a term was made in, and its file: the innermost (noted first) that
+    /// covers it.
+    pub(crate) fn origin_of(&self, t: TermId) -> Option<(Rc<ast::Statement>, InFile)> {
+        let t = t as usize;
+        self.origins
             .iter()
-            .find(|(a, b, _)| *a <= t && t < *b)
-            .map(|x| x.2.clone())
-    })
+            .find(|(a, b, _, _)| *a <= t && t < *b)
+            .map(|x| (x.2.clone(), x.3))
+    }
 }
 
 /// One step left (section 6, `.graph`), with the statement it came from (section 13).
@@ -121,7 +142,7 @@ struct Writer<'a> {
     params: HashMap<(usize, usize), String>,
 }
 
-fn err_text(e: BookError) -> BookError {
+fn err_text(e: Error) -> Error {
     e
 }
 
@@ -176,7 +197,7 @@ impl Writer<'_> {
 
     /// The fields a definition leaves to give: not known, and written from no other field.
     fn left_to_give(&mut self, def: &Rc<StructV>) -> Vec<String> {
-        let fresh = def.fresh();
+        let fresh = def.fresh(&self.ev.made);
         let all = fresh.fields();
         let mut out = Vec::new();
         for f in sorted_fields(all.clone()) {
@@ -452,10 +473,9 @@ impl Writer<'_> {
             ),
             Term::MkRecord(es) => {
                 // positions 0, 1, … are a list; names are a struct
-                let positions = es
-                    .iter()
-                    .enumerate()
-                    .all(|(i, (k, _))| matches!(k, Value::Num(r) if *r == crate::value::rat(i as i64)));
+                let positions = es.iter().enumerate().all(
+                    |(i, (k, _))| matches!(k, Value::Num(r) if *r == crate::value::rat(i as i64)),
+                );
                 let parts: Vec<String> = es
                     .iter()
                     .map(|(k, v)| {
@@ -594,10 +614,9 @@ impl Writer<'_> {
             (Op::List(ListOp::Distinct), [_]) => format!("(in {}).members", a0[0]),
             (Op::List(ListOp::Contains), [_, _]) => paren(format!("{} is in {}", a0[1], a0[0])),
             (Op::List(ListOp::ToMap), [_]) => format!("{{ [k, v] for [k, v] in {} }}", a0[0]),
-            (Op::List(ListOp::UniqueKeys), [_]) => format!(
-                "not ({{ [k, v] for [k, v] in {} }} is NotUnique)",
-                a0[0]
-            ),
+            (Op::List(ListOp::UniqueKeys), [_]) => {
+                format!("not ({{ [k, v] for [k, v] in {} }} is NotUnique)", a0[0])
+            }
             (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
             (Op::Format, [_, ..]) => format!(
                 "(format & {{ text: {}, with: [{}] }}).value",
@@ -662,11 +681,24 @@ impl Writer<'_> {
             for k in &kids {
                 visit(w, *k, index, out);
             }
-            let (line, statement) = match origin_of(t) {
-                Some(st) => (
-                    ast::line(st.span),
-                    span_text(w.src, st.span).unwrap_or_default(),
-                ),
+            let (line, statement) = match w.ev.origin_of(t) {
+                Some((st, file)) => {
+                    let text: Rc<str> = match file {
+                        InFile::Program => w.src.into(),
+                        InFile::Scope(k) => {
+                            w.ev.scope_texts
+                                .get(k)
+                                .cloned()
+                                .flatten()
+                                .unwrap_or_default()
+                        }
+                        InFile::Library => super::library::LIBRARY_SOURCE.into(),
+                    };
+                    (
+                        ast::line(st.span),
+                        span_text(&text, st.span).unwrap_or_default(),
+                    )
+                }
                 None => (0, String::new()),
             };
             index.insert(t, out.len());
@@ -695,7 +727,7 @@ fn run_value(
     span: Span,
     paths: &mut HashMap<TermId, String>,
 ) -> R<Rc<StructV>> {
-    let fresh = sv.fresh();
+    let fresh = sv.fresh(&ev.made);
     let inst = ev.fresh_sym(crate::types::any());
     fresh.inst.set(Some(inst));
     // fields written from no other field first, so a given struct has its term before a
@@ -789,7 +821,7 @@ fn note_paths(
 }
 
 impl BookProgram {
-    fn writer_value(&self, path: &str) -> Result<(V, Option<TermId>), BookError> {
+    fn writer_value(&self, path: &str) -> Result<(V, Option<TermId>), Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         let sp = Span::call_site();
@@ -806,7 +838,7 @@ impl BookProgram {
 
     /// What is left of the value at `path`, written as source in the language (section 13):
     /// the constants it uses first, then `name: what is left;`.
-    pub fn what_is_left(&self, path: &str) -> Result<String, BookError> {
+    pub fn what_is_left(&self, path: &str) -> Result<String, Error> {
         let (v, inst) = self.writer_value(path)?;
         let mut ev = self.ev.borrow_mut();
         let mut syms = HashMap::new();
@@ -880,7 +912,7 @@ impl BookProgram {
 
     /// The steps left of the value at `path` (its fields not known), each with the statement
     /// it came from: what a node of the graph expands to (section 13).
-    pub fn steps(&self, path: &str) -> Result<Vec<Step>, BookError> {
+    pub fn steps(&self, path: &str) -> Result<Vec<Step>, Error> {
         let (v, inst) = self.writer_value(path)?;
         let mut ev = self.ev.borrow_mut();
         let mut syms = HashMap::new();
@@ -947,9 +979,6 @@ impl BookProgram {
     }
 }
 
-#[allow(dead_code)]
-fn _unused(_: BTreeMap<(), ()>) {}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -959,24 +988,76 @@ mod tests {
     /// new step does not build until it is listed here, and so written as language.
     fn every_op() -> Vec<(Op, usize)> {
         let all = [
-            Op::Add, Op::Sub, Op::Mul, Op::Div, Op::Quot, Op::Rem, Op::Neg, Op::Abs, Op::Lt,
-            Op::Le, Op::Eq, Op::Not, Op::IsWhole, Op::ToF64, Op::ToF32, Op::Len, Op::Has,
-            Op::Index, Op::MapAt, Op::Push, Op::Concat, Op::Assoc, Op::Keys, Op::TextLen,
-            Op::Text(TextOp::Split), Op::Text(TextOp::Join), Op::Text(TextOp::Trim),
-            Op::Text(TextOp::Upper), Op::Text(TextOp::Lower), Op::Text(TextOp::Replace),
-            Op::Text(TextOp::Chars), Op::Text(TextOp::Matches), Op::List(ListOp::Sum),
-            Op::List(ListOp::Sort), Op::List(ListOp::Distinct), Op::List(ListOp::Contains),
-            Op::List(ListOp::ToMap), Op::List(ListOp::UniqueKeys), Op::List(ListOp::Enumerated),
-            Op::List(ListOp::Pairs), Op::List(ListOp::Range), Op::Format,
+            Op::Add,
+            Op::Sub,
+            Op::Mul,
+            Op::Div,
+            Op::Quot,
+            Op::Rem,
+            Op::Neg,
+            Op::Abs,
+            Op::Lt,
+            Op::Le,
+            Op::Eq,
+            Op::Not,
+            Op::IsWhole,
+            Op::ToF64,
+            Op::ToF32,
+            Op::Len,
+            Op::Has,
+            Op::Index,
+            Op::MapAt,
+            Op::Push,
+            Op::Concat,
+            Op::Assoc,
+            Op::Keys,
+            Op::TextLen,
+            Op::Text(TextOp::Split),
+            Op::Text(TextOp::Join),
+            Op::Text(TextOp::Trim),
+            Op::Text(TextOp::Upper),
+            Op::Text(TextOp::Lower),
+            Op::Text(TextOp::Replace),
+            Op::Text(TextOp::Chars),
+            Op::Text(TextOp::Matches),
+            Op::List(ListOp::Sum),
+            Op::List(ListOp::Sort),
+            Op::List(ListOp::Distinct),
+            Op::List(ListOp::Contains),
+            Op::List(ListOp::ToMap),
+            Op::List(ListOp::UniqueKeys),
+            Op::List(ListOp::Enumerated),
+            Op::List(ListOp::Pairs),
+            Op::List(ListOp::Range),
+            Op::Format,
         ];
         all.into_iter()
             .map(|op| {
                 let n = match op {
-                    Op::Neg | Op::Abs | Op::Not | Op::IsWhole | Op::ToF64 | Op::ToF32
-                    | Op::Len | Op::Keys | Op::TextLen => 1,
-                    Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Quot | Op::Rem | Op::Lt
-                    | Op::Le | Op::Eq | Op::Has | Op::Index | Op::MapAt | Op::Push
-                    | Op::Concat | Op::Format => 2,
+                    Op::Neg
+                    | Op::Abs
+                    | Op::Not
+                    | Op::IsWhole
+                    | Op::ToF64
+                    | Op::ToF32
+                    | Op::Len
+                    | Op::Keys
+                    | Op::TextLen => 1,
+                    Op::Add
+                    | Op::Sub
+                    | Op::Mul
+                    | Op::Div
+                    | Op::Quot
+                    | Op::Rem
+                    | Op::Lt
+                    | Op::Le
+                    | Op::Eq
+                    | Op::Has
+                    | Op::Index
+                    | Op::MapAt
+                    | Op::Push
+                    | Op::Concat
+                    | Op::Format => 2,
                     Op::Assoc => 3,
                     Op::Text(t) => match t {
                         TextOp::Trim | TextOp::Upper | TextOp::Lower | TextOp::Chars => 1,
@@ -984,8 +1065,13 @@ mod tests {
                         TextOp::Replace => 3,
                     },
                     Op::List(l) => match l {
-                        ListOp::Sum | ListOp::Sort | ListOp::Distinct | ListOp::ToMap
-                        | ListOp::UniqueKeys | ListOp::Enumerated | ListOp::Pairs => 1,
+                        ListOp::Sum
+                        | ListOp::Sort
+                        | ListOp::Distinct
+                        | ListOp::ToMap
+                        | ListOp::UniqueKeys
+                        | ListOp::Enumerated
+                        | ListOp::Pairs => 1,
                         ListOp::Contains | ListOp::Range => 2,
                     },
                 };
@@ -996,10 +1082,13 @@ mod tests {
 
     #[test]
     fn every_step_is_written_as_language() {
-        let p = super::super::compile_book("x: 1;").unwrap();
+        let p = crate::Source::text("x: 1;").evaluate().unwrap();
         let mut ev = p.ev.borrow_mut();
         let inputs: Vec<TermId> = (0..3)
-            .map(|i| ev.cx.const_term(Value::Str(std::rc::Rc::from(format!("a{i}").as_str()))))
+            .map(|i| {
+                ev.cx
+                    .const_term(Value::Str(std::rc::Rc::from(format!("a{i}").as_str())))
+            })
             .collect();
         let mut w = Writer {
             ev: &mut ev,
@@ -1011,10 +1100,9 @@ mod tests {
             params: HashMap::new(),
         };
         for (op, n) in every_op() {
-            let t = w
-                .ev
-                .cx
-                .term(Term::Prim(op, inputs[..n].to_vec()), crate::types::any());
+            let t =
+                w.ev.cx
+                    .term(Term::Prim(op, inputs[..n].to_vec()), crate::types::any());
             let text = w.term(t, 0);
             assert!(!text.contains('…'), "{op:?} has no language form: {text}");
             for bad in ["(\"a0\", ", "Prim", "list(", "text("] {

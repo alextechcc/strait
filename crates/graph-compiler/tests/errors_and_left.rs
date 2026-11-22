@@ -1,32 +1,26 @@
 //! Compile-time conformance (`Language.md`): the worked examples of the earlier
-//! specification's section 18, and the errors, rewritten to what the book says now. Values are read with `book::compile_book`; what is left for Rust (`book::lower`) is
+//! specification's section 18, and the errors, rewritten to what the book says now. Values are read with `Source::evaluate`; what is left for Rust (`book::lower`) is
 //! read from the terms the code generator would get.
 
-use graph_compiler::book::{compile_book, lower, BookProgram};
+use graph_compiler::book::{lower, BookProgram};
 use graph_compiler::*;
 
-/// The units case study of section 11 as one text with no `include` (the REPL here reads no
-/// files): the units library, then `pace` with its `include` line taken out.
+/// The units case study of section 11: `pace`, which includes the units library.
 fn units_text() -> String {
-    let pace = include_str!("../../graph/examples/units_book/pace.graph");
-    let rest: Vec<&str> = pace
-        .lines()
-        .filter(|l| l.trim() != "include \"../units/units.graph\";")
-        .collect();
-    format!(
-        "{}\n{}\n",
-        include_str!("../../graph/examples/units/units.graph"),
-        rest.join("\n")
-    )
+    let pace = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../graph/examples/units_book/pace.graph"
+    );
+    format!("include {pace:?};\n")
 }
 
-fn lowered(src: &str) -> Result<Compiled, Diag> {
+fn lowered(src: &str) -> Result<Compiled, Error> {
     graph_compiler::Source::text(src).lower()
 }
 fn ok(src: &str) -> Compiled {
     match lowered(src) {
         Ok(x) => x,
-        Err(d) => panic!("{}: {}\n{src}", d.code, d.msg),
+        Err(d) => panic!("{}: {}\n{src}", d.code, d.message),
     }
 }
 fn graph<'a>(c: &'a Compiled, name: &str) -> &'a GraphExport {
@@ -46,13 +40,15 @@ fn output<'a>(g: &'a GraphExport, name: &str) -> &'a Output {
 }
 /// The error code of a program, or "ok" when it builds.
 fn code(src: &str) -> String {
-    match compile_book(src) {
+    match graph_compiler::Source::text(src).evaluate() {
         Ok(_) => "ok".to_string(),
-        Err(e) => e.code,
+        Err(e) => e.code.to_string(),
     }
 }
 fn prog(src: &str) -> BookProgram {
-    compile_book(src).unwrap_or_else(|e| panic!("{e}\n{src}"))
+    graph_compiler::Source::text(src)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}\n{src}"))
 }
 fn show(src: &str, path: &str) -> String {
     match prog(src).show(path) {
@@ -65,13 +61,14 @@ fn show(src: &str, path: &str) -> String {
 fn refused(src: &str, name: &str) -> Option<String> {
     match lowered(src) {
         Err(d) => Some(d.code.to_string()),
-        Ok(c) => c.book.as_ref().and_then(|b| {
+        Ok(c) => {
+            let b = &c.items;
             let head = format!("`{name}`: ");
             b.notes.iter().find_map(|n| {
                 n.strip_prefix(&head)
                     .map(|r| r.split(':').next().unwrap_or("").to_string())
             })
-        }),
+        }
     }
 }
 
@@ -434,10 +431,12 @@ fn exponents_and_numbers_too_large_for_a_float() {
 fn the_units_library_compiles_quickly() {
     let units = units_text();
     let t = std::time::Instant::now();
-    compile_book(&units).unwrap_or_else(|e| panic!("{e}"));
+    graph_compiler::Source::text(&units)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
     let book = t.elapsed();
     let t = std::time::Instant::now();
-    lowered(&units).unwrap_or_else(|d| panic!("{}: {}", d.code, d.msg));
+    lowered(&units).unwrap_or_else(|d| panic!("{}: {}", d.code, d.message));
     let lower = t.elapsed();
     assert!(book.as_secs_f64() < 2.0, "compile_book took {book:?}");
     assert!(lower.as_secs_f64() < 2.0, "lowering took {lower:?}");

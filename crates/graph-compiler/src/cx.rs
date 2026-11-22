@@ -6,20 +6,15 @@ use proc_macro2::Span;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
-#[derive(Debug, Clone)]
-pub struct Diag {
-    pub code: &'static str,
-    pub msg: String,
-    pub span: Span,
-}
+pub use graph_syntax::Error;
 
 /// Why evaluation of a term stopped early.
 pub enum Stop {
-    Diag(Diag),
+    Diag(Error),
 }
 
-impl From<Diag> for Stop {
-    fn from(d: Diag) -> Stop {
+impl From<Error> for Stop {
+    fn from(d: Error) -> Stop {
         Stop::Diag(d)
     }
 }
@@ -27,11 +22,7 @@ impl From<Diag> for Stop {
 pub type R<T> = Result<T, Stop>;
 
 pub fn err<T>(code: &'static str, span: Span, msg: impl Into<String>) -> R<T> {
-    Err(Stop::Diag(Diag {
-        code,
-        msg: msg.into(),
-        span,
-    }))
+    Err(Stop::Diag(Error::new(code, span, msg)))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -186,6 +177,17 @@ pub struct ExternFn {
     pub inputs: Vec<Rc<Desc>>,
     pub result: Rc<Desc>,
     pub span: Span,
+    /// How Rust gives its result, when not as the store of `result`.
+    pub edge: Option<Edge>,
+}
+
+/// How a Rust function the library uses gives its result, when that is not the store of its
+/// set: the library's text-to-number is a number or `NotANumber` for the program, and an
+/// `Option` of the number from Rust (`None` for `NotANumber`).
+#[derive(Clone)]
+pub enum Edge {
+    /// `Option<rust>`, whose `Some` holds a value of `inner`.
+    Option { inner: Rc<Desc>, rust: &'static str },
 }
 
 pub struct Template {

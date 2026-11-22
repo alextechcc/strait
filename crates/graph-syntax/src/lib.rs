@@ -6,6 +6,8 @@ extern crate proc_macro;
 use proc_macro2::{LexError, Span, TokenStream};
 
 pub mod book;
+mod error;
+pub use error::Error;
 pub mod fmtspec;
 
 /// The tokens of a program's text. Inside `graph!` the text is read by Rust's own tokenizer,
@@ -18,6 +20,30 @@ pub fn tokens(src: &str) -> Result<TokenStream, LexError> {
     } else {
         src.parse()
     }
+}
+
+/// Whether this runs inside a procedural macro (`graph!`), where the tokens of a text read
+/// by `tokens` all have the invocation's span.
+pub fn in_macro() -> bool {
+    proc_macro::is_available()
+}
+
+/// The tokens with every span set to `span`, groups too: inside `graph!` an included file's
+/// tokens are given the span of the `include` statement that reads it, so that what Rust
+/// reports about them points at that statement, not at the whole invocation.
+pub fn respan(ts: TokenStream, span: Span) -> TokenStream {
+    ts.into_iter()
+        .map(|mut t| {
+            if let proc_macro2::TokenTree::Group(g) = &t {
+                let mut ng = proc_macro2::Group::new(g.delimiter(), respan(g.stream(), span));
+                ng.set_span(span);
+                t = proc_macro2::TokenTree::Group(ng);
+            } else {
+                t.set_span(span);
+            }
+            t
+        })
+        .collect()
 }
 
 /// The text with a space between each `f` or `t` and the `"` of a text it begins.
@@ -120,21 +146,10 @@ mod prefix_tests {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct SynError {
-    pub code: &'static str,
-    pub msg: String,
-    pub span: Span,
-}
-
-type R<T> = Result<T, SynError>;
+type R<T> = Result<T, Error>;
 
 fn err<T>(code: &'static str, span: Span, msg: impl Into<String>) -> R<T> {
-    Err(SynError {
-        code,
-        msg: msg.into(),
-        span,
-    })
+    Err(Error::new(code, span, msg))
 }
 
 /// The text of a string literal's escapes, written out.
@@ -165,11 +180,8 @@ pub(crate) fn unescape_chars(s: &str, span: Span) -> R<Vec<(char, usize)>> {
             Some('\'') => out.push(('\'', at)),
             Some('x') => {
                 let h: String = it.by_ref().take(2).map(|(_, c)| c).collect();
-                let v = u8::from_str_radix(&h, 16).map_err(|_| SynError {
-                    code: "E-LITERAL",
-                    msg: "bad \\x escape".into(),
-                    span,
-                })?;
+                let v = u8::from_str_radix(&h, 16)
+                    .map_err(|_| Error::new("E-LITERAL", span, "bad \\x escape"))?;
                 out.push((v as char, at));
             }
             Some('u') => {
@@ -183,11 +195,7 @@ pub(crate) fn unescape_chars(s: &str, span: Span) -> R<Vec<(char, usize)>> {
                 let v = u32::from_str_radix(&h, 16)
                     .ok()
                     .and_then(char::from_u32)
-                    .ok_or_else(|| SynError {
-                        code: "E-LITERAL",
-                        msg: "bad \\u escape".into(),
-                        span,
-                    })?;
+                    .ok_or_else(|| Error::new("E-LITERAL", span, "bad \\u escape"))?;
                 out.push((v, at));
             }
             Some('\n') => {

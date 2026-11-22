@@ -2,6 +2,7 @@
 name = "graph-compiler"
 version.workspace = true
 edition.workspace = true
+description = "The evaluator of the book's notation, and what it leaves for run time"
 
 [dependencies]
 graph-syntax.workspace = true
@@ -18,4 +19,4 @@ regex-automata = { version = "0.4", default-features = false, features = ["std",
 
 [dev-dependencies]
 # the library's own tests compare its text operations with the run-time ones
-graph-runtime = { path = "../graph-runtime" }
+graph-runtime.workspace = true

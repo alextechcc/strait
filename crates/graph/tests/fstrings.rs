@@ -180,7 +180,11 @@ fn an_f_text_runs_as_its_format() {
 }
 
 fn expand(src: &str) -> String {
-    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().expect("tokens")).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
 }
 
 #[test]

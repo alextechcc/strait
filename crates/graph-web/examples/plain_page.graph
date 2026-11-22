@@ -1,9 +1,10 @@
 // A small reactive page: the notebook previews `page.html`, a value in `Html`. Its form
 // controls give `page`'s inputs, by their names; its outputs are worked out again when one
 // changes. The name is escaped with the HTML library's `esc` (`crates/graph-html/html.graph`).
+// The last line is a question for the notebook, not a statement: `cargo graph lint` reads
+// the file as a program, and refuses that line.
 
 include "../../graph-html/html.graph";
-
 page: {
     name: Str,
     count: Int32 & >= 0,

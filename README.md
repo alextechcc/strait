@@ -53,22 +53,23 @@ generated item lands on its statement.
 
 ## Examples
 
-Start with **the tour**, [`examples/tour/`](examples/tour/): nine small programs, each a
+Start with **the tour**, [`examples/tour/`](examples/tour/): ten small programs, each a
 step of the book, from names up.
 
 | File | Shows | Book |
 | --- | --- | --- |
 | [`01_hello.graph`](examples/tour/01_hello.graph) | names, exact numbers, text | 1, 2 |
-| [`02_structs.graph`](examples/tour/02_structs.graph) | structs, computed fields, `&`, `..` | 3, 4 |
-| [`03_narrowing.graph`](examples/tour/03_narrowing.graph) | narrowing, `&` and `\|`, `never` | 3 |
+| [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | narrowing, `&` and `\|`, `never` | 3 |
+| [`03_structs.graph`](examples/tour/03_structs.graph) | structs, computed fields, `&`, `..`, a struct asks only for what it names | 3, 4 |
 | [`04_lists_for.graph`](examples/tour/04_lists_for.graph) | lists, `for`, `sorted`, `enumerated` | 4, 7, 10 |
-| [`05_match.graph`](examples/tour/05_match.graph) | `match`, a name that mentions itself | 5, 8 |
-| [`06_sets_regex.graph`](examples/tour/06_sets_regex.graph) | `in`, regexes, `is` | 2, 5 |
+| [`05_match.graph`](examples/tour/05_match.graph) | `match` | 5 |
+| [`06_sets_and_self.graph`](examples/tour/06_sets_and_self.graph) | `in`, regexes, `is`, names that mention themselves | 2, 5, 8 |
 | [`07_operators.graph`](examples/tour/07_operators.graph) | `+` read from a field, a unit | 9, 11 |
 | [`08_texts.graph`](examples/tour/08_texts.graph) | texts with holes, `f"…"` | 2, 10 |
-| [`09_rust.graph`](examples/tour/09_rust.graph) | `export`, a struct Rust runs, `next` | 12 |
+| [`09_rust.graph`](examples/tour/09_rust.graph) | `export`, a struct Rust runs, `next` and `^` | 3, 12 |
+| [`10_units.graph`](examples/tour/10_units.graph) | `include`, the units library | 11, 12 |
 
-Each file ends with what the REPL answers; `cargo graph repl examples/tour/02_structs.graph`
+Each file ends with what the REPL answers; `cargo graph repl examples/tour/03_structs.graph`
 loads one and lets you ask (`crates/cargo-graph/tests/examples.rs` checks every answer).
 The web REPL's Examples menu has the same files. Then the case studies:
 

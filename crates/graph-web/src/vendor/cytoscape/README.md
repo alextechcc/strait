@@ -9,6 +9,6 @@ Source: https://registry.npmjs.org/cytoscape/-/cytoscape-3.34.4.tgz
 
 It draws the Visualizer panel's graph (zoom, pan, touch); the positions come from ELK
 (`../elkjs`). To update: download the new tarball, copy the same two files, and change
-the version here and in the `?v=` of the `<script>` in `page2.html`.
+the version here and in the `?v=` of the `<script>` in `page.html`.
 
 Compiled into graph-web and served at `/vendor/cytoscape/`; no npm or CDN at run time.

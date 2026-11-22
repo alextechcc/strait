@@ -25,6 +25,7 @@ graph-syntax = { path = "crates/graph-syntax" }
 graph-compiler = { path = "crates/graph-compiler" }
 graph-codegen = { path = "crates/graph-codegen" }
 graph-macros = { path = "crates/graph-macros" }
+graph = { path = "crates/graph" }
 graph-runtime = { path = "crates/graph-runtime" }
 graph-std = { path = "crates/graph-std" }
 graph-html = { path = "crates/graph-html" }

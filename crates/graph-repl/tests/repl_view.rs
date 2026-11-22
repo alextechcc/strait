@@ -3,19 +3,27 @@
 
 use graph_repl::repl::Repl;
 
-/// The units case study of section 11 as one text with no `include` (the REPL here reads no
-/// files): the units library, then `pace` with its `include` line taken out.
-fn units() -> String {
-    let pace = include_str!("../../graph/examples/units_book/pace.graph");
-    let rest: Vec<&str> = pace
-        .lines()
-        .filter(|l| l.trim() != "include \"../units/units.graph\";")
-        .collect();
-    format!(
-        "{}\n{}\n",
+/// The files the REPL here may include, by their paths from the repository's root (it reads
+/// none from disk): the units library of section 11 and `pace`, which includes it.
+const FILES: &[(&str, &str)] = &[
+    (
+        "crates/graph/examples/units/units.graph",
         include_str!("../../graph/examples/units/units.graph"),
-        rest.join("\n")
-    )
+    ),
+    (
+        "crates/graph/examples/units_book/pace.graph",
+        include_str!("../../graph/examples/units_book/pace.graph"),
+    ),
+];
+
+/// The units case study of section 11: `pace`, which includes the units library.
+fn units() -> String {
+    "include \"crates/graph/examples/units_book/pace.graph\";\n".to_string()
+}
+
+/// A REPL with `src` loaded, its `include`s read from `FILES`.
+fn repl(src: &str) -> Repl {
+    Repl::with_source_in(src, graph_repl::repl::Files::Given(FILES)).expect("loads")
 }
 
 fn quantities() -> String {
@@ -27,7 +35,7 @@ fn quantities() -> String {
 
 #[test]
 fn the_repl_answers_with_the_view() {
-    let mut r = Repl::with_source(&quantities()).unwrap();
+    let mut r = repl(&quantities());
     let a = r.line("speed");
     assert!(a.starts_with("{ amount: 50, dims: {"), "{a}");
     assert!(!a.contains("add:"), "{a}");

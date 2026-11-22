@@ -249,7 +249,7 @@ pub enum Slot {
     Done(V),
     /// Worked out, and found to be an error: kept as a value is, so asking again gives the
     /// same error without the work.
-    Failed(super::BookError),
+    Failed(super::Error),
 }
 
 pub struct StructV {
@@ -262,65 +262,48 @@ pub struct StructV {
     pub state: RefCell<Option<Slot>>,
 }
 
-thread_local! {
-    // Every struct value made on this thread, so that their memos can be emptied when a
-    // compile is done: a memo can hold a value whose scope holds the struct again (a cycle of
-    // `Rc`s that would never be freed). See `forget_memos`.
-    static STRUCTS: RefCell<Vec<std::rc::Weak<StructV>>> = const { RefCell::new(Vec::new()) };
-}
+/// The struct values one evaluator made, so that their memos can be emptied when it is
+/// done: a memo can hold a value whose scope holds the struct again (a cycle of `Rc`s that
+/// would never be freed).
+#[derive(Default)]
+pub struct Made(RefCell<Vec<std::rc::Weak<StructV>>>);
 
-/// Empties the memo of every struct value still alive on this thread, breaking the cycles
-/// through them, so that dropping the evaluator frees its values (and goes no deeper than the
-/// values themselves).
-pub fn forget_memos() {
-    forget_memos_since(0)
-}
-
-/// How many struct values have been made on this thread so far (`forget_memos_since`).
-pub fn structs_made() -> usize {
-    STRUCTS.with(|r| r.borrow().len())
-}
-
-/// `forget_memos` for the struct values made since `start` (`structs_made`): those of one
-/// evaluator, when it is dropped.
-///
-/// A long chain of structs (each memo holding the next) is freed without going deep: every
-/// struct is held while the memos are emptied, and then let go newest first, so that none is
-/// freed from inside the freeing of another.
-pub fn forget_memos_since(start: usize) {
-    let some = STRUCTS.with(|r| {
-        let mut r = r.borrow_mut();
-        if start < r.len() {
-            r.split_off(start)
-        } else {
-            vec![]
+impl Made {
+    /// Empties the memo of every struct value made here that is still alive, breaking the
+    /// cycles through them, so that dropping the evaluator frees its values (and goes no
+    /// deeper than the values themselves).
+    ///
+    /// A long chain of structs (each memo holding the next) is freed without going deep:
+    /// every struct is held while the memos are emptied, and then let go newest first, so
+    /// that none is freed from inside the freeing of another.
+    pub fn forget_memos(&self) {
+        let some = std::mem::take(&mut *self.0.borrow_mut());
+        let alive: Vec<Rc<StructV>> = some.iter().filter_map(|w| w.upgrade()).collect();
+        drop(some);
+        let mut taken = Vec::with_capacity(alive.len());
+        for sv in &alive {
+            taken.push((
+                std::mem::take(&mut *sv.memo.borrow_mut()),
+                sv.state.borrow_mut().take(),
+            ));
         }
-    });
-    let alive: Vec<Rc<StructV>> = some.iter().filter_map(|w| w.upgrade()).collect();
-    drop(some);
-    let mut taken = Vec::with_capacity(alive.len());
-    for sv in &alive {
-        taken.push((
-            std::mem::take(&mut *sv.memo.borrow_mut()),
-            sv.state.borrow_mut().take(),
-        ));
-    }
-    drop(taken);
-    let mut alive = alive;
-    while let Some(sv) = alive.pop() {
-        drop(sv);
+        drop(taken);
+        let mut alive = alive;
+        while let Some(sv) = alive.pop() {
+            drop(sv);
+        }
     }
 }
 
 impl StructV {
-    pub fn new(pieces: Vec<Piece>, inst: Option<TermId>) -> Rc<StructV> {
+    pub fn new(pieces: Vec<Piece>, inst: Option<TermId>, made: &Made) -> Rc<StructV> {
         let sv = Rc::new(StructV {
             pieces,
             inst: Cell::new(inst),
             memo: RefCell::new(HashMap::new()),
             state: RefCell::new(None),
         });
-        STRUCTS.with(|r| r.borrow_mut().push(Rc::downgrade(&sv)));
+        made.0.borrow_mut().push(Rc::downgrade(&sv));
         sv
     }
     /// The fields this struct is known to have.
@@ -352,8 +335,8 @@ impl StructV {
         })
     }
     /// The same definition, as a new value (nothing worked out yet).
-    pub fn fresh(&self) -> Rc<StructV> {
-        StructV::new(self.pieces.clone(), None)
+    pub fn fresh(&self, made: &Made) -> Rc<StructV> {
+        StructV::new(self.pieces.clone(), None, made)
     }
     /// The literals the definition is made of, for telling definitions apart.
     pub fn lit_keys(&self) -> Vec<usize> {

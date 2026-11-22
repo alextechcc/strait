@@ -51,9 +51,18 @@ type Opened = (Vec<(Option<String>, usize)>, usize);
 /// One entry of a value being written.
 enum Shape {
     /// A number, text, Bool or tag, or a set; `unknown` says why, for a value not known.
-    Leaf { text: String, unknown: Option<String>, set: Option<V> },
+    Leaf {
+        text: String,
+        unknown: Option<String>,
+        set: Option<V>,
+    },
     /// A struct (`list: false`) or list, with how many entries it has, and them once opened.
-    Many { list: bool, value: V, count: usize, open: Option<Opened> },
+    Many {
+        list: bool,
+        value: V,
+        count: usize,
+        open: Option<Opened>,
+    },
 }
 
 struct Arena {
@@ -67,17 +76,35 @@ impl Arena {
     fn marker(&self, i: usize) -> String {
         match &self.nodes[i] {
             Shape::Leaf { text, .. } => text.clone(),
-            Shape::Many { list: true, count: 0, .. } => "[]".into(),
-            Shape::Many { list: true, count: 1, .. } => "[… 1 member]".into(),
-            Shape::Many { list: true, count, .. } => format!("[… {count} members]"),
-            Shape::Many { list: false, count: 0, .. } => "{}".into(),
+            Shape::Many {
+                list: true,
+                count: 0,
+                ..
+            } => "[]".into(),
+            Shape::Many {
+                list: true,
+                count: 1,
+                ..
+            } => "[… 1 member]".into(),
+            Shape::Many {
+                list: true, count, ..
+            } => format!("[… {count} members]"),
+            Shape::Many {
+                list: false,
+                count: 0,
+                ..
+            } => "{}".into(),
             Shape::Many { list: false, .. } => "{…}".into(),
         }
     }
 
     fn write(&self, i: usize, out: &mut String) {
         match &self.nodes[i] {
-            Shape::Many { list, open: Some((xs, more)), .. } => {
+            Shape::Many {
+                list,
+                open: Some((xs, more)),
+                ..
+            } => {
                 if !*list && xs.is_empty() {
                     out.push_str("{}");
                     return;
@@ -115,16 +142,20 @@ impl Arena {
     fn unknown(&self, i: usize) -> Option<String> {
         match &self.nodes[i] {
             Shape::Leaf { unknown, .. } => unknown.clone(),
-            Shape::Many { open: Some((xs, _)), .. } => {
-                xs.iter().find_map(|(_, x)| self.unknown(*x))
-            }
+            Shape::Many {
+                open: Some((xs, _)),
+                ..
+            } => xs.iter().find_map(|(_, x)| self.unknown(*x)),
             Shape::Many { .. } => None,
         }
     }
 
     fn children(&self, i: usize) -> Vec<usize> {
         match &self.nodes[i] {
-            Shape::Many { open: Some((xs, _)), .. } => xs.iter().map(|(_, x)| *x).collect(),
+            Shape::Many {
+                open: Some((xs, _)),
+                ..
+            } => xs.iter().map(|(_, x)| *x).collect(),
             _ => vec![],
         }
     }
@@ -195,7 +226,10 @@ impl Ev {
 
     /// The view of a value: bounded (`{:?}`, the REPL) or full (`{:#?}`, `:full`).
     pub fn view_text(&mut self, v: &V, b: Bounds, span: Span) -> R<String> {
-        let mut a = Arena { nodes: vec![], given: Default::default() };
+        let mut a = Arena {
+            nodes: vec![],
+            given: Default::default(),
+        };
         let root = self.view_make(&mut a, v, b, span)?;
         self.view_open_bounded(&mut a, root, b, span)?;
         if b.known {
@@ -209,8 +243,14 @@ impl Ev {
     /// The value as a tree: opened as the bounded view opens it, and further, closed, down
     /// to `depth` levels, with up to `members` members of each list.
     pub fn view_tree(&mut self, v: &V, depth: usize, members: usize, span: Span) -> R<TreeNode> {
-        let b = Bounds { bounded: true, known: false };
-        let mut a = Arena { nodes: vec![], given: Default::default() };
+        let b = Bounds {
+            bounded: true,
+            known: false,
+        };
+        let mut a = Arena {
+            nodes: vec![],
+            given: Default::default(),
+        };
         let root = self.view_make(&mut a, v, b, span)?;
         self.view_open_bounded(&mut a, root, b, span)?;
         let shown: Vec<bool> = (0..a.nodes.len())
@@ -229,7 +269,10 @@ impl Ev {
         }
         let mut html = vec![None; a.nodes.len()];
         for (i, n) in a.nodes.iter().enumerate() {
-            if let Shape::Many { list: false, value, .. } = n {
+            if let Shape::Many {
+                list: false, value, ..
+            } = n
+            {
                 if let Some(preview) = self.template_preview(value, span) {
                     if preview.content_type == "text/html" {
                         html[i] = Some(preview.text);
@@ -261,12 +304,24 @@ impl Ev {
         // lists of the HTML library's nodes
         let mut nodes = vec![None; a.nodes.len()];
         for i in 0..a.nodes.len() {
-            if let Shape::Many { list: true, value, .. } = &a.nodes[i] {
+            if let Shape::Many {
+                list: true, value, ..
+            } = &a.nodes[i]
+            {
                 let value = value.clone();
                 nodes[i] = self.html_nodes(&value, span);
             }
         }
-        Ok(tree_of(&a, root, vec![], &shown, &html, &defaults, &shapes, &nodes))
+        Ok(tree_of(
+            &a,
+            root,
+            vec![],
+            &shown,
+            &html,
+            &defaults,
+            &shapes,
+            &nodes,
+        ))
     }
 
     /// The nodes of a list of the HTML library's `Open | Text | Close` (told apart by their
@@ -356,7 +411,10 @@ impl Ev {
                     })
                     .collect();
                 if alts.iter().all(tag) {
-                    if names.len() == 2 && names.contains(&"true".into()) && names.contains(&"false".into()) {
+                    if names.len() == 2
+                        && names.contains(&"true".into())
+                        && names.contains(&"false".into())
+                    {
                         return InputShape::Bool;
                     }
                     return InputShape::Tags(names);
@@ -364,15 +422,24 @@ impl Ev {
                 if names.iter().any(|n| n == "None") {
                     let rest: Vec<V> = alts
                         .into_iter()
-                        .filter(|a| !matches!(a, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None"))
+                        .filter(
+                            |a| !matches!(a, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None"),
+                        )
                         .collect();
                     let inner = V::union(rest);
-                    return InputShape::Optional(Box::new(self.input_shape(&inner, depth + 1, span)));
+                    return InputShape::Optional(Box::new(self.input_shape(
+                        &inner,
+                        depth + 1,
+                        span,
+                    )));
                 }
                 if alts.iter().all(|a| matches!(a, V::Struct(_))) {
                     let tell = self.telling_field(&alts, span);
                     return InputShape::Choice {
-                        alts: alts.iter().map(|a| self.input_shape(a, depth + 1, span)).collect(),
+                        alts: alts
+                            .iter()
+                            .map(|a| self.input_shape(a, depth + 1, span))
+                            .collect(),
                         tell,
                     };
                 }
@@ -383,30 +450,43 @@ impl Ev {
                 // the longest list the set holds (`len: <= N`, a pool's capacity), up to 64
                 let mut max: Option<usize> = None;
                 let parts: Vec<V> = match s {
-                    V::Inter(ps) => ps.iter().filter(|p| matches!(p, V::Struct(_))).cloned().collect(),
+                    V::Inter(ps) => ps
+                        .iter()
+                        .filter(|p| matches!(p, V::Struct(_)))
+                        .cloned()
+                        .collect(),
                     other => vec![other.clone()],
                 };
                 for p in parts {
-                    let Ok(len) = self.get_field(p, "len", span) else { continue };
+                    let Ok(len) = self.get_field(p, "len", span) else {
+                        continue;
+                    };
                     let len = match len {
                         V::Res(_, x) => (*x).clone(),
                         other => other,
                     };
                     if let crate::value::Desc::Range { hi: Some(hi), .. } = &*self.to_desc(&len) {
-                        if let Some(n) = num_traits::ToPrimitive::to_usize(&hi.floor().to_integer()) {
+                        if let Some(n) = num_traits::ToPrimitive::to_usize(&hi.floor().to_integer())
+                        {
                             if n <= 1 << 16 {
                                 max = Some(max.map_or(n, |m| m.min(n)));
                             }
                         }
                     }
                 }
-                InputShape::List { member: Box::new(self.input_shape(&member, depth + 1, span)), max }
+                InputShape::List {
+                    member: Box::new(self.input_shape(&member, depth + 1, span)),
+                    max,
+                }
             }
             V::Map(m) => {
                 let (k, v) = (m.key.clone(), m.value.clone());
-                let none_valued = matches!(&v, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None");
+                let none_valued =
+                    matches!(&v, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None");
                 if none_valued {
-                    InputShape::SetData { member: Box::new(self.input_shape(&k, depth + 1, span)) }
+                    InputShape::SetData {
+                        member: Box::new(self.input_shape(&k, depth + 1, span)),
+                    }
                 } else {
                     InputShape::Map {
                         key: Box::new(self.input_shape(&k, depth + 1, span)),
@@ -476,7 +556,8 @@ impl Ev {
     /// The top-level name of the program a struct set is, when it is one (`Circle`).
     fn struct_name(&mut self, sv: &StructV) -> Option<String> {
         let keys = sv.lit_keys();
-        let names: Vec<(String, usize)> = self.by_name.iter().map(|(n, i)| (n.clone(), *i)).collect();
+        let names: Vec<(String, usize)> =
+            self.by_name.iter().map(|(n, i)| (n.clone(), *i)).collect();
         let mut found: Vec<String> = Vec::new();
         for (n, i) in names {
             if !n.chars().next().is_some_and(|c| c.is_uppercase()) {
@@ -514,7 +595,10 @@ impl Ev {
         ];
         // `T | None`: None
         if let V::Union(alts) = &s {
-            if alts.iter().any(|a| matches!(a, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None")) {
+            if alts
+                .iter()
+                .any(|a| matches!(a, V::Val(x @ Value::Tag(..)) if fmt_value(x) == "None"))
+            {
                 return Some(("None".into(), true));
             }
         }
@@ -525,7 +609,11 @@ impl Ev {
         }
         match &s {
             V::Ty(d) => match &**d {
-                crate::value::Desc::Range { lo: Some(lo), whole, .. } => {
+                crate::value::Desc::Range {
+                    lo: Some(lo),
+                    whole,
+                    ..
+                } => {
                     let mut x = lo.clone();
                     if *whole && !crate::value::is_whole(&x) {
                         x = x.ceil();
@@ -538,15 +626,19 @@ impl Ev {
                             Some((super::show::fmt_rat(&y), false))
                         })
                 }
-                crate::value::Desc::Range { lo: None, hi: Some(hi), .. } => {
-                    Some((super::show::fmt_rat(hi), false))
-                }
+                crate::value::Desc::Range {
+                    lo: None,
+                    hi: Some(hi),
+                    ..
+                } => Some((super::show::fmt_rat(hi), false)),
                 _ => None,
             },
             V::Val(x) => Some((fmt_value(x), false)),
             V::Union(alts) => {
                 let alts: Vec<V> = alts.iter().cloned().collect();
-                alts.iter().find_map(|a| self.default_of(a, depth + 1, span)).map(|(t, _)| (t, false))
+                alts.iter()
+                    .find_map(|a| self.default_of(a, depth + 1, span))
+                    .map(|(t, _)| (t, false))
             }
             _ => None,
         }
@@ -590,7 +682,11 @@ impl Ev {
     }
 
     fn view_shape(&mut self, v: &V, b: Bounds, span: Span) -> R<Shape> {
-        let leaf = |text: String| Shape::Leaf { text, unknown: None, set: None };
+        let leaf = |text: String| Shape::Leaf {
+            text,
+            unknown: None,
+            set: None,
+        };
         match v {
             V::Val(Value::Str(s)) if b.bounded && s.chars().count() > TEXT => {
                 let cut: String = s.chars().take(TEXT).collect();
@@ -649,7 +745,12 @@ impl Ev {
                     return self.view_shape(&l, b, span);
                 }
                 let count = data_fields(sv).len();
-                Ok(Shape::Many { list: false, value: v.clone(), count, open: None })
+                Ok(Shape::Many {
+                    list: false,
+                    value: v.clone(),
+                    count,
+                    open: None,
+                })
             }
             _ => Ok(self.view_set(v)),
         }
@@ -748,7 +849,9 @@ fn tree_of(
     nodes: &[Option<Vec<HtmlNode>>],
 ) -> TreeNode {
     let (kind, more, children) = match &a.nodes[i] {
-        Shape::Leaf { unknown: Some(_), .. } => ("set", 0, vec![]),
+        Shape::Leaf {
+            unknown: Some(_), ..
+        } => ("set", 0, vec![]),
         Shape::Leaf { .. } => ("value", 0, vec![]),
         Shape::Many { list, open, .. } => {
             let kind = if *list { "list" } else { "struct" };
@@ -761,7 +864,10 @@ fn tree_of(
                             let label = name.clone().unwrap_or_else(|| k.to_string());
                             let mut p = path.clone();
                             p.push(label.clone());
-                            (label, tree_of(a, *x, p, shown, html, defaults, shapes, nodes))
+                            (
+                                label,
+                                tree_of(a, *x, p, shown, html, defaults, shapes, nodes),
+                            )
                         })
                         .collect();
                     (kind, *more, ch)
@@ -793,7 +899,10 @@ pub fn gives_repr(v: &V) -> bool {
 /// A node of the HTML library (`html.graph`): an element's opening, words, or a closing.
 #[derive(Clone, Debug, PartialEq)]
 pub enum HtmlNode {
-    Open { kind: String, attrs: Vec<(String, String)> },
+    Open {
+        kind: String,
+        attrs: Vec<(String, String)>,
+    },
     Text(String),
     Close,
 }
@@ -804,23 +913,40 @@ pub enum HtmlNode {
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputShape {
     /// A value typed in the language, in this set, starting here.
-    Text { set: String, start: Option<String> },
+    Text {
+        set: String,
+        start: Option<String>,
+    },
     Bool,
     /// One of these tags.
     Tags(Vec<String>),
     /// `T | None`.
     Optional(Box<InputShape>),
     /// Rows of members, at most `max` of them.
-    List { member: Box<InputShape>, max: Option<usize> },
+    List {
+        member: Box<InputShape>,
+        max: Option<usize>,
+    },
     /// Each field its own editor; `name` is the struct's name in the program, if it has one.
-    Struct { name: Option<String>, fields: Vec<(String, InputShape)> },
+    Struct {
+        name: Option<String>,
+        fields: Vec<(String, InputShape)>,
+    },
     /// One of these structs; `tell` is the field that tells them apart and its value in
     /// each (`None`: they cannot be told apart).
-    Choice { alts: Vec<InputShape>, tell: Option<(String, Vec<String>)> },
+    Choice {
+        alts: Vec<InputShape>,
+        tell: Option<(String, Vec<String>)>,
+    },
     /// Name and value rows.
-    Map { key: Box<InputShape>, value: Box<InputShape> },
+    Map {
+        key: Box<InputShape>,
+        value: Box<InputShape>,
+    },
     /// Members, each once.
-    SetData { member: Box<InputShape> },
+    SetData {
+        member: Box<InputShape>,
+    },
 }
 
 impl InputShape {
@@ -838,7 +964,11 @@ impl InputShape {
                 for (f, s) in fields {
                     parts.push(format!("{f}: {}", s.start()?));
                 }
-                let body = if parts.is_empty() { "{}".to_string() } else { format!("{{ {} }}", parts.join(", ")) };
+                let body = if parts.is_empty() {
+                    "{}".to_string()
+                } else {
+                    format!("{{ {} }}", parts.join(", "))
+                };
                 Some(match name {
                     Some(n) => format!("{n} & {body}"),
                     None => body,
@@ -848,7 +978,9 @@ impl InputShape {
             // that one
             InputShape::Choice { alts, tell } => {
                 let first = alts.first()?;
-                let InputShape::Struct { name, fields } = first else { return first.start() };
+                let InputShape::Struct { name, fields } = first else {
+                    return first.start();
+                };
                 let mut parts = Vec::new();
                 if let Some((f, vals)) = tell {
                     parts.push(format!("{f}: {}", vals.first()?));

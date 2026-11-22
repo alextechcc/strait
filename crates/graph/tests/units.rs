@@ -14,7 +14,11 @@
 //! - `{ of: [a, b], ..same }.is` is now `(same & { a: a, b: b }).value`.
 
 fn expand(src: &str) -> String {
-    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().expect("tokens")).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
 }
 
 // The earlier `example_runs` ran `examples/units.rs`, in the earlier notation. Its successor
@@ -48,7 +52,11 @@ fn pace_is_one_division() {
     // one division where the speed is worked out: in `new` and in `settle` (one operation is
     // written where it is used, not in a `fn` of its own)
     assert_eq!(pace.matches(" / ").count(), 2, "{pace}");
-    assert_eq!(pace.matches("distance_amount / taken_amount").count(), 1, "{pace}");
+    assert_eq!(
+        pace.matches("distance_amount / taken_amount").count(),
+        1,
+        "{pace}"
+    );
     assert!(!pace.contains("NotMine"), "{pace}");
 }
 
@@ -77,7 +85,11 @@ fn a_static_conversion_is_one_multiplication() {
     let f = &f[..f.find("mod __graph_navigation").unwrap_or(f.len())];
     // one multiplication where the value is worked out (`new` and the setter), nothing else
     assert!(f.contains("* 1000.0"), "{f}");
-    assert_eq!(f.matches(" * ").count(), f.matches(" * 1000.0").count(), "{f}");
+    assert_eq!(
+        f.matches(" * ").count(),
+        f.matches(" * 1000.0").count(),
+        "{f}"
+    );
     assert!(
         !f.contains("Unit") && !f.contains("Quantity") && !f.contains("Mismatch"),
         "{f}"

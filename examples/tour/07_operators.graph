@@ -4,6 +4,11 @@
 // `rem`. Numbers have them already. A struct gets one as one more piece of its definition,
 // and then `+` works on it. Nothing else is needed: this is how the units library of
 // section 11 (`crates/graph/examples/units/units.graph`) makes `trip / time` a speed.
+//
+// `a + b` is `(a.add & { left: a, right: b }).value` (section 9). In `add`,
+// `left: _, right: _` says the field takes any two values; the `match` says which pairs it
+// has a value for. `Vec2` is written twice on purpose: a name may be said in pieces, and
+// all its statements hold (section 3).
 
 Vec2: { x: Rational, y: Rational };
 Vec2: { add: { left: _, right: _, value: match [left, right] {

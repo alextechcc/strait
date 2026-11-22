@@ -4,8 +4,8 @@
 //! a test of something not built yet is ignored with the feature it waits for, and one that
 //! depends on an open question names it (`OPEN_QUESTIONS.md`).
 
-use crate::support::*;
 use crate::s03_narrowing::POINT;
+use crate::support::*;
 
 // ---------------------------------------------------------------------------------------
 // 4. Data structures

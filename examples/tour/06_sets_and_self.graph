@@ -1,4 +1,4 @@
-// The tour, step 6: sets, regexes and `is` (book sections 2, 5 and 8).
+// The tour, step 6: sets, and names that mention themselves (book sections 2, 5 and 8).
 //
 // A pattern is a way of writing a set. `in xs` is the members of a list, and `r"…"` the
 // texts a regex matches, the whole text. `x is P` asks whether `x` is in `P`, and gives a
@@ -14,6 +14,15 @@ shout: name is Word;
 small: 3 is < 4;            // the same as 3 < 4
 seven: 7 is Prime;
 
+// A name may mention itself (section 8): `fact` combines with itself for a smaller `n`,
+// and `facts` reads its own earlier members.
+fact: { n: Nat, value: Int & match n {
+    0 | 1   => 1,
+    m & > 1 => m * (fact & { n: m - 1 }).value,
+} };
+f5: (fact & { n: 5 }).value;
+facts: [1, ..[facts[n - 1] * n for n in 1..10]];
+
 // What the REPL answers:
 //   ok => true
 //   shout => true
@@ -21,3 +30,5 @@ seven: 7 is Prime;
 //   seven => true
 //   4 is Prime => false
 //   "Ada" is Word => false
+//   f5 => 120
+//   facts[9] => 362880

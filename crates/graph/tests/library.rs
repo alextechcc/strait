@@ -8,7 +8,11 @@ mod book_support;
 use book_support::*;
 
 fn expand(src: &str) -> String {
-    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().expect("tokens")).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
 }
 
 #[track_caller]
@@ -33,7 +37,13 @@ size: { x: Int32, value: match x { > 10 => \"big\", _ & > 3 & <= 10 => \"medium\
 fn fields_a_few_at_a_time_and_ranges_while_compiling() {
     shows(PARTIAL, "ten", "10");
     shows(PARTIAL, "six", "6");
-    let size = |x: i32, w: &str| shows(&format!("{PARTIAL}r: (size & {{ x: {x} }}).value;"), "r", &format!("\"{w}\""));
+    let size = |x: i32, w: &str| {
+        shows(
+            &format!("{PARTIAL}r: (size & {{ x: {x} }}).value;"),
+            "r",
+            &format!("\"{w}\""),
+        )
+    };
     size(11, "big");
     size(4, "medium");
     size(0, "small");
@@ -51,7 +61,9 @@ mod partial {
 #[test]
 fn fields_a_few_at_a_time_and_ranges() {
     use partial::*;
-    let mut g = Triple::new(TripleInputs { xs: vec![1, 2].into() });
+    let mut g = Triple::new(TripleInputs {
+        xs: vec![1, 2].into(),
+    });
     assert_eq!(g.settle().value().as_slice(), [3, 6]);
     let mut s = Size::new(SizeInputs { x: 11 });
     assert_eq!(s.settle().value(), "big");
@@ -79,7 +91,11 @@ known: [1, \"x\", 5 / 2].repr;";
 
 #[test]
 fn show_of_known_values() {
-    shows("known: [1, \"x\", 5 / 2].repr;", "known", "\"[1, \\\"x\\\", 2.5]\"");
+    shows(
+        "known: [1, \"x\", 5 / 2].repr;",
+        "known",
+        "\"[1, \\\"x\\\", 2.5]\"",
+    );
     let shapes = "Square: { kind: \"square\", side: Float64, area: side * side,\n\
                       repr: (format & { text: \"Square {}\", with: [side] }).value };\n\
                   s: Square & { side: 2.float };\n\
@@ -89,8 +105,14 @@ fn show_of_known_values() {
 
 #[test]
 fn show_while_compiling() {
-    holds(&format!("{SHAPES}ok: (about & {{ s: Square & {{ side: 2.float }} }}).area == 4.float;"), "ok");
-    holds(&format!("{SHAPES}ok: (about & {{ s: Circle & {{ r: 1.float }} }}).area == 3.float;"), "ok");
+    holds(
+        &format!("{SHAPES}ok: (about & {{ s: Square & {{ side: 2.float }} }}).area == 4.float;"),
+        "ok",
+    );
+    holds(
+        &format!("{SHAPES}ok: (about & {{ s: Circle & {{ r: 1.float }} }}).area == 3.float;"),
+        "ok",
+    );
     shows(
         &format!("{SHAPES}r: (about & {{ s: Square & {{ side: 2.float }} }}).debug;"),
         "r",
@@ -102,7 +124,10 @@ fn show_while_compiling() {
 #[ignore = "not built: `show` and `format` of values that arrive from Rust, given to Rust"]
 fn tags_and_show() {
     makes_rust(SHAPES, "about");
-    makes_rust("shown: { o: Float64 | None, so: (format & { text: \"{:?}\", with: [o] }).value };", "shown");
+    makes_rust(
+        "shown: { o: Float64 | None, so: (format & { text: \"{:?}\", with: [o] }).value };",
+        "shown",
+    );
     // Run: a Square of side 2 gives area 4 and "Square 2 has area 4"; a Circle of r 1
     // gives area 3; `o: Some(1.5)` is written as the float, `None` as `None`.
 }
@@ -235,7 +260,11 @@ m: { xs: [Int32 for _ in Finite], fs: [Float64 for _ in Finite], names: [Str for
 
 #[test]
 fn sums_sorts_and_collects_while_compiling() {
-    shows("smallest_two: [3, 1, 2].sorted[..2].sum;", "smallest_two", "3");
+    shows(
+        "smallest_two: [3, 1, 2].sorted[..2].sum;",
+        "smallest_two",
+        "3",
+    );
     let src = "xs: [3, 1, 2];\nsorted: xs.sorted;\nby_key: [x for [_, x] in [[-x, x] for x in xs].sorted];\n\
                names: [\"b\", \"a\"].sorted;\nfs: [0.5.float, 0.25.float].sum;\n";
     shows(src, "sorted", "[1, 2, 3]");
@@ -247,7 +276,9 @@ fn sums_sorts_and_collects_while_compiling() {
 #[test]
 #[ignore = "not built: `m` is checked for lists not known when compiling (sorting, and taking apart a list not known)"]
 fn sums_sorts_and_collects() {
-    let src = format!("{MORE}r: m & {{ xs: [3, 1, 2], fs: [0.5.float, 0.25.float], names: [\"b\", \"a\"] }};");
+    let src = format!(
+        "{MORE}r: m & {{ xs: [3, 1, 2], fs: [0.5.float, 0.25.float], names: [\"b\", \"a\"] }};"
+    );
     shows(&src, "r.int_total", "6");
     shows(&src, "r.in_order", "[1, 2, 3]");
     shows(&src, "r.all_ok", "[3, 1, 2]");
@@ -263,7 +294,8 @@ fn sums_sorts_and_collects() {
 /// value are gone. `include "file" as geo;` is checked below.
 #[test]
 fn a_file_included_as_a_name_is_one_struct() {
-    let src = "include \"tests/geometry.graph\" as geo;\ntwelve: (geo.area & { w: 2, h: 6 }).value;\n\
+    let src =
+        "include \"tests/geometry.graph\" as geo;\ntwelve: (geo.area & { w: 2, h: 6 }).value;\n\
                sixteen: (geo.perimeter & { w: 2, h: 6 }).value;\n";
     shows(src, "twelve", "12");
     shows(src, "sixteen", "16");
@@ -272,7 +304,11 @@ fn a_file_included_as_a_name_is_one_struct() {
 
 #[test]
 fn a_file_included_adds_its_statements() {
-    shows("include \"tests/geometry.graph\";\nr: (area & { w: 3, h: 4 }).value;", "r", "12");
+    shows(
+        "include \"tests/geometry.graph\";\nr: (area & { w: 3, h: 4 }).value;",
+        "r",
+        "12",
+    );
     // a file that is not there does not build
     does_not_build("include \"tests/nowhere.graph\";");
 }
@@ -304,7 +340,10 @@ mod bound_types {
         type Look<'a> = PointLook<'a>;
         type Parts = PointParts;
         fn look(&self) -> PointLook<'_> {
-            PointLook { x: self.x, y: self.y }
+            PointLook {
+                x: self.x,
+                y: self.y,
+            }
         }
         fn make(p: PointParts) -> Self {
             Point { x: p.x, y: p.y }
@@ -315,7 +354,10 @@ mod bound_types {
     }
 
     impl<K: Known<Data = PointParts>> FromKnown<K> for Point {
-        const VALUE: Self = Point { x: K::DATA.x, y: K::DATA.y };
+        const VALUE: Self = Point {
+            x: K::DATA.x,
+            y: K::DATA.y,
+        };
     }
 
     graph::graph! {
@@ -333,7 +375,10 @@ mod bound_types {
 #[test]
 fn a_rust_type_keeps_a_set() {
     use bound_types::*;
-    let mut g = Along::new(AlongInputs { p: Point { x: 1.0, y: 2.0 }, up: true });
+    let mut g = Along::new(AlongInputs {
+        p: Point { x: 1.0, y: 2.0 },
+        up: true,
+    });
     assert_eq!(g.settle().value(), 2.0);
     g.set_up(false);
     assert_eq!(g.settle().value(), 1.0);
@@ -382,13 +427,30 @@ mod data_types {
 #[test]
 fn types_are_data() {
     use data_types::*;
-    assert!(Again::new(AgainInputs { p: Above5 { value: 3 } }).is_err(), "3 is not above 5: refused when given");
-    let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } }).unwrap();
+    assert!(
+        Again::new(AgainInputs {
+            p: Above5 { value: 3 }
+        })
+        .is_err(),
+        "3 is not above 5: refused when given"
+    );
+    let mut g = Again::new(AgainInputs {
+        p: Above5 { value: 9 },
+    })
+    .unwrap();
     assert_eq!(g.settle().value(), 9);
-    let mut g = Moved::new(MovedInputs { p: Above5 { value: 9 }, d: 1 }).unwrap();
+    let mut g = Moved::new(MovedInputs {
+        p: Above5 { value: 9 },
+        d: 1,
+    })
+    .unwrap();
     assert_eq!(g.settle().value(), 10);
     g.set_d(-9);
-    assert_eq!(g.settle().value(), 9, "0 is not above 5, so the old value stays");
+    assert_eq!(
+        g.settle().value(),
+        9,
+        "0 is not above 5, so the old value stays"
+    );
 }
 
 mod struct_output {
@@ -403,7 +465,10 @@ mod struct_output {
 #[test]
 fn a_struct_output_is_its_store() {
     use struct_output::*;
-    let mut g = Again::new(AgainInputs { p: Above5 { value: 9 } }).unwrap();
+    let mut g = Again::new(AgainInputs {
+        p: Above5 { value: 9 },
+    })
+    .unwrap();
     // a struct output gives Rust its fields that are not known, by path
     assert_eq!(g.settle().value_value(), 9);
 }
@@ -427,7 +492,10 @@ mod pick {
 
 #[test]
 fn pick_a_shape_at_run_time() {
-    let mut g = pick::Pick::new(pick::PickInputs { big: true, size: 2.0 });
+    let mut g = pick::Pick::new(pick::PickInputs {
+        big: true,
+        size: 2.0,
+    });
     assert_eq!(g.settle().value(), 12.0);
     g.set_big(false);
     assert_eq!(g.settle().value(), 4.0);
@@ -436,10 +504,16 @@ fn pick_a_shape_at_run_time() {
 #[test]
 fn a_value_that_is_not_of_its_type_does_not_build() {
     // was E-REFUTED where written; now the value is empty and fails where it is needed
-    fails("Above5: { value: Int32 & > 5 };\nx: (Above5 & { value: 3 }).value;", "x");
+    fails(
+        "Above5: { value: Int32 & > 5 };\nx: (Above5 & { value: 3 }).value;",
+        "x",
+    );
     // an output that may be empty: `new` tests `n` where Rust gives it (rule 4)
     let code = expand("Above5: { value: Int32 & > 5 };\nf: { n: Int32, value: (Above5 & { value: n }).value };\nexport f;");
-    assert!(code.contains("pub const fn new (inputs : FInputs) -> Result < Self , Mismatch >"), "{code}");
+    assert!(
+        code.contains("pub const fn new (inputs : FInputs) -> Result < Self , Mismatch >"),
+        "{code}"
+    );
 }
 
 // ---------------------------------------------------------------- everything has a type
@@ -448,10 +522,26 @@ fn a_value_that_is_not_of_its_type_does_not_build() {
 /// is known to be in (section 6).
 #[test]
 fn types_are_sets_to_match_on() {
-    shows("fits: match 5 { Int8 => true, _ => false };", "fits", "true");
-    shows("too_big: match 500 { Int8 => true, _ => false };", "too_big", "false");
-    shows("five: (5).type;\nown: match 5 { five => true, _ => false };", "own", "true");
-    shows("x: (\"x\").type;\nother: match 5 { x => true, _ => false };", "other", "false");
+    shows(
+        "fits: match 5 { Int8 => true, _ => false };",
+        "fits",
+        "true",
+    );
+    shows(
+        "too_big: match 500 { Int8 => true, _ => false };",
+        "too_big",
+        "false",
+    );
+    shows(
+        "five: (5).type;\nown: match 5 { five => true, _ => false };",
+        "own",
+        "true",
+    );
+    shows(
+        "x: (\"x\").type;\nother: match 5 { x => true, _ => false };",
+        "other",
+        "false",
+    );
 }
 
 mod everything_has_a_type {
@@ -530,12 +620,30 @@ in_metres: { metric: Bool, x: Float64,
 
 #[test]
 fn stored_as_which_of_them_while_compiling() {
-    shows(&format!("{OPS}r: (run & {{ op: inc, n: 5 }}).value;"), "r", "6");
-    shows(&format!("{OPS}r: (run & {{ op: dbl, n: 5 }}).value;"), "r", "10");
+    shows(
+        &format!("{OPS}r: (run & {{ op: inc, n: 5 }}).value;"),
+        "r",
+        "6",
+    );
+    shows(
+        &format!("{OPS}r: (run & {{ op: dbl, n: 5 }}).value;"),
+        "r",
+        "10",
+    );
     shows(&format!("{OPS}r: (at & {{ i: 2, n: 5 }}).value;"), "r", "4");
-    shows(&format!("{OPS}r: (at & {{ i: 1, n: 5 }}).value;"), "r", "10");
-    holds(&format!("{OPS}ok: (in_metres & {{ metric: true, x: 3.float }}).value == 3.float;"), "ok");
-    holds(&format!("{OPS}ok: (in_metres & {{ metric: false, x: 3.float }}).value == 1.5.float;"), "ok");
+    shows(
+        &format!("{OPS}r: (at & {{ i: 1, n: 5 }}).value;"),
+        "r",
+        "10",
+    );
+    holds(
+        &format!("{OPS}ok: (in_metres & {{ metric: true, x: 3.float }}).value == 3.float;"),
+        "ok",
+    );
+    holds(
+        &format!("{OPS}ok: (in_metres & {{ metric: false, x: 3.float }}).value == 1.5.float;"),
+        "ok",
+    );
 }
 
 mod structs_are_values {
@@ -556,7 +664,9 @@ fn stored_as_which_of_them() {
     use structs_are_values::*;
     // `run` reads the `value` of the struct given, whose `x` comes with it (the earlier
     // test gave `x` separately, to a struct that was only behaviour)
-    let mut g = Run::new(RunInputs { op: Op::Inc(Inc { x: 5 }) });
+    let mut g = Run::new(RunInputs {
+        op: Op::Inc(Inc { x: 5 }),
+    });
     assert_eq!(g.settle().out(), 6);
     g.set_op(Op::Dbl(Dbl { x: 5 }));
     assert_eq!(g.settle().out(), 10);

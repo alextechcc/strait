@@ -72,8 +72,8 @@ fn every_program_of_the_book_parses() {
             }
             Err(e) => failures.push(format!(
                 "block at Language.md line {line}, its line {}: {}",
-                line_col(e.span).0,
-                e.msg
+                line_col(e.at).0,
+                e.message
             )),
         }
     }
@@ -95,14 +95,14 @@ fn every_program_of_the_book_parses() {
 fn ex(src: &str) -> String {
     match parse_expr_str(src) {
         Ok(e) => e.to_string(),
-        Err(e) => panic!("{src:?} does not parse: {}", e.msg),
+        Err(e) => panic!("{src:?} does not parse: {}", e.message),
     }
 }
 
 fn prog(src: &str) -> Program {
     match parse_program_str(src) {
         Ok(p) => p,
-        Err(e) => panic!("{src:?} does not parse: {}", e.msg),
+        Err(e) => panic!("{src:?} does not parse: {}", e.message),
     }
 }
 
@@ -121,12 +121,12 @@ fn parse_error(src: &str) -> String {
         Err(e) => {
             for w in ["function", "call"] {
                 assert!(
-                    !e.msg.contains(w),
+                    !e.message.contains(w),
                     "message for {src:?} says {w:?}: {}",
-                    e.msg
+                    e.message
                 );
             }
-            e.msg
+            e.message
         }
     }
 }
@@ -471,7 +471,7 @@ fn spans_give_lines() {
     assert_eq!(line_col(right.span), (4, 13));
     // an error names where it is
     let e = parse_program_str("a: 1;\nb: (1 + ;\n").unwrap_err();
-    assert_eq!(line(e.span), 2);
+    assert_eq!(line(e.at), 2);
 }
 
 #[test]
@@ -596,10 +596,10 @@ fn errors_in_a_hole_point_at_its_code() {
     // the `+` has nothing after it: the error is at the end of the hole's code
     let src = "a: 1;\nb:  f\"ab {a + } c {d:q}\";";
     let e = parse_program_str(src).unwrap_err();
-    assert_eq!(line_col(e.span), (2, 15), "{}", e.msg);
+    assert_eq!(line_col(e.at), (2, 15), "{}", e.message);
     // a name that is a word of the language, at its place
     let e = parse_program_str("a: 1;\nb: f\"{a} {a + match}\";").unwrap_err();
-    assert_eq!(line_col(e.span).0, 2, "{}", e.msg);
+    assert_eq!(line_col(e.at).0, 2, "{}", e.message);
     // the code of a hole keeps its places, escaped quotes before it included
     let p = prog("a: 1;\nb: f\"{\\\"x\\\"} {a.len}\";");
     let Item::Statement(s) = &p.items[1] else {
@@ -624,5 +624,5 @@ fn errors_in_a_hole_point_at_its_code() {
     assert_eq!(line_col(items[1].span), (2, 15));
     // a bad spec points at the spec
     let e = parse_program_str("b: f\"{a:q}\";").unwrap_err();
-    assert_eq!(line_col(e.span), (1, 9), "{}", e.msg);
+    assert_eq!(line_col(e.at), (1, 9), "{}", e.message);
 }

@@ -76,7 +76,13 @@ fn breadth_first_within_the_budget() {
 fn short_entries_are_written_out() {
     // each entry of a depth is opened while the text fits: short pairs are written, the long
     // one stays collapsed, and nothing costs a marker longer than its members
-    let big = format!("[{}]", (0..40).map(|i| i.to_string()).collect::<Vec<_>>().join(", "));
+    let big = format!(
+        "[{}]",
+        (0..40)
+            .map(|i| i.to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    );
     let src = format!(
         "ps: [[\"cmp\", {{ a: 1, b: 2, c: 3, d: 4, e: 5, f: 6, g: 7, h: 8 }}], [\"long\", {big}], [\"first\", 1], [\"len\", 3]];"
     );

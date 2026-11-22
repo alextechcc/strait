@@ -798,7 +798,12 @@ impl Ev {
                     // `floor`, `ceil`, `round` of a float not known: Rust's, as the program runs
                     _ => {
                         let ty = if *d == Desc::F64 { "f64" } else { "f32" };
-                        let i = self.library_rust_fn(&format!("__{ty}_{name}"), &format!("{ty}::{name}"), vec![d.clone()], d.clone());
+                        let i = self.library_rust_fn(
+                            &format!("{ty}::{name}"),
+                            vec![d.clone()],
+                            d.clone(),
+                            None,
+                        );
                         self.cx.term(Term::Extern(i, vec![t]), d.clone())
                     }
                 };

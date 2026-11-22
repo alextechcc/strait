@@ -18,18 +18,14 @@
 //! compiler runs in when there is none; a file named by an included file is relative to that
 //! file's directory. A file already included is not included again.
 
-use super::BookError;
+use super::Error;
 use graph_syntax::book as ast;
 use proc_macro2::{Span, TokenStream};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-fn error(span: Span, message: String) -> BookError {
-    BookError {
-        code: "E-INCLUDE".into(),
-        message,
-        line: ast::line(span),
-    }
+fn error(span: Span, message: String) -> Error {
+    Error::new("E-INCLUDE", span, message)
 }
 
 /// The directory a file named by the program is relative to.
@@ -39,13 +35,66 @@ fn default_base() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
-/// Whether `include` may read files. A program typed by someone else (the web REPL, the
-/// terminal REPL with no files named) is compiled with `Refused`: nothing is read from disk.
+/// Which files `include` may read. A program typed by someone else (the web REPL, the
+/// terminal REPL with no files named) is compiled with `Refused` or `Given`: nothing is read
+/// from disk.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Files {
+    /// The files on disk.
     #[default]
     Read,
+    /// None.
     Refused,
+    /// Only these, as (path, text): a path named by `include` is looked for among them,
+    /// relative to the program's directory (or, with none, as written) and with `.` and `..`
+    /// taken out. They are files of the program (the web REPL's bundled examples, a test's
+    /// texts), so the program means what it would with them on disk.
+    Given(&'static [(&'static str, &'static str)]),
+}
+
+impl Files {
+    /// The text of the file at `path` (`canon`, for `Read`, is the path made absolute).
+    fn read(self, path: &Path) -> Result<(PathBuf, String), String> {
+        match self {
+            Files::Read => {
+                let canon = path.canonicalize().unwrap_or_else(|_| path.to_path_buf());
+                Ok((canon, read_capped(path)?))
+            }
+            Files::Refused => Err("include is not allowed here".into()),
+            Files::Given(files) => {
+                let want = plain_path(path);
+                files
+                    .iter()
+                    .find(|(p, _)| plain_path(Path::new(p)) == want)
+                    .map(|(_, text)| (want.clone(), text.to_string()))
+                    .ok_or_else(|| "it is not among the files given".into())
+            }
+        }
+    }
+
+    /// The directory the program's own `include`s are relative to, when none is said.
+    fn default_base(self) -> PathBuf {
+        match self {
+            Files::Given(_) => PathBuf::new(),
+            _ => default_base(),
+        }
+    }
+}
+
+/// A path with `.` taken out and each `..` taking out the name before it (when there is one).
+fn plain_path(p: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out: Vec<Component> = Vec::new();
+    for c in p.components() {
+        match c {
+            Component::CurDir => {}
+            Component::ParentDir if matches!(out.last(), Some(Component::Normal(_))) => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out.iter().collect()
 }
 
 /// The largest file `include` reads.
@@ -53,7 +102,7 @@ pub const MAX_INCLUDE: u64 = 4 << 20;
 
 /// The program with every `include` replaced by what it includes. `base` is the directory
 /// the program's own `include`s are relative to (the crate's directory, for `graph!`).
-pub fn expand(program: &ast::Program, base: Option<&Path>) -> Result<ast::Program, BookError> {
+pub fn expand(program: &ast::Program, base: Option<&Path>) -> Result<ast::Program, Error> {
     expand_in(program, base, Files::Read)
 }
 
@@ -62,7 +111,7 @@ pub fn expand_in(
     program: &ast::Program,
     base: Option<&Path>,
     files: Files,
-) -> Result<ast::Program, BookError> {
+) -> Result<ast::Program, Error> {
     let first = program.items.iter().find_map(|i| match i {
         ast::Item::Include(inc) => Some(inc.file_span),
         _ => None,
@@ -73,13 +122,16 @@ pub fn expand_in(
     if files == Files::Refused {
         return Err(error(first, "include is not allowed here".into()));
     }
-    let base = base.map(Path::to_path_buf).unwrap_or_else(default_base);
+    let base = base
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| files.default_base());
     let mut items = Vec::new();
     let mut hoisted = Vec::new();
     let mut st = Loading {
         seen: BTreeMap::new(),
         active: Vec::new(),
         next: 1,
+        files,
     };
     load(
         program.items.clone(),
@@ -101,6 +153,8 @@ struct Loading {
     active: Vec<PathBuf>,
     /// The next scope's id.
     next: usize,
+    /// Where files are read from.
+    files: Files,
 }
 
 /// Adds `items` to `out`, with each `include` replaced by the file's scope. The `extern` and
@@ -115,7 +169,7 @@ fn load(
     st: &mut Loading,
     out: &mut Vec<ast::Item>,
     hoisted: &mut Vec<ast::Item>,
-) -> Result<(), BookError> {
+) -> Result<(), Error> {
     for item in items {
         let inc = match item {
             ast::Item::Include(inc) => inc,
@@ -131,7 +185,13 @@ fn load(
             }
         };
         let full = dir.join(&inc.file);
-        let canon = full.canonicalize().unwrap_or_else(|_| full.clone());
+        // a regular file of at most MAX_INCLUDE bytes; an error never quotes what it holds
+        let (canon, text) = st.files.read(&full).map_err(|why| {
+            error(
+                inc.file_span,
+                format!("cannot read `{}`: {why}", full.display()),
+            )
+        })?;
         if st.active.contains(&canon) {
             return Err(error(
                 inc.file_span,
@@ -146,23 +206,24 @@ fn load(
                     items: vec![],
                     span: inc.span,
                     module: module_name(&canon),
+                    text: None,
                 }));
                 continue;
             }
         }
-        // a regular file of at most MAX_INCLUDE bytes; an error never quotes what it holds
-        let text = read_capped(&full).map_err(|why| {
-            error(
-                inc.file_span,
-                format!("cannot read `{}`: {why}", full.display()),
-            )
-        })?;
         let ts: TokenStream = graph_syntax::tokens(&text).map_err(|_| {
             error(
                 inc.file_span,
                 format!("`{}` is not made of Rust tokens", full.display()),
             )
         })?;
+        // inside `graph!` the file's tokens are all the invocation's: they get the `include`
+        // statement's span, so that Rust points there for what is wrong in the file
+        let ts = if graph_syntax::in_macro() {
+            graph_syntax::respan(ts, inc.span)
+        } else {
+            ts
+        };
         let sub = ast::parse_program(ts).map_err(|e| {
             error(
                 inc.file_span,
@@ -170,7 +231,7 @@ fn load(
                     "`{}` is not a program in the book's notation ({} at its line {})",
                     full.display(),
                     e.code,
-                    ast::line(e.span)
+                    ast::line(e.at)
                 ),
             )
         })?;
@@ -188,6 +249,7 @@ fn load(
                     items: inner,
                     span: inc.span,
                     module: module_name(&canon),
+                    text: Some(text.as_str().into()),
                 }));
                 r
             }
@@ -238,6 +300,7 @@ fn load(
                     items: scope_items,
                     span: inc.span,
                     module: None,
+                    text: Some(text.as_str().into()),
                 }));
                 Ok(())
             }

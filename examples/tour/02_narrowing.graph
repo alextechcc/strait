@@ -1,4 +1,4 @@
-// The tour, step 3: narrowing (book section 3).
+// The tour, step 2: narrowing (book section 3).
 //
 // Every name stands for a set of values it could be. `:` narrows it, and a name may be
 // narrowed more than once: all its statements hold. `&` is what is in both sets, `|` what

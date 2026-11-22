@@ -24,7 +24,7 @@
 
 use super::eval::Ev;
 use super::val::*;
-use crate::cx::{Diag, Port, PortKind, TagKey, Term};
+use crate::cx::{Error, Port, PortKind, TagKey, Term};
 use crate::value::{Desc, ExternTy, TermId, Value};
 use crate::{Compiled, Export, GraphExport, Output};
 use graph_syntax::book as ast;
@@ -57,7 +57,7 @@ pub struct BookItems {
     pub runners: Vec<RunnerInfo>,
     /// The compiler's warnings (a pattern name that tests against one top-level value, say),
     /// for `cargo graph lint`.
-    pub warnings: Vec<super::BookError>,
+    pub warnings: Vec<super::Error>,
     /// The `export` lines: the names Rust sees (section 12).
     pub exported: Vec<ast::Export>,
     /// The fields of a store's struct worked out from its stored fields (known, like
@@ -177,34 +177,6 @@ pub struct KnownDef {
     pub fields: Vec<Value>,
 }
 
-pub(crate) fn diag(code: &'static str, span: Span, msg: impl Into<String>) -> Diag {
-    Diag {
-        code,
-        msg: msg.into(),
-        span,
-    }
-}
-
-fn book_diag(e: super::BookError) -> Diag {
-    let code: &'static str = match e.code.as_str() {
-        "E-NEVER" => "E-NEVER",
-        "E-NO-FIELD" => "E-NO-FIELD",
-        "E-NAME" => "E-NAME",
-        "E-SYNTAX" => "E-SYNTAX",
-        "E-UNSUPPORTED" => "E-UNSUPPORTED",
-        "E-DEPTH" => "E-DEPTH",
-        "E-MATCH" => "E-MATCH",
-        "E-EXPORT" => "E-EXPORT",
-        _ => "E-BOOK",
-    };
-    let msg = if e.line > 0 {
-        format!("{} (line {} of the program)", e.message, e.line)
-    } else {
-        e.message
-    };
-    diag(code, Span::call_site(), msg)
-}
-
 pub fn upper_camel(s: &str) -> String {
     s.split('_')
         .filter(|p| !p.is_empty())
@@ -227,15 +199,11 @@ pub(crate) fn compile_program(
     program: ast::Program,
     manifest_dir: Option<PathBuf>,
     files: Files,
-) -> Result<Compiled, Diag> {
-    // nothing of this compile is kept on the thread once it ends, however it ends: a
-    // procedural macro's tokens must not be dropped after its invocation has ended
-    let _scope = super::ProgramScope::new();
+) -> Result<Compiled, Error> {
     // `include` (section 12): the files' statements, in place, relative to the crate
-    let program =
-        super::include::expand_in(&program, manifest_dir.as_deref(), files).map_err(book_diag)?;
+    let program = super::include::expand_in(&program, manifest_dir.as_deref(), files)?;
     // `export` (section 12): what Rust sees; `export Name = path;` also gives `Name` its store
-    let (program, export_lines) = super::externs::split_exports(program).map_err(book_diag)?;
+    let (program, export_lines) = super::externs::split_exports(program)?;
     // `extern` items are read here; the evaluator sees the statements and tags.
     let mut externs = Vec::new();
     let mut ext_tys = Vec::new();
@@ -249,7 +217,7 @@ pub(crate) fn compile_program(
             }
             ast::Item::ExternRustFn(e) => fns.push(e.clone()),
             ast::Item::Include(i) => {
-                return Err(diag(
+                return Err(Error::new(
                     "E-UNSUPPORTED",
                     i.span,
                     "not built yet: `include` (section 12)",
@@ -261,11 +229,9 @@ pub(crate) fn compile_program(
     let stripped = ast::Program { items };
     let bp = super::compile_parsed(&stripped, None, Files::Read, |ev| {
         super::externs::register(ev, &fns, &ext_tys)
-    })
-    .map_err(book_diag)?;
+    })?;
     let warnings = bp.warnings();
     let mut ev = bp.into_ev();
-    let _ = manifest_dir;
     let mut lw = Lower {
         ev: &mut ev,
         stores: vec![],
@@ -308,15 +274,15 @@ pub(crate) fn compile_program(
     } = lw;
     // The evaluator's values are kept as long chains of structs and their memos; dropping
     // them goes deep enough to overflow the stack, and the compiler's process ends soon.
-    let cx = std::mem::replace(&mut ev.cx, crate::Cx::new_book());
+    let cx = std::mem::replace(&mut ev.cx, crate::Cx::new());
     // the evaluator's values hold each other in cycles through struct memos: emptied first,
     // they are freed when the evaluator is dropped
-    super::val::forget_memos();
+    ev.made.forget_memos();
     drop(ev);
     Ok(Compiled {
         cx,
         exports,
-        book: Some(BookItems {
+        items: BookItems {
             stores,
             knowns,
             plain_types,
@@ -330,7 +296,7 @@ pub(crate) fn compile_program(
             warnings,
             exported: export_lines,
             store_fields,
-        }),
+        },
     })
 }
 
@@ -433,23 +399,19 @@ impl Lower<'_> {
         }
     }
 
-    fn run(&mut self) -> Result<(), Diag> {
+    fn run(&mut self) -> Result<(), Error> {
         // the program's own names (the library's follow them in `defs`)
         let n = self.ev.defs.iter().take_while(|d| !d.lib).count();
         // a Rust function's lists and values-or-tags are kept by the stores Rust sees at the
         // edge: the same as inputs and outputs (`VecList`, `Option`, …)
         for i in 0..self.ev.cx.extern_fns.len() {
             let name = self.ev.cx.extern_fns[i].name.clone();
-            // the library's text-to-number gives an `Option` in Rust
-            if name.starts_with("__text_") {
-                let inner = if name == "__text_float" {
-                    Rc::new(Desc::F64)
-                } else {
-                    let iv = crate::facts::sized_iv(64, true);
-                    crate::value::range(iv.lo, iv.hi, true)
-                };
-                let it = if name == "__text_float" { "f64" } else { "i64" };
-                let tokens: TokenStream = format!("::core::option::Option<{it}>").parse().unwrap();
+            // a Rust function the library uses that gives an `Option` (text-to-number)
+            if let Some(crate::cx::Edge::Option { inner, rust }) =
+                self.ev.cx.extern_fns[i].edge.clone()
+            {
+                let tokens: TokenStream =
+                    format!("::core::option::Option<{rust}>").parse().unwrap();
                 let s = self.new_store(
                     "Option".into(),
                     Span::call_site(),
@@ -459,7 +421,7 @@ impl Lower<'_> {
                 self.ev.cx.extern_fns[i].result = self.store_desc(s);
                 continue;
             }
-            let Some((ins, out)) = super::externs::fn_sets(&name) else {
+            let Some((ins, out)) = self.ev.fn_sets(&name) else {
                 continue;
             };
             let span = self.ev.cx.extern_fns[i].span;
@@ -474,7 +436,7 @@ impl Lower<'_> {
         }
         let mut values = Vec::new();
         for i in 0..n {
-            let v = self.ev.name_value(i).map_err(book_diag)?;
+            let v = self.ev.name_value(i)?;
             values.push(v);
         }
         // an `extern` name with no definition is carried, not looked inside (`externs.rs`)
@@ -529,7 +491,8 @@ impl Lower<'_> {
                 let a = match self.analyse(sv, span) {
                     Ok(a) => a,
                     Err(d) => {
-                        self.notes.push(format!("`{name}`: {}: {}", d.code, d.msg));
+                        self.notes
+                            .push(format!("`{name}`: {}: {}", d.code, d.message));
                         continue;
                     }
                 };
@@ -542,8 +505,10 @@ impl Lower<'_> {
         let mut busy = BTreeSet::new();
         for &i in &store_defs {
             if let Err(d) = self.struct_store(i, &values, &store_defs, &mut busy) {
-                self.notes
-                    .push(format!("`{}`: {}: {}", self.ev.defs[i].name, d.code, d.msg));
+                self.notes.push(format!(
+                    "`{}`: {}: {}",
+                    self.ev.defs[i].name, d.code, d.message
+                ));
             }
         }
         // 3. the stores of choices
@@ -606,7 +571,7 @@ impl Lower<'_> {
                     // a struct that cannot be run yet gets no Rust item (and a note); the
                     // others are still made
                     if let Err(d) = self.struct_item(i, &sv, span) {
-                        self.notes.push(format!("`{}`: {}: {}", self.ev.defs[i].name, d.code, d.msg));
+                        self.notes.push(format!("`{}`: {}: {}", self.ev.defs[i].name, d.code, d.message));
                     }
                 }
                 // a store's struct with fields worked out from its stored ones: those fields,
@@ -722,13 +687,19 @@ impl Lower<'_> {
         self.stores.len() - 1
     }
 
-    /// The store of definition `i` is written in the module of the file that defines it:
-    /// named there by its path (`units::Quantity`).
+    /// The store of definition `i` is written in the module of the file that defines it,
+    /// named there by its path (`units::Quantity`), when the file needs one: when a Rust
+    /// name its definitions make is also made by a definition of another file (the program
+    /// itself, or another file it includes), the two Rust items are kept apart so. Otherwise
+    /// the file's items are written with the program's, as they would be written by hand.
     fn in_module(&mut self, s: usize, i: usize) {
         let scope = self.ev.defs[i].scope;
         let Some(Some(m)) = self.ev.scope_modules.get(scope).cloned() else {
             return;
         };
+        if !self.module_needed(scope) {
+            return;
+        }
         if self.stores[s].ext.is_some() {
             return;
         }
@@ -760,6 +731,21 @@ impl Lower<'_> {
         self.stores[s].module = Some(m);
     }
 
+    /// Whether a definition of the file of `scope` makes a Rust name (its name in upper camel
+    /// case, as stores and the types that run structs are named) that a definition of another
+    /// file of the program makes too.
+    fn module_needed(&self, scope: usize) -> bool {
+        let rust_names = |inside: bool| -> BTreeSet<String> {
+            self.ev
+                .defs
+                .iter()
+                .filter(|d| !d.lib && (d.scope == scope) == inside)
+                .map(|d| upper_camel(&d.name))
+                .collect()
+        };
+        !rust_names(true).is_disjoint(&rust_names(false))
+    }
+
     fn store_desc(&self, s: usize) -> Rc<Desc> {
         Rc::new(Desc::Extern(
             self.ev.cx.extern_tys[self.stores[s].ty].clone(),
@@ -773,7 +759,7 @@ impl Lower<'_> {
         values: &[V],
         store_defs: &BTreeSet<usize>,
         busy: &mut BTreeSet<usize>,
-    ) -> Result<Option<usize>, Diag> {
+    ) -> Result<Option<usize>, Error> {
         let V::Struct(sv) = &values[i] else {
             return Ok(None);
         };
@@ -783,7 +769,7 @@ impl Lower<'_> {
         let span = self.def_span(i);
         let name = self.ev.defs[i].name.clone();
         if !busy.insert(i) {
-            return Err(diag(
+            return Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 format!("not built yet: the store of `{name}`, which keeps a value of itself"),
@@ -831,7 +817,7 @@ impl Lower<'_> {
                         _ => None,
                     };
                     let Some(s) = s else {
-                        return Err(diag(
+                        return Err(Error::new(
                             "E-UNSUPPORTED",
                             fspan,
                             format!("not built yet: the field `{f}` of `{name}` holds a struct that is not a named definition, so it has no store"),
@@ -865,8 +851,8 @@ impl Lower<'_> {
     }
 
     /// The fields of a new value of a struct definition, each as given, known or computed.
-    fn analyse(&mut self, sv: &Rc<StructV>, span: Span) -> Result<Analysis, Diag> {
-        let fresh = sv.fresh();
+    fn analyse(&mut self, sv: &Rc<StructV>, span: Span) -> Result<Analysis, Error> {
+        let fresh = sv.fresh(&self.ev.made);
         let inst = self.ev.fresh_sym(crate::types::any());
         fresh.inst.set(Some(inst));
         let mut a = Analysis {
@@ -895,7 +881,7 @@ impl Lower<'_> {
         }
         order.extend(later);
         for f in order {
-            let v = self.ev.field(&fresh, &f, span).map_err(book_diag)?;
+            let v = self.ev.field(&fresh, &f, span)?;
             let own = self
                 .ev
                 .cx
@@ -919,7 +905,7 @@ impl Lower<'_> {
     }
 
     /// A struct definition with computed fields left for run time: a Rust type that runs it.
-    fn struct_item(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> Result<(), Diag> {
+    fn struct_item(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> Result<(), Error> {
         let name = self.ev.defs[i].name.clone();
         self.runner = name.clone();
         self.empty_tests.clear();
@@ -936,7 +922,7 @@ impl Lower<'_> {
         let mut outs: Vec<(Vec<String>, TermId)> = Vec::new();
         if let Some((_, nv)) = a.computed.iter().find(|(f, _)| f == "next").cloned() {
             let V::Struct(nsv) = nv else {
-                return Err(diag(
+                return Err(Error::new(
                     "E-BOOK",
                     span,
                     format!("`next` of `{name}` is a struct: one field for each kept field"),
@@ -948,13 +934,13 @@ impl Lower<'_> {
                     .iter()
                     .any(|(g, gf)| *g == k && matches!(gf, GivenField::Scalar(_)))
                 {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-BOOK",
                         field_span(&nsv, &k).unwrap_or(span),
                         format!("`next.{k}` is given, but `{name}` has no given field `{k}` (not known) for it to keep"),
                     ));
                 }
-                let v = self.ev.field(&nsv, &k, span).map_err(book_diag)?;
+                let v = self.ev.field(&nsv, &k, span)?;
                 // the next value is the field's value at the next settle: it must be in the
                 // field's set (sections 3 and 6), or `next.k` may be empty where it is needed
                 if let Some(set) = a.given_vals.get(&k).cloned() {
@@ -968,10 +954,10 @@ impl Lower<'_> {
                         V::Res(_, s) => (**s).clone(),
                         other => other.clone(),
                     };
-                    match self.ev.fits(&may, &set, ksp).map_err(book_diag)? {
+                    match self.ev.fits(&may, &set, ksp)? {
                         Fit::Yes => {}
                         _ => {
-                            return Err(diag(
+                            return Err(Error::new(
                                 "E-NEVER",
                                 ksp,
                                 format!("`next.{k}` may be outside the set of `{k}`, so it may have no value where it is needed (narrow it with a `match`, or use `wrap` or `saturate`)"),
@@ -982,7 +968,7 @@ impl Lower<'_> {
                 let n0 = outs.len();
                 self.flatten(vec![k.clone()], v, &mut outs, span, 0)?;
                 if outs.len() != n0 + 1 {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
                         format!("not built yet: `next.{k}` that is known, or a struct"),
@@ -1019,7 +1005,7 @@ impl Lower<'_> {
                 outs.truncate(before);
                 self.notes.push(format!(
                     "`{name}.{f}` is not an output: {}: {}",
-                    d.code, d.msg
+                    d.code, d.message
                 ));
             }
             self.cur_list_set = None;
@@ -1106,7 +1092,7 @@ impl Lower<'_> {
         for (c, csp, field) in std::mem::take(&mut self.empty_tests) {
             let nt = self.subst(&mut sub, c, &[], csp)?;
             if !self.runs_in_rust(nt, csp) {
-                return Err(diag(
+                return Err(Error::new(
                     "E-NEVER",
                     csp,
                     "a field may have no value for some inputs, and the test for it cannot be made while the program runs (narrow it with a `match`)",
@@ -1114,17 +1100,17 @@ impl Lower<'_> {
             }
             cond_terms.push((nt, csp, Some(field)));
         }
-        let conds = self.ev.struct_conditions(&a.this).map_err(book_diag)?;
+        let conds = self.ev.struct_conditions(&a.this)?;
         for (ca, cb, csp) in conds {
-            match self.ev.fits(&ca, &cb, csp).map_err(book_diag)? {
+            match self.ev.fits(&ca, &cb, csp)? {
                 Fit::Yes => {}
                 Fit::Test(c) => {
                     let nt = self.subst(&mut sub, c, &[], csp)?;
                     cond_terms.push((nt, csp, None));
                 }
-                Fit::No => return Err(diag("E-NEVER", csp, "this condition does not hold")),
+                Fit::No => return Err(Error::new("E-NEVER", csp, "this condition does not hold")),
                 Fit::Partly => {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         csp,
                         "not built yet: a condition whose value is a set, tested by Rust",
@@ -1234,11 +1220,11 @@ impl Lower<'_> {
         // every input and output needs a Rust form (section 12's table)
         for p in &ge.ports {
             let d = p.ty.clone();
-            self.ev.cx.repr_of(&d, p.span).map_err(|_| diag("E-UNBOUNDED", p.span, format!("the input `{}` is in `{d}`, which has no Rust form (say a sized set such as `Int32`)", p.name)))?;
+            self.ev.cx.repr_of(&d, p.span).map_err(|_| Error::new("E-UNBOUNDED", p.span, format!("the input `{}` is in `{d}`, which has no Rust form (say a sized set such as `Int32`)", p.name)))?;
         }
         for o in &ge.outputs {
             let d = o.desc.clone();
-            self.ev.cx.repr_of(&d, span).map_err(|_| diag("E-UNBOUNDED", span, format!("the output `{}` is in `{d}`, which has no Rust form (narrow it to a sized set with a `match`)", o.name)))?;
+            self.ev.cx.repr_of(&d, span).map_err(|_| Error::new("E-UNBOUNDED", span, format!("the output `{}` is in `{d}`, which has no Rust form (narrow it to a sized set with a `match`)", o.name)))?;
         }
         self.exports.push(Export::Graph(ge));
         Ok(())
@@ -1246,7 +1232,7 @@ impl Lower<'_> {
 
     /// A known list: a constant built by its store in `const` code. The store is that of a
     /// set the definition narrows (`table: Readings & [1, 2, 3]`), or the store of `List`.
-    fn known_list(&mut self, i: usize, l: &Rc<ListV>, span: Span) -> Result<(), Diag> {
+    fn known_list(&mut self, i: usize, l: &Rc<ListV>, span: Span) -> Result<(), Error> {
         let name = self.ev.defs[i].name.clone();
         let vals: Vec<Value> = l
             .items
@@ -1301,7 +1287,7 @@ impl Lower<'_> {
 
     /// The test of a value Rust gives against the set it is said to be in, as a template whose
     /// one parameter is the value; `None` when every value of its Rust type is in the set.
-    fn door(&mut self, path: &[String], g: &Given, span: Span) -> Result<Option<usize>, Diag> {
+    fn door(&mut self, path: &[String], g: &Given, span: Span) -> Result<Option<usize>, Error> {
         let pd = match g {
             Given::Scalar(d) => d.clone(),
             Given::Store(s) => self.store_desc(*s),
@@ -1374,7 +1360,7 @@ impl Lower<'_> {
         s: usize,
         param: TermId,
         span: Span,
-    ) -> Result<Option<TermId>, Diag> {
+    ) -> Result<Option<TermId>, Error> {
         let Some((set, _)) = self.sets.lists.get(path).cloned() else {
             return Ok(None);
         };
@@ -1386,13 +1372,10 @@ impl Lower<'_> {
         if self.stores[s].ext.is_some() {
             let name = self.stores[s].name.clone();
             if let Some(i) = (0..self.ev.n_user).find(|i| self.ev.defs[*i].name == name) {
-                let own = self.ev.name_value(i).map_err(book_diag)?;
+                let own = self.ev.name_value(i)?;
                 if let Some(kept) = self.len_set_of(&own, &ld, span)? {
                     let sym = self.ev.fresh_sym(ld.clone());
-                    let fit = self
-                        .ev
-                        .fits(&V::Res(sym, Rc::new(kept)), &said, span)
-                        .map_err(book_diag)?;
+                    let fit = self.ev.fits(&V::Res(sym, Rc::new(kept)), &said, span)?;
                     if matches!(fit, Fit::Yes) {
                         return Ok(None);
                     }
@@ -1404,7 +1387,7 @@ impl Lower<'_> {
 
     /// What a set of lists says of their `len`, within a `Vec`'s lengths (`ld`), as the
     /// evaluator reads it for a list not known (`res_list_field`); `None` if it says nothing.
-    fn len_set_of(&mut self, set: &V, ld: &Rc<Desc>, span: Span) -> Result<Option<V>, Diag> {
+    fn len_set_of(&mut self, set: &V, ld: &Rc<Desc>, span: Span) -> Result<Option<V>, Error> {
         let parts: Vec<V> = match set {
             V::Inter(ps) => ps.iter().cloned().collect(),
             V::Res(_, s) => return self.len_set_of(&s.clone(), ld, span),
@@ -1415,13 +1398,10 @@ impl Lower<'_> {
         for p in parts {
             let V::Struct(sv) = p else { continue };
             if sv.has("len") && self.ev.field_is_given(&sv, "len") {
-                let probe = sv.fresh();
-                let w = self
-                    .ev
-                    .statements_for(&sv, &probe, "len")
-                    .map_err(book_diag)?;
+                let probe = sv.fresh(&self.ev.made);
+                let w = self.ev.statements_for(&sv, &probe, "len")?;
                 let w = self.ev.top_ref(w);
-                out = self.ev.meet(out, w, span).map_err(book_diag)?;
+                out = self.ev.meet(out, w, span)?;
                 said = true;
             }
         }
@@ -1436,7 +1416,7 @@ impl Lower<'_> {
         elem: &Rc<Desc>,
         param: TermId,
         span: Span,
-    ) -> Result<Option<TermId>, Diag> {
+    ) -> Result<Option<TermId>, Error> {
         let b = self.ev.cx.d_bool.clone();
         let elem = elem.clone();
         // the members' set of this input (stores are shared by Rust type, so the store's own
@@ -1515,7 +1495,7 @@ impl Lower<'_> {
         set: &V,
         at: TermId,
         span: Span,
-    ) -> Result<Option<TermId>, Diag> {
+    ) -> Result<Option<TermId>, Error> {
         use crate::graph::{IntTy, Repr};
         let Ok(r) = self.ev.cx.repr_of(d, span) else {
             return Ok(None);
@@ -1544,13 +1524,10 @@ impl Lower<'_> {
         };
         let nd = self.ev.to_desc(&nat);
         let sym = self.ev.fresh_sym(nd);
-        let fit = self
-            .ev
-            .fits(&V::Res(sym, Rc::new(nat)), set, span)
-            .map_err(book_diag)?;
+        let fit = self.ev.fits(&V::Res(sym, Rc::new(nat)), set, span)?;
         match fit {
             Fit::Test(c) => Ok(Some(self.replace_term(c, sym, at))),
-            Fit::No => Err(diag(
+            Fit::No => Err(Error::new(
                 "E-PORT-TYPE",
                 span,
                 "no value of the input's Rust type is in its set",
@@ -1578,7 +1555,7 @@ impl Lower<'_> {
     }
 
     /// A struct whose fields are all known: a constant of its store, when its set has one.
-    fn known_struct(&mut self, name: &str, sv: &Rc<StructV>, span: Span) -> Result<(), Diag> {
+    fn known_struct(&mut self, name: &str, sv: &Rc<StructV>, span: Span) -> Result<(), Error> {
         // the store of a definition this value is a narrowing of
         let keys = sv.lit_keys();
         let mut found = None;
@@ -1603,7 +1580,7 @@ impl Lower<'_> {
         let fnames: Vec<String> = fields.iter().map(|f| f.name.clone()).collect();
         let mut vals = Vec::new();
         for f in fnames {
-            let v = self.ev.field(sv, &f, span).map_err(book_diag)?;
+            let v = self.ev.field(sv, &f, span)?;
             match v {
                 V::Val(x) => vals.push(x),
                 _ => {
@@ -1835,7 +1812,7 @@ impl Lower<'_> {
         outs: &mut Vec<(Vec<String>, TermId)>,
         span: Span,
         depth: u32,
-    ) -> Result<(), Diag> {
+    ) -> Result<(), Error> {
         let what = path.join(".");
         match &v {
             V::Val(_) => Ok(()),
@@ -1855,7 +1832,7 @@ impl Lower<'_> {
                     }
                 }
                 let Some(t) = self.ev.term_of(&v) else {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
                         format!("not built yet: the output `{what}`"),
@@ -1886,7 +1863,7 @@ impl Lower<'_> {
                 let mut ds = Vec::new();
                 for (i, x) in l.items.iter().enumerate() {
                     let Some(t) = self.ev.term_of(x) else {
-                        return Err(diag(
+                        return Err(Error::new(
                             "E-UNSUPPORTED",
                             span,
                             format!("not built yet: the output `{what}`"),
@@ -1908,7 +1885,7 @@ impl Lower<'_> {
                         if OPERATOR_FIELDS.contains(&f.as_str()) {
                             continue;
                         }
-                        let fv = self.ev.field(&sv, &f, span).map_err(book_diag)?;
+                        let fv = self.ev.field(&sv, &f, span)?;
                         let mut p = path.clone();
                         p.push(f);
                         self.flatten(p, fv, outs, span, depth + 1)?;
@@ -1918,7 +1895,7 @@ impl Lower<'_> {
                 self.walking.pop();
                 r
             }
-            V::Struct(_) => Err(diag(
+            V::Struct(_) => Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 format!("not built yet: the output `{what}` holds a struct of its own definition"),
@@ -1931,12 +1908,12 @@ impl Lower<'_> {
                 let inner = (**inner).clone();
                 self.flatten(path, inner, outs, span, depth)
             }
-            V::Never => Err(diag(
+            V::Never => Err(Error::new(
                 "E-NEVER",
                 span,
                 format!("the output `{what}` has no value: its set is empty"),
             )),
-            _ => Err(diag(
+            _ => Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 format!("not built yet: the output `{what}` has no Rust form"),
@@ -1976,7 +1953,7 @@ impl Lower<'_> {
         out: &mut HashMap<Vec<String>, Given>,
         span: Span,
         depth: u32,
-    ) -> Result<(), Diag> {
+    ) -> Result<(), Error> {
         // the fields of a struct that holds a struct of its own definition are worked out by
         // that recursion, not given
         if self.walking_into(sv) {
@@ -1996,7 +1973,7 @@ impl Lower<'_> {
         out: &mut HashMap<Vec<String>, Given>,
         span: Span,
         depth: u32,
-    ) -> Result<(), Diag> {
+    ) -> Result<(), Error> {
         for f in sv.fields() {
             if OPERATOR_FIELDS.contains(&f.as_str()) {
                 continue;
@@ -2127,7 +2104,7 @@ impl Lower<'_> {
         t: TermId,
         arms: &[(TermId, usize)],
         span: Span,
-    ) -> Result<TermId, Diag> {
+    ) -> Result<TermId, Error> {
         if let Some(r) = sub.memo.get(&(t, arms.to_vec())) {
             return Ok(*r);
         }
@@ -2142,12 +2119,12 @@ impl Lower<'_> {
         t: TermId,
         arms: &[(TermId, usize)],
         span: Span,
-    ) -> Result<TermId, Diag> {
+    ) -> Result<TermId, Error> {
         let term = self.ev.cx.terms[t as usize].clone();
         let desc = self.ev.cx.term_desc[t as usize].clone();
         if let Some(p) = self.path_of(t, sub.inst) {
             if p.is_empty() {
-                return Err(diag(
+                return Err(Error::new(
                     "E-UNSUPPORTED",
                     span,
                     "not built yet: the whole struct being run used as a value",
@@ -2166,7 +2143,7 @@ impl Lower<'_> {
                     let _ = &mut prefix_term;
                     for (j, f) in p[n..].iter().enumerate() {
                         let Some(s) = cur_store else {
-                            return Err(diag(
+                            return Err(Error::new(
                                 "E-UNSUPPORTED",
                                 span,
                                 format!("not built yet: reading `{f}` of a number"),
@@ -2199,7 +2176,7 @@ impl Lower<'_> {
                             | StoreKind::Choice { .. }
                             | StoreKind::Known { .. }
                             | StoreKind::Map { .. } => {
-                                return Err(diag(
+                                return Err(Error::new(
                                     "E-UNSUPPORTED",
                                     span,
                                     format!(
@@ -2212,7 +2189,7 @@ impl Lower<'_> {
                             unreachable!()
                         };
                         let Some(fd) = fields.iter().find(|x| &x.name == f) else {
-                            return Err(diag(
+                            return Err(Error::new(
                                 "E-UNSUPPORTED",
                                 span,
                                 format!(
@@ -2234,7 +2211,7 @@ impl Lower<'_> {
                     return Ok(cur);
                 }
             }
-            return Err(diag(
+            return Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 format!(
@@ -2251,7 +2228,7 @@ impl Lower<'_> {
                         sub.inst, self.sym_paths
                     );
                 }
-                return Err(diag(
+                return Err(Error::new(
                     "E-UNSUPPORTED",
                     span,
                     "not built yet: a value the evaluator leaves as a symbol (a struct that combines with itself on values not known, which needs template terms)",
@@ -2603,7 +2580,7 @@ impl Lower<'_> {
             Term::Field(x, Value::Num(_)) => self.list_elem(*x).unwrap_or(desc),
             // the library's text-to-number: a value or `NotANumber` for the program, an
             // `Option` from Rust
-            Term::Extern(i, _) if self.ev.cx.extern_fns[*i].name.starts_with("__text_") => desc,
+            Term::Extern(i, _) if self.ev.cx.extern_fns[*i].edge.is_some() => desc,
             Term::Extern(i, _) => self.ev.cx.extern_fns[*i].result.clone(),
             Term::Each(crate::cx::EachKind::Map, tpl, _) => {
                 let r = self.ev.cx.templates[*tpl].result.clone();
@@ -2730,7 +2707,7 @@ impl Lower<'_> {
     /// The store of a given field that is a choice of structs not each a named definition:
     /// a store for each alternative (`{Runner}{Field}{i}`) and the `enum` of them
     /// (`{Runner}{Field}`), alternatives named `V0`, `V1`, … unless a definition names them.
-    fn anon_choice_store(&mut self, v: &V, hint: &str, span: Span) -> Result<Option<usize>, Diag> {
+    fn anon_choice_store(&mut self, v: &V, hint: &str, span: Span) -> Result<Option<usize>, Error> {
         let mut leaves = Vec::new();
         fn walk(v: &V, out: &mut Vec<Rc<StructV>>) {
             match v {
@@ -2932,7 +2909,7 @@ impl Lower<'_> {
     /// A value of a struct, or a run-time choice of structs, as a term kept by the stores of
     /// their sets: each struct made from its stored fields (`Term::MkRecord`), the choice a
     /// `Select` whose value is the `enum` of the alternatives' stores.
-    fn store_value(&mut self, v: &V, span: Span) -> Result<TermId, Diag> {
+    fn store_value(&mut self, v: &V, span: Span) -> Result<TermId, Error> {
         fn leaves(v: &V, out: &mut Vec<Rc<StructV>>) -> bool {
             match v {
                 V::Choice(_, a, b) => leaves(a, out) && leaves(b, out),
@@ -2945,7 +2922,7 @@ impl Lower<'_> {
         }
         let mut ls = Vec::new();
         if !leaves(v, &mut ls) {
-            return Err(diag(
+            return Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 "not built yet: a run-time choice of structs and other values",
@@ -2962,7 +2939,7 @@ impl Lower<'_> {
                 .max_by_key(|(k, _)| k.len())
                 .map(|(_, s)| *s);
             let Some(s) = found else {
-                return Err(diag("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs that are not of named sets with stores"));
+                return Err(Error::new("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs that are not of named sets with stores"));
             };
             alt_stores.push(s);
         }
@@ -2971,13 +2948,13 @@ impl Lower<'_> {
             _ => false,
         });
         let Some(e) = enum_store else {
-            return Err(diag("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs with no named choice (`Step: Inc | Dbl`) for its store"));
+            return Err(Error::new("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs with no named choice (`Step: Inc | Dbl`) for its store"));
         };
         let ed = self.store_desc(e);
         self.make_choice_term(v, &ed, span)
     }
 
-    fn make_choice_term(&mut self, v: &V, ed: &Rc<Desc>, span: Span) -> Result<TermId, Diag> {
+    fn make_choice_term(&mut self, v: &V, ed: &Rc<Desc>, span: Span) -> Result<TermId, Error> {
         match v {
             V::Choice(c, a, b) => {
                 let x = self.make_choice_term(a, ed, span)?;
@@ -2994,14 +2971,14 @@ impl Lower<'_> {
                     _ => None,
                 };
                 let Some(s) = self.store_for_keys(&sv.lit_keys()).or(expected) else {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
                         "not built yet: a struct given to Rust that is not of a set with a store",
                     ));
                 };
                 let StoreKind::Struct { fields } = self.stores[s].kind.clone() else {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
                         "not built yet: this struct given to Rust",
@@ -3009,7 +2986,7 @@ impl Lower<'_> {
                 };
                 let mut es = Vec::new();
                 for f in fields {
-                    let x = self.ev.field(sv, &f.name, span).map_err(book_diag)?;
+                    let x = self.ev.field(sv, &f.name, span)?;
                     let list_elem = f.store.and_then(|st| match &self.stores[st].kind {
                         StoreKind::List { elem } => Some(elem.clone()),
                         _ => None,
@@ -3024,7 +3001,7 @@ impl Lower<'_> {
                             self.store_value(&x, span)?
                         }
                         _ => self.ev.term_of(&x).ok_or_else(|| {
-                            diag(
+                            Error::new(
                                 "E-UNSUPPORTED",
                                 span,
                                 format!(
@@ -3045,7 +3022,7 @@ impl Lower<'_> {
                 let d = self.store_desc(s);
                 Ok(self.ev.cx.term(Term::MkRecord(es), d))
             }
-            _ => Err(diag(
+            _ => Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 "not built yet: this value given to Rust",
@@ -3056,7 +3033,7 @@ impl Lower<'_> {
     /// A list written out (or a run-time choice of such lists) as a value of a list store:
     /// `MkRecord` of its members with the store as its set; a choice is a `Select`. The store
     /// is the one of the set the field is said to be in, else the store of `List`.
-    fn list_value(&mut self, v: &V, span: Span) -> Result<TermId, Diag> {
+    fn list_value(&mut self, v: &V, span: Span) -> Result<TermId, Error> {
         // the members' set, from the first member of any arm
         fn first_member(v: &V) -> Option<V> {
             match v {
@@ -3066,7 +3043,7 @@ impl Lower<'_> {
             }
         }
         let Some(m) = first_member(v) else {
-            return Err(diag(
+            return Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 "not built yet: a list output that is always empty",
@@ -3094,14 +3071,14 @@ impl Lower<'_> {
                 let mut acc: Option<Rc<Desc>> = None;
                 for sv in ms {
                     let Some(s) = self.store_for_keys(&sv.lit_keys()) else {
-                        return Err(diag("E-UNSUPPORTED", span, "not built yet: a list of structs that are not of a named set with a store"));
+                        return Err(Error::new("E-UNSUPPORTED", span, "not built yet: a list of structs that are not of a named set with a store"));
                     };
                     let d = self.store_desc(s);
                     acc = Some(match acc {
                         None => d,
                         Some(a) => match self.member_store_of(&a, &d) {
                             Some(x) => x,
-                            None => return Err(diag("E-UNSUPPORTED", span, "not built yet: a list of structs of different sets with no named choice of them (`Node: Open | Text | Close`)")),
+                            None => return Err(Error::new("E-UNSUPPORTED", span, "not built yet: a list of structs of different sets with no named choice of them (`Node: Open | Text | Close`)")),
                         },
                     });
                 }
@@ -3113,7 +3090,7 @@ impl Lower<'_> {
             other => match self.member_store(other, span) {
                 Some(x) => x,
                 None => {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
                         "not built yet: a list of members with no Rust form",
@@ -3132,7 +3109,7 @@ impl Lower<'_> {
             _ => match self.default_list_store(elem.clone(), span) {
                 Some(s) => s,
                 None => {
-                    return Err(diag(
+                    return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
                         "not built yet: this list's store",
@@ -3150,7 +3127,7 @@ impl Lower<'_> {
         d: &Rc<Desc>,
         elem: &Rc<Desc>,
         span: Span,
-    ) -> Result<TermId, Diag> {
+    ) -> Result<TermId, Error> {
         match v {
             V::Choice(c, a, b) => {
                 let x = self.list_term(a, d, elem, span)?;
@@ -3176,7 +3153,7 @@ impl Lower<'_> {
                         }
                         _ => {
                             let t = self.ev.term_of(x).ok_or_else(|| {
-                                diag(
+                                Error::new(
                                     "E-UNSUPPORTED",
                                     span,
                                     "not built yet: a member of a list given to Rust",
@@ -3193,7 +3170,7 @@ impl Lower<'_> {
                 }
                 Ok(self.ev.cx.term(Term::MkRecord(es), d.clone()))
             }
-            _ => Err(diag(
+            _ => Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 "not built yet: a list given to Rust that is not written out",
@@ -3203,7 +3180,7 @@ impl Lower<'_> {
 
     /// The store a set given to or by Rust is kept by, when it is not a plain number, text or
     /// Bool: a list's store, or the store of a value or some tags.
-    fn edge_desc(&mut self, v: &V, hint: &str, span: Span) -> Result<Option<Rc<Desc>>, Diag> {
+    fn edge_desc(&mut self, v: &V, hint: &str, span: Span) -> Result<Option<Rc<Desc>>, Error> {
         if let Some(ls) = list_set_of(v) {
             let s = self.list_store(&ls, span)?;
             return Ok(Some(self.store_desc(s)));
@@ -3311,9 +3288,9 @@ impl Lower<'_> {
     /// The store of a set of lists: the one named with `extern` for a set of the program
     /// that this is (`Readings`), or else the store of `List` (the program's `extern List`, or
     /// the library's). A store named without type arguments gets the member's store as one.
-    fn list_store(&mut self, ls: &Rc<ListSetV>, span: Span) -> Result<usize, Diag> {
+    fn list_store(&mut self, ls: &Rc<ListSetV>, span: Span) -> Result<usize, Error> {
         let Some((elem, et)) = self.member_store(&ls.member, span) else {
-            return Err(diag(
+            return Err(Error::new(
                 "E-UNSUPPORTED",
                 span,
                 "not built yet: a list of members with no Rust form, kept by a store",
@@ -3335,7 +3312,13 @@ impl Lower<'_> {
             Some(x) => x,
             None => match self.list_path() {
                 Some(p) => ("List".to_string(), p),
-                None => return Err(diag("E-UNSUPPORTED", span, "no store is named for `List`")),
+                None => {
+                    return Err(Error::new(
+                        "E-UNSUPPORTED",
+                        span,
+                        "no store is named for `List`",
+                    ))
+                }
             },
         };
         let s = self.list_store_at(name, tokens, et, elem, span);
@@ -3415,23 +3398,23 @@ impl Lower<'_> {
         alts: &[(String, Span, usize)],
         f: &str,
         span: Span,
-    ) -> Result<(Rc<Desc>, Option<usize>), Diag> {
+    ) -> Result<(Rc<Desc>, Option<usize>), Error> {
         let mut found: Option<(Rc<Desc>, Option<usize>)> = None;
         for (_, _, a) in alts {
             let StoreKind::Struct { fields } = &self.stores[*a].kind else {
                 continue;
             };
             let Some(fd) = fields.iter().find(|x| x.name == f) else {
-                return Err(diag("E-UNSUPPORTED", span, format!("not built yet: reading `{f}` of a choice whose alternatives do not all keep it")));
+                return Err(Error::new("E-UNSUPPORTED", span, format!("not built yet: reading `{f}` of a choice whose alternatives do not all keep it")));
             };
             match &found {
                 None => found = Some((fd.desc.clone(), fd.store)),
                 Some((d, _)) if *d == fd.desc => {}
-                Some(_) => return Err(diag("E-UNSUPPORTED", span, format!("not built yet: reading `{f}` of a choice whose alternatives keep it differently"))),
+                Some(_) => return Err(Error::new("E-UNSUPPORTED", span, format!("not built yet: reading `{f}` of a choice whose alternatives keep it differently"))),
             }
         }
         found.ok_or_else(|| {
-            diag(
+            Error::new(
                 "E-UNSUPPORTED",
                 span,
                 format!("not built yet: reading `{f}`"),
@@ -3658,7 +3641,7 @@ mod tests {
         .lower()
         {
             Ok(c) => assert_eq!(c.exports.len(), 1),
-            Err(d) => panic!("{} {}", d.code, d.msg),
+            Err(d) => panic!("{} {}", d.code, d.message),
         }
     }
 }

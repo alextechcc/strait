@@ -464,7 +464,7 @@ impl Ev {
             .into_iter()
             .map(|(name, val)| Piece::Given { name, val })
             .collect();
-        Ok(V::Struct(StructV::new(pieces, None)))
+        Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }
 }
 

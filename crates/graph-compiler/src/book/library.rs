@@ -425,7 +425,7 @@ impl Ev {
             })
             .cloned()
             .collect();
-        let own = StructV::new(own_pieces, sv.inst.get());
+        let own = StructV::new(own_pieces, sv.inst.get(), &self.made);
         // a struct with no value has no fields to list (a struct with an empty field is
         // empty, section 3)
         match self.need_struct(own.clone(), span)? {
@@ -845,7 +845,7 @@ impl Ev {
                 });
             }
         }
-        let sv = StructV::new(pieces, None);
+        let sv = StructV::new(pieces, None, &self.made);
         self.list_views.insert(key, (v.clone(), sv.clone()));
         Ok(Some(sv))
     }
@@ -863,7 +863,7 @@ impl Ev {
         }
         let mut pieces = sv.pieces.clone();
         pieces.extend(lib.pieces.iter().cloned());
-        let view = StructV::new(pieces, None);
+        let view = StructV::new(pieces, None, &self.made);
         Ok(Some(self.field(&view, name, span)?))
     }
 
@@ -1315,12 +1315,8 @@ impl Ev {
 }
 
 /// An error of a format text.
-pub fn format_error(msg: String, span: Span) -> super::BookError {
-    super::BookError {
-        code: "E-FORMAT".into(),
-        message: msg,
-        line: super::eval::line_of(span),
-    }
+pub fn format_error(msg: String, span: Span) -> super::Error {
+    super::Error::new("E-FORMAT", span, msg)
 }
 
 /// Whether an expression mentions any of these names (conservatively: a name anywhere in it,

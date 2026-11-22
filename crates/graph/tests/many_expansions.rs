@@ -1,9 +1,9 @@
 //! Many `graph!` expansions in one crate, each with `extern` items (book section 12).
 //!
 //! rustc expands every `graph!` of a crate in the same process, often on the same thread.
-//! What the compiler keeps on its thread while a program is compiled holds the program's
-//! tokens, which are valid only during that one expansion; so it must be gone when the
-//! expansion ends (`graph_compiler::book::ProgramScope`). These programs only build and run
+//! What the compiler keeps while a program is compiled holds the program's tokens, which are
+//! valid only during that one expansion; so it is kept by that compile alone (its evaluator),
+//! never on the thread, and is gone when the expansion ends. These programs only build and run
 //! if each expansion starts clean and leaves nothing behind. `an_error_leaves_nothing_behind`
 //! builds a small crate whose first `graph!` is refused, which once crashed rustc.
 
@@ -107,7 +107,8 @@ fn every_expansion_builds_and_runs() {
 }
 
 /// A crate whose first `graph!` is refused (with `extern` items), followed by more: rustc
-/// must report the refusal and the other expansions' outcome, and not crash. Before the
+/// must report the refusal and the other expansions' outcome, and not crash; and each
+/// refusal points at the tokens of the program it is about. Before the
 /// thread was cleaned when an expansion ended, the second expansion dropped the first one's
 /// tokens and rustc stopped with "use-after-free in `proc_macro` handle".
 #[test]
@@ -141,12 +142,29 @@ fn an_error_leaves_nothing_behind() {
         "pub fn hypot(a: f64, b: f64) -> f64 {{ (a * a + b * b).sqrt() }}\n\
          #[derive(Clone, Debug, PartialEq)]\n\
          pub struct Token;\n\
-         mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\n",
+         mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\nmod d {{ {} }}\nmod e {{ {} }}\n",
         program("odd: Int8 & > 200; export odd;"),
         program("tri: { a: Float64, b: Float64, c: (hypot & { of: [a, b] }).value }; export tri;"),
         program("kept: { t: Token, same: t }; export kept;"),
+        // an error of another code, at a token inside a statement
+        program("box: { w: 1, reversed: 2 }; export box;"),
+        // an error in an included file: Rust points at the `include` statement
+        program("include \"bad.graph\";\n y: 1; export y;"),
     );
-    std::fs::write(krate.join("src/lib.rs"), src).unwrap();
+    std::fs::write(krate.join("src/lib.rs"), &src).unwrap();
+    std::fs::write(
+        krate.join("bad.graph"),
+        "// nothing is in it\nnone: Int8 & > 200;\n",
+    )
+    .unwrap();
+    // the line of `src/lib.rs` (1-based) that starts with `text`, and the column after the
+    // space it is written with
+    let line_of = |text: &str| {
+        src.lines()
+            .position(|l| l.trim_start().starts_with(text))
+            .map(|i| i + 1)
+            .unwrap_or_else(|| panic!("{text}"))
+    };
     let out = std::process::Command::new(env!("CARGO"))
         .args(["build", "--offline", "--quiet"])
         .current_dir(&krate)
@@ -163,10 +181,31 @@ fn an_error_leaves_nothing_behind() {
     for crash in ["use-after-free", "internal compiler error", "panicked"] {
         assert!(!err.contains(crash), "rustc crashed ({crash}):\n{err}");
     }
-    // the other two expansions built: the refusal is the only error rustc reports
+    // the other two expansions built: the three refusals are the only errors rustc reports
     let errors: Vec<&str> = err
         .lines()
         .filter(|l| l.starts_with("error") && !l.contains("could not compile"))
         .collect();
-    assert_eq!(errors.len(), 1, "{err}");
+    assert_eq!(errors.len(), 3, "{err}");
+    // each points at the tokens it is about, not at the whole `graph!`: the statement whose
+    // set is empty, the struct with a field that may not be named so, and the `include` of the file with
+    // the error
+    for (code, at) in [
+        (
+            "E-NEVER: `odd` has no value",
+            format!("src/lib.rs:{}:2", line_of("odd:")),
+        ),
+        ("E-RESERVED", format!("src/lib.rs:{}:7", line_of("box:"))),
+        (
+            "E-NEVER: `none` has no value",
+            format!("src/lib.rs:{}:2", line_of("include")),
+        ),
+    ] {
+        let i = err.find(code).unwrap_or_else(|| panic!("{code}:\n{err}"));
+        let next = err[i..].lines().find(|l| l.trim_start().starts_with("-->"));
+        assert!(
+            next.is_some_and(|l| l.trim_end().ends_with(&at)),
+            "{code} at {at}:\n{err}"
+        );
+    }
 }

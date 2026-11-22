@@ -390,7 +390,7 @@ impl Ev {
             return Ok(self.choice(agree, map, nu));
         }
         // a struct set: the names must be there, each with a value in its set
-        let probe = sv.fresh();
+        let probe = sv.fresh(&self.made);
         let mut wants = Vec::new();
         for f in &fields {
             let s = self.statements_for(sv, &probe, f)?;
@@ -414,7 +414,7 @@ impl Ev {
         for (f, v) in given {
             pieces.push(Piece::Given { name: f, val: v });
         }
-        let view = V::Struct(StructV::new(pieces, None));
+        let view = V::Struct(StructV::new(pieces, None, &self.made));
         Ok(match c {
             Fit::Yes => view,
             Fit::No => V::Never,
@@ -463,7 +463,7 @@ impl Ev {
         Ok(Some(match s {
             V::Struct(sv) => {
                 let sv = sv.clone();
-                let probe = sv.fresh();
+                let probe = sv.fresh(&self.made);
                 let mut wants = Vec::new();
                 for f in sv.fields() {
                     let w = self.statements_for(&sv, &probe, &f)?;

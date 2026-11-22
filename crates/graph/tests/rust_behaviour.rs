@@ -166,12 +166,9 @@ fn a_pool_needs_no_length_test() {
 // that could truncate (book sections 3 and 6)
 #[test]
 fn a_kept_field_that_may_leave_its_set_does_not_build() {
-    let code = graph_codegen::book_expand(
-        "counter: { count: Int64, step: Int64, total: count + step, next: { count: total } };\nexport counter;"
+    let code = graph_codegen::expand(graph_compiler::Source::tokens("counter: { count: Int64, step: Int64, total: count + step, next: { count: total } };\nexport counter;"
             .parse()
-            .unwrap(),
-        None,
-    )
+            .unwrap()).relative_to(None), graph_codegen::Tooling::With)
     .to_string();
     assert!(
         code.contains("E-NEVER") && code.contains("`next.count` may be outside"),
@@ -179,12 +176,9 @@ fn a_kept_field_that_may_leave_its_set_does_not_build() {
     );
     assert!(!code.contains("pub struct Counter "), "{code}");
     // proven to fit: it builds
-    let code = graph_codegen::book_expand(
-        "counter: { count: Int32, step: Int8 & >= 0, total: Int64 & match count + step { n & Int32 => n, _ => 0 }, next: { count: total } };\nexport counter;"
+    let code = graph_codegen::expand(graph_compiler::Source::tokens("counter: { count: Int32, step: Int8 & >= 0, total: Int64 & match count + step { n & Int32 => n, _ => 0 }, next: { count: total } };\nexport counter;"
             .parse()
-            .unwrap(),
-        None,
-    )
+            .unwrap()).relative_to(None), graph_codegen::Tooling::With)
     .to_string();
     assert!(!code.contains("compile_error"), "{code}");
 }

@@ -1,9 +1,9 @@
-// The tour, step 2: structs (book sections 3 and 4).
+// The tour, step 3: structs (book sections 3 and 4).
 //
 // A struct is values by name, written in braces. Its fields are statements, like those of a
 // program. A field may be written from the other fields: `area` follows from `w` and `h`.
-// `&` combines two structs: `Room & { w: 3, h: 4 }` is every `Room` whose `w` is 3 and
-// whose `h` is 4. There is only one, so its `area` is known.
+// `&` combines two structs as it narrows any two sets (step 2): `Room & { w: 3, h: 4 }` is
+// every `Room` whose `w` is 3 and whose `h` is 4. There is only one, so its `area` is known.
 
 point: { x: 3, y: 4 };
 px:    point.x;
@@ -20,9 +20,19 @@ hall: wide & { h: 2 };
 // copied one, and a computed field follows the new values.
 bigger: { ..kitchen, w: 5 };
 
+// A struct asks only for what it names: `HasArea` is every struct with an `area` that is a
+// `Float64`, whatever else it has. So `measure` takes a `Circle` as its `shape`.
+HasArea: { area: Float64 };
+Circle:  { r: Float64, area: r * r * 3.0 };
+measure: { shape: HasArea, twice: shape.area * 2.0 };
+m1:      (measure & { shape: Circle & { r: 1.float } }).twice;
+
+// A struct's fields have no order: the REPL shows them alphabetically (section 10).
+//
 // What the REPL answers:
 //   px => 3
 //   size => 12
 //   hall.area => 20
 //   bigger.area => 20
 //   kitchen => { area: 12, h: 4, w: 3 }
+//   m1 => 6.float

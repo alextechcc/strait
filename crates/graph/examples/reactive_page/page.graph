@@ -2,49 +2,10 @@
 // views as an ordinary value. Run from Rust by `examples/reactive_page.rs`.
 
 // ---- HTML values ---------------------------------------------------------------------
-// The shapes of the UI library, `crates/graph-html/html.graph`, and below how it writes
-// nodes out as HTML, written here as there (crates/graph/tests/book_examples.rs checks that
-// they are the same statements): a view is a list of nodes in document order, each node told
-// apart by its field `node`. They are written here rather than included because an
-// included file's items become a Rust module of their own (`html::Node`), and this page's
-// generated Rust is compared with a hand-written target that has them in the page's module.
+// The UI library, `crates/graph-html/html.graph`: a view is a list of nodes in document order,
+// each node told apart by its field `node`, and `render` writes them out as HTML.
 
-Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
-Text:  { node: "text", words: Str };
-Close: { node: "close", kind: Str };
-Node:  Open | Text | Close;
-
-txt: { of: Str, nodes: [Text & { words: of }] };
-
-el: {
-    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
-    opening: Open & { kind, attrs },
-    closing: Close & { kind },
-    nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
-};
-
-// ---- writing nodes out as HTML ---------------------------------------------------------
-
-esc: { of: Str,
-    amp:  (replace & { text: of,   this: "&", with: "&amp;" }).text_after,
-    lt:   (replace & { text: amp,  this: "<", with: "&lt;" }).text_after,
-    gt:   (replace & { text: lt,   this: ">", with: "&gt;" }).text_after,
-    html: (replace & { text: gt,   this: "\"", with: "&quot;" }).text_after,
-};
-
-attr_html: { a: Attr,
-    html: f" {a.name}=\"{(esc & { of: a.value }).html}\"" };
-
-node_html: { n: _, html: match n {
-    o & Open  => (format & { text: "<{}{}>", with: [
-                    o.kind, (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text,
-                 ] }).value,
-    t & Text  => (esc & { of: t.words }).html,
-    c & Close => f"</{c.kind}>",
-} };
-
-render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
+include "../../../graph-html/html.graph";
 
 // ---- the component -----------------------------------------------------------------------
 // A user's name, looked up in the database by id. `db` is given once, near the top of the

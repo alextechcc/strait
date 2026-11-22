@@ -10,15 +10,13 @@
 pub struct Example {
     pub id: &'static str,
     pub title: &'static str,
-    /// Its program text; empty when it is put together from several files (`units`,
-    /// `sensor`: see `example_cells`).
+    /// Its program text.
     pub source: &'static str,
-    /// What was left out, and why (empty when nothing was).
-    pub dropped: &'static str,
+    /// The directory of its file, from the repository's root: its `include`s are relative to
+    /// it.
+    pub dir: &'static str,
 }
 
-const UNITS_LIBRARY: &str = include_str!("../../graph/examples/units/units.graph");
-const HTML_LIBRARY: &str = include_str!("../../graph-html/html.graph");
 const SENSOR: &str = include_str!("../../graph/examples/sensor/sensor.graph");
 const PLAIN_PAGE: &str = include_str!("../examples/plain_page.graph");
 const PAGE: &str = include_str!("../../graph/examples/reactive_page/page.graph");
@@ -27,69 +25,122 @@ const INPUTS: &str = include_str!("../examples/inputs.graph");
 
 // The tour (`examples/tour/` at the root): small programs graded from names up.
 const HELLO: &str = include_str!("../../../examples/tour/01_hello.graph");
-const STRUCTS: &str = include_str!("../../../examples/tour/02_structs.graph");
-const NARROWING: &str = include_str!("../../../examples/tour/03_narrowing.graph");
+const NARROWING: &str = include_str!("../../../examples/tour/02_narrowing.graph");
+const STRUCTS: &str = include_str!("../../../examples/tour/03_structs.graph");
 const LISTS: &str = include_str!("../../../examples/tour/04_lists_for.graph");
 const MATCH: &str = include_str!("../../../examples/tour/05_match.graph");
-const SETS: &str = include_str!("../../../examples/tour/06_sets_regex.graph");
+const SETS: &str = include_str!("../../../examples/tour/06_sets_and_self.graph");
 const OPERATORS: &str = include_str!("../../../examples/tour/07_operators.graph");
 const TEXTS: &str = include_str!("../../../examples/tour/08_texts.graph");
 const RUST: &str = include_str!("../../../examples/tour/09_rust.graph");
+const UNITS_TOUR: &str = include_str!("../../../examples/tour/10_units.graph");
+
+const TOUR: &str = "examples/tour";
 
 /// The examples, in the order of the menu.
 pub const EXAMPLES: &[Example] = &[
-    Example { id: "hello", title: "Tour 1: names (section 2)", source: HELLO, dropped: "" },
-    Example { id: "room", title: "Tour 2: structs, Room and kitchen (sections 3 and 4)", source: STRUCTS, dropped: "" },
-    Example { id: "narrowing", title: "Tour 3: narrowing, `&` and `|` (section 3)", source: NARROWING, dropped: "" },
-    Example { id: "ranks", title: "Tour 4: lists and `for` (sections 4, 7 and 10)", source: LISTS, dropped: "" },
-    Example { id: "shapes", title: "Tour 5: match, and a name that mentions itself (sections 5 and 8)", source: MATCH, dropped: "" },
-    Example { id: "words", title: "Tour 6: sets, regexes and `is` (sections 2 and 5)", source: SETS, dropped: "" },
-    Example { id: "vec2", title: "Tour 7: operators, Vec2 and `+` (section 9)", source: OPERATORS, dropped: "" },
-    Example { id: "texts", title: "Tour 8: texts with holes, f\"…\" (sections 2 and 10)", source: TEXTS, dropped: "" },
-    Example { id: "rust", title: "Tour 9: export to Rust (section 12)", source: RUST, dropped: "" },
-    Example { id: "units", title: "Units (section 11)", source: "", dropped: "" },
+    Example {
+        id: "hello",
+        title: "Tour 1: names (section 2)",
+        source: HELLO,
+        dir: TOUR,
+    },
+    Example {
+        id: "narrowing",
+        title: "Tour 2: narrowing, `&` and `|` (section 3)",
+        source: NARROWING,
+        dir: TOUR,
+    },
+    Example {
+        id: "room",
+        title: "Tour 3: structs, Room and kitchen (sections 3 and 4)",
+        source: STRUCTS,
+        dir: TOUR,
+    },
+    Example {
+        id: "ranks",
+        title: "Tour 4: lists and `for` (sections 4, 7 and 10)",
+        source: LISTS,
+        dir: TOUR,
+    },
+    Example {
+        id: "shapes",
+        title: "Tour 5: match (section 5)",
+        source: MATCH,
+        dir: TOUR,
+    },
+    Example {
+        id: "words",
+        title:
+            "Tour 6: sets, regexes, `is`, and names that mention themselves (sections 2, 5 and 8)",
+        source: SETS,
+        dir: TOUR,
+    },
+    Example {
+        id: "vec2",
+        title: "Tour 7: operators, Vec2 and `+` (section 9)",
+        source: OPERATORS,
+        dir: TOUR,
+    },
+    Example {
+        id: "texts",
+        title: "Tour 8: texts with holes, f\"…\" (sections 2 and 10)",
+        source: TEXTS,
+        dir: TOUR,
+    },
+    Example {
+        id: "rust",
+        title: "Tour 9: export to Rust, the counter (section 12)",
+        source: RUST,
+        dir: TOUR,
+    },
+    Example {
+        id: "trip",
+        title: "Tour 10: a library included, the units (sections 11 and 12)",
+        source: UNITS_TOUR,
+        dir: TOUR,
+    },
+    Example {
+        id: "units",
+        title: "Units (section 11)",
+        source: crate::UNITS,
+        dir: "",
+    },
     Example {
         id: "sensor",
         title: "A sensor (section 14)",
-        source: "",
-        dropped: "`include \"units.graph\"` (its units are typed first instead) and the `export … = graph_std::PoolVec<…>` lines, which name Rust stores and are for `graph!` only",
+        source: SENSOR,
+        dir: "crates/graph/examples/sensor",
     },
     Example {
         id: "plain-page",
         title: "Plain reactive HTML (inputs and outputs)",
         source: PLAIN_PAGE,
-        dropped: "`include \"html.graph\"` (what the page reads of the HTML library is typed in its first cell instead)",
+        dir: "crates/graph-web/examples",
     },
-    Example { id: "page", title: "A reactive page (section 15)", source: PAGE, dropped: "" },
-    Example { id: "inputs", title: "Inputs of many shapes (the Values view)", source: INPUTS, dropped: "" },
+    Example {
+        id: "page",
+        title: "A reactive page (section 15)",
+        source: PAGE,
+        dir: "crates/graph/examples/reactive_page",
+    },
+    Example {
+        id: "inputs",
+        title: "Inputs of many shapes (the Values view)",
+        source: INPUTS,
+        dir: "crates/graph-web/examples",
+    },
 ];
 
 /// The cells an example is typed into: one for each block of the source (statements not
 /// parted by an empty line), each holding its statements as written, comments taken out.
+/// An `include` names its file from the repository's root, where the programs typed here
+/// are (`crate::FILES`): the path the file writes, from the file's directory.
 pub fn example_cells(id: &str) -> Option<Vec<String>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
-    let groups = match id {
-        // the units library and `pace`, as one text (`crate::units`)
-        "units" => statements(crate::units()),
-        // the sensor's units, then its own statements, without what only `graph!` reads
-        "sensor" => after(statements(UNITS_LIBRARY), SENSOR, true),
-        // what the page reads of the HTML library, in the cell of its first statements
-        "plain-page" => {
-            let library = needed(HTML_LIBRARY, ex.source)
-                .into_iter()
-                .map(|s| (0, s))
-                .collect();
-            let mut v = after(library, ex.source, false);
-            let first = v.iter().map(|x| x.0).find(|g| *g > 0).unwrap_or(0);
-            for x in v.iter_mut().filter(|x| x.0 == first) {
-                x.0 = 0;
-            }
-            v
-        }
-        _ => statements(ex.source),
-    };
     let mut cells: Vec<(usize, String)> = Vec::new();
-    for (g, st) in groups {
+    for (g, st) in statements(ex.source) {
+        let st = from_root(ex.dir, &st);
         match cells.last_mut() {
             Some((lg, c)) if *lg == g => {
                 c.push('\n');
@@ -101,59 +152,25 @@ pub fn example_cells(id: &str) -> Option<Vec<String>> {
     Some(cells.into_iter().map(|(_, c)| c).collect())
 }
 
-/// The statements typed first (`first`, for what `src` includes), then those of `src` after
-/// them, in blocks of their own: without its `include` lines, and without its `export` lines
-/// when `drop_exports`.
-fn after(mut first: Vec<(usize, String)>, src: &str, drop_exports: bool) -> Vec<(usize, String)> {
-    let k = first.last().map_or(0, |x| x.0 + 1);
-    first.extend(
-        statements(src)
-            .into_iter()
-            .filter(|(_, s)| {
-                !s.starts_with("include ") && !(drop_exports && s.starts_with("export "))
-            })
-            .map(|(g, s)| (g + k, s)),
-    );
-    first
-}
-
-/// The statements of `library` that `program` reads: those defining a name it writes, those
-/// their statements read in turn, and those made only of names kept (`Node: Open | Text |
-/// Close`, the choice the Rust form of a list of nodes is named by), in the library's order.
-fn needed(library: &str, program: &str) -> Vec<String> {
-    let words = |s: &str| -> Vec<String> {
-        s.split(|c: char| !(c.is_alphanumeric() || c == '_'))
-            .filter(|w| !w.is_empty())
-            .map(str::to_string)
-            .collect()
+/// The statement, an `include "path"…;` written from `dir` written from the root instead.
+fn from_root(dir: &str, st: &str) -> String {
+    let Some(rest) = st.strip_prefix("include \"") else {
+        return st.to_string();
     };
-    let lib: Vec<(String, String)> = statements(library)
-        .into_iter()
-        .map(|(_, s)| (s.split(':').next().unwrap_or("").trim().to_string(), s))
-        .collect();
-    let mut want: Vec<String> = words(program);
-    let mut keep = vec![false; lib.len()];
-    let mut changed = true;
-    while changed {
-        changed = false;
-        for (k, (name, st)) in lib.iter().enumerate() {
-            let kept = |w: &String| lib.iter().zip(&keep).any(|((n, _), k)| n == w && *k);
-            let reads: Vec<String> = words(st)
-                .into_iter()
-                .filter(|w| w != name && lib.iter().any(|(n, _)| n == w))
-                .collect();
-            if !keep[k] && (want.contains(name) || (!reads.is_empty() && reads.iter().all(kept))) {
-                keep[k] = true;
-                want.extend(words(st));
-                changed = true;
+    let Some((path, after)) = rest.split_once('"') else {
+        return st.to_string();
+    };
+    let mut parts: Vec<&str> = dir.split('/').filter(|p| !p.is_empty()).collect();
+    for p in path.split('/') {
+        match p {
+            "." | "" => {}
+            ".." => {
+                parts.pop();
             }
+            p => parts.push(p),
         }
     }
-    lib.into_iter()
-        .zip(keep)
-        .filter(|(_, k)| *k)
-        .map(|((_, s), _)| s)
-        .collect()
+    format!("include \"{}\"{after}", parts.join("/"))
 }
 
 /// A program's statements, in order, each with the number of its block (blocks are parted by

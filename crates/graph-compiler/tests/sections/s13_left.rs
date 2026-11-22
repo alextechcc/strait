@@ -1,7 +1,5 @@
 //! Book section 13, "Seeing what is left": what compiling leaves, as source and as steps.
 
-use graph_compiler::book::compile_book;
-
 fn units_with(extra: &str) -> String {
     let units = crate::support::units();
     format!("{units}\n{extra}")
@@ -17,7 +15,9 @@ fn squash(s: &str) -> String {
 
 #[test]
 fn what_is_left_of_pace() {
-    let p = compile_book(&units_with(PACE)).expect("builds");
+    let p = crate::support::source(&units_with(PACE))
+        .evaluate()
+        .expect("builds");
     let left = p.what_is_left("pace").expect("written");
     println!("{left}");
     let want = r#"
@@ -34,9 +34,9 @@ pace: {
 
 #[test]
 fn what_is_left_of_pace_given_its_inputs_is_its_value() {
-    let p = compile_book(&units_with(&format!(
+    let p = crate::support::source(&units_with(&format!(
         "{PACE}\ngiven: pace & {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }};"
-    )))
+    ))).evaluate()
     .expect("builds");
     let left = p.what_is_left("given").expect("written");
     println!("{left}");
@@ -47,7 +47,9 @@ fn what_is_left_of_pace_given_its_inputs_is_its_value() {
 
 #[test]
 fn each_step_left_remembers_its_statement() {
-    let p = compile_book(&units_with(PACE)).expect("builds");
+    let p = crate::support::source(&units_with(PACE))
+        .evaluate()
+        .expect("builds");
     let steps = p.steps("pace").expect("steps");
     for s in &steps {
         println!("{s:?}");

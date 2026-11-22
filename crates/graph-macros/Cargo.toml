@@ -2,6 +2,7 @@
 name = "graph-macros"
 version.workspace = true
 edition.workspace = true
+description = "The graph! macro"
 
 [lib]
 proc-macro = true

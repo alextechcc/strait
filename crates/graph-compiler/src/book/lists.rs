@@ -429,7 +429,7 @@ impl Ev {
             name: "len".into(),
             val: len,
         });
-        Ok(StructV::new(pieces, None))
+        Ok(StructV::new(pieces, None, &self.made))
     }
 
     // ------------------------------------------------------------------ positions and parts
@@ -609,7 +609,11 @@ impl Ev {
         let z = self.materialize(to, span)?;
         let zd = self.cx.term_desc[z as usize].clone();
         let hi = match &*zd {
-            Desc::Range { hi: Some(h), whole: true, .. } => h.clone() - rat(1),
+            Desc::Range {
+                hi: Some(h),
+                whole: true,
+                ..
+            } => h.clone() - rat(1),
             _ => {
                 return unsupported(
                     span,
@@ -620,7 +624,9 @@ impl Ev {
         let at = self.cx.const_term(Value::Num(a.clone()));
         let md = crate::value::range(Some(a.clone()), Some(hi), true);
         let d = Rc::new(Desc::VecT(vec![], Some(md.clone())));
-        let t = self.cx.term(Term::Prim(Op::List(ListOp::Range), vec![at, z]), d);
+        let t = self
+            .cx
+            .term(Term::Prim(Op::List(ListOp::Range), vec![at, z]), d);
         self.res_list(t, V::Ty(md))
     }
 

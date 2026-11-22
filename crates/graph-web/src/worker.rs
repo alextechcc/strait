@@ -32,7 +32,7 @@ pub fn worker_main() -> i32 {
 
 /// A session's REPL in the worker: the units library, when loaded, named as its file.
 pub(crate) fn session_repl(base: &str, typed: Vec<String>) -> Repl {
-    let mut repl = Repl::from_parts(base, typed);
+    let mut repl = crate::repl_of(base, typed);
     if base == units() {
         repl.name_loaded("units.graph");
     }
@@ -42,17 +42,16 @@ pub(crate) fn session_repl(base: &str, typed: Vec<String>) -> Repl {
 /// A program typed here worked out: its `extern` lines read, no file read.
 pub(crate) fn compile(
     src: &str,
-) -> Result<graph_compiler::book::BookProgram, graph_compiler::book::BookError> {
+) -> Result<graph_compiler::book::BookProgram, graph_compiler::Error> {
     graph_compiler::Source::text(src)
-        .files(Files::Refused)
-        .with_externs()
+        .files(crate::files())
         .evaluate()
 }
 
 /// A program typed here lowered for Rust: no file read.
-pub(crate) fn lowered(src: &str) -> Result<graph_compiler::Compiled, graph_compiler::Diag> {
+pub(crate) fn lowered(src: &str) -> Result<graph_compiler::Compiled, graph_compiler::Error> {
     graph_compiler::Source::text(src)
-        .files(Files::Refused)
+        .files(crate::files())
         .lower()
 }
 
@@ -88,13 +87,13 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             ))
         }
         "units" => {
-            let mut repl = Repl::from_parts("", strs(&job["typed"]));
+            let mut repl = crate::repl_of("", strs(&job["typed"]));
             repl.set_base(&text("base"))?;
             Ok(json!(true))
         }
         "runners" => {
-            let c = lowered(&src).map_err(|d| format!("{}: {}", d.code, d.msg))?;
-            let rs = c.book.map(|b| b.runners).unwrap_or_default();
+            let c = lowered(&src).map_err(|d| format!("{}: {}", d.code, d.message))?;
+            let rs = c.items.runners;
             Ok(Value::Array(
                 rs.iter()
                     .map(|r| {
@@ -144,7 +143,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                 .collect();
             Ok(json!({ "steps": list, "left": left }))
         }
-        "rust" => Ok(json!(graph_repl::repl::rust_of(&src))),
+        "rust" => Ok(json!(graph_repl::repl::rust_of_in(&src, crate::files()))),
         "notebook" => {
             let cells = cells_of(&job["cells"]);
             let run = notebook::run(&text("base"), cells);

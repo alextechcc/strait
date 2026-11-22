@@ -26,13 +26,17 @@ impl Ev {
                 None => Ok(None),
             }
         };
-        let (Some(cons), Some(mut tail)) = (get(self, "Cons")?, get(self, if open { "List" } else { "Empty" })?)
-        else {
+        let (Some(cons), Some(mut tail)) = (
+            get(self, "Cons")?,
+            get(self, if open { "List" } else { "Empty" })?,
+        ) else {
             return Ok(None);
         };
         for _ in 0..n {
             let rec = V::Rec(Rc::new(
-                [("first".to_string(), V::Any), ("rest".to_string(), tail)].into_iter().collect(),
+                [("first".to_string(), V::Any), ("rest".to_string(), tail)]
+                    .into_iter()
+                    .collect(),
             ));
             tail = self.meet(cons.clone(), rec, span)?;
         }
@@ -60,15 +64,15 @@ impl Ev {
                     // a bare name that tests against one known value that is not a tag
                     // (`n: 5`) is easily meant as a new name: a warning, pointing to `^n`
                     if matches!(&s, V::Val(x) if !matches!(x, crate::value::Value::Tag(..))) {
-                        let w = super::BookError {
-                            code: "W-PATTERN-CONSTANT".into(),
-                            message: format!(
+                        let w = super::Error::new("W-PATTERN-CONSTANT", n.span, format!(
                                 "`{0}` in this pattern tests against the top-level `{0}`, one value; write `^{0}` to say that is meant, or another name for a new one",
                                 n.name
-                            ),
-                            line: ast::line(n.span),
-                        };
-                        if !self.warnings.iter().any(|x| x.message == w.message && x.line == w.line) {
+                            ));
+                        if !self
+                            .warnings
+                            .iter()
+                            .any(|x| x.message == w.message && x.line() == w.line())
+                        {
                             self.warnings.push(w);
                         }
                     }
@@ -139,7 +143,11 @@ impl Ev {
                     return Ok(Fit::No);
                 }
                 // a value wholly in the shape is already narrowed
-                let nv = if f == Fit::Yes { v.clone() } else { self.narrow(v, &shape, p.span)? };
+                let nv = if f == Fit::Yes {
+                    v.clone()
+                } else {
+                    self.narrow(v, &shape, p.span)?
+                };
                 let mut acc = f;
                 let mut cur = nv;
                 for it in items {
@@ -455,8 +463,7 @@ impl Ev {
                 // an included file's own names, and those of the files it includes
                 // (section 3); then the library's
                 Frame::Scope(k) => {
-                    if self.scope_seen[*k].contains_key(name)
-                        || self.lib_by_name.contains_key(name)
+                    if self.scope_seen[*k].contains_key(name) || self.lib_by_name.contains_key(name)
                     {
                         return Ok(true);
                     }
@@ -478,9 +485,18 @@ impl Ev {
     fn eval_pattern_set(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         if let ast::ExprKind::Outer { name, up } = &e.kind {
             let inner = if *up <= 1 {
-                ast::Expr { kind: ast::ExprKind::Name(name.clone()), span: e.span }
+                ast::Expr {
+                    kind: ast::ExprKind::Name(name.clone()),
+                    span: e.span,
+                }
             } else {
-                ast::Expr { kind: ast::ExprKind::Outer { name: name.clone(), up: up - 1 }, span: e.span }
+                ast::Expr {
+                    kind: ast::ExprKind::Outer {
+                        name: name.clone(),
+                        up: up - 1,
+                    },
+                    span: e.span,
+                }
             };
             return self.eval(&inner, env);
         }

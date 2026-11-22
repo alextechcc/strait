@@ -189,6 +189,7 @@ impl Ev {
                 },
             ],
             None,
+            &self.made,
         ))
     }
 
@@ -312,7 +313,7 @@ impl Ev {
                     }
                 }
                 let inst = a.inst.get().or(b.inst.get());
-                Ok(V::Struct(StructV::new(pieces, inst)))
+                Ok(V::Struct(StructV::new(pieces, inst, &self.made)))
             }
             _ => self.meet(x, y, span),
         }

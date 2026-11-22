@@ -123,11 +123,8 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
             Some(k) => at.span(&chars, k + 1, end),
             None => hole_span,
         };
-        let mut spec = fmtspec::parse_spec(&spec_text).map_err(|m| crate::SynError {
-            code: "E-SYNTAX",
-            msg: m,
-            span: spec_span,
-        })?;
+        let mut spec = fmtspec::parse_spec(&spec_text)
+            .map_err(|m| crate::Error::new("E-SYNTAX", spec_span, m))?;
         for count in [&mut spec.width, &mut spec.precision].into_iter().flatten() {
             match count {
                 Count::Lit(_) => {}
@@ -349,12 +346,13 @@ impl<'a> Places<'a> {
                 col += 1;
             }
         }
-        let ts: TokenStream =
-            crate::tokens(&code).map_err(|e: proc_macro2::LexError| crate::SynError {
-                code: "E-SYNTAX",
-                msg: format!("the code of this hole cannot be read as tokens: {e}"),
-                span: hole,
-            })?;
+        let ts: TokenStream = crate::tokens(&code).map_err(|e: proc_macro2::LexError| {
+            crate::Error::new(
+                "E-SYNTAX",
+                hole,
+                format!("the code of this hole cannot be read as tokens: {e}"),
+            )
+        })?;
         // inside `graph!` the tokens read from a text are not at their place in the source:
         // they all take the hole's span
         let first = chars[a..b].iter().find(|x| !x.0.is_whitespace());

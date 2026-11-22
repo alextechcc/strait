@@ -1,8 +1,6 @@
 //! `html.graph`, the graph side of the UI library, in the book's notation: what of it the
 //! compiler builds today.
 
-use graph_compiler::book::compile_book;
-
 const HTML: &str = include_str!("../html.graph");
 
 /// The primitives, without elements and the drawing of a graph.
@@ -12,11 +10,15 @@ fn primitives() -> &'static str {
 
 /// The primitives and the elements, without the drawing of a graph.
 fn elements() -> &'static str {
-    &HTML[..HTML.find("// ---- the graph of a definition").expect("the marker")]
+    &HTML[..HTML
+        .find("// ---- the graph of a definition")
+        .expect("the marker")]
 }
 
 fn show(src: &str, path: &str) -> String {
-    let p = compile_book(src).unwrap_or_else(|e| panic!("{e}"));
+    let p = graph_compiler::Source::text(src)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
     p.show(path).unwrap_or_else(|e| panic!("{path}: {e}"))
 }
 
@@ -35,7 +37,10 @@ fn an_element_is_its_opening_its_children_and_its_closing() {
 
 #[test]
 fn words_on_the_page() {
-    let src = format!("{}\nnodes: (txt & {{ of: \"hi\" }}).nodes;\nwords: nodes[0].words;\n", primitives());
+    let src = format!(
+        "{}\nnodes: (txt & {{ of: \"hi\" }}).nodes;\nwords: nodes[0].words;\n",
+        primitives()
+    );
     assert_eq!(show(&src, "words"), "\"hi\"");
 }
 
@@ -51,7 +56,9 @@ fn htmx_attributes() {
 
 #[test]
 fn the_drawing_of_a_graph_builds() {
-    let p = compile_book(HTML).unwrap_or_else(|e| panic!("{e}"));
+    let p = graph_compiler::Source::text(HTML)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
     drop(p);
 }
 
@@ -59,7 +66,14 @@ fn the_drawing_of_a_graph_builds() {
 /// renderer's (`graph_html::escape`) on every character both escape.
 #[test]
 fn esc_writes_what_the_rust_renderer_writes() {
-    for text in ["plain", "a & b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
+    for text in [
+        "plain",
+        "a & b",
+        "<b>bold</b>",
+        "say \"hi\"",
+        "&amp;",
+        "1 < 2 > 0",
+    ] {
         let src = format!("{HTML}\nout: (esc & {{ of: {text:?} }}).html;\n");
         let mut rust = String::new();
         graph_html::escape(text, &mut rust);
@@ -77,7 +91,11 @@ fn render_writes_what_the_rust_renderer_writes() {
     let rust = graph_html::render(&[
         graph_html::Node::Open(graph_html::Open {
             kind: "p".into(),
-            attrs: vec![graph_html::Attr { name: "id".into(), value: "a<b".into() }].into(),
+            attrs: vec![graph_html::Attr {
+                name: "id".into(),
+                value: "a<b".into(),
+            }]
+            .into(),
         }),
         graph_html::Node::Text(graph_html::Text("x & y".into())),
         graph_html::Node::Close(graph_html::Close),

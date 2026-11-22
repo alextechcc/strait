@@ -2,6 +2,7 @@
 name = "graph-syntax"
 version.workspace = true
 edition.workspace = true
+description = "Rust tokens to the syntax tree of the book's notation"
 
 [dependencies]
 proc-macro2.workspace = true

@@ -676,7 +676,9 @@ impl Assistant {
             });
         if spawned.is_err() {
             drop(AtModel(self, ticket));
-            job.end(Err("the server could not start the request; try again".into()));
+            job.end(Err(
+                "the server could not start the request; try again".into()
+            ));
         }
         Ok(json!({ "turn": id }))
     }
@@ -779,7 +781,10 @@ impl Assistant {
         let mut sent = query_number(&req.query, "after").unwrap_or(0) as usize;
         let opened = Instant::now();
         let mut wrote = Instant::now();
-        let mut ok = out.write_all(head.as_bytes()).and_then(|_| out.flush()).is_ok();
+        let mut ok = out
+            .write_all(head.as_bytes())
+            .and_then(|_| out.flush())
+            .is_ok();
         while ok {
             let (batch, finished, mine) = {
                 let mut l = lock(&job.log);
@@ -808,7 +813,10 @@ impl Assistant {
                         sent + k + 1
                     ));
                 }
-                ok = out.write_all(text.as_bytes()).and_then(|_| out.flush()).is_ok();
+                ok = out
+                    .write_all(text.as_bytes())
+                    .and_then(|_| out.flush())
+                    .is_ok();
                 if ok {
                     sent += batch.len();
                 }
@@ -818,7 +826,10 @@ impl Assistant {
             } else if wrote.elapsed() >= Duration::from_secs(3) {
                 // a comment every few seconds: keeps the connection open, and finds out when
                 // it is not
-                ok = out.write_all(b": ping\n\n").and_then(|_| out.flush()).is_ok();
+                ok = out
+                    .write_all(b": ping\n\n")
+                    .and_then(|_| out.flush())
+                    .is_ok();
                 wrote = Instant::now();
             }
             if out.gone() || opened.elapsed() >= self.cfg.stream_for {

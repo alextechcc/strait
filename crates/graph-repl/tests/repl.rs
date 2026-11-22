@@ -2,25 +2,33 @@
 
 use graph_repl::repl::Repl;
 
-/// The units case study of section 11 as one text with no `include` (the REPL here reads no
-/// files): the units library, then `pace` with its `include` line taken out.
-fn units() -> String {
-    let pace = include_str!("../../graph/examples/units_book/pace.graph");
-    let rest: Vec<&str> = pace
-        .lines()
-        .filter(|l| l.trim() != "include \"../units/units.graph\";")
-        .collect();
-    format!(
-        "{}\n{}\n",
+/// The files the REPL here may include, by their paths from the repository's root (it reads
+/// none from disk): the units library of section 11 and `pace`, which includes it.
+const FILES: &[(&str, &str)] = &[
+    (
+        "crates/graph/examples/units/units.graph",
         include_str!("../../graph/examples/units/units.graph"),
-        rest.join("\n")
-    )
+    ),
+    (
+        "crates/graph/examples/units_book/pace.graph",
+        include_str!("../../graph/examples/units_book/pace.graph"),
+    ),
+];
+
+/// The units case study of section 11: `pace`, which includes the units library.
+fn units() -> String {
+    "include \"crates/graph/examples/units_book/pace.graph\";\n".to_string()
+}
+
+/// A REPL with `src` loaded, its `include`s read from `FILES`.
+fn repl(src: &str) -> Repl {
+    Repl::with_source_in(src, graph_repl::repl::Files::Given(FILES)).expect("loads")
 }
 
 #[test]
 fn the_books_session() {
     let units = units();
-    let mut r = Repl::with_source(&units).expect("the units file loads");
+    let mut r = repl(&units);
     let session = [
         ("Adult: Int & >= 18;", ""),
         ("Adult", "Int & >= 18"),
@@ -175,10 +183,12 @@ fn defs_lists_the_names_defined() {
 
 #[test]
 fn defs_groups_the_names_of_files_loaded() {
-    let units = units();
     let files = vec![
-        ("units.graph".to_string(), units.clone()),
-        ("mine.graph".to_string(), "mine: metre;\n".to_string()),
+        ("units.graph".to_string(), FILES[0].1.to_string()),
+        (
+            "mine.graph".to_string(),
+            "mine: metre;\ndouble: { x: Float64, y: x * 2.0 };\n".to_string(),
+        ),
     ];
     let mut r = Repl::with_files_in(&files, graph_repl::repl::Files::Refused).expect("loads");
     assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
@@ -191,7 +201,7 @@ fn defs_groups_the_names_of_files_loaded() {
     assert!(d
         .iter()
         .any(|x| x.name == "Kilometres" && x.group == "units.graph"));
-    assert!(d.iter().any(|x| x.name == "pace" && x.runs), "{d:?}");
+    assert!(d.iter().any(|x| x.name == "double" && x.runs), "{d:?}");
     // every answer is one line
     assert!(d.iter().all(|x| !x.answer.contains('\n')));
     let text = r.line(":defs");
@@ -247,7 +257,7 @@ fn help_lists_the_commands() {
 #[test]
 fn a_struct_name_is_answered_quickly() {
     let units = units();
-    let mut r = Repl::with_source(&units).expect("the units file loads");
+    let mut r = repl(&units);
     let t = std::time::Instant::now();
     for n in ["Quantity", "Length", "convert", "close", "pace"] {
         let a = r.line(n);
@@ -306,7 +316,7 @@ fn completes_the_fields_of_a_list() {
 #[test]
 fn completes_the_fields_of_a_unit() {
     let units = units();
-    let mut r = Repl::with_source(&units).expect("the units file loads");
+    let mut r = repl(&units);
     assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
     let line = "trip.unit.";
     let (start, cs) = r.complete(line, line.len());

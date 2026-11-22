@@ -240,7 +240,11 @@ impl Ev {
             }
             V::Map(m) => {
                 let (k, v) = (m.key.clone(), m.value.clone());
-                format!("a map of {} to {}", self.set_text(&k, depth + 1), self.set_text(&v, depth + 1))
+                format!(
+                    "a map of {} to {}",
+                    self.set_text(&k, depth + 1),
+                    self.set_text(&v, depth + 1)
+                )
             }
             V::ListSet(ls) => {
                 let ls = ls.clone();
@@ -248,7 +252,11 @@ impl Ev {
                     Some(n) => n.clone(),
                     None => self.set_text(&ls.source, depth + 1),
                 };
-                format!("[{} for _ in {}]", self.set_text(&ls.member, depth + 1), src)
+                format!(
+                    "[{} for _ in {}]",
+                    self.set_text(&ls.member, depth + 1),
+                    src
+                )
             }
             V::Rec(fs) => {
                 let parts: Vec<String> = fs

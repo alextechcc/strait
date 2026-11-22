@@ -7,12 +7,12 @@
 //! ```text
 //! let values = Source::text("a: 3;").evaluate()?;
 //! let rust = Source::tokens(ts).relative_to(crate_dir).lower()?;
-//! let typed = Source::text(src).files(Files::Refused).with_externs().evaluate()?;
+//! let typed = Source::text(src).files(Files::Refused).evaluate()?;
 //! ```
 
 use crate::book::include::Files;
-use crate::book::{BookError, BookProgram};
-use crate::{Compiled, Diag};
+use crate::book::BookProgram;
+use crate::{Compiled, Error};
 use graph_syntax::book as ast;
 use proc_macro2::TokenStream;
 use std::path::PathBuf;
@@ -22,7 +22,7 @@ pub struct Source<'a> {
     input: Input<'a>,
     dir: Option<PathBuf>,
     files: Files,
-    externs: bool,
+    noting_uses: bool,
 }
 
 enum Input<'a> {
@@ -37,7 +37,7 @@ impl<'a> Source<'a> {
             input: Input::Text(src),
             dir: None,
             files: Files::Read,
-            externs: false,
+            noting_uses: false,
         }
     }
 
@@ -47,7 +47,7 @@ impl<'a> Source<'a> {
             input: Input::Tokens(ts),
             dir: None,
             files: Files::Read,
-            externs: false,
+            noting_uses: false,
         }
     }
 
@@ -65,31 +65,30 @@ impl<'a> Source<'a> {
         self
     }
 
-    /// For `evaluate`: the program may name Rust items with `extern` (registered, since no
-    /// Rust is loaded here: section 13, "Rust is the edge") and its `export` lines are
-    /// checked as `graph!` checks them. (`lower` always reads both.)
-    pub fn with_externs(mut self) -> Self {
-        self.externs = true;
+    /// For `evaluate`: the evaluator notes what each name and field written is found to be,
+    /// by its place (`Ev::uses`), for go-to-definition (`book::definition`).
+    pub(crate) fn noting_uses(mut self) -> Self {
+        self.noting_uses = true;
         self
     }
 
     /// The program's values: every name worked out, so that whatever does not build is found
     /// here (book section 3).
-    pub fn evaluate(self) -> Result<BookProgram, BookError> {
+    pub fn evaluate(self) -> Result<BookProgram, Error> {
         let src = match &self.input {
             Input::Text(s) => Some(s.to_string()),
             Input::Tokens(_) => None,
         };
-        let program = self.parse().map_err(|e| BookError {
-            code: e.code.to_string(),
-            message: e.msg,
-            line: ast::line(e.span),
-        })?;
-        let mut bp = if self.externs {
-            crate::book::externs::compile_with_externs(program, self.dir.as_deref(), self.files)?
-        } else {
-            crate::book::compile_parsed(&program, self.dir.as_deref(), self.files, |_| Ok(()))?
-        };
+        let program = self.parse()?;
+        // the program may name Rust items with `extern` (registered, since no Rust is loaded
+        // here: section 13, "Rust is the edge"), and its `export` lines are checked as
+        // `graph!` checks them
+        let mut bp = crate::book::externs::compile_with_externs(
+            program,
+            self.dir.as_deref(),
+            self.files,
+            self.noting_uses,
+        )?;
         if let Some(src) = src {
             bp.source = src;
         }
@@ -97,14 +96,12 @@ impl<'a> Source<'a> {
     }
 
     /// What is left for Rust: the exports, their terms and the program's items.
-    pub fn lower(self) -> Result<Compiled, Diag> {
-        let program = self
-            .parse()
-            .map_err(|e| crate::book::lower::diag(e.code, e.span, e.msg))?;
+    pub fn lower(self) -> Result<Compiled, Error> {
+        let program = self.parse()?;
         crate::book::lower::compile_program(program, self.dir, self.files)
     }
 
-    fn parse(&self) -> Result<ast::Program, graph_syntax::SynError> {
+    fn parse(&self) -> Result<ast::Program, Error> {
         match &self.input {
             Input::Text(s) => ast::parse_program_str(s),
             Input::Tokens(ts) => ast::parse_program(ts.clone()),

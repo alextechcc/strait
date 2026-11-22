@@ -4,9 +4,9 @@
 //! a test of something not built yet is ignored with the feature it waits for, and one that
 //! depends on an open question names it (`OPEN_QUESTIONS.md`).
 
-use crate::support::*;
 use crate::s03_narrowing::{POINT, SHAPE};
 use crate::s05_match::{HALF, SHAPES};
+use crate::support::*;
 
 // ---------------------------------------------------------------------------------------
 // 6. Compile time and run time
@@ -185,8 +185,16 @@ fn bare_tag_name_in_an_arm_is_a_test() {
 #[test]
 fn bare_name_of_a_known_value_tests_equality() {
     let src = "limit: 10;\n";
-    shows(&format!("{src}x: match 10 {{ limit => 1, _ => 0 }};"), "x", "1");
-    shows(&format!("{src}x: match 3 {{ limit => 1, _ => 0 }};"), "x", "0");
+    shows(
+        &format!("{src}x: match 10 {{ limit => 1, _ => 0 }};"),
+        "x",
+        "1",
+    );
+    shows(
+        &format!("{src}x: match 3 {{ limit => 1, _ => 0 }};"),
+        "x",
+        "0",
+    );
 }
 
 #[test]

@@ -22,7 +22,7 @@
 //!   Rust loaded here, so an answer that needs it is shown as waiting for it.
 
 pub use graph_compiler::book::include::Files;
-use graph_compiler::book::{BookError, BookProgram};
+use graph_compiler::book::{BookProgram, Error};
 use graph_syntax::book as ast;
 
 #[derive(Clone)]
@@ -37,6 +37,8 @@ pub struct Repl {
     /// The files loaded, each by its name and the line of the program it starts at (for
     /// `:defs`). Empty when the files are not named.
     loaded: Vec<(String, usize)>,
+    /// The directory `include`s are relative to (the first file's, at the terminal).
+    dir: Option<std::path::PathBuf>,
 }
 
 /// One name `:defs` lists.
@@ -85,7 +87,7 @@ fn strip_comment(s: &str) -> &str {
     s
 }
 
-fn error_text(e: &BookError) -> String {
+fn error_text(e: &Error) -> String {
     format!("error {}: {}", e.code, e.message)
 }
 
@@ -134,6 +136,7 @@ impl Repl {
             typed: vec![],
             files: Files::Refused,
             loaded: vec![],
+            dir: None,
         }
     }
 
@@ -144,11 +147,22 @@ impl Repl {
 
     /// A REPL with these programs loaded first, `include` reading files or refused.
     pub fn with_source_in(src: &str, files: Files) -> Result<Repl, String> {
+        Repl::with_source_at(src, files, None)
+    }
+
+    /// `with_source_in`, its `include`s relative to `dir` (with none, to the crate being
+    /// built or the working directory).
+    pub fn with_source_at(
+        src: &str,
+        files: Files,
+        dir: Option<std::path::PathBuf>,
+    ) -> Result<Repl, String> {
         let r = Repl {
             base: src.to_string(),
             typed: vec![],
             files,
             loaded: vec![],
+            dir,
         };
         r.build(None).map_err(|e| error_text(&e))?;
         Ok(r)
@@ -162,12 +176,23 @@ impl Repl {
             typed,
             files: Files::Refused,
             loaded: vec![],
+            dir: None,
         }
     }
 
     /// A REPL with these files (name and text) loaded first, `include` reading files or
     /// refused; `:defs` lists their names under each file.
     pub fn with_files_in(files: &[(String, String)], include: Files) -> Result<Repl, String> {
+        Repl::with_files_at(files, include, None)
+    }
+
+    /// `with_files_in`, their `include`s relative to `dir` (the first file's directory, at
+    /// the terminal).
+    pub fn with_files_at(
+        files: &[(String, String)],
+        include: Files,
+        dir: Option<std::path::PathBuf>,
+    ) -> Result<Repl, String> {
         let mut src = String::new();
         let mut loaded = Vec::new();
         for (name, text) in files {
@@ -175,9 +200,15 @@ impl Repl {
             src.push_str(text);
             src.push('\n');
         }
-        let mut r = Repl::with_source_in(&src, include)?;
+        let mut r = Repl::with_source_at(&src, include, dir)?;
         r.loaded = loaded;
         Ok(r)
+    }
+
+    /// The same REPL, its `include`s read from `files`.
+    pub fn with_files(mut self, files: Files) -> Repl {
+        self.files = files;
+        self
     }
 
     /// Names the files loaded first as one file (`:defs` lists their names under it).
@@ -203,10 +234,10 @@ impl Repl {
         s
     }
 
-    fn build(&self, extra: Option<&str>) -> Result<BookProgram, BookError> {
+    fn build(&self, extra: Option<&str>) -> Result<BookProgram, Error> {
         graph_compiler::Source::text(&self.program(extra))
+            .relative_to(self.dir.clone())
             .files(self.files)
-            .with_externs()
             .evaluate()
     }
 
@@ -401,7 +432,7 @@ impl Repl {
     fn question(&mut self, expr: &str) -> String {
         let parsed = match ast::parse_expr_str(expr) {
             Ok(e) => e,
-            Err(e) => return format!("error {}: {}", e.code, e.msg),
+            Err(e) => return format!("error {}: {}", e.code, e.message),
         };
         let p = match self.build(Some(&format!("{ANSWER}: {expr};"))) {
             Ok(p) => p,
@@ -512,61 +543,84 @@ impl Repl {
                 .map(|(n, _)| n.clone())
                 .unwrap_or_else(|| "loaded".into())
         };
-        // (name, line, is a tag) in source order, each name once
-        let mut names: Vec<(String, usize, bool)> = Vec::new();
-        for it in &items {
-            let (n, tag) = match it {
-                ast::Item::Statement(st) => match st.left.as_name() {
-                    Some(n) => (n, false),
-                    None => continue,
-                },
-                ast::Item::Tag(t) => (&t.name, true),
-                ast::Item::ExternRustFn(e) => (&e.name, false),
-                ast::Item::ExternType(e) => (&e.name, false),
-                _ => continue,
-            };
-            if n.name.starts_with(prefix) && !names.iter().any(|x| x.0 == n.name) {
-                names.push((n.name.clone(), ast::line(n.span), tag));
+        // (name, line, is a tag, the file it is in when included) in source order, each
+        // name once: the program's, then the files it includes
+        type Found = Vec<(String, usize, bool, Option<String>)>;
+        fn walk(items: &[ast::Item], file: Option<&str>, prefix: &str, names: &mut Found) {
+            for it in items {
+                let (n, tag) = match it {
+                    ast::Item::Statement(st) => match st.left.as_name() {
+                        Some(n) => (n, false),
+                        None => continue,
+                    },
+                    ast::Item::Tag(t) => (&t.name, true),
+                    ast::Item::ExternRustFn(e) => (&e.name, false),
+                    ast::Item::ExternType(e) => (&e.name, false),
+                    ast::Item::Scope(sc) => {
+                        let f = sc.module.as_ref().map(|m| format!("{m}.graph"));
+                        walk(&sc.items, f.as_deref().or(file), prefix, names);
+                        continue;
+                    }
+                    _ => continue,
+                };
+                if n.name.starts_with(prefix) && !names.iter().any(|x| x.0 == n.name) {
+                    names.push((
+                        n.name.clone(),
+                        ast::line(n.span),
+                        tag,
+                        file.map(str::to_string),
+                    ));
+                }
             }
         }
+        let mut names: Found = Vec::new();
+        let program = ast::Program {
+            items: items.clone(),
+        };
+        let expanded =
+            graph_compiler::book::include::expand_in(&program, self.dir.as_deref(), self.files)
+                .map(|p| p.items)
+                .unwrap_or_else(|_| items.clone());
+        walk(&expanded, None, prefix, &mut names);
         if names.is_empty() {
             return vec![];
         }
         let p = self.build(None);
         let mut answers = Vec::new();
         let mut structs = false;
-        for (name, line, tag) in names {
+        for (name, line, tag, file) in names {
             let (answer, is_struct) = match &p {
                 _ if tag => ("a tag".to_string(), false),
                 Ok(p) => self.short_answer(p, &items, &src, &name),
                 Err(e) => (error_text(e), false),
             };
             structs |= is_struct;
-            answers.push((name, line, answer));
+            answers.push((name, line, answer, file));
         }
         // the structs Rust runs: only a struct with fields still to give is one, so the
         // program is compiled for Rust only when there is such a struct
         let runs: Vec<String> = if structs {
             graph_compiler::Source::text(&src)
+                .relative_to(self.dir.clone())
                 .files(self.files)
                 .lower()
                 .ok()
-                .and_then(|c| c.book)
-                .map(|b| b.runners.into_iter().map(|r| r.name).collect())
+                .map(|c| c.items.runners.into_iter().map(|r| r.name).collect())
                 .unwrap_or_default()
         } else {
             vec![]
         };
         let mut typed = Vec::new();
         let mut loaded = Vec::new();
-        for (name, line, answer) in answers {
+        for (name, line, answer, file) in answers {
+            let typed_here = file.is_none() && line >= typed_from;
             let d = Def {
-                group: group(line),
+                group: file.unwrap_or_else(|| group(line)),
                 runs: runs.contains(&name),
                 answer: one_line(&answer),
                 name,
             };
-            if line >= typed_from {
+            if typed_here {
                 typed.push(d);
             } else {
                 loaded.push(d);

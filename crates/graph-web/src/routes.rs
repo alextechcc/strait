@@ -40,20 +40,14 @@ impl App {
             }
             ("GET", "/api/examples") => {
                 return Response::json(
-                    json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title, "dropped": e.dropped })).collect::<Vec<_>>() }),
+                    json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title })).collect::<Vec<_>>() }),
                 )
             }
             ("GET", "/api/example") => {
                 let q = form(&req.query);
                 let id = get(&q, "id").unwrap_or("");
                 return match examples::example_cells(id) {
-                    Some(cells) => {
-                        let dropped = examples::EXAMPLES
-                            .iter()
-                            .find(|e| e.id == id)
-                            .map_or("", |e| e.dropped);
-                        Response::json(json!({ "cells": cells, "dropped": dropped }))
-                    }
+                    Some(cells) => Response::json(json!({ "cells": cells })),
                     None => Response::json(json!({ "error": "no such example" })),
                 };
             }
@@ -134,7 +128,7 @@ impl App {
             json!({ "job": "line", "base": s.repl.base(), "typed": s.repl.typed(), "line": line });
         match self.job(job) {
             Ok(v) => {
-                s.repl = Repl::from_parts(s.repl.base(), strs(&v["typed"]));
+                s.repl = crate::repl_of(s.repl.base(), strs(&v["typed"]));
                 Response::json(json!({ "output": v["output"], "typed": s.repl.typed() }))
             }
             Err(e) => {
@@ -147,7 +141,7 @@ impl App {
         let base = if on { units() } else { "" };
         match self.job(json!({ "job": "units", "base": base, "typed": s.repl.typed() })) {
             Ok(_) => {
-                s.repl = Repl::from_parts(base, s.repl.typed().to_vec());
+                s.repl = crate::repl_of(base, s.repl.typed().to_vec());
                 s.units = on;
                 Response::json(json!({ "ok": true, "units": on }))
             }
@@ -346,7 +340,7 @@ impl App {
                             .collect()
                     })
                     .unwrap_or_default();
-                s.repl = Repl::from_parts(s.repl.base(), strs(&v["typed"]));
+                s.repl = crate::repl_of(s.repl.base(), strs(&v["typed"]));
                 let mut results = Vec::new();
                 for r in v["results"].as_array().cloned().unwrap_or_default() {
                     let id = r["id"].as_str().unwrap_or("").to_string();
@@ -382,11 +376,21 @@ impl App {
             .cloned()
             .collect();
         let questions = notebook::questions(&valid_cells);
+        // what is loaded: the files loaded first, and what the program includes
+        let mut base_names = defined_names(s.repl.base());
+        for n in included_names(s.repl.base())
+            .into_iter()
+            .chain(included_names(&typed))
+        {
+            if !base_names.contains(&n) {
+                base_names.push(n);
+            }
+        }
         let job = json!({
             "job": "tree",
             "src": s.repl.program_text(),
             "names": defined_names(&typed),
-            "base_names": defined_names(s.repl.base()),
+            "base_names": base_names,
             "given": given,
             "questions": questions,
         });

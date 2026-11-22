@@ -112,7 +112,11 @@ fn expand(src: &str) -> String {
         .spawn(move || {
             let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            graph_codegen::book_expand(ts, Some(dir)).to_string()
+            graph_codegen::expand(
+                graph_compiler::Source::tokens(ts).relative_to(Some(dir)),
+                graph_codegen::Tooling::With,
+            )
+            .to_string()
         })
         .unwrap()
         .join()
@@ -172,7 +176,10 @@ fn the_calibration_is_folded_into_one_constant() {
     use graph_compiler::value::{rat, rat_to_f64};
     let k = rat_to_f64(&(rat(10021) / rat(10000) * rat(33) / rat(10) / rat(4096)));
     // (written as Rust spells a long literal: in digit groups)
-    let (int, frac) = format!("{k}").split_once('.').map(|(a, b)| (a.to_string(), b.to_string())).unwrap();
+    let (int, frac) = format!("{k}")
+        .split_once('.')
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+        .unwrap();
     let frac: String = frac
         .chars()
         .enumerate()

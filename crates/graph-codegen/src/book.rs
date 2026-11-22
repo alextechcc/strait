@@ -474,12 +474,12 @@ impl Gen<'_> {
     pub(crate) fn resolve(&self, mut t: TermId) -> TermId {
         loop {
             match self.cx.terms[t as usize] {
-                Term::Select(c, a, b) => match self.fixed_cond {
+                Term::Select(c, a, b) => match self.refuse.fixed_cond {
                     Some((fc, side)) if fc == c => t = if side { a } else { b },
                     _ => return t,
                 },
                 // a text seen as a text: the side taken, when it is a known text
-                Term::Cast(x) if self.fixed_cond.is_some() => {
+                Term::Cast(x) if self.refuse.fixed_cond.is_some() => {
                     let y = self.resolve(x);
                     if matches!(self.cx.terms[y as usize], Term::Const(Value::Str(_))) {
                         return y;
@@ -555,20 +555,20 @@ impl Gen<'_> {
             return bug("a list store with no members' type");
         };
         // known but for one choice between known texts: one known list for each side
-        if self.fixed_cond.is_none() && !self.known_const(t) {
+        if self.refuse.fixed_cond.is_none() && !self.known_const(t) {
             if let Some(c) = self.text_choice_in(t, 0) {
-                self.fixed_cond = Some((c, true));
+                self.refuse.fixed_cond = Some((c, true));
                 let yes = self.known_const(t);
-                self.fixed_cond = Some((c, false));
+                self.refuse.fixed_cond = Some((c, false));
                 let no = self.known_const(t);
-                self.fixed_cond = None;
+                self.refuse.fixed_cond = None;
                 if yes && no {
                     let ce = self.expr_as(c, &Repr::Bool, cx)?;
-                    self.fixed_cond = Some((c, true));
+                    self.refuse.fixed_cond = Some((c, true));
                     let a = self.make_list_value(t, es, cx);
-                    self.fixed_cond = Some((c, false));
+                    self.refuse.fixed_cond = Some((c, false));
                     let b = self.make_list_value(t, es, cx);
-                    self.fixed_cond = None;
+                    self.refuse.fixed_cond = None;
                     let (a, b) = (a?, b?);
                     return Ok(quote!((if #ce { #a } else { #b })));
                 }
@@ -588,7 +588,7 @@ impl Gen<'_> {
             let et = self.ty(&el);
             let body = quote!(&[#(#parts),*]);
             let key = body.to_string();
-            let c = match self.known_lists.iter().find(|k| k.0 == key) {
+            let c = match self.maps.known_lists.iter().find(|k| k.0 == key) {
                 Some(k) => k.1.clone(),
                 None => {
                     // named for its texts when they are short (`CLASS_USER_MISSING`)
@@ -598,7 +598,9 @@ impl Gen<'_> {
                             match t {
                                 proc_macro2::TokenTree::Literal(l) => {
                                     let s = l.to_string();
-                                    if let Some(x) = s.strip_prefix('"').and_then(|x| x.strip_suffix('"')) {
+                                    if let Some(x) =
+                                        s.strip_prefix('"').and_then(|x| x.strip_suffix('"'))
+                                    {
                                         out.push(x.to_string());
                                     }
                                 }
@@ -611,10 +613,16 @@ impl Gen<'_> {
                     let words: String = texts
                         .join("_")
                         .chars()
-                        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+                        .map(|c| {
+                            if c.is_ascii_alphanumeric() {
+                                c.to_ascii_uppercase()
+                            } else {
+                                '_'
+                            }
+                        })
                         .collect();
                     let words: Vec<&str> = words.split('_').filter(|w| !w.is_empty()).collect();
-                    let n = self.known_lists.len();
+                    let n = self.maps.known_lists.len();
                     let mut name = if !words.is_empty()
                         && words.len() <= 4
                         && !words[0].starts_with(|c: char| c.is_ascii_digit())
@@ -623,12 +631,12 @@ impl Gen<'_> {
                     } else {
                         format!("KNOWN_{n}")
                     };
-                    if self.known_lists.iter().any(|k| k.1 == name) {
+                    if self.maps.known_lists.iter().any(|k| k.1 == name) {
                         name = format!("{name}_{n}");
                     }
                     let c = format_ident!("{}", name);
-                    self.known_lists.push((key, c.clone()));
-                    self.helpers.push(quote! {
+                    self.maps.known_lists.push((key, c.clone()));
+                    self.out.helpers.push(quote! {
                         const #c: &[#et] = #body;
                     });
                     c
@@ -963,7 +971,7 @@ impl Gen<'_> {
             let sty = self.ty(&Repr::Int(st));
             // the sum is exact because no full pool's sum leaves its type: checked by Rust
             let Repr::Extern(id) = xr else { unreachable!() };
-            let n_e = match self.aliases.get(&id) {
+            let n_e = match self.names.aliases.get(&id) {
                 Some((_, Some(len))) => quote!(#len),
                 _ => {
                     let l = Literal::i128_unsuffixed(n);
@@ -1040,10 +1048,10 @@ impl Gen<'_> {
         let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
-            let el = self.list_elem_repr(&xr).ok_or_else(|| Diag {
+            let el = self.list_elem_repr(&xr).ok_or_else(|| Error {
                 code: "E-UNSUPPORTED",
-                msg: "a list's members".into(),
-                span: self.span,
+                message: "a list's members".into(),
+                at: self.span,
             })?;
             return self.coerce(quote!((#xe).as_slice()[#i].clone()), &el, r);
         }
@@ -1104,7 +1112,7 @@ impl Gen<'_> {
         }
         let look = self.look_ty(&name);
         // a `Copy` value is matched as itself
-        let xe = if self.repr(x).is_ok_and(|r| Self::is_copy(&r)) {
+        let xe = if self.repr(x).is_ok_and(|r| self.is_copy(&r)) {
             self.expr(x, cx, false)?
         } else {
             self.expr_ref(x, cx)?
@@ -1238,7 +1246,7 @@ impl Gen<'_> {
         {
             return Ok(quote!());
         }
-        let copy = Self::is_copy(&Repr::Extern(st.ty));
+        let copy = self.is_copy(&Repr::Extern(st.ty));
         let saved = std::mem::replace(
             &mut self.port_fields,
             ge.ports
@@ -1280,7 +1288,7 @@ impl Gen<'_> {
                 fns.push((o.name.clone(), FieldFn::Const(c, ty)));
                 continue;
             }
-            if !Self::is_copy(&r) {
+            if !self.is_copy(&r) {
                 continue;
             }
             let roots = vec![o.term];
@@ -1348,7 +1356,7 @@ impl Gen<'_> {
         let Some(first) = tys.first().and_then(|t| self.store_fns.get(t)).cloned() else {
             return quote!();
         };
-        let copy = tys.iter().all(|t| Self::is_copy(&Repr::Extern(*t)));
+        let copy = tys.iter().all(|t| self.is_copy(&Repr::Extern(*t)));
         let recv = if copy { quote!(self) } else { quote!(&self) };
         let mut items = Vec::new();
         let mut fns = Vec::new();
@@ -1412,7 +1420,7 @@ impl Gen<'_> {
         let r = diag(self.cx.repr_of(d, span))?;
         match r {
             Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Extern(_) => Ok(self.ty(&r)),
-            other => Err(Diag { code: "E-UNSUPPORTED", msg: format!("not built yet: a stored field kept as {other:?} (only numbers, Bools and values of a store are kept by stores so far)"), span }),
+            other => Err(Error { code: "E-UNSUPPORTED", message: format!("not built yet: a stored field kept as {other:?} (only numbers, Bools and values of a store are kept by stores so far)"), at: span }),
         }
     }
 
@@ -1424,7 +1432,7 @@ impl Gen<'_> {
             items: Vec::new(),
         };
         let needs_store = self.plain_needing_store();
-        super::COPY_STORES.with(|c| c.borrow_mut().clear());
+        self.copy_stores.clear();
         for (si, s) in b.stores.iter().enumerate() {
             // a store is written when something written names it (or its path)
             let mut defines = vec![
@@ -1451,7 +1459,7 @@ impl Gen<'_> {
                 // generated code only reads as a whole.
                 let ty = s.ext.clone().unwrap();
                 // the program's name for the store, and its pool's size
-                if let Some((alias, len)) = self.aliases.get(&s.ty).cloned() {
+                if let Some((alias, len)) = self.names.aliases.get(&s.ty).cloned() {
                     let doc = format!(" `{}`, as the program names it.", s.name);
                     let (aty, len_item) = match (len, self.pool_size(s.ty)) {
                         (Some(len), Some(n)) => {
@@ -1580,7 +1588,7 @@ impl Gen<'_> {
                                             quote!(::std::borrow::Cow::Owned(l.#n.to_string())),
                                         );
                                     }
-                                    Some(ref r) if super::Gen::is_copy_repr(r) => {
+                                    Some(ref r) if self.is_copy(r) => {
                                         lt.push(quote!(#t));
                                         lk.push(quote!(self.#n));
                                         bk.push(quote!(l.#n));
@@ -1617,7 +1625,7 @@ impl Gen<'_> {
                             quote!()
                         };
                         if !texts {
-                            super::COPY_STORES.with(|c| c.borrow_mut().insert(s.ty));
+                            self.copy_stores.insert(s.ty);
                         }
                         let default = if self.has_default(&Repr::Extern(s.ty), 0) {
                             quote!(Default,)
@@ -1764,7 +1772,7 @@ impl Gen<'_> {
                         // chosen by the compiler: a plain enum of its alternatives
                         let store = self.plain_store_impl(&name, &needs_store);
                         if all_plain {
-                            super::COPY_STORES.with(|c| c.borrow_mut().insert(s.ty));
+                            self.copy_stores.insert(s.ty);
                         }
                         let eq = if self.no_float(&Repr::Extern(s.ty), 0) {
                             quote!(Eq, Hash,)
@@ -1968,30 +1976,16 @@ impl Keyed {
     }
 }
 
-/// The macro `graph!`: the book's notation in, Rust items or a `compile_error!` out, the
-/// program's `include`s read relative to the crate's directory. (`expand` with
-/// `Source::tokens(ts).relative_to(manifest_dir)` and `Tooling::With`.)
-pub fn book_expand(ts: TokenStream, manifest_dir: Option<std::path::PathBuf>) -> TokenStream {
-    expand(
-        graph_compiler::Source::tokens(ts).relative_to(manifest_dir),
-        super::Tooling::With,
-    )
-}
-
 /// A program compiled and written as Rust items, or a `compile_error!` that says why not.
 pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> TokenStream {
-    // nothing of this expansion stays on the thread when it ends, even by a panic: what the
-    // compiler keeps there holds the program's tokens, valid only during this invocation
-    let _scope = graph_compiler::book::ProgramScope::new();
     let r = source
         .lower()
         .and_then(|mut c| super::generate(&mut c, tooling));
-    super::COPY_STORES.with(|c| c.borrow_mut().clear());
     match r {
         Ok(t) => t,
         Err(d) => {
-            let msg = format!("{}: {}", d.code, d.msg);
-            quote::quote_spanned!(d.span => ::core::compile_error!(#msg);)
+            let msg = format!("{}: {}", d.code, d.message);
+            quote::quote_spanned!(d.at => ::core::compile_error!(#msg);)
         }
     }
 }

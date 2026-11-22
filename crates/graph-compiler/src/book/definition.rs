@@ -20,17 +20,7 @@ use super::val::{Env, Frame, Piece, StructV, V};
 use super::view::Bounds;
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::cell::Cell;
 use std::rc::Rc;
-
-thread_local! {
-    static RECORDING: Cell<bool> = const { Cell::new(false) };
-}
-
-/// Whether the evaluator being made notes what each name and field is (`Ev::uses`).
-pub(crate) fn recording() -> bool {
-    RECORDING.with(|r| r.get())
-}
 
 /// What a name or a field written at a place was found to be.
 pub enum Noted {
@@ -112,7 +102,7 @@ pub fn definition_at(
     line: usize,
     col: usize,
 ) -> Result<Option<Definition>, String> {
-    let program = ast::parse_program_str(src).map_err(|e| e.msg)?;
+    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
     let mut finder = Finder {
         line,
         col,
@@ -123,21 +113,11 @@ pub fn definition_at(
     let Some((target, frames)) = finder.found else {
         return Ok(None);
     };
-    struct Off;
-    impl Drop for Off {
-        fn drop(&mut self) {
-            RECORDING.with(|r| r.set(false));
-        }
-    }
-    RECORDING.with(|r| r.set(true));
-    let built = {
-        let _off = Off;
-        crate::Source::text(src)
-            .files(files)
-            .with_externs()
-            .evaluate()
-            .ok()
-    };
+    let built = crate::Source::text(src)
+        .files(files)
+        .noting_uses()
+        .evaluate()
+        .ok();
     let mut d = match &built {
         Some(p) => {
             let mut ev = p.ev.borrow_mut();
@@ -587,7 +567,7 @@ impl Ev {
         n: &ast::Name,
         up: u32,
         env: &Env,
-        r: &Result<V, super::BookError>,
+        r: &Result<V, super::Error>,
     ) {
         if self.uses.is_none() || in_library(env) {
             return;
@@ -612,7 +592,7 @@ impl Ev {
         n: &ast::Name,
         env: &Env,
         base: V,
-        r: &Result<V, super::BookError>,
+        r: &Result<V, super::Error>,
     ) {
         if in_library(env) {
             return;

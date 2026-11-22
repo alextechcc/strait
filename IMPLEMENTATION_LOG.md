@@ -1183,3 +1183,43 @@ notebook.rs`, `page_example.rs`.
   the page hidden: retries at 1, 2, 4 and 8 s, an immediate reconnect on `online`, the
   same 23,976 characters of thinking as an unbroken run, a reload mid-turn that resumed
   and finished, then Accept applied the proposal.
+
+- Structure review S3, round 3 (`docs/notes/STRUCTURE_REVIEW_S3.md`). Nothing the language
+  means changed. One way into the compiler: the tests and the macro use
+  `Source::text(src).evaluate()` and `graph_codegen::expand(Source::tokens(ts)…,
+  Tooling::With)`; `compile_book`, `book_expand` and `with_externs()` are gone (a program's
+  `extern` and `export` lines are always read), `Compiled.items` is no longer an `Option`,
+  `Cx::new_book` is `Cx::new`, and the crates have descriptions. The tour follows the book's
+  order: `02_narrowing`, then `03_structs` (with "a struct asks only for what it names" and a
+  note that fields are shown alphabetically), `05_match` is `match` alone, `06_sets_and_self`
+  takes the names that mention themselves, `04` builds new pairs (`[[i + 1, n] …]`), `07`
+  says what `+` reads and why `Vec2` is said twice, `09` is the book's counter with `%` and
+  `^count`, and `10_units.graph` includes the units library. Errors: one `Error { code,
+  message, at }` (in graph-syntax, used by the parser and the compiler) keeps the place it is
+  about, so `cargo graph lint examples/refused/empty_value.graph` prints
+  `…empty_value.graph:8:1: error E-NEVER …`, every code reaches `graph!` as itself (no
+  `E-BOOK`), and inside `graph!` Rust underlines the statement or expression (an error in an
+  included file underlines the `include` line; `many_expansions.rs` checks all three by
+  building a crate). What a compile keeps is kept by its evaluator, not by its thread: the
+  `extern` items, the statements terms came from, the emptiness checks, whether uses are
+  noted, the structs whose memos are emptied, and codegen's `Copy` stores. `ProgramScope` is
+  gone, and only two caches are thread-locals. Before this, a second program compiled on a
+  thread made the first lose its `extern` items (`s12_extern.rs` shows it). The library's
+  text-to-number steps are marked by a field (`ExternFn.edge`), not by a `__text_` name.
+  `include` with given files (`Files::Given`): the web REPL may include only its bundled
+  files (the units library, `pace`, the HTML library), named from the repository's root,
+  and reads them as `graph!` does, a scope of their own; the "join without the include
+  line" copies, the word-guessing of what a program needs and the "left out" notes are gone.
+  An included file's items are written beside the program's, and in a module of the file's
+  name only when one of their Rust names is also another file's; such a module imports by
+  name. `page.graph` includes `html.graph` (its copies and their check are gone). In the
+  Values view only the program's own names offer inputs (a statement about an included name
+  would make a new name), a struct the program gives fields to with `&` (found in the syntax
+  tree) is folded with the lines it is used on, and the lower-case and `__` rules are gone.
+  Codegen's token passes are `graph-codegen/src/post.rs`, with unit tests, and `Gen`'s
+  fields are grouped (`names`, `tpls`, `locals`, `refuse`, `maps`, `texts`, `out`).
+  Fourteen evaluator modules are `pub(crate)`. `graph-std` builds without `std`
+  (`tests/no_std.rs`). The book's §14 and §15 Rust excerpts and §16's test path are what the
+  code is now. Tests: 880 before, 890 after (0 failed, 54 ignored); clippy: 0 errors.
+  Expansions are byte-identical except the error outputs, the tour's files, and the
+  programs whose included files no longer need a module.

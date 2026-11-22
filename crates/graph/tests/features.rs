@@ -11,7 +11,11 @@ use book_support::*;
 
 /// What `graph!` makes of a program, as text.
 fn expand(src: &str) -> String {
-    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().expect("tokens")).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
 }
 
 /// Asserts that `graph!` makes Rust items for `name` from `src`, with no error and no
@@ -277,10 +281,7 @@ fn errors_reach_the_user_as_compile_errors() {
     // an output said to be an Int32 that may not be one: Rust's inputs are tested where they
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };\nexport f;");
-    assert!(
-        out.contains("Result < Self , Mismatch >"),
-        "{out}"
-    );
+    assert!(out.contains("Result < Self , Mismatch >"), "{out}");
     // was E-UNBOUNDED: an `Int` with no size the compiler can show has no Rust form
     let out = expand("f: { x: Int32, value: x * x * x * x * x };\nexport f;");
     assert!(out.contains("`f`: E-UNBOUNDED"), "{out}");
@@ -665,7 +666,10 @@ fn generated_names_point_into_the_source() {
     }
     let src =
         "P: { alpha: Int32, beta: Int32 };\nf: { p: P,\n twice: Int64 & p.alpha * 2 };\nexport f;";
-    let out = graph_codegen::book_expand(src.parse().unwrap(), None);
+    let out = graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None),
+        graph_codegen::Tooling::With,
+    );
     let at = |name: &str| {
         let mut v = Vec::new();
         lines(out.clone(), name, &mut v);

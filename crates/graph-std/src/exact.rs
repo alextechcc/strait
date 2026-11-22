@@ -16,9 +16,10 @@ pub fn cmp_int_float(i: i128, f: f64) -> Option<Ordering> {
     if f < -TWO_127 {
         return Some(Ordering::Greater);
     }
-    // within range, the whole part of a float converts exactly
-    let t = f.trunc();
-    let ti = t as i128;
+    // within range, the whole part of a float converts exactly: `as` takes it (toward
+    // zero), and it converts back exactly (no `std`, so no `f64::trunc`)
+    let ti = f as i128;
+    let t = ti as f64;
     match i.cmp(&ti) {
         Ordering::Equal => {
             let frac = f - t;

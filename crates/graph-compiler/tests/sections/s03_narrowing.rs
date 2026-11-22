@@ -150,9 +150,16 @@ fn a_struct_with_an_empty_computed_field_is_never() {
     // 300, `small` is `never`, so the whole struct is, and reading its `n` does not build
     // either. (This test was `empty_computed_field_leaves_the_given_ones_readable`, which
     // expected 300.)
-    fails("S: { n: Int32, small: Int8 & n };\nx: (S & { n: 300 }).n;", "x");
+    fails(
+        "S: { n: Int32, small: Int8 & n };\nx: (S & { n: 300 }).n;",
+        "x",
+    );
     // "Nothing is wrong with the definition itself": given 5, both fields are there
-    shows("S: { n: Int32, small: Int8 & n };\nx: (S & { n: 5 }).n;", "x", "5");
+    shows(
+        "S: { n: Int32, small: Int8 & n };\nx: (S & { n: 5 }).n;",
+        "x",
+        "5",
+    );
 }
 
 // Combining

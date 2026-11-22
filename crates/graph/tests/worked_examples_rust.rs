@@ -15,7 +15,11 @@
 use std::cell::Cell;
 
 fn expand(src: &str) -> String {
-    graph_codegen::book_expand(src.parse().expect("tokens"), None).to_string()
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().expect("tokens")).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
 }
 
 mod fib {
@@ -206,18 +210,18 @@ fn s18_4() {
 mod numbers {
     pub mod sum {
         graph::graph! {
-            f: { a: Int32, b: Int32, value: a + b };
-        export f;
-    }
+                f: { a: Int32, b: Int32, value: a + b };
+            export f;
+        }
     }
     pub mod narrowed {
         graph::graph! {
-            f: { a: Int32, b: Int32, value: Int32 & match a + b {
-                s & Int32 => s,
-                _         => 0,
-            } };
-        export f;
-    }
+                f: { a: Int32, b: Int32, value: Int32 & match a + b {
+                    s & Int32 => s,
+                    _         => 0,
+                } };
+            export f;
+        }
     }
 }
 

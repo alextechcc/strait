@@ -73,26 +73,14 @@ fn code(text: &str) -> Vec<(usize, &str)> {
         .collect()
 }
 
-/// The text of the program in `file` with each `include "f";` line replaced by the text of
-/// `f` (relative to the file, as `cargo graph lint` reads it): the REPL here reads no files.
-fn with_includes(file: &Path, text: &str) -> String {
-    let mut out = String::new();
-    for l in text.lines() {
-        match l
-            .trim()
-            .strip_prefix("include \"")
-            .and_then(|f| f.strip_suffix("\";"))
-        {
-            Some(f) => {
-                let inc = file.parent().unwrap().join(f);
-                let t = std::fs::read_to_string(&inc).unwrap_or_else(|e| panic!("{inc:?}: {e}"));
-                out.push_str(&with_includes(&inc, &t));
-            }
-            None => out.push_str(l),
-        }
-        out.push('\n');
-    }
-    out
+/// A REPL with the program of `file` loaded (`text`, all of it or its statements), reading
+/// its `include`s relative to the file, as `cargo graph repl` and `lint` do.
+fn repl_of(file: &Path, text: &str) -> Result<graph_repl::repl::Repl, String> {
+    graph_repl::repl::Repl::with_source_at(
+        text,
+        graph_repl::repl::Files::Read,
+        file.parent().map(Path::to_path_buf),
+    )
 }
 
 /// The questions and answers written after `// What the REPL answers:`.
@@ -136,7 +124,7 @@ fn every_example_program_does_what_it_shows() {
                 "{name}: wants {want}:\n{out}"
             );
             assert!(
-                out.contains(&format!("(line {line} of the program)")),
+                out.contains(&format!("{}:{line}:", f.display())),
                 "{name}: refused at line {line}:\n{out}"
             );
         } else if !refused.is_empty() {
@@ -150,8 +138,7 @@ fn every_example_program_does_what_it_shows() {
                 .map_or(0, |i| i + 1);
             let end = lines[first_q - 1].0;
             let src: String = text.lines().take(end).collect::<Vec<_>>().join("\n");
-            let mut r = graph_repl::repl::Repl::with_source(&with_includes(f, &src))
-                .unwrap_or_else(|e| panic!("{name} loads: {e}"));
+            let mut r = repl_of(f, &src).unwrap_or_else(|e| panic!("{name} loads: {e}"));
             for (_, q) in &lines[first_q..] {
                 let a = r.line(q);
                 assert!(!a.starts_with("error"), "{name}: `{q}`: {a}");
@@ -189,8 +176,7 @@ fn the_tour_answers_as_its_comments_say() {
             continue;
         }
         let name = f.strip_prefix(root()).unwrap_or(&f).display().to_string();
-        let mut r = graph_repl::repl::Repl::with_source(&with_includes(&f, &text))
-            .unwrap_or_else(|e| panic!("{name} loads: {e}"));
+        let mut r = repl_of(&f, &text).unwrap_or_else(|e| panic!("{name} loads: {e}"));
         for (q, want) in qs {
             let got = r.line(&q);
             if got != want {

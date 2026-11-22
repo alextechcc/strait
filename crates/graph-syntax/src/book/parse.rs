@@ -18,21 +18,17 @@
 //! | `.` and `[ ]` | `a.b`, `xs[i]` | from the left |
 
 use super::ast::*;
-use crate::SynError;
+use crate::Error;
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use proc_macro2::{Delimiter, Spacing, Span, TokenStream, TokenTree};
 
 mod holes;
 
-type R<T> = Result<T, SynError>;
+type R<T> = Result<T, Error>;
 
 fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
-    Err(SynError {
-        code: "E-SYNTAX",
-        msg: msg.into(),
-        span,
-    })
+    Err(Error::new("E-SYNTAX", span, msg.into()))
 }
 
 /// The words that belong to the language and cannot be names (section 2).
@@ -43,7 +39,7 @@ pub const RESERVED: &[&str] = &[
 
 /// Parses a whole program: its items, in source order.
 pub fn parse_program(ts: TokenStream) -> R<Program> {
-    let mut p = Parser::new(ts, Span::call_site());
+    let mut p = Parser::top(ts);
     let mut items = Vec::new();
     while !p.at_end() {
         items.push(p.item()?);
@@ -53,22 +49,26 @@ pub fn parse_program(ts: TokenStream) -> R<Program> {
 
 /// Parses a program from its text. `//` comments are dropped by the Rust tokenizer.
 pub fn parse_program_str(src: &str) -> R<Program> {
-    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| SynError {
-        code: "E-SYNTAX",
-        msg: format!("the text cannot be read as tokens: {e}"),
-        span: e.span(),
+    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| {
+        Error::new(
+            "E-SYNTAX",
+            e.span(),
+            format!("the text cannot be read as tokens: {e}"),
+        )
     })?;
     parse_program(ts)
 }
 
 /// Parses one expression (handy for tests and tools).
 pub fn parse_expr_str(src: &str) -> R<Expr> {
-    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| SynError {
-        code: "E-SYNTAX",
-        msg: format!("the text cannot be read as tokens: {e}"),
-        span: e.span(),
+    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| {
+        Error::new(
+            "E-SYNTAX",
+            e.span(),
+            format!("the text cannot be read as tokens: {e}"),
+        )
     })?;
-    let mut p = Parser::new(ts, Span::call_site());
+    let mut p = Parser::top(ts);
     let e = p.expr()?;
     p.done("after the expression")?;
     Ok(e)
@@ -85,7 +85,8 @@ fn mk(kind: ExprKind, span: Span) -> Expr {
 struct Parser {
     toks: Vec<TokenTree>,
     pos: usize,
-    /// Where the tokens end: the closing delimiter of the group, or the call site.
+    /// Where the tokens end: the closing delimiter of the group, or the last token of the
+    /// text.
     end: Span,
     /// While reading the value a `match` looks at: a `{` there opens the arms.
     no_brace: bool,
@@ -99,6 +100,14 @@ impl Parser {
             end,
             no_brace: false,
         }
+    }
+    /// The parser of a whole text: the end is at its last token.
+    fn top(ts: TokenStream) -> Self {
+        let mut p = Parser::new(ts, Span::call_site());
+        if let Some(t) = p.toks.last() {
+            p.end = t.span();
+        }
+        p
     }
     fn sub(&self, ts: TokenStream, end: Span) -> Self {
         Parser::new(ts, end)

@@ -1,19 +1,18 @@
 //! Unit tests of the book's evaluator. The conformance tests of the book's claims are in
-//! `crates/graph/tests/book_*.rs`; these look at how the evaluator does it: the sets it
+//! `crates/graph-compiler/tests/sections/`; these look at how the evaluator does it: the sets it
 //! keeps, the residual terms it leaves for run time, and its error codes.
 
-use super::compile_book;
 use crate::cx::Term;
 
 fn show(src: &str, path: &str) -> String {
-    match compile_book(src) {
+    match crate::Source::text(src).evaluate() {
         Ok(p) => p.show(path).unwrap_or_else(|e| format!("ERR {}", e.code)),
         Err(e) => format!("BUILD {}", e.code),
     }
 }
 
 fn ty(src: &str, path: &str) -> String {
-    match compile_book(src) {
+    match crate::Source::text(src).evaluate() {
         Ok(p) => p
             .type_of(path)
             .unwrap_or_else(|e| format!("ERR {}", e.code)),
@@ -22,15 +21,17 @@ fn ty(src: &str, path: &str) -> String {
 }
 
 fn build_error(src: &str) -> String {
-    match compile_book(src) {
+    match crate::Source::text(src).evaluate() {
         Ok(_) => "builds".into(),
-        Err(e) => e.code,
+        Err(e) => e.code.to_string(),
     }
 }
 
 /// The residual term left for the value at `path`, written out.
 fn residual(src: &str, path: &str) -> String {
-    let p = compile_book(src).unwrap_or_else(|e| panic!("{e}"));
+    let p = crate::Source::text(src)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("{e}"));
     let mut ev = p.ev.borrow_mut();
     let v = ev.read_path(path).unwrap();
     let t = ev.term_of(&v).expect("a term");

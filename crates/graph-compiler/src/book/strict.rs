@@ -45,7 +45,6 @@ use crate::facts::V3;
 use crate::value::{TermId, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
@@ -64,19 +63,6 @@ const MAX_NEST: usize = 64;
 /// struct has a value.
 const STRICT_DEPTH: u32 = 4000;
 
-thread_local! {
-    /// Why the last struct found to be "may be empty" may be, for the error message.
-    static MAYBE: RefCell<String> = const { RefCell::new(String::new()) };
-    /// The definitions being checked (their literals), innermost last.
-    static CHECKING: RefCell<Vec<Vec<usize>>> = const { RefCell::new(Vec::new()) };
-}
-
-/// Forgets what the last compile on this thread left here (`super::ProgramScope`).
-pub(crate) fn forget() {
-    MAYBE.with(|m| m.borrow_mut().clear());
-    CHECKING.with(|c| c.borrow_mut().clear());
-}
-
 impl Ev {
     /// A struct value where it is needed: known not to be empty (see the module comment).
     pub fn need_struct(&mut self, sv: Rc<StructV>, span: Span) -> R<V> {
@@ -93,7 +79,7 @@ impl Ev {
                 if self.lenient > 0 {
                     return Ok(guard(c, V::Struct(sv)));
                 }
-                let why = MAYBE.with(|m| m.borrow().clone());
+                let why = self.maybe.clone();
                 if std::env::var("STRICT_DEBUG").is_ok() {
                     let lines: Vec<usize> = sv
                         .pieces
@@ -212,19 +198,16 @@ impl Ev {
             }
         }
         let keys = sv.lit_keys();
-        let skip = CHECKING.with(|c| {
-            let c = c.borrow();
-            c.len() >= MAX_NEST || c.contains(&keys)
-        });
+        let skip = self.checking.len() >= MAX_NEST || self.checking.contains(&keys);
         if skip {
             return Ok(State::Full);
         }
         *sv.state.borrow_mut() = Some(Slot::Busy);
-        CHECKING.with(|c| c.borrow_mut().push(keys));
+        self.checking.push(keys);
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || {
             self.struct_state_inner(sv, span)
         });
-        CHECKING.with(|c| c.borrow_mut().pop());
+        self.checking.pop();
         let st = match r {
             Ok(st) => st,
             Err(e) => {
@@ -303,19 +286,17 @@ impl Ev {
                 State::Maybe(c) => {
                     cond = Some(self.and_cond(cond, c));
                     // the innermost reason first, then the fields around it
-                    MAYBE.with(|m| {
-                        let inner = m.borrow().clone();
-                        *m.borrow_mut() = if inner.starts_with("its field")
-                            && matches!(v, V::Struct(_) | V::List(_))
-                        {
-                            format!(
-                                "its field `{f}`, whose {}",
-                                inner.trim_start_matches("its ")
-                            )
-                        } else {
-                            format!("its field `{f}` may be empty")
-                        };
-                    });
+                    let inner = &self.maybe;
+                    self.maybe = if inner.starts_with("its field")
+                        && matches!(v, V::Struct(_) | V::List(_))
+                    {
+                        format!(
+                            "its field `{f}`, whose {}",
+                            inner.trim_start_matches("its ")
+                        )
+                    } else {
+                        format!("its field `{f}` may be empty")
+                    };
                 }
             }
         }
@@ -324,7 +305,7 @@ impl Ev {
                 Fit::No => return Ok(State::Empty("one of its conditions does not hold".into())),
                 Fit::Test(t) => {
                     cond = Some(self.and_cond(cond, t));
-                    MAYBE.with(|m| *m.borrow_mut() = "one of its conditions may not hold".into());
+                    self.maybe = "one of its conditions may not hold".into();
                 }
                 Fit::Yes | Fit::Partly => {}
             }
@@ -464,7 +445,14 @@ impl Ev {
             return false;
         }
         for p in &sv.pieces {
-            if let Piece::Lit { lit, skip, env, group, .. } = p {
+            if let Piece::Lit {
+                lit,
+                skip,
+                env,
+                group,
+                ..
+            } = p
+            {
                 if skip.contains(f) || !lit.written.contains(f) {
                     continue;
                 }
@@ -472,7 +460,11 @@ impl Ev {
                 names.extend(group.names.borrow().iter().cloned());
                 names.extend(lit.written.iter().cloned());
                 for st in &lit.stmts {
-                    if let ast::Left::Pattern(ast::Pattern { kind: ast::PatternKind::Name(n), .. }) = &st.left {
+                    if let ast::Left::Pattern(ast::Pattern {
+                        kind: ast::PatternKind::Name(n),
+                        ..
+                    }) = &st.left
+                    {
                         if n.name == f && super::library::mentions(&st.right, &names) {
                             return false;
                         }

@@ -1990,19 +1990,26 @@ for one reading is a subtraction, a multiplication, a subtraction and a division
 
 ```rust
 // the mean of the window, walked where it is kept: nothing is copied out of the pool
-let __v: f64 = (ListView::iter(ListStore::view(&self.p_samples)).map(|v| v as i128).sum::<i128>() as f64)
-             / (ListView::len(ListStore::view(&self.p_samples)) as f64);
+fn sensor_count(samples: &Window) -> f64 {
+    f64::from(samples.as_slice().iter().copied().map(u32::from).sum::<u32>()) / samples.len() as f64
+}
 // volts
-let __v: f64 = ((mean - 12f64) * 0.00080735595703125f64);
+const fn sensor_volts_amount(sensor_count: f64) -> f64 {
+    (sensor_count - 12.0) * 0.000_807_355_957_031_25
+}
 // kilopascals
-let __v: f64 = ((volts - 0.2f64) / 0.03f64);
-// smoothing and the rate of change
-let __v: f64 = (self.p_avg + ((p - self.p_avg) * 0.25f64));
-let __v: f64 = (p - self.p_last);
+const fn last(sensor_volts_amount: f64) -> f64 {
+    (sensor_volts_amount - 0.2) / 0.03
+}
+// smoothing, and (in `settle`) the rate of change
+const fn avg(kept_avg: f64, last: f64) -> f64 {
+    kept_avg + (last - kept_avg) * 0.25
+}
+let rate = last - self.kept_last;
 ```
 
-(The excerpt is shortened: the generated code reads each step from a slot of its own, so
-`settle` works out again only what a changed input reaches. `0.00080735595703125` is
+(The excerpt is shortened: each step's value is kept in a field of its own, so `settle`
+works out again only what a changed input reaches. `0.000_807_355_957_031_25` is
 1.0021 × 3.3 / 4096, worked out exactly and then made a float once.)
 
 The inputs Rust gives are the window and the first values of the kept fields:
@@ -2222,9 +2229,13 @@ the order of the parts. What is left for Rust is the database, the lookups and t
 escaping. The map is built once, from the users, however many places show a name:
 
 ```rust
-let mut __m: Map<String, String> = Map::new();
-for __p in users.iter() {
-    __m = __m.insert(__p.0.clone(), __p.1.clone());
+let pairs = users.into_vec().into_iter();
+let mut map: HashMap<String, String> = HashMap::with_capacity(pairs.size_hint().0);
+for (key, value) in pairs {
+    match map.entry(key) {
+        Entry::Vacant(entry) => { entry.insert(value); }
+        Entry::Occupied(entry) => if *entry.get() != value { return HashMap::new(); },
+    }
 }
 ```
 
@@ -2233,15 +2244,19 @@ comment is written by one template, given the comment and the map. Every element
 attribute of it is in its one `format!` text, and the name is read with one lookup:
 
 ```rust
-Ok(format!(
+let missing = found.is_none();
+let _ = write!(
+    out,
     "<li><span class=\"{}\">{}</span>{}</li>",
     if missing { "user missing" } else { "user" },
-    if missing { escape(author) } else { escape(db.get(&author).expect("key proven present")) },
-    escape(words),
-))
+    CharMap(found.unwrap_or(author), HTML_REPLACEMENTS),
+    CharMap(words, HTML_REPLACEMENTS),
+);
 ```
 
-(`escape` stands for the four `replace` steps of `esc`, written out in the generated code.)
+(Some local names are shortened. `CharMap` writes a text with each character the four
+`replace` steps of `esc` replace written as its replacement, from the table
+`HTML_REPLACEMENTS`.)
 
 `profile` itself is not an output. It is a struct still waiting for a `user_id`, which has
 no Rust form. It is used by the outputs and kept by none.
@@ -2250,7 +2265,7 @@ no Rust form. It is used by the outputs and kept by none.
 
 The compiler builds the book as written, apart from the points below. The examples it
 builds are checked by `crates/graph/tests/book_examples.rs`, and each claim of the book by
-the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are listed in
+the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves open are listed in
 `OPEN_QUESTIONS.md`; nothing that depends on one of them is built.
 
 ### Waiting on an open question

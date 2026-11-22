@@ -16,7 +16,6 @@
 use crate::library;
 use crate::notebook::Cell;
 use graph_compiler::book::definition::{self as def, File, Kind};
-use graph_compiler::book::include::Files;
 use graph_syntax::book as ast;
 use serde_json::{json, Value};
 
@@ -151,19 +150,12 @@ fn chunks(code: &str) -> Vec<Chunk> {
 /// The program the cells make, and where each piece is in it.
 struct Built {
     src: String,
-    /// The lines of what is loaded (the units library), before the cells.
-    base_lines: usize,
     /// (first line in the program, cell, first line in the cell, lines).
     map: Vec<(usize, usize, usize, usize)>,
 }
 
 fn build(base: &str, cells: &[Vec<Chunk>], keep: impl Fn(usize, usize, &Chunk) -> bool) -> Built {
     let mut src = base.to_string();
-    let base_lines = if base.is_empty() {
-        0
-    } else {
-        base.lines().count()
-    };
     let mut lines = src.matches('\n').count() + 1;
     let mut map = Vec::new();
     for (ci, cs) in cells.iter().enumerate() {
@@ -187,11 +179,7 @@ fn build(base: &str, cells: &[Vec<Chunk>], keep: impl Fn(usize, usize, &Chunk) -
             }
         }
     }
-    Built {
-        src,
-        base_lines,
-        map,
-    }
+    Built { src, map }
 }
 
 impl Built {
@@ -321,7 +309,7 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
         let Some(line) = b.program_line(cell, cl) else {
             continue;
         };
-        match def::definition_at(&b.src, Files::Refused, line, cc) {
+        match def::definition_at(&b.src, crate::files(), line, cc) {
             Ok(Some(d)) => {
                 let built = d.built;
                 answer = Some((b, d));
@@ -355,14 +343,6 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
                         "from": offset_of(code, l, p.col), "to": offset_of(code, l, p.end_col),
                         "text": text,
                     }));
-                } else if p.line <= b.base_lines {
-                    let text = base
-                        .lines()
-                        .nth(p.line - 1)
-                        .unwrap_or("")
-                        .trim()
-                        .to_string();
-                    places.push(json!({ "where": "loaded", "file": "units.graph", "line": p.line, "text": text }));
                 }
             }
             File::Library => {
@@ -372,7 +352,24 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
                     "source_line": from,
                 }));
             }
-            File::Included(m) => places.push(json!({ "where": "included", "file": m })),
+            // a file this page has (`crate::FILES`), named by its module (its file's name)
+            File::Included(m) => {
+                match crate::FILES.iter().find(|(path, _)| {
+                    let name = path.rsplit('/').next().unwrap_or(path);
+                    m.as_deref() == name.strip_suffix(".graph")
+                }) {
+                    Some((path, text)) => {
+                        let name = path.rsplit('/').next().unwrap_or(path);
+                        let line = text
+                            .lines()
+                            .nth(p.line.saturating_sub(1))
+                            .unwrap_or("")
+                            .trim();
+                        places.push(json!({ "where": "loaded", "file": name, "line": p.line, "text": line }));
+                    }
+                    None => places.push(json!({ "where": "included", "file": m })),
+                }
+            }
         }
     }
     let kind = match d.kind {

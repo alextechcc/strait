@@ -110,7 +110,12 @@ fn rule1_the_users_are_kept_as_the_map_the_page_reads() {
     let mut p = page();
     p.settle();
     // the same users in another order, one given twice: the same map, nothing to do
-    p.set_users(pairs(&[("u3", "Cy"), ("u2", "Bo"), ("u1", "Ann"), ("u2", "Bo")]));
+    p.set_users(pairs(&[
+        ("u3", "Cy"),
+        ("u2", "Bo"),
+        ("u1", "Ann"),
+        ("u2", "Bo"),
+    ]));
     assert!(!p.is_stale());
     p.set_users(pairs(&[("u1", "Ann")]));
     assert!(p.is_stale());
@@ -141,7 +146,8 @@ fn an_id_given_twice_with_two_names_leaves_nobody_known() {
 
 #[test]
 fn nothing_left_for_run_time_could_have_been_worked_out_while_compiling() {
-    let src = include_str!("../examples/reactive_page/page.graph").to_string();
+    // the page as `reactive_page.rs` reads it, its `include`s relative to its file
+    let src = "include \"examples/reactive_page/page.graph\";";
     let steps = std::thread::Builder::new()
         .stack_size(256 << 20)
         .spawn(move || {

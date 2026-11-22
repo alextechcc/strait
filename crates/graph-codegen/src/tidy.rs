@@ -7,7 +7,7 @@
 //! What does not read back as Rust (it always should) is left as it was.
 
 use proc_macro2::{Span, TokenStream};
-use quote::{ToTokens, quote};
+use quote::{quote, ToTokens};
 use syn::punctuated::Punctuated;
 use syn::visit_mut::{self, VisitMut};
 use syn::{BinOp, Expr, ExprLit, Lit, Token, UnOp};
@@ -130,7 +130,9 @@ fn own_let(s: &syn::Stmt) -> Option<String> {
 }
 
 fn reparse_stmts(ts: TokenStream) -> Option<Vec<syn::Stmt>> {
-    syn::parse2::<syn::Block>(quote!({ #ts })).ok().map(|b| b.stmts)
+    syn::parse2::<syn::Block>(quote!({ #ts }))
+        .ok()
+        .map(|b| b.stmts)
 }
 
 impl Locals {
@@ -146,20 +148,29 @@ impl Locals {
             let end = (k + 1..b.stmts.len())
                 .find(|j| own_let(&b.stmts[*j]).as_deref() == Some(n.as_str()))
                 .unwrap_or(b.stmts.len());
-            let scope: TokenStream = b.stmts[k + 1..end].iter().map(|s| s.to_token_stream()).collect();
+            let scope: TokenStream = b.stmts[k + 1..end]
+                .iter()
+                .map(|s| s.to_token_stream())
+                .collect();
             let Some(f) = stored_as(&scope, &n) else {
                 k += 1;
                 continue;
             };
             // not a name the rest of the block reads (a field `self.f` is not one)
             let mut free = std::collections::BTreeSet::new();
-            let rest: TokenStream = b.stmts[k + 1..].iter().map(|s| s.to_token_stream()).collect();
+            let rest: TokenStream = b.stmts[k + 1..]
+                .iter()
+                .map(|s| s.to_token_stream())
+                .collect();
             idents_in(rest, &mut free, true);
             if free.contains(&f) {
                 k += 1;
                 continue;
             }
-            let ts: TokenStream = b.stmts[k..end].iter().map(|s| s.to_token_stream()).collect();
+            let ts: TokenStream = b.stmts[k..end]
+                .iter()
+                .map(|s| s.to_token_stream())
+                .collect();
             let Some(new) = reparse_stmts(rename(ts, &n, &f)) else {
                 k += 1;
                 continue;
@@ -197,7 +208,9 @@ impl Locals {
         }
         let mut ts = ts;
         for n in own {
-            let stem = n.trim_start_matches('_').trim_end_matches(|c: char| c.is_ascii_digit());
+            let stem = n
+                .trim_start_matches('_')
+                .trim_end_matches(|c: char| c.is_ascii_digit());
             let base = plain_local(stem).to_string();
             if base.is_empty() {
                 continue;
@@ -229,9 +242,11 @@ fn drop_said_type(s: &mut syn::Stmt) {
     // (a whole number or float literal alone has no type of its own)
     fn typed(e: &Expr) -> bool {
         match e {
-            Expr::Path(_) | Expr::Cast(_) | Expr::Field(_) | Expr::MethodCall(_) | Expr::Call(_) => {
-                true
-            }
+            Expr::Path(_)
+            | Expr::Cast(_)
+            | Expr::Field(_)
+            | Expr::MethodCall(_)
+            | Expr::Call(_) => true,
             Expr::Paren(p) => typed(&p.expr),
             Expr::Unary(u) => typed(&u.expr),
             Expr::Binary(b) => typed(&b.left) || typed(&b.right),
@@ -241,23 +256,43 @@ fn drop_said_type(s: &mut syn::Stmt) {
     let said = match &*init.expr {
         Expr::Cast(_) => true,
         Expr::Binary(b) => match b.op {
-            BinOp::Eq(_) | BinOp::Ne(_) | BinOp::Lt(_) | BinOp::Le(_) | BinOp::Gt(_)
-            | BinOp::Ge(_) | BinOp::And(_) | BinOp::Or(_) => true,
+            BinOp::Eq(_)
+            | BinOp::Ne(_)
+            | BinOp::Lt(_)
+            | BinOp::Le(_)
+            | BinOp::Gt(_)
+            | BinOp::Ge(_)
+            | BinOp::And(_)
+            | BinOp::Or(_) => true,
             BinOp::Add(_) | BinOp::Sub(_) | BinOp::Mul(_) | BinOp::Div(_) | BinOp::Rem(_) => {
                 typed(&b.left) || typed(&b.right)
             }
             _ => false,
         },
-        Expr::MethodCall(m) => !matches!(
-            m.method.to_string().as_str(),
-            "into" | "collect" | "parse" | "sum" | "product" | "try_into" | "default" | "from"
-                | "cloned" | "copied" | "unwrap_or_default" | "as_ref" | "borrow" | "as_mut"
-        ) && !m.method.to_string().contains("into"),
+        Expr::MethodCall(m) => {
+            !matches!(
+                m.method.to_string().as_str(),
+                "into"
+                    | "collect"
+                    | "parse"
+                    | "sum"
+                    | "product"
+                    | "try_into"
+                    | "default"
+                    | "from"
+                    | "cloned"
+                    | "copied"
+                    | "unwrap_or_default"
+                    | "as_ref"
+                    | "borrow"
+                    | "as_mut"
+            ) && !m.method.to_string().contains("into")
+        }
         Expr::Call(c) => matches!(&*c.func, Expr::Path(p) if p.qself.is_none()
-            && p.path.get_ident().is_some_and(|i| {
-                let n = i.to_string();
-                n.starts_with(|c: char| c.is_ascii_lowercase())
-            })),
+        && p.path.get_ident().is_some_and(|i| {
+            let n = i.to_string();
+            n.starts_with(|c: char| c.is_ascii_lowercase())
+        })),
         _ => false,
     };
     if said {
@@ -302,10 +337,15 @@ impl VisitMut for Lossless {
         visit_mut::visit_expr_mut(self, e);
         let Expr::Cast(c) = e else { return };
         let syn::Type::Path(tp) = &*c.ty else { return };
-        let Some(to) = tp.path.get_ident().map(|i| i.to_string()) else { return };
+        let Some(to) = tp.path.get_ident().map(|i| i.to_string()) else {
+            return;
+        };
         let Some(from) = said_ty(&c.expr) else { return };
         let lossless = match to.as_str() {
-            "f64" => matches!(from.as_str(), "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "f32"),
+            "f64" => matches!(
+                from.as_str(),
+                "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "f32"
+            ),
             "f32" => matches!(from.as_str(), "u8" | "u16" | "i8" | "i16"),
             _ => false,
         };
@@ -381,8 +421,12 @@ impl VisitMut for Blocks {
                 }
                 continue;
             }
-            let syn::Stmt::Expr(Expr::ForLoop(fl), _) = st else { continue };
-            let Expr::MethodCall(m) = &*fl.expr else { continue };
+            let syn::Stmt::Expr(Expr::ForLoop(fl), _) = st else {
+                continue;
+            };
+            let Expr::MethodCall(m) = &*fl.expr else {
+                continue;
+            };
             let over_slice = m.method == "iter"
                 && m.args.is_empty()
                 && matches!(&*m.receiver, Expr::Path(p) if p.path.get_ident()

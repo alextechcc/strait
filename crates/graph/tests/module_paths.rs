@@ -1,7 +1,8 @@
 //! Where the expansion's items go and how the program's Rust paths read from there: a path
 //! written relative to the invocation (`self::`, `super::`) works from a struct's module and
-//! from an included file's; a user's `Result` does not reach a module that takes the
-//! invocation's names; and `graph!` works inside a function body.
+//! from an included file's, whose items are written with the program's when none of their
+//! Rust names is also the program's (`target_rules.rs` has the other case); a user's `Result` does not reach a module that takes the invocation's names; and `graph!`
+//! works inside a function body.
 
 pub mod outer {
     pub mod helpers {
@@ -33,7 +34,7 @@ fn a_relative_extern_path_reads_from_the_invocation() {
     let mut g = D::new(DInputs { n: 5 });
     let s = g.settle();
     assert_eq!((s.out(), s.out3()), (10, 15));
-    let h = held::Held {
+    let h = Held {
         t: outer::helpers::Token(1),
         n: 4,
     };

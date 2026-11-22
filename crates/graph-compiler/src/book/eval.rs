@@ -4,7 +4,7 @@
 //! time it is used, a field the first time it is read (per struct value), and both are kept.
 
 use super::val::*;
-use super::BookError;
+use super::Error;
 use crate::cx::{Cx, TagKey, Term};
 use crate::value::{range, rat, Desc, TermId, Value};
 use graph_syntax::book as ast;
@@ -13,18 +13,14 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 
-pub type R<T> = Result<T, BookError>;
+pub type R<T> = Result<T, Error>;
 
 pub fn line_of(span: Span) -> usize {
     ast::line(span)
 }
 
-pub fn err<T>(code: &str, span: Span, msg: impl Into<String>) -> R<T> {
-    Err(BookError {
-        code: code.into(),
-        message: msg.into(),
-        line: line_of(span),
-    })
+pub fn err<T>(code: &'static str, span: Span, msg: impl Into<String>) -> R<T> {
+    Err(Error::new(code, span, msg))
 }
 
 pub fn unsupported<T>(span: Span, what: &str) -> R<T> {
@@ -54,7 +50,7 @@ pub struct NameDef {
     pub used: Cell<bool>,
     /// A name of the library (`library.graph`), not of the program.
     pub lib: bool,
-    pub line: usize,
+    pub span: Span,
     /// The file it is written in: 0 for the program's own, else an included file's scope
     /// (section 3: a file is a scope of its own).
     pub scope: usize,
@@ -110,6 +106,8 @@ pub struct Ev {
     pub scope_seen: Vec<HashMap<String, usize>>,
     /// Each scope's Rust module (the included file's name), if it has one.
     pub scope_modules: Vec<Option<String>>,
+    /// Each scope's file text, when known (the program's own is `BookProgram::source`).
+    pub scope_texts: Vec<Option<std::rc::Rc<str>>>,
     pub scope_envs: Vec<Env>,
     /// The scope of each condition written at the top of a file (`conds`).
     pub cond_scopes: Vec<usize>,
@@ -132,7 +130,7 @@ pub struct Ev {
     pub pat_memo: HashMap<usize, (Vec<(String, V)>, Fit)>,
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
-    pub warnings: Vec<BookError>,
+    pub warnings: Vec<Error>,
     /// Membership questions being answered (a set that mentions itself, section 8).
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
@@ -173,9 +171,6 @@ pub struct Ev {
     /// The `rest` of each list kept as members, by the list (kept alive with it):
     /// `list_rest`.
     pub rests: HashMap<usize, (Rc<ListV>, Rc<ListV>)>,
-    /// The struct values made before this evaluator (`val::structs_made`): those made since
-    /// are its own, their memos emptied when it is dropped.
-    structs_from: usize,
     /// The alternative each test `TagIs(_, Alt(i))` asks about, by the test's term: what is
     /// left writes the test as `x is <alternative>` (`left.rs`).
     pub alt_sets: HashMap<TermId, V>,
@@ -191,6 +186,19 @@ pub struct Ev {
     /// What each name and field the program writes was found to be, by the place it is
     /// written: kept only while a definition is looked for (`definition.rs`).
     pub uses: Option<HashMap<(usize, usize), super::definition::Noted>>,
+    /// The program's `extern` items, by name (`externs.rs`).
+    pub externs: HashMap<String, super::externs::Item>,
+    /// (first term, end, statement, its file): terms first..end were made while the
+    /// statement was worked out, innermost first (`left.rs`, section 13).
+    pub origins: Vec<(usize, usize, Rc<ast::Statement>, super::left::InFile)>,
+    /// Why the last struct found to be "may be empty" may be, for the error message
+    /// (`strict.rs`).
+    pub maybe: String,
+    /// The definitions whose emptiness is being decided (their literals), innermost last
+    /// (`strict.rs`).
+    pub checking: Vec<Vec<usize>>,
+    /// The struct values this evaluator made, whose memos are emptied when it is dropped.
+    pub made: Made,
 }
 
 impl Drop for Ev {
@@ -198,7 +206,7 @@ impl Drop for Ev {
     /// long as a name that mentions itself was followed: emptied first, they are freed
     /// without going deep.
     fn drop(&mut self) {
-        super::val::forget_memos_since(self.structs_from);
+        self.made.forget_memos();
     }
 }
 
@@ -206,7 +214,7 @@ const MAX_DEPTH: u32 = 200_000;
 
 impl Ev {
     pub fn new(program: &ast::Program) -> R<Ev> {
-        let cx = Cx::new_book();
+        let cx = Cx::new();
         let mut ev = Ev {
             cx,
             file: Rc::new(EnvNode {
@@ -219,6 +227,7 @@ impl Ev {
             scope_uses: vec![vec![]],
             scope_seen: vec![HashMap::new()],
             scope_modules: vec![None],
+            scope_texts: vec![None],
             scope_envs: vec![],
             cond_scopes: vec![],
             lits: HashMap::new(),
@@ -253,12 +262,16 @@ impl Ev {
             of_gens: HashMap::new(),
             strict_memo: HashMap::new(),
             rests: HashMap::new(),
-            structs_from: super::val::structs_made(),
             alt_sets: HashMap::new(),
             field_cycles: 0,
             expanding_sets: Vec::new(),
             call_texts: HashMap::new(),
-            uses: super::definition::recording().then(HashMap::new),
+            uses: None,
+            externs: HashMap::new(),
+            origins: Vec::new(),
+            maybe: String::new(),
+            checking: Vec::new(),
+            made: Made::default(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;
@@ -309,6 +322,12 @@ impl Ev {
                     }
                     if sc.module.is_some() {
                         self.scope_modules[k] = sc.module.clone();
+                    }
+                    while self.scope_texts.len() <= k {
+                        self.scope_texts.push(None);
+                    }
+                    if sc.text.is_some() {
+                        self.scope_texts[k] = sc.text.clone();
                     }
                     while self.scope_names.len() <= k {
                         let n = self.scope_names.len();
@@ -391,11 +410,11 @@ impl Ev {
     fn load_library(&mut self) -> R<()> {
         let lib =
             graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE).map_err(|e| {
-                BookError {
-                    code: e.code.to_string(),
-                    message: format!("in the library: {}", e.msg),
-                    line: 0,
-                }
+                Error::new(
+                    e.code,
+                    proc_macro2::Span::call_site(),
+                    format!("in the library: {}", e.message),
+                )
             })?;
         for item in &lib.items {
             // `tag Name;` of the library (its tags, section 10)
@@ -407,7 +426,7 @@ impl Ev {
                     state: RefCell::new(DefState::Todo),
                     used: Cell::new(false),
                     lib: true,
-                    line: 0,
+                    span: Span::call_site(),
                     scope: 0,
                 }));
                 self.lib_by_name.insert(t.name.name.clone(), i);
@@ -427,7 +446,7 @@ impl Ev {
                                 state: RefCell::new(DefState::Todo),
                                 used: Cell::new(false),
                                 lib: true,
-                                line: 0,
+                                span: Span::call_site(),
                                 scope: 0,
                             }));
                             self.lib_by_name.insert(n.name.clone(), i);
@@ -462,7 +481,7 @@ impl Ev {
                     state: RefCell::new(DefState::Todo),
                     used: Cell::new(false),
                     lib: false,
-                    line: line_of(span),
+                    span,
                     scope,
                 }));
                 if scope == 0 {
@@ -587,7 +606,7 @@ impl Ev {
                         op: *op,
                     });
                 }
-                acc = V::Struct(StructV::new(pieces, None));
+                acc = V::Struct(StructV::new(pieces, None, &self.made));
             }
         }
         Ok(acc)
@@ -605,7 +624,7 @@ impl Ev {
                 V::union(vec![a, b])
             }
             V::Guarded(_, x) => self.top_ref((*x).clone()),
-            V::Struct(sv) => V::Struct(sv.fresh()),
+            V::Struct(sv) => V::Struct(sv.fresh(&self.made)),
             V::List(l) => {
                 let items = l.items.iter().map(|x| self.top_ref(x.clone())).collect();
                 let tail = l.tail.clone().map(|t| self.top_ref(t));
@@ -997,7 +1016,9 @@ impl Ev {
         fn path(e: &ast::Expr, env: &Env, leaf: bool) -> Option<String> {
             match &e.kind {
                 K::Name(n) if global(&n.name, env) => Some(n.name.clone()),
-                K::Field { base, name } => Some(format!("{}.{}", path(base, env, true)?, name.name)),
+                K::Field { base, name } => {
+                    Some(format!("{}.{}", path(base, env, true)?, name.name))
+                }
                 K::Index { base, index } => match &index.kind {
                     K::Number(r) if r.is_integer() => {
                         Some(format!("{}_{}", path(base, env, true)?, r))
@@ -1205,7 +1226,7 @@ impl Ev {
             group,
             copied: false,
         });
-        Ok(V::Struct(StructV::new(pieces, None)))
+        Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }
 
     /// The term standing for a struct not known when compiling.
@@ -1278,7 +1299,7 @@ impl Ev {
                     V::Struct(sv)
                 } else {
                     let t = self.origin_term(&o, crate::types::any());
-                    V::Struct(StructV::new(sv.pieces.clone(), Some(t)))
+                    V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made))
                 }
             }
             _ => {
@@ -1302,7 +1323,7 @@ impl Ev {
         Ok(match s {
             // a value of a set made with `in`: one of its members
             V::Listed(l) => return self.view(t, l.members.clone()),
-            V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t))),
+            V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made)),
             V::List(l) => {
                 let mut items = Vec::new();
                 for (i, it) in l.items.iter().enumerate() {
@@ -1470,7 +1491,10 @@ impl Ev {
         // the field a value is given as names it too (`db` of `UserProfile & { db: … }`),
         // where no field it is read through named it first
         if let (V::Res(t, _), false) = (&v, of_library(sv)) {
-            self.cx.term_names.entry(*t).or_insert_with(|| f.to_string());
+            self.cx
+                .term_names
+                .entry(*t)
+                .or_insert_with(|| f.to_string());
         }
         // a choice of scalars (`class: match user { Missing => "user missing", _ => "user" }`)
         // is named when it is written as a term
@@ -1564,7 +1588,7 @@ impl Ev {
                             _ => self.pattern_piece(st, f, &env2, false),
                         };
                         // the steps made here remember this statement (section 13; `left.rs`)
-                        super::left::note_origin(n0, self.cx.terms.len(), st);
+                        self.note_origin(n0, self.cx.terms.len(), st, &env);
                         self.working.pop();
                         let v = v?;
                         acc = self.meet(acc, v, st.span)?;
@@ -1675,9 +1699,7 @@ impl Ev {
                 .or_insert_with(|| name.to_string());
         }
         match r {
-            Err(mut e)
-                if e.code == "E-NO-FIELD" && e.message.starts_with("nothing says this") =>
-            {
+            Err(mut e) if e.code == "E-NO-FIELD" && e.message.starts_with("nothing says this") => {
                 if let Some(h) = self.field_hint(&keep, name) {
                     e.message = format!("{}: {h}", e.message);
                 }
@@ -1999,7 +2021,8 @@ impl Default for V {
 /// its field names are the library's, not the program's.
 fn of_library(sv: &StructV) -> bool {
     sv.pieces.iter().any(|p| {
-        matches!(p, Piece::Provided { .. }) || matches!(p, Piece::Lit { env, .. } if in_library(env))
+        matches!(p, Piece::Provided { .. })
+            || matches!(p, Piece::Lit { env, .. } if in_library(env))
     })
 }
 

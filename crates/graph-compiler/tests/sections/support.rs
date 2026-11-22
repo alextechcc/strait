@@ -14,16 +14,18 @@
 
 #![allow(dead_code)]
 
-use graph_compiler::book::{compile_book, BookError, BookProgram};
+use graph_compiler::book::{BookProgram, Error};
 
 /// Codes that never count as the expected failure of a well-formed program.
-fn is_not_a_real_failure(e: &BookError) -> bool {
+fn is_not_a_real_failure(e: &Error) -> bool {
     e.code == "E-UNSUPPORTED" || e.code == "E-SYNTAX"
 }
 
 /// Compiles `src`, panicking with the error if it does not build.
 pub fn program(src: &str) -> BookProgram {
-    compile_book(src).unwrap_or_else(|e| panic!("does not build: {e}\n--- program ---\n{src}"))
+    source(src)
+        .evaluate()
+        .unwrap_or_else(|e| panic!("does not build: {e}\n--- program ---\n{src}"))
 }
 
 /// Asserts that `src` builds.
@@ -66,7 +68,7 @@ pub fn type_of(src: &str, path: &str) -> String {
 /// or asking for `path` gives an error (an empty set where a value is needed).
 #[track_caller]
 pub fn fails(src: &str, path: &str) {
-    match compile_book(src) {
+    match source(src).evaluate() {
         Err(e) => assert!(
             !is_not_a_real_failure(&e),
             "expected `{path}` to fail for a reason in the book, got {e}\n--- program ---\n{src}"
@@ -84,7 +86,7 @@ pub fn fails(src: &str, path: &str) {
 /// Asserts that `src` does not build, for a reason in the book (not a syntax error).
 #[track_caller]
 pub fn does_not_build(src: &str) {
-    match compile_book(src) {
+    match source(src).evaluate() {
         Ok(_) => panic!("expected the program not to build\n--- program ---\n{src}"),
         Err(e) => assert!(
             !is_not_a_real_failure(&e),
@@ -97,7 +99,7 @@ pub fn does_not_build(src: &str) {
 /// language keeps for itself, and the like).
 #[track_caller]
 pub fn rejected(src: &str) {
-    match compile_book(src) {
+    match source(src).evaluate() {
         Ok(_) => panic!("expected the program to be refused\n--- program ---\n{src}"),
         Err(e) => assert!(
             e.code != "E-UNSUPPORTED",
@@ -106,18 +108,27 @@ pub fn rejected(src: &str) {
     }
 }
 
-/// The units case study of section 11 as one text with no `include`, for what reads no
-/// files: the units library (`examples/units/units.graph`), then `pace`
-/// (`examples/units_book/pace.graph`) with its `include` line taken out.
+/// A program here: its `include`s read from disk, as `graph!` reads them.
+pub fn source(src: &str) -> graph_compiler::Source<'_> {
+    graph_compiler::Source::text(src)
+}
+
+/// `pace` of section 11 (`examples/units_book/pace.graph`), which includes the units library,
+/// included.
+pub fn pace() -> String {
+    let pace = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../graph/examples/units_book/pace.graph"
+    );
+    format!("include {pace:?};\n")
+}
+
+/// The units library of section 11 (`examples/units/units.graph`), included.
 pub fn units() -> String {
-    let pace = include_str!("../../../graph/examples/units_book/pace.graph");
-    let rest: Vec<&str> = pace
-        .lines()
-        .filter(|l| l.trim() != "include \"../units/units.graph\";")
-        .collect();
-    format!(
-        "{}\n{}\n",
-        include_str!("../../../graph/examples/units/units.graph"),
-        rest.join("\n")
-    )
+    // the same path from `crates/graph-compiler` and from `crates/graph`
+    let units = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../graph/examples/units/units.graph"
+    );
+    format!("include {units:?};\n")
 }

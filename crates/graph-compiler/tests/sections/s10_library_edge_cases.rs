@@ -100,9 +100,9 @@ fn a_file_included_under_two_names_is_in_both() {
         "include \"{path}\" as a;\ninclude \"{path}\" as b;\ninclude \"{path}\";\ninclude \"{path}\";\nx: a.area + b.area + area;\n"
     );
     // the Rust boundary reads the program with its includes: `x` is a known constant
-    let c = graph_compiler::Source::text(&src)
+    let c = crate::support::source(&src)
         .lower()
-        .unwrap_or_else(|d| panic!("{}", d.msg));
+        .unwrap_or_else(|d| panic!("{}", d.message));
     let x = c.exports.iter().find_map(|e| match e {
         graph_compiler::Export::Const {
             rust_name, value, ..
@@ -192,7 +192,7 @@ fn list_and_a_struct_with_first_only_does_not_crash() {
             .spawn({
                 let src = src.to_string();
                 let name = name.to_string();
-                move || match graph_compiler::book::compile_book(&src) {
+                move || match crate::support::source(&src).evaluate() {
                     Ok(p) => p.show(&name).map(|_| ()).map_err(|e| e.code),
                     Err(e) => Err(e.code),
                 }

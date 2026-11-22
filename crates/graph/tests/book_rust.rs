@@ -165,7 +165,11 @@ fn expand(src: &str) -> String {
         .stack_size(256 << 20)
         .spawn(move || {
             let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
-            graph_codegen::book_expand(ts, None).to_string()
+            graph_codegen::expand(
+                graph_compiler::Source::tokens(ts).relative_to(None),
+                graph_codegen::Tooling::With,
+            )
+            .to_string()
         })
         .unwrap()
         .join()
@@ -188,14 +192,20 @@ fn step_run_is_a_rust_match_with_each_arm_folded() {
     assert!(code.contains("pub enum Step"), "{code}");
     // `result` is a `const fn` of each alternative, and of the choice one match on which
     // alternative it is, delegating; `out` reads it
-    assert!(code.contains("pub const fn result (self) -> i64 { self . x as i64 + 1 }"), "{code}");
+    assert!(
+        code.contains("pub const fn result (self) -> i64 { self . x as i64 + 1 }"),
+        "{code}"
+    );
     let m = code.find("match self {").expect(&code);
     let arms = &code[m..];
     assert!(arms.contains("Step :: Inc (s) => s . result ()"), "{arms}");
     assert!(arms.contains("Step :: Dbl (s) => s . result ()"), "{arms}");
     assert!(code.contains("step . result ()"), "{code}");
     // `kind` is known per alternative: a constant of each
-    assert!(code.contains("pub const KIND : & 'static str = \"inc\""), "{code}");
+    assert!(
+        code.contains("pub const KIND : & 'static str = \"inc\""),
+        "{code}"
+    );
     // nothing dispatches on kinds of value: `kind` and `result` are not stored
     assert!(!code.contains("pub kind :"), "{code}");
     assert!(!code.contains("pub result :"), "{code}");
@@ -240,7 +250,7 @@ fn an_input_with_a_condition_is_tested_when_given() {
 
 fn units_with(extra: &str) -> String {
     let units = book_support::units();
-    format!("{units}\n{extra}")
+    format!("{units}\n{extra}\nexport pace;")
 }
 
 #[test]
@@ -259,8 +269,17 @@ fn pace_is_one_f64_division() {
     // is written where it is used, not in a `fn` of its own), and no operator chosen while
     // running
     assert_eq!(code.matches(" / ").count(), 2, "{code}");
-    assert_eq!(code.matches("distance_amount / taken_amount").count(), 1, "{code}");
-    assert_eq!(code.matches("self . distance_amount / self . taken_amount").count(), 1, "{code}");
+    assert_eq!(
+        code.matches("distance_amount / taken_amount").count(),
+        1,
+        "{code}"
+    );
+    assert_eq!(
+        code.matches("self . distance_amount / self . taken_amount")
+            .count(),
+        1,
+        "{code}"
+    );
     assert!(!code.contains("NotMine"), "{code}");
     if std::env::var_os("SHOW_PACE").is_some() {
         println!("{code}");
@@ -1207,8 +1226,13 @@ fn pace_expansion_is_only_what_the_program_does() {
                  speed:    distance / taken };",
     ));
     let start = code.find("pub struct Pace ").expect(&code);
-    let end = code[start..].find("# [cfg (rust_analyzer)]").map(|e| start + e).expect(&code);
-    let got = code[start..end].replace(" impl ", "\nimpl ").replace(" pub ", "\npub ");
+    let end = code[start..]
+        .find("# [cfg (rust_analyzer)]")
+        .map(|e| start + e)
+        .expect(&code);
+    let got = code[start..end]
+        .replace(" impl ", "\nimpl ")
+        .replace(" pub ", "\npub ");
     if std::env::var_os("SHOW_PACE").is_some() {
         println!("{got}");
     }
@@ -1249,14 +1273,25 @@ fn only_what_is_exported_is_written() {
     "#;
     // nothing exported: nothing written
     let code = expand(src);
-    assert!(!code.contains("pub struct") && !code.contains("pub const"), "{code}");
+    assert!(
+        !code.contains("pub struct") && !code.contains("pub const"),
+        "{code}"
+    );
     // a struct Rust runs, and the types its input needs
     let code = expand(&format!("{src}\nexport run;"));
-    for want in ["pub struct Run ", "pub enum Step ", "pub struct Inc ", "pub struct Dbl "] {
+    for want in [
+        "pub struct Run ",
+        "pub enum Step ",
+        "pub struct Inc ",
+        "pub struct Dbl ",
+    ] {
         assert!(code.contains(want), "{want}: {code}");
     }
     let built = &code[..code.find("# [cfg (rust_analyzer)]").unwrap_or(code.len())];
-    assert!(!built.contains("pub struct Double ") && !built.contains("limit"), "{code}");
+    assert!(
+        !built.contains("pub struct Double ") && !built.contains("limit"),
+        "{code}"
+    );
     // a constant
     let code = expand(&format!("{src}\nexport limit;"));
     assert!(code.contains("pub const limit"), "{code}");
@@ -1270,7 +1305,13 @@ fn only_what_is_exported_is_written() {
 #[test]
 fn extern_for_a_defined_name_is_export_now() {
     let code = expand("Reading: { x: Int32 };\nextern Reading = crate::Reading;");
-    assert!(code.contains("E-EXPORT") && code.contains("export Reading = crate :: Reading"), "{code}");
+    assert!(
+        code.contains("E-EXPORT") && code.contains("export Reading = crate :: Reading"),
+        "{code}"
+    );
     let code = expand("x: 1;\nexport y;");
-    assert!(code.contains("E-EXPORT") && code.contains("does not define `y`"), "{code}");
+    assert!(
+        code.contains("E-EXPORT") && code.contains("does not define `y`"),
+        "{code}"
+    );
 }

@@ -8,36 +8,27 @@
 //!   set of the values of that Rust type. They can be carried and given to Rust, but not looked
 //!   inside (no field of one can be read).
 //!
-//! The Rust boundary (`lower`) registers the items with `register` before any name is worked
-//! out; the evaluator finds a name here when nothing in the program or the language has it
-//! (`Ev::extern_name`).
+//! The program's items are registered with `register` before any name is worked out, and kept
+//! by its evaluator (`Ev::externs`): the evaluator finds a name there when nothing in the
+//! program or the language has it (`Ev::extern_name`).
 
 use super::eval::{unsupported, Ev, R};
 use super::val::*;
-use crate::cx::{ExternFn, Term};
+use crate::cx::{Edge, ExternFn, Term};
 use crate::value::{Desc, ExternTy};
 use graph_syntax::book as ast;
 use proc_macro2::{Span, TokenStream};
-use std::cell::RefCell;
-use std::collections::HashMap;
 use std::rc::Rc;
 
 /// What the program says about one `extern` name.
 #[derive(Clone)]
-enum Item {
+pub enum Item {
     /// A Rust function: its index in `Cx::extern_fns`, the struct literal it is, and the set
     /// of its `value`. The literal is held here for as long as the program's items are, so
     /// its address (by which the evaluator knows a literal, `Ev::lit`) stays its own.
     Fn(usize, Rc<ast::Expr>, V, Vec<V>),
     /// A Rust type with no definition in the program.
     Ty(Rc<Desc>),
-}
-
-thread_local! {
-    // The items of the program being compiled. One program is compiled at a time on a thread:
-    // `register` starts afresh, and `clear` forgets them when a compile for Rust ends
-    // (`super::ProgramScope`), since they hold the program's tokens.
-    static ITEMS: RefCell<HashMap<String, Item>> = RefCell::new(HashMap::new());
 }
 
 fn path_tokens(name: &ast::Name, path: &Option<ast::RustPath>) -> TokenStream {
@@ -51,7 +42,7 @@ fn path_tokens(name: &ast::Name, path: &Option<ast::RustPath>) -> TokenStream {
 
 /// Registers the program's Rust functions, and its Rust types that have no definition.
 pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType]) -> R<()> {
-    ITEMS.with(|m| m.borrow_mut().clear());
+    ev.externs.clear();
     for e in tys {
         if ev.by_name.contains_key(&e.name.name) {
             continue; // a definition: its values are looked at through it (lower.rs)
@@ -66,7 +57,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
         });
         ev.cx.extern_tys.push(t.clone());
         let d = Rc::new(Desc::Extern(t));
-        ITEMS.with(|m| m.borrow_mut().insert(e.name.name.clone(), Item::Ty(d)));
+        ev.externs.insert(e.name.name.clone(), Item::Ty(d));
     }
     let file = ev.file.clone();
     for e in fns {
@@ -89,6 +80,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             inputs,
             result,
             span: e.name.span,
+            edge: None,
         });
         // `{ of: [A, B], value: C }`, kept with the program's items
         let name = |n: &str| ast::Name {
@@ -125,10 +117,8 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             span: sp,
         };
         let lit = Rc::new(lit);
-        ITEMS.with(|m| {
-            m.borrow_mut()
-                .insert(e.name.name.clone(), Item::Fn(i, lit, out, in_sets))
-        });
+        ev.externs
+            .insert(e.name.name.clone(), Item::Fn(i, lit, out, in_sets));
     }
     Ok(())
 }
@@ -136,7 +126,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
 impl Ev {
     /// A name the program names with `extern` and nothing else has.
     pub fn extern_name(&mut self, name: &str, span: Span) -> R<Option<V>> {
-        let Some(item) = ITEMS.with(|m| m.borrow().get(name).cloned()) else {
+        let Some(item) = self.externs.get(name).cloned() else {
             return Ok(None);
         };
         Ok(Some(match item {
@@ -154,7 +144,7 @@ impl Ev {
                     name: "value".into(),
                     op: super::library::ProvidedOp::Extern(i),
                 });
-                V::Struct(StructV::new(pieces, None))
+                V::Struct(StructV::new(pieces, None, &self.made))
             }
         }))
     }
@@ -163,10 +153,10 @@ impl Ev {
     /// runs.
     pub fn extern_value(&mut self, i: usize, sv: &Rc<StructV>, span: Span) -> R<V> {
         let name = self.cx.extern_fns[i].name.clone();
-        let out = ITEMS.with(|m| match m.borrow().get(&name) {
+        let out = match self.externs.get(&name) {
             Some(Item::Fn(_, _, out, _)) => Some(out.clone()),
             _ => None,
-        });
+        };
         let Some(out) = out else {
             return unsupported(span, "this `extern` function");
         };
@@ -203,12 +193,13 @@ impl Ev {
 /// A program that may name Rust items with `extern`, worked out: they are registered here
 /// (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
 /// since the compiler has no Rust loaded (section 13, "Rust is the edge"). Its `export` lines
-/// are checked. (`crate::Source::with_externs`.)
+/// are checked. (`crate::Source::evaluate`.)
 pub(crate) fn compile_with_externs(
     program: ast::Program,
     dir: Option<&std::path::Path>,
     files: super::include::Files,
-) -> Result<super::BookProgram, super::BookError> {
+    noting_uses: bool,
+) -> Result<super::BookProgram, super::Error> {
     let (program, _) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
     for it in program.items {
@@ -219,7 +210,12 @@ pub(crate) fn compile_with_externs(
         }
     }
     let stripped = ast::Program { items };
-    super::compile_parsed(&stripped, dir, files, |ev| register(ev, &fns, &tys))
+    super::compile_parsed(&stripped, dir, files, |ev| {
+        if noting_uses {
+            ev.uses = Some(Default::default());
+        }
+        register(ev, &fns, &tys)
+    })
 }
 
 /// The program's `export` lines taken out (section 12): what they export, and, for
@@ -228,12 +224,8 @@ pub(crate) fn compile_with_externs(
 /// `export` of a name the program does not define is refused too.
 pub fn split_exports(
     program: ast::Program,
-) -> Result<(ast::Program, Vec<ast::Export>), super::BookError> {
-    let refuse = |span, message: String| super::BookError {
-        code: "E-EXPORT".into(),
-        message,
-        line: ast::line(span),
-    };
+) -> Result<(ast::Program, Vec<ast::Export>), super::Error> {
+    let refuse = |span, message: String| super::Error::new("E-EXPORT", span, message);
     // the names the program defines, at the top or in an included file's scope
     fn names(items: &[ast::Item], out: &mut std::collections::BTreeSet<String>) {
         for it in items {
@@ -326,45 +318,40 @@ pub fn split_exports(
     Ok((ast::Program { items }, exports))
 }
 
-/// The sets a Rust function's inputs and result are said to be in (for the Rust boundary,
-/// which gives lists and values-or-tags their stores).
-pub fn fn_sets(name: &str) -> Option<(Vec<V>, V)> {
-    ITEMS.with(|m| match m.borrow().get(name) {
-        Some(Item::Fn(_, _, out, ins)) => Some((ins.clone(), out.clone())),
-        _ => None,
-    })
-}
-
 impl Ev {
+    /// The sets a Rust function's inputs and result are said to be in (for the Rust boundary,
+    /// which gives lists and values-or-tags their stores).
+    pub fn fn_sets(&self, name: &str) -> Option<(Vec<V>, V)> {
+        match self.externs.get(name) {
+            Some(Item::Fn(_, _, out, ins)) => Some((ins.clone(), out.clone())),
+            _ => None,
+        }
+    }
+
     /// A Rust function the library's provided part uses as the program runs (`f64::floor`,
     /// `graph_std::text::parse_float`, …), registered once: what is computed is still the
-    /// library field's meaning (section 10), Rust only does the work.
+    /// library field's meaning (section 10), Rust only does the work. It is named by its
+    /// path, which no `extern` line's name can be.
     pub fn library_rust_fn(
         &mut self,
-        name: &str,
         path: &str,
         inputs: Vec<Rc<Desc>>,
         result: Rc<Desc>,
+        edge: Option<Edge>,
     ) -> usize {
-        if let Some(i) = self.cx.extern_fns.iter().position(|f| f.name == name) {
+        if let Some(i) = self.cx.extern_fns.iter().position(|f| f.name == path) {
             return i;
         }
         let tokens: TokenStream = path.parse().expect("a Rust path");
         self.cx.extern_fns.push(ExternFn {
-            name: name.to_string(),
+            name: path.to_string(),
             path: path.to_string(),
             tokens,
             inputs,
             result,
             span: Span::call_site(),
+            edge,
         });
         self.cx.extern_fns.len() - 1
     }
-}
-
-/// Forgets the items of the program compiled last. Called when a compile for Rust ends
-/// (`super::ProgramScope`): inside a procedural macro, what they hold (Rust tokens) must not
-/// outlive the macro's invocation.
-pub fn clear() {
-    ITEMS.with(|m| m.borrow_mut().clear());
 }

@@ -13,6 +13,6 @@ source is at the URLs above.
 The Visualizer uses ELK's `layered` algorithm (Sugiyama-style: layers, crossing
 minimisation, node placement, orthogonal or spline edges) for the dataflow graph. To
 update: download the new tarball, copy the same three files, and change the version
-here and in the `?v=` of the URLs in `page2.html`.
+here and in the `?v=` of the URLs in `page.html`.
 
 Compiled into graph-web and served at `/vendor/elkjs/`; no npm or CDN at run time.

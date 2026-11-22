@@ -1,4 +1,4 @@
-// The tour, step 5: match (book sections 5 and 8).
+// The tour, step 5: match (book section 5).
 //
 // `match` finds out which set a value is in. Each arm is a pattern and a result. The arms
 // are not tried in order: a value must not fit two of them, and an arm that is only `_` is
@@ -13,29 +13,15 @@ minus: (sign & { n: -5 }).word;
 
 // Two structs are told apart by what they are known to have: `c` has an `r`, and is not
 // known to have a `side`, so it is a `Circle` and not a `Square`.
-HasArea: { area: Float64 };
-Circle:  { r: Float64, area: r * r * 3.0 };
-Square:  { side: Float64, area: side * side };
-measure: { shape: HasArea, twice: shape.area * 2.0 };
-m1: (measure & { shape: Circle & { r: 1.float } }).twice;
+Circle: { r: Float64, area: r * r * 3.0 };
+Square: { side: Float64, area: side * side };
 c: Circle & { r: 1.float };
 kind: match c {
     Circle => "circle",
     Square => "square",
 };
 
-// A name may mention itself (section 8): `fact` combines with itself for a smaller `n`,
-// and `facts` reads its own earlier members.
-fact: { n: Nat, value: Int & match n {
-    0 | 1   => 1,
-    m & > 1 => m * (fact & { n: m - 1 }).value,
-} };
-f5: (fact & { n: 5 }).value;
-facts: [1, ..[facts[n - 1] * n for n in 1..10]];
-
 // What the REPL answers:
 //   minus => "negative"
 //   kind => "circle"
-//   m1 => 6.float
-//   f5 => 120
-//   facts[9] => 362880
+//   (sign & { n: 0 }).word => "zero"

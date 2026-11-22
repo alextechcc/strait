@@ -1,8 +1,5 @@
-//! The language as the book (`Language.md`) describes it. Its entry point for tests is
-//! `compile_book`.
-//!
-//! Test interface (fixed; tests in `crates/graph/tests/book_*.rs` rely on it):
-//! - `compile_book(src)` reads a whole program in the book's notation.
+//! The language as the book (`Language.md`) describes it. Its way in is `crate::Source`
+//! (`Source::text(src).evaluate()` gives a `BookProgram`):
 //! - `BookProgram::show(path)` gives the value of a name, or a path of fields such as
 //!   `"kitchen.area"`, written as the language would write it (its `show`). Asking for a
 //!   value is a place where the value is needed, so a name whose set is empty, or which
@@ -23,24 +20,24 @@
 //! generator can later consume what this evaluator leaves for run time.
 
 pub mod definition;
-pub mod eval;
-pub mod externs;
-pub mod forc;
+pub(crate) mod eval;
+pub(crate) mod externs;
+pub(crate) mod forc;
 pub mod include;
-pub mod left;
+pub(crate) mod left;
 pub mod library;
-pub mod lists;
+pub(crate) mod lists;
 pub mod lower;
-pub mod maps;
-pub mod matching;
+pub(crate) mod maps;
+pub(crate) mod matching;
 pub mod opfields;
-pub mod ops;
-pub mod regex;
-pub mod residual;
-pub mod sets;
-pub mod show;
-pub mod strict;
-pub mod val;
+pub(crate) mod ops;
+pub(crate) mod regex;
+pub(crate) mod residual;
+pub(crate) mod sets;
+pub(crate) mod show;
+pub(crate) mod strict;
+pub(crate) mod val;
 pub mod view;
 
 #[cfg(test)]
@@ -51,72 +48,15 @@ mod tests;
 use eval::Ev;
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::fmt;
 use val::V;
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct BookError {
-    /// A short code such as `E-NEVER`, `E-NO-FIELD`, `E-SYNTAX`, `E-UNSUPPORTED`.
-    pub code: String,
-    pub message: String,
-    /// 1-based line in the source, 0 if not known.
-    pub line: usize,
-}
-
-impl fmt::Display for BookError {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{} (line {}): {}", self.code, self.line, self.message)
-    }
-}
+pub use crate::Error;
+pub use left::Step;
 
 pub struct BookProgram {
     ev: RefCell<Ev>,
     /// The program's text, when it was read from text (`left` writes given fields as written).
     pub(crate) source: String,
-}
-
-/// What a compile leaves on its thread (the `extern` items, the statements each term came
-/// from, the strictness checks) is forgotten when this is dropped: when the compile ends, by
-/// an error or a panic too. Inside a procedural macro that matters: those hold the program's
-/// tokens, which are handles valid only during the macro's invocation, so they must be
-/// dropped before it ends, not at the start of the next one.
-///
-/// A compile for Rust (`lower`, `graph!`) holds one for its whole length. A compile kept for
-/// a REPL does not: its `extern` items are read for as long as its values are.
-#[must_use]
-pub struct ProgramScope(());
-
-impl ProgramScope {
-    pub fn new() -> Self {
-        ProgramScope(())
-    }
-}
-
-impl Default for ProgramScope {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Drop for ProgramScope {
-    fn drop(&mut self) {
-        externs::clear();
-        left::clear_origins();
-        strict::forget();
-    }
-}
-
-/// Reads a program written in the book's notation.
-///
-/// Every name of the file is worked out, so that an empty set where a value is needed, a
-/// field read that nothing says is there, a name that is nowhere, or a `match` that is not
-/// sound, is found while building. A struct with fields not known is checked too: each of
-/// its fields is worked out for a value not known yet.
-///
-/// The same as `crate::Source::text(src).evaluate()`, which also says where `include` reads
-/// from, whether it may, and whether `extern` lines are read.
-pub fn compile_book(src: &str) -> Result<BookProgram, BookError> {
-    crate::Source::text(src).evaluate()
 }
 
 /// A program already parsed, its `include`s read relative to `dir` (or refused), with
@@ -126,9 +66,8 @@ pub(crate) fn compile_parsed(
     program: &graph_syntax::book::Program,
     dir: Option<&std::path::Path>,
     files: include::Files,
-    setup: impl FnOnce(&mut Ev) -> Result<(), BookError>,
-) -> Result<BookProgram, BookError> {
-    left::clear_origins();
+    setup: impl FnOnce(&mut Ev) -> Result<(), Error>,
+) -> Result<BookProgram, Error> {
     // `include` (section 12): the files' statements, in place
     let program = include::expand_in(program, dir, files)?;
     // `export` (section 12) is what Rust sees: nothing of it changes what a name is
@@ -173,23 +112,19 @@ pub(crate) fn compile_parsed(
         // (section 3)
         if v.is_never() {
             let d = &ev.defs[i];
-            return Err(BookError {
-                code: "E-NEVER".into(),
-                message: format!("`{}` has no value: its set is empty (`never`)", d.name),
-                line: d.line,
-            });
+            return Err(Error::new(
+                "E-NEVER",
+                d.span,
+                format!("`{}` has no value: its set is empty (`never`)", d.name),
+            ));
         }
         // every list ends (section 8): a list that comes back to itself has no value
         if ev.list_ends(&v)? == Some(false) {
             let d = &ev.defs[i];
-            return Err(BookError {
-                code: "E-NEVER".into(),
-                message: format!(
+            return Err(Error::new("E-NEVER", d.span, format!(
                     "`{}` never reaches the empty list, so it has no value (section 8: a name that mentions itself holds only what is built in finitely many steps)",
                     d.name
-                ),
-                line: d.line,
-            });
+                )));
         }
         // what is not built yet for values not known is not a reason in the book: it is
         // reported where such a value is used, not for the definition itself
@@ -199,7 +134,7 @@ pub(crate) fn compile_parsed(
             Err(mut e) if e.code == "E-NEVER" && e.message.starts_with("the field `") => {
                 let d = &ev.defs[i];
                 e.message = format!("in `{}`, {}", d.name, e.message);
-                e.line = d.line;
+                e.at = d.span;
                 return Err(e);
             }
             other => other?,
@@ -215,12 +150,7 @@ impl Ev {
     /// Works out every field of a struct definition, for values not known yet, to find what
     /// cannot build whatever the struct is given (section 6: "Checks are made where values are
     /// needed, not when they are reached").
-    fn check(
-        &mut self,
-        v: &V,
-        depth: u32,
-        seen: &mut HashSet<Vec<usize>>,
-    ) -> Result<(), BookError> {
+    fn check(&mut self, v: &V, depth: u32, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
         // each definition is checked once (`seen`, by its literals), so this ends without a
         // depth limit
         let _ = depth;
@@ -303,21 +233,21 @@ impl Ev {
             return false;
         }
         let before = self.field_cycles;
-        let fresh = sv.fresh();
+        let fresh = sv.fresh(&self.made);
         let _ = self.field(&fresh, f, proc_macro2::Span::call_site());
         self.field_cycles != before
     }
 
-    fn read_path(&mut self, path: &str) -> Result<V, BookError> {
+    fn read_path(&mut self, path: &str) -> Result<V, Error> {
         let mut parts = path.split('.');
         let first = parts.next().unwrap_or("");
         let sp = proc_macro2::Span::call_site();
         let Some(i) = self.by_name.get(first).copied() else {
-            return Err(BookError {
-                code: "E-NAME".into(),
-                message: format!("nothing called `{first}` is here"),
-                line: 0,
-            });
+            return Err(Error::new(
+                "E-NAME",
+                proc_macro2::Span::call_site(),
+                format!("nothing called `{first}` is here"),
+            ));
         };
         let saved = self.save();
         let r = (|| {
@@ -334,7 +264,7 @@ impl Ev {
 
 impl BookProgram {
     /// A value in Template, rendered as plain text, or in its Html subtype, rendered as HTML.
-    pub fn preview(&self, path: &str) -> Result<Option<view::TemplatePreview>, BookError> {
+    pub fn preview(&self, path: &str) -> Result<Option<view::TemplatePreview>, Error> {
         let mut ev = self.ev.borrow_mut();
         let saved = ev.save();
         let result = ev
@@ -349,23 +279,26 @@ impl BookProgram {
         self.ev.into_inner()
     }
     /// The value at `path` (`"name"` or `"name.field.field"`), as the language writes it.
-    pub fn show(&self, path: &str) -> Result<String, BookError> {
+    pub fn show(&self, path: &str) -> Result<String, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         ev.show_value(&v, proc_macro2::Span::call_site())
     }
     /// The library's view of the value at `path` (section 10): its data fields, breadth
     /// first within a budget. A value not known is an error, as for [`show`](Self::show).
-    pub fn view(&self, path: &str) -> Result<String, BookError> {
+    pub fn view(&self, path: &str) -> Result<String, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
-        let b = view::Bounds { bounded: true, known: true };
+        let b = view::Bounds {
+            bounded: true,
+            known: true,
+        };
         ev.view_text(&v, b, proc_macro2::Span::call_site())
     }
     /// The value at `path` as a tree of entries (the web REPL's Runtime pane): opened as the
     /// view opens it, and further, closed, down to `depth` levels with up to `members`
     /// members of a list; each struct in the library's `Html` with its page.
-    pub fn tree(&self, path: &str, depth: usize, members: usize) -> Result<view::TreeNode, BookError> {
+    pub fn tree(&self, path: &str, depth: usize, members: usize) -> Result<view::TreeNode, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         let sp = proc_macro2::Span::call_site();
@@ -375,22 +308,25 @@ impl BookProgram {
         r
     }
     /// The view of the value at `path` with no bounds (`{:#?}`).
-    pub fn view_full(&self, path: &str) -> Result<String, BookError> {
+    pub fn view_full(&self, path: &str) -> Result<String, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
-        let b = view::Bounds { bounded: false, known: true };
+        let b = view::Bounds {
+            bounded: false,
+            known: true,
+        };
         ev.view_text(&v, b, proc_macro2::Span::call_site())
     }
     /// Every field name the value at `path` is known to have (its own, then those its kind
     /// has, section 10; the names that back notation last): for completion.
-    pub fn field_names(&self, path: &str) -> Result<Vec<String>, BookError> {
+    pub fn field_names(&self, path: &str) -> Result<Vec<String>, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         Ok(ev.known_field_names(&v))
     }
     /// The given fields of the struct at `path` whose values are not known yet: what is still
     /// to give it with `&`.
-    pub fn fields_to_give(&self, path: &str) -> Result<Vec<String>, BookError> {
+    pub fn fields_to_give(&self, path: &str) -> Result<Vec<String>, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         let V::Struct(sv) = v else { return Ok(vec![]) };
@@ -407,13 +343,13 @@ impl BookProgram {
         Ok(out)
     }
     /// The set the value at `path` is known to be in, as text.
-    pub fn type_of(&self, path: &str) -> Result<String, BookError> {
+    pub fn type_of(&self, path: &str) -> Result<String, Error> {
         let mut ev = self.ev.borrow_mut();
         let v = ev.read_path(path)?;
         Ok(ev.set_text(&v, 0))
     }
     /// Notes that do not stop the program building, such as an empty set nothing uses.
-    pub fn warnings(&self) -> Vec<BookError> {
+    pub fn warnings(&self) -> Vec<Error> {
         self.ev.borrow().warnings.clone()
     }
 }

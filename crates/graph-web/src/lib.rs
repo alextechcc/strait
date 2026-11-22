@@ -52,7 +52,7 @@ mod worker;
 pub use http::{form, parse_request, Request, Response};
 pub use routes::{PAGE, VENDOR};
 pub use session::{App, Limits};
-pub use values::{defined_names, render_nodes};
+pub use values::{defined_names, included_names, render_nodes};
 pub use worker::worker_main;
 #[allow(unused_imports)]
 use {http::*, routes::*, session::*, values::*, worker::*};
@@ -68,25 +68,41 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// The units case study (book section 11), loaded with "load units": the units library
-/// (`crates/graph/examples/units/units.graph`), then `pace` (`units_book/pace.graph`) with its
-/// `include` line taken out, since the library it names is already written above it. The
-/// REPL here reads no files, so the two are joined into one text.
-pub fn units() -> &'static str {
-    static UNITS: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    UNITS.get_or_init(|| {
-        join_included(
-            include_str!("../../graph/examples/units/units.graph"),
-            include_str!("../../graph/examples/units_book/pace.graph"),
-            "../units/units.graph",
-        )
-    })
+/// The files a program typed here may include, by their paths from the repository's root,
+/// where the web REPL's programs are: the examples' libraries, part of the program
+/// (`include_str!`), so that no file is read while it runs (`Files::Given`). An `include`
+/// here means what it means in `graph!`: the file is a scope of its own (book section 12).
+pub const FILES: &[(&str, &str)] = &[
+    (
+        "crates/graph/examples/units/units.graph",
+        include_str!("../../graph/examples/units/units.graph"),
+    ),
+    (
+        "crates/graph/examples/units_book/pace.graph",
+        include_str!("../../graph/examples/units_book/pace.graph"),
+    ),
+    (
+        "crates/graph-html/html.graph",
+        include_str!("../../graph-html/html.graph"),
+    ),
+];
+
+/// Which files `include` reads here.
+pub fn files() -> Files {
+    Files::Given(FILES)
 }
 
-/// `library`, then `program` with its line `include "<name>";` taken out: the program as one
-/// text with no `include`, for a REPL that reads no files.
-pub fn join_included(library: &str, program: &str, name: &str) -> String {
-    let line = format!("include \"{name}\";");
-    let rest: Vec<&str> = program.lines().filter(|l| l.trim() != line).collect();
-    format!("{library}\n{}\n", rest.join("\n"))
+/// A REPL of this page: these files loaded first and these statements typed, its
+/// `include`s read from `FILES`.
+pub fn repl_of(base: &str, typed: Vec<String>) -> Repl {
+    Repl::from_parts(base, typed).with_files(files())
 }
+
+/// The units case study (book section 11), loaded with "load units": `pace`
+/// (`units_book/pace.graph`), which includes the units library (`units/units.graph`).
+pub fn units() -> &'static str {
+    UNITS
+}
+
+/// `units()`.
+pub const UNITS: &str = "include \"crates/graph/examples/units_book/pace.graph\";\n";

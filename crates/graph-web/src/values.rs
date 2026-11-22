@@ -3,6 +3,7 @@
 //! JSON the page reads.
 
 use super::*;
+use std::collections::BTreeMap;
 
 /// The tree of a node of the Values view, as JSON: its path, what it is, how it is written,
 /// whether the view opens it, its page when it is `Html`, and its entries.
@@ -111,16 +112,18 @@ pub(crate) fn tree_job(
     given: &Value,
     questions: &Value,
 ) -> Result<Value, String> {
-    // the inputs: the given fields of each struct Rust would run
+    // the inputs: the given fields of each struct Rust would run. Only the program's own
+    // names have inputs here: a statement about a name of an included file would make a
+    // new name, which hides the included one (book section 12), so its fields cannot be
+    // given by a statement of the program
     let mut inputs: Vec<(String, String, bool)> = Vec::new();
     let mut runners = Vec::new();
-    // a struct the program reads a field of a combination of, `(esc & { of: name }).html`,
-    // is a definition others give fields to (a library's, like `html.graph`'s `esc`): its
-    // fields are given there, not here
-    let a_definition = |n: &str| src.contains(&format!("({n} & "));
+    // a struct the program gives fields to with `&` (`Room & { w: 3 }`) is offered folded:
+    // its inputs start given by nothing, and its tree is closed with where it is used
+    let used = given_where_used(src);
     if let Ok(c) = lowered(src) {
-        for r in c.book.map(|b| b.runners).unwrap_or_default() {
-            if a_definition(&r.name) {
+        for r in c.items.runners {
+            if !names.contains(&r.name) {
                 continue;
             }
             for (p, k, kept) in &r.inputs {
@@ -159,10 +162,7 @@ pub(crate) fn tree_job(
         // they wait for is given here all the same
         let mut values_of_program = Vec::new();
         for n in names {
-            if !runners.contains(n)
-                && n.chars().next().is_some_and(|c| c.is_lowercase())
-                && !a_definition(n)
-            {
+            if !runners.contains(n) {
                 runners.push(n.clone());
                 values_of_program.push(n.clone());
             }
@@ -261,8 +261,9 @@ pub(crate) fn tree_job(
         }
     };
     let mut candidates: Vec<(String, String, bool)> = Vec::new();
+    let folded = |path: &str| used.contains_key(path.split('.').next().unwrap_or(path));
     for (path, _, _) in &inputs {
-        if values.iter().any(|(p, _)| p == path) {
+        if values.iter().any(|(p, _)| p == path) || folded(path) {
             continue;
         }
         if let Some((d, plain)) = starts.get(path) {
@@ -337,6 +338,14 @@ pub(crate) fn tree_job(
         .map(|n| {
             let mut t = tree(n);
             t["label"] = json!(n);
+            if let Some(lines) = used.get(n) {
+                let at: Vec<String> = lines.iter().map(|l| format!("line {l}")).collect();
+                t["open"] = json!(false);
+                t["folded"] = json!(format!(
+                    "given its fields where it is used ({})",
+                    at.join(", ")
+                ));
+            }
             t
         })
         .collect();
@@ -403,6 +412,71 @@ pub(crate) fn tree_job(
     }))
 }
 
+/// The names of the program's own statements that are given fields with `&` somewhere in it
+/// (`Room & { w: 3 }`, `(esc & { of: name }).html`): an `&` with a name on one side and a
+/// struct written out on the other. Each with the lines it is given fields on.
+pub(crate) fn given_where_used(src: &str) -> BTreeMap<String, Vec<usize>> {
+    use graph_syntax::book::{self as ast, BinOp, ExprKind};
+    let mut out: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let Ok(p) = ast::parse_program_str(src) else {
+        return out;
+    };
+    let mut note = |e: &ast::Expr| {
+        if let ExprKind::Binary {
+            op: BinOp::Both,
+            left,
+            right,
+            ..
+        } = &e.kind
+        {
+            let name = match (&left.kind, &right.kind) {
+                (ExprKind::Name(n), ExprKind::Struct { .. })
+                | (ExprKind::Struct { .. }, ExprKind::Name(n)) => n,
+                _ => return,
+            };
+            let lines = out.entry(name.name.clone()).or_default();
+            let l = ast::line(e.span);
+            if !lines.contains(&l) {
+                lines.push(l);
+            }
+        }
+    };
+    for it in &p.items {
+        if let ast::Item::Statement(st) = it {
+            st.each_expr(&mut note);
+        }
+    }
+    out
+}
+
+/// The names the files a program includes define (from `crate::FILES`), in order, each
+/// once: the Values view's loaded files.
+pub fn included_names(src: &str) -> Vec<String> {
+    use graph_syntax::book as ast;
+    fn walk(items: &[ast::Item], inside: bool, out: &mut Vec<String>) {
+        for it in items {
+            match it {
+                ast::Item::Statement(s) if inside => {
+                    if let Some(n) = s.left.as_name() {
+                        if !out.contains(&n.name) {
+                            out.push(n.name.clone());
+                        }
+                    }
+                }
+                ast::Item::Scope(sc) => walk(&sc.items, true, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Ok(p) = ast::parse_program_str(src) {
+        if let Ok(p) = graph_compiler::book::include::expand_in(&p, None, crate::files()) {
+            walk(&p.items, false, &mut out);
+        }
+    }
+    out
+}
+
 /// The names the statements of a program define, in order, each once.
 pub fn defined_names(src: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
@@ -411,7 +485,7 @@ pub fn defined_names(src: &str) -> Vec<String> {
             for i in p.items {
                 if let graph_syntax::book::Item::Statement(s) = i {
                     if let Some(n) = s.left.as_name() {
-                        if !out.contains(&n.name) && !n.name.starts_with("__") {
+                        if !out.contains(&n.name) {
                             out.push(n.name.clone());
                         }
                     }

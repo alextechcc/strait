@@ -259,9 +259,10 @@ fn line(app: &App, sid: &mut Option<String>, l: &str) -> String {
 }
 
 #[test]
-fn include_reads_no_files() {
+fn include_reads_only_the_bundled_files() {
     let app = app(Limits::default());
     let mut sid = None;
+    // no file of the host: only the examples' files, part of the program
     for f in [
         "/etc/passwd",
         "/dev/zero",
@@ -269,12 +270,22 @@ fn include_reads_no_files() {
         "../graph/examples/units/units.graph",
     ] {
         let out = line(&app, &mut sid, &format!("include \"{f}\";"));
-        assert!(out.contains("include is not allowed here"), "{f}: {out}");
+        assert!(
+            out.contains("it is not among the files given"),
+            "{f}: {out}"
+        );
         assert!(!out.contains("root"), "{out}");
     }
     let out = line(&app, &mut sid, "include \"x.graph\" as geo;");
-    assert!(out.contains("include is not allowed here"), "{out}");
-    // the Rust tab and the runtime refuse it too
+    assert!(out.contains("it is not among the files given"), "{out}");
+    // a bundled file is read as `graph!` reads it: a scope of its own whose names are seen
+    let out = line(
+        &app,
+        &mut sid,
+        "include \"crates/graph/examples/units/units.graph\";",
+    );
+    assert_eq!(out, "", "{out}");
+    assert_eq!(line(&app, &mut sid, "metre.short_name"), "\"m\"");
     req(&app, &mut sid, "POST", "/api/units", &[("on", "0")]);
     assert_eq!(line(&app, &mut sid, "1 + 1"), "2");
 }
