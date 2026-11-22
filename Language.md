@@ -587,8 +587,9 @@ none:  3..3;                 // []
 ```
 
 A range is a list like any other. It is what is walked to do something a number of times
-(section 7), and in the brackets after a list it says which positions to keep: `xs[1..=3]`
-is the members at positions 1, 2 and 3.
+(section 7). In the brackets after a list it says which positions to keep: `xs[1..=3]` is
+the members at positions 1, 2 and 3. Only there may an end be left out, since the list has
+ends of its own: `xs[..3]`, `xs[2..]`.
 
 The set of a range's members is written with `in`, like the set of any list (section 2). That
 is how a range of whole numbers is written as a set:
@@ -603,9 +604,9 @@ date:  { month: Month, day: in 1..=31 };
 
 `in 0..=9` is the same set as `Int & >= 0 & <= 9`. The compiler keeps it as its two ends, so
 asking whether a value is in a long range costs no more than in a short one, and a value that
-arrives while the program runs is tested against the two ends, not looked for in a list. It holds whole numbers only, where the bounds `>= 0 & <= 9`
-alone also hold a half. And as it is made from a list, it can be listed: `Digit.len` is 10
-(section 8).
+arrives while the program runs is tested against the two ends, not looked for in a list. It
+holds whole numbers only, where the bounds `>= 0 & <= 9` alone also hold a half. And as it is
+made from a list, it can be listed: `Digit.len` is 10 (section 8).
 
 A range has both ends, because every list ends (section 8). The whole numbers from 1 up are
 not a range but a bound: `Int & >= 1`. A range goes up by one; for any other step, walk a

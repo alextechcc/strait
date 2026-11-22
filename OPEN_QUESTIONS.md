@@ -1128,7 +1128,7 @@ f5:    (fact & { n: 5 }).value;
 ```
 
 The parentheses carry no information: they are there only because `.` binds more tightly than
-`&`. The shape is written 38 times in the book, and it nests badly:
+`&`. The shape is written 48 times in the book, and it nests badly:
 
 ```
 (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text

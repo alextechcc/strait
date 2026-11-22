@@ -85,3 +85,18 @@ fn an_input_in_a_range_whose_end_arrives_is_refused_not_let_through() {
     .to_string();
     assert!(code.contains("E-UNSUPPORTED"), "{code}");
 }
+
+mod byte {
+    graph::graph! {
+        byte: { v: in 0..=255, high: v >= 128 };
+        export byte;
+    }
+}
+
+#[test]
+fn a_range_a_rust_integer_holds_exactly_needs_no_test() {
+    // `in 0..=255` is a `u8`: the type says the range, so `new` cannot fail
+    let v: u8 = 200;
+    let mut g = byte::Byte::new(byte::ByteInputs { v });
+    assert!(g.settle().high());
+}
