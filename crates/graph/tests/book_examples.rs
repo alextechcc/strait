@@ -193,6 +193,67 @@ fn s4_lists_and_taking_apart() {
     shows(DATA, "c", "4");
 }
 
+// Section 4, "Again and again": the blocks as the book writes them.
+#[test]
+fn s4_again_and_again() {
+    let written = "zeros:  [0; 4];                     // [0, 0, 0, 0]\n\
+                   twice:  [0, 1; 2];                  // [0, 1, 0, 1]\n\
+                   Point3: [Float64; 3];               // [Float64, Float64, Float64]\n";
+    shows(written, "zeros", "[0, 0, 0, 0]");
+    shows(written, "twice", "[0, 1, 0, 1]");
+    assert_eq!(type_of(written, "Point3"), "[Float64, Float64, Float64]");
+    let counts = "Reading: { x: Int32 };\n\
+                  Ints:     [Int32; _];                     // any number of Int32s\n\
+                  Few:      [Reading; <= 64];               // at most 64\n\
+                  Some:     [Str; >= 1 & <= 16];            // 1 to 16\n\
+                  Sizes:    [UInt8; in [2, 4, 8]];          // 2, 4 or 8 of them\n\
+                  Packet:   { count: UInt8, body: [UInt8; count] };   // as many as `count` says\n\
+                  Threes:   [_, _, _; _];                   // a length that is a multiple of 3\n\
+                  Rgb:      [Int32, Int64, Int8; _];        // the three in turn, again and again\n";
+    holds(&format!("{counts}ok: [1, 2] is Ints;"), "ok");
+    holds(&format!("{counts}ok: [\"a\"] is Some;"), "ok");
+    shows(&format!("{counts}ok: [] is Some;"), "ok", "false");
+    holds(&format!("{counts}ok: [1, 2, 3, 4] is Sizes;"), "ok");
+    holds(&format!("{counts}ok: [1, 2, 3, 4, 5, 6] is Threes;"), "ok");
+    holds(&format!("{counts}ok: [1, 2, 3, 4, 5, 6] is Rgb;"), "ok");
+    shows(
+        &format!("{counts}b: (Packet & {{ count: 2, body: [7, 8] }}).body;"),
+        "b",
+        "[7, 8]",
+    );
+    holds(
+        &format!("{counts}ok: [1, 2, 3] is ([Int32, Int64, Int8; _] & {{ len: <= 30 }});"),
+        "ok",
+    );
+    does_not_build(&format!("{counts}R7: Rgb & {{ len: 7 }};"));
+    let vary = "Mixed:   [Int32 | Str; _];          // each member a number or a text: [1, \"a\", 2]\n\
+                OneKind: [Int32; _] | [Str; _];     // all numbers, or all texts: not [1, \"a\"]\n\
+                Same:    { k: Int32, xs: [k; _] };  // all the one value k: [7, 7, 7]\n";
+    holds(&format!("{vary}ok: [1, \"a\", 2] is Mixed;"), "ok");
+    shows(&format!("{vary}ok: [1, \"a\"] is OneKind;"), "ok", "false");
+    shows(
+        &format!("{vary}x: (Same & {{ k: 7, xs: [7, 7, 7] }}).xs;"),
+        "x",
+        "[7, 7, 7]",
+    );
+    let parts = "Header: Str;\nChecksum: Int32;\n\
+                 Frame:   [Header, ..[Int32, Int64, Int8; _], Checksum];\n\
+                 HasZero: [..List, 0, ..List];       // some member is 0\n";
+    holds(&format!("{parts}ok: [\"h\", 1, 2, 3, 9] is Frame;"), "ok");
+    holds(&format!("{parts}ok: [4, 0, 5] is HasZero;"), "ok");
+    let both = "InThrees: [Int32; _] & [_, _, _; _];         // Int32s, in threes\n\
+                Labelled: [Str, ..List] & [..List, Int32];   // starts with a text, ends with a number\n\
+                Three:    List & { len: 3 };                 // [_, _, _]\n";
+    holds(&format!("{both}ok: [1, 2, 3] is InThrees;"), "ok");
+    holds(&format!("{both}ok: [\"n\", 2] is Labelled;"), "ok");
+    assert_eq!(type_of(both, "Three"), "[_, _, _]");
+    let apart = "[first, ..middle, last]: [1, 2, 3, 4];   // first is 1, middle is [2, 3], last is 4\n";
+    shows(apart, "first", "1");
+    shows(apart, "middle", "[2, 3]");
+    shows(apart, "last", "4");
+    holds("ok: [1, 2, 3] is [.._, 2, .._];", "ok");
+}
+
 #[test]
 fn s4_structs_are_types_and_interfaces() {
     let src = "Point: { x: Int32, y: Int32 };\n\

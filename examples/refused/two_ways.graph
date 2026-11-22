@@ -1,0 +1,8 @@
+// Refused: E-PATTERN. A pattern that makes names must fit a value in one way only, since a
+// name holds one value (book section 4, "Again and again"). `[..a, ..b]` could cut
+// `[1, 2, 3]` in four places, so `a` and `b` would each hold four values.
+//
+//     cargo graph lint examples/refused/two_ways.graph
+
+[first, ..middle, last]: [1, 2, 3];   // builds: one way only
+[..a, ..b]: [1, 2, 3];                // refused: E-PATTERN

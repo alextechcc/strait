@@ -479,19 +479,95 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[0, ..xs, 9, ..ys]` | the members of each in turn (section 7) |
 | `[p, ..more]` as a pattern | `Cons & { first: p, rest: more }` |
+| `[0; 4]` | `0` written out 4 times: `[0, 0, 0, 0]` |
+| `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |
+| `[p, q; _]` | the set `R` of `R: [] \| [p, q, ..R];` (section 8), without a name |
 | `0..5` | the list `0, 1, 2, 3, 4` |
 | `xs[2..5]`, `xs[..3]` | the part of the list at those positions; the first three |
 
 `..` before a list in brackets puts its members there; at the end, that list is the rest.
 `[a, ..xs, b, ..ys]` is short for the walk that writes the members of each part in turn,
-`[m for part in [[a], xs, [b], ys], m in part]` (section 7). The rest may be any list in a
-set: `Ints: [] | [Int32, ..Ints];` (section 8). In a pattern, `..` comes only last. `..` between or before
-numbers, as in `0..5` and `xs[..3]`, is a range, which is something else.
-
-A list of any number of `Int32`s is written with `for` (section 7):
-`[Int32; _]`, where `Finite` is every list (section 10).
+`[m for part in [[a], xs, [b], ys], m in part]` (section 7). What follows `..` may be a set
+of lists, anywhere in the brackets: `[Str, ..Ints, Bool]` is a text, then any list in
+`Ints`, then a Bool. `..` between or before numbers, as in `0..5` and `xs[..3]`, is a range,
+which is something else.
 
 A list whose length and members are fixed is what other languages call a tuple.
+
+### Again and again
+
+`[items; n]` is the members before `;` written out `n` times in a row, as if typed:
+
+```
+zeros:  [0; 4];                     // [0, 0, 0, 0]
+twice:  [0, 1; 2];                  // [0, 1, 0, 1]
+Point3: [Float64; 3];               // [Float64, Float64, Float64]
+```
+
+The count is a pattern for a whole number, like any other pattern, and it counts copies of
+what is before the `;`, not members. Where it is a set of numbers, the list has any number
+of copies in it:
+
+```
+Ints:     [Int32; _];                     // any number of Int32s
+Few:      [Reading; <= 64];               // at most 64
+Some:     [Str; >= 1 & <= 16];            // 1 to 16
+Sizes:    [UInt8; in [2, 4, 8]];          // 2, 4 or 8 of them
+Packet:   { count: UInt8, body: [UInt8; count] };   // as many as `count` says
+Threes:   [_, _, _; _];                   // a length that is a multiple of 3
+Rgb:      [Int32, Int64, Int8; _];        // the three in turn, again and again
+```
+
+`[Int32, Int64, Int8; 2]` has six members: the count counts the group. To say how many
+members, narrow `len`: `[Int32, Int64, Int8; _] & { len: <= 30 }` is the same set as
+`[Int32, Int64, Int8; <= 10]`, and `Rgb & { len: 7 }` is `never`, since every list in `Rgb`
+has a multiple of 3 members. `[items; _]` is short for a name that mentions itself (section
+8): `[Int32; _]` is the set `Ints` of `Ints: [] | [Int32, ..Ints];`, so `[_; _]` is `List`.
+
+Each copy is as if typed out, so the rules that hold for `[p, p, p]` hold for `[p; 3]`. A set
+name means some member of the set at each place, so `[Int32; 3]` is three numbers that may
+differ. A field's name means what that field holds, so in `{ k: Int32, xs: [k; _] }` every
+member of `xs` is the one value `k` holds. Whether members may vary is where the `|` is
+written, and nothing more:
+
+```
+Mixed:   [Int32 | Str; _];          // each member a number or a text: [1, "a", 2]
+OneKind: [Int32; _] | [Str; _];     // all numbers, or all texts: not [1, "a"]
+Same:    { k: Int32, xs: [k; _] };  // all the one value k: [7, 7, 7]
+```
+
+With `..`, a repeat stands inside a longer list, with members before and after it:
+
+```
+Frame:   [Header, ..[Int32, Int64, Int8; _], Checksum];
+HasZero: [..List, 0, ..List];       // some member is 0
+```
+
+`&` says "in both", for sets of lists as for anything else:
+
+```
+InThrees: [Int32; _] & [_, _, _; _];         // Int32s, in threes
+Labelled: [Str, ..List] & [..List, Int32];   // starts with a text, ends with a number
+Three:    List & { len: 3 };                 // [_, _, _]
+```
+
+A set of lists says which members come, in order: this one, then that one; this or that;
+and a group again and again. The compiler keeps it in that form, so it can tell whether a
+list is in it by reading the members once, front to back, and it can see what two such sets
+have in common, whether that is nothing, and whether one lies inside the other. A list
+that arrives while the program runs is checked the same way, member by member (section 16
+says how far this is built).
+
+In a pattern, `..` may stand anywhere too, and takes some members as a list:
+
+```
+[first, ..middle, last]: [1, 2, 3, 4];   // first is 1, middle is [2, 3], last is 4
+```
+
+A pattern that makes names must fit a value in one way only, because a name holds one
+value. `[..a, ..b]` could cut `[1, 2, 3]` in four places, so it does not build where it
+makes names; `[first, ..middle, last]` cuts every list of two or more in one way. A pattern
+that makes no names only needs some way to fit: `[1, 2, 3] is [.._, 2, .._]` is `true`.
 
 ### Structs
 
@@ -545,6 +621,7 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 | `_` | anything | nothing |
 | `[p, q]` | a list of exactly two | what `p` and `q` name |
 | `[p, ..more]` | a list of one or more | what `p` names, and the rest |
+| `[p, ..middle, q]` | a list of two or more, cut in one way only (section 4, "Again and again") | what `p`, `middle` and `q` name |
 | `{ x: p, y: q }` | a struct that has `x` and `y` | what `p` and `q` name |
 
 A name in a pattern is a statement like any other. On the left of a statement, the
@@ -930,8 +1007,9 @@ numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ### Lists not known yet
 
 Walking a list that is not known yet gives a list that is not known yet either, as long
-as the one walked. So `[Int32; _]` is as long as any list that ends, and each
-of its members is an `Int32`: a list of any number of `Int32`s.
+as the one walked. So `[Int32 for _ in List]` is as long as any list, and each of its
+members is an `Int32`: a list of any number of `Int32`s. That is the set `[Int32; _]`
+(section 4), which is how a set of lists is written; the walk only means the same.
 
 ## 8. Sets, and names that mention themselves
 
@@ -956,7 +1034,9 @@ loud:  [s.upper for s in seen.members];   // ["ANN", "BO"]
 
 ### A name that mentions itself
 
-A statement may mention the name it is about. This is the only way anything is repeated.
+A statement may mention the name it is about. This is the only way anything is repeated:
+`[items; _]` (section 4) is such a statement written without a name, `[Int32; _]` being the
+set `Ints` below.
 
 **A name that mentions itself holds what can be built in finitely many steps.** Start from
 what its statement gives without mentioning the name, then build again from that, and so
@@ -969,7 +1049,14 @@ Tree: Leaf | { left: Tree, right: Tree };
 ```
 
 `Ints` gives `[]`, then every one-member list, then every two-member list, and so on, so it
-holds every list of `Int32`s. `X: Int32 | X` is just `Int32`. A statement with nowhere to
+holds every list of `Int32`s: it is `[Int32; _]`. A name that mentions itself at the end of
+its brackets, as `Ints` does, says "this, then again", and the compiler sees everything about
+it that it sees about `[items; _]`: what it has in common with another such set, and whether
+that is nothing (`Ints & Triples`, with `Triples: [] | [_, _, _, ..Triples];`, is the lists
+of `Int32`s whose length is a multiple of 3). A name that mentions itself between other
+members, `S: [] | [0, ..S, 1];` (as many 0s as 1s), still means what this section says, and
+a known list is checked against it; but between it and another set the compiler may not be
+able to tell, and a question it cannot answer does not build (section 16). `X: Int32 | X` is just `Int32`. A statement with nowhere to
 start builds nothing: `a: b; b: a;`, `xs: [1, ..xs]` and `{ n: n - 1 }` are `never`, so they
 do not build. So every value ends: every list reaches the empty list, and its `len` is a
 whole number.
@@ -1269,13 +1356,12 @@ Every list (section 4) is an ordinary definition:
 Empty:  { len: 0 };
 Cons:   { first: _, rest: List, len: rest.len + 1 };
 List:   Empty | Cons;
-Finite: List;
 ```
 
 `List` mentions itself, and holds what can be built from it in finitely many steps
 (section 8): `Empty`, then every list of one member, then of two, and so on. So every
-list ends, and its `len` is a whole number. `Finite` is another name for `List`, kept for
-the places that want to say so.
+list ends, and its `len` is a whole number. `List` is `[_; _]`, and `List & { len: 3 }` is
+`[_, _, _]`.
 
 The library provides renderable templates as ordinary structs:
 
@@ -1633,11 +1719,28 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | a known number, text or Bool | a constant |
 | `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
 | a struct | a struct of the fields that are given and not known to one value |
-| a list that ends | `Vec<T>` |
+| `[T; _]`, and a list of any length | `Vec<T>` |
+| `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
+| `[T; 3]` | `[T; 3]` |
+| `[Str, Int32]` | `(String, i32)` |
+| `[A, B, C; _]` | `Vec<(A, B, C)>`, or a `Vec` of a struct when the parts need names |
+| `[Header, ..[A, B; _], Checksum]` | a struct of the parts: the header, the `Vec` of groups, the checksum |
+| `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
+| `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
 | a `Template`, such as an `Html` | its `value`, a `String` |
 | a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
 | a choice of structs with a field that tells them apart, like `Step` (section 6) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
+
+A list's Rust form follows the shape it is written in, so a program pays only for what it
+leaves open: a count that is known needs no length kept, a group that repeats is kept as
+groups, so a half group cannot be there to test, and a choice made once for the whole list
+costs one tag, not one for each member. What the Rust type cannot say, such as a length of
+at most 64 kept in a `Vec`, or members `> 0`, is tested when Rust gives the value. Two ways
+of writing one set may get different Rust forms (`[Float64, Float64, Float64; _]` is a `Vec`
+of triples, `[Float64; _] & [_, _, _; _]` a `Vec` of numbers whose length is tested): the
+shape written is how the program says what to keep. The language still sees the list it
+wrote: a `Vec` of triples is a list of numbers whose `len` is three times as many.
 
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
@@ -2313,6 +2416,15 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 
 ### Not built yet
 
+- **The Rust forms of lists whose shape is more than one member set** (section 12): a list
+  of known length given by Rust as an array or a tuple (`[T; 3]`, `[Str, Int32]`), a repeat
+  of a group as a `Vec` of groups, the parts of `[Header, ..[A, B; _], Checksum]` as a
+  struct, and the `enum`s of `[A | B; _]` and `[A; _] | [B; _]` given by Rust. Each is
+  refused with "not built yet"; a list of one member set (`[T; _]`, `[T; <= 64]`) is built,
+  as a `Vec` or the store named for it.
+- **A list that arrives while the program runs, checked against a set made of parts**
+  (`[Int32, Str; _]`, `[.._, 0, .._]`), and taking such a list apart with `..` before the
+  end. A known list is checked and taken apart.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
   set member by member, a member at a position not known when compiling, parts and ranges
   whose ends are not known, sorting or taking apart such a list inside a definition, and a
@@ -2353,9 +2465,19 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 ### Built, with limits
 
 - **The check that `match` arms are apart is as strong as the prover**, which handles
-  ranges, comparisons, lengths, shapes, literals, tags and regexes (exactly, with automata).
+  ranges, comparisons, lengths, shapes, literals, tags, regexes and sets of lists (the last
+  two exactly, with automata).
   Arms it cannot tell apart are refused even when they are in fact apart, and regexes with
   `\b` or look-around cannot be told apart at all.
+- **Sets of lists against each other** (`&`, whether two share a list, whether one lies
+  inside another) are exact when every count repeats from some point on: a number, a range,
+  a list of numbers, and `&` and `|` of these, worked through one copy at a time up to 4096
+  copies. Past that, for a count such as `in powers`, and for a name that mentions itself
+  between other members (`S: [] | [0, ..S, 1];`), the compiler cannot tell, and a question
+  it must answer does not build. A known list is always checked exactly. Whether one set
+  lies inside another is seen when each member set of one is inside or apart from each of
+  the other's (`Int32` and `_`, `Int32` and `Str`); a member set that overlaps another only
+  in part (`> 0` and `< 10`) leaves it unseen.
 - **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
 - **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)

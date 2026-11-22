@@ -378,6 +378,17 @@ fn list_set_of(v: &V) -> Option<Rc<ListSetV>> {
     }
 }
 
+/// Whether a value not known is in a set of lists made of parts (`V::Seq`), which has no Rust
+/// form yet.
+fn made_of_parts(v: &V) -> bool {
+    match v {
+        V::Seq(_) => true,
+        V::Res(_, s) => made_of_parts(s),
+        V::Inter(xs) | V::Union(xs) => xs.iter().any(made_of_parts),
+        _ => false,
+    }
+}
+
 /// The Rust type of a number or Bool kept in a list store.
 fn scalar_tokens(cx: &mut crate::Cx, d: &Rc<Desc>, span: Span) -> Option<TokenStream> {
     use crate::graph::Repr;
@@ -893,6 +904,13 @@ impl Lower<'_> {
                 .term(Term::Field(inst, Value::kw(&f)), crate::types::any());
             match self.classify(&v, inst, &f, 0, span) {
                 Class::Known => a.known.push(f),
+                Class::GivenScalar(_) if made_of_parts(&v) => {
+                    return Err(Error::new(
+                        "E-UNSUPPORTED",
+                        span,
+                        format!("not built yet: `{f}`, a list made of parts (`[A, B; _]`, `[a, ..xs, b]`), given by Rust: its Rust form (a `Vec` of the group, a struct of the parts) is not built (OPEN_QUESTIONS 48)"),
+                    ))
+                }
                 Class::GivenScalar(t) => {
                     let d = self.ev.cx.term_desc[t as usize].clone();
                     a.given_vals.insert(f.clone(), v.clone());

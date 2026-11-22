@@ -1283,3 +1283,34 @@ notebook.rs`, `page_example.rs`.
   the library states itself, as it does `export List = graph_std::VecList<_>;` (a store
   for `Template` that keeps only the text would not be closed in the sense of section 10,
   since it could not answer `with`).
+
+- Question 48, lists by shape (decided 2026-11-22). **Notation:** `[items; n]` writes the
+  group `items` out `n` times (`[0; 4]`, `[Int32; _]`, `[Int32, Str; _]`, `[UInt8; count]`);
+  `..` of a set of lists stands anywhere in brackets, patterns included
+  (`[Header, ..[Int32; _], Checksum]`, `[first, ..middle, last]`); a pattern that makes names
+  must fit in one way only (`E-PATTERN` otherwise). **Model:** a set of lists is an automaton
+  over member sets (`book/auto.rs`): built from brackets, `[group; count]`, `..`, `|`, `&`,
+  `Empty`/`Cons`/`List` narrowed by `len`, walks over sets of lists, and names that mention
+  themselves at the end of their brackets (a loop); `&` is the product, labels met with `&`;
+  emptiness, overlap and inclusion are read from it, exact for counts that repeat (up to 4096
+  copies, then "cannot tell"); a known list is run through it in one pass, with a member not
+  known giving a run-time test. `book/listsets.rs` hands `&`, `fits`, `disjoint` and
+  `includes` of such sets to it, and writes a finite result out (`List & { len: 3 }` is
+  `[_, _, _]`). A name that mentions itself between other members (`S: [] | [0, ..S, 1]`) has
+  no automaton; a known list is checked by its definition. **Bugs fixed** (regression tests
+  in `tests/sections/s04_lists.rs`): `X: Ints & Triples` (`E-DEPTH`) is exact;
+  `List & { len: 3 }` (the REPL's runaway, then a set whose `len` might be empty) is
+  `[_, _, _]` and asks nothing without end; `B: Ints & { len: <= 2 }` holds `[1, 2]` and is
+  `[] | [Int32] | [Int32, Int32]`; a set of lists spread mid-list parses and builds. The inline
+  `[1, 2] is (Ints & { len: <= 2 })` is refused by the existing rule that the name before `&`
+  in a pattern is new (write `_ & Ints & …`). **Idiom:** `[T for _ in Finite]` is `[T; _]`
+  and `[_ for _ in Finite]` is `List` in the book, library, examples, tour, tests and the
+  analyses; `Finite` is gone. `[T; _]` is the same `ListSetV` the walk made, so the Rust side
+  is unchanged: `[T; _]` is a `VecList`, `[T; <= 8]` the sensor's pool, and every generated
+  expansion is byte-identical. **Not built** (refused, never silent): the other Rust forms of
+  the decision (arrays, tuples, `Vec` of groups, a struct of parts, the `enum`s), a list from
+  Rust checked against a set made of parts, and taking such a list apart with `..` before
+  the end; a given field of a set made of parts is `E-UNSUPPORTED` naming question 48 (it
+  generated nothing before). Book sections 4 ("Again and again"), 7, 8, 10, 12 and 16, the
+  tour (step 4) and `examples/refused/two_ways.graph` changed with it. Tests: 909 before,
+  926 after (0 failed, 54 ignored).

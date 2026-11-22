@@ -444,6 +444,19 @@ impl Ev {
     /// The fields of a list not known when compiling (`len`, `sum`, `min`, `max`, `sorted`).
     pub fn res_list_field(&mut self, t: TermId, s: &V, name: &str, span: Span) -> R<Option<V>> {
         let Some(member) = self.res_member_set(s) else {
+            // a list made of parts (`[Int32, Str; _]`): its `len` is a whole number
+            let seq = |v: &V| matches!(v, V::Seq(_));
+            if seq(s) || matches!(s, V::Inter(ps) if ps.iter().any(seq)) {
+                if name == "len" {
+                    let t1 = self.cx.len_term(t);
+                    let d = self.cx.term_desc[t1 as usize].clone();
+                    return Ok(Some(V::Res(t1, Rc::new(V::Ty(d)))));
+                }
+                return super::eval::unsupported(
+                    span,
+                    &format!("reading `{name}` of a list made of parts (`[A, B; _]`, `[a, ..xs, b]`) that arrives while the program runs"),
+                );
+            }
             return Ok(None);
         };
         let ed = self.to_desc(&member);

@@ -61,7 +61,7 @@ step of the book, from names up.
 | [`01_hello.graph`](examples/tour/01_hello.graph) | names, exact numbers, text | 1, 2 |
 | [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | narrowing, `&` and `\|`, `never` | 3 |
 | [`03_structs.graph`](examples/tour/03_structs.graph) | structs, computed fields, `&`, `..`, a struct asks only for what it names | 3, 4 |
-| [`04_lists_for.graph`](examples/tour/04_lists_for.graph) | lists, `for`, `sorted`, `enumerated` | 4, 7, 10 |
+| [`04_lists_for.graph`](examples/tour/04_lists_for.graph) | lists, `[items; n]`, `..` anywhere, `for`, `sorted`, `enumerated` | 4, 7, 10 |
 | [`05_match.graph`](examples/tour/05_match.graph) | `match` | 5 |
 | [`06_sets_and_self.graph`](examples/tour/06_sets_and_self.graph) | `in`, regexes, `is`, names that mention themselves | 2, 5, 8 |
 | [`07_operators.graph`](examples/tour/07_operators.graph) | `+` read from a field, a unit | 9, 11 |

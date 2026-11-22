@@ -321,7 +321,7 @@ The parser reads them as three ranks, `not` tightest, then `and`, then `or`. Ple
 
 A "store" is the Rust type that keeps the values of a set (section 10).
 
-- **Which store keeps `rest`?** With `Readings: [Reading for _ in Finite] & { len: <= 64 };`
+- **Which store keeps `rest`?** With `Readings: [Reading; <= 64];`
   kept in a fixed pool, the `rest` of a `Readings` value is said to be a `List`, not a
   `Readings`. The book says "a field is kept by the store of the set it is said to be in", so
   `rest` would be kept by the default `Vec` store and reading it would copy the members out of
@@ -428,8 +428,9 @@ or change the example.
 
 ## 23. `for` details
 
-- **Walking a set with a name.** "`[Int32 for _ in Finite]` is as long as any list that ends."
-  What is `x` in `[x * 2 for x in Finite]`? Built: only `_`, or a name standing for anything.
+- **Walking a set with a name.** "`[Int32 for _ in List]` is as long as any list."
+  What is `x` in `[x * 2 for x in List]`? Built: only `_`, or a name standing for anything.
+  (Question 48 makes `[Int32; _]` the way to write such a set; the walk keeps its meaning.)
 - **A condition written `name: set`.** In `[x for x in xs, x: > 1]`, the build reads `x: > 1`
   as one more statement about `x`, so a member is left out when nothing is left. Should it
   instead be refused, or read as a condition like `x > 1: true`?
@@ -540,7 +541,7 @@ built for this; `show` stays as section 10 says.
   operator field (section 9). May a struct also have an ordinary given field of that name
   (`{ add: Int32 }`)? Built: no, such a field is never an input.
 - **A value from Rust and the bound of its set.** A value given for
-  `Small: [Int32 for _ in Finite] & { len: <= 4 }` kept in a 4-place pool is in its set by the
+  `Small: [Int32; <= 4]` kept in a 4-place pool is in its set by the
   store's limit ("a store's limits are part of its set"). May the program assume the bound, or
   must the value be tested when it is given?
 
@@ -924,3 +925,59 @@ can no longer be written: the only other side ever asked is the other operand's 
 error for a pair no side has a value for names the pair and the arm each side reached:
 `` `r` has no value: neither side's `mul` has a value for [DegreesC, Metres] (Quantity's `mul`
 reaches `_ => never` on line 67) ``. Built; the generated Rust of the case studies is unchanged.
+
+## 48. How is a set of lists written: length, members, repeating groups? (decided 2026-11-22)
+
+The book wrote "any number of `Int32`s" as `[Int32 for _ in Finite]`: a walk over a set of
+lists, used to describe one. It reads oddly, says nothing but "each member is an `Int32`",
+and has no way to say a repeating group (`Int32, Int64, Int8`, again and again), a suffix after
+a repeat, or a length that is a multiple of 3. Combining such sets also went wrong:
+`X: Ints & Triples` was `E-DEPTH`, `List & { len: 3 }` was a set whose `len` the compiler could
+not see had a value (an older build used more than 1 GB on it in the REPL), and
+`Ints & { len: <= 2 }` did not hold `[1, 2]` (analyses: tmp/analysis/L-lists-A.md and
+L-lists-B.md, which agree).
+
+**Decided.**
+
+1. **`[items; n]`**: the group `items` written out `n` times. `[items; 0]` is `[]`, and
+   `[items; _]` is the unnamed set `R: [] | [items, ..R];`, so "a name that mentions itself is
+   the only way anything is repeated" stays true. `n` is an ordinary pattern for a whole
+   number and counts copies of the group: `_`, `3`, `>= 1 & <= 16`, `in [2, 4, 8]`, a name, or
+   another field (`{ count: UInt8, body: [UInt8; count] }`). In value position `[0; 4]` is
+   `[0, 0, 0, 0]`. Each copy is as if typed out: `[Int32; 3]` is three `Int32`s that may differ.
+2. **`..` of a set of lists may stand anywhere in brackets**, patterns included:
+   `[Header, ..[Int32, Int64, Int8; _], Checksum]`, `[first, ..middle, last]`. A pattern that
+   makes names must fit in one way only (a name holds one value).
+3. **The model**: a set of lists is a regular language over member sets, with what is known of
+   `len`. `&` is the product of the automata, labels combined with `&`. Emptiness, overlap and
+   inclusion are exact for counts that repeat from some point on (ranges, finite sets, and `&`
+   and `|` of these); for other counts known values are checked exactly and set against set
+   may answer "cannot tell", under the rule the book already has. The run-time check is the
+   same automaton, in one pass.
+4. **`[T for _ in Finite]` stays valid** but is no longer the idiom: the book, library,
+   examples, tour and tests write `[T; _]`, and `[_ for _ in Finite]` is `List`. `Finite` is
+   removed from the library and the book.
+5. **The Rust form follows the shape as written**: `[T; _]` is `Vec<T>`, `[T; 3]` is `[T; 3]`,
+   `[Str, Int32]` a tuple, `[A, B, C; _]` a `Vec<(A, B, C)>` (or of a generated struct),
+   prefix and suffix a struct of the parts, `[A | B; _]` a `Vec` of an `enum`, `[A; _] | [B; _]`
+   an `enum` of `Vec`s, a bounded count the existing fixed-capacity store where one fits; what
+   the Rust type cannot carry is tested at the door. `export Name = …` still chooses.
+6. **Vary or uniform needs nothing new**: `[Int32 | Str; _]` varies per member,
+   `[Int32; _] | [Str; _]` is one kind for the whole list, `{ k: Int32, xs: [k; _] }` one value.
+
+**Built**: the syntax (`ExprKind::Repeat`, `ExprKind::Concat`, `PatternKind::Seq`); the
+automaton (`book/auto.rs`) and where `&`, fits, disjointness and inclusion hand sets of lists to
+it (`book/listsets.rs`); taking apart with `..` before the end (a known list, one way only);
+the three bugs above, with regression tests (`tests/sections/s04_lists.rs`); `Finite` gone;
+the book's sections 4, 7, 8, 10, 12 and 16; the tour. A list of one member set crosses to Rust
+as before (`[T; _]` a `VecList`, `[T; <= 64]` the same with a door test or the pool named for
+it).
+
+**Built later** (refused with "not built yet", never silently): the Rust forms of point 5 other
+than `Vec<T>` (arrays, tuples, `Vec` of groups, a struct of parts, the two `enum`s), which need
+new stores in `graph-std` and new store kinds in `lower.rs` and the code generator; a list from
+Rust checked against a set made of parts at run time (the automaton as a loop); taking such a
+list apart with `..` before the end; and a set-of-lists count written by arithmetic
+(`Even: 0 | Even + 2`), which waits for sets built from themselves by arithmetic (section 16).
+A `for` with two `in` parts over a set of lists (`[m for _ in List, m in [A, B]]`) stays
+`E-UNSUPPORTED`; `[A, B; _]` says it.

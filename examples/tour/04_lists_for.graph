@@ -1,6 +1,8 @@
 // The tour, step 4: lists, and walking them with `for` (book sections 4, 7 and 10).
 //
-// A list is values in order, in brackets. `[e for p in xs]` walks the list `xs` and writes
+// A list is values in order, in brackets. `[items; n]` writes the members before `;` out
+// `n` times; the count is a pattern, so `[Int32; _]` is any number of `Int32`s and
+// `[Str, Int32; _]` a text and a number, again and again. `[e for p in xs]` walks the list `xs` and writes
 // `e` for each member that fits the pattern `p`, so the same form changes and chooses.
 // `{ e for p in xs }` writes a struct from `[name, value]` pairs instead.
 
@@ -19,6 +21,13 @@ ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];   // a pair taken ap
 place:  { [n, i] for [i, n] in names.enumerated };
 first:  ranked[0];
 
+// Sets of lists: how many members, which, in what order. `..` may stand anywhere.
+zeros:  [0; 3];
+Ints:   [Int32; _];
+Pairs:  [Str, Int32; _];
+Framed: [Str, ..[Int32; _], Bool];
+[head, ..middle, last]: [1, 2, 3, 4];
+
 // What the REPL answers:
 //   doubled => [6, 2, 4]
 //   big => [3, 2]
@@ -27,3 +36,9 @@ first:  ranked[0];
 //   first => [1, "ann"]
 //   place.bo => 2
 //   xs.len => 3
+//   zeros => [0, 0, 0]
+//   [1, 2] is Ints => true
+//   ["a", 1, "b", 2] is Pairs => true
+//   ["a", 1, "b"] is Pairs => false
+//   ["n", 1, 2, true] is Framed => true
+//   middle => [2, 3]

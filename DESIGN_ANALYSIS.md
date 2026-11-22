@@ -426,7 +426,7 @@ values are needed only when *several* fields must share one kind without sharing
 Pair:    { T: Set, a: in T, b: in T };
 ints:    Pair & { T: set Int32, a: 1, b: 2 };           // builds
 mixed:   Pair & { T: set Int32, a: 1, b: "x" };         // never: "x" is not in Int32
-ListOf:  { T: Set, value: set [in T for _ in Finite] };  // the set of lists of T, as a value
+ListOf:  { T: Set, value: set [in T; _] };  // the set of lists of T, as a value
 xs:      in (ListOf & { T: set Str }).value;            // xs is some list of texts
 ```
 
@@ -1592,7 +1592,7 @@ The compiler picks. For
 
 ```
 t: { a: Int32, b: a + 1, c: Int8 & > 0, d: c, e: c * 300,
-     xs: [Int32 for _ in Finite], s: xs.sum };
+     xs: [Int32; _], s: xs.sum };
 ```
 
 the generated Rust is (today):
@@ -1730,7 +1730,7 @@ fields are **inputs** (set by Rust), its computed fields are **outputs** (read b
 
 ```
 counter: {
-    clicks: [Int32 for _ in Finite],     // a list of any length
+    clicks: [Int32; _],     // a list of any length
     step:   Int32,
     count:  Int64,
     total:  count + clicks.len * step,
@@ -2007,7 +2007,7 @@ the program. The counter example becomes:
 
 ```
 counter: {
-    clicks: [Int32 for _ in Finite],
+    clicks: [Int32; _],
     step:   Int32,
     count:  Int64,
     total:  (wrap & { n: count + clicks.len * step, into: Int64 }).value,
@@ -2081,7 +2081,7 @@ Rust `HashMap<String, String>`: the value type is part of the map's type.
 **Options.** (a) The program states the set of the source's members, as a set of maps:
 
 ```
-Names: { [k, v] for [k, v] in [[Str, Str] for _ in Finite] };   // every map from texts to texts
+Names: { [k, v] for [k, v] in [[Str, Str]; _] };   // every map from texts to texts
 UserProfile: { db: Names, user_id: Str, … };
 ```
 
@@ -2152,14 +2152,14 @@ that code learn both what the program's `Node` means and how `graph_html::Node` 
 In this language every name stands for a set of values. A statement `name: pattern;` narrows a
 name to a set. A struct pattern `{ x: Int32, y: Int32 }` is the set of every value that has an
 `x` and a `y` that are 32-bit whole numbers. `A | B` is what is in either set. A list is
-written `[Attr for _ in Finite]`: any number of `Attr`s.
+written `[Attr; _]`: any number of `Attr`s.
 
 Here is a small program that describes HTML as data. A page is a list of nodes in document
 order: an opening tag, some text, a closing tag.
 
 ```
 Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+Open:  { node: "open", kind: Str, attrs: [Attr; _] };
 Text:  { node: "text", words: Str };
 Close: { node: "close" };
 Node:  Open | Text | Close;
@@ -2343,7 +2343,7 @@ In a copy of the repository (`work-q39/repo/crates/graph/tests/q39_today.rs`):
 ```
 graph::graph! {
     Attr:  { name: Str, value: Str };
-    Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+    Open:  { node: "open", kind: Str, attrs: [Attr; _] };
     Text:  { node: "text", words: Str };
     Close: { node: "close" };
     Node:  Open | Text | Close;
@@ -3085,7 +3085,7 @@ Small: remove the exception in the input finder.
 
 #### 1. In one sentence
 
-When Rust gives a list for `Small: [Int32 for _ in Finite] & { len: <= 4 }` kept in a pool of
+When Rust gives a list for `Small: [Int32; <= 4]` kept in a pool of
 4, may the program assume `len <= 4`, or must it test it?
 
 #### 2. Background, from zero
@@ -3097,7 +3097,7 @@ whose set has a condition is tested when it is set, and `new` returns a `Result`
 #### 3. The problem
 
 ```
-Small: [Int32 for _ in Finite] & { len: <= 4 };
+Small: [Int32; <= 4];
 extern Small = graph_std::PoolVec<i32, 4>;
 s: { xs: Small, n: Int8 & xs.len };     // fits Int8 only because len <= 4
 ```
@@ -3164,7 +3164,7 @@ Today the compiler and the generated Rust disagree:
 
 ```
 e: []; s: e.sum;           → error E-NO-FIELD: `sum` needs a list known not to be empty
-r: { xs: [Float64 for _ in Finite], s: xs.sum };   r.s is in Float64, and is 0.0 for []
+r: { xs: [Float64; _], s: xs.sum };   r.s is in Float64, and is 0.0 for []
 ```
 
 The compile-time rule follows the definition; the run-time code returns `0` (Rust's
@@ -3551,7 +3551,7 @@ A **map** is a struct whose field names arrive while the program runs, built fro
 `for` in braces, and read with the library's `get`:
 
 ```
-incoming: [[Str, Float64] for _ in Finite];          // given by Rust
+incoming: [[Str, Float64]; _];          // given by Rust
 rates:    { [k, v] for [k, v] in incoming };         // a map (or NotUnique, if a name came twice)
 ```
 
@@ -3646,7 +3646,7 @@ And `fields` lists behaviour (decided, and as built):
 ### 3.3 Containers of your own cannot be walked
 
 ```
-> Bag: { items: [Int32 for _ in Finite], members: items };
+> Bag: { items: [Int32; _], members: items };
 > b: Bag & { items: [5, 6] };
 > [x * 2 for x in b]
 error E-NOT-LIST: `for` walks a list, and this is not one
@@ -3875,7 +3875,7 @@ some member of `c.members`, so `x is in bag` works where `for x in bag` does.
 - A list: `members` is itself. Nothing changes for any list in the book.
 - A set made from a list: `members` is its members, each once, in the set's order (question 36
   chooses that order). The book's "for walks it" becomes this rule instead of an exception.
-- A container of yours: says it. `Bag: { items: [Int32 for _ in Finite], members: items };` then
+- A container of yours: says it. `Bag: { items: [Int32; _], members: items };` then
   `[x * 2 for x in b]` is `[10, 12]`. A tree: `members: [..left.members, value, ..right.members]`
   (with part E).
 - A record such as `point`: has no `members`, so `for p in point` does not build, with the error
@@ -4119,7 +4119,7 @@ name different values. A known map with a key called `add` is still read by `+`;
 "a map is a struct" means, and it can only happen with names known when compiling.
 
 **F2. A map becomes a container**, the designer's "a map would provide .entries": the library's
-`Map: { entries: [[Str, _] for _ in Finite], members: entries }`, read with `get`, made with a
+`Map: { entries: [[Str, _]; _], members: entries }`, read with `get`, made with a
 new form. Then `for [k, v] in m` works and data names never meet behaviour (JavaScript's `Map`,
 Python's `dict`). But it undoes the decided "map is a struct" (section 10, question 35's mixing of
 known fields with arriving ones, `get` on any struct), and the `for` in braces would make two
@@ -4171,7 +4171,7 @@ fields (section 10), and the fields below."
 > what it holds:
 >
 > ```
-> Bag:  { items: [Int32 for _ in Finite], members: items };
+> Bag:  { items: [Int32; _], members: items };
 > b:    Bag & { items: [5, 6] };
 > more: [x * 2 for x in b];                 // [10, 12]
 > ```
@@ -5074,8 +5074,9 @@ xs:    [3, 1, 2];
 evens: [x for x in xs, x % 2: 0];      // [2]
 ```
 
-`Finite` is the set of every list that ends. `[Int32 for _ in Finite]` is "a list of any
-number of `Int32`s": walking a list not known yet gives a list of the same unknown length.
+`Finite` was the set of every list that ends (now `List`; question 48 removed `Finite`).
+`[Int32 for _ in Finite]` was "a list of any number of `Int32`s", now written `[Int32; _]`:
+walking a list not known yet gives a list of the same unknown length.
 
 **Rust's rule for names in patterns** (decided in question 20): in a pattern, a bare name that
 is defined at the top level of the program means that set (a test); any other bare name makes a
@@ -5277,7 +5278,7 @@ state it. So most of the library is written in the language in `library.graph`, 
 list's `sum` and `join`:
 
 ```
-join: { parts: [Str for _ in Finite], by: Str, sep: by,
+join: { parts: [Str; _], by: Str, sep: by,
     tail: match parts { [] => [], [_, ..more] => more },
     text: match parts.len {
         0 => "", 1 => parts.first,
