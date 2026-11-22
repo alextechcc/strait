@@ -398,7 +398,7 @@ fn lists_against_their_target() {
         &[
             "pub struct TaggedInputs { pub p: (String, i32), }",
             "pub struct PairsInputs { pub xs: graph_std::VecList<(i32, String)>, }",
-            "xs.len() as i128 * 2",
+            "xs.len() as i32 * 2",
             "const NEXT: [u32;",
             "for x in items.iter()",
         ],

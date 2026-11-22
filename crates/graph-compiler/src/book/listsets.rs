@@ -699,6 +699,23 @@ impl Ev {
             "len" => {
                 let groups = self.layout_groups(t, l)?;
                 let n = self.get_field(groups, "len", span)?;
+                // a `Vec` holds fewer than 2^63 bytes, and each group at least one per member;
+                // and the count says how many groups there may be
+                // (known of every value Rust can give, so it is said, not tested)
+                let mut most = (i64::MAX / l.group.len() as i64).max(0);
+                if let Some(c) = self.counts_of(&l.count, 0)? {
+                    if c.finite() {
+                        most = most.min(c.below.iter().rposition(|x| *x).unwrap_or(0) as i64);
+                    }
+                }
+                let n = match n {
+                    V::Res(nt, _) => {
+                        let d = range(Some(rat(0)), Some(rat(most)), true);
+                        let nt = self.cx.term(crate::cx::Term::Cast(nt), d.clone());
+                        V::Res(nt, Rc::new(V::Ty(d)))
+                    }
+                    other => other,
+                };
                 let k = V::Val(Value::int(l.group.len() as i64));
                 let all = self.arith(ast::BinOp::Mul, n, k, span)?;
                 let around = V::Val(Value::int((l.pre.len() + l.suf.len()) as i64));

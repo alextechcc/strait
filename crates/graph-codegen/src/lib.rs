@@ -7359,6 +7359,70 @@ pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error
                         let (ty, lit) = (g.ty(&Repr::Int(t)), int_lit(n, t));
                         quote!(#allow pub const #name: #ty = #lit;)
                     }
+                    // a known list (section 12): an array when its members have one Rust type,
+                    // else a tuple
+                    Value::Map(m) => {
+                        let vals: Vec<&Value> = m.values().collect();
+                        let nums: Option<Vec<&Rat>> = vals
+                            .iter()
+                            .map(|v| match v {
+                                Value::Num(n) if is_whole(n) => Some(n),
+                                _ => None,
+                            })
+                            .collect();
+                        let one = |g: &mut Gen, v: &Value| -> G<(TokenStream, TokenStream)> {
+                            Ok(match v {
+                                Value::Num(n) if is_whole(n) => {
+                                    let d = range(Some(n.clone()), Some(n.clone()), true);
+                                    let Repr::Int(t) = diag(g.cx.repr_of(&d, Span::call_site()))? else {
+                                        unreachable!()
+                                    };
+                                    (g.ty(&Repr::Int(t)), int_lit(n, t))
+                                }
+                                Value::F64(f) => (quote!(f64), quote!(#f)),
+                                Value::F32(f) => (quote!(f32), quote!(#f)),
+                                Value::Str(s) => {
+                                    let s: &str = s;
+                                    (quote!(&'static str), quote!(#s))
+                                }
+                                other => {
+                                    let b = g.cx.as_bool(other) == Some(true);
+                                    (quote!(bool), quote!(#b))
+                                }
+                            })
+                        };
+                        match nums {
+                            Some(ns) if !ns.is_empty() => {
+                                let lo = ns.iter().min().unwrap();
+                                let hi = ns.iter().max().unwrap();
+                                let d = range(Some((*lo).clone()), Some((*hi).clone()), true);
+                                let Repr::Int(t) = diag(g.cx.repr_of(&d, *span))? else {
+                                    unreachable!()
+                                };
+                                let ty = g.ty(&Repr::Int(t));
+                                let lits: Vec<TokenStream> = ns.iter().map(|n| int_lit(n, t)).collect();
+                                let len = Literal::usize_unsuffixed(lits.len());
+                                quote!(#allow pub const #name: [#ty; #len] = [#(#lits),*];)
+                            }
+                            _ => {
+                                let mut tys = Vec::new();
+                                let mut lits = Vec::new();
+                                for v in &vals {
+                                    let (t, l) = one(&mut g, v)?;
+                                    tys.push(t);
+                                    lits.push(l);
+                                }
+                                let same = tys.iter().all(|t| t.to_string() == tys[0].to_string());
+                                if same && !tys.is_empty() {
+                                    let ty = tys[0].clone();
+                                    let len = Literal::usize_unsuffixed(lits.len());
+                                    quote!(#allow pub const #name: [#ty; #len] = [#(#lits),*];)
+                                } else {
+                                    quote!(#allow pub const #name: (#(#tys,)*) = (#(#lits,)*);)
+                                }
+                            }
+                        }
+                    }
                     Value::F64(f) => quote!(#allow pub const #name: f64 = #f;),
                     Value::F32(f) => quote!(#allow pub const #name: f32 = #f;),
                     Value::Str(s) => {

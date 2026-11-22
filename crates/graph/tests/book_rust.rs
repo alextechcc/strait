@@ -467,11 +467,12 @@ mod lists {
 }
 
 #[test]
-fn a_known_list_is_built_by_its_store_in_const_code() {
-    use graph::graph_std::{ListStore, ListView};
-    let p: &graph::graph_std::VecList<i32> = &lists::primes;
-    assert_eq!(p.view().len(), 4);
-    assert_eq!(p.view().get(2), Some(5));
+fn a_known_list_is_a_constant_array() {
+    // (was: a `VecList` built in `const` code) a known list with no store named for it is a
+    // Rust array (section 12, OPEN_QUESTIONS 48)
+    const P: [i32; 4] = lists::primes;
+    assert_eq!(P.len(), 4);
+    assert_eq!(P[2], 5);
 }
 
 #[test]
@@ -713,7 +714,9 @@ mod written {
 fn a_list_written_out_of_values_from_rust() {
     let mut g = written::Twice::new(written::TwiceInputs { n: 3 });
     let s = g.settle();
-    assert_eq!(s.xs().iter().map(|x| *x as i64).collect::<Vec<_>>(), [3, 6]);
+    // a list of known length whose members have different Rust types: a tuple
+    let xs: &(i32, i64) = s.xs();
+    assert_eq!(*xs, (3, 6));
 }
 
 mod choose {

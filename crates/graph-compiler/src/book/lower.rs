@@ -1074,18 +1074,22 @@ impl Lower<'_> {
                 continue;
             }
             let mut desc = self.ev.cx.term_desc[nt as usize].clone();
-            // a list written out of run-time values: its members' set is that of them all
+            // a list of known length written out of run-time values (section 12): an array
+            // when its members have one Rust type, else a tuple
             if let (Term::MkRecord(es), Desc::VecT(ds, None)) =
                 (self.ev.cx.terms[nt as usize].clone(), &*desc.clone())
             {
                 if !es.is_empty() {
                     let ed = crate::value::union_of(ds.clone());
-                    let ed = match self.ev.cx.repr_of(&ed, span) {
-                        Ok(r) => self.ev.cx.natural(&r, span).unwrap_or(ed),
-                        Err(_) => ed,
-                    };
-                    if let Some(s) = self.default_list_store(ed, span) {
-                        desc = self.store_desc(s);
+                    if let Ok(r) = self.ev.cx.repr_of(&ed, span) {
+                        let same = ds
+                            .iter()
+                            .all(|d| self.ev.cx.repr_of(d, span).is_ok_and(|x| x == r));
+                        if same {
+                            if let Ok(ed) = self.ev.cx.natural(&r, span) {
+                                desc = Rc::new(Desc::Array(ed, ds.len()));
+                            }
+                        }
                     }
                 }
             }
@@ -1300,6 +1304,19 @@ impl Lower<'_> {
             m => m,
         };
         let elem = list_member_desc(&mut self.ev, &member);
+        let named = self.ev.defs[i].sources.iter().any(|src| {
+            matches!(src, super::eval::Source::Stmt(st)
+                if top_names(&st.right).iter().any(|n| matches!(self.ext.get(n), Some((_, Some(_))))))
+        });
+        // no store named for it: a constant array, or a tuple (section 12)
+        if !named {
+            self.exports.push(Export::Const {
+                rust_name: name,
+                value: Value::vector(vals),
+                span,
+            });
+            return Ok(());
+        }
         let Some(et) = scalar_tokens(&mut self.ev.cx, &elem, span) else {
             self.notes.push(format!("`{name}`: a known list of members that are not numbers or Bools has no Rust item yet"));
             return Ok(());
@@ -1317,10 +1334,15 @@ impl Lower<'_> {
         }
         let (sname, tokens) = match path {
             Some(x) => x,
-            None => match self.list_path() {
-                Some(p) => ("List".to_string(), p),
-                None => return Ok(()),
-            },
+            // no store named for it: a constant array (section 12)
+            None => {
+                self.exports.push(Export::Const {
+                    rust_name: name,
+                    value: Value::vector(vals),
+                    span,
+                });
+                return Ok(());
+            }
         };
         let s = self.list_store_at(sname, tokens, et, elem, span);
         self.knowns.push(KnownDef {
@@ -2547,7 +2569,8 @@ impl Lower<'_> {
                     }
                     // the evaluator's set for the value may be narrower than the store's (a
                     // tuple holding a store is read part by part, as kept)
-                    let holds_store = matches!(&*self.ev.cx.term_desc[cur as usize], Desc::VecT(ds, None) if ds.iter().any(|d| matches!(**d, Desc::Extern(_))));
+                    let holds_store = matches!(&*self.ev.cx.term_desc[cur as usize], Desc::VecT(ds, None) if ds.iter().any(|d| matches!(**d, Desc::Extern(_))))
+                        || matches!(&*self.ev.cx.term_desc[cur as usize], Desc::Array(..));
                     if cur_store.is_none()
                         && !holds_store
                         && self.ev.cx.term_desc[cur as usize] != desc

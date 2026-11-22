@@ -135,6 +135,20 @@ impl Cx {
     ) -> TermId {
         let b = self.d_bool.clone();
         let mut acc = self.const_bool(true);
+        // a bound the value's own type already keeps (an `i32` is at most `i32::MAX`) is no
+        // test
+        let (own_lo, own_hi) = match &*self.term_desc[t as usize].clone() {
+            Desc::Range { lo, hi, .. } => (lo.clone(), hi.clone()),
+            _ => (None, None),
+        };
+        let lo = &match (lo, &own_lo) {
+            (Some(l), Some(o)) if l <= o => None,
+            _ => lo.clone(),
+        };
+        let hi = &match (hi, &own_hi) {
+            (Some(h), Some(o)) if h >= o => None,
+            _ => hi.clone(),
+        };
         if whole {
             let w = self.term(Term::Prim(Op::IsWhole, vec![t]), b.clone());
             acc = self.and_term(acc, w);

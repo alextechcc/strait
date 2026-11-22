@@ -154,14 +154,14 @@ mod pairs {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct PairsOutputs {
-        pub n: i128,
+        pub n: i32,
     }
 
     /// Only the flat `len` is read: the struct keeps it, not the list.
     #[derive(Clone, Debug)]
     pub struct Pairs {
-        n: i128,
-        next_n: i128,
+        n: i32,
+        next_n: i32,
         n_changed: bool,
     }
 
@@ -174,8 +174,8 @@ mod pairs {
         xs.len() <= 3 && xs.as_slice().iter().all(|g| g.0 >= 1)
     }
 
-    fn n(xs: &VecList<(i32, String)>) -> i128 {
-        xs.len() as i128 * 2
+    fn n(xs: &VecList<(i32, String)>) -> i32 {
+        xs.len() as i32 * 2
     }
 
     impl Pairs {
@@ -222,7 +222,7 @@ mod pairs {
     }
 
     impl PairsSettled<'_> {
-        pub const fn n(self) -> i128 {
+        pub const fn n(self) -> i32 {
             self.g.n
         }
         pub const fn n_changed(self) -> bool {
