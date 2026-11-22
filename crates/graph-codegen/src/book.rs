@@ -930,10 +930,24 @@ impl Gen<'_> {
             }
             (InfoKind::Option(_), TagKey::User(_)) => quote!(false),
             (InfoKind::Option(_), _) => quote!((#xe).is_some()),
-            (InfoKind::Choice(_, tags), TagKey::User(k)) => match tags.iter().find(|t| t.1 == k) {
+            (InfoKind::Choice(vs, tags), TagKey::User(k)) => match tags.iter().find(|t| t.1 == k) {
                 Some((name, _)) => {
                     let i = Ident::new(name, Span::call_site());
                     quote!(matches!(#xe, #n::#i))
+                }
+                // `true` or `false`, kept by the variant of Bools
+                None if k == self.cx.t_true.id || k == self.cx.t_false.id => {
+                    let b = k == self.cx.t_true.id;
+                    let bv = vs
+                        .iter()
+                        .find(|v| self.cx.repr_of(&v.1, self.span).is_ok_and(|r| r == Repr::Bool));
+                    match bv {
+                        Some((v, _)) => {
+                            let i = Ident::new(v, Span::call_site());
+                            quote!(matches!(#xe, #n::#i(#b)))
+                        }
+                        None => quote!(false),
+                    }
                 }
                 None => quote!(false),
             },
@@ -1293,6 +1307,7 @@ impl Gen<'_> {
             quote!(#bind.clone())
         };
         self.locals.choice_bind.push((x, read, vr));
+        self.locals.choice_known.push((x, j));
         let parts = (|| {
             let mut guard = Vec::new();
             for t in &rest {
@@ -1301,6 +1316,7 @@ impl Gen<'_> {
             let ae = self.expr_as(a, r, cx)?;
             Ok((guard, ae))
         })();
+        self.locals.choice_known.pop();
         self.locals.choice_bind.pop();
         let (guard, ae) = parts?;
         let mut used = BTreeSet::new();
@@ -1328,6 +1344,16 @@ impl Gen<'_> {
             }
             _ => format_ident!("__v"),
         }
+    }
+
+    /// A test of which variant `x` is, inside an arm that knows: its answer.
+    pub(crate) fn known_variant_test(&mut self, c: TermId) -> Option<bool> {
+        if self.locals.choice_known.is_empty() {
+            return None;
+        }
+        let (x, j) = self.choice_test(c)?;
+        let (_, k) = self.locals.choice_known.iter().rev().find(|b| b.0 == x)?;
+        Some(j == *k)
     }
 
     /// `x` is the `j`th variant of its choice of values.
@@ -1466,7 +1492,49 @@ impl Gen<'_> {
         let InfoKind::Choice(vs, tags) = self.store_of(x).unwrap().kind.clone() else {
             unreachable!()
         };
+        // every arm the value itself: the value
+        let strip = |g: &Self, mut t: TermId| {
+            while let Term::Cast(y) = g.cx.terms[t as usize] {
+                t = y;
+            }
+            t
+        };
+        if arms.iter().all(|(_, t)| strip(self, *t) == x) && strip(self, rest) == x {
+            return self.expr_as(x, r, cx);
+        }
         let n = vs.len() + tags.len();
+        // a test that is only which variant it is: `matches!` of those it holds for
+        let all_known = arms.iter().all(|(_, t)| self.cx.term_const_bool(*t).is_some())
+            && self.cx.term_const_bool(rest).is_some()
+            && *r == Repr::Bool;
+        if all_known {
+            let covered: Vec<usize> = arms.iter().map(|a| a.0).collect();
+            let rest_true = self.cx.term_const_bool(rest) == Some(true);
+            let mut pats = Vec::new();
+            let xr = self.repr(x)?;
+            let ty = self.ty(&xr);
+            for j in 0..n {
+                let holds = match arms.iter().find(|a| a.0 == j) {
+                    Some((_, t)) => self.cx.term_const_bool(*t) == Some(true),
+                    None => rest_true && !covered.contains(&j),
+                };
+                if !holds {
+                    continue;
+                }
+                if j < vs.len() {
+                    let v = Ident::new(&vs[j].0, Span::call_site());
+                    pats.push(quote!(#ty::#v(_)));
+                } else {
+                    let v = Ident::new(&tags[j - vs.len()].0, Span::call_site());
+                    pats.push(quote!(#ty::#v));
+                }
+            }
+            let xe = self.expr_ref(x, cx)?;
+            if pats.is_empty() {
+                return Ok(quote!(false));
+            }
+            return Ok(quote!(matches!(#xe, #(#pats)|*)));
+        }
         let left: Vec<usize> = (0..n).filter(|j| !arms.iter().any(|z| z.0 == *j)).collect();
         let last = if left.len() == 1 { Some(left[0]) } else { None };
         let xr = self.repr(x)?;
@@ -1481,12 +1549,18 @@ impl Gen<'_> {
         for (j, body) in all {
             match j {
                 Some(j) if j < vs.len() => {
-                    let arm = self.variant_arm(x, &vs[j], body, r, cx)?;
+                    self.locals.choice_known.push((x, j));
+                    let arm = self.variant_arm(x, &vs[j], body, r, cx);
+                    self.locals.choice_known.pop();
+                    let arm = arm?;
                     let v = Ident::new(&vs[j].0, Span::call_site());
                     out.push(quote!(#ty::#v #arm,));
                 }
                 Some(j) => {
-                    let e = self.expr_as(body, r, cx)?;
+                    self.locals.choice_known.push((x, j));
+                    let e = self.expr_as(body, r, cx);
+                    self.locals.choice_known.pop();
+                    let e = e?;
                     let v = Ident::new(&tags[j - vs.len()].0, Span::call_site());
                     out.push(quote!(#ty::#v => #e,));
                 }
@@ -2173,6 +2247,10 @@ impl Gen<'_> {
                     for (n, _) in tags {
                         let i = Ident::new(n, s.span);
                         vars.push(quote!(#i));
+                    }
+                    // (a value or tags keeps the API it had: read by reference)
+                    if copy && values.len() > 1 {
+                        self.copy_stores.insert(s.ty);
                     }
                     let copy = if copy { quote!(Copy,) } else { quote!() };
                     let eq = if eq { quote!(Eq, Hash,) } else { quote!() };

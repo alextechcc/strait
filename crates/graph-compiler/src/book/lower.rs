@@ -3307,6 +3307,75 @@ impl Lower<'_> {
     /// of its own. Named after the program's name for the set when it has one (`Mode`), else
     /// after where it is (`{runner}{field}`).
     fn choice_store(&mut self, d: &Rc<Desc>, hint: &str, span: Span) -> Option<usize> {
+        let (values, tags, key) = self.choice_form(d, span)?;
+        if let Some(s) = self.choice_stores.get(&key) {
+            return Some(*s);
+        }
+        let s = if tags.len() == 1 && tags[0].name == "None" && values.len() == 1 {
+            let inner = values[0].1.clone();
+            let it = scalar_tokens(&mut self.ev.cx, &inner, span).or_else(|| match &*inner {
+                Desc::Str => "::std::string::String".parse().ok(),
+                _ => None,
+            })?;
+            let tokens: TokenStream = format!("::core::option::Option<{it}>").parse().ok()?;
+            self.new_store(
+                "Option".into(),
+                span,
+                StoreKind::Option { inner },
+                Some(tokens),
+            )
+        } else {
+            // the program's name for this set (or for a set of the same Rust form), if it
+            // has one
+            let mut name = format!("{}{}", upper_camel(&self.runner), upper_camel(hint));
+            let mut nspan = span;
+            for i in 0..self.ev.n_user {
+                let xs = match &*self.ev.defs[i].state.borrow() {
+                    super::eval::DefState::Done(V::Union(xs)) => xs.clone(),
+                    _ => continue,
+                };
+                let ids: Vec<usize> = xs
+                    .iter()
+                    .filter_map(|x| match x {
+                        V::Val(Value::Tag(k, None)) => Some(k.id),
+                        _ => None,
+                    })
+                    .collect();
+                let same = if values.is_empty() {
+                    ids.len() == xs.len()
+                        && ids.len() == tags.len()
+                        && tags.iter().all(|t| ids.contains(&t.id))
+                } else {
+                    // a choice of values: the definition's set has this Rust form
+                    let dd = self.ev.to_desc(&V::Union(xs.clone()));
+                    values.len() > 1
+                        && self.choice_form(&dd, span).is_some_and(|f| f.2 == key)
+                };
+                if same {
+                    name = upper_camel(&self.ev.defs[i].name);
+                    nspan = self.def_span(i);
+                }
+            }
+            if self.stores.iter().any(|x| x.name == name) && !self.choice_stores.contains_key(&key)
+            {
+                name = format!("{name}{}", self.stores.len());
+            }
+            let tags = tags.iter().map(|t| (t.name.clone(), t.id)).collect();
+            self.new_store(name, nspan, StoreKind::Choice { values, tags }, None)
+        };
+        self.choice_stores.insert(key, s);
+        Some(s)
+    }
+
+    /// The Rust form of a set that is a choice of values or tags: each kind of value's
+    /// variant (its name and the type it keeps), the tags, and a key that is the same for
+    /// every set of this form.
+    #[allow(clippy::type_complexity)]
+    fn choice_form(
+        &mut self,
+        d: &Rc<Desc>,
+        span: Span,
+    ) -> Option<(Vec<(String, Rc<Desc>)>, Vec<Rc<crate::value::TagDef>>, String)> {
         let members: Vec<Rc<Desc>> = match &**d {
             Desc::Union(ms) => ms.clone(),
             _ => return None,
@@ -3383,71 +3452,21 @@ impl Lower<'_> {
             named
         };
         // one store for each Rust form: the same variants holding the same Rust types
-        let mut forms = Vec::new();
+        let mut forms: Vec<(String, crate::graph::Repr)> = Vec::new();
         for (n, v) in &values {
-            forms.push((n.clone(), self.ev.cx.repr_of(v, span).ok()?));
+            let r = self.ev.cx.repr_of(v, span).ok()?;
+            // two kinds of value Rust keeps alike (`[Int32 & > 0; _] | [Int32 & < 0; _]`):
+            // which one a value is would have to be kept beside it; no Rust form yet
+            if forms.iter().any(|f| f.1 == r) {
+                return None;
+            }
+            forms.push((n.clone(), r));
         }
         let key = format!(
             "{forms:?} {:?}",
             tags.iter().map(|t| t.id).collect::<Vec<_>>()
         );
-        if let Some(s) = self.choice_stores.get(&key) {
-            return Some(*s);
-        }
-        let s = if tags.len() == 1 && tags[0].name == "None" && values.len() == 1 {
-            let inner = values[0].1.clone();
-            let it = scalar_tokens(&mut self.ev.cx, &inner, span).or_else(|| match &*inner {
-                Desc::Str => "::std::string::String".parse().ok(),
-                _ => None,
-            })?;
-            let tokens: TokenStream = format!("::core::option::Option<{it}>").parse().ok()?;
-            self.new_store(
-                "Option".into(),
-                span,
-                StoreKind::Option { inner },
-                Some(tokens),
-            )
-        } else {
-            // the program's name for this set, if it has one
-            let mut name = format!("{}{}", upper_camel(&self.runner), upper_camel(hint));
-            let mut nspan = span;
-            let shown = d.to_string();
-            for i in 0..self.ev.n_user {
-                let xs = match &*self.ev.defs[i].state.borrow() {
-                    super::eval::DefState::Done(V::Union(xs)) => xs.clone(),
-                    _ => continue,
-                };
-                {
-                    let ids: Vec<usize> = xs
-                        .iter()
-                        .filter_map(|x| match x {
-                            V::Val(Value::Tag(k, None)) => Some(k.id),
-                            _ => None,
-                        })
-                        .collect();
-                    let same = if values.is_empty() {
-                        ids.len() == xs.len()
-                            && ids.len() == tags.len()
-                            && tags.iter().all(|t| ids.contains(&t.id))
-                    } else {
-                        // a choice of values: the set the definition describes is this one
-                        values.len() > 1 && self.ev.to_desc(&V::Union(xs.clone())).to_string() == shown
-                    };
-                    if same {
-                        name = upper_camel(&self.ev.defs[i].name);
-                        nspan = self.def_span(i);
-                    }
-                }
-            }
-            if self.stores.iter().any(|x| x.name == name) && !self.choice_stores.contains_key(&key)
-            {
-                name = format!("{name}{}", self.stores.len());
-            }
-            let tags = tags.iter().map(|t| (t.name.clone(), t.id)).collect();
-            self.new_store(name, nspan, StoreKind::Choice { values, tags }, None)
-        };
-        self.choice_stores.insert(key, s);
-        Some(s)
+        Some((values, tags, key))
     }
 
     /// For `x` kept by a choice of values, seen as one kind of value `d` (a list of numbers):

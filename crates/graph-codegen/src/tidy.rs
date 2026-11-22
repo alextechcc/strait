@@ -690,6 +690,22 @@ impl VisitMut for Tidy {
                     }
                 }
             }
+            // `x.clone().len()` is `x.len()`: a method that only looks at its receiver needs
+            // no copy of it
+            Expr::MethodCall(m)
+                if matches!(
+                    m.method.to_string().as_str(),
+                    "len" | "is_empty" | "chars" | "as_slice" | "as_str" | "iter" | "bytes"
+                ) =>
+            {
+                if let Expr::MethodCall(inner) = &*m.receiver {
+                    if inner.method == "clone" && inner.args.is_empty() && inner.turbofish.is_none()
+                    {
+                        let recv = (*inner.receiver).clone();
+                        m.receiver = Box::new(recv);
+                    }
+                }
+            }
             Expr::Path(p) => unqualify(p, false),
             Expr::Paren(p) if p.attrs.is_empty() => {
                 let inner = (*p.expr).clone();

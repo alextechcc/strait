@@ -156,6 +156,9 @@ struct Locals {
     /// Inside an arm of a `match` on a choice of values: the value matched, how the arm reads
     /// its variant's value, and that value's Rust type.
     choice_bind: Vec<(TermId, TokenStream, Repr)>,
+    /// Inside an arm of a `match` on a choice of values: the value matched and which
+    /// variant the arm is.
+    choice_known: Vec<(TermId, usize)>,
 }
 
 /// The struct's refusals and what decides them.
@@ -408,6 +411,21 @@ impl<'c> Gen<'c> {
                         for (v, aid) in alts {
                             let f = self.same_fn(&Repr::Extern(aid))?;
                             arms.push(quote!((#t::#v(x), #t::#v(y)) => #f(x, y),));
+                        }
+                        quote!(match (a, b) { #(#arms)* _ => false })
+                    }
+                    // a choice of values: variant by variant, so that it is `const`
+                    Some((book::InfoKind::Choice(vs, tags), _)) => {
+                        let mut arms = Vec::new();
+                        for (v, d) in vs {
+                            let vr = diag(self.cx.repr_of(&d, self.span))?;
+                            let f = self.same_fn(&vr)?;
+                            let v = Ident::new(&v, Span::call_site());
+                            arms.push(quote!((#t::#v(x), #t::#v(y)) => #f(x, y),));
+                        }
+                        for (n, _) in tags {
+                            let n = Ident::new(&n, Span::call_site());
+                            arms.push(quote!((#t::#n, #t::#n) => true,));
                         }
                         quote!(match (a, b) { #(#arms)* _ => false })
                     }
@@ -1078,6 +1096,15 @@ impl<'c> Gen<'c> {
                 self.alt_match(t, c, a, b, &r, cx)
             }
             Term::Select(..) if self.variant_or(t).is_some() => self.variant_or_match(t, cx),
+            // inside an arm that knows which variant `x` is: a test of it is known
+            Term::Select(c, a, b) if self.known_variant_test(c).is_some() => {
+                let pick = if self.known_variant_test(c).unwrap() { a } else { b };
+                self.expr_as(pick, &r, cx)
+            }
+            Term::TagIs(..) | Term::Prim(Op::Eq, _) if self.known_variant_test(t).is_some() => {
+                let k = self.known_variant_test(t).unwrap();
+                Ok(quote!(#k))
+            }
             Term::Select(c, a, b) if self.variant_guard(c).is_some() => {
                 self.variant_guard_match(c, a, b, &r, cx)
             }

@@ -27,3 +27,6 @@ mod clamp;
 
 #[path = "targets/lists.rs"]
 mod lists;
+
+#[path = "targets/choices.rs"]
+mod choices;

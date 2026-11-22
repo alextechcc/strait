@@ -378,6 +378,7 @@ const PAGE: f64 = 1.31;
 const SCALE_COUNTER: f64 = 1.19;
 const CLAMP_CEILING: f64 = 1.136;
 const LISTS: f64 = 1.25;
+const CHOICES: f64 = 1.25;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
@@ -405,6 +406,39 @@ fn lists_against_their_target() {
             // `..` before the end: the last member read from the end, the middle's length
             // worked out, not the middle made
             "as_slice()[(",
+        ],
+    );
+}
+
+const CHOICE_FORMS: &str = r#"
+one:    { x: Int32 & > 0 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
+maybe:  { x: Int32 | Str | None, n: match x { i & Int32 => i, s & Str => s.len, None => -1 } };
+Flag:   Int32 | Bool;
+flags:  { xs: [Flag; _], n: xs.len, first: match xs { [x, .._] => x, _ => false } };
+column: { xs: [Float64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
+export one; export maybe; export flags; export column;
+"#;
+
+/// A choice of values of different Rust types (OPEN_QUESTIONS 48): an `enum` of them, matched
+/// as one; `[A | B; _]` a `Vec` of it; `[A; _] | [B; _]` an `enum` of `Vec`s.
+#[test]
+fn choices_against_their_target() {
+    check_with(
+        "choices",
+        &expand(CHOICE_FORMS, None),
+        CHOICES,
+        &[
+            "pub enum OneX { Int32(i32), Str(String), }",
+            "pub enum MaybeX { Int32(i32), Str(String), None, }",
+            "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub enum Flag { Int32(i32), Bool(bool), }",
+            "pub xs: graph_std::VecList<Flag>",
+            "pub enum ColumnXs { Float64(graph_std::VecList<f64>), Str(graph_std::VecList<String>), }",
+            // a `match` on the value is a Rust `match`, its value bound in the arm
+            "OneX::Int32(i) => *i as i64 + 1,",
+            "MaybeX::None => -1,",
+            "ColumnXs::Float64(items) => items.len() as i64,",
+            // the door tests the variant given
+            "OneX::Int32(i) => *i >= 1,",
         ],
     );
 }

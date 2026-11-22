@@ -289,3 +289,26 @@ fn one_kind_for_the_whole_list_is_an_enum_of_vecs() {
     assert!(g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![1, 0]))).is_err());
     assert!(g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![1, 2, 3, 4]))).is_err());
 }
+
+mod flags {
+    graph::graph! {
+        Flag: Int32 | Bool;
+        flags: {
+            xs: [Flag; _],
+            first: match xs { [x, .._] => x, _ => false },
+            on: [match x { true => 1, i & Int32 => i, _ => 0 } for x in xs],
+        };
+        export flags;
+    }
+}
+
+#[test]
+fn a_member_that_is_a_number_or_a_bool_is_matched_by_variant() {
+    use flags::*;
+    let xs = VecList::from_vec(vec![Flag::Int32(5), Flag::Bool(true), Flag::Bool(false)]);
+    let mut g = Flags::new(FlagsInputs { xs });
+    let s = g.settle();
+    // a `Copy` enum is read by value
+    assert_eq!(s.first(), Flag::Int32(5));
+    assert_eq!(s.on().as_slice(), &[5, 1, 0]);
+}
