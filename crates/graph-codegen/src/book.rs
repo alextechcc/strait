@@ -579,6 +579,19 @@ impl Gen<'_> {
         (same.len() == 1).then(|| same[0].clone())
     }
 
+    /// Whether a variant of a choice of values (its type `v`) keeps the lists of the type
+    /// `d`: a list store whose members have the Rust type of `d`'s members.
+    fn variant_keeps(&mut self, v: &Desc, d: &Desc) -> bool {
+        let (Desc::Extern(e), Desc::VecT(ps, Some(m))) = (v, d) else {
+            return false;
+        };
+        let Some(InfoKind::List(el)) = self.stores.get(&e.id).map(|s| s.kind.clone()) else {
+            return false;
+        };
+        let (er, mr) = (self.cx.repr_of(&el, self.span), self.cx.repr_of(m, self.span));
+        ps.is_empty() && matches!((er, mr), (Ok(a), Ok(b)) if a == b)
+    }
+
     /// Whether values of the set `d` have this kind (a tag test's key: a number, a text, …).
     fn desc_has_kind(&self, d: &Desc, key: TagKey) -> bool {
         graph_compiler::types::tag_set(d).is_none_or(|s| s.contains(&key))
@@ -852,7 +865,7 @@ impl Gen<'_> {
                 }
                 Some(Ok(quote!(match #e { #(#arms)* })))
             }
-            (Some(InfoKind::Choice(vs, _)), None) if !vs.is_empty() => {
+            (Some(InfoKind::Choice(vs, _)), None | Some(InfoKind::List(_))) if !vs.is_empty() => {
                 // the variant of the value proven to be there
                 let (v, vr) = self.choice_variant(&vs, to)?;
                 let n = self.ty(from);
@@ -861,7 +874,7 @@ impl Gen<'_> {
                 let v = Ident::new(&v, Span::call_site());
                 Some(back.map(|b| quote!(match #e { #n::#v(__v) => #b, _ => unreachable!(#what) })))
             }
-            (None, Some(InfoKind::Choice(values, tags))) => {
+            (None | Some(InfoKind::List(_)), Some(InfoKind::Choice(values, tags))) => {
                 let n = self.ty(to);
                 if let Repr::Unit(k) = from {
                     let (name, _) = tags.iter().find(|t| t.1 == *k)?;
@@ -1151,7 +1164,7 @@ impl Gen<'_> {
 
     /// The condition of a `Select` that asks which variant of a choice of values (or of a
     /// value and tags) a value is: the value, and that variant's position.
-    pub(crate) fn choice_test(&self, c: TermId) -> Option<(TermId, usize)> {
+    pub(crate) fn choice_test(&mut self, c: TermId) -> Option<(TermId, usize)> {
         let (x, key) = match &self.cx.terms[c as usize] {
             Term::TagIs(x, key) => (*x, *key),
             Term::Prim(Op::Eq, a) if a.len() == 2 => match (
@@ -1164,9 +1177,17 @@ impl Gen<'_> {
             },
             _ => return None,
         };
-        let InfoKind::Choice(vs, tags) = &self.store_of(x)?.kind else {
+        let InfoKind::Choice(vs, tags) = self.store_of(x)?.kind.clone() else {
             return None;
         };
+        // which of some sets of lists: the variant that keeps lists of that set
+        if let TagKey::Alt(_) = key {
+            let d = self.cx.alt_descs.get(&c)?.clone();
+            let hits: Vec<usize> = (0..vs.len())
+                .filter(|i| self.variant_keeps(&vs[*i].1, &d))
+                .collect();
+            return (hits.len() == 1).then(|| (x, hits[0]));
+        }
         if let TagKey::User(k) = key {
             if let Some(i) = tags.iter().position(|t| t.1 == k) {
                 return Some((x, vs.len() + i));
@@ -1182,10 +1203,149 @@ impl Gen<'_> {
         (hits.len() == 1).then(|| (x, hits[0]))
     }
 
+    /// `t`, a cast of `x` (kept by a choice of values) to one of its variants not `Copy`,
+    /// borrowed from `x`: the variant is proven to be there.
+    pub(crate) fn variant_ref(&mut self, t: TermId, x: TermId, cx: &Ctx) -> G<Option<TokenStream>> {
+        let Some(InfoKind::Choice(vs, _)) = self.store_of(x).map(|s| s.kind.clone()) else {
+            return Ok(None);
+        };
+        let tr = self.repr(t)?;
+        if self.is_copy(&tr) || vs.len() < 2 {
+            return Ok(None);
+        }
+        let Some((v, vr)) = self.choice_variant(&vs, &tr) else {
+            return Ok(None);
+        };
+        if vr != tr {
+            return Ok(None);
+        }
+        let xr = self.repr(x)?;
+        let n = self.ty(&xr);
+        let xe = self.expr_ref(x, cx)?;
+        let what = format!("proven to be {v}");
+        let v = Ident::new(&v, Span::call_site());
+        Ok(Some(quote!((match #xe { #n::#v(__v) => __v, _ => unreachable!(#what) }))))
+    }
+
+    /// A condition that is "`x` is this variant" and other tests (`&&`): the value, the
+    /// variant, and the other tests.
+    pub(crate) fn variant_guard(&mut self, c: TermId) -> Option<(TermId, usize, Vec<TermId>)> {
+        let mut parts = Vec::new();
+        let mut stack = vec![c];
+        while let Some(p) = stack.pop() {
+            match &self.cx.terms[p as usize] {
+                Term::Select(a, b, f) if self.cx.term_const_bool(*f) == Some(false) => {
+                    stack.push(*b);
+                    stack.push(*a);
+                }
+                _ => parts.push(p),
+            }
+        }
+        if parts.len() < 2 {
+            return None;
+        }
+        let mut found = None;
+        let mut rest = Vec::new();
+        for p in parts {
+            match self.choice_test(p) {
+                Some((x, j)) if found.is_none_or(|f: (TermId, usize)| f == (x, j)) => {
+                    found = Some((x, j))
+                }
+                _ => rest.push(p),
+            }
+        }
+        let (x, j) = found?;
+        Some((x, j, rest))
+    }
+
+    /// `if x is this variant && tests { a } else { b }` as a `match` on `x`: the variant's arm
+    /// with the tests as its guard, and every other value `b`.
+    pub(crate) fn variant_guard_match(
+        &mut self,
+        c: TermId,
+        a: TermId,
+        b: TermId,
+        r: &Repr,
+        cx: &Ctx,
+    ) -> G<TokenStream> {
+        let (x, j, rest) = self.variant_guard(c).unwrap();
+        let InfoKind::Choice(vs, tags) = self.store_of(x).unwrap().kind.clone() else {
+            unreachable!()
+        };
+        let xr = self.repr(x)?;
+        let ty = self.ty(&xr);
+        let xe = self.expr_ref(x, cx)?;
+        let be = self.expr_as(b, r, cx)?;
+        if j >= vs.len() {
+            let v = Ident::new(&tags[j - vs.len()].0, Span::call_site());
+            let mut guard = Vec::new();
+            for t in &rest {
+                guard.push(self.expr_as(*t, &Repr::Bool, cx)?);
+            }
+            let ae = self.expr_as(a, r, cx)?;
+            return Ok(quote!((match #xe { #ty::#v if #(#guard)&&* => #ae, _ => #be })));
+        }
+        let vr = diag(self.cx.repr_of(&vs[j].1, self.span))?;
+        let bind = self.bind_name(&vr);
+        let read = if self.is_copy(&vr) {
+            quote!(*#bind)
+        } else {
+            quote!(#bind.clone())
+        };
+        self.locals.choice_bind.push((x, read, vr));
+        let parts = (|| {
+            let mut guard = Vec::new();
+            for t in &rest {
+                guard.push(self.expr_as(*t, &Repr::Bool, cx)?);
+            }
+            let ae = self.expr_as(a, r, cx)?;
+            Ok((guard, ae))
+        })();
+        self.locals.choice_bind.pop();
+        let (guard, ae) = parts?;
+        let mut used = BTreeSet::new();
+        super::tidy::idents_in(quote!(#(#guard)* #ae), &mut used, true);
+        let pat = if used.contains(&bind.to_string()) {
+            quote!(#bind)
+        } else {
+            quote!(_)
+        };
+        let vv = Ident::new(&vs[j].0, Span::call_site());
+        Ok(quote!((match #xe { #ty::#vv(#pat) if #(#guard)&&* => #ae, _ => #be })))
+    }
+
+    /// The name a variant's value is bound to in a `match` arm (`i`, `x`, `text`, `items`).
+    fn bind_name(&self, vr: &Repr) -> Ident {
+        match vr {
+            Repr::Int(_) => format_ident!("__i"),
+            Repr::F64 | Repr::F32 => format_ident!("__x"),
+            Repr::Str => format_ident!("__text"),
+            Repr::Bool => format_ident!("__b"),
+            Repr::Extern(id)
+                if matches!(self.stores.get(id), Some(s) if matches!(s.kind, InfoKind::List(_))) =>
+            {
+                format_ident!("__items")
+            }
+            _ => format_ident!("__v"),
+        }
+    }
+
+    /// `x` is the `j`th variant of its choice of values.
+    pub(crate) fn variant_test(&mut self, x: TermId, j: usize, cx: &Ctx) -> G<TokenStream> {
+        let InfoKind::Choice(vs, _) = self.store_of(x).unwrap().kind.clone() else {
+            unreachable!()
+        };
+        let xr = self.repr(x)?;
+        let n = self.ty(&xr);
+        let xe = self.expr_ref(x, cx)?;
+        let v = Ident::new(&vs[j].0, Span::call_site());
+        Ok(quote!(matches!(#xe, #n::#v(_))))
+    }
+
     /// A test that is an `||` of "`x` is this variant" (each perhaps `&&` a test of the
     /// variant's value), over one choice of values: the value, and each variant with its
     /// test. Written as a `match` on `x`.
-    pub(crate) fn variant_or(&self, t: TermId) -> Option<(TermId, Vec<(usize, Option<TermId>)>)> {
+    pub(crate) fn variant_or(&mut self, t: TermId) -> Option<(TermId, Vec<(usize, Option<TermId>)>)> {
         let mut parts = Vec::new();
         let mut stack = vec![t];
         while let Some(p) = stack.pop() {
@@ -1259,13 +1419,7 @@ impl Gen<'_> {
         cx: &Ctx,
     ) -> G<TokenStream> {
         let vr = diag(self.cx.repr_of(&v.1, self.span))?;
-        let bind = match vr {
-            Repr::Int(_) => format_ident!("__i"),
-            Repr::F64 | Repr::F32 => format_ident!("__x"),
-            Repr::Str => format_ident!("__text"),
-            Repr::Bool => format_ident!("__b"),
-            _ => format_ident!("__v"),
-        };
+        let bind = self.bind_name(&vr);
         let read = if self.is_copy(&vr) {
             quote!(*#bind)
         } else {

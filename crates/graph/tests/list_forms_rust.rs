@@ -252,3 +252,40 @@ fn a_list_whose_members_vary_is_a_vec_of_an_enum() {
     // each member is tested where Rust gives it
     assert!(g.set_xs(VecList::from_vec(vec![Cell::Int32(0)])).is_err());
 }
+
+// ---------------------------------------------------------------- `[A; _] | [B; _]`: an enum of Vecs
+
+mod one_kind {
+    graph::graph! {
+        one_kind: {
+            xs: [Int32 & > 0; <= 3] | [Str; _],
+            n: xs.len,
+            first: match xs { [x, .._] => x, _ => 0 },
+            total: match xs { [a & Int32, b & Int32, c & Int32] => a + b + c, _ => 0 },
+        };
+        export one_kind;
+    }
+}
+
+#[test]
+fn one_kind_for_the_whole_list_is_an_enum_of_vecs() {
+    use one_kind::*;
+    let xs = OneKindXs::Int32(VecList::from_vec(vec![1, 2, 3]));
+    let mut g = OneKind::new(OneKindInputs { xs }).unwrap();
+    let s = g.settle();
+    assert_eq!(s.n(), 3);
+    assert_eq!(s.first(), &OneKindFirst::Int32(1));
+    assert_eq!(s.total(), 6);
+    g.set_xs(OneKindXs::Str(VecList::from_vec(vec!["a".into(), "b".into()]))).unwrap();
+    let s = g.settle();
+    assert_eq!(s.n(), 2);
+    assert_eq!(s.first(), &OneKindFirst::Str("a".into()));
+    // the empty list is in both sets: either variant gives it
+    g.set_xs(OneKindXs::Str(VecList::from_vec(vec![]))).unwrap();
+    assert_eq!(g.settle().n(), 0);
+    g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![]))).unwrap();
+    assert_eq!(g.settle().first(), &OneKindFirst::Int32(0));
+    // each variant's list is tested against its own set where Rust gives it
+    assert!(g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![1, 0]))).is_err());
+    assert!(g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![1, 2, 3, 4]))).is_err());
+}

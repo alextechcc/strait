@@ -774,6 +774,21 @@ impl<'c> Gen<'c> {
     /// An expression of type `&T` for the value of `t`, read in place where it is kept (an
     /// input, a slot, a parameter) rather than copied: for `view`, `look` and the like.
     fn expr_ref(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
+        // inside an arm of a `match` on a choice of values, the arm's value: borrowed there;
+        // elsewhere the variant proven to be there, borrowed
+        if let Term::Cast(x) = self.cx.terms[t as usize] {
+            let bound = self.locals.choice_bind.iter().rev().find(|b| b.0 == x).cloned();
+            if let Some((_, read, vr)) = bound {
+                if self.repr(t).is_ok_and(|r| r == vr) && !self.is_copy(&vr) {
+                    let mut it = read.into_iter();
+                    if let Some(b) = it.next() {
+                        return Ok(quote!(#b));
+                    }
+                }
+            } else if let Some(e) = self.variant_ref(t, x, cx)? {
+                return Ok(e);
+            }
+        }
         let in_ref_tpl = cx.tpl.is_some_and(|x| self.tpls.ref_tpls.contains(&x));
         if let Some(j) = cx.leaves.iter().position(|x| *x == t) {
             // in a loop's body a captured value not `Copy` is given by reference
@@ -1063,6 +1078,9 @@ impl<'c> Gen<'c> {
                 self.alt_match(t, c, a, b, &r, cx)
             }
             Term::Select(..) if self.variant_or(t).is_some() => self.variant_or_match(t, cx),
+            Term::Select(c, a, b) if self.variant_guard(c).is_some() => {
+                self.variant_guard_match(c, a, b, &r, cx)
+            }
             Term::Select(c, a, b) if self.choice_test(c).is_some() => {
                 self.choice_match(c, a, b, &r, cx)
             }
@@ -1176,6 +1194,11 @@ impl<'c> Gen<'c> {
                 }
                 let (ae, be) = (self.expr_as(a, &r, cx)?, self.expr_as(b, &r, cx)?);
                 Ok(quote!((if #ce { #ae } else { #be })))
+            }
+            // which of some sets of lists a value of a choice of them is
+            Term::TagIs(x, TagKey::Alt(_)) if self.choice_test(t).is_some() => {
+                let (_, j) = self.choice_test(t).unwrap();
+                self.variant_test(x, j, cx)
             }
             Term::TagIs(x, key) if self.choice_tag_test(x, key, cx).is_some() => {
                 self.choice_tag_test(x, key, cx).unwrap()

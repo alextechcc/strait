@@ -397,6 +397,15 @@ pub struct Plan {
 pub fn is_trivial(cx: &Cx, t: TermId) -> bool {
     match &cx.terms[t as usize] {
         Term::Port(_) | Term::Param(..) | Term::Const(_) | Term::Sym(_) => true,
+        // an input seen as one variant of a choice of values, and the length of such a
+        // list: read where needed
+        Term::Cast(x) => {
+            matches!(cx.terms[*x as usize], Term::Port(_) | Term::Param(..))
+                && cx.variant_casts.contains(&t)
+        }
+        Term::Prim(Op::Len, a) => {
+            matches!(cx.terms[a[0] as usize], Term::Cast(_)) && is_trivial(cx, a[0])
+        }
         // a value built from constants alone is a constant
         Term::MkRecord(es) => es.iter().all(|e| {
             is_trivial(cx, e.1)
@@ -458,10 +467,13 @@ pub fn plan(cx: &Cx, roots: &[TermId], leaves: &BTreeSet<TermId>) -> Plan {
         if leaves.contains(t) || is_trivial(cx, *t) {
             continue;
         }
+        // a walk, or a Rust function, is worked out once, where it is needed: before the
+        // rest when it is always needed, else in the one place that needs it
         let forced = matches!(
             cx.terms[*t as usize],
             Term::Extern(..) | Term::Call(..) | Term::Each(..)
-        );
+        ) && (uses.get(t).copied().unwrap_or(0) != 1
+            || guards.get(t).is_none_or(|g| guard_is_true(g)));
         if forced || uses.get(t).copied().unwrap_or(0) > 1 {
             slots.insert(*t);
         }

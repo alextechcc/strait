@@ -1464,6 +1464,18 @@ impl Lower<'_> {
                     }
                     acc
                 }
+                // one of some sets of lists: the test of the one it is
+                StoreKind::Choice { values, .. }
+                    if matches!(self.sets.paths.get(path), Some(V::Union(xs))
+                        if xs.iter().all(|x| list_set_of(x).is_some() || matches!(x, V::Seq(_)))) =>
+                {
+                    self.lists_choice_test(path, &values, param, span)?
+                }
+                // a choice of values: the test of the value it is
+                StoreKind::Choice { .. } => match self.sets.paths.get(path).cloned() {
+                    Some(set) => self.test_on(&pd, &set, param, span)?,
+                    None => None,
+                },
                 StoreKind::List { elem } => {
                     let members = self.list_members_test(path, s, &elem, param, span)?;
                     let whole = self.list_whole_test(path, *s, param, span)?;
@@ -1491,6 +1503,82 @@ impl Lower<'_> {
             // the template stays, unused: indices of later templates must not move
             None => Ok(None),
         }
+    }
+
+    /// The test of a value of one of some sets of lists that Rust gives (`[Int32 & > 0; _] |
+    /// [Str; _]`, `door`): for the variant it is, its list's members and length against that
+    /// set's. `None` when every variant's Rust type says it all.
+    fn lists_choice_test(
+        &mut self,
+        path: &[String],
+        values: &[(String, Rc<Desc>)],
+        param: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Error> {
+        let Some(V::Union(alts)) = self.sets.paths.get(path).cloned() else {
+            return Ok(None);
+        };
+        let b = self.ev.cx.d_bool.clone();
+        let mut acc: Option<TermId> = None;
+        let mut tested = false;
+        for (i, alt) in alts.iter().enumerate() {
+            let d = self.ev.to_desc(alt);
+            let Some(vd) = self.list_variant(values, &d, span) else {
+                return Err(Error::new(
+                    "E-UNSUPPORTED",
+                    span,
+                    "not built yet: a choice of sets of lists whose members have the same Rust type",
+                ));
+            };
+            let Desc::Extern(e) = &*vd else { unreachable!() };
+            let s = self.stores.iter().position(|x| x.ty == e.id).unwrap();
+            let StoreKind::List { elem } = self.stores[s].kind.clone() else {
+                unreachable!()
+            };
+            let cast = self.ev.cx.term(Term::Cast(param), vd.clone());
+            self.ev.cx.variant_casts.insert(cast);
+            let mut sub = path.to_vec();
+            sub.push(i.to_string());
+            let test = match list_set_of(alt) {
+                Some(ls) => {
+                    self.sets.lists.insert(sub.clone(), (alt.clone(), ls.clone()));
+                    let members = self.list_members_test(&sub, &s, &elem, cast, span)?;
+                    let whole = self.list_whole_test(&sub, s, cast, span)?;
+                    match (whole, members) {
+                        (Some(a), Some(m)) => Some(self.ev.cx.and_term(a, m)),
+                        (a, m) => a.or(m),
+                    }
+                }
+                // a count that is not any number (`[Int32; <= 3]`): its members and how many
+                _ => {
+                    let Some(l) = super::listsets::layout_of(alt) else {
+                        return Ok(None);
+                    };
+                    let every = self.ev.every_list_set()?;
+                    let ls = Rc::new(ListSetV {
+                        source: every,
+                        member: l.member(),
+                        source_name: Some("List".into()),
+                    });
+                    let mut gp = sub.clone();
+                    gp.push("groups".into());
+                    self.sets.lists.insert(gp, (V::ListSet(ls.clone()), ls));
+                    self.layout_test(&sub, &l, s, &vd, cast, span)?
+                }
+            };
+            tested |= test.is_some();
+            let tag = self.ev.cx.term(Term::TagIs(param, TagKey::Alt(i)), b.clone());
+            self.ev.cx.alt_descs.insert(tag, d);
+            let part = match test {
+                Some(t) => self.ev.cx.and_term(tag, t),
+                None => tag,
+            };
+            acc = Some(match acc {
+                Some(a) => self.ev.cx.or_term(a, part),
+                None => part,
+            });
+        }
+        Ok(if tested { acc } else { None })
     }
 
     /// The test of a list made of parts that Rust gives (`door`): each member around the
@@ -1820,6 +1908,16 @@ impl Lower<'_> {
                 _ => return None,
             })
         }
+        // a choice of values: each variant's value against the set, under the test of
+        // which variant it is
+        if let Repr::Extern(id) = &r {
+            let kind = self.stores.iter().find(|s| s.ty == *id).map(|s| s.kind.clone());
+            if let Some(StoreKind::Choice { values, tags }) = kind {
+                if values.len() > 1 {
+                    return self.variants_test(&values, &tags, set, at, span);
+                }
+            }
+        }
         let Some(nat) = nat_of(self, &r) else {
             return Ok(None);
         };
@@ -1835,6 +1933,79 @@ impl Lower<'_> {
             )),
             _ => Ok(None),
         }
+    }
+
+    /// The test that a value of a choice of several values (`at`) is in `set`: for each
+    /// variant, whether it is that variant and its value is in the set; `None` when every
+    /// value of every variant is.
+    fn variants_test(
+        &mut self,
+        values: &[(String, Rc<Desc>)],
+        tags: &[(String, usize)],
+        set: &V,
+        at: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Error> {
+        use crate::graph::Repr;
+        let b = self.ev.cx.d_bool.clone();
+        let mut acc: Option<TermId> = None;
+        let mut tested = false;
+        let mut any = false;
+        for (_, vd) in values {
+            let key = match self.ev.cx.repr_of(vd, span) {
+                Ok(Repr::Int(_)) => TagKey::Rational,
+                Ok(Repr::F64) => TagKey::F64,
+                Ok(Repr::F32) => TagKey::F32,
+                Ok(Repr::Str) => TagKey::Str,
+                // a variant this test cannot ask for: the value tested as a whole
+                _ => return Ok(None),
+            };
+            let cast = self.ev.cx.term(Term::Cast(at), vd.clone());
+            self.ev.cx.variant_casts.insert(cast);
+            let part = match self.test_on(vd, set, cast, span) {
+                Ok(t) => t,
+                // no value of this variant is in the set: the variant is refused
+                Err(e) if e.code == "E-PORT-TYPE" => Some(self.ev.cx.const_bool(false)),
+                Err(e) => return Err(e),
+            };
+            let is = self.ev.cx.term(Term::TagIs(at, key), b.clone());
+            let p = match part {
+                Some(t) => {
+                    tested = true;
+                    self.ev.cx.and_term(is, t)
+                }
+                None => is,
+            };
+            any |= self.ev.cx.term_const_bool(p) != Some(false);
+            acc = Some(match acc {
+                Some(a) => self.ev.cx.or_term(a, p),
+                None => p,
+            });
+        }
+        for (_, k) in tags {
+            let tag = V::Val(Value::Tag(self.ev.cx.tags[*k].clone(), None));
+            let td = self.ev.to_desc(&tag);
+            let sym = self.ev.fresh_sym(td);
+            match self.ev.fits(&V::Res(sym, Rc::new(tag)), set, span)? {
+                Fit::Yes => {
+                    any = true;
+                    let is = self.ev.cx.term(Term::TagIs(at, TagKey::User(*k)), b.clone());
+                    acc = Some(match acc {
+                        Some(a) => self.ev.cx.or_term(a, is),
+                        None => is,
+                    });
+                }
+                _ => tested = true,
+            }
+        }
+        if !any {
+            return Err(Error::new(
+                "E-PORT-TYPE",
+                span,
+                "no value of the input's Rust type is in its set",
+            ));
+        }
+        Ok(if tested { acc } else { None })
     }
 
     /// `t` with `from` replaced by `to`.
@@ -2437,6 +2608,12 @@ impl Lower<'_> {
                     if let V::Res(_, set) = &v {
                         self.sets.paths.insert(p.clone(), (**set).clone());
                     }
+                    // one of some sets of lists: the sets
+                    if let V::Choice(..) = &v {
+                        let mut sets = Vec::new();
+                        Self::lists_of_choice(&v, &mut sets);
+                        self.sets.paths.insert(p.clone(), V::union(sets));
+                    }
                     // a tuple: each member against its own set
                     if let V::List(l) = &v {
                         let sets = l
@@ -2687,7 +2864,8 @@ impl Lower<'_> {
                     "not built yet: a value the evaluator leaves as a symbol (a struct that combines with itself on values not known, which needs template terms)",
                 ));
             }
-            Term::Select(c, a, b) => {
+            // (which of some structs; which of some sets of lists is a test like any other)
+            Term::Select(c, a, b) if !self.ev.cx.alt_descs.contains_key(c) => {
                 if let Term::TagIs(x, TagKey::Alt(i)) = self.ev.cx.terms[*c as usize].clone() {
                     let nc = self.subst(sub, *c, arms, span)?;
                     let mut aa = arms.to_vec();
@@ -2727,11 +2905,28 @@ impl Lower<'_> {
         if nk == kids && nd == desc {
             return Ok(t);
         }
-        let r = self.ev.cx.term(nt, nd);
+        let r = self.ev.cx.term(nt.clone(), nd.clone());
+        // a read of one variant of a choice of values
+        if let Term::Cast(x) = &nt {
+            if let Desc::Extern(e) = &*self.ev.cx.term_desc[*x as usize].clone() {
+                let variant = self.stores.iter().any(|s| {
+                    s.ty == e.id
+                        && matches!(&s.kind, StoreKind::Choice { values, .. }
+                            if values.len() > 1 && values.iter().any(|v| v.1 == nd))
+                });
+                if variant {
+                    self.ev.cx.variant_casts.insert(r);
+                }
+            }
+        }
         // the names the program reads it and its known operands by go with it
         let cx = &mut self.ev.cx;
         if let Some(n) = cx.term_names.get(&t).cloned() {
             cx.term_names.entry(r).or_insert(n);
+        }
+        // and which set of lists a test asks for
+        if let Some(d) = cx.alt_descs.get(&t).cloned() {
+            cx.alt_descs.entry(r).or_insert(d);
         }
         if matches!(term, Term::Prim(..)) {
             for (i, (k, n)) in kids.iter().zip(&nk).enumerate() {
@@ -2832,10 +3027,13 @@ impl Lower<'_> {
                 self.ev.cx.term(nt, nd)
             }
         };
-        // (the name the program reads it by goes with it)
+        // (the name the program reads it by goes with it, and the set of lists a test asks for)
         if r != t {
             if let Some(n) = self.ev.cx.term_names.get(&t).cloned() {
                 self.ev.cx.term_names.entry(r).or_insert(n);
+            }
+            if let Some(d) = self.ev.cx.alt_descs.get(&t).cloned() {
+                self.ev.cx.alt_descs.entry(r).or_insert(d);
             }
         }
         memo.insert(t, r);
@@ -2976,10 +3174,13 @@ impl Lower<'_> {
                 }
             }
         };
-        // (the name the program reads it by goes with it)
+        // (the name the program reads it by goes with it, and the set of lists a test asks for)
         if r != t {
             if let Some(n) = self.ev.cx.term_names.get(&t).cloned() {
                 self.ev.cx.term_names.entry(r).or_insert(n);
+            }
+            if let Some(d) = self.ev.cx.alt_descs.get(&t).cloned() {
+                self.ev.cx.alt_descs.entry(r).or_insert(d);
             }
         }
         memo.insert(t, r);
@@ -3016,6 +3217,13 @@ impl Lower<'_> {
         } else {
             desc
         };
+        // one variant of a choice of values (a list of one of some sets of lists): kept as
+        // that variant keeps it
+        if let Term::Cast(x) = t {
+            if let Some(v) = self.variant_desc(*x, &desc, span) {
+                return v;
+            }
+        }
         // a value or one of some tags is kept by a store of its own
         if !matches!(t, Term::Const(_)) && !self.ev.cx.has_repr(&desc, span) {
             let hint = self.cur_field.clone();
@@ -3129,18 +3337,34 @@ impl Lower<'_> {
         }
         // in one order, whatever order the set was written in: numbers, Bools, texts, lists,
         // then values of stores
-        let rank = |d: &Desc| match crate::types::tag_set(d) {
-            Some(ks) if ks.contains(&TagKey::Rational) => 0,
-            Some(ks) if ks.contains(&TagKey::F64) || ks.contains(&TagKey::F32) => 1,
-            Some(ks) if ks.contains(&TagKey::Str) => 3,
-            Some(ks) if ks.contains(&TagKey::Map) => 4,
-            Some(ks) if ks.iter().any(|k| matches!(k, TagKey::User(_))) => 2,
-            _ => 5,
-        };
+        fn rank(d: &Desc) -> usize {
+            match (d, crate::types::tag_set(d)) {
+                // a list by its members
+                (Desc::VecT(ps, Some(e)), _) if ps.is_empty() => 10 + rank(e),
+                (_, Some(ks)) if ks.contains(&TagKey::Rational) => 0,
+                (_, Some(ks)) if ks.contains(&TagKey::F64) || ks.contains(&TagKey::F32) => 1,
+                (_, Some(ks)) if ks.contains(&TagKey::Str) => 3,
+                (_, Some(ks)) if ks.contains(&TagKey::Map) => 20,
+                (_, Some(ks)) if ks.iter().any(|k| matches!(k, TagKey::User(_))) => 2,
+                _ => 30,
+            }
+        }
         groups.sort_by_key(|g| rank(g));
         let mut kept = Vec::new();
+        let several = groups.len() > 1;
         for g in groups {
             self.ev.cx.repr_of(&g, span).ok()?;
+            // a list of any length among several kinds of value (`[Int32; _] | [Str; _]`):
+            // kept by `List`'s store, as a list given alone is
+            let g = match &*g {
+                Desc::VecT(ps, Some(e)) if ps.is_empty() && several => {
+                    match self.default_list_store(self.sized_desc(&widen_desc(e)), span) {
+                        Some(s) => self.store_desc(s),
+                        None => g,
+                    }
+                }
+                _ => g,
+            };
             kept.push(self.map_store_desc(&g, span).unwrap_or(g));
         }
         // each value's variant: `Value` when there is one kind of value, else named for it
@@ -3224,6 +3448,48 @@ impl Lower<'_> {
         };
         self.choice_stores.insert(key, s);
         Some(s)
+    }
+
+    /// For `x` kept by a choice of values, seen as one kind of value `d` (a list of numbers):
+    /// the variant's own type for it (the list store that variant holds).
+    fn variant_desc(&mut self, x: TermId, d: &Rc<Desc>, span: Span) -> Option<Rc<Desc>> {
+        let Desc::Extern(e) = &*self.ev.cx.term_desc[x as usize].clone() else {
+            return None;
+        };
+        let StoreKind::Choice { values, .. } = &self.stores.iter().find(|s| s.ty == e.id)?.kind
+        else {
+            return None;
+        };
+        self.list_variant(&values.clone(), d, span)
+    }
+
+    /// Of a choice of values, the variant that keeps lists of the type `d` (`[Int32; _]`):
+    /// its list store's type.
+    fn list_variant(
+        &mut self,
+        values: &[(String, Rc<Desc>)],
+        d: &Rc<Desc>,
+        span: Span,
+    ) -> Option<Rc<Desc>> {
+        let Desc::VecT(ps, Some(m)) = &**d else {
+            return None;
+        };
+        if !ps.is_empty() {
+            return None;
+        }
+        let mr = self.ev.cx.repr_of(&self.sized_desc(&widen_desc(m)), span).ok()?;
+        for (_, v) in values.iter().cloned() {
+            let Desc::Extern(ve) = &*v else { continue };
+            let found = self.stores.iter().any(|s| {
+                s.ty == ve.id
+                    && matches!(&s.kind, StoreKind::List { elem }
+                        if self.ev.cx.repr_memo.get(elem) == Some(&mr))
+            });
+            if found {
+                return Some(v);
+            }
+        }
+        None
     }
 
     /// The name of a variant that holds values of this Rust type: the program's name for the
@@ -4134,6 +4400,10 @@ impl Lower<'_> {
                 }
             }
             V::Choice(..) => {
+                // one of some sets of lists, given by Rust: which one, and that list
+                if let Some(x) = self.choice_of_lists(v, base, f) {
+                    return Class::GivenScalar(x);
+                }
                 let mut keys = Vec::new();
                 if self.choice_of_views(v, base, f, &mut keys) {
                     keys.sort();
@@ -4170,6 +4440,45 @@ impl Lower<'_> {
         })();
         self.walking.pop();
         r
+    }
+
+    /// A value of one of some sets of lists that Rust gives (`[Int32; _] | [Str; _]`), seen
+    /// as a choice of which it is: the field itself.
+    fn choice_of_lists(&self, v: &V, base: TermId, f: &str) -> Option<TermId> {
+        match v {
+            V::Choice(c, a, b) => {
+                let Term::TagIs(x, TagKey::Alt(_)) = &self.ev.cx.terms[*c as usize] else {
+                    return None;
+                };
+                if !self.is_own(*x, base, f) || !self.ev.cx.alt_descs.contains_key(c) {
+                    return None;
+                }
+                let (y, z) = (
+                    self.choice_of_lists(a, base, f)?,
+                    self.choice_of_lists(b, base, f)?,
+                );
+                (y == *x && z == *x).then_some(*x)
+            }
+            V::Res(t, s) if list_set_of(s).is_some() || matches!(&**s, V::Seq(_)) => {
+                match &self.ev.cx.terms[*t as usize] {
+                    Term::Cast(x) if self.is_own(*x, base, f) => Some(*x),
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    /// The sets of a choice of some sets of lists (`choice_of_lists`): the set they make.
+    fn lists_of_choice(v: &V, out: &mut Vec<V>) {
+        match v {
+            V::Choice(_, a, b) => {
+                Self::lists_of_choice(a, out);
+                Self::lists_of_choice(b, out);
+            }
+            V::Res(_, s) => out.push((**s).clone()),
+            _ => {}
+        }
     }
 
     fn choice_of_views(&self, v: &V, base: TermId, f: &str, keys: &mut Vec<usize>) -> bool {

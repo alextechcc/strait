@@ -94,6 +94,8 @@ impl Cx {
             prove_memo: Default::default(),
             prove_memo_at: 0,
             lin_memo: Default::default(),
+            alt_descs: Default::default(),
+            variant_casts: Default::default(),
             repr_memo: Default::default(),
             repr_none: Default::default(),
             lfacts: vec![],

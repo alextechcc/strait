@@ -1668,6 +1668,35 @@ impl Ev {
                     None => V::Res(t, Rc::new(u)),
                 }
             }
+            // a value of one of some sets of lists (`[Int32; _] | [Str; _]`): which one it is,
+            // asked as the program runs, and each a list of its own set. The empty list is in
+            // each; it is seen as a list of the first.
+            V::Union(alts)
+                if alts.len() >= 2
+                    && alts.iter().all(|a| {
+                        matches!(a, V::ListSet(_))
+                            || matches!(a, V::Inter(xs) if xs.iter().any(|x| matches!(x, V::ListSet(_))))
+                            || super::listsets::layout_of(a).is_some_and(|l| l.bare() && l.group.len() == 1)
+                    }) =>
+            {
+                let mut out: Option<V> = None;
+                for (i, a) in alts.iter().enumerate().rev() {
+                    let d = self.to_desc(a);
+                    let ti = self.cx.term(Term::Cast(t), d.clone());
+                    let m = V::Res(ti, Rc::new(a.clone()));
+                    out = Some(match out {
+                        None => m,
+                        Some(rest) => {
+                            let b = self.cx.d_bool.clone();
+                            let c = self.cx.term(Term::TagIs(t, TagKey::Alt(i)), b);
+                            self.cx.alt_descs.insert(c, d);
+                            self.alt_sets.entry(c).or_insert_with(|| a.clone());
+                            V::Choice(c, Rc::new(m), Rc::new(rest))
+                        }
+                    });
+                }
+                out.unwrap_or(V::Never)
+            }
             V::Union(alts) if alts.iter().any(structural) => {
                 let key = Rc::as_ptr(&alts) as usize;
                 self.expanding_sets.push(key);

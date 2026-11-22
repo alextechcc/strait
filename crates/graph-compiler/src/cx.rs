@@ -248,6 +248,12 @@ pub struct Cx {
     pub prove_memo_at: usize,
     /// `lin` of each term, once worked out.
     pub lin_memo: std::cell::RefCell<std::collections::HashMap<TermId, crate::facts::Lin>>,
+    /// For a test `TagIs(x, Alt(i))` of which set of lists a value is (`[Int32; _] |
+    /// [Str; _]`): the type of that alternative, so the code generator finds its variant.
+    pub alt_descs: std::collections::HashMap<TermId, Rc<Desc>>,
+    /// Casts that read one variant of a choice of values (the variant proven to be there):
+    /// a read, not a computation.
+    pub variant_casts: std::collections::HashSet<TermId>,
     /// `repr_of`, kept: the types with a Rust representation, and those without.
     pub repr_memo: std::collections::BTreeMap<Rc<Desc>, crate::graph::Repr>,
     pub repr_none: std::collections::BTreeSet<Rc<Desc>>,
@@ -401,6 +407,10 @@ impl Cx {
         if a == b {
             return a;
         }
+        // `if c then true else false` is `c`
+        if self.term_const_bool(a) == Some(true) && self.term_const_bool(b) == Some(false) {
+            return c;
+        }
         let t = self.term(Term::Select(c, a, b), d);
         if !self.choice_names.is_empty() {
             let side = |cx: &Self, x: TermId| match &cx.terms[x as usize] {
@@ -415,6 +425,22 @@ impl Cx {
         t
     }
     pub fn and_term(&mut self, a: TermId, b: TermId) -> TermId {
+        // a test already asked
+        let mut x = a;
+        loop {
+            if x == b {
+                return a;
+            }
+            match &self.terms[x as usize] {
+                Term::Select(p, q, f) if self.term_const_bool(*f) == Some(false) => {
+                    if *q == b {
+                        return a;
+                    }
+                    x = *p;
+                }
+                _ => break,
+            }
+        }
         match (self.term_const_bool(a), self.term_const_bool(b)) {
             (Some(true), _) => b,
             (Some(false), _) => a,
@@ -427,6 +453,9 @@ impl Cx {
         }
     }
     pub fn or_term(&mut self, a: TermId, b: TermId) -> TermId {
+        if a == b {
+            return a;
+        }
         match (self.term_const_bool(a), self.term_const_bool(b)) {
             (Some(false), _) => b,
             (Some(true), _) => a,
