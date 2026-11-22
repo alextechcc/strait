@@ -88,6 +88,9 @@ pub enum ListOp {
     /// `from..to` with `to` not known when compiling: the whole numbers from one to before
     /// the other.
     Range,
+    /// `xs[from..to]` with positions not known when compiling, proven in the list (the
+    /// middle of `[first, ..middle, last]`, section 4).
+    Slice,
 }
 
 #[derive(Clone)]

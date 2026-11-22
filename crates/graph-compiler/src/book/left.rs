@@ -626,6 +626,7 @@ impl Writer<'_> {
                 format!("not ({{ [k, v] for [k, v] in {} }} is NotUnique)", a0[0])
             }
             (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
+            (Op::List(ListOp::Slice), [x, _, _]) => format!("{x}[{}..{}]", a0[1], a0[2]),
             (Op::Format, [_, ..]) => format!(
                 "(format & {{ text: {}, with: [{}] }}).value",
                 a0[0],
@@ -1037,6 +1038,7 @@ mod tests {
             Op::List(ListOp::Enumerated),
             Op::List(ListOp::Pairs),
             Op::List(ListOp::Range),
+            Op::List(ListOp::Slice),
             Op::Format,
         ];
         all.into_iter()
@@ -1081,6 +1083,7 @@ mod tests {
                         | ListOp::Enumerated
                         | ListOp::Pairs => 1,
                         ListOp::Contains | ListOp::Range => 2,
+                        ListOp::Slice => 3,
                     },
                 };
                 (op, n)

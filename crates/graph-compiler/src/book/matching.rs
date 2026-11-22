@@ -321,6 +321,37 @@ impl Ev {
                     }
                 }
             }
+            // a list from Rust kept in one `Vec`: the members before `..` read from the
+            // front, those after it from the end, and the part between as a part of the list,
+            // all where the list has at least as many members as the pattern names
+            if let V::Res(t, set) = v {
+                let spreads = parts.iter().filter(|x| x.is_spread()).count();
+                if let (Some(member), 1) = (self.res_member_set(set), spreads) {
+                    if super::listsets::layout_of(set).is_none() {
+                        let t = *t;
+                        let vals = self.from_ends(t, &member, parts)?;
+                        let (c, vals) = vals;
+                        let fit = self.fit_of_term(c);
+                        if fit == Fit::No {
+                            for x in parts {
+                                self.walk(&V::Never, x.inner(), env, out, arm)?;
+                            }
+                            return Ok(Fit::No);
+                        }
+                        let mut acc = fit;
+                        for (x, val) in parts.iter().zip(vals) {
+                            // outside an arm, a name is empty where the list is too short
+                            let val = match fit {
+                                Fit::Test(c) if !arm => super::eval::guard(c, val),
+                                _ => val,
+                            };
+                            let f = self.walk(&val, x.inner(), env, out, arm)?;
+                            acc = self.fit_and(acc, f);
+                        }
+                        return Ok(acc);
+                    }
+                }
+            }
             // a set, or a list whose members are not all known: asked of the pattern's set
             let s = self.pat_set(p, env)?;
             let f = self.fits(v, &s, p.span)?;
@@ -1172,6 +1203,66 @@ fn split_ways(
                 split_ways(parts, k + 1, b, n, cur, out);
                 cur.pop();
             }
+        }
+    }
+}
+
+impl Ev {
+    /// The parts of `[a, ..m, b]` taking apart the list `t` (members in `member`) that
+    /// arrives in one `Vec`: the test that it has the members the pattern names, and each
+    /// part's value.
+    fn from_ends(
+        &mut self,
+        t: crate::value::TermId,
+        member: &V,
+        parts: &[ast::Part<ast::Pattern>],
+    ) -> R<(crate::value::TermId, Vec<V>)> {
+        use crate::cx::{Op, Term};
+        let at = parts.iter().position(|x| x.is_spread()).unwrap();
+        let before = at;
+        let after = parts.len() - at - 1;
+        let len = self.cx.len_term(t);
+        let need = self.cx.const_term(Value::int((before + after) as i64));
+        let b = self.cx.d_bool.clone();
+        let c = self.cx.term(Term::Prim(Op::Le, vec![need, len]), b);
+        let md = self.to_desc(member);
+        let ld = self.cx.term_desc[len as usize].clone();
+        let mut out = Vec::new();
+        for i in 0..parts.len() {
+            if i == at {
+                let from = self.cx.const_term(Value::int(before as i64));
+                let back = self.cx.const_term(Value::int(after as i64));
+                let to = self.cx.term(Term::Prim(Op::Sub, vec![len, back]), ld.clone());
+                let d = self.cx.term_desc[t as usize].clone();
+                let m = self.cx.term(
+                    Term::Prim(Op::List(crate::value::ListOp::Slice), vec![t, from, to]),
+                    d,
+                );
+                out.push(self.res_list(m, member.clone())?);
+                continue;
+            }
+            let it = if i < at {
+                self.cx.const_term(Value::int(i as i64))
+            } else {
+                let back = self.cx.const_term(Value::int((parts.len() - i) as i64));
+                self.cx.term(Term::Prim(Op::Sub, vec![len, back]), ld.clone())
+            };
+            let x = self.cx.term(Term::Prim(Op::Index, vec![t, it]), md.clone());
+            out.push(self.view(x, member.clone())?);
+        }
+        Ok((c, out))
+    }
+
+    /// A Bool term as a fit: known, or a test as the program runs.
+    fn fit_of_term(&mut self, c: crate::value::TermId) -> Fit {
+        match self.cx.term_const_bool(c) {
+            Some(true) => Fit::Yes,
+            Some(false) => Fit::No,
+            None => match self.cx.prove(c) {
+                V3::Yes => Fit::Yes,
+                V3::No => Fit::No,
+                V3::Unknown => Fit::Test(c),
+            },
         }
     }
 }

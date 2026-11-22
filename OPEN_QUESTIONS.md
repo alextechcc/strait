@@ -983,11 +983,20 @@ members and run in one pass (`EachKind::Dfa`); a test that depends only on the l
 the length. Tests: `crates/graph/tests/list_forms_rust.rs`; target:
 `crates/graph-codegen/tests/targets/lists.rs` (generated 1.23 times its lines).
 
+**Third round (2026-11-22)**: a list of known length the program works out reaches Rust as
+an array when its members have one Rust type, a tuple otherwise, and a known one as a constant
+(`pub const primes: [i32; 4] = [2, 3, 5, 7];`, `pub const pair: (&str, i32)`); a list kept by a
+store named for it keeps that store. `[first, ..middle, last]` takes apart a list that
+arrives in one `Vec`: the members before `..` read from the front, those after from the end,
+the middle a part of the list (its `len` worked out without making it), where the list is
+long enough (a test in an arm; a name that may be empty elsewhere). The `len` of a `Vec` of
+groups is in the narrowest type its count allows (`[A, B; <= 3]` is an `i32`), and a door
+test no longer repeats a bound its Rust type keeps.
+
 **Still to build** (refused with "not built yet", never silently): `[A | B; _]` as a `Vec` of an
-`enum` of values and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store for a choice of several
-values, beside the existing choice of one value and tags); arrays and tuples for lists the
-program works out (outputs of known length are `Vec`s still); taking apart with `..` before
-the end a list that arrives in one `Vec` (positions from the end as the program runs); and a
-count written by arithmetic (`Even: 0 | Even + 2`), which waits for sets built from themselves
-by arithmetic (section 16). A `for` with two `in` parts over a set of lists
-(`[m for _ in List, m in [A, B]]`) stays `E-UNSUPPORTED`; `[A, B; _]` says it.
+`enum` and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store for a choice of several values,
+beside today's choice of one value and tags); a list made of parts with more than one part of
+any length given by Rust; and a count written by arithmetic (`Even: 0 | Even + 2`), which
+waits for sets built from themselves by arithmetic (section 16). A `for` with two `in` parts
+over a set of lists (`[m for _ in List, m in [A, B]]`) stays `E-UNSUPPORTED`; `[A, B; _]` says
+it.

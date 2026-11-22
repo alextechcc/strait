@@ -489,6 +489,15 @@ impl Ev {
             return Ok(Some(self.res_list(t1, pair_v)?));
         }
         Ok(Some(match name {
+            // a part of a list from Rust (`m` of `[a, ..m, b]`): as long as the positions it
+            // spans, read without making it
+            "len" if matches!(&self.cx.terms[t as usize], Term::Prim(Op::List(ListOp::Slice), _)) => {
+                let Term::Prim(_, a) = self.cx.terms[t as usize].clone() else { unreachable!() };
+                let lt = self.cx.len_term(a[0]);
+                let ld = self.cx.term_desc[lt as usize].clone();
+                let t1 = self.cx.term(Term::Prim(Op::Sub, vec![a[2], a[1]]), ld.clone());
+                V::Res(t1, Rc::new(V::Ty(ld)))
+            }
             "len" => {
                 // a `Vec` holds fewer than 2^63 members
                 let t1 = self.cx.len_term(t);

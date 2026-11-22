@@ -384,7 +384,8 @@ tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
 pairs:  { xs: [Int32 & > 0, Str; <= 3], n: xs.len };
 shapes: { xs: [Int32; _], alternating: xs is [Int32 & > 0, Int32 & < 0; _],
           has_zero: xs is [.._, 0, .._] };
-export tagged; export pairs; export shapes;
+ends:   { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } };
+export tagged; export pairs; export shapes; export ends;
 "#;
 
 /// The Rust forms of sets of lists (OPEN_QUESTIONS 48): a tuple, a `Vec` of groups, and a
@@ -401,6 +402,9 @@ fn lists_against_their_target() {
             "xs.len() as i32 * 2",
             "const NEXT: [u32;",
             "for x in items.iter()",
+            // `..` before the end: the last member read from the end, the middle's length
+            // worked out, not the middle made
+            "as_slice()[(",
         ],
     );
 }

@@ -1721,8 +1721,8 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | a struct | a struct of the fields that are given and not known to one value |
 | `[T; _]`, and a list of any length | `Vec<T>` |
 | `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
-| `[T; 3]` | `[T; 3]` |
-| `[Str, Int32]` | `(String, i32)` |
+| `[T; 3]`, and a list of known length whose members have one Rust type | `[T; 3]` (a constant when known) |
+| `[Str, Int32]`, and a list of known length whose members differ | `(String, i32)` |
 | `[A, B, C; _]` | `Vec<(A, B, C)>`, or a `Vec` of a struct when the parts need names |
 | `[Header, ..[A, B; _], Checksum]` | a tuple of the parts: `(Header, Vec<(A, B)>, Checksum)` |
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
@@ -2422,14 +2422,9 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 ### Not built yet
 
 - **Two Rust forms of section 12's table**: `[A | B; _]` given by Rust as a `Vec` of an
-  `enum` of values, and `[A; _] | [B; _]` as an `enum` of `Vec`s. Each is refused with
-  "not built yet". Arrays, tuples, a `Vec` of groups and a tuple of the parts are built, for
-  values Rust gives; a list the program works out of known length still reaches Rust as a
-  `Vec`.
-- **Taking apart with `..` before the end a list that arrives in one `Vec`**
-  (`[first, ..middle, last]` of a `[Int32; _]` from Rust): it needs positions counted from
-  the end as the program runs. A list kept as its parts (`[Header, ..[A; _], Checksum]`) is
-  taken apart where its parts are kept, and a known list anywhere.
+  `enum` of values, and `[A; _] | [B; _]` as an `enum` of `Vec`s; and a list made of parts
+  with more than one part of any length (`[..[A; _], ..[B; _]]`) given by Rust. Each is
+  refused with "not built yet".
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
   set member by member, a member at a position not known when compiling, parts and ranges
   whose ends are not known, sorting or taking apart such a list inside a definition, and a

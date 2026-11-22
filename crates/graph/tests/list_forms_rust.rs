@@ -122,3 +122,44 @@ fn a_list_from_rust_is_checked_against_a_set_made_of_parts() {
     assert!(Threes::new(ThreesInputs { ys: VecList::from_vec(vec![1, 2, 3]) }).is_ok());
     assert!(Threes::new(ThreesInputs { ys: VecList::from_vec(vec![1, 2]) }).is_err());
 }
+
+// ---------------------------------------------------------------- lists the program works out
+
+mod worked {
+    graph::graph! {
+        triple: { k: Int32, same: [k; 3], mixed: [k, "x"] };
+        export triple;
+        primes: [2, 3, 5, 7];
+        export primes;
+    }
+}
+
+#[test]
+fn a_list_of_known_length_worked_out_is_an_array_or_a_tuple() {
+    use worked::*;
+    let mut g = Triple::new(TripleInputs { k: 4 });
+    let s = g.settle();
+    let same: [i32; 3] = s.same();
+    assert_eq!(same, [4, 4, 4]);
+    assert_eq!(s.mixed(), &(4, "x".to_string()));
+    const P: [i32; 4] = primes;
+    assert_eq!(P[3], 7);
+}
+
+// ---------------------------------------------------------------- `..` before the end, in one Vec
+
+mod ends {
+    graph::graph! {
+        ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } };
+        export ends;
+    }
+}
+
+#[test]
+fn a_list_from_rust_is_taken_apart_from_both_ends() {
+    use ends::*;
+    let mut g = Ends::new(EndsInputs { xs: VecList::from_vec(vec![10, 1, 1, 20]) });
+    assert_eq!(g.settle().both(), 32);
+    g.set_xs(VecList::from_vec(vec![5]));
+    assert_eq!(g.settle().both(), 0);
+}

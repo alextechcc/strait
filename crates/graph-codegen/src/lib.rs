@@ -1229,6 +1229,28 @@ impl<'c> Gen<'c> {
                 Ok(quote!((#(#parts,)*)))
             }
             Term::Field(x, k) if self.list_store(x) => self.list_at(x, &k, &r, cx),
+            // a position worked out as the program runs, proven in the list
+            Term::Prim(Op::Index, args) if self.list_store(args[0]) => {
+                let xr = self.repr(args[0])?;
+                let Some(el) = self.list_elem_repr(&xr).filter(|_| self.default_list_repr(&xr)) else {
+                    return Err(Error { code: "E-UNSUPPORTED", message: "not built yet: a position worked out as the program runs, in a list kept by a store of your own".into(), at: self.span });
+                };
+                let xe = self.expr_ref(args[0], cx)?;
+                let i = self.expr(args[1], cx, false)?;
+                self.coerce(quote!((#xe).as_slice()[#i as usize].clone()), &el, &r)
+            }
+            Term::Prim(Op::List(graph_compiler::value::ListOp::Slice), args)
+                if self.list_store(args[0]) =>
+            {
+                let xr = self.repr(args[0])?;
+                if !self.default_list_repr(&xr) {
+                    return Err(Error { code: "E-UNSUPPORTED", message: "not built yet: a part of a list kept by a store of your own, worked out as the program runs".into(), at: self.span });
+                }
+                let xe = self.expr_ref(args[0], cx)?;
+                let (f, z) = (self.expr(args[1], cx, false)?, self.expr(args[2], cx, false)?);
+                let ty = self.ty(&r);
+                Ok(quote!(<#ty>::from_vec((#xe).as_slice()[#f as usize..#z as usize].to_vec())))
+            }
             Term::Prim(Op::Len, args) if self.list_store(args[0]) => self.list_len(args[0], &r, cx),
             Term::Prim(Op::List(graph_compiler::value::ListOp::Sum), args)
                 if self.list_store(args[0]) =>
@@ -1882,6 +1904,14 @@ impl<'c> Gen<'c> {
                 };
                 Ok(match op {
                     L::Contains | L::Range => return bug("handled above"),
+                    L::Slice => {
+                        let (f, z) = (self.expr(a[1], cx, false)?, self.expr(a[2], cx, false)?);
+                        self.coerce(
+                            quote!(#rt::Vector::from(#x.iter().skip(#f as usize).take((#z - #f) as usize).cloned().collect::<::std::vec::Vec<_>>())),
+                            &reprs_vec(el),
+                            r,
+                        )?
+                    }
                     // a map from `[name, value]` pairs, and whether no name has two values
                     L::ToMap if matches!(r, Repr::HashMap(..)) => {
                         let mt = self.ty(r);

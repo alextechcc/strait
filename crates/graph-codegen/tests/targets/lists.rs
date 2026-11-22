@@ -19,6 +19,7 @@ use graph_runtime::Mismatch;
 
 pub use pairs::{Pairs, PairsInputs, PairsOutputs, PairsSettled};
 pub use shapes::{Shapes, ShapesInputs, ShapesOutputs, ShapesSettled};
+pub use ends::{Ends, EndsInputs, EndsOutputs, EndsSettled};
 pub use tagged::{Tagged, TaggedInputs, TaggedOutputs, TaggedSettled};
 
 // ================================================================ tagged: a tuple
@@ -362,7 +363,91 @@ mod shapes {
     );
 }
 
+// ================================================================ ends: `..` before the end
+
+/// `ends: { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } }`:
+/// the first and last members read in place, the middle only for its length.
+mod ends {
+    use core::convert::Infallible;
+    use graph_std::VecList;
+
+    #[derive(Clone, Debug, PartialEq, Eq, Hash, Default)]
+    pub struct EndsInputs {
+        pub xs: VecList<i32>,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct EndsOutputs {
+        pub both: i128,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Ends {
+        both: i128,
+        next_both: i128,
+        both_changed: bool,
+    }
+
+    #[derive(Clone, Copy)]
+    pub struct EndsSettled<'a> {
+        g: &'a Ends,
+    }
+
+    fn both(xs: &VecList<i32>) -> i128 {
+        match xs.as_slice() {
+            [a, m @ .., b] => *a as i128 + *b as i128 + m.len() as i128,
+            _ => 0,
+        }
+    }
+
+    impl Ends {
+        #[must_use]
+        pub fn new(inputs: EndsInputs) -> Self {
+            let both = both(&inputs.xs);
+            Self { both, next_both: both, both_changed: false }
+        }
+        pub fn set_xs(&mut self, v: impl Into<VecList<i32>>) {
+            self.next_both = both(&v.into());
+        }
+        pub fn is_stale(&self) -> bool {
+            self.next_both != self.both
+        }
+        pub fn settle(&mut self) -> EndsSettled<'_> {
+            self.both_changed = self.next_both != self.both;
+            self.both = self.next_both;
+            EndsSettled { g: self }
+        }
+        /// The outputs of the last settle.
+        pub const fn settled(&self) -> EndsSettled<'_> {
+            EndsSettled { g: self }
+        }
+    }
+
+    impl EndsSettled<'_> {
+        pub const fn both(self) -> i128 {
+            self.g.both
+        }
+        pub const fn both_changed(self) -> bool {
+            self.g.both_changed
+        }
+        #[must_use]
+        pub fn to_outputs(self) -> EndsOutputs {
+            EndsOutputs { both: self.g.both }
+        }
+    }
+
+    graph_runtime::impl_graph!(Ends, EndsInputs, EndsOutputs, EndsSettled, Infallible, ok, Infallible, ok, view);
+}
+
 // ================================================================ the scenarios
+
+#[test]
+fn a_list_from_rust_is_taken_apart_from_both_ends() {
+    let mut g = Ends::new(EndsInputs { xs: graph_std::VecList::from_vec(vec![10, 1, 1, 20]) });
+    assert_eq!(g.settle().both(), 32);
+    g.set_xs(graph_std::VecList::from_vec(vec![5]));
+    assert_eq!(g.settle().both(), 0);
+}
 
 #[test]
 fn a_list_of_fixed_positions_is_a_tuple() {

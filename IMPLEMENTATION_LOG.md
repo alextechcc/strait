@@ -1335,3 +1335,13 @@ notebook.rs`, `page_example.rs`.
   `[A | B; _]` as a `Vec` of an `enum` and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store
   for a choice of several values), arrays and tuples for lists the program works out, and
   taking apart with `..` before the end a list that arrives in one `Vec`.
+
+- Question 48, Rust forms (third round). Lists of known length the program works out reach
+  Rust as arrays (one Rust type) or tuples, known ones as `const` items rather than a
+  `VecList` built in `const` code (two `book_rust` tests changed with it); `[first, ..m, last]`
+  takes apart a list from Rust kept in one `Vec` (`Op::Index` from the end, `ListOp::Slice`,
+  the middle's `len` as `len - 2`); the flat `len` of a `Vec` of groups is cast to what its
+  count allows (no test, so no new refusal); `range_test` leaves out a bound the value's own
+  type keeps (no `<= i32::MAX`). Target `lists.rs` gained `ends` (ratio 1.19). 935 before,
+  938 after. Not built: the store for a choice of several values (`[A | B; _]`,
+  `[A; _] | [B; _]`) and inputs made of more than one part of any length.
