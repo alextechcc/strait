@@ -37,6 +37,126 @@ pub const RESERVED: &[&str] = &[
     "as", "fn", "any", "never", "type", "if", "then", "else", "where", "impl", "static",
 ];
 
+/// What to write in place of a reserved word that the language keeps but gives no meaning
+/// to: the habit it usually comes from, and the book's way of saying the same thing.
+fn reserved_hint(word: &str) -> Option<&'static str> {
+    Some(match word {
+        "if" | "then" | "else" => {
+            "There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)"
+        }
+        "fn" => {
+            "There is no `fn`: write a struct whose field is computed from the others, `double: { n: Int, value: n * 2 }`, and give its fields with `&`: `(double & { n: 4 }).value` (section 3)"
+        }
+        "type" => "A type is a name like any other: write `Name: set;` (section 2)",
+        "where" => "A condition is one more statement in the braces: `{ lo: Int, hi: Int, lo <= hi: true }` (section 3)",
+        "any" => "Anything is written `_`",
+        _ => return None,
+    })
+}
+
+/// What a text that cannot be read as tokens most likely got wrong: a bracket that is never
+/// closed or closes another kind, or a text in single quotes. The tokenizer says only that
+/// it failed, so the text is read once more for the usual causes. `None` when none is found.
+pub fn lex_hint(src: &str) -> Option<(usize, usize, String)> {
+    let mut open: Vec<(char, usize, usize)> = Vec::new();
+    let (mut line, mut col) = (1usize, 0usize);
+    let cs: Vec<char> = src.chars().collect();
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        let here = (line, col);
+        match c {
+            '\n' => {
+                line += 1;
+                col = 0;
+                i += 1;
+                continue;
+            }
+            '/' if cs.get(i + 1) == Some(&'/') => {
+                while i < cs.len() && cs[i] != '\n' {
+                    i += 1;
+                }
+                continue;
+            }
+            '"' => {
+                // a text: to its closing quote, over escapes and lines
+                i += 1;
+                col += 1;
+                let mut closed = false;
+                while i < cs.len() {
+                    match cs[i] {
+                        '\\' => {
+                            i += 1;
+                            col += 1;
+                        }
+                        '"' => {
+                            closed = true;
+                            break;
+                        }
+                        '\n' => {
+                            line += 1;
+                            col = 0;
+                            i += 1;
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    i += 1;
+                    col += 1;
+                }
+                if !closed {
+                    return Some((here.0, here.1, "this text is never closed: a text ends with `\"`".into()));
+                }
+            }
+            '\'' => {
+                // Rust reads 'a' as one character and 'name as a lifetime; anything longer
+                // between single quotes is a text written the way another language writes it
+                let close = cs[i + 1..].iter().take_while(|c| **c != '\n').position(|c| *c == '\'');
+                if let Some(n) = close {
+                    if n != 1 {
+                        return Some((here.0, here.1, "a text is written in double quotes: \"…\"".into()));
+                    }
+                }
+            }
+            '(' | '[' | '{' => open.push((c, here.0, here.1)),
+            ')' | ']' | '}' => {
+                let want = match c {
+                    ')' => '(',
+                    ']' => '[',
+                    _ => '{',
+                };
+                match open.pop() {
+                    Some((o, ..)) if o == want => {}
+                    Some((o, l, _)) => {
+                        return Some((here.0, here.1, format!("this `{c}` closes the `{o}` opened on line {l}, which is another kind of bracket")));
+                    }
+                    None => return Some((here.0, here.1, format!("this `{c}` closes nothing: no bracket is open here"))),
+                }
+            }
+            _ => {}
+        }
+        i += 1;
+        col += 1;
+    }
+    open.pop().map(|(o, l, c)| (l, c, format!("this `{o}` is never closed")))
+}
+
+/// The error for a text the tokenizer refuses: the likely cause when one is found.
+fn lex_error(src: &str, e: proc_macro2::LexError) -> Error {
+    match lex_hint(src) {
+        Some((line, column, why)) => Error::new(
+            "E-SYNTAX",
+            e.span(),
+            format!("the text cannot be read (line {line}, column {}): {why}", column + 1),
+        ),
+        None => Error::new(
+            "E-SYNTAX",
+            e.span(),
+            format!("the text cannot be read as tokens: {e}"),
+        ),
+    }
+}
+
 /// Parses a whole program: its items, in source order.
 pub fn parse_program(ts: TokenStream) -> R<Program> {
     let mut p = Parser::top(ts);
@@ -49,25 +169,13 @@ pub fn parse_program(ts: TokenStream) -> R<Program> {
 
 /// Parses a program from its text. `//` comments are dropped by the Rust tokenizer.
 pub fn parse_program_str(src: &str) -> R<Program> {
-    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| {
-        Error::new(
-            "E-SYNTAX",
-            e.span(),
-            format!("the text cannot be read as tokens: {e}"),
-        )
-    })?;
+    let ts: TokenStream = crate::tokens(src).map_err(|e| lex_error(src, e))?;
     parse_program(ts)
 }
 
 /// Parses one expression (handy for tests and tools).
 pub fn parse_expr_str(src: &str) -> R<Expr> {
-    let ts: TokenStream = crate::tokens(src).map_err(|e: proc_macro2::LexError| {
-        Error::new(
-            "E-SYNTAX",
-            e.span(),
-            format!("the text cannot be read as tokens: {e}"),
-        )
-    })?;
+    let ts: TokenStream = crate::tokens(src).map_err(|e| lex_error(src, e))?;
     let mut p = Parser::top(ts);
     let e = p.expr()?;
     p.done("after the expression")?;
@@ -202,10 +310,26 @@ impl Parser {
         if self.at_end() {
             Ok(())
         } else {
+            let instead = self.habit();
             err(
                 self.span(),
-                format!("unexpected `{}` {what}", self.toks[self.pos]),
+                format!("unexpected `{}` {what}{instead}", self.toks[self.pos]),
             )
+        }
+    }
+    /// What to say after "found …" when the token found is a habit from another language.
+    fn habit(&self) -> &'static str {
+        match self.tok(0) {
+            Some(TokenTree::Punct(p)) if p.as_char() == '?' => {
+                ": there is no `c ? a : b`; choose with `match c { true => a, false => b }` (section 5)"
+            }
+            Some(TokenTree::Punct(p)) if p.as_char() == '=' && !self.op2('=', '=') && !self.op2('=', '>') => {
+                ": a statement is `name: set;`, and says what the name is (section 2)"
+            }
+            Some(TokenTree::Punct(p)) if p.as_char() == '^' => {
+                ": `^name` is the name the nearest one hides (section 3); there is no power operator, write `x * x`"
+            }
+            _ => "",
         }
     }
     fn describe(&self) -> String {
@@ -228,9 +352,13 @@ impl Parser {
                 let s = i.to_string();
                 let span = i.span();
                 if RESERVED.contains(&s.as_str()) || s == "_" || s == "true" || s == "false" {
+                    let instead = match reserved_hint(&s) {
+                        Some(h) => format!(". {h}"),
+                        None => String::new(),
+                    };
                     return err(
                         span,
-                        format!("`{s}` is a word of the language and cannot be {what}"),
+                        format!("`{s}` is a word of the language and cannot be {what}{instead}"),
                     );
                 }
                 self.pos += 1;
@@ -357,8 +485,9 @@ impl Parser {
             err(
                 span,
                 format!(
-                    "expected `;` at the end of {what}, found {}",
-                    self.describe()
+                    "expected `;` at the end of {what}, found {}{}",
+                    self.describe(),
+                    self.habit()
                 ),
             )
         }
@@ -419,8 +548,9 @@ impl Parser {
         err(
             self.span(),
             format!(
-                "expected `:` or `->` in the statement, found {}",
-                self.describe()
+                "expected `:` or `->` in the statement, found {}{}",
+                self.describe(),
+                self.habit()
             ),
         )
     }
@@ -880,7 +1010,15 @@ impl Parser {
                 span,
                 "`..` here needs something before it (`0..5`), or belongs inside brackets or braces (`[1, ..rest]`, `{ ..origin }`, `xs[..3]`)",
             ),
-            TokenTree::Punct(p) => err(span, format!("expected a value here, found `{}`", p.as_char())),
+            TokenTree::Punct(p) => {
+                let instead = match p.as_char() {
+                    '!' => ": \"not\" is written `not x`, and \"is not\" `a != b`",
+                    '*' => ": there is no `**`; a power is written as a product, `x * x`",
+                    '=' => ": a statement is `name: set;`, and whether two values are the same is `a == b`",
+                    _ => "",
+                };
+                err(span, format!("expected a value here, found `{}`{instead}", p.as_char()))
+            }
             TokenTree::Group(g) => match g.delimiter() {
                 Delimiter::Parenthesis => {
                     let (ts, gspan, close) = self.take_group();
@@ -1016,10 +1154,15 @@ impl Parser {
                     }
                 }
                 if !self.colon() && !self.arrow() {
+                    let instead = if self.punct_at(0, '=') && !self.op2('=', '=') {
+                        ": a field is `name: set`, as a statement is"
+                    } else {
+                        ""
+                    };
                     return err(
                         self.span(),
                         format!(
-                            "expected `:` after a field or condition in the braces, found {}",
+                            "expected `:` after a field or condition in the braces, found {}{instead}",
                             self.describe()
                         ),
                     );
@@ -1027,10 +1170,15 @@ impl Parser {
                 entries.push(Entry::Statement(self.statement_after(e)?));
             }
             if !self.eat_comma() && !self.at_end() {
+                let instead = if self.punct_at(0, ';') {
+                    ": `;` ends a statement of the file, and the fields in braces are separated by `,`"
+                } else {
+                    ""
+                };
                 return err(
                     self.span(),
                     format!(
-                        "expected `,` between the fields of a struct, found {}",
+                        "expected `,` between the fields of a struct, found {}{instead}",
                         self.describe()
                     ),
                 );

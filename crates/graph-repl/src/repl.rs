@@ -262,8 +262,8 @@ impl Repl {
         } else {
             format!("{line};")
         };
-        if let Ok(p) = ast::parse_program_str(&stmt) {
-            if !p.items.is_empty() {
+        match ast::parse_program_str(&stmt) {
+            Ok(p) if !p.items.is_empty() => {
                 self.typed.push(stmt);
                 return match self.build(None) {
                     Ok(_) => String::new(),
@@ -273,6 +273,19 @@ impl Repl {
                     }
                 };
             }
+            // a line that reads as neither a statement nor a question: the error that got
+            // further into the line is the one about what was meant (`x: if a then b` is a
+            // statement that goes wrong at `if`, not a question that goes wrong at `:`)
+            Err(as_statement) => {
+                let question = line.trim_end_matches(';');
+                if let Err(as_question) = ast::parse_expr_str(question) {
+                    let at = |e: &graph_syntax::Error| (e.line(), e.column());
+                    if at(&as_statement) >= at(&as_question) {
+                        return format!("error {}: {}", as_statement.code, as_statement.message);
+                    }
+                }
+            }
+            Ok(_) => {}
         }
         self.question(line.trim_end_matches(';'))
     }
