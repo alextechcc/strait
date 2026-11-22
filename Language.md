@@ -1741,6 +1741,11 @@ same. A file `graph!` includes may write `f"…"`.
 `export` goes from the language to Rust, and `extern` from Rust into the language. In an
 `extern` line without `= path`, the Rust item of the same name is meant.
 
+`graph! { … }` goes where Rust items go: in a module, or in a function body as long as no
+type of the program is used by two of the structs it exports (each struct's Rust items are
+in a module of their own, and two modules in a function body cannot see each other's
+items).
+
 ## 13. Seeing what is left
 
 Compiling a program works out everything that is known. What is left is still a program

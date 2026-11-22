@@ -5,8 +5,9 @@
 //! worked out by Rust in a `const` block, the same code.
 //!
 //! The struct's items are in a private module named as the program names the struct
-//! (`mod pace`), re-exported: the helper (`speed_amount`) cannot collide with anything of
-//! the crate the macro expands in (README, "Where the items go").
+//! (`mod pace`), re-exported (README, "Where the items go"). The division is one
+//! operation, so it is written where it is worked out, in `new` and in `settle`, with no
+//! helper `fn` for it.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -16,7 +17,7 @@ use crate::graph_runtime; // see targets.rs
 pub use pace::{Pace, PaceInputs, PaceOutputs, PaceSettled};
 
 mod pace {
-    use super::*;
+    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -44,24 +45,22 @@ mod pace {
         g: &'a Pace,
     }
 
-    /// `speed.amount`: km / h, both amounts already in the units of the result.
-    const fn speed_amount(distance_amount: f64, taken_amount: f64) -> f64 {
-        distance_amount / taken_amount
-    }
-
     impl Pace {
+        /// `speed.amount` is `distance.amount / taken.amount`: km / h, both amounts already
+        /// in the units of the result.
         #[must_use]
         pub const fn new(inputs: PaceInputs) -> Self {
             let PaceInputs { distance_amount, taken_amount } = inputs;
             Self {
                 distance_amount,
                 taken_amount,
-                speed_amount: speed_amount(distance_amount, taken_amount),
+                speed_amount: distance_amount / taken_amount,
                 stale: false,
                 speed_amount_changed: false,
             }
         }
 
+        /// Sets `distance_amount`; the next `settle` reports what it reaches.
         pub const fn set_distance_amount(&mut self, v: f64) {
             if self.distance_amount.to_bits() != v.to_bits() {
                 self.distance_amount = v;
@@ -69,6 +68,7 @@ mod pace {
             }
         }
 
+        /// Sets `taken_amount`; the next `settle` reports what it reaches.
         pub const fn set_taken_amount(&mut self, v: f64) {
             if self.taken_amount.to_bits() != v.to_bits() {
                 self.taken_amount = v;
@@ -76,14 +76,16 @@ mod pace {
             }
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.stale
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> PaceSettled<'_> {
             self.speed_amount_changed = false;
             if self.stale {
-                let v = speed_amount(self.distance_amount, self.taken_amount);
+                let v = self.distance_amount / self.taken_amount;
                 self.speed_amount_changed = v.to_bits() != self.speed_amount.to_bits();
                 self.speed_amount = v;
                 self.stale = false;
@@ -91,6 +93,7 @@ mod pace {
             PaceSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> PaceSettled<'_> {
             PaceSettled { g: self }
         }
@@ -100,9 +103,11 @@ mod pace {
         pub const fn speed_amount(self) -> f64 {
             self.g.speed_amount
         }
+        /// Whether `speed_amount` changed in the last settle.
         pub const fn speed_amount_changed(self) -> bool {
             self.g.speed_amount_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> PaceOutputs {
             PaceOutputs { speed_amount: self.g.speed_amount }

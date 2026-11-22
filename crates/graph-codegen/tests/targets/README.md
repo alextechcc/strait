@@ -15,17 +15,17 @@ dev-dependencies, `support.rs` and that one line per target go away.
 
 Lines of code (not blank, not comments; for the targets, everything before the scenarios),
 as `crates/cargo-graph/tests/targets_compare.rs` counts them. "Generated" is
-`cargo run -p cargo-graph --example pretty` on the program, at TARGETS_ROUND_A2.md
-(2026-11-21); the targets column is after that round.
+`cargo run -p cargo-graph --example pretty` on the program, at TARGETS_ROUND_A3.md
+(2026-11-21, the last round); the targets column is after that round.
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/units.graph` (`export pace;`) | 91 | 85 |
-| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 109 | 123 |
-| `monitor.rs` | `sensor/sensor.graph` | 335 | 285 |
-| `page.rs` | `reactive_page/page.graph` | 494 | 315 |
-| `scale_counter.rs` | `scale` + `acc` | 231 | 183 |
-| `clamp.rs` | `clamp` (door), `room`, `s`, `clamped` (the book's `clamp` with a `match`) | 337 | 289 |
+| `pace.rs` | `units_book/units.graph` (`export pace;`) | 84 | 82 |
+| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 98 |
+| `monitor.rs` | `sensor/sensor.graph` | 322 | 286 |
+| `page.rs` | `reactive_page/page.graph` | 431 | 316 |
+| `scale_counter.rs` | `scale` + `acc` | 214 | 183 |
+| `clamp.rs` | `clamp` (door), `room`, `s`, `clamped` (the book's `clamp` with a `match`) | 322 | 289 |
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
 line, as the generated code does (`support.rs` carries a copy of the macro); its last word,
@@ -64,9 +64,14 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
    `template_evaluations` are gone.
 6. **Fold everything known into `const` items, evaluated in const context.** A known
    value is a named `const` (or associated `const`) whose initializer Rust evaluates when
-   compiling, never a `const fn` called at run time with known arguments. Calibration and
-   units become `CAL_OFFSET`, `CAL_GAIN_VOLTS_PER_COUNT`, `SENSOR_ZERO`, `SENSITIVITY`,
-   `LIMIT`; whole known event lists are `const` `Events` (`NO_EVENTS`, `BACK_BELOW`, built by
+   compiling, never a `const fn` called at run time with known arguments. A known operand
+   the program reaches through a name is a `const` named by the program's path to it,
+   followed through what a struct's field was given, so the name does not depend on which
+   struct the operation is written in: calibration and units become
+   `CALIBRATION_0_OFFSET` (`cal.offset`, `cal` given `calibration[0]`),
+   `CALIBRATION_0_GAIN_VOLTS_PER_COUNT`, `SENSOR_ZERO_AMOUNT` (the units' `b.amount`, `b`
+   given `sensor_zero`), `SENSITIVITY_AMOUNT`, `LIMIT`. A literal the program writes
+   (`0.25`, `2.0`) stays a literal. Whole known event lists are `const` `Events` (`NO_EVENTS`, `BACK_BELOW`, built by
    `PoolVec`'s `const fn`s); every known HTML node is a `const Node` (`SPAN_USER`,
    `SPAN_CLOSE`, `HEADER: [Node; 3]`), so a node list copies five constants and allocates the
    shown name only; a field known per alternative is an associated `const` (`Inc::KIND`);
@@ -80,10 +85,13 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
    `to_outputs` of the scalar structs are `const fn`, so a struct given known inputs runs in a
    `const` block with the same code (`pace`, `run`, `scale`, `acc` and `clamp` each have a
    test doing so). Where the work allocates (`format!`) or drops a store whose `Drop` is not
-   `const` (`monitor` takes and replaces `PoolVec`s), the functions are plain `fn`, and what
-   they call is `const fn` only where it is called in a `const` too (`floats` is, `mean` is
-   not: no `const` could reach it). A `const fn` that nothing can call in a `const` is not
-   worth a `while` loop in place of an iterator.
+   `const` (`monitor` takes and replaces `PoolVec`s), the functions are plain `fn`. A helper
+   they call is a `const fn` when it can be one as written (`floats`, `same`: straight-line
+   arithmetic, which is what clippy's `missing_const_for_fn` asks), and a plain `fn` when
+   being `const` would mean writing it worse (`mean` would need a `while` loop in place of
+   its iterator, and no `const` can reach it). A `const fn` called at run time is fine when
+   its inputs arrive at run time; one called at run time with inputs known when compiling
+   is the mistake this rule is about.
 8. **Exact, with the narrowest type that is exact.** `Int32 + 1` and `Int32 * 2` are `i64`
    (never overflow); `Int64 + Int32` is `i128`; `next.total: Int64 & match grown {…}` is
    `checked_add` with `None => 0`; `w % h` is `wrapping_rem`, which is exact (the one case
@@ -106,8 +114,9 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
    `Missing` is an `Option`. No `…Parts` struct that repeats the store; no `…Look` struct when every field is a
    `Copy` value: then the value is its own look, like a number's (`type IncLook<'a> = Inc;`).
 10. **A `Store` impl only where something needs it.** `Event` has one because `PoolVec`
-    asks its members to be stores; `Step`, `Inc` and `Dbl` because the program exports `Step`
-    and the test looks at it. `page`'s `Node`, `Open`, `Text`, `Close` and `Attr` have none:
+    asks its members to be stores. `Step`, `Inc` and `Dbl` have none: exporting a type does
+    not put it in a store, and a program that keeps steps in a pool names the pool
+    (`export Steps = graph_std::PoolVec<Step, 4>;`), which then asks for the impl. `page`'s `Node`, `Open`, `Text`, `Close` and `Attr` have none:
     nothing uses one. No `FromKnown` impl unless a known value of the type is built.
 11. **Borrow, don't clone.** Texts in values are `Cow<'static, str>`, borrowed when known
     (`"warn"`, `"span"`, `"user missing"`). Escaping is a `Display` wrapper that writes
@@ -154,7 +163,7 @@ pub const WINDOW_LEN: usize = 8;
 pub use monitor::{Monitor, MonitorInputs, MonitorOutputs, MonitorSettled};
 
 mod monitor {
-    use super::*;
+    use super::{Event, Events, WINDOW_LEN, Window};   // by name: what it reads of the expansion
     // the struct, its view, inputs, outputs, and its private helpers under plain names:
     const LIMIT: f64 = 80.0;
     const BACK_BELOW: Events = …;
@@ -163,14 +172,48 @@ mod monitor {
 }
 ```
 
-- Inside the module, helpers take plain names (`mean`, `speed_amount`, `int8`, `LIMIT`,
-  `HTML_ESCAPES`), with no prefix: an item of the module shadows anything `use super::*`
-  brings in, so a user's `fn mean` is no conflict, and nothing of the module leaks out.
+- Inside the module, helpers take plain names (`mean`, `int8`, `LIMIT`, `HTML_ESCAPES`),
+  with no prefix, and nothing of the module leaks out.
+- The module imports by name what it reads of the expansion's own items
+  (`use super::{Event, Events, WINDOW_LEN, Window};`), or nothing; the targets add the
+  test crate's `graph_runtime`/`graph_std` to that list (see `targets.rs`). The
+  re-export may be the named list or `pub use monitor::*;` (the generator writes the glob;
+  the module's only public items are the four types, so the two are the same API).
+
+### Paths the program writes, inside the module (decided in TARGETS_ROUND_A3.md)
+
+The program's `extern` and `export … = path` lines are written relative to where `graph!`
+is invoked, and the items that use them are now one module deeper. So:
+
+- **`self::` and `super::` paths are rewritten by the depth of the module they land in.**
+  The depth is the number of modules between the invocation and the item: 1 in a struct's
+  module, one more for each included file's `pub mod` around it. At depth 1, `self::x`
+  becomes `super::x` and `super::x` becomes `super::super::x`; at depth *d*, `self::` becomes
+  *d* `super::`s and each written `super::` gains *d* more. `crate::…`, `::…` and paths whose first
+  segment is a crate (`std`, `core`, `alloc`, `graph_std`, `graph_runtime`) are left as
+  written. At the invocation itself (the program's data types, depth 0), nothing changes.
+  Without this, `extern twice: fn (Int32) => Int64 = super::helpers::twice;` names an item
+  one module too far out (E0433), and `self::thrice` a function of the struct's own module
+  (E0425): checked with a small crate in round A3.
+- **A path that starts with any other name** (`helpers::twice`, `my_crate::f`) may be a
+  module of the invocation or an extern crate, which a macro cannot tell apart, and
+  `super::my_crate` does not name an extern crate. So such a module keeps `use super::*;`,
+  which makes both resolve as at the invocation.
+- **Where a module has `use super::*;`, the prelude items it names come after the glob as
+  explicit imports** (`use ::core::result::Result;`, and `Option`, `Some`/`None`/`Ok`/`Err`,
+  `String`, `Vec` when it names them). An explicit `use` beats a glob, and a glob beats the
+  prelude, so without them a user's `type Result<T> = …;` at the invocation reaches the
+  module and `-> Result<Self, Mismatch>` fails (E0107; checked in round A3). Written with
+  `::core`/`::std` because a user may also have a module named `core`. Modules without the
+  glob (every one of these six) write the prelude names bare, as a person does.
 - What a user names from outside is the re-exported struct and its associated items
   (`Clamp::VALUE_NOT_INT8`, `Inc::KIND`), never a module path: the public surface is flat.
 - A program data type with no helpers needs no module; one whose impls need a macro or
-  helpers gets one too (`mod step` holds the `copy_store!` macro, which would otherwise
-  shadow a user's macro of that name after the expansion).
+  helpers would get one too (a `macro_rules!` at the invocation would shadow a user's macro
+  of that name after the expansion). None of the six needs one now.
+- `graph!` goes where a module's items go, not inside a function body: a `mod` declared in
+  a block cannot name the block's items, so `use super::{Event, …}` fails there (E0432;
+  TARGETS_ROUND_A3.md, 1c). A program with no data types of its own still works anywhere.
 - A helper two structs need is written in each (here no helper is shared); a bigger one
   would go in a `mod` named for the program definition it comes from (`esc`).
 - In this test crate each target file is itself a module (`mod pace` in `targets.rs`), so
@@ -184,13 +227,13 @@ mod monitor {
 
 ### `pace.rs`
 
-- Units, dimensions and the operator are known: one `f64` division in a `const fn`.
+- Units, dimensions and the operator are known: one `f64` division, written where it is
+  worked out (`new`, `settle`); no helper `fn` for one operation.
 - Fields: the two amounts, the speed, `stale`, `speed_amount_changed`. The speed is stored
   because `…_changed` must compare it with the new one.
 - All `const fn`; a test computes a pace in a `const`.
-- Differences from today: no `#[allow]` blocks, no `const _: () = { … }` wrapper (a private
-  `mod pace`), no `__speed_amount` associated helper (a free `const fn speed_amount` in the
-  module); the view's getters take `self`. Today's code is otherwise this.
+- Differences from today: none that matter. Round A3 found the generated code to be this
+  target, apart from field and derive order and the glob re-export.
 
 ### `step_run.rs`
 
@@ -200,16 +243,12 @@ mod monitor {
 
 - `Step` is an `enum` of two `Copy` structs of one `i32` each. `kind` and `result` are not
   stored. `Step::result` is a `const fn` `match`; `out` is an exact `i64`.
-- The program exports `Step`, so the three types are stores; since every field is a `Copy`
-  number, each value is its own look and parts (one `macro_rules!` for the three impls), and
-  `IncLook`, `DblLook`, `StepLook` are aliases, so `StepLook::Inc(IncLook { x: 1 })` still
-  matches.
+- No `Store` impls (rule 10): nothing keeps a step in a store. Round A2's target had three,
+  through a `copy_store!` macro in a `mod step`, which the generator had already dropped.
 - `step` is read only through `step.result`, so `set_step` reduces it at the door (rule 1):
   the struct keeps `next_out` and `out`, and is stale when they differ. A different step
   with the same result is not a change. (REVIEW.md, finding S1.)
-- Differences from today: no `IncLook`/`IncParts`/`DblLook`/`DblParts`/`StepLook`/`StepParts`
-  types (6 types, about 70 lines), no `FromKnown` impls; `match step` instead of
-  `match Store::look(step)`; all `const fn`.
+- Differences from today: none that matter (round A3).
 
 ### `monitor.rs`
 
@@ -221,20 +260,19 @@ mod monitor {
   flags as a struct of seven `bool`s (eleven getters: `alarm`/`high`, `avg`/`smooth`,
   `last`/`p`/`sensor_pressure_amount` share).
 - One `stale` flag: all of `Floats` is a dozen float operations.
-- The calibration, converter and sensor fold into five `const`s; the arithmetic is in the
-  same order as today, so the results are the same bits (a test checks).
+- The calibration, converter and sensor fold into five `const`s named by the program's
+  paths (rule 6); the arithmetic is in the same order as today, so the results are the
+  same bits (a test checks).
 - Events: `PoolVec::from_array` of a `const` `BACK_BELOW` (no allocation), of a warning with
   its message formatted (the one allocation, once per crossing), or `PoolVec::new()`.
   Recomputed whenever the floats are; a crossing happens once, so the `format!` runs once.
 - `Event` is `Cow` texts with a `Store` impl (`PoolVec` needs it); its `Parts` is `Event`.
 - Not `const`: `new` and `set_samples` drop a `PoolVec` (its `Drop` is not `const`) and
   the warning formats; `floats`, the float work, is a `const fn`.
-- Differences from today: no `samples` field (the mean is kept); one `stale` flag instead of
-  seven dirty flags and seven `if` blocks; `Kept`/`Floats` structs instead of `avg_`,
-  `last_`, `alarm_` beside `avg`, `last`, `alarm`, `next_avg`, `next_last`, `next_alarm`
-  (nine fields become a `Kept` of three, the outputs, and `carry`); no `EventParts`, no
-  `FromKnown` with `ManuallyDrop` and `ptr::read`; no list-store assertion consts; the
-  `const` events are not rebuilt through `Store::make`/`Into::into` each time.
+- Differences from today (round A3): the five constants are three literals (`12.0`, `0.2`,
+  `0.03`; `LIMIT` is named); the kept fields and the worked-out values are fields of their
+  own rather than `Kept` and `Floats`, which costs nothing; the events are an `if`/`else if`
+  rather than a `match` on the pair. The work done is the same.
 
 ### `page.rs`
 
@@ -256,13 +294,13 @@ mod monitor {
   comments if any author's did (the comments are not walked when they are already marked); renaming a user nobody shows leaves the page not stale.
   `set_selected` marks only the user's group; `set_comments` only the comments. `html` is
   rebuilt only if `top` or `talk` changed.
-- Differences from today: no `TemplateMemo`, no 128-bit identity hashing of values
-  (`__id_*`, `__same_*`, `mix`), no memoised template functions, no `Result`/`Trap` plumbing
-  for work that cannot fail, no `Option` slots with `.expect("slot evaluated")`, no
-  `graph_runtime::Vector`/`Map` copies of the inputs (today keeps `users`, a `Vector` copy
-  of it and a `Map` built from that, cloning every `String` twice); 18 dirty flags and 18
-  intermediate slots become 2 and 0; no `Store` impls or `…Look`/`…Parts` types for the five
-  HTML types; no `with_memo_capacity`, `template_evaluations`.
+- Differences from today (round A3): the slot and helper names (`s1110`, `each93_into`,
+  `s1113`, `__v`, `__reaches1`); `top`/`side` and `top_nodes`/`side_nodes` written as four
+  near-copies, each working out the class and the text node again; `&String` parameters;
+  the escape table written out at each of its four uses; `write_fmt(format_args!(…))` for
+  `write!`; and the settle of the selected user's group renders all four outputs where the
+  target renders `top` and stops when it did not change. The memo tables, hashing,
+  `Option` slots and copies of the inputs are long gone.
 
 ### `scale_counter.rs`
 
@@ -274,10 +312,8 @@ mod monitor {
   `None => 0`; `big`), all worked out by one `const fn outputs`. `Acc::total()` is
   `out.total` once `carry` is set.
 - All `const fn`; a test runs three settles in a `const`.
-- Differences from today: `acc` today has 12 intermediate slots and flags (`s51`…`s54`, two
-  of them `Option` with `.expect`) for the range test of `grown`; here it is `checked_add`.
-  `total_` and `next_total` (two copies of `next.total`) are one field. Setters take the
-  type.
+- Differences from today (round A3): the outputs are fields of their own rather than one
+  `…Outputs` value, and `acc` keeps a `stale` flag; the code does the same work.
 
 ### `clamp.rs`
 
@@ -294,13 +330,12 @@ mod monitor {
 - The book's `clamp` with a `match`: no door, `new` returns the struct; `value` is an `i8`
   (today's is an `i32`: its type is `Int8`); `set_n` reduces `n` to `value` at the door.
 - All `const fn`, including `new` returning `Result`.
-- Differences from today: no `__tpl_*`/`__id_*` helpers (a `const fn` per test, or an inline
-  `if`), no `.clone()` of `i32` inputs before testing them, no `value` field where it is the
-  input.
+- Differences from today (round A3): `h` is an `i32`, so `wrapping_rem` keeps its
+  divide-by-zero branch; the door is `condition0(p0)` and then `n as i8`, rather than one
+  `int8` that returns the `i8`; `s`'s two tests are two `if`s rather than one `match`.
 
 ## Not done here
 
-- The generated code's `__graph_notes` module (diagnostics, not runtime code) is not
-  reproduced.
-- `Default` on the `…Inputs` structs (the generated code derives it): for `room` and `s`
-  the default inputs are refused at the door (REVIEW2.md).
+- Nothing is left out any more: the generator no longer writes `__graph_notes`, and it
+  derives `Default` on `…Inputs` by rule 9, as the targets do (not on `RoomInputs` or
+  `SInputs`, whose default inputs the door refuses).

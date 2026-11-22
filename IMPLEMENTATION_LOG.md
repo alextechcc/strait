@@ -1023,3 +1023,33 @@ notebook.rs`, `page_example.rs`.
   Open: door test + narrowing in one match, NonZero, shared `Who` lookup, one …Outputs value,
   constants named inside units definitions; caveats: bare `Result` vs a user alias under
   `use super::*`, relative `super::` paths in extern declarations now one module deeper.
+- Codegen round A3 (the last; TARGETS_ROUND_A3.md). Three correctness fixes first:
+  1. A path the program writes relative to the `graph!` call (`extern twice: … =
+     super::helpers::twice;`, `self::thrice`) now works: each struct's items sit one module
+     deeper, so such paths are rewritten for that depth (and for an included file's module).
+  2. A user's own `Result<T>` no longer breaks the expansion: where a module has to take all
+     of the caller's names (`use super::*`), the prelude names it uses (`Result`, `Ok`, `Some`,
+     `String`, …) are imported by name after it.
+  3. `graph!` inside a function body works again: a type only one struct uses (`Event`,
+     `Step`, `Node`) is now written inside that struct's module and re-exported with it, so
+     no module needs `use super::…`. One case still needs module level: a type two exported
+     structs share; Language.md §12 says so in one sentence.
+  (Found on the way: a data type with a field of a Rust type the program only names was
+  given `Copy`; it no longer is.) Tests: `crates/graph/tests/module_paths.rs`.
+  Then the generated code: an input a door test proves is not 0 is kept as a `NonZeroI32`
+  (no divide-by-zero branch left in `room`); the expansion's own locals have plain names
+  (`let side = side(…); self.side = side;`, `found`, `entry`, `t`), with no type written
+  where the right side says it; a door test's `fn` is named for what it tests (`int8`), a
+  loop body for the struct it makes (`comment_into`), a choice for the field it is given as
+  (`class`); `write!` instead of `write_fmt(format_args!(…))`; the escape table written once
+  as `HTML_REPLACEMENTS`; `for x in items` over a slice; a map refused for a repeated id
+  returns an empty one (the half-built map's memory is freed); no `{ { … } }` bodies;
+  `f64::from` for lossless conversions outside `const`; `_ => -128` as the program writes
+  it; a blank line before `# Errors`; `a || (b && c)`. Ratios against the targets: pace
+  1.02, step_run 1.04, monitor 1.12, page 1.30 (was 1.36), scale_counter 1.17, clamp 1.13
+  (the `NonZeroI32` import and helper, as in its target); ceilings set to these. Clippy
+  pedantic on the generated code: 97 → 95 warnings (84 are `must_use_candidate`). Left
+  open: the door test and the narrowing in one `match`, one shared `Who` lookup with the
+  near-copied render `fn`s merged, rendering `top` first and stopping if unchanged, one
+  `…Outputs` value for all-`Copy` outputs, the monitor's constants named through what a
+  field was given, and the remaining unnamed values in `page` (`s1110`, `p0`, `s1113`).

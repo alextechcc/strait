@@ -61,8 +61,9 @@ pub const EVENTS_LEN: usize = 2;
 pub use monitor::{Monitor, MonitorInputs, MonitorOutputs, MonitorSettled};
 
 mod monitor {
-    use super::*;
+    use super::{graph_runtime, Event, Events, PoolVec, WINDOW_LEN, Window}; // (`graph_runtime`: see targets.rs)
     use core::convert::Infallible;
+    use std::borrow::Cow;
 
     // The mean sums the counts as `u32`s: proven exact for a full window.
     const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);
@@ -75,13 +76,18 @@ mod monitor {
         message: Cow::Borrowed("pressure is back below the limit"),
     }]);
 
-    /// `(count - cal.offset) * (cal.gain * volts_per_count)`, `cal` = `calibration[0]`: the
-    /// product of the two rationals is worked out exactly and rounded once.
-    const CAL_OFFSET: f64 = 12.0;
-    const CAL_GAIN_VOLTS_PER_COUNT: f64 = 0.000_807_355_957_031_25;
-    /// `(volts - sensor_zero) / sensitivity`, in volts and volts per kPa.
-    const SENSOR_ZERO: f64 = 0.2;
-    const SENSITIVITY: f64 = 0.03;
+    // The known operands, each named by the program's path to it (README rule 6): `cal` is
+    // given `calibration[0]`, and the units' `a.amount - b.amount` is given `sensor_zero`.
+    /// `calibration[0].offset`, in counts.
+    const CALIBRATION_0_OFFSET: f64 = 12.0;
+    /// `calibration[0].gain * volts_per_count`: the product of the two rationals, worked out
+    /// exactly and rounded once.
+    const CALIBRATION_0_GAIN_VOLTS_PER_COUNT: f64 = 0.000_807_355_957_031_25;
+    /// `sensor_zero.amount`, in volts.
+    const SENSOR_ZERO_AMOUNT: f64 = 0.2;
+    /// `sensitivity.amount`, in volts per kPa.
+    const SENSITIVITY_AMOUNT: f64 = 0.03;
+    /// `limit`
     const LIMIT: f64 = 80.0;
 
     #[derive(Clone, Debug, Default, PartialEq)]
@@ -166,8 +172,8 @@ mod monitor {
     }
 
     const fn floats(count: f64, k: Kept) -> Floats {
-        let volts = (count - CAL_OFFSET) * CAL_GAIN_VOLTS_PER_COUNT;
-        let p = (volts - SENSOR_ZERO) / SENSITIVITY;
+        let volts = (count - CALIBRATION_0_OFFSET) * CALIBRATION_0_GAIN_VOLTS_PER_COUNT;
+        let p = (volts - SENSOR_ZERO_AMOUNT) / SENSITIVITY_AMOUNT;
         let smooth = k.avg + (p - k.avg) * 0.25;
         Floats { count, volts, p, smooth, rate: p - k.last, high: smooth > LIMIT }
     }
@@ -224,6 +230,7 @@ mod monitor {
             self.next().last
         }
 
+        /// Sets `samples`; the next `settle` reports what it reaches.
         pub fn set_samples(&mut self, v: impl Into<Window>) {
             let count = mean(&v.into());
             if !same(count, self.count) {
@@ -232,11 +239,13 @@ mod monitor {
             }
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             let (n, k) = (self.next(), self.kept);
             self.stale || n.alarm != k.alarm || !same(n.avg, k.avg) || !same(n.last, k.last)
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub fn settle(&mut self) -> MonitorSettled<'_> {
             self.changed = Changed::default();
             if self.is_stale() {
@@ -260,6 +269,7 @@ mod monitor {
             MonitorSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> MonitorSettled<'_> {
             MonitorSettled { g: self }
         }
@@ -269,69 +279,81 @@ mod monitor {
         pub const fn alarm(self) -> bool {
             self.g.out.high
         }
+        /// Whether `alarm` changed in the last settle.
         pub const fn alarm_changed(self) -> bool {
             self.g.changed.high
         }
         pub const fn avg(self) -> f64 {
             self.g.out.smooth
         }
+        /// Whether `avg` changed in the last settle.
         pub const fn avg_changed(self) -> bool {
             self.g.changed.smooth
         }
         pub const fn last(self) -> f64 {
             self.g.out.p
         }
+        /// Whether `last` changed in the last settle.
         pub const fn last_changed(self) -> bool {
             self.g.changed.p
         }
         pub const fn events(self) -> &'a Events {
             &self.g.events
         }
+        /// Whether `events` changed in the last settle.
         pub const fn events_changed(self) -> bool {
             self.g.changed.events
         }
         pub const fn high(self) -> bool {
             self.g.out.high
         }
+        /// Whether `high` changed in the last settle.
         pub const fn high_changed(self) -> bool {
             self.g.changed.high
         }
         pub const fn p(self) -> f64 {
             self.g.out.p
         }
+        /// Whether `p` changed in the last settle.
         pub const fn p_changed(self) -> bool {
             self.g.changed.p
         }
         pub const fn rate(self) -> f64 {
             self.g.out.rate
         }
+        /// Whether `rate` changed in the last settle.
         pub const fn rate_changed(self) -> bool {
             self.g.changed.rate
         }
         pub const fn sensor_count(self) -> f64 {
             self.g.out.count
         }
+        /// Whether `sensor_count` changed in the last settle.
         pub const fn sensor_count_changed(self) -> bool {
             self.g.changed.count
         }
         pub const fn sensor_pressure_amount(self) -> f64 {
             self.g.out.p
         }
+        /// Whether `sensor_pressure_amount` changed in the last settle.
         pub const fn sensor_pressure_amount_changed(self) -> bool {
             self.g.changed.p
         }
         pub const fn sensor_volts_amount(self) -> f64 {
             self.g.out.volts
         }
+        /// Whether `sensor_volts_amount` changed in the last settle.
         pub const fn sensor_volts_amount_changed(self) -> bool {
             self.g.changed.volts
         }
         pub const fn smooth(self) -> f64 {
             self.g.out.smooth
         }
+        /// Whether `smooth` changed in the last settle.
         pub const fn smooth_changed(self) -> bool {
             self.g.changed.smooth
         }
+        /// The outputs by value.
         #[must_use]
         pub fn to_outputs(self) -> MonitorOutputs {
             let o = &self.g.out;

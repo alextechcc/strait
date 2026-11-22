@@ -1495,6 +1495,12 @@ impl Gen<'_> {
                     for f in fields {
                         let n = Ident::new(&f.name, f.span);
                         let text = matches!(self.cx.repr_of(&f.desc, f.span), Ok(Repr::Str));
+                        // a Rust type the program only names may not be `Copy`
+                        if let Ok(Repr::Extern(id)) = self.cx.repr_of(&f.desc, f.span) {
+                            if !self.stores.contains_key(&id) {
+                                texts = true;
+                            }
+                        }
                         // a field kept by a list store owns memory too: not `Copy`, and read
                         // out of a known value without dropping it (as a text is)
                         if f.store.is_some_and(|i| {
@@ -1742,7 +1748,12 @@ impl Gen<'_> {
                         match &b.stores[i].kind {
                             StoreKind::Struct { fields } => fields.iter().all(|f| {
                                 f.store.is_none()
-                                    && !matches!(self.cx.repr_of(&f.desc, f.span), Ok(Repr::Str))
+                                    && match self.cx.repr_of(&f.desc, f.span) {
+                                        Ok(Repr::Str) => false,
+                                        // a Rust type the program only names may not be `Copy`
+                                        Ok(Repr::Extern(id)) => self.stores.contains_key(&id),
+                                        _ => true,
+                                    }
                             }),
                             _ => false,
                         }

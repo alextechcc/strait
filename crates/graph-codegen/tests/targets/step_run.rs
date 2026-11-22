@@ -16,14 +16,14 @@
 //! A different step with the same result (`Inc { x: 3 }`, `Dbl { x: 2 }`) leaves the struct
 //! not stale, and there is no `stale` flag: the struct is stale exactly when they differ.
 //!
-//! `Inc`, `Dbl` and `Step` are the program's data: plain types at the top. What belongs to
-//! one name of the program is in a private module of that name (`mod step` for the stores,
-//! `mod run` for the struct), re-exported (README, "Where the items go").
+//! `Inc`, `Dbl` and `Step` are the program's data: plain types at the top. They have no
+//! `Store` impl: nothing in the program keeps them in a store (README rule 10). What belongs
+//! to `run` is in a private module of that name, re-exported (README, "Where the items go").
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::{graph_runtime, graph_std}; // see targets.rs
+use crate::graph_runtime; // see targets.rs
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Inc {
@@ -75,41 +75,10 @@ impl Step {
     }
 }
 
-pub type IncLook<'a> = Inc;
-pub type DblLook<'a> = Dbl;
-pub type StepLook<'a> = Step;
-
-mod step {
-    use super::*;
-    use graph_std::Store;
-
-    // The stores (book section 10), because the program exports `Step`. Every field of these
-    // structs is a `Copy` number, so, as for the numbers themselves, a value is its own look and
-    // its own parts: no `…Look`/`…Parts` types to define.
-    macro_rules! copy_store {
-        ($($t:ty),*) => {$(
-            impl Store for $t {
-                type Look<'a> = $t;
-                type Parts = $t;
-                fn look(&self) -> $t {
-                    *self
-                }
-                fn make(parts: $t) -> $t {
-                    parts
-                }
-                fn from_look(look: $t) -> $t {
-                    look
-                }
-            }
-        )*};
-    }
-    copy_store!(Inc, Dbl, Step);
-}
-
 pub use run::{Run, RunInputs, RunOutputs, RunSettled};
 
 mod run {
-    use super::*;
+    use super::{graph_runtime, Step};
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -141,20 +110,24 @@ mod run {
             Self { next_out: out, out, out_changed: false }
         }
 
+        /// Sets `step`; the next `settle` reports what it reaches.
         pub const fn set_step(&mut self, v: Step) {
             self.next_out = v.result();
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.next_out != self.out
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> RunSettled<'_> {
             self.out_changed = self.next_out != self.out;
             self.out = self.next_out;
             RunSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> RunSettled<'_> {
             RunSettled { g: self }
         }
@@ -164,9 +137,11 @@ mod run {
         pub const fn out(self) -> i64 {
             self.g.out
         }
+        /// Whether `out` changed in the last settle.
         pub const fn out_changed(self) -> bool {
             self.g.out_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> RunOutputs {
             RunOutputs { out: self.g.out }
@@ -178,8 +153,6 @@ mod run {
 
 // ---------------------------------------------------------------- the scenarios
 
-use graph_std::Store;
-
 /// `crates/graph/tests/book_rust.rs`, `a_choice_of_structs_is_an_enum`.
 #[test]
 fn a_choice_of_structs_is_an_enum() {
@@ -187,8 +160,6 @@ fn a_choice_of_structs_is_an_enum() {
     assert_eq!(g.settle().out(), 4);
     g.set_step(Step::Dbl(Dbl { x: 3 }));
     assert_eq!(g.settle().out(), 6);
-    // the stores answer the looks of the definition
-    assert!(matches!(Step::Inc(Inc { x: 1 }).look(), StepLook::Inc(IncLook { x: 1 })));
     // the known field is a constant of its alternative
     const KIND: &str = Step::Dbl(Dbl { x: 0 }).kind();
     assert_eq!((Inc::KIND, KIND), ("inc", "dbl"));

@@ -1419,6 +1419,33 @@ impl Ev {
             let base = self.inst(sv);
             self.make_member(v, Origin::Field(base, Value::kw(f)))?
         };
+        // the field a value is given as names it too (`db` of `UserProfile & { db: … }`),
+        // where no field it is read through named it first
+        if let (V::Res(t, _), false) = (&v, of_library(sv)) {
+            self.cx.term_names.entry(*t).or_insert_with(|| f.to_string());
+        }
+        // a choice of scalars (`class: match user { Missing => "user missing", _ => "user" }`)
+        // is named when it is written as a term
+        fn scalars(v: &V) -> bool {
+            match v {
+                V::Val(_) | V::Res(..) => true,
+                V::Choice(_, a, b) => scalars(a) && scalars(b),
+                _ => false,
+            }
+        }
+        if let (V::Choice(c, a, b), true, false) = (&v, scalars(&v), of_library(sv)) {
+            let side = |x: &V| match x {
+                V::Val(k) => Some(crate::cx::side_key_val(k)),
+                V::Res(t, _) => Some(crate::cx::side_key_term(*t)),
+                _ => None,
+            };
+            if let (Some(ka), Some(kb)) = (side(a), side(b)) {
+                self.cx
+                    .choice_names
+                    .entry((*c, ka, kb))
+                    .or_insert_with(|| f.to_string());
+            }
+        }
         sv.memo
             .borrow_mut()
             .insert(f.to_string(), Slot::Done(v.clone()));
@@ -1588,9 +1615,12 @@ impl Ev {
     /// `v.name` (section 3: "A field can be read only when the value is known to have it").
     pub fn get_field(&mut self, v: V, name: &str, span: Span) -> R<V> {
         let keep = v.clone();
+        // (a field of one of the library's definitions, `replace`'s `text_after`, is not a
+        // name of the program's)
+        let library = matches!(&v, V::Struct(sv) if of_library(sv));
         let r = self.get_field_inner(v, name, span);
         // the first field a value is reached through names it (for the Rust that holds it)
-        if let Ok(V::Res(t, _)) = &r {
+        if let (Ok(V::Res(t, _)), false) = (&r, library) {
             self.cx
                 .term_names
                 .entry(*t)
@@ -1917,6 +1947,14 @@ impl Default for V {
 }
 
 /// Whether a scope is inside the library's own (`library.graph`).
+/// Whether a struct value is made of one of the library's definitions (`replace & { … }`):
+/// its field names are the library's, not the program's.
+fn of_library(sv: &StructV) -> bool {
+    sv.pieces.iter().any(|p| {
+        matches!(p, Piece::Provided { .. }) || matches!(p, Piece::Lit { env, .. } if in_library(env))
+    })
+}
+
 pub fn in_library(env: &Env) -> bool {
     let mut cur = Some(env.clone());
     while let Some(e) = cur {

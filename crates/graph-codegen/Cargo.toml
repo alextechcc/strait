@@ -10,7 +10,7 @@ proc-macro2.workspace = true
 quote.workspace = true
 num-traits.workspace = true
 # the expansion tidied as Rust code (parentheses where precedence needs them, literals)
-syn = { version = "2", features = ["full", "visit-mut"] }
+syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 
 [dev-dependencies]
 allocator-api2 = { version = "0.2.21", default-features = false, features = ["alloc"] }

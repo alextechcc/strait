@@ -16,8 +16,429 @@ pub(crate) fn tidy(ts: TokenStream) -> TokenStream {
     let Ok(mut f) = syn::parse2::<syn::File>(ts.clone()) else {
         return ts;
     };
+    Locals.visit_file_mut(&mut f);
     Tidy.visit_file_mut(&mut f);
+    SaidTypes.visit_file_mut(&mut f);
+    Lossless.visit_file_mut(&mut f);
+    AndInOr.visit_file_mut(&mut f);
+    Blocks.visit_file_mut(&mut f);
     f.into_token_stream()
+}
+
+/// The expansion's own locals (`__v`, `__x`, `__found0`) named as a person names them: a
+/// value that becomes a field is named as the field (`let side = side(…); self.side =
+/// side;`), any other by what it is (`x`, `found`, `entry`), with a number only where two
+/// would clash.
+struct Locals;
+
+/// What a local of the expansion is called, by its name less `__` and any number.
+fn plain_local(stem: &str) -> &str {
+    match stem {
+        "v" => "value",
+        "m" => "map",
+        "e" => "entry",
+        "k" => "key",
+        "p" => "pair",
+        "coll" => "items",
+        "reaches" => "reached",
+        "it" => "pairs",
+        s => s,
+    }
+}
+
+/// Each identifier in these tokens, with what comes just before it (a `.`: a field or a
+/// method, not a local).
+fn idents_in(ts: TokenStream, out: &mut std::collections::BTreeSet<String>, free: bool) {
+    use proc_macro2::TokenTree;
+    let mut prev_dot = false;
+    for t in ts {
+        match t {
+            TokenTree::Ident(i) => {
+                if !(free && prev_dot) {
+                    out.insert(i.to_string());
+                }
+                prev_dot = false;
+            }
+            TokenTree::Group(g) => {
+                idents_in(g.stream(), out, free);
+                prev_dot = false;
+            }
+            TokenTree::Punct(p) => prev_dot = p.as_char() == '.',
+            TokenTree::Literal(_) => prev_dot = false,
+        }
+    }
+}
+
+/// These tokens with one identifier renamed (and inside format texts, `{name}`).
+fn rename(ts: TokenStream, from: &str, to: &str) -> TokenStream {
+    use proc_macro2::TokenTree;
+    ts.into_iter()
+        .map(|t| match t {
+            TokenTree::Ident(i) if i == from => {
+                TokenTree::Ident(proc_macro2::Ident::new(to, i.span()))
+            }
+            TokenTree::Group(g) => {
+                let mut n = proc_macro2::Group::new(g.delimiter(), rename(g.stream(), from, to));
+                n.set_span(g.span());
+                TokenTree::Group(n)
+            }
+            t => t,
+        })
+        .collect()
+}
+
+/// The field a local is put in (`self.f = name;`), if it is.
+fn stored_as(ts: &TokenStream, name: &str) -> Option<String> {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    for i in 0..v.len() {
+        if let TokenTree::Group(g) = &v[i] {
+            if let Some(f) = stored_as(&g.stream(), name) {
+                return Some(f);
+            }
+        }
+        if let [TokenTree::Ident(s), TokenTree::Punct(d), TokenTree::Ident(f), TokenTree::Punct(e), TokenTree::Ident(n), ..] =
+            &v[i..]
+        {
+            if s == "self"
+                && d.as_char() == '.'
+                && e.as_char() == '='
+                && e.spacing() == proc_macro2::Spacing::Alone
+                && n == name
+                && !f.to_string().starts_with("__")
+            {
+                return Some(f.to_string());
+            }
+        }
+    }
+    None
+}
+
+/// The name a `let` binds, when it is one name of the expansion's own (`__…`).
+fn own_let(s: &syn::Stmt) -> Option<String> {
+    let syn::Stmt::Local(l) = s else { return None };
+    let pat = match &l.pat {
+        syn::Pat::Type(t) => &*t.pat,
+        p => p,
+    };
+    match pat {
+        syn::Pat::Ident(pi) if pi.ident.to_string().starts_with("__") && pi.subpat.is_none() => {
+            Some(pi.ident.to_string())
+        }
+        _ => None,
+    }
+}
+
+fn reparse_stmts(ts: TokenStream) -> Option<Vec<syn::Stmt>> {
+    syn::parse2::<syn::Block>(quote!({ #ts })).ok().map(|b| b.stmts)
+}
+
+impl Locals {
+    /// A `let` of the expansion's own that becomes a field takes the field's name, from the
+    /// `let` to the end of its block (or to the next `let` of the same name).
+    fn by_field(b: &mut syn::Block) {
+        let mut k = 0;
+        while k < b.stmts.len() {
+            let Some(n) = own_let(&b.stmts[k]) else {
+                k += 1;
+                continue;
+            };
+            let end = (k + 1..b.stmts.len())
+                .find(|j| own_let(&b.stmts[*j]).as_deref() == Some(n.as_str()))
+                .unwrap_or(b.stmts.len());
+            let scope: TokenStream = b.stmts[k + 1..end].iter().map(|s| s.to_token_stream()).collect();
+            let Some(f) = stored_as(&scope, &n) else {
+                k += 1;
+                continue;
+            };
+            // not a name the rest of the block reads (a field `self.f` is not one)
+            let mut free = std::collections::BTreeSet::new();
+            let rest: TokenStream = b.stmts[k + 1..].iter().map(|s| s.to_token_stream()).collect();
+            idents_in(rest, &mut free, true);
+            if free.contains(&f) {
+                k += 1;
+                continue;
+            }
+            let ts: TokenStream = b.stmts[k..end].iter().map(|s| s.to_token_stream()).collect();
+            let Some(new) = reparse_stmts(rename(ts, &n, &f)) else {
+                k += 1;
+                continue;
+            };
+            b.stmts.splice(k..end, new);
+            k += 1;
+        }
+    }
+
+    /// Every other name of the expansion's own in a `fn`: one plain name for each.
+    fn plain(block: &mut syn::Block, sig: &syn::Signature) {
+        let ts = block.to_token_stream();
+        let mut all = std::collections::BTreeSet::new();
+        idents_in(ts.clone(), &mut all, true);
+        idents_in(sig.to_token_stream(), &mut all, true);
+        // the names its patterns bind (not an item of the expansion that is `__`-named)
+        struct Bound(std::collections::BTreeSet<String>);
+        impl<'a> syn::visit::Visit<'a> for Bound {
+            fn visit_pat_ident(&mut self, p: &'a syn::PatIdent) {
+                self.0.insert(p.ident.to_string());
+                syn::visit::visit_pat_ident(self, p);
+            }
+            fn visit_item(&mut self, _: &'a syn::Item) {}
+        }
+        let mut bound = Bound(Default::default());
+        syn::visit::Visit::visit_block(&mut bound, block);
+        let own: Vec<String> = bound
+            .0
+            .iter()
+            .filter(|n| n.starts_with("__") && *n != "__look")
+            .cloned()
+            .collect();
+        if own.is_empty() {
+            return;
+        }
+        let mut ts = ts;
+        for n in own {
+            let stem = n.trim_start_matches('_').trim_end_matches(|c: char| c.is_ascii_digit());
+            let base = plain_local(stem).to_string();
+            if base.is_empty() {
+                continue;
+            }
+            let mut want = base.clone();
+            let mut i = 2;
+            while all.contains(&want) || crate::is_keyword_pub(&want) {
+                want = format!("{base}{i}");
+                i += 1;
+            }
+            all.insert(want.clone());
+            ts = rename(ts, &n, &want);
+        }
+        if let Ok(b) = syn::parse2::<syn::Block>(ts) {
+            *block = b;
+        }
+    }
+}
+
+/// `let x: T = f(…);` as `let x = f(…);` where the right side already says the type: a call
+/// of one of the expansion's own `fn`s (not generic), or a cast.
+fn drop_said_type(s: &mut syn::Stmt) {
+    let syn::Stmt::Local(l) = s else { return };
+    let syn::Pat::Type(pt) = &l.pat else { return };
+    let Some(init) = &l.init else { return };
+    if init.diverge.is_some() {
+        return;
+    }
+    // (a whole number or float literal alone has no type of its own)
+    fn typed(e: &Expr) -> bool {
+        match e {
+            Expr::Path(_) | Expr::Cast(_) | Expr::Field(_) | Expr::MethodCall(_) | Expr::Call(_) => {
+                true
+            }
+            Expr::Paren(p) => typed(&p.expr),
+            Expr::Unary(u) => typed(&u.expr),
+            Expr::Binary(b) => typed(&b.left) || typed(&b.right),
+            _ => false,
+        }
+    }
+    let said = match &*init.expr {
+        Expr::Cast(_) => true,
+        Expr::Binary(b) => match b.op {
+            BinOp::Eq(_) | BinOp::Ne(_) | BinOp::Lt(_) | BinOp::Le(_) | BinOp::Gt(_)
+            | BinOp::Ge(_) | BinOp::And(_) | BinOp::Or(_) => true,
+            BinOp::Add(_) | BinOp::Sub(_) | BinOp::Mul(_) | BinOp::Div(_) | BinOp::Rem(_) => {
+                typed(&b.left) || typed(&b.right)
+            }
+            _ => false,
+        },
+        Expr::MethodCall(m) => !matches!(
+            m.method.to_string().as_str(),
+            "into" | "collect" | "parse" | "sum" | "product" | "try_into" | "default" | "from"
+                | "cloned" | "copied" | "unwrap_or_default" | "as_ref" | "borrow" | "as_mut"
+        ) && !m.method.to_string().contains("into"),
+        Expr::Call(c) => matches!(&*c.func, Expr::Path(p) if p.qself.is_none()
+            && p.path.get_ident().is_some_and(|i| {
+                let n = i.to_string();
+                n.starts_with(|c: char| c.is_ascii_lowercase())
+            })),
+        _ => false,
+    };
+    if said {
+        l.pat = (*pt.pat).clone();
+    }
+}
+
+/// In a `fn` that is not `const`: `x as f64` as `f64::from(x)` where `x` is said to be of a
+/// type that converts without loss (`….sum::<u32>()`), as clippy's `cast_lossless` asks.
+struct Lossless;
+
+/// The type an expression says it is, when it says so itself.
+fn said_ty(e: &Expr) -> Option<String> {
+    match e {
+        Expr::Paren(p) => said_ty(&p.expr),
+        Expr::MethodCall(m) => m.turbofish.as_ref().and_then(|t| match t.args.first() {
+            Some(syn::GenericArgument::Type(syn::Type::Path(p))) if t.args.len() == 1 => {
+                p.path.get_ident().map(|i| i.to_string())
+            }
+            _ => None,
+        }),
+        Expr::Cast(c) => match &*c.ty {
+            syn::Type::Path(p) => p.path.get_ident().map(|i| i.to_string()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+impl VisitMut for Lossless {
+    fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
+        if f.sig.constness.is_none() {
+            visit_mut::visit_item_fn_mut(self, f);
+        }
+    }
+    fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
+        if f.sig.constness.is_none() {
+            visit_mut::visit_impl_item_fn_mut(self, f);
+        }
+    }
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        visit_mut::visit_expr_mut(self, e);
+        let Expr::Cast(c) = e else { return };
+        let syn::Type::Path(tp) = &*c.ty else { return };
+        let Some(to) = tp.path.get_ident().map(|i| i.to_string()) else { return };
+        let Some(from) = said_ty(&c.expr) else { return };
+        let lossless = match to.as_str() {
+            "f64" => matches!(from.as_str(), "u8" | "u16" | "u32" | "i8" | "i16" | "i32" | "f32"),
+            "f32" => matches!(from.as_str(), "u8" | "u16" | "i8" | "i16"),
+            _ => false,
+        };
+        if lossless {
+            let (t, x) = (&c.ty, &c.expr);
+            *e = syn::parse_quote!(#t::from(#x));
+        }
+    }
+}
+
+/// A `fn` whose body is one block is that block (`{ { … } }`), and a loop over a slice is
+/// over the slice itself (`for x in items`, not `items.iter()`).
+struct Blocks;
+
+impl Blocks {
+    fn flatten(b: &mut syn::Block) {
+        if let [syn::Stmt::Expr(Expr::Block(inner), None)] = b.stmts.as_slice() {
+            if !inner.attrs.is_empty() {
+                return;
+            }
+            let mut inner = inner.block.clone();
+            // a block left early with a value is the `fn` returning it
+            if let Some(l) = &b.stmts.first().and_then(|s| match s {
+                syn::Stmt::Expr(Expr::Block(x), None) => x.label.clone(),
+                _ => None,
+            }) {
+                struct Returns<'a>(&'a syn::Lifetime);
+                impl VisitMut for Returns<'_> {
+                    fn visit_expr_mut(&mut self, e: &mut Expr) {
+                        visit_mut::visit_expr_mut(self, e);
+                        if let Expr::Break(br) = e {
+                            if br.label.as_ref().is_some_and(|x| x.ident == self.0.ident) {
+                                let v = br.expr.clone();
+                                *e = match v {
+                                    Some(v) => syn::parse_quote!(return #v),
+                                    None => syn::parse_quote!(return),
+                                };
+                            }
+                        }
+                    }
+                    fn visit_item_mut(&mut self, _: &mut syn::Item) {}
+                    fn visit_expr_closure_mut(&mut self, _: &mut syn::ExprClosure) {}
+                }
+                Returns(&l.name).visit_block_mut(&mut inner);
+            }
+            b.stmts = inner.stmts;
+        }
+    }
+}
+
+impl VisitMut for Blocks {
+    fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
+        visit_mut::visit_item_fn_mut(self, f);
+        Self::flatten(&mut f.block);
+    }
+    fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
+        visit_mut::visit_impl_item_fn_mut(self, f);
+        Self::flatten(&mut f.block);
+    }
+    fn visit_block_mut(&mut self, b: &mut syn::Block) {
+        visit_mut::visit_block_mut(self, b);
+        let mut slices: std::collections::BTreeSet<String> = Default::default();
+        for st in &mut b.stmts {
+            if let syn::Stmt::Local(l) = st {
+                if let (syn::Pat::Ident(pi), Some(init)) = (&l.pat, &l.init) {
+                    let slice = matches!(&*init.expr, Expr::MethodCall(m)
+                        if m.method == "as_slice" && m.args.is_empty());
+                    if slice {
+                        slices.insert(pi.ident.to_string());
+                    } else {
+                        slices.remove(&pi.ident.to_string());
+                    }
+                }
+                continue;
+            }
+            let syn::Stmt::Expr(Expr::ForLoop(fl), _) = st else { continue };
+            let Expr::MethodCall(m) = &*fl.expr else { continue };
+            let over_slice = m.method == "iter"
+                && m.args.is_empty()
+                && matches!(&*m.receiver, Expr::Path(p) if p.path.get_ident()
+                    .is_some_and(|i| slices.contains(&i.to_string())));
+            if over_slice {
+                fl.expr = m.receiver.clone();
+            }
+        }
+    }
+}
+
+/// `a || b && c` as `a || (b && c)`: what binds tighter, shown.
+struct AndInOr;
+
+impl VisitMut for AndInOr {
+    fn visit_expr_mut(&mut self, e: &mut Expr) {
+        visit_mut::visit_expr_mut(self, e);
+        let Expr::Binary(b) = e else { return };
+        if !matches!(b.op, BinOp::Or(_)) {
+            return;
+        }
+        for side in [&mut b.left, &mut b.right] {
+            if matches!(&**side, Expr::Binary(x) if matches!(x.op, BinOp::And(_))) {
+                let inner = (**side).clone();
+                **side = syn::parse_quote!((#inner));
+            }
+        }
+    }
+}
+
+struct SaidTypes;
+
+impl VisitMut for SaidTypes {
+    fn visit_block_mut(&mut self, b: &mut syn::Block) {
+        visit_mut::visit_block_mut(self, b);
+        for s in &mut b.stmts {
+            drop_said_type(s);
+        }
+    }
+}
+
+impl VisitMut for Locals {
+    fn visit_block_mut(&mut self, b: &mut syn::Block) {
+        visit_mut::visit_block_mut(self, b);
+        Self::by_field(b);
+    }
+
+    fn visit_item_fn_mut(&mut self, f: &mut syn::ItemFn) {
+        visit_mut::visit_item_fn_mut(self, f);
+        Self::plain(&mut f.block, &f.sig);
+    }
+
+    fn visit_impl_item_fn_mut(&mut self, f: &mut syn::ImplItemFn) {
+        visit_mut::visit_impl_item_fn_mut(self, f);
+        Self::plain(&mut f.block, &f.sig);
+    }
 }
 
 struct Tidy;

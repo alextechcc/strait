@@ -26,7 +26,7 @@ pub use scale::{Scale, ScaleInputs, ScaleOutputs, ScaleSettled};
 // ================================================================ scale
 
 mod scale {
-    use super::*;
+    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -41,6 +41,8 @@ mod scale {
         pub triple: f64,
     }
 
+    /// `scale`, with each input reduced by its setter.
+    ///
     /// `a` is read only through `double` and `b` only through `triple`, so each setter
     /// reduces its input (README rule 1). `next` is the outputs of the inputs given last,
     /// `out` what the last settle reported; the struct is stale exactly when they differ.
@@ -68,18 +70,22 @@ mod scale {
             Self { next: out, out, double_changed: false, triple_changed: false }
         }
 
+        /// Sets `a`; the next `settle` reports what it reaches.
         pub const fn set_a(&mut self, v: f64) {
             self.next.double = v * 2.0;
         }
 
+        /// Sets `b`; the next `settle` reports what it reaches.
         pub const fn set_b(&mut self, v: f64) {
             self.next.triple = v * 3.0;
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             !same(self.next.double, self.out.double) || !same(self.next.triple, self.out.triple)
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> ScaleSettled<'_> {
             self.double_changed = !same(self.next.double, self.out.double);
             self.triple_changed = !same(self.next.triple, self.out.triple);
@@ -87,6 +93,7 @@ mod scale {
             ScaleSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> ScaleSettled<'_> {
             ScaleSettled { g: self }
         }
@@ -96,15 +103,18 @@ mod scale {
         pub const fn double(self) -> f64 {
             self.g.out.double
         }
+        /// Whether `double` changed in the last settle.
         pub const fn double_changed(self) -> bool {
             self.g.double_changed
         }
         pub const fn triple(self) -> f64 {
             self.g.out.triple
         }
+        /// Whether `triple` changed in the last settle.
         pub const fn triple_changed(self) -> bool {
             self.g.triple_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> ScaleOutputs {
             self.g.out
@@ -117,7 +127,7 @@ mod scale {
 // ================================================================ acc: kept state
 
 mod acc {
-    use super::*;
+    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -186,6 +196,7 @@ mod acc {
             if self.carry { self.out.total } else { self.kept_total }
         }
 
+        /// Sets `step`; the next `settle` reports what it reaches.
         pub const fn set_step(&mut self, v: i32) {
             if self.step != v {
                 self.step = v;
@@ -193,10 +204,12 @@ mod acc {
             }
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.stale || self.total() != self.kept_total
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> AccSettled<'_> {
             (self.grown_changed, self.total_changed, self.big_changed) = (false, false, false);
             if self.is_stale() {
@@ -212,6 +225,7 @@ mod acc {
             AccSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> AccSettled<'_> {
             AccSettled { g: self }
         }
@@ -222,21 +236,25 @@ mod acc {
         pub const fn total(self) -> i64 {
             self.g.out.total
         }
+        /// Whether `total` changed in the last settle.
         pub const fn total_changed(self) -> bool {
             self.g.total_changed
         }
         pub const fn big(self) -> bool {
             self.g.out.big
         }
+        /// Whether `big` changed in the last settle.
         pub const fn big_changed(self) -> bool {
             self.g.big_changed
         }
         pub const fn grown(self) -> i128 {
             self.g.out.grown
         }
+        /// Whether `grown` changed in the last settle.
         pub const fn grown_changed(self) -> bool {
             self.g.grown_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> AccOutputs {
             self.g.out

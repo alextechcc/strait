@@ -34,7 +34,7 @@ pub use s::{S, SInputs, SOutputs, SSettled};
 // ================================================================ clamp: { n: Int32, value: Int8 & n }
 
 mod clamp {
-    use super::*;
+    use super::{graph_runtime, Mismatch}; // (`graph_runtime`: see targets.rs)
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -83,6 +83,8 @@ mod clamp {
             }
         }
 
+        /// Sets `n`; the next `settle` reports what it reaches.
+        ///
         /// # Errors
         ///
         /// [`Self::VALUE_NOT_INT8`] when `v` is not an `Int8`; the struct keeps the old `n`.
@@ -92,6 +94,7 @@ mod clamp {
             Ok(())
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.next != self.value
         }
@@ -103,6 +106,7 @@ mod clamp {
             ClampSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> ClampSettled<'_> {
             ClampSettled { g: self }
         }
@@ -112,9 +116,11 @@ mod clamp {
         pub const fn value(self) -> i8 {
             self.g.value
         }
+        /// Whether `value` changed in the last settle.
         pub const fn value_changed(self) -> bool {
             self.g.value_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> ClampOutputs {
             ClampOutputs { value: self.g.value }
@@ -127,7 +133,7 @@ mod clamp {
 // ================================================================ room: { w: Int32, h: Int32, left: w % h }
 
 mod room {
-    use super::*;
+    use super::{graph_runtime, Mismatch}; // (`graph_runtime`: see targets.rs)
     use core::convert::Infallible;
     use core::num::NonZeroI32;
 
@@ -177,6 +183,7 @@ mod room {
             Ok(Self { w, h, left: left(w, h), stale: false, left_changed: false })
         }
 
+        /// Sets `w`; the next `settle` reports what it reaches.
         pub const fn set_w(&mut self, v: i32) {
             if self.w != v {
                 self.w = v;
@@ -184,6 +191,8 @@ mod room {
             }
         }
 
+        /// Sets `h`; the next `settle` reports what it reaches.
+        ///
         /// # Errors
         ///
         /// [`Self::LEFT_EMPTY`] when `v` is 0; the struct keeps the old `h`.
@@ -196,10 +205,12 @@ mod room {
             Ok(())
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.stale
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> RoomSettled<'_> {
             self.left_changed = false;
             if self.stale {
@@ -211,6 +222,7 @@ mod room {
             RoomSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> RoomSettled<'_> {
             RoomSettled { g: self }
         }
@@ -220,9 +232,11 @@ mod room {
         pub const fn left(self) -> i32 {
             self.g.left
         }
+        /// Whether `left` changed in the last settle.
         pub const fn left_changed(self) -> bool {
             self.g.left_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> RoomOutputs {
             RoomOutputs { left: self.g.left }
@@ -235,7 +249,7 @@ mod room {
 // ================================================================ s: { n: Int32, n > 0: true, small: Int8 & n }
 
 mod s {
-    use super::*;
+    use super::{graph_runtime, Mismatch}; // (`graph_runtime`: see targets.rs)
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -287,6 +301,8 @@ mod s {
             }
         }
 
+        /// Sets `n`; the next `settle` reports what it reaches.
+        ///
         /// # Errors
         ///
         /// As [`Self::new`]; the struct keeps the old `n`.
@@ -300,16 +316,19 @@ mod s {
             }
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.next != self.small
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> SSettled<'_> {
             self.small_changed = self.next != self.small;
             self.small = self.next;
             SSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> SSettled<'_> {
             SSettled { g: self }
         }
@@ -319,9 +338,11 @@ mod s {
         pub const fn small(self) -> i8 {
             self.g.small
         }
+        /// Whether `small` changed in the last settle.
         pub const fn small_changed(self) -> bool {
             self.g.small_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> SOutputs {
             SOutputs { small: self.g.small }
@@ -334,7 +355,7 @@ mod s {
 // ================================================================ the book's clamp, with a `match`: no door
 
 mod clamped {
-    use super::*;
+    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -377,20 +398,24 @@ mod clamped {
             Self { next: v, value: v, value_changed: false }
         }
 
+        /// Sets `n`; the next `settle` reports what it reaches.
         pub const fn set_n(&mut self, v: i32) {
             self.next = value(v);
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.next != self.value
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub const fn settle(&mut self) -> ClampedSettled<'_> {
             self.value_changed = self.next != self.value;
             self.value = self.next;
             ClampedSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> ClampedSettled<'_> {
             ClampedSettled { g: self }
         }
@@ -400,9 +425,11 @@ mod clamped {
         pub const fn value(self) -> i8 {
             self.g.value
         }
+        /// Whether `value` changed in the last settle.
         pub const fn value_changed(self) -> bool {
             self.g.value_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> ClampedOutputs {
             ClampedOutputs { value: self.g.value }

@@ -109,6 +109,17 @@ const FORBIDDEN: &[&str] = &[
     // no parameter is a `&String` where a `&str` would do, no prelude item is imported, and a
     // type with no arguments is not written as `<T>::`
     "use ::core::result::Result",
+    // no module needs the invocation's items: a type one struct needs is in its module
+    "use super::",
+    // the expansion's own locals have plain names
+    "let __",
+    "for __",
+    "(__",
+    // a text is written with `write!`, a door test's `fn` is named for what it tests, a
+    // long path the module uses is written short
+    "write_fmt",
+    "fn condition",
+    "::graph_std::text::CharMap(",
     "use ::core::option::Option",
     "<Events>::",
     // the view's getters take it by value (it is a `Copy` borrow)
@@ -236,13 +247,18 @@ fn monitor_against_its_target() {
             // the known event lists built when compiling
             "const { Events::new() }",
             "const { Events::from_array([",
-            // the module imports what it names of the expansion's items
-            "use super::{Event, Events, WINDOW_LEN, Window};",
+            // a type only the struct needs is in the struct's module, beside it (so `graph!`
+            // works inside a function body too), its paths short
+            "pub use monitor::*; mod monitor { use ::core::convert::Infallible; use ::std::borrow::Cow;",
+            "pub struct Event { pub level: Cow<'static, str>,",
             // literals as Rust spells them, the program's order, format arguments inline
             "0.000_807_355_957_031_25",
             // a known value the program names is a constant of that name
             "const LIMIT: f64 = 80.0;",
             "avg > LIMIT",
+            // a lossless conversion outside `const` is `from`; no type a call already says
+            "f64::from(samples.as_slice().iter().copied().map(u32::from).sum::<u32>())",
+            "let sensor_count = sensor_count(&samples);",
             "\"pressure {avg:.1} kPa is above 80 kPa\"",
             "} else if !alarm && kept_alarm {",
             "#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)] pub struct EventLook",
@@ -269,6 +285,22 @@ fn page_against_its_target() {
             // a known list named by its texts
             "const CLASS_USER_MISSING: &[Attr] = &[",
             "graph_std::VecList::from_static(CLASS_USER)",
+            // `write!` into the buffer; the escape table named once, for what it makes
+            "use ::core::fmt::Write as _;",
+            "let _ = write!(out, \"<main>{top}<div class=\\\"body\\\">{side}{talk}</div></main>\");",
+            "const HTML_REPLACEMENTS: &[(char, &str)] = &[",
+            "CharMap(found_selected.unwrap_or(selected), HTML_REPLACEMENTS)",
+            // a loop's body named for the struct it makes, a choice for the field it is given as
+            "fn comment_into(",
+            "let class: &'static str = if",
+            // a value that becomes a field named as the field; no type the call already says
+            "let side = side(&self.selected, found_selected);",
+            "self.side = side;",
+            // a loop over a slice is over the slice; a map refused for a repeated id gives its
+            // memory back; one block for a `fn`'s body
+            "for x in items {",
+            "return HashMap::new();",
+            "-> HashMap<String, String> { let pairs =",
         ],
     );
 }
@@ -285,6 +317,9 @@ fn scale_counter_against_its_target() {
             "pub const fn set_a(&mut self, v: f64) { self.next_double = v * 2.0; }",
             // the literal the program writes, on its side
             "total > 5",
+            // the program's pattern name; `&&` inside `||` shown
+            "Some(t) => t,",
+            "self.stale || (self.carry && self.total != self.kept_total)",
         ],
     );
 }
@@ -307,11 +342,21 @@ fn clamp_against_its_target() {
             "/// [`Self::LEFT_EMPTY`] when `h != 0` does not hold; the struct keeps the old `h`.",
             "pub const fn new(inputs: ClampInputs) -> Result<Self, Mismatch>",
             // a range test is a range pattern, a match on ranges range arms
-            "matches!(p0, -128..=127)",
+            "const fn int8(p0: i32) -> bool { matches!(p0, -128..=127) }",
+            "if !int8(inputs.n) {",
+            // the program's literal, not `i8::MIN`
+            "_ => -128,",
+            // a setter's summary, a blank line, then `# Errors`
+            "hold; what reads it is worked out again by `settle`. /// /// # Errors",
             "-128..=127 => n as i8,",
             "128.. => 127,",
-            "w.wrapping_rem(h)",
-            "if inputs.h == 0 {",
+            // an input proven not 0 at the door is a `NonZeroI32`: the remainder has no
+            // divide-by-zero branch
+            "h: NonZeroI32,",
+            "let Some(h) = NonZeroI32::new(inputs.h) else { return Err(Self::LEFT_EMPTY); };",
+            "let Some(v) = NonZeroI32::new(v) else { return Err(Self::LEFT_EMPTY); };",
+            "if self.h.get() != v.get() {",
+            "const fn left(w: i32, h: NonZeroI32) -> i32 { w.wrapping_rem(h.get()) }",
             // what makes `wrapping_rem` exact, checked when compiling
             "const _: () = assert!(i32::MIN.wrapping_rem(-1) == 0);",
             // `Default` exactly where the default inputs pass the door
@@ -322,12 +367,14 @@ fn clamp_against_its_target() {
     );
 }
 
-// The ceilings: where the generator is today (TARGETS_ROUND_A2.md, then the generator's
-// round after it: modules per struct, one-operation values written where they are used,
-// expression tidying), lowered as it comes closer to its targets.
-const PACE: f64 = 0.99;
-const STEP_RUN: f64 = 0.84;
+// The ceilings: where the generator is today, each the ratio rounded up to 0.01
+// (TARGETS_ROUND_A3.md, then the generator's last round). `pace` and `step_run` are above 1
+// because their targets lost a helper and three `Store` impls the generator never wrote;
+// `clamp` is above its old 1.12 because `room` now keeps `h` as a `NonZeroI32`, as its
+// target does (the import and the `left` helper it reads `h.get()` in).
+const PACE: f64 = 1.03;
+const STEP_RUN: f64 = 1.05;
 const MONITOR: f64 = 1.13;
-const PAGE: f64 = 1.37;
+const PAGE: f64 = 1.31;
 const SCALE_COUNTER: f64 = 1.17;
-const CLAMP_CEILING: f64 = 1.12;
+const CLAMP_CEILING: f64 = 1.13;

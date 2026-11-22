@@ -58,8 +58,9 @@ pub enum Node {
 pub use page::{Page, PageInputs, PageOutputs, PageSettled};
 
 mod page {
-    use super::*;
+    use super::{graph_runtime, graph_std, Attr, Close, Node, Open, Text, VecList}; // (the crates: see targets.rs)
     use core::convert::Infallible;
+    use std::borrow::Cow;
     use graph_std::text::CharMap;
     use std::collections::hash_map::{Entry, HashMap};
     use std::fmt::Write as _;
@@ -279,6 +280,7 @@ mod page {
             self.db = db;
         }
 
+        /// Sets `selected`; the next `settle` reports what it reaches.
         pub fn set_selected(&mut self, v: impl Into<String>) {
             let v = v.into();
             if self.selected != v {
@@ -287,6 +289,7 @@ mod page {
             }
         }
 
+        /// Sets `comments`; the next `settle` reports what it reaches.
         pub fn set_comments(&mut self, v: impl Into<VecList<(String, String)>>) {
             let v = v.into();
             if self.comments != v {
@@ -295,10 +298,12 @@ mod page {
             }
         }
 
+        /// Would `settle` do any work?
         pub const fn is_stale(&self) -> bool {
             self.who_stale || self.talk_stale
         }
 
+        /// Brings every output up to date with the inputs given since the last settle.
         pub fn settle(&mut self) -> PageSettled<'_> {
             self.who_changed = false;
             self.talk_changed = false;
@@ -335,6 +340,7 @@ mod page {
             PageSettled { g: self }
         }
 
+        /// The outputs of the last settle.
         pub const fn settled(&self) -> PageSettled<'_> {
             PageSettled { g: self }
         }
@@ -344,39 +350,46 @@ mod page {
         pub const fn html(self) -> &'a str {
             self.g.html.as_str()
         }
+        /// Whether `html` changed in the last settle.
         pub const fn html_changed(self) -> bool {
             self.g.html_changed
         }
         pub const fn side(self) -> &'a str {
             self.g.side.as_str()
         }
+        /// Whether `side` changed in the last settle.
         pub const fn side_changed(self) -> bool {
             self.g.who_changed
         }
         pub const fn side_nodes(self) -> &'a VecList<Node> {
             &self.g.side_nodes
         }
+        /// Whether `side_nodes` changed in the last settle.
         pub const fn side_nodes_changed(self) -> bool {
             self.g.who_changed
         }
         pub const fn talk(self) -> &'a str {
             self.g.talk.as_str()
         }
+        /// Whether `talk` changed in the last settle.
         pub const fn talk_changed(self) -> bool {
             self.g.talk_changed
         }
         pub const fn top(self) -> &'a str {
             self.g.top.as_str()
         }
+        /// Whether `top` changed in the last settle.
         pub const fn top_changed(self) -> bool {
             self.g.who_changed
         }
         pub const fn top_nodes(self) -> &'a VecList<Node> {
             &self.g.top_nodes
         }
+        /// Whether `top_nodes` changed in the last settle.
         pub const fn top_nodes_changed(self) -> bool {
             self.g.who_changed
         }
+        /// The outputs by value.
         #[must_use]
         pub fn to_outputs(self) -> PageOutputs {
             let g = self.g;

@@ -2430,6 +2430,12 @@ impl Lower<'_> {
                 self.ev.cx.term(nt, nd)
             }
         };
+        // (the name the program reads it by goes with it)
+        if r != t {
+            if let Some(n) = self.ev.cx.term_names.get(&t).cloned() {
+                self.ev.cx.term_names.entry(r).or_insert(n);
+            }
+        }
         memo.insert(t, r);
         r
     }
@@ -2562,6 +2568,12 @@ impl Lower<'_> {
                 }
             }
         };
+        // (the name the program reads it by goes with it)
+        if r != t {
+            if let Some(n) = self.ev.cx.term_names.get(&t).cloned() {
+                self.ev.cx.term_names.entry(r).or_insert(n);
+            }
+        }
         memo.insert(t, r);
         r
     }

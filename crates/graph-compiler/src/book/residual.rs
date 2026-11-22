@@ -323,9 +323,11 @@ impl Ev {
                 (t, member.clone())
             }
         };
-        // what each member kept writes
+        // what each member kept writes: named after the struct it makes, if it makes one
+        // (`[(comment & { … }).html for [a, w] in items]` is `comment`)
+        let made = made_name(&f.body).unwrap_or("each");
         let (mtpl, body) = self.build_template(
-            "each",
+            made,
             vec![ed.clone()],
             None,
             |ev, _tpl, ps| {
@@ -1366,5 +1368,26 @@ impl Ev {
                 Ok((acc, set))
             }
         }
+    }
+}
+
+/// The definition an expression makes a value of: `name & { … }`, read through a field or
+/// not (`(name & { … }).field`).
+fn made_name(e: &ast::Expr) -> Option<&str> {
+    match &e.kind {
+        ast::ExprKind::Field { base, .. } => made_name(base),
+        ast::ExprKind::Binary {
+            op: ast::BinOp::Both,
+            left,
+            ..
+        } => match &left.kind {
+            ast::ExprKind::Name(n)
+                if n.name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_') =>
+            {
+                Some(n.name.as_str())
+            }
+            _ => made_name(left),
+        },
+        _ => None,
     }
 }

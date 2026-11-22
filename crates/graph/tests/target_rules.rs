@@ -161,7 +161,11 @@ fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
 #[test]
 fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
     let code = expand("room: { w: Int32, h: Int32, left: w % h }; export room;");
-    assert!(code.contains("w . wrapping_rem (h)"), "{code}");
+    // `h` passed `h != 0` at the door: kept as a `NonZeroI32`, so the remainder has no
+    // divide-by-zero branch
+    assert!(code.contains("w . wrapping_rem (h . get ())"), "{code}");
+    assert!(code.contains("h : NonZeroI32"), "{code}");
+    assert!(code.contains("let Some (h) = NonZeroI32 :: new (inputs . h) else"), "{code}");
     let mut g = acc::Room::new(acc::RoomInputs { w: i32::MIN, h: -1 }).unwrap();
     assert_eq!(g.settle().left(), 0);
     g.set_w(-7);

@@ -118,6 +118,7 @@ impl Cx {
             d_bool,
             sized: vec![],
             term_names: Default::default(),
+            choice_names: Default::default(),
             operand_names: Default::default(),
         };
         // the book's evaluator has its own sets: the residual layer needs only the sized

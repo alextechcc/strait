@@ -73,6 +73,14 @@ struct Gen<'c> {
     /// The struct being generated: the field of each input, and of each slot (an output's
     /// slot is named after it), and the slots that may hold no value (`Option`).
     port_fields: Vec<Ident>,
+    /// Inputs a door test proves are not 0, kept at `NonZero…` (by port): its Rust type.
+    nonzero: BTreeMap<usize, TokenStream>,
+    /// Names for templates from what they test or make (`int8`, `comment`), and each
+    /// template's `fn` name in the module being written.
+    tpl_given: BTreeMap<usize, String>,
+    /// The replacement tables of the module being written (`replacements`).
+    tables: Vec<(String, Ident)>,
+    tpl_idents: std::cell::RefCell<BTreeMap<usize, Ident>>,
     slot_names: BTreeMap<TermId, Ident>,
     slot_opt: BTreeSet<TermId>,
     /// The inputs (`Ok`) and slots (`Err`) read as locals since last emptied: a value's own
@@ -171,7 +179,8 @@ fn int_lit(v: &Rat, ty: IntTy) -> TokenStream {
     use num_traits::ToPrimitive;
     let n = v.to_integer();
     let t: TokenStream = ty.name().parse().unwrap();
-    // a bound of a sized type is written as that bound (`i8::MIN as i32`)
+    // a bound of a sized type too long to read as digits is written as that bound
+    // (`i32::MIN`); a short one as the program writes it (`-128`)
     if let Some(x) = n.to_i128() {
         for b in [
             IntTy::I8,
@@ -185,7 +194,7 @@ fn int_lit(v: &Rat, ty: IntTy) -> TokenStream {
         ] {
             let (lo, hi) = int_bounds(b);
             let name: TokenStream = b.name().parse().unwrap();
-            let which = if x == lo && lo != 0 {
+            let which = if x == lo && x <= i32::MIN as i128 {
                 quote!(MIN)
             } else if x == hi && x >= i32::MAX as i128 {
                 quote!(MAX)
@@ -635,11 +644,17 @@ impl<'c> Gen<'c> {
             .get(i)
             .cloned()
             .unwrap_or_else(|| format_ident!("p_{}", cx.ports[i].name));
+        // (an input kept as a `NonZero…` is read as its number)
+        let get = if self.nonzero.contains_key(&i) && cx.tpl.is_none() {
+            quote!(.get())
+        } else {
+            quote!()
+        };
         if cx.locals {
             self.local_reads.borrow_mut().insert(Ok(i));
-            quote!(#p)
+            quote!(#p #get)
         } else {
-            quote!(self.#p)
+            quote!(self.#p #get)
         }
     }
 
@@ -1609,7 +1624,9 @@ impl<'c> Gen<'c> {
                         return Ok(
                             if op == L::ToMap && matches!(r, Repr::HashMap(..)) && cleared {
                                 // a name given two values: nobody is known
-                                quote!({
+                                // (on a name given twice, an empty map: the half-built
+                                // one is dropped, its memory given back)
+                                quote!('build: {
                                     let __it = #it;
                                     let mut __m: ::std::collections::HashMap<#kt, #vt> =
                                         ::std::collections::HashMap::with_capacity(__it.size_hint().0);
@@ -1620,8 +1637,7 @@ impl<'c> Gen<'c> {
                                             }
                                             ::std::collections::hash_map::Entry::Occupied(__e) => {
                                                 if *__e.get() != #w {
-                                                    __m.clear();
-                                                    break;
+                                                    break 'build ::std::collections::HashMap::new();
                                                 }
                                             }
                                         }
@@ -2232,7 +2248,7 @@ impl<'c> Gen<'c> {
                 self.helpers.push(quote! {
                     fn #into(out: &mut ::std::string::String, #(#sig),*) {
                         #(#lets)*
-                        let _ = ::core::fmt::Write::write_fmt(out, ::core::format_args!(#args));
+                        let _ = ::core::write!(out, #args);
                     }
                 });
                 self.into_tpls.insert(tpl);
@@ -2288,8 +2304,10 @@ impl<'c> Gen<'c> {
         self.pre = Prepass::default();
         let inner = std::mem::replace(&mut self.helpers, outer);
         self.module_reset();
-        let decls = r?;
-        let helpers = dedup_fns(inner);
+        // the program's paths are written from the invocation, one module out
+        let decls = shift_relative(r?, 1);
+        let helpers: Vec<TokenStream> =
+            dedup_fns(inner).into_iter().map(|h| shift_relative(h, 1)).collect();
         let mut used = BTreeSet::new();
         let decls = short_paths(decls, &mut used);
         let helpers: Vec<TokenStream> = helpers
@@ -2299,10 +2317,7 @@ impl<'c> Gen<'c> {
         let uses: Vec<TokenStream> = SHORT_PATHS
             .iter()
             .filter(|(_, n, import)| *import && used.contains(*n))
-            .map(|(p, _, _)| {
-                let p: TokenStream = p.parse().unwrap();
-                quote!(use #p;)
-            })
+            .map(|(p, _, _)| use_line(p))
             .collect();
         // (not the name of another item of the expansion: an included file's module)
         let mut mn = ge.name.clone();
@@ -2333,6 +2348,8 @@ impl<'c> Gen<'c> {
     /// next).
     fn module_reset(&mut self) {
         self.tpl_done.clear();
+        self.tpl_idents.borrow_mut().clear();
+        self.tables.clear();
         self.same_fns.clear();
         self.id_fns.clear();
         self.asserts.clear();
@@ -2641,6 +2658,26 @@ impl<'c> Gen<'c> {
         let mut finish = Vec::new();
         let mut stale_checks = Vec::new();
         let mut new_checks = Vec::new();
+        // an input a door test proves is not 0, and that only that test reads at the door: a
+        // `NonZero…`, so that what divides by it needs no test of its own
+        self.nonzero.clear();
+        if eager {
+            for (k, (tpl, reads, _)) in ge.checks.iter().enumerate() {
+                let [i] = reads.as_slice() else { continue };
+                let i = *i;
+                let alone = ge.checks.iter().enumerate().all(|(k2, c)| k2 == k || !c.1.contains(&i))
+                    && !ge.doors.iter().any(|d| d.0 == i);
+                if !alone || ge.ports[i].kind != PortKind::Value || !self.tests_nonzero(*tpl) {
+                    continue;
+                }
+                let Ok(Repr::Int(it)) = self.cx.repr_of(&ge.ports[i].ty, ge.ports[i].span) else {
+                    continue;
+                };
+                let n = it.name();
+                let nz = format_ident!("NonZero{}{}", n[..1].to_uppercase(), &n[1..]);
+                self.nonzero.insert(i, quote!(::core::num::#nz));
+            }
+        }
         let any_door = !ge.checks.is_empty()
             || ge
                 .doors
@@ -2658,12 +2695,12 @@ impl<'c> Gen<'c> {
             }
         };
         for (k, (tpl, reads, cspan)) in ge.checks.iter().enumerate() {
-            let (f, plain) = self.door_template(*tpl)?;
-            door_memo |= !plain;
             let site = self.cx.site(*cspan);
             let field = ge.check_fields.get(k).cloned().flatten();
             let names: Vec<String> = reads.iter().map(|j| ge.ports[*j].name.clone()).collect();
             let site = self.refusal(*tpl, &names, field.as_deref(), None, site);
+            let (f, plain) = self.door_template(*tpl)?;
+            door_memo |= !plain;
             let copies: Vec<bool> = reads
                 .iter()
                 .map(|j| {
@@ -2684,6 +2721,16 @@ impl<'c> Gen<'c> {
                     }
                 })
                 .collect();
+            if let (Some(nz), [i]) = (self.nonzero.get(&reads[0]).cloned(), reads.as_slice()) {
+                let (pf, u) = (&self.port_fields[*i], Ident::new(&ge.ports[*i].name, ge.ports[*i].span));
+                new_checks.push(quote! {
+                    let Some(#pf) = #nz::new(inputs.#u) else {
+                        return Err(Self::#site);
+                    };
+                });
+                cond_fns.push((f, reads.clone(), site, plain));
+                continue;
+            }
             let test = call(&f, plain, at_new);
             new_checks.push(quote! {
                 if !#test {
@@ -2720,7 +2767,10 @@ impl<'c> Gen<'c> {
         if eager {
             for (i, port) in ge.ports.iter().enumerate() {
                 let (pf, user) = (&self.port_fields[i], Ident::new(&port.name, port.span));
-                new_lets.push(quote!(let #pf = inputs.#user;));
+                // (one kept as a `NonZero…` is bound by its door test)
+                if !self.nonzero.contains_key(&i) {
+                    new_lets.push(quote!(let #pf = inputs.#user;));
+                }
             }
             if has_tpl {
                 new_lets.push(
@@ -2907,7 +2957,13 @@ impl<'c> Gen<'c> {
                     }
                 }
                 for (n, r, o, owned) in reads {
-                    let rt_ = self.ty(&r);
+                    let nz = ge
+                        .ports
+                        .iter()
+                        .enumerate()
+                        .find(|(i, _)| self.port_fields[*i] == n)
+                        .and_then(|(i, _)| self.nonzero.get(&i).cloned());
+                    let rt_ = nz.unwrap_or_else(|| self.ty(&r));
                     let ty_ = if o {
                         quote!(::core::option::Option<#rt_>)
                     } else {
@@ -3044,7 +3100,7 @@ impl<'c> Gen<'c> {
                         fn #fi(#buf: &mut ::std::string::String, #(#params),*) {
                             #buf.clear();
                             #buf.reserve(#lit #(+ #lens)*);
-                            let _ = ::core::fmt::Write::write_fmt(#buf, ::core::format_args!(#args));
+                            let _ = ::core::write!(#buf, #args);
                         }
                     });
                     node_calls.insert(*t, quote!(#fi(&mut self.#slot, #(#at_settle),*);));
@@ -3605,10 +3661,15 @@ impl<'c> Gen<'c> {
             };
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
             let pt = self.ty(&pr);
+            let nz = self.nonzero.get(&i).cloned();
             // a setter marks what reads the input, when the value is a new one
-            let set_differs = self.differs_tokens(&pr, quote!(self.#pf), quote!(v))?;
+            let set_differs = match nz {
+                Some(_) => self.differs_tokens(&pr, quote!(self.#pf.get()), quote!(v.get()))?,
+                None => self.differs_tokens(&pr, quote!(self.#pf), quote!(v))?,
+            };
             input_fields.push(quote!(pub #user: #pt));
-            fields.push(quote!(#pf: #pt));
+            let kept_ty = nz.clone().unwrap_or_else(|| pt.clone());
+            fields.push(quote!(#pf: #kept_ty));
             if eager {
                 inits.push(quote!(#pf));
             } else {
@@ -3636,6 +3697,14 @@ impl<'c> Gen<'c> {
                                 }
                             })
                             .collect();
+                        if let Some(nz) = &nz {
+                            cond_tests.push(quote! {
+                                let Some(v) = #nz::new(v) else {
+                                    return Err(Self::#site);
+                                };
+                            });
+                            continue;
+                        }
                         let test = call(f, *plain, args);
                         cond_tests.push(quote! {
                             if !#test {
@@ -3646,11 +3715,11 @@ impl<'c> Gen<'c> {
                     let door = ge.doors.iter().find(|d| d.0 == i).map(|d| d.1);
                     let mut tests = Vec::new();
                     if let Some(tpl) = door {
-                        let (f, plain) = self.door_template(tpl)?;
-                        door_memo |= !plain;
                         let site = self.cx.site(port.span);
                         let site =
                             self.refusal(tpl, &[port.name.clone()], None, Some(&port.name), site);
+                        let (f, plain) = self.door_template(tpl)?;
+                        door_memo |= !plain;
                         // the test reads the value as its plain fields
                         let seen = diag(
                             self.cx
@@ -4479,14 +4548,14 @@ impl<'c> Gen<'c> {
         let prim_field = |n: &str| {
             fields.iter().any(|f| {
                 lead(f).as_deref() == Some(n)
-                    && matches!(
+                    && (f.to_string().contains("NonZero") || matches!(
                         f.clone().into_iter().nth(2),
                         Some(proc_macro2::TokenTree::Ident(t)) if matches!(
                             t.to_string().as_str(),
                             "f64" | "f32" | "bool" | "i8" | "i16" | "i32" | "i64" | "i128"
                                 | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
                         )
-                    )
+                    ))
             })
         };
         let mut moved: BTreeSet<String> = BTreeSet::new();
@@ -4905,18 +4974,38 @@ impl<'c> Gen<'c> {
     /// The Rust name of a template's `fn`: what it is (`each`, `member_xs`, `condition`),
     /// and its number.
     fn tpl_ident(&self, tpl: usize) -> Ident {
-        let name: String = self.cx.templates[tpl]
-            .name
+        if let Some(i) = self.tpl_idents.borrow().get(&tpl) {
+            return i.clone();
+        }
+        let given = self.tpl_given.get(&tpl).cloned();
+        let name: String = given
+            .clone()
+            .unwrap_or_else(|| self.cx.templates[tpl].name.clone())
             .chars()
             .map(|c| if c.is_alphanumeric() { c } else { '_' })
             .collect();
-        let name = name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_');
-        // (a free `fn` of the struct's module: not the name of one of its values' `fn`s)
-        let mut n = format!("{name}{tpl}");
-        while self.slot_names.values().any(|s| *s == n) || self.port_fields.iter().any(|s| *s == n) {
-            n.push('_');
+        let name = match given {
+            Some(_) => name,
+            None => name.trim_end_matches(|c: char| c.is_ascii_digit() || c == '_').to_string(),
+        };
+        let name = if name.is_empty() || is_keyword(&name) { format!("{name}_") } else { name };
+        // (a free `fn` of the struct's module: not the name of one of its values' `fn`s, nor
+        // of another template's; a number only where two would clash)
+        let taken = |n: &str| {
+            self.slot_names.values().any(|s| *s == n)
+                || self.port_fields.iter().any(|s| *s == n)
+                || self.tpl_idents.borrow().values().any(|s| *s == n)
+                || self.refusals.iter().any(|r| r.0 == n)
+        };
+        let mut n = name.clone();
+        let mut k = 2;
+        while taken(&n) {
+            n = format!("{name}{k}");
+            k += 1;
         }
-        format_ident!("{}", n)
+        let id = format_ident!("{}", n);
+        self.tpl_idents.borrow_mut().insert(tpl, id.clone());
+        id
     }
 
     /// Whether a template, or one it instantiates, instantiates a template that demands its
@@ -4943,6 +5032,23 @@ impl<'c> Gen<'c> {
             }
         }
         false
+    }
+
+    /// Whether a door test's template is `p != 0` of its one parameter.
+    fn tests_nonzero(&self, tpl: usize) -> bool {
+        let Some(b) = self.cx.templates[tpl].body else { return false };
+        let t = |x: TermId| &self.cx.terms[x as usize];
+        let zero = |x: TermId| matches!(t(x), Term::Const(Value::Num(n)) if *n == Rat::from_integer(0.into()));
+        let param = |x: TermId| matches!(t(x), Term::Param(_, 0));
+        match t(b) {
+            Term::Prim(Op::Not, a) if a.len() == 1 => match t(a[0]) {
+                Term::Prim(Op::Eq, e) if e.len() == 2 => {
+                    (param(e[0]) && zero(e[1])) || (zero(e[0]) && param(e[1]))
+                }
+                _ => false,
+            },
+            _ => false,
+        }
     }
 
     /// A door test's template, written; and whether it is a plain `fn` (it instantiates no
@@ -5121,6 +5227,52 @@ impl<'c> Gen<'c> {
         Some((x, pairs))
     }
 
+    /// The characters a chain of `replace`s replaces and their texts, as a constant of the
+    /// module named for what the program makes with them (`HTML_REPLACEMENTS`), written once.
+    fn replacements(&mut self, t: TermId, pairs: &[(char, String)]) -> Ident {
+        let key: String = pairs.iter().map(|(c, w)| format!("{c}{w}\u{0}")).collect();
+        if let Some((_, i)) = self.tables.iter().find(|(k, _)| *k == key) {
+            return i.clone();
+        }
+        // the program's name for this chain: here, or where it makes the same one
+        let snake = |n: &str| n.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_');
+        let named = self.cx.term_names.get(&t).filter(|n| snake(n)).cloned().or_else(|| {
+            let mut ks: Vec<(TermId, String)> = self
+                .cx
+                .term_names
+                .iter()
+                .filter(|(k, n)| {
+                    snake(n)
+                        && self.replace_chain(**k).is_some_and(|(_, ps)| ps.as_slice() == pairs)
+                })
+                .map(|(k, n)| (*k, n.clone()))
+                .collect();
+            ks.sort();
+            ks.into_iter().next().map(|(_, n)| n)
+        });
+        let base = match named.as_deref() {
+            Some(n) => {
+                format!("{}_REPLACEMENTS", n.to_uppercase())
+            }
+            _ => "REPLACEMENTS".to_string(),
+        };
+        let mut name = base.clone();
+        let mut k = 2;
+        while self.tables.iter().any(|(_, i)| *i == name) {
+            name = format!("{base}_{k}");
+            k += 1;
+        }
+        let id = format_ident!("{}", name);
+        let ps = pairs.iter().map(|(c, w)| quote!((#c, #w)));
+        let doc = " Each character `replace` replaces here, and the text it puts in its place.";
+        self.helpers.push(quote! {
+            #[doc = #doc]
+            const #id: &[(char, &str)] = &[#(#ps),*];
+        });
+        self.tables.push((key, id.clone()));
+        id
+    }
+
     /// `replace_chain` as a `CharMap`, which writes itself (a `Display`): no text is made
     /// for each step.
     fn char_map(&mut self, t: TermId, cx: &Ctx) -> G<Option<TokenStream>> {
@@ -5133,8 +5285,8 @@ impl<'c> Gen<'c> {
             let e = self.expr(base, cx, false)?;
             quote!(&#e)
         };
-        let ps = pairs.iter().map(|(c, w)| quote!((#c, #w)));
-        Ok(Some(quote!(::graph_std::text::CharMap(#b, &[#(#ps),*]))))
+        let table = self.replacements(t, &pairs);
+        Ok(Some(quote!(::graph_std::text::CharMap(#b, #table))))
     }
 
     /// `m.get(k)`, looked up once in the `fn` being written (an `Option` of a reference, which
@@ -5240,9 +5392,9 @@ impl<'c> Gen<'c> {
                                     let (me, ke) = (self.expr_ref(m, cx)?, self.expr_ref(k, cx)?);
                                     quote!(#me.get(#ke))
                                 };
-                                let ps = pa.iter().map(|(c, w)| quote!((#c, #w)));
+                                let table = self.replacements(a, &pa);
                                 return Ok(Some(
-                                    quote!(::graph_std::text::CharMap(#g.unwrap_or(#de), &[#(#ps),*])),
+                                    quote!(::graph_std::text::CharMap(#g.unwrap_or(#de), #table)),
                                 ));
                             }
                         }
@@ -5305,7 +5457,7 @@ impl<'c> Gen<'c> {
             }
         }
         let mut ids = BTreeSet::new();
-        walk(body.clone(), &mut ids);
+        walk(nonzero_gets(body.clone()), &mut ids);
         !ids.iter().any(|i| DENY.iter().any(|d| i.contains(d)))
     }
 
@@ -6355,6 +6507,16 @@ impl<'c> Gen<'c> {
         });
         // what the test says of one input: its subject and why it fails
         let why = body.and_then(|b| self.test_why(b, params));
+        // the test's `fn` is named for what it tests: `int8`, `n_positive`
+        if let Some((x, w)) = &why {
+            let what = w.trim_start_matches("NOT_").to_lowercase();
+            let n = if what.starts_with("int") || what.starts_with("uint") {
+                what
+            } else {
+                format!("{x}_{what}")
+            };
+            self.tpl_given.entry(tpl).or_insert(n);
+        }
         let shown = body
             .and_then(|b| self.show_test(b, params, 0))
             .unwrap_or_else(|| "the test".into());
@@ -6499,6 +6661,10 @@ impl<'c> Gen<'c> {
         }
         if lines.len() == 2 {
             return quote!();
+        }
+        // (a setter's summary comes first: a blank line between)
+        if setter.is_some() {
+            lines.insert(0, String::new());
         }
         quote!(#(#[doc = #lines])*)
     }
@@ -6758,6 +6924,10 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         stores: BTreeMap::new(),
         alt_bind: vec![],
         port_fields: vec![],
+        nonzero: BTreeMap::new(),
+        tpl_given: BTreeMap::new(),
+        tables: Vec::new(),
+        tpl_idents: Default::default(),
         slot_names: BTreeMap::new(),
         slot_opt: BTreeSet::new(),
         local_reads: Default::default(),
@@ -7075,12 +7245,13 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
             .filter(|n| made.contains(*n) && !top_names.contains(*n))
             .map(|n| format_ident!("{}", n))
             .collect();
+        let shifted = its.iter().map(|t| shift_relative(t.clone(), 1));
         items.push(quote! {
             /// The items of the included file of this name.
             pub mod #mi {
                 #[allow(unused_imports)]
                 use super::*;
-                #(#its)*
+                #(#shifted)*
             }
             #[allow(unused_imports)]
             pub use #mi::{#(#uses),*};
@@ -7123,7 +7294,10 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
         })
         .filter(|n| !roots.contains(&n.as_str()) && !defined.contains(n))
         .collect();
-    let items: Vec<TokenStream> = items
+    let n_items = items.len();
+    let mut all = home_items(items.into_iter().chain(helpers).collect());
+    let helpers = all.split_off(n_items.min(all.len()));
+    let items: Vec<TokenStream> = all
         .into_iter()
         .map(|it| narrow_super_glob(it, &defined, &relative))
         .collect();
@@ -7136,6 +7310,52 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
 
 #[allow(dead_code)]
 fn _unused(_: Rc<Desc>) {}
+
+/// These tokens moved `depth` modules in from where they were written: each path that starts
+/// with `self::` becomes `depth` `super::`s, and each that starts with `super::` gains `depth`
+/// more (`crate::`, `::` and a crate's name stay as written; `self.x` and `Self::` are other
+/// tokens).
+fn shift_relative(ts: TokenStream, depth: usize) -> TokenStream {
+    use proc_macro2::{Punct, Spacing, TokenTree};
+    if depth == 0 {
+        return ts;
+    }
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let colon = |t: Option<&TokenTree>| matches!(t, Some(TokenTree::Punct(p)) if p.as_char() == ':');
+    let mut out: Vec<TokenTree> = Vec::new();
+    for (i, t) in v.iter().enumerate() {
+        match t {
+            TokenTree::Ident(id)
+                if (id == "self" || id == "super")
+                    && colon(v.get(i + 1))
+                    && colon(v.get(i + 2))
+                    && !(i >= 2 && colon(v.get(i - 1)) && colon(v.get(i - 2))) =>
+            {
+                let sup = |out: &mut Vec<TokenTree>| {
+                    out.push(TokenTree::Ident(Ident::new("super", id.span())));
+                };
+                let sep = |out: &mut Vec<TokenTree>| {
+                    out.push(TokenTree::Punct(Punct::new(':', Spacing::Joint)));
+                    out.push(TokenTree::Punct(Punct::new(':', Spacing::Alone)));
+                };
+                let n = if id == "self" { depth } else { depth + 1 };
+                for k in 0..n {
+                    if k > 0 {
+                        sep(&mut out);
+                    }
+                    sup(&mut out);
+                }
+            }
+            TokenTree::Group(g) => {
+                let mut ng = proc_macro2::Group::new(g.delimiter(), shift_relative(g.stream(), depth));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+            }
+            t => out.push(t.clone()),
+        }
+    }
+    out.into_iter().collect()
+}
 
 /// The first number literal with a type suffix in these tokens whose value is `want`: its
 /// text, and the type its suffix names.
@@ -7184,6 +7404,10 @@ fn replace_number(ts: TokenStream, lit: &str, name: &Ident) -> TokenStream {
             .collect()
     }
     go(ts, lit, name, &mut false)
+}
+
+pub(crate) fn is_keyword_pub(n: &str) -> bool {
+    is_keyword(n)
 }
 
 /// Whether a name is one of Rust's keywords (a program's name that is one takes a `_`).
@@ -7260,6 +7484,158 @@ fn defined_names(ts: TokenStream, out: &mut BTreeSet<String>) {
     }
 }
 
+/// The name of a struct's module (`pub use m::*; mod m { … }`), if these tokens are one.
+fn struct_module(ts: &TokenStream) -> Option<String> {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.clone().into_iter().collect();
+    match v.as_slice() {
+        [TokenTree::Ident(p), TokenTree::Ident(u), TokenTree::Ident(a), _, _, _, _, TokenTree::Ident(k), TokenTree::Ident(b), TokenTree::Group(g)]
+            if p == "pub" && u == "use" && k == "mod" && a == b
+                && g.delimiter() == proc_macro2::Delimiter::Brace =>
+        {
+            Some(a.to_string())
+        }
+        _ => None,
+    }
+}
+
+/// The expansion's items (each a whole item, in order; empty where one moved), with each
+/// item that only one struct's module needs written in that module, as a person puts a type
+/// beside its one user. The module re-exports it, and it needs no `use super::…`, which a
+/// `graph!` inside a function body cannot write: the function's items are not its module's.
+///
+/// An item another module or an item left outside needs stays outside. An item that defines
+/// nothing (an `impl`, a `const _` assertion) goes with what it names.
+fn home_items(items: Vec<TokenStream>) -> Vec<TokenStream> {
+    use proc_macro2::TokenTree;
+    let n = items.len();
+    let module: Vec<Option<String>> = items.iter().map(struct_module).collect();
+    // an included file's module, a `use` or a macro stays where it is
+    let fixed: Vec<bool> = items
+        .iter()
+        .zip(&module)
+        .map(|(it, m)| {
+            m.is_none()
+                && it.clone().into_iter().any(|t| {
+                    matches!(&t, TokenTree::Ident(i) if i == "mod" || i == "use" || i == "macro_rules")
+                })
+        })
+        .collect();
+    let defs: Vec<BTreeSet<String>> = items
+        .iter()
+        .zip(&module)
+        .map(|(it, m)| {
+            let mut d = BTreeSet::new();
+            if m.is_none() {
+                defined_names(it.clone(), &mut d);
+            }
+            d
+        })
+        .collect();
+    let names: Vec<BTreeSet<String>> = items
+        .iter()
+        .zip(&defs)
+        .map(|(it, d)| {
+            let mut ns = BTreeSet::new();
+            token_idents(it.clone(), &mut ns);
+            ns.retain(|x| !d.contains(x));
+            ns
+        })
+        .collect();
+    // what each item reaches: what it names, and an item that defines nothing reached from
+    // what it names
+    let mut edges: Vec<Vec<usize>> = vec![Vec::new(); n];
+    for u in 0..n {
+        for j in 0..n {
+            if u == j || module[j].is_some() {
+                continue;
+            }
+            if !defs[j].is_disjoint(&names[u]) {
+                edges[u].push(j);
+            }
+            if module[u].is_none() && defs[u].is_empty() && !defs[j].is_disjoint(&names[u]) {
+                edges[j].push(u);
+            }
+        }
+    }
+    let reach = |from: &[usize]| -> Vec<bool> {
+        let mut seen = vec![false; n];
+        let mut stack: Vec<usize> = from.to_vec();
+        while let Some(i) = stack.pop() {
+            if std::mem::replace(&mut seen[i], true) {
+                continue;
+            }
+            stack.extend(edges[i].iter().copied().filter(|&j| module[j].is_none()));
+        }
+        seen
+    };
+    let mods: Vec<usize> = (0..n).filter(|&i| module[i].is_some()).collect();
+    if mods.is_empty() {
+        return items;
+    }
+    let by_mod: Vec<Vec<bool>> = mods.iter().map(|&m| reach(&[m])).collect();
+    let tops: Vec<usize> = (0..n)
+        .filter(|&i| module[i].is_none() && (fixed[i] || !by_mod.iter().any(|r| r[i])))
+        .collect();
+    let by_top = reach(&tops);
+    let mut home: Vec<Option<usize>> = vec![None; n];
+    for i in 0..n {
+        if module[i].is_some() || fixed[i] || by_top[i] {
+            continue;
+        }
+        let owners: Vec<usize> = (0..mods.len()).filter(|&k| by_mod[k][i]).collect();
+        if let [k] = owners.as_slice() {
+            home[i] = Some(mods[*k]);
+        }
+    }
+    let mut moved: BTreeMap<usize, Vec<TokenStream>> = BTreeMap::new();
+    for i in 0..n {
+        if let Some(m) = home[i] {
+            moved.entry(m).or_default().push(shift_relative(items[i].clone(), 1));
+        }
+    }
+    items
+        .into_iter()
+        .enumerate()
+        .map(|(i, it)| {
+            if home[i].is_some() {
+                return TokenStream::new();
+            }
+            let Some(extra) = moved.remove(&i) else { return it };
+            // after the module's `use` lines
+            let v: Vec<TokenTree> = it.into_iter().collect();
+            let mut out: Vec<TokenTree> = v[..v.len() - 1].to_vec();
+            let TokenTree::Group(g) = &v[v.len() - 1] else { unreachable!() };
+            let body: Vec<TokenTree> = g.stream().into_iter().collect();
+            let mut at = 0;
+            while matches!(body.get(at), Some(TokenTree::Ident(u)) if u == "use") {
+                while !matches!(body.get(at), Some(TokenTree::Punct(p)) if p.as_char() == ';') {
+                    at += 1;
+                }
+                at += 1;
+            }
+            let mut head: TokenStream = body[..at].iter().cloned().collect();
+            // written by the short names the module's own items use
+            let mut used = BTreeSet::new();
+            let extra: Vec<TokenStream> =
+                extra.into_iter().map(|t| short_paths(t, &mut used)).collect();
+            let squeeze = |s: String| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+            let had = squeeze(head.to_string());
+            for (p, n, import) in SHORT_PATHS {
+                let u = use_line(p);
+                if *import && used.contains(*n) && !had.contains(&squeeze(u.to_string())) {
+                    head.extend(u);
+                }
+            }
+            let rest: TokenStream = body[at..].iter().cloned().collect();
+            let mut ng = proc_macro2::Group::new(g.delimiter(), quote!(#head #(#extra)* #rest));
+            ng.set_span(g.span());
+            out.push(TokenTree::Group(ng));
+            out.into_iter().collect()
+        })
+        .collect()
+}
+
 /// Each struct module's `use super::*;` as the names it reads of the expansion's items
 /// (`use super::{Event, Window};`), or none; kept whole where the module names something of
 /// the invocation's own by a relative path.
@@ -7291,7 +7667,37 @@ fn narrow_super_glob(
                 defined_names(rest.clone(), &mut own);
                 own.insert(v[i - 1].to_string());
                 let head = if named.iter().any(|n| relative.contains(n)) {
-                    quote!(use super::*;)
+                    // a glob shadows the prelude (a user's `Result<T>`), a name imported by
+                    // name shadows the glob: the prelude's names the module uses, by name
+                    let uses = |n: &str| named.contains(n) && !own.contains(n);
+                    let pick = |names: &[&str]| -> Vec<Ident> {
+                        names.iter().filter(|n| uses(n)).map(|n| format_ident!("{}", n)).collect()
+                    };
+                    let mut prelude = TokenStream::new();
+                    if uses("Result") {
+                        prelude.extend(quote!(use ::core::result::Result;));
+                    }
+                    let res = pick(&["Err", "Ok"]);
+                    if !res.is_empty() {
+                        prelude.extend(quote!(use ::core::result::Result::{#(#res),*};));
+                    }
+                    let mut opt = pick(&["None", "Some"]);
+                    if uses("Option") {
+                        opt.insert(0, format_ident!("self"));
+                    }
+                    if !opt.is_empty() {
+                        prelude.extend(quote!(use ::core::option::Option::{#(#opt),*};));
+                    }
+                    for (n, p) in [
+                        ("String", quote!(::std::string::String)),
+                        ("Vec", quote!(::std::vec::Vec)),
+                        ("Box", quote!(::std::boxed::Box)),
+                    ] {
+                        if uses(n) {
+                            prelude.extend(quote!(use #p;));
+                        }
+                    }
+                    quote!(use super::*; #prelude)
                 } else {
                     let names: Vec<Ident> = named
                         .iter()
@@ -7353,11 +7759,31 @@ const SHORT_PATHS: &[(&str, &str, bool)] = &[
     ("::std::string::String", "String", false),
     ("::std::format", "format", false),
     ("::core::format_args", "format_args", false),
+    // (`write!` needs `fmt::Write` in scope: `use ::core::fmt::Write as _;`)
+    ("::core::write", "write", true),
     ("::std::vec", "vec", false),
     ("::std::vec::Vec", "Vec", false),
     ("::std::borrow::Cow", "Cow", true),
     ("::std::collections::HashMap", "HashMap", true),
+    ("::std::collections::hash_map::Entry", "Entry", true),
+    ("::graph_std::text::CharMap", "CharMap", true),
+    ("::core::num::NonZeroI8", "NonZeroI8", true),
+    ("::core::num::NonZeroI16", "NonZeroI16", true),
+    ("::core::num::NonZeroI32", "NonZeroI32", true),
+    ("::core::num::NonZeroI64", "NonZeroI64", true),
+    ("::core::num::NonZeroI128", "NonZeroI128", true),
+    ("::core::num::NonZeroU8", "NonZeroU8", true),
+    ("::core::num::NonZeroU16", "NonZeroU16", true),
+    ("::core::num::NonZeroU32", "NonZeroU32", true),
+    ("::core::num::NonZeroU64", "NonZeroU64", true),
 ];
+
+/// The `use` line that lets a module write one of `SHORT_PATHS` by its name (a macro of a
+/// trait's method, by the trait: `write!` by `fmt::Write`).
+fn use_line(p: &str) -> TokenStream {
+    let p = if p == "::core::write" { "::core::fmt::Write as _" } else { p };
+    format!("use {p};").parse().unwrap()
+}
 
 /// These tokens with each of `SHORT_PATHS` written by its name; the names used.
 fn short_paths(ts: TokenStream, used: &mut BTreeSet<&'static str>) -> TokenStream {
@@ -7382,8 +7808,10 @@ fn short_paths(ts: TokenStream, used: &mut BTreeSet<&'static str>) -> TokenStrea
                 }
                 j += 3;
             }
-            // not the middle of a longer path (`x::core::…`)
+            // not the middle of a longer path (`x::core::…`; a label is not one)
+            let label = i > 1 && matches!(&v[i - 2], TokenTree::Punct(p) if p.as_char() == '\'');
             let after_path = i > 0
+                && !label
                 && matches!(&v[i - 1], TokenTree::Ident(k) if !matches!(
                     k.to_string().as_str(),
                     "mut" | "dyn" | "impl" | "as" | "in" | "return" | "else" | "move" | "ref"
@@ -7391,7 +7819,7 @@ fn short_paths(ts: TokenStream, used: &mut BTreeSet<&'static str>) -> TokenStrea
                         | "while" | "break" | "use"
                 ));
             // (a macro's path only before its `!`: `::std::vec::Vec` is not `vec!`)
-            let is_macro = matches!(*name, "vec" | "format" | "format_args");
+            let is_macro = matches!(*name, "vec" | "format" | "format_args" | "write");
             let bang = matches!(v.get(j), Some(TokenTree::Punct(p)) if p.as_char() == '!');
             if ok && !after_path && is_macro == bang {
                 used.insert(name);
@@ -7453,7 +7881,36 @@ fn const_capable(e: &TokenStream) -> bool {
             _ => true,
         })
     }
-    ok(e.clone())
+    ok(nonzero_gets(e.clone()))
+}
+
+/// These tokens without each `.get()` of no arguments: what a `NonZero…` is read with, a
+/// `const fn` (a map's `get` takes a key).
+fn nonzero_gets(ts: TokenStream) -> TokenStream {
+    use proc_macro2::TokenTree;
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < v.len() {
+        let empty_get = matches!(&v[i], TokenTree::Punct(p) if p.as_char() == '.')
+            && matches!(v.get(i + 1), Some(TokenTree::Ident(g)) if g == "get")
+            && matches!(v.get(i + 2), Some(TokenTree::Group(g))
+                if g.delimiter() == proc_macro2::Delimiter::Parenthesis && g.stream().is_empty());
+        if empty_get {
+            i += 3;
+            continue;
+        }
+        out.push(match &v[i] {
+            TokenTree::Group(g) => {
+                let mut ng = proc_macro2::Group::new(g.delimiter(), nonzero_gets(g.stream()));
+                ng.set_span(g.span());
+                TokenTree::Group(ng)
+            }
+            t => t.clone(),
+        });
+        i += 1;
+    }
+    out.into_iter().collect()
 }
 
 /// `let x: f64 = e;` read only by the struct's literal (`Self { x, … }`), as `x: e` there:

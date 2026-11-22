@@ -262,6 +262,9 @@ pub struct Cx {
     /// A name for a term the program reaches through a field: the first field it was read
     /// as (`db`, `class`), for the Rust local or field that holds it.
     pub term_names: std::collections::HashMap<TermId, String>,
+    /// Names for a choice not yet written as a term, by its condition and its two sides
+    /// (`side_key_…`): the field it was given as, put on the `Select` when it is made.
+    pub choice_names: std::collections::HashMap<(TermId, String, String), String>,
     /// Operand `i` of the operation `t`, a known value the program reaches through a name:
     /// that name as written (`cal.offset`, `limit`), for the Rust constant it becomes. On
     /// the use, not the term: one interned constant serves every place it is written.
@@ -377,7 +380,18 @@ impl Cx {
         if a == b {
             return a;
         }
-        self.term(Term::Select(c, a, b), d)
+        let t = self.term(Term::Select(c, a, b), d);
+        if !self.choice_names.is_empty() {
+            let side = |cx: &Self, x: TermId| match &cx.terms[x as usize] {
+                Term::Const(v) => side_key_val(v),
+                _ => side_key_term(x),
+            };
+            let k = (c, side(self, a), side(self, b));
+            if let Some(n) = self.choice_names.get(&k).cloned() {
+                self.term_names.entry(t).or_insert(n);
+            }
+        }
+        t
     }
     pub fn and_term(&mut self, a: TermId, b: TermId) -> TermId {
         match (self.term_const_bool(a), self.term_const_bool(b)) {
@@ -413,4 +427,14 @@ impl Cx {
         let d = self.d_bool.clone();
         self.term(Term::Prim(Op::Not, vec![a]), d)
     }
+}
+
+/// A side of a choice as `choice_names` keys it: a known value by itself.
+pub fn side_key_val(v: &Value) -> String {
+    format!("v{v:?}")
+}
+
+/// A side of a choice as `choice_names` keys it: a term by its id.
+pub fn side_key_term(t: TermId) -> String {
+    format!("t{t}")
 }
