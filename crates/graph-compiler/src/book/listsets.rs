@@ -717,7 +717,11 @@ impl Ev {
                     other => other,
                 };
                 let k = V::Val(Value::int(l.group.len() as i64));
-                let all = self.arith(ast::BinOp::Mul, n, k, span)?;
+                let all = if l.group.len() == 1 {
+                    n
+                } else {
+                    self.arith(ast::BinOp::Mul, n, k, span)?
+                };
                 let around = V::Val(Value::int((l.pre.len() + l.suf.len()) as i64));
                 if l.bare() {
                     return Ok(all);
@@ -935,5 +939,114 @@ impl Ev {
             Some(false) => Fit::No,
             None => Fit::Test(r),
         }))
+    }
+}
+
+/// One part of a list made of several parts of any length, as kept when it arrives from Rust:
+/// one member, or a repeat of a group of fixed length (a `Vec` of the groups).
+#[derive(Clone)]
+pub enum LPart {
+    One(V),
+    Rep { group: Vec<V>, count: V },
+}
+
+impl LPart {
+    pub fn member(group: &[V]) -> V {
+        if group.len() == 1 {
+            group[0].clone()
+        } else {
+            list_of(group.to_vec())
+        }
+    }
+}
+
+/// The parts of a set made of parts with more than one repeat (`[..[A; _], ..[B; _]]`), each
+/// a member or a repeat of a group of fixed length: kept as a tuple of the parts.
+pub fn parts_of(s: &V) -> Option<Vec<LPart>> {
+    let sq = match s {
+        V::Seq(sq) => sq,
+        V::Res(_, x) => return parts_of(x),
+        _ => return None,
+    };
+    let mut out = Vec::new();
+    for p in &sq.parts {
+        out.push(match p {
+            SeqPart::One(x) => LPart::One(x.clone()),
+            SeqPart::Rep { group: V::List(l), count } if l.tail.is_none() && !l.items.is_empty() => {
+                LPart::Rep {
+                    group: l.items.clone(),
+                    count: count.clone(),
+                }
+            }
+            SeqPart::Many(V::ListSet(ls)) => LPart::Rep {
+                group: vec![ls.member.clone()],
+                count: V::Any,
+            },
+            _ => return None,
+        });
+    }
+    if out.iter().filter(|p| matches!(p, LPart::Rep { .. })).count() < 2 {
+        return None;
+    }
+    Some(out)
+}
+
+impl Ev {
+    /// The type a list of several parts is kept as: a tuple of its members and the `Vec`s of
+    /// its repeats.
+    pub fn parts_desc(&mut self, ps: &[LPart]) -> std::rc::Rc<crate::value::Desc> {
+        use crate::value::Desc;
+        let mut ds = Vec::new();
+        for p in ps {
+            ds.push(match p {
+                LPart::One(x) => self.to_desc(x),
+                LPart::Rep { group, .. } => {
+                    let m = LPart::member(group);
+                    let md = self.to_desc(&m);
+                    Rc::new(Desc::VecT(vec![], Some(md)))
+                }
+            });
+        }
+        Rc::new(Desc::VecT(ds, None))
+    }
+
+    /// The value of part `i` of a list of several parts that arrives from Rust.
+    pub fn parts_value(&mut self, t: crate::value::TermId, ps: &[LPart], i: usize) -> R<V> {
+        let d = match self.parts_desc(ps).as_ref() {
+            crate::value::Desc::VecT(ds, None) => ds[i].clone(),
+            _ => unreachable!(),
+        };
+        let ti = self.cx.term(crate::cx::Term::Field(t, Value::int(i as i64)), d);
+        match &ps[i] {
+            LPart::One(x) => self.view(ti, x.clone()),
+            LPart::Rep { group, count } => Ok(V::Res(
+                ti,
+                Rc::new(V::Seq(Rc::new(SeqV {
+                    parts: vec![SeqPart::Rep {
+                        group: list_of(group.clone()),
+                        count: count.clone(),
+                    }],
+                }))),
+            )),
+        }
+    }
+
+    /// The `len` of a list of several parts from Rust: its members, and every repeat's.
+    pub fn parts_len(&mut self, t: crate::value::TermId, ps: &[LPart], span: Span) -> R<V> {
+        let mut acc: Option<V> = None;
+        for i in 0..ps.len() {
+            let part = match &ps[i] {
+                LPart::One(_) => V::Val(Value::int(1)),
+                LPart::Rep { .. } => {
+                    let v = self.parts_value(t, ps, i)?;
+                    self.get_field(v, "len", span)?
+                }
+            };
+            acc = Some(match acc {
+                None => part,
+                Some(a) => self.arith(ast::BinOp::Add, a, part, span)?,
+            });
+        }
+        Ok(acc.unwrap_or(V::Val(Value::int(0))))
     }
 }

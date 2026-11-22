@@ -370,7 +370,10 @@ impl Ev {
             // a list made of parts: as it is kept (`listsets::Layout`)
             V::Seq(sq) => match super::listsets::seq_layout(sq) {
                 Some(l) => self.layout_desc(&l),
-                None => crate::types::any(),
+                None => match super::listsets::parts_of(v) {
+                    Some(ps) => self.parts_desc(&ps),
+                    None => crate::types::any(),
+                },
             },
             V::Inter(ps) => {
                 let mut acc: Option<Rc<Desc>> = None;

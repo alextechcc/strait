@@ -163,3 +163,29 @@ fn a_list_from_rust_is_taken_apart_from_both_ends() {
     g.set_xs(VecList::from_vec(vec![5]));
     assert_eq!(g.settle().both(), 0);
 }
+
+// ---------------------------------------------------------------- several parts of any length
+
+mod two {
+    graph::graph! {
+        two: { xs: [..[Int32 & > 0; _], Str, ..[Str, Bool; <= 2]], [..a, s, ..b]: xs,
+               n: xs.len, name: s };
+        export two;
+    }
+}
+
+#[test]
+fn several_parts_of_any_length_are_a_tuple_of_the_parts() {
+    use two::*;
+    let xs = (
+        VecList::from_vec(vec![1, 2]),
+        "mid".to_string(),
+        VecList::from_vec(vec![("a".to_string(), true)]),
+    );
+    let mut g = Two::new(TwoInputs { xs }).unwrap();
+    let s = g.settle();
+    assert_eq!(s.n(), 5);
+    assert_eq!(s.name(), "mid");
+    let bad = (VecList::from_vec(vec![0]), "m".to_string(), VecList::from_vec(vec![]));
+    assert!(g.set_xs(bad).is_err());
+}

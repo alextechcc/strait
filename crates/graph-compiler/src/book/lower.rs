@@ -904,7 +904,7 @@ impl Lower<'_> {
                 .term(Term::Field(inst, Value::kw(&f)), crate::types::any());
             match self.classify(&v, inst, &f, 0, span) {
                 Class::Known => a.known.push(f),
-                Class::GivenScalar(_) if made_of_parts(&v) && super::listsets::layout_of(&v).is_none() && list_set_of(&v).is_none() => {
+                Class::GivenScalar(_) if made_of_parts(&v) && super::listsets::layout_of(&v).is_none() && super::listsets::parts_of(&v).is_none() && list_set_of(&v).is_none() => {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
@@ -1374,7 +1374,38 @@ impl Lower<'_> {
         });
         let param = self.ev.cx.term(Term::Param(tpl, 0), pd.clone());
         let layout = self.sets.layouts.get(path).cloned();
+        let multi = self.sets.multi.get(path).cloned();
         let body = match g {
+            // several parts: each member, each repeat's groups and count
+            _ if multi.is_some() => {
+                let (ps, stores) = multi.unwrap();
+                let Desc::VecT(ds, None) = &*pd.clone() else { unreachable!() };
+                let mut acc: Option<TermId> = None;
+                for (i, part) in ps.iter().enumerate() {
+                    let at = self.ev.cx.term(Term::Field(param, Value::int(i as i64)), ds[i].clone());
+                    let c = match part {
+                        super::listsets::LPart::One(x) => self.test_on(&ds[i].clone(), x, at, span)?,
+                        super::listsets::LPart::Rep { group, count } => {
+                            let l = super::listsets::Layout {
+                                pre: vec![],
+                                group: group.clone(),
+                                count: count.clone(),
+                                suf: vec![],
+                            };
+                            let mut sp = path.to_vec();
+                            sp.push(i.to_string());
+                            self.layout_test(&sp, &l, stores[i].unwrap(), &ds[i].clone(), at, span)?
+                        }
+                    };
+                    if let Some(c) = c {
+                        acc = Some(match acc {
+                            Some(a) => self.ev.cx.and_term(a, c),
+                            None => c,
+                        });
+                    }
+                }
+                acc
+            }
             // a list made of parts: the members around the repeat, each group, and how many
             _ if layout.is_some() => {
                 let (l, s) = layout.unwrap();
@@ -2312,6 +2343,7 @@ impl Lower<'_> {
             p.push(f.clone());
             // (paths are those of the struct being run: another's of the same path is gone)
             self.sets.layouts.remove(&p);
+            self.sets.multi.remove(&p);
             match self.classify(&v, base, &f, 0, span) {
                 Class::GivenScalar(_) if list_set_of(&v).is_some() => {
                     let ls = list_set_of(&v).unwrap();
@@ -2323,6 +2355,33 @@ impl Lower<'_> {
                     }
                     let s = self.list_store(&ls, span)?;
                     out.insert(p, Given::Store(s));
+                }
+                // several parts of any length: a tuple of the members and a `Vec` per repeat
+                Class::GivenScalar(_) if super::listsets::parts_of(&v).is_some() => {
+                    let ps = super::listsets::parts_of(&v).unwrap();
+                    let mut ds = Vec::new();
+                    let mut stores = Vec::new();
+                    for part in &ps {
+                        match part {
+                            super::listsets::LPart::One(x) => {
+                                ds.push(self.ev.to_desc(x));
+                                stores.push(None);
+                            }
+                            super::listsets::LPart::Rep { group, .. } => {
+                                let every = self.ev.every_list_set()?;
+                                let ls = Rc::new(ListSetV {
+                                    source: every,
+                                    member: super::listsets::LPart::member(group),
+                                    source_name: Some("List".into()),
+                                });
+                                let s = self.list_store(&ls, span)?;
+                                ds.push(self.store_desc(s));
+                                stores.push(Some(s));
+                            }
+                        }
+                    }
+                    self.sets.multi.insert(p.clone(), (ps, stores));
+                    out.insert(p, Given::Scalar(Rc::new(Desc::VecT(ds, None))));
                 }
                 Class::GivenScalar(_) if super::listsets::layout_of(&v).is_some() => {
                     // a list made of parts (section 12): a `Vec` of the groups, or a tuple
@@ -3821,6 +3880,8 @@ struct Sets {
     members: HashMap<usize, V>,
     /// A list made of parts given by Rust: its layout and the store of its groups.
     layouts: HashMap<Vec<String>, (super::listsets::Layout, usize)>,
+    /// A list of several parts of any length given by Rust: its parts, and each repeat's store.
+    multi: HashMap<Vec<String>, (Vec<super::listsets::LPart>, Vec<Option<usize>>)>,
 }
 
 struct Analysis {

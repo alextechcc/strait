@@ -449,6 +449,9 @@ impl Ev {
             if let Some(l) = super::listsets::layout_of(s) {
                 return Ok(Some(self.layout_field(t, &l, name, span)?));
             }
+            if let (Some(ps), "len") = (super::listsets::parts_of(s), name) {
+                return Ok(Some(self.parts_len(t, &ps, span)?));
+            }
             if seq(s) || matches!(s, V::Inter(ps) if ps.iter().any(seq)) {
                 if name == "len" {
                     let t1 = self.cx.len_term(t);

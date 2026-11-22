@@ -310,6 +310,23 @@ impl Ev {
         let Some(items) = items else {
             // a list made of parts from Rust, taken apart where its parts are kept
             if let V::Res(t, set) = v {
+                // several parts of any length: the pattern's parts are the list's parts
+                if let Some(ps) = super::listsets::parts_of(set) {
+                    let aligned = ps.len() == parts.len()
+                        && ps.iter().zip(parts).all(|(a, b)| {
+                            matches!(a, super::listsets::LPart::Rep { .. }) == b.is_spread()
+                        });
+                    if aligned {
+                        let t = *t;
+                        let mut acc = Fit::Yes;
+                        for (i, x) in parts.iter().enumerate() {
+                            let val = self.parts_value(t, &ps, i)?;
+                            let f = self.walk(&val, x.inner(), env, out, arm)?;
+                            acc = self.fit_and(acc, f);
+                        }
+                        return Ok(acc);
+                    }
+                }
                 if let Some(l) = super::listsets::layout_of(set) {
                     if let Some(vals) = self.layout_parts(*t, &l, parts)? {
                         let mut acc = Fit::Yes;
