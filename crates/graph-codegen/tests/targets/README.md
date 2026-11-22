@@ -24,6 +24,7 @@ dev-dependencies (structure round S2).
 | `page.rs` | `reactive_page/page.graph` | 431 | 315 |
 | `scale_counter.rs` | `scale` + `acc` | 214 | 180 |
 | `clamp.rs` | `clamp` (door), `room`, `s`, `clamped` (the book's `clamp` with a `match`) | 322 | 287 |
+| `lists.rs` | `tagged` (a tuple), `pairs` (a `Vec` of groups), `shapes` (sets made of parts tested as the program runs) | 340 | 277 |
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
 line, as the generated code does; its last word,

@@ -1316,3 +1316,22 @@ notebook.rs`, `page_example.rs`.
   generated nothing before). Book sections 4 ("Again and again"), 7, 8, 10, 12 and 16, the
   tour (step 4) and `examples/refused/two_ways.graph` changed with it. Tests: 909 before,
   926 after (0 failed, 54 ignored).
+
+- Question 48, Rust forms (second round). **Built:** a list of fixed positions given by Rust
+  is a tuple (`[Str, Int32]` is `(String, i32)`, read `p.1`), and `[T; n]` an array
+  (`Desc::Array`/`Repr::Array`, read `xs[1]`; the evaluator marks lists written `[T; n]`);
+  `[A, B; _]` is a `VecList<(A, B)>`, the language's flat `len` the groups times two;
+  `[Header, ..[A, B; _], Checksum]` a tuple `(Header, VecList<(A, B)>, Checksum)`, read and
+  taken apart (`[h, ..body, sum]: xs`) part by part with no copy (`listsets::Layout`). Each
+  member, each group and the number of groups are tested where Rust gives the value. A list
+  from Rust tested against a set made of parts (`xs is [.._, 0, .._]`, an input
+  `[Int32; _] & [_, _, _; _]`) runs the compiler's own automaton, made deterministic over
+  the classes of members (`EachKind::Dfa`, `Cx::dfas`), in one pass; when only the length
+  matters it reads the length (`CYCLE[len % 3]`). A bug found on the way: the layout of one
+  struct's input leaked to another struct's input of the same name. Tests:
+  `crates/graph/tests/list_forms_rust.rs` (5, run from Rust); target
+  `crates/graph-codegen/tests/targets/lists.rs`, generated code 1.23 times its lines. 926
+  before, 935 after (0 failed, 54 ignored). **Still to build** (refused, never silent):
+  `[A | B; _]` as a `Vec` of an `enum` and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store
+  for a choice of several values), arrays and tuples for lists the program works out, and
+  taking apart with `..` before the end a list that arrives in one `Vec`.

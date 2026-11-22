@@ -973,11 +973,21 @@ the book's sections 4, 7, 8, 10, 12 and 16; the tour. A list of one member set c
 as before (`[T; _]` a `VecList`, `[T; <= 64]` the same with a door test or the pool named for
 it).
 
-**Built later** (refused with "not built yet", never silently): the Rust forms of point 5 other
-than `Vec<T>` (arrays, tuples, `Vec` of groups, a struct of parts, the two `enum`s), which need
-new stores in `graph-std` and new store kinds in `lower.rs` and the code generator; a list from
-Rust checked against a set made of parts at run time (the automaton as a loop); taking such a
-list apart with `..` before the end; and a set-of-lists count written by arithmetic
-(`Even: 0 | Even + 2`), which waits for sets built from themselves by arithmetic (section 16).
-A `for` with two `in` parts over a set of lists (`[m for _ in List, m in [A, B]]`) stays
-`E-UNSUPPORTED`; `[A, B; _]` says it.
+**Then built (2026-11-22, second round)**: the Rust forms of point 5 for values Rust gives:
+`[Str, Int32]` is a tuple, `[T; 3]` an array (`Desc::Array`, `Repr::Array`), `[A, B; _]` a
+`VecList<(A, B)>` whose flat `len` is the groups times two, `[Header, ..[A, B; _], Checksum]`
+a tuple `(Header, VecList<(A, B)>, Checksum)` read and taken apart part by part; each member,
+each group and the number of groups is tested where Rust gives it. A list from Rust is tested
+against a set made of parts by the same automaton, made deterministic over the classes of
+members and run in one pass (`EachKind::Dfa`); a test that depends only on the length reads
+the length. Tests: `crates/graph/tests/list_forms_rust.rs`; target:
+`crates/graph-codegen/tests/targets/lists.rs` (generated 1.23 times its lines).
+
+**Still to build** (refused with "not built yet", never silently): `[A | B; _]` as a `Vec` of an
+`enum` of values and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store for a choice of several
+values, beside the existing choice of one value and tags); arrays and tuples for lists the
+program works out (outputs of known length are `Vec`s still); taking apart with `..` before
+the end a list that arrives in one `Vec` (positions from the end as the program runs); and a
+count written by arithmetic (`Even: 0 | Even + 2`), which waits for sets built from themselves
+by arithmetic (section 16). A `for` with two `in` parts over a set of lists
+(`[m for _ in List, m in [A, B]]`) stays `E-UNSUPPORTED`; `[A, B; _]` says it.

@@ -1399,15 +1399,15 @@ impl<'c> Gen<'c> {
                         let (hn, cn) = (head.len(), cycle.len());
                         if t == 0 {
                             return Ok(wrap(quote! {
-                                const __CYCLE: [bool; #cn] = [#(#cycle),*];
-                                __CYCLE[__coll.len() % #pl]
+                                const CYCLE: [bool; #cn] = [#(#cycle),*];
+                                CYCLE[__coll.len() % #pl]
                             }));
                         }
                         Ok(wrap(quote! {
-                            const __HEAD: [bool; #hn] = [#(#head),*];
-                            const __CYCLE: [bool; #cn] = [#(#cycle),*];
+                            const HEAD: [bool; #hn] = [#(#head),*];
+                            const CYCLE: [bool; #cn] = [#(#cycle),*];
                             let __n = __coll.len();
-                            if __n < #tl { __HEAD[__n] } else { __CYCLE[(__n - #tl) % #pl] }
+                            if __n < #tl { HEAD[__n] } else { CYCLE[(__n - #tl) % #pl] }
                         }))
                     }
                     EachKind::Dfa(i) => {
@@ -1419,13 +1419,13 @@ impl<'c> Gen<'c> {
                         let accept = d.accept.iter();
                         let start = Literal::u32_unsuffixed(d.start);
                         Ok(wrap(quote! {
-                            const __NEXT: [u32; #n] = [#(#table),*];
-                            const __END: [bool; #s] = [#(#accept),*];
+                            const NEXT: [u32; #n] = [#(#table),*];
+                            const ENDS: [bool; #s] = [#(#accept),*];
                             let mut __st: u32 = #start;
                             for __x in __coll.iter() {
-                                __st = __NEXT[__st as usize * #c + (#call) as usize];
+                                __st = NEXT[__st as usize * #c + (#call) as usize];
                             }
-                            __END[__st as usize]
+                            ENDS[__st as usize]
                         }))
                     }
                     EachKind::All if plain => Ok(wrap(quote!(__coll.iter().all(|__x| #call)))),

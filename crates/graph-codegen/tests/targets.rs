@@ -24,3 +24,6 @@ mod scale_counter;
 
 #[path = "targets/clamp.rs"]
 mod clamp;
+
+#[path = "targets/lists.rs"]
+mod lists;

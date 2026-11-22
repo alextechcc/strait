@@ -377,3 +377,30 @@ const MONITOR: f64 = 1.13;
 const PAGE: f64 = 1.31;
 const SCALE_COUNTER: f64 = 1.19;
 const CLAMP_CEILING: f64 = 1.136;
+const LISTS: f64 = 1.25;
+
+const LIST_FORMS: &str = r#"
+tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
+pairs:  { xs: [Int32 & > 0, Str; <= 3], n: xs.len };
+shapes: { xs: [Int32; _], alternating: xs is [Int32 & > 0, Int32 & < 0; _],
+          has_zero: xs is [.._, 0, .._] };
+export tagged; export pairs; export shapes;
+"#;
+
+/// The Rust forms of sets of lists (OPEN_QUESTIONS 48): a tuple, a `Vec` of groups, and a
+/// set made of parts tested by its automaton in one pass.
+#[test]
+fn lists_against_their_target() {
+    check_with(
+        "lists",
+        &expand(LIST_FORMS, None),
+        LISTS,
+        &[
+            "pub struct TaggedInputs { pub p: (String, i32), }",
+            "pub struct PairsInputs { pub xs: graph_std::VecList<(i32, String)>, }",
+            "xs.len() as i128 * 2",
+            "const NEXT: [u32;",
+            "for x in items.iter()",
+        ],
+    );
+}

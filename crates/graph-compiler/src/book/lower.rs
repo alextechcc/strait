@@ -908,7 +908,7 @@ impl Lower<'_> {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
-                        format!("not built yet: `{f}`, a list made of parts (`[A, B; _]`, `[a, ..xs, b]`), given by Rust: its Rust form (a `Vec` of the group, a struct of the parts) is not built (OPEN_QUESTIONS 48)"),
+                        format!("not built yet: `{f}`, a list made of parts given by Rust with more than one part of any length (or a group whose length varies): only one repeat, with members around it, has a Rust form (OPEN_QUESTIONS 48)"),
                     ))
                 }
                 Class::GivenScalar(t) => {
@@ -2288,6 +2288,8 @@ impl Lower<'_> {
             };
             let mut p = path.clone();
             p.push(f.clone());
+            // (paths are those of the struct being run: another's of the same path is gone)
+            self.sets.layouts.remove(&p);
             match self.classify(&v, base, &f, 0, span) {
                 Class::GivenScalar(_) if list_set_of(&v).is_some() => {
                     let ls = list_set_of(&v).unwrap();

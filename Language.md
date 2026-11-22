@@ -1724,7 +1724,7 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `[T; 3]` | `[T; 3]` |
 | `[Str, Int32]` | `(String, i32)` |
 | `[A, B, C; _]` | `Vec<(A, B, C)>`, or a `Vec` of a struct when the parts need names |
-| `[Header, ..[A, B; _], Checksum]` | a struct of the parts: the header, the `Vec` of groups, the checksum |
+| `[Header, ..[A, B; _], Checksum]` | a tuple of the parts: `(Header, Vec<(A, B)>, Checksum)` |
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
@@ -1740,7 +1740,12 @@ at most 64 kept in a `Vec`, or members `> 0`, is tested when Rust gives the valu
 of writing one set may get different Rust forms (`[Float64, Float64, Float64; _]` is a `Vec`
 of triples, `[Float64; _] & [_, _, _; _]` a `Vec` of numbers whose length is tested): the
 shape written is how the program says what to keep. The language still sees the list it
-wrote: a `Vec` of triples is a list of numbers whose `len` is three times as many.
+wrote: a `Vec` of triples is a list of numbers whose `len` is three times as many, and
+`[head, ..body, sum]` taking `(Header, Vec<(A, B)>, Checksum)` apart reads the three parts
+where they are kept. A list given by Rust is tested against a set made of parts as the
+compiler reasons about it: the members are read once, front to back, each asked once which
+of the set's member sets it is in; a test that only counts members (`[_, _, _; _]`) reads
+only the length.
 
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
@@ -2416,15 +2421,15 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 
 ### Not built yet
 
-- **The Rust forms of lists whose shape is more than one member set** (section 12): a list
-  of known length given by Rust as an array or a tuple (`[T; 3]`, `[Str, Int32]`), a repeat
-  of a group as a `Vec` of groups, the parts of `[Header, ..[A, B; _], Checksum]` as a
-  struct, and the `enum`s of `[A | B; _]` and `[A; _] | [B; _]` given by Rust. Each is
-  refused with "not built yet"; a list of one member set (`[T; _]`, `[T; <= 64]`) is built,
-  as a `Vec` or the store named for it.
-- **A list that arrives while the program runs, checked against a set made of parts**
-  (`[Int32, Str; _]`, `[.._, 0, .._]`), and taking such a list apart with `..` before the
-  end. A known list is checked and taken apart.
+- **Two Rust forms of section 12's table**: `[A | B; _]` given by Rust as a `Vec` of an
+  `enum` of values, and `[A; _] | [B; _]` as an `enum` of `Vec`s. Each is refused with
+  "not built yet". Arrays, tuples, a `Vec` of groups and a tuple of the parts are built, for
+  values Rust gives; a list the program works out of known length still reaches Rust as a
+  `Vec`.
+- **Taking apart with `..` before the end a list that arrives in one `Vec`**
+  (`[first, ..middle, last]` of a `[Int32; _]` from Rust): it needs positions counted from
+  the end as the program runs. A list kept as its parts (`[Header, ..[A; _], Checksum]`) is
+  taken apart where its parts are kept, and a known list anywhere.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
   set member by member, a member at a position not known when compiling, parts and ranges
   whose ends are not known, sorting or taking apart such a list inside a definition, and a
