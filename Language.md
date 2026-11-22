@@ -602,8 +602,8 @@ date:  { month: Month, day: in 1..=31 };
 ```
 
 `in 0..=9` is the same set as `Int & >= 0 & <= 9`. The compiler keeps it as its two ends, so
-a long range costs no more than a short one, and a value that arrives while the program runs
-is tested against the two ends. It holds whole numbers only, where the bounds `>= 0 & <= 9`
+asking whether a value is in a long range costs no more than in a short one, and a value that
+arrives while the program runs is tested against the two ends, not looked for in a list. It holds whole numbers only, where the bounds `>= 0 & <= 9`
 alone also hold a half. And as it is made from a list, it can be listed: `Digit.len` is 10
 (section 8).
 
@@ -1788,6 +1788,7 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | --- | --- |
 | a known number, text or Bool | a constant |
 | `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
+| `in 0..=255`; `in 1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
 | a struct | a struct of the fields that are given and not known to one value |
 | `[T; _]`, and a list of any length | `Vec<T>` |
 | `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
@@ -2552,6 +2553,9 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
   lies inside another is seen when each member set of one is inside or apart from each of
   the other's (`Int32` and `_`, `Int32` and `Str`); a member set that overlaps another only
   in part (`> 0` and `< 10`) leaves it unseen.
+- **A range is written out before `in` reads it**, and a list of more than ten million
+  members is refused, so `in 0..5000000000` does not build: write the bounds,
+  `Int & >= 0 & < 5000000000`. Up to that length the set is kept as its two ends.
 - **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
 - **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)

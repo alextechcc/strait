@@ -1316,3 +1316,27 @@ notebook.rs`, `page_example.rs`.
   generated nothing before). Book sections 4 ("Again and again"), 7, 8, 10, 12 and 16, the
   tour (step 4) and `examples/refused/two_ways.graph` changed with it. Tests: 909 before,
   926 after (0 failed, 54 ignored).
+
+
+- Ergonomics round (2026-11-22; asked: "ranges of integer shorthand syntax, for infinite lists
+  and such"). **Built:** `a..=b`, short for `a..b + 1`, in ranges and in the brackets after a
+  list (`xs[..=3]`); the parser writes the longer form, so nothing after it changed. The set
+  of a range, `in a..=b`, was already the language (`in xs` of a list) but kept every member
+  as a union built by comparing each with all before it: `in 0..65536` did not finish. A run
+  of whole numbers is now kept as its two ends (`lists.rs`, `whole_run`), its `members` are
+  the list as it is, and the check that a `match` covers its value sees through sets made
+  with `in` (`matching.rs`, `minus`), so arms `in 90..=100`, `in 50..90`, `in 0..50` cover
+  `in 0..=100`. Rust: an input `in 0..=255` is a `u8` with no test, `in 1..=31` an `i32`
+  tested with `matches!(day, 1..=31)`; `i is in 0..n` with `n` from Rust is
+  `i >= 0 && i < n` in a `const fn`, where it built a `Vec` and searched it. **Found and
+  closed:** a field said to be `in` a list that arrives while the program runs
+  (`{ n: UInt8, i: in 0..n }`) was tested at the door only against the set the members are
+  in (`0..=254`), not against `n`; it is now `E-UNSUPPORTED`. **Library:** `zip` is written
+  with `[left.len, right.len].min`; no field was added, because every list field is a name
+  no struct may use (`last` is a kept field of the sensor), which is question 52, point 4.
+  **Book:** section 4 "Ranges", section 10 "Said with what is there" (all, any, contains,
+  count, take, drop, last, flatten, the smaller of two, a default for a missing value, each
+  a test), sections 2, 5, 12 and 16; tour steps 4 and 6. **Open questions 49 to 52:** endless
+  lists (recommended: keep "every list ends"), braces straight after a value as short for
+  `(S & { … })`, `if … then … else …`, and smaller points. Tests: `tests/sections/
+  s04_ranges.rs`, `crates/graph/tests/ranges_rust.rs`, parser and book examples.
