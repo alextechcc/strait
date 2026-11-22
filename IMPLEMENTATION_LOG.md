@@ -1306,8 +1306,10 @@ notebook.rs`, `page_example.rs`.
   in a pattern is new (write `_ & Ints & …`). **Idiom:** `[T for _ in Finite]` is `[T; _]`
   and `[_ for _ in Finite]` is `List` in the book, library, examples, tour, tests and the
   analyses; `Finite` is gone. `[T; _]` is the same `ListSetV` the walk made, so the Rust side
-  is unchanged: `[T; _]` is a `VecList`, `[T; <= 8]` the sensor's pool, and every generated
-  expansion is byte-identical. **Not built** (refused, never silent): the other Rust forms of
+  is unchanged: `[T; _]` is a `VecList`, `[T; <= 8]` the sensor's pool; the expansions of
+  the sensor, `pace`, the tour's step 9, `report` and the web REPL's inputs example are
+  byte-identical, and the reactive page's differs only in the numbers of generated names
+  (`s1505` is `s1493`). **Not built** (refused, never silent): the other Rust forms of
   the decision (arrays, tuples, `Vec` of groups, a struct of parts, the `enum`s), a list from
   Rust checked against a set made of parts, and taking such a list apart with `..` before
   the end; a given field of a set made of parts is `E-UNSUPPORTED` naming question 48 (it
