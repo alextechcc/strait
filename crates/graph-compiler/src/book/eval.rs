@@ -1621,6 +1621,16 @@ impl Ev {
     /// structs the run-time choice of which one it is.
     pub fn view(&mut self, t: TermId, s: V) -> R<V> {
         Ok(match s {
+            // a value of a set made with `in` from a list that arrives while the program
+            // runs: the value would have to be tested against that list when it is given,
+            // and that test is not built (seeing it only through the set the members are in
+            // would let through a value that is not a member)
+            V::Listed(l) if matches!(&l.list, V::Res(..)) => {
+                return unsupported(
+                    Span::call_site(),
+                    "a value said to be `in` a list that arrives while the program runs (say the set the value is in, and ask `v is in xs` in a `match`)",
+                )
+            }
             // a value of a set made with `in`: one of its members
             V::Listed(l) => return self.view(t, l.members.clone()),
             V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made)),

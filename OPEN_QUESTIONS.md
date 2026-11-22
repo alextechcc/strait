@@ -1341,3 +1341,282 @@ Quantity: { … };                       speed: trip / time;
 **Recommended: (b), question 22's answer for fields, and Cargo for versions.** Together they give the promise that matters: *a library may add anything, and may change or remove what its own file does not state, without breaking a program that builds.* Each part uses what exists (files, statements, Cargo). One smaller point to decide with it: a tag's identity is the place it is written (section 4), so the same library file compiled into two crates makes the same tag in the language but two Rust `enum`s; if tags are to cross between crates, the Rust type must come from the library's own crate (the same answer as question 39).
 
 **On hold:** nothing built. The library's helpers are visible today; programs may already lean on them.
+
+---
+
+## Built 2026-11-22: ranges that include their end, and the set of a range (ergonomics round)
+
+Asked for: "ergonomics, like ranges of integer shorthand syntax, for infinite lists and such".
+Two things were built, because each is only a shorter or cheaper way of saying what the book
+already said; everything that would change what the language means is in questions 58 to 61.
+
+- **`a..=b`** is short for `a..b + 1`: the list that has `b` in it. `1..=7` is
+  `[1, 2, 3, 4, 5, 6, 7]`; `xs[..=3]` and `xs[1..=3]` are the same shorthand in the brackets
+  after a list. The spelling is Rust's, since `0..5` (without the end) was already Rust's and
+  the language lives inside Rust (question 61, point 3, asks you to confirm it).
+- **A range of whole numbers as a set is `in` and the range**: `Digit: in 0..=9;`,
+  `[Str; in 1..=16]`, `day: in 1..=31`, `match score { in 90..=100 => …, in 0..90 => … }`,
+  `n is in 0..=9`. Nothing new was needed in the language: `in xs` was already "the members
+  of the list `xs`" (section 2), and a range was already a list. What was missing was the
+  compiler: it kept every member, so `in 0..65536` did not finish. Now the set of a run of
+  whole numbers is kept as its two ends (it is the same set as `Int & >= 0 & < 65536`), the
+  check that a `match` covers its value sees arms written this way, an input said to be in a
+  range is a Rust integer tested with `matches!(day, 1..=31)`, and `i is in 0..n` with `n`
+  arriving while the program runs is two comparisons, with no list made.
+
+So a list range and a set range do not clash: `0..5` is always the list, and `in 0..5` always
+the set of its members, by the rule `in` already had. The other reading (a range written
+alone is a set where a pattern is expected and a list elsewhere, as in Rust and Swift) would
+have given one piece of text two meanings by place, which section 1 rules out: a type and a
+value are the same kind of thing, written in the same places.
+
+The book has a new subsection "Ranges" in section 4, and a table "Said with what is there" in
+section 10: how to say `all`, `any`, `contains`, `count`, `take`, `drop`, `last`, `flatten`,
+the smaller of two, and a default for a missing value with what the language already has (each
+row is a test in `tests/sections/s04_ranges.rs`). No library field was added; question 61,
+point 4, says why.
+
+## 58. May a list go on without end? (`1..`, endless ranges, lists made by repeating a step)
+
+**Where things stand.** Every list ends. This is rule 3 of the "total" design you accepted on
+2026-11-21: a name that mentions itself holds only what can be built in finitely many steps.
+So `ones: [1, ..ones];` builds nothing and does not build, a list's `len` is always a whole
+number, and `1..` written alone is refused with "a range needs an end". (`xs[2..]` is fine: it
+is a part of a list that ends.) This question is here because the request for this round named
+"infinite lists", and adding them would undo that rule, so it is yours to decide and nothing
+was built.
+
+**What an endless list would be.** A list whose members are worked out as they are read, and
+which never reaches the empty list:
+
+```
+naturals: 0..;                            // 0, 1, 2, 3, …
+evens:    [n * 2 for n in naturals];      // 0, 2, 4, …
+powers:   [1, ..[p * 2 for p in powers]]; // 1, 2, 4, 8, …
+ten:      evens[..10];                    // the first ten: read ten, stop
+```
+
+**What other languages do.**
+
+- *Haskell*: every list is worked out as it is read and may go on for ever: `[1..]`,
+  `take 10 (iterate (*2) 1)`, `zip xs [0..]`, `cycle xs`. Nothing in a list's type says
+  whether it ends, so `length [1..]`, `sum [1..]` and looking for a member that is not there
+  run for ever, and the compiler cannot warn.
+- *Clojure*: the same idea (`(range)`, `(iterate inc 0)`, `(take 10 …)`), and the same trap:
+  `(count (range))` never returns.
+- *Rust*: keeps two kinds apart. `1..` is an iterator, something that hands out the next
+  member when asked; a `Vec` or a slice always ends. What needs the end (`len`, sorting,
+  indexing from the back) exists only on the kind that ends. `(1..).take(10)` turns the first
+  kind into the second.
+- *Python*: lists end; generators (`itertools.count()`, `islice`) may not. `len` of a
+  generator is refused, but `sum(count())` runs for ever.
+- *CUE*, the closest relative of this language: there are no endless lists at all. An "open
+  list" `[...int]` is a *set* of lists that each end, which is this language's `[Int32; _]`,
+  and "from 1 up" is the bound `>=1`. CUE programs always finish.
+- *Ada*: a range always has two ends (`range 1 .. 10`); a range type is a set, as `in 1..=10`
+  is here.
+
+**What it would cost here.**
+
+1. *The rule itself.* "Built in finitely many steps" would no longer be what a name that
+   mentions itself means. `ones: [1, ..ones]` would have to be a value, and then so would
+   `a: b; b: a;` or a reason why not: questions 9, 21 and 41, which rule 3 closed, open again.
+2. *`len` and everything that reads to the end.* `len`, `sum`, `min`, `max`, `sorted`,
+   `reversed`, `==`, `repr`, `v is in xs`, and asking whether a list is in a set of lists
+   (`xs is [> 0; _]` reads the members once, front to back) have no answer for an endless
+   list. Either the language has two kinds of list again (`Finite`, removed two days ago with
+   question 48, comes back, and every one of those fields asks for it), or these do not
+   finish and the compiler stops them with its work budget, at a place that is hard to
+   explain.
+3. *Static = dynamic.* What is known is worked out by the compiler, and the same statement
+   must mean the same as the program runs. An endless list that arrives or is made while the
+   program runs needs members worked out on demand in the generated Rust: a closure or an
+   iterator kept for each such list. Today "laziness is what the language means, not how it
+   runs" (section 13), and a list is a `Vec` or a fixed pool. A machine with no heap (the
+   sensor, section 14) could not hold one.
+4. *Rust's side.* A list crosses to Rust as a `Vec`, an array or a pool. An endless one would
+   need its own Rust form, and a list from Rust could not be one.
+
+**What endless lists are used for elsewhere, and how each is said today.**
+
+| Elsewhere | Here, today |
+| --- | --- |
+| `zip xs [0..]` (each member with its position) | `xs.enumerated` |
+| `take n (iterate step x)` (repeat a step `n` times) | a list that reads itself, with its length said: `powers: [1, ..[powers[i] * 2 for i in 0..63]];` |
+| `[1..]` as "every whole number from 1" | the set `Int & >= 1` |
+| `cycle xs` (round and round) | `xs[i % xs.len]` |
+| "the first member that fits", in a list with no end | a struct that combines with itself, given a number of steps it may take (section 8) |
+| events that keep arriving | Rust settles the struct as often as it likes; `next` keeps what must be kept (section 12) |
+
+In each case the bound that an endless list leaves unsaid is said where the list is made.
+That is the same trade the language makes everywhere else: a wide thing is narrowed before it
+is used.
+
+**Options.**
+
+- **(a) Keep the rule: every list ends.** Nothing changes. `a..` stays a way to say "to the
+  end" inside `xs[a..]` only.
+- **(b) Lists may be endless, as in Haskell.** `0..` is a list. Costs 1 to 4 above, all of
+  them.
+- **(c) A second kind beside lists**, as Rust has iterators beside `Vec`: something with a
+  `first` and a `rest` and no `len`, which `for` may walk only under a bound, and of which
+  only `s[i]` and `s[..n]` are read. Costs 1 (it still needs a value that is not built in
+  finitely many steps, so rule 3 gets an exception for this one shape), 3 and 4; avoids 2.
+  It adds a second thing `for` walks, where section 7 says lists are the only one.
+- **(d) `1..` only as a set**: allow `in 1..` to mean `Int & >= 1`. Then `in` would accept
+  something that is not a list, in this one spelling: a special case, to save writing a
+  bound that is already shorter.
+
+**Recommended: (a).** The uses are covered, each by something the language already has, and
+the cost of (b) or (c) is the rule that makes every check in the compiler finish. What the
+request asked for in ranges is met by `a..=b` and `in a..=b` (above). If the idiom for
+repeating a step, `[start, ..[seq[i] … for i in 0..n]]`, turns out to be too clumsy in
+practice, a shorter way to write *that list, with its length said* is a much smaller
+question than endless values, and can be asked on its own.
+
+**On hold:** nothing. `1..` stays refused with the message that says why.
+
+## 59. A shorter way to give a struct its fields and read one
+
+**The problem.** Using a struct that computes something is always this shape: parentheses,
+the struct, `&`, braces, parentheses closed, a dot, a field.
+
+```
+words: (split & { text: line, by: " " }).parts;
+label: (join & { parts: names, by: ", " }).text;
+f5:    (fact & { n: 5 }).value;
+```
+
+The parentheses carry no information: they are there only because `.` binds more tightly than
+`&`. The shape is written 48 times in the book, and it nests badly:
+
+```
+(join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text
+```
+
+This is the most common clumsy thing in the tour, the library and the case studies, well
+ahead of anything about ranges.
+
+**What other languages do.**
+
+- *CUE* has exactly this shape, `(#Join & {parts: xs}).text`, and no shorthand. CUE code
+  works around it by naming the middle step.
+- *Jsonnet*, a language of structs like this one, lets braces follow a value directly:
+  `base { n: 5 }` is short for `base + { n: 5 }` (its "combine"), and a field can be read
+  from the result, `base { n: 5 }.value`.
+- *Nix*: `(fact { n = 5; }).value`, the same parentheses problem.
+- *Rust, Swift, Kotlin*: `Point { x: 1, ..base }`, `base.copy(x = 1)`: braces or brackets
+  straight after a name to give fields.
+- *Elixir, F#, Hack*: a "pipe" mark that feeds a value into the next step
+  (`names |> join(", ")`), which reads left to right but needs each step to have one main
+  thing it is given.
+
+**Options.**
+
+- **(a) Keep it.** Nothing new to learn; the parentheses stay.
+- **(b) Braces straight after a value narrow it**: `S { … }` is short for `(S & { … })`, and
+  binds as tightly as `.`, so a field is read from it directly.
+
+  ```
+  words: split { text: line, by: " " }.parts;
+  label: join { parts: names, by: ", " }.text;
+  f5:    fact { n: 5 }.value;
+  kitchen: Room { w: 3, h: 4 };
+  join { parts: [attr_html { a: x }.html for x in o.attrs], by: "" }.text
+  ```
+
+  It is only notation: what is given, what is read and what is refused are `&`'s. Costs: the
+  value a `match` looks at cannot be written this way without parentheses, since `{` after it
+  starts the arms (the book already says so for a struct written there); and it looks like
+  the notation other languages use to make a value from a type or to run a step, which you
+  have objected to before ("our 'function call' esque notation", 2026-11-20, then about
+  `..`). It is `&`, and the book would say so in one line, but the look is yours to judge.
+- **(c) A struct read where a value is wanted gives its `value`.** `fact & { n: 5 }` would
+  stand for its field `value`. Shorter still, but a rule about one field name, and `join`
+  reads `text` and `split` reads `parts`: either they are renamed or the rule has a list.
+  A special case; not recommended.
+- **(d) A pipe mark**, `names -> join.parts`: needs to say which field the value goes to and
+  which is read, so it is no shorter than (b) and adds a mark.
+
+**Recommended: (b)**, or (a) if the look is wrong to you. (b) removes the parentheses, which
+say nothing, and adds no meaning. It should be decided together with whatever the general
+review of the language says about the same shape, so nothing is built.
+
+**On hold:** rewriting the library, tour and case studies in a shorter form.
+
+## 60. `if c then a else b`
+
+**The problem.** A choice between two values on a Bool is a `match` with two arms:
+
+```
+min: match first <= rest.min { true => first, false => rest.min },
+```
+
+The library writes this nine times. `if`, `then` and `else` are already words of the language
+that cannot be names (section 2), but nothing uses them.
+
+**Proposed.** `if c then a else b` is short for `match c { true => a, false => b }`:
+
+```
+min: if first <= rest.min then first else rest.min,
+```
+
+Nothing else comes with it. `c` must be a Bool, both results are checked as arms are, and
+there is no `if` without `else`: it would be a `match` that leaves `false` out, which
+question 46 refuses. A chain is `if a then x else if b then y else z`.
+
+**What other languages do.** Haskell, ML and Kotlin have `if … then … else …` as a value in
+this form; Rust has `if c { a } else { b }`; Python `a if c else b`. CUE has no such form and
+uses a guard on a field (`if c { … }`) or a default mark instead.
+
+**Consequences.** Two ways to write one thing, which the book would state as "short for" in
+section 5. A `match` on a Bool stays valid. No change to what builds.
+
+**Not proposed: a shorthand for "this, or that when it is missing"** (`v else d`, Swift's
+`??`, Kotlin's `?:`). "Missing" is not one thing here: the library's tags that mean "no
+value" are `None`, `Missing`, `NotANumber` and `NotUnique`, and a program has its own. A
+shorthand would need a list of which tags count, kept in the compiler. The `match` says which:
+`match v { Missing => d, found => found }`.
+
+**Recommended:** add `if … then … else …` as that shorthand. Not built: it is new notation
+that was not asked for by name.
+
+## 61. Smaller points about ranges and the fields of a list
+
+1. **A range with a step** (`0, 5, 10, 15, 20`). Kotlin writes `0..20 step 5`, Python
+   `range(0, 21, 5)`, Haskell `[0, 5 .. 20]`, Rust `(0..=20).step_by(5)`. Here it is a walk,
+   `[i * 5 for i in 0..=4]`, and as a set `in [i * 5 for i in 0..=4]` (or `Int & >= 0 & <= 20`
+   with the condition `n % 5: 0` in a struct). Built: nothing new. Recommended: leave it; the
+   walk says what the members are without a second notation for ranges.
+2. **A range that goes down.** `5..0` is `[]`, as in Rust, not `[5, 4, 3, 2, 1]`. Going down
+   is `(0..5).reversed`. Recommended: keep.
+3. **The spelling of "including the end".** Built as Rust's `a..=b`. Swift writes `a...b` and
+   `a..<b`; Kotlin and Ruby write `a..b` for *including* the end, the opposite of what `0..5`
+   means here. Since `0..5` already left the end out, as in Rust, and programs sit inside
+   Rust, `..=` adds the least. Please confirm.
+4. **Every field the library gives a list is a name no struct may use.** `sum`, `min`, `max`,
+   `sorted` and `reversed` are reserved (section 10; question 22). So each list field added
+   takes a word from every program: `last` (the last member) is the obvious one to add, and
+   it is the name of a kept field in the sensor case study, which would stop building;
+   `product`, `mean` and `count` would be lost the same way. (A test written for this round
+   named a field `sum` and was refused.) So no list field was added, and the book got the
+   table "Said with what is there" instead. Options: (a) keep; (b) a library field's name is
+   reserved only on the kind of value that has it, so a struct that is not a list may have a
+   `last` or a `sum`, and `{ sum: … }` is refused only where the struct is also a list;
+   (c) keep the rule and add no more list fields, ever. Recommended: (b), then add `last` and
+   `product` as ordinary definitions in the library (`last: match len { 1 => first, _ =>
+   rest.last }`).
+5. **Which sets can be listed** (question 36). `in 0..=9` and `Int & >= 0 & <= 9` are the
+   same set, and the compiler now keeps them the same way, but only the first has `len` and
+   `members`, because only it was made with `in`. If question 36 is answered "a set that the
+   compiler can see is finitely many known values can be listed", a set of whole numbers
+   with two known ends should be one of them, in rising order.
+6. **A range's end that arrives while the program runs.** `i is in 0..n` is built (two
+   comparisons, no list), and `[k for k in 0..=n]` is a walk over a list made as the program
+   runs. A *field* said to be in such a range, `{ n: UInt8, i: in 0..n }`, is checked when
+   both are known to the compiler, but given by Rust it was tested only against the largest
+   `n` could be (`0..=254`), so an `i` of 200 was let in under an `n` of 4. That hole is older
+   than this round, and is closed by refusing the struct ("not built yet") until the door can
+   test one input against another; `{ from: Int32 & <= to, to: Int32 }` (section 3's
+   `Window`) given by Rust has the same gap and is already refused. Nothing to decide; it is
+   listed in section 16.

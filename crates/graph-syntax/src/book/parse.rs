@@ -11,7 +11,7 @@
 //! | `and` | `a and b` | from the left |
 //! | `not` | `not a` | prefix |
 //! | comparisons | `a < b`, and the prefixes `> 0`, `in xs` | from the left |
-//! | ranges | `a..b`, `a..` | not repeated |
+//! | ranges | `a..b`, `a..=b` (short for `a..b + 1`), `a..` | not repeated |
 //! | `+ -` | `a + b` | from the left |
 //! | `* / %` | `a * b` | from the left |
 //! | minus | `-a` | prefix |
@@ -735,7 +735,9 @@ impl Parser {
         }
         let dots = self.span();
         self.pos += 2;
-        let to = if self.starts_operand() {
+        let to = if self.inclusive_mark() {
+            Some(Box::new(self.inclusive_end()?))
+        } else if self.starts_operand() {
             Some(Box::new(self.add()?))
         } else {
             None
@@ -754,6 +756,35 @@ impl Parser {
             },
             span,
         ))
+    }
+
+    /// The `=` of `a..=b`, at the cursor just after the `..` (and not the start of `==`).
+    fn inclusive_mark(&self) -> bool {
+        self.op1('=', &['=', '>'])
+    }
+
+    /// The end of `a..=b`, which is short for `a..b + 1` (section 4): the end written, and
+    /// one more. An end written as a number is added to here, so `1..=10` is `1..11`.
+    fn inclusive_end(&mut self) -> R<Expr> {
+        let eq = self.span();
+        self.pos += 1;
+        if !self.starts_operand() {
+            return err(
+                eq,
+                "`..=` needs an end: `a..=b` is the whole numbers from `a` up to and including `b`",
+            );
+        }
+        let b = self.add()?;
+        let span = b.span;
+        if let ExprKind::Number(n) = &b.kind {
+            let one = BigRational::from_integer(BigInt::from(1));
+            return Ok(mk(ExprKind::Number(n + one), span));
+        }
+        let one = mk(
+            ExprKind::Number(BigRational::from_integer(BigInt::from(1))),
+            eq,
+        );
+        Ok(Self::binary(BinOp::Add, eq, b, one))
     }
 
     /// Whether the cursor is at something that can begin an operand of `+`: used to tell
@@ -904,7 +935,11 @@ impl Parser {
             if sp.at_end() {
                 return err(gspan, "`xs[..]` is the whole list: write `xs`");
             }
-            let to = sp.add()?;
+            let to = if sp.inclusive_mark() {
+                sp.inclusive_end()?
+            } else {
+                sp.add()?
+            };
             sp.done("in the brackets")?;
             return Ok(mk(
                 ExprKind::Slice {
