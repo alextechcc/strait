@@ -1,3 +1,5 @@
+> Superseded by `Language.md` (the book), which governs; kept for its history. It uses older terms ("function", "call") and an older notation.
+
 # Unified Types, Values, and Borrowing — Design v2
 
 Nov 18, 2026 · @Alex

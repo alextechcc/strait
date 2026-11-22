@@ -54,12 +54,14 @@ generated item lands on its statement.
 ## Examples
 
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
-  (`crates/graph/examples/units_book/units.graph`, section 11): Rust gives two amounts and
-  reads the speed, whose unit and dimensions the compiler already worked out.
+  (section 11): the units library is `crates/graph/examples/units/units.graph`, the book's
+  blocks as written, and `units_book/pace.graph` includes it and exports `pace`. Rust gives
+  two amounts and reads the speed, whose unit and dimensions the compiler already worked
+  out.
 - `cargo run -p graph --example sensor` runs the sensor case study (section 14,
-  `crates/graph/examples/sensor/sensor.graph`): raw counts from Rust in a fixed pool, a
-  calibrated and smoothed pressure kept from one settle to the next, and events when it
-  crosses a limit.
+  `crates/graph/examples/sensor/sensor.graph`, which includes the same units library):
+  raw counts from Rust in a fixed pool, a calibrated and smoothed pressure kept from one
+  settle to the next, and events when it crosses a limit.
 - `cargo run -p graph-web -- 0.0.0.0:8790` starts the web REPL. Its panels use
   Golden Layout: drag tabs to dock, resize with splitters, or maximise a panel.
   Use **Panels…** to reopen a closed panel, or **reset layout** to restore the default
@@ -83,8 +85,10 @@ generated item lands on its statement.
   page on the Rust side with `graph-html`; `reactive_page` above is a page the program
   builds itself. `crates/graph-html/html.graph` is the page library in the book's notation.
   The page loads htmx from unpkg, so the browser needs network access.
-- `examples/lints.graph` (`cargo graph lint`) and `examples/report.graph` (`cargo graph
-  expand`): the book's warnings, and a struct of Rust functions.
+- `examples/refused/*.graph` (`cargo graph lint`): programs the compiler refuses, each
+  with the error code it gives at the line marked `// refused:`. `examples/report.graph`
+  (`cargo graph expand`): a struct of Rust functions, exported.
+- What each Rust example prints is in its `.out` file beside it (`crates/graph/examples/`).
 
 ## Layout
 
@@ -99,7 +103,7 @@ generated item lands on its statement.
 | `graph` | Facade: the macro, the runtime types and `graph_std` |
 | `graph-html` | A UI library: HTML primitives, a renderer, an htmx server |
 | `htmx-demo` | The unit converter built on it |
-| `cargo-graph` | `cargo graph …`: lints, pictures, the expansion of a program, and the REPL |
+| `cargo-graph` | `cargo graph …`: errors, pictures, the expansion of a program, and the REPL |
 | `graph-web` | The web REPL (`App::handle` without a socket; each compile in a child process) |
 
 A user crate depends on `graph` and `graph-runtime` (generated code names `::graph_runtime`
@@ -110,7 +114,10 @@ and `::graph_std`).
 `cargo test --workspace`.
 
 - `crates/graph/tests/`: `book_core.rs`, `book_lists.rs`, `book_ops.rs` and `book_units.rs`
-  check the book claim by claim; `book_examples.rs` builds the book's examples;
+  check the book claim by claim; `book_examples.rs` builds the book's examples (and checks
+  that the units library and the sensor's files are exactly the book's blocks);
+  `examples.rs` checks what the Rust examples print; `many_expansions.rs` builds many
+  `graph!` with `extern` items in one crate, and one refused, without crashing rustc;
   `book_left.rs` checks section 13 (what is left, and the steps); `book_rust.rs`,
   `book_lists_rust.rs` and `review2_rust.rs` check section 12 through `graph!`;
   `sensor.rs` and `reactive_page.rs` run the examples; `review_lists.rs` keeps the first
@@ -121,6 +128,8 @@ and `::graph_std`).
   evaluator's own tests are `src/book/tests.rs` and `src/book/library_tests.rs`.
 - `crates/graph-syntax/tests/book_parse.rs`: every program of the book parses.
 - `crates/graph-std/tests/`: the stores agree with the definitions they keep.
+- `crates/cargo-graph/tests/examples.rs`: every `.graph` example builds, or is refused
+  with the code and at the line it says.
 - `crates/graph-html/tests/html_graph.rs`, `crates/cargo-graph/tests/repl.rs` (the REPL
   replayed) and `crates/graph-web/tests/web.rs` (the web REPL, its limits and its child
   processes).
@@ -128,4 +137,5 @@ and `::graph_std`).
 A test of something not built yet is kept with `#[ignore = "not built: …"]`, and one that
 waits for a question of `OPEN_QUESTIONS.md` names it.
 
-`Design.md` is the earlier design, kept for its history; `Language.md` supersedes it.
+`docs/history/Design.md` is the earlier design, kept for its history; `Language.md`
+supersedes it. `docs/notes/` holds notes of past work sessions and reviews.

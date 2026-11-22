@@ -55,7 +55,8 @@ pub struct BookItems {
     pub output_spans: Vec<(Span, Vec<(String, Span)>)>,
     /// The structs Rust runs, by their names in the program: what each is given and gives.
     pub runners: Vec<RunnerInfo>,
-    /// The book's warnings (a name that is `never` and unused, say), for `cargo graph lint`.
+    /// The compiler's warnings (a pattern name that tests against one top-level value, say),
+    /// for `cargo graph lint`.
     pub warnings: Vec<super::BookError>,
     /// The `export` lines: the names Rust sees (section 12).
     pub exported: Vec<ast::Export>,
@@ -84,7 +85,7 @@ pub struct StoreDef {
     /// Where the name is defined in the program.
     pub span: Span,
     pub kind: StoreKind,
-    /// `extern Name = path;`: the Rust type that keeps the values, in place of a generated one.
+    /// `export Name = path;`: the Rust type that keeps the values, in place of a generated one.
     pub ext: Option<TokenStream>,
     /// Its entry in `Cx::extern_tys`: terms of this set are recorded as `Desc::Extern` of it.
     pub ty: usize,
@@ -252,6 +253,9 @@ fn compile_program(
     manifest_dir: Option<PathBuf>,
     files: Files,
 ) -> Result<Compiled, Diag> {
+    // nothing of this compile is kept on the thread once it ends, however it ends: a
+    // procedural macro's tokens must not be dropped after its invocation has ended
+    let _scope = super::ProgramScope::new();
     // `include` (section 12): the files' statements, in place, relative to the crate
     let program =
         super::include::expand_in(&program, manifest_dir.as_deref(), files).map_err(book_diag)?;
@@ -333,10 +337,6 @@ fn compile_program(
     // they are freed when the evaluator is dropped
     super::val::forget_memos();
     drop(ev);
-    // nothing of this compile is kept on the thread: a procedural macro's tokens and spans
-    // must not be dropped after its invocation has ended
-    super::left::clear_origins();
-    super::externs::clear();
     Ok(Compiled {
         cx,
         exports,
@@ -406,7 +406,7 @@ struct Lower<'a> {
     cur_list_set: Option<String>,
 }
 
-/// The `extern` lines of the library (`extern List = graph_std::VecList;`).
+/// The store lines of the library (`export List = graph_std::VecList<_>;`).
 fn library_externs() -> BTreeMap<String, ast::RustPath> {
     let mut out = BTreeMap::new();
     if let Ok(p) = ast::parse_program_str(super::library::LIBRARY_SOURCE) {
@@ -446,19 +446,15 @@ fn scalar_tokens(cx: &mut crate::Cx, d: &Rc<Desc>, span: Span) -> Option<TokenSt
 }
 
 impl Lower<'_> {
+    /// Where name `i` is defined: its first statement (the name in it), or its tag.
     fn def_span(&self, i: usize) -> Span {
-        for s in &self.ev.defs[i].sources {
-            match s {
-                super::eval::Source::Stmt(st) | super::eval::Source::Pat(st) => {
-                    if let Some(n) = st.left.as_name() {
-                        return n.span;
-                    }
-                    return st.span;
-                }
-                super::eval::Source::Tag(sp) => return *sp,
+        match self.ev.defs[i].sources.first() {
+            Some(super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) => {
+                st.left.as_name().map_or(st.span, |n| n.span)
             }
+            Some(super::eval::Source::Tag(sp)) => *sp,
+            None => Span::call_site(),
         }
-        Span::call_site()
     }
 
     fn run(&mut self) -> Result<(), Diag> {
@@ -1394,7 +1390,7 @@ impl Lower<'_> {
 
     /// What a list input's set says of its length (`[Int32 for _ in Finite] & { len: <= 2 }`),
     /// tested on `param`. Only what its store does not already say: a store given with
-    /// `extern Name = path;` keeps only values of `Name` (section 12), so a `Window` kept in a
+    /// `export Name = path;` keeps only values of `Name` (section 12), so a `Window` kept in a
     /// pool of eight needs no test of `len: <= 8`.
     fn list_whole_test(
         &mut self,

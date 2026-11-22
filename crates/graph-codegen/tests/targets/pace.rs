@@ -1,4 +1,4 @@
-//! Target for `pace` (book section 11, `crates/graph/examples/units_book/units.graph`).
+//! Target for `pace` (book section 11, `crates/graph/examples/units_book/pace.graph`).
 //!
 //! Units, dimensions and the choice of `Quantity.div` are all known when compiling, so what
 //! runs is one `f64` division. Every function is `const`: a pace known when compiling is

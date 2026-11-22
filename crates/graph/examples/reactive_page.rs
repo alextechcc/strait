@@ -65,7 +65,10 @@ fn changed(s: &PageSettled<'_>) -> String {
     }
 }
 
-fn main() {
+/// What `main` prints (`tests/examples.rs` compares it with `reactive_page.out`).
+pub fn run() -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
     let mut page = Page::new(PageInputs {
         users: pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]),
         comments: pairs(&[
@@ -77,29 +80,36 @@ fn main() {
     });
     {
         let s = page.settle();
-        println!("the page:\n{}\n", s.html());
+        writeln!(out, "the page:\n{}\n", s.html()).unwrap();
     }
 
     // Cy wrote no comment: renaming Cy changes nothing that is shown
     page.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
-    println!(
+    writeln!(
+        out,
         "renamed u3 (no comments): changed {}",
         changed(&page.settle())
-    );
+    )
+    .unwrap();
 
     // Bo wrote a comment: the comment list changes, the header (Ann) does not
     page.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
     {
         let s = page.settle();
-        println!("renamed u2 (wrote a comment): changed {}", changed(&s));
-        println!("  comments: {}", s.talk());
+        writeln!(out, "renamed u2 (wrote a comment): changed {}", changed(&s)).unwrap();
+        writeln!(out, "  comments: {}", s.talk()).unwrap();
     }
 
     // another user is selected: the header and the sidebar change, the comments do not
     page.set_selected("u2");
     let s = page.settle();
-    println!("selected u2: changed {}", changed(&s));
-    println!("  header: {}", s.top());
-    println!("  header, from its nodes by graph-html: {}", html_of(s.top_nodes()));
-    println!("\nthe page:\n{}", s.html());
+    writeln!(out, "selected u2: changed {}", changed(&s)).unwrap();
+    writeln!(out, "  header: {}", s.top()).unwrap();
+    writeln!(out, "  header, from its nodes by graph-html: {}", html_of(s.top_nodes())).unwrap();
+    writeln!(out, "\nthe page:\n{}", s.html()).unwrap();
+    out
+}
+
+fn main() {
+    print!("{}", run());
 }

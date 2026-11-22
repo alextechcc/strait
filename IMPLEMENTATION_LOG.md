@@ -1053,3 +1053,53 @@ notebook.rs`, `page_example.rs`.
   near-copied render `fn`s merged, rendering `top` first and stopping if unchanged, one
   `…Outputs` value for all-`Copy` outputs, the monitor's constants named through what a
   field was given, and the remaining unnamed values in `page` (`s1110`, `p0`, `s1113`).
+- Web REPL "show definition" (crates/graph-web, UX_ROUNDS.md round 5). Compiler:
+  `Ev::meaning` is the name lookup of `lookup_up` taken out as a function that only says
+  what a name means (a field of the struct being worked out, a pattern's name, `defs[i]`,
+  or none), and `lookup_up` uses it, so evaluation and "where is this defined" share one
+  resolution. `book/definition.rs`: `definition_at(src, files, line, col)` finds the name at
+  a place in the syntax tree, compiles once with every name and `.field` the program writes
+  noted at its place (`Ev::uses`, only while asked, never for the library's own code), and
+  answers with the places that define it (the program's statements, `library.graph`'s, an
+  included file's), its value or set, and for fields the struct pieces of the value read
+  from (copies included), the library's definition of the value's kind (`Cons`,
+  `number_operators`, `Struct`), or the provided part. When the program does not build it
+  answers from the syntax (patterns and braces around the place, the program's statements,
+  the library's, the sets of the language) and says so. Web: `POST /api/definition {cells,
+  cell, offset}` in the sandboxed worker; cells are written into one program at their own
+  lines and columns (the question clicked as a statement of its own; cells in error left out
+  if the whole does not build); words of the language from a table after the book. Page:
+  Ctrl/Cmd+click, hover underline, Alt+Enter, a `def` button per cell for phones, a peek with
+  go to / back / Library. Also fixed: on a phone the highlighted text under a cell was a
+  different size from the textarea, so taps put the caret off the character tapped. Tests:
+  `crates/graph-web/tests/definition.rs` (10) and headless Chromium at both widths.
+- Structure review S1, round 1 (`docs/notes/STRUCTURE_REVIEW_S1.md`). The rustc crash: when
+  a `graph!` with `extern` lines failed to build, the compiler kept that program's Rust
+  tokens on its thread, and the next `graph!` in the same crate threw them away after their
+  expansion had ended, which rustc reports as "use-after-free in `proc_macro` handle" and
+  crashes. Now `graph_compiler::book::ProgramScope` forgets everything a compile left on the
+  thread (the `extern` items, the statements terms came from, the strictness checks) when the
+  compile ends, by an error or a panic too; `lower` and `book_expand_with` hold one. The
+  `Box::leak` of each Rust function's struct literal is gone (it is kept with the items).
+  `crates/graph/tests/many_expansions.rs` builds six `graph!` with `extern` items in one
+  crate, and builds a small crate whose first `graph!` is refused: rustc reports the refusal
+  and does not crash (the same test crashed before the fix). The two crash dumps are deleted
+  and ignored. One units library: `crates/graph/examples/units/units.graph` is exactly the
+  book's section 11 blocks (checked line for line, nothing added); `units_book/pace.graph`
+  includes it and exports `pace`; `sensor/sensor.graph` includes it and adds the units of
+  section 14 itself, so the sensor's files are exactly that section's blocks too. The
+  sensor's old copy, with five `_ => NotMine` arms and `pascal`/`Kilopascals` the book does
+  not have, is gone; its expansion is byte-identical. `units_book/units.graph` and
+  `sensor/units.graph` stay only as include-free texts for the web REPL (which reads no
+  files) and the REPL tests, and a test checks they are exactly the shared files. The
+  examples: `examples/lints.graph` (which claimed a warning the compiler gives as an error)
+  is replaced by `examples/refused/*.graph`, three programs refused with E-NEVER, E-NAME and
+  E-NO-FIELD at the marked line; `examples/report.graph` exports `report`, so `expand`
+  prints it; `bench` and `pretty` print their usage; the three Rust examples print what
+  their checked-in `.out` files say (`crates/graph/tests/examples.rs`), and
+  `crates/cargo-graph/tests/examples.rs` lints every `.graph` example. `cargo graph` reads a
+  `.rs` file's `include`s from its crate, as `graph!` does. Clippy has no errors (the
+  `never_loop` in `def_span`). `Design.md` is in `docs/history/`, the handoff note and the
+  review in `docs/notes/`; `graph-html` is a workspace dependency; stale `extern X = path`
+  comments now say `export`. Every example's and test's expansion is byte-identical to
+  before, except `examples/report.graph`, which now exports.

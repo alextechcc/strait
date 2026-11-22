@@ -26,15 +26,17 @@ use std::rc::Rc;
 #[derive(Clone)]
 enum Item {
     /// A Rust function: its index in `Cx::extern_fns`, the struct literal it is, and the set
-    /// of its `value`.
-    Fn(usize, &'static ast::Expr, V, Vec<V>),
+    /// of its `value`. The literal is held here for as long as the program's items are, so
+    /// its address (by which the evaluator knows a literal, `Ev::lit`) stays its own.
+    Fn(usize, Rc<ast::Expr>, V, Vec<V>),
     /// A Rust type with no definition in the program.
     Ty(Rc<Desc>),
 }
 
 thread_local! {
-    // The items of the program being compiled. One program is compiled at a time on a thread
-    // (`register` starts afresh).
+    // The items of the program being compiled. One program is compiled at a time on a thread:
+    // `register` starts afresh, and `clear` forgets them when a compile for Rust ends
+    // (`super::ProgramScope`), since they hold the program's tokens.
     static ITEMS: RefCell<HashMap<String, Item>> = RefCell::new(HashMap::new());
 }
 
@@ -88,7 +90,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             result,
             span: e.name.span,
         });
-        // `{ of: [A, B], value: C }`, kept for as long as the compiler runs
+        // `{ of: [A, B], value: C }`, kept with the program's items
         let name = |n: &str| ast::Name {
             name: n.to_string(),
             span: sp,
@@ -122,7 +124,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
             },
             span: sp,
         };
-        let lit: &'static ast::Expr = Box::leak(Box::new(lit));
+        let lit = Rc::new(lit);
         ITEMS.with(|m| {
             m.borrow_mut()
                 .insert(e.name.name.clone(), Item::Fn(i, lit, out, in_sets))
@@ -144,7 +146,7 @@ impl Ev {
                     unreachable!()
                 };
                 let file = self.file.clone();
-                let V::Struct(sv) = self.make_struct(lit, entries, &file, None)? else {
+                let V::Struct(sv) = self.make_struct(&lit, entries, &file, None)? else {
                     return unsupported(span, "this `extern` function");
                 };
                 let mut pieces = sv.pieces.clone();
@@ -370,8 +372,9 @@ impl Ev {
     }
 }
 
-/// Forgets the items of the program compiled last. Called when a compile is done: inside a
-/// procedural macro, what they hold (Rust tokens) must not outlive the macro's invocation.
+/// Forgets the items of the program compiled last. Called when a compile for Rust ends
+/// (`super::ProgramScope`): inside a procedural macro, what they hold (Rust tokens) must not
+/// outlive the macro's invocation.
 pub fn clear() {
     ITEMS.with(|m| m.borrow_mut().clear());
 }

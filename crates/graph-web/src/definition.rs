@@ -1,0 +1,451 @@
+//! "Show definition" in the notebook (`POST /api/definition`): what the word at a place of a
+//! cell is, and where it is defined, worked out in the worker by the compiler's own name
+//! resolution (`graph_compiler::book::definition`), not by matching text.
+//!
+//! The cells are written into one program with each statement at the line and column it has
+//! in its cell (a statement starts on a line of its own, after as many spaces as its column),
+//! so the compiler's places map back to a cell, a line and a column. A question (an
+//! expression without `;`) is a statement only while it is asked about: only the one clicked
+//! is written, under a name of its own. When the program with every cell does not build,
+//! the cells the last run found in error are left out (the clicked one is kept); when that
+//! does not build either, the answer is read from the syntax alone, and says so.
+//!
+//! A word of the language (`match`, `for`, …) is no name: it is answered from a short table
+//! after the book, without a compile.
+
+use crate::library;
+use crate::notebook::Cell;
+use graph_compiler::book::definition::{self as def, File, Kind};
+use graph_compiler::book::include::Files;
+use graph_syntax::book as ast;
+use serde_json::{json, Value};
+
+/// The words of the language, each with what the book says it is.
+pub const WORDS: &[(&str, &str)] = &[
+    ("match", "`match x { pattern => result, … }`: the result of the first arm whose pattern the value is in. Each arm is a scope: the names its pattern makes are new there (section 5)."),
+    ("for", "`[e for p in xs]` and `{ e for p in xs }`: change or choose the members of a list; there is no map or filter (section 7)."),
+    ("in", "`p in xs` walks the list `xs` in a `for`; `in xs` on its own is the set of the list's members (sections 2, 7 and 8)."),
+    ("is", "`x is P`: whether `x` fits the pattern `P`, a Bool; short for `match x { P => true, _ => false }`."),
+    ("and", "`a and b`: both Bools true. `and`, `or` and `not` are for Bools (sections 2 and 9)."),
+    ("or", "`a or b`: either Bool true. `and`, `or` and `not` are for Bools (sections 2 and 9)."),
+    ("not", "`not b`: the other Bool. `and`, `or` and `not` are for Bools (sections 2 and 9)."),
+    ("true", "One of the two Bools, `true` and `false` (section 2)."),
+    ("false", "One of the two Bools, `true` and `false` (section 2)."),
+    ("tag", "`tag Name;` is short for `Name: here;`: a value equal only to itself (section 4)."),
+    ("here", "`here` is the one expression whose definition is the place it is written: two uses of it are two different values, never equal (section 4)."),
+    ("never", "`never`: the set with nothing in it. A name whose set is `never` has no value (section 3)."),
+    ("include", "`include \"file\";` makes a file's names usable here; a file is a scope of its own (sections 3 and 12). The web REPL reads no files."),
+    ("as", "`include \"file\" as name;`: the file's statements become one struct of that name (section 12)."),
+    ("extern", "`extern name: fn (A) => B = rust::path;` names a Rust function; `extern Name = rust::Type;` a Rust type (section 12)."),
+    ("export", "`export name;` is what Rust sees of the program; `export Name = rust::Path;` keeps a set's values in a Rust store (section 12)."),
+    ("fn", "Written in `extern name: fn (A, B) => C`: a Rust function's inputs and output (section 12)."),
+    ("_", "`_`: anything. In a pattern it fits anything and names nothing (sections 2 and 4)."),
+];
+
+/// The words that cannot be names but have no use yet (section 2).
+const UNUSED: &[&str] = &[
+    "any", "type", "if", "then", "else", "where", "impl", "static",
+];
+
+/// A piece of a cell: a statement (ends with `;`) or a question, with where it starts.
+struct Chunk {
+    text: String,
+    statement: bool,
+    /// The line (0-based, in the cell) and column (in characters) it starts at, and the line
+    /// it ends on.
+    line: usize,
+    col: usize,
+    last_line: usize,
+}
+
+/// The pieces of a cell's code, as the notebook takes them apart: its commands (`:…`, one
+/// a line) left out, the rest cut at each `;` outside brackets and texts.
+fn chunks(code: &str) -> Vec<Chunk> {
+    let blanked: Vec<&str> = code
+        .lines()
+        .map(|l| {
+            if l.trim_start().starts_with(':') {
+                ""
+            } else {
+                l
+            }
+        })
+        .collect();
+    let mut out = Vec::new();
+    let mut cur = String::new();
+    let mut start: Option<(usize, usize)> = None;
+    let (mut depth, mut in_str, mut esc) = (0i32, false, false);
+    let end = |cur: &mut String,
+               start: &mut Option<(usize, usize)>,
+               line: usize,
+               out: &mut Vec<Chunk>| {
+        if let Some((l, c)) = start.take() {
+            let text = std::mem::take(cur);
+            let t = text.trim_end();
+            let statement =
+                t.ends_with(';') && ast::parse_program_str(t).is_ok_and(|p| !p.items.is_empty());
+            let text = if statement {
+                t.to_string()
+            } else {
+                t.trim_end_matches(';').to_string()
+            };
+            if !text.trim().is_empty() {
+                out.push(Chunk {
+                    text,
+                    statement,
+                    line: l,
+                    col: c,
+                    last_line: line,
+                });
+            }
+        }
+        cur.clear();
+    };
+    for (li, line) in blanked.iter().enumerate() {
+        let cs: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < cs.len() {
+            let c = cs[i];
+            if !in_str && c == '/' && cs.get(i + 1) == Some(&'/') {
+                break;
+            }
+            if start.is_none() {
+                if c.is_whitespace() {
+                    i += 1;
+                    continue;
+                }
+                start = Some((li, i));
+            }
+            cur.push(c);
+            if in_str {
+                if esc {
+                    esc = false;
+                } else if c == '\\' {
+                    esc = true;
+                } else if c == '"' {
+                    in_str = false;
+                }
+            } else {
+                match c {
+                    '"' => in_str = true,
+                    '{' | '[' | '(' => depth += 1,
+                    '}' | ']' | ')' => depth -= 1,
+                    ';' if depth <= 0 => {
+                        depth = 0;
+                        end(&mut cur, &mut start, li, &mut out);
+                    }
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        if start.is_some() {
+            cur.push('\n');
+        }
+    }
+    let last = blanked.len().saturating_sub(1);
+    end(&mut cur, &mut start, last, &mut out);
+    out
+}
+
+/// The program the cells make, and where each piece is in it.
+struct Built {
+    src: String,
+    /// The lines of what is loaded (the units library), before the cells.
+    base_lines: usize,
+    /// (first line in the program, cell, first line in the cell, lines).
+    map: Vec<(usize, usize, usize, usize)>,
+}
+
+fn build(base: &str, cells: &[Vec<Chunk>], keep: impl Fn(usize, usize, &Chunk) -> bool) -> Built {
+    let mut src = base.to_string();
+    let base_lines = if base.is_empty() {
+        0
+    } else {
+        base.lines().count()
+    };
+    let mut lines = src.matches('\n').count() + 1;
+    let mut map = Vec::new();
+    for (ci, cs) in cells.iter().enumerate() {
+        for (k, ch) in cs.iter().enumerate() {
+            if !keep(ci, k, ch) {
+                continue;
+            }
+            src.push('\n');
+            lines += 1;
+            if !ch.statement {
+                src.push_str("__definition_question:\n");
+                lines += 1;
+            }
+            map.push((lines, ci, ch.line, ch.last_line - ch.line + 1));
+            src.push_str(&" ".repeat(ch.col));
+            src.push_str(&ch.text);
+            lines += ch.text.matches('\n').count();
+            if !ch.statement {
+                src.push_str("\n;");
+                lines += 1;
+            }
+        }
+    }
+    Built {
+        src,
+        base_lines,
+        map,
+    }
+}
+
+impl Built {
+    /// The cell and the line in it of a line of the program.
+    fn cell_line(&self, line: usize) -> Option<(usize, usize)> {
+        self.map
+            .iter()
+            .find(|(at, _, _, n)| *at <= line && line < at + n)
+            .map(|(at, ci, l, _)| (*ci, l + (line - at)))
+    }
+    fn program_line(&self, cell: usize, line: usize) -> Option<usize> {
+        self.map
+            .iter()
+            .find(|(_, ci, l, n)| *ci == cell && *l <= line && line < l + n)
+            .map(|(at, _, l, _)| at + (line - l))
+    }
+}
+
+/// The character offset of a line and column of a text.
+fn offset_of(code: &str, line: usize, col: usize) -> usize {
+    code.lines()
+        .take(line)
+        .map(|l| l.chars().count() + 1)
+        .sum::<usize>()
+        + col
+}
+
+/// The word (letters, digits, `_`) at a character offset, with where it starts: the word
+/// the offset is in or just after.
+fn word_at(code: &str, offset: usize) -> Option<(String, usize)> {
+    let cs: Vec<char> = code.chars().collect();
+    let w = |c: char| c.is_alphanumeric() || c == '_';
+    let mut at = offset.min(cs.len());
+    if at < cs.len() && cs[at] == '^' {
+        at += 1;
+    }
+    if !(at < cs.len() && w(cs[at])) && at > 0 && w(cs[at - 1]) {
+        at -= 1;
+    }
+    if at >= cs.len() || !w(cs[at]) {
+        return None;
+    }
+    let mut s = at;
+    while s > 0 && w(cs[s - 1]) {
+        s -= 1;
+    }
+    let mut e = at;
+    while e < cs.len() && w(cs[e]) {
+        e += 1;
+    }
+    Some((cs[s..e].iter().collect(), s))
+}
+
+/// The library's source of the definition a line of `library.graph` is in (its top-level
+/// statement, at most 40 lines from the line asked for on), and the line it starts at.
+fn library_source(line: usize) -> (String, usize) {
+    let src = graph_compiler::book::library::LIBRARY_SOURCE;
+    let lines: Vec<&str> = src.lines().collect();
+    let (mut first, mut last) = (line, line);
+    if let Ok(p) = ast::parse_program_str(src) {
+        if let Some(sp) = p
+            .items
+            .iter()
+            .map(|i| i.span())
+            .find(|sp| sp.start().line <= line && line <= sp.end().line)
+        {
+            (first, last) = (sp.start().line, sp.end().line);
+        }
+    }
+    if last - first >= 40 {
+        first = line.saturating_sub(3).max(first);
+        last = (first + 39).min(last);
+    }
+    let last = last.min(lines.len());
+    (lines[first.saturating_sub(1)..last].join("\n"), first)
+}
+
+fn entry_json(e: &library::Entry) -> Value {
+    json!({ "name": e.name, "group": e.group, "give": e.give, "read": e.read, "about": e.about })
+}
+
+/// What the word at `offset` (characters) of cell `cell` is, and where it is defined.
+/// `bad` are the cells the last run found in error.
+pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &[String]) -> Value {
+    let Some(code) = cells.get(cell).map(|c| c.code.as_str()) else {
+        return json!({ "found": false, "why": "no such cell" });
+    };
+    let Some((word, wstart)) = word_at(code, offset) else {
+        return json!({ "found": false, "why": "no name here" });
+    };
+    let before = code
+        .chars()
+        .nth(wstart.wrapping_sub(1))
+        .filter(|_| wstart > 0);
+    let field = before == Some('.');
+    let (cl, cc) = {
+        let head: String = code.chars().take(wstart).collect();
+        let line = head.matches('\n').count();
+        let col = head.rsplit('\n').next().map_or(0, |l| l.chars().count());
+        (line, col)
+    };
+    let span = json!({ "from": wstart, "to": wstart + word.chars().count() });
+    if !field {
+        if let Some((_, about)) = WORDS.iter().find(|(w, _)| *w == word) {
+            return json!({ "found": true, "name": word, "kind": "keyword", "about": about, "at": span, "places": [] });
+        }
+        if UNUSED.contains(&word.as_str()) {
+            return json!({ "found": true, "name": word, "kind": "keyword", "about": "A word of the language kept for later: it cannot be a name, and nothing uses it yet (section 2).", "at": span, "places": [] });
+        }
+    }
+    let parts: Vec<Vec<Chunk>> = cells.iter().map(|c| chunks(&c.code)).collect();
+    let Some(clicked) = parts[cell]
+        .iter()
+        .rposition(|ch| (ch.line, ch.col) <= (cl, cc))
+        .filter(|k| cl <= parts[cell][*k].last_line)
+    else {
+        return json!({ "found": false, "why": "no name here" });
+    };
+    let ok_cell = |ci: usize| !bad.contains(&cells[ci].id);
+    let tries: [Box<dyn Fn(usize, usize, &Chunk) -> bool>; 2] = [
+        Box::new(|ci, k, ch: &Chunk| ch.statement || (ci == cell && k == clicked)),
+        Box::new(|ci, k, ch: &Chunk| (ci == cell && k == clicked) || (ch.statement && ok_cell(ci))),
+    ];
+    let mut answer = None;
+    for keep in tries.iter() {
+        let b = build(base, &parts, keep);
+        let Some(line) = b.program_line(cell, cl) else {
+            continue;
+        };
+        match def::definition_at(&b.src, Files::Refused, line, cc) {
+            Ok(Some(d)) => {
+                let built = d.built;
+                answer = Some((b, d));
+                if built {
+                    break;
+                }
+            }
+            Ok(None) => {
+                answer = None;
+                break;
+            }
+            Err(e) => {
+                return json!({ "found": false, "why": format!("this cell does not read yet: {e}") })
+            }
+        }
+    }
+    let Some((b, d)) = answer else {
+        return json!({ "found": false, "why": "no name here" });
+    };
+    let mut places = Vec::new();
+    for p in &d.places {
+        match &p.file {
+            File::Program => {
+                if let Some((ci, l)) = b.cell_line(p.line) {
+                    let code = &cells[ci].code;
+                    let text = code.lines().nth(l).unwrap_or("").trim().to_string();
+                    let last = b.cell_line(p.last_line).map_or(l, |(_, x)| x);
+                    places.push(json!({
+                        "where": "cell", "cell": cells[ci].id, "index": ci,
+                        "line": l, "last_line": last, "col": p.col,
+                        "from": offset_of(code, l, p.col), "to": offset_of(code, l, p.end_col),
+                        "text": text,
+                    }));
+                } else if p.line <= b.base_lines {
+                    let text = base
+                        .lines()
+                        .nth(p.line - 1)
+                        .unwrap_or("")
+                        .trim()
+                        .to_string();
+                    places.push(json!({ "where": "loaded", "file": "units.graph", "line": p.line, "text": text }));
+                }
+            }
+            File::Library => {
+                let (source, from) = library_source(p.line);
+                places.push(json!({
+                    "where": "library", "of": p.of, "line": p.line, "source": source,
+                    "source_line": from,
+                }));
+            }
+            File::Included(m) => places.push(json!({ "where": "included", "file": m })),
+        }
+    }
+    let kind = match d.kind {
+        Kind::Name => "name",
+        Kind::Field => "field",
+        Kind::Local => "local",
+        Kind::Set => "set",
+        Kind::Nothing => "nothing",
+    };
+    // the Library panel's entry: the field's own, else the library struct it belongs to
+    let of = d
+        .provided
+        .as_ref()
+        .and_then(|p| p.of.clone())
+        .or_else(|| d.places.iter().find_map(|p| p.of.clone()));
+    let on = d.provided.as_ref().map(|p| p.on.clone());
+    let library_thing = d.kind == Kind::Set
+        || d.places.iter().any(|p| p.file == File::Library)
+        || d.provided.is_some();
+    let entry = if library_thing {
+        library::entry_for(&d.name, on.as_deref())
+            .or_else(|| of.as_deref().and_then(|o| library::entry_for(o, None)))
+    } else {
+        None
+    };
+    let about = match (&d.provided, d.kind) {
+        (Some(p), _) if d.places.is_empty() => Some(format!(
+            "Provided by the compiler: {} has it (section 10, “What a value already has”). The language cannot write it, so library.graph does not.",
+            match p.on.as_str() {
+                "any" => "every value".to_string(),
+                "struct" => "the struct".to_string(),
+                k => format!("every {k}"),
+            }
+        )),
+        (Some(_), _) => Some("Written in library.graph; the compiler's provided part answers it where the language cannot, such as for values that arrive while the program runs (section 10).".to_string()),
+        (None, Kind::Set) => Some("A set that comes with the language (section 2).".to_string()),
+        (None, Kind::Nothing) => Some("Nothing here defines it.".to_string()),
+        _ => None,
+    };
+    json!({
+        "found": d.kind != Kind::Nothing || !places.is_empty(),
+        "name": d.name,
+        "kind": kind,
+        "value": d.value,
+        "here": d.here,
+        "built": d.built,
+        "places": places,
+        "provided": d.provided.as_ref().map(|p| json!({ "on": p.on, "of": p.of })),
+        "entry": entry.map(entry_json),
+        "about": about,
+        "at": span,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn chunks_keep_their_places() {
+        let cs = chunks("a: 1;  b: { x: 1;\n y: 2 };\n:steps a\n  a + 1");
+        assert_eq!(cs.len(), 3);
+        assert_eq!((cs[0].line, cs[0].col, cs[0].statement), (0, 0, true));
+        assert_eq!((cs[1].line, cs[1].col, cs[1].last_line), (0, 7, 1));
+        assert_eq!((cs[2].line, cs[2].col, cs[2].statement), (3, 2, false));
+        assert_eq!(cs[2].text, "a + 1");
+    }
+
+    #[test]
+    fn words() {
+        assert_eq!(word_at("x.text_after", 5), Some(("text_after".into(), 2)));
+        assert_eq!(word_at("^ab", 0), Some(("ab".into(), 1)));
+        assert_eq!(word_at("ab ", 2), Some(("ab".into(), 0)));
+        assert_eq!(word_at(" + ", 1), None);
+    }
+}

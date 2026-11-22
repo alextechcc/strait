@@ -115,3 +115,22 @@ pub const ENTRIES: &[Entry] = &[
     e("stores", "export Name = rust::Path;", "a set, a Rust type", "", "Keeps a set's values in your own Rust store (for graph!, not this page).", ""),
     e("stores", "List → Vec, maps → HashMap", "", "", "The library's default stores; sets made from a list are a HashSet.", ""),
 ];
+
+/// The entry that shows `name` (a word of its name: `upper` is in "trim, upper, lower"),
+/// preferring one about a value of kind `on` (`text`, `list`, …) when several do.
+pub fn entry_for(name: &str, on: Option<&str>) -> Option<&'static Entry> {
+    let words = |e: &Entry| -> bool {
+        e.name
+            .split(|c: char| c == ',' || c.is_whitespace())
+            .any(|w| w == name)
+    };
+    let mut found = ENTRIES.iter().filter(|e| words(e));
+    let first = found.next()?;
+    let kind = on.map(|k| format!("a {k}"));
+    Some(
+        std::iter::once(first)
+            .chain(found)
+            .find(|e| kind.as_deref().is_some_and(|k| e.give.starts_with(k)))
+            .unwrap_or(first),
+    )
+}

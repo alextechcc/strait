@@ -4,7 +4,9 @@
 //! (`Language.md`): each unit is a known struct, `AnyUnit` is the choice of them (an `enum` in
 //! Rust), and `answer` works out whether two units measure the same thing and the converted
 //! amount. The dimension check and every conversion factor are worked out by the compiler,
-//! for each pair of units; what runs is one multiplication.
+//! for each pair of units; what runs is one multiplication. It is a smaller units model than
+//! the book's case study (section 11, `crates/graph/examples/units/units.graph`): a dimension
+//! is a name and a unit a scale, which is all a converter needs.
 //!
 //! The Rust side keeps the state, reads a number from the text typed, and builds the page
 //! with `graph-html`. A page built by the program itself is the `reactive_page` example
@@ -40,21 +42,23 @@ graph::graph! {
         same_dim:  from.dim == into.dim,
         converted: amount * (from.scale / into.scale),
     };
-        export answer;
-        export AnyUnit;
-        export centimeter;
-        export foot;
-        export hour;
-        export inch;
-        export kilogram;
-        export kilometer;
-        export meter;
-        export mile;
-        export minute;
-        export names;
-        export pound;
-        export second;
-    }
+
+    // what Rust sees
+    export answer;
+    export AnyUnit;
+    export centimeter;
+    export foot;
+    export hour;
+    export inch;
+    export kilogram;
+    export kilometer;
+    export meter;
+    export mile;
+    export minute;
+    export names;
+    export pound;
+    export second;
+}
 
 /// Every unit, in the order the page lists them.
 const ALL: [AnyUnit; 11] = [

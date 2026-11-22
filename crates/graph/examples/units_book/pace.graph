@@ -1,0 +1,9 @@
+// The end of section 11 of Language.md: `pace`, exported to Rust (section 12), on the units
+// library of that section. `units_book.rs` runs it.
+
+include "../units/units.graph";
+
+pace: { distance: Kilometres & { amount: Float64 },
+        taken:    Hours & { amount: Float64 },
+        speed:    distance / taken };
+export pace;

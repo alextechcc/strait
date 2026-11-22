@@ -1,15 +1,38 @@
 //! How long the compiler takes on a program in the book's notation: parse, evaluate, lower
-//! and generate Rust. `cargo run --release -p cargo-graph --example bench -- <file> [times] [dir]`
-//! (`dir`: what the program's `include`s are relative to).
+//! and generate Rust.
+//!
+//!     cargo run --release -p cargo-graph --example bench -- <file> [times] [dir] [out]
+//!
+//! `dir` is what the program's `include`s are relative to; `out`, if given, is a file the
+//! generated Rust is written to.
 
 use std::time::Instant;
 
+const USAGE: &str =
+    "usage: cargo run --release -p cargo-graph --example bench -- <file> [times] [dir] [out]";
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    let file = &args[0];
-    let n: usize = args.get(1).map(|s| s.parse().unwrap()).unwrap_or(5);
+    let Some(file) = args.first() else {
+        eprintln!("{USAGE}");
+        std::process::exit(2);
+    };
+    let n: usize = match args.get(1).map(|s| s.parse()) {
+        None => 5,
+        Some(Ok(n)) => n,
+        Some(Err(_)) => {
+            eprintln!("`times` is a number\n{USAGE}");
+            std::process::exit(2);
+        }
+    };
     let dir = std::path::PathBuf::from(args.get(2).cloned().unwrap_or_else(|| ".".into()));
-    let text = std::fs::read_to_string(file).unwrap();
+    let text = match std::fs::read_to_string(file) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{file}: {e}");
+            std::process::exit(1);
+        }
+    };
     let mut best = u128::MAX;
     let mut len = 0;
     let mut code = String::new();

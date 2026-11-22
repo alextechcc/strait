@@ -7,5 +7,5 @@ description = "A unit converter whose UI and state are a graph; rendered as HTML
 [dependencies]
 graph = { path = "../graph" }
 graph-runtime.workspace = true
-graph-html = { path = "../graph-html" }
+graph-html.workspace = true
 graph-std.workspace = true

@@ -1,6 +1,7 @@
-// A copy of the units case study of Language.md section 11 (`../units_book/units.graph`),
-// for the sensor example: the same library, with the units a sensor needs added at the end
-// (volts, pascals, and the sensitivity of a pressure sensor). Not part of the standard library.
+// The units library of section 11, `../units/units.graph`, as text with no `include`, for
+// the web REPL's sensor example, which reads no files: it types this, then the statements of
+// `sensor.graph`. Not written by hand: crates/graph/tests/book_examples.rs checks that it is
+// exactly that file.
 
 Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
 no_dims: Dims & { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
@@ -37,7 +38,6 @@ Quantity: {
             amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
-        _ => NotMine,
     } },
 
     sub: { left: _, right: _, value: match [left, right] {
@@ -47,7 +47,6 @@ Quantity: {
             amount: a.amount - (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
-        _ => NotMine,
     } },
 
     mul: { left: _, right: _, value: match [left, right] {
@@ -62,7 +61,6 @@ Quantity: {
         },
         [a & Quantity, n & Numeric]  => Quantity & { ..a, amount: a.amount * n },
         [n & Numeric,  a & Quantity] => a * n,
-        _                            => NotMine,
     } },
 
     div: { left: _, right: _, value: match [left, right] {
@@ -76,7 +74,6 @@ Quantity: {
             amount: a.amount / b.amount,
         },
         [a & Quantity, n & Numeric] => Quantity & { ..a, amount: a.amount / n },
-        _                           => NotMine,
     } },
 
     cmp: { left: _, right: _, value: match [left, right] {
@@ -86,7 +83,6 @@ Quantity: {
             == 0 => Same,
             _    => Unordered,
         },
-        _ => NotMine,
     } },
 };
 
@@ -100,23 +96,3 @@ convert: { from: Quantity, to: Unit, value: Quantity & {
 close: { a: Quantity, b: Quantity, within: Quantity,
          gap:   a - b,
          value: gap.amount.abs <= (convert & { from: within, to: gap.unit }).value.amount };
-
-// ---------------------------------------------------------------- added for the sensor
-
-voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
-pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
-// how a pressure sensor answers: volts per unit of pressure
-sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };
-
-Voltage:     Quantity & { dims: voltage_dims };
-Pressure:    Quantity & { dims: pressure_dims };
-Sensitivity: Quantity & { dims: sensitivity_dims };
-
-volt:         { dims: voltage_dims,     scale: 1,    offset: 0, short_name: "V" };
-pascal:       { dims: pressure_dims,    scale: 1,    offset: 0, short_name: "Pa" };
-kilopascal:   { dims: pressure_dims,    scale: 1000, offset: 0, short_name: "kPa" };
-volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
-
-Volts:       Voltage & { unit: volt };
-Kilopascals: Pressure & { unit: kilopascal };
-VoltPerKpa:  Sensitivity & { unit: volt_per_kpa };

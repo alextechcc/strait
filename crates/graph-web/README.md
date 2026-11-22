@@ -2,6 +2,14 @@
 
     cargo run -p graph-web -- 0.0.0.0:8790
 
+**Show definition.** Ctrl+click (⌘+click on a Mac) a word in a cell, or press Alt+Enter with
+the caret in it, or a cell's **def** button (the way on a phone; long-press stays the
+browser's selection): a peek shows where it is defined (a cell, with **go to** and **back**;
+the library's source and its Library entry; or a field the compiler provides, or a word of
+the language) and its value. Plain clicks place the caret as before. `POST /api/definition`
+answers with the compiler's own name resolution (`src/definition.rs`,
+`graph_compiler::book::definition`), in the sandboxed worker; tests in `tests/definition.rs`.
+
 ## The Visualizer panel
 
 The **Visualizer** (Panels… → Visualizer) draws the steps left when the program runs for a

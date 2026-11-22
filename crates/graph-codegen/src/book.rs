@@ -3,7 +3,7 @@
 //!
 //! What a store is and what generated code does with it is `crates/graph-std/DESIGN.md`:
 //! for each struct set an `XLook<'a>` and `XParts` made from the definition, the default
-//! `struct X` of its stored fields (unless `extern X = path;` names another store), `impl
+//! `struct X` of its stored fields (unless `export X = path;` names another store), `impl
 //! Store`, and `impl FromKnown`; for a choice the same as enums. Generated code reads a value
 //! of a store only through `Store::look`.
 
@@ -1989,8 +1989,12 @@ pub fn book_expand_with(
     files: graph_compiler::book::include::Files,
     nav: bool,
 ) -> TokenStream {
+    // nothing of this expansion stays on the thread when it ends, even by a panic: what the
+    // compiler keeps there holds the program's tokens, valid only during this invocation
+    let _scope = graph_compiler::book::ProgramScope::new();
     let r = graph_compiler::book::lower::compile_tokens_in(ts, manifest_dir, files)
         .and_then(|mut c| super::generate_with(&mut c, nav));
+    super::COPY_STORES.with(|c| c.borrow_mut().clear());
     match r {
         Ok(t) => t,
         Err(d) => {

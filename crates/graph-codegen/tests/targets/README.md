@@ -20,7 +20,7 @@ as `crates/cargo-graph/tests/targets_compare.rs` counts them. "Generated" is
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/units.graph` (`export pace;`) | 84 | 82 |
+| `pace.rs` | `units_book/pace.graph` (`export pace;`) | 84 | 82 |
 | `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 98 |
 | `monitor.rs` | `sensor/sensor.graph` | 322 | 286 |
 | `page.rs` | `reactive_page/page.graph` | 431 | 316 |

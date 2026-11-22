@@ -1,6 +1,7 @@
 //! The units case study of `Language.md` section 11, run from Rust.
 //!
-//! The program is `units_book/units.graph`, in the book's notation, included (section 12).
+//! The program is `units_book/pace.graph`, in the book's notation, included (section 12); it
+//! includes the units library, `units/units.graph`.
 //!
 //! Rust gives `pace` two `f64`s, `distance.amount` and `taken.amount`, and reads the amount
 //! of `speed`. Its unit (km/h) and its dimensions are known to the compiler, so nothing
@@ -9,15 +10,23 @@
 //! Run it with `cargo run -p graph --example units_book`.
 
 graph::graph! {
-    include "examples/units_book/units.graph";
+    include "examples/units_book/pace.graph";
+}
+
+/// What `main` prints (`tests/examples.rs` compares it with `units_book.out`).
+pub fn run() -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
+    writeln!(out, "12.5 km in 0.25 h: {} km/h", pace.settle().speed_amount()).unwrap();
+    pace.set_taken_amount(0.5);
+    writeln!(out, "12.5 km in 0.5 h: {} km/h", pace.settle().speed_amount()).unwrap();
+    pace.set_distance_amount(42.195);
+    pace.set_taken_amount(2.0);
+    writeln!(out, "a marathon in 2 h: {} km/h", pace.settle().speed_amount()).unwrap();
+    out
 }
 
 fn main() {
-    let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
-    println!("12.5 km in 0.25 h: {} km/h", pace.settle().speed_amount());
-    pace.set_taken_amount(0.5);
-    println!("12.5 km in 0.5 h: {} km/h", pace.settle().speed_amount());
-    pace.set_distance_amount(42.195);
-    pace.set_taken_amount(2.0);
-    println!("a marathon in 2 h: {} km/h", pace.settle().speed_amount());
+    print!("{}", run());
 }

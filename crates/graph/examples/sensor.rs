@@ -1,6 +1,6 @@
 //! A sensor pipeline: raw ADC counts from Rust, a calibrated, smoothed pressure, and log
-//! events when it crosses a limit. The program is `sensor/sensor.graph`, built on a copy of
-//! the units case study (`sensor/units.graph`).
+//! events when it crosses a limit. The program is `sensor/sensor.graph`, built on the units
+//! library of the units case study (`units/units.graph`), which it includes.
 //!
 //!     cargo run -p graph --example sensor
 
@@ -10,7 +10,10 @@ graph::graph! {
     include "examples/sensor/sensor.graph";
 }
 
-fn main() {
+/// What `main` prints (`tests/examples.rs` compares it with `sensor.out`).
+pub fn run() -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
     // the window of raw samples Rust reads from the converter at each settle
     let window = |xs: &[u16]| PoolVec::<u16, 8>::from_members(xs.iter().copied());
     let readings: [&[u16]; 12] = [
@@ -36,15 +39,22 @@ fn main() {
     for (i, r) in readings.iter().enumerate() {
         g.set_samples(window(r));
         let s = g.settle();
-        println!(
+        writeln!(
+            out,
             "settle {i:>2}: {:>3} samples  p = {:6.2} kPa  smooth = {:6.2} kPa  rate = {:+7.2} kPa",
             r.len(),
             s.p(),
             s.smooth(),
             s.rate()
-        );
+        )
+        .unwrap();
         for e in s.events().view().iter() {
-            println!("          event [{}] {}", e.level, e.message);
+            writeln!(out, "          event [{}] {}", e.level, e.message).unwrap();
         }
     }
+    out
+}
+
+fn main() {
+    print!("{}", run());
 }

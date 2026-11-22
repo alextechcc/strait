@@ -1,8 +1,26 @@
 // A sensor pipeline: raw ADC counts in, a pressure out, smoothed, with its rate of change
-// and log events when it crosses a limit. The case study of the units library at work
-// (`units.graph` beside this file is a copy of it, with volts and pascals added).
+// and log events when it crosses a limit (Language.md section 14). The case study of the
+// units library of section 11 at work.
 
-include "units.graph";
+include "../units/units.graph";
+
+// ---------------------------------------------------------------- the units it needs
+
+// volts and pascals, made the way section 11 made the others
+voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
+pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
+
+Voltage:     Quantity & { dims: voltage_dims };
+Pressure:    Quantity & { dims: pressure_dims };
+Sensitivity: Quantity & { dims: sensitivity_dims };
+
+volt:         { dims: voltage_dims,     scale: 1,        offset: 0, short_name: "V" };
+kilopascal:   { dims: pressure_dims,    scale: 1000,     offset: 0, short_name: "kPa" };
+volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
+
+Volts:       Voltage & { unit: volt };
+VoltPerKpa:  Sensitivity & { unit: volt_per_kpa };
 
 // ---------------------------------------------------------------- the hardware, known
 

@@ -43,8 +43,8 @@ pub enum Item {
     Tag(Tag),
     /// `include "file";` or `include "file" as name;` (section 12).
     Include(Include),
-    /// `extern Name = rust::Path;` or `extern Name;`: the Rust type that keeps the values of
-    /// `Name` (sections 10 and 12).
+    /// `extern Name = rust::Path;` or `extern Name;`: a Rust type the program does not define
+    /// (section 12); its values are carried, not looked inside.
     ExternType(ExternType),
     /// `extern name: fn (A, B) => C = rust::path;`, or without `= path` (section 12).
     ExternRustFn(ExternRustFn),

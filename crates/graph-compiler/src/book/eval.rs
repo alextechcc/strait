@@ -69,6 +69,22 @@ pub enum Origin {
     Sym,
 }
 
+/// What a name written at a place means (section 3, "Where a name is looked for").
+#[derive(Clone)]
+pub enum Meaning {
+    /// A field of the struct whose braces it is written in (or of another piece of the same
+    /// definition): the field of `this`, the value being worked out.
+    Field(Rc<StructV>),
+    /// A name a pattern made: a `match` arm's or a `for`'s.
+    Local(V),
+    /// A name of a file or of the library (`defs[i]`), found from a file (`file`) or from the
+    /// library's own scope.
+    Def { i: usize, file: bool },
+    /// None of those: a set of the language, a Rust item, or nothing (or `^` naming further
+    /// out than any).
+    Outside,
+}
+
 /// The parts of the evaluator's state that belong to the place being worked out, saved and
 /// restored around the work on a name of the file.
 pub struct Ctx {
@@ -172,6 +188,9 @@ pub struct Ev {
     /// definition and the fields it is given, in order, so that what is left writes the
     /// step as the struct given its fields (`left.rs`).
     pub call_texts: HashMap<usize, (Vec<usize>, Vec<String>)>,
+    /// What each name and field the program writes was found to be, by the place it is
+    /// written: kept only while a definition is looked for (`definition.rs`).
+    pub uses: Option<HashMap<(usize, usize), super::definition::Noted>>,
 }
 
 impl Drop for Ev {
@@ -239,6 +258,7 @@ impl Ev {
             field_cycles: 0,
             expanding_sets: Vec::new(),
             call_texts: HashMap::new(),
+            uses: super::definition::recording().then(HashMap::new),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;
@@ -663,64 +683,17 @@ impl Ev {
     /// nearest hides (section 3). Each scope out has at most one name of a spelling; a file
     /// whose name hides the library's has both, its own nearer.
     pub fn lookup_up(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
-        let mut skip = up;
-        let mut cur = Some(env.clone());
-        // the library's definition of the name, as the scope after a file's own
-        let lib = self.lib_by_name.get(&name.name).copied();
-        while let Some(e) = cur {
-            match &e.frame {
-                Frame::Struct { group, this } => {
-                    if group.names.borrow().contains(&name.name) {
-                        if skip == 0 {
-                            let this = this.clone();
-                            return self.field(&this, &name.name, name.span);
-                        }
-                        skip -= 1;
-                    }
+        match self.meaning(name, env, up) {
+            Meaning::Field(this) => return self.field(&this, &name.name, name.span),
+            Meaning::Local(v) => return Ok(v),
+            Meaning::Def { i, file } => {
+                if file {
+                    self.defs[i].used.set(true);
                 }
-                Frame::Local(m) => {
-                    if let Some(v) = m.get(&name.name) {
-                        if skip == 0 {
-                            return Ok(v.clone());
-                        }
-                        skip -= 1;
-                    }
-                }
-                Frame::Library => {
-                    if let Some(i) = lib {
-                        if skip == 0 {
-                            let v = self.name_value(i)?;
-                            return Ok(self.top_ref(v));
-                        }
-                        skip -= 1;
-                    }
-                }
-                Frame::File | Frame::Scope(_) => {
-                    let found = match &e.frame {
-                        Frame::Scope(k) => self.scope_seen[*k].get(&name.name).copied(),
-                        _ => self.by_name.get(&name.name).copied(),
-                    };
-                    // its own (or an included file's), then the library's
-                    let mut levels: Vec<usize> = Vec::new();
-                    if let Some(i) = found {
-                        levels.push(i);
-                    }
-                    if let Some(l) = lib {
-                        if found != Some(l) {
-                            levels.push(l);
-                        }
-                    }
-                    for i in levels {
-                        if skip == 0 {
-                            self.defs[i].used.set(true);
-                            let v = self.name_value(i)?;
-                            return Ok(self.top_ref(v));
-                        }
-                        skip -= 1;
-                    }
-                }
+                let v = self.name_value(i)?;
+                return Ok(self.top_ref(v));
             }
-            cur = e.parent.clone();
+            Meaning::Outside => {}
         }
         {
             if up > 0 {
@@ -750,6 +723,68 @@ impl Ev {
             name.span,
             format!("nothing called `{}` is here", name.name),
         )
+    }
+
+    /// What a name written in `env` means, `up` names out (`lookup_up`, and where a
+    /// definition is shown, `definition.rs`): the scopes from the nearest out, each with at
+    /// most one name of a spelling.
+    pub fn meaning(&self, name: &ast::Name, env: &Env, up: u32) -> Meaning {
+        let mut skip = up;
+        let mut cur = Some(env.clone());
+        // the library's definition of the name, as the scope after a file's own
+        let lib = self.lib_by_name.get(&name.name).copied();
+        while let Some(e) = cur {
+            match &e.frame {
+                Frame::Struct { group, this } => {
+                    if group.names.borrow().contains(&name.name) {
+                        if skip == 0 {
+                            return Meaning::Field(this.clone());
+                        }
+                        skip -= 1;
+                    }
+                }
+                Frame::Local(m) => {
+                    if let Some(v) = m.get(&name.name) {
+                        if skip == 0 {
+                            return Meaning::Local(v.clone());
+                        }
+                        skip -= 1;
+                    }
+                }
+                Frame::Library => {
+                    if let Some(i) = lib {
+                        if skip == 0 {
+                            return Meaning::Def { i, file: false };
+                        }
+                        skip -= 1;
+                    }
+                }
+                Frame::File | Frame::Scope(_) => {
+                    let found = match &e.frame {
+                        Frame::Scope(k) => self.scope_seen[*k].get(&name.name).copied(),
+                        _ => self.by_name.get(&name.name).copied(),
+                    };
+                    // its own (or an included file's), then the library's
+                    let mut levels: Vec<usize> = Vec::new();
+                    if let Some(i) = found {
+                        levels.push(i);
+                    }
+                    if let Some(l) = lib {
+                        if found != Some(l) {
+                            levels.push(l);
+                        }
+                    }
+                    for i in levels {
+                        if skip == 0 {
+                            return Meaning::Def { i, file: true };
+                        }
+                        skip -= 1;
+                    }
+                }
+            }
+            cur = e.parent.clone();
+        }
+        Meaning::Outside
     }
 
     /// The sets that come with the language (section 2).
@@ -825,8 +860,16 @@ impl Ev {
             K::Regex(r) => self.regex_value(r, e.span),
             K::Is { value, pattern } => self.eval_is(e, value, pattern, env),
             K::Bool(b) => Ok(V::Val(self.cx.bool_val(*b))),
-            K::Name(n) => self.lookup(n, env),
-            K::Outer { name, up } => self.lookup_up(name, env, *up),
+            K::Name(n) => {
+                let r = self.lookup(n, env);
+                self.note_name(n, 0, env, &r);
+                r
+            }
+            K::Outer { name, up } => {
+                let r = self.lookup_up(name, env, *up);
+                self.note_name(name, *up, env, &r);
+                r
+            }
             K::Any => Ok(V::Any),
             K::Never => Ok(V::Never),
             K::Here => Ok(V::Val(self.here_value(e.span, "here"))),
@@ -834,7 +877,12 @@ impl Ev {
             K::FieldName(n) => Ok(super::forc::field_name_value(&n.name)),
             K::Field { base, name } => {
                 let b = self.eval(base, env)?;
-                self.get_field(b, &name.name, name.span)
+                let kept = self.uses.is_some().then(|| b.clone());
+                let r = self.get_field(b, &name.name, name.span);
+                if let Some(b) = kept {
+                    self.note_field(name, env, b, &r);
+                }
+                r
             }
             K::Index { base, index } => {
                 let b = self.eval(base, env)?;

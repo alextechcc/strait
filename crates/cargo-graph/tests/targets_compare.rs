@@ -153,12 +153,9 @@ fn has(code: &str, want: &str) -> bool {
     squeeze(code).contains(&squeeze(want))
 }
 
-fn check(name: &str, code: &str, ceiling: f64) {
-    check_with(name, code, ceiling, &[]);
-}
-
-/// `check`, and each of `wanted` is in the code: what the target has that the generator
-/// must keep writing.
+/// The code is within `ceiling` times its target's lines and has none of the patterns that
+/// do no work, and each of `wanted` is in it: what the target has that the generator must
+/// keep writing.
 fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
     for bad in FORBIDDEN {
         assert!(!code.contains(bad), "{name}: `{bad}` in\n{code}");
@@ -189,7 +186,7 @@ fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
 fn pace_against_its_target() {
     check_with(
         "pace",
-        &example("units_book", "units.graph"),
+        &example("units_book", "pace.graph"),
         PACE,
         &[
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct PaceInputs",

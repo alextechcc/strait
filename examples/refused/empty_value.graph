@@ -1,0 +1,8 @@
+// Refused: E-NEVER. A set may be empty; a value may not (book section 3, "Narrowing").
+// `Int8 & > 200` has nothing in it, so `odd` has no value, and the program does not build,
+// whether or not anything reads it.
+//
+//     cargo graph lint examples/refused/empty_value.graph
+
+f:   { x: Int32, small: match x { Int8 => x, _ => 0 } };   // builds
+odd: Int8 & > 200;                                          // refused: E-NEVER

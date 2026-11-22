@@ -15,6 +15,9 @@
 //! - **Visualizer**: the steps left for a name (section 13); a step opens the value it
 //!   computes in the Values view.
 //! - **Rust**: what `graph!` would write for the session's program.
+//! - **Show definition** (Ctrl/Cmd+click, Alt+Enter, or a cell's `def` button): where the
+//!   word at a place of a cell is defined, found by the compiler (`definition.rs`,
+//!   `/api/definition`).
 //!
 //! The page before the notebook is kept at `/classic`.
 //!
@@ -36,6 +39,7 @@
 //! - A request is read from bytes; nothing it holds makes the server panic.
 
 pub mod assistant;
+pub mod definition;
 pub mod examples;
 pub mod library;
 pub mod notebook;
@@ -406,23 +410,24 @@ fn work(job: &Value) -> Result<Value, String> {
         }
         "rust" => Ok(json!(cargo_graph::repl::rust_of(&src))),
         "notebook" => {
-            let cells: Vec<notebook::Cell> = job["cells"]
-                .as_array()
-                .map(|a| {
-                    a.iter()
-                        .map(|c| notebook::Cell {
-                            id: c["id"].as_str().unwrap_or("").to_string(),
-                            code: c["code"].as_str().unwrap_or("").to_string(),
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
+            let cells = cells_of(&job["cells"]);
             let run = notebook::run(&text("base"), cells);
             Ok(json!({
                 "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
                 "results": run.results.iter().map(cell_result_json).collect::<Vec<_>>(),
                 "typed": run.typed,
             }))
+        }
+        "definition" => {
+            let cells = cells_of(&job["cells"]);
+            let n = |k: &str| job[k].as_u64().unwrap_or(0) as usize;
+            Ok(definition::definition(
+                &text("base"),
+                &cells,
+                n("cell"),
+                n("offset"),
+                &strs(&job["bad"]),
+            ))
         }
         "tree" => tree_job(
             &src,
@@ -433,6 +438,20 @@ fn work(job: &Value) -> Result<Value, String> {
         ),
         _ => Err("no such job".into()),
     }
+}
+
+/// The cells of a job (`[{ id, code }]`).
+fn cells_of(v: &Value) -> Vec<notebook::Cell> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| notebook::Cell {
+                    id: c["id"].as_str().unwrap_or("").to_string(),
+                    code: c["code"].as_str().unwrap_or("").to_string(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn cell_result_json(r: &notebook::CellResult) -> Value {
@@ -1206,6 +1225,7 @@ impl App {
                 r.download = Some("session.graph".into());
                 r
             }
+            ("POST", "/api/definition") => self.definition(&s, &form(&req.body)),
             ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
             ("GET", "/api/complete") => {
                 let q = form(&req.query);
@@ -1382,6 +1402,42 @@ impl App {
         match self.job(job) {
             Ok(list) => Response::json(json!({ "defs": list })),
             Err(e) => Response::json(json!({ "defs": [], "error": e })),
+        }
+    }
+
+    /// Where the word at a place of a cell is defined (`cells`: JSON `[{ id, code }]`, as
+    /// on the page now; `cell`: its index; `offset`: in characters), worked out in a worker
+    /// like any compile. The cells the last run found in error are named to it, to leave
+    /// out when the whole does not build.
+    fn definition(&self, s: &Session, f: &[(String, String)]) -> Response {
+        let cells: Value = match get(f, "cells").map(serde_json::from_str) {
+            Some(Ok(v @ Value::Array(_))) => v,
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.as_array().map_or(0, |a| {
+            a.iter()
+                .map(|c| c["code"].as_str().map_or(0, str::len))
+                .sum()
+        });
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(
+                json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
+            );
+        }
+        let num = |k: &str| get(f, k).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
+        let bad: Vec<&String> = s
+            .outputs
+            .iter()
+            .filter(|(_, r)| r["error"] == true)
+            .map(|(id, _)| id)
+            .collect();
+        let job = json!({
+            "job": "definition", "base": s.repl.base(), "cells": cells,
+            "cell": num("cell"), "offset": num("offset"), "bad": bad,
+        });
+        match self.job(job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "found": false, "error": e })),
         }
     }
 

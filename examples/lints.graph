@@ -1,4 +1,0 @@
-// `cargo graph lint examples/lints.graph`: the errors and the book's warnings of a program.
-
-f:   { x: Int32, small: match x { Int8 => x, _ => 0 } };
-odd: Int8 & > 200;    // an empty set (`never`) that nothing uses: a warning

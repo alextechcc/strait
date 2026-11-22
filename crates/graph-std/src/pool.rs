@@ -14,7 +14,7 @@ use crate::{FromKnown, Known, ListParts, ListStore, ListView, SliceView, Store};
 ///
 /// ```text
 /// Readings: [Reading for _ in Finite] & { len: <= 64 };
-/// extern Readings = graph_std::PoolVec<Reading, 64>;
+/// export Readings = graph_std::PoolVec<Reading, 64>;
 /// ```
 ///
 /// so no longer list is ever made in it. Making one anyway is a broken contract, and

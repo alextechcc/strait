@@ -1,0 +1,12 @@
+the page:
+<main><header>Signed in as <span class="user">Ann</span></header><div class="body"><aside class="profile">Profile: <span class="user">Ann</span></aside><ul class="comments"><li><span class="user">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li><li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul></div></main>
+
+renamed u3 (no comments): changed nothing
+renamed u2 (wrote a comment): changed talk, html
+  comments: <ul class="comments"><li><span class="user">Bob</span>Nice &lt;b&gt;page&lt;/b&gt;!</li><li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul>
+selected u2: changed top, side, html
+  header: <header>Signed in as <span class="user">Bob</span></header>
+  header, from its nodes by graph-html: <header>Signed in as <span class="user">Bob</span></header>
+
+the page:
+<main><header>Signed in as <span class="user">Bob</span></header><div class="body"><aside class="profile">Profile: <span class="user">Bob</span></aside><ul class="comments"><li><span class="user">Bob</span>Nice &lt;b&gt;page&lt;/b&gt;!</li><li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul></div></main>

@@ -1,0 +1,7 @@
+// Refused: E-NO-FIELD. A struct says what is known about it (book section 3, "Structs say
+// what is known"): nothing says a point has a `z`.
+//
+//     cargo graph lint examples/refused/missing_field.graph
+
+point: { x: Int32, y: Int32 };
+depth: point.z;   // refused: E-NO-FIELD

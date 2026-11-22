@@ -1,8 +1,19 @@
 //! `pretty <file>`: the Rust `graph!` writes for a program, laid out (`include`s are read
 //! relative to the file's directory).
+//!
+//!     cargo run -p cargo-graph --example pretty -- examples/report.graph
 fn main() {
-    let f = std::env::args().nth(1).expect("a file");
-    let text = std::fs::read_to_string(&f).expect("readable");
+    let Some(f) = std::env::args().nth(1) else {
+        eprintln!("usage: cargo run -p cargo-graph --example pretty -- <file.graph>");
+        std::process::exit(2);
+    };
+    let text = match std::fs::read_to_string(&f) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{f}: {e}");
+            std::process::exit(1);
+        }
+    };
     let dir = std::path::Path::new(&f).parent().map(|p| p.to_path_buf());
     let out = std::thread::Builder::new()
         .stack_size(256 << 20)

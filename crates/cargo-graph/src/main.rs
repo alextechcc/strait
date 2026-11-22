@@ -1,6 +1,6 @@
 //! `cargo graph`: what a macro cannot show.
 //!
-//!     cargo graph lint <file>...     errors and the book's warnings for every program in the files
+//!     cargo graph lint <file>...     the errors (and any warning) of every program in the files
 //!     cargo graph dot <file>         the graph of every struct Rust runs, as Graphviz
 //!     cargo graph expand <file>      the Rust the macro would generate
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
@@ -269,7 +269,21 @@ fn main() {
         } else {
             us.push(ts);
         }
-        let dir = Path::new(file).parent().map(|p| p.to_path_buf());
+        // `include` paths are relative to the file for a program, and to the crate (the
+        // directory holding `Cargo.toml`) for `graph!` in a `.rs` file, as for the macro.
+        let parent = Path::new(file).parent().map(|p| p.to_path_buf());
+        let dir = if file.ends_with(".rs") {
+            let abs = std::fs::canonicalize(file).ok();
+            let krate = abs.as_deref().and_then(|a| {
+                a.ancestors()
+                    .skip(1)
+                    .find(|d| d.join("Cargo.toml").is_file())
+                    .map(Path::to_path_buf)
+            });
+            krate.or(parent)
+        } else {
+            parent
+        };
         for u in us {
             let r = graph_compiler::book::lower::compile_tokens(u, dir.clone());
             match r {

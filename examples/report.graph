@@ -1,5 +1,7 @@
-// A struct of Rust functions (book section 12, "Rust is the edge"): `report` gives each
-// its inputs; Rust supplies the types and the work.
+// A struct of Rust functions (book section 12, "Files and Rust items"): `report` gives each
+// its inputs; Rust supplies the types and the work. An `extern` line without `= path` means
+// the Rust item of the same name. `export report;` is what Rust sees: a type `Report` that
+// runs the three Rust functions, each when what it reads has changed.
 //
 //     cargo graph expand examples/report.graph
 
@@ -22,3 +24,5 @@ report: {
     table:  (render_table & { of: [totals, style] }).value,
     alerts: (find_alerts & { of: [totals] }).value,
 };
+
+export report;

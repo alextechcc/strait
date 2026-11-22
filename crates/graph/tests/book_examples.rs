@@ -682,7 +682,7 @@ fn s10_maps_from_rust() {
 
 // ---------------------------------------------------------------- 11. Case study: units
 
-const UNITS: &str = include_str!("../examples/units_book/units.graph");
+const UNITS: &str = include_str!("../examples/units/units.graph");
 
 #[test]
 fn s11_units_examples() {
@@ -807,28 +807,74 @@ fn program_blocks(section: &str) -> Vec<String> {
         .collect()
 }
 
-/// Asserts that every line of every program block of `section` is in `files`, which are
-/// the case study's program as the example keeps it.
+/// The code of a program's text, line by line: without comments, `include` lines and empty
+/// lines, and with its spaces made one (a file may align columns otherwise).
+fn code_lines(text: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        // the code of the line, without a comment after it
+        let line = match line.find(" //") {
+            Some(i) if line[..i].matches('"').count() % 2 == 0 => &line[..i],
+            _ => line,
+        };
+        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
+        if line.is_empty() || line.starts_with("//") || line.starts_with("include ") {
+            continue;
+        }
+        out.push(line);
+    }
+    out
+}
+
+/// Asserts that `files`, one after the other, are exactly the program blocks `which` of
+/// `section` (all of them when `which` is `..`): the same statements in the same order,
+/// nothing left out and nothing added.
+#[track_caller]
+fn files_are_blocks(section: &str, which: impl std::ops::RangeBounds<usize>, files: &[&str]) {
+    let blocks = program_blocks(section);
+    assert!(!blocks.is_empty(), "no program blocks in section {section}");
+    let (from, to) = (
+        match which.start_bound() {
+            std::ops::Bound::Included(i) => *i,
+            _ => 0,
+        },
+        match which.end_bound() {
+            std::ops::Bound::Excluded(i) => *i,
+            std::ops::Bound::Included(i) => i + 1,
+            std::ops::Bound::Unbounded => blocks.len(),
+        },
+    );
+    let book: Vec<String> = blocks[from..to]
+        .iter()
+        .flat_map(|b| code_lines(b))
+        .collect();
+    let have: Vec<String> = files.iter().flat_map(|f| code_lines(f)).collect();
+    for (i, (b, h)) in book.iter().zip(&have).enumerate() {
+        assert_eq!(
+            b,
+            h,
+            "section {section}: line {} of its code differs",
+            i + 1
+        );
+    }
+    assert_eq!(
+        book.len(),
+        have.len(),
+        "section {section}: the book has {} lines of code here, the files {}",
+        book.len(),
+        have.len()
+    );
+}
+
+/// Asserts that every line of every program block of `section` is in `files` (which may
+/// have more): for an example that shows more than its section does.
 #[track_caller]
 fn blocks_are_in(section: &str, files: &[&str]) {
     let blocks = program_blocks(section);
     assert!(!blocks.is_empty(), "no program blocks in section {section}");
-    // lines compared with their spaces made one (the example may align columns otherwise)
-    let squeeze = |l: &str| l.split_whitespace().collect::<Vec<_>>().join(" ");
-    let have: Vec<String> = files.iter().flat_map(|f| f.lines().map(squeeze)).collect();
+    let have: Vec<String> = files.iter().flat_map(|f| code_lines(f)).collect();
     for b in &blocks {
-        for line in b.lines() {
-            // the code of the line, without a comment after it
-            let line = match line.find(" //") {
-                Some(i) if !line[..i].contains('"') || line[..i].matches('"').count() % 2 == 0 => {
-                    &line[..i]
-                }
-                _ => line,
-            };
-            let line = squeeze(line);
-            if line.is_empty() || line.starts_with("//") {
-                continue;
-            }
+        for line in code_lines(b) {
             assert!(
                 have.iter().any(|h| h.contains(&line)),
                 "section {section}: the example lacks the line `{line}`"
@@ -838,15 +884,51 @@ fn blocks_are_in(section: &str, files: &[&str]) {
 }
 
 #[test]
-fn s14_the_sensor_is_the_example_and_builds() {
-    blocks_are_in(
-        "14.",
-        &[
-            include_str!("../examples/sensor/units.graph"),
-            include_str!("../examples/sensor/sensor.graph"),
-        ],
+fn s11_the_units_library_is_the_book() {
+    // the library is the first three blocks; the fourth is the examples of its use
+    // (`s11_units_examples`), the fifth `pace`
+    files_are_blocks(
+        "11.",
+        0..3,
+        &[include_str!("../examples/units/units.graph")],
     );
-    // through the Rust boundary, which reads its `extern` lines as `graph!` does
+    files_are_blocks(
+        "11.",
+        4..5,
+        &[include_str!("../examples/units_book/pace.graph")],
+    );
+    // the two texts for what reads no files are those files joined
+    let joined = |files: &[&str]| files.iter().flat_map(|f| code_lines(f)).collect::<Vec<_>>();
+    assert_eq!(
+        code_lines(include_str!("../examples/units_book/units.graph")),
+        joined(&[
+            include_str!("../examples/units/units.graph"),
+            include_str!("../examples/units_book/pace.graph"),
+        ]),
+        "units_book/units.graph is units/units.graph and units_book/pace.graph",
+    );
+    assert_eq!(
+        code_lines(include_str!("../examples/sensor/units.graph")),
+        joined(&[include_str!("../examples/units/units.graph")]),
+        "sensor/units.graph is units/units.graph",
+    );
+    // and each example includes the library
+    for f in [
+        include_str!("../examples/units_book/pace.graph"),
+        include_str!("../examples/sensor/sensor.graph"),
+    ] {
+        assert!(f.contains("include \"../units/units.graph\";"), "{f}");
+    }
+}
+
+#[test]
+fn s14_the_sensor_is_the_example_and_builds() {
+    files_are_blocks(
+        "14.",
+        ..,
+        &[include_str!("../examples/sensor/sensor.graph")],
+    );
+    // through the Rust boundary, which reads its `export` lines as `graph!` does
     if let Err(d) =
         graph_compiler::book::lower::compile_str("include \"examples/sensor/sensor.graph\";")
     {
@@ -856,11 +938,12 @@ fn s14_the_sensor_is_the_example_and_builds() {
 
 #[test]
 fn s15_the_reactive_page_is_the_example_and_builds() {
+    // the example has more than the section shows (escaping, a sidebar): its blocks are in it
     blocks_are_in(
         "15.",
         &[include_str!("../examples/reactive_page/page.graph")],
     );
-    // through the Rust boundary, which reads its `extern` lines as `graph!` does
+    // through the Rust boundary, which reads its `export` lines as `graph!` does
     if let Err(d) =
         graph_compiler::book::lower::compile_str("include \"examples/reactive_page/page.graph\";")
     {
@@ -874,7 +957,7 @@ fn expand(src: &str) -> String {
 
 #[test]
 fn s12_extern_store() {
-    // `extern Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
+    // `export Reading = crate::Reading;` with a store of the user's own is in book_rust.rs;
     // here the definition alone gets a generated store
     let code = expand("Reading: { x: Int32, y: Int32, z: Int32 };\nexport Reading;");
     assert!(code.contains("pub struct Reading"), "{code}");

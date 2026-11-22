@@ -1,8 +1,9 @@
 //! Units from Rust. The earlier test (in the earlier notation) ran `examples/units.rs` (the units
 //! library in the earlier notation) and checked that a static conversion is one
 //! multiplication. Here the book's own units library (section 11,
-//! `examples/units_book/units.graph`) runs `pace` from Rust, and a cut-down library like
-//! the earlier `LIB` checks what is decided while compiling.
+//! `examples/units/units.graph`, through `examples/units_book/pace.graph`) runs `pace` from
+//! Rust, and a cut-down library like the earlier `LIB` checks what is decided while
+//! compiling.
 //!
 //! Changes of meaning, against the earlier notation:
 //! - `{ … , ..Unit }` filled in fields; now `Unit & { … }` (`&` narrows, `..` copies).
@@ -21,7 +22,7 @@ fn expand(src: &str) -> String {
 // this test.
 mod pace {
     graph::graph! {
-        include "examples/units_book/units.graph";
+        include "examples/units_book/pace.graph";
     }
 }
 

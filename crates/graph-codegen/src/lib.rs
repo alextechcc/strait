@@ -7308,9 +7308,6 @@ pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
     }))
 }
 
-#[allow(dead_code)]
-fn _unused(_: Rc<Desc>) {}
-
 /// These tokens moved `depth` modules in from where they were written: each path that starts
 /// with `self::` becomes `depth` `super::`s, and each that starts with `super::` gains `depth`
 /// more (`crate::`, `::` and a crate's name stay as written; `self.x` and `Self::` are other

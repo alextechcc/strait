@@ -1,6 +1,7 @@
-// Section 11 of Language.md, "Case study: units": a units-of-measure library written in the
-// language with nothing but sections 1 to 10. Copied verbatim from the book; not part of the
-// standard library. Checked by crates/graph/tests/book_units.rs.
+// The units library of section 11 (`../units/units.graph`) and `pace.graph`, joined into one
+// text with no `include`, for what is given a program as text and reads no files: the web
+// REPL's units, and the tests that ask the REPL. Not written by hand:
+// crates/graph/tests/book_examples.rs checks that it is exactly those two files.
 
 Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
 no_dims: Dims & { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
@@ -99,5 +100,4 @@ close: { a: Quantity, b: Quantity, within: Quantity,
 pace: { distance: Kilometres & { amount: Float64 },
         taken:    Hours & { amount: Float64 },
         speed:    distance / taken };
-
 export pace;

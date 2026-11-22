@@ -104,6 +104,38 @@ and served from `/vendor/` (README: why these two).
   plain-page example's HTML, as before). Pinch, touch pan and touch tap checked on the
   phone. A 363-step graph lays out and draws in about 0.3 s and zooms at 60 fps.
 
+## Round 5: show definition
+
+Asked for: "a way on desktop and mobile to see the definition of things, like .text_after by
+clicking on text, but make it not mess up the editor experience."
+
+- Desktop: Ctrl+click (⌘+click on a Mac) on a word opens a small peek under it; holding
+  Ctrl/⌘ over a word underlines it after a short delay. Alt+Enter does the same at the caret
+  (F12 is the browser's). A plain click places the caret as before, and a Ctrl+click leaves
+  the caret where it was.
+- Phone: long-press is left to the browser's selection. Each cell's toolbar has a **def**
+  button, always there (no layout moves) and live only while the caret is in a word; it keeps
+  the textarea focused, so the keyboard stays.
+- The peek: the name, what it is (defined in cell N, a field in the library, a field the
+  compiler provides, made by a pattern, a set or word of the language), its value as the REPL
+  writes it, the line of each cell defining it (each a button), the library.graph source of
+  a library definition with the field's line marked, and the Library entry (give / read /
+  about). **go to** selects the definition (on a touch screen it is flashed instead, so the
+  keyboard does not open) and the peek follows; **back** returns. Esc, a click or tap
+  outside, or typing closes it. It is placed over the cells and never changes their text.
+- Found by the compiler, not by spelling: `x` in braces is the struct's field and `^x` the
+  file's; a `match` arm's name hides the file's; `room.area` is found through the value
+  `room` is known to be (a struct with `area` elsewhere is not offered); fields copied with
+  `..` lead to where they were written; `.sum` of a list leads to the library's `Cons`, a
+  number's `.add` to `number_operators`, `.upper` of a text says the compiler provides it.
+- Found on the way: on a phone the text under a cell's textarea was 13.5px while the
+  textarea was 16px (to stop iOS zooming), so a tap put the caret away from the character
+  under the finger. The highlighted copy is now 16px there too.
+- Checked in headless Chromium at 1400×900 and 390×844: caret placement by click and tap
+  unchanged, Ctrl+click peeks without moving the caret, hover underline, Alt+Enter, go to /
+  back, Library entry, Esc / outside / typing close, def button on the phone, no cell moves
+  or changes, no console error. The units and sensor examples answer in about 30 ms.
+
 ## Still rough
 
 - Values edits on the units and sensor examples take about 2 s each (the program is
@@ -113,3 +145,6 @@ and served from `/vendor/` (README: why these two).
 - Long set texts in notes (`Int & >= 1 & <= 2147483647`) are exact but noisy.
 - A graph whose steps mostly read the same one or two inputs (many fields worked out from
   `a` and `b`) is still long in one direction: zoom, find and groups help, the layout cannot.
+- Show definition: a field of a value worked out only in an arm the compile never took has no
+  noted value, so the peek says nothing defines it; a name inside an `f"…"` hole is found
+  only when its place in the hole matches the text.

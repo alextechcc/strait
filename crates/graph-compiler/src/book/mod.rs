@@ -17,10 +17,12 @@
 //! - `ops`: arithmetic, comparisons and Bools; the fields numbers and texts already have.
 //! - `matching`: patterns that take values apart, and `match`.
 //! - `show`: writing values and sets.
+//! - `definition`: where a name or field written at a place is defined.
 //!
 //! Values not known while compiling are terms left for run time (`Cx::term`), with the prover (`facts.rs`) deciding what can be seen, so that the code
 //! generator can later consume what this evaluator leaves for run time.
 
+pub mod definition;
 pub mod eval;
 pub mod externs;
 pub mod forc;
@@ -71,6 +73,37 @@ pub struct BookProgram {
     ev: RefCell<Ev>,
     /// The program's text, when it was read from text (`left` writes given fields as written).
     source: String,
+}
+
+/// What a compile leaves on its thread (the `extern` items, the statements each term came
+/// from, the strictness checks) is forgotten when this is dropped: when the compile ends, by
+/// an error or a panic too. Inside a procedural macro that matters: those hold the program's
+/// tokens, which are handles valid only during the macro's invocation, so they must be
+/// dropped before it ends, not at the start of the next one.
+///
+/// A compile for Rust (`lower`, `graph!`) holds one for its whole length. A compile kept for
+/// a REPL does not: its `extern` items are read for as long as its values are.
+#[must_use]
+pub struct ProgramScope(());
+
+impl ProgramScope {
+    pub fn new() -> Self {
+        ProgramScope(())
+    }
+}
+
+impl Default for ProgramScope {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Drop for ProgramScope {
+    fn drop(&mut self) {
+        externs::clear();
+        left::clear_origins();
+        strict::forget();
+    }
 }
 
 /// Reads a program written in the book's notation.

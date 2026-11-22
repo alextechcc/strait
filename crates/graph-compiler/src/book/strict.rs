@@ -71,6 +71,12 @@ thread_local! {
     static CHECKING: RefCell<Vec<Vec<usize>>> = const { RefCell::new(Vec::new()) };
 }
 
+/// Forgets what the last compile on this thread left here (`super::ProgramScope`).
+pub(crate) fn forget() {
+    MAYBE.with(|m| m.borrow_mut().clear());
+    CHECKING.with(|c| c.borrow_mut().clear());
+}
+
 impl Ev {
     /// A struct value where it is needed: known not to be empty (see the module comment).
     pub fn need_struct(&mut self, sv: Rc<StructV>, span: Span) -> R<V> {

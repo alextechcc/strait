@@ -1864,7 +1864,7 @@ crossing.
 ### The units it needs
 
 The units library has lengths, times and temperatures. A sensor needs volts and pascals,
-so the example adds them to its copy of the library, the same way section 11 made the
+so the example includes the library and adds them, the same way section 11 made the
 others:
 
 ```
