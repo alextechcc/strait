@@ -617,6 +617,22 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
         "r",
         "\"<p>hello</p>\"",
     );
+    // an `Html` in a hole of another is written as its `display`, its finished text
+    let parts =
+        "name: \"hello\";\npart: Html & t\"<b>{name}</b>\";\nwhole: Html & t\"<p>{part}</p>\";";
+    shows(
+        &format!("{parts}r: whole.value;"),
+        "r",
+        "\"<p><b>hello</b></p>\"",
+    );
+    shows(&format!("{parts}r: part.display;"), "r", "\"<b>hello</b>\"");
+    shows(&format!("{parts}r: whole is Html;"), "r", "true");
+    // nothing is escaped on the way: a text in a hole is written as it is
+    shows(
+        "w: \"<i>\";\nr: (Html & t\"<p>{w}</p>\").value;",
+        "r",
+        "\"<p><i></p>\"",
+    );
     // a quantity's display (section 10, written with section 11's units)
     shows(
         "q: { amount: 12.5, unit: { short_name: \"km\" }, display: f\"{amount} {unit.short_name}\" };\nr: f\"{q}\";",

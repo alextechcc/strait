@@ -200,13 +200,24 @@ pub struct TemplatePreview {
 }
 
 impl Ev {
+    /// Whether a value is known to be in the library's `Template` (so also in `Html`).
+    pub fn is_template(&mut self, v: &V, span: Span) -> bool {
+        let V::Struct(sv) = v else { return false };
+        if !sv.has("text") || !sv.has("with") || !sv.has("value") {
+            return false;
+        }
+        let Some(&i) = self.lib_by_name.get("Template") else {
+            return false;
+        };
+        let Ok(template) = self.name_value(i) else {
+            return false;
+        };
+        matches!(self.fits(v, &template, span), Ok(Fit::Yes))
+    }
+
     pub fn template_preview(&mut self, v: &V, span: Span) -> Option<TemplatePreview> {
         let V::Struct(sv) = v else { return None };
-        if !sv.has("text") || !sv.has("with") || !sv.has("value") {
-            return None;
-        }
-        let template = self.name_value(*self.lib_by_name.get("Template")?).ok()?;
-        if !matches!(self.fits(v, &template, span), Ok(Fit::Yes)) {
+        if !self.is_template(v, span) {
             return None;
         }
         let html = self.name_value(*self.lib_by_name.get("Html")?).ok()?;

@@ -68,8 +68,12 @@ node_html: { n: _, html: match n {
     c & Close => f"</{c.kind}>",
 } };
 
-// A view as HTML: `(render & { nodes: view }).html`.
-render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
+// A view as HTML: `(render & { nodes: view }).html`, a value in the library's `Html`, so the
+// notebook previews it. Its one hole holds the nodes written out, already escaped; an `Html`
+// in a hole of another is written as its `display`, its finished text, as it is.
+render: { nodes: [_ for _ in Finite],
+    written: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text,
+    html: Html & t"{written}" };
 
 // The names patterns make here (`n`, `i`, …) are this file's own: a file is a scope of its
 // own (section 3), so a program that includes it and has a top-level `n` does not change

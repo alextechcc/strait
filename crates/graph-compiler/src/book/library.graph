@@ -140,9 +140,11 @@ order: { a: _, b: _, value: match a < b {
 Struct: { fields: Finite };
 
 // Renderable templates are ordinary values. Html extends Template with a media type;
-// merely having a field named `html` does not make its owner a page.
+// merely having a field named `html` does not make its owner a page. A template's
+// `display` is its finished text, so `{}` writes it into another text as it is.
 Template: { text: Str, with: [_ for _ in Finite],
-    value: (format & { text, with }).value };
+    value: (format & { text, with }).value,
+    display: value };
 Html: Template & { content_type: "text/html" };
 
 // The names that back the language's notation (sections 9 and 10): the operators and

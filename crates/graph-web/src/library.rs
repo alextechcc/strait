@@ -104,8 +104,8 @@ pub const ENTRIES: &[Entry] = &[
     e("structs", "match", "a value, arms", "the arm's value", "The arm whose pattern the value is in; the arms cover everything it can be.", "match 5 { 0 => \"none\", n & > 3 => \"many\", _ => \"few\" }"),
     // templates
     e("templates", "format", "text, with", "value", "Rust's format!: `{}` reads display, `{:?}` reads repr.", "(format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value"),
-    e("templates", "Template", "text, with", "value", "A text with holes, filled from `with`; the notebook shows its text.", "Template & { text: \"{} + {}\", with: [1, 2] }"),
-    e("templates", "Html", "text, with", "value", "A Template of HTML: the notebook shows it as a page.", "Html & { text: \"<b>{}</b> world\", with: [\"hello\"] }"),
+    e("templates", "Template", "text, with", "value, display", "A text with holes, filled from `with`; the notebook shows its text, and a hole writes it as its text.", "Template & { text: \"{} + {}\", with: [1, 2] }"),
+    e("templates", "Html", "text, with", "value, display", "A Template of HTML: the notebook shows it as a page; an Html in a hole of another is put in as it is, and nothing is escaped.", "Html & { text: \"<b>{}</b> world\", with: [\"hello\"] }"),
     e("templates", "repr, display", "any value", "a text", "How `{:?}` and `{}` write a value; a struct may give its own.", "[1, \"x\"].repr"),
     // operators
     e("operators", "add, sub, mul, div, rem", "a struct gives them", "x + y …", "Give a struct `add` (with left, right and value) and `+` works on it.", ""),

@@ -39,8 +39,9 @@ comment: { show_user: UserProfile, author: Str, words: Str,
     html: (render & { nodes: tree }).html };
 
 comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
-    each: [(comment & { show_user, author: a, words: w }).html for [a, w] in items],
-    html: (format & { text: "<ul class=\"comments\">{}</ul>", with: [(join & { parts: each, by: "" }).text] }).value };
+    each: [(comment & { show_user, author: a, words: w }).html.value for [a, w] in items],
+    written: (join & { parts: each, by: "" }).text,
+    html: Html & t"<ul class=\"comments\">{written}</ul>" };
 
 // ---- the page: a struct Rust runs -------------------------------------------------------
 
@@ -58,7 +59,8 @@ page: {
     top:  (header & { show_user: profile, current: selected }).html,
     side: (sidebar & { show_user: profile, current: selected }).html,
     talk: (comment_list & { show_user: profile, items: comments }).html,
-    html: f"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
+    // an `Html`, as each part is: a part in a hole is put in as its text, as it is
+    html: Html & t"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
 
     // the same header and sidebar as lists of nodes, for Rust to write out itself
     // (graph-html's `render`)

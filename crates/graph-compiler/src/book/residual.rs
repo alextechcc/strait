@@ -826,6 +826,21 @@ impl Ev {
                     "a width or precision of `format` that is not known when compiling",
                 );
             };
+            // `{}` of a struct writes the text it gives as its `display` (section 10)
+            let v = match &v {
+                V::Struct(sv) if !spec.kind.is_debug() => {
+                    if !sv.has("display") {
+                        return err(
+                            "E-NO-FIELD",
+                            span,
+                            "this struct gives no `display`, so it cannot be written that way (section 10)",
+                        );
+                    }
+                    let x = self.field(&sv.clone(), "display", span)?;
+                    self.need(x, span)?
+                }
+                _ => v,
+            };
             let v = &v;
             // a known value is written in when compiling: no run-time step for it
             if matches!(v, V::Val(_)) {

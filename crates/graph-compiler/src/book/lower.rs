@@ -1843,6 +1843,15 @@ impl Lower<'_> {
         depth: u32,
     ) -> Result<(), Error> {
         let what = path.join(".");
+        // a template (the library's `Template`, so also `Html`) is given to Rust as its
+        // finished text, its `value`: its `text` is known, and its `with` is what the text
+        // is made from (section 12)
+        if let V::Struct(sv) = &v {
+            if self.ev.is_template(&v, span) {
+                let text = self.ev.field(&sv.clone(), "value", span)?;
+                return self.flatten(path, text, outs, span, depth);
+            }
+        }
         match &v {
             V::Val(_) => Ok(()),
             V::Res(..) | V::Choice(..) => {

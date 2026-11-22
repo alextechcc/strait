@@ -85,7 +85,7 @@ fn esc_writes_what_the_rust_renderer_writes() {
 #[test]
 fn render_writes_what_the_rust_renderer_writes() {
     let src = format!(
-        "{}\nview: (el & {{ kind: \"p\", attrs: [{{ name: \"id\", value: \"a<b\" }}], children: [(txt & {{ of: \"x & y\" }}).nodes] }}).nodes;\nout: (render & {{ nodes: view }}).html;\n",
+        "{}\nview: (el & {{ kind: \"p\", attrs: [{{ name: \"id\", value: \"a<b\" }}], children: [(txt & {{ of: \"x & y\" }}).nodes] }}).nodes;\nout: (render & {{ nodes: view }}).html.value;\n",
         elements()
     );
     let rust = graph_html::render(&[
@@ -101,4 +101,25 @@ fn render_writes_what_the_rust_renderer_writes() {
         graph_html::Node::Close(graph_html::Close),
     ]);
     assert_eq!(show(&src, "out"), format!("{rust:?}"));
+}
+
+/// `render` gives a value in the library's `Html`; an `Html` in a hole of another is written
+/// as its `display`, its finished text, so the HTML in it is not escaped twice, and the
+/// words of a text node are escaped once.
+#[test]
+fn render_gives_html_that_another_html_holds_as_it_is() {
+    let src = format!(
+        "{}\nview: (el & {{ kind: \"b\", attrs: [], children: [(txt & {{ of: \"<script>x</script>\" }}).nodes] }}).nodes;\ninner: (render & {{ nodes: view }}).html;\nis_html: inner is Html;\nouter: Html & t\"<p>{{inner}}</p>\";\nout: outer.value;\nshown: f\"[{{inner}}]\";\n",
+        elements()
+    );
+    assert_eq!(show(&src, "is_html"), "true");
+    assert_eq!(show(&src, "inner.display"), show(&src, "inner.value"));
+    assert_eq!(
+        show(&src, "out"),
+        "\"<p><b>&lt;script&gt;x&lt;/script&gt;</b></p>\""
+    );
+    assert_eq!(
+        show(&src, "shown"),
+        "\"[<b>&lt;script&gt;x&lt;/script&gt;</b>]\""
+    );
 }

@@ -1281,7 +1281,8 @@ The library provides renderable templates as ordinary structs:
 
 ```
 Template: { text: Str, with: [_ for _ in Finite],
-    value: (format & { text, with }).value };
+    value: (format & { text, with }).value,
+    display: value };
 Html: Template & { content_type: "text/html" };
 ```
 
@@ -1290,6 +1291,19 @@ For `page: { name: "hello", html: Html & t"<p>{name}</p>" };`, asking for `page`
 struct; asking for `page.html` previews the HTML. `Html & t"<p>{name}</p>"` is
 `Html & { text: "<p>{}</p>", with: [name] }`. A string, or a struct that
 merely has a field named `html`, has no preview. Runtime always shows the value tree.
+
+A template's `display` is its `value`, so a hole writes a template as its finished text.
+An `Html` in a hole of another `Html` is put in as it is:
+
+```
+name: "hello";
+part: Html & t"<b>{name}</b>";
+whole: Html & t"<p>{part}</p>";          // whole.value is "<p><b>hello</b></p>"
+```
+
+Nothing is escaped on the way: a hole writes a text exactly as it is, in an `Html` as
+anywhere else. A text that should not be read as HTML, such as a name a user typed, is
+escaped first, as section 15's `esc` does.
 HTML form controls whose `name` identifies a Graph input (such as `page.name`) edit that
 input in the notebook; dependent outputs are recomputed by Graph and patched in place.
 
@@ -1621,12 +1635,14 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | a struct | a struct of the fields that are given and not known to one value |
 | a list that ends | `Vec<T>` |
 | `T \| None` | `Option<T>` |
+| a `Template`, such as an `Html` | its `value`, a `String` |
 | a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
 | a choice of structs with a field that tells them apart, like `Step` (section 6) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
 
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
-them. `Rational`, `Int` and `Nat` values and fields that hold sets have no
+them. A template is kept as the text it makes: its `text` is known, and its `with`
+is what the text is made from, so Rust reads only its `value`. `Rational`, `Int` and `Nat` values and fields that hold sets have no
 default Rust form: what uses them must be known when the program is compiled, or given a
 store with `export Name = rust::Path;`.
 
@@ -2114,8 +2130,13 @@ node_html: { n: _, html: match n {
     c & Close => f"</{c.kind}>",
 } };
 
-render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
+render: { nodes: [_ for _ in Finite],
+    written: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text,
+    html: Html & t"{written}" };
 ```
+
+`render`'s `html` is an `Html` (section 10), so the notebook previews it as a page. Its one
+hole holds the nodes written out: the words of every text node escaped by `esc`, once.
 
 ### The component
 
@@ -2152,7 +2173,7 @@ page: {
     top:  (header & { show_user: profile, current: selected }).html,
     side: (sidebar & { show_user: profile, current: selected }).html,
     talk: (comment_list & { show_user: profile, items: comments }).html,
-    html: f"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
+    html: Html & t"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
 };
 export page;
 ```
@@ -2182,9 +2203,16 @@ comment: { show_user: UserProfile, author: Str, words: Str,
     html: (render & { nodes: tree }).html };
 
 comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
-    each: [(comment & { show_user, author: a, words: w }).html for [a, w] in items],
-    html: (format & { text: "<ul class=\"comments\">{}</ul>", with: [(join & { parts: each, by: "" }).text] }).value };
+    each: [(comment & { show_user, author: a, words: w }).html.value for [a, w] in items],
+    written: (join & { parts: each, by: "" }).text,
+    html: Html & t"<ul class=\"comments\">{written}</ul>" };
 ```
+
+Every layer's `html` is an `Html`, and so is the page's. `top`, `side` and `talk` are put
+in the page's holes as they are: a template's `display` is its finished text (section 10).
+Nothing is escaped twice, and nothing a user wrote reaches the page without `esc`: a name
+and the words of a comment are text nodes. Asking for `page.html`, or a layer's `html`,
+previews it in the notebook.
 
 No layer mentions the database. Each says that `show_user` is some `UserProfile`, and the
 places that show a name give it the one field it still needs: `(show_user & { user_id: author }).view`.
@@ -2204,6 +2232,9 @@ let mut page = Page::new(PageInputs {
 let s = page.settle();
 println!("{}", s.html());
 ```
+
+An `Html` reaches Rust as the text it makes (section 12), so `s.html()` is the page's HTML,
+a `&str`, and `s.top()` the header's.
 
 ```text
 <main><header>Signed in as <span class="user">Ann</span></header><div class="body">

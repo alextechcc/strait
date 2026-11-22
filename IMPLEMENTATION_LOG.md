@@ -1259,3 +1259,27 @@ notebook.rs`, `page_example.rs`.
   sensor, the tour, html) are byte-identical; the reactive page differs only in the numbers of
   generated names (`s1505` is `s1501`: the library makes fewer terms); `door_checks` points
   its refusals at the field that would be empty.
+
+- HTML values are `Html` (the reactive page, section 15). Asking the web REPL for
+  `page.html` showed a string, because the page built its HTML as `Str`. Now the library's
+  `Template` gives `display: value`, so a hole (`{}`, section 10) writes a template as its
+  finished text. `render` (`html.graph`) gives `Html & t"{written}"`, every view's `html` is
+  an `Html`, `comment_list` writes `Html & t"<ul class=\"comments\">{written}</ul>"`, and
+  `page.html` is `Html & t"<main>{top}<div class=\"body\">{side}{talk}</div></main>"`. The
+  notebook previews `page.html` and each view's `html` (`p.top`, `p.side`, `p.talk`) as a
+  page. Escaping is what it was: the words of text nodes (names, comments) go through `esc`
+  once, an `Html` in a hole of another is put in as it is, and `t"…"` escapes nothing (a
+  text in a hole is written as it is; the book says so in section 10). Two compiler
+  changes make Rust the same as before: a `{}` of a struct with run-time parts reads its
+  `display` (the evaluator already did; the run-time `format!` wrote the whole struct), and
+  an output in `Template` is given to Rust as its `value`, a `String` (section 12's table
+  has the row). The page's generated Rust is unchanged but for the numbers of its locals
+  (one `html_into`, one String; ratio 1.31 against `targets/page.rs`, ceiling not raised),
+  and `cargo run -p graph --example reactive_page` prints `reactive_page.out` byte for byte.
+  Tests: a notebook test of `page.html` and the views with a `<script>` name, an
+  `html_graph` test of an `Html` inside another, book examples of section 10's new block;
+  892 passed, 0 failed, 54 ignored. Open for the designer: whether "a `Template` reaches
+  Rust as its `value`" should be a default of the Rust form (as written now) or something
+  the library states itself, as it does `export List = graph_std::VecList<_>;` (a store
+  for `Template` that keeps only the text would not be closed in the sense of section 10,
+  since it could not answer `with`).
