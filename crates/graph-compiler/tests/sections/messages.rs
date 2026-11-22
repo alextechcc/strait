@@ -72,6 +72,9 @@ fn a_name_that_is_a_slip_of_another() {
     says("xs: [1, 2]; ys: [y * 2 for x in xs];", &["did you mean `x`?"]);
     says("a: Int23;", &["did you mean `Int"]);
     says("a: Lisst;", &["did you mean `List`?"]);
+    // two edits away and starting otherwise is another word, not a slip
+    let e = error("a: point;");
+    assert!(e.ends_with("nothing called `point` is here"), "{e}");
     // nothing close: nothing suggested
     let e = error("a: zzzzzz + 1;");
     assert!(e.ends_with("nothing called `zzzzzz` is here"), "{e}");

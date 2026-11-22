@@ -1519,6 +1519,8 @@ pub(super) fn closest<'a>(name: &str, names: &'a [String]) -> Option<&'a str> {
         .iter()
         .map(|n| (dist(name, n), n))
         .filter(|(d, _)| *d <= limit)
+        // two edits away is a slip only when it starts the same way: `point` is not `join`
+        .filter(|(d, n)| *d <= 1 || n.chars().next() == name.chars().next())
         .min_by_key(|(d, _)| *d)
         .map(|(_, n)| n.as_str())
 }

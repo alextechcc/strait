@@ -869,7 +869,10 @@ fn a_run_with_a_bad_edit_is_a_result_the_model_can_fix() {
     assert_eq!(r[0]["ok"], false, "{:?}", r[0]);
     let text = r[0]["text"].as_str().unwrap();
     assert!(text.contains("errors they did not give before"), "{text}");
-    assert!(text.contains("the statement itself does not parse"), "{text}");
+    // the error is the statement's own (the REPL reports the error that got further into the
+    // line), so it says what is wrong inside it, not "unexpected `:` after the expression"
+    assert!(text.contains("found `=`") && text.contains("`name: set`"), "{text}");
+    assert!(!text.contains("after the expression"), "{text}");
     assert_eq!(r[1]["ok"], true, "{:?}", r[1]);
     assert_eq!(of(&evs, "done")[0]["text"], "fixed");
 }
