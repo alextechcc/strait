@@ -1896,7 +1896,18 @@ impl<'c> Gen<'c> {
                     T::Upper => quote!((#x).to_uppercase()),
                     T::Lower => quote!((#x).to_lowercase()),
                     T::Replace => quote!((#x).replace(#y, #z)),
-                    T::Matches => quote!(#rt::text::matches(&#x, &#y)),
+                    // a regex that is only a text written out, with anything before or after
+                    // it, is the `str` method a Rust programmer would write: no regex is built
+                    T::Matches => match a.get(1).map(|t| &self.cx.terms[*t as usize]) {
+                        Some(Term::Const(Value::Str(re))) => match literal_regex(re) {
+                            Some((false, lit, false)) => quote!((::core::convert::AsRef::<str>::as_ref(&#x) == #lit)),
+                            Some((false, lit, true)) => quote!((#x).starts_with(#lit)),
+                            Some((true, lit, false)) => quote!((#x).ends_with(#lit)),
+                            Some((true, lit, true)) => quote!((#x).contains(#lit)),
+                            None => quote!(#rt::text::matches(&#x, &#y)),
+                        },
+                        _ => quote!(#rt::text::matches(&#x, &#y)),
+                    },
                 })
             }
             Op::Format => {
@@ -7810,4 +7821,65 @@ fn one_hole(text: &str) -> Option<(String, String)> {
         return None;
     }
     Some((pre.to_string(), post.to_string()))
+}
+
+/// A regex that is one text written out, with `.*` before it, after it, both or neither,
+/// under `(?s)` (so that `.` is any character): whether anything may come before, the text,
+/// and whether anything may come after. `None` for any other regex.
+fn literal_regex(re: &str) -> Option<(bool, String, bool)> {
+    let body = re.strip_prefix("(?s)")?;
+    let (before, body) = match body.strip_prefix(".*") {
+        Some(b) => (true, b),
+        None => (false, body),
+    };
+    // a trailing `.*` that is not an escaped dot followed by a star
+    let (after, body) = match body.strip_suffix(".*") {
+        Some(b) if !ends_with_odd_backslashes(b) => (true, b),
+        _ => (false, body),
+    };
+    let mut lit = String::new();
+    let mut cs = body.chars();
+    while let Some(c) = cs.next() {
+        match c {
+            '\\' => {
+                let n = cs.next()?;
+                // an escaped punctuation character is itself; `\n`, `\d`, `\b`, … are not
+                if n.is_ascii_alphanumeric() {
+                    return None;
+                }
+                lit.push(n);
+            }
+            '.' | '+' | '*' | '?' | '(' | ')' | '|' | '[' | ']' | '{' | '}' | '^' | '$' => return None,
+            c => lit.push(c),
+        }
+    }
+    Some((before, lit, after))
+}
+
+fn ends_with_odd_backslashes(s: &str) -> bool {
+    s.chars().rev().take_while(|c| *c == '\\').count() % 2 == 1
+}
+
+#[cfg(test)]
+mod literal_regex_tests {
+    use super::literal_regex;
+
+    #[test]
+    fn a_text_written_out_with_anything_around_it() {
+        assert_eq!(literal_regex(r"(?s)\.rs"), Some((false, ".rs".into(), false)));
+        assert_eq!(literal_regex(r"(?s)ab.*"), Some((false, "ab".into(), true)));
+        assert_eq!(literal_regex(r"(?s).*\.rs"), Some((true, ".rs".into(), false)));
+        assert_eq!(literal_regex(r"(?s).*a\+b.*"), Some((true, "a+b".into(), true)));
+        assert_eq!(literal_regex(r"(?s).*.*"), Some((true, "".into(), true)));
+        // a literal that ends in an escaped dot, then a star: not "anything after"
+        assert_eq!(literal_regex(r"(?s)a\.*"), None);
+        assert_eq!(literal_regex(r"(?s)a\\.*"), Some((false, "a\\".into(), true)));
+    }
+
+    #[test]
+    fn any_other_regex_is_left_to_the_regex() {
+        for re in [r"[a-z]+", r"ab.*", r"(?s)a.b", r"(?s)a|b", r"(?s)\d+", r"(?s)a+", r"(?s).+", r"(?s)(ab).*"] {
+            assert_eq!(literal_regex(re), None, "{re}");
+        }
+    }
 }

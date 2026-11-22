@@ -114,9 +114,19 @@ pub enum ProvidedOp {
     Format,
     Same,
     Get,
+    /// The `value` of `starts_with`, `ends_with` and `contains`: where `this` is, by `At`.
+    TextTest(At),
     /// The `value` of a Rust function named with `extern` (section 12): the function applied
     /// to `of`, as the program runs (`externs.rs`).
     Extern(usize),
+}
+
+/// Where `starts_with`, `ends_with` and `contains` look for `this` in `text`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum At {
+    Start,
+    End,
+    Anywhere,
 }
 
 /// The provided fields of a library struct, by the struct's name.
@@ -128,6 +138,9 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "format" => &[("value", ProvidedOp::Format)],
         "same" => &[("value", ProvidedOp::Same)],
         "get" => &[("value", ProvidedOp::Get)],
+        "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
+        "ends_with" => &[("value", ProvidedOp::TextTest(At::End))],
+        "contains" => &[("value", ProvidedOp::TextTest(At::Anywhere))],
         "Struct" => &[("fields", ProvidedOp::Fields)],
         _ => &[],
     }
@@ -234,6 +247,36 @@ impl Ev {
                     }
                     // structs whose fields are not known: a Bool not known yet
                     _ => self.builtin("Bool").unwrap_or(V::Any),
+                }
+            }
+            ProvidedOp::TextTest(at) => {
+                let (t, a) = (get(self, "text")?, get(self, "this")?);
+                if self.known(&t) && self.known(&a) {
+                    return Ok(None);
+                }
+                // a text that arrives while the program runs, asked about a `this` that is
+                // known: the run-time test of a regex (section 2) that is `this` written out,
+                // with anything before or after it. The written definition says the same.
+                let Some(a) = known_text(&a) else {
+                    return unsupported(
+                        span,
+                        "`starts_with`, `ends_with` and `contains` with a `this` not known when compiling",
+                    );
+                };
+                let lit = regex::escape(&a);
+                let pat = match at {
+                    At::Start => format!("(?s){lit}.*"),
+                    At::End => format!("(?s).*{lit}"),
+                    At::Anywhere => format!("(?s).*{lit}.*"),
+                };
+                let V::Regex(r) = self.regex_value(&pat, span)? else {
+                    return unsupported(span, "this test of a text");
+                };
+                match self.fits_regex(&t, &r, span)? {
+                    Fit::Yes => V::Val(self.cx.bool_val(true)),
+                    Fit::No => V::Val(self.cx.bool_val(false)),
+                    Fit::Test(c) => self.bool_res(c),
+                    _ => return unsupported(span, "this test of a text not known when compiling"),
                 }
             }
             ProvidedOp::Get => {
