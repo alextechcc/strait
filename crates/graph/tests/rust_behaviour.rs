@@ -202,3 +202,42 @@ fn a_kept_field_proven_to_fit_runs() {
     assert_eq!(g.settle().total(), i32::MAX);
     assert_eq!(g.settle().total(), 0, "past `Int32`, the match gives 0");
 }
+
+// `starts_with`, `ends_with` and `contains` of a text that arrives while the program runs
+// give what Rust's `str` methods give (the written definitions in `library.graph` say the
+// same for known texts: `s10_library::text_tests_agree_with_rust`)
+mod text_tests {
+    graph::graph! {
+        file: { name: Str,
+            hidden: (starts_with & { text: name, this: "." }).value,
+            rust:   (ends_with & { text: name, this: ".rs" }).value,
+            test:   (contains & { text: name, this: "_test" }).value,
+            plus:   (contains & { text: name, this: "a+b" }).value,
+            kind:   match (ends_with & { text: name, this: ".graph" }).value {
+                true  => "program",
+                false => "other",
+            },
+        };
+        export file;
+    }
+}
+
+#[test]
+fn text_tests_at_run_time_are_rusts() {
+    for name in [
+        "", ".", ".rs", "main.rs", ".hidden_test.rs", "a_test", "xa+bx", "aab", "page.graph",
+        "line\nbreak.rs", "_tes",
+    ] {
+        let mut g = text_tests::File::new(text_tests::FileInputs { name: name.into() });
+        let s = g.settle();
+        assert_eq!(s.hidden(), name.starts_with('.'), "{name:?}");
+        assert_eq!(s.rust(), name.ends_with(".rs"), "{name:?}");
+        assert_eq!(s.test(), name.contains("_test"), "{name:?}");
+        assert_eq!(s.plus(), name.contains("a+b"), "{name:?}");
+        assert_eq!(
+            s.kind(),
+            if name.ends_with(".graph") { "program" } else { "other" },
+            "{name:?}"
+        );
+    }
+}

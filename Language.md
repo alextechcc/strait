@@ -1288,6 +1288,7 @@ second name.
 | `split` | `text`, `by` | `parts` |
 | `join` | `parts`, `by` | `text` |
 | `replace` | `text`, `this`, `with` | `text_after` |
+| `starts_with`, `ends_with`, `contains` | `text`, `this` | `value`: whether `text` begins with `this`, ends with it, has it anywhere in it |
 | `format` | `text`, `with` (a list) | `value` |
 | `same` | `a`, `b` | `value`: whether they are the same, data field by data field |
 | `zip` | `left`, `right` (lists) | `value`: `[[x, y], …]`, the members side by side, as long as the shorter |
@@ -1299,7 +1300,14 @@ second name.
 sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;
 words: (split & { text: line.trim, by: " " }).parts;            // ["two", "words"]
 label: (format & { text: "{} of {:?}", with: [2, "three"] }).value;
+rust:  (ends_with & { text: "main.rs", this: ".rs" }).value;    // true
 ```
+
+`starts_with`, `ends_with` and `contains` follow Rust's methods of those names: the empty text
+is at the start, at the end and inside of every text. Like `split` and `replace`, they are
+written in the language. A text known to be of a shape is a regex (section 2):
+`name is r".*\.rs"` asks the same as `ends_with` does of a `this` written out, and is a set as
+well, so it can stand in a `match` arm. The three structs are for a `this` that is a value.
 
 `format` follows Rust's `format!`: `{}` reads a value's `display` and `{:?}` its `repr`, so a
 value without the field cannot be written that way. `{1}` writes the member at that
@@ -1348,20 +1356,7 @@ what is written, what is left for run time and what is refused are `format`'s.
 again, so a `{` in a value would break it; with `t"…"` a value is only ever a value. Python's
 t-strings are the same idea.
 
-### Lists
-
-Every list (section 4) is an ordinary definition:
-
-```
-Empty:  { len: 0 };
-Cons:   { first: _, rest: List, len: rest.len + 1 };
-List:   Empty | Cons;
-```
-
-`List` mentions itself, and holds what can be built from it in finitely many steps
-(section 8): `Empty`, then every list of one member, then of two, and so on. So every
-list ends, and its `len` is a whole number. `List` is `[_; _]`, and `List & { len: 3 }` is
-`[_, _, _]`.
+### Templates
 
 The library provides renderable templates as ordinary structs:
 
@@ -1392,6 +1387,21 @@ anywhere else. A text that should not be read as HTML, such as a name a user typ
 escaped first, as section 15's `esc` does.
 HTML form controls whose `name` identifies a Graph input (such as `page.name`) edit that
 input in the notebook; dependent outputs are recomputed by Graph and patched in place.
+
+### Lists
+
+Every list (section 4) is an ordinary definition:
+
+```
+Empty:  { len: 0 };
+Cons:   { first: _, rest: List, len: rest.len + 1 };
+List:   Empty | Cons;
+```
+
+`List` mentions itself, and holds what can be built from it in finitely many steps
+(section 8): `Empty`, then every list of one member, then of two, and so on. So every
+list ends, and its `len` is a whole number. `List` is `[_; _]`, and `List & { len: 3 }` is
+`[_, _, _]`.
 
 `[]` is short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. A struct you
 write out with `first` and `rest` is a list when you say which shape it is, at each level:
@@ -1899,6 +1909,29 @@ The `match` that chose `div`, the join of the powers, the division of the scales
 check on offsets are all gone, because they were known. What they gave is written in:
 `km_per_h` is a constant the compiler worked out. The steps are still there to read:
 each step that is left remembers the statement it came from.
+
+### When a program does not build
+
+A program that does not build is told where, why, and when it can be seen, what to write.
+An empty value names what left it empty: the statements about a name that have nothing in
+common, each with its line; the two sides of an `&`; the pair no side's operator has a value
+for (section 9); a division by zero. In a struct, the field named is the one the emptiness
+starts at, not a field computed from it:
+
+```
+Room: { w: Int32, h: Int32, area: w * h };
+k:    Room & { w: "wide", h: 4 };
+```
+
+```text
+E-NEVER (line 2): in `k`, the field `w` has no value: its statements have nothing in
+common: `Int32` (line 1) and `"wide"` (line 2)
+```
+
+A name or a field nothing defines is answered with the one it is a slip of (``did you mean
+`width`?``), or with what the same thing is called here when the word is another language's:
+`xs.length` is `xs.len`, `null` is a set with the tag `None` in it, `if` is a `match`, and
+`a = 3` is `a: 3`.
 
 ### Running is giving more
 
@@ -2455,6 +2488,9 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
   (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
   are built.
 - **A store of your own for a set of maps** (a `for` in braces over a set of lists).
+- **`starts_with`, `ends_with` and `contains` with a `this` that arrives while the program
+  runs** (section 10). A `this` known when compiling, asked of a text that arrives, is built:
+  it is Rust's method of that name.
 - **`format` details**: refusing a value the text does not use; a width or precision
   (`{:1$}`, `{x:>w$}`) that arrives while the program runs; a negative number in base 16, 8
   or 2 (`{:x}`), whose digits are the bits of the Rust integer that keeps it; `{:x?}` of

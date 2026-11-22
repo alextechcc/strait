@@ -1345,3 +1345,30 @@ notebook.rs`, `page_example.rs`.
   type keeps (no `<= i32::MAX`). Target `lists.rs` gained `ends` (ratio 1.19). 935 before,
   938 after. Not built: the store for a choice of several values (`[A | B; _]`,
   `[A; _] | [B; _]`) and inputs made of more than one part of any length.
+
+## Review against other languages (2026-11-22, branch `lang-review`)
+
+A comparison of the book and the compiler with the languages that met the same problems. What
+needed no decision was fixed; what defines the language became open questions 49 to 57.
+
+- `e7caf55` Library: `starts_with`, `ends_with`, `contains` (written in `library.graph`; a
+  text that arrives asked about a known `this` is Rust's method of that name; the code
+  generator writes any regex that is only a text with anything around it as the `str` method).
+- `ad81ace` Syntax errors say what to write (`=`, `if`, `fn`, `!`, `? :`, `**`, `;` between
+  fields, single quotes, brackets never closed). The REPL reported a statement's syntax error
+  as "unexpected `:` after the expression"; it reports the error that got further.
+- `1b90470` `E-NEVER` says why (the statements or the sides of `&` with nothing in common,
+  with lines; a division by zero; the pair no operator answers for; the field the emptiness
+  starts at, where `Room & { w: "wide" }` used to blame `area`). `E-NAME` suggests the name
+  meant, or says what another language's word is called here. `E-NO-FIELD` says the kind of
+  value and the field meant (`length`, `head`, `map`, `keys`, `s[0]`, …).
+- `0a17b34` Book: the text tests; "Templates" as its own subsection of section 10 (it stood
+  inside "Lists"); section 13's "When a program does not build".
+- `7046141` A suggestion two edits away must start the same way.
+
+Not done on purpose: no new fields on lists or numbers (`last`, `product`, `sqrt`), since every
+such field is reserved in every struct of every program (question 57, point 2; a list field
+`last` would have refused the sensor's kept field `last`). Found and left for a decision: an
+arm that can never be taken because of the value's kind (`0` against a `Float64`) builds
+(question 53); a misspelt field given with `&` builds (question 49); line numbers in REPL
+errors count the session's lines, not the user's.

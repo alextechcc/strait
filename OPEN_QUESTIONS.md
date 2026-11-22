@@ -1000,3 +1000,344 @@ any length given by Rust; and a count written by arithmetic (`Even: 0 | Even + 2
 waits for sets built from themselves by arithmetic (section 16). A `for` with two `in` parts
 over a set of lists (`[m for _ in List, m in [A, B]]`) stays `E-UNSUPPORTED`; `[A, B; _]` says
 it.
+
+---
+
+## Questions from the review against other languages (2026-11-22)
+
+Questions 49 to 57 come from comparing the book and the compiler with the languages that met
+the same problems (CUE, Dhall, Nix, Jsonnet, Prolog and Mercury, MiniZinc, Elm, Haskell, OCaml,
+Rust, Zig, TypeScript, Idris, Lean, Koka, Unison, Lustre, F#, spreadsheets). Each is a decision
+that defines the language rather than a gap in the text, and each is open: nothing was built
+for any of them. The small things the comparison turned up that needed no decision were fixed
+(error messages, three text tests in the library, the book's layout); they are in the
+implementation log's commits of this date. In the order I would settle them: 49 and 53 change
+what programs build, so earlier is cheaper; 50, 51, 52 and 54 are mostly sentences the book
+lacks; 55 and 56 are one model seen from two sides; 57 can wait for the first outside library.
+
+## 49. Does a struct say all of its fields, or only some? (what catches a misspelt field)
+
+**What this is about.** Section 3 says: "A struct says what is known about its fields, and nothing about any others. So `{ x: 3, y: 4 }` is every struct whose `x` is 3 and whose `y` is 4, whatever else it has." A struct written this way is called *open*: more fields may always be there. The other choice is *closed*: `{ x: 3, y: 4 }` is the structs with exactly these two fields.
+
+**The program that shows the problem.**
+
+```
+Room:    { w: Int32, h: Int32, area: w * h };
+kitchen: Room & { widht: 3, h: 4 };      // `widht` is a slip for `w`
+size:    kitchen.area;
+```
+
+This builds today. `Room & { widht: 3, h: 4 }` is "the rooms that also have a field `widht`", a perfectly good open set. `w` is still any `Int32`, so `size` is not 12 but "some whole number": nothing reports the slip, here or at any later line. The REPL answers `kitchen.area` with `kitchen.area`. This is the one mistake the review could not give a better error for, because by the book it is not a mistake.
+
+The same openness is why section 5 has to say "to make a choice that can never be both, give each alternative a field that differs": `Circle` and `Square` do not rule each other out, so a `match` between them is refused for a value that could be both.
+
+Three places in the book are already closed: a store ("A store is closed. It holds exactly the fields of its definition", section 10), a value from Rust ("exactly that type's fields", section 12), and every value as the program runs ("a struct then has the fields it was given, each with one value, and no others", section 6).
+
+**What other languages do.**
+- **CUE**, the closest relative, started fully open and found exactly this problem. Its answer: a struct is open, but a *definition* (`#Room`) is closed, and `#Room & {widht: 3}` is an error, "field not allowed". `...` inside a definition opens it again. Two kinds of struct, told apart by how the name is spelt.
+- **TypeScript** types are open (a value with extra fields fits), but an object written out directly where a type is expected may not have extra fields ("excess property check"). That is a special rule about where a value is written, and it is the most complained-about corner of its type system: the same object passes when it goes through a name first.
+- **Elm, Rust, Dhall, OCaml**: records are closed. Elm writes the open kind on purpose: `{ a | area : Float }` is "any record with at least an `area`".
+- **Rust patterns** are closed too, and `..` opens them: `Point { x, .. }`. The book already follows Rust for patterns (question 20) and writes "and any others" as `.._` in lists: `[1, .._]`.
+
+**Options.**
+- **(a) Keep every struct open.** Nothing changes. A misspelt field given with `&` is never an error. A linter could warn, but a warning is a rule beside the language: it would have to guess when an extra field is meant (`Point & { name: Str }` in section 3 is meant).
+- **(b) CUE's way: a named struct is closed, an unnamed one open.** Catches the slip, but there are then two kinds of struct that differ by where they are written, which is the kind of exception the design avoids, and `HasArea` (a named struct that must be open) needs a way out anyway.
+- **(c) Braces say all the fields; `.._` says "and any others".** `{ w: Int32, h: Int32 }` is the structs with exactly `w` and `h`. `{ area: Float64, .._ }` is every struct with at least an `area`. This is the same `..` as in lists: `[1, .._]` is a list that starts with 1 and goes on with anything, `{ x: 1, .._ }` a struct that has `x` and goes on with anything. `{}` is then the struct with no fields, and "every struct" is `{ .._ }`.
+
+**What (c) changes, worked through the book.**
+- `Room & { widht: 3, h: 4 }` is `never`, and the error names `widht` (with "did you mean `w`?", which the compiler can now say).
+- An interface says it is one: `HasArea: { area: Float64, .._ };` and `Shape: { number_type: NumberKind, area: number_type, perimeter: number_type, .._ };`. `Circle` (closed) is still inside `HasArea` (open).
+- Adding fields to a struct is copying, which the book already has: `named: { ..Point, name: Str };` in place of `Point & { name: Str }`. `&` is then only ever narrowing, which is what section 1 says it is.
+- Section 3's units, section 14's sensor and section 15's page give only fields their structs already have; they are unchanged. `Quantity`'s operators are pieces of its own definition, also unchanged.
+- Two structs with different fields can never be the same value, so `match c { Circle => …, Square => … }` needs no telling-apart field and is never refused for "could be both". `Inc` and `Dbl` (same field names, different computing) still need their `kind`.
+- "What a struct is as a set" becomes the same as "what it is as the program runs", "what its store holds" and "what Rust gives": one meaning in place of the three closed places listed above.
+- Cost: section 3's sentence is rewritten, `{}` changes meaning (the library's `data`, `by_fields`, `same` and `get` write `{}` for "any struct" and would write `{ .._ }`), and the examples `named`, `HasArea`, `Shape`, `area_of` and `UserProfile`'s `db: {}` change by a few characters each.
+
+**Recommended: (c).** It fixes the definition instead of adding a check beside it; it uses notation the book already has for the same idea in lists; it makes the static meaning equal to the run-time one; and the commonest slip in every language of this family becomes an error with a suggestion. If you would rather keep section 3 as it is, the fallback is (a) with a warning, knowing the warning must guess.
+
+**On hold:** nothing built depends on this, but every example that gives fields with `&` is affected, so it is best settled before more of the library is written.
+
+---
+
+## 50. Does a statement ever work backwards? (checking a constraint, or solving it)
+
+**What this is about.** Every statement narrows a name. `area: w * h` says `area` is exactly the product. Read as a constraint, that also says something about `w` when `area` and `h` are known. Does the language ever use it that way?
+
+```
+A: { x: Int32, y: x + 1 };
+r: A & { y: 10 };
+q: r.x;                    // 9? or not known?
+```
+
+Today `r` does not build ("its field `y` may be empty"): `y` is computed from `x`, the compiler does not work out that `x` must be 9, and so it cannot see that `x + 1` is 10. Section 16 lists this under "Built, with limits: solving backwards", which reads as something still to come. Whether it is *meant* to come decides what kind of language this is, so it should be a decision, not a limit.
+
+Some narrowing does flow between fields already: `Window: { from: Int32 & <= to, to: Int32 }` bounds `from` by `to`; section 11's `convert` says `dims` twice so that two units must agree. Those intersect sets that are written. They never undo a computation.
+
+**What other languages do.**
+- **CUE**: unifies values that are written; `y: x + 1` with `y: 10` and `x` open is "incomplete", never solved to 9. A checker.
+- **Prolog**: `Y is X + 1` runs one way only; with `X` unknown it is an error. Its constraint libraries (CLP(FD)) do solve, by search, and may give no answer, one, or many.
+- **Mercury**: each predicate declares its *modes*: which arguments come in, which go out, and whether there is exactly one answer, at most one, or several. The compiler writes one procedure per mode. It is the fullest answer to "which way does it run", and the price is a mode declaration on everything.
+- **MiniZinc** and other constraint languages: a solver searches for values. No promise about time; the answer may not be unique; the generated program is a call into a solver.
+- **Spreadsheets**: a cell is computed from others, one way. Solving backwards is a separate tool (Goal Seek), outside the formulas.
+
+**Options.**
+- **(a) One way only, said in the book.** A computed field follows from the fields it is written from, and never the reverse. A statement that says more about a computed field is a condition that is checked. To go the other way, write the other struct (`B: { y: Int32, x: y - 1 }`).
+- **(b) Solve what can be undone exactly** (`+`, `-`, `*` and `/` by a known number, copies). `r.x` is 9. Needs rules for what is undone (`x * x: 9` has two answers, `x * 0: 0` every answer, `(x / 2).floor: 3` two), and the Rust form of a struct then depends on which fields are given: `A` has two ways to run, and section 12's "inputs are the fields that nothing decides" stops being readable from the text.
+- **(c) A general solver.** MiniZinc inside the language. Gives up "a name holds one value" being decided by reading, bounded compile time, and "the generated Rust is what you would write".
+
+**Recommended: (a), stated as the definition, and moved out of section 16's limits.** Reasons: a name holds one value, and going backwards has none, one or many; static = dynamic means the running program would need the same solver the compiler has; which fields Rust gives must be readable from the struct; and the error for `A & { y: 10 }` can then say plainly "`y` is computed from `x`: give `x`, or write the struct that goes the other way". What stays is what is already built: sets that are written are intersected, wherever they are written, and the compiler may use any fact it can prove to see that a condition holds.
+
+**On hold:** nothing. Deciding (a) only moves a sentence and improves one error.
+
+---
+
+## 51. What exactly must the compiler be able to see? (the promise behind "does not build")
+
+**What this is about.** Many rules of the book end in "if the compiler cannot see that …, the program does not build": that two arms of a `match` never both fit, that the arms cover everything, that a value is not empty, that a list set lies inside another, that a struct combining with itself ends. Whether a program builds therefore depends on how clever the compiler is. Section 16 says so: "the check that `match` arms are apart is as strong as the prover", and list sets are worked "up to 4096 copies"; the compiler also has a work budget (`E-TOO-BIG`) and a depth limit (`E-DEPTH`).
+
+```
+s: { n: Int32, w: match n { > 0 => "p", >= 0 => "z", _ => "n" } };   // refused: 5 fits two arms. Clear.
+t: { a: Int32, b: Int32, w: match a * a + b * b { >= 0 => "ok" } };   // true for every a and b. Seen?
+```
+
+The second is always covered, since a sum of squares is never below zero, but seeing it takes more than comparing ranges. Today it is refused ("no arm fits the values `< 0`"), and so is the same `match` on `a * a` alone. That may be the right answer. The point is that it is a fact about this implementation. Nothing in the book lets a programmer predict it, a second implementation match it, or a new version of this one promise not to refuse a program the old one built.
+
+**What other languages do.**
+- **Dhall**: every program ends and every check is decidable, by leaving out what would make it hard (no names that mention themselves at all). The promise is total and the language is small.
+- **CUE**: no general repetition; its checks are structural and decided. Cycles are an error it detects.
+- **Rust**: what the borrow checker accepts is specified closely enough that each version accepts everything the last one did. Exhaustiveness of `match` is decided exactly, because patterns are kept simple: a range, a literal, a shape, never arithmetic.
+- **Elm, OCaml, Haskell**: the same: patterns are simple enough for an exact answer.
+- **Dafny, Liquid Haskell, F\***: checks go to a general prover (an SMT solver) with a time limit. Known cost: a proof that passed fails after an unrelated edit or a tool upgrade. Their users call it "proof brittleness", and it is the main complaint about those tools.
+- **Idris, Lean**: recursion must be seen to end by a stated rule (an argument gets structurally smaller); otherwise the definition is marked `partial` and is not trusted by the checker.
+- **Nix, Jsonnet**: no promise: a program may run forever while being evaluated.
+
+**Options.**
+- **(a) As now: as strong as the compiler happens to be.** Cheapest. Builds can break across versions; the book cannot say which programs are valid.
+- **(b) The book lists what the compiler sees, exactly.** A stated list of kinds of fact, each with a complete procedure: ranges and comparisons of numbers against known numbers; equality with known values; lengths and shapes; tags; regexes (automata); sets of lists (automata); a struct's own conditions; and for ending, section 8's rule (a part of what was given, or a smaller whole number with a lower bound). Inside the list the answer is always right and always the same. Outside it the answer is always "cannot tell", and the error says which kind of fact was needed and that a `match` settles it. Budgets are counted in steps the book defines, never in time or memory, so the same program gives the same answer on every machine.
+- **(c) (b) plus a way to assert** what the compiler cannot see (`assume`, or a test at run time that Rust's door performs). Contradicts "a value of a set is really in it; nothing is assumed" unless it is always a run-time test, which is what `match` with `_ => never` already is.
+
+**Recommended: (b).** The pieces exist and are already decision procedures (section 16 lists the same things as "what the prover handles"). What is missing is the promise: write the list into the book as part of the language, make "cannot tell" outside it a rule rather than an accident, and add the conformance tests on both sides of each boundary. Then `t` above has a definite answer (not seen: arithmetic on two values not known is not in the list), the error says so, and a cleverer compiler may add to the list only by a change to the book.
+
+**On hold:** nothing built; but each new "the compiler sees that …" added without this grows the unstated part.
+
+---
+
+## 52. Is "worked out by the compiler" a promise, and how does a program say it relies on it?
+
+**What this is about.** Section 6: "What is known when the program is compiled is computed by the compiler. What is not known is computed when the program runs. The same statement may be either." That is the design's "static = dynamic". Section 11 then makes a much stronger claim about one library: with units, "nothing about them is stored, and nothing about them is checked as the program runs".
+
+That claim is true only while every unit is known when compiling. Nothing in the units library says it must be:
+
+```
+pace: { distance: Kilometres & { amount: Float64 }, … };    // unit known: one division at run time
+any:  { distance: Length & { amount: Float64 }, … };        // unit arrives: now what?
+```
+
+Today the second is stopped by an accident: a `Unit` holds a `Rational` and `Int`s, which have no Rust form, so it cannot arrive. Give `scale` a `Float64` and the whole apparatus (the `match` on the pair, the join of the powers, a map of dims) would quietly move to run time. The program would still be right. It would be many times slower and nothing would say so.
+
+**What other languages do.**
+- **F# units of measure**: always erased; a unit can never exist at run time. The promise is absolute, and the price is that units are a separate little language, not ordinary values.
+- **Zig**: `comptime` marks a value that must be known when compiling; using one that is not is an error at that line. One language for both times, with the requirement written where it matters.
+- **C++ / Rust**: `constexpr`, `consteval`, `const`: a marked subset of the language that may run when compiling. Two worlds with a border; Rust's `const fn` cannot do everything an ordinary one can.
+- **Idris 2**: each argument has a count; count 0 means "erased, never there at run time", checked by the compiler.
+- **CUE, Dhall, Nix**: everything is "compile time"; there is no running program, so the question does not come up.
+- **Partial evaluators** in general: the known cost is exactly this cliff: a small change makes something unknown and the result is silently slower.
+
+**Options.**
+- **(a) Leave it implicit.** What has no Rust form must be known; everything else goes wherever it lands. No way to state or test the claim of section 11.
+- **(b) A marker on sets**, as in Zig: `unit: known Unit`. Clear, but it is a second kind of set ("known ones"), which the design rejected when it rejected a separate dynamic type.
+- **(c) Say it with what the language already has.** `v.graph` (section 6) is the list of steps by which `v` follows from what is not known; for a value known when compiling it is `[]`. So "this must be known" is an ordinary condition:
+
+  ```
+  Quantity: { unit: Unit, unit.graph: [], … };       // a quantity's unit is known when compiling
+  ```
+
+  The pieces are built: `{ x: 3 * 4, x.graph: [] }` builds, `{ km: Float64, s: km * 2.0, s.graph: [] }` is refused, and `ok: d.y.graph == [];` about a value that was given is `true`. One piece is not: written in a definition whose field is still open, as above, the condition is refused at once, because an open field's steps are not `[]` yet. It has to wait for the field to be given, as `lo <= hi: true` waits in `Span`, and then be checked where the field is given.
+
+**Recommended: (c), and say in section 6 what the promise is.** Three sentences: a value is worked out when compiling exactly when everything it reads is known then; a set with no store (`Int`, `Rational`, a set, a struct still waiting for fields) can only be known; and a program that relies on something being known says so with `x.graph: []`. The units library then states its own claim, and the sentence in section 11 becomes something the compiler checks. No keyword, no second kind of set. Two things to settle with it: the error for a failed `graph: []` condition should name the input that arrives ("`unit` follows from `distance.unit`, which Rust gives"), and whether a shorter spelling is wanted (a library name, `known: { of: _, of.graph: [] }`, not syntax).
+
+**On hold:** nothing. The work is the waiting condition, its error message, and the book text.
+
+---
+
+## 53. Numbers: when does an exact number become a float, and may `==` be true of two values no set holds both of?
+
+**What this is about.** There are two kinds of number (section 2). An exact number is a fraction and never rounds. A float is a `Float32` or `Float64` and rounds as Rust's do. "A plain number is never a float, so a float set holds no plain numbers: `Float64 & 1.5` leaves nothing." Three rules connect the two kinds, and they do not agree with each other:
+
+1. In arithmetic, "the exact number becomes a float of that kind first": `x * 2.0` works on a float `x`.
+2. "Comparing an exact number with a float compares the two exactly": `0.0.float == 0` is `true`.
+3. As sets they are apart: a float is never in `0`, and an exact number never in `Float64`.
+
+```
+g: { f: Float64, word: match f { 0 => "zero", _ => "other" } };
+w: (g & { f: 0.0.float }).word;        // "other", although f == 0 is true
+h: { i: Int64, f: Float64, s: i + f }; // builds: i is rounded to a float without a word
+k: 1.5.float32 + 1.5.float;            // does not build: these two "do not meet"
+```
+
+- `w`: rule 2 says the float zero equals 0; rule 3 says it is not in the set `0`. So `f == 0` and `f is 0` give different answers, and the arm `0` can never be taken, silently. Section 1 says a value is a set of one; here two things are equal without being the same value.
+- `h`: an `Int64` above 2^53 cannot be written exactly as a `Float64`. Rule 1 rounds it with no sign in the program. Rule 1 was written for `2.0`, a number written out; it also applies to every exact value that arrives.
+- `k`: turning a `Float32` into a `Float64` loses nothing, and is refused; turning an `Int64` into a `Float64` can lose digits, and is silent. The strictness is the wrong way round.
+
+**What other languages do.**
+- **Rust, Elm, Haskell, OCaml, F#**: no number ever changes kind silently. A number *written out* takes the kind its place needs (`2.0` is an `f64` beside an `f64`); a value never does: `i as f64`, `toFloat i`. OCaml even has separate operators (`+.`).
+- **C, Java, Python, JavaScript**: values are promoted silently (`int + double`). The classic source of lost precision and of `==` surprises.
+- **CUE**: `int` and `float` are separate; a number written out fits either; `1 & 1.0` is an error.
+- **Ada**: no mixing at all without a written conversion; range types are checked.
+- **Zig**: a number known when compiling (`comptime_int`, `comptime_float`) becomes any kind that can hold it exactly, and it is an error if it cannot; a value at run time never converts silently. This is the nearest to what this language already has: an exact, sizeless number when compiling.
+
+**Options.**
+- **(a) Keep the three rules.** Convenient; keeps `w`, `h` and `k` as they are.
+- **(b) Only a known exact number becomes a float.** A number written out, or anything exact worked out when compiling (`volts_per_count`, `1 / 3`), becomes the nearest float when it meets one, as now. An exact value that *arrives* (`i: Int64`) does not: write `i.float`. `Float32` meeting `Float64`: the `Float32` becomes a `Float64` (nothing is lost), or stays refused; either is consistent. For patterns: a number written out as a pattern for a float means that float, so the arm `0` fits the float zero, by the same rule that makes `f * 2.0` work; and `f is 0` agrees with `f == 0`.
+- **(c) Nothing converts.** `f * 2.0` is refused; write `f * 2.0.float`. Consistent and unbearable: every constant in section 14's sensor would need `.float`.
+- **(d) Floats are exact numbers** (each finite float is a fraction; `Float64` is a subset of `Rational`). Then `Float64 & 1.5` is 1.5 and equality is sameness, but `a + b` must then mean rounding or not depending on a kind the value no longer carries. This is why every language above keeps them apart.
+
+**Recommended: (b).** It is one rule in place of three: *a known exact number stands for the nearest float wherever a float is needed; nothing else changes kind without `.float` or `.float32`.* It keeps every example of the book that multiplies by a constant, removes the silent rounding of `h`, makes `==` and `is` agree, and matches Zig, the one language with the same "exact when compiling" numbers. Whichever is chosen, an arm that can never be taken because of the value's kind (`0` against a `Float64` under today's rules) should be refused, as an empty value is; today it builds.
+
+Related, already open: question 28 (an output that is an `Int`), question 11 (`%` of negatives), question 17 (`round` of a half, `%` of fractions).
+
+**On hold:** nothing built; (b) refuses programs that build today (`i + f`), so earlier is cheaper.
+
+---
+
+## 54. Three ways to have no answer: `never`, a tag, and a refused input. Which is for what?
+
+**What this is about.** "There is no special way to fail" (section 5). In practice a program has three ways to say there is no ordinary answer, and the book uses all three without saying how to choose:
+
+1. **A tag in the answer's set.** `value: Int | Odd`. Whoever reads it must `match`. This is the stated way.
+2. **`never` for some inputs.** `_ => never` in a `match`, a condition, or a field that is empty for some givens. Those inputs are then "not in the struct's set": refused when compiling if known, and refused by Rust's door (`new` returns a `Result`) if they arrive.
+3. **The library's own tags**, each with its own name: `None`, `Missing`, `NotANumber`, `NotUnique`, `Unordered`.
+
+```
+half:  { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => Odd } };      // way 1
+halve: { n: Int, value: match n % 2 { 0 => (n / 2).floor, _ => never } };    // way 2
+```
+
+Both are right. They differ in who must deal with an odd `n`: with `half`, every reader of `value`; with `halve`, whoever gives `n`. A library writer has to pick one for every struct, and readers have to know which was picked.
+
+Two further things follow from tags being plain members of a set, with no wrapper around the answer:
+
+- **Passing a failure on** takes a `match` at every layer. It can be written once for all tags, since an arm that is only a name takes what no other arm fits: `match (half & { n: of }).value { h & Int => …, failed => failed }` (checked: this builds and passes `Odd` through). The book's `quarter` example lists the tag by name instead, which does not scale to two failures.
+- **A missing thing inside a missing thing cannot be told apart.** A map whose values may be `None`: `get` gives `None` for a field that holds `None`, and `Missing` for no field, so those two are apart only because the library chose two tags. A list of `Int32 | None` searched by something that answers `None` for "not found" cannot tell "found a `None`" from "found nothing".
+
+**What other languages do.**
+- **Rust, Elm, Haskell, OCaml**: a wrapper: `Option<T>`, `Result<T, E>`. `Some(None)` and `None` differ, so nesting works. Passing on is short (`?` in Rust, `andThen` in Elm). A violated precondition is separate: a panic, or a type that cannot be built.
+- **Zig**: the closest to this language: an error is a tag in a set of tags, `!T` is "a `T` or one of them", and `try x` passes any error on. No nesting; errors are deliberately flat.
+- **TypeScript, Kotlin**: a union with `null`/`undefined`, narrowed by a test: the same as way 1, with the same nesting problem (JavaScript has both `null` and `undefined` for exactly the map case above).
+- **CUE**: only way 2: an error is the empty value, and it spreads to whatever holds it. There are no recoverable failures in the language.
+- **Go**: a second result beside the value; nothing checks that it is looked at.
+
+**Options.**
+- **(a) Leave it to each author.** As now.
+- **(b) State the rule in the book, keep the mechanisms.** *A struct gives `never` for what its giver should not have given, and a tag for what can happen in a correct program.* (`halve`'s odd number is the giver's mistake; a name missing from a database is not.) Each tag means one thing: a library never answers with a tag that its inputs may also hold (so `get` answers `Missing`, never `None`), and the book says so. The idiom for passing on (`failed => failed`) replaces the one in `quarter`. For Rust: a set of a value and tags is already an `enum`; say which shape is `Option` (one tag, `None`) and that everything else is a generated `enum`, never `Result`, since the language has no notion of which alternative is the failure.
+- **(c) Wrappers**: `Some: { value: _ }`, a library `Result`. Solves nesting; every reader unwraps; `Int32 | None` (section 10) goes. It is a second way of doing what sets already do.
+- **(d) Syntax for passing on** (`x?`). Shorter, but new syntax for what one arm already says.
+
+**Recommended: (b).** The mechanisms are right and fit the one idea (a failure is a member of the answer's set; a bad input is outside the struct's set). What is missing is the rule for choosing and the two idioms, and they cost a paragraph. Keep (c) and (d) out: a wrapper for the rare nested case can be written by whoever needs it (`Found: { value: _ }`), with nothing added to the language.
+
+**On hold:** the library's choices for `min`/`max`/`first` of an empty list (today: does not build; way 2) and `[].sum` (question 42) are instances of this rule and should follow it.
+
+---
+
+## 55. How does anything happen? (effects, time and the outside world)
+
+**What this is about.** A program says what its names are. It cannot print, read a clock, ask a database or send a message; section 1 calls the language pure. A real program must do all of these. Today the pieces are spread over section 12 and the case studies, and they add up to a model that is never stated:
+
+- Rust gives **inputs** and reads **outputs** around `settle`.
+- **Kept fields** (`next`) carry a value from one settle to the next (question 45).
+- **What happened** arrives as a list input: section 12's `clicks`, section 14's `samples`.
+- **What should happen** leaves as an output that is data: section 14's `events` is a list of log lines Rust is to write.
+- A **source** is asked by name with `get` and filled by Rust (`provide_…`); not built, question 11.
+- `extern name: fn (A) => B = rust::path;` names a Rust function, used as a struct. Nothing says what that function may do.
+
+```
+monitor: { samples: Window, …, events: Events & match [high, alarm] { … }, next: { … } };
+```
+
+The open points: may an `extern` function do something (write a file, return the time)? The compiler works a computed field out when it is read, perhaps never, perhaps once for two readers, perhaps again after a settle; a function with an effect would run an unknowable number of times. How does a program ask for something and get the reply (an HTTP request)? Where does the time come from?
+
+**What other languages do.**
+- **Elm**: the model this already resembles. A program is `update: msg -> model -> (model, commands)` and `view: model -> html`. It never does anything: it returns *commands* as data, the runtime performs them and sends the results back as messages. Time and randomness are subscriptions: messages from outside.
+- **Haskell**: effects are values of a type (`IO a`) built by the program and run by the runtime; ordering is in the type.
+- **Koka, Frank, Unison**: a computation states the effects it needs ("abilities"), and a handler supplies them. Powerful; built on calling and resuming, which this language does not have.
+- **Excel**: cells are pure; `NOW()` and `RAND()` are "volatile" and recalculated at every pass: an effect hidden in a pure-looking cell, and a known source of confusion.
+- **Lustre / Esterel** (the languages of flight-control software): a program is a pure step from this instant's inputs and the kept state to this instant's outputs and the next state; all sensing and acting is outside, in the loop that calls the step. This is section 14, exactly.
+- **CUE, Dhall, Nix**: no effects in the language; a tool around it acts on the result.
+
+**Options.**
+- **(a) State the Elm / Lustre model, which is what is built.** A program is a pure step. Everything from outside is an input (the time is an input Rust sets; a reply is an input). Everything to be done outside is an output that describes it, as `events` does. A request and its reply are two settles: the request leaves as data with an id, the reply arrives later as an input or through a source keyed by that id. An `extern` function must be pure: the same answer for the same `of`, and nothing else happens, because the compiler decides how often it runs. That is the same trust the book already asks for a store.
+- **(b) Effects in the language** (abilities). A large addition resting on ideas the language avoids.
+- **(c) Allow `extern` functions with effects**, run in an order the language would have to define. Gives up "statements are not run in order" and laziness for every program that uses one.
+
+**Recommended: (a).** It needs no new feature; it needs a section of the book ("A program in time") that says the six bullets above are one model, a sentence in section 12 that an `extern` function is pure and may run any number of times, and the request/reply pattern shown once (it is the page of section 15 with a database that is asked rather than given). It also tells question 45 what `next` is: the "next state" half of the step. Sources then need only their own small decision (question 11): they are replies keyed by name.
+
+**On hold:** sources; the `htmx-demo` in the language (its events and state are exactly this pattern).
+
+---
+
+## 56. What is one `settle`? (instants, several inputs at once, and what "changed" means)
+
+**What this is about.** Section 12: Rust sets inputs with `set_…`, then `settle` "brings the outputs up to date, recomputing only what follows from what changed". With kept fields, a settle is also the moment `next` becomes current. Several things about that moment are not said, and each changes what programs mean.
+
+```
+counter: { clicks: [Int32; _], step: Int32, count: Int64,
+           next: { count: … ^count + clicks.len * step … } };
+Span:    { lo: Int32, hi: Int32, lo <= hi: true };
+```
+
+1. **Is every `settle` a step?** If Rust settles twice without setting anything, is `count` advanced twice? As built: yes, every settle after the first moves `next` into the kept fields (and does no other work if nothing changed). So `clicks` is counted again at each settle until Rust sets it to `[]`. Section 12 calls `clicks` "what happened since the last settle", which is true only if Rust makes it so (question 11 asks whether the list empties itself).
+2. **Setting two inputs that must agree.** `Span` at `lo: 2, hi: 9`; Rust wants `lo: 20, hi: 30`. "A setter that would empty the struct is refused and keeps the old value": `set_lo(20)` is refused (20 > 9), so the order of two setters decides whether a valid change goes through (question 25 notes this).
+3. **What is "changed"?** `double_changed()` is true when the value differs from before, compared how? As built: floats by their bits (so a not-a-number equals itself, and -0.0 differs from 0.0), other values by equality. Is an output that was worked out again to the same value "changed"? As built: no.
+4. **Are outputs ever seen half-updated?** As built: no; a settle works everything out before anything can be read.
+
+**What other languages do.**
+- **Lustre / Esterel**: time is a sequence of instants. At each instant all inputs are read together, all outputs computed, and `pre x` is "x at the instant before". An instant is atomic; there is no "between". Every tick is an instant whether or not inputs changed.
+- **Elm**: one message, one `update`, one new model. Never two inputs at once; a combined change is one message carrying both.
+- **Signals libraries (Solid, S.js, Jane Street's Incremental)**: writes are batched; nothing is recomputed until the batch ends ("stabilize"), so no reader sees a mix of old and new ("glitch-free"). A recomputed value equal to the old one stops the change from spreading ("cutoff").
+- **Excel**: every edit recalculates at once; two cells that must agree are inconsistent between the two edits, which is why it has no conditions of this kind.
+- **Databases**: a transaction: several writes, checked together at commit, all or nothing.
+
+**Options for points 1 and 2** (3 and 4 are right as built and only need saying):
+- **(a) As built**: every settle is a step; each setter is checked alone.
+- **(b) One settle is one instant, and inputs are checked together at it.** Setters never fail: they only stage a value. `settle` checks the staged inputs as a whole (sets, conditions, computed fields that would be empty) and returns a `Result`: either the whole instant happens (outputs updated, `next` moved), or nothing does and the old state stands, with the error naming the input or condition. `Span` goes from `(2, 9)` to `(20, 30)` in either order. Every successful settle is an instant, as built; inputs keep their value until set again, with no input that empties itself (that would be a rule tied to a kind of input). A program that wants "what happened since the last instant" is given it by Rust at each instant, which the generated type can make easy (`settle_with(inputs)`).
+- **(c) One message at a time**, as Elm: `settle(event)` with one value. Simple and atomic, but every struct Rust runs then needs an event set, and section 14's plain inputs become messages.
+
+**Recommended: (b), with points 3 and 4 written down as they are built.** It is the synchronous model (Lustre's), which is what section 14 already is; it removes the one place where the order of Rust statements changes the result; it keeps "no magic" for list inputs; and the cost is in the generated Rust only (`set_…` returns nothing, `settle` returns a `Result` where a struct has anything to check). The book gets a short definition: *an instant is one settle: the inputs as staged, the kept fields from the instant before, every output, and the kept fields of the next.*
+
+**On hold:** the list input that empties itself (question 11); testing conditions across inputs (question 25).
+
+---
+
+## 57. What does a file show to those who include it, and can a library grow without breaking its users?
+
+**What this is about.** A program is made of files: `include "file";` makes a file's names usable, `include "file" as geo;` puts them in one struct (section 12). The library is one such file that every program sees (section 10). Three things about this are not decided, and all three are about what happens when someone else's file changes.
+
+```
+// units.graph (a library)             // main.graph
+include "helpers.graph";               include "units.graph";
+Quantity: { … };                       speed: trip / time;
+                                       h: helper + 1;       // builds today: `helper` is in helpers.graph
+```
+
+1. **Everything is public, and includes pass through.** A file cannot keep a name to itself, and (checked) a program sees the names of the files its includes include. So every helper a library ever defines is something a program may come to depend on, and removing one breaks it. The language's own library shows it: `insert`, `split_from`, `order`, `number_operators` and `notation` are helpers, and all are names a program can read.
+2. **A new library name can break a program in one way.** A program's own name hides the library's of the same spelling, which is the right rule: adding `starts_with` to the library (done in this review) cannot change a program that has its own. But a *field* the library gives to every value of a kind is reserved in every struct (section 10: "no struct of yours may have a field called `type`, `min`, `fields` or any other of them"). Adding a list field `last` would have refused section 14's sensor, which has a kept field `last`. That was met in this review, and is why `last` was not added. Question 22 already recommends reserving only `type`, `graph` and `fields`; this is the strongest reason for it.
+3. **A library is found by a path.** `include` takes a file name. There is no way to say "the units library, version 2", or to include a file that another crate ships (graph-html's `html.graph` is reached by a relative path into its crate).
+
+**What other languages do.**
+- **Elm**: a module lists what it exposes; imports do not pass through; the package tool compares the exposed names of two versions and *enforces* the version number (a removed name forces a major version).
+- **Rust**: private unless `pub`; `use` does not re-export unless `pub use`; new reserved words come only with an edition a crate opts into.
+- **Go**: a capital first letter exports. **CUE**: `_name` is hidden, and packages have versions. **Jsonnet**: `local` and `::` hide.
+- **Dhall**: an import is a path or URL, optionally with the hash of its contents, so what is included cannot change unnoticed.
+- **Unison**: a definition is known by the hash of its contents; names are labels on top, so renaming breaks nothing. Section 1's "two things with the same definition are the same thing" is the same idea, applied to values but not yet to files.
+- **Nix**: flakes pin every input in a lock file.
+
+**Options.**
+- **(a) As now.** Public, passing through, by path.
+- **(b) Includes do not pass through; a file shows only its own names.** No new syntax. A library keeps its helpers in a file it includes (`units.graph` includes `units_helpers.graph`); a program that includes `units.graph` sees `Quantity` and not `helper`. To show a name from an included file on purpose, state it: `Quantity: inner.Quantity;` with `include … as inner`. This is Elm's and Rust's rule. For the language's own library: its helpers move to a file the library includes.
+- **(c) A marker for hidden names** (`_name`, or a word). Finer than (b), since it also hides a *field*; but a spelling with a meaning is the kind of magic name the design avoids, and after question 33's decision the library needs no hidden fields.
+- **For point 2:** take question 22's recommendation (reserve only `type`, `graph`, `fields`), so that no library change can ever refuse a program's field name.
+- **For point 3:** leave versions to Cargo, since every program lives in a crate: a library of the language is a crate that ships its files, and `include` can name it by crate (`include "graph_html/html.graph";` found through the crate's dependencies) instead of by a relative path. The language adds no package tool of its own.
+
+**Recommended: (b), question 22's answer for fields, and Cargo for versions.** Together they give the promise that matters: *a library may add anything, and may change or remove what its own file does not state, without breaking a program that builds.* Each part uses what exists (files, statements, Cargo). One smaller point to decide with it: a tag's identity is the place it is written (section 4), so the same library file compiled into two crates makes the same tag in the language but two Rust `enum`s; if tags are to cross between crates, the Rust type must come from the library's own crate (the same answer as question 39).
+
+**On hold:** nothing built. The library's helpers are visible today; programs may already lean on them.

@@ -205,6 +205,23 @@ split_from: { cs: _, bs: _, at: Nat, start: Nat,
 replace: { text: Str, this: Str, with: Str,
     text_after: (join & { parts: (split & { text, by: this }).parts, by: with }).text };
 
+// Whether `text` begins with `this`, ends with it, or has it anywhere in it, as Rust's
+// `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and
+// inside of every text. `contains` is `split`: a text cut at `this` is in more than one part
+// exactly when `this` is in it.
+starts_with: { text: Str, this: Str, value: match this.len <= text.len {
+    true  => text.chars[..this.len] == this.chars,
+    false => false,
+} };
+ends_with: { text: Str, this: Str, value: match this.len <= text.len {
+    true  => text.chars[text.len - this.len..] == this.chars,
+    false => false,
+} };
+contains: { text: Str, this: Str, value: match this {
+    "" => true,
+    _  => (split & { text, by: this }).parts.len > 1,
+} };
+
 // `format` is provided: it is Rust's `format!`, and writing text from numbers is not
 // something the language can state.
 format: { text: Str, with: List, value: Str };

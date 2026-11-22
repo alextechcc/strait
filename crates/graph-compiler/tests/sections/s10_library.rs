@@ -264,6 +264,73 @@ fn split_text() {
 }
 
 #[test]
+fn starts_with_ends_with_and_contains() {
+    let v = |what: &str, text: &str, this: &str| {
+        value(
+            &format!("x: ({what} & {{ text: {text:?}, this: {this:?} }}).value;"),
+            "x",
+        )
+    };
+    assert_eq!(v("starts_with", "hello", "he"), "true");
+    assert_eq!(v("starts_with", "hello", "lo"), "false");
+    assert_eq!(v("ends_with", "hello", "lo"), "true");
+    assert_eq!(v("ends_with", "hello", "he"), "false");
+    assert_eq!(v("contains", "hello", "ell"), "true");
+    assert_eq!(v("contains", "hello", "xyz"), "false");
+    // the empty text is at the start, at the end and inside of every text
+    assert_eq!(v("starts_with", "hello", ""), "true");
+    assert_eq!(v("ends_with", "", ""), "true");
+    assert_eq!(v("contains", "hello", ""), "true");
+    // a `this` longer than the text
+    assert_eq!(v("starts_with", "he", "hello"), "false");
+    assert_eq!(v("ends_with", "lo", "hello"), "false");
+}
+
+/// The written definitions give what Rust's `str::starts_with`, `ends_with` and `contains`
+/// give (section 10: a store's answer must agree with the definition).
+#[test]
+fn text_tests_agree_with_rust() {
+    let texts = ["", "a", "ab", "aba", "abab", "a.b", "°C", "a\nb"];
+    for text in texts {
+        for this in texts {
+            let src = format!(
+                "t: {text:?}; p: {this:?};\n\
+                 s: (starts_with & {{ text: t, this: p }}).value;\n\
+                 e: (ends_with & {{ text: t, this: p }}).value;\n\
+                 c: (contains & {{ text: t, this: p }}).value;"
+            );
+            let p = program(&src);
+            let got = [p.show("s").unwrap(), p.show("e").unwrap(), p.show("c").unwrap()];
+            let want = [
+                text.starts_with(this).to_string(),
+                text.ends_with(this).to_string(),
+                text.contains(this).to_string(),
+            ];
+            assert_eq!(got, want, "{text:?} {this:?}");
+        }
+    }
+}
+
+/// A text not known when compiling, asked about a known `this`: a Bool not known yet, and
+/// the answer once the text is given.
+#[test]
+fn text_tests_of_a_text_not_known() {
+    let src = "q: { name: Str,\n\
+               dot: (starts_with & { text: name, this: \".\" }).value,\n\
+               rs: (ends_with & { text: name, this: \".rs\" }).value,\n\
+               x: (contains & { text: name, this: \"x\" }).value };\n\
+               r: q & { name: \".x.rs\" };\n\
+               s: q & { name: \"main.c\" };";
+    builds(src);
+    shows(src, "r.dot", "true");
+    shows(src, "r.rs", "true");
+    shows(src, "r.x", "true");
+    shows(src, "s.dot", "false");
+    shows(src, "s.rs", "false");
+    shows(src, "s.x", "false");
+}
+
+#[test]
 fn join_texts() {
     holds(
         "ok: (join & { parts: [\"a\", \"b\", \"c\"], by: \"-\" }).text == \"a-b-c\";",

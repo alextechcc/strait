@@ -726,7 +726,40 @@ impl Ev {
                 Source::Tag(_) if def.lib => V::Val(self.lib_tag_value(&def.name)),
                 Source::Tag(span) => V::Val(self.here_value(*span, &def.name)),
             };
+            // why the name is empty, for its error (`check_names`): one statement that is
+            // empty by itself, or statements that each have a value and none together
+            let (had, this) = (!acc.is_never(), !v.is_never());
             acc = self.meet(acc, v, def_span(s))?;
+            if acc.is_never() && self.never_why.is_none() && !def.lib {
+                if let Source::Stmt(st) = s {
+                    if !this {
+                        self.never_why = self.why_empty(&st.right, &file);
+                    } else if had {
+                        // the statements so far, this one last
+                        let mut parts: Vec<String> = Vec::new();
+                        for o in &def.sources {
+                            if let Source::Stmt(o) = o {
+                                parts.push(format!(
+                                    "{} (line {})",
+                                    quoted(&o.right),
+                                    o.span.start().line
+                                ));
+                            }
+                            if std::ptr::eq(o, s) {
+                                break;
+                            }
+                        }
+                        if parts.len() >= 2 {
+                            let _ = st;
+                            self.never_why = Some(format!(
+                                "its statements have nothing in common: {} and {}",
+                                parts[..parts.len() - 1].join(", "),
+                                parts[parts.len() - 1]
+                            ));
+                        }
+                    }
+                }
+            }
         }
         // the library's provided part: fields worked out from the others (section 10)
         if def.lib {
@@ -743,6 +776,41 @@ impl Ev {
             }
         }
         Ok(acc)
+    }
+
+    /// Why the set an expression writes is empty, when it is and the expression shows why:
+    /// two sides of `&` that each have a value and share none, or a division by zero. The
+    /// expression is worked out again piece by piece, without failing, to find the piece.
+    pub fn why_empty(&mut self, e: &ast::Expr, env: &Env) -> Option<String> {
+        use ast::BinOp as B;
+        let ast::ExprKind::Binary { op, left, right, .. } = &e.kind else {
+            return None;
+        };
+        let saved = self.lenient;
+        self.lenient += 1;
+        let a = self.eval(left, env);
+        let b = self.eval(right, env);
+        self.lenient = saved;
+        let (Ok(a), Ok(b)) = (a, b) else { return None };
+        match op {
+            B::Both if a.is_never() => self.why_empty(left, env),
+            B::Both if b.is_never() => self.why_empty(right, env),
+            B::Both => Some(format!(
+                "{} and {} have nothing in common",
+                quoted(left),
+                quoted(right)
+            )),
+            B::Add | B::Sub | B::Mul | B::Div | B::Rem if a.is_never() => self.why_empty(left, env),
+            B::Add | B::Sub | B::Mul | B::Div | B::Rem if b.is_never() => self.why_empty(right, env),
+            B::Div | B::Rem => match &b {
+                V::Val(Value::Num(r)) if num_traits::Zero::is_zero(r) => Some(format!(
+                    "{} divides by zero, and that has no value (section 2)",
+                    quoted(e)
+                )),
+                _ => None,
+            },
+            _ => None,
+        }
     }
 
     /// The value of a name of the file as another statement sees it: "a name defined outside
@@ -870,11 +938,90 @@ impl Ev {
         if let Some(v) = self.extern_name(&name.name, name.span)? {
             return Ok(v);
         }
+        let hint = match self.name_hint(&name.name, env) {
+            Some(h) => format!(": {h}"),
+            None => String::new(),
+        };
         err(
             "E-NAME",
             name.span,
-            format!("nothing called `{}` is here", name.name),
+            format!("nothing called `{}` is here{hint}", name.name),
         )
+    }
+
+    /// What to say about a name nothing defines: what another language's word for it is
+    /// called here, or the name in scope it is a slip of.
+    pub fn name_hint(&self, name: &str, env: &Env) -> Option<String> {
+        let other = match name {
+            "null" | "nil" | "none" | "undefined" | "Nothing" | "Null" | "Nil" => {
+                Some("a value that may be missing is a set with a tag in it, `Int32 | None` (section 10)")
+            }
+            "True" | "TRUE" => Some("the Bools are `true` and `false`"),
+            "False" | "FALSE" => Some("the Bools are `true` and `false`"),
+            "String" | "string" | "str" | "Text" | "text" => Some("the set of texts is `Str`"),
+            "bool" | "Boolean" | "boolean" => Some("the set of the two Bools is `Bool`"),
+            "int" | "Integer" | "integer" => {
+                Some("the whole numbers are `Int`, and those of a size `Int8` … `Int64`, `UInt8` … `UInt64`")
+            }
+            "i8" | "i16" | "i32" | "i64" => Some("the whole numbers of a size are `Int8`, `Int16`, `Int32` and `Int64`"),
+            "u8" | "u16" | "u32" | "u64" => Some("the whole numbers of a size from zero up are `UInt8`, `UInt16`, `UInt32` and `UInt64`"),
+            "float" | "Float" | "double" | "Double" | "f64" => Some("the floats are `Float64` and `Float32`"),
+            "f32" => Some("the floats are `Float32` and `Float64`"),
+            "number" | "Number" | "Num" | "num" => Some("any number is `Numeric`, and the exact ones are `Rational`"),
+            "Any" | "any" | "Unknown" | "unknown" | "Object" | "object" => Some("anything is written `_`, and every struct `{}`"),
+            "Never" | "Void" | "void" | "Bottom" => Some("the empty set is written `never`"),
+            "Option" | "Maybe" | "Some" | "Just" => {
+                Some("a value that may be missing is a set with a tag in it, `Int32 | None`; there is no wrapper around the value (section 10)")
+            }
+            "Result" | "Ok" | "Err" | "Error" | "Either" => {
+                Some("a failure is a value: give a tag of your own (`tag Odd;`) in place of the result, and `match` on it (section 5)")
+            }
+            "Vec" | "Array" | "array" | "list" | "Seq" => Some("a list of any number of `T`s is `[T; _]`, and any list `List` (section 4)"),
+            "Map" | "HashMap" | "Dict" | "dict" | "map" => {
+                Some("a map is a struct made from `[name, value]` pairs with a `for` in braces (sections 7 and 10)")
+            }
+            "len" | "length" | "size" => Some("the length of a list or a text is its field `len`: `xs.len`"),
+            "print" | "println" | "echo" | "log" => {
+                Some("nothing is printed: a program says what its names are, and Rust reads what it exports (section 12)")
+            }
+            "filter" | "fold" | "reduce" | "foldl" | "foldr" => {
+                Some("changing and choosing members is `for` (section 7), and carrying a value along a list is a list that mentions itself (section 8)")
+            }
+            "self" | "this" | "Self" => {
+                Some("a struct has no name for itself: inside its braces a field is named directly, `area: w * h` (section 3)")
+            }
+            _ => None,
+        };
+        if let Some(o) = other {
+            return Some(o.to_string());
+        }
+        // the names that could have been meant: the fields and pattern names around the
+        // place, the file's and its included files', the library's and the language's
+        let mut names: Vec<String> = Vec::new();
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            match &e.frame {
+                Frame::Struct { group, .. } => names.extend(group.names.borrow().iter().cloned()),
+                Frame::Local(m) => names.extend(m.keys().cloned()),
+                Frame::Scope(k) => names.extend(self.scope_seen[*k].keys().cloned()),
+                Frame::File => names.extend(self.by_name.keys().cloned()),
+                Frame::Library => {}
+            }
+            cur = e.parent.clone();
+        }
+        names.extend(self.lib_by_name.keys().cloned());
+        names.extend(
+            [
+                "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Int",
+                "Nat", "Rational", "Float32", "Float64", "Numeric", "Str", "Bool",
+            ]
+            .iter()
+            .map(|n| n.to_string()),
+        );
+        names.retain(|n| n != name && !n.starts_with("__"));
+        names.sort();
+        names.dedup();
+        super::library::closest(name, &names).map(|c| format!("did you mean `{c}`?"))
     }
 
     /// What a name written in `env` means, `up` names out (`lookup_up`, and where a
@@ -1096,7 +1243,25 @@ impl Ev {
                         self.name_operands(*t, &sides, env);
                     }
                 }
-                r
+                // an operator works on values (section 3): say which side has none, and why
+                // when the side shows it
+                match r {
+                    Err(mut err) if err.code == "E-NEVER" && err.message == "this has no value: its set is empty" => {
+                        if let Some((side, _)) = sides.iter().find(|(_, v)| v.is_never()) {
+                            let why = match self.why_empty(side, env) {
+                                Some(w) => format!(": {w}"),
+                                None => String::new(),
+                            };
+                            err.message = format!(
+                                "{} has no value for `{}` to work on: its set is empty (`never`){why}",
+                                quoted(side),
+                                op.text()
+                            );
+                        }
+                        Err(err)
+                    }
+                    r => r,
+                }
             }
             K::List { items, rest } => {
                 let mut vs = Vec::with_capacity(items.len());
@@ -1839,6 +2004,11 @@ impl Ev {
         }
         match r {
             Err(mut e) if e.code == "E-NO-FIELD" && e.message.starts_with("nothing says this") => {
+                // say what kind of value it is, when that is known: "this list", "this text"
+                let kind = self.kind_word(&keep);
+                if kind != "value" && kind != "struct" {
+                    e.message = e.message.replacen("this value", &format!("this {kind}"), 1);
+                }
                 if let Some(h) = self.field_hint(&keep, name) {
                     e.message = format!("{}: {h}", e.message);
                 }
@@ -2156,6 +2326,42 @@ pub fn guard(c: TermId, v: V) -> V {
 /// Whether a set is of structs or lists (its members are told apart by which one they are).
 pub fn structural(v: &V) -> bool {
     matches!(v, V::Struct(_) | V::List(_) | V::Rec(_))
+}
+
+/// An expression as written, in backticks, cut short when it is long.
+pub fn quoted(e: &ast::Expr) -> String {
+    let text = e.to_string();
+    let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    // the writer puts parentheses around anything with an operator in it: not the outermost
+    let text = match text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
+        Some(inner) if balanced(inner) => inner.to_string(),
+        _ => text,
+    };
+    if text.chars().count() > 60 {
+        let head: String = text.chars().take(57).collect();
+        format!("`{head}…`")
+    } else {
+        format!("`{text}`")
+    }
+}
+
+/// Whether every `)` in `text` closes a `(` opened in it (texts in quotes are not looked into,
+/// which can only make this say no, and then the parentheses are kept).
+fn balanced(text: &str) -> bool {
+    let mut depth = 0i32;
+    for c in text.chars() {
+        match c {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    depth == 0
 }
 
 fn def_span(s: &Source) -> Span {

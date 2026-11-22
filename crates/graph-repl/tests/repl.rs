@@ -371,3 +371,23 @@ fn completes_and_answers_in_the_holes_of_a_text() {
         "\"<p>1</p>\""
     );
 }
+
+/// A line that reads as neither a statement nor a question is told about the error that got
+/// further: a statement that goes wrong after its `:` is not a question gone wrong at `:`.
+#[test]
+fn a_line_that_does_not_read_gets_the_error_about_what_was_meant() {
+    let mut r = Repl::new();
+    let e = r.line("x: if true then 1 else 2;");
+    assert!(e.contains("`if`") && e.contains("`match"), "{e}");
+    let e = r.line("a: { x: 1; y: 2 };");
+    assert!(e.contains("separated by `,`"), "{e}");
+    let e = r.line("a: true && false;");
+    assert!(e.contains("`and`"), "{e}");
+    let e = r.line("a = 3");
+    assert!(e.contains("`name: set;`"), "{e}");
+    // a question that goes wrong is still told as a question
+    let e = r.line("1 + ");
+    assert!(e.contains("expected a value"), "{e}");
+    let e = r.line("a: [1, 2");
+    assert!(e.contains("this `[` is never closed"), "{e}");
+}
