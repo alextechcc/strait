@@ -235,6 +235,15 @@ fn lists_ranges_and_positions() {
             ..
         }
     ));
+    // `a..=b` is short for `a..b + 1`
+    assert_eq!(ex("1..=10"), "(1..11)");
+    assert_eq!(ex("0..=n"), "(0..(n + 1))");
+    assert_eq!(ex("0..=n - 1"), "(0..((n - 1) + 1))");
+    assert_eq!(ex("xs[..=2]"), "xs[..3]");
+    assert_eq!(ex("xs[1..=i]"), "xs[1..(i + 1)]");
+    assert_eq!(ex("in 1..=16"), "(in (1..17))");
+    assert_eq!(ex("[x for x in 1..=3]"), "[x for x in (1..4)]");
+    assert!(parse_expr_str("1..=").is_err());
     assert_eq!(ex("in powers[..64]"), "(in powers[..64])");
     assert_eq!(ex("in xs & > 3"), "((in xs) & (> 3))");
     assert_eq!(ex("[x * x for x in 1..10]"), "[(x * x) for x in (1..10)]");
