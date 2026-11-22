@@ -6,10 +6,12 @@ edition.workspace = true
 [dependencies]
 graph-codegen.workspace = true
 graph-compiler.workspace = true
-graph-syntax.workspace = true
+graph-repl.workspace = true
 proc-macro2.workspace = true
 # line editing, history and search for `cargo graph repl`
 rustyline = "14"
-# `:rust`: the Rust `graph!` would write, laid out
+
+[dev-dependencies]
+# the `pretty` example and the targets' comparison lay the Rust out
 prettyplease = "0.2.37"
 syn = { version = "2", features = ["full"] }

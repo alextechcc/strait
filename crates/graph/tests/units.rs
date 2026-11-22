@@ -41,7 +41,7 @@ fn pace_runs_with_the_amounts_from_rust() {
 
 #[test]
 fn pace_is_one_division() {
-    let code = expand(include_str!("../examples/units_book/units.graph"));
+    let code = expand("include \"examples/units_book/pace.graph\";");
     let start = code.find("pub struct Pace ").expect(&code);
     let pace = &code[start..];
     let pace = &pace[..pace.find("# [cfg (rust_analyzer)]").unwrap_or(pace.len())];

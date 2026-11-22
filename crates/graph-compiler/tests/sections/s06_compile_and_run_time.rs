@@ -1,0 +1,215 @@
+//! Book section 6, "Compile time and run time": what is worked out when compiling, sets, one of several, `type` and `graph`, names in arms.
+//!
+//! One test per claim the book makes about what a program gives or that it does not build;
+//! a test of something not built yet is ignored with the feature it waits for, and one that
+//! depends on an open question names it (`OPEN_QUESTIONS.md`).
+
+use crate::support::*;
+use crate::s03_narrowing::{POINT, SHAPE};
+use crate::s05_match::{HALF, SHAPES};
+
+// ---------------------------------------------------------------------------------------
+// 6. Compile time and run time
+// ---------------------------------------------------------------------------------------
+
+#[test]
+#[ignore = "OPEN_QUESTIONS #1"]
+fn scaled_waits_for_r_and_k() {
+    holds(
+        &format!(
+            "{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};\n\
+             ok: (scaled & {{ r: my_box, k: 2.float }}).area == 6;"
+        ),
+        "ok",
+    );
+}
+
+#[test]
+fn name_nobody_reads_may_not_describe_no_value() {
+    // `stuck` describes no value (section 8): it does not build, though nothing reads it
+    does_not_build("stuck: { n: n - 1 };\nv: 1;");
+}
+
+const CLAMP_WIDE: &str = "clamp: { n: Int32, value: Int8 & n };\n";
+const CLAMP: &str = "\
+clamp: { n: Int32, value: Int8 & match n {
+    m & Int8 => m,
+    > 127    => 127,
+    _        => -128,
+} };
+";
+
+#[test]
+fn wide_value_does_not_fit_narrower_set() {
+    shows(
+        &format!("{CLAMP_WIDE}x: (clamp & {{ n: 5 }}).value;"),
+        "x",
+        "5",
+    );
+    fails(
+        &format!("{CLAMP_WIDE}x: (clamp & {{ n: 300 }}).value;"),
+        "x",
+    );
+}
+
+#[test]
+fn clamp_with_match() {
+    shows(&format!("{CLAMP}x: (clamp & {{ n: 5 }}).value;"), "x", "5");
+    shows(
+        &format!("{CLAMP}x: (clamp & {{ n: 300 }}).value;"),
+        "x",
+        "127",
+    );
+    shows(
+        &format!("{CLAMP}x: (clamp & {{ n: -1000 }}).value;"),
+        "x",
+        "-128",
+    );
+}
+
+#[test]
+fn sum_of_two_int32s_is_an_int() {
+    let src = "s: { a: Int32, b: Int32, c: a + b };\nx: (s & { a: 2147483647, b: 1 }).c;\n";
+    shows(src, "x", "2147483648");
+    fails(&format!("{src}y: Int32 & x;"), "y");
+}
+
+const CELSIUS: &str = "\
+Celsius: Float64 & >= -273.15;
+warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
+    ok & Celsius => ok,
+    _            => t,
+} };
+";
+
+#[test]
+fn set_with_a_bound() {
+    holds(
+        &format!("{CELSIUS}ok: (warmer & {{ t: 20.float, by: 5.float }}).value == 25;"),
+        "ok",
+    );
+    holds(
+        &format!("{CELSIUS}ok: (warmer & {{ t: -270.float, by: -10.float }}).value == -270;"),
+        "ok",
+    );
+    fails(&format!("{CELSIUS}x: Celsius & -300.float;"), "x");
+}
+
+const STEP: &str = "\
+Inc:  { kind: \"inc\", x: Int32, result: x + 1 };
+Dbl:  { kind: \"dbl\", x: Int32, result: x * 2 };
+Step: Inc | Dbl;
+run:  { step: Step, out: step.result };
+";
+
+#[test]
+fn one_of_several_structs() {
+    shows(
+        &format!("{STEP}x: (run & {{ step: Inc & {{ x: 3 }} }}).out;"),
+        "x",
+        "4",
+    );
+    shows(
+        &format!("{STEP}x: (run & {{ step: Dbl & {{ x: 3 }} }}).out;"),
+        "x",
+        "6",
+    );
+}
+
+#[test]
+fn alternatives_with_a_differing_field_are_never_both() {
+    fails(&format!("{STEP}x: Inc & Dbl & {{ x: 3 }};"), "x");
+}
+
+#[test]
+fn narrowing_never_throws_a_field_away() {
+    shows(
+        &format!("{POINT}t: {{ x: 1, y: 2, z: 3 }};\nu: Point & t;"),
+        "u.z",
+        "3",
+    );
+}
+
+#[test]
+fn type_of_a_known_value_is_that_value() {
+    holds("a: 3;\nok: a.type == 3;", "ok");
+}
+
+#[test]
+fn type_is_the_set_known() {
+    holds("S: { n: Int32, ok: n.type == Int32 };\nv: S.ok;", "v");
+}
+
+#[test]
+fn graph_is_a_list_of_steps() {
+    let src = "\
+trip:  { km: Float64, hours: Float64, speed: km / hours, fast: speed > 100.0 };
+steps: trip.graph;
+[{ op: o, text: t, reads: r }, ..others]: steps;
+ok: r.len >= 0;
+";
+    holds(src, "ok");
+}
+
+// Rust's rule for bare names in arms (a design decision of 2026-11-20; the book's sections 4
+// and 5 are being updated to say it): a bare name in an arm that means a name of the top
+// level (a statement of the file, a tag, a set of the language or library) is that name's
+// set, and the arm is a test. Any other bare name makes a new name that fits anything.
+
+#[test]
+fn bare_struct_name_in_an_arm_is_a_test() {
+    holds(
+        &format!(
+            "{SHAPES}c: Circle & {{ r: 1.float }};\n\
+             kind: match c {{ Circle => \"circle\", Square => \"square\" }};\n\
+             ok: kind == \"circle\";"
+        ),
+        "ok",
+    );
+}
+
+#[test]
+fn bare_tag_name_in_an_arm_is_a_test() {
+    shows(
+        &format!("{HALF}x: match (half & {{ n: 7 }}).value {{ Odd => 0, h => h }};"),
+        "x",
+        "0",
+    );
+    shows(
+        &format!("{HALF}x: match (half & {{ n: 8 }}).value {{ Odd => 0, h => h }};"),
+        "x",
+        "4",
+    );
+}
+
+#[test]
+fn bare_name_of_a_known_value_tests_equality() {
+    let src = "limit: 10;\n";
+    shows(&format!("{src}x: match 10 {{ limit => 1, _ => 0 }};"), "x", "1");
+    shows(&format!("{src}x: match 3 {{ limit => 1, _ => 0 }};"), "x", "0");
+}
+
+#[test]
+fn bare_set_name_of_the_language_is_a_test() {
+    let src = "s: { n: Int32, v: match n { Int8 => 1, _ => 0 } };\n";
+    shows(&format!("{src}x: (s & {{ n: 5 }}).v;"), "x", "1");
+    shows(&format!("{src}x: (s & {{ n: 500 }}).v;"), "x", "0");
+}
+
+#[test]
+fn unknown_bare_name_in_an_arm_is_a_catch_all() {
+    // `limt` is misspelt: it names nothing, so it is a new name and fits anything
+    shows("limit: 10;\nx: match 3 { limt => limt + 1 };", "x", "4");
+    // and, as a name that fits anything, it is the one default arm
+    does_not_build("limit: 10;\nx: match 3 { limt => 1, _ => 0 };");
+}
+
+#[test]
+fn bare_name_of_a_field_around_the_arm_is_a_new_name() {
+    // `n` is a field of the struct around the arm, not a top-level name: a new name
+    shows(
+        "n: 99;\ns: { n: Int32, v: match 5 { n => n } };\nx: (s & { n: 1 }).v;",
+        "x",
+        "5",
+    );
+}

@@ -1,0 +1,23 @@
+// Inputs of many shapes, for the web REPL's Values view: each field of `order` that is not
+// known yet is an input the view lets you give, in a control of its shape (a number, a
+// text, a choice of tags or of structs, a map, a Bool, a list).
+
+tag Small;
+tag Large;
+Item: { name: Str, qty: Int32 & >= 1 };
+Circle: { kind: "circle", r: Float64 };
+Square: { kind: "square", side: Float64 };
+Prices: { [k, v] for [k, v] in [[Str, Int32] for _ in Finite] };
+
+order: {
+    id:     Int32 & > 0,
+    code:   Str & r"[A-Z]{3}",
+    note:   Str | None,
+    size:   Small | Large,
+    shape:  Circle | Square,
+    prices: Prices & {},
+    rush:   Bool,
+    items:  [Item for _ in Finite] & { len: <= 4 },
+    count:  items.len,
+    label:  f"{code} x{count}",
+};

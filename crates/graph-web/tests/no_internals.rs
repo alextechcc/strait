@@ -2,7 +2,7 @@
 //! every program in `crates/graph/examples`, asked for `:defs` and `:left` of each name, shows
 //! no step of the compiler's own (`Each(`, `Prim(`, `TagIs`, …).
 
-use cargo_graph::repl::Repl;
+use graph_repl::repl::Repl;
 use graph_web::examples::{example_cells, EXAMPLES};
 
 /// The compiler's own words, which the language never writes.
@@ -48,7 +48,7 @@ fn the_examples_show_no_internals() {
 fn the_example_programs_show_no_internals() {
     let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../graph/examples");
     for p in [
-        "units_book/units.graph",
+        "units_book/pace.graph",
         "sensor/sensor.graph",
         "reactive_page/page.graph",
     ] {

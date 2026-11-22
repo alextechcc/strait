@@ -54,3 +54,33 @@ fn the_drawing_of_a_graph_builds() {
     let p = compile_book(HTML).unwrap_or_else(|e| panic!("{e}"));
     drop(p);
 }
+
+/// The escaping of `html.graph` (`esc`), written once in the language, agrees with the Rust
+/// renderer's (`graph_html::escape`) on every character both escape.
+#[test]
+fn esc_writes_what_the_rust_renderer_writes() {
+    for text in ["plain", "a & b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
+        let src = format!("{HTML}\nout: (esc & {{ of: {text:?} }}).html;\n");
+        let mut rust = String::new();
+        graph_html::escape(text, &mut rust);
+        assert_eq!(show(&src, "out"), format!("{rust:?}"), "{text}");
+    }
+}
+
+/// `render` writes a view out as the Rust renderer does.
+#[test]
+fn render_writes_what_the_rust_renderer_writes() {
+    let src = format!(
+        "{}\nview: (el & {{ kind: \"p\", attrs: [{{ name: \"id\", value: \"a<b\" }}], children: [(txt & {{ of: \"x & y\" }}).nodes] }}).nodes;\nout: (render & {{ nodes: view }}).html;\n",
+        elements()
+    );
+    let rust = graph_html::render(&[
+        graph_html::Node::Open(graph_html::Open {
+            kind: "p".into(),
+            attrs: vec![graph_html::Attr { name: "id".into(), value: "a<b".into() }].into(),
+        }),
+        graph_html::Node::Text(graph_html::Text("x & y".into())),
+        graph_html::Node::Close(graph_html::Close),
+    ]);
+    assert_eq!(show(&src, "out"), format!("{rust:?}"));
+}

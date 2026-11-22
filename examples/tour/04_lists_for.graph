@@ -1,0 +1,29 @@
+// The tour, step 4: lists, and walking them with `for` (book sections 4, 7 and 10).
+//
+// A list is values in order, in brackets. `[e for p in xs]` walks the list `xs` and writes
+// `e` for each member that fits the pattern `p`, so the same form changes and chooses.
+// `{ e for p in xs }` writes a struct from `[name, value]` pairs instead.
+
+xs:      [3, 1, 2];
+doubled: [x * 2 for x in xs];
+big:     [x for x & > 1 in xs];
+evens:   [x for x in xs, x % 2: 0];
+
+pairs:  [[1, "one"], [2, "two"]];
+firsts: [a for [a, b] in pairs];
+
+// The library gives every list `sorted`, `enumerated` (each member with its position)
+// and more (section 10).
+names:  ["cy", "ann", "bo"];
+ranked: [[i, n] for [i, n] in names.sorted.enumerated];
+place:  { [n, i] for [i, n] in names.enumerated };
+first:  ranked[0];
+
+// What the REPL answers:
+//   doubled => [6, 2, 4]
+//   big => [3, 2]
+//   evens => [2]
+//   firsts => [1, 2]
+//   first => [0, "ann"]
+//   place.bo => 2
+//   xs.len => 3

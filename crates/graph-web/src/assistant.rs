@@ -1,20 +1,31 @@
 //! The notebook assistant: a local model (llama.cpp's `llama-server`, OpenAI-style chat
 //! completions with tools) asked for changes to the notebook's cells.
 //!
-//! The browser posts `{ conversation, cells, message }` to `/api/assistant/chat` and reads
-//! back server-sent events: `status`, `thinking`, `text`, `tool_call`, `tool_result`,
-//! `proposal`, `error` and, last, `done`. The model's tools only read (the cells, the book,
-//! the library), run the notebook in the same sandboxed child process as every compile
-//! (`App::job`, include refused), or propose: a proposal changes nothing here, it goes to
-//! the browser, where the person accepts or rejects it. Nothing the model says reaches a
-//! file, a shell or the network.
+//! A turn is a job of the server, not of a connection. The browser posts
+//! `{ conversation, cells, message }` to `/api/assistant/chat` and gets back `{ turn }` (or
+//! `{ error }`); the turn then runs to its end (an answer, Stop, or a limit) whether anyone
+//! is listening or not, and every event it gives is kept, in order, in its log. The browser
+//! reads the log with `GET /api/assistant/events?turn=N&after=K`: server-sent events, each
+//! with its number as `id:` (`after` may instead come as `Last-Event-ID`), the ones after
+//! `K` first and then the rest as they happen. A stream that breaks (a phone asleep, the
+//! network gone) loses nothing: the browser asks again after the last number it has.
+//! `GET /api/assistant/turn` says which turn the session has (running or finished), so a
+//! reloaded page finds it. The events: `status`, `thinking`, `text`, `tool_call`,
+//! `tool_result`, `proposal`, `proposal_withdrawn`, `error` and, last, `done`.
 //!
-//! What it may cost is bounded: one request of a session at a time, one at the model at a
-//! time (the server answers one; the rest wait in a queue and are told their place), a
-//! queue of at most `max_queue`, a few turns a client may start in ten minutes, the size
-//! of what is sent, the steps of one turn, the tokens of one answer, each tool's output and
-//! the prompt (old tool results are cut first, then old turns). Every wait has a deadline,
-//! and Stop, or the browser going away, ends the turn and the model's answer with it.
+//! The model's tools only read (the cells, the book, the library), run the notebook in the
+//! same sandboxed child process as every compile (`App::job`, include refused), or propose:
+//! a proposal changes nothing here, it goes to the browser, where the person accepts or
+//! rejects it. Nothing the model says reaches a file, a shell or the network.
+//!
+//! What it may cost is bounded: one turn of a session at a time, one at the model at a time
+//! (the server answers one; the rest wait in a queue and are told their place), a queue of
+//! at most `max_queue`, a few turns a client may start in ten minutes, the size of what is
+//! sent, the steps of one turn, the tokens of one answer, each tool's output, the prompt
+//! (old tool results are cut first, then old turns), the size of a turn's log, the turns
+//! kept (each session's last, for `keep_for` after it ends) and the streams open at once.
+//! Every wait has a deadline. Stop ends the turn and the model's answer with it; a stream
+//! that breaks does not.
 //!
 //! The key to the model server is read from the file `NEWLANG_LLM_KEY_FILE` (or
 //! `--llm-key-file`) names; it is sent only to the model server, never logged or shown.
@@ -29,7 +40,7 @@ use std::collections::{HashMap, VecDeque};
 use std::io::Write;
 use std::net::{IpAddr, TcpStream};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -63,6 +74,17 @@ pub struct Config {
     pub max_queue: usize,
     /// The most turns one client may start in ten minutes.
     pub turns_per_10_min: usize,
+    /// How long a finished turn's log is kept for the browser to read.
+    pub keep_for: Duration,
+    /// The most sessions whose last turn is kept at once.
+    pub max_kept: usize,
+    /// The most bytes of one turn's log (beyond it, the turn is stopped).
+    pub max_log: usize,
+    /// The most event streams open at once (over all sessions), and on one turn.
+    pub max_streams: usize,
+    pub max_streams_per_turn: usize,
+    /// The longest one stream stays open (the browser then asks again where it left off).
+    pub stream_for: Duration,
 }
 
 impl Default for Config {
@@ -85,6 +107,12 @@ impl Default for Config {
             turn_time: Duration::from_secs(20 * 60),
             max_queue: 6,
             turns_per_10_min: 40,
+            keep_for: Duration::from_secs(30 * 60),
+            max_kept: 200,
+            max_log: 8 << 20,
+            max_streams: 24,
+            max_streams_per_turn: 4,
+            stream_for: Duration::from_secs(5 * 60),
         }
     }
 }
@@ -155,10 +183,164 @@ impl Config {
 /// What to do to start the model.
 const HOW_TO_START: &str = "start the model container: NEWLANG_LLM_KEY_FILE=<the key file> docker compose -f deploy/llm/docker-compose.yml up -d (the first start loads the model, which takes a minute or two)";
 
+// ---------------------------------------------------------------- a turn's log
+
+/// One turn, run by the server: its events are kept in order for whoever reads them.
+pub struct Job {
+    id: u64,
+    /// What the person asked (a reloaded page shows it when it has lost it).
+    message: String,
+    stop: Arc<AtomicBool>,
+    log: Mutex<Log>,
+    changed: Condvar,
+    max_log: usize,
+}
+
+#[derive(Default)]
+struct Log {
+    /// Each event's kind and data; event `n` is `events[n - 1]`.
+    events: Vec<(String, String)>,
+    bytes: usize,
+    /// When `done` was logged.
+    finished: Option<Instant>,
+    /// The log grew past `max_log` (the turn was stopped).
+    too_long: bool,
+    /// The streams reading it, oldest first (beyond `max_streams_per_turn` the oldest goes).
+    streams: VecDeque<u64>,
+    next_stream: u64,
+}
+
+impl Job {
+    fn running(&self) -> bool {
+        lock(&self.log).finished.is_none()
+    }
+
+    /// Logs one event (nothing after `done`); past `max_log` only `error` and `done` are
+    /// logged, and the turn is stopped.
+    fn push(&self, kind: &str, data: Value) {
+        let mut l = lock(&self.log);
+        if l.finished.is_some() {
+            return;
+        }
+        let data = data.to_string();
+        let size = kind.len() + data.len();
+        if l.bytes + size > self.max_log && kind != "error" && kind != "done" {
+            l.too_long = true;
+            self.stop.store(true, Ordering::SeqCst);
+            return;
+        }
+        l.bytes += size;
+        l.events.push((kind.to_string(), data));
+        if kind == "done" {
+            l.finished = Some(Instant::now());
+        }
+        self.changed.notify_all();
+    }
+
+    /// Ends the turn: `error` (when it went wrong) and `done`.
+    fn end(&self, result: Result<Value, String>) {
+        match result {
+            Ok(done) => self.push("done", done),
+            Err(e) => {
+                let e = if lock(&self.log).too_long {
+                    format!(
+                        "the answer grew past {} MB and was stopped",
+                        self.max_log >> 20
+                    )
+                } else {
+                    e
+                };
+                self.push("error", json!({ "message": e }));
+                self.push(
+                    "done",
+                    json!({ "reason": "error", "text": "", "history": "" }),
+                );
+            }
+        }
+    }
+
+    fn summary(&self) -> Value {
+        let l = lock(&self.log);
+        json!({
+            "turn": self.id,
+            "running": l.finished.is_none(),
+            "message": self.message,
+            "events": l.events.len(),
+        })
+    }
+}
+
+/// Ends a turn that did not end itself (a panic in it).
+struct Ending(Arc<Job>);
+impl Drop for Ending {
+    fn drop(&mut self) {
+        if self.0.running() {
+            self.0
+                .end(Err("the assistant failed on this request; ask again".into()));
+        }
+    }
+}
+
+/// What a turn writes as it goes: its job's log. Thinking and text come in pieces of a
+/// word or so; they are logged together a few times a second, as one event.
+struct Events {
+    job: Arc<Job>,
+    pending: Option<(String, String)>,
+    since: Instant,
+}
+
+const BATCH: Duration = Duration::from_millis(150);
+
+impl Events {
+    fn new(job: Arc<Job>) -> Events {
+        Events {
+            job,
+            pending: None,
+            since: Instant::now(),
+        }
+    }
+    fn send(&mut self, kind: &str, data: Value) {
+        if kind == "thinking" || kind == "text" {
+            if let Some(t) = data["text"].as_str() {
+                match &mut self.pending {
+                    Some((k, s)) if k == kind => s.push_str(t),
+                    _ => {
+                        self.flush();
+                        self.pending = Some((kind.to_string(), t.to_string()));
+                        self.since = Instant::now();
+                    }
+                }
+                self.tick();
+                return;
+            }
+        }
+        self.flush();
+        self.job.push(kind, data);
+    }
+    fn flush(&mut self) {
+        if let Some((k, s)) = self.pending.take() {
+            self.job.push(&k, json!({ "text": s }));
+        }
+    }
+    /// Called often: logs the pending thinking or text once it is a little old.
+    fn tick(&mut self) {
+        if self.pending.is_some() && self.since.elapsed() >= BATCH {
+            self.flush();
+        }
+    }
+    fn status(&mut self, state: &str, text: &str, extra: Value) {
+        let mut v = json!({ "state": state, "text": text });
+        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
+            o.extend(e.clone());
+        }
+        self.send("status", v);
+    }
+}
+
 // ---------------------------------------------------------------- the browser's connection
 
-/// Where the events go: the browser's connection. `gone` says whether the browser has
-/// closed it (a turn whose browser is gone is stopped).
+/// Where a stream of events goes: the browser's connection. `gone` says whether the browser
+/// has closed it (the stream then ends; the turn goes on).
 pub trait Conn: Write {
     fn gone(&mut self) -> bool {
         false
@@ -183,49 +365,11 @@ impl Conn for TcpStream {
 
 impl Conn for Vec<u8> {}
 
-/// The events of one turn, written as they happen.
-struct Events<'a> {
-    out: &'a mut dyn Conn,
-    broken: bool,
-    last: Instant,
-}
-
-impl Events<'_> {
-    fn send(&mut self, kind: &str, data: Value) {
-        if self.broken {
-            return;
-        }
-        let msg = format!("event: {kind}\ndata: {data}\n\n");
-        if self
-            .out
-            .write_all(msg.as_bytes())
-            .and_then(|_| self.out.flush())
-            .is_err()
-        {
-            self.broken = true;
-        }
-        self.last = Instant::now();
-    }
-    /// A comment every few seconds: keeps the connection open, and finds out when it is not.
-    fn ping(&mut self) {
-        if self.last.elapsed() >= Duration::from_secs(3) {
-            if self
-                .out
-                .write_all(b": ping\n\n")
-                .and_then(|_| self.out.flush())
-                .is_err()
-            {
-                self.broken = true;
-            }
-            self.last = Instant::now();
-        }
-    }
-    fn status(&mut self, state: &str, text: &str, extra: Value) {
-        let mut v = json!({ "state": state, "text": text });
-        if let (Some(o), Some(e)) = (v.as_object_mut(), extra.as_object()) {
-            o.extend(e.clone());
-        }
-        self.send("status", v);
+/// An open stream, uncounted when dropped.
+struct Streaming<'a>(&'a AtomicUsize);
+impl Drop for Streaming<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 
@@ -251,14 +395,6 @@ impl Drop for AtModel<'_> {
     }
 }
 
-/// A session's running turn, forgotten when dropped.
-struct Running<'a>(&'a Assistant, String);
-impl Drop for Running<'_> {
-    fn drop(&mut self) {
-        lock(&self.0.runs).remove(&self.1);
-    }
-}
-
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -267,12 +403,23 @@ pub struct Assistant {
     cfg: Config,
     queue: Mutex<QueueState>,
     turn: Condvar,
-    /// The stop flag of each session's running turn.
-    runs: Mutex<HashMap<String, Arc<AtomicBool>>>,
+    /// Each session's last turn (running, or finished and kept for `keep_for`).
+    jobs: Mutex<HashMap<String, Arc<Job>>>,
+    next_job: AtomicU64,
+    /// The event streams open now.
+    streams: AtomicUsize,
     /// When each client started its recent turns.
     recent: Mutex<HashMap<Option<IpAddr>, VecDeque<Instant>>>,
     /// The last look at the model server, kept a few seconds.
     probe: Mutex<Option<(Instant, Value)>>,
+}
+
+/// A number from the query (`turn=3&after=17`).
+fn query_number(query: &str, name: &str) -> Option<u64> {
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix(name)?.strip_prefix('='))
+        .and_then(|v| v.parse().ok())
 }
 
 impl Assistant {
@@ -281,7 +428,15 @@ impl Assistant {
             cfg,
             queue: Mutex::new(QueueState::default()),
             turn: Condvar::new(),
-            runs: Mutex::new(HashMap::new()),
+            jobs: Mutex::new(HashMap::new()),
+            // numbered from the time the server started, so that a number is not given
+            // again after a restart (a reloaded page asks for its turn by number)
+            next_job: AtomicU64::new(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(1, |d| d.as_secs() * 1000),
+            ),
+            streams: AtomicUsize::new(0),
             recent: Mutex::new(HashMap::new()),
             probe: Mutex::new(None),
         }
@@ -296,9 +451,14 @@ impl Assistant {
         path == "/assistant.js" || path == "/assistant.css" || path.starts_with("/api/assistant/")
     }
 
-    /// Answers one of the assistant's requests, writing the answer to `out`; a chat is
-    /// streamed as it happens.
-    pub fn handle(&self, app: &App, req: &Request, out: &mut dyn Conn) {
+    /// Whether this request is a stream of events (it stays open while the turn runs).
+    pub fn streams(path: &str) -> bool {
+        path == "/api/assistant/events"
+    }
+
+    /// Answers one of the assistant's requests, writing the answer to `out`; a stream of
+    /// events stays open while its turn runs.
+    pub fn handle(self: &Arc<Self>, app: &Arc<App>, req: &Request, out: &mut dyn Conn) {
         let send = |out: &mut dyn Conn, r: Response| {
             let _ = out.write_all(&r.to_bytes());
         };
@@ -318,48 +478,57 @@ impl Assistant {
                 },
             ),
             ("GET", "/api/assistant/status") => send(out, Response::json(self.status(req))),
-            ("POST", "/api/assistant/stop") => {
-                let flag = lock(&self.runs).get(&session_key(req)).cloned();
-                if let Some(f) = &flag {
-                    f.store(true, Ordering::SeqCst);
-                }
-                send(out, Response::json(json!({ "stopped": flag.is_some() })))
-            }
-            ("POST", "/api/assistant/chat") => {
-                let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
-                if out.write_all(head.as_bytes()).is_err() {
-                    return;
-                }
-                let mut ev = Events {
+            ("GET", "/api/assistant/turn") => {
+                let job = self.job_of(req);
+                send(
                     out,
-                    broken: false,
-                    last: Instant::now(),
-                };
-                let end = self.chat(app, req, &mut ev);
-                match end {
-                    Ok(done) => ev.send("done", done),
-                    Err(e) => {
-                        ev.send("error", json!({ "message": e }));
-                        ev.send(
-                            "done",
-                            json!({ "reason": "error", "text": "", "history": "" }),
-                        );
-                    }
-                }
+                    Response::json(job.map_or_else(|| json!({ "turn": null }), |j| j.summary())),
+                )
             }
+            ("POST", "/api/assistant/stop") => {
+                let job = self.job_of(req).filter(|j| j.running());
+                if let Some(j) = &job {
+                    j.stop.store(true, Ordering::SeqCst);
+                }
+                send(out, Response::json(json!({ "stopped": job.is_some() })))
+            }
+            ("POST", "/api/assistant/chat") => match self.start(app, req) {
+                Ok(v) => send(out, Response::json(v)),
+                Err((code, e)) => send(
+                    out,
+                    Response {
+                        status: code,
+                        ..Response::json(json!({ "error": e }))
+                    },
+                ),
+            },
+            ("GET", "/api/assistant/events") => self.listen(req, out),
             _ => send(out, Response::not_found()),
         }
     }
 
+    /// Forgets the finished turns kept longer than `keep_for`.
+    fn sweep(&self, jobs: &mut HashMap<String, Arc<Job>>) {
+        let keep = self.cfg.keep_for;
+        jobs.retain(|_, j| lock(&j.log).finished.is_none_or(|t| t.elapsed() < keep));
+    }
+
+    /// The session's last turn, if it is kept.
+    fn job_of(&self, req: &Request) -> Option<Arc<Job>> {
+        let mut jobs = lock(&self.jobs);
+        self.sweep(&mut jobs);
+        jobs.get(&session_key(req)).cloned()
+    }
+
     /// The model server's state for the panel: `ready`, `sleeping`, `loading`, `offline`,
-    /// `no_key` or `error`, with the queue, and a tag for this session (the browser keeps
-    /// the conversation under it).
+    /// `no_key` or `error`, with the queue, the session's turn, and a tag for this session
+    /// (the browser keeps the conversation under it).
     pub fn status(&self, req: &Request) -> Value {
         let (queue, active) = {
             let q = lock(&self.queue);
             (q.waiting.len(), q.active.is_some())
         };
-        let mine = lock(&self.runs).contains_key(&session_key(req));
+        let job = self.job_of(req);
         let mut v = {
             let mut p = lock(&self.probe);
             match &*p {
@@ -373,7 +542,8 @@ impl Assistant {
         };
         v["queue"] = json!(queue);
         v["busy"] = json!(active);
-        v["running_here"] = json!(mine);
+        v["running_here"] = json!(job.as_ref().is_some_and(|j| j.running()));
+        v["turn"] = json!(job.as_ref().map(|j| j.id));
         v["session"] = json!(session_tag(req));
         v["model"] = json!(self.cfg.model);
         v
@@ -417,20 +587,45 @@ impl Assistant {
         }
     }
 
-    /// One turn: checks what was sent, waits for the model, then runs the loop.
-    fn chat(&self, app: &App, req: &Request, ev: &mut Events) -> Result<Value, String> {
-        let ask = Ask::read(&req.body, app.limits.max_program)?;
-        let key = self.cfg.key()?;
-        let server = llm::Server::parse(&self.cfg.url)?;
+    /// Starts a turn: checks what was sent and the limits, takes a place in the queue, and
+    /// runs the turn on its own thread. Gives `{ turn }`, or the status and why not.
+    fn start(self: &Arc<Self>, app: &Arc<App>, req: &Request) -> Result<Value, (u16, String)> {
+        let ask = Ask::read(&req.body, app.limits.max_program).map_err(|e| (400, e))?;
+        let key = self.cfg.key().map_err(|e| (503, e))?;
+        let server = llm::Server::parse(&self.cfg.url).map_err(|e| (503, e))?;
+        let base = {
+            let (_, s) = app
+                .session(req, false)
+                .map_err(|_| (503, "the session is not available".to_string()))?;
+            let s = lock(&s);
+            s.repl.base().to_string()
+        };
+        let sk = session_key(req);
+        let mut jobs = lock(&self.jobs);
+        self.sweep(&mut jobs);
+        // one turn of a session at a time
+        if jobs.get(&sk).is_some_and(|j| j.running()) {
+            return Err((
+                409,
+                "this notebook already has a request running: press Stop first".into(),
+            ));
+        }
+        if !jobs.contains_key(&sk) && jobs.len() >= self.cfg.max_kept {
+            return Err((
+                503,
+                "too many notebooks are using the assistant now; try again later".into(),
+            ));
+        }
         // a few turns a client may start in ten minutes
         {
             let mut r = lock(&self.recent);
             let mine = r.entry(req.client).or_default();
             mine.retain(|t| t.elapsed() < Duration::from_secs(600));
             if mine.len() >= self.cfg.turns_per_10_min {
-                return Err(
+                return Err((
+                    429,
                     "too many requests from here in the last ten minutes; wait a little".into(),
-                );
+                ));
             }
             mine.push_back(Instant::now());
             if r.len() > 1000 {
@@ -440,25 +635,16 @@ impl Assistant {
                 });
             }
         }
-        // one turn of a session at a time
-        let sk = session_key(req);
-        let stop = Arc::new(AtomicBool::new(false));
-        {
-            let mut runs = lock(&self.runs);
-            if runs.contains_key(&sk) {
-                return Err("this notebook already has a request running: press Stop first".into());
-            }
-            runs.insert(sk.clone(), stop.clone());
-        }
-        let _running = Running(self, sk);
-        let started = Instant::now();
-        // the model answers one at a time
+        // the model answers one at a time; the rest wait in a queue of `max_queue`
         let ticket = {
             let mut q = lock(&self.queue);
             if q.waiting.len() >= self.cfg.max_queue {
-                return Err(format!(
-                    "the model is busy and {} requests are waiting; try again later",
-                    q.waiting.len()
+                return Err((
+                    429,
+                    format!(
+                        "the model is busy and {} requests are waiting; try again later",
+                        q.waiting.len()
+                    ),
                 ));
             }
             q.next += 1;
@@ -466,7 +652,49 @@ impl Assistant {
             q.waiting.push_back(t);
             t
         };
-        let _at_model = AtModel(self, ticket);
+        let job = Arc::new(Job {
+            id: self.next_job.fetch_add(1, Ordering::SeqCst),
+            message: ask.message.clone(),
+            stop: Arc::new(AtomicBool::new(false)),
+            log: Mutex::new(Log::default()),
+            changed: Condvar::new(),
+            max_log: self.cfg.max_log,
+        });
+        jobs.insert(sk, job.clone());
+        drop(jobs);
+        let id = job.id;
+        let (me, app, j) = (self.clone(), app.clone(), job.clone());
+        let spawned = std::thread::Builder::new()
+            .name(format!("assistant-turn-{id}"))
+            .spawn(move || {
+                let _ending = Ending(j.clone());
+                let _at_model = AtModel(&me, ticket);
+                let mut ev = Events::new(j.clone());
+                let r = me.run_job(&app, &j, ask, key, server, base, ticket, &mut ev);
+                ev.flush();
+                j.end(r);
+            });
+        if spawned.is_err() {
+            drop(AtModel(self, ticket));
+            job.end(Err("the server could not start the request; try again".into()));
+        }
+        Ok(json!({ "turn": id }))
+    }
+
+    /// One turn: waits for the model, then runs the loop.
+    #[allow(clippy::too_many_arguments)]
+    fn run_job(
+        &self,
+        app: &App,
+        job: &Job,
+        ask: Ask,
+        key: String,
+        server: llm::Server,
+        base: String,
+        ticket: u64,
+        ev: &mut Events,
+    ) -> Result<Value, String> {
+        let started = Instant::now();
         let mut said = usize::MAX;
         loop {
             let mut q = lock(&self.queue);
@@ -491,18 +719,13 @@ impl Assistant {
                 .wait_timeout(q, Duration::from_millis(500))
                 .unwrap_or_else(|e| e.into_inner());
             drop(q);
-            ev.ping();
-            if stop.load(Ordering::SeqCst) || ev.broken || ev.out.gone() {
+            if job.stop.load(Ordering::SeqCst) {
                 return Err("stopped".into());
             }
+            if started.elapsed() >= self.cfg.turn_time {
+                return Err("the model was busy for too long; try again later".into());
+            }
         }
-        let base = {
-            let (_, s) = app
-                .session(req, false)
-                .map_err(|_| "the session is not available".to_string())?;
-            let s = lock(&s);
-            s.repl.base().to_string()
-        };
         let mut turn = Turn {
             app,
             cfg: &self.cfg,
@@ -510,12 +733,100 @@ impl Assistant {
             key,
             base,
             cells: ask.cells,
+            before: None,
             proposals: Vec::new(),
-            stop,
+            stop: job.stop.clone(),
             deadline: started + self.cfg.turn_time,
             chars_per_token: 3.0,
         };
         turn.run(&ask.conversation, &ask.message, ev)
+    }
+
+    /// Streams a turn's events after `after` (from the query, or `Last-Event-ID`), then the
+    /// rest as they happen, until `done`. The stream ends when the browser goes, when a
+    /// newer stream of the same turn pushes it out, or after `stream_for`; the turn goes on.
+    fn listen(&self, req: &Request, out: &mut dyn Conn) {
+        let refuse = |out: &mut dyn Conn, code: u16, e: &str| {
+            let _ = out.write_all(
+                &Response {
+                    status: code,
+                    ..Response::json(json!({ "error": e }))
+                }
+                .to_bytes(),
+            );
+        };
+        let turn = query_number(&req.query, "turn");
+        let Some(job) = self.job_of(req).filter(|j| Some(j.id) == turn) else {
+            return refuse(out, 404, "this answer is no longer kept: the server restarted, or it ended more than half an hour ago");
+        };
+        if self.streams.fetch_add(1, Ordering::SeqCst) >= self.cfg.max_streams {
+            self.streams.fetch_sub(1, Ordering::SeqCst);
+            return refuse(out, 503, "too many streams are open; trying again");
+        }
+        let _counted = Streaming(&self.streams);
+        let me = {
+            let mut l = lock(&job.log);
+            l.next_stream += 1;
+            let me = l.next_stream;
+            l.streams.push_back(me);
+            while l.streams.len() > self.cfg.max_streams_per_turn.max(1) {
+                l.streams.pop_front();
+            }
+            job.changed.notify_all();
+            me
+        };
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-store\r\nX-Accel-Buffering: no\r\nConnection: close\r\n\r\n";
+        let mut sent = query_number(&req.query, "after").unwrap_or(0) as usize;
+        let opened = Instant::now();
+        let mut wrote = Instant::now();
+        let mut ok = out.write_all(head.as_bytes()).and_then(|_| out.flush()).is_ok();
+        while ok {
+            let (batch, finished, mine) = {
+                let mut l = lock(&job.log);
+                if l.events.len() <= sent && l.finished.is_none() && l.streams.contains(&me) {
+                    l = job
+                        .changed
+                        .wait_timeout(l, Duration::from_secs(1))
+                        .unwrap_or_else(|e| e.into_inner())
+                        .0;
+                }
+                sent = sent.min(l.events.len());
+                (
+                    l.events[sent..].to_vec(),
+                    l.finished.is_some(),
+                    l.streams.contains(&me),
+                )
+            };
+            if !mine {
+                break;
+            }
+            if !batch.is_empty() {
+                let mut text = String::new();
+                for (k, (kind, data)) in batch.iter().enumerate() {
+                    text.push_str(&format!(
+                        "id: {}\nevent: {kind}\ndata: {data}\n\n",
+                        sent + k + 1
+                    ));
+                }
+                ok = out.write_all(text.as_bytes()).and_then(|_| out.flush()).is_ok();
+                if ok {
+                    sent += batch.len();
+                }
+                wrote = Instant::now();
+            } else if finished {
+                break;
+            } else if wrote.elapsed() >= Duration::from_secs(3) {
+                // a comment every few seconds: keeps the connection open, and finds out when
+                // it is not
+                ok = out.write_all(b": ping\n\n").and_then(|_| out.flush()).is_ok();
+                wrote = Instant::now();
+            }
+            if out.gone() || opened.elapsed() >= self.cfg.stream_for {
+                break;
+            }
+        }
+        let mut l = lock(&job.log);
+        l.streams.retain(|s| *s != me);
     }
 }
 
@@ -629,6 +940,8 @@ struct Turn<'a> {
     key: String,
     base: String,
     cells: Vec<Cell>,
+    /// What each cell gives as the notebook is (worked out once).
+    before: Option<HashMap<String, Gives>>,
     proposals: Vec<Proposal>,
     stop: Arc<AtomicBool>,
     deadline: Instant,
@@ -703,6 +1016,8 @@ impl Turn<'_> {
         let first = messages.len();
         messages.push(json!({ "role": "user", "content": format!("{message}\n\n{}", self.notebook_text(true)) }));
         let mut malformed = 0usize;
+        // answers with nothing in them in a row (each is asked again, twice at most)
+        let mut empty = 0usize;
         let mut final_text = String::new();
         let mut reason = "answered";
         let mut step = 0;
@@ -728,10 +1043,30 @@ impl Turn<'_> {
             };
             if calls.is_empty() {
                 if content.trim().is_empty() {
-                    if c.finish == "length" {
-                        return Err("the model ran out of room while thinking, before answering; ask again more simply".into());
+                    // the model is told and asked again, a step like any other
+                    empty += 1;
+                    let length = c.finish == "length";
+                    if empty > 2 || step >= self.cfg.max_steps {
+                        if length {
+                            return Err("the model ran out of room while thinking, before answering; ask again more simply".into());
+                        }
+                        return Err("the model gave an empty answer".into());
                     }
-                    return Err("the model gave an empty answer".into());
+                    ev.status(
+                        "retrying",
+                        if length {
+                            "the model thought too long without answering: asking it to answer now"
+                        } else {
+                            "the model's answer was empty: asking again"
+                        },
+                        json!({}),
+                    );
+                    messages.push(json!({ "role": "user", "content": if length {
+                        "(Your thinking ran out of room before you answered. Think briefly now: make one tool call, or answer.)"
+                    } else {
+                        "(Your answer was empty. Make a tool call, or answer the person.)"
+                    } }));
+                    continue;
                 }
                 final_text = content;
                 break;
@@ -754,13 +1089,14 @@ impl Turn<'_> {
                     "function": { "name": c.name, "arguments": a.as_ref().map_or_else(|_| "{}".to_string(), Value::to_string) }
                 })).collect::<Vec<_>>(),
             }));
+            empty = 0;
             if read.iter().all(|(_, a)| a.is_err()) {
                 malformed += 1;
             } else {
                 malformed = 0;
             }
             for (call, args) in &read {
-                if self.stopped() || ev.broken {
+                if self.stopped() {
                     return Err("stopped".into());
                 }
                 ev.send(
@@ -882,15 +1218,12 @@ impl Turn<'_> {
             let deadline = self.deadline;
             let mut tick = || {
                 let mut e = ev.borrow_mut();
-                e.ping();
+                e.tick();
                 if !got_any.get() && !told_slow.get() && sent.elapsed() > Duration::from_secs(8) {
                     told_slow.set(true);
                     e.status("waking", "waiting for the model's first word: after a sleep it loads again, which takes a minute or two", json!({}));
                 }
-                !(stop.load(Ordering::SeqCst)
-                    || e.broken
-                    || Instant::now() >= deadline
-                    || e.out.gone())
+                !(stop.load(Ordering::SeqCst) || Instant::now() >= deadline)
             };
             let mut on = |p: llm::Piece| {
                 let mut e = ev.borrow_mut();
@@ -919,8 +1252,8 @@ impl Turn<'_> {
                 while Instant::now() < until {
                     std::thread::sleep(Duration::from_millis(200));
                     let mut e = ev.borrow_mut();
-                    e.ping();
-                    if self.stopped() || e.broken || e.out.gone() {
+                    e.tick();
+                    if self.stopped() {
                         return false;
                     }
                 }
@@ -1040,7 +1373,27 @@ impl Turn<'_> {
                     }
                 }
                 match self.run_cells(&cells) {
-                    Ok(r) => ok(results_text(&cells, &r)),
+                    Ok(r) => {
+                        // cells that give an error they did not give before: a result
+                        // like any other, for the model to fix
+                        let before = self.before();
+                        let new_errors = cells.iter().any(|c| {
+                            r.get(&c.id).is_some_and(|g| g.error)
+                                && !before.get(&c.id).is_some_and(|b| b.error)
+                        });
+                        let mut text = results_text(&cells, &r);
+                        if new_errors {
+                            text.push_str("\nSome cells give errors they did not give before: fix their text (check it against the book) and run again before proposing.");
+                            if text.contains("unexpected `:` after the expression") {
+                                // a statement that does not parse is read as an expression
+                                text.push_str(" (\"unexpected `:` after the expression\" on a `name: …;` statement means the statement itself does not parse: the mistake is inside it, e.g. `=` where `:` belongs, or a missing `,`.)");
+                            }
+                        }
+                        Outcome {
+                            text,
+                            ok: !new_errors,
+                        }
+                    }
                     Err(e) => bad(format!("the notebook could not be run: {e}")),
                 }
             }
@@ -1139,7 +1492,7 @@ impl Turn<'_> {
             None => self.proposals.push(p.clone()),
         }
         let after = self.with_proposals();
-        let before = self.run_cells(&self.cells.clone()).unwrap_or_default();
+        let before = self.before();
         let (check, note) = match self.run_cells(&after) {
             Ok(r) => {
                 let new_errors: Vec<Value> = after
@@ -1185,6 +1538,14 @@ impl Turn<'_> {
             text: format!("proposal {} recorded{what}; {note}", p.pid),
             ok: good,
         }
+    }
+
+    /// What each cell gives as the notebook is (run once a turn: the cells do not change).
+    fn before(&mut self) -> HashMap<String, Gives> {
+        if self.before.is_none() {
+            self.before = self.run_cells(&self.cells).ok();
+        }
+        self.before.clone().unwrap_or_default()
     }
 
     /// The cells with every proposal of this turn applied.

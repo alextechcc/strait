@@ -1,0 +1,87 @@
+//! Regexes (book section 2) and `is` (section 5): a regex is a set of texts, and `x is P` asks whether `x` is in `P`.
+//!
+//! One test per claim the book makes about what a program gives or that it does not build;
+//! a test of something not built yet is ignored with the feature it waits for, and one that
+//! depends on an open question names it (`OPEN_QUESTIONS.md`).
+
+use crate::support::*;
+
+// ---------------------------------------------------------------------------------------
+// Regexes (section 2) and `is` (section 5)
+// ---------------------------------------------------------------------------------------
+
+const WORD: &str = "Word: Str & r\"[a-z]+\";\n";
+
+#[test]
+fn regex_is_the_set_of_texts_it_matches() {
+    shows(&format!("{WORD}w: Word & \"abc\";"), "w", "\"abc\"");
+    fails(&format!("{WORD}w: Word & \"Abc\";"), "w");
+    // the whole text, not a part of it
+    fails(&format!("{WORD}w: Word & \"abc1\";"), "w");
+}
+
+#[test]
+fn regex_as_match_arms_on_a_known_text() {
+    shows(
+        "k: match \"hello\" { r\"h.*\" => 1, r\"[0-9]+\" => 2, _ => 3 };",
+        "k",
+        "1",
+    );
+}
+
+#[test]
+fn regex_asks_only_about_something_known_to_be_a_text() {
+    does_not_build("S: { t: Int32 | Str, ok: t is r\"a\" };");
+    builds("S: { t: Int32 | Str, ok: match t { s & Str => s is r\"a\", _ => false } };");
+}
+
+#[test]
+fn regex_arms_that_overlap_do_not_build() {
+    // "ab" matches both
+    does_not_build("S: { t: Str, k: match t { r\"a.*\" => 1, r\".*b\" => 2, _ => 3 } };");
+    builds("S: { t: Str, k: match t { r\"a.*\" => 1, r\"b.*\" => 2, _ => 3 } };");
+}
+
+#[test]
+fn unmatched_texts_make_a_partial_regex_match_empty() {
+    builds("S: { t: Str, k: match t { r\"(?s).*\" => 1 } };");
+    // `.` does not match a new line
+    builds("S: { t: Str, k: match t { r\".*\" => 1 } };");
+    fails("S: { t: Str, k: match t { r\".*\" => 1 } }; x: (S & { t: \"\\n\" }).k;", "x");
+    // "" is in neither
+    builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };");
+    fails("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } }; x: (S & { t: \"\" }).k;", "x");
+    builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2, \"\" => 3 } };");
+}
+
+#[test]
+fn a_text_value_narrowed_by_a_regex_arm() {
+    builds("S: { t: Str, w: Word & match t { x & Word => x, _ => \"none\" } };\nWord: Str & r\"[a-z]+\";");
+}
+
+#[test]
+fn is_asks_whether_a_value_fits_a_pattern() {
+    let src = "Adult: Int & >= 18;\nage: 30;\nname: \"ann\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"blue\";\n";
+    holds(&format!("{src}ok: age is Adult;"), "ok");
+    holds(&format!("{src}ok: name is r\"[a-z]+\";"), "ok");
+    holds(&format!("{src}ok: n is < 4;"), "ok");
+    shows(&format!("{src}ok: c is in colours;"), "ok", "false");
+    holds(&format!("{src}ok: [1, 2] is [_, _];"), "ok");
+    shows(&format!("{src}ok: [1, 2] is [_];"), "ok", "false");
+}
+
+#[test]
+fn is_binds_as_the_comparisons_do() {
+    holds("n: 3;\nok: n is < 4 and n is > 1;", "ok");
+    holds("n: 3;\nok: not n is 4;", "ok");
+}
+
+#[test]
+fn is_is_reserved() {
+    rejected("is: 3;");
+}
+
+#[test]
+fn is_on_a_value_not_known_is_a_run_time_bool() {
+    assert_eq!(type_of("S: { n: Int32, small: n is < 4 };", "S.small"), "true | false");
+}

@@ -1,13 +1,13 @@
-// A small reactive page: the notebook previews page.html, a value in Html.
-// Its form controls give the named Graph inputs; outputs are recomputed by Graph.
+// A small reactive page: the notebook previews `page.html`, a value in `Html`. Its form
+// controls give `page`'s inputs, by their names; its outputs are worked out again when one
+// changes. The name is escaped with the HTML library's `esc` (`crates/graph-html/html.graph`).
+
+include "../../graph-html/html.graph";
+
 page: {
     name: Str,
     count: Int32 & >= 0,
-    greeting: match name { "" => "World", other => other },
-    amp: (replace & { text: name, this: "&", with: "&amp;" }).text_after,
-    lt: (replace & { text: amp, this: "<", with: "&lt;" }).text_after,
-    gt: (replace & { text: lt, this: ">", with: "&gt;" }).text_after,
-    safe_name: (replace & { text: gt, this: "\"", with: "&quot;" }).text_after,
+    safe_name: (esc & { of: name }).html,
     shown_name: match name { "" => "World", _ => safe_name },
     twice: count * 2,
     html: Html & t"<main><h1>Hello, <span id=\"name\">{shown_name}</span>!</h1><form><p><label>Name <input name=\"page.name\" value=\"{safe_name}\" placeholder=\"World\"></label></p><p><label>Count <input name=\"page.count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label></p><p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p></form></main>",

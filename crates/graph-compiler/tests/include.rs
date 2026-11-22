@@ -1,7 +1,14 @@
 //! `include`: refused when asked, capped in size, and never quoting what a file holds.
 
-use graph_compiler::book::externs::compile_book_with_externs_in as compile;
 use graph_compiler::book::include::{Files, MAX_INCLUDE};
+use graph_compiler::book::{BookError, BookProgram};
+
+fn compile(src: &str, files: Files) -> Result<BookProgram, BookError> {
+    graph_compiler::Source::text(src)
+        .files(files)
+        .with_externs()
+        .evaluate()
+}
 
 fn err(src: &str, files: Files) -> String {
     match compile(src, files) {

@@ -2319,7 +2319,7 @@ the tests in `crates/graph/tests/book_*.rs`. Questions the book leaves open are 
   and its `len` is a whole number.
 - **Solving backwards.** `b + 1: 10` is a condition that must hold. The compiler does not
   work out from it that `b` is 9.
-- **Go-to-definition from a library name** lands on an item in `graph_std::library` whose
+- **Go-to-definition from a library name** lands on an item in `graph::library` whose
   documentation is the library's statement, not on the statement itself.
 - **Texts made by `format`** while the program runs use the heap, even in a program whose
   lists are kept in fixed pools.

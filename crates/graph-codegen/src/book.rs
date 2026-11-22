@@ -1968,32 +1968,24 @@ impl Keyed {
     }
 }
 
-/// The macro `graph!`: the book's notation in, Rust items or a `compile_error!` out.
+/// The macro `graph!`: the book's notation in, Rust items or a `compile_error!` out, the
+/// program's `include`s read relative to the crate's directory. (`expand` with
+/// `Source::tokens(ts).relative_to(manifest_dir)` and `Tooling::With`.)
 pub fn book_expand(ts: TokenStream, manifest_dir: Option<std::path::PathBuf>) -> TokenStream {
-    book_expand_in(ts, manifest_dir, graph_compiler::book::include::Files::Read)
+    expand(
+        graph_compiler::Source::tokens(ts).relative_to(manifest_dir),
+        super::Tooling::With,
+    )
 }
 
-/// `book_expand`, with `include` reading files or refused (a program typed into a REPL).
-pub fn book_expand_in(
-    ts: TokenStream,
-    manifest_dir: Option<std::path::PathBuf>,
-    files: graph_compiler::book::include::Files,
-) -> TokenStream {
-    book_expand_with(ts, manifest_dir, files, true)
-}
-
-/// `book_expand_in`; `nav` adds the items only Rust tooling reads.
-pub fn book_expand_with(
-    ts: TokenStream,
-    manifest_dir: Option<std::path::PathBuf>,
-    files: graph_compiler::book::include::Files,
-    nav: bool,
-) -> TokenStream {
+/// A program compiled and written as Rust items, or a `compile_error!` that says why not.
+pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> TokenStream {
     // nothing of this expansion stays on the thread when it ends, even by a panic: what the
     // compiler keeps there holds the program's tokens, valid only during this invocation
     let _scope = graph_compiler::book::ProgramScope::new();
-    let r = graph_compiler::book::lower::compile_tokens_in(ts, manifest_dir, files)
-        .and_then(|mut c| super::generate_with(&mut c, nav));
+    let r = source
+        .lower()
+        .and_then(|mut c| super::generate(&mut c, tooling));
     super::COPY_STORES.with(|c| c.borrow_mut().clear());
     match r {
         Ok(t) => t,
@@ -2114,7 +2106,7 @@ struct BookNav {
     /// Names of Rust functions and of Rust types with no definition (`extern`), with paths.
     rust_fns: std::collections::HashMap<String, TokenStream>,
     rust_tys: std::collections::HashMap<String, TokenStream>,
-    /// The library's names: a use lands on `graph_std::library`.
+    /// The library's names: a use lands on `graph::library`.
     library: Vec<String>,
     /// Reads of Rust items named with `extern`, made outside the module of the locals.
     outer: Vec<TokenStream>,
@@ -2151,7 +2143,7 @@ impl BookNav {
                 .push(quote!(let _: ::core::option::Option<#p> = ::core::option::Option::None;));
         } else if self.library.iter().any(|x| x == n) {
             let i = Ident::new(n, span);
-            self.out.push(quote!(let _: ::core::option::Option<::graph_std::library::#i> = ::core::option::Option::None;));
+            self.out.push(quote!(let _: ::core::option::Option<::graph::library::#i> = ::core::option::Option::None;));
         } else if let Some(p) = nav::prelude_type(n) {
             let p = nav::respan_last(&p, span);
             self.out
@@ -2324,7 +2316,7 @@ pub fn library_names() -> Vec<(String, String)> {
     out
 }
 
-/// `graph_std::library`: one item per library name, documented with its statements.
+/// `graph::library`: one item per library name, documented with its statements.
 pub fn library_anchors() -> TokenStream {
     let mut out = Vec::new();
     for (n, text) in library_names() {

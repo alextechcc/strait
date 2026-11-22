@@ -4,7 +4,7 @@
 //! as server-sent events.
 //!
 //! Every wait is short (a quarter of a second) and between waits a `tick` is called: it
-//! returns `false` to give up (Stop pressed, the browser gone), and the deadlines are
+//! returns `false` to give up (Stop pressed, the turn's time up), and the deadlines are
 //! checked, so nothing here blocks longer than that.
 
 use serde_json::{json, Value};

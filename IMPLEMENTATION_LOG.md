@@ -1103,3 +1103,83 @@ notebook.rs`, `page_example.rs`.
   review in `docs/notes/`; `graph-html` is a workspace dependency; stale `extern X = path`
   comments now say `export`. Every example's and test's expansion is byte-identical to
   before, except `examples/report.graph`, which now exports.
+- Structure review S1, round 2 (moves; `docs/notes/STRUCTURE_REVIEW_S1.md`). Nothing the
+  language means changed. The units copies are gone: the web REPL and the tests that read
+  no files join `examples/units/units.graph` and `units_book/pace.graph` (its `include` line
+  taken out) when they need one text (`graph_web::units`, `support::units` in the tests).
+  A tour for newcomers, `examples/tour/01_hello.graph` to `09_rust.graph` (names, structs,
+  narrowing, lists and `for`, `match`, sets and regexes, operators, texts with holes,
+  export to Rust), each commented and ending with what the REPL answers, which
+  `crates/cargo-graph/tests/examples.rs` checks; the web's Examples menu types these files
+  (its small programs are no longer Rust strings), and the README starts its examples with
+  the tour. `html.graph` now has the book's shapes (a closing node names its element) and
+  writes nodes out as HTML (`esc`, `attr_html`, `node_html`, `render`); a test checks that
+  graph-html's Rust escaping and rendering agree with it; the plain page includes it and
+  escapes with its `esc`. The reactive page does not include it: an included file's items
+  become a Rust module of their own (`html::Node`, with `use super::*` and
+  `#[allow(unused_imports)]`), which the page's hand-written target rules out, so the page
+  keeps the statements and `book_examples.rs` checks they are html.graph's, statement for
+  statement. In the web's Values view a struct the program uses as `(name & { … }).field`
+  is a definition and offers no inputs (so the page's `el`, `txt`, `esc` no longer appear as
+  inputs). The REPL is its own crate, `graph-repl`, used by `cargo graph` (which adds
+  rustyline) and the web (which no longer builds a line editor). Go-to-definition anchors
+  of library names are `graph::library` (they were `graph_std::library`), so graph-std
+  depends on nothing of ours; the compiler depends on graph-std for reading numbers in
+  texts, and the hand-written targets use graph-std and graph-runtime as dev-dependencies
+  (their `support.rs` copies are gone). One way into the compiler: `graph_compiler::Source`
+  (`text` or `tokens`, `relative_to`, `files`, `with_externs`, then `evaluate` or `lower`),
+  and `graph_codegen::expand(source, Tooling)` and `generate(c, Tooling)`; the ten
+  `compile_*` functions and the boolean `_with` variants are gone (`compile_book` and
+  `book_expand` stay as one-line wrappers: 38 and 16 call sites). The `book` module names
+  stay: renaming touches nearly every import of every crate, for a name only. The
+  evaluator's tests that never use `graph!` are one binary in graph-compiler,
+  `tests/sections/`, a module per book section (`s05_match`, …) and per subject
+  (`s03_names`, …); `review2_rust`, `spec18`, `total_door` and the compiler's `spec` are
+  `rust_behaviour`, `worked_examples_rust`, `door_checks` and `errors_and_left`. graph-web's
+  `lib.rs` is `http`, `worker`, `values`, `session` and `routes`; the old page at `/classic`
+  is gone and `page2.html` is `page.html`. Codegen's `graph_pass` gave up its outputs'
+  roots, its plan, its door conditions, its getters, its derives and three helpers to named
+  methods and `fn`s (2,616 lines to 2,275); the rest shares too many locals to cut without
+  grouping them first. Tests: 924 before, 934 after (none lost; the new ones are the tour's,
+  html.graph's two, and the assistant's). Every expansion is byte-identical except source
+  positions in test files that gained or moved lines.
+
+- Assistant: a request is a job of the server, not of its connection. What happened: the
+  chat was one streamed POST, and a failed write or ping to the browser (`Events::broken`,
+  or `Conn::gone`) stopped the turn and cancelled the model (llama-server logged "stop:
+  cancel task" about 60 s into a long step). A phone that sleeps or backgrounds the tab, or
+  a network that drops, breaks the response body (Firefox: "Error in input stream"), and
+  the whole answer was lost. The HTTP layer alone does not cause it: on loopback the old
+  binary finished an 80 s thinking step under curl and a 75 s one in headless Chromium
+  that never slept. The 20 s write timeout matters only when a reader stops reading.
+  Now `POST /api/assistant/chat` checks the request and the limits and answers `{ turn }`
+  at once. The turn runs on its own thread to its end, or to Stop or a limit, and logs
+  every event in order (thinking and text batched a few times a second). `GET
+  /api/assistant/events?turn=N&after=K` (or `Last-Event-ID`, which `main.rs` turns into
+  `after`) streams the log with an `id:` on each event, then follows it live until `done`.
+  `GET /api/assistant/turn` gives the session's turn, for a reloaded page. Each session's
+  last turn is kept 30 minutes after it ends. Bounds: 200 sessions kept, 8 MB per log, 24
+  streams (4 per turn, the newest pushing out the oldest), 5 minutes per stream, and the
+  queue and rate limits as before but checked when the request starts. The panel opens the
+  stream again after a break, with backoff from 1 s to 15 s, and at once on
+  `visibilitychange`, `pageshow`, `online` or `focus`. A stream silent for 12 s is taken as
+  dead. Events it already has are skipped by number, and it shows "reconnecting…" (or
+  "offline: waiting for the network"), not an error. After a reload it reads the session's
+  turn from the start, with its proposals. Stop is still explicit; a lost connection ends
+  only that stream. Also: an empty answer (all thinking, out of room) is asked again, twice
+  at most, instead of ending the turn. A `run_cells` with new errors is a failed result the
+  model is told to fix. Its text explains that "unexpected `:` after the expression" on a
+  `name: …;` line means the statement itself does not parse. That message comes from
+  `notebook::pieces`, which reads a statement that fails to parse as an expression;
+  `point: { x: 3, y: 4, doubled = x * 2 };` gives it. Tests (`tests/assistant.rs`, mock
+  server): a stream broken over and over mid-event gives every event exactly once and in
+  order; a turn with no one listening ends and a reload reads it with its proposal
+  (another session cannot); a finished turn is forgotten after `keep_for`; Stop cancels
+  the model's request; one turn per session (409), the queue (429), the sessions kept
+  (503); a newer stream pushes out the oldest; an empty answer is asked again; a bad edit
+  is a result the model fixes. Checked by hand against the binary and a mock with 75 s of
+  thinking. With curl, a stream was cut at event 23 and resumed with `Last-Event-ID`: 115
+  events, none missing or doubled. In headless Chromium, through a proxy cut for 30 s with
+  the page hidden: retries at 1, 2, 4 and 8 s, an immediate reconnect on `online`, the
+  same 23,976 characters of thinking as an unbroken run, a reload mid-turn that resumed
+  and finished, then Accept applied the proposal.

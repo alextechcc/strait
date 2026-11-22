@@ -8,8 +8,10 @@ fn the_page_compiles_on_an_8_mib_stack() {
         .stack_size(8 << 20)
         .spawn(move || {
             let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
-            let mut c = graph_compiler::book::lower::compile_tokens(ts, None).map_err(|d| d.msg)?;
-            graph_codegen::generate(&mut c)
+            let mut c = graph_compiler::Source::tokens(ts)
+                .lower()
+                .map_err(|d| d.msg)?;
+            graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
                 .map(|_| ())
                 .map_err(|d| d.msg)
         })
@@ -29,9 +31,11 @@ fn the_included_page_compiles_on_an_8_mib_stack() {
                 .parse()
                 .expect("tokens");
             let dir = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-            let mut c =
-                graph_compiler::book::lower::compile_tokens(ts, Some(dir)).map_err(|d| d.msg)?;
-            graph_codegen::generate(&mut c)
+            let mut c = graph_compiler::Source::tokens(ts)
+                .relative_to(Some(dir))
+                .lower()
+                .map_err(|d| d.msg)?;
+            graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
                 .map(|_| ())
                 .map_err(|d| d.msg)
         })

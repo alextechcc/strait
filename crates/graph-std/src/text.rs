@@ -6,7 +6,7 @@ use alloc::string::String;
 
 /// `text.float`: the `Float64` the text spells, or `None` for `NotANumber`. The text is the
 /// number and nothing else (no spaces around it), as Rust's `str::parse` reads it; the
-/// compiler reads known texts with this same code (it compiles this file as `run_text`).
+/// compiler reads known texts with this same code (graph-compiler depends on this crate).
 pub fn parse_float(s: &str) -> Option<f64> {
     s.parse::<f64>().ok()
 }

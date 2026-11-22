@@ -27,7 +27,7 @@ const store = {
 let nb = null;                  // the notebook's bridge
 let tag = null;                 // the session's tag (the conversation is kept under it)
 let state = { conversation: [], log: [] };
-let running = null;             // { ctrl, turn, el }
+let running = null;             // the turn being read: { turn, ctrl, wake, last, … }
 let lastStatus = null;
 
 const key = () => "graph.assistant.v1." + (tag || "none");
@@ -140,7 +140,7 @@ function propEl(t, p) {
     const no = document.createElement("button"); no.textContent = "Reject";
     yes.onclick = () => { accept(t, p); renderAll(); save(); };
     no.onclick = () => { p.state = "rejected"; renderAll(); save(); };
-    if (running && running.turn === t) { yes.disabled = no.disabled = true; yes.title = "wait for the answer to finish"; }
+    if ((running && running.turn === t) || (t.id && !t.finished)) { yes.disabled = no.disabled = true; yes.title = "wait for the answer to finish"; }
     btns.append(yes, no);
   } else {
     const s = document.createElement("span"); s.className = "done";
@@ -183,7 +183,10 @@ async function status() {
       const had = state, oldKey = key(); tag = r.session; load();
       if (!state.log.length && had.log.length) { state = had; save(); store.del(oldKey); }
       renderAll();
+      resume();
     }
+    // a turn left unread (the server was not reachable when the page loaded)
+    if (!running && state.log.some(e => e.t === "turn" && e.id && !e.finished)) resume();
     if (!running) {
       const busy = r.busy && r.state === "ready" ? `busy with another request${r.queue ? ` (${r.queue} waiting)` : ""}` : null;
       showStatus(busy ? "busy" : r.state, busy || r.text);
@@ -192,115 +195,231 @@ async function status() {
 }
 
 // ---- a turn
+// The server runs a turn on its own (POST /api/assistant/chat gives its number) and keeps
+// its events, numbered. This page reads them as a stream (GET /api/assistant/events), and
+// when the stream breaks (a phone asleep, the network gone) it opens it again after the
+// last number it has, so nothing is missed and nothing comes twice. Only Stop ends a turn.
 function parseEvents(buf, on) {
   let k;
   while ((k = buf.indexOf("\n\n")) >= 0) {
     const block = buf.slice(0, k); buf = buf.slice(k + 2);
-    let ev = "message", data = "";
+    let ev = "message", data = "", id = 0;
     for (const l of block.split("\n")) {
       if (l.startsWith("event:")) ev = l.slice(6).trim();
       else if (l.startsWith("data:")) data += l.slice(5).trim();
+      else if (l.startsWith("id:")) id = +l.slice(3).trim() || 0;
     }
-    if (data) { try { on(ev, JSON.parse(data)); } catch (e) {} }
+    if (!data) continue;
+    let v; try { v = JSON.parse(data); } catch (e) { continue; }
+    on(ev, v, id);
   }
   return buf;
 }
+// one event of a turn, applied to it
+function apply(turn, ev, d) {
+  if (ev === "status") { turn.live = d.text || d.state; showStatus(d.state, d.text); }
+  else if (ev === "thinking") turn.thinking += d.text;
+  else if (ev === "text") turn.text += d.text;
+  else if (ev === "tool_call") { turn.steps.push({ id: d.id, name: d.name, args: d.args }); turn.text = ""; }
+  else if (ev === "tool_result") { const s = turn.steps.find(x => x.id === d.id && x.ok === undefined) || turn.steps[turn.steps.length - 1]; if (s) { s.ok = d.ok; s.text = d.text; } }
+  else if (ev === "proposal") {
+    const old = turn.proposals.findIndex(p => p.pid === d.pid);
+    const p = { ...d, state: "pending" };
+    if (old >= 0) turn.proposals[old] = p; else turn.proposals.push(p);
+  }
+  else if (ev === "proposal_withdrawn") { const p = turn.proposals.find(p => p.pid === d.pid); if (p) p.state = "withdrawn"; }
+  else if (ev === "error") { if (!(turn.error || "").split("\n").includes(d.message)) turn.error = (turn.error ? turn.error + "\n" : "") + d.message; }
+  else if (ev === "done") { if (d.text) turn.text = d.text; turn.history = d.history || ""; turn.finished = true; }
+}
+function blank(turn) { Object.assign(turn, { thinking: "", text: "", steps: [], proposals: [], error: "", history: "", seq: 0, finished: false }); }
+function know(id) { state.turns = [...(state.turns || []).filter(x => x !== id), id].slice(-30); }
+const NOT_KEPT = "this answer is no longer kept on the server (it restarted, or the answer ended more than half an hour ago)";
+
+function busyButtons(on) { const a = $("asstsend"), b = $("asststop"); if (a) a.hidden = on; if (b) b.hidden = !on; }
+function paintSoon() { // repaint the live turn at most a few times a second
+  if (!running || running.repaint) return;
+  running.repaint = setTimeout(() => {
+    if (!running) return;
+    running.repaint = null;
+    const turn = running.turn, log = $("asstlog"), k = state.log.indexOf(turn);
+    if (!log || k < 0) return;
+    const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
+    const fresh = turnEl(turn), el = log.children[k];
+    if (el) { // keep open what the person opened
+      const open = [...el.querySelectorAll("details")].map(d => d.open);
+      fresh.querySelectorAll("details").forEach((d, i) => { if (open[i]) d.open = true; });
+      el.replaceWith(fresh);
+    } else log.appendChild(fresh);
+    if (near) log.scrollTop = log.scrollHeight;
+  }, 120);
+}
+// a pause the page cuts short when it wakes or comes back online
+function pause(ms) {
+  return new Promise(r => {
+    const done = () => { clearTimeout(t); if (running && running.wake === done) running.wake = null; r(); };
+    const t = setTimeout(done, ms);
+    if (running) running.wake = done;
+  });
+}
+// reads the turn's events until `done`, opening the stream again whenever it breaks
+async function follow(turn) {
+  running = { turn, ctrl: null, wake: null, last: Date.now(), repaint: null, stopping: false };
+  busyButtons(true); renderAll();
+  let delay = 0;
+  while (!turn.finished) {
+    if (delay) await pause(delay);
+    if (turn.finished) break;
+    const ctrl = new AbortController();
+    running.ctrl = ctrl; running.last = Date.now();
+    let got = false;
+    try {
+      const res = await fetch(`/api/assistant/events?turn=${turn.id}&after=${turn.seq || 0}`, { credentials: "same-origin", cache: "no-store", signal: ctrl.signal });
+      if (res.status === 404) { const j = await res.json().catch(() => ({})); turn.error = j.error || NOT_KEPT; turn.finished = true; break; }
+      if (!res.ok || !res.body) throw new Error("the server answered " + res.status);
+      if (running.quiet) { running.quiet = false; turn.live = running.before || ""; showStatus("thinking", turn.live || "reconnected"); paintSoon(); }
+      const reader = res.body.getReader(), dec = new TextDecoder();
+      let buf = "";
+      for (;;) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        running.last = Date.now();
+        buf = parseEvents(buf + dec.decode(value, { stream: true }), (ev, d, id) => {
+          if (id && id <= (turn.seq || 0)) return; // had it already
+          if (id) turn.seq = id;
+          apply(turn, ev, d); got = true;
+        });
+        if (got) paintSoon();
+        if (turn.finished) { ctrl.abort(); break; } // `done` is the last event
+      }
+    } catch (e) { /* the stream broke: opened again below */ }
+    if (turn.finished) break;
+    // quietly: the turn goes on on the server
+    delay = got ? 250 : Math.min(15000, Math.max(1000, delay * 2));
+    if (!running.quiet) running.before = turn.live;
+    running.quiet = true;
+    turn.live = navigator.onLine === false ? "offline: waiting for the network (the answer goes on on the server)" : "reconnecting…";
+    showStatus("reconnecting", turn.live);
+    paintSoon(); save();
+  }
+  turn.live = "";
+  if (turn.history && state.log.includes(turn)) state.conversation.push({ role: "user", content: turn.message || "" }, { role: "assistant", content: turn.history });
+  if (running) clearTimeout(running.repaint);
+  running = null;
+  busyButtons(false);
+  renderAll(); save(); status();
+}
+// after waking (the screen back on, the tab shown, the network back): read again now
+function wake() {
+  if (!running || !running.turn.id) return;
+  if (running.wake) running.wake();
+  else if (running.ctrl && Date.now() - running.last > 4000) running.ctrl.abort();
+}
+// a stream that has said nothing (not even its ping every 3 s) for a while is dead
+function watchdog() { if (running && running.ctrl && Date.now() - running.last > 12000) running.ctrl.abort(); }
+
 async function send(message) {
   if (running || !nb) return;
   message = message.trim(); if (!message) return;
   const cells = nb.cells().map(c => ({ id: c.id, code: c.code }));
   const user = { t: "user", text: message };
-  const turn = { t: "turn", thinking: "", text: "", steps: [], proposals: [], error: "", live: "sending…" };
+  const turn = { t: "turn", message, thinking: "", text: "", steps: [], proposals: [], error: "", live: "sending…", seq: 0 };
   state.log.push(user, turn);
-  const ctrl = new AbortController();
-  running = { ctrl, turn };
-  $("asstsend").hidden = true; $("asststop").hidden = false; $("asstin").value = "";
-  renderAll();
-  let el = $("asstlog").lastElementChild, repaint = null, history = null;
-  const paint = () => { // repaint the live turn at most a few times a second
-    if (repaint) return;
-    repaint = setTimeout(() => {
-      repaint = null;
-      const log = $("asstlog"), near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
-      const fresh = turnEl(turn); if (el && el.parentNode) { // keep open what the person opened
-        const open = [...el.querySelectorAll("details")].map(d => d.open);
-        fresh.querySelectorAll("details").forEach((d, k) => { if (open[k]) d.open = true; });
-        el.replaceWith(fresh);
-      } else log.appendChild(fresh);
-      el = fresh; if (near) log.scrollTop = log.scrollHeight;
-    }, 120);
-  };
-  const on = (ev, d) => {
-    if (ev === "status") { turn.live = d.text || d.state; showStatus(d.state, d.text); }
-    else if (ev === "thinking") turn.thinking += d.text;
-    else if (ev === "text") turn.text += d.text;
-    else if (ev === "tool_call") { turn.steps.push({ id: d.id, name: d.name, args: d.args }); turn.text = ""; }
-    else if (ev === "tool_result") { const s = turn.steps.find(x => x.id === d.id && x.ok === undefined) || turn.steps[turn.steps.length - 1]; if (s) { s.ok = d.ok; s.text = d.text; } }
-    else if (ev === "proposal") {
-      const old = turn.proposals.findIndex(p => p.pid === d.pid);
-      const p = { ...d, state: "pending" };
-      if (old >= 0) turn.proposals[old] = p; else turn.proposals.push(p);
-    }
-    else if (ev === "proposal_withdrawn") { const p = turn.proposals.find(p => p.pid === d.pid); if (p) p.state = "withdrawn"; }
-    else if (ev === "error") turn.error = (turn.error ? turn.error + "\n" : "") + d.message;
-    else if (ev === "done") { if (d.text) turn.text = d.text; history = d.history || null; }
-    paint();
-  };
+  running = { turn, starting: true };
+  busyButtons(true); $("asstin").value = "";
+  renderAll(); save();
+  let r;
   try {
     const res = await fetch("/api/assistant/chat", {
-      method: "POST", credentials: "same-origin", signal: ctrl.signal,
+      method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ conversation: state.conversation, cells, message }),
     });
-    if (!res.ok || !res.body) throw new Error("the server answered " + res.status);
-    const reader = res.body.getReader(), dec = new TextDecoder();
-    let buf = "";
-    for (;;) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buf = parseEvents(buf + dec.decode(value, { stream: true }), on);
-    }
-    if (history === null && !turn.error) turn.error = "the connection ended before the answer did";
+    r = await res.json().catch(() => ({ error: "the server answered " + res.status }));
   } catch (e) {
-    turn.error = ctrl.signal.aborted ? (turn.error || "stopped") : "could not reach the assistant: " + e.message;
+    // the request may have reached the server even though its answer did not
+    r = { error: "could not reach the assistant: " + e.message };
+    try {
+      const j = await (await fetch("/api/assistant/turn", { credentials: "same-origin" })).json();
+      if (j.turn && j.message === message && !(state.turns || []).includes(j.turn)) r = { turn: j.turn };
+    } catch (e2) {}
   }
-  turn.live = "";
-  if (history) state.conversation.push({ role: "user", content: message }, { role: "assistant", content: history });
-  running = null;
-  clearTimeout(repaint);
-  $("asstsend").hidden = false; $("asststop").hidden = true;
-  renderAll(); save(); status();
+  if (!r.turn) {
+    turn.error = r.error || "the assistant did not start"; turn.live = ""; turn.finished = true;
+    running = null; busyButtons(false); renderAll(); save(); status();
+    return;
+  }
+  turn.id = r.turn; know(r.turn); save();
+  await follow(turn);
 }
 async function stop() {
   if (!running) return;
-  running.turn.error = "stopped";
-  try { await fetch("/api/assistant/stop", { method: "POST", credentials: "same-origin" }); } catch (e) {}
-  running && running.ctrl.abort();
+  const turn = running.turn;
+  running.stopping = true;
+  turn.live = "stopping…"; paintSoon();
+  let r = null;
+  try { r = await (await fetch("/api/assistant/stop", { method: "POST", credentials: "same-origin" })).json(); } catch (e) {}
+  // the turn's own `error` and `done` come on the stream; without them soon, it ends here
+  const end = () => {
+    if (!running || running.turn !== turn || turn.finished) return;
+    turn.error = turn.error || "stopped"; turn.finished = true;
+    if (running.ctrl) running.ctrl.abort();
+    if (running.wake) running.wake();
+  };
+  if (!r || !r.stopped || !turn.id) end(); else setTimeout(end, 6000);
+}
+// after a reload: the turn this page was reading goes on being read, and a turn of this
+// session the page does not have (its storage lost) is shown
+let resuming = false;
+async function resume() {
+  if (running || resuming || !nb) return;
+  resuming = true;
+  try {
+    const j = await (await fetch("/api/assistant/turn", { credentials: "same-origin" })).json();
+    if (running) return;
+    const last = state.log[state.log.length - 1];
+    for (const e of state.log)
+      if (e.t === "turn" && !e.finished && (e.id !== j.turn || e !== last)) { e.finished = true; e.live = ""; e.error = e.error || NOT_KEPT; }
+    let t = j.turn ? state.log.find(e => e.t === "turn" && e.id === j.turn) : null;
+    if (j.turn && !t && !(state.turns || []).includes(j.turn)) {
+      t = { t: "turn", id: j.turn, message: j.message || "", seq: 0 };
+      blank(t);
+      state.log.push({ t: "user", text: j.message || "" }, t);
+      know(j.turn);
+    }
+    save(); renderAll();
+    if (t && !t.finished) { blank(t); await follow(t); }
+  } catch (e) {
+  } finally { resuming = false; }
 }
 
 function wire() {
   $("asstform").onsubmit = e => { e.preventDefault(); send($("asstin").value); };
   $("asstin").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("asstin").value); } };
   $("asststop").onclick = stop;
-  $("asstclear").onclick = () => { if (running) return; state = { conversation: [], log: [] }; store.del(key()); renderAll(); };
+  $("asstclear").onclick = () => { if (running) return; state = { conversation: [], log: [], turns: state.turns || [] }; save(); renderAll(); };
   $("asstall").onclick = () => { for (const [t, p] of pending()) accept(t, p); renderAll(); save(); };
   // a new notebook (once it is empty) starts a new conversation
   const reset = $("reset");
   if (reset) reset.addEventListener("click", () => setTimeout(() => {
     if (nb.cells().some(c => c.code.trim())) return;
     if (running) stop();
-    state = { conversation: [], log: [] }; store.del(key()); renderAll();
+    state = { conversation: [], log: [], turns: state.turns || [] }; save(); renderAll();
   }, 50));
 }
 
 window.graphAssistant = {
   attach(bridge) {
     nb = bridge;
-    wire(); load(); renderAll(); status();
+    wire(); load(); renderAll(); status().then(resume);
     setInterval(() => { if (!running && document.visibilityState === "visible" && $("asstlog") && $("asstlog").offsetParent) status(); }, 15000);
+    // a phone that sleeps, a tab put away, a network that goes: read again on the way back
+    setInterval(watchdog, 2000);
+    document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") wake(); });
+    for (const e of ["pageshow", "online", "focus"]) window.addEventListener(e, wake);
   },
   // what the page's tests read
   get state() { return state; },
   send, stop,
+  get running() { return !!running; },
 };
 })();

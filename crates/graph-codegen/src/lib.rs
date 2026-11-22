@@ -13,7 +13,16 @@ mod book;
 mod nav;
 mod tidy;
 
-pub use book::{book_expand, book_expand_in, book_expand_with, library_anchors};
+pub use book::{book_expand, expand, library_anchors};
+
+/// Whether the Rust written carries the items only Rust tooling reads (go-to-definition,
+/// under `cfg(rust_analyzer)`): the macro's does; `cargo graph expand`'s, the REPLs' and the
+/// web's do not.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tooling {
+    With,
+    Without,
+}
 
 type G<T> = Result<T, Diag>;
 
@@ -2370,118 +2379,8 @@ impl<'c> Gen<'c> {
         let settled_name = Ident::new(&format!("{}Settled", ge.rust_name), ge.span);
         let outputs_name = Ident::new(&format!("{}Outputs", ge.rust_name), ge.span);
         // outputs, each at its own representation
-        let mut roots = Vec::new();
-        let mut out_reprs = Vec::new();
-        for o in &ge.outputs {
-            let or = diag(self.cx.repr_of(&o.desc, ge.span)).map_err(|mut d| {
-                d.msg = format!("the output `{}`: {}", o.name, d.msg);
-                d
-            })?;
-            let tr = self.repr(o.term)?;
-            let root = if tr == or && !is_trivial(self.cx, o.term) {
-                o.term
-            } else {
-                self.cx.term(Term::Cast(o.term), o.desc.clone())
-            };
-            // a trivial root still needs a slot of its own to compare
-            roots.push(root);
-            out_reprs.push(or);
-        }
-        // an output that is, on each side of a choice, an operation on what another output is
-        // on that side reads that output (`big: next.total > 5` reads `next.total`, not the
-        // sum it is made of again)
-        for o in 0..roots.len() {
-            let Term::Select(c, x, kx) = self.cx.terms[roots[o] as usize].clone() else {
-                continue;
-            };
-            let Term::Prim(op, args) = self.cx.terms[x as usize].clone() else {
-                continue;
-            };
-            if !matches!(op, Op::Lt | Op::Le | Op::Eq | Op::Add | Op::Sub | Op::Mul) {
-                continue;
-            }
-            for v in roots.clone() {
-                let Term::Select(c2, y, ky) = self.cx.terms[v as usize].clone() else {
-                    continue;
-                };
-                let at: Vec<usize> = (0..args.len()).filter(|j| args[*j] == y).collect();
-                let [j] = at.as_slice() else { continue };
-                if c2 != c || v == roots[o] || self.repr(v)? != self.repr(y)? {
-                    continue;
-                }
-                // the operation on the other side's constant is this side's constant
-                let num = |t: TermId| match &self.cx.terms[t as usize] {
-                    Term::Const(Value::Num(n)) => Some(n.clone()),
-                    _ => None,
-                };
-                let vals: Option<Vec<Rat>> = (0..args.len())
-                    .map(|i| if i == *j { num(ky) } else { num(args[i]) })
-                    .collect();
-                let Some(vals) = vals else { continue };
-                let same = match (op, vals.as_slice()) {
-                    (Op::Lt, [a, b]) => self.cx.term_const_bool(kx) == Some(a < b),
-                    (Op::Le, [a, b]) => self.cx.term_const_bool(kx) == Some(a <= b),
-                    (Op::Eq, [a, b]) => self.cx.term_const_bool(kx) == Some(a == b),
-                    (Op::Add, [a, b]) => num(kx) == Some(a + b),
-                    (Op::Sub, [a, b]) => num(kx) == Some(a - b),
-                    (Op::Mul, [a, b]) => num(kx) == Some(a * b),
-                    _ => false,
-                };
-                if !same {
-                    continue;
-                }
-                let mut na = args.clone();
-                na[*j] = v;
-                let d = self.cx.term_desc[x as usize].clone();
-                let nt = self.cx.term(Term::Prim(op, na), d);
-                if self.repr(nt)? == out_reprs[o] {
-                    roots[o] = nt;
-                    break;
-                }
-            }
-        }
-        self.out_formats = roots
-            .iter()
-            .copied()
-            .filter(|r| matches!(self.cx.terms[*r as usize], Term::Prim(Op::Format, _)))
-            .collect();
-        let mut p = plan(self.cx, &roots, &BTreeSet::new());
-        if p.cyclic {
-            return bug(
-                "a value needed only under a condition that itself depends on that value lazily",
-            );
-        }
-        // a `format` that writes outputs written by `format` reads them: worked out after them
-        let mut changed_reads = false;
-        for t in p.order.clone() {
-            let r: BTreeSet<TermId> = self.slot_reads(t, &p).into_iter().collect();
-            if r != p.reads_slots[&t] {
-                p.reads_slots.insert(t, r);
-                changed_reads = true;
-            }
-        }
-        if changed_reads {
-            let mut done: BTreeSet<TermId> = BTreeSet::new();
-            let mut order = Vec::new();
-            let mut left = p.order.clone();
-            while !left.is_empty() {
-                let before = left.len();
-                left.retain(|t| {
-                    let ready = p.reads_slots[t]
-                        .iter()
-                        .all(|x| done.contains(x) || !p.slots.contains(x) || x == t);
-                    if ready {
-                        done.insert(*t);
-                        order.push(*t);
-                    }
-                    !ready
-                });
-                if left.len() == before {
-                    order.extend(left.drain(..));
-                }
-            }
-            p.order = order;
-        }
+        let (roots, out_reprs) = self.output_roots(ge)?;
+        let p = self.settle_plan(&roots)?;
         // the struct's fields: each input by its own name, each output's slot by the
         // output's, other slots by their term; nothing clashes
         let mut taken: BTreeSet<String> = BTreeSet::new();
@@ -2685,60 +2584,9 @@ impl<'c> Gen<'c> {
                 .any(|d| ge.ports[d.0].kind == PortKind::Value);
         // the struct's conditions: each a template over the inputs it reads, tested in `new`
         // on the inputs, and in the setter of each input it reads on the value being set
-        let mut cond_fns = Vec::new();
-        let mut door_memo = false;
-        let call = |f: &Ident, plain: bool, args: Vec<TokenStream>| -> TokenStream {
-            if plain {
-                quote!(#f(#(#args),*))
-            } else {
-                quote!(#f(&mut __door_memo, #(#args),*).unwrap_or(false))
-            }
-        };
-        for (k, (tpl, reads, cspan)) in ge.checks.iter().enumerate() {
-            let site = self.cx.site(*cspan);
-            let field = ge.check_fields.get(k).cloned().flatten();
-            let names: Vec<String> = reads.iter().map(|j| ge.ports[*j].name.clone()).collect();
-            let site = self.refusal(*tpl, &names, field.as_deref(), None, site);
-            let (f, plain) = self.door_template(*tpl)?;
-            door_memo |= !plain;
-            let copies: Vec<bool> = reads
-                .iter()
-                .map(|j| {
-                    self.cx
-                        .repr_of(&ge.ports[*j].ty, ge.ports[*j].span)
-                        .is_ok_and(|r| Self::is_copy(&r))
-                })
-                .collect();
-            let at_new: Vec<TokenStream> = reads
-                .iter()
-                .zip(&copies)
-                .map(|(j, copy)| {
-                    let u = Ident::new(&ge.ports[*j].name, ge.ports[*j].span);
-                    if *copy {
-                        quote!(inputs.#u)
-                    } else {
-                        quote!(inputs.#u.clone())
-                    }
-                })
-                .collect();
-            if let (Some(nz), [i]) = (self.nonzero.get(&reads[0]).cloned(), reads.as_slice()) {
-                let (pf, u) = (&self.port_fields[*i], Ident::new(&ge.ports[*i].name, ge.ports[*i].span));
-                new_checks.push(quote! {
-                    let Some(#pf) = #nz::new(inputs.#u) else {
-                        return Err(Self::#site);
-                    };
-                });
-                cond_fns.push((f, reads.clone(), site, plain));
-                continue;
-            }
-            let test = call(&f, plain, at_new);
-            new_checks.push(quote! {
-                if !#test {
-                    return Err(Self::#site);
-                }
-            });
-            cond_fns.push((f, reads.clone(), site, plain));
-        }
+        let (door_checks, cond_fns, mut door_memo) = self.door_conditions(ge)?;
+        new_checks.extend(door_checks);
+        let call = door_call;
 
         // `new`: everything worked out from the inputs, as locals, when nothing needs `settle`
         let mut walked: BTreeMap<TermId, BTreeSet<usize>> = BTreeMap::new();
@@ -4442,61 +4290,8 @@ impl<'c> Gen<'c> {
         }
 
         // outputs
-        let mut getters = Vec::new();
-        let mut borrows_struct = false;
-        let mut out_fields = Vec::new();
-        let mut out_inits = Vec::new();
-        for (o, out) in ge.outputs.iter().enumerate() {
-            let osp = self.src.output(ge.span, &out.name);
-            let (g, gc) = (
-                Ident::new(&out.name, osp),
-                Ident::new(&format!("{}_changed", out.name), osp),
-            );
-            let ty = self.ty(&out_reprs[o]);
-            out_fields.push(quote!(pub #g: #ty));
-            let slot = self.slot_names[&roots[o]].clone();
-            let opt = self.slot_opt.contains(&roots[o]);
-            let copy = Self::is_copy(&out_reprs[o]);
-            out_inits.push(match (copy, opt) {
-                (true, false) => quote!(#g: self.g.#slot),
-                (true, true) => quote!(#g: self.g.#slot.expect("output settled")),
-                (false, false) => quote!(#g: self.g.#slot.clone()),
-                (false, true) => quote!(#g: self.g.#slot.clone().expect("output settled")),
-            });
-            // a `Copy` value by value, a text as a `&str`, anything else by reference
-            // (a borrow of the struct, not of the view: it outlives the view)
-            borrows_struct |= !copy;
-            let (ret, read) = match (copy, out_reprs[o] == Repr::Str, opt) {
-                (true, _, false) => (quote!(#ty), quote!(self.g.#slot)),
-                (true, _, true) => (quote!(#ty), quote!(self.g.#slot.expect("output settled"))),
-                (false, true, false) => (quote!(&'a str), quote!(self.g.#slot.as_str())),
-                (false, true, true) => (
-                    quote!(&'a str),
-                    quote!(self.g.#slot.as_deref().expect("output settled")),
-                ),
-                (false, false, false) => (quote!(&'a #ty), quote!(&self.g.#slot)),
-                (false, false, true) => (
-                    quote!(&'a #ty),
-                    quote!(self.g.#slot.as_ref().expect("output settled")),
-                ),
-            };
-            let c = &changed[o];
-            // a read of a field is `const` (but `as_deref`)
-            let gconst = if opt && out_reprs[o] == Repr::Str {
-                quote!()
-            } else {
-                quote!(const)
-            };
-            getters.push(quote! {
-                pub #gconst fn #g(self) -> #ret {
-                    #read
-                }
-                /// Whether this output changed in the last settle.
-                pub const fn #gc(self) -> bool {
-                    self.g.#c
-                }
-            });
-        }
+        let (getters, borrows_struct, out_fields, out_inits) =
+            self.output_getters(ge, &roots, &out_reprs, &changed);
 
         // methods are found at the struct that makes them
         let m = |n: &str| Ident::new(n, ge.span);
@@ -4534,54 +4329,9 @@ impl<'c> Gen<'c> {
             .map(|(_, f)| f.to_string())
             .collect();
         let (new_lets, inits) = inline_scalar_lets(new_lets, inits, &prim_ports);
-        let mut inits = inits;
         let new_lets = merge_input_lets(new_lets, &inputs_name, input_fields.len());
         // the literal lists the fields as the struct declares them
-        let field_at = |ts: &TokenStream| -> usize {
-            lead(ts)
-                .and_then(|n| fields.iter().position(|f| lead(f).as_deref() == Some(n.as_str())))
-                .unwrap_or(usize::MAX)
-        };
-        // (unless a field's value reads a local an earlier field moves: then as worked out)
-        let mut sorted = inits.clone();
-        sorted.sort_by_key(|i| field_at(i));
-        let prim_field = |n: &str| {
-            fields.iter().any(|f| {
-                lead(f).as_deref() == Some(n)
-                    && (f.to_string().contains("NonZero") || matches!(
-                        f.clone().into_iter().nth(2),
-                        Some(proc_macro2::TokenTree::Ident(t)) if matches!(
-                            t.to_string().as_str(),
-                            "f64" | "f32" | "bool" | "i8" | "i16" | "i32" | "i64" | "i128"
-                                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
-                        )
-                    ))
-            })
-        };
-        let mut moved: BTreeSet<String> = BTreeSet::new();
-        let mut safe = true;
-        for i in &sorted {
-            let toks: Vec<proc_macro2::TokenTree> = i.clone().into_iter().collect();
-            let mut read = BTreeSet::new();
-            token_idents(toks.iter().skip(2).cloned().collect(), &mut read);
-            if read.iter().any(|r| moved.contains(r)) {
-                safe = false;
-                break;
-            }
-            let local = match toks.as_slice() {
-                [proc_macro2::TokenTree::Ident(n)] => Some(n.to_string()),
-                [_, _, proc_macro2::TokenTree::Ident(n)] => Some(n.to_string()),
-                _ => None,
-            };
-            if let Some(n) = local {
-                if !prim_field(&lead(i).unwrap_or_default()) {
-                    moved.insert(n);
-                }
-            }
-        }
-        if safe {
-            inits = sorted;
-        }
+        let inits = literal_order(&fields, inits);
         let (new_ret, new_ok) = if any_door {
             (
                 quote!(::core::result::Result<Self, #rt::Mismatch>),
@@ -4858,6 +4608,237 @@ impl<'c> Gen<'c> {
         // the inputs: `Default` when each has one (`X::new(Default::default())`)
         // (not when `new` may refuse some inputs: the default ones may be among them);
         // `Clone, Debug, PartialEq` when every input's type has them, `Eq, Hash` with no float
+        let (inputs_derive, outputs_derive, main_derive) =
+            self.type_derives(ge, &out_reprs, has_tpl)?;
+        let allow = naming_allow;
+        let (a_main, a_in, a_set, a_out) = (
+            allow(&name, &fields),
+            allow(&inputs_name, &input_fields),
+            allow(&settled_name, &[]),
+            allow(&outputs_name, &out_fields),
+        );
+        Ok(Ok(quote! {
+            #main_derive
+            #a_main
+            pub struct #name {
+                #(#fields,)*
+            }
+            #inputs_derive
+            #a_in
+            pub struct #inputs_name {
+                #(#input_fields,)*
+            }
+            #[derive(Clone, Copy)]
+            #a_set
+            pub struct #settled_name<'a> {
+                g: &'a #name,
+            }
+            #outputs_derive
+            #a_out
+            pub struct #outputs_name {
+                #(#out_fields,)*
+            }
+        }))
+    }
+
+    /// The outputs of a struct Rust runs, each at its own representation (a root of the plan
+    /// each), and an output that is on each side of a choice an operation on what another
+    /// output is on that side, rewritten to read that output.
+    fn output_roots(&mut self, ge: &GraphExport) -> G<(Vec<TermId>, Vec<Repr>)> {
+        let mut roots = Vec::new();
+        let mut out_reprs = Vec::new();
+        for o in &ge.outputs {
+            let or = diag(self.cx.repr_of(&o.desc, ge.span)).map_err(|mut d| {
+                d.msg = format!("the output `{}`: {}", o.name, d.msg);
+                d
+            })?;
+            let tr = self.repr(o.term)?;
+            let root = if tr == or && !is_trivial(self.cx, o.term) {
+                o.term
+            } else {
+                self.cx.term(Term::Cast(o.term), o.desc.clone())
+            };
+            // a trivial root still needs a slot of its own to compare
+            roots.push(root);
+            out_reprs.push(or);
+        }
+        // an output that is, on each side of a choice, an operation on what another output is
+        // on that side reads that output (`big: next.total > 5` reads `next.total`, not the
+        // sum it is made of again)
+        for o in 0..roots.len() {
+            let Term::Select(c, x, kx) = self.cx.terms[roots[o] as usize].clone() else {
+                continue;
+            };
+            let Term::Prim(op, args) = self.cx.terms[x as usize].clone() else {
+                continue;
+            };
+            if !matches!(op, Op::Lt | Op::Le | Op::Eq | Op::Add | Op::Sub | Op::Mul) {
+                continue;
+            }
+            for v in roots.clone() {
+                let Term::Select(c2, y, ky) = self.cx.terms[v as usize].clone() else {
+                    continue;
+                };
+                let at: Vec<usize> = (0..args.len()).filter(|j| args[*j] == y).collect();
+                let [j] = at.as_slice() else { continue };
+                if c2 != c || v == roots[o] || self.repr(v)? != self.repr(y)? {
+                    continue;
+                }
+                // the operation on the other side's constant is this side's constant
+                let num = |t: TermId| match &self.cx.terms[t as usize] {
+                    Term::Const(Value::Num(n)) => Some(n.clone()),
+                    _ => None,
+                };
+                let vals: Option<Vec<Rat>> = (0..args.len())
+                    .map(|i| if i == *j { num(ky) } else { num(args[i]) })
+                    .collect();
+                let Some(vals) = vals else { continue };
+                let same = match (op, vals.as_slice()) {
+                    (Op::Lt, [a, b]) => self.cx.term_const_bool(kx) == Some(a < b),
+                    (Op::Le, [a, b]) => self.cx.term_const_bool(kx) == Some(a <= b),
+                    (Op::Eq, [a, b]) => self.cx.term_const_bool(kx) == Some(a == b),
+                    (Op::Add, [a, b]) => num(kx) == Some(a + b),
+                    (Op::Sub, [a, b]) => num(kx) == Some(a - b),
+                    (Op::Mul, [a, b]) => num(kx) == Some(a * b),
+                    _ => false,
+                };
+                if !same {
+                    continue;
+                }
+                let mut na = args.clone();
+                na[*j] = v;
+                let d = self.cx.term_desc[x as usize].clone();
+                let nt = self.cx.term(Term::Prim(op, na), d);
+                if self.repr(nt)? == out_reprs[o] {
+                    roots[o] = nt;
+                    break;
+                }
+            }
+        }
+        Ok((roots, out_reprs))
+    }
+
+    /// The plan of a struct Rust runs (`graph::plan`) for these roots, with a `format` that
+    /// writes outputs written by `format` worked out after them.
+    fn settle_plan(&mut self, roots: &[TermId]) -> G<Plan> {
+        self.out_formats = roots
+            .iter()
+            .copied()
+            .filter(|r| matches!(self.cx.terms[*r as usize], Term::Prim(Op::Format, _)))
+            .collect();
+        let mut p = plan(self.cx, roots, &BTreeSet::new());
+        if p.cyclic {
+            return bug(
+                "a value needed only under a condition that itself depends on that value lazily",
+            );
+        }
+        // a `format` that writes outputs written by `format` reads them: worked out after them
+        let mut changed_reads = false;
+        for t in p.order.clone() {
+            let r: BTreeSet<TermId> = self.slot_reads(t, &p).into_iter().collect();
+            if r != p.reads_slots[&t] {
+                p.reads_slots.insert(t, r);
+                changed_reads = true;
+            }
+        }
+        if changed_reads {
+            let mut done: BTreeSet<TermId> = BTreeSet::new();
+            let mut order = Vec::new();
+            let mut left = p.order.clone();
+            while !left.is_empty() {
+                let before = left.len();
+                left.retain(|t| {
+                    let ready = p.reads_slots[t]
+                        .iter()
+                        .all(|x| done.contains(x) || !p.slots.contains(x) || x == t);
+                    if ready {
+                        done.insert(*t);
+                        order.push(*t);
+                    }
+                    !ready
+                });
+                if left.len() == before {
+                    order.extend(left.drain(..));
+                }
+            }
+            p.order = order;
+        }
+        Ok(p)
+    }
+
+    /// The struct's conditions: each a template over the inputs it reads, tested in `new` on
+    /// the inputs (the tests, in order), and in the setter of each input it reads on the
+    /// value being set (each template's `fn`, the inputs it reads, its refusal and whether it
+    /// needs no memo); and whether any needs the door's memo.
+    #[allow(clippy::type_complexity)]
+    fn door_conditions(
+        &mut self,
+        ge: &GraphExport,
+    ) -> G<(
+        Vec<TokenStream>,
+        Vec<(Ident, Vec<usize>, Ident, bool)>,
+        bool,
+    )> {
+        let mut new_checks = Vec::new();
+        let call = door_call;
+        let mut cond_fns = Vec::new();
+        let mut door_memo = false;
+        for (k, (tpl, reads, cspan)) in ge.checks.iter().enumerate() {
+            let site = self.cx.site(*cspan);
+            let field = ge.check_fields.get(k).cloned().flatten();
+            let names: Vec<String> = reads.iter().map(|j| ge.ports[*j].name.clone()).collect();
+            let site = self.refusal(*tpl, &names, field.as_deref(), None, site);
+            let (f, plain) = self.door_template(*tpl)?;
+            door_memo |= !plain;
+            let copies: Vec<bool> = reads
+                .iter()
+                .map(|j| {
+                    self.cx
+                        .repr_of(&ge.ports[*j].ty, ge.ports[*j].span)
+                        .is_ok_and(|r| Self::is_copy(&r))
+                })
+                .collect();
+            let at_new: Vec<TokenStream> = reads
+                .iter()
+                .zip(&copies)
+                .map(|(j, copy)| {
+                    let u = Ident::new(&ge.ports[*j].name, ge.ports[*j].span);
+                    if *copy {
+                        quote!(inputs.#u)
+                    } else {
+                        quote!(inputs.#u.clone())
+                    }
+                })
+                .collect();
+            if let (Some(nz), [i]) = (self.nonzero.get(&reads[0]).cloned(), reads.as_slice()) {
+                let (pf, u) = (&self.port_fields[*i], Ident::new(&ge.ports[*i].name, ge.ports[*i].span));
+                new_checks.push(quote! {
+                    let Some(#pf) = #nz::new(inputs.#u) else {
+                        return Err(Self::#site);
+                    };
+                });
+                cond_fns.push((f, reads.clone(), site, plain));
+                continue;
+            }
+            let test = call(&f, plain, at_new);
+            new_checks.push(quote! {
+                if !#test {
+                    return Err(Self::#site);
+                }
+            });
+            cond_fns.push((f, reads.clone(), site, plain));
+        }
+        Ok((new_checks, cond_fns, door_memo))
+    }
+
+    /// The derives of a struct Rust runs, of its inputs and of its outputs: `Default` exactly
+    /// when the default inputs pass the door, `Eq` and `Hash` where no float is held.
+    fn type_derives(
+        &mut self,
+        ge: &GraphExport,
+        out_reprs: &[Repr],
+        has_tpl: bool,
+    ) -> G<(TokenStream, TokenStream, TokenStream)> {
         let mut all_default = true;
         let mut all_ours = true;
         let mut no_float = true;
@@ -4895,7 +4876,7 @@ impl<'c> Gen<'c> {
         let mut out_ours = true;
         let mut out_no_float = true;
         let mut out_copy = true;
-        for r in &out_reprs {
+        for r in out_reprs {
             out_ours &= self.has_default(r, 0)
                 || matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| s.plain));
             out_no_float &= self.no_float(r, 0);
@@ -4914,61 +4895,75 @@ impl<'c> Gen<'c> {
         } else {
             quote!()
         };
-        // `#[allow]` only where a program's name is not written as Rust writes names
-        let allow = |ty: &Ident, fs: &[TokenStream]| -> TokenStream {
-            let camel = {
-                let n = ty.to_string();
-                n.starts_with(|c: char| c.is_ascii_uppercase()) && !n.contains('_')
+        Ok((inputs_derive, outputs_derive, main_derive))
+    }
+
+    /// The getters of the settled view, one per output with its `…_changed`, and the
+    /// outputs' struct: its fields and how the view fills them; and whether a getter borrows
+    /// the struct (an output that is not `Copy`).
+    fn output_getters(
+        &self,
+        ge: &GraphExport,
+        roots: &[TermId],
+        out_reprs: &[Repr],
+        changed: &[Ident],
+    ) -> (Vec<TokenStream>, bool, Vec<TokenStream>, Vec<TokenStream>) {
+        let mut getters = Vec::new();
+        let mut borrows_struct = false;
+        let mut out_fields = Vec::new();
+        let mut out_inits = Vec::new();
+        for (o, out) in ge.outputs.iter().enumerate() {
+            let osp = self.src.output(ge.span, &out.name);
+            let (g, gc) = (
+                Ident::new(&out.name, osp),
+                Ident::new(&format!("{}_changed", out.name), osp),
+            );
+            let ty = self.ty(&out_reprs[o]);
+            out_fields.push(quote!(pub #g: #ty));
+            let slot = self.slot_names[&roots[o]].clone();
+            let opt = self.slot_opt.contains(&roots[o]);
+            let copy = Self::is_copy(&out_reprs[o]);
+            out_inits.push(match (copy, opt) {
+                (true, false) => quote!(#g: self.g.#slot),
+                (true, true) => quote!(#g: self.g.#slot.expect("output settled")),
+                (false, false) => quote!(#g: self.g.#slot.clone()),
+                (false, true) => quote!(#g: self.g.#slot.clone().expect("output settled")),
+            });
+            // a `Copy` value by value, a text as a `&str`, anything else by reference
+            // (a borrow of the struct, not of the view: it outlives the view)
+            borrows_struct |= !copy;
+            let (ret, read) = match (copy, out_reprs[o] == Repr::Str, opt) {
+                (true, _, false) => (quote!(#ty), quote!(self.g.#slot)),
+                (true, _, true) => (quote!(#ty), quote!(self.g.#slot.expect("output settled"))),
+                (false, true, false) => (quote!(&'a str), quote!(self.g.#slot.as_str())),
+                (false, true, true) => (
+                    quote!(&'a str),
+                    quote!(self.g.#slot.as_deref().expect("output settled")),
+                ),
+                (false, false, false) => (quote!(&'a #ty), quote!(&self.g.#slot)),
+                (false, false, true) => (
+                    quote!(&'a #ty),
+                    quote!(self.g.#slot.as_ref().expect("output settled")),
+                ),
             };
-            let snake = fs.iter().all(|f| {
-                let mut it = f.clone().into_iter();
-                let mut first = it.next();
-                if matches!(&first, Some(proc_macro2::TokenTree::Ident(i)) if i == "pub") {
-                    first = it.next();
+            let c = &changed[o];
+            // a read of a field is `const` (but `as_deref`)
+            let gconst = if opt && out_reprs[o] == Repr::Str {
+                quote!()
+            } else {
+                quote!(const)
+            };
+            getters.push(quote! {
+                pub #gconst fn #g(self) -> #ret {
+                    #read
                 }
-                match first {
-                    Some(proc_macro2::TokenTree::Ident(i)) => i
-                        .to_string()
-                        .chars()
-                        .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
-                    _ => true,
+                /// Whether this output changed in the last settle.
+                pub const fn #gc(self) -> bool {
+                    self.g.#c
                 }
             });
-            match (camel, snake) {
-                (true, true) => quote!(),
-                (true, false) => quote!(#[allow(non_snake_case)]),
-                (false, true) => quote!(#[allow(non_camel_case_types)]),
-                (false, false) => quote!(#[allow(non_snake_case, non_camel_case_types)]),
-            }
-        };
-        let (a_main, a_in, a_set, a_out) = (
-            allow(&name, &fields),
-            allow(&inputs_name, &input_fields),
-            allow(&settled_name, &[]),
-            allow(&outputs_name, &out_fields),
-        );
-        Ok(Ok(quote! {
-            #main_derive
-            #a_main
-            pub struct #name {
-                #(#fields,)*
-            }
-            #inputs_derive
-            #a_in
-            pub struct #inputs_name {
-                #(#input_fields,)*
-            }
-            #[derive(Clone, Copy)]
-            #a_set
-            pub struct #settled_name<'a> {
-                g: &'a #name,
-            }
-            #outputs_derive
-            #a_out
-            pub struct #outputs_name {
-                #(#out_fields,)*
-            }
-        }))
+        }
+        (getters, borrows_struct, out_fields, out_inits)
     }
 
     /// The Rust name of a template's `fn`: what it is (`each`, `member_xs`, `condition`),
@@ -6888,15 +6883,112 @@ impl<'c> Gen<'c> {
     }
 }
 
-/// The Rust for a compiled program, with the items Rust tooling reads for go-to-definition
-/// (what the macro writes).
-pub fn generate(c: &mut Compiled) -> Result<TokenStream, Diag> {
-    generate_with(c, true)
+/// The first name of a field or an init (`name: …`, `pub name: …`, or a name alone).
+fn lead(ts: &TokenStream) -> Option<String> {
+    match ts.clone().into_iter().next() {
+        Some(proc_macro2::TokenTree::Ident(i)) => Some(i.to_string()),
+        _ => None,
+    }
 }
 
-/// The Rust for a compiled program; `nav` adds the items only Rust tooling reads (under
-/// `cfg(rust_analyzer)`), which `cargo graph expand` and the REPLs leave out.
-pub fn generate_with(c: &mut Compiled, nav: bool) -> Result<TokenStream, Diag> {
+/// The inits of a struct literal in the order the struct declares its fields, unless a
+/// field's value reads a local an earlier field moves: then as worked out.
+fn literal_order(fields: &[TokenStream], mut inits: Vec<TokenStream>) -> Vec<TokenStream> {
+    let field_at = |ts: &TokenStream| -> usize {
+        lead(ts)
+            .and_then(|n| {
+                fields
+                    .iter()
+                    .position(|f| lead(f).as_deref() == Some(n.as_str()))
+            })
+            .unwrap_or(usize::MAX)
+    };
+    // (unless a field's value reads a local an earlier field moves: then as worked out)
+    let mut sorted = inits.clone();
+    sorted.sort_by_key(|i| field_at(i));
+    let prim_field = |n: &str| {
+        fields.iter().any(|f| {
+            lead(f).as_deref() == Some(n)
+                && (f.to_string().contains("NonZero")
+                    || matches!(
+                        f.clone().into_iter().nth(2),
+                        Some(proc_macro2::TokenTree::Ident(t)) if matches!(
+                            t.to_string().as_str(),
+                            "f64" | "f32" | "bool" | "i8" | "i16" | "i32" | "i64" | "i128"
+                                | "u8" | "u16" | "u32" | "u64" | "u128" | "usize"
+                        )
+                    ))
+        })
+    };
+    let mut moved: BTreeSet<String> = BTreeSet::new();
+    let mut safe = true;
+    for i in &sorted {
+        let toks: Vec<proc_macro2::TokenTree> = i.clone().into_iter().collect();
+        let mut read = BTreeSet::new();
+        token_idents(toks.iter().skip(2).cloned().collect(), &mut read);
+        if read.iter().any(|r| moved.contains(r)) {
+            safe = false;
+            break;
+        }
+        let local = match toks.as_slice() {
+            [proc_macro2::TokenTree::Ident(n)] => Some(n.to_string()),
+            [_, _, proc_macro2::TokenTree::Ident(n)] => Some(n.to_string()),
+            _ => None,
+        };
+        if let Some(n) = local {
+            if !prim_field(&lead(i).unwrap_or_default()) {
+                moved.insert(n);
+            }
+        }
+    }
+    if safe {
+        inits = sorted;
+    }
+    inits
+}
+
+/// `#[allow]` only where a program's name is not written as Rust writes names.
+fn naming_allow(ty: &Ident, fs: &[TokenStream]) -> TokenStream {
+    let camel = {
+        let n = ty.to_string();
+        n.starts_with(|c: char| c.is_ascii_uppercase()) && !n.contains('_')
+    };
+    let snake = fs.iter().all(|f| {
+        let mut it = f.clone().into_iter();
+        let mut first = it.next();
+        if matches!(&first, Some(proc_macro2::TokenTree::Ident(i)) if i == "pub") {
+            first = it.next();
+        }
+        match first {
+            Some(proc_macro2::TokenTree::Ident(i)) => i
+                .to_string()
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_'),
+            _ => true,
+        }
+    });
+    match (camel, snake) {
+        (true, true) => quote!(),
+        (true, false) => quote!(#[allow(non_snake_case)]),
+        (false, true) => quote!(#[allow(non_camel_case_types)]),
+        (false, false) => quote!(#[allow(non_snake_case, non_camel_case_types)]),
+    }
+}
+
+/// A test of a door condition: its template's `fn` on these arguments, with the door's memo
+/// when it needs one.
+fn door_call(f: &Ident, plain: bool, args: Vec<TokenStream>) -> TokenStream {
+    if plain {
+        quote!(#f(#(#args),*))
+    } else {
+        quote!(#f(&mut __door_memo, #(#args),*).unwrap_or(false))
+    }
+}
+
+/// The Rust for a compiled program (`Source::lower`), with or without the items only Rust
+/// tooling reads.
+pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Diag> {
+    let nav = tooling == Tooling::With;
     let uid = c
         .exports
         .iter()
@@ -8175,7 +8267,7 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey
 /// same at every settle, so the compiler should have worked it out (the designer: "write the
 /// Rust in such a way that it can const fold everything"). For tests; empty is right.
 pub fn constant_steps(ts: TokenStream) -> Result<Vec<String>, Diag> {
-    let c = graph_compiler::book::lower::compile_tokens(ts, None)?;
+    let c = Source::tokens(ts).lower()?;
     let mut out = Vec::new();
     for e in &c.exports {
         let Export::Graph(g) = e else { continue };

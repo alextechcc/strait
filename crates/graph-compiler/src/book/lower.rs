@@ -177,7 +177,7 @@ pub struct KnownDef {
     pub fields: Vec<Value>,
 }
 
-fn diag(code: &'static str, span: Span, msg: impl Into<String>) -> Diag {
+pub(crate) fn diag(code: &'static str, span: Span, msg: impl Into<String>) -> Diag {
     Diag {
         code,
         msg: msg.into(),
@@ -221,34 +221,9 @@ pub fn upper_camel(s: &str) -> String {
 use super::include::Files;
 use super::opfields::OP_FIELDS as OPERATOR_FIELDS;
 
-/// Compile the inside of `graph! { … }`: the book's notation in, what the code
-/// generator reads out.
-pub fn compile_tokens(ts: TokenStream, manifest_dir: Option<PathBuf>) -> Result<Compiled, Diag> {
-    compile_tokens_in(ts, manifest_dir, Files::Read)
-}
-
-/// `compile_tokens`, with `include` reading files or refused.
-pub fn compile_tokens_in(
-    ts: TokenStream,
-    manifest_dir: Option<PathBuf>,
-    files: Files,
-) -> Result<Compiled, Diag> {
-    let program = ast::parse_program(ts).map_err(|e| diag(e.code, e.span, e.msg))?;
-    compile_program(program, manifest_dir, files)
-}
-
-/// The same, from text (for tests).
-pub fn compile_str(src: &str) -> Result<Compiled, Diag> {
-    compile_str_in(src, Files::Read)
-}
-
-/// `compile_str`, with `include` reading files or refused.
-pub fn compile_str_in(src: &str, files: Files) -> Result<Compiled, Diag> {
-    let program = ast::parse_program_str(src).map_err(|e| diag(e.code, e.span, e.msg))?;
-    compile_program(program, None, files)
-}
-
-fn compile_program(
+/// The book's notation in, what the code generator reads out (`crate::Source::lower`): the
+/// program's `include`s read relative to `manifest_dir` (or refused).
+pub(crate) fn compile_program(
     program: ast::Program,
     manifest_dir: Option<PathBuf>,
     files: Files,
@@ -284,9 +259,10 @@ fn compile_program(
         }
     }
     let stripped = ast::Program { items };
-    let bp =
-        super::compile_parsed_with(&stripped, |ev| super::externs::register(ev, &fns, &ext_tys))
-            .map_err(book_diag)?;
+    let bp = super::compile_parsed(&stripped, None, Files::Read, |ev| {
+        super::externs::register(ev, &fns, &ext_tys)
+    })
+    .map_err(book_diag)?;
     let warnings = bp.warnings();
     let mut ev = bp.into_ev();
     let _ = manifest_dir;
@@ -3676,9 +3652,11 @@ fn path_span(sv: &StructV, path: &[String]) -> Option<Span> {
 mod tests {
     #[test]
     fn scale_lowers() {
-        match super::compile_str(
+        match crate::Source::text(
             "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };",
-        ) {
+        )
+        .lower()
+        {
             Ok(c) => assert_eq!(c.exports.len(), 1),
             Err(d) => panic!("{} {}", d.code, d.msg),
         }

@@ -19,7 +19,6 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::{graph_runtime, graph_std}; // see targets.rs
 use graph_std::VecList;
 use std::borrow::Cow;
 
@@ -58,7 +57,7 @@ pub enum Node {
 pub use page::{Page, PageInputs, PageOutputs, PageSettled};
 
 mod page {
-    use super::{graph_runtime, graph_std, Attr, Close, Node, Open, Text, VecList}; // (the crates: see targets.rs)
+    use super::{Attr, Close, Node, Open, Text, VecList};
     use core::convert::Infallible;
     use std::borrow::Cow;
     use graph_std::text::CharMap;

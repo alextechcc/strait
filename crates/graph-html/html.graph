@@ -1,15 +1,18 @@
 // The primitives of the UI library, mirroring HTML, in the book's notation (Language.md). A
 // view is a list of nodes in document order: an element is its opening node, its children,
-// and a closing node. The Rust side of the library (the crate `graph-html`) renders the list.
+// and a closing node, which names its element, so a node can be written out on its own.
+// These are the shapes of the book's section 15, and `render` below writes a view out as
+// HTML; the reactive page (`crates/graph/examples/reactive_page/page.graph`) includes this
+// file. The Rust side of the library (the crate `graph-html`) renders the same list.
 //
 // A node is one of three structs, told apart by the field `node` (section 6). The Rust
-// types of the same names in `graph-html` are meant to keep them, named with `extern`
+// types of the same names in `graph-html` are meant to keep them, named with `export … =`
 // (section 12) once lists of structs have stores; see the crate's README section.
 
 Attr:  { name: Str, value: Str };
 Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
 Text:  { node: "text", words: Str };
-Close: { node: "close" };
+Close: { node: "close", kind: Str };
 Node:  Open | Text | Close;
 
 // What the page sends back: the name an element gave its event, and the element's value.
@@ -34,12 +37,39 @@ on: { event: Str, trigger: Str, target: Str, attrs: [
 
 // An element: `(el & { kind: "div", attrs: [an_attr], children: [child, child] }).nodes`.
 // Each child is a list of nodes, and so is the element. `Open & { kind, attrs }` gives `Open`
-// this element's `kind` and `attrs` (section 3).
+// this element's `kind` and `attrs` (section 3), and `Close & { kind }` its `kind`.
 el: {
-    kind: Str, attrs: [Attr for _ in Finite], children: [[Node for _ in Finite] for _ in Finite],
+    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
     opening: Open & { kind, attrs },
-    nodes: [n for part in [[opening], [m for child in children, m in child], [Close]], n in part],
+    closing: Close & { kind },
+    nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
 };
+
+// ---- writing nodes out as HTML ---------------------------------------------------------
+// A text is escaped with `replace`, written once here: `(esc & { of: name }).html`. (The
+// Rust renderer, `graph_html::escape`, writes the same, and `'` as `&#39;` too.)
+
+esc: { of: Str,
+    amp:  (replace & { text: of,   this: "&", with: "&amp;" }).text_after,
+    lt:   (replace & { text: amp,  this: "<", with: "&lt;" }).text_after,
+    gt:   (replace & { text: lt,   this: ">", with: "&gt;" }).text_after,
+    html: (replace & { text: gt,   this: "\"", with: "&quot;" }).text_after,
+};
+
+attr_html: { a: Attr,
+    html: f" {a.name}=\"{(esc & { of: a.value }).html}\"" };
+
+// Each node is written by a `match` on which of the three it is.
+node_html: { n: _, html: match n {
+    o & Open  => (format & { text: "<{}{}>", with: [
+                    o.kind, (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text,
+                 ] }).value,
+    t & Text  => (esc & { of: t.words }).html,
+    c & Close => f"</{c.kind}>",
+} };
+
+// A view as HTML: `(render & { nodes: view }).html`.
+render: { nodes: [_ for _ in Finite], html: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text };
 
 // The names patterns make here (`n`, `i`, …) are this file's own: a file is a scope of its
 // own (section 3), so a program that includes it and has a top-level `n` does not change

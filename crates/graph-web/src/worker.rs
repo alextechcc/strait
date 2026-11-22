@@ -1,0 +1,195 @@
+//! The worker: the child process each compile runs in (`graph-web --worker`). It reads one
+//! job as JSON, does it with no file read, and writes the answer.
+
+use super::*;
+
+/// The child's side: reads one job (JSON) from standard input, does it, writes
+/// `{"ok": answer}` or `{"error": text}` to standard output. Run by `graph-web --worker`.
+/// `include` is refused in every compile here.
+pub fn worker_main() -> i32 {
+    let mut input = String::new();
+    if std::io::stdin().read_to_string(&mut input).is_err() {
+        return 2;
+    }
+    let job: Value = match serde_json::from_str(&input) {
+        Ok(v) => v,
+        Err(_) => return 2,
+    };
+    // a large stack: the compiler goes deep on big programs
+    let out = std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || work(&job))
+        .ok()
+        .and_then(|h| h.join().ok());
+    let answer = match out {
+        Some(Ok(v)) => json!({ "ok": v }),
+        Some(Err(e)) => json!({ "error": e }),
+        None => json!({ "error": "the compiler stopped on this program" }),
+    };
+    let _ = std::io::stdout().write_all(answer.to_string().as_bytes());
+    0
+}
+
+/// A session's REPL in the worker: the units library, when loaded, named as its file.
+pub(crate) fn session_repl(base: &str, typed: Vec<String>) -> Repl {
+    let mut repl = Repl::from_parts(base, typed);
+    if base == units() {
+        repl.name_loaded("units.graph");
+    }
+    repl
+}
+
+/// A program typed here worked out: its `extern` lines read, no file read.
+pub(crate) fn compile(
+    src: &str,
+) -> Result<graph_compiler::book::BookProgram, graph_compiler::book::BookError> {
+    graph_compiler::Source::text(src)
+        .files(Files::Refused)
+        .with_externs()
+        .evaluate()
+}
+
+/// A program typed here lowered for Rust: no file read.
+pub(crate) fn lowered(src: &str) -> Result<graph_compiler::Compiled, graph_compiler::Diag> {
+    graph_compiler::Source::text(src)
+        .files(Files::Refused)
+        .lower()
+}
+
+pub(crate) fn work(job: &Value) -> Result<Value, String> {
+    let text = |k: &str| job[k].as_str().unwrap_or("").to_string();
+    let src = text("src");
+    match job["job"].as_str().unwrap_or("") {
+        "line" => {
+            let mut repl = session_repl(&text("base"), strs(&job["typed"]));
+            let output = repl.line(&text("line"));
+            Ok(json!({ "output": output, "typed": repl.typed() }))
+        }
+        "complete" => {
+            // positions are counted in characters, as the page counts them
+            let repl = session_repl(&text("base"), strs(&job["typed"]));
+            let line = text("line");
+            let pos_chars = job["pos"].as_u64().unwrap_or(0) as usize;
+            let pos = line
+                .char_indices()
+                .nth(pos_chars)
+                .map_or(line.len(), |(i, _)| i);
+            let (start, candidates) = repl.complete(&line, pos);
+            let start_chars = line[..start].chars().count();
+            Ok(json!({ "start": start_chars, "candidates": candidates }))
+        }
+        "defs" => {
+            let repl = session_repl(&text("base"), strs(&job["typed"]));
+            Ok(Value::Array(
+                repl.defs(&text("of"))
+                    .into_iter()
+                    .map(|d| json!({ "group": d.group, "name": d.name, "answer": d.answer, "runs": d.runs }))
+                    .collect(),
+            ))
+        }
+        "units" => {
+            let mut repl = Repl::from_parts("", strs(&job["typed"]));
+            repl.set_base(&text("base"))?;
+            Ok(json!(true))
+        }
+        "runners" => {
+            let c = lowered(&src).map_err(|d| format!("{}: {}", d.code, d.msg))?;
+            let rs = c.book.map(|b| b.runners).unwrap_or_default();
+            Ok(Value::Array(
+                rs.iter()
+                    .map(|r| {
+                        json!({
+                            "name": r.name,
+                            "rust": r.rust_name,
+                            "inputs": r.inputs.iter().map(|(p, k, kept)| json!({ "path": p.join("."), "kind": k, "kept": kept })).collect::<Vec<_>>(),
+                            "outputs": r.outputs.iter().map(|p| p.join(".")).collect::<Vec<_>>(),
+                        })
+                    })
+                    .collect(),
+            ))
+        }
+        "run" => {
+            let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.message))?;
+            let read = |path: &str| match p.show(&format!("__run.{path}")) {
+                Ok(v) => v,
+                Err(e) if e.code == "E-NOT-KNOWN" => "(waiting for its inputs)".to_string(),
+                Err(e) => format!("({}: {})", e.code, e.message),
+            };
+            let o: Vec<(String, String)> = strs(&job["outs"])
+                .into_iter()
+                .map(|x| {
+                    let v = read(&x);
+                    (x, v)
+                })
+                .collect();
+            let n: Vec<(String, String)> = strs(&job["kept"])
+                .into_iter()
+                .map(|k| {
+                    let v = read(&format!("next.{k}"));
+                    (k, v)
+                })
+                .collect();
+            Ok(json!({ "o": o, "n": n }))
+        }
+        "steps" => {
+            let name = text("name");
+            let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.message))?;
+            let steps = p
+                .steps(&name)
+                .map_err(|e| format!("{}: {}", e.code, e.message))?;
+            let left = p.what_is_left(&name).unwrap_or_default();
+            let list: Vec<Value> = steps
+                .iter()
+                .map(|st| json!({ "op": st.op, "text": st.text, "reads": st.reads, "line": st.line, "statement": st.statement, "path": st.path }))
+                .collect();
+            Ok(json!({ "steps": list, "left": left }))
+        }
+        "rust" => Ok(json!(graph_repl::repl::rust_of(&src))),
+        "notebook" => {
+            let cells = cells_of(&job["cells"]);
+            let run = notebook::run(&text("base"), cells);
+            Ok(json!({
+                "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
+                "results": run.results.iter().map(cell_result_json).collect::<Vec<_>>(),
+                "typed": run.typed,
+            }))
+        }
+        "definition" => {
+            let cells = cells_of(&job["cells"]);
+            let n = |k: &str| job[k].as_u64().unwrap_or(0) as usize;
+            Ok(definition::definition(
+                &text("base"),
+                &cells,
+                n("cell"),
+                n("offset"),
+                &strs(&job["bad"]),
+            ))
+        }
+        "tree" => tree_job(
+            &src,
+            &strs(&job["names"]),
+            &strs(&job["base_names"]),
+            &job["given"],
+            &job["questions"],
+        ),
+        _ => Err("no such job".into()),
+    }
+}
+
+/// The cells of a job (`[{ id, code }]`).
+pub(crate) fn cells_of(v: &Value) -> Vec<notebook::Cell> {
+    v.as_array()
+        .map(|a| {
+            a.iter()
+                .map(|c| notebook::Cell {
+                    id: c["id"].as_str().unwrap_or("").to_string(),
+                    code: c["code"].as_str().unwrap_or("").to_string(),
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+pub(crate) fn cell_result_json(r: &notebook::CellResult) -> Value {
+    json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template })
+}

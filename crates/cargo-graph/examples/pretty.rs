@@ -19,11 +19,9 @@ fn main() {
         .stack_size(256 << 20)
         .spawn(move || {
             let ts: proc_macro2::TokenStream = text.parse().expect("tokens");
-            graph_codegen::book_expand_with(
-                ts,
-                dir,
-                graph_compiler::book::include::Files::Read,
-                false,
+            graph_codegen::expand(
+                graph_compiler::Source::tokens(ts).relative_to(dir),
+                graph_codegen::Tooling::Without,
             )
             .to_string()
         })

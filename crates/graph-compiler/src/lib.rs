@@ -5,19 +5,13 @@ pub mod book;
 pub mod cx;
 pub mod facts;
 pub mod graph;
+pub mod source;
 pub mod support;
 pub mod types;
 pub mod value;
 
-extern crate alloc;
-/// How a text is read as a number (`text.int`, `text.float`): graph-std's own source, the
-/// one the program runs with, compiled here too so a known text is read the same way.
-/// (graph-std cannot be a dependency: it depends on the macro, which depends on this crate.)
-#[allow(dead_code)]
-#[path = "../../graph-std/src/text.rs"]
-pub mod run_text;
-
 pub use cx::*;
+pub use source::Source;
 pub use value::*;
 
 use proc_macro2::Span;

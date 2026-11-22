@@ -5,18 +5,6 @@
 // the public API, as generated, is more than the scenarios use
 #![allow(dead_code)]
 
-// ---- graph-std and graph-runtime, without a dependency on them (see `targets/support.rs`)
-
-extern crate alloc;
-
-#[path = "targets/support.rs"]
-mod support;
-
-use support::{graph_runtime, graph_std};
-// graph-std's files name these as `crate::…`
-#[allow(unused_imports)]
-use graph_std::{tag, FromKnown, Known, ListParts, ListStore, ListView, SliceView, Store};
-
 // ---- the targets
 
 #[path = "targets/pace.rs"]

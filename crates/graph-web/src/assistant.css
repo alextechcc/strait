@@ -3,7 +3,7 @@
 .asst > header { flex-wrap:wrap; }
 .asst-dot { width:9px; height:9px; border-radius:50%; background:var(--muted); flex:none; }
 .asst-dot.ready { background:#2f9e44; }
-.asst-dot.sleeping, .asst-dot.loading, .asst-dot.waking, .asst-dot.queued, .asst-dot.connecting { background:#f59f00; }
+.asst-dot.sleeping, .asst-dot.loading, .asst-dot.waking, .asst-dot.queued, .asst-dot.connecting, .asst-dot.retrying, .asst-dot.reconnecting { background:#f59f00; }
 .asst-dot.busy, .asst-dot.thinking, .asst-dot.tool, .asst-dot.calling { background:var(--accent); animation:asstpulse 1.2s infinite; }
 .asst-dot.offline, .asst-dot.no_key, .asst-dot.error { background:var(--warn); }
 @keyframes asstpulse { 50% { opacity:.35; } }

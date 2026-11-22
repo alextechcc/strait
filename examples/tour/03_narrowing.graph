@@ -1,0 +1,33 @@
+// The tour, step 3: narrowing (book section 3).
+//
+// Every name stands for a set of values it could be. `:` narrows it, and a name may be
+// narrowed more than once: all its statements hold. `&` is what is in both sets, `|` what
+// is in either. A type is a name like any other that nobody narrows to one value.
+
+a: Int32;
+a: > 0;
+a: 3;                       // an Int32, above zero, and 3: so a is 3
+
+Adult: Int & >= 18;
+Teen:  Int & >= 13 & < 20;
+Small: 1 | 2 | 3;
+
+age:   Adult;               // some adult age: not known yet
+ann:   Adult & 30;
+
+// A set may be empty, a value may not. `Int8 & > 200` is `never`, the empty set: as a
+// pattern it fits nothing, but a name narrowed to it would not build.
+fits:  5 is (Int8 & > 200);
+
+// A struct can be narrowed too: these are the Points whose x is 0.
+Point:    { x: Int32, y: Int32 };
+origin_x: Point & { x: 0 };
+
+// What the REPL answers:
+//   a => 3
+//   Adult => Int & >= 18
+//   ann => 30
+//   19 is Teen => true
+//   2 is Small => true
+//   fits => false
+//   origin_x.x => 0

@@ -100,6 +100,29 @@ sleeps after 15 minutes idle, and the next request wakes it, which takes a littl
 busy with someone else's request (with your place in the queue), or offline (red, with the
 command to start it).
 
+### A request runs on the server, not on the connection
+
+A request is a job of the server. Sending starts it (`POST /api/assistant/chat` answers
+`{ "turn": N }` at once, or `{ "error" }` with 400, 409, 429 or 503), and it runs to its end
+(an answer, **Stop**, or a limit) whether or not a browser is listening. Every event it
+gives is kept in order, numbered, in the turn's log. The panel reads the log as a stream,
+`GET /api/assistant/events?turn=N&after=K`: server-sent events with `id:` lines, first the
+ones after `K`, then the rest as they come, ending after `done` (`Last-Event-ID` works in
+place of `after`). When the stream breaks (a phone's screen going off, a tab put away, the
+network dropping), the panel says "reconnecting…" and opens it again after the last event
+it has. It retries with backoff (1 s up to 15 s), and right away when the page is shown
+again, comes back online, gets focus or comes back from the back/forward cache. A stream
+that has sent nothing, not even its ping every 3 s, for 12 s is taken as dead. Nothing is
+missed and nothing comes twice. Only **Stop** (`POST /api/assistant/stop`) ends a turn; a
+lost connection does not.
+
+The conversation stays in the browser's storage. The server keeps each session's last turn
+for 30 minutes after it ends, so a page that is reloaded, during the turn or after it, asks
+`GET /api/assistant/turn` for the session's turn and reads it again from the start, with
+its proposals. A turn whose log is gone (it ended over half an hour ago, or the server
+restarted) is marked as no longer kept. Turn numbers start from the server's start time,
+so a restarted server does not reuse them.
+
 ### Limits
 
 One request per notebook session at a time, and one at the model at a time (the others
@@ -110,10 +133,22 @@ cut to keep the prompt within the model's 32k window. Waiting for the first toke
 minutes (the model may be waking), 90 s between tokens, 20 minutes for a whole request.
 While the server loads (503) or is not up yet, the request is tried again with backoff for
 up to 5 minutes.
+A model answer with nothing in it (all its room spent on thinking) is asked again, twice
+at most, as a step. A `run_cells` that gives errors the notebook did not have is a failed
+tool result, which the model is told to fix. Neither one ends the request.
 
-The code is `src/assistant.rs` (the endpoint and the agent loop), `src/assistant/llm.rs`
+The server keeps at most 200 sessions' last turns; one turn's log is at most 8 MB (past
+that the turn is stopped); thinking and text are logged a few times a second, as one event
+each time. At most 24 event streams are open at once, 4 on one turn (a newer stream pushes
+out the oldest), and each stream lasts at most 5 minutes before the panel opens the next
+one. Streams count against the server's 64 connections. Every write still has the 20 s
+write timeout: a stalled reader ends its stream, never the turn.
+
+The code is `src/assistant.rs` (the endpoints, the turn's job and log, and the agent loop), `src/assistant/llm.rs`
 (the HTTP client and the streamed answer), `src/assistant/tools.rs` (the tools, their
 schemas and checks), and `src/assistant.js` / `src/assistant.css` (the panel). Tests:
-`tests/assistant.rs`, against a mock server; `real_model_proposes_a_field` there runs
+`tests/assistant.rs`, against a mock server (a stream broken again and again gives every
+event once, a turn runs with no one listening and a reload finds it, Stop, expiry, the
+queue, the turns kept, the streams per turn); `real_model_proposes_a_field` there runs
 against the real one when `NEWLANG_LLM_KEY_FILE` is set (`cargo test -p graph-web --test
 assistant -- --ignored`).

@@ -204,12 +204,13 @@ fn the_page_and_the_limits() {
         ..Default::default()
     });
     assert!(page.body.contains("<title>graph notebook</title>"));
+    // the page before the notebook is gone
     let classic = app.handle(&Request {
         method: "GET".into(),
         path: "/classic".into(),
         ..Default::default()
     });
-    assert!(classic.body.contains("<title>graph REPL</title>"));
+    assert_eq!(classic.status, 404);
     // looking makes no session: one is made when something is sent
     assert!(page.set_session.is_none());
     let r = req(
@@ -265,7 +266,7 @@ fn include_reads_no_files() {
         "/etc/passwd",
         "/dev/zero",
         "Cargo.toml",
-        "../graph/examples/units_book/units.graph",
+        "../graph/examples/units/units.graph",
     ] {
         let out = line(&app, &mut sid, &format!("include \"{f}\";"));
         assert!(out.contains("include is not allowed here"), "{f}: {out}");

@@ -1,6 +1,9 @@
 //! The notebook assistant against a mock OpenAI-style server: streaming, tool calls and
 //! proposals (checked in the real sandboxed worker), malformed arguments, a server still
-//! loading, timeouts, Stop and a browser gone, the step limit, the queue, and the key.
+//! loading, timeouts, the step limit, the key; and a turn as a job of the server: it runs
+//! with no one listening, a stream broken mid-answer is read again with nothing missed or
+//! twice, a reload finds the turn, Stop ends it, finished turns are forgotten after a
+//! while, and the queue, the turns kept and the streams are bounded.
 
 use graph_web::assistant::{Assistant, Config, Conn};
 use graph_web::{App, Limits, Request};
@@ -169,8 +172,8 @@ fn call(name: &str, args: &str) -> Reply {
 }
 
 struct Setup {
-    app: App,
-    asst: Assistant,
+    app: Arc<App>,
+    asst: Arc<Assistant>,
     mock: Mock,
     _dir: std::path::PathBuf,
 }
@@ -194,10 +197,13 @@ fn setup(replies: Vec<Reply>, tune: impl FnOnce(&mut Config)) -> Setup {
     cfg.timeouts.idle = Duration::from_secs(10);
     cfg.wake_for = Duration::from_secs(30);
     tune(&mut cfg);
-    let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
+    let app = Arc::new(App::with_worker(
+        Limits::default(),
+        env!("CARGO_BIN_EXE_graph-web"),
+    ));
     Setup {
         app,
-        asst: Assistant::new(cfg),
+        asst: Arc::new(Assistant::new(cfg)),
         mock,
         _dir: dir,
     }
@@ -213,26 +219,97 @@ fn chat_req(session: &str, cells: Value, message: &str) -> Request {
     }
 }
 
-/// The events of a streamed answer.
-fn events(bytes: &[u8]) -> Vec<(String, Value)> {
-    let text = String::from_utf8_lossy(bytes);
+fn get_req(session: &str, path: &str, query: &str) -> Request {
+    Request {
+        method: "GET".into(),
+        path: path.into(),
+        query: query.into(),
+        session: Some(session.into()),
+        ..Request::default()
+    }
+}
+
+/// A plain answer's status and JSON.
+fn answer_of(s: &Setup, req: &Request) -> (u16, Value) {
+    let mut out = Vec::new();
+    s.asst.handle(&s.app, req, &mut out);
+    let text = String::from_utf8_lossy(&out).to_string();
+    assert!(!text.contains(KEY), "the key must never reach the browser");
     let (head, body) = text.split_once("\r\n\r\n").expect("an HTTP answer");
+    let code = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (code, serde_json::from_str(body).unwrap_or(Value::Null))
+}
+
+/// Starts a turn: its number, or the status and the error.
+fn start(s: &Setup, req: &Request) -> Result<u64, (u16, String)> {
+    let (code, v) = answer_of(s, req);
+    match v["turn"].as_u64() {
+        Some(t) if code == 200 => Ok(t),
+        _ => Err((code, v["error"].as_str().unwrap_or("").to_string())),
+    }
+}
+
+/// The numbered events of a stream: only the whole ones (a stream cut short may end in
+/// the middle of one).
+fn numbered(bytes: &[u8]) -> Vec<(u64, String, Value)> {
+    let text = String::from_utf8_lossy(bytes);
+    let Some((head, body)) = text.split_once("\r\n\r\n") else {
+        return Vec::new();
+    };
     assert!(head.contains("text/event-stream"), "{head}");
-    body.split("\n\n")
+    let whole = &body[..body.rfind("\n\n").map_or(0, |k| k + 2)];
+    whole
+        .split("\n\n")
         .filter_map(|b| {
+            let id = b.lines().find_map(|l| l.strip_prefix("id: "))?;
             let ev = b.lines().find_map(|l| l.strip_prefix("event: "))?;
             let data = b.lines().find_map(|l| l.strip_prefix("data: "))?;
-            Some((ev.to_string(), serde_json::from_str(data).unwrap()))
+            Some((
+                id.parse().unwrap(),
+                ev.to_string(),
+                serde_json::from_str(data).unwrap(),
+            ))
         })
         .collect()
 }
 
-fn run(s: &Setup, req: &Request) -> Vec<(String, Value)> {
+/// Reads a turn's events after `after` on `out`.
+fn listen_on(s: &Setup, session: &str, turn: u64, after: u64, out: &mut dyn Conn) {
+    s.asst.handle(
+        &s.app,
+        &get_req(
+            session,
+            "/api/assistant/events",
+            &format!("turn={turn}&after={after}"),
+        ),
+        out,
+    );
+}
+
+/// Every event of a turn after `after`, to its end.
+fn listen(s: &Setup, session: &str, turn: u64, after: u64) -> Vec<(u64, String, Value)> {
     let mut out = Vec::new();
-    s.asst.handle(&s.app, req, &mut out);
-    let text = String::from_utf8_lossy(&out);
-    assert!(!text.contains(KEY), "the key must never reach the browser");
-    events(&out)
+    listen_on(s, session, turn, after, &mut out);
+    assert!(!String::from_utf8_lossy(&out).contains(KEY));
+    numbered(&out)
+}
+
+/// A whole turn: started, then read to its end. A turn refused at the start gives its
+/// error as the one event.
+fn run(s: &Setup, req: &Request) -> Vec<(String, Value)> {
+    let session = req.session.clone().unwrap_or_default();
+    match start(s, req) {
+        Ok(t) => listen(s, &session, t, 0)
+            .into_iter()
+            .map(|(_, k, v)| (k, v))
+            .collect(),
+        Err((_, e)) => vec![("error".into(), json!({ "message": e }))],
+    }
+}
+
+/// The events of an old-style answer (kept for the real-model test's printing).
+fn events(bytes: &[u8]) -> Vec<(String, Value)> {
+    numbered(bytes).into_iter().map(|(_, k, v)| (k, v)).collect()
 }
 
 fn of<'a>(evs: &'a [(String, Value)], kind: &str) -> Vec<&'a Value> {
@@ -502,59 +579,299 @@ impl Conn for Leaving {
     }
 }
 
-fn slow_answer() -> Reply {
+/// A connection that breaks after so many bytes (a phone put to sleep mid-answer).
+struct Breaking(Vec<u8>, usize);
+impl Write for Breaking {
+    fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+        if self.1 == 0 {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        let n = b.len().min(self.1);
+        self.1 -= n;
+        self.0.extend_from_slice(&b[..n]);
+        Ok(n)
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+impl Conn for Breaking {}
+
+/// Thinking in `n` pieces (`step 0 step 1 …`), a pause before each, then an answer.
+fn slow(n: usize, pause: Duration) -> Reply {
     Reply::Sse(
-        (0..200)
+        (0..n)
             .map(|k| delta(json!({ "reasoning_content": format!("step {k} ") })))
+            .chain([delta(json!({ "content": "Finished." })), finish("stop")])
             .collect(),
-        Duration::from_millis(50),
+        pause,
     )
+}
+fn slow_answer() -> Reply {
+    slow(200, Duration::from_millis(50))
+}
+fn steps_text(n: usize) -> String {
+    (0..n).map(|k| format!("step {k} ")).collect()
+}
+
+/// Waits for `f`, a few seconds at most.
+fn until(secs: u64, f: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_secs(secs);
+    while Instant::now() < end {
+        if f() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    f()
+}
+
+fn turn_of(s: &Setup, session: &str) -> Value {
+    answer_of(s, &get_req(session, "/api/assistant/turn", "")).1
 }
 
 #[test]
-fn a_browser_gone_stops_the_model() {
-    let s = setup(vec![slow_answer()], |_| {});
-    let t = Instant::now();
+fn a_browser_gone_does_not_stop_the_turn() {
+    let s = setup(vec![slow(60, Duration::from_millis(50))], |_| {});
+    let t = start(&s, &chat_req("i", cells(), "think")).unwrap();
+    let began = Instant::now();
     let mut out = Leaving(Vec::new(), Instant::now());
-    s.asst
-        .handle(&s.app, &chat_req("i", cells(), "think"), &mut out);
-    assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
-    // the model server sees the request go
-    let until = Instant::now() + Duration::from_secs(5);
-    while !s.mock.client_left.load(Ordering::SeqCst) && Instant::now() < until {
-        std::thread::sleep(Duration::from_millis(50));
+    listen_on(&s, "i", t, 0, &mut out);
+    // the stream ends when the browser goes …
+    assert!(began.elapsed() < Duration::from_secs(3), "{:?}", began.elapsed());
+    assert_eq!(turn_of(&s, "i")["running"], true);
+    // … and the turn goes on to its end, the model's answer whole
+    assert!(until(15, || turn_of(&s, "i")["running"] == false));
+    assert!(!s.mock.client_left.load(Ordering::SeqCst));
+    let evs = listen(&s, "i", t, 0);
+    let (_, kind, done) = evs.last().unwrap();
+    assert_eq!(kind, "done");
+    assert_eq!(done["text"], "Finished.");
+}
+
+#[test]
+fn a_stream_broken_again_and_again_gives_every_event_once() {
+    let s = setup(vec![slow(80, Duration::from_millis(20))], |_| {});
+    let t = start(&s, &chat_req("q", cells(), "think")).unwrap();
+    let mut got: Vec<(u64, String, Value)> = Vec::new();
+    let mut breaks = 0;
+    loop {
+        let after = got.last().map_or(0, |e| e.0);
+        // each stream breaks after a few hundred bytes, often in the middle of an event
+        let mut out = Breaking(Vec::new(), 300 + 37 * breaks);
+        listen_on(&s, "q", t, after, &mut out);
+        let evs = numbered(&out.0);
+        got.extend(evs);
+        if got.last().is_some_and(|e| e.1 == "done") {
+            break;
+        }
+        breaks += 1;
+        assert!(breaks < 500, "{got:?}");
+        std::thread::sleep(Duration::from_millis(30));
     }
-    assert!(s.mock.client_left.load(Ordering::SeqCst));
+    assert!(breaks > 2, "the stream should have broken a few times: {breaks}");
+    // the numbers go 1, 2, 3, … with none missing and none twice
+    for (k, e) in got.iter().enumerate() {
+        assert_eq!(e.0, k as u64 + 1, "{got:?}");
+    }
+    let thinking: String = got
+        .iter()
+        .filter(|e| e.1 == "thinking")
+        .map(|e| e.2["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(thinking, steps_text(80));
+    // read again from the start: the same events
+    assert_eq!(listen(&s, "q", t, 0), got);
+}
+
+#[test]
+fn a_turn_runs_to_its_end_with_no_one_listening_and_a_reload_finds_it() {
+    let prop = json!({ "cell_id": "c1", "new_text": "point: { x: 3, y: 4, doubled: x * 2 };", "why": "adds a field doubling x" }).to_string();
+    let s = setup(
+        vec![call("propose_edit", &prop), answer("done", "I added `doubled`.")],
+        |_| {},
+    );
+    let t = start(&s, &chat_req("r", cells(), "add a field doubling x")).unwrap();
+    // nobody reads it; it ends anyway
+    assert!(until(30, || turn_of(&s, "r")["running"] == false));
+    assert_eq!(s.mock.seen.lock().unwrap().len(), 2);
+    // a page loaded again asks for the session's turn, and reads it from the start
+    let info = turn_of(&s, "r");
+    assert_eq!(info["turn"], t);
+    assert_eq!(info["message"], "add a field doubling x");
+    let st = s.asst.status(&Request {
+        session: Some("r".into()),
+        ..Request::default()
+    });
+    assert_eq!(st["turn"], t);
+    assert_eq!(st["running_here"], false);
+    let evs: Vec<(String, Value)> = listen(&s, "r", t, 0)
+        .into_iter()
+        .map(|(_, k, v)| (k, v))
+        .collect();
+    let props = of(&evs, "proposal");
+    assert_eq!(props.len(), 1);
+    assert_eq!(props[0]["check"]["ok"], true);
+    assert_eq!(of(&evs, "done")[0]["text"], "I added `doubled`.");
+    // another session cannot read it
+    let (code, _) = answer_of(
+        &s,
+        &get_req("other", "/api/assistant/events", &format!("turn={t}&after=0")),
+    );
+    assert_eq!(code, 404);
+    assert_eq!(turn_of(&s, "other")["turn"], Value::Null);
+}
+
+#[test]
+fn a_finished_turn_is_forgotten_after_a_while() {
+    let s = setup(vec![answer("", "hi")], |c| {
+        c.keep_for = Duration::from_millis(800)
+    });
+    let t = start(&s, &chat_req("x", cells(), "hi")).unwrap();
+    assert_eq!(listen(&s, "x", t, 0).last().unwrap().1, "done");
+    assert_eq!(turn_of(&s, "x")["turn"], t);
+    std::thread::sleep(Duration::from_millis(1000));
+    assert_eq!(turn_of(&s, "x")["turn"], Value::Null);
+    let (code, v) = answer_of(
+        &s,
+        &get_req("x", "/api/assistant/events", &format!("turn={t}&after=0")),
+    );
+    assert_eq!(code, 404);
+    assert!(v["error"].as_str().unwrap().contains("no longer kept"));
 }
 
 #[test]
 fn stop_ends_a_turn_and_one_turn_runs_per_session() {
-    let s = Arc::new(setup(vec![slow_answer()], |_| {}));
-    let s2 = s.clone();
-    let h = std::thread::spawn(move || run(&s2, &chat_req("j", cells(), "think")));
+    let s = setup(vec![slow_answer()], |_| {});
+    let t = start(&s, &chat_req("j", cells(), "think")).unwrap();
     std::thread::sleep(Duration::from_millis(500));
     // a second request of the same session is refused while the first runs
-    let evs = run(&s, &chat_req("j", cells(), "again"));
-    assert!(of(&evs, "error")[0]["message"]
-        .as_str()
-        .unwrap()
-        .contains("already has a request running"));
-    let mut out = Vec::new();
-    s.asst.handle(
-        &s.app,
+    let e = start(&s, &chat_req("j", cells(), "again")).unwrap_err();
+    assert_eq!(e.0, 409);
+    assert!(e.1.contains("already has a request running"), "{e:?}");
+    let (_, v) = answer_of(
+        &s,
         &Request {
             method: "POST".into(),
             path: "/api/assistant/stop".into(),
             session: Some("j".into()),
             ..Request::default()
         },
-        &mut out,
     );
-    assert!(String::from_utf8_lossy(&out).contains("\"stopped\":true"));
-    let t = Instant::now();
-    let evs = h.join().unwrap();
-    assert!(t.elapsed() < Duration::from_secs(3));
+    assert_eq!(v["stopped"], true);
+    let began = Instant::now();
+    let evs: Vec<(String, Value)> = listen(&s, "j", t, 0)
+        .into_iter()
+        .map(|(_, k, v)| (k, v))
+        .collect();
+    assert!(began.elapsed() < Duration::from_secs(3));
     assert_eq!(of(&evs, "error")[0]["message"], "stopped");
+    // the model's answer was given up too
+    assert!(until(5, || s.mock.client_left.load(Ordering::SeqCst)));
+    // and the session may ask again
+    assert!(until(5, || turn_of(&s, "j")["running"] == false));
+}
+
+#[test]
+fn the_queue_and_the_turns_kept_are_bounded() {
+    let s = setup(
+        vec![slow(40, Duration::from_millis(50)), answer("", "second")],
+        |c| {
+            c.max_queue = 1;
+            c.max_kept = 3;
+        },
+    );
+    let a = start(&s, &chat_req("k1", cells(), "first")).unwrap();
+    assert!(until(5, || s.asst.status(&Request::default())["busy"] == true));
+    let b = start(&s, &chat_req("k2", cells(), "second")).unwrap();
+    // the queue holds one: a third is refused, plainly
+    let e = start(&s, &chat_req("k3", cells(), "third")).unwrap_err();
+    assert_eq!(e.0, 429);
+    assert!(e.1.contains("requests are waiting"), "{e:?}");
+    let evs: Vec<(String, Value)> = listen(&s, "k2", b, 0)
+        .into_iter()
+        .map(|(_, k, v)| (k, v))
+        .collect();
+    assert!(
+        of(&evs, "status")
+            .iter()
+            .any(|v| v["state"] == "queued" && v["position"] == 1),
+        "{evs:?}"
+    );
+    assert_eq!(of(&evs, "done")[0]["text"], "second");
+    assert_eq!(listen(&s, "k1", a, 0).last().unwrap().1, "done");
+    // three sessions' turns are kept (k3 was refused, so it has none); a fourth session
+    // is refused while they are kept
+    start(&s, &chat_req("k3", cells(), "x")).unwrap();
+    let e = start(&s, &chat_req("k4", cells(), "x")).unwrap_err();
+    assert_eq!(e.0, 503, "{e:?}");
+}
+
+#[test]
+fn a_newer_stream_of_a_turn_pushes_out_the_oldest() {
+    let s = setup(vec![slow(60, Duration::from_millis(50))], |c| {
+        c.max_streams_per_turn = 1
+    });
+    let t = start(&s, &chat_req("w", cells(), "think")).unwrap();
+    let s = Arc::new(s);
+    let s2 = s.clone();
+    let first = std::thread::spawn(move || {
+        let began = Instant::now();
+        listen(&s2, "w", t, 0);
+        began.elapsed()
+    });
+    std::thread::sleep(Duration::from_millis(500));
+    let second = listen(&s, "w", t, 0);
+    assert!(first.join().unwrap() < Duration::from_secs(2));
+    assert_eq!(second.last().unwrap().1, "done");
+}
+
+#[test]
+fn an_empty_answer_is_asked_again() {
+    // all thinking and no answer (out of room), then an answer
+    let s = setup(
+        vec![
+            Reply::Sse(
+                vec![
+                    delta(json!({ "reasoning_content": "hm" })),
+                    finish("length"),
+                ],
+                Duration::from_millis(1),
+            ),
+            answer("", "Here it is."),
+        ],
+        |_| {},
+    );
+    let evs = run(&s, &chat_req("y", cells(), "hi"));
+    assert!(of(&evs, "error").is_empty(), "{evs:?}");
+    assert!(of(&evs, "status").iter().any(|v| v["state"] == "retrying"));
+    assert_eq!(of(&evs, "done")[0]["text"], "Here it is.");
+    let seen = s.mock.seen.lock().unwrap();
+    let last = seen[1].0["messages"].as_array().unwrap().last().unwrap().clone();
+    assert!(last["content"].as_str().unwrap().contains("ran out of room"), "{last}");
+}
+
+#[test]
+fn a_run_with_a_bad_edit_is_a_result_the_model_can_fix() {
+    let bad = json!({ "edits": [{ "cell_id": "c1", "new_text": "point: { x: 3, y: 4, doubled = x * 2 };" }] }).to_string();
+    let good = json!({ "edits": [{ "cell_id": "c1", "new_text": "point: { x: 3, y: 4, doubled: x * 2 };" }] }).to_string();
+    let s = setup(
+        vec![
+            call("run_cells", &bad),
+            call("run_cells", &good),
+            answer("", "fixed"),
+        ],
+        |_| {},
+    );
+    let evs = run(&s, &chat_req("z", cells(), "add doubled"));
+    assert!(of(&evs, "error").is_empty(), "{evs:?}");
+    let r = of(&evs, "tool_result");
+    assert_eq!(r[0]["ok"], false, "{:?}", r[0]);
+    let text = r[0]["text"].as_str().unwrap();
+    assert!(text.contains("errors they did not give before"), "{text}");
+    assert!(text.contains("the statement itself does not parse"), "{text}");
+    assert_eq!(r[1]["ok"], true, "{:?}", r[1]);
+    assert_eq!(of(&evs, "done")[0]["text"], "fixed");
 }
 
 #[test]
@@ -725,10 +1042,18 @@ fn real_model_proposes_a_field() {
     let cells =
         json!([{ "id": "c1", "code": "point: { x: 3, y: 4 };" }, { "id": "c2", "code": "point" }]);
     let t = Instant::now();
+    let (app, asst) = (Arc::new(app), Arc::new(asst));
+    let mut out = Vec::new();
+    asst.handle(&app, &chat_req("real", cells, "add a field doubling x"), &mut out);
+    let text = String::from_utf8_lossy(&out).to_string();
+    let turn: u64 = serde_json::from_str::<Value>(text.split_once("\r\n\r\n").unwrap().1)
+        .unwrap()["turn"]
+        .as_u64()
+        .expect("a turn");
     let mut out = Vec::new();
     asst.handle(
         &app,
-        &chat_req("real", cells, "add a field doubling x"),
+        &get_req("real", "/api/assistant/events", &format!("turn={turn}&after=0")),
         &mut out,
     );
     let evs = events(&out);

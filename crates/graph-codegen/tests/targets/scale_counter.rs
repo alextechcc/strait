@@ -18,7 +18,6 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::graph_runtime; // see targets.rs
 
 pub use acc::{Acc, AccInputs, AccOutputs, AccSettled};
 pub use scale::{Scale, ScaleInputs, ScaleOutputs, ScaleSettled};
@@ -26,7 +25,6 @@ pub use scale::{Scale, ScaleInputs, ScaleOutputs, ScaleSettled};
 // ================================================================ scale
 
 mod scale {
-    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -127,7 +125,6 @@ mod scale {
 // ================================================================ acc: kept state
 
 mod acc {
-    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

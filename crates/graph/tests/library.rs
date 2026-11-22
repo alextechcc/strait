@@ -3,6 +3,7 @@
 //! earlier notation test for test, keeping each test's intent; where the book changed what a
 //! program means, or has no counterpart for something, the comment says so.
 
+#[path = "../../graph-compiler/tests/sections/support.rs"]
 mod book_support;
 use book_support::*;
 

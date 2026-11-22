@@ -620,11 +620,11 @@ impl Ev {
             "lower" => text(s.to_lowercase()),
             "chars" => list_of(s.chars().map(|c| text(c.to_string())).collect()),
             // the same reading as the program's at run time: an `Int64`, or `NotANumber`
-            "int" => match crate::run_text::parse_int(s) {
+            "int" => match graph_std::text::parse_int(s) {
                 Some(n) => V::Val(Value::int(n)),
                 None => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },
-            "float" => match crate::run_text::parse_float(s).ok_or(()) {
+            "float" => match graph_std::text::parse_float(s).ok_or(()) {
                 Ok(f) => V::Val(Value::F64(f)),
                 Err(_) => V::Val(self.library_tag("NotANumber").expect("a library tag")),
             },

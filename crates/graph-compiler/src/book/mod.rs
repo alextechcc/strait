@@ -72,7 +72,7 @@ impl fmt::Display for BookError {
 pub struct BookProgram {
     ev: RefCell<Ev>,
     /// The program's text, when it was read from text (`left` writes given fields as written).
-    source: String,
+    pub(crate) source: String,
 }
 
 /// What a compile leaves on its thread (the `extern` items, the statements each term came
@@ -112,40 +112,25 @@ impl Drop for ProgramScope {
 /// field read that nothing says is there, a name that is nowhere, or a `match` that is not
 /// sound, is found while building. A struct with fields not known is checked too: each of
 /// its fields is worked out for a value not known yet.
+///
+/// The same as `crate::Source::text(src).evaluate()`, which also says where `include` reads
+/// from, whether it may, and whether `extern` lines are read.
 pub fn compile_book(src: &str) -> Result<BookProgram, BookError> {
-    let program = graph_syntax::book::parse_program_str(src).map_err(|e| BookError {
-        code: e.code.to_string(),
-        message: e.msg,
-        line: graph_syntax::book::line(e.span),
-    })?;
-    let mut bp = compile_parsed(&program)?;
-    bp.source = src.to_string();
-    Ok(bp)
+    crate::Source::text(src).evaluate()
 }
 
-/// `compile_book` on a program already parsed (the Rust boundary reads it from tokens).
-pub fn compile_parsed(program: &graph_syntax::book::Program) -> Result<BookProgram, BookError> {
-    compile_parsed_with(program, |_| Ok(()))
-}
-
-/// `compile_parsed`, with `setup` run on the evaluator before any name is worked out (the
-/// Rust boundary registers the program's `extern` items there; see `externs`).
-pub fn compile_parsed_with(
+/// A program already parsed, its `include`s read relative to `dir` (or refused), with
+/// `setup` run on the evaluator before any name is worked out (the Rust boundary registers
+/// the program's `extern` items there; see `externs`).
+pub(crate) fn compile_parsed(
     program: &graph_syntax::book::Program,
-    setup: impl FnOnce(&mut Ev) -> Result<(), BookError>,
-) -> Result<BookProgram, BookError> {
-    compile_parsed_in(program, include::Files::Read, setup)
-}
-
-/// `compile_parsed_with`, with `include` reading files or refused (`include::Files`).
-pub fn compile_parsed_in(
-    program: &graph_syntax::book::Program,
+    dir: Option<&std::path::Path>,
     files: include::Files,
     setup: impl FnOnce(&mut Ev) -> Result<(), BookError>,
 ) -> Result<BookProgram, BookError> {
     left::clear_origins();
     // `include` (section 12): the files' statements, in place
-    let program = include::expand_in(program, None, files)?;
+    let program = include::expand_in(program, dir, files)?;
     // `export` (section 12) is what Rust sees: nothing of it changes what a name is
     let program = &graph_syntax::book::Program {
         items: program

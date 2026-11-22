@@ -9,7 +9,8 @@
 //!
 //! The Assistant panel's model server is set by `NEWLANG_LLM_KEY_FILE` (or `--llm-key-file`),
 //! `--llm-url`, `--llm-model` and `--llm-effort` (see `graph_web::assistant::Config`); its
-//! requests are answered by `Assistant::handle`, the chat streamed on the connection.
+//! requests are answered by `Assistant::handle`: a turn runs on its own thread, and its
+//! events stream on a connection of their own (`/api/assistant/events`).
 
 use graph_web::assistant::{Assistant, Config as AssistantConfig};
 use graph_web::{parse_request, App, Limits, Response};
@@ -69,7 +70,7 @@ fn main() -> std::io::Result<()> {
 }
 
 /// Reads one request (within the size and time limits) and answers it.
-fn serve(app: &App, assistant: &Assistant, mut stream: TcpStream) {
+fn serve(app: &Arc<App>, assistant: &Arc<Assistant>, mut stream: TcpStream) {
     let _ = stream.set_write_timeout(Some(Duration::from_secs(20)));
     let start = Instant::now();
     let mut buf = Vec::new();
@@ -97,11 +98,31 @@ fn serve(app: &App, assistant: &Assistant, mut stream: TcpStream) {
         client: stream.peer_addr().ok().map(|a| a.ip()),
         ..req
     };
-    // the assistant's requests (its chat is streamed as it happens)
+    // the assistant's requests: a turn runs on its own, and its events are a stream that
+    // stays open while it runs (each write within the write timeout; a stream that breaks
+    // ends, the turn goes on, and the browser asks again after the last event it has, as
+    // `?after=` or `Last-Event-ID`)
     if Assistant::owns(&req.path) {
+        let mut req = req;
+        if Assistant::streams(&req.path) && !req.query.contains("after=") {
+            if let Some(n) = last_event_id(&buf) {
+                req.query = format!("{}&after={n}", req.query);
+            }
+        }
         assistant.handle(app, &req, &mut stream);
         return;
     }
     let resp = app.handle(&req);
     let _ = stream.write_all(&resp.to_bytes());
+}
+
+/// The `Last-Event-ID` header of a request, when it is a number.
+fn last_event_id(buf: &[u8]) -> Option<u64> {
+    let end = buf.windows(4).position(|w| w == b"\r\n\r\n")?;
+    String::from_utf8_lossy(&buf[..end]).split("\r\n").find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.trim()
+            .eq_ignore_ascii_case("last-event-id")
+            .then(|| v.trim().parse().ok())?
+    })
 }

@@ -4,31 +4,29 @@ Each file here is what a good Rust programmer would write by hand for one progra
 public API the generated code has today and the scenarios its tests run (copied from
 `crates/graph/tests`). `cargo test -p graph-codegen --test targets` runs them.
 
-graph-codegen has no dependency on graph-std or graph-runtime, so `support.rs` provides them:
-graph-std's own `list.rs`, `pool.rs`, `scalar.rs` and `vec_list.rs`, included with `#[path]`,
-and verbatim copies of the few trait and error items the targets use. Each target says
-`use crate::{graph_runtime, graph_std};` and then names everything as generated code does
-(`graph_std::PoolVec`, `graph_runtime::Mismatch`). With graph-std and graph-runtime as
-dev-dependencies, `support.rs` and that one line per target go away.
+graph-std and graph-runtime are dev-dependencies of graph-codegen, so each target names
+everything as generated code does (`graph_std::PoolVec`, `graph_runtime::Mismatch`).
 
 ## Line counts
 
 Lines of code (not blank, not comments; for the targets, everything before the scenarios),
 as `crates/cargo-graph/tests/targets_compare.rs` counts them. "Generated" is
 `cargo run -p cargo-graph --example pretty` on the program, at TARGETS_ROUND_A3.md
-(2026-11-21, the last round); the targets column is after that round.
+(2026-11-21, the last round); the targets column is after that round, less the line each
+target had for the copies of graph-std and graph-runtime it used before they were
+dev-dependencies (structure round S2).
 
 | target | program | generated | target |
 | --- | --- | ---: | ---: |
-| `pace.rs` | `units_book/pace.graph` (`export pace;`) | 84 | 82 |
-| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 98 |
-| `monitor.rs` | `sensor/sensor.graph` | 322 | 286 |
-| `page.rs` | `reactive_page/page.graph` | 431 | 316 |
-| `scale_counter.rs` | `scale` + `acc` | 214 | 183 |
-| `clamp.rs` | `clamp` (door), `room`, `s`, `clamped` (the book's `clamp` with a `match`) | 322 | 289 |
+| `pace.rs` | `units_book/pace.graph` (`export pace;`) | 84 | 80 |
+| `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 97 |
+| `monitor.rs` | `sensor/sensor.graph` | 322 | 285 |
+| `page.rs` | `reactive_page/page.graph` | 431 | 315 |
+| `scale_counter.rs` | `scale` + `acc` | 214 | 180 |
+| `clamp.rs` | `clamp` (door), `room`, `s`, `clamped` (the book's `clamp` with a `match`) | 322 | 287 |
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
-line, as the generated code does (`support.rs` carries a copy of the macro); its last word,
+line, as the generated code does; its last word,
 `view`, says that `settled()` returns the settled view itself (a struct that cannot trap
 always has a last settle), which the macro wraps in `Some` for `Graph::last_settled`.
 

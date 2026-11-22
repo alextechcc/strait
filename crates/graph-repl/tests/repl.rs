@@ -1,0 +1,364 @@
+//! The REPL of book section 13, replayed without a terminal.
+
+use graph_repl::repl::Repl;
+
+/// The units case study of section 11 as one text with no `include` (the REPL here reads no
+/// files): the units library, then `pace` with its `include` line taken out.
+fn units() -> String {
+    let pace = include_str!("../../graph/examples/units_book/pace.graph");
+    let rest: Vec<&str> = pace
+        .lines()
+        .filter(|l| l.trim() != "include \"../units/units.graph\";")
+        .collect();
+    format!(
+        "{}\n{}\n",
+        include_str!("../../graph/examples/units/units.graph"),
+        rest.join("\n")
+    )
+}
+
+#[test]
+fn the_books_session() {
+    let units = units();
+    let mut r = Repl::with_source(&units).expect("the units file loads");
+    let session = [
+        ("Adult: Int & >= 18;", ""),
+        ("Adult", "Int & >= 18"),
+        ("age: Adult;", ""),
+        ("age + 1", "age + 1, where age: Int & >= 18"),
+        ("age: 30;", ""),
+        ("age + 1", "31"),
+        ("trip:  Kilometres & { amount: 12.5 };", ""),
+        ("time:  Hours & { amount: 1 / 4 };", ""),
+        ("(trip / time).amount", "50"),
+        ("(trip / time).unit.short_name", "\"km/h\""),
+    ];
+    for (input, want) in session {
+        assert_eq!(r.line(input), want, "after `{input}`");
+    }
+}
+
+#[test]
+fn taking_statements_back() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("a: Int32;"), "");
+    assert_eq!(r.line("a: 3;"), "");
+    assert_eq!(r.line("a * 2"), "6");
+    assert_eq!(r.line(":undo"), "took back `a: 3;`");
+    assert_eq!(r.line("a * 2"), "a * 2, where a: Int32");
+    assert_eq!(r.line("a: 4;"), "");
+    assert_eq!(r.line(":drop a"), "took back 2 statement(s) about `a`");
+    assert!(r.line("a").starts_with("error E-NAME"), "{}", r.line("a"));
+}
+
+#[test]
+fn a_statement_that_breaks_the_program_is_not_added() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("b: 1;"), "");
+    assert!(r.line("c: b.colour;").starts_with("error"));
+    assert_eq!(r.line("b + 1"), "2");
+}
+
+#[test]
+fn rust_is_the_edge() {
+    let mut r = Repl::new();
+    assert_eq!(
+        r.line("extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;"),
+        ""
+    );
+    assert_eq!(
+        r.line("(hypot & { of: [3.float, 4.float] }).value"),
+        "(hypot & { of: [3.float, 4.float] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
+    );
+    // a value of a set whose store is your own Rust type waits for that Rust too
+    assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");
+    assert_eq!(r.line("export Reading = crate::Reading;"), "");
+    assert_eq!(r.line("level: Reading & { x: 0, y: 7 };"), "");
+    assert_eq!(r.line("level.y"), "7");
+    assert_eq!(
+        r.line("Reading & { x: 1, y: 2 }"),
+        "Reading & { x: 1, y: 2 }, where Reading: kept by a Rust type (crate::Reading), waiting for its Rust"
+    );
+}
+
+#[test]
+fn a_struct_with_fields_to_give_shows_what_is_left() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("room: { w: Int32, h: Int32, area: w * h };"), "");
+    let left = r.line("room");
+    assert!(left.contains("area: w * h"), "{left}");
+    assert!(left.contains("w: Int32"), "{left}");
+}
+
+#[test]
+fn an_empty_set_is_shown_as_never() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("lo: Int32 & > 3;"), "");
+    assert_eq!(r.line("lo & < 4"), "never");
+    // its value is needed here, so this is an error
+    assert!(
+        r.line("(lo & < 4) + 1").starts_with("error E-NEVER"),
+        "{}",
+        r.line("(lo & < 4) + 1")
+    );
+}
+
+#[test]
+fn a_struct_with_an_empty_field_is_never() {
+    let mut r = Repl::new();
+    // a field holds a value, so the statement does not build (section 3), and the struct
+    // asked for is shown as what it is
+    assert!(r
+        .line("s: { a: Int8 & > 100 & < 50, b: 1 };")
+        .starts_with("error E-NEVER"));
+    assert_eq!(r.line("{ a: Int8 & > 100 & < 50, b: 1 }"), "never");
+}
+
+#[test]
+fn rust_shows_what_graph_writes() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("scale: { a: Float64, double: a * 2.0 };"), "");
+    // Rust sees only what is exported (section 12)
+    assert!(r.line(":rust").contains("nothing is exported"));
+    assert_eq!(r.line("export scale;"), "");
+    let code = r.line(":rust");
+    assert!(code.contains("pub struct ScaleInputs"), "{code}");
+    assert!(code.contains("pub a: f64"), "{code}");
+}
+
+#[test]
+fn lines_typed_read_no_files() {
+    let mut r = Repl::new();
+    for l in ["include \"/etc/passwd\";", "include \"Cargo.toml\" as c;"] {
+        let out = r.line(l);
+        assert!(out.contains("include is not allowed here"), "{out}");
+    }
+    let code = graph_repl::repl::rust_of("include \"/etc/passwd\";");
+    assert!(code.contains("include is not allowed here"), "{code}");
+    // with files named on the command line, `include` reads (relative to where it runs)
+    let dir = std::env::temp_dir().join(format!("graph-repl-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("a.graph"), "a: 41;").unwrap();
+    let src = format!("include {:?};", dir.join("a.graph").display().to_string());
+    let mut r = Repl::with_source_in(&src, graph_repl::repl::Files::Read).expect("loads");
+    assert_eq!(r.line("a + 1"), "42");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn defs_lists_the_names_defined() {
+    let mut r = Repl::new();
+    assert_eq!(r.line(":defs"), "nothing is defined yet");
+    for l in [
+        "Adult: Int & >= 18;",
+        "age: Adult;",
+        "scale: { a: Float64, double: a * 2.0 };",
+        "n: 3;",
+        "age: 30;",
+        "tag Red;",
+    ] {
+        assert_eq!(r.line(l), "", "{l}");
+    }
+    // in source order, each name once, with what the REPL answers for it, and the structs
+    // Rust runs marked
+    assert_eq!(
+        r.line(":defs"),
+        "typed:\n  Adult: Int & >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: a tag"
+    );
+    // by prefix
+    assert_eq!(r.line(":defs a"), "typed:\n  age: 30");
+    assert_eq!(r.line(":defs zz"), "no name starts with `zz`");
+    let d = r.defs("s");
+    assert_eq!(d.len(), 1);
+    assert!(d[0].runs && d[0].group == "typed");
+}
+
+#[test]
+fn defs_groups_the_names_of_files_loaded() {
+    let units = units();
+    let files = vec![
+        ("units.graph".to_string(), units.clone()),
+        ("mine.graph".to_string(), "mine: metre;\n".to_string()),
+    ];
+    let mut r = Repl::with_files_in(&files, graph_repl::repl::Files::Refused).expect("loads");
+    assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
+    let d = r.defs("");
+    assert_eq!(d[0].name, "trip");
+    assert_eq!(d[0].group, "typed");
+    let groups: Vec<&str> = d.iter().map(|x| x.group.as_str()).collect();
+    let first_mine = groups.iter().position(|g| *g == "mine.graph").unwrap();
+    assert!(groups[1..first_mine].iter().all(|g| *g == "units.graph"));
+    assert!(d
+        .iter()
+        .any(|x| x.name == "Kilometres" && x.group == "units.graph"));
+    assert!(d.iter().any(|x| x.name == "pace" && x.runs), "{d:?}");
+    // every answer is one line
+    assert!(d.iter().all(|x| !x.answer.contains('\n')));
+    let text = r.line(":defs");
+    assert!(text.starts_with("typed:\n  trip: "), "{text}");
+    assert!(text.contains("\nunits.graph:\n  Dims: "), "{text}");
+    assert!(text.contains("\nmine.graph:\n  mine: "), "{text}");
+}
+
+#[test]
+fn defs_library_lists_the_library() {
+    let mut r = Repl::new();
+    let text = r.line(":defs library");
+    for want in [
+        "lists:\n  List: ",
+        "  Finite: List",
+        "structs:\n",
+        "  split: { text, by, parts }: ",
+        "  format: { text: Str, with: Finite, value: Str }",
+        "  get: ",
+        "  same: ",
+        "  join: ",
+        "tags:\n  None: ",
+        "  Missing: ",
+        "fields of a number:\n  abs: ",
+        "fields of a text:\n",
+        "fields of a list:\n",
+        "fields of a struct:\n  fields: ",
+    ] {
+        assert!(text.contains(want), "{want:?} in\n{text}");
+    }
+    assert!(text.lines().all(|l| l.chars().count() < 200));
+    // a prefix after `library`
+    let d = r.defs("library sp");
+    let names: Vec<&str> = d.iter().map(|x| x.name.as_str()).collect();
+    assert_eq!(names, ["split", "split_from"]);
+}
+
+#[test]
+fn help_lists_the_commands() {
+    let mut r = Repl::new();
+    let h = r.line(":help");
+    for c in [
+        ":undo", ":drop", ":left", ":steps", ":rust", ":defs", ":help",
+    ] {
+        assert!(h.contains(c), "{c} in {h}");
+    }
+    assert!(r.line(":nope").contains(":help"));
+}
+
+// A struct name alone is answered with what is left of it, found without writing out its
+// whole set (which took 40 to 190 ms a name for the units library's structs, 1.1 s for these
+// five in a debug build).
+#[test]
+fn a_struct_name_is_answered_quickly() {
+    let units = units();
+    let mut r = Repl::with_source(&units).expect("the units file loads");
+    let t = std::time::Instant::now();
+    for n in ["Quantity", "Length", "convert", "close", "pace"] {
+        let a = r.line(n);
+        assert!(
+            a.starts_with(&format!("{n}: {{")) || a.contains(&format!("\n{n}: {{")),
+            "{a}"
+        );
+    }
+    let took = t.elapsed();
+    assert!(took.as_millis() < 700, "took {took:?}");
+}
+
+#[test]
+fn completes_names() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("apples: 3;"), "");
+    assert_eq!(r.line("apricot: 4;"), "");
+    let (start, cs) = r.complete("x: ap", 5);
+    assert_eq!(start, 3);
+    assert_eq!(cs, ["apples", "apricot"]);
+    // the library's names, the language's sets and words, and commands
+    assert!(r.complete("spl", 3).1.contains(&"split".to_string()));
+    assert!(r.complete("Fin", 3).1.contains(&"Finite".to_string()));
+    assert!(r.complete("Int3", 4).1.contains(&"Int32".to_string()));
+    assert!(r.complete("mat", 3).1.contains(&"match".to_string()));
+    assert_eq!(r.complete(":de", 3).1, [":defs"]);
+}
+
+#[test]
+fn completes_the_fields_of_a_list() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("a: [1, 2, 3]"), "");
+    let (start, cs) = r.complete("a.", 2);
+    assert_eq!(start, 2);
+    for f in [
+        "len",
+        "first",
+        "rest",
+        "sum",
+        "sorted",
+        "enumerated",
+        "pairs",
+    ] {
+        assert!(cs.contains(&f.to_string()), "{f} in {cs:?}");
+    }
+    // the fields that back notation come last
+    let add = cs.iter().position(|c| c == "eq").unwrap();
+    assert!(cs.iter().position(|c| c == "sum").unwrap() < add);
+    assert_eq!(r.complete("a.so", 4).1, ["sorted"]);
+    assert_eq!(r.complete("[1, 2].en", 9).1, ["enumerated"]);
+    // a struct's own fields
+    assert_eq!(r.line("p: { width: 1, height: 2 }"), "");
+    assert_eq!(r.complete("p.wi", 4).1, ["width"]);
+}
+
+#[test]
+fn completes_the_fields_of_a_unit() {
+    let units = units();
+    let mut r = Repl::with_source(&units).expect("the units file loads");
+    assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
+    let line = "trip.unit.";
+    let (start, cs) = r.complete(line, line.len());
+    assert_eq!(start, line.len());
+    for f in ["dims", "offset", "scale", "short_name"] {
+        assert!(cs.contains(&f.to_string()), "{f} in {cs:?}");
+    }
+    assert_eq!(r.complete("trip.unit.sh", 12).1, ["short_name"]);
+}
+
+#[test]
+fn completes_the_fields_still_to_give() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("Room: { w: Int32, h: Int32, area: w * h };"), "");
+    let line = "Room & { w: 1, ";
+    let (start, cs) = r.complete(line, line.len());
+    assert_eq!(start, line.len());
+    assert_eq!(cs, ["h"]);
+    assert_eq!(r.complete("Room & { ", 9).1, ["h", "w"]);
+}
+
+#[test]
+fn a_missing_field_says_what_to_write() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("a: [1, 2]"), "");
+    assert!(r.line("a.members").contains("a list is its own members"));
+    assert!(r.line("a.lenn").contains("did you mean `len`?"));
+    assert_eq!(r.line("s: in [1, 2]"), "");
+    assert!(r.line("s.values").contains("`members`"));
+}
+
+#[test]
+fn completes_and_answers_in_the_holes_of_a_text() {
+    let mut r = Repl::new();
+    assert_eq!(r.line("p: { width: 1, height: 2 }"), "");
+    // in a hole, as anywhere: names and fields
+    for line in [
+        "x: f\"{p.wi",
+        "x: t\"<b>{p.wi",
+        "x: f\"{(p & { height: 2 }).wi",
+    ] {
+        assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
+    }
+    assert_eq!(r.complete("f\"{a} {p", 8).1, Vec::<String>::new());
+    assert!(r
+        .complete("f\"{a} {spl", 10)
+        .1
+        .contains(&"split".to_string()));
+    // a question written with `f"…"` is answered as its `format`
+    assert_eq!(r.line("f\"{p.width}x{p.height:>3}\""), "\"1x  2\"");
+    assert_eq!(
+        r.line("(Template & t\"<p>{p.width}</p>\").value"),
+        "\"<p>1</p>\""
+    );
+}

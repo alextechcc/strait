@@ -23,7 +23,6 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::graph_runtime; // see targets.rs
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Inc {
@@ -78,7 +77,7 @@ impl Step {
 pub use run::{Run, RunInputs, RunOutputs, RunSettled};
 
 mod run {
-    use super::{graph_runtime, Step};
+    use super::Step;
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]

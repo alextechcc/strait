@@ -44,7 +44,7 @@ version = "0.1.0"
 dependencies = [
  "graph-codegen",
  "graph-compiler",
- "graph-syntax",
+ "graph-repl",
  "prettyplease",
  "proc-macro2",
  "rustyline",
@@ -138,8 +138,9 @@ dependencies = [
 name = "graph-codegen"
 version = "0.1.0"
 dependencies = [
- "allocator-api2",
  "graph-compiler",
+ "graph-runtime",
+ "graph-std",
  "graph-syntax",
  "num-traits",
  "proc-macro2",
@@ -152,6 +153,7 @@ name = "graph-compiler"
 version = "0.1.0"
 dependencies = [
  "graph-runtime",
+ "graph-std",
  "graph-syntax",
  "num-bigint",
  "num-rational",
@@ -178,6 +180,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "graph-repl"
+version = "0.1.0"
+dependencies = [
+ "graph-codegen",
+ "graph-compiler",
+ "graph-syntax",
+ "prettyplease",
+ "proc-macro2",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "graph-runtime"
 version = "0.1.0"
 dependencies = [
@@ -189,7 +203,6 @@ name = "graph-std"
 version = "0.1.0"
 dependencies = [
  "allocator-api2",
- "graph-macros",
  "hashbrown",
 ]
 
@@ -207,9 +220,9 @@ dependencies = [
 name = "graph-web"
 version = "0.1.0"
 dependencies = [
- "cargo-graph",
  "graph-compiler",
  "graph-html",
+ "graph-repl",
  "graph-syntax",
  "libc",
  "serde_json",

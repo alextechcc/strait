@@ -46,13 +46,6 @@ pub mod check;
 #[cfg(feature = "alloc")]
 pub mod text;
 
-/// The library's definitions (book section 10), one Rust item for each name, documented with
-/// its statement. Go-to-definition on a library name in a program (`List`, `split`) lands
-/// here; the statements are those the compiler reads (`library.graph` in `graph-compiler`).
-pub mod library {
-    graph_macros::library_anchors!();
-}
-
 pub use list::{ListIter, ListParts, ListStore, ListView, Slice, SliceView};
 pub use pool::PoolVec;
 

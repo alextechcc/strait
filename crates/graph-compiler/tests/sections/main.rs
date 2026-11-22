@@ -1,0 +1,29 @@
+//! The book's claims (`Language.md`), section by section, checked on the evaluator: each
+//! module compiles small programs with `compile_book` and asks for values with `show`, or
+//! checks that a program does not build. What crosses to Rust through `graph!` is tested in
+//! `crates/graph/tests`.
+//!
+//! The modules are named by the section they follow (`s05_match` is section 5); a module
+//! after a section's name and a subject (`s03_names`) checks one subject of it in depth.
+
+mod support;
+
+mod s02_syntax;
+mod s03_every_name_has_a_value;
+mod s03_name_patterns;
+mod s03_names;
+mod s03_narrowing;
+mod s04_data;
+mod s05_match;
+mod s05_regex_and_is;
+mod s06_compile_and_run_time;
+mod s07_for;
+mod s07_members;
+mod s08_sets_and_self;
+mod s09_operators;
+mod s10_library;
+mod s10_library_edge_cases;
+mod s10_list_shapes;
+mod s10_view;
+mod s11_units;
+mod s13_left;

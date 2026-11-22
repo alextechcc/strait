@@ -14,11 +14,9 @@ fn expand(src: &str, dir: Option<&Path>) -> String {
         .stack_size(256 << 20)
         .spawn(move || {
             let ts: proc_macro2::TokenStream = src.parse().expect("tokens");
-            graph_codegen::book_expand_with(
-                ts,
-                dir,
-                graph_compiler::book::include::Files::Read,
-                false,
+            graph_codegen::expand(
+                graph_compiler::Source::tokens(ts).relative_to(dir),
+                graph_codegen::Tooling::Without,
             )
             .to_string()
         })
@@ -369,9 +367,13 @@ fn clamp_against_its_target() {
 // because their targets lost a helper and three `Store` impls the generator never wrote;
 // `clamp` is above its old 1.12 because `room` now keeps `h` as a `NonZeroI32`, as its
 // target does (the import and the `left` helper it reads `h.get()` in).
-const PACE: f64 = 1.03;
-const STEP_RUN: f64 = 1.05;
+// Then each target lost the line or three it had for the copies of graph-std and
+// graph-runtime it used before they were dev-dependencies (structure round S2): the ceilings
+// were raised to keep the most lines each generated program may have where it was (`clamp`
+// at 1.136, since 1.14 would allow one line more).
+const PACE: f64 = 1.05;
+const STEP_RUN: f64 = 1.06;
 const MONITOR: f64 = 1.13;
 const PAGE: f64 = 1.31;
-const SCALE_COUNTER: f64 = 1.17;
-const CLAMP_CEILING: f64 = 1.13;
+const SCALE_COUNTER: f64 = 1.19;
+const CLAMP_CEILING: f64 = 1.136;

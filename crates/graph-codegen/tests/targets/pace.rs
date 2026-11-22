@@ -12,12 +12,10 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::graph_runtime; // see targets.rs
 
 pub use pace::{Pace, PaceInputs, PaceOutputs, PaceSettled};
 
 mod pace {
-    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq)]

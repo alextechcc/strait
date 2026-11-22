@@ -5,6 +5,9 @@ edition.workspace = true
 
 [dependencies]
 graph-syntax.workspace = true
+# how a text is read as a number (`text.int`, `text.float`): the code the program runs with,
+# so a known text is read the same way
+graph-std.workspace = true
 proc-macro2.workspace = true
 num-bigint.workspace = true
 num-rational.workspace = true

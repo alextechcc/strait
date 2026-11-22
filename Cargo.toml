@@ -28,3 +28,4 @@ graph-macros = { path = "crates/graph-macros" }
 graph-runtime = { path = "crates/graph-runtime" }
 graph-std = { path = "crates/graph-std" }
 graph-html = { path = "crates/graph-html" }
+graph-repl = { path = "crates/graph-repl" }

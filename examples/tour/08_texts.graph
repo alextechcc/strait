@@ -1,0 +1,16 @@
+// The tour, step 8: texts with holes (book sections 2 and 10).
+//
+// `f"…"` is a text with the values of the holes written in their places. A hole holds any
+// value of the language, and after a `:` how it is written, as in Rust's `format!`.
+
+n: 3; total: 12; w: 6;
+label: f"{n} of {total}";
+cell:  f"[{n * 100 / total:>w$}%]";
+
+Item: { name: Str, qty: Int32, line: f"{qty} x {name}" };
+tea:  Item & { name: "tea", qty: 2 };
+
+// What the REPL answers:
+//   label => "3 of 12"
+//   cell => "[    25%]"
+//   tea.line => "2 x tea"

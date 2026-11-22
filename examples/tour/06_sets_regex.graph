@@ -1,0 +1,23 @@
+// The tour, step 6: sets, regexes and `is` (book sections 2, 5 and 8).
+//
+// A pattern is a way of writing a set. `in xs` is the members of a list, and `r"…"` the
+// texts a regex matches, the whole text. `x is P` asks whether `x` is in `P`, and gives a
+// Bool.
+
+primes: [2, 3, 5, 7];
+Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
+
+Word:  Str & r"[a-z]+";     // the texts made only of a to z
+name:  "ada";
+ok:    name is r"[a-z]+";
+shout: name is Word;
+small: 3 is < 4;            // the same as 3 < 4
+seven: 7 is Prime;
+
+// What the REPL answers:
+//   ok => true
+//   shout => true
+//   small => true
+//   seven => true
+//   4 is Prime => false
+//   "Ada" is Word => false

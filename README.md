@@ -53,6 +53,25 @@ generated item lands on its statement.
 
 ## Examples
 
+Start with **the tour**, [`examples/tour/`](examples/tour/): nine small programs, each a
+step of the book, from names up.
+
+| File | Shows | Book |
+| --- | --- | --- |
+| [`01_hello.graph`](examples/tour/01_hello.graph) | names, exact numbers, text | 1, 2 |
+| [`02_structs.graph`](examples/tour/02_structs.graph) | structs, computed fields, `&`, `..` | 3, 4 |
+| [`03_narrowing.graph`](examples/tour/03_narrowing.graph) | narrowing, `&` and `\|`, `never` | 3 |
+| [`04_lists_for.graph`](examples/tour/04_lists_for.graph) | lists, `for`, `sorted`, `enumerated` | 4, 7, 10 |
+| [`05_match.graph`](examples/tour/05_match.graph) | `match`, a name that mentions itself | 5, 8 |
+| [`06_sets_regex.graph`](examples/tour/06_sets_regex.graph) | `in`, regexes, `is` | 2, 5 |
+| [`07_operators.graph`](examples/tour/07_operators.graph) | `+` read from a field, a unit | 9, 11 |
+| [`08_texts.graph`](examples/tour/08_texts.graph) | texts with holes, `f"…"` | 2, 10 |
+| [`09_rust.graph`](examples/tour/09_rust.graph) | `export`, a struct Rust runs, `next` | 12 |
+
+Each file ends with what the REPL answers; `cargo graph repl examples/tour/02_structs.graph`
+loads one and lets you ask (`crates/cargo-graph/tests/examples.rs` checks every answer).
+The web REPL's Examples menu has the same files. Then the case studies:
+
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
   (section 11): the units library is `crates/graph/examples/units/units.graph`, the book's
   blocks as written, and `units_book/pace.graph` includes it and exports `pace`. Rust gives
@@ -103,8 +122,9 @@ generated item lands on its statement.
 | `graph` | Facade: the macro, the runtime types and `graph_std` |
 | `graph-html` | A UI library: HTML primitives, a renderer, an htmx server |
 | `htmx-demo` | The unit converter built on it |
-| `cargo-graph` | `cargo graph …`: errors, pictures, the expansion of a program, and the REPL |
-| `graph-web` | The web REPL (`App::handle` without a socket; each compile in a child process) |
+| `graph-repl` | The REPL (section 13) without a terminal: a line at a time, completion, colours, the library's view of a value |
+| `cargo-graph` | `cargo graph …`: errors, pictures, the expansion of a program, and the REPL in a terminal |
+| `graph-web` | The web REPL (`App::handle` without a socket; each compile in a child process), on `graph-repl` |
 
 A user crate depends on `graph` and `graph-runtime` (generated code names `::graph_runtime`
 and `::graph_std`).
@@ -113,26 +133,30 @@ and `::graph_std`).
 
 `cargo test --workspace`.
 
-- `crates/graph/tests/`: `book_core.rs`, `book_lists.rs`, `book_ops.rs` and `book_units.rs`
-  check the book claim by claim; `book_examples.rs` builds the book's examples (and checks
-  that the units library and the sensor's files are exactly the book's blocks);
-  `examples.rs` checks what the Rust examples print; `many_expansions.rs` builds many
-  `graph!` with `extern` items in one crate, and one refused, without crashing rustc;
-  `book_left.rs` checks section 13 (what is left, and the steps); `book_rust.rs`,
-  `book_lists_rust.rs` and `review2_rust.rs` check section 12 through `graph!`;
-  `sensor.rs` and `reactive_page.rs` run the examples; `review_lists.rs` keeps the first
-  review's findings; `features.rs`, `library.rs`, `spec18.rs` and `units.rs` check programs
-  run from Rust.
-- `crates/graph-compiler/tests/`: `spec.rs` (error codes and what is left for run time),
-  `include.rs` (`include` refused, capped, never quoting a file) and `speed.rs`; the
-  evaluator's own tests are `src/book/tests.rs` and `src/book/library_tests.rs`.
+- `crates/graph-compiler/tests/sections/`: the book's claims on the evaluator, one binary
+  with a module per section (`s02_syntax`, `s03_narrowing`, `s05_match`, `s07_for`,
+  `s09_operators`, `s10_library`, `s11_units`, `s13_left`, …) and per subject of a section
+  (`s03_names`, `s03_every_name_has_a_value`, `s07_members`, `s10_view`, …);
+  `errors_and_left.rs` (error codes and what is left for run time), `include.rs`
+  (`include` refused, capped, never quoting a file) and `speed.rs`; the evaluator's own
+  tests are `src/book/tests.rs` and `src/book/library_tests.rs`.
+- `crates/graph/tests/`: what crosses to Rust through `graph!`. `book_examples.rs` builds
+  the book's examples (and checks that the units library, the sensor's and the page's files
+  are the book's blocks); `book_rust.rs`, `book_lists_rust.rs`, `rust_behaviour.rs`,
+  `door_checks.rs`, `target_rules.rs` and `module_paths.rs` check section 12;
+  `worked_examples_rust.rs`, `features.rs`, `library.rs`, `list_helpers.rs`, `fstrings.rs`
+  and `units.rs` run programs from Rust; `sensor.rs`, `reactive_page.rs`, `page_stack.rs`
+  and `examples.rs` run the examples (and check what they print); `many_expansions.rs`
+  builds many `graph!` with `extern` items in one crate, and one refused, without crashing
+  rustc.
 - `crates/graph-syntax/tests/book_parse.rs`: every program of the book parses.
 - `crates/graph-std/tests/`: the stores agree with the definitions they keep.
+- `crates/graph-codegen/tests/targets.rs`: hand-written targets for the generated Rust;
+  `crates/cargo-graph/tests/targets_compare.rs` compares the generated code with them.
 - `crates/cargo-graph/tests/examples.rs`: every `.graph` example builds, or is refused
-  with the code and at the line it says.
-- `crates/graph-html/tests/html_graph.rs`, `crates/cargo-graph/tests/repl.rs` (the REPL
-  replayed) and `crates/graph-web/tests/web.rs` (the web REPL, its limits and its child
-  processes).
+  with the code and at the line it says, and the tour answers as its comments say.
+- `crates/graph-repl/tests/` (the REPL replayed), `crates/graph-html/tests/html_graph.rs`
+  and `crates/graph-web/tests/` (the web REPL, its limits and its child processes).
 
 A test of something not built yet is kept with `#[ignore = "not built: …"]`, and one that
 waits for a question of `OPEN_QUESTIONS.md` names it.

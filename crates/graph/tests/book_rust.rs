@@ -3,6 +3,9 @@
 //! that the generated code is specialised (one `f64` division for `pace`, a Rust `match` for
 //! a choice of structs).
 
+#[path = "../../graph-compiler/tests/sections/support.rs"]
+mod book_support;
+
 use graph::graph_std::{FromKnown, Known, Store};
 
 // ---------------------------------------------------------------- a struct Rust runs
@@ -236,7 +239,7 @@ fn an_input_with_a_condition_is_tested_when_given() {
 // ---------------------------------------------------------------- section 11's pace
 
 fn units_with(extra: &str) -> String {
-    let units = include_str!("../examples/units_book/units.graph");
+    let units = book_support::units();
     format!("{units}\n{extra}")
 }
 
@@ -486,10 +489,10 @@ fn a_set_of_lists_with_its_own_store() {
 fn library_names_land_on_the_library_items() {
     let code = expand("stats: { xs: [Int32 for _ in Finite], n: xs.len };");
     let nav = &code[code.find("mod __graph_navigation").expect(&code)..];
-    assert!(nav.contains(":: graph_std :: library :: Finite"), "{nav}");
+    assert!(nav.contains(":: graph :: library :: Finite"), "{nav}");
     // the items exist, one per library name
-    let _ = graph::graph_std::library::List;
-    let _ = graph::graph_std::library::split;
+    let _ = graph::library::List;
+    let _ = graph::library::split;
 }
 
 mod clicks {

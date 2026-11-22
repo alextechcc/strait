@@ -132,7 +132,11 @@ pub fn definition_at(
     RECORDING.with(|r| r.set(true));
     let built = {
         let _off = Off;
-        super::externs::compile_book_with_externs_in(src, files).ok()
+        crate::Source::text(src)
+            .files(files)
+            .with_externs()
+            .evaluate()
+            .ok()
     };
     let mut d = match &built {
         Some(p) => {

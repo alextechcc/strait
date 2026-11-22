@@ -5,6 +5,7 @@
 //! text `graph!` is given, with the run-time checks it is meant to pass written beside
 //! it.
 
+#[path = "../../graph-compiler/tests/sections/support.rs"]
 mod book_support;
 use book_support::*;
 

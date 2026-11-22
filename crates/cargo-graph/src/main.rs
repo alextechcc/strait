@@ -48,13 +48,13 @@ fn repl(files: &[String]) {
             }
         }
     }
-    let mut r = match cargo_graph::repl::Repl::with_files_in(
+    let mut r = match graph_repl::repl::Repl::with_files_in(
         &texts,
         // `include` reads files only when files were named on the command line
         if files.is_empty() {
-            cargo_graph::repl::Files::Refused
+            graph_repl::repl::Files::Refused
         } else {
-            cargo_graph::repl::Files::Read
+            graph_repl::repl::Files::Read
         },
     ) {
         Ok(r) => r,
@@ -124,7 +124,7 @@ fn repl(files: &[String]) {
 
 /// Tab completion for the terminal REPL: the session's own answer (`Repl::complete`).
 struct Completion {
-    repl: std::rc::Rc<std::cell::RefCell<cargo_graph::repl::Repl>>,
+    repl: std::rc::Rc<std::cell::RefCell<graph_repl::repl::Repl>>,
 }
 
 impl rustyline::completion::Completer for Completion {
@@ -158,7 +158,7 @@ impl rustyline::highlight::Highlighter for Completion {
     /// Texts, numbers, words of the language and comments; the holes of `f"…"` and `t"…"`
     /// as code.
     fn highlight<'l>(&self, line: &'l str, _pos: usize) -> std::borrow::Cow<'l, str> {
-        std::borrow::Cow::Owned(cargo_graph::highlight::highlight(line))
+        std::borrow::Cow::Owned(graph_repl::highlight::highlight(line))
     }
     fn highlight_char(&self, _line: &str, _pos: usize, _forced: bool) -> bool {
         true
@@ -285,7 +285,9 @@ fn main() {
             parent
         };
         for u in us {
-            let r = graph_compiler::book::lower::compile_tokens(u, dir.clone());
+            let r = graph_compiler::Source::tokens(u)
+                .relative_to(dir.clone())
+                .lower();
             match r {
                 Err(d) => {
                     println!("{file}:{}: error {}: {}", pos(d.span), d.code, d.msg);
@@ -300,14 +302,16 @@ fn main() {
                     }
                     match cmd.as_str() {
                         "dot" => dot(&c),
-                        "lint" | "expand" => match graph_codegen::generate_with(&mut c, false) {
-                            Ok(t) if cmd == "expand" => println!("{t}"),
-                            Ok(_) => {}
-                            Err(d) => {
-                                println!("{file}:{}: error {}: {}", pos(d.span), d.code, d.msg);
-                                failed = true;
+                        "lint" | "expand" => {
+                            match graph_codegen::generate(&mut c, graph_codegen::Tooling::Without) {
+                                Ok(t) if cmd == "expand" => println!("{t}"),
+                                Ok(_) => {}
+                                Err(d) => {
+                                    println!("{file}:{}: error {}: {}", pos(d.span), d.code, d.msg);
+                                    failed = true;
+                                }
                             }
-                        },
+                        }
                         other => {
                             eprintln!("unknown command `{other}`");
                             std::process::exit(2);

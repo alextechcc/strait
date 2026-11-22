@@ -13,4 +13,7 @@ num-traits.workspace = true
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 
 [dev-dependencies]
-allocator-api2 = { version = "0.2.21", default-features = false, features = ["alloc"] }
+# the hand-written targets (`tests/targets/`) use the stores and the runtime as generated code
+# does
+graph-std.workspace = true
+graph-runtime.workspace = true

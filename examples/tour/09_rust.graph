@@ -1,0 +1,29 @@
+// The tour, step 9: Rust (book section 12).
+//
+// The language lives inside Rust's `graph! { … }`, and Rust sees only what the program
+// exports. An exported struct with fields still to give becomes a Rust type that runs it:
+// its inputs are given to `new` and with `set_…`, and its outputs are read after `settle`,
+// which works out again only what follows from what changed.
+//
+// See the Rust it becomes with `cargo graph expand examples/tour/09_rust.graph`.
+
+scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+export scale;
+
+// From Rust:
+//
+//     let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
+//     g.settle();
+//     g.set_a(4.0);
+//     let s = g.settle();              // only `double` is worked out again
+//     assert!(s.double_changed() && !s.triple_changed());
+
+// `next` says what each kept field will be at the next settle. Here `avg` is kept: Rust
+// gives its first value, and after each settle it is the `out` of that settle, a running
+// average of the `x`s given.
+smooth: { x: Float64, avg: Float64, out: avg + (x - avg) * 0.5, next: { avg: out } };
+export smooth;
+
+// What the REPL answers:
+//   (scale & { a: 1.5.float, b: 1.float }).double => 3.float
+//   (smooth & { x: 4.float, avg: 2.float }).out => 3.float

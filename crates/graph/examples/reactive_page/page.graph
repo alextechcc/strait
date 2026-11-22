@@ -2,9 +2,12 @@
 // views as an ordinary value. Run from Rust by `examples/reactive_page.rs`.
 
 // ---- HTML values ---------------------------------------------------------------------
-// A small copy of the shapes of `crates/graph-html/html.graph`: a view is a list of nodes
-// in document order, each node told apart by its field `node`. (Here a closing node names
-// its element, so a node can be written out on its own.)
+// The shapes of the UI library, `crates/graph-html/html.graph`, and below how it writes
+// nodes out as HTML, written here as there (crates/graph/tests/book_examples.rs checks that
+// they are the same statements): a view is a list of nodes in document order, each node told
+// apart by its field `node`. They are written here rather than included because an
+// included file's items become a Rust module of their own (`html::Node`), and this page's
+// generated Rust is compared with a hand-written target that has them in the page's module.
 
 Attr:  { name: Str, value: Str };
 Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };

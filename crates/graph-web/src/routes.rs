@@ -1,0 +1,470 @@
+//! What each request is answered with (`App::handle`), and the page and the files it loads.
+
+use super::*;
+
+impl App {
+    /// Answers one request.
+    pub fn handle(&self, req: &Request) -> Response {
+        let path = (req.method.as_str(), req.path.as_str());
+        let page = |body: &str| Response {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: body.to_string(),
+            set_session: None,
+            download: None,
+            cache: false,
+        };
+        match path {
+            ("GET", "/") => return page(PAGE),
+            ("GET", path) if path.starts_with("/vendor/") => {
+                return match VENDOR.iter().find(|(p, _, _)| *p == path) {
+                    Some((_, content_type, body)) => Response {
+                        content_type,
+                        cache: true,
+                        ..Response::plain(200, body)
+                    },
+                    None => Response::not_found(),
+                };
+            }
+            // the page before the notebook, kept while the new one settles
+            ("GET", "/api/library") => {
+                let groups: Vec<Value> = library::GROUPS
+                    .iter()
+                    .map(|(id, title)| json!({ "id": id, "title": title }))
+                    .collect();
+                let entries: Vec<Value> = library::ENTRIES
+                    .iter()
+                    .map(|e| json!({ "group": e.group, "name": e.name, "give": e.give, "read": e.read, "about": e.about, "example": e.example }))
+                    .collect();
+                return Response::json(json!({ "groups": groups, "entries": entries }));
+            }
+            ("GET", "/api/examples") => {
+                return Response::json(
+                    json!({ "examples": examples::EXAMPLES.iter().map(|e| json!({ "id": e.id, "title": e.title, "dropped": e.dropped })).collect::<Vec<_>>() }),
+                )
+            }
+            ("GET", "/api/example") => {
+                let q = form(&req.query);
+                let id = get(&q, "id").unwrap_or("");
+                return match examples::example_cells(id) {
+                    Some(cells) => {
+                        let dropped = examples::EXAMPLES
+                            .iter()
+                            .find(|e| e.id == id)
+                            .map_or("", |e| e.dropped);
+                        Response::json(json!({ "cells": cells, "dropped": dropped }))
+                    }
+                    None => Response::json(json!({ "error": "no such example" })),
+                };
+            }
+            _ => {}
+        }
+        let changes = matches!(
+            path,
+            (
+                "POST",
+                "/api/line" | "/api/units" | "/api/reset" | "/api/run" | "/api/notebook"
+            )
+        );
+        let (id, session) = match self.session(req, changes) {
+            Ok(x) => x,
+            Err(r) => return r,
+        };
+        // one request of a session at a time
+        let mut s = lock(&session);
+        let mut resp = match path {
+            ("GET", "/api/session") => {
+                Response::json(json!({ "typed": s.repl.typed(), "units": s.units }))
+            }
+            ("POST", "/api/line") => self.line(&mut s, &form(&req.body)),
+            ("POST", "/api/units") => self.units(&mut s, get(&form(&req.body), "on") == Some("1")),
+            ("POST", "/api/reset") => {
+                *s = Session::new();
+                Response::json(json!({ "ok": true }))
+            }
+            ("GET", "/api/runners") => self.runners(&s),
+            ("POST", "/api/run") => self.run(&mut s, &form(&req.body)),
+            ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
+            ("GET", "/api/rust") => self.rust(&s),
+            ("GET", "/api/notebook") => Response::json(json!({
+                "cells": s.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
+                "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
+            })),
+            ("POST", "/api/notebook") => {
+                self.notebook(&mut s, get(&form(&req.body), "cells").unwrap_or("[]"))
+            }
+            ("GET", "/api/tree") => self.tree(&s, get(&form(&req.query), "given").unwrap_or("[]")),
+            ("GET", "/api/export") => {
+                let mut r = Response::plain(200, &s.repl.program_text());
+                r.download = Some("session.graph".into());
+                r
+            }
+            ("POST", "/api/definition") => self.definition(&s, &form(&req.body)),
+            ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
+            ("GET", "/api/complete") => {
+                let q = form(&req.query);
+                let pos = get(&q, "pos")
+                    .and_then(|p| p.parse().ok())
+                    .unwrap_or(usize::MAX);
+                self.complete(&s, get(&q, "line").unwrap_or(""), pos)
+            }
+            _ => Response::not_found(),
+        };
+        if req.session.as_deref() != id.as_deref() {
+            resp.set_session = id;
+        }
+        resp
+    }
+
+    pub(crate) fn too_big(&self, s: &Session, extra: usize) -> Option<Response> {
+        if s.repl.program_text().len() + extra > self.limits.max_program {
+            return Some(Response::json(
+                json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
+            ));
+        }
+        None
+    }
+
+    pub(crate) fn line(&self, s: &mut Session, f: &[(String, String)]) -> Response {
+        let line = get(f, "line").unwrap_or("").to_string();
+        if let Some(r) = self.too_big(s, line.len()) {
+            return r;
+        }
+        let job =
+            json!({ "job": "line", "base": s.repl.base(), "typed": s.repl.typed(), "line": line });
+        match self.job(job) {
+            Ok(v) => {
+                s.repl = Repl::from_parts(s.repl.base(), strs(&v["typed"]));
+                Response::json(json!({ "output": v["output"], "typed": s.repl.typed() }))
+            }
+            Err(e) => {
+                Response::json(json!({ "output": format!("error: {e}"), "typed": s.repl.typed() }))
+            }
+        }
+    }
+
+    pub(crate) fn units(&self, s: &mut Session, on: bool) -> Response {
+        let base = if on { units() } else { "" };
+        match self.job(json!({ "job": "units", "base": base, "typed": s.repl.typed() })) {
+            Ok(_) => {
+                s.repl = Repl::from_parts(base, s.repl.typed().to_vec());
+                s.units = on;
+                Response::json(json!({ "ok": true, "units": on }))
+            }
+            Err(e) => Response::json(json!({ "ok": false, "error": e })),
+        }
+    }
+
+    pub(crate) fn runners(&self, s: &Session) -> Response {
+        match self.job(json!({ "job": "runners", "src": s.repl.program_text() })) {
+            Ok(list) => Response::json(json!({ "runners": list })),
+            Err(e) => Response::json(json!({ "runners": [], "error": e })),
+        }
+    }
+
+    /// Runs a struct with the inputs given: the program compiled again with
+    /// `__run: name & { inputs }` (section 13: running is giving more), each output read.
+    pub(crate) fn run(&self, s: &mut Session, f: &[(String, String)]) -> Response {
+        let name = get(f, "name").unwrap_or("").to_string();
+        if !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.is_empty() {
+            return Response::json(json!({ "error": "no such struct" }));
+        }
+        // inputs: `in.<path>` = text, `kind.<path>` = kind; outputs to read: `out` (several)
+        let mut values = Vec::new();
+        for (k, v) in f {
+            if let Some(path) = k.strip_prefix("in.") {
+                if v.trim().is_empty() {
+                    continue;
+                }
+                let kind = get(f, &format!("kind.{path}")).unwrap_or("value");
+                values.push((
+                    path.split('.').map(|x| x.to_string()).collect::<Vec<_>>(),
+                    literal(kind, v),
+                ));
+            }
+        }
+        let pick = |key: &str| -> Vec<String> {
+            f.iter()
+                .filter(|(k, _)| k == key)
+                .map(|(_, v)| v.clone())
+                .collect()
+        };
+        let given = if values.is_empty() {
+            name.clone()
+        } else {
+            format!("{name} & {}", nested(&values))
+        };
+        let src = format!("{}\n__run: {given};\n", s.repl.program_text());
+        if src.len() > self.limits.max_program {
+            return Response::json(json!({ "error": "the program is too big" }));
+        }
+        let pairs = |v: &Value| -> Vec<(String, String)> {
+            v.as_array()
+                .map(|a| {
+                    a.iter()
+                        .map(|p| {
+                            (
+                                p[0].as_str().unwrap_or("").to_string(),
+                                p[1].as_str().unwrap_or("").to_string(),
+                            )
+                        })
+                        .collect()
+                })
+                .unwrap_or_default()
+        };
+        match self
+            .job(json!({ "job": "run", "src": src, "outs": pick("out"), "kept": pick("kept") }))
+        {
+            Ok(v) => {
+                let (o, n) = (pairs(&v["o"]), pairs(&v["n"]));
+                let last = s.last.entry(name).or_default();
+                let outputs: Vec<Value> = o
+                    .iter()
+                    .map(|(k, v)| {
+                        let changed = last.get(k).is_some_and(|old| old != v);
+                        json!({ "path": k, "value": v, "changed": changed })
+                    })
+                    .collect();
+                for (k, v) in &o {
+                    last.insert(k.clone(), v.clone());
+                }
+                let next: Vec<Value> = n
+                    .iter()
+                    .map(|(k, v)| json!({ "path": k, "value": v }))
+                    .collect();
+                Response::json(json!({ "outputs": outputs, "next": next }))
+            }
+            Err(e) => Response::json(json!({ "error": e })),
+        }
+    }
+
+    pub(crate) fn steps(&self, s: &Session, name: &str) -> Response {
+        if !name
+            .chars()
+            .all(|c| c.is_alphanumeric() || c == '_' || c == '.')
+            || name.is_empty()
+        {
+            return Response::json(json!({ "steps": [], "error": "name a struct or a value" }));
+        }
+        match self.job(json!({ "job": "steps", "src": s.repl.program_text(), "name": name })) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "steps": [], "error": e })),
+        }
+    }
+
+    /// What may stand at the cursor (`Repl::complete`), for Tab and the suggestion chips:
+    /// where the word being written starts and the words it may become, in characters.
+    pub(crate) fn complete(&self, s: &Session, line: &str, pos: usize) -> Response {
+        if line.len() > 2000 {
+            return Response::json(json!({ "start": 0, "candidates": [] }));
+        }
+        let pos = pos.min(line.chars().count());
+        let job = json!({ "job": "complete", "base": s.repl.base(), "typed": s.repl.typed(), "line": line, "pos": pos });
+        match self.job(job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "start": pos, "candidates": [], "error": e })),
+        }
+    }
+
+    /// The names `:defs` lists (`of`: a prefix, or `library` and a prefix), for the drawer.
+    pub(crate) fn defs(&self, s: &Session, of: &str) -> Response {
+        if of.len() > 200 {
+            return Response::json(json!({ "defs": [], "error": "name a prefix" }));
+        }
+        let job =
+            json!({ "job": "defs", "base": s.repl.base(), "typed": s.repl.typed(), "of": of });
+        match self.job(job) {
+            Ok(list) => Response::json(json!({ "defs": list })),
+            Err(e) => Response::json(json!({ "defs": [], "error": e })),
+        }
+    }
+
+    /// Where the word at a place of a cell is defined (`cells`: JSON `[{ id, code }]`, as
+    /// on the page now; `cell`: its index; `offset`: in characters), worked out in a worker
+    /// like any compile. The cells the last run found in error are named to it, to leave
+    /// out when the whole does not build.
+    pub(crate) fn definition(&self, s: &Session, f: &[(String, String)]) -> Response {
+        let cells: Value = match get(f, "cells").map(serde_json::from_str) {
+            Some(Ok(v @ Value::Array(_))) => v,
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.as_array().map_or(0, |a| {
+            a.iter()
+                .map(|c| c["code"].as_str().map_or(0, str::len))
+                .sum()
+        });
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(
+                json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
+            );
+        }
+        let num = |k: &str| get(f, k).and_then(|x| x.parse::<usize>().ok()).unwrap_or(0);
+        let bad: Vec<&String> = s
+            .outputs
+            .iter()
+            .filter(|(_, r)| r["error"] == true)
+            .map(|(id, _)| id)
+            .collect();
+        let job = json!({
+            "job": "definition", "base": s.repl.base(), "cells": cells,
+            "cell": num("cell"), "offset": num("offset"), "bad": bad,
+        });
+        match self.job(job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "found": false, "error": e })),
+        }
+    }
+
+    /// Runs the notebook: every cell's statements make the program, and each cell's result
+    /// is worked out again; `changed` says which differ from the last run.
+    pub(crate) fn notebook(&self, s: &mut Session, cells: &str) -> Response {
+        let cells: Value = match serde_json::from_str(cells) {
+            Ok(v @ Value::Array(_)) => v,
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.as_array().map_or(0, |a| {
+            a.iter()
+                .map(|c| c["code"].as_str().map_or(0, str::len))
+                .sum()
+        });
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(
+                json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
+            );
+        }
+        let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells });
+        match self.job(job) {
+            Ok(v) => {
+                s.cells = v["cells"]
+                    .as_array()
+                    .map(|a| {
+                        a.iter()
+                            .map(|c| notebook::Cell {
+                                id: c["id"].as_str().unwrap_or("").to_string(),
+                                code: c["code"].as_str().unwrap_or("").to_string(),
+                            })
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                s.repl = Repl::from_parts(s.repl.base(), strs(&v["typed"]));
+                let mut results = Vec::new();
+                for r in v["results"].as_array().cloned().unwrap_or_default() {
+                    let id = r["id"].as_str().unwrap_or("").to_string();
+                    let changed = s
+                        .outputs
+                        .get(&id)
+                        .is_some_and(|old| old["output"] != r["output"]);
+                    let mut r = r.clone();
+                    r["changed"] = json!(changed);
+                    s.outputs.insert(id, r.clone());
+                    results.push(r);
+                }
+                let keep: Vec<String> = s.cells.iter().map(|c| c.id.clone()).collect();
+                s.outputs.retain(|k, _| keep.contains(k));
+                Response::json(json!({ "cells": v["cells"], "results": results }))
+            }
+            Err(e) => Response::json(json!({ "error": e })),
+        }
+    }
+
+    /// The Values view's tree of every name, with the values given (`given`: JSON
+    /// `[[path, text, kind]]`).
+    pub(crate) fn tree(&self, s: &Session, given: &str) -> Response {
+        let given: Value = serde_json::from_str(given).unwrap_or(json!([]));
+        if given.to_string().len() > 64 << 10 {
+            return Response::json(json!({ "error": "too much given" }));
+        }
+        let typed = s.repl.typed().join("\n");
+        let valid_cells: Vec<notebook::Cell> = s
+            .cells
+            .iter()
+            .filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true))
+            .cloned()
+            .collect();
+        let questions = notebook::questions(&valid_cells);
+        let job = json!({
+            "job": "tree",
+            "src": s.repl.program_text(),
+            "names": defined_names(&typed),
+            "base_names": defined_names(s.repl.base()),
+            "given": given,
+            "questions": questions,
+        });
+        match self.job(job) {
+            Ok(v) => Response::json(v),
+            Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),
+        }
+    }
+
+    pub(crate) fn rust(&self, s: &Session) -> Response {
+        match self.job(json!({ "job": "rust", "src": s.repl.program_text() })) {
+            Ok(code) => Response::json(json!({ "rust": code })),
+            Err(e) => Response::json(json!({ "rust": "", "error": e })),
+        }
+    }
+}
+
+/// The page: the notebook and its panels, with inline CSS and JavaScript (works offline on a
+/// phone).
+pub const PAGE: &str = include_str!("page.html");
+
+pub(crate) const JS: &str = "text/javascript; charset=utf-8";
+pub(crate) const CSS: &str = "text/css; charset=utf-8";
+pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
+/// The libraries the page uses, compiled in and served from `/vendor/` (path, type, body),
+/// so the page needs no network beyond this server. Each directory's `README.md` says
+/// where its files come from and how to update them.
+pub const VENDOR: &[(&str, &str, &str)] = &[
+    // the docking panels
+    (
+        "/vendor/golden-layout/golden-layout.min.js",
+        JS,
+        include_str!("vendor/golden-layout/golden-layout.min.js"),
+    ),
+    (
+        "/vendor/golden-layout/base.css",
+        CSS,
+        include_str!("vendor/golden-layout/base.css"),
+    ),
+    (
+        "/vendor/golden-layout/light.css",
+        CSS,
+        include_str!("vendor/golden-layout/light.css"),
+    ),
+    (
+        "/vendor/golden-layout/dark.css",
+        CSS,
+        include_str!("vendor/golden-layout/dark.css"),
+    ),
+    (
+        "/vendor/golden-layout/LICENSE",
+        TEXT,
+        include_str!("vendor/golden-layout/LICENSE"),
+    ),
+    // the Visualizer's graph: Cytoscape.js draws it, ELK's layered layout places it
+    (
+        "/vendor/cytoscape/cytoscape.min.js",
+        JS,
+        include_str!("vendor/cytoscape/cytoscape.min.js"),
+    ),
+    (
+        "/vendor/cytoscape/LICENSE",
+        TEXT,
+        include_str!("vendor/cytoscape/LICENSE"),
+    ),
+    (
+        "/vendor/elkjs/elk-api.js",
+        JS,
+        include_str!("vendor/elkjs/elk-api.js"),
+    ),
+    (
+        "/vendor/elkjs/elk-worker.min.js",
+        JS,
+        include_str!("vendor/elkjs/elk-worker.min.js"),
+    ),
+    (
+        "/vendor/elkjs/LICENSE.md",
+        TEXT,
+        include_str!("vendor/elkjs/LICENSE.md"),
+    ),
+];

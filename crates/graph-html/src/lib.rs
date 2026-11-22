@@ -3,8 +3,9 @@
 //! The UI and its state live in a graph. What crosses to Rust is as plain as HTML itself:
 //! a view is a list of [`Node`]s in document order, and what comes back from the page is
 //! an [`Event`]. This crate holds those types (the graph side, `html.graph`, defines the
-//! same shapes in the book's notation; binding them to these types with `extern` waits for
-//! stores of lists of structs), turns a view into HTML, and serves it with
+//! same shapes in the book's notation, and writes them out as HTML with `render`; binding
+//! them to these types with `export … =` waits for stores of lists of structs), turns a view
+//! into HTML, and serves it with
 //! [htmx](https://htmx.org): an element posts its event, the program settles, and the
 //! element named as the target is replaced by its new self.
 
@@ -28,6 +29,8 @@ pub struct Open {
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Text(pub String);
 
+/// The end of an element. (`html.graph`'s closing node also names its element; here the
+/// renderer knows it from the elements still open.)
 #[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct Close;
 
@@ -51,6 +54,8 @@ const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "inpu
 /// Attributes that are present or absent: written when their value is `true`, left out otherwise.
 const BOOLEAN: &[&str] = &["selected", "checked", "disabled", "hidden", "readonly", "required", "autofocus", "multiple", "open"];
 
+/// Writes `s` escaped for HTML: `&`, `<`, `>` and `"` as `html.graph`'s `esc` writes them
+/// (`tests/html_graph.rs` checks that the two agree), and `'` as `&#39;`.
 pub fn escape(s: &str, out: &mut String) {
     for c in s.chars() {
         match c {

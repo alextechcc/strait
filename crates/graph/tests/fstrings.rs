@@ -2,6 +2,7 @@
 //! `f"…"` gives exactly what the long form it is short for gives: known values, values that
 //! arrive from Rust, and what is left for run time.
 
+#[path = "../../graph-compiler/tests/sections/support.rs"]
 mod book_support;
 use book_support::*;
 

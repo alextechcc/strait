@@ -200,23 +200,15 @@ impl Ev {
     }
 }
 
-/// `compile_book` for a program that may name Rust items with `extern`: they are registered
-/// here (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
-/// since the compiler has no Rust loaded (section 13, "Rust is the edge").
-pub fn compile_book_with_externs(src: &str) -> Result<super::BookProgram, super::BookError> {
-    compile_book_with_externs_in(src, super::include::Files::Read)
-}
-
-/// `compile_book_with_externs`, with `include` reading files or refused.
-pub fn compile_book_with_externs_in(
-    src: &str,
+/// A program that may name Rust items with `extern`, worked out: they are registered here
+/// (values of their Rust types are carried, and a Rust function's `value` waits for Rust),
+/// since the compiler has no Rust loaded (section 13, "Rust is the edge"). Its `export` lines
+/// are checked. (`crate::Source::with_externs`.)
+pub(crate) fn compile_with_externs(
+    program: ast::Program,
+    dir: Option<&std::path::Path>,
     files: super::include::Files,
 ) -> Result<super::BookProgram, super::BookError> {
-    let program = ast::parse_program_str(src).map_err(|e| super::BookError {
-        code: e.code.to_string(),
-        message: e.msg,
-        line: ast::line(e.span),
-    })?;
     let (program, _) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
     for it in program.items {
@@ -227,9 +219,7 @@ pub fn compile_book_with_externs_in(
         }
     }
     let stripped = ast::Program { items };
-    let mut bp = super::compile_parsed_in(&stripped, files, |ev| register(ev, &fns, &tys))?;
-    bp.source = src.to_string();
-    Ok(bp)
+    super::compile_parsed(&stripped, dir, files, |ev| register(ev, &fns, &tys))
 }
 
 /// The program's `export` lines taken out (section 12): what they export, and, for

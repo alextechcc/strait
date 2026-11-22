@@ -39,9 +39,12 @@ fn main() {
     for _ in 0..n {
         let ts: proc_macro2::TokenStream = text.parse().unwrap();
         let t0 = Instant::now();
-        let mut c = graph_compiler::book::lower::compile_tokens(ts, Some(dir.clone()))
+        let mut c = graph_compiler::Source::tokens(ts)
+            .relative_to(Some(dir.clone()))
+            .lower()
             .unwrap_or_else(|d| panic!("{}", d.msg));
-        let out = graph_codegen::generate(&mut c).unwrap_or_else(|d| panic!("{}", d.msg));
+        let out = graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
+            .unwrap_or_else(|d| panic!("{}", d.msg));
         code = out.to_string();
         len = code.len();
         best = best.min(t0.elapsed().as_millis());

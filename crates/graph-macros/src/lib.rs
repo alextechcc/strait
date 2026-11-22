@@ -13,7 +13,7 @@ pub fn graph(input: TokenStream) -> TokenStream {
 
 /// The library's definitions (`library.graph`, read by the compiler) as Rust items, one per
 /// name, each documented with its statement: what go-to-definition on a library name in a
-/// program lands on (`graph_std::library`).
+/// program lands on (`graph::library`).
 #[proc_macro]
 pub fn library_anchors(_input: TokenStream) -> TokenStream {
     graph_codegen::library_anchors().into()

@@ -13,7 +13,7 @@
 //! carried out on the cells, and their own cells go.
 
 use crate::examples::statements;
-use cargo_graph::repl::Repl;
+use graph_repl::repl::Repl;
 use graph_syntax::book as ast;
 
 /// One cell: an id the page keeps, and its code.
@@ -224,11 +224,11 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
         }
     }
     let compile = |src: String| {
-        graph_compiler::book::externs::compile_book_with_externs_in(
-            &src,
-            graph_compiler::book::include::Files::Refused,
-        )
-        .ok()
+        graph_compiler::Source::text(&src)
+            .files(graph_compiler::book::include::Files::Refused)
+            .with_externs()
+            .evaluate()
+            .ok()
     };
     let program = compile(format!("{}{asked}", repl.program_text()));
     let mut results = Vec::new();

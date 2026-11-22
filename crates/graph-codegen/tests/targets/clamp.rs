@@ -1,5 +1,5 @@
 //! Targets for inputs tested at the door (book sections 6 and 12,
-//! `crates/graph/tests/total_door.rs`):
+//! `crates/graph/tests/door_checks.rs`):
 //!
 //! ```text
 //! clamp: { n: Int32, value: Int8 & n };                      // door: n must be an Int8
@@ -23,7 +23,6 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::graph_runtime; // see targets.rs
 use graph_runtime::Mismatch;
 
 pub use clamp::{Clamp, ClampInputs, ClampOutputs, ClampSettled};
@@ -34,7 +33,7 @@ pub use s::{S, SInputs, SOutputs, SSettled};
 // ================================================================ clamp: { n: Int32, value: Int8 & n }
 
 mod clamp {
-    use super::{graph_runtime, Mismatch}; // (`graph_runtime`: see targets.rs)
+    use super::Mismatch;
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -133,7 +132,7 @@ mod clamp {
 // ================================================================ room: { w: Int32, h: Int32, left: w % h }
 
 mod room {
-    use super::{graph_runtime, Mismatch}; // (`graph_runtime`: see targets.rs)
+    use super::Mismatch;
     use core::convert::Infallible;
     use core::num::NonZeroI32;
 
@@ -249,7 +248,7 @@ mod room {
 // ================================================================ s: { n: Int32, n > 0: true, small: Int8 & n }
 
 mod s {
-    use super::{graph_runtime, Mismatch}; // (`graph_runtime`: see targets.rs)
+    use super::Mismatch;
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -355,7 +354,6 @@ mod s {
 // ================================================================ the book's clamp, with a `match`: no door
 
 mod clamped {
-    use super::graph_runtime; // see targets.rs
     use core::convert::Infallible;
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -440,7 +438,7 @@ mod clamped {
 }
 
 // ---------------------------------------------------------------- the scenarios
-// `crates/graph/tests/total_door.rs` and `book_rust.rs`
+// `crates/graph/tests/door_checks.rs` and `book_rust.rs`
 
 #[test]
 fn rule4_clamp_from_rust() {

@@ -15,7 +15,6 @@
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
-use crate::{graph_runtime, graph_std}; // see targets.rs
 use graph_std::{PoolVec, Store};
 use std::borrow::Cow;
 
@@ -61,7 +60,7 @@ pub const EVENTS_LEN: usize = 2;
 pub use monitor::{Monitor, MonitorInputs, MonitorOutputs, MonitorSettled};
 
 mod monitor {
-    use super::{graph_runtime, Event, Events, PoolVec, WINDOW_LEN, Window}; // (`graph_runtime`: see targets.rs)
+    use super::{Event, Events, PoolVec, WINDOW_LEN, Window};
     use core::convert::Infallible;
     use std::borrow::Cow;
 
