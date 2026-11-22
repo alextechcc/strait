@@ -48,9 +48,9 @@ impl Store for Event {
     }
 }
 
-/// `Window: [UInt16 for _ in Finite] & { len: <= 8 }`, exported as `PoolVec<u16, 8>`.
+/// `Window: [UInt16; <= 8]`, exported as `PoolVec<u16, 8>`.
 pub type Window = PoolVec<u16, WINDOW_LEN>;
-/// `Events: [Event for _ in Finite] & { len: <= 2 }`, exported as `PoolVec<Event, 2>`.
+/// `Events: [Event; <= 2]`, exported as `PoolVec<Event, 2>`.
 pub type Events = PoolVec<Event, EVENTS_LEN>;
 /// The most counts a `Window` holds.
 pub const WINDOW_LEN: usize = 8;

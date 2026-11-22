@@ -74,9 +74,6 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
       };
 List: Empty | Cons;
 
-// Another name for `List`, kept for the places that want to say so: every list ends.
-Finite: List;
-
 // `x` put into a sorted list before the first member it is not after. Two members that are
 // `Unordered` (a float that is not a number) leave nothing (section 10, `sorted`).
 insert: { x: _, into: _, value: match into.len {
@@ -137,12 +134,12 @@ order: { a: _, b: _, value: match a < b {
 // What every struct has besides its own fields. `fields` is provided: the language has no
 // way to list the fields of a value. It lists every field, operators included, but not
 // `type`, `graph` and `fields` itself.
-Struct: { fields: Finite };
+Struct: { fields: List };
 
 // Renderable templates are ordinary values. Html extends Template with a media type;
 // merely having a field named `html` does not make its owner a page. A template's
 // `display` is its finished text, so `{}` writes it into another text as it is.
-Template: { text: Str, with: [_ for _ in Finite],
+Template: { text: Str, with: List,
     value: (format & { text, with }).value,
     display: value };
 Html: Template & { content_type: "text/html" };
@@ -172,7 +169,7 @@ by_fields: {
 // ------------------------------------------------------------------ more than one value
 
 // `join` writes texts one after another with `format`.
-join: { parts: [Str for _ in Finite], by: Str, text: match parts {
+join: { parts: [Str; _], by: Str, text: match parts {
     []             => "",
     [only]         => only,
     [p, q, ..more] => f"{p}{by}{(join & { parts: [q, ..more], by }).text}",
@@ -210,7 +207,7 @@ replace: { text: Str, this: Str, with: Str,
 
 // `format` is provided: it is Rust's `format!`, and writing text from numbers is not
 // something the language can state.
-format: { text: Str, with: Finite, value: Str };
+format: { text: Str, with: List, value: Str };
 
 // `same`: whether two values are the same, field by field.
 same: { a: _, b: _, value: match [a, b] {

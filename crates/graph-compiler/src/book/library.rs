@@ -1354,6 +1354,8 @@ fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
         K::Bound { value, .. } => m(value),
         K::Binary { left, right, .. } => m(left) || m(right),
         K::List { items, rest } => items.iter().any(m) || rest.as_ref().is_some_and(|x| m(x)),
+        K::Concat { parts, .. } => parts.iter().any(|p| m(p.inner())),
+        K::Repeat { group, count } => m(group) || m(count),
         K::Struct { entries } => entries.iter().any(|en| match en {
             ast::Entry::Statement(s) => {
                 inner(&s.right) || matches!(&s.left, ast::Left::Condition(c) if inner(c))

@@ -113,7 +113,7 @@ impl Ev {
     }
 
     /// Walking a set of lists, not one list (section 7, "Lists not known yet"): a set of
-    /// lists as long as those walked. `[Int32 for _ in Finite]` is every list of `Int32`s
+    /// lists as long as those walked. `[Int32; _]` is every list of `Int32`s
     /// that ends.
     fn walk_set(
         &mut self,
@@ -153,7 +153,7 @@ impl Ev {
         }
         let mut m = HashMap::new();
         // a member, as a value not known yet in the members' set: its fields can be read
-        // (`[m.upper for m in [Str for _ in Finite]]`)
+        // (`[m.upper for m in [Str; _]]`)
         let member_set = self.res_member_set(&src).unwrap_or(V::Any);
         let member_value = if matches!(member_set, V::Any) {
             V::Any
@@ -202,10 +202,10 @@ impl Ev {
         let (source, source_name) = if all_fit {
             (src, source_name)
         } else {
-            match self.lib_by_name.get("Finite").copied() {
+            match self.lib_by_name.get("List").copied() {
                 Some(i) => {
                     let v = self.name_value(i)?;
-                    (self.top_ref(v), Some("Finite".to_string()))
+                    (self.top_ref(v), Some("List".to_string()))
                 }
                 None => (V::Any, None),
             }
@@ -364,8 +364,8 @@ impl Ev {
                 return self.map_of_pairs(t, &member, span);
             }
         }
-        // pairs of a set of lists (a definition, `{ [k, v] for [k, v] in [[Str, Float64] for _
-        // in Finite] }`): the maps they may give, a value not known yet
+        // pairs of a set of lists (a definition, `{ [k, v] for [k, v] in [[Str, Float64]; _] }`):
+        // the maps they may give, a value not known yet
         if let V::ListSet(ls) = &pairs {
             let member = ls.member.clone();
             let d = self.to_desc(&pairs);

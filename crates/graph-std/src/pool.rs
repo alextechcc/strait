@@ -13,7 +13,7 @@ use crate::{FromKnown, Known, ListParts, ListStore, ListView, SliceView, Store};
 /// `len: <= N`, such as
 ///
 /// ```text
-/// Readings: [Reading for _ in Finite] & { len: <= 64 };
+/// Readings: [Reading; <= 64];
 /// export Readings = graph_std::PoolVec<Reading, 64>;
 /// ```
 ///

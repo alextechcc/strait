@@ -454,9 +454,9 @@ fn a_rust_type_with_no_definition_is_carried() {
 mod lists {
     graph::graph! {
         primes: [2, 3, 5, 7];
-        Small:  [Int32 for _ in Finite] & { len: <= 4 };
+        Small:  [Int32; <= 4];
         export Small = graph::graph_std::PoolVec<i32, 4>;
-        stats:  { xs: [Int32 for _ in Finite], n: xs.len };
+        stats:  { xs: [Int32; _], n: xs.len };
         table:  Small & [1, 2, 3];
         pool:   { ys: Small, m: ys.len };
         export pool;
@@ -506,9 +506,9 @@ fn a_set_of_lists_with_its_own_store() {
 
 #[test]
 fn library_names_land_on_the_library_items() {
-    let code = expand("stats: { xs: [Int32 for _ in Finite], n: xs.len };");
+    let code = expand("stats: { xs: List, n: xs.len };");
     let nav = &code[code.find("mod __graph_navigation").expect(&code)..];
-    assert!(nav.contains(":: graph :: library :: Finite"), "{nav}");
+    assert!(nav.contains(":: graph :: library :: List"), "{nav}");
     // the items exist, one per library name
     let _ = graph::library::List;
     let _ = graph::library::split;
@@ -516,7 +516,7 @@ fn library_names_land_on_the_library_items() {
 
 mod clicks {
     graph::graph! {
-        clicks: { got: [Int32 for _ in Finite], total: got.sum,
+        clicks: { got: [Int32; _], total: got.sum,
                   doubled: [c * 2 for c in got], order: got.sorted };
         export clicks;
     }
@@ -599,7 +599,7 @@ mod doors {
         warm:    { t: Celsius, twice: t * 2.0 };
         P:       { x: Int32 & > 0, y: Int32 };
         pt:      { p: P, s: p.x + p.y };
-        pos:     { xs: [Int32 & > 0 for _ in Finite], n: xs.len };
+        pos:     { xs: [Int32 & > 0; _], n: xs.len };
         export warm;
         export P;
         export pos;
@@ -657,8 +657,8 @@ pub fn total(xs: &graph::graph_std::VecList<i32>) -> i64 {
 
 mod edge {
     graph::graph! {
-        extern evens: fn (Int32) => [Int32 for _ in Finite] = crate::evens;
-        extern total: fn ([Int32 for _ in Finite]) => Int64 = crate::total;
+        extern evens: fn (Int32) => [Int32; _] = crate::evens;
+        extern total: fn ([Int32; _]) => Int64 = crate::total;
         e: { n: Int32, xs: (evens & { of: [n] }).value, k: xs.len, t: (total & { of: [xs] }).value };
         export e;
     }
@@ -676,8 +676,8 @@ fn rust_functions_take_and_give_lists_in_the_list_store() {
 mod lists_of_more {
     graph::graph! {
         Pt:     { x: Int32, y: Int32 };
-        words:  { ws: [Str for _ in Finite], n: ws.len, loud: [w.upper for w in ws] };
-        points: { ps: [Pt for _ in Finite], xs: [p.x for p in ps], n: ps.len };
+        words:  { ws: [Str; _], n: ws.len, loud: [w.upper for w in ws] };
+        points: { ps: [Pt; _], xs: [p.x for p in ps], n: ps.len };
         export points;
         export Pt;
         export words;
@@ -904,7 +904,7 @@ mod listed {
         vowels: in ["a", "e", "i", "e"];
         small:  in [5, 2, 3];
         check:  { c: Str, v: match c { _ & vowels => true, _ => false } };
-        member: { names: [Str for _ in Finite], who: Str, ok: match who { _ & in names => true, _ => false } };
+        member: { names: [Str; _], who: Str, ok: match who { _ & in names => true, _ => false } };
         export check;
         export member;
         export small;
@@ -1001,8 +1001,8 @@ fn pace_has_no_run_time_step_over_constants() {
 
 mod maps {
     graph::graph! {
-        rates: { pairs: [[Str, Int32] for _ in Finite], m: { [k, v] for [k, v] in pairs } };
-        seen:  { names: [Str for _ in Finite], set: { [n, None] for n in names } };
+        rates: { pairs: [[Str, Int32]; _], m: { [k, v] for [k, v] in pairs } };
+        seen:  { names: [Str; _], set: { [n, None] for n in names } };
         export rates;
         export seen;
     }
@@ -1039,10 +1039,10 @@ fn maps_whose_names_arrive_from_rust() {
 
 mod pooled {
     graph::graph! {
-        Window:  [UInt16 for _ in Finite] & { len: <= 8 };
+        Window:  [UInt16; <= 8];
         export Window = graph_std::PoolVec<u16, 8>;
         Event:   { level: Str, message: Str };
-        Events:  [Event for _ in Finite] & { len: <= 2 };
+        Events:  [Event; <= 2];
         export Events = graph_std::PoolVec<Event, 2>;
         limit: 80.float;
         mon: {
@@ -1102,11 +1102,11 @@ fn events_in_a_pool_once_per_crossing() {
 mod nodes {
     graph::graph! {
         Attr:  { name: Str, value: Str };
-        Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+        Open:  { node: "open", kind: Str, attrs: [Attr; _] };
         Text:  { node: "text", words: Str };
         Close: { node: "close", kind: Str };
         Node:  Open | Text | Close;
-        s: { names: [Str for _ in Finite], cls: Str,
+        s: { names: [Str; _], cls: Str,
              out: [Text & { words: n } for n in names],
              el: [Open & { kind: "p", attrs: [{ name: "class", value: cls }] }, Text & { words: cls }, Close & { kind: "p" }] };
         export Node;

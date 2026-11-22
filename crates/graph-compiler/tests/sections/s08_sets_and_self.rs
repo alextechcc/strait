@@ -113,21 +113,17 @@ fn a_list_that_reads_itself_has_a_whole_len() {
 
 #[test]
 fn every_list_is_finite() {
-    // (was: an endless list is a `List` but not `Finite`) `Finite` is another name for
-    // `List` (section 10)
+    // (was: an endless list is a `List` but not `Finite`) every list ends (section 8), and
+    // `List` is every list (section 10)
     holds(
         &format!("{POWERS}ok: match powers {{ _ & List => true, _ => false }};"),
-        "ok",
-    );
-    holds(
-        &format!("{POWERS}ok: match powers {{ _ & Finite => true, _ => false }};"),
         "ok",
     );
 }
 
 #[test]
 fn sum_of_a_list_that_reads_itself() {
-    // (was: an endless list where `Finite` is needed does not build)
+    // (was: an endless list where a list that ends is needed does not build)
     shows(&format!("{POWERS}s: powers[..4].sum;"), "s", "15");
 }
 

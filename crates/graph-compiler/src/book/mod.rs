@@ -19,6 +19,7 @@
 //! Values not known while compiling are terms left for run time (`Cx::term`), with the prover (`facts.rs`) deciding what can be seen, so that the code
 //! generator can later consume what this evaluator leaves for run time.
 
+pub(crate) mod auto;
 pub mod definition;
 pub(crate) mod eval;
 pub(crate) mod externs;
@@ -27,6 +28,7 @@ pub mod include;
 pub(crate) mod left;
 pub mod library;
 pub(crate) mod lists;
+pub(crate) mod listsets;
 pub mod lower;
 pub(crate) mod maps;
 pub(crate) mod matching;

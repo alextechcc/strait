@@ -60,14 +60,14 @@ fn list_and_only_first_rest_is_ambiguous_or_not_a_list() {
 #[test]
 fn cons_is_a_list_known_not_empty() {
     let f =
-        "f: { xs: Cons & [Int32 for _ in Finite], top: xs.first, low: xs.min, high: xs.max };\n";
+        "f: { xs: Cons & [Int32; _], top: xs.first, low: xs.min, high: xs.max };\n";
     shows(&format!("{f}r: (f & {{ xs: [3, 1, 7] }}).top;"), "r", "3");
     shows(&format!("{f}r: (f & {{ xs: [3, 1, 7] }}).low;"), "r", "1");
     shows(&format!("{f}r: (f & {{ xs: [3, 1, 7] }}).high;"), "r", "7");
     // the empty list is not in `Cons`
     fails(&format!("{f}r: (f & {{ xs: [] }}).top;"), "r");
     // without `Cons`, the list may be empty: `min` is refused
-    does_not_build("g: { xs: [Int32 for _ in Finite], low: xs.min };");
+    does_not_build("g: { xs: [Int32; _], low: xs.min };");
     holds("ok: [1, 2] is Cons;", "ok");
     holds(
         "ok: match [] is Cons { true => false, false => true };",

@@ -67,7 +67,7 @@ fn a_map_from_enumerated_names() {
 mod helpers {
     graph::graph! {
         helpers: {
-            xs:       [Int32 for _ in Finite],
+            xs:       [Int32; _],
             weighted: [i * x for [i, x] in xs.enumerated],
             rises:    [b - a for [a, b] in xs.pairs],
         };
@@ -97,7 +97,7 @@ fn enumerated_and_pairs_run_on_lists_from_rust() {
 // known to be below both lengths.
 mod zipped {
     graph::graph! {
-        z: { xs: [Int32 for _ in Finite], ys: [Int32 for _ in Finite],
+        z: { xs: [Int32; _], ys: [Int32; _],
              sums: [x + y for [x, y] in (zip & { left: xs, right: ys }).value] };
         export z;
     }

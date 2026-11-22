@@ -921,40 +921,52 @@ impl Parser {
 
     /// `[ … ]`, with this parser over the tokens inside.
     fn list_body(&mut self, gspan: Span) -> R<Expr> {
-        let mut items = Vec::new();
-        let mut rest = None;
-        // `..xs` before the end (section 4): the members of each part in turn
-        let mut parts: Vec<Expr> = Vec::new();
-        let mut spread_inside = false;
+        let mut parts: Vec<Part<Expr>> = Vec::new();
         while !self.at_end() {
+            if self.punct_at(0, ';') {
+                // `[items; n]` (section 4): the members before `;`, `n` times over
+                let semi = self.span();
+                self.pos += 1;
+                if parts.is_empty() {
+                    return err(semi, "`[items; n]` needs the members to write out before `;`");
+                }
+                if self.at_end() {
+                    return err(
+                        self.span(),
+                        "after `;` in brackets comes how many times the members are written: `[0; 4]`, `[Int32; _]`",
+                    );
+                }
+                let count = self.expr()?;
+                if !self.at_end() {
+                    return err(
+                        self.span(),
+                        format!(
+                            "expected `]` after the count of `[items; n]`, found {}",
+                            self.describe()
+                        ),
+                    );
+                }
+                let group = list_of_parts(parts, gspan);
+                return Ok(mk(
+                    ExprKind::Repeat {
+                        group: Box::new(group),
+                        count: Box::new(count),
+                    },
+                    gspan,
+                ));
+            }
             if self.eat_op2('.', '.') {
                 let r = self.expr()?;
-                self.eat_comma();
-                if self.at_end() && !spread_inside {
-                    rest = Some(Box::new(r));
-                    break;
+                parts.push(Part::Spread(r));
+            } else {
+                let e = self.expr()?;
+                if parts.is_empty() && self.is_word("for") {
+                    let f = self.for_rest(e)?;
+                    return Ok(mk(ExprKind::ListFor(f), gspan));
                 }
-                spread_inside = true;
-                if !items.is_empty() {
-                    let sp = items.iter().map(|e: &Expr| e.span).fold(gspan, |_, s| s);
-                    parts.push(mk(
-                        ExprKind::List {
-                            items: std::mem::take(&mut items),
-                            rest: None,
-                        },
-                        sp,
-                    ));
-                }
-                parts.push(r);
-                continue;
+                parts.push(Part::One(e));
             }
-            let e = self.expr()?;
-            if items.is_empty() && self.is_word("for") {
-                let f = self.for_rest(e)?;
-                return Ok(mk(ExprKind::ListFor(f), gspan));
-            }
-            items.push(e);
-            if !self.eat_comma() && !self.at_end() {
+            if !self.eat_comma() && !self.at_end() && !self.punct_at(0, ';') {
                 return err(
                     self.span(),
                     format!(
@@ -964,24 +976,7 @@ impl Parser {
                 );
             }
         }
-        if spread_inside {
-            if !items.is_empty() || rest.is_some() {
-                let mut last = items;
-                let sp = gspan;
-                parts.push(mk(
-                    ExprKind::List {
-                        items: std::mem::take(&mut last),
-                        rest: None,
-                    },
-                    sp,
-                ));
-                if let Some(r) = rest {
-                    parts.push(*r);
-                }
-            }
-            return Ok(spread(parts, gspan));
-        }
-        Ok(mk(ExprKind::List { items, rest }, gspan))
+        Ok(list_of_parts(parts, gspan))
     }
 
     /// `{ … }`, with this parser over the tokens inside.
@@ -1166,7 +1161,9 @@ impl Parser {
 /// a name, `_`, `p & set` with `p` of that shape, a list, or a struct of `field: pattern`.
 fn takes_apart(e: &Expr) -> bool {
     match &e.kind {
-        ExprKind::Name(_) | ExprKind::Any | ExprKind::List { .. } => true,
+        ExprKind::Name(_) | ExprKind::Any | ExprKind::List { .. } | ExprKind::Concat { .. } => {
+            true
+        }
         ExprKind::Binary {
             op: BinOp::Both,
             left,
@@ -1187,6 +1184,60 @@ fn takes_apart(e: &Expr) -> bool {
         }),
         _ => false,
     }
+}
+
+/// The parts written in brackets as a list: members, then perhaps `..rest` at the end
+/// (`ExprKind::List`), or with a `..` before the end (`ExprKind::Concat`).
+fn list_of_parts(parts: Vec<Part<Expr>>, span: Span) -> Expr {
+    let inner = parts.len().saturating_sub(1);
+    if !parts[..inner].iter().any(|p| p.is_spread()) {
+        let mut items = Vec::new();
+        let mut rest = None;
+        for p in parts {
+            match p {
+                Part::One(e) => items.push(e),
+                Part::Spread(e) => rest = Some(Box::new(e)),
+            }
+        }
+        return mk(ExprKind::List { items, rest }, span);
+    }
+    // the parts as lists: runs of members, and each spread
+    let mut lists: Vec<Expr> = Vec::new();
+    let mut run: Vec<Expr> = Vec::new();
+    for p in &parts {
+        match p {
+            Part::One(e) => run.push(e.clone()),
+            Part::Spread(e) => {
+                if !run.is_empty() {
+                    lists.push(mk(
+                        ExprKind::List {
+                            items: std::mem::take(&mut run),
+                            rest: None,
+                        },
+                        span,
+                    ));
+                }
+                lists.push(e.clone());
+            }
+        }
+    }
+    if !run.is_empty() {
+        lists.push(mk(
+            ExprKind::List {
+                items: run,
+                rest: None,
+            },
+            span,
+        ));
+    }
+    let walk = spread(lists, span);
+    mk(
+        ExprKind::Concat {
+            parts,
+            walk: Box::new(walk),
+        },
+        span,
+    )
 }
 
 /// `[a, ..xs, b, ..ys]` with a `..` before the end: short for the walk that writes the
@@ -1241,6 +1292,15 @@ pub(crate) fn to_pattern(e: Expr) -> Pattern {
         ExprKind::List { items, rest } => PatternKind::List {
             items: items.into_iter().map(to_pattern).collect(),
             rest: rest.map(|r| Box::new(to_pattern(*r))),
+        },
+        ExprKind::Concat { parts, .. } => PatternKind::Seq {
+            parts: parts
+                .into_iter()
+                .map(|p| match p {
+                    Part::One(e) => Part::One(to_pattern(e)),
+                    Part::Spread(e) => Part::Spread(to_pattern(e)),
+                })
+                .collect(),
         },
         ExprKind::Binary {
             op: BinOp::Both,

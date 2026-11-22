@@ -2177,6 +2177,7 @@ impl BookNav {
                 }
             }
             P::Struct { fields } => fields.iter().for_each(|f| self.pattern_sets(&f.pattern)),
+            P::Seq { parts } => parts.iter().for_each(|x| self.pattern_sets(x.inner())),
             P::Test(e) => self.expr(e),
         }
     }
@@ -2206,6 +2207,7 @@ impl BookNav {
             P::Struct { fields } => fields
                 .iter()
                 .for_each(|f| self.arm_pattern(&f.pattern, false)),
+            P::Seq { parts } => parts.iter().for_each(|x| self.arm_pattern(x.inner(), false)),
             P::Test(e) => self.expr(e),
         }
     }
@@ -2235,6 +2237,11 @@ impl BookNav {
             K::List { items, rest } => {
                 items.iter().for_each(|x| self.expr(x));
                 rest.iter().for_each(|x| self.expr(x));
+            }
+            K::Concat { parts, .. } => parts.iter().for_each(|x| self.expr(x.inner())),
+            K::Repeat { group, count } => {
+                self.expr(group);
+                self.expr(count);
             }
             K::Struct { entries } => self.block(|n| {
                 use graph_syntax::book as ast;

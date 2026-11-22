@@ -38,7 +38,7 @@ comment: { show_user: UserProfile, author: Str, words: Str,
                   children: [(show_user & { user_id: author }).view, (txt & { of: words }).nodes] }).nodes,
     html: (render & { nodes: tree }).html };
 
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
+comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
     each: [(comment & { show_user, author: a, words: w }).html.value for [a, w] in items],
     written: (join & { parts: each, by: "" }).text,
     html: Html & t"<ul class=\"comments\">{written}</ul>" };
@@ -46,8 +46,8 @@ comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
 // ---- the page: a struct Rust runs -------------------------------------------------------
 
 page: {
-    users:    [[Str, Str] for _ in Finite],     // id and name, from Rust
-    comments: [[Str, Str] for _ in Finite],     // the author's id and the words
+    users:    [[Str, Str]; _],     // id and name, from Rust
+    comments: [[Str, Str]; _],     // the author's id and the words
     selected: Str,                              // the id of the user being looked at
 
     // the database, given once: `profile` now waits only for a `user_id`

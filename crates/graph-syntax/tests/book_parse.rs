@@ -247,11 +247,26 @@ fn lists_ranges_and_positions() {
         "[(facts[(n - 1)] * n) for n in (1..)]"
     );
     // (was refused: "comes last") `..xs` may stand anywhere in brackets (Q7): the members
-    // of each part in turn, as a `for` over the parts
+    // of each part in turn, short for a `for` over the parts
+    assert_eq!(ex("[..a, 1]"), "[..a, 1]");
+    match parse_expr_str("[..a, 1]").unwrap().kind {
+        ExprKind::Concat { walk, .. } => assert_eq!(
+            walk.to_string(),
+            "[·member for ·part in [a, [1]], ·member in ·part]"
+        ),
+        other => panic!("not a list of parts: {other:?}"),
+    }
+    // `[items; n]` (section 4): the members written out `n` times over
+    assert_eq!(ex("[0; 4]"), "[0; 4]");
+    assert_eq!(ex("[Int32, Str; _]"), "[Int32, Str; _]");
+    assert_eq!(ex("[Int32; >= 1 & <= 16]"), "[Int32; ((>= 1) & (<= 16))]");
     assert_eq!(
-        ex("[..a, 1]"),
-        "[·member for ·part in [a, [1]], ·member in ·part]"
+        ex("[Header, ..[Int32, Int64, Int8; _], Checksum]"),
+        "[Header, ..[Int32, Int64, Int8; _], Checksum]"
     );
+    assert!(parse_expr_str("[; 3]").is_err());
+    assert!(parse_expr_str("[1; ]").is_err());
+    assert!(parse_expr_str("[1; 2, 3]").is_err());
     assert!(parse_expr_str("pair.1").is_err());
 }
 
@@ -319,7 +334,7 @@ fn walks() {
         f.to_string(),
         "[k, (p * c)] for [k, p] in prices.fields, [k, c] in counts.fields"
     );
-    assert_eq!(ex("[Int32 for _ in Finite]"), "[Int32 for _ in Finite]");
+    assert_eq!(ex("[Int32; _]"), "[Int32; _]");
 }
 
 #[test]

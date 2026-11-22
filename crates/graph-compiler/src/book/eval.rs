@@ -598,6 +598,12 @@ impl Ev {
         }
         Ok(())
     }
+    /// One step of work, within the request's budget (`Budget`), for work that is not a
+    /// step deeper (the automata of `auto.rs`).
+    pub(crate) fn spend_step(&mut self, span: Span) -> R<()> {
+        self.spend(span)
+    }
+
     /// One step of work, within the request's budget (`Budget`).
     fn spend(&mut self, span: Span) -> R<()> {
         if let Some(e) = &self.budget.spent {
@@ -1099,6 +1105,8 @@ impl Ev {
                 };
                 Ok(self.make_list(vs, tail))
             }
+            K::Concat { parts, walk } => self.eval_concat(parts, walk, env, e.span),
+            K::Repeat { group, count } => self.eval_repeat(group, count, env, e.span),
             K::Struct { entries } => self.make_struct(e, entries, env, None),
             K::ListFor(f) => self.eval_list_for(f, env, e.span),
             K::StructFor(f) => self.eval_struct_for(f, env, e.span),

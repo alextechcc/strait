@@ -14,14 +14,14 @@ fn an_endless_list_is_not_in_a_set_some_of_its_members_leave() {
     let src = "S: [] | [Int8, ..S];\nupto: [n for n in 0..200];\n";
     shows(&format!("{src}e: upto is S;"), "e", "false");
     shows(&format!("{src}e: upto[..128] is S;"), "e", "true");
-    shows(&format!("{src}e: upto is Finite;"), "e", "true");
+    shows(&format!("{src}e: upto is List;"), "e", "true");
 }
 
 // #6: lists whose rest is themselves, names that are only each other, values that hold
 // themselves, sets that mention themselves: no crash, no endless work
 #[test]
 fn a_list_whose_rest_is_itself() {
-    // (was: it builds, is a `List` but not `Finite`, and `xs[5]` is 1) every list ends now
+    // (was: it builds, is a `List` but not a list that ends, and `xs[5]` is 1) every list ends now
     // (section 8): `xs` never reaches the empty list, so it has no value and does not build
     does_not_build("xs: [1, ..xs];\n");
     does_not_build("xs: [1, ..xs];\ny: xs[5];");
@@ -70,8 +70,8 @@ fn split_with_a_by_that_may_be_empty_does_not_build() {
 
 #[test]
 fn sorting_floats_that_arrive_needs_them_known_to_be_ordered() {
-    does_not_build("S: { xs: [Float64 for _ in Finite], o: xs.sorted };");
-    builds("S: { xs: [Int32 for _ in Finite], o: xs.sorted };");
+    does_not_build("S: { xs: [Float64; _], o: xs.sorted };");
+    builds("S: { xs: [Int32; _], o: xs.sorted };");
 }
 
 // #11: `fields` and `keys` of a struct with no value; a struct's own fields only
@@ -224,10 +224,10 @@ fn what_is_left_writes_kind_tests_as_language() {
 // set; both are worked out as sets, for values not known yet.
 #[test]
 fn a_definition_takes_pairs_apart_from_a_set_of_lists() {
-    let t = "T: { ps: [[Str, Int32] for _ in Finite], ks: [k for [k, _] in ps], big: [k for [k, n & > 3] in ps] };\n";
+    let t = "T: { ps: [[Str, Int32]; _], ks: [k for [k, _] in ps], big: [k for [k, n & > 3] in ps] };\n";
     // (the compiler does not see that every member fits `[k, _]`, so the length is any)
-    assert_eq!(type_of(t, "T.ks"), "[Str for _ in Finite]");
-    assert_eq!(type_of(t, "T.big"), "[Str for _ in Finite]");
+    assert_eq!(type_of(t, "T.ks"), "[Str; _]");
+    assert_eq!(type_of(t, "T.big"), "[Str; _]");
     shows(
         &format!("{t}v: (T & {{ ps: [[\"a\", 5], [\"b\", 1]] }}).big;"),
         "v",
@@ -247,7 +247,7 @@ fn get_with_a_name_that_is_any_of_a_set() {
 // the set of maps the pairs give, and a map given to it is that map, checked
 #[test]
 fn a_field_that_holds_a_map_takes_a_given_map() {
-    let src = "Rates: { [k, v] for [k, v] in [[Str, Float64] for _ in Finite] };\n\
+    let src = "Rates: { [k, v] for [k, v] in [[Str, Float64]; _] };\n\
                s: { m: Rates & {}, eur: (get & { from: m, at: \"eur\" }).value };\n";
     builds(src);
     shows(
@@ -262,7 +262,7 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
     );
     does_not_build(&format!("{src}bad: s & {{ m: {{ eur: \"x\" }} }};"));
     // pairs that may give one name twice: `NotUnique` is among what it may be
-    let t = "Rates: { [k, v] for [k, v] in [[Str, Float64] for _ in Finite] };\n\
+    let t = "Rates: { [k, v] for [k, v] in [[Str, Float64]; _] };\n\
              t: { m: Rates, n: match m { NotUnique => 0, x => 1 } };\n";
     shows(
         &format!("{t}u: (t & {{ m: {{ a: 1.0.float }} }}).n;"),
@@ -275,10 +275,10 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
 // names are texts, so it builds; every pair gives `None`, so it is always a map
 #[test]
 fn a_map_from_the_members_of_a_set_of_texts() {
-    let src = "Seen: { [m, None] for m in [Str for _ in Finite] };\n";
+    let src = "Seen: { [m, None] for m in [Str; _] };\n";
     builds(src);
     assert_eq!(type_of(src, "Seen"), "a map of Str to None");
-    let s = "s: { names: [Str for _ in Finite], seen: { [m, None] for m in names } };\n";
+    let s = "s: { names: [Str; _], seen: { [m, None] for m in names } };\n";
     shows(
         &format!("{s}t: (s & {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),
         "t",
@@ -286,8 +286,8 @@ fn a_map_from_the_members_of_a_set_of_texts() {
     );
     // a name walked in a set of lists is some member, in the members' set
     assert_eq!(
-        type_of("v: [[m] for m in [Str for _ in Finite]];", "v"),
-        "[[Str] for _ in [Str for _ in Finite]]"
+        type_of("v: [[m] for m in [Str; _]];", "v"),
+        "[[Str] for _ in [Str; _]]"
     );
 }
 
@@ -296,17 +296,17 @@ fn a_map_from_the_members_of_a_set_of_texts() {
 #[test]
 fn a_walk_over_a_set_of_lists_reads_the_members_fields() {
     assert_eq!(
-        type_of("v: [m.upper for m in [Str for _ in Finite]];", "v"),
-        "[Str for _ in [Str for _ in Finite]]"
+        type_of("v: [m.upper for m in [Str; _]];", "v"),
+        "[Str for _ in [Str; _]]"
     );
     assert_eq!(
-        type_of("v: [m.len for m in [Str for _ in Finite]];", "v"),
-        "[Int & >= 0 & <= 9223372036854775807 for _ in [Str for _ in Finite]]"
+        type_of("v: [m.len for m in [Str; _]];", "v"),
+        "[Int & >= 0 & <= 9223372036854775807 for _ in [Str; _]]"
     );
-    let p = "P: { x: Int32, y: Int32 };\nv: [p.x + 1 for p in [P for _ in Finite]];\n";
+    let p = "P: { x: Int32, y: Int32 };\nv: [p.x + 1 for p in [P; _]];\n";
     builds(p);
     // and with the members given
-    let s = "s: { names: [Str for _ in Finite], up: [n.upper for n in names] };\n";
+    let s = "s: { names: [Str; _], up: [n.upper for n in names] };\n";
     shows(
         &format!("{s}t: (s & {{ names: [\"a\", \"b\"] }}).up;"),
         "t",

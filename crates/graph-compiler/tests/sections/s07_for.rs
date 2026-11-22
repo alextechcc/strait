@@ -124,7 +124,7 @@ fn walk_the_positions_to_have_them() {
 
 #[test]
 fn list_of_any_number_of_int32s() {
-    let l = "L: [Int32 for _ in Finite];\n";
+    let l = "L: [Int32; _];\n";
     holds(
         &format!("{l}ok: match [1, 2, 3] {{ _ & L => true, _ => false }};"),
         "ok",

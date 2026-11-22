@@ -30,7 +30,7 @@ pub enum ListParts<M, R> {
 /// Only [`split`](ListView::split) is required. The other methods are the fields the
 /// definition derives from it, with defaults that walk `rest`; a view may answer them faster.
 /// A field that would walk forever on a list that does not end (`len`) does so here too: the
-/// definition needs the list to be `Finite` for it.
+/// definition needs the list to end for it.
 pub trait ListView: Copy + Sized {
     /// A look at one member: the member store's [`Store::Look`].
     type Item;
@@ -189,7 +189,7 @@ impl<'a, T: Store> ListView for SliceView<'a, T> {
     }
 }
 
-/// A store of `List`, or of a set of lists such as `[Reading for _ in Finite] & { len: <= 64 }`.
+/// A store of `List`, or of a set of lists such as `[Reading; <= 64]`.
 ///
 /// Its [`Store::Look`] is its [`View`](ListStore::View), its [`Store::Parts`] is
 /// [`ListParts<Self::Member, Self>`], and its `make` is [`empty`](ListStore::empty) and

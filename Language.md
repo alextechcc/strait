@@ -489,7 +489,7 @@ set: `Ints: [] | [Int32, ..Ints];` (section 8). In a pattern, `..` comes only la
 numbers, as in `0..5` and `xs[..3]`, is a range, which is something else.
 
 A list of any number of `Int32`s is written with `for` (section 7):
-`[Int32 for _ in Finite]`, where `Finite` is every list (section 10).
+`[Int32; _]`, where `Finite` is every list (section 10).
 
 A list whose length and members are fixed is what other languages call a tuple.
 
@@ -904,7 +904,7 @@ A container of yours keeps what it holds in a list, an ordinary field, and that 
 walked:
 
 ```
-Bag:  { items: [Int32 for _ in Finite] };
+Bag:  { items: [Int32; _] };
 b:    Bag & { items: [5, 6] };
 more: [x * 2 for x in b.items];          // [10, 12]
 ```
@@ -930,7 +930,7 @@ numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ### Lists not known yet
 
 Walking a list that is not known yet gives a list that is not known yet either, as long
-as the one walked. So `[Int32 for _ in Finite]` is as long as any list that ends, and each
+as the one walked. So `[Int32; _]` is as long as any list that ends, and each
 of its members is an `Int32`: a list of any number of `Int32`s.
 
 ## 8. Sets, and names that mention themselves
@@ -1280,7 +1280,7 @@ the places that want to say so.
 The library provides renderable templates as ordinary structs:
 
 ```
-Template: { text: Str, with: [_ for _ in Finite],
+Template: { text: Str, with: List,
     value: (format & { text, with }).value,
     display: value };
 Html: Template & { content_type: "text/html" };
@@ -1329,7 +1329,7 @@ list. That is only a default. Any set can be given a store of your own:
 ```
 export List = graph_std::VecList;                 // the library's own default
 
-Readings: [Reading for _ in Finite] & { len: <= 64 };
+Readings: [Reading; <= 64];
 export Readings = firmware::PoolVec<Reading, 64>;  // a fixed pool: no heap
 log:      { latest: Readings, … };
 ```
@@ -1388,7 +1388,7 @@ A **map** is a struct whose field names arrive while the program runs. It is mad
 are not known to give each name one value, so the result may be the tag `NotUnique`:
 
 ```
-incoming: [[Str, Float64] for _ in Finite];          // given by Rust
+incoming: [[Str, Float64]; _];          // given by Rust
 rates:    { [k, v] for [k, v] in incoming };         // a map, or NotUnique
 use:      match rates {
     NotUnique     => 0.0,                            // a name came twice, with two values
@@ -1684,7 +1684,7 @@ assert!(s.double_changed() && !s.triple_changed());
 
 ```
 counter: {
-    clicks: [Int32 for _ in Finite],     // what happened since the last settle
+    clicks: [Int32; _],     // what happened since the last settle
     step:   Int32,
     count:  Int64,
     next:   { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value },
@@ -1943,11 +1943,11 @@ The machine has no heap. The samples of one settle, and the events of one settle
 in fixed pools (section 10, "Stores"):
 
 ```
-Window:  [UInt16 for _ in Finite] & { len: <= 8 };
+Window:  [UInt16; <= 8];
 export Window = graph_std::PoolVec<u16, 8>;
 
 Event:   { level: Str, message: Str };
-Events:  [Event for _ in Finite] & { len: <= 2 };
+Events:  [Event; <= 2];
 export Events = graph_std::PoolVec<Event, 2>;
 ```
 
@@ -2100,14 +2100,14 @@ of three structs, told apart by its field `node` (section 6):
 
 ```
 Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+Open:  { node: "open", kind: Str, attrs: [Attr; _] };
 Text:  { node: "text", words: Str };
 Close: { node: "close", kind: Str };
 
 txt: { of: Str, nodes: [Text & { words: of }] };
 
 el: {
-    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
+    kind: Str, attrs: [Attr; _], children: [List; _],
     opening: Open & { kind, attrs },
     closing: Close & { kind },
     nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
@@ -2130,7 +2130,7 @@ node_html: { n: _, html: match n {
     c & Close => f"</{c.kind}>",
 } };
 
-render: { nodes: [_ for _ in Finite],
+render: { nodes: List,
     written: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text,
     html: Html & t"{written}" };
 ```
@@ -2161,8 +2161,8 @@ comments, as pairs of an author's id and the words, and the id of the user being
 
 ```
 page: {
-    users:    [[Str, Str] for _ in Finite],
-    comments: [[Str, Str] for _ in Finite],
+    users:    [[Str, Str]; _],
+    comments: [[Str, Str]; _],
     selected: Str,
 
     profile: UserProfile & { db: match ({ [id, name] for [id, name] in users }) {
@@ -2202,7 +2202,7 @@ comment: { show_user: UserProfile, author: Str, words: Str,
                   children: [(show_user & { user_id: author }).view, (txt & { of: words }).nodes] }).nodes,
     html: (render & { nodes: tree }).html };
 
-comment_list: { show_user: UserProfile, items: [[Str, Str] for _ in Finite],
+comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
     each: [(comment & { show_user, author: a, words: w }).html.value for [a, w] in items],
     written: (join & { parts: each, by: "" }).text,
     html: Html & t"<ul class=\"comments\">{written}</ul>" };

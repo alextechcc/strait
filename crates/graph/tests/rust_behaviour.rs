@@ -78,8 +78,8 @@ fn conditions_are_tested_at_the_door() {
 // #7: what a list input's set says of its length is tested at the door
 mod lens {
     graph::graph! {
-        s: { xs: [Int32 for _ in Finite] & { len: <= 2 }, out: UInt8 & xs.len };
-        m: { xs: [Int32 & > 0 for _ in Finite] & { len: >= 1 }, n: xs.len };
+        s: { xs: [Int32; <= 2], out: UInt8 & xs.len };
+        m: { xs: [Int32 & > 0; >= 1], n: xs.len };
         export m;
         export s;
     }
@@ -117,8 +117,8 @@ fn a_lists_length_is_tested_at_the_door() {
 mod filt {
     graph::graph! {
         Item: { x: Int32, w: Int32 };
-        a: { items: [Item for _ in Finite], big: [i.x for i in items, i.x > 2: true] };
-        b: { items: [Item for _ in Finite], heavy: [i.x for i & { w: > 2 } in items] };
+        a: { items: [Item; _], big: [i.x for i in items, i.x > 2: true] };
+        b: { items: [Item; _], heavy: [i.x for i & { w: > 2 } in items] };
         export a;
         export b;
         export Item;
@@ -146,7 +146,7 @@ fn a_list_of_structs_is_filtered() {
 // a store given for a set keeps only that set's values: no test of what it already says
 mod pooled {
     graph::graph! {
-        Window: [UInt16 for _ in Finite] & { len: <= 8 };
+        Window: [UInt16; <= 8];
         export Window = graph::graph_std::PoolVec<u16, 8>;
         w: { xs: Window, n: xs.len };
         export w;

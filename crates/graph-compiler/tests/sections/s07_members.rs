@@ -10,7 +10,7 @@ fn for_walks_only_lists() {
     shows("xs: [3, 1, 2];\nv: [x * 2 for x in xs];", "v", "[6, 2, 4]");
     // a container says which list it walks: `for` reads no field for it
     let bag =
-        "Bag: { items: [Int32 for _ in Finite], members: items };\nb: Bag & { items: [5, 6] };\n";
+        "Bag: { items: [Int32; _], members: items };\nb: Bag & { items: [5, 6] };\n";
     shows(
         &format!("{bag}v: [x * 2 for x in b.items];"),
         "v",
@@ -181,7 +181,7 @@ fn a_list_has_fields_and_data() {
     );
     // a list from Rust: the fields it is known to have, worked out as the program runs
     shows(
-        "s: { xs: [Int32 for _ in Finite], ks: [k for [k, _] in xs.fields] };\nv: s.ks;",
+        "s: { xs: [Int32; _], ks: [k for [k, _] in xs.fields] };\nv: s.ks;",
         "v",
         "[\"cmp\", \"enumerated\", \"eq\", \"len\", \"pairs\", \"sorted\", \"sum\"]",
     );

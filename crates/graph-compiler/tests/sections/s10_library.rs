@@ -358,14 +358,14 @@ fn get_of_a_missing_name_is_missing() {
 
 #[test]
 fn list_in_brackets_is_finite() {
-    holds("ok: match [1, 2] { _ & Finite => true, _ => false };", "ok");
+    holds("ok: match [1, 2] { _ & List => true, _ => false };", "ok");
     holds("ok: match [] { _ & List => true, _ => false };", "ok");
 }
 
 #[test]
 fn list_made_by_for_from_finite_lists_is_finite() {
     holds(
-        "ok: match [x for x in [1, 2]] { _ & Finite => true, _ => false };",
+        "ok: match [x for x in [1, 2]] { _ & List => true, _ => false };",
         "ok",
     );
 }
@@ -487,7 +487,7 @@ fn in_keys_is_the_set_of_names() {
 
 #[test]
 fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
-    let src = "s: { incoming: [[Str, Float64] for _ in Finite],\n     rates: { [k, v] for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get & { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
+    let src = "s: { incoming: [[Str, Float64]; _],\n     rates: { [k, v] for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get & { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     assert_eq!(type_of(src, "s.use"), "0.float | Float64");

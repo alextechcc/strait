@@ -257,7 +257,7 @@ fn kmask(v: &V) -> u16 {
         }
         // a list is a struct (section 4): it may be in a set of structs (`List`'s own
         // alternatives); whether it is, is decided with its fields (`disjoint`)
-        V::List(_) | V::Gen(..) | V::ListSet(_) => M_LIST | M_STRUCT,
+        V::List(_) | V::Gen(..) | V::ListSet(_) | V::Seq(_) => M_LIST | M_STRUCT,
         V::Regex(_) => M_STR,
         V::Listed(l) => kmask(&l.members),
         V::Map(_) => M_STRUCT,
@@ -463,6 +463,14 @@ impl Ev {
         if let (Map(m), Struct(sv)) | (Struct(sv), Map(m)) = (&a, &b) {
             let (m, sv) = (m.clone(), sv.clone());
             return self.meet_map_struct(&m, &sv, span);
+        }
+        // sets of lists the automaton answers for (`listsets.rs`)
+        if !matches!(a, Never | Any | Choice(..) | Guarded(..) | Res(..))
+            && !matches!(b, Never | Any | Choice(..) | Guarded(..) | Res(..))
+        {
+            if let Some(r) = self.meet_list_sets(&a, &b, span)? {
+                return Ok(r);
+            }
         }
         if !matches!(a, Never | Any | Lazy(_) | Choice(..) | Guarded(..))
             && !matches!(b, Never | Any | Lazy(_) | Choice(..) | Guarded(..))
@@ -1336,10 +1344,16 @@ impl Ev {
         if let Some(d) = self.regex_disjoint(a, b) {
             return Ok(d);
         }
+        // sets of lists the automaton answers for (`listsets.rs`)
+        if let Some(d) = self.disjoint_list_sets(a, b, Span::call_site())? {
+            return Ok(d);
+        }
         // a list is a struct (section 4): a list value and a struct set or a set of lists are
         // apart when the list does not fit
         for (x, y) in [(a, b), (b, a)] {
-            if super::lists::is_list_value(x) && matches!(y, Struct(_) | ListSet(_) | Rec(_)) {
+            if super::lists::is_list_value(x)
+                && matches!(y, Struct(_) | ListSet(_) | Rec(_) | Seq(_))
+            {
                 return Ok(self.fits(x, y, Span::call_site())? == Fit::No);
             }
             // a list is a struct: a set of lists and a struct set may share members
@@ -1505,6 +1519,10 @@ impl Ev {
         if let Some(d) = self.regex_includes(s, c) {
             return Ok(d);
         }
+        // sets of lists the automaton answers for (`listsets.rs`)
+        if let Some(d) = self.includes_list_sets(s, c, Span::call_site())? {
+            return Ok(d);
+        }
         let span = Span::call_site();
         match (s, c) {
             (_, Any) | (Never, _) => return Ok(true),
@@ -1559,7 +1577,7 @@ impl Ev {
             }
             (Val(_), _) => return Ok(self.fits(s, c, span)? == Fit::Yes),
             (Gen(..), _) => return Ok(self.fits(s, c, span)? == Fit::Yes),
-            (List(_), Struct(_) | ListSet(_)) if super::lists::is_list_value(s) => {
+            (List(_), Struct(_) | ListSet(_) | Seq(_)) if super::lists::is_list_value(s) => {
                 return Ok(self.fits(s, c, span)? == Fit::Yes)
             }
             (ListSet(x), ListSet(y)) => {

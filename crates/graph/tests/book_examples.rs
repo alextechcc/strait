@@ -691,7 +691,7 @@ fn s10_stores() {}
 #[ignore = "not built: a map made from pairs that arrive from Rust (`rates`): taking each pair apart (`[k, v]`) while walking a list not known when compiling"]
 fn s10_maps_from_rust() {
     builds(
-        "incoming: [[Str, Float64] for _ in Finite];\n\
+        "incoming: [[Str, Float64]; _];\n\
          rates:    { [k, v] for [k, v] in incoming };\n\
          use:      match rates { NotUnique => 0.0, m => 1.0 };\n",
     );
@@ -744,7 +744,7 @@ fn s12_scale() {
 fn s12_counter() {
     let code = expand(
         "counter: {
-            clicks: [Int32 for _ in Finite],
+            clicks: [Int32; _],
             step:   Int32,
             count:  Int64,
             total:  count + clicks.len * step,

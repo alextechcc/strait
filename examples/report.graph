@@ -12,12 +12,12 @@ extern Totals;
 extern Table;
 extern Alerts;
 
-extern summarize:    fn ([Order for _ in Finite], Rates) => Totals;
+extern summarize:    fn ([Order; _], Rates) => Totals;
 extern render_table: fn (Totals, Style) => Table;
 extern find_alerts:  fn (Totals) => Alerts;
 
 report: {
-    orders: [Order for _ in Finite],
+    orders: [Order; _],
     rates:  Rates,
     style:  Style,
     totals: (summarize & { of: [orders, rates] }).value,

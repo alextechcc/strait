@@ -455,6 +455,16 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
                 outward(r, bound);
             }
         }
+        K::Concat { parts, walk } => {
+            for x in parts {
+                outward(x.inner_mut(), bound);
+            }
+            outward(walk, bound);
+        }
+        K::Repeat { group, count } => {
+            outward(group, bound);
+            outward(count, bound);
+        }
         K::Struct { entries } => {
             let names = entries
                 .iter()
@@ -549,6 +559,11 @@ fn outward_pattern(p: &mut Pattern, bound: &mut Vec<Vec<String>>) {
         PatternKind::Struct { fields } => {
             for f in fields {
                 outward_pattern(&mut f.pattern, bound);
+            }
+        }
+        PatternKind::Seq { parts } => {
+            for x in parts {
+                outward_pattern(x.inner_mut(), bound);
             }
         }
         PatternKind::Test(e) => outward(e, bound),

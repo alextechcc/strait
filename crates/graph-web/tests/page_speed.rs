@@ -4,7 +4,7 @@
 //!
 //! The page once ran out of both: given a comment of 166 characters, the notebook took 77 s
 //! and 7.4 GiB in a release build (the HTML is worked out when compiling, with the library's
-//! written `replace`, `split` and `join`, and a list was checked against `Finite` again at
+//! written `replace`, `split` and `join`, and a list was checked against the set of lists again at
 //! every step, its `enumerated` worked out each time); the Runtime pane took 10 s and
 //! 570 MiB with no input given (a field whose working out failed was worked out again at
 //! every place that asked, so a chain of such fields was worked out 3^n times). Now: 0.7 s

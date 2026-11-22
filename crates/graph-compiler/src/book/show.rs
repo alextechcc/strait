@@ -248,6 +248,13 @@ impl Ev {
             }
             V::ListSet(ls) => {
                 let ls = ls.clone();
+                // a walk over every list: `[T; _]`, and `List` for any members
+                if ls.source_name.as_deref() == Some("List") {
+                    if matches!(ls.member, V::Any) {
+                        return "List".into();
+                    }
+                    return format!("[{}; _]", self.set_text(&ls.member, depth + 1));
+                }
                 let src = match &ls.source_name {
                     Some(n) => n.clone(),
                     None => self.set_text(&ls.source, depth + 1),
@@ -257,6 +264,42 @@ impl Ev {
                     self.set_text(&ls.member, depth + 1),
                     src
                 )
+            }
+            V::Seq(sq) => {
+                let sq = sq.clone();
+                let mut parts = Vec::new();
+                for p in sq.parts.iter() {
+                    parts.push(match p {
+                        SeqPart::One(x) => self.set_text(x, depth + 1),
+                        SeqPart::Many(x) => format!("..{}", self.set_text(x, depth + 1)),
+                        SeqPart::Rep { group, count } => {
+                            let g = self.set_text(group, depth + 1);
+                            let g = g
+                                .strip_prefix('[')
+                                .and_then(|x| x.strip_suffix(']'))
+                                .map(str::to_string)
+                                .unwrap_or_else(|| format!("..{g}"));
+                            let c = match count {
+                                V::Ty(d)
+                                    if matches!(&**d, Desc::Range { lo: Some(l), hi: None, whole: true } if l == &crate::value::rat(0)) =>
+                                {
+                                    "_".to_string()
+                                }
+                                other => self.set_text(other, depth + 1),
+                            };
+                            let r = format!("[{g}; {c}]");
+                            if sq.parts.len() == 1 {
+                                r
+                            } else {
+                                format!("..{r}")
+                            }
+                        }
+                    });
+                }
+                if sq.parts.len() == 1 && matches!(sq.parts[0], SeqPart::Rep { .. }) {
+                    return parts.pop().unwrap();
+                }
+                format!("[{}]", parts.join(", "))
             }
             V::Rec(fs) => {
                 let parts: Vec<String> = fs
@@ -298,6 +341,7 @@ impl Ev {
                 }
                 format!("[{}]", parts.join(", "))
             }
+            V::Union(_) if matches!(self.every_list(v), Ok(Some(_))) => "List".into(),
             V::Union(_) | V::Choice(..) | V::Guarded(..) => {
                 let mut leaves = Vec::new();
                 collect_leaves(v, &mut leaves);

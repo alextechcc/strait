@@ -728,6 +728,15 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
                 f(r, free);
             }
         }
+        K::Concat { parts, .. } => {
+            for p in parts {
+                f(p.inner(), free);
+            }
+        }
+        K::Repeat { group, count } => {
+            f(group, free);
+            f(count, free);
+        }
         K::Struct { entries } => {
             // the braces make their fields
             let mut inner = bound.clone();
@@ -798,6 +807,11 @@ fn free_in_pat(p: &ast::Pattern, bound: &BTreeSet<String>, free: &mut BTreeSet<S
         P::Struct { fields } => {
             for fp in fields {
                 free_in_pat(&fp.pattern, bound, free);
+            }
+        }
+        P::Seq { parts } => {
+            for x in parts {
+                free_in_pat(x.inner(), bound, free);
             }
         }
     }

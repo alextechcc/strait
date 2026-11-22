@@ -6,7 +6,7 @@
 //! as a `Gen` (a list that reads itself by position, section 8). Every list ends (section 8:
 //! a name that mentions itself holds only what is built in finitely many steps): a list
 //! whose rest comes back to itself has no value. Where a list is checked
-//! against a struct set, such as the library's `List` and `Finite`, it is seen as that struct:
+//! against a struct set, such as the library's `List`, it is seen as that struct:
 //! its `first`, its `rest` and its `len`.
 
 use super::eval::{err, unsupported, Ev, R};
@@ -541,7 +541,7 @@ impl Ev {
         Ok(list_of(items))
     }
 
-    /// The library's `List` (or `Finite`, the same set), as the set of lists made by `for`
+    /// The library's `List`, as the set of lists made by `for`
     /// that it is: `[_ for _ in List]`, every list with any members. A value not known that is
     /// in it is kept by the list store, which answers its `len` (section 10, "Stores"), so
     /// its fields are not unfolded one `rest` at a time. `None` for any other set.
@@ -686,7 +686,7 @@ impl Ev {
                 ),
                 d,
             );
-            let source = match self.lib_by_name.get("Finite").copied() {
+            let source = match self.lib_by_name.get("List").copied() {
                 Some(i) => {
                     let v = self.name_value(i)?;
                     self.top_ref(v)
@@ -698,7 +698,7 @@ impl Ev {
                 Rc::new(V::ListSet(Rc::new(ListSetV {
                     source,
                     member,
-                    source_name: Some("Finite".into()),
+                    source_name: Some("List".into()),
                 }))),
             ));
         }
@@ -786,6 +786,9 @@ impl Ev {
     /// a set of lists made by `for` from a set, a struct set (the list seen as its struct),
     /// or a list shape when the value is worked out a member at a time. `None` otherwise.
     pub fn fits_list_forms(&mut self, v: &V, s: &V, span: Span) -> R<Option<Fit>> {
+        if let Some(f) = self.fits_seq(v, s, span)? {
+            return Ok(Some(f));
+        }
         let vl = is_list_value(v);
         match s {
             V::ListSet(ls) => {
@@ -914,7 +917,7 @@ impl Ev {
         } else {
             return Ok(None);
         };
-        // a list value and a set of lists written with `&` (`[Int32 for _ in Finite] &
+        // a list value and a set of lists written with `&` (`[Int32; _] &
         // { len: <= 4 }`): the list when it fits every part
         if let V::Inter(ps) = s {
             if ps.iter().any(|p| matches!(p, V::ListSet(_) | V::Struct(_))) {

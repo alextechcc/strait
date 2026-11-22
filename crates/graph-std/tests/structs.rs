@@ -262,10 +262,10 @@ fn choice_default_and_own_store_agree() {
 
 // ---------------------------------------------------------------- fields kept by other stores
 //
-//     Track: { name: Str, points: [Point for _ in Finite] };
+//     Track: { name: Str, points: [Point; _] };
 //
 // Each field is kept by the store of the set it is said to be in: `name` by `Str`,
-// `points` by the list store of `[Point for _ in Finite]` (here the default, `VecList`).
+// `points` by the list store of `[Point; _]` (here the default, `VecList`).
 
 #[derive(Clone, Copy, Debug)]
 pub struct TrackLook<'a> {

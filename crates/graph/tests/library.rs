@@ -51,7 +51,7 @@ fn fields_a_few_at_a_time_and_ranges_while_compiling() {
 
 mod partial {
     graph::graph! {
-        triple: { xs: [Int16 for _ in Finite], value: [x * 3 for x in xs] };
+        triple: { xs: [Int16; _], value: [x * 3 for x in xs] };
         size: { x: Int32, value: match x { > 10 => "big", _ & > 3 & <= 10 => "medium", _ => "small" } };
         export size;
         export triple;
@@ -201,7 +201,7 @@ fn text_functions() {
 /// Was `list.any`, `list.all`, `list.count`, `list.find`, `list.first`, `list.take`,
 /// `list.drop`, `list.reverse`, `list.zip` and `list.zip_with`; in the book these are `for`
 /// (section 7), parts of a list (section 4) and `.reversed` (section 10).
-const LISTS: &str = "l: { xs: [Int32 for _ in Finite], ys: [Str for _ in Finite], n: UInt8,
+const LISTS: &str = "l: { xs: [Int32; _], ys: [Str; _], n: UInt8,
     any_big: [x for x & > 2 in xs].len > 0,
     all_big: [x for x & <= 2 in xs].len == 0,
     count:   [x for x & > 1 in xs].len,
@@ -248,7 +248,7 @@ fn list_fields_of_known_lists() {
 /// (section 10), and a `match` on the members that fail; a tag carries no value, so the
 /// failure is a struct naming the first member that failed.
 const MORE: &str = "tag Negative;
-m: { xs: [Int32 for _ in Finite], fs: [Float64 for _ in Finite], names: [Str for _ in Finite],
+m: { xs: [Int32; _], fs: [Float64; _], names: [Str; _],
     int_total:    xs.sum,
     total:        fs.sum,
     in_order:     xs.sorted,

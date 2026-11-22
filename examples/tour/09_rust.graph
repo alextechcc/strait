@@ -24,7 +24,7 @@ export scale;
 // `count` is the new one and `^count` the kept one (section 3): `count + clicks.len` there
 // would be the new `count` reading itself.
 counter: {
-    clicks: [Int32 for _ in Finite],     // what happened since the last settle
+    clicks: [Int32; _],     // what happened since the last settle
     count:  Int32 & >= 0 & < 100,
     next:   { count: (^count + clicks.len) % 100 },
     big:    count > 50,

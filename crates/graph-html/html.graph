@@ -10,7 +10,7 @@
 // (section 12) once lists of structs have stores; see the crate's README section.
 
 Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, attrs: [Attr for _ in Finite] };
+Open:  { node: "open", kind: Str, attrs: [Attr; _] };
 Text:  { node: "text", words: Str };
 Close: { node: "close", kind: Str };
 Node:  Open | Text | Close;
@@ -39,7 +39,7 @@ on: { event: Str, trigger: Str, target: Str, attrs: [
 // Each child is a list of nodes, and so is the element. `Open & { kind, attrs }` gives `Open`
 // this element's `kind` and `attrs` (section 3), and `Close & { kind }` its `kind`.
 el: {
-    kind: Str, attrs: [Attr for _ in Finite], children: [[_ for _ in Finite] for _ in Finite],
+    kind: Str, attrs: [Attr; _], children: [List; _],
     opening: Open & { kind, attrs },
     closing: Close & { kind },
     nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
@@ -71,7 +71,7 @@ node_html: { n: _, html: match n {
 // A view as HTML: `(render & { nodes: view }).html`, a value in the library's `Html`, so the
 // notebook previews it. Its one hole holds the nodes written out, already escaped; an `Html`
 // in a hole of another is written as its `display`, its finished text, as it is.
-render: { nodes: [_ for _ in Finite],
+render: { nodes: List,
     written: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text,
     html: Html & t"{written}" };
 
@@ -85,8 +85,8 @@ render: { nodes: [_ for _ in Finite],
 // `{ op, text, reads }`, where `reads` are the positions of earlier steps. The rest is
 // ordinary code.
 
-Step:  { op: Str, text: Str, reads: [Nat for _ in Finite] };
-Steps: [Step for _ in Finite];
+Step:  { op: Str, text: Str, reads: [Nat; _] };
+Steps: [Step; _];
 
 // The values a graph starts from: what it depends on that is not known yet.
 graph_inputs: { steps: Steps, names: [s.text for s in steps, s.op == "input": true] };

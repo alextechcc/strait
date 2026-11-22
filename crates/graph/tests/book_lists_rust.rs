@@ -150,7 +150,7 @@ fn regex_on_a_text_from_rust() {
 mod seen {
     graph::graph! {
         seen: {
-            names: [Str for _ in Finite],
+            names: [Str; _],
             // a field written `users: in names` would hold one member of the set (a field
             // holds a value, OPEN_QUESTIONS 1), so the set is written where it is used
             count: (in names).len,
@@ -230,7 +230,7 @@ fn a_map_whose_names_arrive_while_the_program_runs() {
 mod incoming {
     graph::graph! {
         conv: {
-            incoming: [[Str, Int32] for _ in Finite],     // given by Rust
+            incoming: [[Str, Int32]; _],     // given by Rust
             rates:    { [k, v] for [k, v] in incoming },  // a map, or NotUnique
             usd:      match rates {
                 NotUnique => -1,

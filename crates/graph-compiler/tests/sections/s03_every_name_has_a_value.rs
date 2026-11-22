@@ -172,16 +172,16 @@ fn rule3_lists_that_read_themselves_by_position_end() {
 }
 
 #[test]
-fn rule3_finite_is_list() {
-    shows("v: [1, 2] is Finite;", "v", "true");
+fn rule3_every_list_is_a_list() {
     shows("v: [1, 2] is List;", "v", "true");
     shows(
-        "powers: [1, ..[powers[i] * 2 for i in 0..63]];\nv: powers is Finite;",
+        "powers: [1, ..[powers[i] * 2 for i in 0..63]];\nv: powers is List;",
         "v",
         "true",
     );
-    // the library says so: `Finite: List;`
-    assert!(graph_compiler::book::library::LIBRARY_SOURCE.contains("\nFinite: List;\n"));
+    // (was: `Finite: List;`, another name for `List`) `Finite` is gone from the library
+    // (OPEN_QUESTIONS 48): `List` is every list, and every list ends
+    assert!(!graph_compiler::book::library::LIBRARY_SOURCE.contains("Finite"));
 }
 
 // Q43: a list not known when compiling has a `len`, a whole number

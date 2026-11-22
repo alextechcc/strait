@@ -156,7 +156,7 @@ fn an_included_file_is_its_own_scope() {
     let lib = write(
         &d,
         "lib.graph",
-        "keep: { xs: [Int for _ in Finite], out: [n for n in xs] };\nlimit: 10;\nok: { v: Int, fine: v < limit };\n",
+        "keep: { xs: [Int; _], out: [n for n in xs] };\nlimit: 10;\nok: { v: Int, fine: v < limit };\n",
     );
     // the program's `n: 5` does not capture the file's pattern name `n`
     shows(

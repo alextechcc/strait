@@ -110,6 +110,21 @@ impl Display for Expr {
                     write!(f, "{{ {} }}", parts.join(", "))
                 }
             }
+            ExprKind::Concat { parts, .. } => {
+                let ps: Vec<String> = parts
+                    .iter()
+                    .map(|p| match p {
+                        Part::One(e) => e.to_string(),
+                        Part::Spread(e) => format!("..{e}"),
+                    })
+                    .collect();
+                write!(f, "[{}]", ps.join(", "))
+            }
+            ExprKind::Repeat { group, count } => {
+                let g = group.to_string();
+                let inner = g.strip_prefix('[').and_then(|x| x.strip_suffix(']')).unwrap_or(&g);
+                write!(f, "[{inner}; {count}]")
+            }
             ExprKind::ListFor(x) => write!(f, "[{x}]"),
             ExprKind::StructFor(x) => write!(f, "{{ {x} }}"),
             ExprKind::Match { subject, arms } => {
@@ -154,6 +169,16 @@ impl Display for Pattern {
                     parts.push(format!("..{r}"));
                 }
                 write!(f, "[{}]", parts.join(", "))
+            }
+            PatternKind::Seq { parts } => {
+                let ps: Vec<String> = parts
+                    .iter()
+                    .map(|p| match p {
+                        Part::One(e) => e.to_string(),
+                        Part::Spread(e) => format!("..{e}"),
+                    })
+                    .collect();
+                write!(f, "[{}]", ps.join(", "))
             }
             PatternKind::Struct { fields } => {
                 if fields.is_empty() {

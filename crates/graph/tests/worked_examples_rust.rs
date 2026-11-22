@@ -90,11 +90,11 @@ mod report_graph {
         extern Totals = crate::report::Totals;
         extern Table = crate::report::Table;
         extern Alerts = crate::report::Alerts;
-        extern summarize: fn ([Order for _ in Finite], Rates) => Totals = crate::report::summarize;
+        extern summarize: fn ([Order; _], Rates) => Totals = crate::report::summarize;
         extern render_table: fn (Totals, Style) => Table = crate::report::render_table;
         extern find_alerts: fn (Totals) => Alerts = crate::report::find_alerts;
         report: {
-            orders: [Order for _ in Finite], rates: Rates, style: Style,
+            orders: [Order; _], rates: Rates, style: Style,
             totals: (summarize & { of: [orders, rates] }).value,
             table:  (render_table & { of: [totals, style] }).value,
             alerts: (find_alerts & { of: [totals] }).value,

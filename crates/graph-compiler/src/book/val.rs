@@ -58,6 +58,10 @@ pub enum V {
     Listed(Rc<ListedV>),
     /// A map whose field names arrive while the program runs (section 10).
     Map(Rc<super::maps::MapV>),
+    /// A set of lists written with parts in turn (`[Header, ..[Int32; _], Checksum]`) or with
+    /// a group written out a number of times not known (`[Int32, Str; _]`), section 4. The
+    /// compiler reasons about it as an automaton (`auto.rs`).
+    Seq(Rc<SeqV>),
 }
 
 impl V {
@@ -192,10 +196,25 @@ pub struct ListedV {
     pub members: V,
 }
 
+/// A set of lists made of parts, in turn (section 4).
+pub struct SeqV {
+    pub parts: Vec<SeqPart>,
+}
+
+pub enum SeqPart {
+    /// One member, in this set.
+    One(V),
+    /// `..s`: the members of some list in `s` (a set of lists, or one list), in turn.
+    Many(V),
+    /// `[group; count]`: the members of `group` (a list, or a set of lists) written out
+    /// `count` times over; `count` is a set of whole numbers.
+    Rep { group: V, count: V },
+}
+
 pub struct ListSetV {
     pub source: V,
     pub member: V,
-    /// The name the walked set was written with (`Finite`), for writing the set out.
+    /// The name the walked set was written with (`List`), for writing the set out.
     pub source_name: Option<String>,
 }
 

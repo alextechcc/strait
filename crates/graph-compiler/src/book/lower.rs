@@ -368,7 +368,7 @@ fn library_externs() -> BTreeMap<String, ast::RustPath> {
     out
 }
 
-/// The set of lists a value not known is in, when it is one (`[Int32 for _ in Finite]`).
+/// The set of lists a value not known is in, when it is one (`[Int32; _]`).
 fn list_set_of(v: &V) -> Option<Rc<ListSetV>> {
     match v {
         V::ListSet(l) => Some(l.clone()),
@@ -1379,7 +1379,7 @@ impl Lower<'_> {
         }
     }
 
-    /// What a list input's set says of its length (`[Int32 for _ in Finite] & { len: <= 2 }`),
+    /// What a list input's set says of its length (`[Int32; <= 2]`),
     /// tested on `param`. Only what its store does not already say: a store given with
     /// `export Name = path;` keeps only values of `Name` (section 12), so a `Window` kept in a
     /// pool of eight needs no test of `len: <= 8`.
@@ -3910,6 +3910,15 @@ pub(crate) fn expr_names(e: &ast::Expr, out: &mut Vec<String>) {
             for x in items.iter().chain(rest.iter().map(|b| &**b)) {
                 expr_names(x, out);
             }
+        }
+        K::Concat { parts, .. } => {
+            for x in parts {
+                expr_names(x.inner(), out);
+            }
+        }
+        K::Repeat { group, count } => {
+            expr_names(group, out);
+            expr_names(count, out);
         }
         K::Struct { entries } => {
             for en in entries {

@@ -59,7 +59,7 @@ pub struct Def {
 pub const HELP: &str = "\
 :defs              the names defined: those typed here, then those of each file loaded
 :defs prefix       only the names that start with prefix
-:defs library      the library: List, Finite, its structs, its tags, and the fields values have
+:defs library      the library: List, its structs, its tags, and the fields values have
 :undo              take back the last statement typed
 :drop name         take back every statement typed about name
 :left name         what is left of name, written as source
@@ -775,14 +775,14 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
             ("first", "its first member (its own field)"),
             ("rest", "the list after the first member (its own field)"),
             ("len", "how many members it has (its own field)"),
-            ("sum", "the members added (a Finite list, not empty)"),
-            ("min", "the least member (a Finite list, not empty)"),
-            ("max", "the greatest member (a Finite list, not empty)"),
+            ("sum", "the members added (a list, not empty)"),
+            ("min", "the least member (a list, not empty)"),
+            ("max", "the greatest member (a list, not empty)"),
             (
                 "sorted",
-                "the members in the order their `cmp` gives (a Finite list)",
+                "the members in the order their `cmp` gives (a list)",
             ),
-            ("reversed", "the members last to first (a Finite list)"),
+            ("reversed", "the members last to first (a list)"),
             (
                 "repr",
                 "the list written as in the language, when its members have one",
@@ -891,7 +891,7 @@ fn library_defs() -> Vec<Def> {
                         (None, None) => stmt,
                     }
                 };
-                let list = n.name == "List" || n.name == "Finite";
+                let list = n.name == "List";
                 let d = Def {
                     group: if list { "lists" } else { "structs" }.into(),
                     name: n.name.clone(),
@@ -972,6 +972,15 @@ fn names_in(e: &ast::Expr, out: &mut Vec<String>) {
             if let Some(r) = rest {
                 names_in(r, out);
             }
+        }
+        K::Concat { parts, .. } => {
+            for x in parts {
+                names_in(x.inner(), out);
+            }
+        }
+        K::Repeat { group, count } => {
+            names_in(group, out);
+            names_in(count, out);
         }
         K::Struct { entries } => {
             for en in entries {

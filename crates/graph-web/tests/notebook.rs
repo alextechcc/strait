@@ -426,11 +426,11 @@ fn steps_carry_the_path_of_what_they_compute() {
     }
 }
 
-const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32 & >= 1 };\nform: {\n    items:  [Item for _ in Finite] & { len: <= 3 },\n    shape:  Circle | Square,\n    spot:   { x: Int32, y: Int32 },\n    note:   Str | None,\n    n:      items.len,\n};";
+const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32 & >= 1 };\nform: {\n    items:  [Item; <= 3],\n    shape:  Circle | Square,\n    spot:   { x: Int32, y: Int32 },\n    note:   Str | None,\n    n:      items.len,\n};";
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {
-    let maps = "Prices: { [k, v] for [k, v] in [[Str, Int32] for _ in Finite] };\n";
+    let maps = "Prices: { [k, v] for [k, v] in [[Str, Int32]; _] };\n";
     maps.to_string()
         + &FORM.replace(
             "    n:      items.len,",
@@ -622,7 +622,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
     assert!(t["refused"].is_string(), "{t}");
     // a set held as data: member rows (the page refuses a member twice before sending)
     let mut sid = None;
-    let src = "Seen: { [m, None] for [m] in [[Str] for _ in Finite] };\nvisits: { seen: Seen & {}, count: 1 };";
+    let src = "Seen: { [m, None] for [m] in [[Str]; _] };\nvisits: { seen: Seen & {}, count: 1 };";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
@@ -665,7 +665,7 @@ fn a_map_given_a_name_twice_is_not_taken() {
 fn html_nodes_remain_values_in_the_runtime_tree() {
     let app = app();
     let mut sid = None;
-    let src = "Attr: { name: Str, value: Str };\nOpen: { node: \"open\", kind: Str, attrs: [Attr for _ in Finite] };\nText: { node: \"text\", words: Str };\nClose: { node: \"close\" };\nview: [Open & { kind: \"p\", attrs: [Attr & { name: \"id\", value: \"x\" }] }, Text & { words: \"a < b\" }, Close];";
+    let src = "Attr: { name: Str, value: Str };\nOpen: { node: \"open\", kind: Str, attrs: [Attr; _] };\nText: { node: \"text\", words: Str };\nClose: { node: \"close\" };\nview: [Open & { kind: \"p\", attrs: [Attr & { name: \"id\", value: \"x\" }] }, Text & { words: \"a < b\" }, Close];";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));

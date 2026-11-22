@@ -216,10 +216,9 @@ fn defs_library_lists_the_library() {
     let text = r.line(":defs library");
     for want in [
         "lists:\n  List: ",
-        "  Finite: List",
         "structs:\n",
         "  split: { text, by, parts }: ",
-        "  format: { text: Str, with: Finite, value: Str }",
+        "  format: { text: Str, with: List, value: Str }",
         "  get: ",
         "  same: ",
         "  join: ",
@@ -280,7 +279,7 @@ fn completes_names() {
     assert_eq!(cs, ["apples", "apricot"]);
     // the library's names, the language's sets and words, and commands
     assert!(r.complete("spl", 3).1.contains(&"split".to_string()));
-    assert!(r.complete("Fin", 3).1.contains(&"Finite".to_string()));
+    assert!(r.complete("Lis", 3).1.contains(&"List".to_string()));
     assert!(r.complete("Int3", 4).1.contains(&"Int32".to_string()));
     assert!(r.complete("mat", 3).1.contains(&"match".to_string()));
     assert_eq!(r.complete(":de", 3).1, [":defs"]);

@@ -233,6 +233,11 @@ impl Finder {
                     self.pattern(&f.pattern, def);
                 }
             }
+            ast::PatternKind::Seq { parts } => {
+                for x in parts {
+                    self.pattern(x.inner(), def);
+                }
+            }
             ast::PatternKind::Test(e) => self.expr(e),
         }
     }
@@ -296,6 +301,15 @@ impl Finder {
                 if let Some(r) = rest {
                     self.expr(r);
                 }
+            }
+            K::Concat { parts, .. } => {
+                for x in parts {
+                    self.expr(x.inner());
+                }
+            }
+            K::Repeat { group, count } => {
+                self.expr(group);
+                self.expr(count);
             }
             K::Struct { entries } => {
                 let mut names = Vec::new();

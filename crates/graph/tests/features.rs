@@ -32,7 +32,7 @@ fn makes_rust(src: &str, name: &str) {
 /// Was `counter` with `Events` and `Kept`; now section 12's `counter`: a list input of what
 /// happened since the last settle, and a kept field named in `next`.
 const COUNTER: &str = "main: {
-    clicks: [Int32 for _ in Finite],
+    clicks: [Int32; _],
     step:   Int32,
     count:  Int64,
     total:  count + clicks.len * step,
@@ -149,7 +149,7 @@ fn a_match_passes_failures_up() {
 
 /// Was `map`, `filter`, `fold` and `len` from the library; now `for` (section 7), and the
 /// fields `.sum` and `.len` of a list (section 10).
-const STATS: &str = "stats: { xs: [Int16 for _ in Finite], k: Int16,
+const STATS: &str = "stats: { xs: [Int16; _], k: Int16,
     scaled: [x * k for x in xs],
     big:    [x for x & > 10 in scaled],
     total:  big.sum,
@@ -166,7 +166,7 @@ fn collections_while_compiling() {
 
 mod stats {
     graph::graph! {
-        stats: { xs: [Int16 for _ in Finite], k: Int16,
+        stats: { xs: [Int16; _], k: Int16,
             scaled: [x * k for x in xs],
             big:    [x for x & > 10 in scaled],
             total:  big.sum,
@@ -197,7 +197,7 @@ fn collections() {
 fn a_loop_is_a_plain_loop() {
     // nothing here recurses: each `for` is a loop over the list, with no memo of instances
     let out = expand(
-        "stats: { xs: [Int16 for _ in Finite], k: Int16, scaled: [x * k for x in xs], big: [x for x & > 10 in scaled], total: big.sum, count: big.len };\nexport stats;",
+        "stats: { xs: [Int16; _], k: Int16, scaled: [x * k for x in xs], big: [x for x & > 10 in scaled], total: big.sum, count: big.len };\nexport stats;",
     );
     assert!(out.contains("pub struct Stats "), "{out}");
     for bad in ["TemplateMemo", "mix (", "__id_"] {
@@ -353,7 +353,7 @@ fn ranges_of_a_length_given_later() {
 #[ignore = "not built: maps whose names arrive from Rust, and ranges of a length that arrives from Rust, given to Rust"]
 fn run_time_maps_and_ranges() {
     makes_rust(
-        "summary: { pairs: [[Str, Int32] for _ in Finite], n: UInt8, extra: Str,
+        "summary: { pairs: [[Str, Int32]; _], n: UInt8, extra: Str,
             prices: { [k, v] for [k, v] in pairs },
             idx: 0..n,
             found: match prices { NotUnique => -1, m => match (get & { from: m, at: extra }).value { Missing => -1, v => v } },
@@ -370,7 +370,7 @@ fn run_time_maps_and_ranges() {
 mod levels {
     graph::graph! {
         Level: Int32 & >= 0;
-        sum: { levels: [Level for _ in Finite], value: levels.sum };
+        sum: { levels: [Level; _], value: levels.sum };
         export sum;
     }
 }
@@ -448,16 +448,16 @@ fn a_struct_is_used_inside_another_at_run_time() {
 
 // ---------------------------------------------------------------- lists: rest patterns, member tests, lengths
 
-/// Was `[..Int32]`, `ok & [..Level]`, `map`, `push` and `ys.0`; now `[Int32 for _ in
-/// Finite]`, `ok & [Level for _ in Finite]`, `for` and `ys[0]`. `push` added a member at the
+/// Was `[..Int32]`, `ok & [..Level]`, `map`, `push` and `ys.0`; now `[Int32; _]`,
+/// `ok & [Level; _]`, `for` and `ys[0]`. `push` added a member at the
 /// end; in the book `..` is always the rest at the end, so the member is added at the front:
 /// `[0, ..ys]`.
 const VECTORS: &str = "Level: Int32 & >= 0;
-tail_levels: { xs: [Int32 for _ in Finite], value: match xs {
+tail_levels: { xs: [Int32; _], value: match xs {
     []              => -1,
-    [first, ..rest] => match rest { ok & [Level for _ in Finite] => ok.len + first, _ => -2 },
+    [first, ..rest] => match rest { ok & [Level; _] => ok.len + first, _ => -2 },
 } };
-ends: { xs: [Int32 for _ in Finite],
+ends: { xs: [Int32; _],
     ys: [x + 1 for x in xs],
     zs: [0, ..ys],
     value: match xs.len { > 0 => ys[0] + zs[1], _ => 0 },
@@ -465,7 +465,7 @@ ends: { xs: [Int32 for _ in Finite],
 
 #[test]
 fn taking_apart_a_list_input() {
-    let src = "g: { xs: [Int32 for _ in Finite], value: match xs { [] => -1, [first, ..rest] => first + rest.len } };\n";
+    let src = "g: { xs: [Int32; _], value: match xs { [] => -1, [first, ..rest] => first + rest.len } };\n";
     shows(
         &format!("{src}r: (g & {{ xs: [5, 6, 7] }}).value;"),
         "r",
@@ -475,7 +475,7 @@ fn taking_apart_a_list_input() {
 }
 
 #[test]
-#[ignore = "not built: whether a list not known when compiling is in a narrower set of lists (`ok & [Level for _ in Finite]`), member by member as the program runs"]
+#[ignore = "not built: whether a list not known when compiling is in a narrower set of lists (`ok & [Level; _]`), member by member as the program runs"]
 fn rest_patterns_and_member_tests_while_compiling() {
     let t = |xs: &str, v: &str| {
         shows(
@@ -514,7 +514,7 @@ fn lengths_while_compiling() {
 fn rest_patterns_and_element_tests() {
     makes_rust(VECTORS, "tail_levels");
     // Run: [] gives -1, [10, 1, 2, 3] gives 13, [10, 1, -2, 3] gives -2;
-    // `Count::new` with members [1, -1] of `[Level for _ in Finite]` is refused.
+    // `Count::new` with members [1, -1] of `[Level; _]` is refused.
 }
 
 // ---------------------------------------------------------------- sources read from inside a `for`
@@ -524,7 +524,7 @@ fn rest_patterns_and_element_tests() {
 fn a_mapped_function_reads_a_source() {
     makes_rust(
         "Price: Int32 & >= 0;
-        basket: { prices: {}, skus: [Str for _ in Finite],
+        basket: { prices: {}, skus: [Str; _],
             each: [match (get & { from: prices, at: sku }).value { Missing => 0, p & Price => p, _ => 0 } for sku in skus],
             value: each.sum,
         };",
@@ -562,7 +562,7 @@ fn types_come_in_any_order() {
 
 mod rust_functions {
     graph::graph! {
-        extern first_n: fn (Int32) => [Int32 for _ in Finite] = crate::first_n;
+        extern first_n: fn (Int32) => [Int32; _] = crate::first_n;
         count: { k: Int32, value: (first_n & { of: [k] }).value.len };
         export count;
     }

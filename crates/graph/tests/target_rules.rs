@@ -25,7 +25,7 @@ fn expand(src: &str) -> String {
 
 mod mean {
     graph::graph! {
-        Window: [UInt16 for _ in Finite] & { len: <= 8 };
+        Window: [UInt16; <= 8];
         export Window = graph_std::PoolVec<u16, 8>;
         mean: { samples: Window, k: Float64, m: samples.sum.float / samples.len.float, out: m * k };
         export mean;
@@ -33,7 +33,7 @@ mod mean {
 }
 
 const MEAN: &str = r#"
-    Window: [UInt16 for _ in Finite] & { len: <= 8 };
+    Window: [UInt16; <= 8];
     export Window = graph_std::PoolVec<u16, 8>;
     mean: { samples: Window, k: Float64, m: samples.sum.float / samples.len.float, out: m * k };
     export mean;
@@ -185,10 +185,10 @@ fn rule6_a_remainder_is_worked_out_at_its_operands_type() {
 
 mod underscore {
     graph::graph! {
-        Window: [UInt16 for _ in Finite] & { len: <= 4 };
+        Window: [UInt16; <= 4];
         export Window = graph_std::PoolVec<_, 4>;
         export List = graph_std::VecList<_>;
-        w: { xs: Window, ys: [Int32 for _ in Finite], n: xs.len + ys.len };
+        w: { xs: Window, ys: [Int32; _], n: xs.len + ys.len };
         export w;
     }
 }
@@ -196,10 +196,10 @@ mod underscore {
 #[test]
 fn q18_an_underscore_in_an_export_path_is_the_members_store() {
     let code = expand(
-        "Window: [UInt16 for _ in Finite] & { len: <= 4 };
+        "Window: [UInt16; <= 4];
          export Window = graph_std::PoolVec<_, 4>;
          export List = graph_std::VecList<_>;
-         w: { xs: Window, ys: [Int32 for _ in Finite], n: xs.len + ys.len };
+         w: { xs: Window, ys: [Int32; _], n: xs.len + ys.len };
          export w;",
     );
     assert!(
@@ -254,7 +254,7 @@ mod defaults {
     graph::graph! {
         Point: { x: Int32, y: Int32 };
         Label: { at: Point, text: Str };
-        d: { p: Point, l: Label, xs: [Int32 for _ in Finite], n: Float64, total: xs.len + p.x };
+        d: { p: Point, l: Label, xs: [Int32; _], n: Float64, total: xs.len + p.x };
         export d;
         export Point;
         export Label;

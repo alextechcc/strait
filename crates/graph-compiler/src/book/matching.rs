@@ -174,6 +174,7 @@ impl Ev {
                 }
                 Ok(acc)
             }
+            P::Seq { parts } => self.walk_seq(v, p, parts, env, out, arm),
             P::Struct { fields } => {
                 let shape = V::Rec(Rc::new(
                     fields
@@ -275,7 +276,116 @@ impl Ev {
                 }
                 V::Rec(Rc::new(fs))
             }
+            P::Seq { parts } => {
+                let mut ps = Vec::new();
+                for x in parts {
+                    match x {
+                        ast::Part::One(q) => ps.push(SeqPart::One(self.pat_set(q, env)?)),
+                        ast::Part::Spread(q) => ps.push(SeqPart::Many(self.pat_set(q, env)?)),
+                    }
+                }
+                self.seq(ps, p.span)?
+            }
         })
+    }
+
+    /// `[first, ..middle, last]` (section 4): a list pattern with `..` before the end. The
+    /// parts take the list in turn; a part after `..` takes some members, as a list. A pattern
+    /// that names things must fit a value in one way only, since a name holds one value.
+    fn walk_seq(
+        &mut self,
+        v: &V,
+        p: &ast::Pattern,
+        parts: &[ast::Part<ast::Pattern>],
+        env: &Env,
+        out: &mut Vec<(String, V)>,
+        arm: bool,
+    ) -> R<Fit> {
+        let names = !p.names().is_empty();
+        let items = if super::lists::is_list_value(v) && self.list_ends(v)? == Some(true) {
+            self.list_items(v, p.span)?
+        } else {
+            None
+        };
+        let Some(items) = items else {
+            // a set, or a list whose members are not all known: asked of the pattern's set
+            let s = self.pat_set(p, env)?;
+            let f = self.fits(v, &s, p.span)?;
+            if f == Fit::No || matches!(v, V::Never) {
+                for x in parts {
+                    self.walk(&V::Never, x.inner(), env, out, arm)?;
+                }
+                return Ok(Fit::No);
+            }
+            if names {
+                return super::eval::unsupported(
+                    p.span,
+                    "taking apart with `..` before the end a list whose members are not known when compiling",
+                );
+            }
+            return Ok(f);
+        };
+        // every way the parts can take the members in turn
+        let n = items.len();
+        let mut ways: Vec<Vec<(usize, usize)>> = Vec::new();
+        let mut cur: Vec<(usize, usize)> = Vec::new();
+        split_ways(parts, 0, 0, n, &mut cur, &mut ways);
+        if ways.len() > 100_000 {
+            return super::eval::unsupported(p.span, "a list pattern that can take this list in so many ways");
+        }
+        let mut fitting: Vec<(usize, Fit)> = Vec::new();
+        for (w, way) in ways.iter().enumerate() {
+            let mut scratch = Vec::new();
+            let mut acc = Fit::Yes;
+            for (x, (a, b)) in parts.iter().zip(way) {
+                let piece = match x {
+                    ast::Part::One(_) => items[*a].clone(),
+                    ast::Part::Spread(_) => super::lists::list_of(items[*a..*b].to_vec()),
+                };
+                let f = self.walk(&piece, x.inner(), env, &mut scratch, arm)?;
+                acc = self.fit_and(acc, f);
+                if acc == Fit::No {
+                    break;
+                }
+            }
+            if acc != Fit::No {
+                fitting.push((w, acc));
+            }
+        }
+        if fitting.is_empty() {
+            for x in parts {
+                self.walk(&V::Never, x.inner(), env, out, arm)?;
+            }
+            return Ok(Fit::No);
+        }
+        if names && fitting.len() > 1 {
+            return err(
+                "E-PATTERN",
+                p.span,
+                format!(
+                    "this pattern fits the list in {} ways, and the names it makes would each hold more than one value: a pattern that names things must fit in one way only (section 4)",
+                    fitting.len()
+                ),
+            );
+        }
+        if !names {
+            let mut acc = Fit::No;
+            for (_, f) in &fitting {
+                acc = self.fit_or(acc, *f);
+            }
+            return Ok(acc);
+        }
+        let way = ways[fitting[0].0].clone();
+        let mut acc = Fit::Yes;
+        for (x, (a, b)) in parts.iter().zip(&way) {
+            let piece = match x {
+                ast::Part::One(_) => items[*a].clone(),
+                ast::Part::Spread(_) => super::lists::list_of(items[*a..*b].to_vec()),
+            };
+            let f = self.walk(&piece, x.inner(), env, out, arm)?;
+            acc = self.fit_and(acc, f);
+        }
+        Ok(acc)
     }
 
     /// `match subject { arms }` (section 5).
@@ -1006,5 +1116,49 @@ fn pattern_has_bare(p: &ast::Pattern, name: &str) -> bool {
                 || rest.as_ref().is_some_and(|r| pattern_has_bare(r, name))
         }
         P::Struct { fields } => fields.iter().any(|f| pattern_has_bare(&f.pattern, name)),
+        P::Seq { parts } => parts.iter().any(|x| pattern_has_bare(x.inner(), name)),
+    }
+}
+
+/// Every way the parts of a list pattern can take `n` members in turn, from member `at`:
+/// for each part, the members it takes (`a..b`; one member is `a..a + 1`).
+fn split_ways(
+    parts: &[ast::Part<ast::Pattern>],
+    k: usize,
+    at: usize,
+    n: usize,
+    cur: &mut Vec<(usize, usize)>,
+    out: &mut Vec<Vec<(usize, usize)>>,
+) {
+    if out.len() > 100_000 {
+        return;
+    }
+    if k == parts.len() {
+        if at == n {
+            out.push(cur.clone());
+        }
+        return;
+    }
+    // the members the parts after this one need at least
+    let need: usize = parts[k + 1..].iter().filter(|p| !p.is_spread()).count();
+    match &parts[k] {
+        ast::Part::One(_) => {
+            if at < n {
+                cur.push((at, at + 1));
+                split_ways(parts, k + 1, at + 1, n, cur, out);
+                cur.pop();
+            }
+        }
+        ast::Part::Spread(_) => {
+            let most = n.saturating_sub(need);
+            for b in at..=most.max(at) {
+                if b > n {
+                    break;
+                }
+                cur.push((at, b));
+                split_ways(parts, k + 1, b, n, cur, out);
+                cur.pop();
+            }
+        }
     }
 }

@@ -246,9 +246,9 @@ impl Ev {
         }
     }
 
-    /// `Finite`, the library's lists that end.
+    /// `List`, the library's lists (every list ends).
     fn finite_set(&mut self) -> R<V> {
-        match self.lib_by_name.get("Finite").copied() {
+        match self.lib_by_name.get("List").copied() {
             Some(i) => {
                 let v = self.name_value(i)?;
                 Ok(self.top_ref(v))
@@ -264,7 +264,7 @@ impl Ev {
             Rc::new(V::ListSet(Rc::new(ListSetV {
                 source,
                 member,
-                source_name: Some("Finite".into()),
+                source_name: Some("List".into()),
             }))),
         ))
     }
@@ -477,7 +477,7 @@ impl Ev {
                 // a `Vec` holds fewer than 2^63 members
                 let t1 = self.cx.len_term(t);
                 let d = self.cx.term_desc[t1 as usize].clone();
-                // and what the set says of `len` (`[Int32 for _ in Finite] & { len: <= 4 }`)
+                // and what the set says of `len` (`[Int32; <= 4]`)
                 let mut set = V::Ty(d);
                 let parts: Vec<V> = match s {
                     V::Inter(ps) => ps.iter().cloned().collect(),

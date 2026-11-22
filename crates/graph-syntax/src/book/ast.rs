@@ -215,6 +215,9 @@ pub enum PatternKind {
         items: Vec<Pattern>,
         rest: Option<Box<Pattern>>,
     },
+    /// `[first, ..middle, last]`: a list pattern with a `..` before the end. Each part is one
+    /// member, or (`..p`) some members in turn, which `p` takes as a list.
+    Seq { parts: Vec<Part<Pattern>> },
     /// `{ x: p, y: q }`: a struct that has these fields.
     Struct { fields: Vec<FieldPattern> },
     /// Any other expression (`0`, `> 0`, `== a`, `0 | 1`, `in xs`): fits what is in the set
@@ -254,7 +257,35 @@ impl Pattern {
                     f.pattern.collect_names(out);
                 }
             }
+            PatternKind::Seq { parts } => {
+                for p in parts {
+                    p.inner().collect_names(out);
+                }
+            }
         }
+    }
+}
+
+/// One part of a list written in brackets: one member, or (`..x`) the members of a list in turn.
+#[derive(Debug, Clone)]
+pub enum Part<T> {
+    One(T),
+    Spread(T),
+}
+
+impl<T> Part<T> {
+    pub fn inner(&self) -> &T {
+        match self {
+            Part::One(x) | Part::Spread(x) => x,
+        }
+    }
+    pub fn inner_mut(&mut self) -> &mut T {
+        match self {
+            Part::One(x) | Part::Spread(x) => x,
+        }
+    }
+    pub fn is_spread(&self) -> bool {
+        matches!(self, Part::Spread(_))
     }
 }
 
@@ -332,6 +363,16 @@ pub enum ExprKind {
         items: Vec<Expr>,
         rest: Option<Box<Expr>>,
     },
+    /// `[a, ..xs, b]`, with a `..` before the end: the members of each part in turn (section
+    /// 4). `walk` is what it is short for, `[m for part in [[a], xs, [b]], m in part]`
+    /// (section 7); `Expr::each` visits the parts only.
+    Concat {
+        parts: Vec<Part<Expr>>,
+        walk: Box<Expr>,
+    },
+    /// `[items; n]`: the members of `group` (a list written in brackets) written out `n`
+    /// times over (section 4). `n` is a pattern for a whole number.
+    Repeat { group: Box<Expr>, count: Box<Expr> },
     /// `{ … }`: statements and copies (`..x`), in the order written.
     Struct { entries: Vec<Entry> },
     /// `[e for p in xs, …]`.
@@ -486,6 +527,15 @@ impl Expr {
                     r.each(f);
                 }
             }
+            ExprKind::Concat { parts, .. } => {
+                for p in parts {
+                    p.inner().each(f);
+                }
+            }
+            ExprKind::Repeat { group, count } => {
+                group.each(f);
+                count.each(f);
+            }
             ExprKind::Struct { entries } => {
                 for en in entries {
                     match en {
@@ -548,6 +598,11 @@ impl Pattern {
             PatternKind::Struct { fields } => {
                 for fp in fields {
                     fp.pattern.each_expr(f);
+                }
+            }
+            PatternKind::Seq { parts } => {
+                for p in parts {
+                    p.inner().each_expr(f);
                 }
             }
             PatternKind::Test(e) => e.each(f),
