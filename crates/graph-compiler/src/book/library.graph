@@ -176,10 +176,8 @@ join: { parts: [Str; _], by: Str, text: match parts {
 } };
 
 // The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
-zip: { left: List, right: List, value: [[left[i], right[i]] for i in 0..(match left.len <= right.len {
-    true  => left.len,
-    false => right.len,
-})] };
+zip: { left: List, right: List,
+    value: [[left[i], right[i]] for i in 0..[left.len, right.len].min] };
 
 // `split` looks for `by` among the characters of `text`, from the left, as Rust's `split`.
 split: { text: Str, by: Str, parts: match by {

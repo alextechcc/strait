@@ -640,7 +640,7 @@ impl Ev {
                 _ => match self.list_items(&v, span)? {
                     Some(xs) => Ok(V::Listed(Rc::new(ListedV {
                         list: v.clone(),
-                        members: V::union(xs),
+                        members: whole_run(&xs).unwrap_or_else(|| V::union(xs)),
                     }))),
                     None => unsupported(span, "`in` on a list whose members are not all known"),
                 },
@@ -703,6 +703,10 @@ impl Ev {
             ));
         }
         let items = self.list_items(&l.list, span)?.unwrap_or_default();
+        // a run of whole numbers (`whole_run`) holds each of them once already
+        if matches!(&l.members, V::Ty(d) if matches!(**d, crate::Desc::Range { whole: true, .. })) {
+            return Ok(list_of(items));
+        }
         let mut out: Vec<V> = Vec::new();
         for x in items {
             let mut seen = false;
@@ -959,4 +963,26 @@ fn for_chooses(f: &ast::For) -> bool {
         ),
         ast::Clause::Condition(_) => true,
     })
+}
+
+/// The set of a run of whole numbers, each one more than the one before (what `a..b` lists):
+/// the whole numbers from the first to the last, kept as its two ends. `in 0..65536` is then
+/// the same set as `Int & >= 0 & < 65536`, and costs as little to keep and to ask.
+fn whole_run(xs: &[V]) -> Option<V> {
+    let num = |v: &V| match v {
+        V::Val(Value::Num(n)) if crate::value::is_whole(n) => Some(n.clone()),
+        _ => None,
+    };
+    if xs.len() < 2 {
+        return None;
+    }
+    let lo = num(&xs[0])?;
+    let mut at = lo.clone();
+    for x in &xs[1..] {
+        at += rat(1);
+        if num(x)? != at {
+            return None;
+        }
+    }
+    Some(V::Ty(crate::value::range(Some(lo), Some(at), true)))
 }

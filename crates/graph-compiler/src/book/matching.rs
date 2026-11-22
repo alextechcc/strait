@@ -969,6 +969,17 @@ impl Ev {
     /// `s` without the members of `x`, where the compiler can write that down; `s` itself
     /// otherwise.
     fn minus(&mut self, s: V, x: &V) -> R<V> {
+        // a set made with `in` is its members (`in 0..=9` is the whole numbers 0 to 9)
+        if let V::Listed(l) = x {
+            let m = l.members.clone();
+            return self.minus(s, &m);
+        }
+        if let V::Listed(l) = &s {
+            let m = l.members.clone();
+            let left = self.minus(m.clone(), x)?;
+            // nothing taken away: it is still the set it was, and can still be listed
+            return Ok(if self.includes(&m, &left)? { s } else { left });
+        }
         if self.includes(&s, x)? && !s.is_never() {
             // all of s is in x
             return Ok(V::Never);
