@@ -49,6 +49,7 @@ mod tests;
 
 use eval::Ev;
 use std::cell::RefCell;
+use std::rc::Rc;
 use std::collections::HashSet;
 use val::V;
 
@@ -166,6 +167,73 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
 }
 
 impl Ev {
+    /// The field an empty field `f` of `sv` is empty because of, and why that one is empty.
+    /// A field written from another field that is empty is empty too, so the statements are
+    /// followed back to a field none of whose own fields is the reason; when that field has
+    /// several statements (one in each side of `&`, or in each piece), they are what leave
+    /// nothing in common, and are named with their lines.
+    fn empty_field_cause(&mut self, sv: &Rc<val::StructV>, f: &str) -> (String, String) {
+        let statements = |name: &str| -> Vec<Rc<graph_syntax::book::Statement>> {
+            let mut out = Vec::new();
+            for p in &sv.pieces {
+                if let val::Piece::Lit { lit, skip, .. } = p {
+                    if skip.contains(name) {
+                        continue;
+                    }
+                    for st in &lit.stmts {
+                        if st.left.as_name().is_some_and(|n| n.name == name) {
+                            out.push(st.clone());
+                        }
+                    }
+                }
+            }
+            out
+        };
+        let fields = sv.fields();
+        let mut cur = f.to_string();
+        let mut seen = vec![cur.clone()];
+        loop {
+            // the names the statements about `cur` mention that are fields of this struct
+            let mut mentioned: Vec<String> = Vec::new();
+            for st in statements(&cur) {
+                let text = st.right.to_string();
+                for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+                    if fields.contains(word) && !seen.iter().any(|s| s == word) && !mentioned.iter().any(|m| m == word) {
+                        mentioned.push(word.to_string());
+                    }
+                }
+            }
+            let saved = self.lenient;
+            self.lenient += 1;
+            let next = mentioned.into_iter().find(|g| {
+                matches!(self.field(sv, g, proc_macro2::Span::call_site()), Ok(v) if v.is_never())
+            });
+            self.lenient = saved;
+            match next {
+                Some(g) => {
+                    seen.push(g.clone());
+                    cur = g;
+                }
+                None => break,
+            }
+        }
+        let sts = statements(&cur);
+        let why = if sts.len() >= 2 {
+            let parts: Vec<String> = sts
+                .iter()
+                .map(|st| format!("{} (line {})", eval::quoted(&st.right), st.span.start().line))
+                .collect();
+            format!(
+                "its statements have nothing in common: {} and {}",
+                parts[..parts.len() - 1].join(", "),
+                parts[parts.len() - 1]
+            )
+        } else {
+            "its set is empty (`never`)".to_string()
+        };
+        (cur, why)
+    }
+
     /// Works out every field of a struct definition, for values not known yet, to find what
     /// cannot build whatever the struct is given (section 6: "Checks are made where values are
     /// needed, not when they are reached").
@@ -204,10 +272,17 @@ impl Ev {
                     // empty
                     let endless = self.list_ends(&x)? == Some(false) || empty_rest(&x);
                     if (x.is_never() || endless) && !self.cannot_work_out(&sv, &f) {
+                        // the field to name is the one the emptiness starts at: `area: w * h`
+                        // is empty because `w` is
+                        let (f, why) = if endless && !x.is_never() {
+                            (f.clone(), "its set is empty (`never`)".to_string())
+                        } else {
+                            self.empty_field_cause(&sv, &f)
+                        };
                         return eval::err(
                             "E-NEVER",
                             proc_macro2::Span::call_site(),
-                            format!("the field `{f}` has no value: its set is empty (`never`)"),
+                            format!("the field `{f}` has no value: {why}"),
                         );
                     }
                     self.check(&x, depth + 1, seen)?;

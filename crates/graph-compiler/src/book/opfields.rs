@@ -166,11 +166,21 @@ impl Ev {
                 "this value"
             }
         };
+        // what is written instead, for the habits of other languages
+        let instead = match (side, name) {
+            (Side::Text, "add") => ". Texts are put together in a text with holes, `f\"{a}{b}\"`, or with the library's `join` (section 10)",
+            (Side::Text, "mul") => ". A text written out several times is `(join & { parts: [s; 3], by: \"\" }).text` (section 10)",
+            (Side::List, "add") => ". Two lists one after the other are `[..xs, ..ys]` (section 4)",
+            (Side::Bool, "add" | "mul") => ". Bools are combined with `and`, `or` and `not` (section 2)",
+            (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)",
+            (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: copy the library's in with `..by_fields` (section 9)",
+            _ => "",
+        };
         err(
             "E-NO-FIELD",
             span,
             format!(
-                "{what} is not known to have the field `{name}`, so it cannot be a side of this operator (section 9: both sides must be known to have the field)"
+                "{what} is not known to have the field `{name}`, so it cannot be a side of this operator (section 9: both sides must be known to have the field){instead}"
             ),
         )
     }
@@ -488,7 +498,23 @@ impl Ev {
                     return Ok(self.choice(c, p, q));
                 }
             }
-            return self.number_arith(op, a, b, span);
+            let r = self.number_arith(op, a.clone(), b.clone(), span)?;
+            if r.is_never() && !a.is_never() && !b.is_never() {
+                // say why two numbers have no answer: a division by zero, or two kinds of
+                // number that do not meet (section 2)
+                let zero = matches!(&b, V::Val(Value::Num(n)) if num_traits::Zero::is_zero(n));
+                if zero && matches!(op, ast::BinOp::Div | ast::BinOp::Rem) {
+                    if self.lenient == 0 {
+                        self.never_why = Some(
+                            "dividing by zero has no value (section 2: `a / b` and `a % b` need `b` known not to be 0)".into(),
+                        );
+                    }
+                    return Ok(V::Never);
+                }
+                let reasons = self.why_none.len();
+                return Ok(self.no_side_answers(name, &a, &b, reasons));
+            }
+            return Ok(r);
         }
         // both sides give the field with one definition (two quantities' `div`): the two
         // answers have the same definition and the same `left` and `right`, so they are the
@@ -706,7 +732,12 @@ impl Ev {
         }
         if sa != Side::Fields && sb != Side::Fields {
             // fields the compiler provides on both sides
-            return self.provided_compare(op, a, sa, b, sb, span);
+            let r = self.provided_compare(op, a.clone(), sa, b.clone(), sb, span)?;
+            if r.is_never() && !a.is_never() && !b.is_never() {
+                let reasons = self.why_none.len();
+                return Ok(self.no_side_answers(name, &a, &b, reasons));
+            }
+            return Ok(r);
         }
         let reasons = self.why_none.len();
         let ans = if sa == Side::Fields

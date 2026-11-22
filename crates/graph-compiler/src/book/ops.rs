@@ -707,6 +707,13 @@ impl Ev {
                 "round" => Value::F64(f.round()),
                 "float" => Value::F64(*f),
                 "float32" => Value::F32(*f as f32),
+                "trim" | "upper" | "lower" | "chars" | "int" => {
+                    return err(
+                        "E-NO-FIELD",
+                        span,
+                        format!("nothing says this value has a field `{name}`"),
+                    )
+                }
                 _ => return self.no_scalar_field(name, span),
             })),
             (Value::F32(f), _) => Ok(V::Val(match name {
@@ -716,9 +723,22 @@ impl Ev {
                 "round" => Value::F32(f.round()),
                 "float" => Value::F64(*f as f64),
                 "float32" => Value::F32(*f),
+                "trim" | "upper" | "lower" | "chars" | "int" => {
+                    return err(
+                        "E-NO-FIELD",
+                        span,
+                        format!("nothing says this value has a field `{name}`"),
+                    )
+                }
                 _ => return self.no_scalar_field(name, span),
             })),
             (Value::Str(s), "len") => Ok(V::Val(Value::int(s.chars().count() as i64))),
+            // a text's fields are not a number's (section 10): not something still to build
+            (Value::Num(_), "trim" | "upper" | "lower" | "chars" | "int") => err(
+                "E-NO-FIELD",
+                span,
+                format!("nothing says this value has a field `{name}`"),
+            ),
             _ => self.no_scalar_field(name, span),
         }
     }

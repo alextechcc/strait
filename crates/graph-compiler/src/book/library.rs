@@ -388,8 +388,21 @@ impl Ev {
         if kind == "set" && matches!(name, "values" | "items" | "elements") {
             return Some("a set's members are its field `members`".into());
         }
+        if let Some(h) = other_name_for_field(kind, name) {
+            return Some(h.to_string());
+        }
         let names = self.known_field_names(v);
         closest(name, &names).map(|c| format!("did you mean `{c}`?"))
+    }
+
+    /// The kind of value `v` is, as an error says it: "list", "text", "number", "struct", …,
+    /// or "value" when the compiler cannot tell.
+    pub fn kind_word(&mut self, v: &V) -> &'static str {
+        match self.value_shape(v).0 {
+            "bool" => "Bool",
+            "unknown" => "value",
+            other => other,
+        }
     }
 
     /// `known`, of the data of a value only: its fields that back the language's notation
@@ -1418,8 +1431,72 @@ fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
     }
 }
 
+/// What a field of a value of this kind is called here, when `name` is what other languages
+/// call it, or how the same thing is written when it is not a field at all.
+fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
+    let n = name.to_ascii_lowercase().replace('_', "");
+    let n = n.as_str();
+    // on any kind of value
+    match n {
+        "tostring" | "string" | "str" | "tostr" | "show" => {
+            return Some("a value is written as text by its `display` (for people) or `repr` (as written in the language), or in a hole: `f\"{x}\"` (section 10)");
+        }
+        "typeof" | "kind" | "class" if kind != "struct" => {
+            return Some("the set a value is known to be in is its field `type` (section 6)");
+        }
+        _ => {}
+    }
+    Some(match (kind, n) {
+        ("text", "length" | "size" | "count") => "the number of characters is the field `len`",
+        ("list" | "set" | "map", "length" | "size" | "count") => "the number of members is the field `len`",
+        ("struct", "length" | "size" | "count" | "len") => "a struct has no `len`: its fields are the list `fields`, so `s.fields.len` counts them (section 10)",
+        ("list", "head") => "the first member of a list is its field `first`, and the others its `rest` (section 4)",
+        ("list", "tail") => "the members after the first are the field `rest` (section 4)",
+        ("list", "last") => "the last member is at position `len - 1`: `xs[xs.len - 1]`",
+        ("list", "reverse") => "did you mean `reversed`?",
+        ("list", "sort") => "did you mean `sorted`?",
+        ("list", "enumerate") => "did you mean `enumerated`?",
+        ("list", "map" | "filter" | "each" | "foreach" | "flatmap" | "collect") => {
+            "changing and choosing members is `for`: `[x * 2 for x in xs]`, `[x for x & > 1 in xs]` (section 7)"
+        }
+        ("list", "fold" | "reduce" | "foldl" | "foldr" | "scan") => {
+            "carrying a value along a list is a list that mentions itself: `sums: [0, ..[sums[i] + xs[i] for i in 0..xs.len]];` (section 8)"
+        }
+        ("list", "contains" | "includes" | "has" | "member") => "whether a value is a member is `x is in xs` (section 5)",
+        ("list", "isempty" | "empty") => "whether a list is empty is `xs is []`, or `xs.len == 0`",
+        ("list", "unique" | "distinct" | "dedup" | "toset") => "the members of a list, each once, are `(in xs).members` (section 8)",
+        ("list", "join") => "texts are joined by the library's `join`: `(join & { parts: xs, by: \", \" }).text` (section 10)",
+        ("list", "zip") => "two lists side by side are the library's `zip`: `(zip & { left: xs, right: ys }).value` (section 10)",
+        ("list", "product") => "a list has `sum`, `min` and `max`; a product is carried along the list: `ps: [1, ..[ps[i] * xs[i] for i in 0..xs.len]];` and `ps[xs.len]` (section 8)",
+        ("text", "uppercase" | "toupper" | "touppercase" | "upcase") => "did you mean `upper`?",
+        ("text", "lowercase" | "tolower" | "tolowercase" | "downcase") => "did you mean `lower`?",
+        ("text", "strip" | "trimmed") => "did you mean `trim`?",
+        ("text", "split") => "a text is cut by the library's `split`: `(split & { text: s, by: \",\" }).parts` (section 10)",
+        ("text", "replace") => "the library's `replace` does this: `(replace & { text: s, this: \"a\", with: \"b\" }).text_after` (section 10)",
+        ("text", "startswith" | "hasprefix") => "the library's `starts_with` asks this: `(starts_with & { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "endswith" | "hassuffix") => "the library's `ends_with` asks this: `(ends_with & { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "contains" | "includes" | "has") => "the library's `contains` asks this: `(contains & { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "first" | "rest" | "head" | "tail" | "last" | "reversed" | "sorted" | "characters" | "bytes" | "codepoints") => {
+            "a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)"
+        }
+        ("text", "toint" | "parse" | "parseint" | "tonumber" | "number" | "integer") => "the number a text spells is its field `int` or `float`, which is the number or the tag `NotANumber` (section 10)",
+        ("text", "isempty" | "empty") => "whether a text is empty is `s == \"\"`, or `s.len == 0`",
+        ("number", "tofloat" | "asfloat" | "f64" | "double") => "the `Float64` nearest a number is its field `float`, and the `Float32` its `float32` (section 2)",
+        ("number", "int" | "toint" | "trunc" | "truncate" | "integer") => "a number is made whole by `floor`, `ceil` or `round` (section 10)",
+        ("number", "sqrt" | "pow" | "exp" | "ln" | "log" | "sin" | "cos" | "tan") => {
+            "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `float` and `float32` (section 10). A Rust function can be named with `extern` (section 12)"
+        }
+        ("number", "neg" | "negate") => "the number with the other sign is `-x`",
+        ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for [k, _] in s.fields]` (section 10)",
+        ("struct" | "map", "values") => "the values of a struct's fields are `[v for [_, v] in s.fields]` (section 10)",
+        ("struct" | "map", "entries" | "items" | "pairs") => "a struct's `[name, value]` pairs are its field `fields` (section 10)",
+        ("struct" | "map", "get") => "a field whose name is not known when compiling is read with the library's `get`: `(get & { from: s, at: name }).value` (section 10)",
+        _ => return None,
+    })
+}
+
 /// The name in `names` closest to `name` by edits, when it is close enough to be a slip.
-fn closest<'a>(name: &str, names: &'a [String]) -> Option<&'a str> {
+pub(super) fn closest<'a>(name: &str, names: &'a [String]) -> Option<&'a str> {
     fn dist(a: &str, b: &str) -> usize {
         let a: Vec<char> = a.chars().collect();
         let b: Vec<char> = b.chars().collect();
