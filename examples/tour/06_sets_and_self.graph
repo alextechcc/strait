@@ -6,6 +6,7 @@
 
 primes: [2, 3, 5, 7];
 Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
+Digit:  in 0..=9;           // a range is a list, so this is the whole numbers 0 to 9
 
 Word:  Str & r"[a-z]+";     // the texts made only of a to z
 name:  "ada";
@@ -29,6 +30,9 @@ facts: [1, ..[facts[n - 1] * n for n in 1..10]];
 //   small => true
 //   seven => true
 //   4 is Prime => false
+//   9 is Digit => true
+//   10 is Digit => false
+//   Digit.len => 10
 //   "Ada" is Word => false
 //   f5 => 120
 //   facts[9] => 362880

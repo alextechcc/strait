@@ -27,7 +27,8 @@ fn s2_statements() {
 #[test]
 fn s2_patterns() {
     let src = "Small: 1 | 2 | 3;\nAdult: Int & >= 18;\nTeen:  Int & >= 13 & < 20;\n\n\
-               primes: [2, 3, 5, 7];\nPrime:  in primes;          // the same set as 2 | 3 | 5 | 7\n\n\
+               primes: [2, 3, 5, 7];\nPrime:  in primes;          // the same set as 2 | 3 | 5 | 7\n\
+               Digit:  in 0..=9;           // the whole numbers 0 to 9\n\n\
                Word:   Str & r\"[a-z]+\";    // the texts made only of a to z\n";
     builds(src);
     // Rust's rule: a bare name of the top level in an arm is a test
@@ -39,6 +40,8 @@ fn s2_patterns() {
     shows(&m("40 { Adult => true, _ => false }"), "r", "true");
     shows(&m("\"abc\" { Word => true, _ => false }"), "r", "true");
     shows(&m("\"aBc\" { Word => true, _ => false }"), "r", "false");
+    shows(&m("9 { Digit => true, _ => false }"), "r", "true");
+    shows(&m("10 { Digit => true, _ => false }"), "r", "false");
 }
 
 // ---------------------------------------------------------------- 3. Narrowing, combining and copying
@@ -254,6 +257,38 @@ fn s4_again_and_again() {
     holds("ok: [1, 2, 3] is [.._, 2, .._];", "ok");
 }
 
+// Section 4, "Ranges": the blocks as the book writes them.
+#[test]
+fn s4_ranges() {
+    let lists = "upto:  0..5;                 // [0, 1, 2, 3, 4]\n\
+                 days:  1..=7;                // [1, 2, 3, 4, 5, 6, 7]\n\
+                 none:  3..3;                 // []\n";
+    shows(lists, "upto", "[0, 1, 2, 3, 4]");
+    shows(lists, "days", "[1, 2, 3, 4, 5, 6, 7]");
+    shows(lists, "none", "[]");
+    shows("xs: [9, 8, 7, 6, 5]; p: xs[1..=3];", "p", "[8, 7, 6]");
+    let sets = "Digit: in 0..=9;                     // the whole numbers 0 to 9\n\
+                Month: in 1..=12;\n\
+                Port:  in 0..65536;\n\
+                Hand:  [Str; in 1..=5];              // one to five texts: the count `>= 1 & <= 5`\n\
+                date:  { month: Month, day: in 1..=31 };\n";
+    holds(&format!("{sets}ok: 9 is Digit;"), "ok");
+    shows(&format!("{sets}ok: 13 is Month;"), "ok", "false");
+    holds(&format!("{sets}ok: 8080 is Port;"), "ok");
+    holds(&format!("{sets}ok: [\"a\", \"b\"] is Hand;"), "ok");
+    shows(&format!("{sets}ok: [] is Hand;"), "ok", "false");
+    shows(
+        &format!("{sets}d: (date & {{ month: 2, day: 29 }}).day;"),
+        "d",
+        "29",
+    );
+    fails(&format!("{sets}d: (date & {{ month: 2, day: 32 }}).day;"), "d");
+    shows(&format!("{sets}n: Digit.len;"), "n", "10");
+    holds(&format!("{sets}ok: (1 / 2) is (>= 0 & <= 9);"), "ok");
+    shows(&format!("{sets}ok: (1 / 2) is Digit;"), "ok", "false");
+    shows("r: [i * 5 for i in 0..=4];", "r", "[0, 5, 10, 15, 20]");
+}
+
 #[test]
 fn s4_structs_are_types_and_interfaces() {
     let src = "Point: { x: Int32, y: Int32 };\n\
@@ -313,8 +348,8 @@ fn s5_match() {
 #[test]
 fn s5_is() {
     let src = "Adult: Int & >= 18;\nage: 30;\nname: \"bob\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"red\";\n\
-               adult: age is Adult;\nok:    name is r\"[a-z]+\";\nsmall: n is < 4;                   // the same as n < 4\nknown: c is in colours;\n";
-    for n in ["adult", "ok", "small", "known"] {
+               adult: age is Adult;\nok:    name is r\"[a-z]+\";\nsmall: n is < 4;                   // the same as n < 4\nknown: c is in colours;\ndigit: n is in 0..=9;\n";
+    for n in ["adult", "ok", "small", "known", "digit"] {
         shows(src, n, "true");
     }
     shows(&src.replace("age: 30", "age: 12"), "adult", "false");

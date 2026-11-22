@@ -119,9 +119,13 @@ Teen:  Int & >= 13 & < 20;
 
 primes: [2, 3, 5, 7];
 Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
+Digit:  in 0..=9;           // the whole numbers 0 to 9
 
 Word:   Str & r"[a-z]+";    // the texts made only of a to z
 ```
+
+`0..=9` is the list of the whole numbers from 0 to 9 (section 4), so `in 0..=9` is the set of
+them: a range of whole numbers, as a set, is `in` and the range.
 
 A regex is a set of texts, as a bound is a set of numbers. Like a bound, which reads the
 `cmp` of what it is asked about (section 9), it asks only about something known to be a
@@ -483,14 +487,16 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |
 | `[p, q; _]` | the set `R` of `R: [] \| [p, q, ..R];` (section 8), without a name |
 | `0..5` | the list `0, 1, 2, 3, 4` |
-| `xs[2..5]`, `xs[..3]` | the part of the list at those positions; the first three |
+| `1..=5` | `1..5 + 1`: the list `1, 2, 3, 4, 5` |
+| `xs[2..5]`, `xs[..3]`, `xs[2..]` | the part of the list at those positions; the first three; all but the first two |
+| `xs[2..=5]`, `xs[..=3]` | the same, with the last position included |
 
 `..` before a list in brackets puts its members there; at the end, that list is the rest.
 `[a, ..xs, b, ..ys]` is short for the walk that writes the members of each part in turn,
 `[m for part in [[a], xs, [b], ys], m in part]` (section 7). What follows `..` may be a set
 of lists, anywhere in the brackets: `[Str, ..Ints, Bool]` is a text, then any list in
 `Ints`, then a Bool. `..` between or before numbers, as in `0..5` and `xs[..3]`, is a range,
-which is something else.
+which is something else ("Ranges", below).
 
 A list whose length and members are fixed is what other languages call a tuple.
 
@@ -568,6 +574,42 @@ A pattern that makes names must fit a value in one way only, because a name hold
 value. `[..a, ..b]` could cut `[1, 2, 3]` in four places, so it does not build where it
 makes names; `[first, ..middle, last]` cuts every list of two or more in one way. A pattern
 that makes no names only needs some way to fit: `[1, 2, 3] is [.._, 2, .._]` is `true`.
+
+### Ranges
+
+`a..b` is the list of the whole numbers from `a` up to `b`, without `b` itself. `a..=b` is
+short for `a..b + 1`, so it has `b` in it:
+
+```
+upto:  0..5;                 // [0, 1, 2, 3, 4]
+days:  1..=7;                // [1, 2, 3, 4, 5, 6, 7]
+none:  3..3;                 // []
+```
+
+A range is a list like any other. It is what is walked to do something a number of times
+(section 7), and in the brackets after a list it says which positions to keep: `xs[1..=3]`
+is the members at positions 1, 2 and 3.
+
+The set of a range's members is written with `in`, like the set of any list (section 2). That
+is how a range of whole numbers is written as a set:
+
+```
+Digit: in 0..=9;                     // the whole numbers 0 to 9
+Month: in 1..=12;
+Port:  in 0..65536;
+Hand:  [Str; in 1..=5];              // one to five texts: the count `>= 1 & <= 5`
+date:  { month: Month, day: in 1..=31 };
+```
+
+`in 0..=9` is the same set as `Int & >= 0 & <= 9`. The compiler keeps it as its two ends, so
+a long range costs no more than a short one, and a value that arrives while the program runs
+is tested against the two ends. It holds whole numbers only, where the bounds `>= 0 & <= 9`
+alone also hold a half. And as it is made from a list, it can be listed: `Digit.len` is 10
+(section 8).
+
+A range has both ends, because every list ends (section 8). The whole numbers from 1 up are
+not a range but a bound: `Int & >= 1`. A range goes up by one; for any other step, walk a
+range and write what is wanted: `[i * 5 for i in 0..=4]` is `[0, 5, 10, 15, 20]` (section 7).
 
 ### Structs
 
@@ -723,6 +765,7 @@ adult: age is Adult;
 ok:    name is r"[a-z]+";
 small: n is < 4;                   // the same as n < 4
 known: c is in colours;
+digit: n is in 0..=9;
 ```
 
 `is` binds as the comparisons do.
@@ -1318,6 +1361,33 @@ position. After a `:` comes Rust's spec, `[[fill]align][+][#][0][width][.precisi
 
 There is no `map`, `filter` or `fold`. They are `for` (section 7) and a list that
 mentions itself (section 8).
+
+### Said with what is there
+
+Much of what other languages have a name for is already said by a pattern, a `for`, or a
+field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`, `v` values:
+
+| To say | Write |
+| --- | --- |
+| every member is above 0 | `xs is [> 0; _]` |
+| some member is above 0 | `xs is [.._, > 0, .._]` |
+| `v` is one of the members | `v is in xs` |
+| how many members are above 0 | `[x for x & > 0 in xs].len` |
+| the first three; all but the first three | `xs[..3]`; `xs[3..]` |
+| the last member | `xs[xs.len - 1]`, or taken apart: `[.._, last]: xs;` |
+| the three largest | `xs.sorted.reversed[..3]` |
+| the smaller of two values; the larger | `[a, b].min`; `[a, b].max` |
+| two lists as one | `[..xs, ..ys]` |
+| a list of lists as one list | `[m for part in xss, m in part]` |
+| the sum of the squares | `[x * x for x in xs].sum` |
+| every fifth number up to 20 | `[i * 5 for i in 0..=4]` |
+| a whole number from 1 to 6 | `in 1..=6` |
+| a text three times over | `(join & { parts: [s; 3], by: "" }).text` |
+| `v`, or `d` where it is missing | `match v { Missing => d, found => found }` |
+
+The first two are sets of lists (section 4): "every member is above 0" is being in the set
+of lists whose members are all above 0. So they are also how a list is narrowed, not only
+asked about: `Positives: [> 0; _];`.
 
 ### Texts with holes
 
