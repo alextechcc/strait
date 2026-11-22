@@ -844,6 +844,34 @@ fn s13_what_is_left_of_pace() {
     holds(&src, "ok");
 }
 
+/// Section 10's `rust:` example and what it says about the three tests of a text.
+#[test]
+fn s10_starts_with_ends_with_contains() {
+    let src = "rust:  (ends_with & { text: \"main.rs\", this: \".rs\" }).value;    // true\n\
+               same:  \"main.rs\" is r\".*\\.rs\";\n\
+               start: (starts_with & { text: \"main.rs\", this: \"\" }).value;\n\
+               has:   (contains & { text: \"main.rs\", this: \"n.r\" }).value;\n";
+    holds(src, "rust");
+    holds(src, "same");
+    holds(src, "start");
+    holds(src, "has");
+}
+
+/// Section 13, "When a program does not build": the error the book prints.
+#[test]
+fn s13_the_error_of_an_empty_field() {
+    let src = "Room: { w: Int32, h: Int32, area: w * h };\nk:    Room & { w: \"wide\", h: 4 };\n";
+    let e = match source(src).evaluate() {
+        Ok(_) => panic!("builds"),
+        Err(e) => e.to_string(),
+    };
+    assert_eq!(
+        e,
+        "E-NEVER (line 2): in `k`, the field `w` has no value: its statements have nothing in \
+         common: `Int32` (line 1) and `\"wide\"` (line 2)"
+    );
+}
+
 // ---------------------------------------------------------------- 14 and 15. The case studies
 
 /// The code blocks of a section of the book that are programs (they start with a
