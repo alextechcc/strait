@@ -748,6 +748,25 @@ impl Ev {
             return Ok(Fit::Partly);
         };
         let b = self.cx.d_bool.clone();
+        // the set of a range whose end arrives (`in a..n`): a whole number is in it when it
+        // is at least `a` and below `n`, so the two ends are compared and no list is made
+        if let crate::cx::Term::Prim(crate::cx::Op::List(crate::value::ListOp::Range), r) =
+            self.cx.terms[*t as usize].clone()
+        {
+            let whole = matches!(
+                &*self.cx.term_desc[x as usize],
+                crate::Desc::Range { whole: true, .. }
+            );
+            if let ([from, to], true) = (r.as_slice(), whole) {
+                let lo = self
+                    .cx
+                    .term(crate::cx::Term::Prim(crate::cx::Op::Le, vec![*from, x]), b.clone());
+                let hi = self
+                    .cx
+                    .term(crate::cx::Term::Prim(crate::cx::Op::Lt, vec![x, *to]), b);
+                return Ok(Fit::Test(self.cx.and_term(lo, hi)));
+            }
+        }
         let c = self.cx.term(
             crate::cx::Term::Prim(
                 crate::cx::Op::List(crate::value::ListOp::Contains),
