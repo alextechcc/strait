@@ -551,7 +551,7 @@ fn s9_vec2() {
     let src = "Vec2: { x: Rational, y: Rational };\n\
                Vec2: { add: { left: _, right: _, value: match [left, right] {\n\
                    [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },\n\
-                   _                    => NotMine,\n} } };\n\
+                   _                    => never,\n} } };\n\
                p: Vec2 & { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
     shows(src, "q.x", "2");
     shows(src, "q.y", "4");

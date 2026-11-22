@@ -123,6 +123,44 @@ fn exists(a: &str, b: &str, want: impl Fn(bool, bool) -> bool) -> Option<bool> {
     Some(false)
 }
 
+/// The shortest text accepted by `a` and not by `b`, when there is one and the automata are
+/// small enough to look through (found breadth first, so the text is a shortest one).
+fn witness(a: &str, b: &str) -> Option<String> {
+    let (da, db) = (dfa(a)?, dfa(b)?);
+    let cfg = start::Config::new().anchored(Anchored::Yes);
+    let (sa, sb) = (da.start_state(&cfg).ok()?, db.start_state(&cfg).ok()?);
+    let acc = |d: &dense::DFA<Vec<u32>>, s: StateID| d.is_match_state(d.next_eoi_state(s));
+    let mut from: HashMap<(StateID, StateID), ((StateID, StateID), u8)> = HashMap::new();
+    let mut todo = std::collections::VecDeque::from([(sa, sb)]);
+    let mut seen: HashSet<(StateID, StateID)> = HashSet::from([(sa, sb)]);
+    while let Some((x, y)) = todo.pop_front() {
+        if acc(&da, x) && !acc(&db, y) {
+            let mut bytes = Vec::new();
+            let mut at = (x, y);
+            while let Some((prev, byte)) = from.get(&at) {
+                bytes.push(*byte);
+                at = *prev;
+            }
+            bytes.reverse();
+            return String::from_utf8(bytes).ok();
+        }
+        if da.is_dead_state(x) {
+            continue;
+        }
+        for byte in 0..=255u8 {
+            let p = (da.next_state(x, byte), db.next_state(y, byte));
+            if seen.insert(p) {
+                if seen.len() > MAX_PAIRS {
+                    return None;
+                }
+                from.insert(p, ((x, y), byte));
+                todo.push_back(p);
+            }
+        }
+    }
+    None
+}
+
 impl Ev {
     /// `r"…"`: the regex, checked when compiling.
     pub fn regex_value(&mut self, src: &str, span: Span) -> R<V> {
@@ -204,8 +242,8 @@ impl Ev {
     }
 
     /// Whether the arms of a `match` cover every text the value could be, when the value is
-    /// a text and the arms are sets of texts. Full coverage needs no empty fallback:
-    /// their union must match every member of the value's set.
+    /// a text and the arms are sets of texts (section 5: "The arms must cover everything the
+    /// value is known to be"): their union must match every member of the value's set.
     pub fn text_arms_cover(&mut self, sv: &V, arms: &[&ast::Arm], env: &Env) -> R<bool> {
         let subject = match sv {
             V::Res(_, s) => (**s).clone(),
@@ -227,6 +265,31 @@ impl Ev {
             return Ok(false);
         }
         Ok(self.regex_includes(&subject, &union) == Some(true))
+    }
+
+    /// A text the value could be that none of the arms matches, when the value is a text and
+    /// the arms are sets of texts (for the message of a `match` that does not cover it).
+    pub fn text_not_covered(&mut self, sv: &V, arms: &[&ast::Arm], env: &Env) -> R<Option<String>> {
+        let subject = match sv {
+            V::Res(_, s) => (**s).clone(),
+            _ => return Ok(None),
+        };
+        let mut sets = Vec::new();
+        for a in arms {
+            let s = match &a.pattern.kind {
+                ast::PatternKind::Test(e) => self.eval(e, env)?,
+                ast::PatternKind::Name(n) if self.is_top_level_name(&n.name, env)? => {
+                    self.lookup(n, env)?
+                }
+                _ => return Ok(None),
+            };
+            sets.push(s);
+        }
+        let union = V::Union(Rc::new(sets));
+        let (Some(p), Some(q)) = (text_pattern(&subject), text_pattern(&union)) else {
+            return Ok(None);
+        };
+        Ok(witness(&p, &q))
     }
 
     /// `x is P` (section 5): `match x { P => true, _ => false }`.

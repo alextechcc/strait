@@ -259,7 +259,12 @@ pub(crate) fn compile_program(
         cur_field: String::new(),
         cur_list_set: None,
     };
-    lw.run()?;
+    let r = lw.run();
+    // the lowering is part of the compile's request (`eval::Budget`)
+    if let Some(e) = lw.ev.budget_error() {
+        return Err(e);
+    }
+    r?;
     let (plain_types, plain_consts) = lw.plain_items();
     let Lower {
         stores,
@@ -340,7 +345,7 @@ struct Lower<'a> {
     walking: Vec<Vec<usize>>,
     /// The tests under which the computed fields of the struct being built have a value:
     /// Rust's inputs are tested against them where they are given (rule 4).
-    empty_tests: Vec<(TermId, Span, String)>,
+    empty_tests: Vec<(TermId, Span, Vec<String>)>,
     /// The struct being run, and the output being written, for naming the stores made for them.
     runner: String,
     cur_field: String,
@@ -1089,7 +1094,10 @@ impl Lower<'_> {
         // inputs it reads, as the evaluator tests it (`fits` of the condition's value)
         let mut cond_terms = Vec::new();
         // every field that may be empty has a value for the inputs given
-        for (c, csp, field) in std::mem::take(&mut self.empty_tests) {
+        for (c, csp, path) in std::mem::take(&mut self.empty_tests) {
+            // refused at the field that would be empty, not at the start of the statement
+            let csp = path_span(&a.this, &path).unwrap_or(csp);
+            let field = path.join("_");
             let nt = self.subst(&mut sub, c, &[], csp)?;
             if !self.runs_in_rust(nt, csp) {
                 return Err(Error::new(
@@ -1116,6 +1124,27 @@ impl Lower<'_> {
                         "not built yet: a condition whose value is a set, tested by Rust",
                     ))
                 }
+            }
+        }
+        // a test that reads a kept field: after the first settle that field is what `next`
+        // said, worked out by the program and not given by Rust, so no door is there to
+        // make the test (rule 4 tests what Rust gives). The struct must have a value for
+        // every value `next` gives it, which the compiler cannot see here: refused, rather
+        // than tested once at `new` and never again.
+        for (nt, csp, field) in &cond_terms {
+            if let Some(k) = self.reads_kept_port(*nt, &sub, &kept) {
+                let what = match field {
+                    Some(f) if kept.contains(f) => {
+                        format!("`next.{f}` may be empty, and whether it is")
+                    }
+                    Some(f) => format!("`{f}` may be empty, and whether it is"),
+                    None => "this condition".to_string(),
+                };
+                return Err(Error::new(
+                    "E-NEVER",
+                    *csp,
+                    format!("{what} depends on the kept field `{k}`: after the first settle `{k}` is what `next.{k}` was, worked out by the program rather than given by Rust, so nothing would test it then (give `next.{k}` a value the struct always accepts, with `wrap`, `saturate` or a `match` whose arms all give one)"),
+                ));
             }
         }
         let mut ports = Vec::new();
@@ -1831,6 +1860,16 @@ impl Lower<'_> {
                         return Ok(());
                     }
                 }
+                // a choice one of whose values may be nothing (`match n { 0 => …, > 0 => …,
+                // _ => never }`): the struct has a value only when the one chosen has, and
+                // that test is made where Rust gives the inputs (rule 4), as for a field that
+                // has a value only when a test holds (below)
+                if let V::Choice(..) = &v {
+                    if let (Some(c), x) = self.split_guards(&v) {
+                        self.empty_tests.push((c, span, path.clone()));
+                        return self.flatten(path, x, outs, span, depth);
+                    }
+                }
                 let Some(t) = self.ev.term_of(&v) else {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
@@ -1904,8 +1943,15 @@ impl Lower<'_> {
             // struct): the test is made where Rust gives the inputs (rule 4), the value is
             // the output
             V::Guarded(c, inner) => {
-                self.empty_tests.push((*c, span, path.join("_")));
+                self.empty_tests.push((*c, span, path.clone()));
                 let inner = (**inner).clone();
+                // a value known where it is one (`match t { r"…" => 1, _ => never }`): still
+                // an output, so that the struct is made, with its test
+                if let V::Val(x) = &inner {
+                    let t = self.ev.cx.const_term(x.clone());
+                    outs.push((path, t));
+                    return Ok(());
+                }
                 self.flatten(path, inner, outs, span, depth)
             }
             V::Never => Err(Error::new(
@@ -1918,6 +1964,58 @@ impl Lower<'_> {
                 span,
                 format!("not built yet: the output `{what}` has no Rust form"),
             )),
+        }
+    }
+
+    /// The kept field a term reads (its port), if it reads one.
+    fn reads_kept_port(&self, t: TermId, sub: &Subst, kept: &[String]) -> Option<String> {
+        let mut seen = std::collections::BTreeSet::new();
+        let mut stack = vec![t];
+        while let Some(x) = stack.pop() {
+            if !seen.insert(x) {
+                continue;
+            }
+            if let Term::Port(j) = &self.ev.cx.terms[x as usize] {
+                if let Some((path, _)) = sub.ports.get(*j) {
+                    if path.len() == 1 && kept.contains(&path[0]) {
+                        return Some(path[0].clone());
+                    }
+                }
+            }
+            stack.extend(self.ev.cx.terms[x as usize].children());
+        }
+        None
+    }
+
+    /// A value that may be nothing, split into the test that holds exactly when it is
+    /// something (`None`: it always is) and the value where it is.
+    fn split_guards(&mut self, v: &V) -> (Option<TermId>, V) {
+        match v {
+            V::Never => (Some(self.ev.cx.const_bool(false)), V::Never),
+            V::Guarded(c, x) => match self.split_guards(x) {
+                (None, x) => (Some(*c), x),
+                (Some(d), x) => (Some(self.ev.cx.and_term(*c, d)), x),
+            },
+            V::Choice(c, a, b) => {
+                let c = *c;
+                let ((ca, a), (cb, b)) = (self.split_guards(a), self.split_guards(b));
+                if ca.is_none() && cb.is_none() {
+                    return (None, v.clone());
+                }
+                let yes = self.ev.cx.const_bool(true);
+                let (ca, cb) = (ca.unwrap_or(yes), cb.unwrap_or(yes));
+                let nc = self.ev.cx.not_term(c);
+                let x = self.ev.cx.and_term(c, ca);
+                let y = self.ev.cx.and_term(nc, cb);
+                let test = self.ev.cx.or_term(x, y);
+                let value = match (&a, &b) {
+                    (V::Never, _) => b,
+                    (_, V::Never) => a,
+                    _ => self.ev.choice(c, a, b),
+                };
+                (Some(test), value)
+            }
+            other => (None, other.clone()),
         }
     }
 

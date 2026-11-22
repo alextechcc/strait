@@ -13,3 +13,51 @@ fn a_long_sum_of_one_name() {
         .unwrap_or_else(|d| panic!("{}", d.message));
     assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
 }
+
+/// Compiles `src` on a thread of its own, and gives its error code (`"ok"` when it builds), or
+/// fails the test when it takes longer than `secs`.
+fn code_within(src: String, secs: u64) -> String {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .stack_size(64 * 1024 * 1024)
+        .spawn(move || {
+            let r = graph_compiler::Source::text(&src).lower();
+            let _ = tx.send(match r {
+                Ok(_) => "ok".to_string(),
+                Err(e) => format!("{}: {}", e.code, e.message),
+            });
+        })
+        .unwrap();
+    rx.recv_timeout(Duration::from_secs(secs))
+        .unwrap_or_else(|_| panic!("still compiling after {secs} s"))
+}
+
+const UNITS: &str = include_str!("../../graph/examples/units/units.graph");
+
+#[test]
+fn a_quantity_divided_by_another_is_checked_once() {
+    // The operator fields of a quantity hold structs with open `left` and `right`; whether
+    // each has a value is asked once per definition. Asked again for every quantity its arms
+    // make (`a * n` inside `mul` makes one, whose `mul` makes another, …), this took more
+    // than 20 GB before it was stopped.
+    let src = format!(
+        "{UNITS}\ntrip: Kilometres & {{ amount: 12.5 }};\ntime: Hours & {{ amount: 1 / 4 }};\n\
+         sp: trip / time;\nr1: (sp + sp).amount;\n"
+    );
+    let t = Instant::now();
+    assert_eq!(code_within(src, 120), "ok");
+    assert!(t.elapsed() < Duration::from_secs(60), "{:?}", t.elapsed());
+}
+
+#[test]
+fn work_without_end_stops_with_e_too_big() {
+    // twice the work for each step down: the budget (`eval::Budget`) stops it, with an error
+    // that says where, instead of running and growing until the machine has no memory left
+    let src = "f: { n: Int32, value: match n { 0 => 1, 1 => 1, \
+               m & > 1 => (f & { n: m - 1 }).value + (f & { n: m - 2 }).value, _ => never } };\n\
+               x: (f & { n: 60 }).value;\n"
+        .to_string();
+    let r = code_within(src, 300);
+    assert!(r.starts_with("E-TOO-BIG: "), "{r}");
+    assert!(r.contains("too big for the compiler"), "{r}");
+}

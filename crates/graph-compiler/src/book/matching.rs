@@ -3,11 +3,23 @@
 use super::eval::{err, Ev, R};
 use super::val::*;
 use crate::facts::V3;
-use crate::value::{range, Desc, Rat, Value};
+use crate::value::{range, rat, Desc, Rat, Value};
 use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::collections::HashMap;
 use std::rc::Rc;
+
+/// The range of exact numbers a value is known to be in, when it is one.
+fn range_of(v: &V) -> Option<(Option<Rat>, Option<Rat>, bool)> {
+    match v {
+        V::Res(_, s) => range_of(s),
+        V::Ty(d) => match &**d {
+            Desc::Range { lo, hi, whole } => Some((lo.clone(), hi.clone(), *whole)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
 
 fn any_list(n: usize, open: bool) -> V {
     V::List(Rc::new(ListV {
@@ -272,7 +284,7 @@ impl Ev {
         subject: &ast::Expr,
         arms: &[ast::Arm],
         env: &Env,
-        _span: Span,
+        span: Span,
     ) -> R<V> {
         let sv = self.eval(subject, env)?;
         let sv = self.need(sv, subject.span)?;
@@ -370,13 +382,32 @@ impl Ev {
                     let ex = self.excluded(&sv, &others, arms, env)?;
                     self.take_default(&ex, &arms[d], env)
                 }
-                None => Ok(V::Never),
+                // the arms must cover everything the value is known to be (section 5)
+                None => {
+                    let what = match self.show_value(&sv, span) {
+                        Ok(w) => format!(" {w}"),
+                        Err(_) => format!(" (in `{}`)", self.set_text(&sv, 0)),
+                    };
+                    let what = if what.len() <= 80 {
+                        what
+                    } else {
+                        String::new()
+                    };
+                    err(
+                        "E-MATCH",
+                        span,
+                        format!("no arm of this `match` fits the value{what}: the arms must cover everything the value is known to be (add an arm for it, or `_ => never` to give no value there)"),
+                    )
+                }
             };
         }
-        // decided as the program runs
-        let mut covered = default.is_some();
+        // decided as the program runs: the arms must cover everything the value is known to
+        // be, counting what the structs around the `match` say about it (section 5)
         if default.is_none() {
-            covered = self.covered(&tests, &fits)?;
+            let mut covered = self.covered(&tests, &fits)?;
+            if !covered {
+                covered = self.covered_by_conditions(&tests, &fits, env)?;
+            }
             if !covered {
                 // arms that are sets of texts: their union must match every text the value
                 // could be, decided with automata (`regex.rs`)
@@ -389,6 +420,17 @@ impl Ev {
                 // choice, `Int32`/`Str` of `Int32 | Str`)
                 let left = self.excluded(&sv, &others, arms, env)?;
                 covered = left.is_never();
+                if !covered {
+                    let ra: Vec<&ast::Arm> = others.iter().map(|i| &arms[*i]).collect();
+                    let missing = self.not_covered(&sv, &left, &ra, env)?;
+                    return err(
+                        "E-MATCH",
+                        span,
+                        format!(
+                            "the arms of this `match` do not cover everything the value could be{missing} (add an arm for it, an arm that is only a name such as `_`, or `_ => never` to give no value there)"
+                        ),
+                    );
+                }
             }
         }
         self.residual += 1;
@@ -405,10 +447,6 @@ impl Ev {
                 let ex = self.excluded(&sv, &others, arms, env)?;
                 let r = self.take_default(&ex, &arms[d], env)?;
                 results.push((None, r));
-            } else if !covered {
-                // A partial match has no value outside its arms. Keep the last arm's
-                // test: dropping it would incorrectly make that arm the default.
-                results.push((None, V::Never));
             }
             let mut acc: Option<V> = None;
             for (t, r) in results.into_iter().rev() {
@@ -583,6 +621,160 @@ impl Ev {
         Ok(false)
     }
 
+    /// Whether some arm always fits once what the structs around the `match` say holds:
+    /// their conditions (`n > 0: true`) are part of what the value is known to be
+    /// (section 5). A condition is used only when the fields it reads are given or already
+    /// worked out, so that asking it never needs the field being worked out.
+    fn covered_by_conditions(&mut self, tests: &[usize], fits: &[Fit], env: &Env) -> R<bool> {
+        let mut terms = Vec::new();
+        let mut cur = Some(env.clone());
+        while let Some(e) = cur {
+            if let Frame::Struct { this, .. } = &e.frame {
+                for c in self.safe_conditions(this)? {
+                    match c {
+                        // the struct has no value at all: nothing here is ever asked
+                        None => return Ok(true),
+                        Some(t) => terms.push(t),
+                    }
+                }
+            }
+            cur = e.parent.clone();
+        }
+        if terms.is_empty() {
+            return Ok(false);
+        }
+        let m = self.cx.mark();
+        for t in &terms {
+            self.cx.learn(*t, true, false);
+        }
+        let r = if self.cx.contradictory() {
+            Ok(true)
+        } else {
+            self.covered(tests, fits)
+        };
+        self.cx.reset(m);
+        r
+    }
+
+    /// The conditions of a struct that can be asked without working out a field not worked
+    /// out yet, as Bool terms (`None`: a condition known not to hold).
+    fn safe_conditions(&mut self, sv: &Rc<StructV>) -> R<Vec<Option<crate::value::TermId>>> {
+        let mut out = Vec::new();
+        for i in 0..sv.pieces.len() {
+            let p = sv.pieces[i].clone();
+            let Piece::Lit {
+                lit,
+                env,
+                group,
+                skip,
+                ..
+            } = p
+            else {
+                continue;
+            };
+            let env2 = push(
+                &env,
+                Frame::Struct {
+                    group,
+                    this: sv.clone(),
+                },
+            );
+            for c in &lit.conds {
+                let ast::Left::Condition(l) = &c.left else {
+                    continue;
+                };
+                let mut names = super::strict::free_names(l);
+                names.extend(super::strict::free_names(&c.right));
+                let ready = names.iter().all(|n| {
+                    if !sv.has(n) || skip.contains(n) {
+                        return true;
+                    }
+                    match sv.memo.borrow().get(n) {
+                        Some(Slot::Done(_)) => return true,
+                        Some(_) => return false,
+                        None => {}
+                    }
+                    self.field_is_input(sv, n)
+                });
+                if !ready {
+                    continue;
+                }
+                self.lenient += 1;
+                let r = (|| -> R<Fit> {
+                    let a = self.eval(l, &env2)?;
+                    let a = self.need(a, l.span)?;
+                    let b = self.eval(&c.right, &env2)?;
+                    // `n > 0: true` says the Bool `n > 0` holds: that term itself
+                    if let (V::Res(t, _), Some(want)) = (&a, b.bool_val()) {
+                        let t = if want { *t } else { self.cx.not_term(*t) };
+                        return Ok(Fit::Test(t));
+                    }
+                    self.fits(&a, &b, c.span)
+                })();
+                self.lenient -= 1;
+                match r {
+                    Ok(Fit::Test(t)) => out.push(Some(t)),
+                    Ok(Fit::No) => out.push(None),
+                    // a condition that holds, or one that cannot be asked here, says nothing
+                    _ => {}
+                }
+            }
+        }
+        Ok(out)
+    }
+
+    /// What the arms leave out, for the message of a `match` that does not cover its value:
+    /// a text no arm matches (found with automata), or the set left once every arm's set is
+    /// taken away, when that is narrower than the value's own set.
+    fn not_covered(&mut self, sv: &V, left: &V, arms: &[&ast::Arm], env: &Env) -> R<String> {
+        if let Some(t) = self.text_not_covered(sv, arms, env)? {
+            return Ok(format!(
+                ": no arm fits the text {}",
+                super::show::fmt_value(&Value::Str(Rc::from(t.as_str())))
+            ));
+        }
+        let all = self.set_text(sv, 0);
+        let rest = match (range_of(sv), range_of(left)) {
+            // the part of a range left over, said by the bound the arms did not reach
+            (Some((lo0, hi0, _)), Some((lo, hi, whole))) if lo != hi => {
+                let one = if whole { rat(1) } else { rat(0) };
+                let (lt, gt) = if whole { ("<", ">") } else { ("<=", ">=") };
+                match (lo == lo0, hi == hi0, &lo, &hi) {
+                    (true, false, _, Some(h)) => {
+                        format!("{lt} {}", super::show::fmt_rat(&(h + &one)))
+                    }
+                    (false, true, Some(l), _) => {
+                        format!("{gt} {}", super::show::fmt_rat(&(l - &one)))
+                    }
+                    _ => self.set_text(left, 0),
+                }
+            }
+            _ => self.set_text(left, 0),
+        };
+        if let Some((Some(l), Some(h), _)) = range_of(left) {
+            if l == h {
+                return Ok(format!(
+                    ": no arm fits the value {}",
+                    super::show::fmt_rat(&l)
+                ));
+            }
+        }
+        let one = match left {
+            V::Res(_, x) => (**x).clone(),
+            other => other.clone(),
+        };
+        if let V::Val(x) = &one {
+            return Ok(format!(
+                ": no arm fits the value {}",
+                super::show::fmt_value(x)
+            ));
+        }
+        if rest != all && rest != "_" && rest.len() <= 80 {
+            return Ok(format!(": no arm fits the values `{rest}`"));
+        }
+        Ok(String::new())
+    }
+
     fn take_arm(&mut self, sv: &V, arm: &ast::Arm, env: &Env) -> R<V> {
         let mut binds = Vec::new();
         self.walk(sv, &arm.pattern, env, &mut binds, true)?;
@@ -595,6 +787,7 @@ impl Ev {
             m.insert(n, v);
         }
         let env2 = push(env, Frame::Local(m));
+        self.note_never_arm(arm);
         self.eval(&arm.result, &env2)
     }
 
@@ -604,7 +797,16 @@ impl Ev {
             m.insert(n.name.clone(), sv.clone());
         }
         let env2 = push(env, Frame::Local(m));
+        self.note_never_arm(arm);
         self.eval(&arm.result, &env2)
+    }
+
+    /// An arm whose result is `never`, taken: kept for the message of an operator with no
+    /// value for its pair (`opfields.rs`).
+    fn note_never_arm(&mut self, arm: &ast::Arm) {
+        if matches!(arm.result.kind, ast::ExprKind::Never) {
+            self.reached_never = Some(arm.span);
+        }
     }
 
     /// The value matched, known to be in none of the other arms' sets (section 5).
@@ -616,10 +818,6 @@ impl Ev {
         self.exclude(sv, &sets)
     }
 
-    /// `v`, known not to be in the set `x`.
-    pub fn exclude_set(&mut self, v: &V, x: &V) -> R<V> {
-        self.exclude(v, std::slice::from_ref(x))
-    }
 
     fn exclude(&mut self, v: &V, sets: &[V]) -> R<V> {
         let span = Span::call_site();

@@ -269,6 +269,20 @@ pub struct StructV {
 pub struct Made(RefCell<Vec<std::rc::Weak<StructV>>>);
 
 impl Made {
+    /// How many struct values made here are alive, after letting go of the record of
+    /// those that are not (for the evaluator's budget, `eval::Budget`).
+    pub fn alive(&self) -> usize {
+        let mut v = self.0.borrow_mut();
+        v.retain(|w| w.strong_count() > 0);
+        v.len()
+    }
+
+    /// How many struct values have been made here (alive or not) since the record was last
+    /// let go of: cheap to ask.
+    pub fn recorded(&self) -> usize {
+        self.0.borrow().len()
+    }
+
     /// Empties the memo of every struct value made here that is still alive, breaking the
     /// cycles through them, so that dropping the evaluator frees its values (and goes no
     /// deeper than the values themselves).

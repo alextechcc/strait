@@ -180,6 +180,15 @@ fn match_rules() {
     );
     assert_eq!(
         build_error("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };"),
+        "E-MATCH"
+    );
+    // a gap said so, or a condition of the struct, covers it (section 5)
+    assert_eq!(
+        build_error("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2, _ => never } };"),
+        "builds"
+    );
+    assert_eq!(
+        build_error("s: { n: Int32, n != 0: true, w: match n { > 0 => 1, < 0 => 2 } };"),
         "builds"
     );
     assert_eq!(
@@ -271,7 +280,7 @@ fn fields_whose_sets_mention_each_other() {
 
 #[test]
 fn values_of_kinds_that_do_not_compare() {
-    // neither side knows the pair: both answer NotMine, so the result is empty (section 9)
+    // neither side has a value for the pair, so the result is empty (section 9)
     assert_eq!(build_error("x: 3 == \"a\";"), "E-NEVER");
     // a struct has no `eq` until it gives one, so it cannot be a side of `==` (section 9)
     assert_eq!(build_error("p: { x: 1 };\nq: p == p;"), "E-NO-FIELD");

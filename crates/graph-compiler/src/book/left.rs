@@ -352,10 +352,17 @@ impl Writer<'_> {
         }
         match v {
             V::Res(t, _) => Ok(self.term(*t, 0)),
-            V::Choice(..) => match self.ev.term_of(v) {
-                Some(t) => Ok(self.term(t, 0)),
-                None => Ok("_".into()),
-            },
+            V::Choice(..) => {
+                let text = match self.ev.term_of(v) {
+                    Some(t) => self.term(t, 0),
+                    None => "_".into(),
+                };
+                Ok(if may_be_nothing(v) {
+                    format!("{text} (or nothing)")
+                } else {
+                    text
+                })
+            }
             V::Struct(sv) => {
                 let sv = sv.clone();
                 self.struct_text(&sv, depth, at)
@@ -1109,5 +1116,14 @@ mod tests {
                 assert!(!text.contains(bad), "{op:?} is written {text}");
             }
         }
+    }
+}
+
+/// Whether a value chosen as the program runs may be nothing: one of its choices is.
+fn may_be_nothing(v: &V) -> bool {
+    match v {
+        V::Never | V::Guarded(..) => true,
+        V::Choice(_, a, b) => may_be_nothing(a) || may_be_nothing(b),
+        _ => false,
     }
 }

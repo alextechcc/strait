@@ -6,6 +6,14 @@
 
 use crate::support::*;
 
+/// The error `src` is refused with (its code and message), when it does not build.
+fn refusal(src: &str) -> (String, String) {
+    match source(src).evaluate() {
+        Ok(_) => panic!("expected the program not to build\n--- program ---\n{src}"),
+        Err(e) => (e.code.to_string(), e.message.clone()),
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // 5. Match
 // ---------------------------------------------------------------------------------------
@@ -76,13 +84,58 @@ fn in_the_default_arm_the_value_is_in_no_other_arm() {
 }
 
 #[test]
-fn unmatched_values_make_a_partial_match_empty() {
-    let src = "s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };";
+fn arms_must_cover_everything_the_value_is_known_to_be() {
+    // refused at the `match`, naming what no arm covers
+    let (code, msg) = refusal("sign: { n: Int32, word: match n { 0 => \"zero\", > 0 => \"positive\" } };");
+    assert_eq!(code, "E-MATCH");
+    assert!(msg.contains("no arm fits the values `< 0`"), "{msg}");
+    let (code, msg) = refusal("s: { n: Int32, w: match n { > 0 => 1, < 0 => 2 } };");
+    assert_eq!(code, "E-MATCH");
+    assert!(msg.contains("no arm fits the value 0"), "{msg}");
+    let (code, msg) = refusal("x: match 0 { > 0 => 1, < 0 => 2 };");
+    assert_eq!(code, "E-MATCH");
+    assert!(msg.contains("fits the value 0"), "{msg}");
+    does_not_build("f: { o: Int32 | None, value: match o { v & Int32 => v } };");
+}
+
+#[test]
+fn a_known_value_needs_only_the_arm_it_fits() {
+    shows("k: match 5 { > 0 => 1 };", "k", "1");
+}
+
+#[test]
+fn values_are_left_out_only_by_saying_so() {
+    // `_ => never`: those values have no struct (section 3)
+    let src = "s: { n: Int32, w: match n { > 0 => 1, < 0 => 2, _ => never } };";
     builds(src);
     shows(&format!("{src} x: (s & {{ n: 3 }}).w;"), "x", "1");
     shows(&format!("{src} x: (s & {{ n: -3 }}).w;"), "x", "2");
     fails(&format!("{src} x: (s & {{ n: 0 }}).w;"), "x");
-    fails("x: match 0 { > 0 => 1, < 0 => 2 };", "x");
+    // a narrower input
+    shows(
+        "s: { n: Int32 & > 0, w: match n { > 0 => 1 } }; x: (s & { n: 3 }).w;",
+        "x",
+        "1",
+    );
+}
+
+#[test]
+fn the_structs_conditions_count_as_known() {
+    let src = "c: { n: Int32, n > 0: true, value: Int32 & match n { m & > 0 => m } };";
+    builds(src);
+    shows(&format!("{src} x: (c & {{ n: 4 }}).value;"), "x", "4");
+    fails(&format!("{src} x: (c & {{ n: -4 }}).value;"), "x");
+    builds("s: { n: Int32, n != 0: true, w: match n { > 0 => 1, < 0 => 2 } };");
+}
+
+#[test]
+fn a_gap_said_with_two_arms_keeps_its_or_nothing() {
+    // the struct is narrowed by both arms' tests, not only the last one's
+    let src = "u: { a: Int32, b: match a { > 0 => 1, 0 => 2, _ => never } };";
+    shows(&format!("{src} x: (u & {{ a: 0 }}).b;"), "x", "2");
+    fails(&format!("{src} x: (u & {{ a: -1 }}).a;"), "x");
+    let left = program(src).what_is_left("u").unwrap();
+    assert!(left.contains("(or nothing)"), "{left}");
 }
 
 #[test]

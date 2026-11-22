@@ -881,15 +881,46 @@ Also decided: iteration helpers are ordinary list fields written in the library,
 library struct `zip`; mapping and filtering stay `for`, and a `for` in braces builds a map from
 pairs. Queued.
 
-## 46. May a `match` leave values out?
+## 46. May a `match` leave values out? (decided 2026-11-21)
 
-The REPL session's change lets a `match` whose arms miss some values mean "no value here"
-(`never`) instead of being refused, and dropped `_ => NotMine` from the units example. The
-review (DESIGN_ANALYSIS.md, Question 46; full runs in tmp/analysis/F-match.md) found that a
-forgotten arm then builds silently, values from Rust are never checked at compile time, a
-later `Matrix` type can no longer define `Quantity * Matrix`, and the exemption for
-operator-named fields is a special case covering an older emptiness bug. Recommended:
-arms cover everything the value is known to be (counting the struct's conditions); leave
-values out by narrowing the input or `_ => never`; operators end with `_ => NotMine` or
-`_ => never`; one general emptiness rule for fields holding structs with open fields.
-Awaiting the designer.
+The REPL session's change let a `match` whose arms miss some values mean "no value here"
+(`never`) instead of being refused. The review (DESIGN_ANALYSIS.md, Question 46, now taken out;
+full runs in tmp/analysis/F-match.md) found that a forgotten arm then builds silently, values
+from Rust are never checked at compile time, and the exemption for operator-named fields is a
+special case covering an older emptiness bug.
+
+**Decided: option C.** The arms of a `match` must cover everything the value is known to be,
+counting the struct's own conditions (`n > 0: true`); otherwise `E-MATCH` at the `match`, naming
+what is not covered where the compiler can find it (a value, a range left over such as `< 0`,
+or a text no regex arm matches). A value known while compiling needs only the arm it fits. To
+leave values out, narrow the input (`n: Int32 & > 0`) or write `_ => never`. The list of exempt
+operator names goes, replaced by one rule: a field holding a struct with open fields of its own
+(an operator's `left` and `right`) is empty only when no choice of those fields gives a value;
+what it says only about its own open fields narrows it, not its owner. Built, with the bugs found
+along the way: two partial arms losing "or nothing", kept fields never checked after `new`, an
+exported struct with a regex door test generating nothing, a door's `Mismatch` pointing at the
+start of the statement, and an operator's error naming a field `value` the program never wrote.
+(Part 2 of the recommendation, "operators end with `_ => NotMine` or `_ => never`", is replaced
+by question 47.)
+
+## 47. What replaces `NotMine`? (decided 2026-11-21)
+
+After question 46, every operator ended with `_ => NotMine`, a tag whose only job was to say "I
+am not a value"; a mistyped tag in its place became an answer, and the error for a pair no side
+knows could not say who declined (analysis: tmp/analysis/G-notmine.md).
+
+**Decided: option G.** The tag `NotMine` is removed from the language. An operator ends with
+`_ => never` for the pairs it does not know, and `a * b` is short for
+
+```
+((a.mul | b.mul) & { left: a, right: b }).value
+```
+
+(the same for every operator and comparison). A side whose operator has no value for the pair is
+an empty struct for it, and an empty part of `|` leaves nothing; neither side gives `never`; when
+both sides have the same operator it is one (section 1). Two different types that both answer
+one pair give either answer, `x | y` (accepted, and said in the book). "No one may combine these"
+can no longer be written: the only other side ever asked is the other operand's own type. The
+error for a pair no side has a value for names the pair and the arm each side reached:
+`` `r` has no value: neither side's `mul` has a value for [DegreesC, Metres] (Quantity's `mul`
+reaches `_ => never` on line 67) ``. Built; the generated Rust of the case studies is unchanged.

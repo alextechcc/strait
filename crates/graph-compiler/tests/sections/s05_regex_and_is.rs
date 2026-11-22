@@ -43,18 +43,26 @@ fn regex_arms_that_overlap_do_not_build() {
 }
 
 #[test]
-fn unmatched_texts_make_a_partial_regex_match_empty() {
+fn regex_arms_must_cover_every_text() {
     builds("S: { t: Str, k: match t { r\"(?s).*\" => 1 } };");
-    // `.` does not match a new line
-    builds("S: { t: Str, k: match t { r\".*\" => 1 } };");
-    fails(
-        "S: { t: Str, k: match t { r\".*\" => 1 } }; x: (S & { t: \"\\n\" }).k;",
-        "x",
-    );
+    // `.` does not match a new line: the message names a text no arm matches
+    let e = source("S: { t: Str, k: match t { r\".*\" => 1 } };")
+        .evaluate()
+        .err()
+        .expect("does not build");
+    assert_eq!(e.code, "E-MATCH");
+    assert!(e.message.contains("no arm fits the text \"\\n\""), "{}", e.message);
     // "" is in neither
-    builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };");
-    fails("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } }; x: (S & { t: \"\" }).k;", "x");
+    let e = source("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2 } };")
+        .evaluate()
+        .err()
+        .expect("does not build");
+    assert!(e.message.contains("no arm fits the text \"\""), "{}", e.message);
     builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2, \"\" => 3 } };");
+    // a gap said so
+    let src = "S: { t: Str, k: match t { r\".*\" => 1, _ => never } };";
+    fails(&format!("{src} x: (S & {{ t: \"\\n\" }}).k;"), "x");
+    shows(&format!("{src} x: (S & {{ t: \"ab\" }}).k;"), "x", "1");
 }
 
 #[test]

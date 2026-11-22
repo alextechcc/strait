@@ -235,8 +235,14 @@ fn options() {
 }
 
 #[test]
-fn a_partial_match_has_no_value_for_an_unmatched_input() {
-    let src = "f: { o: Int32 | None, value: match o { v & Int32 => v } };";
+fn a_match_must_cover_every_value() {
+    // was E-NONEXHAUSTIVE; the arms must cover everything the value could be (section 5)
+    does_not_build("f: { o: Int32 | None, value: match o { v & Int32 => v } };");
+}
+
+#[test]
+fn a_match_that_says_never_has_no_value_for_the_rest() {
+    let src = "f: { o: Int32 | None, value: match o { v & Int32 => v, _ => never } };";
     builds(src);
     shows(&format!("{src} r: (f & {{ o: 4 }}).value;"), "r", "4");
     fails(&format!("{src} r: (f & {{ o: None }}).value;"), "r");

@@ -213,7 +213,7 @@ fn library_field_names_are_reserved() {
 
 #[test]
 fn any_struct_may_give_an_operator_field() {
-    builds("s: { add: { left: _, right: _, value: NotMine } };");
+    builds("s: { add: { left: _, right: _, value: left } };");
 }
 
 #[test]
@@ -388,12 +388,17 @@ fn value_that_may_be_missing() {
 }
 
 #[test]
+fn not_mine_is_no_longer_a_tag() {
+    // an operator has no value for the pairs it does not know (`_ => never`, section 9)
+    does_not_build("x: NotMine;");
+}
+
+#[test]
 fn library_tags_are_distinct() {
     let tags = [
         "None",
         "Missing",
         "NotANumber",
-        "NotMine",
         "Less",
         "Same",
         "Greater",

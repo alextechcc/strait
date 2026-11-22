@@ -187,6 +187,6 @@ fn the_calibration_is_folded_into_one_constant() {
         .collect();
     let k = format!("{int}.{frac}");
     assert!(code.contains(&k), "no `{k}` in the code");
-    // and nothing about units is left: no `NotMine`, no scale division
+    // and nothing about units is left: no operator field, no scale division
     assert!(!code.contains("NotMine"));
 }

@@ -12,8 +12,14 @@
 //! - while another field is being worked out, such a struct makes that field empty (or may
 //!   be empty) instead, and the error comes where that is needed, as for any empty value.
 //!
-//! Behaviour fields describe relations over their own arguments. They are checked when
-//! applied, so a partial implementation does not make its owner empty.
+//! A field may hold a struct whose own fields are still open, like an operator's `left` and
+//! `right` (section 3). Such a field holds a set of structs, and it is empty only when no
+//! choice of those fields leaves a value: what it says about its own open fields narrows it,
+//! not the struct that holds it. So `{ v: Int32, scale_by: { k: Int32, value: Int8 & k } }`
+//! has a value (`k: 1` gives one), and an operator whose last arm is `_ => never` does not
+//! make its owner empty. What the inner struct says about the owner's fields (`match x`
+//! with `x` the owner's) narrows the owner, as any field does. A condition that mixes both
+//! is kept on the owner (it may be empty), which is never wrong, only cautious.
 //!
 //! Fields are still worked out only when asked for; asking for the struct asks for all of
 //! them (each once: a field's value is kept). A field that holds a struct is empty when that
@@ -101,6 +107,23 @@ impl Ev {
                     format!("this struct may have no value: {why} (narrow it with a `match`)"),
                 )
             }
+        }
+    }
+
+    /// Why a value is a struct known to be empty, when it is one (as `known_empty`).
+    pub fn empty_reason(&mut self, v: &V) -> Option<String> {
+        match v {
+            V::Struct(sv) => {
+                let saved = self.lenient;
+                self.lenient += 1;
+                let r = self.struct_state(sv, Span::call_site());
+                self.lenient = saved;
+                match r {
+                    Ok(State::Empty(why)) => Some(why),
+                    _ => None,
+                }
+            }
+            _ => None,
         }
     }
 
@@ -204,9 +227,11 @@ impl Ev {
         }
         *sv.state.borrow_mut() = Some(Slot::Busy);
         self.checking.push(keys);
+        self.checking_structs.push(sv.clone());
         let r = stacker::maybe_grow(64 * 1024, 4 * 1024 * 1024, || {
             self.struct_state_inner(sv, span)
         });
+        self.checking_structs.pop();
         self.checking.pop();
         let st = match r {
             Ok(st) => st,
@@ -245,9 +270,7 @@ impl Ev {
         // asked where they are read (a list of texts has no `sum`, and is still a list).
         let derived = self.list_derived_fields(sv)?;
         for f in sv.fields() {
-            // Behaviour is a relation waiting for its own arguments. A partial operator
-            // does not make the value carrying it empty; its result is checked when used.
-            if derived.contains(&f) || super::view::NOTATION.contains(&f.as_str()) {
+            if derived.contains(&f) {
                 continue;
             }
             // A field the compiler cannot work out yet ("not built", or a struct that combines
@@ -405,8 +428,65 @@ impl Ev {
                 State::Empty(why) => State::Empty(why),
                 State::Maybe(d) => State::Maybe(self.cx.and_term(*c, d)),
             },
-            // a field that holds a struct is empty when that struct is (at any depth)
-            V::Struct(inner) => self.struct_state(inner, span)?,
+            // a field that holds a struct is empty when that struct is (at any depth); what
+            // it says only about its own open fields narrows it, not its owner
+            V::Struct(inner) => {
+                let key = self.definition_key(inner);
+                if let Some(found) = key.as_ref().and_then(|k| self.open_memo.get(k)) {
+                    return Ok(match found {
+                        None => State::Full,
+                        Some(why) => State::Empty(why.clone()),
+                    });
+                }
+                let st = match self.struct_state(inner, span)? {
+                    State::Maybe(c) => {
+                        let st = self.open_fields_state(inner, c);
+                        // as a set of structs it has a value, or none, whatever its open
+                        // fields will be: so it is wherever it is needed
+                        match &st {
+                            State::Full => *inner.state.borrow_mut() = Some(Slot::Done(V::Any)),
+                            State::Empty(why) => {
+                                *inner.state.borrow_mut() =
+                                    Some(Slot::Done(V::Val(Value::Str(Rc::from(why.as_str())))))
+                            }
+                            State::Maybe(_) => {}
+                        }
+                        st
+                    }
+                    other => other,
+                };
+                if let Some(k) = key {
+                    match &st {
+                        State::Full => {
+                            self.open_memo.insert(k, None);
+                        }
+                        State::Empty(why) => {
+                            self.open_memo.insert(k, Some(why.clone()));
+                        }
+                        State::Maybe(_) => {}
+                    }
+                }
+                st
+            }
+            // a value chosen as the program runs: there is a value when the one chosen has one
+            V::Choice(c, a, b) => {
+                let (c, a, b) = (*c, a.clone(), b.clone());
+                let sa = self.value_state(&a, span)?;
+                let sb = self.value_state(&b, span)?;
+                match (sa, sb) {
+                    (State::Full, State::Full) => State::Full,
+                    (State::Empty(why), State::Empty(_)) => State::Empty(why),
+                    (sa, sb) => {
+                        let ta = self.state_term(&sa);
+                        let tb = self.state_term(&sb);
+                        let nc = self.cx.not_term(c);
+                        let x = self.cx.and_term(c, ta);
+                        let y = self.cx.and_term(nc, tb);
+                        self.maybe = "the value chosen may be empty".into();
+                        State::Maybe(self.cx.or_term(x, y))
+                    }
+                }
+            }
             V::List(l) => {
                 let mut cond: Option<TermId> = None;
                 let l = l.clone();
@@ -430,6 +510,82 @@ impl Ev {
             }
             _ => State::Full,
         })
+    }
+}
+
+impl Ev {
+    /// A state as the Bool term that holds exactly when there is a value.
+    fn state_term(&mut self, st: &State) -> TermId {
+        match st {
+            State::Full => self.cx.const_bool(true),
+            State::Empty(_) => self.cx.const_bool(false),
+            State::Maybe(c) => *c,
+        }
+    }
+
+    /// A struct held in a field that has a value exactly when `c` holds. When `c` is only
+    /// about the struct's own open fields (its `left` and `right`, say), it does not narrow
+    /// the struct that holds it: the field holds a set of structs, which is empty only when
+    /// no choice of those open fields gives a value (section 3).
+    fn open_fields_state(&mut self, inner: &StructV, c: TermId) -> State {
+        // A struct whose pieces mention nothing of the place it is written (no field of a
+        // struct around it, no name an arm made: `definition_key`) can only be narrowed by
+        // its own open fields, and the values its own patterns make of them. Otherwise `c`
+        // is its own unless it reads a value from Rust or a field of a struct around it
+        // (one being asked about now): values its own open fields make, and the values not
+        // known its arms make of them, are its own.
+        if self.definition_key(inner).is_none() {
+            let mut roots = BTreeSet::new();
+            let mut outside = false;
+            let mut seen = BTreeSet::new();
+            self.term_roots(c, &mut roots, &mut outside, &mut seen);
+            let own = inner.inst.get();
+            let owners: Vec<TermId> = self
+                .checking_structs
+                .iter()
+                .filter_map(|sv| sv.inst.get())
+                .filter(|t| Some(*t) != own)
+                .collect();
+            if outside || roots.iter().any(|r| owners.contains(r)) {
+                return State::Maybe(c);
+            }
+        }
+        if self.cx.prove(c) == V3::No {
+            State::Empty("no choice of its open fields gives a value".into())
+        } else {
+            State::Full
+        }
+    }
+
+    /// The values not known that a term is made from: the structs whose open fields it reads
+    /// (`roots`), and whether it reads anything else not known (a value from Rust, a value a
+    /// pattern or a walk made).
+    fn term_roots(
+        &self,
+        t: TermId,
+        roots: &mut BTreeSet<TermId>,
+        outside: &mut bool,
+        seen: &mut BTreeSet<TermId>,
+    ) {
+        if !seen.insert(t) {
+            return;
+        }
+        match &self.cx.terms[t as usize] {
+            crate::cx::Term::Sym(_) => {
+                roots.insert(t);
+            }
+            crate::cx::Term::Const(_) => {}
+            crate::cx::Term::Port(_) | crate::cx::Term::Param(..) => *outside = true,
+            crate::cx::Term::Field(x, _) => {
+                let x = *x;
+                self.term_roots(x, roots, outside, seen)
+            }
+            other => {
+                for k in other.children() {
+                    self.term_roots(k, roots, outside, seen);
+                }
+            }
+        }
     }
 }
 
@@ -645,6 +801,13 @@ fn free_in_pat(p: &ast::Pattern, bound: &BTreeSet<String>, free: &mut BTreeSet<S
             }
         }
     }
+}
+
+/// The names an expression uses (not counting those made inside it).
+pub(crate) fn free_names(e: &ast::Expr) -> BTreeSet<String> {
+    let mut free = BTreeSet::new();
+    free_in(e, &BTreeSet::new(), &mut free);
+    free
 }
 
 /// Whether an expression uses `name` (not counting a `name` made inside it).

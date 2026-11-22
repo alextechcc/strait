@@ -39,6 +39,7 @@ Quantity: {
             amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
+        _ => never,
     } },
 
     sub: { left: _, right: _, value: match [left, right] {
@@ -48,6 +49,7 @@ Quantity: {
             amount: a.amount - (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
+        _ => never,
     } },
 
     mul: { left: _, right: _, value: match [left, right] {
@@ -62,6 +64,7 @@ Quantity: {
         },
         [a & Quantity, n & Numeric]  => Quantity & { ..a, amount: a.amount * n },
         [n & Numeric,  a & Quantity] => a * n,
+        _                            => never,
     } },
 
     div: { left: _, right: _, value: match [left, right] {
@@ -75,6 +78,7 @@ Quantity: {
             amount: a.amount / b.amount,
         },
         [a & Quantity, n & Numeric] => Quantity & { ..a, amount: a.amount / n },
+        _                           => never,
     } },
 
     cmp: { left: _, right: _, value: match [left, right] {
@@ -84,6 +88,7 @@ Quantity: {
             == 0 => Same,
             _    => Unordered,
         },
+        _ => never,
     } },
 };
 

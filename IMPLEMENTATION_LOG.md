@@ -1223,3 +1223,39 @@ notebook.rs`, `page_example.rs`.
   code is now. Tests: 880 before, 890 after (0 failed, 54 ignored); clippy: 0 errors.
   Expansions are byte-identical except the error outputs, the tour's files, and the
   programs whose included files no longer need a module.
+- Questions 46 and 47, and a runaway compile. **The runaway:** with question 46's first
+  changes, compiling the units library and `sp: trip / time;` grew memory without end (a test
+  reached 20 GB). Cause: the list of exempt operator names was gone, so asking whether a
+  quantity has a value now asked whether each of its operator fields (`add`, `sub`, `mul`,
+  `div`, `cmp`, each with open `left` and `right`) has one. Working that out runs the arms,
+  which make new quantities (`a * n` in `mul`), whose operator fields are asked in turn: a
+  tree five or more wide and a dozen deep, each node a fresh struct, so nothing was ever
+  found already answered (the stack grows on the heap, so it never overflowed either). Fix:
+  an operator field is the same definition wherever it is made, so whether it has a value is
+  now kept by definition and asked once (`open_memo` in `strict.rs`); the compile takes 0.2 s.
+  **The safety net:** every request (a compile, or one value asked of a program by the REPL or
+  the web page) has a budget of work (`Budget` in `eval.rs`): 20 million steps, 4 million
+  terms, 2 million structs alive (the largest example uses under a million steps). Past it
+  the work stops with `E-TOO-BIG` naming where it was; every later step gives the same error,
+  so no part of the compiler that tries another way on an error can carry on, and the error is
+  what the request gives. It is in the evaluator, so `graph!`, `cargo graph`, the REPL, the web
+  REPL and every test have it. A program that doubles its work at each step now stops in about
+  5 s and under 600 MB in a debug build. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS`,
+  `GRAPH_MAX_STRUCTS` change it; README says how to run the tests under a memory cap.
+  **Question 46, decided:** a `match` must cover everything its value is known to be, counting
+  the struct's conditions, or it is `E-MATCH` at the `match`, naming a value, a range or a text
+  left out; to leave values out, narrow the input or write `_ => never`. A field holding a
+  struct with open fields of its own is empty only when no choice of those fields gives a
+  value (what it says about its own open fields, including values its arms make of them,
+  narrows only it). **Question 47, decided:** the tag `NotMine` is gone. An operator ends with
+  `_ => never`, and `a * b` is `((a.mul | b.mul) & { left: a, right: b }).value`: a side with no
+  value leaves nothing, neither side gives `never`, one operator on both sides is one answer
+  (a piece copied with `..` counts as the same definition), and two different types answering
+  one pair give either answer. A pair no side has a value for says so:
+  `` `r` has no value: neither side's `mul` has a value for [DegreesC, Metres] (Quantity's `mul`
+  reaches `_ => never` on line 67) ``. Book sections 3, 5, 9, 10 and 11, the library, the units
+  library, the tour and the web REPL's library list changed with it. Tests: 898 before, 907
+  after (0 failed, 54 ignored); clippy: 0 errors. Expansions: the case studies (units, pace,
+  sensor, the tour, html) are byte-identical; the reactive page differs only in the numbers of
+  generated names (`s1505` is `s1501`: the library makes fewer terms); `door_checks` points
+  its refusals at the field that would be empty.

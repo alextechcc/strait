@@ -72,7 +72,7 @@ fn fields_lists_everything() {
         "[\"area\", \"h\", \"w\"]",
     );
     shows(
-        "q: { x: 1, add: { left: _, right: _, value: NotMine } };\nv: [k for [k, _] in q.fields];",
+        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q.fields];",
         "v",
         "[\"add\", \"x\"]",
     );
@@ -82,7 +82,7 @@ fn fields_lists_everything() {
 
 #[test]
 fn data_leaves_out_notation_fields() {
-    let q = "Q: { x: Int32, y: Int32, add: { left: _, right: _, value: NotMine }, repr: \"q\" };\nq: Q & { x: 1, y: 2 };\n";
+    let q = "Q: { x: Int32, y: Int32, add: { left: _, right: _, value: 0 }, repr: \"q\" };\nq: Q & { x: 1, y: 2 };\n";
     shows(
         &format!("{q}v: (data & {{ of: q }}).value;"),
         "v",

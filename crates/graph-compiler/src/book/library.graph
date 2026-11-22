@@ -14,7 +14,6 @@
 tag None;
 tag Missing;
 tag NotANumber;
-tag NotMine;
 tag Less;
 tag Same;
 tag Greater;
@@ -99,30 +98,31 @@ export List = graph_std::VecList<_>;
 // ------------------------------------------------------------------ operator fields (section 9)
 
 // The operator fields of numbers, texts and Bools: each knows two values of its kind and
-// answers `NotMine` for any other pair (section 9). What the answer is (adding two numbers,
-// comparing two texts) is provided: it cannot be written in terms of anything simpler, so
-// `x + y` here is the arithmetic itself, worked out by the compiler. `2.mul` is
+// has no value for any other pair (`_ => never`), so that the other side may answer
+// (section 9). What the answer is (adding two numbers, comparing two texts) is provided: it
+// cannot be written in terms of anything simpler, so `x + y` here is the arithmetic itself,
+// worked out by the compiler. `2.mul` is
 // `number_operators.mul`. (A list's `eq` and `cmp` are `list_operators`.)
 number_operators: {
-    add: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x + y, _ => NotMine } },
-    sub: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x - y, _ => NotMine } },
-    mul: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x * y, _ => NotMine } },
-    div: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x / y, _ => NotMine } },
-    rem: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x % y, _ => NotMine } },
-    eq:  { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x == y, _ => NotMine } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => (order & { a: x, b: y }).value, _ => NotMine } },
+    add: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x + y, _ => never } },
+    sub: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x - y, _ => never } },
+    mul: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x * y, _ => never } },
+    div: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x / y, _ => never } },
+    rem: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x % y, _ => never } },
+    eq:  { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => (order & { a: x, b: y }).value, _ => never } },
 };
 text_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => x == y, _ => NotMine } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => (order & { a: x, b: y }).value, _ => NotMine } },
+    eq:  { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => (order & { a: x, b: y }).value, _ => never } },
 };
 bool_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => x == y, _ => NotMine } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => (order & { a: x, b: y }).value, _ => NotMine } },
+    eq:  { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => (order & { a: x, b: y }).value, _ => never } },
 };
 list_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x & List, y & List] => x == y, _ => NotMine } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & List, y & List] => (order & { a: x, b: y }).value, _ => NotMine } },
+    eq:  { left: _, right: _, value: match [left, right] { [x & List, y & List] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x & List, y & List] => (order & { a: x, b: y }).value, _ => never } },
 };
 
 // The tag `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
@@ -158,12 +158,12 @@ data: { of: {}, value: [[k, w] for [k, w] in of.fields, k is notation: false] };
 by_fields: {
     eq:  { left: _, right: _, value: match [left, right] {
         [a & {}, b & {}] => (data & { of: a }).value == (data & { of: b }).value,
-        _                => NotMine,
+        _                => never,
     } },
     cmp: { left: _, right: _, value: match [left, right] {
         // inside `order`'s braces `a` is its own field, so the arm's `a` is `^a`
         [a & {}, b & {}] => (order & { a: (data & { of: ^a }).value, b: (data & { of: ^b }).value }).value,
-        _                => NotMine,
+        _                => never,
     } },
 };
 

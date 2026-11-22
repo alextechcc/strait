@@ -92,7 +92,7 @@ pub const ENTRIES: &[Entry] = &[
     e("sets", "{ [k, v] for … }", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs.", "{ [k, v] for [k, v] in [[\"a\", 1], [\"b\", 2]] }"),
     e("sets", "get", "from, at", "value", "The field of `from` named `at`, or the tag Missing.", "(get & { from: { a: 1 }, at: \"b\" }).value"),
     e("sets", "T | None", "", "a value that may be missing", "A set with a tag in it; `match` tells them apart.", "match 3 { None => 0, n => n + 1 }"),
-    e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered, NotMine", "Each a value equal only to itself. Write your own with `tag Name;`.", "Missing"),
+    e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value equal only to itself. Write your own with `tag Name;`.", "Missing"),
     // structs and comparing
     e("structs", "S & { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h } & { w: 3, h: 4 }).area"),
     e("structs", "fields", "a struct", "fields", "A [name, value] pair for every field it is known to have.", "{ a: 1, b: 2 }.fields"),
@@ -101,7 +101,7 @@ pub const ENTRIES: &[Entry] = &[
     e("structs", "by_fields", "copied in with ..", "eq, cmp", "eq and cmp that compare the data fields one by one.", ""),
     e("structs", "== < <= > >=", "two values", "true or false", "Comparisons use the values' eq and cmp.", "[2 == 2, \"a\" < \"b\"]"),
     e("structs", "order", "a, b", "value", "Less, Same, Greater or Unordered.", "(order & { a: 1, b: 2 }).value"),
-    e("structs", "match", "a value, arms", "the arm's value", "The first arm whose pattern the value is in.", "match 5 { 0 => \"none\", n & > 3 => \"many\", _ => \"few\" }"),
+    e("structs", "match", "a value, arms", "the arm's value", "The arm whose pattern the value is in; the arms cover everything it can be.", "match 5 { 0 => \"none\", n & > 3 => \"many\", _ => \"few\" }"),
     // templates
     e("templates", "format", "text, with", "value", "Rust's format!: `{}` reads display, `{:?}` reads repr.", "(format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value"),
     e("templates", "Template", "text, with", "value", "A text with holes, filled from `with`; the notebook shows its text.", "Template & { text: \"{} + {}\", with: [1, 2] }"),
@@ -110,7 +110,7 @@ pub const ENTRIES: &[Entry] = &[
     // operators
     e("operators", "add, sub, mul, div, rem", "a struct gives them", "x + y …", "Give a struct `add` (with left, right and value) and `+` works on it.", ""),
     e("operators", "eq, cmp", "a struct gives them", "x == y, x < y", "What comparing two of your values means.", ""),
-    e("operators", "NotMine", "", "a tag", "An operator answers NotMine for values it does not know.", ""),
+    e("operators", "_ => never", "the last arm", "no value", "An operator has no value for the pairs it does not know, so the other side may answer: `a * b` is `((a.mul | b.mul) & { left: a, right: b }).value`.", ""),
     // stores
     e("stores", "export Name = rust::Path;", "a set, a Rust type", "", "Keeps a set's values in your own Rust store (for graph!, not this page).", ""),
     e("stores", "List → Vec, maps → HashMap", "", "", "The library's default stores; sets made from a list are a HashSet.", ""),

@@ -1,22 +1,22 @@
 //! Operators read from fields (book section 9): `+ - * / %` read `add sub mul div rem` of the
-//! values on both sides, `==` reads `eq`, and `< <= > >=` read `cmp`. Each side is asked with
-//! `{ left: a, right: b }` and answers a result or the tag `NotMine`; the two answers are
-//! combined as the nested `match` of section 9 says:
+//! values on both sides, `==` reads `eq`, and `< <= > >=` read `cmp`. `a * b` is short for
+//! `((a.mul | b.mul) & { left: a, right: b }).value`:
 //!
-//! - both `NotMine`: `never`;
-//! - one answer: that answer;
-//! - two answers: the two combined with `&` (answers that disagree leave nothing).
+//! - a side whose operator has no value for the pair (its `match` reaches `_ => never`, or
+//!   its answer is a struct with no value) is an empty part of the union, so it leaves nothing;
+//! - neither side has a value: `never`;
+//! - one side has a value: that value;
+//! - both sides have the same operator (two numbers, two quantities): it is one thing
+//!   (section 1), worked out once;
+//! - two different operators both have a value: either of them, `x | y`.
 //!
 //! Numbers, texts, Bools, lists and tags have some of these fields already (sections 9 and
-//! 10): the compiler provides them. A number's `mul` knows two numbers and answers `NotMine`
-//! for any other pair, and so on. Their answers are worked out here directly, so arithmetic
-//! on numbers known while compiling is folded then. When both sides are values whose field
-//! is the same provided one (two numbers, two texts, two lists), the two answers have the
-//! same definition and the same `left` and `right`, so they are the same thing (section 1)
-//! and are worked out once. Reading such a field by name (`2.mul`) gives a struct that
-//! answers in the same way.
+//! 10): the compiler provides them. A number's `mul` knows two numbers and has no value for
+//! any other pair, and so on. Their answers are worked out here directly, so arithmetic on
+//! numbers known while compiling is folded then. Reading such a field by name (`2.mul`)
+//! gives a struct that answers in the same way.
 
-use super::eval::{err, unsupported, Ev, R};
+use super::eval::{err, unsupported, DefState, Ev, R};
 use super::ops::{may_be_non_number, set_nk, NK};
 use super::val::*;
 use crate::value::Value;
@@ -193,7 +193,9 @@ impl Ev {
         ))
     }
 
-    /// `(side.name & { left: a, right: b }).value`, for a side that gives the field itself.
+    /// `(side.name & { left: a, right: b }).value`, for a side that gives the field itself,
+    /// or nothing (`never`) where its operator has no value for the pair: an empty part of
+    /// the union `a.name | b.name` leaves nothing (section 9).
     fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
         // notation is read from what the program writes, never from data: a field that is
         // only a value given to the struct (an entry of a `for` in braces, a map's name) is
@@ -215,7 +217,61 @@ impl Ev {
         };
         let lr = self.left_right(a, b);
         let q = self.meet(f, lr, span)?;
-        self.get_field(q, "value", span)
+        if q.is_never() {
+            return Ok(V::Never);
+        }
+        // the operator's struct given the pair is a part of the union: where it has no value
+        // it leaves nothing, so its `value` is read as a field that may be empty is
+        let reached = self.reached_never.take();
+        let q_kept = q.clone();
+        self.lenient += 1;
+        let r = self.get_field(q, "value", span);
+        self.lenient -= 1;
+        let here = std::mem::replace(&mut self.reached_never, reached);
+        let v = r?;
+        // (an answer that is a struct with no value, as in `trip + time`, whose `dims` would
+        // be two things at once, leaves the operator's struct with no value: reading `value`
+        // has already given nothing)
+        if !v.is_never() {
+            // the answer as a struct of its own: what was worked out of it while asking
+            // whether it has a value (with less depth allowed, `strict.rs`) is not kept
+            if let V::Struct(sv) = &v {
+                let inst = sv.inst.get();
+                return Ok(V::Struct(StructV::new(sv.pieces.clone(), inst, &self.made)));
+            }
+            return Ok(v);
+        }
+        if self.lenient == 0 {
+            let owner = self.owner_name(side, name);
+            // why the operator given the pair has no value, said of what the program wrote
+            // (not of the operator's own field `value`)
+            let why = match &q_kept {
+                V::Struct(_) => self.empty_reason(&q_kept),
+                _ => None,
+            }
+            .map(|w| {
+                let w = w
+                    .strip_prefix("its field `value` is empty (")
+                    .and_then(|w| w.strip_suffix(')'))
+                    .unwrap_or(&w)
+                    .to_string();
+                if w == "its field `value` is empty" {
+                    String::new()
+                } else {
+                    format!(": {w}")
+                }
+            })
+            .unwrap_or_default();
+            self.why_none.push(match here {
+                Some(_) if !why.is_empty() => format!("{owner}'s `{name}` has no value for it{why}"),
+                Some(sp) => format!(
+                    "{owner}'s `{name}` reaches `_ => never` on line {}",
+                    ast::line(sp)
+                ),
+                None => format!("{owner}'s `{name}` has no value for it{why}"),
+            });
+        }
+        Ok(v)
     }
 
     /// Whether the two sides' field `name` is one definition, the same wherever it is made
@@ -229,94 +285,134 @@ impl Ev {
             Ok(V::Struct(s)) => s,
             _ => return Ok(false),
         };
+        // a piece copied with `..` says the same statements as the piece it copies, so it is
+        // the same definition (section 3, "Copying")
+        let plain = |k: Vec<(usize, Vec<String>)>| -> Vec<(usize, Vec<String>)> {
+            let mut k: Vec<(usize, Vec<String>)> = k
+                .into_iter()
+                .map(|(l, s)| (l, s.into_iter().filter(|x| x != "\u{0}copied").collect()))
+                .collect();
+            k.sort();
+            k.dedup();
+            k
+        };
         Ok(match (self.definition_key(&fa), self.definition_key(&fb)) {
-            (Some(x), Some(y)) => x == y,
+            (Some(x), Some(y)) => plain(x) == plain(y),
             _ => false,
         })
     }
 
-    /// Whether an answer is the tag `NotMine`.
-    fn is_not_mine(&mut self, x: &V, span: Span) -> R<Fit> {
-        let nm = self.tag_v("NotMine");
-        self.fits(x, &nm, span)
+    /// The two sides' answers put together: `((a.op | b.op) & { left: a, right: b }).value`,
+    /// with each side's part already given the pair (section 9). A side with no value leaves
+    /// nothing; two different answers are either of them.
+    pub fn combine_answers(&mut self, x: V, y: V) -> V {
+        match (x.is_never(), y.is_never()) {
+            (true, true) => V::Never,
+            (true, false) => y,
+            (false, true) => x,
+            (false, false) => self.either(x, y),
+        }
     }
 
-    /// The two answers combined, as the nested `match` of section 9.
-    pub fn combine_answers(&mut self, x: V, y: V, span: Span) -> R<V> {
-        // An empty implementation is an impossible result, not a declined answer.
-        // In particular, `never` must not fit the NotMine tag and enable fallback.
-        if x.is_never() || y.is_never() {
-            return Ok(V::Never);
-        }
-        let nm = self.tag_v("NotMine");
-        match self.is_not_mine(&x, span)? {
-            Fit::Yes => self.when_left_not_mine(y, span),
-            Fit::No => self.when_left_answers(x, y, span),
-            Fit::Test(t) => {
-                let p = self.when_left_not_mine(y.clone(), span)?;
-                let x2 = self.exclude_set(&x, &nm)?;
-                let q = self.when_left_answers(x2, y, span)?;
-                Ok(self.choice(t, p, q))
+    /// `x | y` for two answers, each of which may be there only where a test holds (a
+    /// `match` decided as the program runs): where only one is there, it is the answer.
+    fn either(&mut self, x: V, y: V) -> V {
+        match (x, y) {
+            (V::Guarded(c, x), y) => {
+                let both = self.either((*x).clone(), y.clone());
+                self.choice(c, both, y)
             }
-            Fit::Partly => unsupported(
-                span,
-                "an answer of an operator field that is a set of many values",
-            ),
-        }
-    }
-
-    /// `NotMine => match y { NotMine => never, y => y }`
-    fn when_left_not_mine(&mut self, y: V, span: Span) -> R<V> {
-        let nm = self.tag_v("NotMine");
-        match self.is_not_mine(&y, span)? {
-            Fit::Yes => Ok(V::Never),
-            Fit::No => Ok(y),
-            Fit::Test(t) => {
-                let n = self.cx.not_term(t);
-                let y2 = self.exclude_set(&y, &nm)?;
-                Ok(super::eval::guard(n, y2))
+            (x, V::Guarded(c, y)) => {
+                let both = self.either(x.clone(), (*y).clone());
+                self.choice(c, both, x)
             }
-            Fit::Partly => unsupported(
-                span,
-                "an answer of an operator field that is a set of many values",
-            ),
+            (x, y) => V::union(vec![x, y]),
         }
     }
 
-    /// `x => match y { NotMine => x, y => x & y }`
-    fn when_left_answers(&mut self, x: V, y: V, span: Span) -> R<V> {
-        let nm = self.tag_v("NotMine");
-        match self.is_not_mine(&y, span)? {
-            Fit::Yes => Ok(x),
-            Fit::No => self.agree(x, y, span),
-            Fit::Test(t) => {
-                let y2 = self.exclude_set(&y, &nm)?;
-                let both = self.agree(x.clone(), y2, span)?;
-                Ok(self.choice(t, x, both))
-            }
-            Fit::Partly => unsupported(
-                span,
-                "an answer of an operator field that is a set of many values",
-            ),
-        }
+    /// The pair an operator was given, as its sides are known (`[DegreesC, Kilometres]`),
+    /// for its message when neither side has a value.
+    fn pair_text(&mut self, a: &V, b: &V) -> String {
+        let a = self.kind_name(a);
+        let b = self.kind_name(b);
+        format!("[{a}, {b}]")
     }
 
-    /// Two answers given by both sides: what is in both (section 9, "Two answers must agree").
-    fn agree(&mut self, x: V, y: V, span: Span) -> R<V> {
-        match (&x, &y) {
-            // the pieces of both, each piece once
-            (V::Struct(a), V::Struct(b)) => {
-                let mut pieces = a.pieces.clone();
-                for p in b.pieces.iter() {
-                    if !pieces.iter().any(|q| same_piece(p, q)) {
-                        pieces.push(p.clone());
-                    }
+    /// The name a value is best known by: for a struct, the most particular name of the
+    /// program or library already worked out whose definition it is built from, other than
+    /// the value itself (`trip` is built from `Kilometres`); for anything else, its value or
+    /// set as written.
+    fn kind_name(&mut self, v: &V) -> String {
+        if let V::Struct(sv) = v {
+            let keys = sv.lit_keys();
+            let mut best: Option<(usize, String)> = None;
+            for d in self.defs.clone() {
+                let DefState::Done(V::Struct(dv)) = &*d.state.borrow() else {
+                    continue;
+                };
+                let dk = dv.lit_keys();
+                // (a name made of exactly the value's own pieces is the value itself)
+                if dk.is_empty() || dk.len() == keys.len() || !dk.iter().all(|k| keys.contains(k)) {
+                    continue;
                 }
-                let inst = a.inst.get().or(b.inst.get());
-                Ok(V::Struct(StructV::new(pieces, inst, &self.made)))
+                if best.as_ref().is_none_or(|(n, _)| dk.len() > *n) {
+                    best = Some((dk.len(), d.name.clone()));
+                }
             }
-            _ => self.meet(x, y, span),
+            return best.map(|(_, n)| n).unwrap_or_else(|| "a struct".into());
         }
+        match self.show_value(v, Span::call_site()) {
+            Ok(t) if t.len() <= 40 => t,
+            _ => self.set_text(v, 0),
+        }
+    }
+
+    /// The name of the definition that gives a side its operator field `name`: the most
+    /// general name already worked out that has the field and that the side is built from
+    /// (a temperature's `mul` is `Quantity`'s).
+    fn owner_name(&mut self, side: &V, name: &str) -> String {
+        let V::Struct(sv) = side else {
+            return match self.side(side) {
+                Side::Number => "a number".into(),
+                Side::Text => "a text".into(),
+                Side::Bool => "a Bool".into(),
+                Side::List => "a list".into(),
+                _ => "this value".into(),
+            };
+        };
+        let keys = sv.lit_keys();
+        let mut best: Option<(usize, String)> = None;
+        for d in self.defs.clone() {
+            let DefState::Done(V::Struct(dv)) = &*d.state.borrow() else {
+                continue;
+            };
+            let dk = dv.lit_keys();
+            if dk.is_empty() || !dv.has(name) || !dk.iter().all(|k| keys.contains(k)) {
+                continue;
+            }
+            if best.as_ref().is_none_or(|(n, _)| dk.len() < *n) {
+                best = Some((dk.len(), d.name.clone()));
+            }
+        }
+        best.map(|(_, n)| n).unwrap_or_else(|| "this struct".into())
+    }
+
+    /// The result of an operator neither side has a value for: `never`, with the reason kept
+    /// for the message of the name it is written in (`r` has no value: neither side's `mul`
+    /// has a value for [DegreesC, Kilometres] …).
+    fn no_side_answers(&mut self, name: &str, a: &V, b: &V, reasons: usize) -> V {
+        if self.lenient == 0 {
+            let why: Vec<String> = self.why_none.drain(reasons..).collect();
+            let pair = self.pair_text(a, b);
+            let mut text = format!("neither side's `{name}` has a value for {pair}");
+            if !why.is_empty() {
+                text.push_str(&format!(" ({})", why.join("; ")));
+            }
+            self.never_why = Some(text);
+        } else {
+            self.why_none.truncate(reasons);
+        }
+        V::Never
     }
 
     // ------------------------------------------------------------------ + - * / %
@@ -397,17 +493,23 @@ impl Ev {
         // both sides give the field with one definition (two quantities' `div`): the two
         // answers have the same definition and the same `left` and `right`, so they are the
         // same thing (section 1) and are worked out once, as for two numbers
-        if sa == Side::Fields
+        let reasons = self.why_none.len();
+        let r = if sa == Side::Fields
             && sb == Side::Fields
             && self.same_field_definition(&a, &b, name, span)?
         {
-            // (one answer standing for both: `NotMine` from both sides is still `never`)
-            let x = self.field_answer(&a, name, &a, &b, span)?;
-            return self.combine_answers(x.clone(), x, span);
+            // one operator: `a.add | b.add` is that one
+            self.field_answer(&a, name, &a, &b, span)?
+        } else {
+            let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
+            let y = self.arith_answer(&b, sb, name, &a, &b, span)?;
+            self.combine_answers(x, y)
+        };
+        if r.is_never() {
+            return Ok(self.no_side_answers(name, &a, &b, reasons));
         }
-        let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
-        let y = self.arith_answer(&b, sb, name, &a, &b, span)?;
-        self.combine_answers(x, y, span)
+        self.why_none.truncate(reasons);
+        Ok(r)
     }
 
     /// A number not known when compiling, of a kind not known either (`Rational | Float64`):
@@ -438,8 +540,15 @@ impl Ev {
     /// One side's answer to `{ left: a, right: b }` for an arithmetic field.
     fn arith_answer(&mut self, side: &V, s: Side, name: &str, a: &V, b: &V, span: Span) -> R<V> {
         match s {
-            // a number's field knows two numbers; here the pair is not two numbers
-            Side::Number => Ok(self.tag_v("NotMine")),
+            // a number's field knows two numbers; here the pair is not two numbers, so it
+            // has no value
+            Side::Number => {
+                if self.lenient == 0 {
+                    self.why_none
+                        .push(format!("a number's `{name}` knows only two numbers"));
+                }
+                Ok(V::Never)
+            }
             Side::Fields => self.field_answer(side, name, a, b, span),
             other => self.no_op_field(side, other, name, span),
         }
@@ -599,17 +708,21 @@ impl Ev {
             // fields the compiler provides on both sides
             return self.provided_compare(op, a, sa, b, sb, span);
         }
+        let reasons = self.why_none.len();
         let ans = if sa == Side::Fields
             && sb == Side::Fields
             && self.same_field_definition(&a, &b, name, span)?
         {
-            let x = self.field_answer(&a, name, &a, &b, span)?;
-            self.combine_answers(x.clone(), x, span)?
+            self.field_answer(&a, name, &a, &b, span)?
         } else {
             let x = self.compare_answer(&a, sa, name, &a, &b, span)?;
             let y = self.compare_answer(&b, sb, name, &a, &b, span)?;
-            self.combine_answers(x, y, span)?
+            self.combine_answers(x, y)
         };
+        if ans.is_never() {
+            return Ok(self.no_side_answers(name, &a, &b, reasons));
+        }
+        self.why_none.truncate(reasons);
         if !order {
             return if op == ast::Compare::Ne {
                 self.not(ans, span)
@@ -650,13 +763,14 @@ impl Ev {
             // a tag is equal only to itself, so a tag's `eq` knows every pair: a struct is
             // not the tag
             Side::Tag | Side::Bool if name == "eq" => Ok(V::Val(self.cx.bool_val(false))),
-            _ => Ok(self.tag_v("NotMine")),
+            // the field the compiler gives knows only two values of its own kind
+            _ => Ok(V::Never),
         }
     }
 
     /// `a op b` where both sides have the field from the compiler. When both are of one kind,
-    /// the two answers are one; otherwise each answers `NotMine` but a tag's `eq`, which says
-    /// a tag is equal only to itself.
+    /// the two answers are one; otherwise neither has a value, but a tag's `eq`, which says a
+    /// tag is equal only to itself.
     fn provided_compare(
         &mut self,
         op: ast::Compare,
@@ -675,7 +789,7 @@ impl Ev {
         match op {
             ast::Compare::Eq if tag_side => Ok(V::Val(self.cx.bool_val(false))),
             ast::Compare::Ne if tag_side => Ok(V::Val(self.cx.bool_val(true))),
-            // neither side knows the pair: both answer NotMine
+            // neither side has a value for the pair
             _ => Ok(V::Never),
         }
     }
@@ -824,32 +938,6 @@ impl Ev {
                 crate::facts::V3::Unknown => Fit::Test(t),
             },
         }
-    }
-}
-
-/// Two pieces that are the same piece of a definition (the same literal, seen from the same
-/// scope, with the same fields left out).
-pub fn same_piece(p: &Piece, q: &Piece) -> bool {
-    match (p, q) {
-        (
-            Piece::Lit {
-                lit: l1,
-                skip: s1,
-                env: e1,
-                group: g1,
-                copied: c1,
-            },
-            Piece::Lit {
-                lit: l2,
-                skip: s2,
-                env: e2,
-                group: g2,
-                copied: c2,
-            },
-        ) => {
-            l1.key == l2.key && Rc::ptr_eq(e1, e2) && Rc::ptr_eq(g1, g2) && c1 == c2 && **s1 == **s2
-        }
-        _ => false,
     }
 }
 

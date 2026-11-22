@@ -108,8 +108,72 @@ fn rule4_an_emptiness_rust_cannot_test_stays_refused_with_a_note() {
 
 mod partial_match {
     graph::graph! {
-        positive: { n: Int32, value: Int32 & match n { m & > 0 => m } };
+        positive: { n: Int32, value: Int32 & match n { m & > 0 => m, _ => never } };
         export positive;
+        // the same gap said as a condition of the struct: the one arm covers what is known
+        by_condition: { n: Int32, n > 0: true, value: Int32 & match n { m & > 0 => m } };
+        export by_condition;
+        // a gap said with two arms: the door tests both
+        sign: { n: Int32, word: Int32 & match n { m & 0 => m, m & > 0 => m, _ => never } };
+        export sign;
+        // a regex door test: the struct is made, with its test
+        word: { t: Str, k: Int32 & match t { r".*" => 1, _ => never } };
+        export word;
+    }
+}
+
+#[test]
+fn a_gap_said_with_never_or_a_condition_is_tested_at_the_door() {
+    use partial_match::*;
+    let mut g = ByCondition::new(ByConditionInputs { n: 5 }).unwrap();
+    assert_eq!(g.settle().value(), 5);
+    assert!(ByCondition::new(ByConditionInputs { n: 0 }).is_err());
+    let mut s = Sign::new(SignInputs { n: 0 }).unwrap();
+    assert_eq!(s.settle().word(), 0);
+    assert!(s.set_n(7).is_ok());
+    assert_eq!(s.settle().word(), 7);
+    assert!(s.set_n(-1).is_err());
+    assert!(Sign::new(SignInputs { n: -3 }).is_err());
+    let mut w = Word::new(WordInputs { t: "ab".into() }).unwrap();
+    assert_eq!(w.settle().k(), 1);
+    assert!(Word::new(WordInputs { t: "a\nb".into() }).is_err());
+    // the refusal points at the field that would be empty (line 1 of the macro, column 37
+    // is `value`), not at the start of the statement
+    let e = Positive::new(PositiveInputs { n: 0 }).unwrap_err();
+    assert_ne!(e.site.column, 0, "{e:?}");
+}
+
+#[test]
+fn a_forgotten_arm_does_not_build() {
+    let code = graph_compiler::Source::text(
+        "positive: { n: Int32, value: Int32 & match n { m & > 0 => m } }; export positive;",
+    )
+    .lower()
+    .err()
+    .expect("refused");
+    assert_eq!(code.code, "E-MATCH");
+    assert!(code.message.contains("no arm fits the values `< 1`"), "{}", code.message);
+}
+
+#[test]
+fn a_kept_field_whose_next_value_may_be_refused_does_not_build() {
+    // after the first settle `total` is what `next.total` was: no door tests it then, so a
+    // struct that would be empty for some of those values is refused (13, 17, … and the
+    // wrap past `i64::MAX` were written without a test)
+    for next in ["Int64 & match grown { t & < 10 => t, _ => never }", "Int64 & grown"] {
+        let src = format!(
+            "acc: {{ step: Int32, total: Int64, grown: total + step, next: {{ total: {next} }} }}; export acc;"
+        );
+        let code = graph_codegen::expand(
+            graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None),
+            graph_codegen::Tooling::With,
+        )
+        .to_string();
+        assert!(
+            code.contains("`acc`: E-NEVER") && code.contains("kept field `total`"),
+            "{code}"
+        );
+        assert!(!code.contains("pub struct Acc "), "{code}");
     }
 }
 

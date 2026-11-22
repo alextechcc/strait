@@ -275,3 +275,45 @@ fn pace_takes_only_float_amounts() {
         "given.distance.amount",
     );
 }
+
+/// The error a program is refused with, when it does not build.
+fn refused_with(src: &str) -> String {
+    match source(src).evaluate() {
+        Ok(_) => panic!("expected the program not to build"),
+        Err(e) => format!("{}: {}", e.code, e.message),
+    }
+}
+
+#[test]
+fn a_pair_no_side_has_a_value_for_is_named_with_the_arm_each_side_reached() {
+    // section 9: `a * b` is `((a.mul | b.mul) & { left: a, right: b }).value`
+    let e = refused_with(&with("hot: DegreesC & { amount: 20 };\nr: hot * trip;"));
+    assert!(
+        e.starts_with("E-NEVER: `r` has no value: neither side's `mul` has a value for [DegreesC, Kilometres] (Quantity's `mul` reaches `_ => never` on line"),
+        "{e}"
+    );
+    // a struct with no value as the answer: said by what the program wrote, not by the
+    // operator's own field `value`
+    let e = refused_with(&with("r: trip + time;"));
+    assert!(e.contains("[Kilometres, Hours]") && e.contains("its field `dims` is empty"), "{e}");
+    assert!(!e.contains("field `value`"), "{e}");
+    let e = refused_with(&with("r: trip + 1;"));
+    assert!(e.contains("a number's `add` knows only two numbers"), "{e}");
+}
+
+#[test]
+fn a_type_written_later_multiplies_a_quantity_from_its_own_side() {
+    let m = "Matrix: { a: Rational, mul: { left: _, right: _, value: match [left, right] {\n\
+                 [q & Quantity, m & Matrix] => 42,\n\
+                 _                          => never,\n\
+             } } };\nmx: Matrix & { a: 1 };\n";
+    shows(&with(&format!("{m}r: trip * mx;")), "r", "42");
+    // `Quantity` knows nothing of `Matrix`, and `Matrix` does not take `[Matrix, Quantity]`
+    let e = refused_with(&with(&format!("{m}r: mx * trip;")));
+    assert!(
+        e.contains("neither side's `mul` has a value for [Matrix, Kilometres] (Matrix's `mul` reaches `_ => never`"),
+        "{e}"
+    );
+    // a struct of another type is not taken for a quantity: `mx` fits no arm of `Quantity`'s
+    shows(&with(&format!("{m}r: (trip * 2).amount;")), "r", "25");
+}

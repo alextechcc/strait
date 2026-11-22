@@ -132,7 +132,22 @@ and `::graph_std`).
 
 ## Tests
 
-`cargo test --workspace`.
+`cargo test --workspace`. Run it with a memory cap and few jobs, so that a test that goes
+wrong cannot take the whole machine with it:
+
+```
+systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
+    timeout 1800 nice -n 19 cargo test -j 2 --workspace -- --test-threads=2
+```
+
+(the same wrapper for one crate, `-p graph-compiler`, or for running `cargo-graph` itself).
+The compiler also stops itself: every compile, and every value asked of a program (the REPL,
+the web page), has a budget of work (`Budget` in `crates/graph-compiler/src/book/eval.rs`:
+20 million steps, 4 million terms, 2 million structs alive, several times what the largest
+example needs). Past it the work stops with `E-TOO-BIG`, naming where it was, in `graph!`,
+`cargo graph`, the REPL and the web REPL alike, so every test that compiles a program is
+bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set another budget;
+`GRAPH_BUDGET_REPORT=1` prints what each compile used.
 
 - `crates/graph-compiler/tests/sections/`: the book's claims on the evaluator, one binary
   with a module per section (`s02_syntax`, `s03_narrowing`, `s05_match`, `s07_for`,

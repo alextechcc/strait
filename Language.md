@@ -249,6 +249,12 @@ Two things follow for every struct with computed fields:
   is empty, so is what holds it. Nothing is wrong with the definition itself: only some
   inputs leave nothing.
 
+A field may hold a struct whose own fields are still open, like an operator's `left` and
+`right` (section 9). Such a field holds a set of structs, and it is empty only when no
+choice of those fields leaves a value. What it says about its own open fields narrows it,
+not the struct that holds it: `{ v: Int32, scale_by: { k: Int32, value: Int8 & k } }` has
+a value for every `v`, since `k: 1` leaves one.
+
 ### Combining
 
 `&` is what is in both. For structs, that is every struct that meets both sides, so it
@@ -607,8 +613,11 @@ sign: { n: Int32, word: match n {
 - **An arm that is only `_`, or only a name that makes a new name, is taken when no other
   arm fits.** There is at
   most one. Inside it, the value is known to be in none of the other arms' sets.
-- **If no arm fits, the result is `never`.** A partial match describes values only
-  within its arms; needing its result outside that domain is an error.
+- **The arms must cover everything the value is known to be**: its set, narrowed by what
+  the struct says about it. A value known to be 5 needs only an arm for 5. To give no
+  result for some values, say so: narrow the input (`n: Int32 & > 0`), or write
+  `_ => never`. Then those values have no struct (section 3), and Rust's door refuses them
+  (section 12).
 - **An arm does not narrow the value matched.** It names a new value: in
   `match n { m & Int8 => m, … }`, `m` is `n` as an `Int8`, and `n` is still whatever it
   was.
@@ -1023,27 +1032,19 @@ list, and for a struct whose combining with itself would not end.
 ## 9. Operators
 
 `+ - * / %` read a field of the values on either side: `add`, `sub`, `mul`, `div` and
-`rem`. Both sides are asked. Each answers with a result, or with the tag `NotMine` when
-it does not know that pair:
+`rem`. The field holds a struct with two fields to give, `left` and `right`, and one to
+read, `value`. Both sides are given the pair:
 
 ```
 a * b    is short for
 
-match (a.mul & { left: a, right: b }).value {
-    NotMine => match (b.mul & { left: a, right: b }).value {
-        NotMine => never,
-        y       => y,
-    },
-    x => match (b.mul & { left: a, right: b }).value {
-        NotMine => x,
-        y       => x & y,
-    },
-}
+((a.mul | b.mul) & { left: a, right: b }).value
 ```
 
-`NotMine` in an arm asks whether an answer is that tag, since it is a name defined at the
-top level (section 4). An arm that is only a new name, like `y`, is taken when the other arm
-does not fit (section 5).
+`a.mul | b.mul` is the two sides' operators together. When both sides have the same one, as
+two numbers do, it is that one (section 1). A side whose operator has no value for the pair is
+an empty struct for it (section 3), and an empty part of `|` leaves nothing (section 3), so the
+result is the answer of the side that has one.
 
 `a` and `b` here are the two values, worked out where the operator is written. They are
 not names looked up again inside the braces.
@@ -1055,23 +1056,14 @@ number written out, is short for `x * -1`.
 
 - **Both sides must be known to have the field.** A struct with no `mul` cannot be
   multiplied.
-- **An implementation may be a partial match.** If no arm fits the pair, its result is
-  `never`, and the operator has no value. This is an impossible implementation, not a
-  request to try the other side. Behaviour fields describe relations over their own
-  arguments; a partial relation does not make the value carrying it empty.
-- **A side can explicitly answer `NotMine` to defer to the other side.** The library
-  uses this for a number's `mul`: in `trip * 2`, the number defers and the quantity
-  gives the result. A partial match does not need this tag or a default arm.
-- **If both sides answer `NotMine`, the result is `never`,** the empty set. So wherever
-  its value is needed, it does not build (section 3). No rule beyond the definition is
-  needed.
-- **Two answers must agree.** When both sides know the pair, their answers are combined
-  with `&`. Where they say different things about one field, nothing is left: the result
-  is `never`. When two answers worked out as the program runs may differ, the result is
-  empty for the values that make them differ, as any struct is (section 3). Answers with
-  different fields do not
-  conflict: the result has both. To make two kinds of result clash, give each a field
-  that differs.
+- **An operator gives `never` for the pairs it does not know.** That is usually a `match` on
+  `[left, right]` whose last arm is `_ => never` (section 5). The other side may still answer
+  them: a number's `mul` knows two numbers, so in `trip * 2` only the quantity's `mul` has a
+  value, and that is the result. A type written later answers for a pair from its own side.
+- **If neither side has a value, the result is `never`,** the empty set. So wherever its value
+  is needed, it does not build (section 3).
+- **If both sides have a value and they differ, the result is either of them.** That can only
+  happen when two different types both answer for one pair. Give each pair to one of them.
 
 A struct gets an operator as one more piece of its definition:
 
@@ -1079,6 +1071,7 @@ A struct gets an operator as one more piece of its definition:
 Vec2: { x: Rational, y: Rational };
 Vec2: { add: { left: _, right: _, value: match [left, right] {
     [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+    _                    => never,
 } } };
 
 p: Vec2 & { x: 1, y: 2 };
@@ -1369,7 +1362,7 @@ fits its own set. How that shows in the language is still to be decided.
 ### Values that may be missing, maps and sets
 
 A value that may be missing is a set with a tag in it. The library's tags are
-`None`, `Missing`, `NotANumber`, `NotMine`, `Less`, `Same`, `Greater`, `Unordered` and
+`None`, `Missing`, `NotANumber`, `Less`, `Same`, `Greater`, `Unordered` and
 `NotUnique`:
 
 ```
@@ -1473,6 +1466,7 @@ Quantity: {
             amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
+        _ => never,
     } },
 
     sub: { left: _, right: _, value: match [left, right] {
@@ -1482,6 +1476,7 @@ Quantity: {
             amount: a.amount - (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                                 / a.unit.scale,
         },
+        _ => never,
     } },
 
     mul: { left: _, right: _, value: match [left, right] {
@@ -1496,6 +1491,7 @@ Quantity: {
         },
         [a & Quantity, n & Numeric]  => Quantity & { ..a, amount: a.amount * n },
         [n & Numeric,  a & Quantity] => a * n,
+        _                            => never,
     } },
 
     div: { left: _, right: _, value: match [left, right] {
@@ -1509,6 +1505,7 @@ Quantity: {
             amount: a.amount / b.amount,
         },
         [a & Quantity, n & Numeric] => Quantity & { ..a, amount: a.amount / n },
+        _                           => never,
     } },
 
     cmp: { left: _, right: _, value: match [left, right] {
@@ -1518,6 +1515,7 @@ Quantity: {
             == 0 => Same,
             _    => Unordered,
         },
+        _ => never,
     } },
 };
 
@@ -1541,7 +1539,8 @@ How each part works:
 - **Multiplying and dividing** add or take away the powers, pairing them by name with
   the join of section 7, and multiply or divide the scales, so `km * km` is in `km·km`
   and needs no converting. The arm takes only units with no offset: 20 °C times 2 m has
-  no meaning, so no arm fits and the result is `never`. The check is where the inputs are taken apart, so
+  no meaning, so it reaches `_ => never`, the other side is a quantity too, and the result is
+  `never`. The check is where the inputs are taken apart, so
   the product carries no condition, and `..` copies it like any other quantity.
 - **A number** on either side of `*`, or on the right of `/`, only scales the amount.
 - **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
@@ -1570,7 +1569,7 @@ near:   (close & { a: trip, b: metres,
 Each of these is `never`, so none of them builds wherever its value is needed:
 
 - `trip + time`: `dims` would be `m` to the 1 and to the 0 at once.
-- `trip + 1`: neither side's `add` knows a length and a number.
+- `trip + 1`: neither side's `add` has a value for a length and a number.
 - `(DegreesC & { amount: 20 }) * trip`: a temperature has an offset, so no arm of `mul`
   takes the pair, and the result is `never`.
 - `Length & { unit: hour }`: an hour's dims are not a length's.

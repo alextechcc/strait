@@ -6864,6 +6864,15 @@ impl<'c> Gen<'c> {
             Term::Select(c, a, f) if self.cx.term_const_bool(*f) == Some(false) => {
                 format!("{} && {}", sh(*c)?, sh(*a)?)
             }
+            Term::Select(c, t, b) if self.cx.term_const_bool(*t) == Some(true) => {
+                format!("{} || {}", sh(*c)?, sh(*b)?)
+            }
+            Term::Prim(Op::Text(graph_compiler::value::TextOp::Matches), v) if v.len() == 2 => {
+                match &self.cx.terms[v[1] as usize] {
+                    Term::Const(Value::Str(re)) => format!("{} is r\"{re}\"", sh(v[0])?),
+                    _ => return None,
+                }
+            }
             _ => return None,
         })
     }

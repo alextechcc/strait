@@ -79,7 +79,22 @@ pub(crate) fn compile_parsed(
             .collect(),
     };
     let mut ev = Ev::new(program)?;
-    setup(&mut ev)?;
+    // the whole compile is one request of the budget (`eval::Budget`): when it is spent,
+    // that is the error, whatever the work gave
+    let r = check_names(&mut ev, setup);
+    if let Some(e) = ev.budget_error() {
+        return Err(e);
+    }
+    r?;
+    Ok(BookProgram {
+        ev: RefCell::new(ev),
+        source: String::new(),
+    })
+}
+
+/// Every name of the program worked out and checked (`compile_parsed`).
+fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) -> Result<(), Error> {
+    setup(ev)?;
     for i in 0..ev.n_user {
         ev.name_value(i)?;
     }
@@ -112,10 +127,15 @@ pub(crate) fn compile_parsed(
         // (section 3)
         if v.is_never() {
             let d = &ev.defs[i];
+            // an operator neither of whose sides has a value for its pair says which
+            let why = match ev.never_why_of.get(&i) {
+                Some(w) => w.clone(),
+                None => "its set is empty (`never`)".to_string(),
+            };
             return Err(Error::new(
                 "E-NEVER",
                 d.span,
-                format!("`{}` has no value: its set is empty (`never`)", d.name),
+                format!("`{}` has no value: {why}", d.name),
             ));
         }
         // every list ends (section 8): a list that comes back to itself has no value
@@ -140,10 +160,7 @@ pub(crate) fn compile_parsed(
             other => other?,
         }
     }
-    Ok(BookProgram {
-        ev: RefCell::new(ev),
-        source: String::new(),
-    })
+    Ok(())
 }
 
 impl Ev {
@@ -263,15 +280,28 @@ impl Ev {
 }
 
 impl BookProgram {
+    /// One request of the program (a value asked of it), with the whole budget
+    /// (`eval::Budget`): when it is spent, that is the error, whatever the work gave.
+    fn request<T>(&self, f: impl FnOnce(&mut Ev) -> Result<T, Error>) -> Result<T, Error> {
+        let mut ev = self.ev.borrow_mut();
+        ev.new_request();
+        let r = f(&mut ev);
+        match ev.budget_error() {
+            Some(e) => Err(e),
+            None => r,
+        }
+    }
+
     /// A value in Template, rendered as plain text, or in its Html subtype, rendered as HTML.
     pub fn preview(&self, path: &str) -> Result<Option<view::TemplatePreview>, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let saved = ev.save();
-        let result = ev
-            .read_path(path)
-            .map(|v| ev.template_preview(&v, proc_macro2::Span::call_site()));
-        ev.restore(saved);
-        result
+        self.request(|ev| {
+            let saved = ev.save();
+            let result = ev
+                .read_path(path)
+                .map(|v| ev.template_preview(&v, proc_macro2::Span::call_site()));
+            ev.restore(saved);
+            result
+        })
     }
 
     /// The evaluator with every name worked out (for the Rust boundary, `lower`).
@@ -280,73 +310,80 @@ impl BookProgram {
     }
     /// The value at `path` (`"name"` or `"name.field.field"`), as the language writes it.
     pub fn show(&self, path: &str) -> Result<String, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        ev.show_value(&v, proc_macro2::Span::call_site())
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            ev.show_value(&v, proc_macro2::Span::call_site())
+        })
     }
     /// The library's view of the value at `path` (section 10): its data fields, breadth
     /// first within a budget. A value not known is an error, as for [`show`](Self::show).
     pub fn view(&self, path: &str) -> Result<String, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        let b = view::Bounds {
-            bounded: true,
-            known: true,
-        };
-        ev.view_text(&v, b, proc_macro2::Span::call_site())
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            let b = view::Bounds {
+                bounded: true,
+                known: true,
+            };
+            ev.view_text(&v, b, proc_macro2::Span::call_site())
+        })
     }
     /// The value at `path` as a tree of entries (the web REPL's Runtime pane): opened as the
     /// view opens it, and further, closed, down to `depth` levels with up to `members`
     /// members of a list; each struct in the library's `Html` with its page.
     pub fn tree(&self, path: &str, depth: usize, members: usize) -> Result<view::TreeNode, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        let sp = proc_macro2::Span::call_site();
-        let saved = ev.save();
-        let r = ev.view_tree(&v, depth, members, sp);
-        ev.restore(saved);
-        r
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            let sp = proc_macro2::Span::call_site();
+            let saved = ev.save();
+            let r = ev.view_tree(&v, depth, members, sp);
+            ev.restore(saved);
+            r
+        })
     }
     /// The view of the value at `path` with no bounds (`{:#?}`).
     pub fn view_full(&self, path: &str) -> Result<String, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        let b = view::Bounds {
-            bounded: false,
-            known: true,
-        };
-        ev.view_text(&v, b, proc_macro2::Span::call_site())
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            let b = view::Bounds {
+                bounded: false,
+                known: true,
+            };
+            ev.view_text(&v, b, proc_macro2::Span::call_site())
+        })
     }
     /// Every field name the value at `path` is known to have (its own, then those its kind
     /// has, section 10; the names that back notation last): for completion.
     pub fn field_names(&self, path: &str) -> Result<Vec<String>, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        Ok(ev.known_field_names(&v))
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            Ok(ev.known_field_names(&v))
+        })
     }
     /// The given fields of the struct at `path` whose values are not known yet: what is still
     /// to give it with `&`.
     pub fn fields_to_give(&self, path: &str) -> Result<Vec<String>, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        let V::Struct(sv) = v else { return Ok(vec![]) };
-        let mut out = Vec::new();
-        for f in show::sorted_fields(sv.fields()) {
-            if !ev.field_is_given(&sv, &f) {
-                continue;
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            let V::Struct(sv) = v else { return Ok(vec![]) };
+            let mut out = Vec::new();
+            for f in show::sorted_fields(sv.fields()) {
+                if !ev.field_is_given(&sv, &f) {
+                    continue;
+                }
+                let x = ev.field(&sv, &f, proc_macro2::Span::call_site());
+                if !matches!(x, Ok(V::Val(_))) {
+                    out.push(f);
+                }
             }
-            let x = ev.field(&sv, &f, proc_macro2::Span::call_site());
-            if !matches!(x, Ok(V::Val(_))) {
-                out.push(f);
-            }
-        }
-        Ok(out)
+            Ok(out)
+        })
     }
     /// The set the value at `path` is known to be in, as text.
     pub fn type_of(&self, path: &str) -> Result<String, Error> {
-        let mut ev = self.ev.borrow_mut();
-        let v = ev.read_path(path)?;
-        Ok(ev.set_text(&v, 0))
+        self.request(|ev| {
+            let v = ev.read_path(path)?;
+            Ok(ev.set_text(&v, 0))
+        })
     }
     /// Notes that do not stop the program building, such as an empty set nothing uses.
     pub fn warnings(&self) -> Vec<Error> {

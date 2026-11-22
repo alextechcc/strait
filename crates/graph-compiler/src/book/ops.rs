@@ -464,7 +464,7 @@ impl Ev {
                         _ => V::Never,
                     };
                 }
-                // neither side knows the pair: both answer NotMine (section 9)
+                // neither side has a value for the pair, so the operator has none (section 9)
                 _ => return V::Never,
             }
         };

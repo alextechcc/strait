@@ -276,8 +276,13 @@ fn errors() {
     assert_eq!(code("v: { x: 1 }.y;"), "E-NO-FIELD");
     assert_eq!(show("v: [10, 20][1];", "v"), "20");
     assert_eq!(code("v: [10, 20][5];"), "E-NO-FIELD");
+    // the arms must cover everything the value could be (section 5)
     assert_eq!(
         code("f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };"),
+        "E-MATCH"
+    );
+    assert_eq!(
+        code("f: { x: Int32, value: match x { 0 => 1, 1 => 2, _ => never } };"),
         "ok"
     );
     assert_eq!(code("v: match 3 { 0 => 1, _ => 2 };"), "ok");
@@ -477,14 +482,12 @@ fn a_value_not_known_is_one_value_not_its_set() {
 }
 
 #[test]
-fn two_operator_answers_not_seen_equal_do_not_build() {
-    // section 9: "When the compiler cannot see that two answers worked out as the program
-    // runs are equal, it does not build either."
-    let src = "A: { kind: \"a\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x + q.x }, _ => NotMine } } };
-B: { kind: \"b\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x * q.x }, _ => NotMine } } };
-f: { a: A, b: B, r: (a + b).v };";
-    // rule 4: the answers are compared where Rust gives `a` and `b`
-    assert!(door_tested(src, "f"));
+fn two_operator_answers_from_two_types_are_either() {
+    // section 9: "If both sides have a value and they differ, the result is either of them."
+    let src = "A: { kind: \"a\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x + q.x }, _ => never } } };
+B: { kind: \"b\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x * q.x }, _ => never } } };
+a: A & { x: 2.float };\nb: B & { x: 3.float };\nr: a + b;";
+    assert_eq!(prog(src).type_of("r").unwrap(), "{ v: 5.float } | { v: 6.float }");
 }
 
 #[test]
@@ -556,8 +559,8 @@ fn a_lists_eq_and_cmp_read_by_name() {
         "Less"
     );
     assert_eq!(
-        show("c: ([1].eq & { left: [1], right: 3 }).value;", "c"),
-        "NotMine"
+        code("c: ([1].eq & { left: [1], right: 3 }).value;"),
+        "E-NEVER"
     );
     // a provided field is not caught by a top-level name of the program
     assert_eq!(
@@ -619,8 +622,8 @@ fn the_library_tags_and_operator_fields_are_written_in_the_library() {
         "Less"
     );
     assert_eq!(
-        show("x: (\"a\".eq & { left: \"a\", right: 3 }).value;", "x"),
-        "NotMine"
+        code("x: (\"a\".eq & { left: \"a\", right: 3 }).value;"),
+        "E-NEVER"
     );
     // the program's own names do not reach the library's: a top-level `x` is not a test there
     assert_eq!(

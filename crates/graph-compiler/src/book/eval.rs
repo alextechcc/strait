@@ -94,6 +94,9 @@ pub struct Ev {
     /// Whether a struct of a definition that does not depend on the place it is written has
     /// a value, by its pieces (`strict.rs`): `None` it has, `Some(why)` it is empty.
     pub strict_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
+    /// The same, for a struct held in a field and asked as a set of structs, whose own open
+    /// fields narrow only it (`strict.rs`, `open_fields_state`).
+    pub open_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
     pub cx: Cx,
     pub file: Env,
     pub defs: Vec<Rc<NameDef>>,
@@ -135,6 +138,17 @@ pub struct Ev {
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
     pub working: Vec<(usize, usize)>,
+    /// How much work the compiler may do for one request (see `Budget`).
+    pub budget: Budget,
+    /// The arm `_ => never` (or any arm whose result is `never`) a `match` took last, for
+    /// the message of an operator that has no value for a pair (`opfields.rs`).
+    pub reached_never: Option<Span>,
+    /// Why each side of the operator being worked out has no value for its pair.
+    pub why_none: Vec<String>,
+    /// Why the operator worked out last for a name had no value, while that name is worked
+    /// out; kept by name in `never_why_of` when the name is `never`.
+    pub never_why: Option<String>,
+    pub never_why_of: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
     /// The names of the program come first in `defs`; the library's follow.
@@ -197,8 +211,50 @@ pub struct Ev {
     /// The definitions whose emptiness is being decided (their literals), innermost last
     /// (`strict.rs`).
     pub checking: Vec<Vec<usize>>,
+    /// The structs whose `checking` entries these are (`strict.rs`).
+    pub checking_structs: Vec<Rc<StructV>>,
     /// The struct values this evaluator made, whose memos are emptied when it is dropped.
     pub made: Made,
+}
+
+/// The most work one request may take: compiling a program, or asking one value of it (the
+/// REPL, the web page). No program can make the compiler run or grow without end: past
+/// these, the work stops with the error `E-TOO-BIG` naming where it was, and every step
+/// after that gives the same error, so that no part of the compiler that tries another way
+/// on an error can carry on past it.
+#[derive(Clone, Debug)]
+pub struct Budget {
+    /// Steps taken in this request (each expression worked out, each step deeper).
+    pub steps: u64,
+    /// The most steps one request may take.
+    pub max_steps: u64,
+    /// The most terms (values left for run time and the questions about them) the compiler
+    /// may keep: they are what grows when work goes without end.
+    pub max_terms: usize,
+    /// The most struct values the compiler may keep alive at once.
+    pub max_structs: usize,
+    /// The error, once the budget is spent.
+    pub spent: Option<Error>,
+}
+
+/// The default budget: far more than any program of the book or its case studies needs,
+/// and small enough that a debug build stops in well under a minute and a few hundred
+/// megabytes. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set others.
+pub const MAX_STEPS: u64 = 20_000_000;
+pub const MAX_TERMS: usize = 4_000_000;
+pub const MAX_STRUCTS: usize = 2_000_000;
+
+impl Default for Budget {
+    fn default() -> Budget {
+        let env = |k: &str| std::env::var(k).ok().and_then(|v| v.parse::<u64>().ok());
+        Budget {
+            steps: 0,
+            max_steps: env("GRAPH_MAX_STEPS").unwrap_or(MAX_STEPS),
+            max_terms: env("GRAPH_MAX_TERMS").map(|x| x as usize).unwrap_or(MAX_TERMS),
+            max_structs: env("GRAPH_MAX_STRUCTS").map(|x| x as usize).unwrap_or(MAX_STRUCTS),
+            spent: None,
+        }
+    }
 }
 
 impl Drop for Ev {
@@ -206,6 +262,9 @@ impl Drop for Ev {
     /// long as a name that mentions itself was followed: emptied first, they are freed
     /// without going deep.
     fn drop(&mut self) {
+        if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
+            eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
+        }
         self.made.forget_memos();
     }
 }
@@ -261,6 +320,7 @@ impl Ev {
             show_depth: 0,
             of_gens: HashMap::new(),
             strict_memo: HashMap::new(),
+            open_memo: HashMap::new(),
             rests: HashMap::new(),
             alt_sets: HashMap::new(),
             field_cycles: 0,
@@ -271,7 +331,13 @@ impl Ev {
             origins: Vec::new(),
             maybe: String::new(),
             checking: Vec::new(),
+            checking_structs: Vec::new(),
             made: Made::default(),
+            budget: Budget::default(),
+            reached_never: None,
+            why_none: Vec::new(),
+            never_why: None,
+            never_why_of: HashMap::new(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;
@@ -524,6 +590,7 @@ impl Ev {
     }
 
     fn enter(&mut self, span: Span) -> R<()> {
+        self.spend(span)?;
         self.depth += 1;
         if self.depth > MAX_DEPTH.min(self.depth_limit) {
             self.depth = 0;
@@ -531,6 +598,57 @@ impl Ev {
         }
         Ok(())
     }
+    /// One step of work, within the request's budget (`Budget`).
+    fn spend(&mut self, span: Span) -> R<()> {
+        if let Some(e) = &self.budget.spent {
+            return Err(e.clone());
+        }
+        self.budget.steps += 1;
+        let terms = self.cx.terms.len();
+        // the structs alive are counted only when the record of those made grows past the
+        // limit: the record is then cut to those still alive
+        let structs = if self.made.recorded() > self.budget.max_structs {
+            self.made.alive()
+        } else {
+            0
+        };
+        if self.budget.steps > self.budget.max_steps
+            || terms > self.budget.max_terms
+            || structs > self.budget.max_structs
+        {
+            let what = if terms > self.budget.max_terms {
+                format!("it made more than {} terms", self.budget.max_terms)
+            } else if structs > self.budget.max_structs {
+                format!("it kept more than {} structs", self.budget.max_structs)
+            } else {
+                format!("it took more than {} steps", self.budget.max_steps)
+            };
+            let e = Error::new(
+                "E-TOO-BIG",
+                span,
+                format!("working this out is too big for the compiler: {what} (something here is worked out again and again, or grows without end; `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` give a larger budget)"),
+            );
+            self.budget.spent = Some(e.clone());
+            return Err(e);
+        }
+        Ok(())
+    }
+
+    /// Starts a new request with the whole budget (`Budget`).
+    pub fn new_request(&mut self) {
+        if std::env::var("GRAPH_BUDGET_REPORT").is_ok() {
+            eprintln!("BUDGET steps={} terms={} structs={}", self.budget.steps, self.cx.terms.len(), self.made.recorded());
+        }
+        self.budget.steps = 0;
+        self.budget.spent = None;
+    }
+
+    /// The budget's error, if this request spent it: given instead of whatever the request
+    /// gave, since a part of the compiler that tried another way may have hidden it.
+    pub fn budget_error(&self) -> Option<Error> {
+        self.budget.spent.clone()
+    }
+
     fn leave(&mut self) {
         self.depth = self.depth.saturating_sub(1);
     }
@@ -551,10 +669,15 @@ impl Ev {
         }
         *def.state.borrow_mut() = DefState::Busy;
         let saved = self.save();
+        let outer_why = self.never_why.take();
         let r = self.compute_def(&def);
+        let why = std::mem::replace(&mut self.never_why, outer_why);
         self.restore(saved);
         match r {
             Ok(v) => {
+                if let (V::Never, Some(why)) = (&v, why) {
+                    self.never_why_of.insert(i, why);
+                }
                 // a name that is only another name that is only it again (`a: b; b: a`)
                 // says nothing about any value: nothing is worked out from itself
                 let v = match v {
@@ -1765,9 +1888,14 @@ impl Ev {
                 Ok(V::union(out))
             }
             V::Never => {
+                // the value of an operator neither of whose sides has a value: said so
+                let why = match (&self.never_why, self.lenient) {
+                    (Some(w), 0) => format!(": {w}"),
+                    _ => String::new(),
+                };
                 self.empty_needed::<()>(
                     span,
-                    format!("`.{name}` reads a value whose set is empty"),
+                    format!("`.{name}` reads a value whose set is empty{why}"),
                 )?;
                 Ok(V::Never)
             }
