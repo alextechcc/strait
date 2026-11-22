@@ -63,7 +63,7 @@ pub fn tag_set(d: &Desc) -> Option<BTreeSet<TagKey>> {
             }
             Some(s)
         }
-        Desc::MapT(_) | Desc::VecT(..) => one(TagKey::Map),
+        Desc::MapT(_) | Desc::VecT(..) | Desc::Array(..) => one(TagKey::Map),
     }
 }
 

@@ -904,7 +904,7 @@ impl Lower<'_> {
                 .term(Term::Field(inst, Value::kw(&f)), crate::types::any());
             match self.classify(&v, inst, &f, 0, span) {
                 Class::Known => a.known.push(f),
-                Class::GivenScalar(_) if made_of_parts(&v) => {
+                Class::GivenScalar(_) if made_of_parts(&v) && super::listsets::layout_of(&v).is_none() && list_set_of(&v).is_none() => {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
@@ -1351,7 +1351,40 @@ impl Lower<'_> {
             captured: vec![],
         });
         let param = self.ev.cx.term(Term::Param(tpl, 0), pd.clone());
+        let layout = self.sets.layouts.get(path).cloned();
         let body = match g {
+            // a list made of parts: the members around the repeat, each group, and how many
+            _ if layout.is_some() => {
+                let (l, s) = layout.unwrap();
+                self.layout_test(path, &l, s, &pd, param, span)?
+            }
+            // a tuple: each member tested against its set
+            Given::Scalar(d) if matches!(&**d, Desc::VecT(_, None) | Desc::Array(..)) => {
+                let ds = match &**d {
+                    Desc::VecT(ds, None) => ds.clone(),
+                    Desc::Array(e, n) => vec![e.clone(); *n],
+                    _ => unreachable!(),
+                };
+                match self.sets.paths.get(path).cloned() {
+                    Some(V::List(l)) if l.items.len() == ds.len() => {
+                        let mut acc: Option<TermId> = None;
+                        for (i, (md, ms)) in ds.iter().zip(l.items.iter()).enumerate() {
+                            let at = self
+                                .ev
+                                .cx
+                                .term(Term::Field(param, Value::int(i as i64)), md.clone());
+                            if let Some(c) = self.test_on(md, ms, at, span)? {
+                                acc = Some(match acc {
+                                    Some(a) => self.ev.cx.and_term(a, c),
+                                    None => c,
+                                });
+                            }
+                        }
+                        acc
+                    }
+                    _ => None,
+                }
+            }
             Given::Scalar(_) => match self.sets.paths.get(path).cloned() {
                 Some(set) => self.test_on(&pd, &set, param, span)?,
                 None => None,
@@ -1379,10 +1412,18 @@ impl Lower<'_> {
                 StoreKind::List { elem } => {
                     let members = self.list_members_test(path, s, &elem, param, span)?;
                     let whole = self.list_whole_test(path, *s, param, span)?;
-                    match (members, whole) {
+                    let shape = self.list_shape_test(path, param, span)?;
+                    let mut acc = match (members, whole) {
                         (Some(a), Some(b)) => Some(self.ev.cx.and_term(b, a)),
                         (a, b) => a.or(b),
+                    };
+                    if let Some(c) = shape {
+                        acc = Some(match acc {
+                            Some(a) => self.ev.cx.and_term(a, c),
+                            None => c,
+                        });
                     }
+                    acc
                 }
                 _ => None,
             },
@@ -1395,6 +1436,128 @@ impl Lower<'_> {
             // the template stays, unused: indices of later templates must not move
             None => Ok(None),
         }
+    }
+
+    /// The test of a list made of parts that Rust gives (`door`): each member around the
+    /// repeat against its set, each group's members against theirs, and the number of groups
+    /// against the count.
+    fn layout_test(
+        &mut self,
+        path: &[String],
+        l: &super::listsets::Layout,
+        s: usize,
+        pd: &Rc<Desc>,
+        param: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Error> {
+        let mut acc: Option<TermId> = None;
+        let mut and = |me: &mut Self, c: Option<TermId>| {
+            if let Some(c) = c {
+                acc = Some(match acc {
+                    Some(a) => me.ev.cx.and_term(a, c),
+                    None => c,
+                });
+            }
+        };
+        let groups = if l.bare() {
+            param
+        } else {
+            let Desc::VecT(ds, None) = &**pd else {
+                return Ok(None);
+            };
+            let around: Vec<(usize, V)> = l
+                .pre
+                .iter()
+                .cloned()
+                .enumerate()
+                .chain(
+                    l.suf
+                        .iter()
+                        .cloned()
+                        .enumerate()
+                        .map(|(j, x)| (l.pre.len() + 1 + j, x)),
+                )
+                .collect();
+            for (i, set) in around {
+                let at = self
+                    .ev
+                    .cx
+                    .term(Term::Field(param, Value::int(i as i64)), ds[i].clone());
+                let c = self.test_on(&ds[i].clone(), &set, at, span)?;
+                and(self, c);
+            }
+            self.ev.cx.term(
+                Term::Field(param, Value::int(l.pre.len() as i64)),
+                ds[l.pre.len()].clone(),
+            )
+        };
+        let elem = match &self.stores[s].kind {
+            StoreKind::List { elem } => elem.clone(),
+            _ => return Ok(acc),
+        };
+        let mut gp = path.to_vec();
+        gp.push("groups".into());
+        let c = self.list_members_test(&gp, &s, &elem, groups, span)?;
+        and(self, c);
+        // how many groups (nothing to test when any number is allowed)
+        let every = matches!(
+            self.ev.counts_of(&l.count, 0)?,
+            Some(c) if c == super::auto::Counts::all()
+        );
+        if !matches!(l.count, V::Any) && !every {
+            let len = self.ev.cx.len_term(groups);
+            let ld = self.ev.cx.term_desc[len as usize].clone();
+            let c = self.test_on(&ld, &l.count, len, span)?;
+            and(self, c);
+        }
+        Ok(acc)
+    }
+
+    /// What a list input's set says of the order of its members beyond each member's set
+    /// (`[Int32; _] & [_, _, _; _]`): its automaton, run over the members (section 4).
+    fn list_shape_test(
+        &mut self,
+        path: &[String],
+        param: TermId,
+        span: Span,
+    ) -> Result<Option<TermId>, Error> {
+        let Some((set, ls)) = self.sets.lists.get(path).cloned() else {
+            return Ok(None);
+        };
+        let parts: Vec<V> = match &set {
+            V::Inter(ps) => ps.iter().cloned().collect(),
+            other => vec![other.clone()],
+        };
+        let mut acc: Option<TermId> = None;
+        for p in parts {
+            if !matches!(p, V::Seq(_)) {
+                continue;
+            }
+            match self.ev.res_fits_by_automaton(param, &ls.member, &p, span)? {
+                Some(Fit::Test(c)) => {
+                    acc = Some(match acc {
+                        Some(a) => self.ev.cx.and_term(a, c),
+                        None => c,
+                    })
+                }
+                Some(Fit::No) => {
+                    return Err(Error::new(
+                        "E-PORT-TYPE",
+                        span,
+                        "no list of the input's Rust type is in its set",
+                    ))
+                }
+                Some(_) => {}
+                None => {
+                    return Err(Error::new(
+                        "E-UNSUPPORTED",
+                        span,
+                        "not built yet: testing this input against its set of lists as the program runs (its automaton is too large)",
+                    ))
+                }
+            }
+        }
+        Ok(acc)
     }
 
     /// What a list input's set says of its length (`[Int32; <= 2]`),
@@ -1544,6 +1707,22 @@ impl Lower<'_> {
         span: Span,
     ) -> Result<Option<TermId>, Error> {
         use crate::graph::{IntTy, Repr};
+        // a tuple (a group of a list made of parts, `[Str, Int32]`): each member
+        if let (Desc::VecT(ds, None), V::List(l)) = (&**d, set) {
+            if l.tail.is_none() && l.items.len() == ds.len() {
+                let mut acc: Option<TermId> = None;
+                for (i, (md, ms)) in ds.clone().iter().zip(l.items.iter()).enumerate() {
+                    let ai = self.ev.cx.term(Term::Field(at, Value::int(i as i64)), md.clone());
+                    if let Some(c) = self.test_on(md, ms, ai, span)? {
+                        acc = Some(match acc {
+                            Some(a) => self.ev.cx.and_term(a, c),
+                            None => c,
+                        });
+                    }
+                }
+                return Ok(acc);
+            }
+        }
         let Ok(r) = self.ev.cx.repr_of(d, span) else {
             return Ok(None);
         };
@@ -2121,9 +2300,47 @@ impl Lower<'_> {
                     let s = self.list_store(&ls, span)?;
                     out.insert(p, Given::Store(s));
                 }
+                Class::GivenScalar(_) if super::listsets::layout_of(&v).is_some() => {
+                    // a list made of parts (section 12): a `Vec` of the groups, or a tuple
+                    // of the members around the repeat and that `Vec`
+                    let l = super::listsets::layout_of(&v).unwrap();
+                    let every = self.ev.every_list_set()?;
+                    let ls = Rc::new(ListSetV {
+                        source: every,
+                        member: l.member(),
+                        source_name: Some("List".into()),
+                    });
+                    let s = self.list_store(&ls, span)?;
+                    self.sets.layouts.insert(p.clone(), (l.clone(), s));
+                    if l.bare() {
+                        out.insert(p, Given::Store(s));
+                    } else {
+                        let mut ds = Vec::new();
+                        for x in &l.pre {
+                            ds.push(self.ev.to_desc(x));
+                        }
+                        ds.push(self.store_desc(s));
+                        for x in &l.suf {
+                            ds.push(self.ev.to_desc(x));
+                        }
+                        out.insert(p, Given::Scalar(Rc::new(Desc::VecT(ds, None))));
+                    }
+                }
                 Class::GivenScalar(t) => {
                     if let V::Res(_, set) = &v {
                         self.sets.paths.insert(p.clone(), (**set).clone());
+                    }
+                    // a tuple: each member against its own set
+                    if let V::List(l) = &v {
+                        let sets = l
+                            .items
+                            .iter()
+                            .map(|x| match x {
+                                V::Res(_, s) => (**s).clone(),
+                                other => other.clone(),
+                            })
+                            .collect();
+                        self.sets.paths.insert(p.clone(), super::lists::list_of(sets));
                     }
                     let d = self.ev.cx.term_desc[t as usize].clone();
                     if !self.ev.cx.has_repr(&d, span) {
@@ -2326,8 +2543,11 @@ impl Lower<'_> {
                         cur = self.ev.cx.term(Term::Field(cur, Value::kw(f)), fdesc);
                         cur_store = fstore;
                     }
-                    // the evaluator's set for the value may be narrower than the store's
+                    // the evaluator's set for the value may be narrower than the store's (a
+                    // tuple holding a store is read part by part, as kept)
+                    let holds_store = matches!(&*self.ev.cx.term_desc[cur as usize], Desc::VecT(ds, None) if ds.iter().any(|d| matches!(**d, Desc::Extern(_))));
                     if cur_store.is_none()
+                        && !holds_store
                         && self.ev.cx.term_desc[cur as usize] != desc
                         && !matches!(*desc, Desc::Any)
                     {
@@ -2701,6 +2921,15 @@ impl Lower<'_> {
                     Some(crate::value::pow2(63) - crate::value::rat(1)),
                     true,
                 )
+            }
+            // a member of a tuple kept as given (a list made of parts): its own type
+            Term::Field(x, Value::Num(n))
+                if matches!(&*self.ev.cx.term_desc[*x as usize], Desc::VecT(_, None)) =>
+            {
+                let xd = self.ev.cx.term_desc[*x as usize].clone();
+                let Desc::VecT(ds, None) = &*xd else { unreachable!() };
+                let i: usize = n.to_integer().try_into().unwrap_or(usize::MAX);
+                ds.get(i).cloned().unwrap_or(desc)
             }
             Term::Field(x, Value::Num(_)) => self.list_elem(*x).unwrap_or(desc),
             // the library's text-to-number: a value or `NotANumber` for the program, an
@@ -3565,6 +3794,8 @@ struct Sets {
     lists: HashMap<Vec<String>, (V, Rc<ListSetV>)>,
     fields: HashMap<(usize, String), V>,
     members: HashMap<usize, V>,
+    /// A list made of parts given by Rust: its layout and the store of its groups.
+    layouts: HashMap<Vec<String>, (super::listsets::Layout, usize)>,
 }
 
 struct Analysis {
@@ -3599,6 +3830,39 @@ fn strip_cast(cx: &crate::Cx, mut t: TermId) -> TermId {
 }
 
 impl Lower<'_> {
+    /// The term of a list of known length that Rust gives whole (`[Str, Int32]`, `[T; 3]`):
+    /// each member is read at its position of the field `f` of `base`. Its type is the
+    /// tuple of the members' types.
+    fn given_tuple(&mut self, l: &ListV, base: TermId, f: &str) -> Option<TermId> {
+        let mut whole: Option<TermId> = None;
+        let mut ds = Vec::new();
+        for (i, it) in l.items.iter().enumerate() {
+            let V::Res(ti, _) = it else { return None };
+            let ti = strip_cast(&self.ev.cx, *ti);
+            let Term::Field(x, Value::Num(n)) = &self.ev.cx.terms[ti as usize] else {
+                return None;
+            };
+            if *n != crate::value::rat(i as i64) || whole.is_some_and(|w| w != *x) {
+                return None;
+            }
+            whole = Some(*x);
+            ds.push(self.ev.cx.term_desc[ti as usize].clone());
+        }
+        let x = whole?;
+        if !self.is_own(x, base, f) {
+            return None;
+        }
+        // written `[T; n]`: an array (section 12)
+        let array = self.ev.arrays.contains_key(&(l as *const ListV as usize))
+            && ds.iter().all(|d| *d == ds[0]);
+        let d = if array {
+            Rc::new(Desc::Array(ds[0].clone(), ds.len()))
+        } else {
+            Rc::new(Desc::VecT(ds, None))
+        };
+        Some(self.ev.cx.term(Term::Cast(x), d))
+    }
+
     fn is_own(&self, t: TermId, base: TermId, f: &str) -> bool {
         let t = strip_cast(&self.ev.cx, t);
         match &self.ev.cx.terms[t as usize] {
@@ -3618,6 +3882,14 @@ impl Lower<'_> {
         match v {
             V::Val(_) => Class::Known,
             V::Res(t, _) if self.is_own(*t, base, f) => Class::GivenScalar(*t),
+            // a list of known length given by Rust, each member read at its position: one
+            // input, a Rust tuple (or array) of the members (section 12)
+            V::List(l) if l.tail.is_none() && !l.items.is_empty() => {
+                match self.given_tuple(l, base, f) {
+                    Some(t) => Class::GivenScalar(t),
+                    None => Class::Computed,
+                }
+            }
             V::Struct(sv) => {
                 let own = self
                     .ev

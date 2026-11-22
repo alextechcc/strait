@@ -538,6 +538,7 @@ impl Writer<'_> {
             K::Filter => format!("[{m} for {m} in {coll}, {body_text}: true]"),
             K::All => format!("([{m} for {m} in {coll}, {body_text}: false] == [])"),
             K::FlatMap => format!("[x for {m} in {coll}, x in {body_text}]"),
+            K::Dfa(i) => format!("({coll} is {})", self.ev.cx.dfas[i].text),
         }
     }
 

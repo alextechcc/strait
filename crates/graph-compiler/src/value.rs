@@ -130,6 +130,9 @@ pub enum Desc {
     Union(Vec<Rc<Desc>>),
     MapT(MapTy),
     VecT(Vec<Rc<Desc>>, Option<Rc<Desc>>),
+    /// `[T; n]` given by Rust as a whole: a Rust array of `n` members of one type, read by
+    /// position (section 12). The language sees the list `[T, T, …]`.
+    Array(Rc<Desc>, usize),
 }
 
 // ---------------------------------------------------------------- constructors and helpers
@@ -264,6 +267,7 @@ impl Desc {
             Desc::Union(_) => 14,
             Desc::MapT(_) => 16,
             Desc::VecT(..) => 17,
+            Desc::Array(..) => 18,
         }
     }
 }
@@ -297,6 +301,7 @@ impl Ord for Desc {
                 .then_with(|| a.entries.iter().cmp(b.entries.iter()))
                 .then_with(|| a.pairs.cmp(&b.pairs)),
             (Desc::VecT(a, r), Desc::VecT(b, s)) => a.cmp(b).then_with(|| r.cmp(s)),
+            (Desc::Array(a, n), Desc::Array(b, m)) => a.cmp(b).then_with(|| n.cmp(m)),
             _ => self.rank().cmp(&o.rank()),
         }
     }
@@ -461,6 +466,7 @@ impl fmt::Display for Desc {
                 }
                 write!(f, "]")
             }
+            Desc::Array(e, n) => write!(f, "[{e}; {n}]"),
         }
     }
 }

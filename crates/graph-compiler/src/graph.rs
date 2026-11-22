@@ -83,6 +83,8 @@ pub enum Repr {
     /// A payload-less tag.
     Unit(usize),
     Tuple(Vec<Repr>),
+    /// `[T; n]`: a Rust array.
+    Array(Box<Repr>, usize),
     Vector(Box<Repr>),
     Map(Box<Repr>, Box<Repr>),
     /// A map only ever looked up in (never walked, never written out): Rust's `HashMap`.
@@ -213,6 +215,7 @@ impl Cx {
                 }
                 Ok(Repr::Tuple(rs))
             }
+            Desc::Array(e, n) => Ok(Repr::Array(Box::new(self.repr_of(e, span)?), *n)),
             Desc::VecT(ps, Some(rest)) => {
                 let e = union_of(ps.iter().chain([rest]).cloned().collect());
                 Ok(Repr::Vector(Box::new(self.repr_of(&e, span)?)))
@@ -271,6 +274,7 @@ impl Cx {
                 Rc::new(Desc::VecT(ps, None))
             }
             Repr::Vector(e) => Rc::new(Desc::VecT(vec![], Some(self.natural(e, span)?))),
+            Repr::Array(e, n) => Rc::new(Desc::Array(self.natural(e, span)?, *n)),
             Repr::Map(k, v) | Repr::HashMap(k, v) => {
                 let pair = (self.natural(k, span)?, self.natural(v, span)?);
                 Rc::new(Desc::MapT(MapTy {

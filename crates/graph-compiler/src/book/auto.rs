@@ -165,7 +165,7 @@ impl Nfa {
     }
     /// The states reached from `from` by steps that read nothing, each once, whose steps
     /// may all be taken (`may`: also those taken only under a test).
-    fn closure(&self, from: &[usize], may: bool) -> Vec<usize> {
+    pub fn closure(&self, from: &[usize], may: bool) -> Vec<usize> {
         let mut seen: HashSet<usize> = HashSet::new();
         let mut out = Vec::new();
         let mut todo: Vec<usize> = from.to_vec();

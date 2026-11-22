@@ -83,6 +83,23 @@ pub enum EachKind {
     /// The lists the template gives for each element, one after another (a `for` with
     /// more than one `in` part over lists that arrive while the program runs).
     FlatMap,
+    /// Whether the list is in a set of lists (book section 4), as the program runs: the
+    /// automaton `Cx::dfas[i]` read over the members in one pass. The template gives each
+    /// member's class (which of the automaton's member sets it is in).
+    Dfa(usize),
+}
+
+/// A set of lists as the program runs (`EachKind::Dfa`): a deterministic automaton over the
+/// classes of members. `table[state * classes + class]` is the next state; `accept[state]`
+/// whether a list may end there.
+#[derive(Clone, Debug)]
+pub struct Dfa {
+    pub start: u32,
+    pub classes: u32,
+    pub table: Vec<u32>,
+    pub accept: Vec<bool>,
+    /// The set of lists, as the language writes it (for what is left, section 13).
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -248,6 +265,8 @@ pub struct Cx {
     pub extern_tys: Vec<Rc<ExternTy>>,
     pub extern_fns: Vec<ExternFn>,
     pub templates: Vec<Template>,
+    /// The automata of `EachKind::Dfa`.
+    pub dfas: Vec<Dfa>,
     pub ports: Vec<Port>,
 
     pub depth: u32,

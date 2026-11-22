@@ -326,6 +326,11 @@ impl<'c> Gen<'c> {
                 let ts: Vec<_> = rs.iter().map(|x| self.ty(x)).collect();
                 quote!((#(#ts,)*))
             }
+            Repr::Array(e, n) => {
+                let e = self.ty(e);
+                let n = Literal::usize_unsuffixed(*n);
+                quote!([#e; #n])
+            }
             Repr::Vector(e) => {
                 let e = self.ty(e);
                 quote!(#rt::Vector<#e>)
@@ -348,6 +353,7 @@ impl<'c> Gen<'c> {
     pub(crate) fn is_copy(&self, r: &Repr) -> bool {
         match r {
             Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool => true,
+            Repr::Array(e, _) => self.is_copy(e),
             // a plain struct or enum of such values (it derives `Copy`)
             Repr::Extern(id) => self.copy_stores.contains(id),
             _ => false,
@@ -413,6 +419,15 @@ impl<'c> Gen<'c> {
                 }
                 quote!(#(#parts)&&*)
             }
+            Repr::Array(e, n) => {
+                let f = self.same_fn(e)?;
+                let mut parts = vec![quote!(true)];
+                for i in 0..*n {
+                    let idx = Literal::usize_unsuffixed(i);
+                    parts.push(quote!(#f(&a[#idx], &b[#idx])));
+                }
+                quote!(#(#parts)&&*)
+            }
             Repr::Vector(_) | Repr::Map(..) => quote!(a == b),
             _ => quote!(a == b),
         };
@@ -451,6 +466,15 @@ impl<'c> Gen<'c> {
                 for (i, x) in rs.iter().enumerate() {
                     let (f, idx) = (self.id_fn(x)?, Literal::usize_unsuffixed(i));
                     acc = quote!(#rt::mix(#acc, #f(&a.#idx)));
+                }
+                acc
+            }
+            Repr::Array(e, n) => {
+                let mut acc = quote!(7u128);
+                let f = self.id_fn(e)?;
+                for i in 0..*n {
+                    let idx = Literal::usize_unsuffixed(i);
+                    acc = quote!(#rt::mix(#acc, #f(&a[#idx])));
                 }
                 acc
             }
@@ -493,6 +517,26 @@ impl<'c> Gen<'c> {
                     parts.push(self.coerce(quote!(__t.#idx), x, y)?);
                 }
                 Ok(quote!({ let __t = #e; (#(#parts,)*) }))
+            }
+            (Repr::Array(x, n), Repr::Tuple(b)) if *n == b.len() => {
+                let mut parts = Vec::new();
+                for (i, y) in b.iter().enumerate() {
+                    let idx = Literal::usize_unsuffixed(i);
+                    parts.push(self.coerce(quote!(__t[#idx]), x, y)?);
+                }
+                Ok(quote!({ let __t = #e; (#(#parts,)*) }))
+            }
+            (Repr::Tuple(a), Repr::Array(y, n)) if *n == a.len() => {
+                let mut parts = Vec::new();
+                for (i, x) in a.iter().enumerate() {
+                    let idx = Literal::usize_unsuffixed(i);
+                    parts.push(self.coerce(quote!(__t.#idx), x, y)?);
+                }
+                Ok(quote!({ let __t = #e; [#(#parts,)*] }))
+            }
+            (Repr::Array(x, n), Repr::Array(y, m)) if n == m => {
+                let c = self.coerce(quote!(__x), x, y)?;
+                Ok(quote!(#e.map(|__x| #c)))
             }
             (Repr::Tuple(a), Repr::Vector(el)) => {
                 let mut parts = Vec::new();
@@ -800,6 +844,11 @@ impl<'c> Gen<'c> {
                         let xe = self.expr_ref(x, cx)?;
                         let lit = Literal::usize_unsuffixed(idx);
                         Ok(quote!((&(#xe).#lit)))
+                    }
+                    (Some(idx), Repr::Array(e, _), r) if *e == r => {
+                        let xe = self.expr_ref(x, cx)?;
+                        let lit = Literal::usize_unsuffixed(idx);
+                        Ok(quote!((&(#xe)[#lit])))
                     }
                     _ => {
                         let e = self.expr(t, cx, false)?;
@@ -1192,12 +1241,22 @@ impl<'c> Gen<'c> {
                 let (xe, xr) = (self.expr_ref(x, cx)?, self.repr(x)?);
                 let xd = self.cx.term_desc[x as usize].clone();
                 let idx = match &*xd {
-                    Desc::VecT(..) => k
+                    Desc::VecT(..) | Desc::Array(..) => k
                         .as_num()
                         .map(|n| n.to_integer().try_into().unwrap_or(0usize)),
                     Desc::MapT(mt) => mt.entries.keys().position(|kk| kk == &k),
                     _ => None,
                 };
+                // an array: read at its position
+                if let (Some(idx), Repr::Array(e, _)) = (idx, &xr) {
+                    let lit = Literal::usize_unsuffixed(idx);
+                    let read = if self.is_copy(e) {
+                        quote!(#xe[#lit])
+                    } else {
+                        quote!(#xe[#lit].clone())
+                    };
+                    return self.coerce(read, e, &r);
+                }
                 let (Some(idx), Repr::Tuple(rs)) = (idx, &xr) else {
                     return bug("a field of a non-record");
                 };
@@ -1321,6 +1380,52 @@ impl<'c> Gen<'c> {
                                 }
                             }
                             __out
+                        }))
+                    }
+                    // members of one class: only the length matters, and the answer for a
+                    // length repeats from some point on, so it is read from the length
+                    EachKind::Dfa(i) if self.cx.dfas[i].classes == 1 => {
+                        let d = self.cx.dfas[i].clone();
+                        let mut seen: Vec<u32> = Vec::new();
+                        let mut st = d.start;
+                        while !seen.contains(&st) {
+                            seen.push(st);
+                            st = d.table[st as usize];
+                        }
+                        let t = seen.iter().position(|x| *x == st).unwrap();
+                        let head: Vec<bool> = seen[..t].iter().map(|q| d.accept[*q as usize]).collect();
+                        let cycle: Vec<bool> = seen[t..].iter().map(|q| d.accept[*q as usize]).collect();
+                        let (tl, pl) = (Literal::usize_unsuffixed(t), Literal::usize_unsuffixed(cycle.len()));
+                        let (hn, cn) = (head.len(), cycle.len());
+                        if t == 0 {
+                            return Ok(wrap(quote! {
+                                const __CYCLE: [bool; #cn] = [#(#cycle),*];
+                                __CYCLE[__coll.len() % #pl]
+                            }));
+                        }
+                        Ok(wrap(quote! {
+                            const __HEAD: [bool; #hn] = [#(#head),*];
+                            const __CYCLE: [bool; #cn] = [#(#cycle),*];
+                            let __n = __coll.len();
+                            if __n < #tl { __HEAD[__n] } else { __CYCLE[(__n - #tl) % #pl] }
+                        }))
+                    }
+                    EachKind::Dfa(i) => {
+                        let d = self.cx.dfas[i].clone();
+                        let n = d.table.len();
+                        let s = d.accept.len();
+                        let c = Literal::usize_unsuffixed(d.classes as usize);
+                        let table = d.table.iter().map(|x| Literal::u32_unsuffixed(*x));
+                        let accept = d.accept.iter();
+                        let start = Literal::u32_unsuffixed(d.start);
+                        Ok(wrap(quote! {
+                            const __NEXT: [u32; #n] = [#(#table),*];
+                            const __END: [bool; #s] = [#(#accept),*];
+                            let mut __st: u32 = #start;
+                            for __x in __coll.iter() {
+                                __st = __NEXT[__st as usize * #c + (#call) as usize];
+                            }
+                            __END[__st as usize]
                         }))
                     }
                     EachKind::All if plain => Ok(wrap(quote!(__coll.iter().all(|__x| #call)))),
@@ -6052,7 +6157,7 @@ impl<'c> Gen<'c> {
             Repr::F64 | Repr::F32 => false,
             Repr::Int(_) | Repr::Bool | Repr::Str | Repr::Unit(_) => true,
             Repr::Tuple(rs) => rs.iter().all(|x| self.no_float(x, depth + 1)),
-            Repr::Vector(e) => self.no_float(e, depth + 1),
+            Repr::Vector(e) | Repr::Array(e, _) => self.no_float(e, depth + 1),
             Repr::Map(..) | Repr::HashMap(..) => false,
             Repr::Extern(id) => {
                 let Some(info) = self.stores.get(id).cloned() else {
@@ -6090,6 +6195,7 @@ impl<'c> Gen<'c> {
             Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str => true,
             Repr::Vector(_) | Repr::Map(..) | Repr::HashMap(..) => true,
             Repr::Tuple(rs) => rs.len() <= 12 && rs.iter().all(|x| self.has_default(x, depth + 1)),
+            Repr::Array(e, n) => *n <= 32 && self.has_default(e, depth + 1),
             Repr::Extern(id) => {
                 let Some(info) = self.stores.get(id).cloned() else {
                     return false;
@@ -6499,7 +6605,7 @@ impl<'c> Gen<'c> {
     fn differs_tokens(&mut self, r: &Repr, a: TokenStream, b: TokenStream) -> G<TokenStream> {
         Ok(match r {
             Repr::F64 | Repr::F32 => quote!(#a.to_bits() != #b.to_bits()),
-            Repr::Tuple(_) | Repr::Extern(_)
+            Repr::Tuple(_) | Repr::Array(..) | Repr::Extern(_)
                 if !matches!(r, Repr::Extern(_)) || self.is_copy(r) =>
             {
                 let f = self.same_fn(r)?;
@@ -6514,7 +6620,7 @@ impl<'c> Gen<'c> {
     fn same_tokens(&mut self, r: &Repr, a: TokenStream, b: TokenStream) -> G<TokenStream> {
         Ok(match r {
             Repr::F64 | Repr::F32 => quote!(#a.to_bits() == #b.to_bits()),
-            Repr::Tuple(_) | Repr::Extern(_)
+            Repr::Tuple(_) | Repr::Array(..) | Repr::Extern(_)
                 if !matches!(r, Repr::Extern(_)) || self.is_copy(r) =>
             {
                 let f = self.same_fn(r)?;

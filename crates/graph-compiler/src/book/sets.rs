@@ -367,6 +367,11 @@ impl Ev {
                 let m = self.to_desc(&ls.member);
                 Rc::new(Desc::VecT(vec![], Some(m)))
             }
+            // a list made of parts: as it is kept (`listsets::Layout`)
+            V::Seq(sq) => match super::listsets::seq_layout(sq) {
+                Some(l) => self.layout_desc(&l),
+                None => crate::types::any(),
+            },
             V::Inter(ps) => {
                 let mut acc: Option<Rc<Desc>> = None;
                 for p in ps.iter() {
@@ -1084,6 +1089,18 @@ impl Ev {
             }
             Union(..) | Inter(..) | Lazy(_) | Any | Never | Cmp(..) => {
                 return self.fits(&V::Res(t, Rc::new(vs.clone())), s, span)
+            }
+            // a set of lists made of parts: its automaton, run over the members (`listsets`)
+            Seq(_) => {
+                if let Some(member) = self.res_member_set(vs) {
+                    if let Some(f) = self.res_fits_by_automaton(t, &member, s, span)? {
+                        return Ok(f);
+                    }
+                }
+                return super::eval::unsupported(
+                    span,
+                    "testing this list as the program runs against a set made of parts (its automaton is too large, or the list is kept in parts)",
+                );
             }
             _ => return super::eval::unsupported(span, "this test as the program runs"),
         };

@@ -185,6 +185,9 @@ pub struct Ev {
     /// The `rest` of each list kept as members, by the list (kept alive with it):
     /// `list_rest`.
     pub rests: HashMap<usize, (Rc<ListV>, Rc<ListV>)>,
+    /// Lists written `[T; n]` with `n` known, by the list (kept alive with it): their Rust
+    /// form is an array, not a tuple (section 12).
+    pub arrays: HashMap<usize, Rc<ListV>>,
     /// The alternative each test `TagIs(_, Alt(i))` asks about, by the test's term: what is
     /// left writes the test as `x is <alternative>` (`left.rs`).
     pub alt_sets: HashMap<TermId, V>,
@@ -322,6 +325,7 @@ impl Ev {
             strict_memo: HashMap::new(),
             open_memo: HashMap::new(),
             rests: HashMap::new(),
+            arrays: HashMap::new(),
             alt_sets: HashMap::new(),
             field_cycles: 0,
             expanding_sets: Vec::new(),
@@ -1468,7 +1472,11 @@ impl Ev {
                     }
                     None => None,
                 };
-                V::List(Rc::new(ListV { items, tail }))
+                let nl = Rc::new(ListV { items, tail });
+                if self.arrays.contains_key(&(Rc::as_ptr(&l) as usize)) {
+                    self.arrays.insert(Rc::as_ptr(&nl) as usize, nl.clone());
+                }
+                V::List(nl)
             }
             // a set that mentions itself (`List`, a tree), met again inside one of its own
             // alternatives: that part is a member of the set, said by the set, not unfolded
@@ -2017,6 +2025,17 @@ impl Ev {
             if self.res_member_set(set).is_some() {
                 let (t, set) = (*t, set.clone());
                 return self.res_index(t, &set, &i, span);
+            }
+            // a list made of parts from Rust: read where the position is kept
+            if let Some(l) = super::listsets::layout_of(set) {
+                let t = *t;
+                return match &i {
+                    V::Val(Value::Num(r)) if crate::value::is_whole(r) && !num_traits::Signed::is_negative(r) => {
+                        let k = num_traits::ToPrimitive::to_usize(r.numer()).unwrap_or(usize::MAX);
+                        self.layout_index(t, &l, k, span)
+                    }
+                    _ => super::eval::unsupported(span, "a position not known when compiling, in a list made of parts"),
+                };
             }
         }
         let k = match &i {

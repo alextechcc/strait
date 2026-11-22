@@ -92,7 +92,13 @@ impl Ev {
                     for _ in 0..k {
                         items.extend(l.items.iter().cloned());
                     }
-                    return Ok(list_of(items));
+                    let one = l.items.len() == 1 && !l.items[0].is_value();
+                    let v = list_of(items);
+                    // `[T; 3]`: kept in Rust as an array (section 12)
+                    if let (true, V::List(nl)) = (one && k > 0, &v) {
+                        self.arrays.insert(Rc::as_ptr(nl) as usize, nl.clone());
+                    }
+                    return Ok(v);
                 }
             }
             if k > 4096 {
@@ -554,5 +560,363 @@ pub fn is_set_of_lists(v: &V) -> bool {
         V::Struct(sv) => sv.has("len") && !sv.fields().iter().any(|f| f == "first"),
         V::List(l) => !l.items.iter().all(|x| x.is_value()) || l.tail.as_ref().is_some_and(is_set_of_lists),
         _ => false,
+    }
+}
+
+/// How a list made of parts is kept when it arrives from Rust (section 12): members before
+/// one repeating part, the group that repeats (`count` copies of it), and members after.
+/// `[Int32, Str; _]` is a `Vec` of `(i32, String)`; `[Header, ..[Int32, Str; _], Checksum]`
+/// a tuple of the header, that `Vec`, and the checksum.
+#[derive(Clone)]
+pub struct Layout {
+    pub pre: Vec<V>,
+    pub group: Vec<V>,
+    pub count: V,
+    pub suf: Vec<V>,
+}
+
+impl Layout {
+    /// Whether the list is only the repeat (kept as the `Vec` of groups itself).
+    pub fn bare(&self) -> bool {
+        self.pre.is_empty() && self.suf.is_empty()
+    }
+    /// The members of one copy of the group, as a list set (`[A, B]`), or the one member.
+    pub fn member(&self) -> V {
+        if self.group.len() == 1 {
+            self.group[0].clone()
+        } else {
+            list_of(self.group.clone())
+        }
+    }
+}
+
+/// The layout of a set made of parts, when it has one repeating part of a group of fixed
+/// length.
+pub fn seq_layout(sq: &SeqV) -> Option<Layout> {
+    let mut pre = Vec::new();
+    let mut suf = Vec::new();
+    let mut rep: Option<(Vec<V>, V)> = None;
+    for p in &sq.parts {
+        match p {
+            SeqPart::One(x) => {
+                if rep.is_some() {
+                    suf.push(x.clone());
+                } else {
+                    pre.push(x.clone());
+                }
+            }
+            SeqPart::Rep { group, count } if rep.is_none() => {
+                let V::List(l) = group else { return None };
+                if l.tail.is_some() || l.items.is_empty() {
+                    return None;
+                }
+                rep = Some((l.items.clone(), count.clone()));
+            }
+            SeqPart::Many(V::ListSet(ls)) if rep.is_none() => {
+                rep = Some((vec![ls.member.clone()], V::Any));
+            }
+            SeqPart::Many(V::Inter(ps)) if rep.is_none() => {
+                // `[T; <= n]`: one member, and a count from what `len` says
+                let mut member = None;
+                let mut count = V::Any;
+                for p in ps.iter() {
+                    match p {
+                        V::ListSet(ls) => member = Some(ls.member.clone()),
+                        V::Struct(sv) if sv.fields().len() == 1 && sv.has("len") => {
+                            let Some(Piece::Given { val, .. }) = sv.pieces.first() else {
+                                return None;
+                            };
+                            count = val.clone();
+                        }
+                        _ => return None,
+                    }
+                }
+                rep = Some((vec![member?], count));
+            }
+            _ => return None,
+        }
+    }
+    let (group, count) = rep?;
+    Some(Layout {
+        pre,
+        group,
+        count,
+        suf,
+    })
+}
+
+/// The layout of a set of lists, when it is a set made of parts that has one.
+pub fn layout_of(s: &V) -> Option<Layout> {
+    match s {
+        V::Seq(sq) => seq_layout(sq),
+        V::Res(_, x) => layout_of(x),
+        _ => None,
+    }
+}
+
+impl Ev {
+    /// The type of a list made of parts as it is kept (`Layout`).
+    pub fn layout_desc(&mut self, l: &Layout) -> std::rc::Rc<crate::value::Desc> {
+        use crate::value::Desc;
+        let m = l.member();
+        let gd = self.to_desc(&m);
+        let vecd = Rc::new(Desc::VecT(vec![], Some(gd)));
+        if l.bare() {
+            return vecd;
+        }
+        let mut ds = Vec::new();
+        for x in &l.pre {
+            ds.push(self.to_desc(x));
+        }
+        ds.push(vecd);
+        for x in &l.suf {
+            ds.push(self.to_desc(x));
+        }
+        Rc::new(Desc::VecT(ds, None))
+    }
+
+    /// The repeating part of a list made of parts that arrives from Rust: a list of the
+    /// groups, not known when compiling.
+    fn layout_groups(&mut self, t: crate::value::TermId, l: &Layout) -> R<V> {
+        let member = l.member();
+        let gd = self.to_desc(&member);
+        let vecd = Rc::new(crate::value::Desc::VecT(vec![], Some(gd)));
+        let rt = if l.bare() {
+            t
+        } else {
+            self.cx.term(
+                crate::cx::Term::Field(t, Value::int(l.pre.len() as i64)),
+                vecd,
+            )
+        };
+        self.res_list(rt, member)
+    }
+
+    /// A field of a list made of parts that arrives from Rust: its `len` (the members around
+    /// the repeat and the members of every group), and a member at a known position.
+    pub fn layout_field(&mut self, t: crate::value::TermId, l: &Layout, name: &str, span: Span) -> R<V> {
+        match name {
+            "len" => {
+                let groups = self.layout_groups(t, l)?;
+                let n = self.get_field(groups, "len", span)?;
+                let k = V::Val(Value::int(l.group.len() as i64));
+                let all = self.arith(ast::BinOp::Mul, n, k, span)?;
+                let around = V::Val(Value::int((l.pre.len() + l.suf.len()) as i64));
+                if l.bare() {
+                    return Ok(all);
+                }
+                self.arith(ast::BinOp::Add, all, around, span)
+            }
+            "first" => self.layout_index(t, l, 0, span),
+            _ => super::eval::unsupported(
+                span,
+                &format!("reading `{name}` of a list made of parts (`[A, B; _]`, `[a, ..xs, b]`) that arrives while the program runs"),
+            ),
+        }
+    }
+
+    /// The member at a known position `i` of a list made of parts that arrives from Rust.
+    pub fn layout_index(&mut self, t: crate::value::TermId, l: &Layout, i: usize, span: Span) -> R<V> {
+        if i < l.pre.len() {
+            let d = self.to_desc(&l.pre[i]);
+            let ti = self.cx.term(crate::cx::Term::Field(t, Value::int(i as i64)), d);
+            return self.view(ti, l.pre[i].clone());
+        }
+        if !l.bare() {
+            return super::eval::unsupported(
+                span,
+                "a position after the members before a repeat, in a list that arrives while the program runs (take it apart with `[a, ..xs, b]`)",
+            );
+        }
+        let k = l.group.len();
+        let groups = self.layout_groups(t, l)?;
+        let g = self.index(groups, V::Val(Value::int((i / k) as i64)), span)?;
+        if k == 1 {
+            return Ok(g);
+        }
+        self.index(g, V::Val(Value::int((i % k) as i64)), span)
+    }
+
+    /// `[a, ..m, b]` taking apart a list made of parts that arrives from Rust: the pattern's
+    /// members before and after its `..` are the members around the repeat, and the part
+    /// after `..` the repeat. `None` when the pattern does not have that shape.
+    pub fn layout_parts(
+        &mut self,
+        t: crate::value::TermId,
+        l: &Layout,
+        parts: &[ast::Part<ast::Pattern>],
+    ) -> R<Option<Vec<V>>> {
+        let spreads: Vec<usize> = (0..parts.len()).filter(|i| parts[*i].is_spread()).collect();
+        let [at] = spreads[..] else { return Ok(None) };
+        if at != l.pre.len() || parts.len() - at - 1 != l.suf.len() || l.bare() {
+            return Ok(None);
+        }
+        let mut out = Vec::new();
+        for i in 0..parts.len() {
+            let d = if i == at {
+                let gd = {
+                    let m = l.member();
+                    self.to_desc(&m)
+                };
+                Rc::new(crate::value::Desc::VecT(vec![], Some(gd)))
+            } else {
+                let x = if i < at { &l.pre[i] } else { &l.suf[i - at - 1] };
+                let x = x.clone();
+                self.to_desc(&x)
+            };
+            let ti = self.cx.term(crate::cx::Term::Field(t, Value::int(i as i64)), d);
+            if i == at {
+                let set = V::Seq(Rc::new(SeqV {
+                    parts: vec![SeqPart::Rep {
+                        group: list_of(l.group.clone()),
+                        count: l.count.clone(),
+                    }],
+                }));
+                out.push(V::Res(ti, Rc::new(set)));
+            } else {
+                let x = if i < at { l.pre[i].clone() } else { l.suf[i - at - 1].clone() };
+                out.push(self.view(ti, x)?);
+            }
+        }
+        Ok(Some(out))
+    }
+}
+
+/// The most member sets a run-time test of a set of lists asks of each member.
+const MAX_RUN_LABELS: usize = 8;
+/// The most states of the automaton run as the program runs.
+const MAX_RUN_STATES: usize = 512;
+
+impl Ev {
+    /// Whether a list that arrives while the program runs (`t`, its members in `member`) is
+    /// in the set of lists `s`: the same automaton the compiler reasons with, made
+    /// deterministic, run over the members in one pass (`EachKind::Dfa`). Each member is
+    /// asked once which of the automaton's member sets it is in. `None` when the automaton
+    /// cannot be built or is too large to run.
+    pub fn res_fits_by_automaton(
+        &mut self,
+        t: crate::value::TermId,
+        member: &V,
+        s: &V,
+        span: Span,
+    ) -> R<Option<Fit>> {
+        use crate::cx::{Dfa, EachKind, Template, Term};
+        let Some(n) = self.automaton(s, Mode::Sets, span)? else {
+            return Ok(None);
+        };
+        let ed = self.to_desc(member);
+        let b = self.cx.d_bool.clone();
+        let tpl = self.cx.templates.len();
+        self.cx.templates.push(Template {
+            name: "member_class".into(),
+            params: vec![ed.clone()],
+            body: None,
+            result: b.clone(),
+            captured: vec![],
+        });
+        let param = self.cx.term(Term::Param(tpl, 0), ed.clone());
+        let mv = V::Res(param, Rc::new(member.clone()));
+        // each edge's label, asked of a member: always, never, or a test (one bit of the class)
+        let mut labels: Vec<(usize, usize, Fit)> = Vec::new();
+        let mut tests: Vec<crate::value::TermId> = Vec::new();
+        for (si, st) in n.states.iter().enumerate() {
+            for (ei, (l, _)) in st.steps.iter().enumerate() {
+                let f = self.fits(&mv, l, span)?;
+                let f = match f {
+                    Fit::Test(c) => {
+                        let k = match tests.iter().position(|x| *x == c) {
+                            Some(k) => k,
+                            None => {
+                                tests.push(c);
+                                tests.len() - 1
+                            }
+                        };
+                        if tests.len() > MAX_RUN_LABELS {
+                            return Ok(None);
+                        }
+                        Fit::Test(k as crate::value::TermId)
+                    }
+                    Fit::Partly => return Ok(None),
+                    other => other,
+                };
+                labels.push((si, ei, f));
+            }
+        }
+        let label = |si: usize, ei: usize| -> Fit {
+            labels.iter().find(|(a, b, _)| *a == si && *b == ei).unwrap().2
+        };
+        // the class of a member: one bit for each test that holds
+        let classes = 1u32 << tests.len();
+        let cd = crate::value::range(
+            Some(crate::value::rat(0)),
+            Some(crate::value::rat(classes as i64 - 1)),
+            true,
+        );
+        let mut body = self.cx.const_term(Value::int(0));
+        for (k, c) in tests.iter().enumerate() {
+            let one = self.cx.const_term(Value::int(1 << k));
+            let zero = self.cx.const_term(Value::int(0));
+            let bit = self.cx.term(Term::Select(*c, one, zero), cd.clone());
+            body = self.cx.term(Term::Prim(crate::cx::Op::Add, vec![body, bit]), cd.clone());
+        }
+        self.cx.templates[tpl].body = Some(body);
+        self.cx.templates[tpl].result = cd;
+        // the deterministic automaton: each state a set of the automaton's states
+        let close = |set: Vec<usize>| -> Vec<usize> { n.closure(&set, true) };
+        let mut sets: Vec<Vec<usize>> = vec![close(vec![n.start])];
+        let mut table: Vec<u32> = Vec::new();
+        let mut i = 0;
+        while i < sets.len() {
+            self.spend_step(span)?;
+            for class in 0..classes {
+                let mut next = Vec::new();
+                for &q in &sets[i] {
+                    for (ei, (_, to)) in n.states[q].steps.iter().enumerate() {
+                        let on = match label(q, ei) {
+                            Fit::Yes => true,
+                            Fit::Test(k) => class & (1 << k) != 0,
+                            _ => false,
+                        };
+                        if on {
+                            next.push(*to);
+                        }
+                    }
+                }
+                next.sort_unstable();
+                next.dedup();
+                let next = close(next);
+                let j = match sets.iter().position(|x| *x == next) {
+                    Some(j) => j,
+                    None => {
+                        sets.push(next);
+                        if sets.len() > MAX_RUN_STATES {
+                            return Ok(None);
+                        }
+                        sets.len() - 1
+                    }
+                };
+                table.push(j as u32);
+            }
+            i += 1;
+        }
+        let accept = sets
+            .iter()
+            .map(|set| set.iter().any(|q| n.states[*q].accept))
+            .collect();
+        let text = self.set_text(s, 0);
+        self.cx.dfas.push(Dfa {
+            start: 0,
+            classes,
+            table,
+            accept,
+            text,
+        });
+        let di = self.cx.dfas.len() - 1;
+        let r = self.cx.term(Term::Each(EachKind::Dfa(di), tpl, vec![t]), b);
+        Ok(Some(match self.cx.term_const_bool(r) {
+            Some(true) => Fit::Yes,
+            Some(false) => Fit::No,
+            None => Fit::Test(r),
+        }))
     }
 }

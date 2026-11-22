@@ -108,6 +108,7 @@ impl Cx {
             extern_tys: vec![],
             extern_fns: vec![],
             templates: vec![],
+            dfas: vec![],
             ports: vec![],
             depth: 0,
             sites: vec![],

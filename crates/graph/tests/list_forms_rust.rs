@@ -1,0 +1,124 @@
+//! The Rust forms of sets of lists (book section 12, OPEN_QUESTIONS 48): each shape as a Rust
+//! programmer would write it, run from Rust, with the tests made where Rust gives a value.
+
+use graph_std::VecList;
+
+// ---------------------------------------------------------------- a tuple, an array
+
+mod tuple {
+    graph::graph! {
+        tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
+        export tagged;
+    }
+}
+
+#[test]
+fn a_list_of_fixed_positions_is_a_tuple() {
+    use tuple::*;
+    let mut g = Tagged::new(TaggedInputs { p: ("a".to_string(), 4) }).unwrap();
+    let s = g.settle();
+    assert_eq!(s.label(), "a");
+    assert_eq!(s.after(), 5);
+    // the member's set is tested where Rust gives it
+    assert!(g.set_p(("b".to_string(), 0)).is_err());
+    assert!(Tagged::new(TaggedInputs { p: ("a".to_string(), -1) }).is_err());
+}
+
+mod array {
+    graph::graph! {
+        corners: { xs: [Int32 & >= 0; 3], first: xs[0], total: xs[0] + xs[1] + xs[2] };
+        export corners;
+    }
+}
+
+#[test]
+fn a_counted_list_is_an_array() {
+    use array::*;
+    let xs: [i32; 3] = [1, 2, 3];
+    let mut g = Corners::new(CornersInputs { xs }).unwrap();
+    let s = g.settle();
+    assert_eq!(s.first(), 1);
+    assert_eq!(s.total(), 6);
+    assert!(g.set_xs([1, -2, 3]).is_err());
+}
+
+// ---------------------------------------------------------------- a repeating group
+
+mod groups {
+    graph::graph! {
+        pairs: { xs: [Int32 & > 0, Str; <= 3], n: xs.len };
+        export pairs;
+    }
+}
+
+#[test]
+fn a_repeating_group_is_a_vec_of_tuples() {
+    use groups::*;
+    let xs: VecList<(i32, String)> = VecList::from_vec(vec![(1, "a".into()), (2, "b".into())]);
+    let mut g = Pairs::new(PairsInputs { xs }).unwrap();
+    // the language sees the flat list: two groups of two are four members
+    assert_eq!(g.settle().n(), 4);
+    // a member outside its set, and more groups than the count allows, are refused
+    assert!(g.set_xs(VecList::from_vec(vec![(0, "a".into())])).is_err());
+    let four = (1..=4).map(|i| (i, "x".to_string())).collect::<Vec<_>>();
+    assert!(g.set_xs(VecList::from_vec(four)).is_err());
+}
+
+// ---------------------------------------------------------------- members around a repeat
+
+mod frame {
+    graph::graph! {
+        frame: {
+            xs: [Str, ..[Int32, Str; _], Int32],
+            [head, ..body, sum]: xs,
+            len: xs.len,
+            check: body.len + sum,
+            name: head,
+        };
+        export frame;
+    }
+}
+
+#[test]
+fn members_around_a_repeat_are_a_tuple_of_the_parts() {
+    use frame::*;
+    let body: VecList<(i32, String)> = VecList::from_vec(vec![(7, "x".into())]);
+    let mut g = Frame::new(FrameInputs { xs: ("h".to_string(), body, 40) });
+    let s = g.settle();
+    assert_eq!(s.len(), 4);
+    assert_eq!(s.check(), 42);
+    assert_eq!(s.name(), "h");
+}
+
+// ---------------------------------------------------------------- the automaton as it runs
+
+mod shapes {
+    graph::graph! {
+        shapes: {
+            xs: [Int32; _],
+            alternating: xs is [Int32 & > 0, Int32 & < 0; _],
+            has_zero: xs is [.._, 0, .._],
+        };
+        export shapes;
+        threes: { ys: [Int32; _] & [_, _, _; _], n: ys.len };
+        export threes;
+    }
+}
+
+#[test]
+fn a_list_from_rust_is_checked_against_a_set_made_of_parts() {
+    use shapes::*;
+    let mut g = Shapes::new(ShapesInputs { xs: VecList::from_vec(vec![1, -1, 2, -5]) });
+    let s = g.settle();
+    assert!(s.alternating());
+    assert!(!s.has_zero());
+    g.set_xs(VecList::from_vec(vec![1, -1, 0]));
+    let s = g.settle();
+    assert!(!s.alternating());
+    assert!(s.has_zero());
+    g.set_xs(VecList::from_vec(vec![]));
+    assert!(g.settle().alternating());
+    // the length that is a multiple of 3, tested where Rust gives the list
+    assert!(Threes::new(ThreesInputs { ys: VecList::from_vec(vec![1, 2, 3]) }).is_ok());
+    assert!(Threes::new(ThreesInputs { ys: VecList::from_vec(vec![1, 2]) }).is_err());
+}

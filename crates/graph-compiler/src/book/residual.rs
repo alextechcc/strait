@@ -446,6 +446,9 @@ impl Ev {
         let Some(member) = self.res_member_set(s) else {
             // a list made of parts (`[Int32, Str; _]`): its `len` is a whole number
             let seq = |v: &V| matches!(v, V::Seq(_));
+            if let Some(l) = super::listsets::layout_of(s) {
+                return Ok(Some(self.layout_field(t, &l, name, span)?));
+            }
             if seq(s) || matches!(s, V::Inter(ps) if ps.iter().any(seq)) {
                 if name == "len" {
                     let t1 = self.cx.len_term(t);

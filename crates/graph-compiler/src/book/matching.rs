@@ -308,6 +308,19 @@ impl Ev {
             None
         };
         let Some(items) = items else {
+            // a list made of parts from Rust, taken apart where its parts are kept
+            if let V::Res(t, set) = v {
+                if let Some(l) = super::listsets::layout_of(set) {
+                    if let Some(vals) = self.layout_parts(*t, &l, parts)? {
+                        let mut acc = Fit::Yes;
+                        for (x, val) in parts.iter().zip(vals) {
+                            let f = self.walk(&val, x.inner(), env, out, arm)?;
+                            acc = self.fit_and(acc, f);
+                        }
+                        return Ok(acc);
+                    }
+                }
+            }
             // a set, or a list whose members are not all known: asked of the pattern's set
             let s = self.pat_set(p, env)?;
             let f = self.fits(v, &s, p.span)?;
