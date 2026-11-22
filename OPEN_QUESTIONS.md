@@ -998,10 +998,23 @@ test no longer repeats a bound its Rust type keeps.
 repeat, each part tested where Rust gives it, its `len` the sum of the parts', and taken apart
 part by part (`[..a, s, ..b]: xs`).
 
-**Still to build** (refused with "not built yet", never silently): `[A | B; _]` as a `Vec` of an
-`enum` and `[A; _] | [B; _]` as an `enum` of `Vec`s (a store for a choice of several values,
-beside today's choice of one value and tags); and a count written by arithmetic (`Even: 0 | Even + 2`), which
-waits for sets built from themselves by arithmetic (section 16). A `for` with two `in` parts
+**Fifth round (2026-11-22)**: a choice of values of different Rust types has a store of its own,
+an `enum` with a variant for each kind of value named for its type and one for each tag
+(`Int32 | Str | None` is `enum { Int32(i32), Str(String), None }`; one kind of value with tags
+keeps `Value(T)`); `[A | B; _]` is a `VecList` of it, and `[A; _] | [B; _]` an `enum` of
+`VecList`s, `{ Int32(VecList<i32>), Str(VecList<String>) }`. The evaluator sees a value of one
+of some sets of lists as a choice, made as the program runs, of a list of each set
+(`TagIs(x, Alt(i))`, the set kept in `Cx::alt_descs`); the empty list is in both, Rust may
+give it as either variant, and one the program gives is in the first. A `match` on such a value
+is a Rust `match` on the `enum`, the variant's value bound in its arm; the door tests the
+variant given against its own set. Tests: `crates/graph/tests/list_forms_rust.rs`; target:
+`crates/graph-codegen/tests/targets/choices.rs` (generated 1.19 times its lines).
+
+**Still to build** (refused, never silently): a list the program writes out given to Rust as one
+of some sets of lists; walking one with `for`; a choice of sets of lists made of parts, or of two
+sets Rust keeps alike (`[Int32 & > 0; _] | [Int32 & < 0; _]`); and a count written by
+arithmetic (`Even: 0 | Even + 2`), which waits for sets built from themselves by arithmetic
+(section 16). A `for` with two `in` parts
 over a set of lists (`[m for _ in List, m in [A, B]]`) stays `E-UNSUPPORTED`; `[A, B; _]` says
 it.
 

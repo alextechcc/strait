@@ -1811,9 +1811,45 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
 | `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
 | `T \| None` | `Option<T>` |
+| `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each tag |
 | a `Template`, such as an `Html` | its `value`, a `String` |
 | a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
 | a choice of structs with a field that tells them apart, like `Step` (section 6) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
+
+A choice of values whose Rust types differ is an `enum` with a variant for each kind of value,
+named for its type (`Int32(i32)`, `Float64(f64)`, `Str(String)`, `Bool(bool)`, a struct's
+name, a list's for its members), and a variant for each tag, as a programmer would write it.
+The variants come in one order, whatever order the set is written in: numbers, Bools, texts,
+lists (by their members), values of stores, then the tags.
+Values whose Rust types join into one are one kind: `Int8 | Int32` is an `i32`, and one kind
+of value with some tags keeps its one variant `Value(T)` (`enum { Value(i32), Fast, Slow }`).
+It is named after the program's name for a set of that Rust form (`Cell: Int32 | Str;` is
+`enum Cell`), else after where it is (`OneX` for the field `x` of `one`), and it is `Copy`,
+`Eq` and `Hash` when each variant's type is. A `match` on such a value is a Rust `match` on
+the `enum`, each arm the variant it asks for with the value bound:
+
+```
+one: { x: Int32 & > 0 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
+```
+
+```rust
+pub enum OneX { Int32(i32), Str(String) }
+
+fn n(x: &OneX) -> i64 {
+    match x {
+        OneX::Int32(i) => *i as i64 + 1,
+        OneX::Str(text) => text.chars().count() as i64,
+    }
+}
+```
+
+`[Int32 | Str; _]` is a `Vec` of such an `enum`, a tag for each member. `[Float64; _] |
+[Str; _]` is an `enum` of `Vec`s, `{ Float64(Vec<f64>), Str(Vec<String>) }`, one tag for the
+whole list. The empty list is in both sets, so Rust may give it as either variant: the
+program sees one empty list either way, and a `match` on its members takes neither variant's
+arm. A list the program gives to Rust in such a set is in the first variant that holds it, so
+an empty one is in the first variant. The door tests the variant Rust gives against that
+variant's set: `[Float64; <= 3] | [Str; _]` tests the length of the numbers only.
 
 A list's Rust form follows the shape it is written in, so a program pays only for what it
 leaves open: a count that is known needs no length kept, a group that repeats is kept as
@@ -2527,10 +2563,15 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 
 ### Not built yet
 
-- **Two Rust forms of section 12's table**: `[A | B; _]` given by Rust as a `Vec` of an
-  `enum` of values, and `[A; _] | [B; _]` as an `enum` of `Vec`s. Each is refused with
-  "not built yet". A list made of several parts of any length (`[..[A; _], Str, ..[B; _]]`)
-  given by Rust is a tuple of its members and a `Vec` for each repeat.
+- **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
+  one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
+  walking such a value with `for`; a choice of sets of lists made of parts
+  (`[A, B; _] | [C; _]`), or of two sets whose members Rust keeps alike
+  (`[Int32 & > 0; _] | [Int32 & < 0; _]`), which would have to keep which set beside the list;
+  a stored field of a struct's store that is a choice of values; and a choice of a struct and
+  a value (`Inc | Str`). Each has no Rust form and is refused. A list made of several parts of
+  any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
+  for each repeat.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list
   set member by member, a member at a position not known when compiling, parts and ranges
   whose ends are not known, sorting or taking apart such a list inside a definition, and a

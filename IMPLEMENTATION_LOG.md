@@ -1404,3 +1404,30 @@ errors count the session's lines, not the user's.
   (`[A | B; _]` as a `Vec` of an `enum`, `[A; _] | [B; _]` as an `enum` of `Vec`s): the store
   for a value or tags (`StoreKind::Choice`, one `Value(T)` variant) would need a variant per
   value kind through its look, parts, tag tests, casts and equality in `graph-codegen`.
+
+- Question 48, fifth round: a choice of several values in Rust. `StoreKind::Choice` keeps a
+  variant for each kind of value (`values: Vec<(name, Desc)>`), named for its Rust type when
+  there are several (`Int32(i32)`, `Str(String)`, `Bool(bool)`, a list's for its members) and
+  `Value(T)` when there is one, so outputs of a value and tags are as before. One store per
+  Rust form (`choice_form`), named after a program set of that form when there is one
+  (`Cell: Int32 | Str;` is `enum Cell`); `Copy`, `Eq`, `Hash` when the variants are.
+  `[A | B; _]` is a `VecList` of it (`member_store`), `[A; _] | [B; _]` an `enum` of
+  `VecList`s: the evaluator views a value of one of some sets of lists as a run-time choice of
+  a list of each (`view`, `TagIs(x, Alt(i))`, the alternative's type in `Cx::alt_descs`), and
+  the lowering sees that choice as one given input (`choice_of_lists`). Code: a chain of
+  variant tests is a Rust `match` with the value bound in each arm (`choice_match`,
+  `variant_or_match` for a test that is an `||` of variants, `variant_guard_match` for a
+  variant `&&` other tests, as an arm with a guard); inside an arm a test of which variant it
+  is is known; a variant read where it is proven is borrowed, not cloned. Doors test the
+  variant given (`variants_test`, `lists_choice_test`); a door for a value and tags is now made
+  at all (it was not). Found and changed on the way: a walk or Rust function needed in one
+  guarded place is worked out there, not as an `Option` slot before (`graph::plan`), which
+  also removed `slot evaluated` from the doors of `[T; <= n]`; `and_term` and `or_term` drop a
+  test already asked, and `select(c, true, false)` is `c`; a range test of a value that may be
+  a number or something else uses the bounds of the numbers it may be; `x.clone().len()` and
+  the like are tidied to `x.len()`. Target `targets/choices.rs` (generated 1.19 times its
+  lines); `lists` went from 1.19 to 1.18, `page` from 1.31 to 1.30. Not built: a list the
+  program writes out given as one of some sets of lists, walking one with `for`, choices of
+  sets of lists made of parts or kept alike in Rust (book section 16). `cargo test
+  --workspace`: 988 pass, 0 fail.
+
