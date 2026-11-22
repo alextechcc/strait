@@ -1333,10 +1333,10 @@ notebook.rs`, `page_example.rs`.
   (`{ n: UInt8, i: in 0..n }`) was tested at the door only against the set the members are
   in (`0..=254`), not against `n`; it is now `E-UNSUPPORTED`. **Library:** `zip` is written
   with `[left.len, right.len].min`; no field was added, because every list field is a name
-  no struct may use (`last` is a kept field of the sensor), which is question 52, point 4.
+  no struct may use (`last` is a kept field of the sensor), which is question 61, point 4.
   **Book:** section 4 "Ranges", section 10 "Said with what is there" (all, any, contains,
   count, take, drop, last, flatten, the smaller of two, a default for a missing value, each
-  a test), sections 2, 5, 12 and 16; tour steps 4 and 6. **Open questions 49 to 52:** endless
+  a test), sections 2, 5, 12 and 16; tour steps 4 and 6. **Open questions 58 to 61:** endless
   lists (recommended: keep "every list ends"), braces straight after a value as short for
   `(S & { … })`, `if … then … else …`, and smaller points. Tests: `tests/sections/
   s04_ranges.rs`, `crates/graph/tests/ranges_rust.rs`, parser and book examples.

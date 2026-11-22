@@ -988,12 +988,12 @@ A `for` with two `in` parts over a set of lists (`[m for _ in List, m in [A, B]]
 
 Asked for: "ergonomics, like ranges of integer shorthand syntax, for infinite lists and such".
 Two things were built, because each is only a shorter or cheaper way of saying what the book
-already said; everything that would change what the language means is in questions 49 to 52.
+already said; everything that would change what the language means is in questions 58 to 61.
 
 - **`a..=b`** is short for `a..b + 1`: the list that has `b` in it. `1..=7` is
   `[1, 2, 3, 4, 5, 6, 7]`; `xs[..=3]` and `xs[1..=3]` are the same shorthand in the brackets
   after a list. The spelling is Rust's, since `0..5` (without the end) was already Rust's and
-  the language lives inside Rust (question 52, point 3, asks you to confirm it).
+  the language lives inside Rust (question 61, point 3, asks you to confirm it).
 - **A range of whole numbers as a set is `in` and the range**: `Digit: in 0..=9;`,
   `[Str; in 1..=16]`, `day: in 1..=31`, `match score { in 90..=100 => …, in 0..90 => … }`,
   `n is in 0..=9`. Nothing new was needed in the language: `in xs` was already "the members
@@ -1013,10 +1013,10 @@ value are the same kind of thing, written in the same places.
 The book has a new subsection "Ranges" in section 4, and a table "Said with what is there" in
 section 10: how to say `all`, `any`, `contains`, `count`, `take`, `drop`, `last`, `flatten`,
 the smaller of two, and a default for a missing value with what the language already has (each
-row is a test in `tests/sections/s04_ranges.rs`). No library field was added; question 52,
+row is a test in `tests/sections/s04_ranges.rs`). No library field was added; question 61,
 point 4, says why.
 
-## 49. May a list go on without end? (`1..`, endless ranges, lists made by repeating a step)
+## 58. May a list go on without end? (`1..`, endless ranges, lists made by repeating a step)
 
 **Where things stand.** Every list ends. This is rule 3 of the "total" design you accepted on
 2026-11-21: a name that mentions itself holds only what can be built in finitely many steps.
@@ -1116,7 +1116,7 @@ question than endless values, and can be asked on its own.
 
 **On hold:** nothing. `1..` stays refused with the message that says why.
 
-## 50. A shorter way to give a struct its fields and read one
+## 59. A shorter way to give a struct its fields and read one
 
 **The problem.** Using a struct that computes something is always this shape: parentheses,
 the struct, `&`, braces, parentheses closed, a dot, a field.
@@ -1184,7 +1184,7 @@ review of the language says about the same shape, so nothing is built.
 
 **On hold:** rewriting the library, tour and case studies in a shorter form.
 
-## 51. `if c then a else b`
+## 60. `if c then a else b`
 
 **The problem.** A choice between two values on a Bool is a `match` with two arms:
 
@@ -1221,7 +1221,7 @@ shorthand would need a list of which tags count, kept in the compiler. The `matc
 **Recommended:** add `if … then … else …` as that shorthand. Not built: it is new notation
 that was not asked for by name.
 
-## 52. Smaller points about ranges and the fields of a list
+## 61. Smaller points about ranges and the fields of a list
 
 1. **A range with a step** (`0, 5, 10, 15, 20`). Kotlin writes `0..20 step 5`, Python
    `range(0, 21, 5)`, Haskell `[0, 5 .. 20]`, Rust `(0..=20).step_by(5)`. Here it is a walk,
