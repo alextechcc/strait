@@ -104,10 +104,12 @@ pub enum StoreKind {
     List { elem: Rc<Desc> },
     /// `T | None` (section 12): `Option<T>`.
     Option { inner: Rc<Desc> },
-    /// A value or one of some tags, or a choice of tags (section 12): an `enum` with a
-    /// `Value(T)` variant when there is a value, and one variant for each tag (by its id).
+    /// A value or one of some tags, a choice of tags, or a choice of values of different
+    /// Rust types (section 12): an `enum` with a variant for each kind of value (`Value(T)`
+    /// when there is one, else named for its type: `Int32(i32)`, `Str(String)`), and one
+    /// variant for each tag (by its id).
     Choice {
-        value: Option<Rc<Desc>>,
+        values: Vec<(String, Rc<Desc>)>,
         tags: Vec<(String, usize)>,
     },
     /// One of some known structs: an `enum` of field-less variants (which one it is).
@@ -1780,26 +1782,46 @@ impl Lower<'_> {
             return Ok(None);
         };
         // every value of the Rust type, as the evaluator writes sets
-        let nat: V = match r {
-            Repr::Int(t) => {
-                let (bits, signed) = match t {
-                    IntTy::I8 => (8, true),
-                    IntTy::I16 => (16, true),
-                    IntTy::I32 => (32, true),
-                    IntTy::I64 => (64, true),
-                    IntTy::I128 => (128, true),
-                    IntTy::U8 => (8, false),
-                    IntTy::U16 => (16, false),
-                    IntTy::U32 => (32, false),
-                    IntTy::U64 => (64, false),
-                };
-                let iv = crate::facts::sized_iv(bits, signed);
-                V::Ty(crate::value::range(iv.lo, iv.hi, true))
-            }
-            Repr::F64 => V::Ty(Rc::new(Desc::F64)),
-            Repr::F32 => V::Ty(Rc::new(Desc::F32)),
-            Repr::Str => V::Ty(Rc::new(Desc::Str)),
-            _ => return Ok(None),
+        fn nat_of(me: &Lower, r: &Repr) -> Option<V> {
+            Some(match r {
+                Repr::Int(t) => {
+                    let (bits, signed) = match t {
+                        IntTy::I8 => (8, true),
+                        IntTy::I16 => (16, true),
+                        IntTy::I32 => (32, true),
+                        IntTy::I64 => (64, true),
+                        IntTy::I128 => (128, true),
+                        IntTy::U8 => (8, false),
+                        IntTy::U16 => (16, false),
+                        IntTy::U32 => (32, false),
+                        IntTy::U64 => (64, false),
+                    };
+                    let iv = crate::facts::sized_iv(bits, signed);
+                    V::Ty(crate::value::range(iv.lo, iv.hi, true))
+                }
+                Repr::F64 => V::Ty(Rc::new(Desc::F64)),
+                Repr::F32 => V::Ty(Rc::new(Desc::F32)),
+                Repr::Str => V::Ty(Rc::new(Desc::Str)),
+                // a choice of values (and tags): every value of each variant
+                Repr::Extern(id) => {
+                    let s = me.stores.iter().find(|s| s.ty == *id)?;
+                    let StoreKind::Choice { values, tags } = &s.kind else {
+                        return None;
+                    };
+                    let mut alts = Vec::new();
+                    for (_, v) in values {
+                        alts.push(nat_of(me, me.ev.cx.repr_memo.get(v)?)?);
+                    }
+                    for (_, k) in tags {
+                        alts.push(V::Val(Value::Tag(me.ev.cx.tags[*k].clone(), None)));
+                    }
+                    V::union(alts)
+                }
+                _ => return None,
+            })
+        }
+        let Some(nat) = nat_of(self, &r) else {
+            return Ok(None);
         };
         let nd = self.ev.to_desc(&nat);
         let sym = self.ev.fresh_sym(nd);
@@ -2344,6 +2366,8 @@ impl Lower<'_> {
             // (paths are those of the struct being run: another's of the same path is gone)
             self.sets.layouts.remove(&p);
             self.sets.multi.remove(&p);
+            // (what a store made for this field is named after)
+            self.cur_field = p.join("_");
             match self.classify(&v, base, &f, 0, span) {
                 Class::GivenScalar(_) if list_set_of(&v).is_some() => {
                     let ls = list_set_of(&v).unwrap();
@@ -2894,6 +2918,12 @@ impl Lower<'_> {
         let mut memo = HashMap::new();
         let nb = self.retemplate(body, tpl, n - 1, &elem, &mut memo, span);
         self.ev.cx.templates[tpl].body = Some(nb);
+        // what each member gives, kept by the store its body's value is now kept by
+        let res = self.ev.cx.templates[tpl].result.clone();
+        let bd = self.ev.cx.term_desc[nb as usize].clone();
+        if !self.ev.cx.has_repr(&res, span) && matches!(*bd, Desc::Extern(_)) {
+            self.ev.cx.templates[tpl].result = bd;
+        }
     }
 
     fn retemplate(
@@ -2992,6 +3022,16 @@ impl Lower<'_> {
             if let Some(s) = self.choice_store(&desc, &hint, span) {
                 return self.store_desc(s);
             }
+            // a list of members that are a choice of values (`[Int32 | Str; _]`): a list of
+            // that choice's store
+            if let Desc::VecT(ps, Some(e)) = &*desc {
+                if ps.is_empty() && !self.ev.cx.has_repr(e, span) {
+                    let e = widen_desc(e);
+                    if let Some(s) = self.choice_store(&e, &format!("{hint}_item"), span) {
+                        return Rc::new(Desc::VecT(vec![], Some(self.store_desc(s))));
+                    }
+                }
+            }
         }
         match t {
             // a filter of a list kept by a store: a list of the store's members
@@ -3051,9 +3091,13 @@ impl Lower<'_> {
         }
     }
 
-    /// The store of a set that is a value or one of some tags (`Int32 | None`, `Fast | Slow`):
-    /// `Option<T>` for `T | None`, else an `enum`. Named after the program's name for the
-    /// set when it has one (`Mode`), else after where it is (`{runner}{field}`).
+    /// The store of a set that is a value or one of some tags (`Int32 | None`, `Fast | Slow`),
+    /// or a choice of values of different Rust types (`Int32 | Str`, `Int32 | Str | None`):
+    /// `Option<T>` for `T | None`, else an `enum`. The values whose Rust types join into one
+    /// are one variant, `Value(T)` when there is one such kind of value; several kinds are a
+    /// variant each, named for its type (`Int32(i32)`, `Str(String)`); each tag is a variant
+    /// of its own. Named after the program's name for the set when it has one (`Mode`), else
+    /// after where it is (`{runner}{field}`).
     fn choice_store(&mut self, d: &Rc<Desc>, hint: &str, span: Span) -> Option<usize> {
         let members: Vec<Rc<Desc>> = match &**d {
             Desc::Union(ms) => ms.clone(),
@@ -3068,34 +3112,66 @@ impl Lower<'_> {
                 _ => values.push(m),
             }
         }
-        if tags.is_empty() {
+        // the values, in groups whose Rust types join into one (`Int8 | Int32` is an `i32`)
+        let mut groups: Vec<Rc<Desc>> = Vec::new();
+        for v in values {
+            let joined = groups.iter().position(|g| {
+                let u = crate::value::union_of(vec![g.clone(), v.clone()]);
+                self.ev.cx.has_repr(&u, span)
+            });
+            match joined {
+                Some(i) => groups[i] = crate::value::union_of(vec![groups[i].clone(), v]),
+                None => groups.push(v),
+            }
+        }
+        if tags.is_empty() && groups.len() < 2 {
             return None;
         }
-        let value = match values.len() {
-            0 => None,
-            1 => Some(values[0].clone()),
-            _ => Some(crate::value::union_of(values)),
+        // in one order, whatever order the set was written in: numbers, Bools, texts, lists,
+        // then values of stores
+        let rank = |d: &Desc| match crate::types::tag_set(d) {
+            Some(ks) if ks.contains(&TagKey::Rational) => 0,
+            Some(ks) if ks.contains(&TagKey::F64) || ks.contains(&TagKey::F32) => 1,
+            Some(ks) if ks.contains(&TagKey::Str) => 3,
+            Some(ks) if ks.contains(&TagKey::Map) => 4,
+            Some(ks) if ks.iter().any(|k| matches!(k, TagKey::User(_))) => 2,
+            _ => 5,
         };
-        let value = match value {
-            Some(v) => {
-                self.ev.cx.repr_of(&v, span).ok()?;
-                Some(self.map_store_desc(&v, span).unwrap_or(v))
+        groups.sort_by_key(|g| rank(g));
+        let mut kept = Vec::new();
+        for g in groups {
+            self.ev.cx.repr_of(&g, span).ok()?;
+            kept.push(self.map_store_desc(&g, span).unwrap_or(g));
+        }
+        // each value's variant: `Value` when there is one kind of value, else named for it
+        let values: Vec<(String, Rc<Desc>)> = if kept.len() == 1 {
+            vec![("Value".to_string(), kept[0].clone())]
+        } else {
+            let mut named: Vec<(String, Rc<Desc>)> = Vec::new();
+            for g in kept {
+                let r = self.ev.cx.repr_of(&g, span).ok()?;
+                let mut n = self.variant_name(&r);
+                if named.iter().any(|x| x.0 == n) || tags.iter().any(|t| t.name == n) {
+                    n = format!("{n}{}", named.len());
+                }
+                named.push((n, g));
             }
-            None => None,
+            named
         };
+        // one store for each Rust form: the same variants holding the same Rust types
+        let mut forms = Vec::new();
+        for (n, v) in &values {
+            forms.push((n.clone(), self.ev.cx.repr_of(v, span).ok()?));
+        }
         let key = format!(
-            "{:?} {:?}",
-            value.as_ref().map(|v| match &**v {
-                Desc::Extern(e) => e.path.clone(),
-                _ => v.to_string(),
-            }),
+            "{forms:?} {:?}",
             tags.iter().map(|t| t.id).collect::<Vec<_>>()
         );
         if let Some(s) = self.choice_stores.get(&key) {
             return Some(*s);
         }
-        let s = if tags.len() == 1 && tags[0].name == "None" && value.is_some() {
-            let inner = value.clone().unwrap();
+        let s = if tags.len() == 1 && tags[0].name == "None" && values.len() == 1 {
+            let inner = values[0].1.clone();
             let it = scalar_tokens(&mut self.ev.cx, &inner, span).or_else(|| match &*inner {
                 Desc::Str => "::std::string::String".parse().ok(),
                 _ => None,
@@ -3108,11 +3184,15 @@ impl Lower<'_> {
                 Some(tokens),
             )
         } else {
-            // the program's name for this set of tags, if it has one
+            // the program's name for this set, if it has one
             let mut name = format!("{}{}", upper_camel(&self.runner), upper_camel(hint));
             let mut nspan = span;
+            let shown = d.to_string();
             for i in 0..self.ev.n_user {
-                if let super::eval::DefState::Done(V::Union(xs)) = &*self.ev.defs[i].state.borrow()
+                let xs = match &*self.ev.defs[i].state.borrow() {
+                    super::eval::DefState::Done(V::Union(xs)) => xs.clone(),
+                    _ => continue,
+                };
                 {
                     let ids: Vec<usize> = xs
                         .iter()
@@ -3121,11 +3201,15 @@ impl Lower<'_> {
                             _ => None,
                         })
                         .collect();
-                    if ids.len() == xs.len()
-                        && value.is_none()
-                        && ids.len() == tags.len()
-                        && tags.iter().all(|t| ids.contains(&t.id))
-                    {
+                    let same = if values.is_empty() {
+                        ids.len() == xs.len()
+                            && ids.len() == tags.len()
+                            && tags.iter().all(|t| ids.contains(&t.id))
+                    } else {
+                        // a choice of values: the set the definition describes is this one
+                        values.len() > 1 && self.ev.to_desc(&V::Union(xs.clone())).to_string() == shown
+                    };
+                    if same {
                         name = upper_camel(&self.ev.defs[i].name);
                         nspan = self.def_span(i);
                     }
@@ -3136,10 +3220,38 @@ impl Lower<'_> {
                 name = format!("{name}{}", self.stores.len());
             }
             let tags = tags.iter().map(|t| (t.name.clone(), t.id)).collect();
-            self.new_store(name, nspan, StoreKind::Choice { value, tags }, None)
+            self.new_store(name, nspan, StoreKind::Choice { values, tags }, None)
         };
         self.choice_stores.insert(key, s);
         Some(s)
+    }
+
+    /// The name of a variant that holds values of this Rust type: the program's name for the
+    /// type (`Int32`, `Float64`, `Str`, `Bool`, a struct's name), a list's for its members.
+    fn variant_name(&self, r: &crate::graph::Repr) -> String {
+        use crate::graph::Repr;
+        match r {
+            Repr::Int(t) => t.sized_name().to_string(),
+            Repr::F64 => "Float64".into(),
+            Repr::F32 => "Float32".into(),
+            Repr::Bool => "Bool".into(),
+            Repr::Str => "Str".into(),
+            Repr::Unit(k) => self.ev.cx.tags[*k].name.clone(),
+            Repr::Vector(e) | Repr::Array(e, _) => self.variant_name(e),
+            Repr::Tuple(rs) => rs.iter().map(|x| self.variant_name(x)).collect(),
+            Repr::Map(..) | Repr::HashMap(..) => "Map".into(),
+            Repr::Extern(id) => match self.stores.iter().find(|s| s.ty == *id) {
+                Some(StoreDef {
+                    kind: StoreKind::List { elem },
+                    ..
+                }) => match self.ev.cx.repr_memo.get(elem) {
+                    Some(er) => self.variant_name(&er.clone()),
+                    None => "List".into(),
+                },
+                Some(s) => s.name.clone(),
+                None => upper_camel(&self.ev.cx.extern_tys[*id].name),
+            },
+        }
     }
 
     /// The store of a given field that is a choice of structs not each a named definition:
@@ -3335,6 +3447,14 @@ impl Lower<'_> {
         let d = widen_desc(&self.ev.to_desc(&m));
         if let Desc::Extern(e) = &*d {
             return Some((d.clone(), e.tokens.clone()));
+        }
+        // a choice of values of different Rust types (`[Int32 | Str; _]`): each member an
+        // `enum` of them
+        if !self.ev.cx.has_repr(&d, span) {
+            let hint = format!("{}_item", self.cur_field);
+            let s = self.choice_store(&d, &hint, span)?;
+            let t = self.ev.cx.extern_tys[self.stores[s].ty].tokens.clone();
+            return Some((self.store_desc(s), t));
         }
         if matches!(*d, Desc::Str) {
             return Some((d, "::std::string::String".parse().ok()?));

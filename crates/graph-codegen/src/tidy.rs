@@ -48,7 +48,7 @@ fn plain_local(stem: &str) -> &str {
 
 /// Each identifier in these tokens, with what comes just before it (a `.`: a field or a
 /// method, not a local).
-fn idents_in(ts: TokenStream, out: &mut std::collections::BTreeSet<String>, free: bool) {
+pub(crate) fn idents_in(ts: TokenStream, out: &mut std::collections::BTreeSet<String>, free: bool) {
     use proc_macro2::TokenTree;
     let mut prev_dot = false;
     for t in ts {

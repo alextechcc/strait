@@ -153,6 +153,9 @@ struct Locals {
     walked_ports: BTreeSet<usize>,
     /// Terms written as an expression already made (`__t`, a checked sum).
     subst: Vec<(TermId, TokenStream)>,
+    /// Inside an arm of a `match` on a choice of values: the value matched, how the arm reads
+    /// its variant's value, and that value's Rust type.
+    choice_bind: Vec<(TermId, TokenStream, Repr)>,
 }
 
 /// The struct's refusals and what decides them.
@@ -891,6 +894,20 @@ impl<'c> Gen<'c> {
                 }
             }
         }
+        // inside an arm of a `match` on a choice of values: the arm's value, bound
+        let x = {
+            let mut x = t;
+            while let Term::Cast(y) = self.cx.terms[x as usize] {
+                x = y;
+            }
+            x
+        };
+        if let Some((_, read, vr)) = self.locals.choice_bind.iter().rev().find(|b| b.0 == x) {
+            let (read, vr) = (read.clone(), vr.clone());
+            if self.repr(x).is_ok_and(|xr| xr != *to) {
+                return self.coerce(read, &vr, to);
+            }
+        }
         let e = self.expr(t, cx, false)?;
         let from = self.repr(t)?;
         self.coerce(e, &from, to)
@@ -1044,6 +1061,10 @@ impl<'c> Gen<'c> {
             Term::Const(v) => self.const_expr(&v, &r),
             Term::Select(c, a, b) if self.alt_test(c).is_some() => {
                 self.alt_match(t, c, a, b, &r, cx)
+            }
+            Term::Select(..) if self.variant_or(t).is_some() => self.variant_or_match(t, cx),
+            Term::Select(c, a, b) if self.choice_test(c).is_some() => {
+                self.choice_match(c, a, b, &r, cx)
             }
             // `x & T` of a sum, difference or product of two `T`s, else another value: Rust's
             // checked operation (`None` exactly when the answer is not a `T`)
@@ -6220,6 +6241,11 @@ impl<'c> Gen<'c> {
                     book::InfoKind::Enum(alts) if info.plain => alts
                         .iter()
                         .all(|(_, i)| self.no_float(&Repr::Extern(*i), depth + 1)),
+                    book::InfoKind::Choice(vs, _) => vs.iter().all(|(_, d)| {
+                        self.cx
+                            .repr_of(d, self.span)
+                            .is_ok_and(|r| self.no_float(&r, depth + 1))
+                    }),
                     _ => false,
                 }
             }

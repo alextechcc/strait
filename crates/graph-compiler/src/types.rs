@@ -136,10 +136,56 @@ impl Cx {
         let b = self.d_bool.clone();
         let mut acc = self.const_bool(true);
         // a bound the value's own type already keeps (an `i32` is at most `i32::MAX`) is no
-        // test
+        // test; for a value that may be a number or something else (`Int32 | Str`), the
+        // bounds of the numbers it may be (the test is only asked of a number)
+        fn bounds(d: &Desc) -> Option<(Option<Rat>, Option<Rat>)> {
+            match d {
+                Desc::Range { lo, hi, .. } => Some((lo.clone(), hi.clone())),
+                Desc::Single(Value::Num(n)) => Some((Some(n.clone()), Some(n.clone()))),
+                _ => None,
+            }
+        }
+        fn is_whole_set(d: &Desc) -> bool {
+            match d {
+                Desc::Range { whole, .. } => *whole,
+                Desc::Single(Value::Num(n)) => crate::value::is_whole(n),
+                _ => false,
+            }
+        }
+        // the numbers a choice of a number and something else may be are all whole
+        let whole = whole
+            && !matches!(&*self.term_desc[t as usize], Desc::Union(ms)
+                if ms.iter().filter(|m| num_kind(m).is_some()).all(|m| is_whole_set(m))
+                    && ms.iter().any(|m| num_kind(m).is_some()));
         let (own_lo, own_hi) = match &*self.term_desc[t as usize].clone() {
-            Desc::Range { lo, hi, .. } => (lo.clone(), hi.clone()),
-            _ => (None, None),
+            Desc::Union(ms) => {
+                let nums: Vec<&Rc<Desc>> = ms
+                    .iter()
+                    .filter(|m| crate::types::num_kind(m).is_some())
+                    .collect();
+                let bs: Option<Vec<_>> = nums.iter().map(|m| bounds(m)).collect();
+                match bs {
+                    Some(bs) if !bs.is_empty() => {
+                        let lo = bs.iter().try_fold(None::<Rat>, |acc, b| {
+                            let l = b.0.clone()?;
+                            Some(Some(match acc {
+                                Some(a) if a < l => a,
+                                _ => l,
+                            }))
+                        });
+                        let hi = bs.iter().try_fold(None::<Rat>, |acc, b| {
+                            let h = b.1.clone()?;
+                            Some(Some(match acc {
+                                Some(a) if a > h => a,
+                                _ => h,
+                            }))
+                        });
+                        (lo.flatten(), hi.flatten())
+                    }
+                    _ => (None, None),
+                }
+            }
+            d => bounds(d).unwrap_or((None, None)),
         };
         let lo = &match (lo, &own_lo) {
             (Some(l), Some(o)) if l <= o => None,

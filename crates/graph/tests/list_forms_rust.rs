@@ -189,3 +189,66 @@ fn several_parts_of_any_length_are_a_tuple_of_the_parts() {
     let bad = (VecList::from_vec(vec![0]), "m".to_string(), VecList::from_vec(vec![]));
     assert!(g.set_xs(bad).is_err());
 }
+
+// ---------------------------------------------------------------- a choice of several values
+
+mod one_of {
+    graph::graph! {
+        one: { x: Int32 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
+        export one;
+        maybe: { x: Int32 | Str | None, n: match x { i & Int32 => i, s & Str => s.len, None => -1 } };
+        export maybe;
+    }
+}
+
+mod says {
+    graph::graph! {
+        says: { n: Int32, out: match n { 0 => "zero", _ => n } };
+        export says;
+    }
+}
+
+#[test]
+fn a_choice_of_several_values_is_an_enum_of_them() {
+    use one_of::*;
+    let mut g = One::new(OneInputs { x: OneX::Int32(4) });
+    assert_eq!(g.settle().n(), 5);
+    g.set_x(OneX::Str("abc".into()));
+    assert_eq!(g.settle().n(), 3);
+    let mut m = Maybe::new(MaybeInputs { x: MaybeX::None });
+    assert_eq!(m.settle().n(), -1);
+    m.set_x(MaybeX::Str("ab".into()));
+    assert_eq!(m.settle().n(), 2);
+    m.set_x(MaybeX::Int32(7));
+    assert_eq!(m.settle().n(), 7);
+    // an output of such a set reaches Rust as the enum
+    use says::*;
+    let mut s = Says::new(SaysInputs { n: 0 });
+    assert_eq!(s.settle().out(), &SaysOut::Str("zero".into()));
+    s.set_n(3);
+    assert_eq!(s.settle().out(), &SaysOut::Int32(3));
+}
+
+// ---------------------------------------------------------------- `[A | B; _]`: a Vec of an enum
+
+mod mixed {
+    graph::graph! {
+        Cell: Int32 & > 0 | Str;
+        mixed: { xs: [Cell; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
+        export mixed;
+    }
+}
+
+#[test]
+fn a_list_whose_members_vary_is_a_vec_of_an_enum() {
+    use mixed::*;
+    let xs = VecList::from_vec(vec![Cell::Int32(1), Cell::Str("a".into()), Cell::Int32(2)]);
+    let mut g = Mixed::new(MixedInputs { xs }).unwrap();
+    let s = g.settle();
+    assert_eq!(s.n(), 3);
+    assert_eq!(s.first(), &Cell::Int32(1));
+    g.set_xs(VecList::from_vec(vec![])).unwrap();
+    assert_eq!(g.settle().first(), &Cell::Str("none".into()));
+    // each member is tested where Rust gives it
+    assert!(g.set_xs(VecList::from_vec(vec![Cell::Int32(0)])).is_err());
+}

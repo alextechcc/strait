@@ -110,8 +110,10 @@ pub enum InfoKind {
     List(Rc<Desc>),
     /// `Option<T>`: `T | None`.
     Option(Rc<Desc>),
-    /// A value or one of some tags: an enum with `Value(T)` and one variant per tag id.
-    Choice(Option<Rc<Desc>>, Vec<(String, usize)>),
+    /// A value or one of some tags, or a choice of values of different Rust types: an enum
+    /// with a variant for each kind of value (`Value(T)` when there is one, else `Int32(i32)`,
+    /// `Str(String)`, …) and one variant per tag id.
+    Choice(Vec<(String, Rc<Desc>)>, Vec<(String, usize)>),
     /// One of some known structs: field-less variants.
     Known(Vec<Ident>),
     /// A map store (`HashMapStore`), or a set store (`HashSetStore`, no value).
@@ -135,7 +137,7 @@ pub fn infos(b: &BookItems) -> BTreeMap<usize, StoreInfo> {
             ),
             StoreKind::List { elem } => InfoKind::List(elem.clone()),
             StoreKind::Option { inner } => InfoKind::Option(inner.clone()),
-            StoreKind::Choice { value, tags } => InfoKind::Choice(value.clone(), tags.clone()),
+            StoreKind::Choice { values, tags } => InfoKind::Choice(values.clone(), tags.clone()),
             StoreKind::Map { value, .. } => InfoKind::Map(value.clone()),
             StoreKind::Known { alts } => {
                 InfoKind::Known(alts.iter().map(|(n, sp)| Ident::new(n, *sp)).collect())
@@ -529,11 +531,57 @@ impl Gen<'_> {
     /// value moved to a field of another set is copied from one store to the other).
     pub(crate) fn choice_value_repr(&mut self, r: &Repr) -> Option<Repr> {
         match self.info_of_repr(r)? {
-            InfoKind::Option(d) | InfoKind::Choice(Some(d), _) => {
-                self.cx.repr_of(&d, self.span).ok()
+            InfoKind::Option(d) => self.cx.repr_of(&d, self.span).ok(),
+            InfoKind::Choice(vs, _) if vs.len() == 1 => self.cx.repr_of(&vs[0].1, self.span).ok(),
+            // a choice of several values, read as a number: its one kind of number
+            InfoKind::Choice(vs, _) => {
+                let mut nums = Vec::new();
+                for (_, d) in &vs {
+                    let r = self.cx.repr_of(d, self.span).ok()?;
+                    if matches!(r, Repr::Int(_) | Repr::F64 | Repr::F32) {
+                        nums.push(r);
+                    }
+                }
+                (nums.len() == 1).then(|| nums.remove(0))
             }
             _ => None,
         }
+    }
+
+    /// The variant of a choice of values that holds values of the Rust type `r` (or of one
+    /// it converts to without loss: an `i32` is kept by the `Int64` variant when that is
+    /// the only number), with its Rust type.
+    pub(crate) fn choice_variant(
+        &mut self,
+        vs: &[(String, Rc<Desc>)],
+        r: &Repr,
+    ) -> Option<(String, Repr)> {
+        let mut reprs = Vec::new();
+        for (v, d) in vs {
+            reprs.push((v.clone(), self.cx.repr_of(d, self.span).ok()?));
+        }
+        if reprs.len() == 1 {
+            return reprs.pop();
+        }
+        if let Some(x) = reprs.iter().find(|x| x.1 == *r) {
+            return Some(x.clone());
+        }
+        let family = |x: &Repr| match x {
+            Repr::Int(_) => 0,
+            Repr::F64 | Repr::F32 => 1,
+            Repr::Str => 2,
+            Repr::Bool => 3,
+            Repr::Vector(_) | Repr::Array(..) | Repr::Tuple(_) => 4,
+            _ => 5,
+        };
+        let same: Vec<&(String, Repr)> =
+            reprs.iter().filter(|x| family(&x.1) == family(r)).collect();
+        (same.len() == 1).then(|| same[0].clone())
+    }
+
+    /// Whether values of the set `d` have this kind (a tag test's key: a number, a text, …).
+    fn desc_has_kind(&self, d: &Desc, key: TagKey) -> bool {
+        graph_compiler::types::tag_set(d).is_none_or(|s| s.contains(&key))
     }
 
     fn info_of_repr(&self, r: &Repr) -> Option<InfoKind> {
@@ -751,10 +799,10 @@ impl Gen<'_> {
                 Some(Ok(quote!(<#tt as #gs::Store>::make(#parts::#v(#e)))))
             }
             // a Rust function's `Option` into a value or one tag (`Float64 | NotANumber`)
-            (Some(InfoKind::Option(_)), Some(InfoKind::Choice(Some(v), tags)))
-                if tags.len() == 1 =>
+            (Some(InfoKind::Option(_)), Some(InfoKind::Choice(vs, tags)))
+                if tags.len() == 1 && vs.len() == 1 =>
             {
-                let vr = self.cx.repr_of(&v, self.span).ok()?;
+                let vr = self.cx.repr_of(&vs[0].1, self.span).ok()?;
                 let Repr::Extern(fid) = from else { return None };
                 let InfoKind::Option(inner) = self.stores.get(fid)?.kind.clone() else {
                     return None;
@@ -783,22 +831,47 @@ impl Gen<'_> {
                 let c = self.coerce(e, from, &ir);
                 Some(c.map(|c| quote!(::core::option::Option::Some(#c))))
             }
-            (Some(InfoKind::Choice(Some(v), _)), None) => {
-                let vr = self.cx.repr_of(&v, self.span).ok()?;
+            // one choice of values into a wider one: variant by variant
+            (Some(InfoKind::Choice(fv, ft)), Some(InfoKind::Choice(tv, tt))) => {
+                let (fname, tname) = (self.ty(from), self.ty(to));
+                let mut arms = Vec::new();
+                for (v, d) in &fv {
+                    let vr = self.cx.repr_of(d, self.span).ok()?;
+                    let (w, wr) = self.choice_variant(&tv, &vr)?;
+                    let c = match self.coerce(quote!(__v), &vr, &wr) {
+                        Ok(c) => c,
+                        Err(d) => return Some(Err(d)),
+                    };
+                    let (v, w) = (Ident::new(v, Span::call_site()), Ident::new(&w, Span::call_site()));
+                    arms.push(quote!(#fname::#v(__v) => #tname::#w(#c),));
+                }
+                for (n, k) in &ft {
+                    let (m, _) = tt.iter().find(|t| t.1 == *k)?;
+                    let (n, m) = (Ident::new(n, Span::call_site()), Ident::new(m, Span::call_site()));
+                    arms.push(quote!(#fname::#n => #tname::#m,));
+                }
+                Some(Ok(quote!(match #e { #(#arms)* })))
+            }
+            (Some(InfoKind::Choice(vs, _)), None) if !vs.is_empty() => {
+                // the variant of the value proven to be there
+                let (v, vr) = self.choice_variant(&vs, to)?;
                 let n = self.ty(from);
                 let back = self.coerce(quote!(__v), &vr, to);
-                Some(back.map(|b| quote!(match #e { #n::Value(__v) => #b, _ => unreachable!("proven to be the value") })))
+                let what = format!("proven to be {v}");
+                let v = Ident::new(&v, Span::call_site());
+                Some(back.map(|b| quote!(match #e { #n::#v(__v) => #b, _ => unreachable!(#what) })))
             }
-            (None, Some(InfoKind::Choice(value, tags))) => {
+            (None, Some(InfoKind::Choice(values, tags))) => {
                 let n = self.ty(to);
                 if let Repr::Unit(k) = from {
                     let (name, _) = tags.iter().find(|t| t.1 == *k)?;
                     let i = Ident::new(name, Span::call_site());
                     return Some(Ok(quote!({ let _ = #e; #n::#i })));
                 }
-                let vr = self.cx.repr_of(value.as_ref()?, self.span).ok()?;
+                let (v, vr) = self.choice_variant(&values, from)?;
+                let v = Ident::new(&v, Span::call_site());
                 let c = self.coerce(e, from, &vr);
-                Some(c.map(|c| quote!(#n::Value(#c))))
+                Some(c.map(|c| quote!(#n::#v(#c))))
             }
             _ => None,
         }
@@ -851,8 +924,24 @@ impl Gen<'_> {
                 }
                 None => quote!(false),
             },
-            (InfoKind::Choice(Some(_), _), _) => quote!(matches!(#xe, #n::Value(_))),
-            (InfoKind::Choice(None, _), _) => quote!(false),
+            (InfoKind::Choice(vs, _), _) if vs.len() == 1 => {
+                let v = Ident::new(&vs[0].0, Span::call_site());
+                quote!(matches!(#xe, #n::#v(_)))
+            }
+            (InfoKind::Choice(vs, _), key) => {
+                // the variants whose values are of this kind
+                let mut hits = Vec::new();
+                for (v, d) in &vs {
+                    if self.desc_has_kind(d, key) {
+                        hits.push(Ident::new(v, Span::call_site()));
+                    }
+                }
+                if hits.is_empty() {
+                    quote!(false)
+                } else {
+                    quote!(matches!(#xe, #(#n::#hits(_))|*))
+                }
+            }
             (InfoKind::Known(vars), TagKey::Alt(i)) => {
                 let v = vars.get(i)?.clone();
                 quote!(matches!(#xe, #n::#v))
@@ -1058,6 +1147,202 @@ impl Gen<'_> {
         Ok(
             quote!((#gs::ListView::get(#gs::ListStore::view(#xe), #i).expect("proven to be there") as #ty)),
         )
+    }
+
+    /// The condition of a `Select` that asks which variant of a choice of values (or of a
+    /// value and tags) a value is: the value, and that variant's position.
+    pub(crate) fn choice_test(&self, c: TermId) -> Option<(TermId, usize)> {
+        let (x, key) = match &self.cx.terms[c as usize] {
+            Term::TagIs(x, key) => (*x, *key),
+            Term::Prim(Op::Eq, a) if a.len() == 2 => match (
+                &self.cx.terms[a[0] as usize],
+                &self.cx.terms[a[1] as usize],
+            ) {
+                (_, Term::Const(Value::Tag(k, None))) => (a[0], TagKey::User(k.id)),
+                (Term::Const(Value::Tag(k, None)), _) => (a[1], TagKey::User(k.id)),
+                _ => return None,
+            },
+            _ => return None,
+        };
+        let InfoKind::Choice(vs, tags) = &self.store_of(x)?.kind else {
+            return None;
+        };
+        if let TagKey::User(k) = key {
+            if let Some(i) = tags.iter().position(|t| t.1 == k) {
+                return Some((x, vs.len() + i));
+            }
+            return None;
+        }
+        if vs.len() == 1 {
+            return Some((x, 0));
+        }
+        let hits: Vec<usize> = (0..vs.len())
+            .filter(|i| self.desc_has_kind(&vs[*i].1, key))
+            .collect();
+        (hits.len() == 1).then(|| (x, hits[0]))
+    }
+
+    /// A test that is an `||` of "`x` is this variant" (each perhaps `&&` a test of the
+    /// variant's value), over one choice of values: the value, and each variant with its
+    /// test. Written as a `match` on `x`.
+    pub(crate) fn variant_or(&self, t: TermId) -> Option<(TermId, Vec<(usize, Option<TermId>)>)> {
+        let mut parts = Vec::new();
+        let mut stack = vec![t];
+        while let Some(p) = stack.pop() {
+            match &self.cx.terms[p as usize] {
+                Term::Select(a, k, b) if self.cx.term_const_bool(*k) == Some(true) => {
+                    stack.push(*b);
+                    stack.push(*a);
+                }
+                _ => parts.push(p),
+            }
+        }
+        if parts.len() < 2 {
+            return None;
+        }
+        let mut x0 = None;
+        let mut out: Vec<(usize, Option<TermId>)> = Vec::new();
+        for p in parts {
+            let (test, cond) = match &self.cx.terms[p as usize] {
+                Term::Select(a, b, f) if self.cx.term_const_bool(*f) == Some(false) => {
+                    (*a, Some(*b))
+                }
+                _ => (p, None),
+            };
+            let (x, j) = self.choice_test(test)?;
+            if x0.is_some_and(|y| y != x) || out.iter().any(|o| o.0 == j) {
+                return None;
+            }
+            x0 = Some(x);
+            out.push((j, cond));
+        }
+        Some((x0?, out))
+    }
+
+    pub(crate) fn variant_or_match(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
+        let (x, cases) = self.variant_or(t).unwrap();
+        let InfoKind::Choice(vs, tags) = self.store_of(x).unwrap().kind.clone() else {
+            unreachable!()
+        };
+        let xr = self.repr(x)?;
+        let ty = self.ty(&xr);
+        let xe = self.expr_ref(x, cx)?;
+        let mut out = Vec::new();
+        for (j, cond) in &cases {
+            if *j >= vs.len() {
+                let v = Ident::new(&tags[j - vs.len()].0, Span::call_site());
+                out.push(quote!(#ty::#v => true,));
+                continue;
+            }
+            let v = Ident::new(&vs[*j].0, Span::call_site());
+            let Some(c) = cond else {
+                out.push(quote!(#ty::#v(_) => true,));
+                continue;
+            };
+            let arm = self.variant_arm(x, &vs[*j], *c, &Repr::Bool, cx)?;
+            out.push(quote!(#ty::#v #arm,));
+        }
+        if cases.len() < vs.len() + tags.len() {
+            out.push(quote!(_ => false,));
+        }
+        Ok(quote!((match #xe { #(#out)* })))
+    }
+
+    /// `(binding) => body` of a variant of a choice of values: its value bound where the body
+    /// reads `x`, nothing bound when it does not.
+    fn variant_arm(
+        &mut self,
+        x: TermId,
+        v: &(String, Rc<Desc>),
+        body: TermId,
+        r: &Repr,
+        cx: &Ctx,
+    ) -> G<TokenStream> {
+        let vr = diag(self.cx.repr_of(&v.1, self.span))?;
+        let bind = match vr {
+            Repr::Int(_) => format_ident!("__i"),
+            Repr::F64 | Repr::F32 => format_ident!("__x"),
+            Repr::Str => format_ident!("__text"),
+            Repr::Bool => format_ident!("__b"),
+            _ => format_ident!("__v"),
+        };
+        let read = if self.is_copy(&vr) {
+            quote!(*#bind)
+        } else {
+            quote!(#bind.clone())
+        };
+        self.locals.choice_bind.push((x, read, vr));
+        let e = self.expr_as(body, r, cx);
+        self.locals.choice_bind.pop();
+        let e = e?;
+        let mut used = BTreeSet::new();
+        super::tidy::idents_in(e.clone(), &mut used, true);
+        Ok(if used.contains(&bind.to_string()) {
+            quote!((#bind) => #e)
+        } else {
+            quote!((_) => #e)
+        })
+    }
+
+    /// A chain of `select(tag_is(x, k), a, b)` over a choice of values as one Rust `match` on
+    /// it: each arm a variant, its value bound and read wherever the arm reads `x`.
+    pub(crate) fn choice_match(
+        &mut self,
+        c: TermId,
+        a: TermId,
+        b: TermId,
+        r: &Repr,
+        cx: &Ctx,
+    ) -> G<TokenStream> {
+        let (x, i) = self.choice_test(c).unwrap();
+        let mut arms = vec![(i, a)];
+        let mut rest = b;
+        while let Term::Select(c2, a2, b2) = self.cx.terms[rest as usize].clone() {
+            if cx.plan.slots.contains(&rest) {
+                break;
+            }
+            match self.choice_test(c2) {
+                Some((y, j)) if y == x && !arms.iter().any(|z| z.0 == j) => {
+                    arms.push((j, a2));
+                    rest = b2;
+                }
+                _ => break,
+            }
+        }
+        let InfoKind::Choice(vs, tags) = self.store_of(x).unwrap().kind.clone() else {
+            unreachable!()
+        };
+        let n = vs.len() + tags.len();
+        let left: Vec<usize> = (0..n).filter(|j| !arms.iter().any(|z| z.0 == *j)).collect();
+        let last = if left.len() == 1 { Some(left[0]) } else { None };
+        let xr = self.repr(x)?;
+        let ty = self.ty(&xr);
+        let xe = self.expr_ref(x, cx)?;
+        let mut out = Vec::new();
+        let all: Vec<(Option<usize>, TermId)> = arms
+            .iter()
+            .map(|(j, t)| (Some(*j), *t))
+            .chain(std::iter::once((last, rest)))
+            .collect();
+        for (j, body) in all {
+            match j {
+                Some(j) if j < vs.len() => {
+                    let arm = self.variant_arm(x, &vs[j], body, r, cx)?;
+                    let v = Ident::new(&vs[j].0, Span::call_site());
+                    out.push(quote!(#ty::#v #arm,));
+                }
+                Some(j) => {
+                    let e = self.expr_as(body, r, cx)?;
+                    let v = Ident::new(&tags[j - vs.len()].0, Span::call_site());
+                    out.push(quote!(#ty::#v => #e,));
+                }
+                None => {
+                    let e = self.expr_as(body, r, cx)?;
+                    out.push(quote!(_ => #e,));
+                }
+            }
+        }
+        Ok(quote!((match #xe { #(#out)* })))
     }
 
     /// The condition of a `Select` that asks which alternative a value is.
@@ -1719,20 +2004,32 @@ impl Gen<'_> {
                 }
                 StoreKind::List { .. } => unreachable!(),
                 StoreKind::Option { .. } | StoreKind::Map { .. } => continue,
-                StoreKind::Choice { value, tags } => {
+                StoreKind::Choice { values, tags } => {
                     let mut vars = Vec::new();
-                    if let Some(v) = value {
+                    // `Copy`, `Eq` and `Hash` when every value's Rust type has them
+                    let (mut copy, mut eq) = (true, true);
+                    for (n, v) in values {
                         let r = diag(self.cx.repr_of(v, s.span))?;
+                        copy &= self.is_copy(&r);
+                        eq &= self.no_float(&r, 0);
                         let t = self.ty(&r);
-                        vars.push(quote!(Value(#t)));
+                        let i = Ident::new(n, s.span);
+                        vars.push(quote!(#i(#t)));
                     }
                     for (n, _) in tags {
                         let i = Ident::new(n, s.span);
                         vars.push(quote!(#i));
                     }
+                    let copy = if copy { quote!(Copy,) } else { quote!() };
+                    let eq = if eq { quote!(Eq, Hash,) } else { quote!() };
+                    let doc = if values.len() > 1 {
+                        " One of several kinds of value (book section 12)."
+                    } else {
+                        " A value or one of some tags (book section 12)."
+                    };
                     out.push(quote! {
-                        /// A value or one of some tags (book section 12).
-                        #[derive(Clone, Debug, PartialEq)]
+                        #[doc = #doc]
+                        #[derive(Clone, #copy Debug, PartialEq, #eq)]
                         pub enum #name { #(#vars,)* }
                     });
                 }
