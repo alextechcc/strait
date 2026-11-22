@@ -2518,6 +2518,10 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
   does not build if it cannot finish.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
+- **An input whose set depends on another input** (`{ n: UInt8, i: in 0..n }`, section 3's
+  `Window` with `from: Int32 & <= to`), given by Rust: Rust's door tests each input against
+  its own set, not against another input. Such a struct is refused. Known to the compiler,
+  both are checked; and `i is in 0..n` in a `match` or as a Bool is built.
 - **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**
   (section 10): each is written with a range as long as the list, and a range whose end
   arrives has no run-time step yet. Walking the positions has the same limit.

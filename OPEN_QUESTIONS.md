@@ -1252,6 +1252,11 @@ that was not asked for by name.
    compiler can see is finitely many known values can be listed", a set of whole numbers
    with two known ends should be one of them, in rising order.
 6. **A range's end that arrives while the program runs.** `i is in 0..n` is built (two
-   comparisons). `[k for k in 0..=n]` is built as a walk over a list made as the program
-   runs. A *field* said to be `in 0..n` with `n` another field is tested the same way as
-   `is`. Nothing else is special about such a range.
+   comparisons, no list), and `[k for k in 0..=n]` is a walk over a list made as the program
+   runs. A *field* said to be in such a range, `{ n: UInt8, i: in 0..n }`, is checked when
+   both are known to the compiler, but given by Rust it was tested only against the largest
+   `n` could be (`0..=254`), so an `i` of 200 was let in under an `n` of 4. That hole is older
+   than this round, and is closed by refusing the struct ("not built yet") until the door can
+   test one input against another; `{ from: Int32 & <= to, to: Int32 }` (section 3's
+   `Window`) given by Rust has the same gap and is already refused. Nothing to decide; it is
+   listed in section 16.

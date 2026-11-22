@@ -182,3 +182,17 @@ fn two_values_and_several_lists() {
     shows("r: [i * 5 for i in 0..=4];", "r", "[0, 5, 10, 15, 20]");
     holds("Fives: in [i * 5 for i in 0..=4]; ok: 15 is Fives;", "ok");
 }
+
+// ---------------------------------------------------------------- what is not built
+
+#[test]
+fn an_input_in_a_range_whose_end_arrives_is_refused_not_let_through() {
+    // known when compiling, the field is tested against both ends
+    let src = "w: { n: UInt8, i: in 0..n, twice: i * 2 };\n";
+    shows(&format!("{src}t: (w & {{ n: 4, i: 3 }}).twice;"), "t", "6");
+    fails(&format!("{src}t: (w & {{ n: 4, i: 4 }}).twice;"), "t");
+    // asked with `is`, it is built: two comparisons
+    crate::support::source("w: { n: UInt8, i: Int32, ok: i is in 0..n }; export w;")
+        .lower()
+        .unwrap_or_else(|d| panic!("{}", d.message));
+}
