@@ -48,8 +48,8 @@ export counter;
 try_scale: scale & { a: 1.5.float, b: 1.float };
 
 //! ```
-//! try_scale.double    // => 3.float
-//! try_scale.triple    // => 3.float
+//! try_scale.double
+//! try_scale.triple
 //! ```
 //!
 //! Two clicks on a count of 99 go round to 1:
@@ -57,7 +57,7 @@ try_scale: scale & { a: 1.5.float, b: 1.float };
 try_counter: counter & { clicks: [5, 6], count: 99 };
 
 //! ```
-//! try_counter.next.count                      // => 1
-//! try_counter.big                             // => false
-//! (counter & { clicks: [1], count: 50 }).big  // => true
+//! try_counter.next.count
+//! try_counter.big
+//! (counter & { clicks: [1], count: 50 }).big
 //! ```

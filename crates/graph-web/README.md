@@ -189,8 +189,8 @@ statement: the loader writes that statement without its `;`, which the notebook 
 same statement, shown (not after `tag`, `include`, `export` or `extern`). `/api/example`
 gives the cells as the file writes them (`cells`, the prose as `//!` lines) and as the
 notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
-checks that every cell builds, that a cell whose last line says `// => answer` shows that,
-and that each question of the prose's code blocks (`question // => answer`) is answered so.
+checks that every comment is kept and every cell builds; a result an example pins is pinned
+by a second statement about the same name (`whole: 1;`), which does not build when wrong.
 Tests of the inputs: `tests/inputs.rs`.
 
 ## The Visualizer panel

@@ -26,9 +26,9 @@ walk: Metres & { amount: 500 };
 speed: trip / time;
 
 //! ```
-//! speed.amount            // => 50
-//! speed.unit.short_name   // => "km/h"
-//! (trip * 2).amount       // => 25
+//! speed.amount
+//! speed.unit.short_name
+//! (trip * 2).amount
 //! ```
 //!
 //! ## Adding: the same dimension
@@ -38,16 +38,17 @@ speed: trip / time;
 whole: trip + walk;
 
 //! ```
-//! whole.amount            // => 13
-//! whole.unit.short_name   // => "km"
-//! walk < trip             // => true
+//! whole.amount
+//! whole.unit.short_name
+//! walk < trip
 //! ```
 //!
 //! ## Converting
 //!
 //! `convert` is a struct of the library: give it `from` and `to`, and read `value`.
 
-in_metres: (convert & { from: trip, to: metre }).value.amount;  // => 12500
+in_metres: (convert & { from: trip, to: metre }).value.amount;
+in_metres: 12500;
 
 //! ## What does not add
 //!
@@ -55,5 +56,5 @@ in_metres: (convert & { from: trip, to: metre }).value.amount;  // => 12500
 //! `wrong: trip + time;` would not build.
 //!
 //! ```
-//! trip + time     // => never
+//! trip + time
 //! ```

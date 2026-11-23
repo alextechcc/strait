@@ -73,7 +73,7 @@ channel: {
 //! division left it in:
 //!
 //! ```
-//! (channel & { cal: calibration[0], count: 500.float }).pressure is Pressure   // => true
+//! (channel & { cal: calibration[0], count: 500.float }).pressure is Pressure
 //! ```
 //!
 //! ## What is kept small

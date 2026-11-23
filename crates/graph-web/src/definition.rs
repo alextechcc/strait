@@ -643,7 +643,7 @@ mod tests {
         ]);
         // a statement written last without its `;`, with a comment after it or not
         assert_eq!(name_places("x: 3")[0].end, (0, 4));
-        assert_eq!(name_places("x: { a: 3 }   // => { a: 3 }")[0].end, (0, 11));
+        assert_eq!(name_places("x: { a: 3 }   // a comment")[0].end, (0, 11));
     }
 
     #[test]

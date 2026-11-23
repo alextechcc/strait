@@ -4,7 +4,7 @@
 //!
 //! ```
 //! hello: p & { class: "lead", body: "Hi & bye" };
-//! (render & { of: hello }).html.value  // => "<p class=\"lead\">Hi &amp; bye</p>"
+//! (render & { of: hello }).html.value
 //! ```
 
 // The HTML library, in the book's notation (Language.md, sections 10 and 15).
@@ -320,8 +320,8 @@ write: { nodes: List,
 /// reads as a text; `nodes` is what Rust compares to change a page in place.
 ///
 /// ```
-/// (render & { of: ul & { body: [li & { body: "one" }, li & { body: "two" }] } }).html.value  // => "<ul><li>one</li><li>two</li></ul>"
-/// (render & { of: br }).nodes.len  // => 1
+/// (render & { of: ul & { body: [li & { body: "one" }, li & { body: "two" }] } }).html.value
+/// (render & { of: br }).nodes.len
 /// ```
 render: { of: _,
     nodes: (^nodes & { of }).list,
@@ -450,7 +450,7 @@ classes: { base: Str, more: [Str; _],
 ///
 /// ```
 /// save: { ..btn, color: "primary", body: "Save" };
-/// (render & { of: save.view }).html.value  // => "<button class=\"btn btn-primary\">Save</button>"
+/// (render & { of: save.view }).html.value
 /// ```
 ///
 /// A colour daisyUI does not have does not build:
@@ -510,7 +510,7 @@ alert: {
 /// ```
 /// c: { ..card, title: "Hi", body: [p & { body: "inside" }] };
 /// out: (render & { of: c.view }).html.value;
-/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value  // => true
+/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
 /// ```
 card: {
     title: "", body: [], actions: [], size: "md", look: "default", class: "", attrs: {},

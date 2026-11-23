@@ -5,7 +5,7 @@
 //! Each is written as a literate notebook (`example_notebook`): its `//!` prose becomes
 //! Markdown cells, and its statements, a few at a time, code cells between them, each
 //! showing the value of its last statement. The files stay programs: doc comments do not
-//! change what they mean, so `cargo graph lint` and `cargo graph test` read them as they are.
+//! change what they mean, so `cargo graph lint` reads them as they are.
 
 /// One example: a name for the menu, where it comes from, and its statements in order.
 pub struct Example {
@@ -634,7 +634,7 @@ mod tests {
 //! A room has an *area*:
 //!
 //! ```
-//! kitchen.area   // => 12
+//! kitchen.area
 //! ```
 
 //! It is worked out from `w` and `h`.
@@ -652,7 +652,7 @@ tag Odd;
             literate_cells(src),
             [
                 // two runs parted by an empty line are one cell
-                md("# Rooms\n\nA room has an *area*:\n\n```\nkitchen.area   // => 12\n```\n\nIt is worked out from `w` and `h`."),
+                md("# Rooms\n\nA room has an *area*:\n\n```\nkitchen.area\n```\n\nIt is worked out from `w` and `h`."),
                 // `///` stays on its statement; the last statement shows its value
                 code("/// A room: its width and height.\nRoom: { w: Int32, h: Int32, area: w * h }   // a struct"),
                 // a note of `//` comments stays with the code after it

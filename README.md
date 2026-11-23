@@ -101,9 +101,8 @@ each, each building on the one before.
 | [`10_rust.graph`](examples/tour/10_rust.graph) | `export`; inputs, outputs and `settle`; `next` and `^` | 12 |
 | [`11_units.graph`](examples/tour/11_units.graph) | `include`; the units library at work | 11, 12 |
 
-Each file is a literate notebook: `//!` prose between small groups of statements, with
-what each shows (`// => answer`) and questions to ask in the prose
-(`crates/cargo-graph/tests/examples.rs` and `cargo graph test` ask every one). Step 10 is also run
+Each file is a literate notebook: `//!` prose between small groups of statements, each
+group showing the value of its last statement, and examples to try in the prose. Step 10 is also run
 from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study

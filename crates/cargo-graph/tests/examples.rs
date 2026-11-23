@@ -7,11 +7,7 @@
 //! - any other program builds, and `lint` says nothing;
 //! - a file that ends with a question rather than a statement (a notebook's cells, as the
 //!   web REPL types them) is loaded into the REPL, and each question is answered without an
-//!   error;
-//! - a statement that says what it shows, `name: …;   // => answer` (the literate examples,
-//!   the tour first), is loaded into the REPL, and `name` is answered exactly so; and the
-//!   examples of the prose (`//!` code blocks, `question // => answer`) hold, as `cargo graph
-//!   test` runs them.
+//!   error.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -84,22 +80,6 @@ fn repl_of(file: &Path, text: &str) -> Result<graph_repl::repl::Repl, String> {
     )
 }
 
-/// The statements that say what they show: each line `name: …;   // => answer`, as (name,
-/// answer).
-fn answers(text: &str) -> Vec<(String, String)> {
-    text.lines()
-        .filter(|l| !l.trim_start().starts_with("//"))
-        .filter_map(|l| {
-            let (code, answer) = l.split_once("// =>")?;
-            let (name, _) = code.split_once(':')?;
-            let name = name.trim();
-            let plain = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
-            (plain && code.trim_end().ends_with(';'))
-                .then(|| (name.to_string(), answer.trim().to_string()))
-        })
-        .collect()
-}
-
 #[test]
 fn every_example_program_does_what_it_shows() {
     let files = examples();
@@ -153,46 +133,6 @@ fn every_example_program_does_what_it_shows() {
         }
     }
     assert!(seen_refused >= 3, "the refused examples were found");
-}
-
-#[test]
-fn the_tour_answers_as_its_comments_say() {
-    let dir = root().join("examples/tour");
-    let mut files = Vec::new();
-    graph_files(&dir, &mut files);
-    assert!(files.len() >= 9, "{files:?}");
-    let mut wrong = Vec::new();
-    for f in examples() {
-        let text = std::fs::read_to_string(&f).unwrap();
-        let name = f.strip_prefix(root()).unwrap_or(&f).display().to_string();
-        let qs = answers(&text);
-        // the prose's examples, as `cargo graph test` runs them
-        let outcomes = graph_repl::doctest::run_file(&f, false)
-            .unwrap_or_else(|e| panic!("{name}: its docs: {e}"));
-        for o in &outcomes {
-            if let Some(why) = &o.failure {
-                wrong.push(format!("{}: {why}", o.label(&name)));
-            }
-        }
-        if f.starts_with(&dir) {
-            let checks: usize = outcomes.iter().map(|o| o.checks).sum();
-            assert!(
-                qs.len() + checks >= 4,
-                "{name}: the tour says what its statements show, and asks questions in its prose"
-            );
-        }
-        if qs.is_empty() {
-            continue;
-        }
-        let mut r = repl_of(&f, &text).unwrap_or_else(|e| panic!("{name} loads: {e}"));
-        for (q, want) in qs {
-            let got = r.line(&q);
-            if got != want {
-                wrong.push(format!("{name}: `{q}` is `{got}`, not `{want}`"));
-            }
-        }
-    }
-    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

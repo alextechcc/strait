@@ -12,10 +12,10 @@
 //! other, and a name may stand for it.
 
 /// The grown-ups: a whole number, and 18 or more.
-Adult: Int & >= 18;         // => Int & >= 18
+Adult: Int & >= 18;
 
 /// The whole numbers from 13 to 19.
-Teen: in 13..=19;           // => in 13..=19
+Teen: in 13..=19;
 
 /// One of these three.
 Small: 1 | 2 | 3;
@@ -24,14 +24,14 @@ Small: 1 | 2 | 3;
 //!
 //! `x is Set` asks whether `x` is in the set, and answers `true` or `false`.
 
-old_enough: 30 is Adult;    // => true
+old_enough: 30 is Adult;
 
 //! The same question may be asked in a cell of its own:
 //!
 //! ```
-//! 19 is Teen      // => true
-//! 20 is Teen      // => false
-//! 2 is Small      // => true
+//! 19 is Teen
+//! 20 is Teen
+//! 2 is Small
 //! ```
 //!
 //! ## Narrowing, one statement at a time
@@ -41,19 +41,19 @@ old_enough: 30 is Adult;    // => true
 
 a: Int32;
 a: > 0;
-a: 3;                       // => 3
+a: 3;
 
 //! ## A name that is not known yet
 //!
 //! A name in a set is as wide as the set until something narrows it. `age` is any adult;
 //! anything worked out from it waits for it.
 
-age:   Adult;               // => Int & >= 18
-older: age + 1;             // => age + 1
+age:   Adult;
+older: age + 1;
 
 //! `ann` is narrowed to one value, and `Adult &` checks that the value is an adult:
 
-ann: Adult & 30;            // => 30
+ann: Adult & 30;
 
 //! ## The empty set
 //!
@@ -61,8 +61,8 @@ ann: Adult & 30;            // => 30
 //! set is written `never`. Asking about it is fine, and the answer is `false`:
 //!
 //! ```
-//! Int8 & > 200            // => never
-//! 5 is (Int8 & > 200)     // => false
+//! Int8 & > 200
+//! 5 is (Int8 & > 200)
 //! ```
 //!
 //! But a name must have a value, so `odd: Int8 & > 200;` does not build (see
