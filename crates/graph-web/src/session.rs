@@ -49,6 +49,8 @@ pub(crate) struct Session {
     pub(crate) outputs: HashMap<String, Value>,
     /// The notebook's other tabs: files its cells may include by name.
     pub(crate) tabs: Vec<notebook::Tab>,
+    /// The notebook's Markdown cells, by id: their text. The program sees them as empty.
+    pub(crate) markdown: HashMap<String, String>,
 }
 
 impl Session {
@@ -60,6 +62,7 @@ impl Session {
             cells: Vec::new(),
             outputs: HashMap::new(),
             tabs: Vec::new(),
+            markdown: HashMap::new(),
         }
     }
 }

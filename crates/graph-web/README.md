@@ -69,10 +69,30 @@ the files of every compile, set in the worker from its job. Show definition on a
 included file opens its tab at its line. The library stays in the Library pane. Tests in
 `tests/tabs.rs`.
 
-**Cells.** Esc leaves a cell's text with the cell picked; then A adds a cell above it, B
-one below, ↑/↓ pick the cell above or below, Enter writes in it again. The **+** at a cell's
-top edge (on hover or focus) adds a cell above it; each cell's buttons move it up or down
-and add cells above or below (always shown on a phone).
+**Cells, as in Jupyter.** Esc leaves a cell's text with the cell picked (command mode);
+then A adds a cell above it, B one below, D D deletes it, M makes it a Markdown cell and Y
+a code cell again, ↑/↓ or K/J pick the cell above or below, Enter writes in it again, and
+Shift+Enter runs and goes to the next (in a cell's text too; everything is checked again
+anyway). The **+** at a cell's top edge (on hover or focus) adds a cell above it; each
+cell's buttons move it, add cells above or below, switch md/code, and collapse its output
+(▾/▸; always shown on a phone). A **Markdown** cell shows its text rendered (headings,
+paragraphs, lists, quotes, code, emphasis, links; nothing in it is taken as HTML) and is
+written on double-click or Enter; the server keeps it with the session (`type:
+"markdown"`) and the program sees it as empty.
+
+**Outputs.** Each answer comes with a Jupyter MIME bundle (`bundle`: `text/plain` always,
+`text/html` for a page). The output area shows the text, a page in a sandboxed frame, and
+any of the richer kinds a bundle carries: `application/vnd.vegalite.v5+json` (drawn by
+vega-embed when the page has `window.vegaEmbed`, else its spec), `image/svg+xml` and
+`image/png` (as images), `text/markdown`. The hook for more is `window.graphOutputs`:
+`renderers[mime] = (box, data) => …`, `order` (richest first), and `htmlHead` (put in the
+head of every HTML output's frame, for a vendored stylesheet). What a cell's value maps to
+is meant to come from the HTML components' notes (`docs/notes/NOTEBOOK_OUTPUTS.md`).
+
+**.ipynb.** **save .ipynb** writes the notebook as a Jupyter notebook (nbformat 4.5): code
+and Markdown cells, each code cell's output (`execute_result` with its bundle, or `error`),
+collapsed outputs, and the file tabs in the notebook's metadata (`metadata.graph.tabs`);
+**open .ipynb** reads one back (raw cells as Markdown). Tests: `tests/jupyter.rs`.
 
 The **Examples** menu types an example into cells with its comments; the answers a tour lists
 at its end (`//   question => answer`) become question cells, each with the answer to expect

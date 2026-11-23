@@ -198,7 +198,19 @@ pub(crate) fn cells_of(v: &Value) -> Vec<notebook::Cell> {
 }
 
 pub(crate) fn cell_result_json(r: &notebook::CellResult) -> Value {
-    json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template })
+    json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template, "bundle": bundle(r) })
+}
+
+/// A cell's answer as a Jupyter output's MIME bundle: `text/plain` always (the value as the
+/// language writes it), and `text/html` for a page (an `Html`), or `text/plain` the text a
+/// plain template makes. The page shows the richest it can.
+pub(crate) fn bundle(r: &notebook::CellResult) -> Value {
+    let mut b = serde_json::Map::new();
+    b.insert("text/plain".into(), json!(r.template.as_ref().unwrap_or(&r.output)));
+    if let Some(h) = &r.html {
+        b.insert("text/html".into(), json!(h));
+    }
+    Value::Object(b)
 }
 
 /// What is loaded: the names of the files loaded first, and of what the program includes.

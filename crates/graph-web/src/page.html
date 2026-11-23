@@ -100,6 +100,17 @@
   .tabbar .tabadd { color:var(--muted); border-style:dashed; }
   .tabbar .tabtools { margin-left:auto; display:flex; gap:2px; padding-left:8px; }
   .tabbar .tabtools button { border-radius:6px; margin-bottom:3px; padding:1px 8px; }
+  .mdview { padding:2px 8px; line-height:1.5; }
+  .mdview h1, .mdview h2, .mdview h3 { margin:.4em 0 .2em; line-height:1.25; }
+  .mdview h1 { font-size:1.45em; } .mdview h2 { font-size:1.25em; } .mdview h3 { font-size:1.1em; }
+  .mdview p, .mdview ul, .mdview ol, .mdview blockquote { margin:.3em 0; }
+  .mdview blockquote { border-left:3px solid var(--line); padding-left:10px; color:var(--muted); }
+  .mdview code { background:var(--bg); border-radius:4px; padding:0 4px; }
+  .mdview pre { background:var(--bg); border-radius:6px; padding:6px 8px; overflow:auto; }
+  .cell:not(.mdcell) > .mdview, .cell.mdcell:not(.editing) > .ed { display:none; }
+  .cell.mdcell.editing > .mdview { display:none; }
+  .rich { padding:4px 8px 0 18px; overflow:auto; }
+  .rich img { max-width:100%; }
   .rtbtn[aria-pressed="true"] { background:var(--sel); color:var(--accent); border-color:var(--accent); font-weight:600; }
   .cell:focus { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px; }
   .cell .gap { position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:0 9px; font-size:12px; line-height:18px; border-radius:9px; opacity:0; z-index:3; }
@@ -125,7 +136,6 @@
   .vadd { padding:2px 10px; font-size:12.5px; }
   .note { color:var(--muted); font-size:12px; font-family:system-ui, sans-serif; margin-left:6px; }
   .bad { color:var(--warn); }
-  details.loaded summary { color:var(--muted); cursor:pointer; }
   /* visualizer: the toolbar, the graph (Cytoscape.js) taking what room is left, a key, the note */
   #viz { display:flex; flex-direction:column; flex:1; min-height:0; padding:8px 10px; gap:6px; }
   .vizrow { display:flex; gap:6px; align-items:center; flex-wrap:wrap; }
@@ -219,6 +229,8 @@
   <button id="reset" title="clear every cell and start again">new notebook</button>
   <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="library">Library</option><option value="viz">Visualizer</option><option value="rust">Rust</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
   <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
+  <button id="saveipynb" title="save the notebook (its cells, Markdown, outputs and file tabs) as a Jupyter .ipynb file">save .ipynb</button>
+  <button id="openipynb" title="open a Jupyter .ipynb notebook">open .ipynb</button><input type="file" id="ipynbfile" accept=".ipynb,application/x-ipynb+json,application/json" hidden>
   <span class="note" id="status"></span>
 </div>
 <div id="work" aria-label="REPL panels"></div>
@@ -509,24 +521,42 @@ let cells = [], mainCells = cells, results = {}, nextId = 1, running = 0, notebo
 function queueNotebook() { clearTimeout(notebookTimer); notebookTimer = setTimeout(() => runAll(), 350); }
 const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
-  const d = document.createElement("div"); d.className = "cell"; d.dataset.id = c.id;
-  d.innerHTML = `<div class="ctl"><button data-a="run" class="runbtn" title="run">▶</button><button data-a="up" title="move up">↑</button><button data-a="down" title="move down">↓</button><button data-a="above" title="add a cell above">+↑</button><button data-a="below" title="add a cell below">+↓</button><button data-a="fold" title="hide the result">▾</button><button data-a="def" class="defbtn" disabled title="show where the word at the caret is defined (Ctrl+click a word, or Alt+Enter)" aria-label="show definition">def</button><button data-a="del" title="delete">✕</button></div>
-    <div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="a statement, or an expression to see"></textarea></div><div class="out"></div><div class="pv tree" hidden></div>
+  const md = c.type === "markdown";
+  const d = document.createElement("div"); d.className = "cell" + (md ? " mdcell" : ""); d.dataset.id = c.id;
+  d.innerHTML = `<div class="ctl"><button data-a="run" class="runbtn" title="run">▶</button><button data-a="type" title="${md ? "make it a code cell (Y)" : "make it a Markdown cell (M)"}">${md ? "code" : "md"}</button><button data-a="up" title="move up">↑</button><button data-a="down" title="move down">↓</button><button data-a="above" title="add a cell above">+↑</button><button data-a="below" title="add a cell below">+↓</button><button data-a="fold" title="${c.fold ? "show" : "hide"} the output (collapse it)" aria-pressed="${!!c.fold}">${c.fold ? "▸" : "▾"}</button><button data-a="def" class="defbtn" disabled title="show where the word at the caret is defined (Ctrl+click a word, or Alt+Enter)" aria-label="show definition">def</button><button data-a="del" title="delete">✕</button></div>
+    <div class="mdview" tabindex="-1" title="double-click (or Enter) to edit"></div><div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="${md ? "Markdown: # a heading, *words*, `code`, - a list" : "a statement, or an expression to see"}"></textarea></div><div class="out"></div><div class="pv tree" hidden></div>
     <button class="gap" data-a="above" title="add a cell above this one" aria-label="add a cell above">+</button>`;
   d.tabIndex = -1;
-  // with the cell picked and its text not being written (Esc), A adds a cell above it, B one
-  // below, Enter writes in it again (as in Jupyter)
+  // command mode (as in Jupyter): with the cell picked and its text not being written (Esc),
+  // A adds a cell above it, B one below, D D deletes it, M makes it Markdown, Y code, Enter
+  // writes in it again, Shift+Enter runs and goes to the next, ↑/↓ (or K/J) pick cells
+  let lastD = 0;
   d.addEventListener("keydown", e => {
     if (e.target !== d || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = cells.indexOf(c), key = e.key.toLowerCase();
+    if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll(); (cells[k + 1] ? cellDiv(cells[k + 1].id) : null)?.focus(); return; }
     if (key === "a") { e.preventDefault(); addCell(k, ""); }
     else if (key === "b") { e.preventDefault(); addCell(k + 1, ""); }
-    else if (e.key === "Enter") { e.preventDefault(); d.querySelector("textarea").focus(); }
+    else if (key === "d") { e.preventDefault(); if (Date.now() - lastD < 700) { lastD = 0; act("del", c); (cellDiv(cells[Math.min(k, cells.length - 1)]?.id))?.focus(); } else lastD = Date.now(); }
+    else if (key === "m" && !md) { e.preventDefault(); act("type", c); cellDiv(c.id)?.focus(); }
+    else if (key === "y" && md) { e.preventDefault(); act("type", c); cellDiv(c.id)?.focus(); }
+    else if (key === "k" && k > 0) { e.preventDefault(); cellDiv(cells[k - 1].id)?.focus(); }
+    else if (key === "j" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
+    else if (e.key === "Enter") { e.preventDefault(); if (md) d.classList.add("editing"); d.querySelector("textarea").focus(); }
     else if (e.key === "ArrowUp" && k > 0) { e.preventDefault(); cellDiv(cells[k - 1].id)?.focus(); }
     else if (e.key === "ArrowDown" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
   });
   const ta = d.querySelector("textarea");
   ta.value = c.code; paint(d);
+  // a Markdown cell shows its text rendered, and its editor while it is written
+  if (md) {
+    const view = d.querySelector(".mdview");
+    const show = () => { view.innerHTML = markdown(c.code) || '<span class="note">an empty Markdown cell: double-click to write</span>'; };
+    show();
+    view.ondblclick = () => { d.classList.add("editing"); ta.focus(); };
+    ta.addEventListener("blur", () => { d.classList.remove("editing"); show(); });
+    ta.addEventListener("focus", () => d.classList.add("editing"));
+  }
   ta.oninput = () => { c.code = ta.value; edited = true; closePeek(); paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
   ta.onkeydown = e => keys(e, c, ta);
   ta.addEventListener("mousedown", e => defClick(e, d, ta));
@@ -536,7 +566,33 @@ function cellEl(c) {
   d.querySelector(".defbtn").addEventListener("mousedown", e => e.preventDefault());
   return d;
 }
-function paint(d) { const ta = d.querySelector("textarea"); d.querySelector("pre").innerHTML = hl(ta.value) + "\n"; }
+function paint(d) { const ta = d.querySelector("textarea"); d.querySelector("pre").innerHTML = (d.classList.contains("mdcell") ? esc(ta.value) : hl(ta.value)) + "\n"; }
+// Markdown, as a Markdown cell or a `text/markdown` output shows it: headings, paragraphs,
+// lists, quotes, code, emphasis and links (to the web or this page only); nothing in it is
+// taken as HTML.
+function markdown(src) {
+  const inline = t => esc(t)
+    .replace(/`([^`]+)`/g, "<code>$1</code>")
+    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
+    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|#|\/)[^)\s]*)\)/g, (m, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`);
+  const out = [], lines = String(src || "").split("\n");
+  for (let k = 0; k < lines.length; k++) {
+    const l = lines[k];
+    if (/^```/.test(l)) { const body = []; for (k++; k < lines.length && !/^```/.test(lines[k]); k++) body.push(lines[k]); out.push(`<pre class="mono">${esc(body.join("\n"))}</pre>`); continue; }
+    let m;
+    if ((m = /^(#{1,6})\s+(.*)$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+    if (/^\s*[-*]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)) {
+      const ordered = /^\s*\d/.test(l), items = [];
+      for (; k < lines.length && (/^\s*[-*]\s+/.test(lines[k]) || /^\s*\d+[.)]\s+/.test(lines[k])); k++) items.push(`<li>${inline(lines[k].replace(/^\s*([-*]|\d+[.)])\s+/, ""))}</li>`);
+      k--; out.push(ordered ? `<ol>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`); continue;
+    }
+    if (/^>\s?/.test(l)) { const q = []; for (; k < lines.length && /^>\s?/.test(lines[k]); k++) q.push(lines[k].replace(/^>\s?/, "")); k--; out.push(`<blockquote>${inline(q.join(" "))}</blockquote>`); continue; }
+    if (!l.trim()) continue;
+    const p = []; for (; k < lines.length && lines[k].trim() && !/^(#{1,6}\s|```|>|\s*[-*]\s|\s*\d+[.)]\s)/.test(lines[k]); k++) p.push(lines[k]);
+    k--; out.push(`<p>${inline(p.join(" "))}</p>`);
+  }
+  return out.join("");
+}
 function renderCells() {
   closePeek();
   const box = $("cells"); box.innerHTML = "";
@@ -571,7 +627,36 @@ function showResult(id, flash) {
     if (!plain) { plain = document.createElement("pre"); plain.className = "template-result mono"; out.appendChild(plain); }
     plain.textContent = r.template;
   } else if (plain) plain.remove();
+  // the other kinds of output a value's MIME bundle may carry (`graphOutputs`)
+  let rich = out.querySelector(".rich");
+  const kind = r.bundle && !(c && c.fold) ? graphOutputs.order.find(m => m in r.bundle && graphOutputs.renderers[m]) : null;
+  if (kind) {
+    if (!rich) { rich = document.createElement("div"); rich.className = "rich"; out.appendChild(rich); }
+    if (rich.dataset.kind !== kind || rich.dataset.data !== JSON.stringify(r.bundle[kind])) {
+      rich.dataset.kind = kind; rich.dataset.data = JSON.stringify(r.bundle[kind]);
+      rich.replaceChildren(); graphOutputs.renderers[kind](rich, r.bundle[kind]);
+    }
+  } else if (rich) rich.remove();
 }
+// The output area's renderers for a MIME bundle's kinds, richest first (text/plain and
+// text/html are shown by `showResult` itself: the text, and the page in a sandboxed frame).
+// Another part of the page (or a vendored library) adds a kind with
+// `window.graphOutputs.renderers[mime] = (box, data) => …` and puts it in `order`;
+// `htmlHead` is put in the head of every HTML output's frame (a vendored stylesheet, say).
+const graphOutputs = window.graphOutputs = window.graphOutputs || { renderers:{}, order:[], htmlHead:"" };
+const asText = d => Array.isArray(d) ? d.join("") : String(d);
+Object.assign(graphOutputs.renderers, {
+  "application/vnd.vegalite.v5+json": (box, spec) => {
+    // drawn by vega-embed when the page has it (window.vegaEmbed); else the spec is shown
+    if (window.vegaEmbed) window.vegaEmbed(box, spec, { actions:false }).catch(e => { box.textContent = "the chart could not be drawn: " + e.message; });
+    else box.innerHTML = `<div class="note">a Vega-Lite chart (vega-embed is not loaded here)</div><pre class="mono">${esc(JSON.stringify(spec, null, 2))}</pre>`;
+  },
+  // an SVG is shown as an image: nothing in it runs
+  "image/svg+xml": (box, svg) => { const img = document.createElement("img"); img.alt = "an SVG output"; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(asText(svg)); img.className = "svgout"; box.append(img); },
+  "image/png": (box, b64) => { const img = document.createElement("img"); img.alt = "a PNG output"; img.src = "data:image/png;base64," + asText(b64).replace(/\s/g, ""); box.append(img); },
+  "text/markdown": (box, text) => { box.innerHTML = `<div class="mdview">${markdown(asText(text))}</div>`; },
+});
+for (const m of ["application/vnd.vegalite.v5+json", "image/svg+xml", "image/png", "text/markdown"]) if (!graphOutputs.order.includes(m)) graphOutputs.order.push(m);
 function keys(e, c, ta) {
   if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll().then(() => { const k = cells.indexOf(c); if (k === cells.length - 1) addCell(k + 1, ""); else focusCell(cells[k + 1]); }); }
   else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runAll(); }
@@ -592,7 +677,8 @@ function act(a, c) {
   if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); renderCells(); }
   if (a === "above") addCell(k, "");
   if (a === "below") addCell(k + 1, "");
-  if (a === "fold") { c.fold = !c.fold; showResult(c.id, false); drawPreviews(); }
+  if (a === "fold") { c.fold = !c.fold; renderCells(); }
+  if (a === "type") { c.type = c.type === "markdown" ? undefined : "markdown"; edited = true; renderCells(); queueNotebook(); }
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
   if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
 }
@@ -608,7 +694,7 @@ async function runAll() {
   catch (e) { $("status").textContent = "could not run: " + e.message; }
   finally { runPromise = null; }
 }
-const cellsJson = cs => JSON.stringify(cs.map(c => ({ id:c.id, code:c.code })));
+const cellsJson = cs => JSON.stringify(cs.map(c => c.type === "markdown" ? { id:c.id, code:c.code, type:"markdown" } : { id:c.id, code:c.code }));
 const tabsJson = () => JSON.stringify(tabs.map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
 async function runNotebook() {
   const sent = cellsJson(mainCells), sentTabs = tabsJson();
@@ -878,7 +964,7 @@ async function openPeek(d, i, keep) {
   $("peek").hidden = false; $("peek").innerHTML = `<div class="pk-head"><code class="pk-name">${esc(ta.value.slice(wd[0], wd[1]))}</code><span class="note">looking…</span><span class="sp"></span><button type="button" data-p="close" aria-label="close">✕</button></div>`;
   bindPeek(); placePeek();
   let r;
-  try { r = await api("POST", "/api/definition", { cells: JSON.stringify(cells.map(c => ({ id:c.id, code:c.code }))), cell:k, offset:chars(ta.value, i) }); }
+  try { r = await api("POST", "/api/definition", { cells: JSON.stringify(cells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code }))), cell:k, offset:chars(ta.value, i) }); }
   catch (e) { r = { found:false, error:"the server could not be reached" }; }
   if (asked !== peekAsked || !peek) return;
   peek.data = r; drawPeek();
@@ -1060,7 +1146,7 @@ function showPage(box, html) {
         if (f.clientWidth !== width) { width = f.clientWidth; fit(f); }
       };
     };
-    f.srcdoc = "<!doctype html><html><head><meta charset=utf-8></head><body>" + html + "</body></html>";
+    f.srcdoc = "<!doctype html><html><head><meta charset=utf-8>" + (graphOutputs.htmlHead || "") + "</head><body>" + html + "</body></html>";
   } else { morphPage(f, html, true); bindPage(f); }
   box.querySelector("pre").textContent = html;
   box.querySelector(".previewerror").textContent = treeData?.refused ? "not taken: " + treeData.refused : "";
@@ -1121,8 +1207,10 @@ function bindPage(f) {
 // `changed`, when given, collects the elements whose text or attributes changed, and those added.
 function morph(from, to, doc, changed) {
   if (from.nodeType === 3 || to.nodeType === 3) { if (from.nodeValue !== to.nodeValue) { from.nodeValue = to.nodeValue; changed?.push(from.parentElement); } return; }
-  for (const a of Array.from(from.attributes)) if (!to.hasAttribute(a.name)) { from.removeAttribute(a.name); changed?.push(from); }
-  for (const a of Array.from(to.attributes)) if (from.getAttribute(a.name) !== a.value) { from.setAttribute(a.name, a.value); changed?.push(from); }
+  // what the reader opened or closed stays so (a <details>' `open`)
+  const kept = a => a === "open" && from.nodeName === "DETAILS";
+  for (const a of Array.from(from.attributes)) if (!to.hasAttribute(a.name) && !kept(a.name)) { from.removeAttribute(a.name); changed?.push(from); }
+  for (const a of Array.from(to.attributes)) if (from.getAttribute(a.name) !== a.value && !kept(a.name)) { from.setAttribute(a.name, a.value); changed?.push(from); }
   // a page shown in the tree keeps its frame: only its attributes change
   if (from.classList && from.classList.contains("pagebox") && from.querySelector("iframe")) return;
   // a structured editor keeps its rows and what is typed in them
@@ -1842,11 +1930,50 @@ dock.on("activeContentItemChanged", item => {
   if (item?.componentType === "rust" && !$("rustcode").textContent) loadRust();
 });
 
+// ---- Jupyter's .ipynb: the notebook saved (its cells, Markdown, outputs, and its file tabs
+// in the notebook's metadata) and opened again
+const sourceLines = t => String(t).split(/(?<=\n)/);
+function toIpynb() {
+  const outputs = c => {
+    const r = results[c.id]; if (!r || (!r.output && !r.bundle)) return [];
+    if (r.error) return [{ output_type:"error", ename:(/E-[A-Z-]+/.exec(r.output) || ["error"])[0], evalue:r.output, traceback:[r.output] }];
+    const data = {}; for (const [m, v] of Object.entries(r.bundle || { "text/plain":r.output })) data[m] = typeof v === "string" ? sourceLines(v) : v;
+    return [{ output_type:"execute_result", execution_count:null, metadata:{}, data }];
+  };
+  return {
+    nbformat:4, nbformat_minor:5,
+    metadata:{ kernelspec:{ name:"graph", display_name:"graph", language:"graph" }, language_info:{ name:"graph", file_extension:".graph" },
+               graph:{ tabs:tabs.map(t => ({ name:t.name, cells:t.cells.map(c => c.code) })) } },
+    cells:mainCells.map(c => c.type === "markdown"
+      ? { id:c.id, cell_type:"markdown", metadata:{}, source:sourceLines(c.code) }
+      : { id:c.id, cell_type:"code", metadata:c.fold ? { collapsed:true } : {}, execution_count:null, source:sourceLines(c.code), outputs:outputs(c) }),
+  };
+}
+$("saveipynb").onclick = () => {
+  const blob = new Blob([JSON.stringify(toIpynb(), null, 1)], { type:"application/x-ipynb+json" });
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "notebook.ipynb"; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+$("openipynb").onclick = () => $("ipynbfile").click();
+$("ipynbfile").onchange = async () => {
+  const f = $("ipynbfile").files[0]; $("ipynbfile").value = ""; if (!f) return;
+  let nb; try { nb = JSON.parse(await f.text()); } catch (e) { $("status").textContent = "not a notebook: " + e.message; return; }
+  if (!nb || nb.nbformat !== 4 || !Array.isArray(nb.cells)) { $("status").textContent = "not a Jupyter notebook (nbformat 4)"; return; }
+  if (cells.some(c => c.code.trim()) && !keepCells()) return;
+  await newNotebook();
+  const text = s => Array.isArray(s) ? s.join("") : String(s ?? "");
+  mainCells = cells = nb.cells.filter(c => c.cell_type === "code" || c.cell_type === "markdown" || c.cell_type === "raw")
+    .map(c => ({ id:newId(), code:text(c.source), type:c.cell_type === "code" ? undefined : "markdown", fold:!!c.metadata?.collapsed }));
+  if (!cells.length) cells.push({ id:newId(), code:"" });
+  tabs = (nb.metadata?.graph?.tabs || []).filter(t => fileName(t.name || "")).map(t => ({ name:t.name, cells:(t.cells || []).map(code => ({ id:newId(), code:text(code) })) }));
+  curTab = -1; drawTabs(); renderCells(); edited = true; runAll();
+};
+
 // ---------------------------------------------------------------- start
 (async () => {
   $("runtime").setAttribute("aria-pressed", String(runtime));
   const s = await api("GET", "/api/notebook");
-  mainCells = cells = (s.cells || []).map(c => ({ id:c.id, code:c.code }));
+  mainCells = cells = (s.cells || []).map(c => ({ id:c.id, code:c.code, type:c.type }));
   tabs = (s.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) }));
   drawTabs();
   for (const r of s.results || []) results[r.id] = r;

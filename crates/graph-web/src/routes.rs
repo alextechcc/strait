@@ -86,7 +86,10 @@ impl App {
             ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
             ("GET", "/api/rust") => self.rust(&s),
             ("GET", "/api/notebook") => Response::json(json!({
-                "cells": s.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
+                "cells": s.cells.iter().map(|c| match s.markdown.get(&c.id) {
+                    Some(text) => json!({ "id": c.id, "code": text, "type": "markdown" }),
+                    None => json!({ "id": c.id, "code": c.code }),
+                }).collect::<Vec<_>>(),
                 "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
                 "tabs": tabs_json(&s.tabs),
             })),
@@ -331,10 +334,20 @@ impl App {
     /// Runs the notebook: every cell's statements make the program, and each cell's result
     /// is worked out again; `changed` says which differ from the last run.
     pub(crate) fn notebook(&self, s: &mut Session, cells: &str) -> Response {
-        let cells: Value = match serde_json::from_str(cells) {
+        let mut cells: Value = match serde_json::from_str(cells) {
             Ok(v @ Value::Array(_)) => v,
             _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
         };
+        // a Markdown cell (`type: "markdown"`) is kept here, and is empty to the program
+        let mut markdown = HashMap::new();
+        for c in cells.as_array_mut().into_iter().flatten() {
+            if c["type"] == "markdown" {
+                let id = c["id"].as_str().unwrap_or("").to_string();
+                markdown.insert(id, c["code"].as_str().unwrap_or("").to_string());
+                c["code"] = json!("");
+            }
+        }
+        s.markdown = markdown;
         let size: usize = cells.as_array().map_or(0, |a| {
             a.iter()
                 .map(|c| c["code"].as_str().map_or(0, str::len))
@@ -375,7 +388,14 @@ impl App {
                 }
                 let keep: Vec<String> = s.cells.iter().map(|c| c.id.clone()).collect();
                 s.outputs.retain(|k, _| keep.contains(k));
-                Response::json(json!({ "cells": v["cells"], "results": results }))
+                let mut cells = v["cells"].clone();
+                for c in cells.as_array_mut().into_iter().flatten() {
+                    if let Some(text) = c["id"].as_str().and_then(|id| s.markdown.get(id)) {
+                        c["code"] = json!(text);
+                        c["type"] = json!("markdown");
+                    }
+                }
+                Response::json(json!({ "cells": cells, "results": results }))
             }
             Err(e) => Response::json(json!({ "error": e })),
         }
