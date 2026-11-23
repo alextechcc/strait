@@ -60,10 +60,12 @@ steps, so it is `never`, and does not build.
 in:
 
 ```graph
-fact: { n: Nat, value: Int & match n {
-    0 | 1   => 1,
-    m & > 1 => m * (fact & { n: m - 1 }).value,
-} };
+fact: { n: Nat,
+    value: Int & match n {
+        0 | 1   => 1,
+        m & > 1 => m * (fact & { n: m - 1 }).value,
+    },
+};
 f5: (fact & { n: 5 }).value;                     // 120
 ```
 

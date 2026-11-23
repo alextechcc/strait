@@ -1,12 +1,12 @@
 // A sensor: raw counts from Rust in, a pressure out, smoothed, with an event when it crosses a
-// limit (book section 14). Run it: `cargo run -p graph --example sensor` (sensor.rs; output in
+// limit (book/src/sensor). Run it: `cargo run -p graph --example sensor` (sensor.rs; output in
 // sensor.out). In plain words: examples/WALKTHROUGH.md, "A sensor". Built on the units library:
 
 include "../units/units.graph";
 
 // ---------------------------------------------------------------- the units it needs
 
-// volts and pascals, made the way section 11 made the others
+// volts and pascals, made the way the units case study made the others
 voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
 pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
 sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
@@ -60,7 +60,10 @@ limit: 80.float;
 
 monitor: {
     samples: Window,
-    sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+    sensor:  channel & {
+        cal:   calibration[0],
+        count: samples.sum.float / samples.len.float,
+    },
 
     avg:     Float64,                     // kept: the smoothed pressure, kPa
     last:    Float64,                     // kept: the pressure at the settle before
@@ -73,10 +76,15 @@ monitor: {
 
     // once per crossing: only when `high` differs from what was kept
     events:  Events & match [high, alarm] {
-        [true, false] => [Event & { level: "warn",
-                                    message: f"pressure {smooth:.1} kPa is above {limit} kPa" }],
-        [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
-        _             => [],
+        [true, false] => [Event & {
+            level:   "warn",
+            message: f"pressure {smooth:.1} kPa is above {limit} kPa",
+        }],
+        [false, true] => [Event & {
+            level:   "info",
+            message: "pressure is back below the limit",
+        }],
+        _ => [],
     },
 
     next:    { avg: smooth, last: p, alarm: high },

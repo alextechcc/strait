@@ -8,10 +8,16 @@ The same library has the components of [daisyUI](https://daisyui.com) as structs
 `modal`, `stat` and `stats`, `progress_bar`, `loading`, `divider`.
 
 ```graph
-{ ..card, title: "Sign in", body: [
-    { ..text_input, name: "email", label: "Email", kind: "email" },
-    { ..alert, color: "warning", body: "Caps lock is on" },
-], actions: [{ ..btn, color: "primary", body: "Go", attrs: { hx_post: "/login" } }] } -> sign_in;
+{ ..card,
+    title: "Sign in",
+    body: [
+        { ..text_input, name: "email", label: "Email", kind: "email" },
+        { ..alert, color: "warning", body: "Caps lock is on" },
+    ],
+    actions: [
+        { ..btn, color: "primary", body: "Go", attrs: { hx_post: "/login" } },
+    ],
+} -> sign_in;
 ```
 
 A component has a usual value for every field, so it is copied with `..` and the fields that

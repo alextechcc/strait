@@ -11,15 +11,22 @@ page: {
     comments: [[Str, Str]; _],
     selected: Str,
 
-    profile: UserProfile & { db: match ({ [id, name] for [id, name] in users }) {
-        NotUnique => {},
-        found     => found,
-    } },
+    profile: UserProfile & {
+        db: match ({ [id, name] for [id, name] in users }) {
+            NotUnique => {},
+            found     => found,
+        },
+    },
 
     top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
     side: (render & { of: sidebar & { show_user: profile, current: selected } }).html,
     talk: (render & { of: comment_list & { show_user: profile, items: comments } }).html,
-    html: (render & { of: main & { body: [top, div & { class: "body", body: [side, talk] }] } }).html,
+    html: (render & { of:
+        main & { body: [
+            top,
+            div & { class: "body", body: [side, talk] },
+        ] },
+    }).html,
 
     top_nodes:  (render & { of: banner & { show_user: profile, current: selected } }).nodes,
     side_nodes: (render & { of: sidebar & { show_user: profile, current: selected } }).nodes,

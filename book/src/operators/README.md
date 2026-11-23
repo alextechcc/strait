@@ -38,10 +38,14 @@ A struct gets an operator as one more piece of its definition:
 
 ```graph
 Vec2: { x: Rational, y: Rational };
-Vec2: { add: { left: _, right: _, value: match [left, right] {
-    [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
-    _                    => never,
-} } };
+Vec2: {
+    add: { left: _, right: _,
+        value: match [left, right] {
+            [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+            _                    => never,
+        },
+    },
+};
 
 p: Vec2 & { x: 1, y: 2 };
 q: p + p;                                // { x: 2, y: 4 }

@@ -68,7 +68,10 @@ limit: 80.float;
 
 monitor: {
     samples, avg, last, alarm,          // given: the names in the first cell
-    sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+    sensor:  channel & {
+        cal:   calibration[0],
+        count: samples.sum.float / samples.len.float,
+    },
 
     p:       sensor.pressure.amount,
     smooth:  avg + (p - avg) * 0.25,
@@ -77,10 +80,15 @@ monitor: {
 
     // once per crossing: only when `high` differs from what was kept
     events:  Events & match [high, alarm] {
-        [true, false] => [Event & { level: "warn",
-                                    message: f"pressure {smooth:.1} kPa is above {limit} kPa" }],
-        [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
-        _             => [],
+        [true, false] => [Event & {
+            level:   "warn",
+            message: f"pressure {smooth:.1} kPa is above {limit} kPa",
+        }],
+        [false, true] => [Event & {
+            level:   "info",
+            message: "pressure is back below the limit",
+        }],
+        _ => [],
     },
 
     // what the settle after keeps (`avg`, `last` and `alarm` above, given again)

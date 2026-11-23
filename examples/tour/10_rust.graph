@@ -13,7 +13,10 @@
 
 // `a` and `b` are inputs, `double` and `triple` outputs. In Rust this is a type `Scale`
 // with `new`, `set_a`, `set_b` and `settle`.
-scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+scale: { a: Float64, b: Float64,
+    double: a * 2.0,
+    triple: b * 3.0,
+};
 export scale;
 
 // A struct that remembers. `next` says what `count` will be at the next settle, so `count`

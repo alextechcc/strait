@@ -93,4 +93,5 @@
 
 ---
 
+[Style](style.md)
 [Old section numbers](section-numbers.md)

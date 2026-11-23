@@ -1,9 +1,11 @@
-// `pace`: two amounts in, a speed out, on the units library (book section 11). Rust runs it:
+// `pace`: two amounts in, a speed out, on the units library (book/src/units). Rust runs it:
 // `cargo run -p graph --example units_book` (units_book.rs; what it prints is units_book.out).
 
 include "../units/units.graph";
 
-pace: { distance: Kilometres & { amount: Float64 },
-        taken:    Hours & { amount: Float64 },
-        speed:    distance / taken };
+pace: {
+    distance: Kilometres & { amount: Float64 },
+    taken:    Hours & { amount: Float64 },
+    speed:    distance / taken,
+};
 export pace;

@@ -516,11 +516,13 @@ $ cargo graph repl examples/tour/05_for.graph
 `match` finds out which set a value is in, and gives a result for each.
 
 ```
-sign: { n: Int32, word: match n {
-    0   => "zero",
-    > 0 => "positive",
-    _   => "negative",
-} };
+sign: { n: Int32,
+    word: match n {
+        0   => "zero",
+        > 0 => "positive",
+        _   => "negative",
+    },
+};
 ```
 
 `sign` is a struct in the manner of step 3: give it `n`, read `word`.
@@ -545,11 +547,13 @@ An arm can name the value it fits. In the arm, the new name is known to be in th
 This is how something wide becomes something narrower:
 
 ```
-clamp: { n: Int32, value: Int8 & match n {
-    m & Int8 => m,
-    > 127    => 127,
-    _        => -128,
-} };
+clamp: { n: Int32,
+    value: Int8 & match n {
+        m & Int8 => m,
+        > 127    => 127,
+        _        => -128,
+    },
+};
 ```
 
 ```
@@ -568,10 +572,12 @@ is equal only to itself.
 
 ```
 tag Odd;
-half: { n: Int, value: match n % 2 {
-    0 => n / 2,
-    _ => Odd,
-} };
+half: { n: Int,
+    value: match n % 2 {
+        0 => n / 2,
+        _ => Odd,
+    },
+};
 ```
 
 ```
@@ -641,10 +647,12 @@ $ cargo graph repl examples/tour/07_self.graph
 And a struct may combine with itself, with a smaller `n` each time:
 
 ```
-fact: { n: Nat, value: Int & match n {
-    0 | 1   => 1,
-    m & > 1 => m * (fact & { n: m - 1 }).value,
-} };
+fact: { n: Nat,
+    value: Int & match n {
+        0 | 1   => 1,
+        m & > 1 => m * (fact & { n: m - 1 }).value,
+    },
+};
 ```
 
 ```
@@ -670,8 +678,11 @@ struct of yours gets `+` by having an `add` field, and nothing more is needed. (
 ```
 Vec2: { x: Rational, y: Rational };
 
-Vec2: { add: { left: Vec2, right: Vec2,
-               value: Vec2 & { x: left.x + right.x, y: left.y + right.y } } };
+Vec2: {
+    add: { left: Vec2, right: Vec2,
+        value: Vec2 & { x: left.x + right.x, y: left.y + right.y },
+    },
+};
 ```
 
 `add` is a struct like `Room`: `left` and `right` are given, `value` is computed. `p + q`
@@ -769,7 +780,10 @@ Rust's `graph! { … }` (or in a file that it includes), and Rust sees only what
 exports.
 
 ```
-scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+scale: { a: Float64, b: Float64,
+    double: a * 2.0,
+    triple: b * 3.0,
+};
 export scale;
 ```
 
@@ -962,9 +976,11 @@ $ cargo graph repl crates/graph/examples/units/units.graph
 includes the library and exports one struct:
 
 ```
-pace: { distance: Kilometres & { amount: Float64 },
-        taken:    Hours & { amount: Float64 },
-        speed:    distance / taken };
+pace: {
+    distance: Kilometres & { amount: Float64 },
+    taken:    Hours & { amount: Float64 },
+    speed:    distance / taken,
+};
 export pace;
 ```
 
@@ -1146,7 +1162,11 @@ room that waited only for its `h`. It is an ordinary value, so it is handed down
 
 ```
 banner: { show_user: UserProfile, current: Str,
-    view: header & { body: ["Signed in as ", show_user & { user_id: current }] } };
+    view: header & { body: [
+        "Signed in as ",
+        show_user & { user_id: current },
+    ] },
+};
 ```
 
 `header` is an element of the HTML library: a struct whose `body` is what is inside it. The

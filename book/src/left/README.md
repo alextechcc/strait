@@ -8,14 +8,20 @@ the same thing as a list of steps.
 Here is `pace` from [Case study: units](../units/README.md), as written and as what is left:
 
 ```graph
-pace: { distance: Kilometres & { amount: Float64 },
-        taken:    Hours & { amount: Float64 },
-        speed:    distance / taken };
+pace: {
+    distance: Kilometres & { amount: Float64 },
+    taken:    Hours & { amount: Float64 },
+    speed:    distance / taken,
+};
 ```
 
 ```graph
-km_per_h: { dims: { m: 1, kg: 0, s: -1, A: 0, K: 0, mol: 0, cd: 0 },
-            scale: 5 / 18, offset: 0, short_name: "km/h" };
+km_per_h: {
+    dims:       { m: 1, kg: 0, s: -1, A: 0, K: 0, mol: 0, cd: 0 },
+    scale:      5 / 18,
+    offset:     0,
+    short_name: "km/h",
+};
 
 pace: {
     distance: Kilometres & { amount: Float64 },

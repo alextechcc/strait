@@ -6,10 +6,18 @@ The [reactive page case study](README.md) continued: the layers of the page, giv
 
 ```graph
 banner: { show_user: UserProfile, current: Str,
-    view: header & { body: ["Signed in as ", show_user & { user_id: current }] } };
+    view: header & { body: [
+        "Signed in as ",
+        show_user & { user_id: current },
+    ] },
+};
 
 comment: { show_user: UserProfile, author: Str, words: Str,
-    view: li & { body: [show_user & { user_id: author }, words] } };
+    view: li & { body: [
+        show_user & { user_id: author },
+        words,
+    ] },
+};
 ```
 
 No layer mentions the database. Each says that `show_user` is some `UserProfile`, and the
@@ -24,10 +32,15 @@ The list of comments is as long as the comments Rust gives:
 
 ```graph
 comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
-    each: [(render & { of: comment & { show_user, author: who, words: said } }).html.value
-           for [who, said] in items],
+    each: [
+        (render & { of:
+            comment & { show_user, author: who, words: said },
+        }).html.value
+        for [who, said] in items
+    ],
     written: (join & { parts: each, by: "" }).text,
-    view: ul & { class: "comments", body: Html & t"{written}" } };
+    view:    ul & { class: "comments", body: Html & t"{written}" },
+};
 ```
 
 It is meant to be `ul & { class: "comments", body: [comment & { … } for [who, said] in

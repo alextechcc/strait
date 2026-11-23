@@ -6,8 +6,9 @@ The library provides renderable templates as ordinary structs:
 
 ```graph
 Template: { text: Str, with: List,
-    value: (format & { text, with }).value,
-    display: value };
+    value:   (format & { text, with }).value,
+    display: value,
+};
 Html: Template & { content_type: "text/html" };
 ```
 

@@ -20,6 +20,9 @@ What the compiler knows about a value can be read like a field.
   `{ op, text, reads }`, where `reads` holds the positions of the earlier steps it uses.
 
 ```graph
-trip:  { km: Float64, hours: Float64, speed: km / hours, fast: speed > 100.0 };
+trip:  { km: Float64, hours: Float64,
+    speed: km / hours,
+    fast:  speed > 100.0,
+};
 steps: trip.graph;
 ```

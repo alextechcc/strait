@@ -7,7 +7,9 @@ one struct for each element, and nothing else is needed to write one down: its a
 are its fields, and what is inside it is its field `body`.
 
 ```graph
-p & { class: "lead", body: h1 & { body: f"Hello {name}" } } -> greeting;
+p & { class: "lead", body:
+    h1 & { body: f"Hello {name}" },
+} -> greeting;
 ```
 
 `greeting` is `<p class="lead"><h1>Hello Ann</h1></p>`, as a value: a struct with three fields,
@@ -39,7 +41,8 @@ The element is the page as data. Two things are read from it, both through the l
 ```graph
 render: { of: _,
     nodes: (^nodes & { of }).list,
-    html:  (write & { nodes }).html };
+    html:  (write & { nodes }).html,
+};
 ```
 
 `(render & { of: page }).nodes` is the same page as a flat list of nodes in document order:
@@ -59,15 +62,20 @@ it as a page. Making the nodes is ordinary code: a `match` on what is inside (a 
 number, a list, an element), and the element's attributes read from its `fields` ([The library](../library/README.md)). Writing them out is a `match` on which of the four a node is:
 
 ```graph
-node_html: { node: _, html: match node {
-    opening & Open  => (format & { text: "<{}{}>", with: [
-                          opening.kind,
-                          (join & { parts: [(attr_html & { attr: one }).html for one in opening.attrs], by: "" }).text,
-                       ] }).value,
-    words & Text    => (esc & { of: words.words }).html,
-    finished & Raw  => finished.html,
-    closing & Close => f"</{closing.kind}>",
-} };
+node_html: { node: _,
+    html: match node {
+        opening & Open => (format & { text: "<{}{}>", with: [
+            opening.kind,
+            (join & {
+                parts: [(attr_html & { attr: one }).html for one in opening.attrs],
+                by:    "",
+            }).text,
+        ] }).value,
+        words & Text    => (esc & { of: words.words }).html,
+        finished & Raw  => finished.html,
+        closing & Close => f"</{closing.kind}>",
+    },
+};
 ```
 
 `esc` is four `replace`s, written once in the library; it is the only place a text is

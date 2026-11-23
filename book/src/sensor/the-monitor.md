@@ -7,7 +7,10 @@ limit: 80.float;
 
 monitor: {
     samples: Window,
-    sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+    sensor:  channel & {
+        cal:   calibration[0],
+        count: samples.sum.float / samples.len.float,
+    },
 
     avg:     Float64,                     // kept: the smoothed pressure, kPa
     last:    Float64,                     // kept: the pressure at the settle before
@@ -19,10 +22,15 @@ monitor: {
     high:    smooth > limit,
 
     events:  Events & match [high, alarm] {
-        [true, false] => [Event & { level: "warn",
-                                    message: f"pressure {smooth:.1} kPa is above {limit} kPa" }],
-        [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
-        _             => [],
+        [true, false] => [Event & {
+            level:   "warn",
+            message: f"pressure {smooth:.1} kPa is above {limit} kPa",
+        }],
+        [false, true] => [Event & {
+            level:   "info",
+            message: "pressure is back below the limit",
+        }],
+        _ => [],
     },
 
     next:    { avg: smooth, last: p, alarm: high },

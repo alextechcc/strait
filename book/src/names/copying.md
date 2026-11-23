@@ -9,7 +9,7 @@ another piece of the definition or on the other side of `&`, narrows it as usual
 ```graph
 origin: { x: 0, y: 0 };
 above:  { ..origin, y: 5 };              // { x: 0, y: 5 }
-room2:  { ..kitchen, w: 5 };             // area 20: the copied area is w * h, with the new w
+room2:  { ..kitchen, w: 5 };             // area 20: the copied w * h, with the new w
 Room3:  { ..Room, d: Int32, volume: area * d };
 ```
 

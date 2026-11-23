@@ -15,8 +15,11 @@ Vec2: { x: Rational, y: Rational };
 // computed. `p + q` gives it `p` as `left` and `q` as `right`, and reads `value`.
 // Writing `Vec2` a second time adds to the first statement: all statements about a name
 // hold (step 2).
-Vec2: { add: { left: Vec2, right: Vec2,
-               value: Vec2 & { x: left.x + right.x, y: left.y + right.y } } };
+Vec2: {
+    add: { left: Vec2, right: Vec2,
+        value: Vec2 & { x: left.x + right.x, y: left.y + right.y },
+    },
+};
 
 p: Vec2 & { x: 1, y: 2 };
 q: Vec2 & { x: 10, y: 20 };

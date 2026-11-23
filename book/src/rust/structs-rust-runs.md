@@ -16,7 +16,10 @@ field is to Rust follows from the struct itself:
   that Rust fills when asked, with `provide_…(…)`.
 
 ```graph
-scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+scale: { a: Float64, b: Float64,
+    double: a * 2.0,
+    triple: b * 3.0,
+};
 export scale;
 ```
 

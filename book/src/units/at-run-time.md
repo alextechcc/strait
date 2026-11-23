@@ -6,9 +6,11 @@ All of that is decided by the compiler. When the amounts arrive while the progra
 nothing else does:
 
 ```graph
-pace: { distance: Kilometres & { amount: Float64 },
-        taken:    Hours & { amount: Float64 },
-        speed:    distance / taken };
+pace: {
+    distance: Kilometres & { amount: Float64 },
+    taken:    Hours & { amount: Float64 },
+    speed:    distance / taken,
+};
 export pace;
 ```
 

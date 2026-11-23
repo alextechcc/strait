@@ -20,6 +20,21 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "m             => …,",
         "`…` stands for an arm's result left out",
     ),
+    // state/README.md: the "+1" button written each way, as bare expressions beside a statement.
+    (
+        "// 1. Fields & { … }: the button holds",
+        "button values written as bare expressions, not statements",
+    ),
+    // state/fields.md: one button, a bare expression.
+    (
+        "onclick: { count: [^count + 1, 999].min, was: { count: ^count } } }",
+        "a button value written as a bare expression, not a statement",
+    ),
+    // style.md: pieces of programs, to show their layout.
+    ("html: (render & { of:", "a field of a struct, shown for its layout"),
+    ("  rows: [\n", "a field of a struct, shown for its layout"),
+    ("offset: 0 } },\n   b & Quantity", "the start of an arm"),
+    ("written: (join & {", "a field of a struct, shown for its layout"),
     // left/a-repl.md: a REPL session, with prompts and answers.
     (
         "> Adult: Int & >= 18;",

@@ -5,11 +5,13 @@ arm is a scope: the names its pattern makes are new, and inside the arm they are
 to be in the arm's set. This is how something wide becomes something narrower.
 
 ```graph
-sign: { n: Int32, word: match n {
-    0   => "zero",
-    > 0 => "positive",
-    _   => "negative",
-} };
+sign: { n: Int32,
+    word: match n {
+        0   => "zero",
+        > 0 => "positive",
+        _   => "negative",
+    },
+};
 ```
 
 - **An arm fits when the value is known to be in the arm's set.** The test is made on the
@@ -34,13 +36,15 @@ An arm's pattern is the pattern of [Taking apart](../data/taking-apart.md). It c
 apart and name the pieces:
 
 ```graph
-describe: { v: _, word: match v {
-    0         => "zero",
-    [p, q]    => "a pair",
-    []        => "empty",
-    Str       => "text",
-    _         => "something else",
-} };
+describe: { v: _,
+    word: match v {
+        0         => "zero",
+        [p, q]    => "a pair",
+        []        => "empty",
+        Str       => "text",
+        _         => "something else",
+    },
+};
 ```
 
 If the value matched is written with a struct, put it in parentheses, since `{` after the

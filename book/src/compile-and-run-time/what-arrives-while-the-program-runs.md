@@ -17,11 +17,13 @@ Given an `n` that arrives while the program runs, `value` is empty when `n` is n
 narrows it. An arm names a new value known to be in the arm's set:
 
 ```graph
-clamp: { n: Int32, value: Int8 & match n {
-    m & Int8 => m,
-    > 127    => 127,
-    _        => -128,
-} };
+clamp: { n: Int32,
+    value: Int8 & match n {
+        m & Int8 => m,
+        > 127    => 127,
+        _        => -128,
+    },
+};
 ```
 
 When `n` is known to the compiler, the compiler picks the arm and the others are gone.

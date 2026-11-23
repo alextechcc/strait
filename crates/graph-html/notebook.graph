@@ -35,27 +35,45 @@ json_key: { of: Str,
         false => of,
     },
     // a field's name has nothing in it to escape
-    text: f"\"{name}\"" };
+    text: f"\"{name}\"",
+};
 
-json_pair: { key: Str, held: _, text: f"{(json_key & { of: key }).text}:{(json & { of: held }).text}" };
+json_pair: { key: Str, held: _,
+    text: f"{(json_key & { of: key }).text}:{(json & { of: held }).text}",
+};
 json_list: { members: List,
-    inside: (join & { parts: [(json & { of: member }).text for member in members], by: "," }).text,
-    text: f"[{inside}]" };
+    inside: (join & {
+        parts: [(json & { of: member }).text for member in members],
+        by:    ",",
+    }).text,
+    text: f"[{inside}]",
+};
 json_struct: { of: {},
-    inside: (join & { parts: [(json_pair & { key, held }).text for [key, held] in (data & { of }).value], by: "," }).text,
-    text: f"{{{inside}}}" };
+    inside: (join & {
+        parts: [
+            (json_pair & { key, held }).text for [key, held] in (data & { of }).value
+        ],
+        by:    ",",
+    }).text,
+    text: f"{{{inside}}}",
+};
 
-json: { of: _, text: match of {
-    words & Str      => (json_text & { of: words }).text,
-    flag & Bool      => f"{flag}",
-    exact & Rational => match exact { whole & Int => f"{whole}", _ => f"{exact.float}" },
-    real & (Float64 | Float32) => f"{real}",
-    members & List   => (json_list & { members }).text,
-    rest => match rest {
-        fields & {} => (json_struct & { of: fields }).text,
-        _           => "null",
+json: { of: _,
+    text: match of {
+        words & Str      => (json_text & { of: words }).text,
+        flag & Bool      => f"{flag}",
+        exact & Rational => match exact {
+            whole & Int => f"{whole}",
+            _           => f"{exact.float}",
+        },
+        real & (Float64 | Float32) => f"{real}",
+        members & List   => (json_list & { members }).text,
+        rest => match rest {
+            fields & {} => (json_struct & { of: fields }).text,
+            _           => "null",
+        },
     },
-} };
+};
 
 // ---- plots -----------------------------------------------------------------------------
 // A plot is a Vega-Lite spec (version 5): `spec` is the spec as a struct, and `value` the
@@ -66,10 +84,15 @@ json: { of: _, text: match of {
 // Each plot has a usual value for every field, so it is copied and the fields that differ
 // are written (section 3, "Copying").
 
-Plot: { spec: {}, content_type: "application/vnd.vegalite.v5+json", value: (json & { of: spec }).text };
+Plot: { spec: {},
+    content_type: "application/vnd.vegalite.v5+json",
+    value:        (json & { of: spec }).text,
+};
 
 // How Vega-Lite reads a list: numbers along a scale, texts as names.
-measure: { of: List, type_: match of is [Str; _] { true => "nominal", false => "quantitative" } };
+measure: { of: List,
+    type_: match of is [Str; _] { true => "nominal", false => "quantitative" },
+};
 
 // `y` against `x`, two lists as long as each other: a line. `mark` is how each pair is
 // drawn: "line", "bar", "point", "area".
@@ -80,7 +103,9 @@ line_plot: {
     x.len == y.len: true,
     spec: {
         title, width, height, mark,
-        data: { values: [{ x: at, y: up } for [at, up] in (zip & { left: x, right: y }).value] },
+        data: { values: [
+            { x: at, y: up } for [at, up] in (zip & { left: x, right: y }).value
+        ] },
         encoding: {
             // (`^x` is the list: inside `encoding`, `x` is its own field)
             x: { field: "x", type_: (measure & { of: ^x }).type_, title: x_title },
@@ -102,7 +127,12 @@ histogram: {
         title, width, height, mark: "bar",
         data: { values: [{ x: one } for one in ^values] },
         encoding: {
-            x: { field: "x", type_: "quantitative", bin: { maxbins: bins }, title: x_title },
+            x: {
+                field: "x",
+                type_: "quantitative",
+                bin:   { maxbins: bins },
+                title: x_title,
+            },
             y: { aggregate: "count", type_: "quantitative", title: y_title },
         },
     },

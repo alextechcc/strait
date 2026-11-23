@@ -70,7 +70,7 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
   choosing the members stays `for` ([Walking with for](../for/README.md)):
 
   ```graph
-  ranked: thing.items.sorted.enumerated;              // [[0, …], [1, …], …]
-  place:  { [name, i] for [i, name] in names.enumerated };   // a map from name to position
+  ranked: thing.items.sorted.enumerated;                  // [[0, …], [1, …], …]
+  place:  { [name, i] for [i, name] in names.enumerated }; // from name to position
   rises:  [b - a for [a, b] in readings.pairs];
   ```

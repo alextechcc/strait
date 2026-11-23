@@ -55,51 +55,68 @@ Event: { name: Str, value: Str };
 Element: { element: Str };
 
 // the document
-html: { element: "html" };       head: { element: "head" };       body: { element: "body" };
-title: { element: "title" };     meta: { element: "meta" };       link: { element: "link" };
-style: { element: "style" };     script: { element: "script" };   template: { element: "template" };
+html: { element: "html" };              head: { element: "head" };
+body: { element: "body" };              title: { element: "title" };
+meta: { element: "meta" };              link: { element: "link" };
+style: { element: "style" };            script: { element: "script" };
+template: { element: "template" };
 // sections
-main: { element: "main" };       header: { element: "header" };   footer: { element: "footer" };
-nav: { element: "nav" };         section: { element: "section" }; article: { element: "article" };
-aside: { element: "aside" };     div: { element: "div" };
-h1: { element: "h1" };  h2: { element: "h2" };  h3: { element: "h3" };
-h4: { element: "h4" };  h5: { element: "h5" };  h6: { element: "h6" };
+main: { element: "main" };              header: { element: "header" };
+footer: { element: "footer" };          nav: { element: "nav" };
+section: { element: "section" };        article: { element: "article" };
+aside: { element: "aside" };            div: { element: "div" };
+h1: { element: "h1" };                  h2: { element: "h2" };
+h3: { element: "h3" };                  h4: { element: "h4" };
+h5: { element: "h5" };                  h6: { element: "h6" };
 // text
-p: { element: "p" };             span: { element: "span" };       a: { element: "a" };
-b: { element: "b" };             i: { element: "i" };             u: { element: "u" };
-s: { element: "s" };             q: { element: "q" };             em: { element: "em" };
-strong: { element: "strong" };   small: { element: "small" };     mark: { element: "mark" };
-code: { element: "code" };       pre: { element: "pre" };         kbd: { element: "kbd" };
-sub: { element: "sub" };         sup: { element: "sup" };         abbr: { element: "abbr" };
-time: { element: "time" };       blockquote: { element: "blockquote" };
-br: { element: "br" };           hr: { element: "hr" };
+p: { element: "p" };                    span: { element: "span" };
+a: { element: "a" };                    b: { element: "b" };
+i: { element: "i" };                    u: { element: "u" };
+s: { element: "s" };                    q: { element: "q" };
+em: { element: "em" };                  strong: { element: "strong" };
+small: { element: "small" };            mark: { element: "mark" };
+code: { element: "code" };              pre: { element: "pre" };
+kbd: { element: "kbd" };                sub: { element: "sub" };
+sup: { element: "sup" };                abbr: { element: "abbr" };
+time: { element: "time" };              blockquote: { element: "blockquote" };
+br: { element: "br" };                  hr: { element: "hr" };
 // lists
-ul: { element: "ul" };           ol: { element: "ol" };           li: { element: "li" };
-dl: { element: "dl" };           dt: { element: "dt" };           dd: { element: "dd" };
+ul: { element: "ul" };                  ol: { element: "ol" };
+li: { element: "li" };                  dl: { element: "dl" };
+dt: { element: "dt" };                  dd: { element: "dd" };
 // tables
-table: { element: "table" };     caption: { element: "caption" }; thead: { element: "thead" };
-tbody: { element: "tbody" };     tfoot: { element: "tfoot" };     tr: { element: "tr" };
-th: { element: "th" };           td: { element: "td" };
+table: { element: "table" };            caption: { element: "caption" };
+thead: { element: "thead" };            tbody: { element: "tbody" };
+tfoot: { element: "tfoot" };            tr: { element: "tr" };
+th: { element: "th" };                  td: { element: "td" };
 // forms
-form: { element: "form" };       label: { element: "label" };     input: { element: "input" };
-button: { element: "button" };   select: { element: "select" };   option: { element: "option" };
-optgroup: { element: "optgroup" }; textarea: { element: "textarea" }; fieldset: { element: "fieldset" };
-legend: { element: "legend" };   datalist: { element: "datalist" }; output: { element: "output" };
-progress: { element: "progress" }; meter: { element: "meter" };
+form: { element: "form" };              label: { element: "label" };
+input: { element: "input" };            button: { element: "button" };
+select: { element: "select" };          option: { element: "option" };
+optgroup: { element: "optgroup" };      textarea: { element: "textarea" };
+fieldset: { element: "fieldset" };      legend: { element: "legend" };
+datalist: { element: "datalist" };      output: { element: "output" };
+progress: { element: "progress" };      meter: { element: "meter" };
 // things that open, and media
-details: { element: "details" }; summary: { element: "summary" }; dialog: { element: "dialog" };
-figure: { element: "figure" };   figcaption: { element: "figcaption" };
-img: { element: "img" };         picture: { element: "picture" }; source: { element: "source" };
-video: { element: "video" };     audio: { element: "audio" };     iframe: { element: "iframe" };
-canvas: { element: "canvas" };
+details: { element: "details" };        summary: { element: "summary" };
+dialog: { element: "dialog" };          figure: { element: "figure" };
+figcaption: { element: "figcaption" };  img: { element: "img" };
+picture: { element: "picture" };        source: { element: "source" };
+video: { element: "video" };            audio: { element: "audio" };
+iframe: { element: "iframe" };          canvas: { element: "canvas" };
 // drawing (SVG); `svg_text` is SVG's `text`
-svg: { element: "svg" };         g: { element: "g" };             line: { element: "line" };
-rect: { element: "rect" };       circle: { element: "circle" };   ellipse: { element: "ellipse" };
-path: { element: "path" };       polyline: { element: "polyline" }; polygon: { element: "polygon" };
-svg_text: { element: "text" };   svg_title: { element: "title" };
+svg: { element: "svg" };                g: { element: "g" };
+line: { element: "line" };              rect: { element: "rect" };
+circle: { element: "circle" };          ellipse: { element: "ellipse" };
+path: { element: "path" };              polyline: { element: "polyline" };
+polygon: { element: "polygon" };        svg_text: { element: "text" };
+svg_title: { element: "title" };
 
 // The elements with nothing inside and no closing tag.
-Void: in ["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
+Void: in [
+    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
+    "track", "wbr",
+];
 
 // The fields of an element that are not attributes.
 NotAttr: in ["element", "body", "key"];
@@ -107,8 +124,10 @@ NotAttr: in ["element", "body", "key"];
 // How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 // element that is there into the new one, keeping what did not change (and so the caret, the
 // focus and the scrolling); it needs the `morph` extension, which `document` loads.
-HxSwap: in ["innerHTML", "outerHTML", "textContent", "beforebegin", "afterbegin", "beforeend",
-            "afterend", "delete", "none", "morph", "morph:innerHTML", "morph:outerHTML"];
+HxSwap: in [
+    "innerHTML", "outerHTML", "textContent", "beforebegin", "afterbegin", "beforeend",
+    "afterend", "delete", "none", "morph", "morph:innerHTML", "morph:outerHTML",
+];
 // How a form is sent (`method`).
 Method: in ["get", "post", "dialog"];
 
@@ -120,53 +139,78 @@ attr_name: { of: Str,
     name: match (ends_with & { text: of, this: "_" }).value {
         true  => (join & { parts: dashed.chars[..dashed.len - 1], by: "" }).text,
         false => dashed,
-    } };
+    },
+};
 
 // An attribute whose values are a set is tested here, so one outside it does not build.
-attr_value: { field: Str, of: _, value: match field {
-    "hx_swap" => match of is HxSwap { true => of, false => never },
-    "method"  => match of is Method { true => of, false => never },
-    _         => of,
-} };
+attr_value: { field: Str, of: _,
+    value: match field {
+        "hx_swap" => match of is HxSwap { true => of, false => never },
+        "method"  => match of is Method { true => of, false => never },
+        _         => of,
+    },
+};
 
 // The attributes of an element: its fields, but for `NotAttr`, in the order of their names.
-attrs_of: { of: {}, attrs: [attr for [field, given] in of.fields, field is NotAttr: false,
-    attr in match (attr_value & { field, of: given }).value {
-        true        => [{ name: (attr_name & { of: field }).name, value: "" }],
-        false       => [],
-        words & Str => [{ name: (attr_name & { of: field }).name, value: words }],
-        number      => [{ name: (attr_name & { of: field }).name, value: f"{number}" }],
-    }] };
+attrs_of: { of: {},
+    attrs: [
+        attr
+        for [field, given] in of.fields,
+        field is NotAttr: false,
+        attr in match (attr_value & { field, of: given }).value {
+            true        => [{ name: (attr_name & { of: field }).name, value: "" }],
+            false       => [],
+            words & Str => [{ name: (attr_name & { of: field }).name, value: words }],
+            number      => [{
+                name:  (attr_name & { of: field }).name,
+                value: f"{number}",
+            }],
+        }
+    ],
+};
 
 // What an element is known by: its `key`, else its `id`, else "".
-key_of: { of: {}, key: match (get & { from: of, at: "key" }).value {
-    Missing => match (get & { from: of, at: "id" }).value { Missing => "", name => f"{name}" },
-    name    => f"{name}",
-} };
+key_of: { of: {},
+    key: match (get & { from: of, at: "key" }).value {
+        Missing => match (get & { from: of, at: "id" }).value {
+            Missing => "",
+            name    => f"{name}",
+        },
+        name => f"{name}",
+    },
+};
 
 // The nodes of anything that can be inside an element.
-nodes: { of: _, list: match of {
-    words & Str      => [Text & { words }],
-    number & Numeric => [Text & { words: f"{number}" }],
-    children & List  => [node for child in children, node in (nodes & { of: child }).list],
-    other => match other {
-        finished & Html       => [Raw & { html: finished.value }],
-        part & { view: _ }    => (nodes & { of: part.view }).list,
-        el & { element: Str } => [
-            Open & { kind: el.element, key: (key_of & { of: el }).key, attrs: (attrs_of & { of: el }).attrs },
-            ..match el.element is Void {
-                true  => [],
-                false => [
-                    ..match (get & { from: el, at: "body" }).value {
-                        Missing => [],
-                        inside  => (nodes & { of: inside }).list,
-                    },
-                    Close & { kind: el.element },
-                ],
-            },
+nodes: { of: _,
+    list: match of {
+        words & Str      => [Text & { words }],
+        number & Numeric => [Text & { words: f"{number}" }],
+        children & List  => [
+            node for child in children, node in (nodes & { of: child }).list
         ],
+        other => match other {
+            finished & Html       => [Raw & { html: finished.value }],
+            part & { view: _ }    => (nodes & { of: part.view }).list,
+            el & { element: Str } => [
+                Open & {
+                    kind:  el.element,
+                    key:   (key_of & { of: el }).key,
+                    attrs: (attrs_of & { of: el }).attrs,
+                },
+                ..match el.element is Void {
+                    true  => [],
+                    false => [
+                        ..match (get & { from: el, at: "body" }).value {
+                            Missing => [],
+                            inside  => (nodes & { of: inside }).list,
+                        },
+                        Close & { kind: el.element },
+                    ],
+                },
+            ],
+        },
     },
-} };
+};
 
 // ---- writing nodes out as HTML ---------------------------------------------------------
 // A text is escaped with `replace`, written once here. Nobody who writes a page does it:
@@ -181,30 +225,41 @@ esc: { of: Str,
 };
 
 attr_html: { attr: Attr,
-    html: f" {attr.name}=\"{(esc & { of: attr.value }).html}\"" };
+    html: f" {attr.name}=\"{(esc & { of: attr.value }).html}\"",
+};
 
 // Each node is written by a `match` on which of the four it is.
-node_html: { node: _, html: match node {
-    opening & Open  => (format & { text: "<{}{}>", with: [
-                          opening.kind,
-                          (join & { parts: [(attr_html & { attr: one }).html for one in opening.attrs], by: "" }).text,
-                       ] }).value,
-    words & Text    => (esc & { of: words.words }).html,
-    finished & Raw  => finished.html,
-    closing & Close => f"</{closing.kind}>",
-} };
+node_html: { node: _,
+    html: match node {
+        opening & Open => (format & { text: "<{}{}>", with: [
+            opening.kind,
+            (join & {
+                parts: [(attr_html & { attr: one }).html for one in opening.attrs],
+                by:    "",
+            }).text,
+        ] }).value,
+        words & Text    => (esc & { of: words.words }).html,
+        finished & Raw  => finished.html,
+        closing & Close => f"</{closing.kind}>",
+    },
+};
 
 // A list of nodes as HTML: `(write & { nodes: view }).html`, an `Html`.
 write: { nodes: List,
-    written: (join & { parts: [(node_html & { node: one }).html for one in nodes], by: "" }).text,
-    html: Html & t"{written}" };
+    written: (join & {
+        parts: [(node_html & { node: one }).html for one in nodes],
+        by:    "",
+    }).text,
+    html: Html & t"{written}",
+};
 
 // An element, or anything that can be inside one, as its nodes and as HTML:
 // `(render & { of: tree }).html`. The `Html` is what the notebook previews, and what Rust
 // reads as a text; `nodes` is what Rust compares to change a page in place.
 render: { of: _,
     nodes: (^nodes & { of }).list,
-    html:  (write & { nodes }).html };
+    html:  (write & { nodes }).html,
+};
 
 // ---- a whole document ------------------------------------------------------------------
 // `{ ..document, title: "Hello", body: view }.html` is a page a browser can be sent: the
@@ -221,9 +276,11 @@ document: {
     htmx:   true,             // load htmx and its `morph` extension
     body:   [],
     scripts: match htmx {
-        true  => [script & { src: f"{assets}/htmx.min.js", body: "" },
-                  script & { src: f"{assets}/idiomorph-ext.min.js", body: "" },
-                  script & { src: f"{assets}/graph-patch.js", body: "" }],
+        true  => [
+            script & { src: f"{assets}/htmx.min.js", body: "" },
+            script & { src: f"{assets}/idiomorph-ext.min.js", body: "" },
+            script & { src: f"{assets}/graph-patch.js", body: "" },
+        ],
         false => [],
     },
     // (`^body` is the element: inside these braces `body` is this struct's field)
@@ -252,52 +309,80 @@ document: {
 // does not build. `attrs` are more attributes for the element (`{ id: "save", hx_post:
 // "/save" }`), and `class` more classes (Tailwind's, such as "w-full mt-4").
 
-Color: in ["default", "neutral", "primary", "secondary", "accent", "info", "success", "warning", "error"];
+Color: in [
+    "default", "neutral", "primary", "secondary", "accent", "info", "success", "warning",
+    "error",
+];
 State: in ["default", "info", "success", "warning", "error"];
 Size:  in ["xs", "sm", "md", "lg", "xl"];
 Look:  in ["default", "outline", "soft", "dash", "ghost", "link"];
 
 // One class of a component: nothing for the usual value, else `name-value` ("btn-primary").
-variant: { name: Str, of: Str, class: match of { "default" => "", "md" => "", other => f"{name}-{other}" } };
+variant: { name: Str, of: Str,
+    class: match of {
+        "default" => "",
+        "md"      => "",
+        other     => f"{name}-{other}",
+    },
+};
 
 // Classes side by side: the first, then each of the others that is not empty after a space.
 // (Each is a text with or without its space, so nothing is left out of a list: a class that
 // arrives while the program runs is written the same way.)
 spaced:  { of: Str, text: match of { "" => "", _ => f" {of}" } };
 classes: { base: Str, more: [Str; _],
-    others: (join & { parts: [(spaced & { of: one }).text for one in more], by: "" }).text,
-    text: f"{base}{others}" };
+    others: (join & {
+        parts: [(spaced & { of: one }).text for one in more],
+        by:    "",
+    }).text,
+    text: f"{base}{others}",
+};
 
 // A button. `look`: "outline", "soft", "dash", "ghost", "link".
 btn: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true, size is Size: true, look is Look: true,
-    view: button & attrs & { body, class: (classes & { base: "btn", more: [(variant & { name: "btn", of: color }).class,
-        (variant & { name: "btn", of: size }).class,
-        (variant & { name: "btn", of: look }).class,
-        ^class,
-    ] }).text },
+    view: button & attrs & {
+        body,
+        class: (classes & { base: "btn", more: [
+            (variant & { name: "btn", of: color }).class,
+            (variant & { name: "btn", of: size }).class,
+            (variant & { name: "btn", of: look }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // A small label beside something.
 badge: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
-    color is Color: true, size is Size: true, look is in ["default", "outline", "soft", "dash", "ghost"]: true,
-    view: span & attrs & { body, class: (classes & { base: "badge", more: [(variant & { name: "badge", of: color }).class,
-        (variant & { name: "badge", of: size }).class,
-        (variant & { name: "badge", of: look }).class,
-        ^class,
-    ] }).text },
+    color is Color: true,
+    size is Size: true,
+    look is in ["default", "outline", "soft", "dash", "ghost"]: true,
+    view: span & attrs & {
+        body,
+        class: (classes & { base: "badge", more: [
+            (variant & { name: "badge", of: color }).class,
+            (variant & { name: "badge", of: size }).class,
+            (variant & { name: "badge", of: look }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // A message that stands out.
 alert: {
     color: "default", look: "default", class: "", attrs: {}, body: "",
     color is State: true, look is in ["default", "outline", "soft", "dash"]: true,
-    view: div & attrs & { role: "alert", body, class: (classes & { base: "alert", more: [(variant & { name: "alert", of: color }).class,
-        (variant & { name: "alert", of: look }).class,
-        ^class,
-    ] }).text },
+    view: div & attrs & {
+        role: "alert",
+        body,
+        class: (classes & { base: "alert", more: [
+            (variant & { name: "alert", of: color }).class,
+            (variant & { name: "alert", of: look }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // A box with a title, something inside, and buttons at its foot. A part left empty is
@@ -310,12 +395,19 @@ card: {
     inside: div & { class: "card-body", body: [
         ..match title { "" => [], _ => [h2 & { class: "card-title", body: title }] },
         ^body,
-        ..match actions { [] => [], _ => [div & { class: "card-actions justify-end", body: actions }] },
+        ..match actions {
+            [] => [],
+            _  => [div & { class: "card-actions justify-end", body: actions }],
+        },
     ] },
-    view: div & attrs & { body: inside, class: (classes & { base: "card bg-base-100 shadow-sm", more: [(variant & { name: "card", of: size }).class,
-        (variant & { name: "card", of: look }).class,
-        ^class,
-    ] }).text },
+    view: div & attrs & {
+        body: inside,
+        class: (classes & { base: "card bg-base-100 shadow-sm", more: [
+            (variant & { name: "card", of: size }).class,
+            (variant & { name: "card", of: look }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // The bar at the top of a page: what is at its start, its middle and its end.
@@ -336,14 +428,18 @@ menu: {
     items: [], active: "", direction: "vertical", size: "md", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true, size is Size: true,
     view: ul & attrs & {
-        class: (classes & { base: "menu", more: [match direction { "vertical" => "", _ => "menu-horizontal" },
+        class: (classes & { base: "menu", more: [
+            match direction { "vertical" => "", _ => "menu-horizontal" },
             (variant & { name: "menu", of: size }).class,
             ^class,
         ] }).text,
-        body: [li & { body: match href == active {
-                   true  => a & { href, body: words, class: "menu-active" },
-                   false => a & { href, body: words },
-               } } for [words, href] in items],
+        body: [
+            li & { body: match href == active {
+                true  => a & { href, body: words, class: "menu-active" },
+                false => a & { href, body: words },
+            } }
+            for [words, href] in items
+        ],
     },
 };
 
@@ -353,13 +449,20 @@ tabs: {
     look is in ["default", "border", "lift", "box"]: true, size is Size: true,
     view: div & attrs & {
         role: "tablist",
-        class: (classes & { base: "tabs", more: [(variant & { name: "tabs", of: look }).class,
+        class: (classes & { base: "tabs", more: [
+            (variant & { name: "tabs", of: look }).class,
             (variant & { name: "tabs", of: size }).class,
             ^class,
         ] }).text,
-        body: [a & { role: "tab", href, body: words,
-                     class: match href == active { true => "tab tab-active", false => "tab" } }
-               for [words, href] in items],
+        body: [
+            a & {
+                role:  "tab",
+                href,
+                body:  words,
+                class: match href == active { true => "tab tab-active", false => "tab" },
+            }
+            for [words, href] in items
+        ],
     },
 };
 
@@ -369,13 +472,19 @@ data_table: {
     head: [], rows: [], zebra: false, size: "md", class: "", attrs: {},
     zebra is Bool: true, size is Size: true,
     grid: table & attrs & {
-        class: (classes & { base: "table", more: [match zebra { true => "table-zebra", false => "" },
+        class: (classes & { base: "table", more: [
+            match zebra { true => "table-zebra", false => "" },
             (variant & { name: "table", of: size }).class,
             ^class,
         ] }).text,
         body: [
-            thead & { body: tr & { body: [th & { body: heading } for heading in head] } },
-            tbody & { body: [tr & { body: [td & { body: cell } for cell in row] } for row in rows] },
+            thead & { body:
+                tr & { body: [th & { body: heading } for heading in head] },
+            },
+            tbody & { body: [
+                tr & { body: [td & { body: cell } for cell in row] }
+                for row in rows
+            ] },
         ],
     },
     view: div & { class: "overflow-x-auto", body: grid },
@@ -385,29 +494,40 @@ data_table: {
 text_input: {
     name: "", value: "", placeholder: "", kind: "text", label: "",
     color: "default", size: "md", class: "", attrs: {},
-    kind is in ["text", "number", "email", "password", "search", "tel", "url", "date", "time"]: true,
+    kind is in [
+        "text", "number", "email", "password", "search", "tel", "url", "date", "time",
+    ]: true,
     color is Color: true, size is Size: true,
     box: input & attrs & { type_: kind, name, value, placeholder },
     view: ^label & {
-        class: (classes & { base: "input", more: [(variant & { name: "input", of: color }).class,
+        class: (classes & { base: "input", more: [
+            (variant & { name: "input", of: color }).class,
             (variant & { name: "input", of: size }).class,
             ^class,
         ] }).text,
-        body: [..match label { "" => [], _ => [span & { class: "label", body: label }] }, box],
+        body: [
+            ..match label { "" => [], _ => [span & { class: "label", body: label }] },
+            box,
+        ],
     },
 };
 
 // A choice of one of `options`, each `[value, words]`; `selected` is the value chosen.
 select_input: {
-    name: "", options: [], selected: "", color: "default", size: "md", class: "", attrs: {},
+    name: "", options: [], selected: "",
+    color: "default", size: "md", class: "", attrs: {},
     color is Color: true, size is Size: true,
     view: select & attrs & {
         name,
-        class: (classes & { base: "select", more: [(variant & { name: "select", of: color }).class,
+        class: (classes & { base: "select", more: [
+            (variant & { name: "select", of: color }).class,
             (variant & { name: "select", of: size }).class,
             ^class,
         ] }).text,
-        body: [option & { value, body: words, selected: value == ^selected } for [value, words] in options],
+        body: [
+            option & { value, body: words, selected: value == ^selected }
+            for [value, words] in options
+        ],
     },
 };
 
@@ -415,18 +535,30 @@ select_input: {
 toggle: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
-    view: input & attrs & { type_: "checkbox", name, checked, class: (classes & { base: "toggle", more: [(variant & { name: "toggle", of: color }).class,
-        (variant & { name: "toggle", of: size }).class,
-        ^class,
-    ] }).text },
+    view: input & attrs & {
+        type_: "checkbox",
+        name,
+        checked,
+        class: (classes & { base: "toggle", more: [
+            (variant & { name: "toggle", of: color }).class,
+            (variant & { name: "toggle", of: size }).class,
+            ^class,
+        ] }).text,
+    },
 };
 checkbox: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
-    view: input & attrs & { type_: "checkbox", name, checked, class: (classes & { base: "checkbox", more: [(variant & { name: "checkbox", of: color }).class,
-        (variant & { name: "checkbox", of: size }).class,
-        ^class,
-    ] }).text },
+    view: input & attrs & {
+        type_: "checkbox",
+        name,
+        checked,
+        class: (classes & { base: "checkbox", more: [
+            (variant & { name: "checkbox", of: color }).class,
+            (variant & { name: "checkbox", of: size }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
@@ -434,7 +566,10 @@ checkbox: {
 modal: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
     inside: div & { class: (classes & { base: "modal-box", more: [^class] }).text, body: [
-        ..match title { "" => [], _ => [h3 & { class: "text-lg font-bold", body: title }] },
+        ..match title {
+            "" => [],
+            _  => [h3 & { class: "text-lg font-bold", body: title }],
+        },
         ^body,
         div & { class: "modal-action", body: [
             ..actions,
@@ -447,43 +582,62 @@ modal: {
 // One number with what it is and a note under it; `stats` is several side by side.
 stat: {
     title: "", value: "", desc: "", class: "", attrs: {},
-    view: div & attrs & { class: (classes & { base: "stat", more: [^class] }).text, body: [
-        div & { class: "stat-title", body: title },
-        div & { class: "stat-value", body: value },
-        ..match desc { "" => [], _ => [div & { class: "stat-desc", body: desc }] },
-    ] },
+    view: div & attrs & {
+        class: (classes & { base: "stat", more: [^class] }).text,
+        body: [
+            div & { class: "stat-title", body: title },
+            div & { class: "stat-value", body: value },
+            ..match desc { "" => [], _ => [div & { class: "stat-desc", body: desc }] },
+        ],
+    },
 };
 stats: {
     body: [], direction: "horizontal", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true,
-    view: div & attrs & { body, class: (classes & { base: "stats shadow", more: [match direction { "vertical" => "stats-vertical", _ => "" },
-        ^class,
-    ] }).text },
+    view: div & attrs & {
+        body,
+        class: (classes & { base: "stats shadow", more: [
+            match direction { "vertical" => "stats-vertical", _ => "" },
+            ^class,
+        ] }).text,
+    },
 };
 
 // How far along something is: `value` out of `out_of`.
 progress_bar: {
     value: 0, out_of: 100, color: "default", class: "", attrs: {},
     color is Color: true,
-    view: progress & attrs & { value, max_: out_of, class: (classes & { base: "progress", more: [(variant & { name: "progress", of: color }).class,
-        ^class,
-    ] }).text },
+    view: progress & attrs & {
+        value,
+        max_: out_of,
+        class: (classes & { base: "progress", more: [
+            (variant & { name: "progress", of: color }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // Something is being worked out.
 loading: {
     look: "spinner", size: "md", class: "", attrs: {},
-    look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true, size is Size: true,
-    view: span & attrs & { class: (classes & { base: "loading", more: [f"loading-{look}",
-        (variant & { name: "loading", of: size }).class,
-        ^class,
-    ] }).text },
+    look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true,
+    size is Size: true,
+    view: span & attrs & {
+        class: (classes & { base: "loading", more: [
+            f"loading-{look}",
+            (variant & { name: "loading", of: size }).class,
+            ^class,
+        ] }).text,
+    },
 };
 
 // A line across, with words in it or none.
 divider: {
     body: "", class: "", attrs: {},
-    view: div & attrs & { body, class: (classes & { base: "divider", more: [^class] }).text },
+    view: div & attrs & {
+        body,
+        class: (classes & { base: "divider", more: [^class] }).text,
+    },
 };
 
 // The names patterns make here (`words`, `number`, `one`, …) are this file's own: a file is
@@ -503,25 +657,33 @@ Step:  { op: Str, text: Str, reads: [Nat; _] };
 Steps: [Step; _];
 
 // The values a graph starts from: what it depends on that is not known yet.
-graph_inputs: { steps: Steps, names: [step.text for step in steps, step.op == "input": true] };
+graph_inputs: { steps: Steps,
+    names: [step.text for step in steps, step.op == "input": true],
+};
 
 // How far each step is from the inputs: one more than the furthest thing it reads. A list
 // that reads itself by position (section 8).
 graph_rows: { steps: Steps,
-    rows: [[0, ..[rows[read] + 1 for read in steps[at].reads]].max for at in 0..steps.len] };
+    rows: [
+        [0, ..[rows[read] + 1 for read in steps[at].reads]].max
+        for at in 0..steps.len
+    ],
+};
 
 // The label a step is drawn with.
-graph_label: { step: Step, label: match step.op {
-    "input"    => step.text,
-    "constant" => step.text,
-    "add" => "+", "sub" => "−", "mul" => "×", "div" => "÷",
-    "lt" => "<", "le" => "≤", "eq" => "=", "not" => "not",
-    "format" => f"format {step.text:?}",
-    "field"  => f".{step.text}",
-    "is"     => f"is {step.text}?",
-    "record" => "result",
-    other => other,
-} };
+graph_label: { step: Step,
+    label: match step.op {
+        "input"    => step.text,
+        "constant" => step.text,
+        "add" => "+", "sub" => "−", "mul" => "×", "div" => "÷",
+        "lt" => "<", "le" => "≤", "eq" => "=", "not" => "not",
+        "format" => f"format {step.text:?}",
+        "field"  => f".{step.text}",
+        "is"     => f"is {step.text}?",
+        "record" => "result",
+        other => other,
+    },
+};
 
 // The picture: a row for each distance from the inputs, a line for each thing read.
 // `(graph_view & { steps: v.graph }).view` is the drawing, an `svg` element.
@@ -530,21 +692,37 @@ graph_view: {
     rows: (graph_rows & { steps }).rows,
     count: steps.len,
     // a step's place in its row: how many earlier steps share the row
-    column: [[before for before in 0..at, rows[before] == rows[at]: true].len for at in 0..count],
+    column: [
+        [before for before in 0..at, rows[before] == rows[at]: true].len
+        for at in 0..count
+    ],
     px: [60 + column[at] * 130 for at in 0..count],
     py: [30 + rows[at] * 70 for at in 0..count],
     widest: [0, ..column].max,
     deepest: [0, ..rows].max,
     // lines first, so the boxes are drawn over them
-    lines: [g & { body: [line & { x1: px[read], y1: py[read], x2: px[at], y2: py[at] }
-                         for read in one.reads] }
-            for [at, one] in steps.enumerated],
-    boxes: [g & { class: one.op, body: [
-                rect & { x: px[at] - 55, y: py[at] - 16, width: 110, height: 32, rx: 6 },
-                svg_text & { x: px[at], y: py[at] + 4, body: (graph_label & { step: one }).label },
-            ] }
-            for [at, one] in steps.enumerated],
-    view: svg & { class: "graph", role: "img",
-                  viewBox: f"0 0 {120 + widest * 130} {60 + deepest * 70}",
-                  body: [..lines, ..boxes] },
+    lines: [
+        g & { body: [
+            line & { x1: px[read], y1: py[read], x2: px[at], y2: py[at] }
+            for read in one.reads
+        ] }
+        for [at, one] in steps.enumerated
+    ],
+    boxes: [
+        g & { class: one.op, body: [
+            rect & { x: px[at] - 55, y: py[at] - 16, width: 110, height: 32, rx: 6 },
+            svg_text & {
+                x:    px[at],
+                y:    py[at] + 4,
+                body: (graph_label & { step: one }).label,
+            },
+        ] }
+        for [at, one] in steps.enumerated
+    ],
+    view: svg & {
+        class:   "graph",
+        role:    "img",
+        viewBox: f"0 0 {120 + widest * 130} {60 + deepest * 70}",
+        body:    [..lines, ..boxes],
+    },
 };

@@ -1,4 +1,4 @@
-// A page built by a program (book section 15; in plain words: examples/WALKTHROUGH.md, "A page").
+// A page built by a program (book: book/src/page; in plain words: examples/WALKTHROUGH.md, "A page").
 // Run it: `cargo run -p graph --example reactive_page` (reactive_page.rs; output in .out).
 
 // ---- HTML values ---------------------------------------------------------------------
@@ -25,35 +25,54 @@ UserProfile: { db: {}, user_id: Str,
 // database already given, and gives it only a `user_id`.
 
 banner: { show_user: UserProfile, current: Str,
-    view: header & { body: ["Signed in as ", show_user & { user_id: current }] } };
+    view: header & { body: [
+        "Signed in as ",
+        show_user & { user_id: current },
+    ] },
+};
 
 sidebar: { show_user: UserProfile, current: Str,
-    view: aside & { class: "profile", body: ["Profile: ", show_user & { user_id: current }] } };
+    view: aside & { class: "profile", body: [
+        "Profile: ",
+        show_user & { user_id: current },
+    ] },
+};
 
 comment: { show_user: UserProfile, author: Str, words: Str,
-    view: li & { body: [show_user & { user_id: author }, words] } };
+    view: li & { body: [
+        show_user & { user_id: author },
+        words,
+    ] },
+};
 
 // (Each comment is written out where it is made, and the list holds the finished `Html`:
 // walking a list of elements whose length arrives while the program runs is not built yet
-// for Rust, book section 16.)
+// for Rust: book/src/limits/not-built-yet.md.)
 comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
-    each: [(render & { of: comment & { show_user, author: who, words: said } }).html.value
-           for [who, said] in items],
+    each: [
+        (render & { of:
+            comment & { show_user, author: who, words: said },
+        }).html.value
+        for [who, said] in items
+    ],
     written: (join & { parts: each, by: "" }).text,
-    view: ul & { class: "comments", body: Html & t"{written}" } };
+    view:    ul & { class: "comments", body: Html & t"{written}" },
+};
 
 // ---- the page: a struct Rust runs -------------------------------------------------------
 
 page: {
-    users:    [[Str, Str]; _],     // id and name, from Rust
-    comments: [[Str, Str]; _],     // the author's id and the words
-    selected: Str,                              // the id of the user being looked at
+    users:    [[Str, Str]; _],   // id and name, from Rust
+    comments: [[Str, Str]; _],   // the author's id and the words
+    selected: Str,               // the id of the user being looked at
 
     // the database, given once: `profile` now waits only for a `user_id`
-    profile: UserProfile & { db: match ({ [id, name] for [id, name] in users }) {
-        NotUnique => {},                         // an id given twice: nobody is known
-        found     => found,
-    } },
+    profile: UserProfile & {
+        db: match ({ [id, name] for [id, name] in users }) {
+            NotUnique => {},             // an id given twice: nobody is known
+            found     => found,
+        },
+    },
 
     // each part written out: an `Html`. `render` is given the component as it is
     top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
@@ -62,7 +81,12 @@ page: {
 
     // the whole page: an element holding the parts as they were written (an `Html` in a
     // `body` is put in as it is, so no part is worked out twice)
-    html: (render & { of: main & { body: [top, div & { class: "body", body: [side, talk] }] } }).html,
+    html: (render & { of:
+        main & { body: [
+            top,
+            div & { class: "body", body: [side, talk] },
+        ] },
+    }).html,
 
     // the banner and the sidebar as nodes: what Rust compares to change the page in place
     top_nodes:  (render & { of: banner & { show_user: profile, current: selected } }).nodes,
