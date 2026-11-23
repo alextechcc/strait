@@ -177,19 +177,24 @@
   .rn-head button.tiny { padding:0 8px; font-size:12px; min-height:24px; }
   .runner .rn-inputs { padding:4px 10px 8px; border-top:1px solid var(--line); }
   /* (its Rust scrolls in a box of its own: the notebook's cells stay near the top) */
-  .runner .ed { border-top:1px solid var(--line); border-radius:0; max-height:17em; overflow:auto; resize:vertical; }
+  .runner .ed { border-top:1px solid var(--line); border-radius:0; }
   .runner .ed textarea { overflow:hidden; }
   .runner.folded .ed { display:none; }
   .rn-mark { position:absolute; height:3px; pointer-events:none; background:repeating-linear-gradient(90deg, var(--warn) 0 3px, transparent 3px 5px); }
   .rn-mark.warning { opacity:.55; }
-  .rn-errors { margin:0; padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--warn); font-size:12.5px; max-height:22em; overflow:auto; border-top:1px solid var(--line); }
+  .rn-errors { margin:0; padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--warn); font-size:12.5px; border-top:1px solid var(--line); }
   .rn-errors.warnonly { color:var(--muted); }
   .rn-out { padding:0 10px; min-width:0; }
   .rn-out > * { margin:6px 0; }
   .rn-out .rn-chg { animation:flash 1.2s; border-radius:3px; }
+  .pagebox[hidden], .rich[hidden], .viewsrc[hidden] { display:none; }
+  .viewtabs { display:flex; gap:2px; margin:4px 0 0; }
+  .viewtabs button { font-size:12px; padding:2px 10px; border-radius:6px 6px 0 0; border-bottom:0; color:var(--muted); background:transparent; }
+  .viewtabs button[aria-selected="true"] { color:var(--fg); background:var(--card); box-shadow:inset 0 2px 0 var(--accent); }
+  .viewsrc { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:8px 10px; background:var(--card); border:1px solid var(--line); border-radius:0 6px 6px 6px; }
   .rn-value { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
   .rn-out details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
-  .rn-out details pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16em; overflow:auto; }
+  .rn-out details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
   body.fixedtab .runner, body.filetab .runner { display:none; }
   /* a cell being written: its inline values come back when it has been worked out again */
   .cell.typing .ed .hint { display:none; }
@@ -814,7 +819,6 @@ function showResult(id, flash) {
   // under the cell are only errors, pages, plots and other rich outputs
   const inlineOnly = false;
   tx.innerHTML = r.output && !inlineOnly && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error && !waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${waits ? '<span class="note">waiting for its inputs…</span>' : r.error ? esc(r.output) : hl(r.output)}</div>` : "";
-  if (withInputs && !inlineOnly && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs note">with the values given</div>`);
   if (r.html != null && !(c && c.fold)) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
     showPage(box, r.html);
@@ -834,6 +838,26 @@ function showResult(id, flash) {
       rich.replaceChildren(); graphOutputs.renderers[kind](rich, r.bundle[kind]);
     }
   } else if (rich) rich.remove();
+  outputViews(id, out, r, box, rich, kind, c && c.fold);
+}
+// An output that can be shown more than one way (a page and its HTML, a plot and its
+// spec) gets a row of tabs to pick the view; the pick is kept for the cell.
+const outView = {};
+function outputViews(id, out, r, box, rich, kind, folded) {
+  let bar = out.querySelector(".viewtabs"), src = out.querySelector(".viewsrc");
+  const views = [];
+  if (box && r.html != null) views.push({ label:"Preview", el:box }, { label:"HTML", text:r.html });
+  else if (rich && kind) views.push({ label:kind === "application/vnd.vegalite.v5+json" ? "Plot" : kind === "image/svg+xml" ? "Picture" : "View", el:rich },
+                                    { label:"Source", text:typeof r.bundle[kind] === "string" ? r.bundle[kind] : JSON.stringify(r.bundle[kind], null, 2) });
+  if (folded || views.length < 2) { bar?.remove(); src?.remove(); if (box) box.hidden = false; if (rich) rich.hidden = false; return; }
+  if (!bar) { bar = document.createElement("div"); bar.className = "viewtabs"; bar.setAttribute("role", "tablist"); out.insertBefore(bar, out.querySelector(".restext")?.nextSibling || out.firstChild); }
+  if (!src) { src = document.createElement("pre"); src.className = "viewsrc mono"; out.appendChild(src); }
+  const pick = Math.min(outView[id] ?? 0, views.length - 1);
+  bar.innerHTML = views.map((v, i) => `<button type="button" role="tab" aria-selected="${i === pick}" data-v="${i}">${esc(v.label)}</button>`).join("");
+  bar.querySelectorAll("button").forEach(b => b.onclick = () => { outView[id] = +b.dataset.v; outputViews(id, out, r, box, rich, kind, folded); });
+  views.forEach((v, i) => { if (v.el) v.el.hidden = i !== pick; });
+  const shown = views[pick];
+  src.hidden = !!shown.el; if (!shown.el) src.textContent = shown.text;
 }
 // The output area's renderers for a MIME bundle's kinds, richest first (text/plain and
 // text/html are shown by `showResult` itself: the text, and the page in a sandboxed frame).
@@ -1796,7 +1820,7 @@ function drawPreviews(focusPath) {
 function valueCard(hn, pin) {
   const p = hn.dataset.p, n = nodeAt(p);
   const c = cardEl();
-  c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(n?.label || "")}</code><span class="hc-where">${runtime ? "with the values given" : "worked out"}</span></div><div class="hc-val mono">${n ? treeHtml(n, 0) : esc(hn.querySelector(".hv")?.textContent || "")}</div>`;
+  c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(n?.label || "")}</code></div><div class="hc-val mono">${n ? treeHtml(n, 0) : esc(hn.querySelector(".hv")?.textContent || "")}</div>`;
   c.hidden = false; cardFor = "v:" + p; clearTimeout(cardTimer); clearTimeout(cardHide);
   if (pin) c.dataset.pinned = "1"; else delete c.dataset.pinned;
   placeCard(c, hn.getBoundingClientRect());
@@ -3178,7 +3202,7 @@ function cardHtml(r) {
   const all = !!(r.fields && store.get("graph.card.all", false));
   if (r.fields) html += `<div class="hc-toggle" role="group" aria-label="which fields"><button type="button" data-f="own" aria-pressed="${!all}">own fields</button><button type="button" data-f="all" aria-pressed="${all}">all fields</button></div>`;
   if (all) html += `<div class="hc-label">every field</div><div class="hc-fields mono">${r.fields.map(f => `<div class="hc-f"><span class="k-fld">${esc(f.name)}</span>${f.value != null ? `: ${hl(f.value)}` : ""} <span class="hc-origin">${esc(originText(f))}</span></div>`).join("")}</div>`;
-  else if (tree) html += `<div class="hc-label">${live ? "with the values given" : "worked out"}</div><div class="hc-val mono">${treeHtml(tree, 0)}</div>`;
+  else if (tree) html += `<div class="hc-val mono">${treeHtml(tree, 0)}</div>`;
   else if (r.value) html += `<div class="hc-label">worked out</div><div class="hc-val mono">${hl(r.value)}</div>`;
   else if (r.about) html += `<div class="hc-label">about</div><div>${esc(r.about)}</div>`;
   if (r.doc) {
