@@ -12,7 +12,7 @@ a * b    is short for
 
 `a.mul | b.mul` is the two sides' operators together. When both sides have the same one, as
 two numbers do, it is that one ([The idea](../getting-started/README.md)). A side whose operator has no value for the pair is
-an empty struct for it ([Narrowing, combining and copying](../names/README.md)), and an empty part of `|` leaves nothing ([Narrowing, combining and copying](../names/README.md)), so the
+an empty struct for it ([Given and computed fields](../structs/given-and-computed-fields.md)), and an empty part of `|` leaves nothing ([Narrowing](../set-operations/narrowing.md)), so the
 result is the answer of the side that has one.
 
 `a` and `b` here are the two values, worked out where the operator is written. They are
@@ -30,7 +30,7 @@ number written out, is short for `x * -1`.
   them: a number's `mul` knows two numbers, so in `trip * 2` only the quantity's `mul` has a
   value, and that is the result. A type written later answers for a pair from its own side.
 - **If neither side has a value, the result is `never`,** the empty set. So wherever its value
-  is needed, it does not build ([Narrowing, combining and copying](../names/README.md)).
+  is needed, it does not build ([Narrowing](../set-operations/narrowing.md)).
 - **If both sides have a value and they differ, the result is either of them.** That can only
   happen when two different types both answer for one pair. Give each pair to one of them:
   a value that is not one value is an error wherever it is used

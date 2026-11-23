@@ -1,8 +1,8 @@
-# Structs
+# Types and interfaces
 
-The examples use `Point` and `point` from [Structs say what is known](../names/structs-say-what-is-known.md).
+The examples use `Point` and `point` from [Structs say what is known](structs-say-what-is-known.md).
 
-[Narrowing, combining and copying](../names/README.md) covers most of what a struct is. What remains:
+Giving a struct its fields with `&` and copying one with `..` are worked out in [Operations on sets](../set-operations/README.md). What else a struct is:
 
 **There is no changing a field.** A struct is what it was written as. To have a different
 one, write a new one, copying the old and replacing what changes: `{ ..point, x: 10 }`.

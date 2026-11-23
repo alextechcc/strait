@@ -1,6 +1,6 @@
 # Saying it in pieces
 
-The example is `Rectangle` and `Shape` from [Copying](copying.md), written in pieces.
+The example is `Rectangle` and `Shape` from [Copying](../set-operations/copying.md), written in pieces.
 
 Several statements about one name are one definition written in pieces. For a struct, the
 pieces share a scope, since they are one definition, so a definition can be split up:

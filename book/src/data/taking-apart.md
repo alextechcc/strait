@@ -1,6 +1,6 @@
 # Taking apart
 
-The examples use `pair` and `longer` from [Lists](lists.md) and `point` from [Structs say what is known](../names/structs-say-what-is-known.md).
+The examples use `pair` and `longer` from [Lists](lists.md) and `point` from [Structs say what is known](../structs/structs-say-what-is-known.md).
 
 The left of a statement is a pattern too, shaped like the value it takes apart. Each name
 in it is a statement about that name, in the scope the pattern is written in. The plain

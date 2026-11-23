@@ -44,7 +44,7 @@ and the page treats nobody as known (`{}` has no fields, so `get` gives `Missing
 
 `profile` is `UserProfile` with its `db` given. It is still waiting for a `user_id`: it is a
 struct with a field to give, which is what `UserProfile` was, with one field fewer. Nothing
-is worked out yet. Giving fields with `&` a few at a time is the `Room & { w: 10 }` of [Combining](../names/combining.md)
+is worked out yet. Giving fields with `&` a few at a time is the `Room & { w: 10 }` of [Combining](../set-operations/combining.md)
 again, here used to make a component that knows its database.
 
 Each part is a component with the page's `profile` given to it, and `render` is given it as

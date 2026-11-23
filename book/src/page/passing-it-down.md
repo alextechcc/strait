@@ -46,7 +46,7 @@ comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
 It is meant to be `ul & { class: "comments", body: [comment & { … } for [who, said] in
 items] }`, a list of components in a `body`, and in the notebook it can be written so. For
 Rust, each comment is written out where it is made and the `ul` holds the finished `Html`:
-a list of elements whose length arrives while the program runs has no Rust form yet ([What is not built](../limits/README.md)). `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Narrowing, combining and copying](../names/README.md)). Inside
+a list of elements whose length arrives while the program runs has no Rust form yet ([What is not built](../limits/README.md)). `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Where a name is looked for](../names/where-a-name-is-looked-for.md)). Inside
 the braces of `comment & { … }`, `show_user: show_user` would be the field mentioning itself.
 
 Every part's `html` is an `Html`, and so is the page's. Asking for `page.html`, or

@@ -45,7 +45,7 @@ is left out of the Rust items.
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in `rates`, on
   [Values that may be missing](../library/values-that-may-be-missing.md)).
 - **Two Rust items of one name**: a struct Rust runs that an included file defines and the
-  program defines again (hiding it, [Narrowing, combining and copying](../names/README.md)) would need a Rust module for the included
+  program defines again (hiding it, [Where a name is looked for](../names/where-a-name-is-looked-for.md)) would need a Rust module for the included
   file; the two are not kept apart yet.
 - **What is left of a name that `^` reached** ([Seeing what is left](../left/README.md)) is written with the name alone,
   which may then mean the nearer one.
@@ -56,7 +56,7 @@ is left out of the Rust items.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
 - **An input whose set depends on another input** (`{ n: UInt8, i: in 0..n }`, the
-  `Window` of [Conditions](../names/conditions.md) with `from: Int32 & <= to`), given by Rust: Rust's door tests each input against
+  `Window` of [Conditions](../set-operations/conditions.md) with `from: Int32 & <= to`), given by Rust: Rust's door tests each input against
   its own set, not against another input. Such a struct is refused. Known to the compiler,
   both are checked; and `i is in 0..n` in a `match` or as a Bool is built.
 - **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**

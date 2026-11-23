@@ -3,7 +3,7 @@
 `include`, `extern` and `export`, and where `graph!` may go.
 
 - `include "file";` makes a file's names usable here. The file is a scope of its own
-  ([Narrowing, combining and copying](../names/README.md)): its names are looked for in itself, in the files it includes and in the
+  ([Where a name is looked for](../names/where-a-name-is-looked-for.md)): its names are looked for in itself, in the files it includes and in the
   library, never in the file that includes it. A statement here about one of its names
   makes a new name, which hides the included one here only, so a program cannot add a piece
   to an included definition; to extend one, make a new name: `MyQuantity: Quantity & { … }`.

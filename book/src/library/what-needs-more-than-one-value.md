@@ -4,7 +4,7 @@ The library's structs. `line` is from [What a value already has](what-a-value-al
 
 These are structs with computed fields, combined with what you give like any struct of
 yours. What you give and what you read are all of their fields: a library struct that
-combines with itself passes its own fields on with `^` and `{ name }` ([Narrowing, combining and copying](../names/README.md)), as
+combines with itself passes its own fields on with `^` and `{ name }` ([Where a name is looked for](../names/where-a-name-is-looked-for.md)), as
 `join & { parts: [q, ..more], by }` does, so it has no field that only gives a value a
 second name.
 
