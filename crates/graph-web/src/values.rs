@@ -79,7 +79,23 @@ pub(crate) fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
     match s {
         S::Text { set, start } => json!({ "kind": "text", "set": set, "start": start }),
         S::Bool => json!({ "kind": "bool" }),
-        S::Tags(t) => json!({ "kind": "tags", "tags": t }),
+        S::Str { set, start } => json!({ "kind": "str", "set": set, "start": start }),
+        S::Number {
+            set,
+            start,
+            whole,
+            min,
+            max,
+            float,
+        } => json!({
+            "kind": "number", "set": set, "start": start, "whole": whole,
+            "min": min, "max": max, "float": float,
+        }),
+        S::Values(v) => json!({ "kind": "values", "values": v }),
+        S::Either(alts) => json!({
+            "kind": "either",
+            "alts": alts.iter().map(|(label, x)| json!({ "label": label, "shape": shape_json(x) })).collect::<Vec<_>>(),
+        }),
         S::Optional(x) => json!({ "kind": "optional", "inner": shape_json(x) }),
         S::List { member, max } => {
             json!({ "kind": "list", "member": shape_json(member), "max": max })
@@ -196,7 +212,7 @@ pub(crate) fn tree_job(
             }
         }
     }
-    let mut values: Vec<(String, String)> = given
+    let mut raw: Vec<(String, String)> = given
         .as_array()
         .map(|a| {
             a.iter()
@@ -241,6 +257,17 @@ pub(crate) fn tree_job(
         }
         out
     };
+    // a path given more than once takes its last value; when that one is refused, the one
+    // before it stands (a value refused is not taken: the last one taken stays)
+    let last_of_each = |raw: &[(String, String)]| -> Vec<(String, String)> {
+        let mut out: Vec<(String, String)> = Vec::new();
+        for (p, v) in raw {
+            out.retain(|(q, _)| q != p);
+            out.push((p.clone(), v.clone()));
+        }
+        out
+    };
+    let mut values = last_of_each(&raw);
     // the inputs not given start at their defaults
     let first = compile(&with(&values));
     let mut refused = None;
@@ -250,7 +277,8 @@ pub(crate) fn tree_job(
             // a value given that the program refuses is not taken: the last one given (the
             // one just edited) is taken back, or, if that is not enough, all of them
             refused = Some(format!("{}: {}", e.code, e.message));
-            values.pop();
+            raw.pop();
+            values = last_of_each(&raw);
             match compile(&with(&values)) {
                 Ok(p) => p,
                 Err(_) => {
@@ -406,7 +434,9 @@ pub(crate) fn tree_job(
         "names": names_v,
         "loaded": base_v,
         "inputs": input_info,
-        "given": all.iter().map(|(p, v)| json!([p, v])).collect::<Vec<_>>(),
+        // the values given and taken (not those started at their defaults), written in the
+        // language: what the page gives again after a refusal
+        "given": values.iter().map(|(p, v)| json!([p, v])).collect::<Vec<_>>(),
         "refused": refused,
         "results": results,
     }))
@@ -496,7 +526,9 @@ pub fn defined_names(src: &str) -> Vec<String> {
     out
 }
 
-/// How a value typed into an input of this kind is written in the language.
+/// How a value typed into an input of this kind is written in the language: `Str`, the
+/// text typed (raw, quoted here); `Float64`/`Float32`, a number typed; anything else
+/// (`value`), already written in the language.
 pub(crate) fn literal(kind: &str, text: &str) -> String {
     let t = text.trim();
     match kind {
@@ -514,13 +546,9 @@ pub(crate) fn literal(kind: &str, text: &str) -> String {
                 t.to_string()
             }
         }
-        "Str" => {
-            if t.starts_with('"') {
-                t.to_string()
-            } else {
-                format!("{text:?}")
-            }
-        }
+        // a text is typed as itself: every character is part of it, quotes too, and it is
+        // written as the language writes a text (its escapes are Rust's)
+        "Str" => format!("{text:?}"),
         _ => t.to_string(),
     }
 }

@@ -28,6 +28,8 @@ pub const BUDGET: usize = 160;
 pub const MEMBERS: usize = 10;
 /// How many characters of a text the bounded view writes before `…`.
 pub const TEXT: usize = 60;
+/// A whole number with fewer members than this is edited as a choice of them.
+pub const SMALL_CHOICE: usize = 16;
 
 /// The fields that back the language's notation (operators, `{:?}`, `{}`): not data.
 pub const NOTATION: [&str; 9] = [
@@ -304,7 +306,8 @@ impl Ev {
         let mut shapes = vec![None; a.nodes.len()];
         for (i, v) in sets {
             defaults[i] = self.default_of(&v, 0, span);
-            if a.given.contains(&i) {
+            // a field given by its struct, or the value asked for when it is still a set
+            if a.given.contains(&i) || i == root {
                 let sh = self.input_shape(&v, 0, span);
                 if defaults[i].is_none() {
                     defaults[i] = sh.start().map(|t| (t, false));
@@ -376,10 +379,7 @@ impl Ev {
     /// The editor a value in `s` takes: a list's rows, a struct's fields, a choice, a map's
     /// pairs, a set's members, or a value typed in the language.
     pub fn input_shape(&mut self, s: &V, depth: u32, span: Span) -> InputShape {
-        let text = |ev: &mut Self, s: &V| InputShape::Text {
-            set: ev.set_text(s, 0),
-            start: ev.default_of(s, 0, span).map(|(t, _)| t),
-        };
+        let text = |ev: &mut Self, s: &V| ev.leaf_shape(s, span);
         if depth > 6 {
             return text(self, s);
         }
@@ -413,7 +413,23 @@ impl Ev {
                         }
                     }
                 }
-                let tag = |x: &V| matches!(x, V::Val(Value::Tag(..)));
+                // a choice of values (tags, texts, numbers): one of them
+                if alts.iter().all(|a| matches!(a, V::Val(_))) {
+                    let names: Vec<String> = alts
+                        .iter()
+                        .filter_map(|a| match a {
+                            V::Val(x) => Some(fmt_value(x)),
+                            _ => None,
+                        })
+                        .collect();
+                    if names.len() == 2
+                        && names.contains(&"true".into())
+                        && names.contains(&"false".into())
+                    {
+                        return InputShape::Bool;
+                    }
+                    return InputShape::Values(names);
+                }
                 let names: Vec<String> = alts
                     .iter()
                     .filter_map(|a| match a {
@@ -421,15 +437,6 @@ impl Ev {
                         _ => None,
                     })
                     .collect();
-                if alts.iter().all(tag) {
-                    if names.len() == 2
-                        && names.contains(&"true".into())
-                        && names.contains(&"false".into())
-                    {
-                        return InputShape::Bool;
-                    }
-                    return InputShape::Tags(names);
-                }
                 if names.iter().any(|n| n == "None") {
                     let rest: Vec<V> = alts
                         .into_iter()
@@ -454,8 +461,16 @@ impl Ev {
                         tell,
                     };
                 }
-                text(self, s)
+                // any other choice (`Int32 | "auto"`): pick an alternative, then give its
+                // value in its own editor; each value of the choice is an alternative of its own
+                let mut either = Vec::new();
+                for a in &alts {
+                    let label = self.set_text(a, 0);
+                    either.push((label, self.input_shape(a, depth + 1, span)));
+                }
+                InputShape::Either(either)
             }
+            V::Val(x) => InputShape::Values(vec![fmt_value(x)]),
             V::ListSet(_) | V::Inter(_) if self.res_member_set(s).is_some() => {
                 let member = self.res_member_set(s).unwrap_or(V::Any);
                 // the longest list the set holds (`len: <= N`, a pool's capacity), up to 64
@@ -526,6 +541,69 @@ impl Ev {
                 InputShape::Struct { name, fields }
             }
             _ => text(self, s),
+        }
+    }
+
+    /// The editor of a set that is not a list, struct, map or choice: by what its members
+    /// are (its descriptor). A text is typed as itself; a number in its bounds (a whole
+    /// number with a few members is one of them); anything else is written in the language.
+    fn leaf_shape(&mut self, s: &V, span: Span) -> InputShape {
+        use crate::value::{is_whole, rat, Desc};
+        let set = self.set_text(s, 0);
+        let start = self.default_of(s, 0, span).map(|(t, _)| t);
+        let desc = self.to_desc(s);
+        let fits = |ev: &mut Self, n: &crate::value::Rat| {
+            matches!(ev.fits(&V::Val(Value::Num(n.clone())), s, span), Ok(Fit::Yes))
+        };
+        match &*desc {
+            Desc::Str => InputShape::Str { set, start },
+            Desc::F64 | Desc::F32 => InputShape::Number {
+                set,
+                start,
+                whole: false,
+                min: None,
+                max: None,
+                float: Some(if matches!(*desc, Desc::F64) { "Float64" } else { "Float32" }),
+            },
+            Desc::Range { lo, hi, whole: true } => {
+                // the bounds a member reaches (`> 0` starts at 1)
+                let mut lo = lo.as_ref().map(|x| x.ceil());
+                let mut hi = hi.as_ref().map(|x| x.floor());
+                if let Some(l) = lo.clone() {
+                    if !fits(self, &l) {
+                        lo = Some(l + rat(1));
+                    }
+                }
+                if let Some(h) = hi.clone() {
+                    if !fits(self, &h) {
+                        hi = Some(h - rat(1));
+                    }
+                }
+                if let (Some(l), Some(h)) = (&lo, &hi) {
+                    if h >= l && h - l < rat(SMALL_CHOICE as i64) {
+                        let mut values = Vec::new();
+                        let mut x = l.clone();
+                        while &x <= h {
+                            if is_whole(&x) && fits(self, &x) {
+                                values.push(super::show::fmt_rat(&x));
+                            }
+                            x += rat(1);
+                        }
+                        if !values.is_empty() {
+                            return InputShape::Values(values);
+                        }
+                    }
+                }
+                InputShape::Number {
+                    set,
+                    start,
+                    whole: true,
+                    min: lo.map(|x| super::show::fmt_rat(&x)),
+                    max: hi.map(|x| super::show::fmt_rat(&x)),
+                    float: None,
+                }
+            }
+            _ => InputShape::Text { set, start },
         }
     }
 
@@ -929,8 +1007,27 @@ pub enum InputShape {
         start: Option<String>,
     },
     Bool,
-    /// One of these tags.
-    Tags(Vec<String>),
+    /// A text, typed as itself (its quotes are not typed), in this set, starting here.
+    Str {
+        set: String,
+        start: Option<String>,
+    },
+    /// A number in this set, starting here: whole or not, within `min ..= max` when those
+    /// are known; `float` names the floating kind (`Float64`, `Float32`) it is given as.
+    Number {
+        set: String,
+        start: Option<String>,
+        whole: bool,
+        min: Option<String>,
+        max: Option<String>,
+        float: Option<&'static str>,
+    },
+    /// One of these values (tags, texts, numbers), each written in the language: a choice
+    /// of values, or a whole number with only a few members.
+    Values(Vec<String>),
+    /// One of these alternatives, each with what it is written as and its own editor: a
+    /// choice of sets that are not all values or all structs (`Int32 | "auto"`).
+    Either(Vec<(String, InputShape)>),
     /// `T | None`.
     Optional(Box<InputShape>),
     /// Rows of members, at most `max` of them.
@@ -967,7 +1064,9 @@ impl InputShape {
         match self {
             InputShape::Text { start, .. } => start.clone(),
             InputShape::Bool => Some("false".into()),
-            InputShape::Tags(t) => t.first().cloned(),
+            InputShape::Str { start, .. } | InputShape::Number { start, .. } => start.clone(),
+            InputShape::Values(t) => t.first().cloned(),
+            InputShape::Either(alts) => alts.iter().find_map(|(_, s)| s.start()),
             InputShape::Optional(_) => Some("None".into()),
             InputShape::List { .. } => Some("[]".into()),
             InputShape::Struct { name, fields } => {
