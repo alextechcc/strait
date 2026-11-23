@@ -42,7 +42,9 @@ moves the caret, and the same holds in Runtime. On a phone a tap opens it.
 
 Nothing that happens because values changed scrolls the notebook or the page: a redraw
 keeps the selection without scrolling to it, and the Rust pane, the peek and the tab bar
-scroll only themselves. Only what you do (go to definition, find uses, a node picked in the
+scroll only themselves. `tests/browser/examples.mjs` loads every example in both modes, at
+desktop and phone width, and checks that no error reaches the page and that each input has
+its editor. Only what you do (go to definition, find uses, a node picked in the
 graph, an example tried) scrolls to what it shows.
 
 **Right click** (a long press on a phone) on a name: Go to definition (F12), Find all uses
@@ -71,29 +73,32 @@ part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 
 ## The preview and Runtime
 
-**Values inline.** Each statement's value (or set) is written at the end of the line it
-ends on, dimmed, as an inlay hint: `total: price * qty;   ⟶ Int & >= 0 & <= 900`, a struct
-written on several lines after its closing line. A hint is a decoration of the highlighted
-copy of the text, never text: the caret, a selection and a copy do not take it. A hint
-longer than the room on its line is cut with … and shown whole on a click (in a card that
-opens and closes the fields of a struct). A bare expression's answer is inline too, at the
-cell's last line (IPython's rule for what shows: only the last line without `;`; a statement
-written last without its `;` is still a statement, the notebook putting the `;` back when it
-makes the program; `.graph` files end every statement with `;`). Under a cell are only an
-error, a page (`Html`), a plot and the other rich outputs. `/api/tree` gives each name's
-place (`lines`: its cell, and the first and last line of its statement); tests in
-`tests/inline.rs` and `tests/shown.rs`. A name's value is also in its hover card.
+**Values inline.** What the program worked out is written right where the set is, as one
+more `:` with the value faded: `n: Int32` given 7 reads `n: Int32: 7`, `total: price * qty`
+reads `total: price * qty: 15`, and a field of a struct written in braces gets it after its
+own set (`{ element: Str: "foo" }`). Only what differs from what is written is shown:
+`table: { element: "table" };` shows nothing. A bare expression's answer is shown the same
+way after it (IPython's rule for what shows: only the last line without `;`; a statement
+written last without its `;` is still a statement, the notebook putting the `;` back). A
+value is a decoration of the highlighted copy of the text, never text: the caret, a
+selection and a copy do not take it; what follows it on its line (`,`, `;`, a comment) is
+drawn again after it. One longer than the room on its line is cut; hovering it shows it
+whole. Under a cell are only an error, a page (`Html`), a plot and the other rich outputs.
+`/api/tree` gives each name's place (`lines`: its cell, the lines of its statement, where
+its expression ends and what it writes, and the same for each field written in braces);
+tests in `tests/inline.rs`, `tests/shown.rs` and the unit tests of `definition.rs`. A value
+that cannot be drawn is left out, and never stops the notebook.
 
 **Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off")
-is the same editor with two differences: the text is read-only, and each **input** has its
-editor in its hint at the end of its line (above the text, so it takes clicks; on a long
-line the editor still shows and the value after it is what is cut). Everything else works
-as while writing: hover cards, the caret, the marked uses, the menu, F12, the Rust and the
+is the same editor, with the text read-only. A cell that defines inputs of the program has
+an **Inputs** box on top of its code: each input by name with its editor (a list's rows
+added and taken away, a struct's fields, a choice's alternatives). Everything else works as
+while writing: hover cards, the caret, the marked uses, the menu, F12, the Rust and the
 graph following the selection. An input is a name the program writes as a set and nothing more, and takes as a value:
 read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as `age + 1`)
-or given whole to a field of a value of the program (`order: { qty, name }`). Its hint shows
-its set until it is given, then its value; every other hint narrows in place, the old set
-struck through beside it for a moment, on every line of every cell it reaches. A name
+or given whole to a field of a value of the program (`order: { qty, name }`). Once given, its
+value shows after its set; every other value narrows in place and flashes (its old value is
+in its tooltip), on every line of every cell it reaches. A name
 used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a field of a
 definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an input; a
 name computed from others is not an input either (`values::roles`). The program's inputs

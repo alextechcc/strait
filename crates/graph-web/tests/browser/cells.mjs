@@ -43,12 +43,9 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await settle(page); await settle(page);
   const rows = async () => (await page.locator(".cell").first().locator(".hint .hn").allTextContents()).map(t => t.replace(/\s+/g, " ").trim());
   const out = async () => ((await page.locator(".cell").first().locator(".out").textContent()) || "").trim();
-  check(JSON.stringify(await rows()) === JSON.stringify(["⟶ is 3", "⟶ is 4"]), `${label}: each statement's value is inline at the end of its line (${JSON.stringify(await rows())})`);
+  check(JSON.stringify(await rows()) === JSON.stringify([": is 4"]), `${label}: a value is inline only where it differs from what is written (y: x + 1: 4; x: 3 shows nothing) (${JSON.stringify(await rows())})`);
   check((await out()) === "" && !(await page.locator(".cell").first().locator(".pv:not([hidden])").count()), `${label}: nothing under the cell`);
   check(!(await ta.inputValue()).includes("⟶"), `${label}: the hints are not part of the text`);
-  const hintTop = await page.locator(".cell").first().locator(".hint").nth(1).evaluate(e => e.getBoundingClientRect().top);
-  const lineTop = await page.locator(".cell").first().locator(".ed pre").evaluate(p => { const r = document.createRange(); const t = [...p.childNodes].filter(n => n.nodeType === 3 || !n.classList?.contains("hint")); return p.getBoundingClientRect().top; });
-  check(hintTop > lineTop, `${label}: the second hint is on a later line`);
   // M then Y, in command mode
   const cell = page.locator(".cell").first();
   await ta.press("Escape"); await cell.press("m"); await settle(page);
@@ -60,7 +57,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check((await c1.locator("textarea").count()) === 1 && (await c1.locator(".ed").isVisible()), `${label}: one editor`);
   check(!(await c1.locator(".mdview").isVisible()), `${label}: no Markdown view left on the code cell`);
   check((await c1.locator("textarea").inputValue()).includes("// a comment"), `${label}: the comments are kept`);
-  check((await rows()).length === 2 && (await out()) === "", `${label}: after M, Y the values are inline as before, and nothing else`);
+  check((await rows()).length === 1 && (await out()) === "", `${label}: after M, Y the values are inline as before, and nothing else`);
   // the md/code button both ways
   await c1.locator('[data-a="type"]').click(); await settle(page);
   await page.locator(".cell").first().locator('[data-a="type"]').click(); await settle(page); await settle(page);
@@ -68,10 +65,10 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   // a `;` keeps it quiet
   await page.locator(".cell textarea").first().fill("x: 3;\ny: x + 1;");
   await settle(page); await settle(page);
-  check((await out()) === "" && (await rows()).length === 2, `${label}: with \`;\` nothing is under the cell; the values stay inline`);
+  check((await out()) === "" && (await rows()).length === 1, `${label}: with \`;\` nothing is under the cell; the values stay inline`);
   await page.locator(".cell textarea").first().fill("x: 3;\nx + 10");
   await settle(page); await settle(page);
-  check((await rows()).includes("⟶ is 13") && (await out()) === "", `${label}: a bare expression's answer is inline too (${JSON.stringify(await rows())})`);
+  check((await rows()).includes(": is 13") && (await out()) === "", `${label}: a bare expression's answer is inline too (${JSON.stringify(await rows())})`);
 
   // Runtime: the play/pause left of the tabs
   const rt = page.locator("#runtime");
@@ -83,15 +80,15 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check((await rt.getAttribute("aria-label")) === "Runtime: off", `${label}: it says Runtime: off`);
   await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
   await settle(page); await settle(page);
-  check(JSON.stringify(await rows()) === JSON.stringify(["⟶ is Int32", "⟶ is Int & >= -4294967296 & <= 4294967294"]), `${label}: while writing, the sets are inline (${JSON.stringify(await rows())})`);
+  check(JSON.stringify(await rows()) === JSON.stringify([": is Int & >= -4294967296 & <= 4294967294"]), `${label}: while writing, a set worked out is inline; n: Int32 shows nothing (${JSON.stringify(await rows())})`);
   await rt.click(); await settle(page); await settle(page);
   check((await rt.getAttribute("aria-label")) === "Runtime: on" && (await rt.getAttribute("aria-pressed")) === "true", `${label}: pressed, it says Runtime: on`);
   check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly), `${label}: in Runtime the text is read-only`);
-  check((await page.locator('.cell').first().locator('.hint .inslot[data-in="n"] input').count()) === 1, `${label}: in Runtime the input n has its editor at the end of its line`);
-  const nIn = page.locator('.hint .inslot[data-in="n"] input').first();
+  check((await page.locator('.cell').first().locator('.pv .inslot[data-in="n"] input').count()) === 1, `${label}: in Runtime the input n has its editor in the Inputs box on top of its cell`);
+  const nIn = page.locator('.pv .inslot[data-in="n"] input').first();
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
   await page.waitForTimeout(2800);
-  check((await rows()).some(t => /⟶ is 42$/.test(t)), `${label}: given n, m's hint narrows to 42 in place (${JSON.stringify(await rows())})`);
+  check((await rows()).some(t => /: is 42$/.test(t)), `${label}: given n, m's hint narrows to 42 in place (${JSON.stringify(await rows())})`);
   // Runtime is the same editor: the text is there (read-only), and a word, a value and the
   // right-click menu answer as while writing
   const rta = page.locator(".cell textarea").first();

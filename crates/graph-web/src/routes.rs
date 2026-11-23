@@ -499,6 +499,16 @@ impl App {
             for (n, first, last) in crate::definition::statement_lines(&c.code) {
                 lines.entry(n).or_insert_with(|| json!({ "cell": c.id, "first": first, "line": last }));
             }
+            // where each value goes: after the expression written, and after each field's
+            for p in crate::definition::name_places(&c.code) {
+                if let Some(Value::Object(o)) = lines.get_mut(&p.name) {
+                    if o["cell"] == json!(c.id) && o.get("end").is_none() {
+                        o.insert("end".into(), json!([p.end.0, p.end.1]));
+                        o.insert("text".into(), json!(p.text));
+                        o.insert("fields".into(), json!(p.fields.iter().map(|(path, e, t)| json!({ "path": path, "end": [e.0, e.1], "text": t })).collect::<Vec<_>>()));
+                    }
+                }
+            }
         }
         match self.job_for(s, job) {
             Ok(mut v) => {
@@ -542,7 +552,7 @@ impl App {
 
     pub(crate) fn rust(&self, s: &Session) -> Response {
         match self.job_for(s, json!({ "job": "rust", "src": s.repl.program_text() })) {
-            Ok(code) => Response::json(json!({ "rust": code })),
+            Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "rust": "", "error": e })),
         }
     }

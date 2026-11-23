@@ -55,6 +55,7 @@
   .cell:focus::before { background:var(--accent); opacity:.55; }
   .cell:focus-within:not(:focus)::before { background:var(--accent); opacity:1; }
   .cell:focus-within:not(:focus) { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .pv:not([hidden]) + .mdview + .ed { border-radius:0; }
   .ed { position:relative; background:var(--edbg); border-radius:0 7px 0 0; border-bottom:1px solid var(--line); }
   .cell:not(:has(.out > *)):not(:has(.pv:not([hidden]))) .ed { border-radius:0 7px 7px 0; border-bottom:0; }
   .cell:focus-within:not(:focus) .ed { background:var(--edfocus); }
@@ -96,9 +97,13 @@
   /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
   /* the preview: what each name of the cell was worked out to, set off from the code */
   body.running .ed textarea { cursor:default; }
-  body.running .cell:focus-within:not(:focus) .ed { background:var(--edbg); }
-  .pv { margin:2px 8px 4px 14px; padding:2px 8px 3px 10px; border-left:2px solid var(--line); font-size:12.5px; color:var(--muted); }
-  .pv::before { content:"values"; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
+  body.running .cell:focus-within:not(:focus) .ed { background:var(--edbg); --edcur:var(--edbg); }
+  /* the Inputs box (Runtime): on top of a cell that defines inputs of the program */
+  .pv { margin:0; padding:6px 10px 8px 12px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--accent) 6%, var(--card)); border-radius:0 7px 0 0; font-size:12.5px; color:var(--fg); }
+  .pv .row.inp { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:3px 0; }
+  .pv .row.inp > .k-def { min-width:5em; }
+  .pv .inhead { font:600 10px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .pv::before { content:none; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
   .pv .pvto { color:var(--muted); margin:0 .45em; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .pv .row { padding:1px 0; }
@@ -359,8 +364,13 @@
   .rotab { padding:8px 10px; }
   .rotab .note { margin-bottom:6px; }
   /* inline values (inlay hints): after the line a statement ends on, dimmed; never text */
-  .ed .hint { position:absolute; z-index:2; margin-left:1.6em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:.92em;
-    pointer-events:auto; cursor:pointer; user-select:none; -webkit-user-select:none; opacity:.9; }
+  .ed { --edcur:var(--edbg); }
+  .cell:focus-within:not(:focus) .ed { --edcur:var(--edfocus); }
+  .ed .hint .hcolon { color:var(--op); opacity:.55; }
+  .ed .hint .hrest { color:var(--fg); }
+  .ed .hint { background:var(--edcur); padding-right:2px; }
+  .ed .hint { position:absolute; z-index:2; margin-left:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; color:var(--muted); font-size:.92em;
+    pointer-events:auto; cursor:pointer; user-select:none; -webkit-user-select:none; }
   .ed .hint.tight .hk, .ed .hint.tight .hsep ~ * { display:none; }
   .ed .hint .harrow { color:var(--muted); opacity:.7; margin-right:.35em; }
   .ed .hint .hv { opacity:.72; }
@@ -706,7 +716,7 @@ function cellEl(c) {
   // the cell's toolbar: what is used most, as icons; the rest in its ⋯ menu. A cell is
   // added with the + in the gap above a cell (or after the last), or A/B in command mode.
   d.innerHTML = `<div class="ctl"><button data-a="type" title="${md ? "make it a code cell (Y)" : "make it a Markdown cell (M)"}" aria-label="${md ? "make it a code cell" : "make it a Markdown cell"}">${md ? "{ }" : "M↓"}</button><button data-a="fold" title="${c.fold ? "show" : "hide"} the output" aria-label="${c.fold ? "show" : "hide"} the output" aria-pressed="${!!c.fold}">${c.fold ? "▸" : "▾"}</button><button data-a="more" title="more: move, insert, definition…" aria-label="more" aria-haspopup="menu">⋯</button><button data-a="del" title="delete the cell (D D)" aria-label="delete the cell">✕</button></div>
-    <div class="mdview" tabindex="-1" title="double-click (or Enter) to edit"></div><div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="${md ? "Markdown: # a heading, *words*, `code`, - a list" : "a statement, or an expression to see"}"></textarea></div><div class="out"></div><div class="pv tree" hidden></div>
+    <div class="pv tree" hidden aria-label="the inputs of this cell"></div><div class="mdview" tabindex="-1" title="double-click (or Enter) to edit"></div><div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="${md ? "Markdown: # a heading, *words*, `code`, - a list" : "a statement, or an expression to see"}"></textarea></div><div class="out"></div>
     <button class="gap" data-a="above" title="add a cell above this one" aria-label="add a cell above">+</button>`;
   d.tabIndex = -1;
   // command mode (as in Jupyter): with the cell picked and its text not being written (Esc),
@@ -1665,27 +1675,64 @@ async function loadTree(focusPath) {
   // the answers given with the inputs are inline too
   if ((r.results || []).length) drawPreviews();
 }
-// Writes each name's value inline, at the end of the line its statement ends on (an inlay
-// hint: a decoration of the highlighted copy of the text, never part of the text, so the
-// caret, a selection and a copy do not take it). While the cells are written a hint sits
-// after its line and is cut to the room left (click it for the whole value); in Runtime the
-// text is read-only and is shown as it is, each hint after its line (below it when there is
-// no room), each input's editor at the end of its line. What narrowed flashes; what it was
-// is in its tooltip.
+// Writes what the program worked out inline, as one more `:` right where the set is written:
+// `n: Int32: 7`, `total: price * qty: 15`, a field of a struct after that field's set
+// (`{ element: Str: "foo" }`). Only what differs from what is written is shown (`table: {
+// element: "table" }` shows nothing), faded. A hint is a decoration of the highlighted copy
+// of the text, never part of the text (the caret, a selection and a copy do not take it);
+// what follows it on its line (`,`, `;`, a comment) is drawn again after it. A hint longer
+// than the room on its line is cut; hovering it shows the whole value. In Runtime the same,
+// with each input's editor at its place (after the set it narrows). What changes flashes
+// (the value only); what it was is in its tooltip.
+const squeeze = t => String(t ?? "").replace(/\s+/g, "");
+// the node of the cells' tree at a path (`order.qty`)
+function nodeAt(path) {
+  const parts = String(path).split(".");
+  let n = [...(treeData?.names || []), ...(treeData?.loaded || [])].find(x => x.label === parts[0]);
+  for (const p of parts.slice(1)) n = n && (n.children || []).find(ch => ch.label === p);
+  return n || null;
+}
+// whether what follows a place on its line is only punctuation and a comment (then the hint
+// can stand there, drawing them again after it)
+const restAt = (lines, line, col) => Array.from(lines[line] || "").slice(col).join("");
+const placeable = rest => /^\s*[,;)\]}]*\s*(\/\/.*)?$/.test(rest);
 function hintsOf(c) {
   const r = treeData; if (!r || c.type === "markdown") return [];
-  const out = [];
+  const lines = c.code.split("\n"), out = [];
+  const endOf = line => Array.from(lines[line] || "").length;
   for (const n of [...(r.names || []), ...(r.loaded || [])]) {
-    const at = r.lines?.[n.label]; if (!at || at.cell !== c.id || out.some(x => x.n.label === n.label)) continue;
-    out.push({ n, line:at.line });
+    const at = r.lines?.[n.label]; if (!at || at.cell !== c.id || out.some(h => h.top === n.label)) continue;
+    // an input's editor is in the cell's Inputs box (Runtime); its hint is its value
+    const input = false;
+    // the fields whose worked-out value differs from what is written
+    const fields = [];
+    for (const f of at.fields || []) {
+      const node = nodeAt(f.path); if (!node) continue;
+      if (squeeze(hintText(node)) === squeeze(f.text)) continue;
+      fields.push({ n:node, line:f.end[0], col:f.end[1], top:n.label });
+    }
+    const same = squeeze(hintText(n)) === squeeze(at.text ?? "");
+    if (!input && fields.length && fields.every(h => placeable(restAt(lines, h.line, h.col)))) {
+      // the deepest differences only: a field whose own fields are shown is not repeated
+      out.push(...fields.filter(h => !fields.some(o => o !== h && String(o.n.path).startsWith(h.n.path + "."))));
+      continue;
+    }
+    if (same && !input) continue;
+    let line = at.end?.[0] ?? at.line, col = at.end?.[1];
+    if (col == null || !placeable(restAt(lines, line, col))) { line = at.line; col = endOf(line); }
+    out.push({ n, line, col, top:n.label, input });
   }
-  // a bare expression's answer (IPython's rule) is shown inline too, at the cell's last line,
-  // unless it is a page or a plot (then it is the output under the cell)
+  // a bare expression's answer (IPython's rule) is shown the same way, after it, unless it
+  // is a page or a plot (then it is the output under the cell)
   const res = results[c.id];
   const waits = res?.error && /^error E-NOT-KNOWN/.test(res.output || "");
-  if (res && res.output && (!res.error || waits) && res.html == null && res.template == null && !richKind(res) && lastIsQuestion(c.code))
-    out.push({ n:{ label:"", path:"__answer:" + c.id, text:waits ? "… (waiting for its inputs)" : res.output, kind:waits ? "wait" : "answer" }, line:lastLine(c.code) });
-  return out.sort((a, b) => a.line - b.line);
+  if (res && res.output && (!res.error || waits) && res.html == null && res.template == null && !richKind(res) && lastIsQuestion(c.code)) {
+    const line = lastLine(c.code), raw = Array.from(lines[line] || ""), cut = (lines[line] || "").indexOf("//");
+    let col = cut >= 0 ? Array.from(lines[line].slice(0, cut)).length : raw.length;
+    while (col > 0 && /\s/.test(raw[col - 1])) col--;
+    out.push({ n:{ label:"", path:"__answer:" + c.id, text:waits ? "… (waiting for its inputs)" : res.output, kind:waits ? "wait" : "answer" }, line, col });
+  }
+  return out.sort((a, b) => a.line - b.line || a.col - b.col);
 }
 const richKind = r => r?.bundle && graphOutputs.order.find(m => m in r.bundle && graphOutputs.renderers[m]);
 function lastLine(code) { const ls = code.split("\n"); let k = ls.length - 1; while (k > 0 && !ls[k].trim()) k--; return k; }
@@ -1696,53 +1743,59 @@ function lastIsQuestion(code) {
   return !!last && !/^[A-Za-z_^][A-Za-z0-9_]*\s*:(?!:)/.test(last) && !/^tag\s/.test(last) && !last.startsWith(":");
 }
 // the text of a hint: the value written on one line, or `{ … }` for one too long
-function hintText(n) { return n.kind === "answer" ? n.text : (inline(n, 400) ?? n.text ?? ""); }
-function hintHtml(group, c, texts) {
-  const many = group.length > 1;
-  return group.map(({ n }) => {
-    const p = n.path, text = hintText(n);
-    texts[p] = n.text;
-    const input = runtime && n.input && c;
-    const label = many && n.label ? `<span class="hk">${esc(n.label)}</span> ` : "";
-    return `<span class="hn${n.kind === "error" ? " bad" : n.kind === "wait" ? " wait" : ""}" data-p="${esc(p)}">${label}${input ? `<span class="inslot" data-in="${esc(p)}"></span>` : ""}<span class="harrow" aria-hidden="true">⟶</span><span class="sr"> is </span><span class="hv">${n.kind === "error" || n.kind === "wait" ? esc(text) : hl(text)}</span></span>`;
-  }).join(`<span class="hsep" aria-hidden="true"> · </span>`);
+function hintText(n) { return n.kind === "answer" || n.kind === "wait" ? n.text : (inline(n, 400) ?? n.text ?? ""); }
+function hintHtml(h, lines, texts) {
+  const n = h.n, p = n.path, text = hintText(n);
+  texts[p] = n.text;
+  const rest = restAt(lines, h.line, h.col);
+  const value = h.input ? "" : `<span class="hv">${n.kind === "error" || n.kind === "wait" ? esc(text) : hl(text)}</span>`;
+  return `<span class="hn${n.kind === "error" ? " bad" : n.kind === "wait" ? " wait" : ""}" data-p="${esc(p)}"><span class="hcolon">:</span><span class="sr"> is</span> ${h.input ? `<span class="inslot" data-in="${esc(p)}"></span>` : ""}${value}</span>${rest ? `<span class="hrest">${hl(rest)}</span>` : ""}`;
 }
-// the hints of one cell put into its highlighted text, at the end of their lines
+// the hints of one cell put into its highlighted text, each at its place
 function paintHints(d, c, texts = {}) {
   const pre = d.querySelector(".ed pre"), ta = d.querySelector("textarea"); if (!pre || !c) return;
-  const groups = new Map();
-  for (const h of hintsOf(c)) { if (!groups.has(h.line)) groups.set(h.line, []); groups.get(h.line).push(h); }
-  const key = [...groups].map(([l, g]) => l + ":" + g.map(x => x.n.path).join(",")).join(";") + (runtime ? "R" : "");
+  const hs = hintsOf(c), lines = ta.value.split("\n");
+  const key = hs.map(h => `${h.n.path}@${h.line}:${h.col}${h.input ? "i" : ""}`).join(";") + "|" + ta.value.length;
   const have = [...pre.querySelectorAll(".hint")];
-  if (pre.dataset.hints === key && have.length === groups.size) {
+  if (pre.dataset.hints === key && have.length === hs.length) {
     // the same hints: their values changed in place (an input's editor stays where it is)
-    let k = 0;
-    for (const [, g] of groups) {
-      const el = have[k++];
-      for (const { n } of g) {
-        const hn = el.querySelector(`.hn[data-p="${CSS.escape(n.path)}"] .hv`); if (!hn) continue;
-        const t = hintText(n), html = n.kind === "error" ? esc(t) : hl(t);
-        if (hn.innerHTML !== html) hn.innerHTML = html;
-        texts[n.path] = n.text;
-      }
+    for (const h of hs) {
+      const hv = pre.querySelector(`.hn[data-p="${CSS.escape(h.n.path)}"] .hv`);
+      texts[h.n.path] = h.n.text;
+      if (!hv) continue;
+      const t = hintText(h.n), html = h.n.kind === "error" || h.n.kind === "wait" ? esc(t) : hl(t);
+      if (hv.innerHTML !== html) hv.innerHTML = html;
     }
   } else {
     pre.querySelectorAll(".hint").forEach(x => x.remove());
-    const v = ta.value, ends = []; let at = 0;
-    for (const l of v.split("\n")) { at += l.length; ends.push(at); at++; }
-    // from the last line up, so the earlier places stay where they are
-    for (const [line, g] of [...groups].sort((a, b) => b[0] - a[0])) {
-      const r = preRange(pre, Math.min(ends[line] ?? v.length, v.length), Math.min(ends[line] ?? v.length, v.length)); if (!r) continue;
-      // put it among the pre's own children (after the token the line ends with)
+    const starts = []; let at = 0;
+    for (const l of lines) { starts.push(at); at += l.length + 1; }
+    // from the last place up, so the earlier places stay where they are
+    for (const h of [...hs].reverse()) {
+      const i = Math.min(ta.value.length, (starts[h.line] ?? 0) + units(lines[h.line] || "", h.col));
+      const r = preRange(pre, i, i); if (!r) continue;
+      // put it among the pre's own children (after the token it follows)
       let top = r.startContainer; while (top.parentNode && top.parentNode !== pre) top = top.parentNode;
-      if (top !== r.startContainer && top.parentNode === pre) r.setStartAfter(top);
+      if (top !== r.startContainer && top.parentNode === pre && r.startOffset >= (r.startContainer.length ?? 0)) r.setStartAfter(top);
       const el = document.createElement("span"); el.className = "hint"; el.contentEditable = "false"; el.setAttribute("aria-hidden", runtime ? "false" : "true");
-      el.innerHTML = hintHtml(g, c, texts);
+      el.innerHTML = hintHtml(h, lines, texts);
       r.insertNode(el);
     }
     pre.dataset.hints = key;
   }
   fitHints(d);
+}
+// In Runtime, a cell that defines inputs of the program has an Inputs box under its code:
+// each input by name, with its editor (a list's rows added and taken away, a struct's
+// fields, a choice's alternatives). Its value is then the hint after its set.
+function inputsBox(d, c) {
+  const pv = d.querySelector(".pv"); if (!pv) return;
+  const ins = runtime && c.type !== "markdown" ? [...(treeData?.names || [])].filter(n => n.input && treeData.lines?.[n.label]?.cell === c.id) : [];
+  const key = ins.map(n => n.path).join(",");
+  if (pv.dataset.inputs === key) { pv.hidden = !ins.length || !!c.fold; return; }
+  pv.dataset.inputs = key;
+  pv.innerHTML = ins.length ? `<div class="inhead">inputs</div>` + ins.map(n => `<div class="row inp" data-p="${esc(n.path)}"><span class="k-def">${esc(n.label)}</span><span class="inslot" data-in="${esc(n.path)}"></span></div>`).join("") : "";
+  pv.hidden = !ins.length || !!c.fold;
 }
 // a hint written over the text is cut to the room left on its line (an input's editor in
 // it always shows: then the value is what is cut)
@@ -1762,7 +1815,9 @@ function drawPreviews(focusPath) {
   const texts = {};
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
-    paintHints(d, c, texts);
+    // a hint or a box that cannot be drawn is left out, never the notebook
+    try { paintHints(d, c, texts); } catch (e) { console.warn("the values of a cell could not be drawn", e); }
+    try { inputsBox(d, c); } catch (e) { console.warn("the inputs of a cell could not be drawn", e); }
   }
   // what narrowed (or changed) flashes, like everything else that changes; what it was
   // is kept in its tooltip
@@ -1774,7 +1829,7 @@ function drawPreviews(focusPath) {
   }
   lastTexts = texts;
   flashViz(changed);
-  mountInputs();
+  try { mountInputs(); } catch (e) { console.warn("an input's editor could not be made", e); }
   document.querySelectorAll(".cell").forEach(fitHints);
   headerButtons();
   if (focusPath) reveal(focusPath, false);   // a redraw never moves the page
@@ -1782,7 +1837,7 @@ function drawPreviews(focusPath) {
 // A value's card: the whole value (a struct's fields open and close). Hovering a value opens
 // it as hovering a word does; a click pins it (it stays until a click elsewhere or Esc).
 function valueCard(hn, pin) {
-  const p = hn.dataset.p, n = [...(treeData?.names || []), ...(treeData?.loaded || [])].find(x => x.path === p);
+  const p = hn.dataset.p, n = nodeAt(p);
   const c = cardEl();
   c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(n?.label || "")}</code><span class="hc-where">${runtime ? "with the values given" : "worked out"}</span></div><div class="hc-val mono">${n ? treeHtml(n, 0) : esc(hn.querySelector(".hv")?.textContent || "")}</div>`;
   c.hidden = false; cardFor = "v:" + p; clearTimeout(cardTimer); clearTimeout(cardHide);
@@ -2040,7 +2095,7 @@ function give(p, text, kind) {
 // Puts each input's editor in its place in the preview (made again only when its shape
 // changes), and brings its state up to date.
 function mountInputs() {
-  for (const slot of document.querySelectorAll(".hint .inslot")) {
+  for (const slot of document.querySelectorAll(".pv .inslot")) try {
     const p = slot.dataset.in, i = treeData?.inputs?.[p]; if (!i) continue;
     const key = JSON.stringify(i.shape ?? i.set ?? null);
     let e = inputEds[p];
@@ -2054,6 +2109,10 @@ function mountInputs() {
     }
     if (e.box.parentNode !== slot) slot.replaceChildren(e.box);
     inputState(p);
+  } catch (err) {
+    // one input whose editor cannot be made says so; the others and the notebook go on
+    console.warn("an input's editor could not be made", err);
+    slot.innerHTML = `<span class="note bad">this input has no editor here</span>`;
   }
 }
 // An input's state: given, or not (and then it is its set), or not taken (and why).
