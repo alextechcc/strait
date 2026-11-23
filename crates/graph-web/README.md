@@ -85,7 +85,11 @@ part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 ## The preview and Runtime
 
 **What a cell shows** follows IPython's rule: only what its last line leaves without a `;`
-(`x: 3` shows 3, `x: 3;` nothing, `x + 1` its value), under the cell. A statement written
+(`x: 3` shows 3, `x: 3;` nothing, `x + 1` its value), under the cell. A cell that shows a set
+(a definition such as `Item: { name: Str }`, an input, a set nothing reads) shows it as
+written, in both modes; only what follows from the inputs (a question, or a name whose
+statements use an input or a name that follows from one) says "waiting for its inputs…"
+until they are given. A statement written
 last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
 end every statement with `;`). Tests: `tests/shown.rs`.
 
@@ -181,7 +185,10 @@ the language, highlighted as a cell is (unless its info string names another, as
 ```` ```text ````), with a **try it** button that puts it into a new code cell below. The
 server keeps it with the session (`type: "markdown"`) and the program sees it as empty. A
 scripted browser check of cells, previews, Markdown and Runtime:
-`tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header).
+`tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header). The
+faults a bug hunt found (the Docs pane loading, Runtime and the read-only tabs changing
+nothing, a cell moved, .ipynb files that are not quite notebooks, completion, number boxes,
+list rows, the marks after a resize) are checked by `tests/browser/regressions.mjs`.
 
 **Outputs.** Each answer comes with a Jupyter MIME bundle (`bundle`: `text/plain` always,
 `text/html` for a page). The output area shows the text, a page in a sandboxed frame, and

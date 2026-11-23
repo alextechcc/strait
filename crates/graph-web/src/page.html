@@ -1078,7 +1078,9 @@ async function askCompletion(ta) {
   // build, and the cell being written seldom does (not after a `.`, where a field is meant)
   const cs = Array.from(line), typed = cs.slice(comp.start, pos).join("");
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(typed) && cs[comp.start - 1] !== ".") {
-    const own = [...mainCells, ...(curTab >= 0 && !fixedTab() ? cells : [])].filter(c => c.type !== "markdown").flatMap(c => defined(c.code));
+    const own = [...mainCells, ...(curTab >= 0 && !fixedTab() ? cells : [])].filter(c => c.type !== "markdown")
+      // (a statement starts its line: an indented `name:` is a field of a struct written over lines)
+      .flatMap(c => [...c.code.matchAll(/^(?:tag\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::(?!:)|;)/gm)].map(m => m[1]));
     for (const n of own) if (n.startsWith(typed) && n !== typed && !comp.candidates.includes(n)) comp.candidates.push(n);
   }
   return comp;
