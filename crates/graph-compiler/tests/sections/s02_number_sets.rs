@@ -128,3 +128,9 @@ a: (f & { n: 7 }).w;
 ";
     shows(src, "a", "\"odd\"");
 }
+
+#[test]
+fn sets_of_exact_numbers_written_differently_are_equal() {
+    holds("a: Int & >= 0 & <= 255;\nb: UInt8;\nok: a == b;", "ok");
+    holds("ok: (Int8 == Int16) == false;", "ok");
+}
