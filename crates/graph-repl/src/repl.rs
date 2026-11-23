@@ -88,7 +88,7 @@ fn strip_comment(s: &str) -> &str {
 }
 
 fn error_text(e: &Error) -> String {
-    format!("error {}: {}", e.code, e.message)
+    format!("error {}: {}", e.code, e.text())
 }
 
 impl Default for Repl {
@@ -281,7 +281,7 @@ impl Repl {
                 if let Err(as_question) = ast::parse_expr_str(question) {
                     let at = |e: &graph_syntax::Error| (e.line(), e.column());
                     if at(&as_statement) >= at(&as_question) {
-                        return format!("error {}: {}", as_statement.code, as_statement.message);
+                        return format!("error {}: {}", as_statement.code, as_statement.text());
                     }
                 }
             }
@@ -445,7 +445,7 @@ impl Repl {
     fn question(&mut self, expr: &str) -> String {
         let parsed = match ast::parse_expr_str(expr) {
             Ok(e) => e,
-            Err(e) => return format!("error {}: {}", e.code, e.message),
+            Err(e) => return format!("error {}: {}", e.code, e.text()),
         };
         let p = match self.build(Some(&format!("{ANSWER}: {expr};"))) {
             Ok(p) => p,
@@ -454,8 +454,8 @@ impl Repl {
             // does not build
             Err(e)
                 if e.code == "E-NEVER"
-                    && (e.message.starts_with(&format!("`{ANSWER}` has no value"))
-                        || e.message.starts_with(&format!("in `{ANSWER}`,"))) =>
+                    && (e.message.starts_with(&format!("`{ANSWER}` "))
+                        || e.message.starts_with(&format!("`{ANSWER}."))) =>
             {
                 return "never".into()
             }

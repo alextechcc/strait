@@ -36,11 +36,7 @@ fn diag<T>(r: R<T>) -> G<T> {
 }
 
 fn bug<T>(msg: impl Into<String>) -> G<T> {
-    Err(Error {
-        code: "E-UNSUPPORTED",
-        message: format!("not supported by this implementation: {}", msg.into()),
-        at: Span::call_site(),
-    })
+    Err(Error::new("E-UNSUPPORTED", Span::call_site(), format!("not supported by this implementation: {}", msg.into())))
 }
 
 fn rt() -> TokenStream {
@@ -1197,16 +1193,12 @@ impl<'c> Gen<'c> {
         if inside {
             return Ok(());
         }
-        Err(Error {
-            code: "E-NEVER",
-            message: format!(
+        Err(Error::new("E-NEVER", self.span, format!(
                 "a value that may be outside `{}` is used where a `{}` is needed (its set is `{}`): narrow it with a `match`, or use `wrap` or `saturate`",
                 it.sized_name(),
                 it.sized_name(),
                 self.cx.term_desc[t as usize]
-            ),
-            at: self.span,
-        })
+            )))
     }
 
     /// Whether some value of `from` is not a value of `to` (both Rust integer types).
@@ -1580,7 +1572,7 @@ impl<'c> Gen<'c> {
             Term::Prim(Op::Index, args) if self.list_store(args[0]) => {
                 let xr = self.repr(args[0])?;
                 let Some(el) = self.list_elem_repr(&xr).filter(|_| self.default_list_repr(&xr)) else {
-                    return Err(Error { code: "E-UNSUPPORTED", message: "not built yet: a position worked out as the program runs, in a list kept by a store of your own".into(), at: self.span });
+                    return Err(Error::new("E-UNSUPPORTED", self.span, "not built yet: a position worked out as the program runs, in a list kept by a store of your own"));
                 };
                 let xe = self.expr_ref(args[0], cx)?;
                 let i = self.expr(args[1], cx, false)?;
@@ -1591,7 +1583,7 @@ impl<'c> Gen<'c> {
             {
                 let xr = self.repr(args[0])?;
                 if !self.default_list_repr(&xr) {
-                    return Err(Error { code: "E-UNSUPPORTED", message: "not built yet: a part of a list kept by a store of your own, worked out as the program runs".into(), at: self.span });
+                    return Err(Error::new("E-UNSUPPORTED", self.span, "not built yet: a part of a list kept by a store of your own, worked out as the program runs"));
                 }
                 let xe = self.expr_ref(args[0], cx)?;
                 let (f, z) = (self.expr(args[1], cx, false)?, self.expr(args[2], cx, false)?);
@@ -7783,13 +7775,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
                         let d = graph_compiler::value::single(value.clone());
                         let r = diag(g.cx.repr_of(&d, *span))?;
                         if r == Repr::BigRatio {
-                            return Err(Error {
-                                code: "E-EXPORT",
-                                message: "an exact number whose numerator or denominator needs \
-                                          more than 128 bits has no `const` Rust form"
-                                    .into(),
-                                at: *span,
-                            });
+                            return Err(Error::new("E-EXPORT", *span, "an exact number whose numerator or denominator needs \
+                                          more than 128 bits has no `const` Rust form"));
                         }
                         let (ty, e) = (g.ty(&r), g.const_expr(value, &r)?);
                         quote!(#allow pub const #name: #ty = #e;)
@@ -7901,14 +7888,9 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         if let Some(note) = b.notes.iter().find(|x| &x.name == n) {
             // what is not built has no Rust form yet; an error of the program has none
             let yet = if note.why.code == "E-UNSUPPORTED" { " yet" } else { "" };
-            return Err(Error {
-                code: note.why.code,
-                message: format!(
-                    "`{n}` is exported, but has no Rust form{yet}: {}",
-                    note.why.message
-                ),
-                at: note.why.at,
-            });
+            let mut e = note.why.clone();
+            e.message = format!("`{n}` is exported, but has no Rust form{yet}: {}", e.message);
+            return Err(e);
         }
     }
     // after the structs: generating them may meet tags nobody named

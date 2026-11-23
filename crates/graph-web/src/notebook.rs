@@ -168,7 +168,7 @@ pub(crate) fn answer_questions(
             Ok(text) => lines.push(text),
             Err(e) => {
                 result.error = true;
-                let msg = e.message.replace(&format!("`{name}`"), "this");
+                let msg = e.text().replace(&format!("`{name}`"), "this");
                 lines.push(format!("error {}: {}", e.code, msg));
             }
         }

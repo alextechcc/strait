@@ -879,7 +879,7 @@ impl Ev {
                     // cannot be worked out where it is, and goes on
                     Err(e) if !b.known && e.code != "E-DEPTH" => {
                         a.nodes.push(Shape::Leaf {
-                            text: format!("({}: {})", e.code, e.message),
+                            text: format!("({}: {})", e.code, e.one_line()),
                             unknown: Some(e.message.clone()),
                             set: None,
                         });

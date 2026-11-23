@@ -89,6 +89,11 @@ pub fn lex_hint(src: &str) -> Option<(usize, usize, String)> {
                 while i < cs.len() {
                     match cs[i] {
                         '\\' => {
+                            let next = cs.get(i + 1).copied();
+                            if !matches!(next, Some('n' | 'r' | 't' | '\\' | '0' | '\'' | '"' | 'x' | 'u' | '\n' | '{' | '}') | None) {
+                                let e = next.unwrap_or(' ');
+                                return Some((line, col, format!("`\\{e}` is no escape: the escapes in a text are `\\n`, `\\t`, `\\r`, `\\\\`, `\\\"`, `\\0`, `\\x41` and `\\u{{…}}`")));
+                            }
                             i += 1;
                             col += 1;
                         }
@@ -147,11 +152,16 @@ pub fn lex_hint(src: &str) -> Option<(usize, usize, String)> {
 /// The error for a text the tokenizer refuses: the likely cause when one is found.
 fn lex_error(src: &str, e: proc_macro2::LexError) -> Error {
     match lex_hint(src) {
-        Some((line, column, why)) => Error::new(
-            "E-SYNTAX",
-            e.span(),
-            format!("the text cannot be read (line {line}, column {}): {why}", column + 1),
-        ),
+        // the place is said in the message only when the error's own place is elsewhere
+        Some((line, column, why)) => {
+            let at = e.span().start();
+            let place = if (at.line, at.column) == (line, column) {
+                String::new()
+            } else {
+                format!(" (line {line}, column {})", column + 1)
+            };
+            Error::new("E-SYNTAX", e.span(), format!("the text cannot be read{place}: {why}"))
+        }
         None => Error::new(
             "E-SYNTAX",
             e.span(),

@@ -10,7 +10,7 @@
 
 use graph_compiler::graph::plan;
 use graph_compiler::*;
-use proc_macro2::{Delimiter, Span, TokenStream, TokenTree};
+use proc_macro2::{Delimiter, TokenStream, TokenTree};
 use std::collections::BTreeSet;
 use std::path::Path;
 
@@ -188,11 +188,6 @@ fn history_file() -> Option<std::path::PathBuf> {
     Some(base.join("newlang").join("repl_history"))
 }
 
-fn pos(s: Span) -> String {
-    let st = s.start();
-    format!("{}:{}", st.line, st.column + 1)
-}
-
 fn dot(c: &Compiled) {
     for e in &c.exports {
         let Export::Graph(g) = e else { continue };
@@ -261,19 +256,19 @@ fn main() {
                 continue;
             }
         };
-        let ts: TokenStream = match text.parse() {
-            Ok(t) => t,
-            Err(e) => {
-                eprintln!("{file}: cannot tokenize: {e}");
-                failed = true;
-                continue;
-            }
-        };
+        // a program file is read as a text (its errors say what the text gets wrong); the
+        // `graph!` invocations of a Rust file as the tokens Rust reads
         let mut us = Vec::new();
         if file.ends_with(".rs") {
+            let ts: TokenStream = match text.parse() {
+                Ok(t) => t,
+                Err(e) => {
+                    eprintln!("{file}: cannot tokenize: {e}");
+                    failed = true;
+                    continue;
+                }
+            };
             units(ts, &mut us);
-        } else {
-            us.push(ts);
         }
         // `include` paths are relative to the file for a program, and to the crate (the
         // directory holding `Cargo.toml`) for `graph!` in a `.rs` file, as for the macro.
@@ -290,18 +285,22 @@ fn main() {
         } else {
             parent
         };
-        for u in us {
-            let r = graph_compiler::Source::tokens(u)
-                .relative_to(dir.clone())
-                .lower();
+        let sources: Vec<graph_compiler::Source<'_>> = if file.ends_with(".rs") {
+            us.into_iter().map(graph_compiler::Source::tokens).collect()
+        } else {
+            vec![graph_compiler::Source::text(&text)]
+        };
+        let show = |d: &graph_compiler::Error| d.render(Some(file), Some(&text));
+        for u in sources {
+            let r = u.relative_to(dir.clone()).lower();
             match r {
                 Err(d) => {
-                    println!("{file}:{}: error {}: {}", pos(d.at), d.code, d.message);
+                    println!("{}", show(&d));
                     failed = true;
                 }
                 Ok(mut c) => {
                     for w in &c.items.warnings {
-                        println!("{file}:{}: warning {}: {}", pos(w.at), w.code, w.message);
+                        println!("{}", show(w));
                     }
                     match cmd.as_str() {
                         "dot" => dot(&c),
@@ -310,12 +309,7 @@ fn main() {
                                 Ok(t) if cmd == "expand" => println!("{t}"),
                                 Ok(_) => {}
                                 Err(d) => {
-                                    println!(
-                                        "{file}:{}: error {}: {}",
-                                        pos(d.at),
-                                        d.code,
-                                        d.message
-                                    );
+                                    println!("{}", show(&d));
                                     failed = true;
                                 }
                             }
