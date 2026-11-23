@@ -2337,3 +2337,32 @@ small:  Deep & { a: 3 };
   kept or the rule gets a spelling of its own; how a file says of itself which set it is in
   (a module's own rule); `for` over sets that can be listed in brackets other than whole
   numbers (question 36).
+
+---
+
+## Decided 2026-11-23: everything is a struct (to be built)
+
+The designer decided, after the design in `tmp/analysis/T-types-as-data.md` Part 6:
+
+- **Every value is a struct.** A literal is sugar: `3` is `Rational & { value: ‹leaf› }`,
+  `"a"` is `Str & { value: ‹leaf› }`. The leaf is not sugared again, so the regress stops.
+- **The leaves** are raw numbers, raw floats (32 and 64 bits), raw text, and **`Bool`**
+  (`true` and `false` are leaves themselves). A leaf has no fields; it can be held in a field,
+  narrowed by a leaf set, and given to a provided `raw_…` struct (leaf arithmetic, comparison,
+  characters). Everything else, `floor`, `abs`, a text's `len`, the operators, is written in
+  the prelude on `.value`.
+- **The `type` rule** can then be the designer's recursive form, written in the prelude:
+  `Sound: { [k, Leaf | (Sound & { type: true })] for k in r".*" };` — a field is a leaf, or a
+  struct whose `type` is true and which follows the rule. `Bool` being a leaf stops the regress
+  at `type: true`. Whether it replaces Q70's hook is decided when it is built.
+- **Q69 changes with it:** a field that only a rule describes is not known to be there, so
+  reading it does not build (`get` gives `Missing`). Otherwise a rule over `r".*"` would make
+  every misspelt field wait instead of fail.
+- **No core rule depends on how a name is spelt** (CLAUDE.md). The pattern rule added on
+  2026-11-23 ("a prelude set before `&` in a pattern is a test") is one and goes, by the `:`
+  redesign (`tmp/analysis/C-colon.md`, in progress) or by reverting to "a name before `&` is
+  always a new name".
+
+Order of building: after the operator taxonomy and self-binding land (they change the same
+prelude and evaluator); numbers first, then texts, then `Bool`, measuring the evaluator at each
+step.
