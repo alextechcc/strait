@@ -27,6 +27,9 @@ makes a new name, which hides the included one here ([Rust](../rust/README.md)).
   it, say it: `number_type: _` narrows nothing and makes the name usable.
 - To name one field of another struct, use a path: `Room.area` is the set of every room's
   area.
+- To name the value the braces describe, as a whole, give it a name in front of them:
+  `Room: r & { … }`. Inside, `r` is the one value being looked at, with every field it has
+  ([Naming the value being defined](naming-the-value.md)).
 
 ```graph
 box:   { v: Int32, r: v + 1 };

@@ -68,24 +68,29 @@ members side by side. An element is such a text with holes: its
 tags, with holes for its name, its attributes and what is inside it.
 
 ```graph
-Element: Html & { element: Str,
+Element: e & Html & { element: Str,
     text: "<{}{}>{}</{}>",
     with: [
         element,
-        (attrs_of & { of: ^fields }).attrs,
-        [inside for [field, inside] in fields, field == "body": true],
+        (attrs_of & { of: e }).attrs,
+        [inside for [field, inside] in e, field == "body": true],
         element,
     ],
 };
+
+NotAttr: in [..[field for [field, _] in Element], "body", "key"];
 ```
 
 (An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
 attributes.) So an element's `html` is made from what is inside it, each child written as its own
 `html`: `greeting.html` is the whole page, and no part of it is written out by hand. The
-attributes are read from the element's own `fields` ([The library](../library/README.md)): inside a struct's braces,
-`fields` is that struct's, as its other fields are (inside the braces of `{ of: … }`, it is
-that struct's, so the element's is `^fields`). The fields being worked out when the list is
-read, `with` and `html`, need the list themselves, so they are not in it. Each attribute is
+attributes are whatever fields a program gave the element, so its definition cannot name
+them. It names the element instead: `e` is the element being written out, with every field
+it was given later ([Naming the value being defined](../names/naming-the-value.md)), and `attrs_of` walks it. A walk reads
+the names, and a value only where it is used, so the element's own `with` and `html`, which
+are being worked out, are passed over by name and never read. Which names are not attributes
+is not a list kept by hand: `NotAttr` is the fields `Element` itself is written with (its
+own and `Html`'s), and `body` and `key`. A field somebody added is an attribute. Each attribute is
 an `Html` too, ` name="value"`, its value escaped where it is put in its hole. `esc` is four
 `replace`s, written once in the library; it is the only place a text is escaped.
 

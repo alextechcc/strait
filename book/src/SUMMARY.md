@@ -15,6 +15,7 @@
     - [Copying](names/copying.md)
     - [Saying it in pieces](names/saying-it-in-pieces.md)
     - [Where a name is looked for](names/where-a-name-is-looked-for.md)
+    - [Naming the value being defined](names/naming-the-value.md)
     - [Conditions](names/conditions.md)
 - [Data structures](data/README.md)
     - [Lists](data/lists.md)

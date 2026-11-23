@@ -559,7 +559,9 @@ allowed for structs you did not write (Rust forbids that, its "orphan rule"), si
 different derives meeting give `never`. Either way a derive must walk the struct's own fields,
 and a struct has no name for itself; the shape that works is the operators' one:
 `derive_repr: { repr: { of: _, text: … of.fields … } }`, with `v.repr` meaning
-`(v.repr & { of: v }).text`. Nothing about derives is built.
+`(v.repr & { of: v }).text`. Nothing about derives is built. *(2026-11-23: a definition can
+now name its value, question 72, so a derive is `described: d & { … walks d … }` combined in
+with `&`; whether combining is allowed for structs you did not write is still open.)*
 
 ---
 
@@ -2298,36 +2300,149 @@ Yours: "Why isn't it just Html & everything." Built so:
 - **A component is an `Html` written as its `view`**: `Component: Html & { view: Html, text:
   "{}", with: [view] }`. The daisyUI components and the three contracts (`Fields`, `Reducer`,
   `EventLog`) narrow it; a component of a program says `Component & { … }`.
+- **An element reads its attributes by a name for itself** (`Element: e & Html & { … }`,
+  question 72), not from a provided `fields`.
 - **Examples write `page: main & { … }`**, never `Html & main & …`: an element is already
   `Html`. `Html` is written as a set where a field may hold any HTML (`content: Html`).
 
-## 70. A struct's own `fields`, inside its braces (built 2026-11-23, to confirm)
+## 72. Naming the value being defined: `e & { … }` (built 2026-11-23; replaces a struct's own `fields`)
 
-**What it is.** An element's `html` needs its attributes, and they are whatever fields a
-program gave it (`p & { class: "lead", hx_post: "/x" }`): the element's definition cannot
-name them. The only thing that lists a struct's fields is `fields`, and before this a struct
-could not read its own (`x.fields` from outside only; "a struct has no name for itself").
+(This was the second question numbered 70, "A struct's own `fields`, inside its braces". That
+answer, a bare `fields` meaning "this struct's fields", was magic and is removed.)
 
-**Built.** Inside a struct's braces the bare name `fields` is that struct's `fields`, as its
-other fields are named there: every struct has the field `fields` (section 10), so this is
-the rule for names inside braces, not a new one. Inside the braces of a struct written
-within (`{ of: fields }`), `fields` is that inner struct's, so the element writes
-`(attrs_of & { of: ^fields })`. The fields being worked out when the list is read (here
-`with` and `html`, which read it) would need themselves ("a field whose value needs itself
-has none", section 3), so the list leaves them out, and so a field that reads one of them
-(`display`); asked for on its own, such a field is worked out as usual. A pattern that made
-the name `fields` (the notebook's `json` had one) is hidden inside braces by this.
+**What it is about.** A definition had no name for the value it describes. Two things need
+one:
 
-**What other languages do.** Python's `self.__dict__`, JavaScript's `Object.keys(this)`, a
-Rust derive: a value reads its own members by a name for itself. Here there is no such name,
-and `fields` is the one member that walks the others.
+- The HTML library. An element's `html` must list the attributes somebody gave it by
+  narrowing (`a & { href: "/x", class: "link", body: "Go" }` is `<a class="link"
+  href="/x">Go</a>`), and the element's definition cannot name them: they are whatever was
+  added later.
+- "Everything is a struct" (T-types-as-data, Part 6). A type with one stored field writes its
+  other fields from the value: `floor`, `display`, and sometimes the value itself (`abs` of a
+  number that is not negative is that number).
 
-**Options.** (a) Keep, as built. (b) A name for the struct itself (`self`), against the
-book's "no methods and no self". (c) Elements list their attributes in a field of their own
-(`p & { attrs: { class: "x" }, body }`): no change to the language, a heavier way to write
-every element.
+**Decided (your proposal) and built.** The pattern that names a value, `x & Set`, written on
+the right of a statement:
 
-**Recommended:** (a).
+```
+Element: e & Html & { element: Str,
+    text: "<{}{}>{}</{}>",
+    with: [element, (attrs_of & { of: e }).attrs,
+           [inside for [field, inside] in e, field == "body": true], element],
+};
+
+Money: m & { cents: Int,
+    display: f"{(m.cents / 100).floor}.{m.cents % 100:02} EUR",
+    owed: match m.cents < 0 { true => Money & { cents: 0 - m.cents }, false => m },
+};
+
+Budget: b & { limit: Int } & { [k, Int & <= b.limit] for k in r".*_cost" };
+```
+
+**What it means.** The right of `:` is a pattern, the set of the values that fit it. `e & S`
+fits what is in `S` and names it `e`. So `Element` is the set of every value `e` that is in
+the braces, and the braces may say things about `e`: `{ e : e is in S(e) }`. A value made
+later by narrowing (`a & { href: "/x" }`) is in `Element` when it meets the braces *with `e`
+being that value*. That is the whole rule, and everything below follows from it:
+
+1. **`e` is the value after all narrowing.** `for [k, v] in e` sees what was added later. Nothing is "late bound" by a special rule: a set described by a property of
+   its members is asked of each member.
+2. **Reading a field.** `e.x` is the field `x` of the value; where the braces write `x`,
+   `e.x` and `x` are the same.
+3. **Walking.** `for [k, v] in e` walks every field, computed ones and the one being written
+   included, numbers first in order, then the others alphabetically (the order a struct is
+   always walked in). **A walk reads the names, and a value only when `v` is read.** This
+   is "nothing is computed until it is asked for" applied to the walk, for every struct, not
+   only `e` (before, a walk worked every field out first). It is what lets an element walk
+   itself: its own `with` and `html` are passed over by name.
+4. **Cycles.** A field that needs itself through `e` has no value, exactly as `{ a: a + 1 }`:
+   `{ a: e.a + 1 }`, and `all: [v for [_, v] in e]`. The struct is then empty and does not
+   build where it is needed. Every read ends: a field is worked out once and kept, and a
+   field met again while it is being worked out is empty, not worked out again.
+5. **`&`.** The two sides of `&` still do not see each other's fields by bare name, and a
+   field read as `e.x` is one the definition says the value has: the
+   definition is checked as it stands. What is added later is reached by walking. A piece
+   that is combined in (`Point: { x: Int32 } & described`, with `described: d & { … walks d
+   … }`) walks the whole `Point`: a derive written in the language (question 29's
+   follow-up) now has its mechanism.
+6. **Copies and rules.** In a copy (`{ ..Element, id: "x" }`) `e` is the copy. In a rule
+   written in the same run of `&`s (question 69), `e` is the value whose field the rule is
+   asked about (`Budget` above).
+7. **Sharing equal structs** (`twins.rs`) is unchanged. `e` is determined by the struct, so
+   it adds nothing to the struct's key; a struct that is *given* `e` (`attrs_of & { of: e }`)
+   is known by which value that is.
+8. **Patterns.** `match x { m & Money => … }` is the same notation in an arm and already
+   meant the same thing there.
+9. **Rust.** `e` is `self`: `m.cents` is `self.cents`, and a walk of the fields is worked out
+   when compiling (the names are always known), so nothing of it is left to run.
+10. **What makes the first name a new name:** it is the first operand of a run of `&`s,
+    nothing of that spelling is in scope, and something after it reads it. A name in scope is
+    that name (`Wide: Room & { … }`), and a name nothing reads is an error as before
+    (`Rom & { … }`: "nothing called `Rom` is here: did you mean `Room`?").
+
+**How attributes are told from the element's own fields.** No list kept by hand, and
+nothing the compiler knows: `NotAttr: in [..[field for [field, _] in Element], "body",
+"key"];`. The fields `Element` itself is written with (its own and `Html`'s) are read by
+walking `Element`; `body` and `key` are named because an element is not written with them
+(it may have none). A field somebody added is an attribute. Considered and not chosen: a
+separate field `attrs: { … }` on every element (heavier to write every element, and the
+attributes of HTML *are* the element's fields in this library); the hand-written list of
+eight names it replaces (it had to follow every change to `Html`).
+
+**What other languages do, and where they go wrong.**
+
+- *Python, Rust (`self`):* the object a method was called on, passed in. With inheritance
+  (Python) `self.f()` runs whatever the subclass put there: the "fragile base class".
+- *Jsonnet (`self`, `super`, `$`):* `self` is the object after every later `+`, so a field
+  written from `self.x` changes when a mixin **replaces** `x`; a base's invariant can be
+  broken from outside. `self` inside a nested object means the nested object, so code
+  writes `local outer = self` to reach the outer one.
+- *Nix:* `rec { … }` is the opposite: names are fixed where written, so overriding a field
+  with `//` does not change the fields worked out from it. Late binding is done by hand with
+  a fix-point (`self: { … }`, overlays' `final: prev:`), and a mistake is "infinite
+  recursion" with little to say where.
+- *CUE:* no `self`; an alias in front of a value (`X={ … }`) names it, and unification only
+  narrows. The nearest relative of what is built here.
+
+**Why those pitfalls do not arise here.** `&` only narrows: a field that has a value keeps
+it. What a field worked out from `e` can change by is *more being known* (a field added),
+never a field replaced, and nothing like `super` exists because there is nothing to
+override. The name is chosen by the writer, so a struct inside still reaches the outer
+value by its name. A cycle is the existing "a field whose value needs itself has none",
+reported at the struct that has it.
+
+**Open, for you.**
+
+- (a) **The rule for "is this a new name" depends on what is in scope.** If the same file
+  (not a file that includes it: an included file never sees the includer's names) defines a
+  top-level `e`, then `e & Html & { … }` quietly becomes the ordinary `&` with that `e`. It
+  happened once while building: a test that pasted `html.graph` and a program with `e: ul
+  & …` into one text failed with "goes too deep". Options: keep (the same kind of rule as a
+  bare name in a pattern, question 20); give the name a mark of its own (for instance on
+  the left, `Element as e: Html & { … }`) so that it can never be an existing name; or refuse
+  a top-level name that collides with a value name of the same file. Recommended: the last,
+  as a cheap guard, unless you prefer a notation that cannot collide.
+- (b) **Only in front of braces.** `Up: n & Int & > n - 1` (a set of numbers written from
+  its own member) is refused with a message that says so. Recommended: leave until wanted.
+- (c) **A walk that takes the whole pair** (`for pair in e`) reads every value, so inside
+  the value it meets the field being worked out. `[k, v]` reads only what it uses.
+  Recommended: keep; making every list member lazy is a larger change to the evaluator.
+- (d) **A value that holds a new value like itself without end** (`doubled: m + m` on
+  `Money`: every `Money` would hold a `Money` that holds a `Money`) is refused, as it was
+  before the name existed. It is the same question as question 8/41's "nothing built in
+  finitely many steps". Recommended: keep.
+- (e) **Is a walked struct checked for emptiness?** Before, walking a struct first asked
+  that every field has a value. Now the walk reads names, and each value where it is read;
+  the struct is checked where it is held (a name, a field, a member), as every value is.
+  A struct written in place and only walked by name (`[k for [k, _] in { a: never }]`) is
+  therefore not refused by the walk. Recommended: keep (it is "nothing is computed until
+  asked for").
+
+Built in `crates/graph-compiler/src/book/eval.rs` (`value_name`, `Meaning::This`),
+`forc.rs` (`struct_walk`, `Frame::Member`), `rules.rs` (`RuleV::whole`), `strict.rs`. Tests:
+`crates/graph-compiler/tests/sections/s03_naming_the_value.rs`,
+`crates/graph-html/tests/html_graph.rs`. Book: [Naming the value being
+defined](book/src/names/naming-the-value.md), [HTML as values](book/src/page/html-as-values.md).
 
 ## 71. Smaller points from making `Html` one set (2026-11-23)
 

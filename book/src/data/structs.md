@@ -26,4 +26,5 @@ measure: { shape: HasArea, twice: shape.area * 2.0 };
 m1: (measure & { shape: Circle & { r: 1.float } }).twice;   // 6.0
 ```
 
-There are no methods and no "self". `area` is a field computed from its neighbours.
+There are no methods. `area` is a field computed from its neighbours; a definition that
+needs the value as a whole gives it a name ([Naming the value being defined](../names/naming-the-value.md)).

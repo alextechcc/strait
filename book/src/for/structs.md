@@ -6,7 +6,9 @@ A struct is walked as its members: `for [k, v] in point` walks one `[name, value
 every field the struct is known to have, given or computed, copied or from another piece,
 operators included. Names that are numbers come first, in order, then the others in
 alphabetical order. Nothing is provided for this: walking is what `for` does to a struct, as
-it walks a list's members. `.x` on its own is a field name as a value. A `for` in braces
+it walks a list's members. The names are known without working anything out, and a
+member's value is worked out when the walk reads it: `[k for [k, _] in point]` reads no
+value, and `[v for [k, v] in point, k != "x": true]` does not read `x`. `.x` on its own is a field name as a value. A `for` in braces
 makes a struct from such pairs:
 
 ```graph
