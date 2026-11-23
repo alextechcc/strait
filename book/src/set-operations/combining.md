@@ -1,6 +1,6 @@
 # Combining
 
-The examples use `Point` from [Structs say what is known](structs-say-what-is-known.md).
+The examples use `Point` from [Structs say what is known](../structs/structs-say-what-is-known.md).
 
 `&` is what is in both. For structs, that is every struct that meets both sides, so it
 has the fields of both:

@@ -1,6 +1,6 @@
 # Arms over structs
 
-The examples use `Circle` and `Square` from [Structs](../data/structs.md).
+The examples use `Circle` and `Square` from [Types and interfaces](../structs/types-and-interfaces.md).
 
 Two structs may be told apart even though neither rules out the other's fields:
 

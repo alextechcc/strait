@@ -50,7 +50,7 @@ Rust gives `count` its first value, which is tested against `count`'s set like a
 At each settle after that, it is what `next.count` was at the one before, and that needs no
 test: a program builds only if `next.count` is in `count`'s set whenever `count` is. Nothing is changed in place: `count` is what was kept, and
 `next.count` is a new value. Inside the braces of `next`, `count` means `next.count`;
-`^count` is the kept `count` it hides ([Narrowing, combining and copying](../names/README.md)).
+`^count` is the kept `count` it hides ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
 
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
 until Rust has provided that one.

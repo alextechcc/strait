@@ -43,7 +43,7 @@ pub fn is_library_tag(name: &str) -> bool {
 }
 
 /// The operator fields (section 10: "the exception that is not one").
-pub const OP_FIELDS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "eq", "cmp"];
+pub const OP_FIELDS: [&str; 8] = ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp"];
 
 /// What kind of value a side of an operator is, for which fields it has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -164,10 +164,10 @@ impl Ev {
             Side::Bool => "a Bool",
             Side::Tag => "a tag",
             Side::List => "a list",
-            Side::Fields => "this struct",
+            Side::Fields => "a struct",
             Side::Unknown => {
                 let _ = v;
-                "this value"
+                "a value"
             }
         };
         // what is written instead, for the habits of other languages
@@ -177,16 +177,44 @@ impl Ev {
             (Side::List, "add") => ". Two lists one after the other are `[..xs, ..ys]` (section 4)",
             (Side::Bool, "add" | "mul") => ". Bools are combined with `and`, `or` and `not` (section 2)",
             (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)",
+            (Side::Fields, "neg") => ". A struct has no `neg` until it gives one, `neg: { of: _, value: … }` (section 9)",
             (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: copy the library's in with `..by_fields` (section 9)",
             _ => "",
         };
-        err(
+        let sym = match name {
+            "add" => "+",
+            "sub" => "-",
+            "mul" => "*",
+            "div" => "/",
+            "rem" => "%",
+            "eq" => "==",
+            "cmp" => "<",
+            "neg" => "-",
+            _ => "",
+        };
+        let op = if sym.is_empty() { "this operator".to_string() } else { format!("`{sym}`") };
+        // the value itself, when it is one that can be written
+        let which = match self.short_value(v) {
+            Some(t) if side != Side::Unknown => format!("`{t}`, {what},"),
+            Some(t) => format!("`{t}`"),
+            None => what.to_string(),
+        };
+        let e = super::Error::new(
             "E-NO-FIELD",
             span,
-            format!(
-                "{what} is not known to have the field `{name}`, so it cannot be a side of this operator (section 9: both sides must be known to have the field){instead}"
-            ),
+            if name == "neg" {
+                format!("a minus sign cannot stand before {which} since it is not known to have the field `neg`")
+            } else {
+                format!("{op} cannot work on {which} since it is not known to have the field `{name}`")
+            },
         )
+        .with_because(if name == "neg" {
+            "a minus sign reads the field `neg` of the value after it (section 9)".to_string()
+        } else {
+            format!("{op} reads the field `{name}` of its sides, and both must be known to have it (section 9)")
+        })
+        .with_help(lower_first(instead.trim_start_matches(". ")));
+        Err(e)
     }
 
     /// `{ left: a, right: b }`
@@ -448,15 +476,110 @@ impl Ev {
         if self.lenient == 0 {
             let why: Vec<String> = self.why_none.drain(reasons..).collect();
             let pair = self.pair_text(a, b);
-            let mut text = format!("neither side's `{name}` has a value for {pair}");
-            if !why.is_empty() {
-                text.push_str(&format!(" ({})", why.join("; ")));
+            let sym = match name {
+                "add" => "+",
+                "sub" => "-",
+                "mul" => "*",
+                "div" => "/",
+                "rem" => "%",
+                "eq" => "==",
+                _ => "",
+            };
+            // two plain values (numbers, texts, Bools) are written as the operator works on
+            // them; structs are named in the pair
+            let written = match (sym, a, b) {
+                ("", ..) => String::new(),
+                (s, V::Val(_), V::Val(_)) => match (self.short_value(a), self.short_value(b)) {
+                    (Some(x), Some(y)) => format!("`{x} {s} {y}` has none: "),
+                    _ => String::new(),
+                },
+                _ => String::new(),
+            };
+            let mut text = format!("{written}neither side's `{name}` has a value for {pair}");
+            // each side's reason is a step of why (`mod.rs`, `because_lines`)
+            for w in why {
+                text.push('\n');
+                text.push_str(&w);
             }
             self.never_why = Some(text);
         } else {
             self.why_none.truncate(reasons);
         }
         V::Never
+    }
+
+    // ------------------------------------------------------------------ -x
+
+    /// `-x` (section 9): short for `(x.neg & { of: x }).value`. A number's `neg` is provided,
+    /// as its other operators are: it is the number times -1.
+    pub fn negate(&mut self, v: V, span: Span) -> R<V> {
+        let v = self.need(v, span)?;
+        self.negate_v(v, span)
+    }
+
+    fn negate_v(&mut self, v: V, span: Span) -> R<V> {
+        match v {
+            V::Never => Ok(V::Never),
+            V::Choice(c, x, y) => {
+                let p = self.negate_v((*x).clone(), span)?;
+                let q = self.negate_v((*y).clone(), span)?;
+                Ok(self.choice(c, p, q))
+            }
+            V::Guarded(c, x) => {
+                let r = self.negate_v((*x).clone(), span)?;
+                Ok(super::eval::guard(c, r))
+            }
+            V::Res(t, s) if structural_set(&s) => {
+                let w = self.view(t, (*s).clone())?;
+                if matches!(w, V::Res(..)) {
+                    self.no_op_field(&w, Side::Unknown, "neg", span)
+                } else {
+                    self.negate_v(w, span)
+                }
+            }
+            V::Struct(_) => self.neg_answer(&v, span),
+            other => {
+                let minus_one = V::Val(Value::Num(crate::value::rat(-1)));
+                self.arith(ast::BinOp::Mul, other, minus_one, span)
+            }
+        }
+    }
+
+    /// `(x.neg & { of: x }).value` for a struct, which gives the field itself.
+    fn neg_answer(&mut self, x: &V, span: Span) -> R<V> {
+        if let V::Struct(sv) = x {
+            if sv.has("neg") && !written_field(sv, "neg") {
+                return err(
+                    "E-NO-FIELD",
+                    span,
+                    "this struct's `neg` is data, a value it was given (a pair of a `for` in braces), so it is no operator: operators are read only from fields written in braces (section 10)".to_string(),
+                );
+            }
+        }
+        let f = match self.get_field(x.clone(), "neg", span) {
+            Err(e) if e.code == "E-NO-FIELD" => {
+                return self.no_op_field(x, Side::Fields, "neg", span)
+            }
+            other => other?,
+        };
+        let of = V::Struct(StructV::new(
+            vec![Piece::Given {
+                name: "of".into(),
+                val: x.clone(),
+            }],
+            None,
+            &self.made,
+        ));
+        let q = self.meet(f, of, span)?;
+        if q.is_never() {
+            return Ok(V::Never);
+        }
+        let v = self.get_field(q, "value", span)?;
+        if let V::Struct(sv) = &v {
+            let inst = sv.inst.get();
+            return Ok(V::Struct(StructV::new(sv.pieces.clone(), inst, &self.made)));
+        }
+        Ok(v)
     }
 
     // ------------------------------------------------------------------ + - * / %
@@ -539,9 +662,11 @@ impl Ev {
                 let zero = matches!(&b, V::Val(Value::Num(n)) if num_traits::Zero::is_zero(n));
                 if zero && matches!(op, ast::BinOp::Div | ast::BinOp::Rem) {
                     if self.lenient == 0 {
-                        self.never_why = Some(
-                            "dividing by zero has no value (section 2: `a / b` and `a % b` need `b` known not to be 0)".into(),
-                        );
+                        let x = self.short_value(&a).unwrap_or_else(|| "a".into());
+                        self.never_why = Some(format!(
+                            "`{x} {} 0` divides by zero, which has no value\n`a / b` and `a % b` need `b` known not to be 0 (section 2)",
+                            op.text()
+                        ));
                     }
                     return Ok(V::Never);
                 }
@@ -1116,4 +1241,13 @@ fn written_field(sv: &StructV, f: &str) -> bool {
         Piece::Provided { name, .. } => name == f,
         Piece::Given { .. } | Piece::Rule(_) => false,
     })
+}
+
+/// `text` with its first letter small, for a help line that was a sentence of its own.
+fn lower_first(text: &str) -> String {
+    let mut c = text.chars();
+    match c.next() {
+        Some(f) => f.to_lowercase().chain(c).collect(),
+        None => String::new(),
+    }
 }

@@ -91,19 +91,20 @@ v: V & { x: 3 };
 }
 
 #[test]
-fn minus_before_a_name_is_times_minus_one() {
+fn minus_before_a_name_reads_neg() {
+    // (OPEN_QUESTIONS 73: `-x` was `x * -1`; it now reads the field `neg`, as Rust's `Neg`)
     shows("x: 5;\ny: -x;", "y", "-5");
     let src = "\
 V: { x: Rational };
-V: { mul: { left: _, right: _, value: match [left, right] {
-    [a & V, n & Numeric] => V & { x: a.x * n },
-    _                    => never,
+V: { neg: { of: _, value: match of {
+    a & V => V & { x: -a.x },
+    _     => never,
 } } };
 v: V & { x: 3 };
 w: -v;
 ";
     shows(src, "w.x", "-3");
-    // Vec2 has no mul, so it has no minus either.
+    // Vec2 has no neg, so it has no minus.
     does_not_build(&format!("{VEC2}r: -p;"));
 }
 
@@ -298,10 +299,10 @@ fn a_pair_no_side_has_a_value_for_names_the_pair_and_the_arms_reached() {
         Err(e) => e,
     };
     assert_eq!(e.code, "E-NEVER");
+    assert_eq!(e.message, "`bad` has no value: neither side's `add` has a value for [Vec2, 1]");
     assert_eq!(
-        e.message,
-        "`bad` has no value: neither side's `add` has a value for [Vec2, 1] (Vec2's `add` \
-         reaches `_ => never` on line 4; a number's `add` knows only two numbers)"
+        e.because,
+        ["Vec2's `add` reaches `_ => never` on line 4", "a number's `add` knows only two numbers"]
     );
     // the operator's own field `value`, which the program never wrote, is not named
     assert!(!e.message.contains("field `value`"), "{}", e.message);

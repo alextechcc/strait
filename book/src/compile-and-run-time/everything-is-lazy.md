@@ -1,6 +1,6 @@
 # Everything is lazy
 
-The example is `my_box` from [Copying](../names/copying.md).
+The example is `my_box` from [Copying](../set-operations/copying.md).
 
 - **Nothing is computed until it is asked for.** Reading `my_box.area` multiplies. If
   nothing reads `my_box.perimeter`, it is never worked out. Statements and the members of

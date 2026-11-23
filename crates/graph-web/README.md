@@ -72,8 +72,8 @@ of its items with their first lines) and a page for an item (its definition as w
 docs, its fields), crumbs (libraries › file › item), back and forward (Alt+←/→), and a
 search over every book. It covers the library (`library`), the libraries this page has
 (`units.graph`, `html.graph`, `notebook.graph`) and the notebook's own cells and tabs, which
-it follows as they are written; a cell clicked shows its items. An example's **try it** puts
-it into a new cell (with the library's `include` when the notebook has none). Endpoints:
+it follows as they are written; a cell clicked shows its items. Examples are shown, not run:
+to try one, write it in a cell. Endpoints:
 `GET /api/docs?file=…` and `POST /api/docs` (a tab's text), `GET /api/libraries`.
 
 **+ library** (the notebook's header) lists the libraries, each with the first line of its
@@ -182,7 +182,7 @@ tables, rules, inline code, emphasis, links to the web or this page; nothing in 
 taken as HTML: every text is escaped first) and is written on double-click or Enter, and
 rendered again on Shift+Enter or when it loses focus. A fenced code block is an example in
 the language, highlighted as a cell is (unless its info string names another, as
-```` ```text ````), with a **try it** button that puts it into a new code cell below. The
+```` ```text ````). The
 server keeps it with the session (`type: "markdown"`) and the program sees it as empty. A
 scripted browser check of cells, previews, Markdown and Runtime:
 `tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header). The

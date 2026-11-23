@@ -23,7 +23,7 @@ T: { a: Int32, b: a, c: a - b };         // b is what a holds, so c is always 0
 ```
 
 `b` is not some other `Int32`: it is the one `a` holds. When a field holds a set, as
-`number_type` does below, a field written from it is some member of that set.
+`number_type` does in [Copying](../set-operations/copying.md), a field written from it is some member of that set.
 
 Two things follow for every struct with computed fields:
 

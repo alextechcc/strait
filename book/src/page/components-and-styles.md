@@ -21,7 +21,7 @@ a `view` made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card
 ```
 
 A component has a usual value for every field, so it is copied with `..` and the fields that
-differ are written ([Copying](../names/copying.md)). A field with a few values is a set of them, and a
+differ are written ([Copying](../set-operations/copying.md)). A field with a few values is a set of them, and a
 condition of the component says so:
 
 ```graph

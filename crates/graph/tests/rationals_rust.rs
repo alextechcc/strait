@@ -59,7 +59,7 @@ fn a_known_number_is_a_const_ratio_of_the_narrowest_integers() {
 mod bounded {
     graph::graph! {
         recipe: { servings: Int32 & >= 1 & <= 100, flour: servings * 3 / 4, sugar: flour / 3,
-                  big: flour > 10, both: flour + sugar, less: flour - 1 / 3, neg: -flour };
+                  big: flour > 10, both: flour + sugar, less: flour - 1 / 3, opposite: -flour };
         split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people,
                   over: each > 100, whole: each * people == cents };
         wide:   { a: Int64, b: Int64 & >= 1 & <= 1000, q: a / b, r: q + 1 / 7 };
@@ -68,7 +68,7 @@ mod bounded {
 }
 
 const RECIPE: &str = "recipe: { servings: Int32 & >= 1 & <= 100, flour: servings * 3 / 4, sugar: flour / 3,
-                  big: flour > 10, both: flour + sugar, less: flour - 1 / 3, neg: -flour };";
+                  big: flour > 10, both: flour + sugar, less: flour - 1 / 3, opposite: -flour };";
 const SPLIT: &str = "split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people,
                   over: each > 100, whole: each * people == cents };";
 const WIDE: &str = "wide: { a: Int64, b: Int64 & >= 1 & <= 1000, q: a / b, r: q + 1 / 7 };";
@@ -85,7 +85,7 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
         assert_eq!(s.sugar().to_string(), evaluated(&src, "r.sugar"));
         assert_eq!(s.both().to_string(), evaluated(&src, "r.both"));
         assert_eq!(s.less().to_string(), evaluated(&src, "r.less"));
-        assert_eq!(s.neg().to_string(), evaluated(&src, "r.neg"));
+        assert_eq!(s.opposite().to_string(), evaluated(&src, "r.opposite"));
         assert_eq!(s.big().to_string(), evaluated(&src, "r.big"));
     }
     assert!(Recipe::new(RecipeInputs { servings: 0 }).is_err());

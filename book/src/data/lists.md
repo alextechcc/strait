@@ -1,6 +1,6 @@
 # Lists
 
-The first of the two shapes a struct takes in this chapter: the list. The examples use `point` from [Structs say what is known](../names/structs-say-what-is-known.md) only in passing.
+The shape of struct this chapter is about: the list. The examples use `point` from [Structs say what is known](../structs/structs-say-what-is-known.md) only in passing.
 
 A list is a struct of one of two shapes, which the library names ([The library](../library/README.md)). The empty
 list is `Empty`, whose `len` is 0. Any other list is a `Cons`, with three fields: `first`,
@@ -23,7 +23,7 @@ no end, and is then read a member at a time ([below](#lists-with-no-end)).
 library keeps lists in a Rust `Vec`, with the members side by side ([The library](../library/README.md)), so
 reading position 5 of such a list is one step, not five.
 
-Everything said about structs in [Narrowing, combining and copying](../names/README.md) holds for lists, since a list is one:
+Everything said about structs in [Structs](../structs/README.md) and [Operations on sets](../set-operations/README.md) holds for lists, since a list is one:
 
 - **Each position has its own set.** `[Str, Int32]` is a text followed by a number.
 - **`&` works position by position**, because it works field by field.
@@ -92,8 +92,9 @@ with no end has no answer, so it does not build.
 The refusal says what to do instead:
 
 ```text
-error E-NO-END: `len` reads to the end of a list, and this list has no end: take a
-part first, `xs[..n].len`
+error[E-NO-END]: `len` reads to the end of a list, and this list has no end
+  = because: every read ends (section 8)
+  = help: take a part first: `xs[..n].len`
 ```
 
 `[n for n in naturals[..100], n < 5: true]` builds: the part ends, so the filter does too.

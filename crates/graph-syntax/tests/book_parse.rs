@@ -183,14 +183,14 @@ fn parse_error(src: &str) -> String {
     match parse_program_str(src) {
         Ok(p) => panic!("{src:?} parses, as {p}"),
         Err(e) => {
+            let text = e.one_line();
             for w in ["function", "call"] {
                 assert!(
-                    !e.message.contains(w),
-                    "message for {src:?} says {w:?}: {}",
-                    e.message
+                    !text.contains(w),
+                    "message for {src:?} says {w:?}: {text}"
                 );
             }
-            e.message
+            text
         }
     }
 }

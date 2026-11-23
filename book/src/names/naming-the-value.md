@@ -1,9 +1,9 @@
 # Naming the value being defined
 
 A name for the whole value, written where the value is defined. The examples use `Room`
-from [Combining](combining.md).
+from [Combining](../set-operations/combining.md).
 
-Inside braces a field's name means what that field holds ([Given and computed fields](given-and-computed-fields.md)).
+Inside braces a field's name means what that field holds ([Given and computed fields](../structs/given-and-computed-fields.md)).
 That reaches the fields the braces write. It does not reach the value as a whole, nor a
 field that somebody adds later with `&`. For those, the definition gives the value a name:
 
@@ -57,7 +57,7 @@ the outer value; a struct inside may give itself a name of its own. A name that 
 written as a field of the same braces is refused: one name means one thing in a scope.
 
 The name follows the definition wherever it goes. In a copy (`{ ..Room, floor: "oak" }`,
-[Copying](copying.md)) it is the copy. In a rule ([Rules](../for/rules.md)) it is the value whose field the rule is
+[Copying](../set-operations/copying.md)) it is the copy. In a rule ([Rules](../for/rules.md)) it is the value whose field the rule is
 asked about:
 
 ```graph
@@ -102,5 +102,5 @@ was given ([HTML as values](../page/html-as-values.md)). Nothing can replace a f
 it, which is what makes a "self" surprising in languages where a later definition
 overrides an earlier one.
 
-Equal structs are still one struct ([Sameness and brands](../data/sameness-and-brands.md)): two values made from the same
+Equal structs are still one struct ([Sameness and brands](../structs/sameness-and-brands.md)): two values made from the same
 definition and given the same fields are the same value, and `r` in both is that value.

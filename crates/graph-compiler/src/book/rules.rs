@@ -163,12 +163,18 @@ impl Ev {
                 t.filter(|t| t.len() <= 60)
             }
         };
-        let which = match &r.owner {
-            Some(n) => format!("`{n}` (line {})", r.span.start().line),
-            None => format!("the rule on line {}", r.span.start().line),
+        let in_prelude = super::eval::in_library(&r.env);
+        let (rule, which) = match &r.owner {
+            Some(n) if in_prelude => (format!("`{n}`"), format!("`{n}` (prelude)")),
+            Some(n) => (format!("`{n}`"), format!("`{n}` (line {})", r.span.start().line)),
+            None => (
+                format!("the rule on line {}", r.span.start().line),
+                format!("the rule on line {}", r.span.start().line),
+            ),
         };
         let names = match &r.names {
             V::Ty(d) if matches!(**d, crate::value::Desc::Str) => "every member".to_string(),
+            V::Regex(x) if x.src == f => format!("every member named `{f}`"),
             V::Regex(x) => format!("every member whose name is in `r\"{}\"`", x.src),
             other => {
                 let t = self.set_text(&other.clone(), 0);
@@ -176,12 +182,27 @@ impl Ev {
             }
         };
         let what = super::eval::quoted(r.value.get());
-        let msg = match was {
-            Some(w) => format!("`{f}` is {w}, but {which} says {names} is {what}"),
-            None => format!("{which} says {names} is {what}, and `{f}` is not"),
-        };
-        self.rule_refusals.insert(key, msg);
+        self.rule_refusals.insert(
+            key,
+            RuleRefusal {
+                rule,
+                says: format!("{which} says {names} is in the set {what}"),
+                what,
+                was,
+            },
+        );
     }
+}
+
+/// What a rule that left a field empty is said with (`note_rule_refusal`): the rule, by
+/// name (`` `Sound` ``) where it has one; what it says; the set it needs the field in; and
+/// the value the field had without it, when that is one value.
+#[derive(Clone)]
+pub(crate) struct RuleRefusal {
+    pub rule: String,
+    pub says: String,
+    pub what: String,
+    pub was: Option<String>,
 }
 
 /// The rule of a struct that is a rule and nothing else (no field written), when it is one.

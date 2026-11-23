@@ -32,8 +32,8 @@ pub const TEXT: usize = 60;
 pub const SMALL_CHOICE: usize = 16;
 
 /// The fields that back the language's notation (operators, `{:?}`, `{}`): not data.
-pub const NOTATION: [&str; 9] = [
-    "add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display",
+pub const NOTATION: [&str; 10] = [
+    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display",
 ];
 
 /// How a view is written.
@@ -842,7 +842,7 @@ impl Ev {
                     // cannot be worked out where it is, and goes on
                     Err(e) if !b.known && e.code != "E-DEPTH" => {
                         a.nodes.push(Shape::Leaf {
-                            text: format!("({}: {})", e.code, e.message),
+                            text: format!("({}: {})", e.code, e.one_line()),
                             unknown: Some(e.message.clone()),
                             set: None,
                         });

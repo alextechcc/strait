@@ -46,7 +46,7 @@ comment_list: Component & { show_user: UserProfile, items: [[Str, Str]; _],
 ```
 
 `{ content_type: "text/html", html: written }` is what a `body` reads of an `Html`, so the text
-is put in as it is. `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Narrowing, combining and copying](../names/README.md)).
+is put in as it is. `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
 Inside the braces of `comment & { … }`, `show_user: show_user` would be the field mentioning
 itself.
 

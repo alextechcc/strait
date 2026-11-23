@@ -1235,12 +1235,18 @@ type `Report` that does so.
 ## When a program does not build
 
 [`examples/refused/`](refused/) holds four programs that are wrong on purpose, one mistake
-each. `cargo graph lint` prints what the compiler says, with the file, the line and the
-column.
+each. `cargo graph lint` prints what the compiler says: what has no value and why, the file,
+line and column with the line itself, and the steps of why (`because:`) and what to write
+instead (`help:`) when there are any.
 
 ```
 $ cargo graph lint examples/refused/empty_value.graph
-examples/refused/empty_value.graph:14:1: error E-NEVER: `odd` has no value: `Int8` and `> 200` have nothing in common
+error[E-NEVER]: `odd` has no value: `Int8` and `> 200` have nothing in common
+  --> examples/refused/empty_value.graph:18:1
+   |
+18 | odd: Int8 & > 200;                                          // does not build: no value
+   | ^^^
+   = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
 ```
 
 | File | The mistake | The error |

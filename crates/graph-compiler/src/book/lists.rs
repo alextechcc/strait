@@ -29,11 +29,13 @@ pub fn endless<T>(span: Span) -> R<T> {
 
 /// The same, for a field that reads to the end (`len`, `sum`, `sorted`, …).
 pub fn endless_field<T>(name: &str, span: Span) -> R<T> {
-    err(
+    Err(super::Error::new(
         "E-NO-END",
         span,
-        format!("`{name}` reads to the end of a list, and this list has no end: take a part first, `xs[..n].{name}` (every read ends)"),
+        format!("`{name}` reads to the end of a list, and this list has no end"),
     )
+    .with_because("every read ends (section 8)")
+    .with_help(format!("take a part first: `xs[..n].{name}`")))
 }
 
 pub fn empty_list() -> V {

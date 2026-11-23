@@ -153,7 +153,7 @@ pub(crate) fn tree_job(
     let mut unread: Option<String> = None;
     if let Some((_, v)) = raw.last() {
         if let Err(e) = graph_syntax::book::parse_expr_str(v) {
-            unread = Some(format!("{}: {} (give one value)", e.code, e.message));
+            unread = Some(format!("{}: {} (give one value)", e.code, e.one_line()));
         }
     }
     raw.retain(|(_, v)| graph_syntax::book::parse_expr_str(v).is_ok());
@@ -215,14 +215,14 @@ pub(crate) fn tree_job(
         Err(e) => {
             // a value given that the program refuses is not taken: the last one given (the
             // one just edited) is taken back, or, if that is not enough, all of them
-            let mut why = format!("{}: {}", e.code, e.message);
+            let mut why = format!("{}: {}", e.code, e.one_line());
             let not_taken = raw.pop();
             values = last_of_each(&raw);
             let p = match compile(&with(&values)) {
                 Ok(p) => p,
                 Err(_) => {
                     values.clear();
-                    compile(src).map_err(|e| format!("{}: {}", e.code, e.message))?
+                    compile(src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?
                 }
             };
             // a list refused for one of its members names that member
@@ -266,7 +266,7 @@ pub(crate) fn tree_job(
         match p.tree(n, 6, 50) {
             Ok(t) => tree_json(&t, n, &input_info),
             Err(e) => {
-                json!({ "path": n, "kind": "error", "text": format!("{}: {}", e.code, e.message), "children": [] })
+                json!({ "path": n, "kind": "error", "text": format!("{}: {}", e.code, e.one_line()), "children": [] })
             }
         }
     };
@@ -384,7 +384,7 @@ pub(crate) fn tree_job(
                     output: format!(
                         "error {}: {}",
                         e.code,
-                        names.iter().fold(e.message.clone(), |m, n| m.replace(&format!("`{n}`"), "this"))
+                        names.iter().fold(e.text(), |m, n| m.replace(&format!("`{n}`"), "this"))
                     ),
                     error: true,
                     html: None,
@@ -417,7 +417,8 @@ fn input_refused(src: &str, program: &str, path: &str, text: &str, why: &str) ->
     }
     let written = written_once(src).remove(path)?;
     let e = compile(&format!("{program}\n__given: ({written}) & ({text});")).err()?;
-    let msg = e.message.strip_prefix("`__given` has no value: ")?;
+    let msg = e.one_line();
+    let msg = msg.strip_prefix("`__given` has no value: ")?;
     Some(format!("{}: `{path}` has no value: {msg}", e.code))
 }
 
@@ -455,8 +456,9 @@ fn member_refused(program: &str, path: &str, text: &str, shape: Option<&Value>) 
         let probe = format!("{program}\n__member: ({set}) & ({item});");
         if let Err(e) = compile(&probe) {
             let msg = e
-                .message
+                .one_line()
                 .replace("`__member` has no value: ", "")
+                .replace("`__member.", "`")
                 .replace("in `__member`, ", "")
                 .replace("`__member`", "it");
             return Some(format!(

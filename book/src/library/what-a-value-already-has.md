@@ -7,7 +7,7 @@ Something computed from one value alone is a field of that value:
 | On | Fields |
 | --- | --- |
 | any value | `graph` |
-| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr` `display` |
+| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
 | a Bool | `repr` `display` |
@@ -22,7 +22,7 @@ low:   [4, 9].min;              // 4
 ```
 
 These names are **reserved**: no struct of yours may have a field called `min`,
-`abs` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `eq`
+`abs` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `neg` `eq`
 `cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
 them, which is what [Operators](../operators/README.md) is for.
 `first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
@@ -68,7 +68,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   another piece, operators included, but not `graph`, which is about the value, not part of
   it. Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for [k, _] in s]`.
-- **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr`
+- **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr`
   `display` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), and the
   holes of `format`. Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:

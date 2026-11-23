@@ -35,5 +35,5 @@ trip:  { ..line_plot, x: hours, y: km, title: "Distance", x_title: "h", y_title:
 `line_plot`, `bar_plot` and `scatter_plot` take two lists as long as each other, `x` and
 `y`; `histogram` takes one, `values`, and counts how many fall in each of at most `bins`
 ranges. Each has a title, the titles of its axes, a `width` and a `height`, with usual
-values, so it is copied with `..` and the fields that differ are written ([Narrowing, combining and copying](../names/README.md)).
+values, so it is copied with `..` and the fields that differ are written ([Copying](../set-operations/copying.md)).
 `trip.spec` is the chart as a struct, to read or to change: `{ ..trip.spec, mark: "area" }`.

@@ -1,6 +1,6 @@
 # Structs say what is known
 
-Structs, first met here and covered more fully in [Data structures](../data/structs.md).
+The first page on structs, written `{ x: p, y: q }` in [Patterns](../getting-started/patterns.md): what one says about its fields.
 
 A struct is values by name. Its fields are statements, exactly like those of a program:
 

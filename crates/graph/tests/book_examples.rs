@@ -904,19 +904,40 @@ fn s10_starts_with_ends_with_contains() {
     holds(src, "has");
 }
 
-/// Section 13, "When a program does not build": the error the book prints.
+/// Section 13, "When a program does not build": every error the page prints is what the
+/// compiler prints for the program before it (or, for an error with no program block before
+/// it, for the line its excerpt shows), in the file its `-->` line names.
 #[test]
-fn s13_the_error_of_an_empty_field() {
-    let src = "Room: { w: Int32, h: Int32, area: w * h };\nk:    Room & { w: \"wide\", h: 4 };\n";
-    let e = match source(src).evaluate() {
-        Ok(_) => panic!("builds"),
-        Err(e) => e.to_string(),
-    };
-    assert_eq!(
-        e,
-        "E-NEVER (line 2): in `k`, the field `w` has no value: its statements have nothing in \
-         common: `Int32` (line 1) and `\"wide\"` (line 2)"
-    );
+fn s13_the_errors_the_page_prints() {
+    let blocks = code_blocks(&page("left/when-a-program-does-not-build.md"));
+    let mut seen = 0;
+    for (k, (info, text)) in blocks.iter().enumerate() {
+        if info != "text" || !text.starts_with("error[") {
+            continue;
+        }
+        let file = text
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("--> "))
+            .and_then(|l| l.split(':').next())
+            .expect("the error names its file");
+        let program = match k.checked_sub(1).map(|p| &blocks[p]) {
+            Some((i, src)) if i == "graph" => src.clone(),
+            _ => {
+                let line = text
+                    .lines()
+                    .find_map(|l| l.split_once(" | ").map(|(_, t)| t))
+                    .expect("the error shows its line");
+                format!("{line}\n")
+            }
+        };
+        let e = match source(&program).evaluate() {
+            Ok(_) => panic!("builds:\n{program}"),
+            Err(e) => e,
+        };
+        assert_eq!(e.render(Some(file), Some(&program)).trim_end(), text.trim_end(), "\n{program}");
+        seen += 1;
+    }
+    assert!(seen >= 4, "the page prints its errors ({seen})");
 }
 
 // ---------------------------------------------------------------- the pages of the book

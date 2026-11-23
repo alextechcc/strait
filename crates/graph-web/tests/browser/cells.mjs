@@ -124,10 +124,6 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   for (const sel of ["h1", "ul li", "ol li", "blockquote", "table th", "a[href^='https://']", "code", "pre .k-def, pre .k-num, pre span"])
     check((await view.locator(sel).count()) > 0, `${label}: Markdown renders ${sel}`);
   check(!(await page.evaluate(() => window.__pwned)) && (await view.locator("img, script").count()) === 0, `${label}: no HTML is run`);
-  const before = await page.locator(".cell").count();
-  await view.locator(".mdcopy").first().click(); await settle(page);
-  check((await page.locator(".cell").count()) === before + 1, `${label}: a code block goes into a new cell`);
-  check((await page.locator(".cell textarea").evaluateAll(t => t.map(x => x.value))).some(v => v.trim() === "answer: 41 + 1;"), `${label}: with the example's text`);
   await page.locator(".cell").first().locator(".mdview").dblclick();
   check(await page.locator(".cell").first().locator("textarea").isVisible(), `${label}: double-click edits it`);
   await page.locator(".cell").first().locator("textarea").press("Shift+Enter"); await settle(page);

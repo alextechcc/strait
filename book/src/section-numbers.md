@@ -13,22 +13,22 @@ the last `Language.md`, where 2.1 was Doc comments.
 | 2.1 Doc comments | [Doc comments](getting-started/doc-comments.md) |
 | 2.2 Numbers, text and Bools | [Numbers, text and Bools](getting-started/numbers-text-and-bools.md) |
 | 2.3 Patterns | [Patterns](getting-started/patterns.md) |
-| 3. Narrowing, combining and copying | [Narrowing, combining and copying](names/README.md) |
-| 3.1 Narrowing | [Narrowing](names/narrowing.md) |
-| 3.2 Structs say what is known | [Structs say what is known](names/structs-say-what-is-known.md) |
-| 3.3 Given and computed fields | [Given and computed fields](names/given-and-computed-fields.md) |
-| 3.4 Combining | [Combining](names/combining.md) |
-| 3.5 Copying | [Copying](names/copying.md) |
+| 3. Narrowing, combining and copying | split into [Structs](structs/README.md), [Operations on sets](set-operations/README.md) and [Names and scope](names/README.md) |
+| 3.1 Narrowing | [Narrowing](set-operations/narrowing.md) |
+| 3.2 Structs say what is known | [Structs say what is known](structs/structs-say-what-is-known.md) |
+| 3.3 Given and computed fields | [Given and computed fields](structs/given-and-computed-fields.md) |
+| 3.4 Combining | [Combining](set-operations/combining.md) |
+| 3.5 Copying | [Copying](set-operations/copying.md) |
 | 3.6 Saying it in pieces | [Saying it in pieces](names/saying-it-in-pieces.md) |
 | 3.7 Where a name is looked for | [Where a name is looked for](names/where-a-name-is-looked-for.md) |
-| 3.8 Conditions | [Conditions](names/conditions.md) |
+| 3.8 Conditions | [Conditions](set-operations/conditions.md) |
 | 4. Data structures | [Data structures](data/README.md) |
 | 4.1 Lists | [Lists](data/lists.md) |
 | 4.2 Again and again | [Again and again](data/again-and-again.md) |
 | 4.3 Ranges | [Ranges](data/ranges.md) |
-| 4.4 Structs | [Structs](data/structs.md) |
+| 4.4 Structs | [Types and interfaces](structs/types-and-interfaces.md) |
 | 4.5 Taking apart | [Taking apart](data/taking-apart.md) |
-| 4.6 Sameness and brands | [Sameness and brands](data/sameness-and-brands.md) |
+| 4.6 Sameness and brands | [Sameness and brands](structs/sameness-and-brands.md) |
 | 5. Match | [Match](match/README.md) |
 | 5.1 Arms over structs | [Arms over structs](match/arms-over-structs.md) |
 | 5.2 Failures are values | [Failures are values](match/failures-are-values.md) |

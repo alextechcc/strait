@@ -1378,7 +1378,15 @@ impl Lower<'_> {
         // every input and output needs a Rust form (section 12's table)
         for p in &ge.ports {
             let d = p.ty.clone();
-            self.ev.cx.repr_of(&d, p.span).map_err(|_| Error::new("E-UNBOUNDED", p.span, format!("the input `{}` is in `{d}`, which has no Rust form (say a sized set such as `Int32`)", p.name)))?;
+            self.ev.cx.repr_of(&d, p.span).map_err(|_| {
+                Error::new(
+                    "E-UNBOUNDED",
+                    p.span,
+                    format!("the input `{}` is in `{}`, which has no Rust form", p.name, super::explain::desc_text(&d)),
+                )
+                .with_because("a value Rust gives is kept in a Rust type of a size, and this set has no end (section 12)")
+                .with_help(format!("say a sized set for it, such as `{}: Int32`", p.name))
+            })?;
         }
         for o in &ge.outputs {
             let d = o.desc.clone();

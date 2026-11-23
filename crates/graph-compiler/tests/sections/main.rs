@@ -28,6 +28,7 @@ mod s07_rules;
 mod s07_members;
 mod s08_lists_with_no_end;
 mod s08_sets_and_self;
+mod s09_operator_families;
 mod s09_operators;
 mod s10_library;
 mod s10_library_edge_cases;

@@ -169,7 +169,18 @@ impl Ev {
         }
         let re = match regex::Regex::new(&format!("^(?:{src})$")) {
             Ok(r) => r,
-            Err(e) => return err("E-REGEX", span, format!("this regex does not read: {e}")),
+            Err(e) => {
+                // the regex crate's own last line says what is wrong; its picture of the
+                // pattern is of the pattern as anchored here, not as written
+                let text = e.to_string();
+                let why = text
+                    .lines()
+                    .rev()
+                    .find_map(|l| l.strip_prefix("error: "))
+                    .unwrap_or(text.as_str())
+                    .to_string();
+                return err("E-REGEX", span, format!("this regex does not read: {why}"));
+            }
         };
         let v = V::Regex(Rc::new(RegexV {
             src: src.to_string(),

@@ -14,7 +14,7 @@ p & { class: "lead", body:
 
 `greeting` is `<p class="lead"><h1>Hello Ann</h1></p>`, as a value: a struct with three fields,
 one of which holds another struct. Each element is one line of the library, and giving it
-fields is the `&` of [Combining](../names/combining.md):
+fields is the `&` of [Combining](../set-operations/combining.md):
 
 ```graph
 p:    Element & { element: "p" };
@@ -103,4 +103,4 @@ elements are such names: with the library included, `for [a, b] in pairs` asks f
 an `a` element and a `b` element, and keeps none. A program that includes the library names
 what its patterns make with words that are not elements, as the example does (`who`,
 `said`). A layer of the page cannot be called `header` either: that would hide the element
-in the whole file ([Narrowing, combining and copying](../names/README.md)), so the example's is `banner`.
+in the whole file ([Where a name is looked for](../names/where-a-name-is-looked-for.md)), so the example's is `banner`.

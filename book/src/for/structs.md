@@ -1,6 +1,6 @@
 # Structs
 
-Walking the fields of a struct. The examples use `point` from [Structs say what is known](../names/structs-say-what-is-known.md), and `cost` is from [Walking with for](README.md).
+Walking the fields of a struct. The examples use `point` from [Structs say what is known](../structs/structs-say-what-is-known.md), and `cost` is from [Walking with for](README.md).
 
 A struct is walked as its members: `for [k, v] in point` walks one `[name, value]` pair for
 every field the struct is known to have, given or computed, copied or from another piece,

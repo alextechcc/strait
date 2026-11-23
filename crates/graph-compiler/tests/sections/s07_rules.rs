@@ -30,18 +30,22 @@ fn a_field_a_rule_refuses_names_the_rule() {
         .expect("`a` is not above 5");
     assert_eq!(e.code, "E-NEVER");
     assert!(
-        e.message.contains("`a` is 3, but `Deep` (line 2) says every member is"),
+        e.message.contains("`small` is not `Deep`: its `a` is 3, but it needs to be in the set")
+            && e.because.iter().any(|b| b.contains("`Deep` (line 2) says every member is")),
         "{}",
-        e.message
+        e.text()
     );
     let e = source(&format!("{RULES}bad: Ints_i & {{ n_i: \"x\" }};"))
         .evaluate()
         .err()
         .expect("`n_i` is not an Int");
     assert!(
-        e.message.contains("but `Ints_i` (line 1) says every member whose name is in `r\".*_i\"` is `Int`"),
+        e.message.contains("`bad` is not `Ints_i`: its `n_i` is \"x\", but it needs to be in the set `Int`")
+            && e.because.iter().any(|b| b.contains(
+                "`Ints_i` (line 1) says every member whose name is in `r\".*_i\"` is in the set `Int`"
+            )),
         "{}",
-        e.message
+        e.text()
     );
     // at any depth, through the rule mentioning itself
     does_not_build(&format!("{RULES}d: Deep & {{ a: 6, b: {{ c: 1 }} }};"));
@@ -127,7 +131,7 @@ fn a_struct_type_is_checked_by_its_type() {
         .evaluate()
         .err()
         .expect("does not build");
-    assert!(e.message.contains("`type` is false") && e.message.contains("Sound"), "{e}");
+    assert!(e.message.contains("`t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false"), "{e}");
 }
 
 #[test]

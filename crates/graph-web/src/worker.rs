@@ -100,7 +100,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             Ok(json!(true))
         }
         "runners" => {
-            let c = lowered(&src).map_err(|d| format!("{}: {}", d.code, d.message))?;
+            let c = lowered(&src).map_err(|d| format!("{}: {}", d.code, d.one_line()))?;
             let rs = c.items.runners;
             Ok(Value::Array(
                 rs.iter()
@@ -116,11 +116,11 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             ))
         }
         "run" => {
-            let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.message))?;
+            let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
             let read = |path: &str| match p.show(&format!("__run.{path}")) {
                 Ok(v) => v,
                 Err(e) if e.code == "E-NOT-KNOWN" => "(waiting for its inputs)".to_string(),
-                Err(e) => format!("({}: {})", e.code, e.message),
+                Err(e) => format!("({}: {})", e.code, e.one_line()),
             };
             let o: Vec<(String, String)> = strs(&job["outs"])
                 .into_iter()
@@ -140,10 +140,10 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         }
         "steps" => {
             let name = text("name");
-            let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.message))?;
+            let p = compile(&src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
             let steps = p
                 .steps(&name)
-                .map_err(|e| format!("{}: {}", e.code, e.message))?;
+                .map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
             let left = p.what_is_left(&name).unwrap_or_default();
             let list: Vec<Value> = steps
                 .iter()

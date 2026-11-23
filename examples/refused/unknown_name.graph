@@ -5,8 +5,11 @@
 // Try it:
 //     cargo graph lint examples/refused/unknown_name.graph
 // prints
-//     examples/refused/unknown_name.graph:12:9: error E-NAME: nothing called `width` is
-//     here
+//     error[E-NAME]: nothing called `width` is here
+//       --> examples/refused/unknown_name.graph:15:9
+//        |
+//     15 | area:   width * height;   // does not build: no `width`
+//        |         ^^^^^
 
 height: 3;
 area:   width * height;   // does not build: no `width`

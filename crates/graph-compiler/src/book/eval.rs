@@ -143,7 +143,7 @@ pub struct Ev {
     /// walked in any order there, since a struct's fields have none.
     pub walk_in_braces: bool,
     /// The fields a rule left empty, by rule and field, with what to say (`rules.rs`).
-    pub rule_refusals: HashMap<(usize, String), String>,
+    pub rule_refusals: HashMap<(usize, String), super::rules::RuleRefusal>,
     /// Above zero while working out only the set a field says it is in (a struct that combines
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
@@ -771,21 +771,22 @@ impl Ev {
             // why the name is empty, for its error (`check_names`): one statement that is
             // empty by itself, or statements that each have a value and none together
             let (had, this) = (!acc.is_never(), !v.is_never());
+            let given = if matches!(s, Source::Pat(_)) { Some(v.clone()) } else { None };
             acc = self.meet(acc, v, def_span(s))?;
             if acc.is_never() && self.never_why.is_none() && !def.lib {
+                if let (Source::Pat(st), Some(given)) = (s, &given) {
+                    self.never_why = Some(self.pattern_why(st, given, this, &def.sources, &file));
+                }
                 if let Source::Stmt(st) = s {
                     if !this {
                         self.never_why = self.why_empty(&st.right, &file);
                     } else if had {
-                        // the statements so far, this one last
-                        let mut parts: Vec<String> = Vec::new();
+                        // the statements so far, this one last, each with its value
+                        let mut parts = Vec::new();
                         for o in &def.sources {
                             if let Source::Stmt(o) = o {
-                                parts.push(format!(
-                                    "{} (line {})",
-                                    quoted(&o.right),
-                                    o.span.start().line
-                                ));
+                                let v = self.quiet_value(&o.right, &file);
+                                parts.push((o.clone(), v));
                             }
                             if std::ptr::eq(o, s) {
                                 break;
@@ -793,11 +794,7 @@ impl Ev {
                         }
                         if parts.len() >= 2 {
                             let _ = st;
-                            self.never_why = Some(format!(
-                                "its statements have nothing in common: {} and {}",
-                                parts[..parts.len() - 1].join(", "),
-                                parts[parts.len() - 1]
-                            ));
+                            self.never_why = Some(self.disagreeing_text(&parts));
                         }
                     }
                 }
@@ -848,11 +845,7 @@ impl Ev {
         match op {
             B::Both if a.is_never() => self.why_empty(left, env),
             B::Both if b.is_never() => self.why_empty(right, env),
-            B::Both => Some(format!(
-                "{} and {} have nothing in common",
-                quoted(left),
-                quoted(right)
-            )),
+            B::Both => Some(self.nothing_in_common(left, right, &a, &b, env)),
             B::Add | B::Sub | B::Mul | B::Div | B::Rem if a.is_never() => self.why_empty(left, env),
             B::Add | B::Sub | B::Mul | B::Div | B::Rem if b.is_never() => self.why_empty(right, env),
             B::Div | B::Rem => match &b {
@@ -976,25 +969,26 @@ impl Ev {
                 let nearer = !matches!(self.meaning(name, env, up - 1), Meaning::Outside);
                 let hint = if nearer {
                     format!(
-                        ": `{}{}` already names the one there is",
+                        "`{}{}` already names the one there is",
                         "^".repeat(up as usize - 1),
                         name.name
                     )
                 } else {
                     String::new()
                 };
-                return err(
+                return Err(Error::new(
                     "E-NAME",
                     name.span,
                     format!(
-                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden{hint}",
+                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden",
                         name.name,
                         "^".repeat(up as usize),
                         name.name,
                         if up == 1 { "other" } else { "further" },
                         name.name
                     ),
-                );
+                )
+                .with_help(hint));
             }
         }
         if let Some(v) = self.builtin(&name.name) {
@@ -1015,15 +1009,15 @@ impl Ev {
                 ),
             );
         }
-        let hint = match self.name_hint(&name.name, env) {
-            Some(h) => format!(": {h}"),
-            None => String::new(),
-        };
-        err(
+        let e = Error::new(
             "E-NAME",
             name.span,
-            format!("nothing called `{}` is here{hint}", name.name),
-        )
+            format!("nothing called `{}` is here", name.name),
+        );
+        match self.name_hint(&name.name, env) {
+            Some(h) => Err(e.with_help(h)),
+            None => Err(e),
+        }
     }
 
     /// What to say about a name nothing defines: what another language's word for it is
@@ -1328,7 +1322,20 @@ impl Ev {
                 if let Some(b) = kept {
                     self.note_field(name, env, b, &r);
                 }
-                r
+                // the value is named as the program writes it: "nothing says `point` (a
+                // struct) has a field `z`"
+                r.map_err(|mut e| {
+                    let lead = "nothing says this ";
+                    let tail = format!(" has a field `{}`", name.name);
+                    if e.code == "E-NO-FIELD" && e.message.starts_with(lead) && e.message.ends_with(&tail) && e.at.start() == name.span.start() {
+                        let kind = &e.message[lead.len()..e.message.len() - tail.len()];
+                        let q = quoted(base);
+                        if !q.ends_with("…`") {
+                            e.message = format!("nothing says {q} ({}) has a field `{}`", article(kind), name.name);
+                        }
+                    }
+                    e
+                })
             }
             K::Index { base, index } => {
                 let b = self.eval(base, env)?;
@@ -1357,7 +1364,7 @@ impl Ev {
             }
             K::Neg(x) => {
                 let v = self.eval(x, env)?;
-                self.arith(ast::BinOp::Mul, v, V::Val(Value::Num(rat(-1))), e.span)
+                self.negate(v, e.span)
             }
             K::Not(x) => {
                 let v = self.eval(x, env)?;
@@ -1601,11 +1608,13 @@ impl Ev {
         // the library writes the fields every value has (`prelude.graph`)
         let reserved = reserved.filter(|_| !in_library(env));
         if let Some(r) = reserved {
-            return err(
+            return Err(Error::new(
                 "E-RESERVED",
                 e.span,
-                format!("`{r}` is a field every value already has (section 10), and no struct may have a field of that name"),
-            );
+                format!("`{r}` is a field every value already has, so no struct may have a field of that name"),
+            )
+            .with_because("the library writes the fields every value has (section 10)")
+            .with_help(format!("give the field another name, such as `{r}_value`")));
         }
         if let Some(n) = group.value_name.borrow().as_ref() {
             if lit.written.contains(n) {
@@ -2336,8 +2345,18 @@ impl Ev {
                 if kind != "value" && kind != "struct" {
                     e.message = e.message.replacen("this value", &format!("this {kind}"), 1);
                 }
-                if let Some(h) = self.field_hint(&keep, name) {
-                    e.message = format!("{}: {h}", e.message);
+                // what it has, when that is a short list
+                if kind == "struct" && e.because.is_empty() {
+                    let mut has: Vec<String> = self.value_shape(&keep).1;
+                    has.sort();
+                    has.dedup();
+                    if !has.is_empty() && has.len() <= 8 {
+                        let has: Vec<String> = has.iter().map(|f| format!("`{f}`")).collect();
+                        e.because.push(format!("its fields are {}", has.join(", ")));
+                    }
+                }
+                if e.help.is_none() {
+                    e.help = self.field_hint(&keep, name);
                 }
                 Err(e)
             }
@@ -2696,7 +2715,14 @@ pub fn structural(v: &V) -> bool {
 
 /// An expression as written, in backticks, cut short when it is long.
 pub fn quoted(e: &ast::Expr) -> String {
-    let text = e.to_string();
+    // as written, when the place's text is the expression (the writer puts parentheses
+    // around every operator group: `(Int & (>= -128)) & (<= 127)`)
+    let tree = e.to_string();
+    let bare = |t: &str| -> String { t.chars().filter(|c| !c.is_whitespace() && *c != '(' && *c != ')').collect() };
+    let text = match e.span.source_text() {
+        Some(src) if bare(&src) == bare(&tree) => src,
+        _ => tree,
+    };
     let text: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
     // the writer puts parentheses around anything with an operator in it: not the outermost
     let text = match text.strip_prefix('(').and_then(|t| t.strip_suffix(')')) {
@@ -2762,4 +2788,12 @@ pub fn in_library(env: &Env) -> bool {
         cur = e.parent.clone();
     }
     false
+}
+
+/// "a struct", "an input": the kind of value with its article.
+fn article(kind: &str) -> String {
+    match kind.chars().next() {
+        Some('a' | 'e' | 'i' | 'o' | 'u') => format!("an {kind}"),
+        _ => format!("a {kind}"),
+    }
 }

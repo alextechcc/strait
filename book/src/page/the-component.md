@@ -14,7 +14,7 @@ UserProfile: Component & { db: {}, user_id: Str,
 `UserProfile` waits for two things: a database `db`, a map from ids to names, and a
 `user_id`. Its `view` is the user's name in a `span`. A name that is not in the database is
 `Missing` ([The library](../library/README.md)), and then the id is shown instead, marked so. `{ class }` gives the
-`span` the `class` worked out beside it ([Narrowing, combining and copying](../names/README.md)).
+`span` the `class` worked out beside it ([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
 
 A **component** is a struct that shows something, its `view`. The library says what that
 means in one line:

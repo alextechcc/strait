@@ -1180,11 +1180,7 @@ impl Gen<'_> {
         let (gs, xe, ty) = (gs(), self.expr_ref(x, cx)?, self.ty(r));
         let xr = self.repr(x)?;
         if self.default_list_repr(&xr) {
-            let el = self.list_elem_repr(&xr).ok_or_else(|| Error {
-                code: "E-UNSUPPORTED",
-                message: "a list's members".into(),
-                at: self.span,
-            })?;
+            let el = self.list_elem_repr(&xr).ok_or_else(|| Error::new("E-UNSUPPORTED", self.span, "a list's members"))?;
             return self.coerce(quote!((#xe).as_slice()[#i].clone()), &el, r);
         }
         Ok(
@@ -1949,7 +1945,7 @@ impl Gen<'_> {
         let r = diag(self.cx.repr_of(d, span))?;
         match r {
             Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Extern(_) => Ok(self.ty(&r)),
-            other => Err(Error { code: "E-UNSUPPORTED", message: format!("not built yet: a stored field kept as {other:?} (only numbers, Bools and values of a store are kept by stores so far)"), at: span }),
+            other => Err(Error::new("E-UNSUPPORTED", span, format!("not built yet: a stored field kept as {other:?} (only numbers, Bools and values of a store are kept by stores so far)"))),
         }
     }
 
@@ -2529,7 +2525,7 @@ pub fn expand(source: graph_compiler::Source<'_>, tooling: super::Tooling) -> To
     match r {
         Ok(t) => t,
         Err(d) => {
-            let msg = format!("{}: {}", d.code, d.message);
+            let msg = format!("{}: {}", d.code, d.text());
             quote::quote_spanned!(d.at => ::core::compile_error!(#msg);)
         }
     }

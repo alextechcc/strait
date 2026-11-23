@@ -30,7 +30,7 @@ pub fn schemas() -> Value {
             }), &[]),
         ),
         f("search_book", "Searches the book (the language's reference) for words; gives the pages that mention them most, each with its name (chapter/page).", obj(json!({ "query": text("words to look for", 300) }), &["query"])),
-        f("read_book", "Reads a chapter of the book (e.g. \"match\": its pages one after the other) or one page (e.g. \"match/arms-over-structs\"), by the name search_book gives. Long ones come in parts.", obj(json!({ "page": text("the chapter or page, e.g. match or names/copying", 100), "part": { "type": "integer", "description": "which part, from 1" } }), &["page"])),
+        f("read_book", "Reads a chapter of the book (e.g. \"match\": its pages one after the other) or one page (e.g. \"match/arms-over-structs\"), by the name search_book gives. Long ones come in parts.", obj(json!({ "page": text("the chapter or page, e.g. match or set-operations/copying", 100), "part": { "type": "integer", "description": "which part, from 1" } }), &["page"])),
         f("list_library", "What the library gives, grouped: each entry's name, what you give it and what you read.", obj(json!({}), &[])),
         f("read_library_entry", "One library entry in full, with an example.", obj(json!({ "name": text("the entry's name, e.g. split", 100) }), &["name"])),
         f("propose_edit", "Proposes replacing one cell's text. Nothing changes until the person accepts it.", obj(json!({ "cell_id": text("the cell's id", 100), "new_text": text("the cell's whole new text", 40000), "why": text("one sentence: what the change does", 600) }), &["cell_id", "new_text", "why"])),
@@ -533,7 +533,7 @@ mod tests {
         assert!(search_book("match arms").contains("match/arms-over-structs: Arms over structs"));
         assert!(read_book("match", 1).starts_with("match (Match)"));
         assert!(read_book("match", 1).contains("(page match/failures-are-values)"));
-        assert!(read_book("names/copying", 1).starts_with("names/copying (Copying)"));
+        assert!(read_book("set-operations/copying", 1).starts_with("set-operations/copying (Copying)"));
         assert!(read_book("getting-started/basic-syntax.md", 1).contains("Comments are `//`"));
         assert!(read_book("99", 1).contains("the book has no chapter or page"));
         assert!(book_basics().contains("The idea") && book_basics().contains("Patterns"));
