@@ -461,10 +461,15 @@ impl Ev {
             return Ok(r);
         }
         // a list not known when compiling, kept by the list store, is in `List`: every list
-        // is (section 10)
+        // is (section 10). So is every list of a set of lists (`List & [Inc | Reset; _]` is
+        // `[Inc | Reset; _]`, whose members keep their set)
         for (x, y) in [(&a, &b), (&b, &a)] {
-            if matches!(x, Res(_, s) if matches!(&**s, ListSet(_))) && self.every_list(y)?.is_some()
-            {
+            let lists = match x {
+                Res(_, s) => matches!(&**s, ListSet(_)),
+                ListSet(_) | Seq(_) => true,
+                _ => false,
+            };
+            if lists && self.every_list(y)?.is_some() {
                 return Ok(x.clone());
             }
         }

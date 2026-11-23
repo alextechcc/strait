@@ -492,7 +492,7 @@ pub fn field_name_value(name: &str) -> V {
 
 /// What a walk of a set of lists gives for one member, as a set: a value not known yet (read
 /// from the member) is any of its set, in a list written in brackets too.
-fn set_of_member(v: &V) -> V {
+pub(crate) fn set_of_member(v: &V) -> V {
     match v {
         V::Res(_, s) => (**s).clone(),
         V::List(l) => V::List(Rc::new(ListV {

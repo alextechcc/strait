@@ -924,11 +924,22 @@ impl Ev {
         }
         {
             if up > 0 {
+                // the one that is there, when there is one: `^` was one too many
+                let nearer = !matches!(self.meaning(name, env, up - 1), Meaning::Outside);
+                let hint = if nearer {
+                    format!(
+                        ": `{}{}` already names the one there is",
+                        "^".repeat(up as usize - 1),
+                        name.name
+                    )
+                } else {
+                    String::new()
+                };
                 return err(
                     "E-NAME",
                     name.span,
                     format!(
-                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden",
+                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden{hint}",
                         name.name,
                         "^".repeat(up as usize),
                         name.name,

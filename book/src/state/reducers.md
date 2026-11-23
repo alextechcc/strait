@@ -128,9 +128,7 @@ check: { a: 1, b: 1 };
 ```
 
 A list of rows is kept the same way: a message says which row, and an arm walks the rows and
-hands that one its message. One thing is not built yet: a new member added at the end of a
-list inside `Model & …` (`todos: [..was.todos, new]`) is refused (`E-NOT-LIST`), while one
-added at the front (`[new, ..was.todos]`) builds.
+hands that one its message. A new row goes at the end: `Model & { todos: [..was.todos, new] }`.
 
 `tally` is not a `Reducer`, so its click goes up to `page`, the nearest component that is. Local or global is a choice of where the model sits, not a different idea: a local
 row is short, but its parent cannot read it (the page could not count the rows that are

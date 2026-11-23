@@ -994,6 +994,15 @@ impl Ev {
         let span = Span::call_site();
         match v {
             V::Res(t, s) => {
+                // a set of lists: the arms together may cover it where no one arm takes a
+                // piece off it (`[]` and `[.._, last]` of `[Int; _]`), which the automata
+                // of `auto.rs` see by comparing it with the union of the arms
+                if super::listsets::is_set_of_lists(s) && !sets.is_empty() {
+                    let all = V::union(sets.to_vec());
+                    if let Some(true) = self.includes_list_sets(s, &all, span)? {
+                        return Ok(V::Never);
+                    }
+                }
                 let mut cur = (**s).clone();
                 for _ in 0..2 {
                     for x in sets {

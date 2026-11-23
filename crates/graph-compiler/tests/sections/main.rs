@@ -21,6 +21,7 @@ mod s05_match;
 mod s05_regex_and_is;
 mod s06_compile_and_run_time;
 mod s07_for;
+mod s07_lists_not_known;
 mod s07_members;
 mod s08_sets_and_self;
 mod s09_operators;
