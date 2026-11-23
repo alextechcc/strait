@@ -2770,9 +2770,22 @@ is left out of the Rust items.
   whose ends are not known, sorting or taking apart such a list inside a definition, and a
   `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
   definition, and taking apart in a `match` are built.
-- **Walking a run-time list of lists of structs** (a `for` over node lists made by another
-  `for` over a list from Rust), so section 15's comment list is HTML written in the language;
-  its header and sidebar are node lists rendered by graph-html.
+- **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose
+  members are elements, as a `body`; in general, walking a run-time list of lists of
+  structs), so section 15's comment list writes each comment out where it is made and holds
+  the finished `Html`, and a browser is sent that list as HTML to morph into, not as ops.
+  The page's other parts are elements whose nodes Rust compares.
+- **A part of a list that may be there or not, in a struct Rust runs**
+  (`[..match shown { true => [x], false => [] }, y]` with `shown` given by Rust): the output
+  has no Rust form. So in the HTML library an attribute that is a `Bool` given by Rust
+  (`checked: done`), a component's part that is left out when empty (`card`'s `title`) given
+  by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
+  build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
+  the notebook, all of them build.
+- **What changed on a page worked out by the compiler.** Rust compares the nodes of an
+  output before and after a settle (section 15); a settle that yields the ops itself, with
+  nothing compared, waits for the point above (open question 66).
+- **A plot of data given by Rust** (section 10): it is written with `zip`, below.
 - **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in section 10's
@@ -2806,8 +2819,12 @@ is left out of the Rust items.
   (`{:1$}`, `{x:>w$}`) that arrives while the program runs; a negative number in base 16, 8
   or 2 (`{:x}`), whose digits are the bits of the Rust integer that keeps it; `{:x?}` of
   anything but a number.
-- **The whole demo `htmx-demo`** in the language: its page, events and kept state are plain
-  Rust for now, since outputs that are lists of a choice of structs are not built.
+- **The drawing of a graph** in the HTML library (`graph_view`): it builds as a definition
+  and has no value for a real graph, since its rows read themselves at a position that
+  arrives.
+- **A field said to be a `Bool`, given a `Bool` member of a list from Rust inside a `for`**
+  is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
+  `htmx-demo` does so).
 
 ### Built, with limits
 

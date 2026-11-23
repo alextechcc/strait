@@ -55,7 +55,7 @@ Two kinds of change go to the browsers, over one server-sent event stream (`/cha
   changes the list it has into the new one with idiomorph, which keeps the elements whose
   `id`s are in both and moves them.
 
-`graph-patch.js` (60 lines, in `crates/graph-html/vendor`) applies both. htmx is used for
+`graph-patch.js` (a small script, in `crates/graph-html/vendor`) applies both. htmx is used for
 what it is good at: posting forms and clicks without a line of JavaScript in the page.
 
 Everything the page loads is served by the application from the copies in
