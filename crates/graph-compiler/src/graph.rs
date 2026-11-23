@@ -4,6 +4,7 @@
 use crate::cx::*;
 use crate::types::{num_kind, NumKind};
 use crate::value::*;
+use num_traits::Signed;
 use proc_macro2::Span;
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
@@ -76,6 +77,11 @@ impl IntTy {
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Repr {
     Int(IntTy),
+    /// An exact number that may not be whole, its numerator and denominator bounded:
+    /// `Ratio<i32>`, `Ratio<i64>` or `Ratio<i128>` (the integer type given).
+    Ratio(IntTy),
+    /// An exact number that may not be whole and that nothing bounds: `BigRational`.
+    BigRatio,
     F64,
     F32,
     Bool,
@@ -107,6 +113,18 @@ fn sized_exactly(lo: &Rat, hi: &Rat) -> Option<IntTy> {
             (rat(0), pow2(bits) - rat(1))
         };
         if *lo == l && *hi == h {
+            return Some(ty);
+        }
+    }
+    None
+}
+
+/// The narrowest of `i32`, `i64` and `i128` that holds every integer up to `work` in size,
+/// either sign (so that negating one cannot overflow).
+pub fn ratio_int_for(work: &num_bigint::BigInt) -> Option<IntTy> {
+    let w = rat_big(work.clone());
+    for (bits, ty) in [(32, IntTy::I32), (64, IntTy::I64), (128, IntTy::I128)] {
+        if w <= pow2(bits - 1) - rat(1) {
             return Some(ty);
         }
     }
@@ -159,6 +177,21 @@ impl Cx {
                 NumKind::Exact => {
                     if let Some((bits, signed)) = self.sized_of(d) {
                         return Ok(Repr::Int(IntTy::from_sized(bits, signed)));
+                    }
+                    // a number that may not be whole: the narrowest `Ratio` that holds the
+                    // integers of every term of this type and of the work making them, or
+                    // a `BigRational` when nothing bounds them
+                    if crate::facts::may_be_fraction(d) {
+                        let work = match &**d {
+                            Desc::Single(Value::Num(r)) => {
+                                Some(r.numer().abs().max(r.denom().clone()))
+                            }
+                            _ => self.rat_work.get(d).cloned().flatten(),
+                        };
+                        return Ok(match work.as_ref().and_then(ratio_int_for) {
+                            Some(t) => Repr::Ratio(t),
+                            None => Repr::BigRatio,
+                        });
                     }
                     let (iv, whole) = match &**d {
                         Desc::Union(ms) => {

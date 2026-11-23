@@ -417,6 +417,10 @@ fn scalar_tokens(cx: &mut crate::Cx, d: &Rc<Desc>, span: Span) -> Option<TokenSt
     let r = cx.repr_of(d, span).ok()?;
     let s = match r {
         Repr::Int(t) => t.name(),
+        Repr::Ratio(crate::graph::IntTy::I32) => "::graph_std::Ratio<i32>",
+        Repr::Ratio(crate::graph::IntTy::I64) => "::graph_std::Ratio<i64>",
+        Repr::Ratio(_) => "::graph_std::Ratio<i128>",
+        Repr::BigRatio => "::graph_std::BigRational",
         Repr::F64 => "f64",
         Repr::F32 => "f32",
         Repr::Bool => "bool",
@@ -598,20 +602,7 @@ impl Lower<'_> {
             let span = self.def_span(i);
             match &values[i] {
                 V::Val(x) => match x {
-                    Value::Num(r) if crate::value::is_whole(r) => self.exports.push(Export::Const {
-                        rust_name: name,
-                        value: x.clone(),
-                        span,
-                    }),
-                    Value::Num(_) => self.note_error(
-                        &name,
-                        Error::new(
-                            "E-EXPORT",
-                            span,
-                            "an exact number that is not whole has no Rust type",
-                        ),
-                    ),
-                    Value::F64(_) | Value::F32(_) | Value::Str(_) => {
+                    Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_) => {
                         self.exports.push(Export::Const {
                             rust_name: name,
                             value: x.clone(),
@@ -1282,6 +1273,7 @@ impl Lower<'_> {
                             Ok(Repr::Bool) => "Bool".to_string(),
                             Ok(Repr::Str) => "Str".to_string(),
                             Ok(Repr::Int(t)) => t.sized_name().to_string(),
+                            Ok(Repr::Ratio(_) | Repr::BigRatio) => "Rational".to_string(),
                             _ => "value".to_string(),
                         }
                     }
@@ -3574,6 +3566,7 @@ impl Lower<'_> {
         use crate::graph::Repr;
         match r {
             Repr::Int(t) => t.sized_name().to_string(),
+            Repr::Ratio(_) | Repr::BigRatio => "Rational".into(),
             Repr::F64 => "Float64".into(),
             Repr::F32 => "Float32".into(),
             Repr::Bool => "Bool".into(),
@@ -4138,6 +4131,8 @@ impl Lower<'_> {
         use crate::graph::Repr;
         Some(match r {
             Repr::Int(t) => t.name().to_string(),
+            Repr::Ratio(t) => format!("::graph_std::Ratio<{}>", t.name()),
+            Repr::BigRatio => "::graph_std::BigRational".into(),
             Repr::F64 => "f64".into(),
             Repr::F32 => "f32".into(),
             Repr::Bool => "bool".into(),
