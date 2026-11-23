@@ -77,7 +77,6 @@
   .cell:hover .ctl, .cell:focus-within .ctl { display:flex; }
   .ctl button { padding:0 6px; font-size:12px; opacity:.85; }
   iframe.page { width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; margin-top:4px; min-height:60px; }
-  .htmlbar { font-size:12px; color:var(--muted); padding-left:18px; }
   #chips { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
   #chips:empty { display:none; }
   #chips button { padding:1px 8px; border-radius:12px; font-family: ui-monospace, monospace; font-size:12.5px; }
@@ -1527,9 +1526,8 @@ function showPage(box, html) {
   box.latestHtml = html;
   let f = box.querySelector("iframe.page");
   if (!f) {
-    box.insertAdjacentHTML("beforeend", `<div class="htmlbar">HTML <a href="#" data-src>source</a></div><iframe class="page" title="HTML preview" sandbox="allow-same-origin"></iframe><pre class="mono" hidden></pre><div class="previewerror bad" role="status"></div>`);
+    box.insertAdjacentHTML("beforeend", `<iframe class="page" title="HTML preview" sandbox="allow-same-origin"></iframe><div class="previewerror bad" role="status"></div>`);
     f = box.querySelector("iframe.page");
-    box.querySelector("[data-src]").onclick = e => { e.preventDefault(); const p = box.querySelector("pre"); p.hidden = !p.hidden; };
     f.onload = () => {
       morphPage(f, box.latestHtml); bindPage(f);
       let width = f.clientWidth;
@@ -1539,7 +1537,6 @@ function showPage(box, html) {
     };
     f.srcdoc = "<!doctype html><html><head><meta charset=utf-8>" + (graphOutputs.htmlHead || "") + "</head><body>" + html + "</body></html>";
   } else { morphPage(f, html, true); bindPage(f); }
-  box.querySelector("pre").textContent = html;
   box.querySelector(".previewerror").textContent = treeData?.refused ? "not taken: " + treeData.refused : "";
 }
 function fit(f) {
