@@ -33,6 +33,7 @@ pub(crate) mod lists;
 pub(crate) mod listsets;
 pub mod lower;
 pub(crate) mod maps;
+pub mod numset;
 pub(crate) mod matching;
 pub mod opfields;
 pub(crate) mod ops;
