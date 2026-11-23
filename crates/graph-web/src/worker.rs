@@ -155,6 +155,13 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             let (whole, types, impls) = graph_repl::repl::rust_split(&src, crate::files());
             Ok(json!({ "rust": whole, "types": types, "impls": impls }))
         }
+        "runner_rust" => Ok(match graph_repl::runner::runner_rust(&src, crate::files()) {
+            Ok(r) => json!({
+                "rust": r.rust, "exports": r.exports, "interfaces": r.interfaces, "default_cell": r.default_cell,
+                "runs": r.runs.iter().map(|x| json!({ "name": x.name, "type": x.ty, "inputs_type": x.inputs_ty, "outputs_type": x.outputs_ty, "inputs": x.inputs })).collect::<Vec<_>>(),
+            }),
+            Err(e) => json!({ "error": e }),
+        }),
         "rust_for" => {
             let name = text("name");
             Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {

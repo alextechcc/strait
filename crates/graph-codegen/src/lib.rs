@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
 mod book;
+pub mod interface;
 mod nav;
 mod post;
 mod tidy;

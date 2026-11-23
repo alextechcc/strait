@@ -44,6 +44,9 @@ fn the_parameters_of_run_are_the_inputs() {
     assert_eq!(App::inputs()[2].1, Ui::Str { pattern: None });
     assert_eq!(App::inputs()[3].1, Ui::list(u8::interface()));
     assert_eq!(App::output(), Out::interface());
+    // an input not given starts at its type's Default, when it has one (`Mode` has none)
+    let starts: Vec<Option<String>> = App::starts().into_iter().map(|s| s.map(|j| j.to_string())).collect();
+    assert_eq!(starts, [Some("0".into()), None, Some("\"\"".into()), Some("[]".into())]);
     assert_eq!(App::state_ui(), Some(App::interface()));
 }
 
@@ -52,6 +55,7 @@ fn a_run_a_line() {
     let mut app = App::default();
     let d = answer(&mut app, r#"{"op":"describe"}"#).to_string();
     assert!(d.starts_with(r#"{"ok":true,"inputs":[["celsius",{"kind":"float","type":"f64"}],["mode",{"kind":"enum","name":"Mode","variants":[["Heat",{"kind":"unit"}],"#), "{d}");
+    assert!(d.contains(r#""starts":[[0],null,[""],[[]]]"#), "{d}");
     let run = |app: &mut App, inputs: &str| answer(app, &format!(r#"{{"op":"run","inputs":{inputs}}}"#)).to_string();
     assert_eq!(
         run(&mut app, r#"{"celsius":10,"mode":"Heat","name":"hall","samples":[1,2]}"#),

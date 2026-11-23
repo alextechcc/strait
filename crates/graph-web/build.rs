@@ -27,4 +27,40 @@ fn main() {
     }
     out.push_str("];\n");
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("book_pages.rs"), out).unwrap();
+    runner_lib();
+}
+
+/// The crates a notebook's runner is built with (graph-ui, its derive, graph-std,
+/// graph-runtime) and the workspace's lock file, kept in the program: the server writes
+/// them out where it builds runners, so it needs no source tree beside it.
+fn runner_lib() {
+    let root = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("../..").canonicalize().unwrap();
+    let mut out = String::from("pub const LIB: &[(&str, &str)] = &[\n");
+    for krate in ["graph-ui", "graph-ui-derive", "graph-std", "graph-runtime"] {
+        let dir = root.join("crates").join(krate);
+        let mut files = vec![dir.join("Cargo.toml")];
+        let mut stack = vec![dir.join("src")];
+        while let Some(d) = stack.pop() {
+            println!("cargo:rerun-if-changed={}", d.display());
+            for e in fs::read_dir(&d).unwrap().flatten() {
+                let p = e.path();
+                if p.is_dir() {
+                    stack.push(p);
+                } else if p.extension().is_some_and(|x| x == "rs") {
+                    files.push(p);
+                }
+            }
+        }
+        files.sort();
+        for f in files {
+            println!("cargo:rerun-if-changed={}", f.display());
+            let rel = f.strip_prefix(root.join("crates")).unwrap().display().to_string();
+            out.push_str(&format!("    ({rel:?}, include_str!({:?})),\n", f.display().to_string()));
+        }
+    }
+    out.push_str("];\n");
+    let lock = root.join("Cargo.lock");
+    println!("cargo:rerun-if-changed={}", lock.display());
+    out.push_str(&format!("pub const LOCK: &str = include_str!({:?});\n", lock.display().to_string()));
+    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("runner_lib.rs"), out).unwrap();
 }

@@ -182,3 +182,43 @@ fn json_reads_what_it_must_and_refuses_the_rest() {
     assert!(Json::parse(&"[".repeat(100_000)).is_err(), "deep nesting is refused, not a stack overflow");
     assert_eq!(Json::Str("\u{1}".into()).to_string(), "\"\\u0001\"");
 }
+
+#[derive(Interface, Debug, PartialEq)]
+struct Tree {
+    label: String,
+    kids: Vec<Tree>,
+}
+
+#[derive(Interface, Debug, PartialEq)]
+enum Expr {
+    Add(Box<Expr>, Box<Expr>),
+    Num(i32),
+}
+
+#[test]
+fn a_type_that_holds_itself_has_an_editor_that_ends() {
+    assert_eq!(
+        Tree::interface(),
+        Ui::Struct {
+            name: "Tree".into(),
+            fields: vec![("label".into(), String::interface()), ("kids".into(), Ui::list(Ui::Ref("Tree".into())))],
+        }
+    );
+    // (and again: nothing is left behind by the first time)
+    assert_eq!(Tree::interface(), Tree::interface());
+    let t = Tree { label: "a".into(), kids: vec![Tree { label: "b".into(), kids: vec![] }] };
+    assert_eq!(back(t), r#"{"label":"a","kids":[{"label":"b","kids":[]}]}"#);
+    let Ui::Enum { variants, .. } = Expr::interface() else { panic!() };
+    assert_eq!(variants[0].1, Ui::Tuple(vec![Ui::Ref("Expr".into()), Ui::Ref("Expr".into())]));
+    assert_eq!(
+        back(Expr::Add(Box::new(Expr::Num(1)), Box::new(Expr::Num(2)))),
+        r#"{"Add":[{"Num":1},{"Num":2}]}"#
+    );
+    assert_eq!(refused::<Tree>(r#"{"label":"a","kids":[{"label":1,"kids":[]}]}"#), "kids[0].label: expected a text, got a number");
+}
+
+#[test]
+fn results() {
+    assert_eq!(back(Ok::<u8, String>(3)), r#"{"Ok":3}"#);
+    assert_eq!(back(Err::<u8, String>("no".into())), r#"{"Err":"no"}"#);
+}

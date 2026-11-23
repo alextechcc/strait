@@ -1,0 +1,272 @@
+//! The runner cell, end to end on the server: the cell generated from a program's inputs,
+//! built in the sandbox and run; a cell of one's own with state; the compiler's errors on
+//! the cell; what is refused; a run that does not end; what a run prints.
+//!
+//! These build Rust (in bubblewrap, offline, from the crates this machine's cargo registry
+//! holds): the first one of a fresh target folder builds the libraries, which takes a while.
+//! Without `bwrap` they only check that the server says so.
+
+use graph_web::{App, Limits, Request, RunnerLimits};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+fn app() -> App {
+    App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web")).with_runner_dir(
+        concat!(env!("CARGO_TARGET_TMPDIR"), "/runner"),
+        RunnerLimits { run: Duration::from_secs(2), ..Default::default() },
+    )
+}
+
+fn has_bwrap() -> bool {
+    std::env::var("PATH").unwrap_or_default().split(':').any(|d| std::path::Path::new(d).join("bwrap").is_file())
+}
+
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn req(app: &App, sid: &mut Option<String>, method: &str, path: &str, body: &str) -> Value {
+    let r = app.handle(&Request { method: method.into(), path: path.into(), query: String::new(), body: body.into(), session: sid.clone(), client: None });
+    if let Some(s) = &r.set_session {
+        *sid = Some(s.clone());
+    }
+    assert_eq!(r.status, 200, "{}", r.body);
+    serde_json::from_str(&r.body).expect("json")
+}
+
+fn notebook(app: &App, program: &str) -> Option<String> {
+    let mut sid = None;
+    let cells = json!([{ "id": "a", "code": program }]).to_string();
+    let r = req(app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    sid
+}
+
+fn runner(app: &App, sid: &mut Option<String>, fields: &[(&str, &str)]) -> Value {
+    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
+    req(app, sid, "POST", "/api/runner", &body.join("&"))
+}
+
+const PROGRAM: &str = "tag Red; tag Green;\nn: Int32 & > 0;\nname: Str;\ncolor: Red | Green;\ntags: [Str; <= 3];\np: { n, name, color, tags, twice: n * 2, greeting: f\"hi {name}\", count: tags.len, warm: color is Red };";
+
+#[test]
+fn without_bubblewrap_nothing_is_run() {
+    if has_bwrap() {
+        return;
+    }
+    let app = app();
+    let mut sid = notebook(&app, PROGRAM);
+    let r = runner(&app, &mut sid, &[]);
+    assert!(r["unavailable"].as_str().unwrap().contains("bubblewrap"), "{r}");
+    assert!(r["build"].is_null() && r["describe"].is_null());
+}
+
+#[test]
+fn the_generated_cell_takes_the_programs_inputs_and_runs() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = app();
+    let mut sid = notebook(&app, PROGRAM);
+    let r = runner(&app, &mut sid, &[]);
+    assert_eq!(r["unavailable"], Value::Null, "{r}");
+    assert_eq!(r["default"], true);
+    assert_eq!(r["exports"], json!(["p"]), "the struct the inputs are given to is exported for the runner");
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    // run's parameters: the program's inputs, each with its editor and where it starts
+    let d = &r["describe"];
+    let names: Vec<&str> = d["inputs"].as_array().unwrap().iter().map(|i| i[0].as_str().unwrap()).collect();
+    let mut sorted = names.clone();
+    sorted.sort();
+    assert_eq!(sorted, ["color", "n", "name", "tags"]);
+    let ui = |n: &str| d["inputs"].as_array().unwrap().iter().find(|i| i[0] == n).unwrap()[1].clone();
+    assert_eq!(ui("n")["kind"], "int");
+    assert_eq!(ui("name"), json!({ "kind": "str", "pattern": null }));
+    assert_eq!(ui("color")["kind"], "enum");
+    assert_eq!(ui("color")["variants"][0][0], "Red");
+    assert_eq!(ui("tags")["item"]["kind"], "str");
+    let at = names.iter().position(|n| *n == "n").unwrap();
+    assert_eq!(d["starts"][at], json!([0]), "an input not given starts at its Default");
+    assert_eq!(d["output"]["kind"], "enum", "run gives a Result");
+
+    let run = |sid: &mut Option<String>, inputs: Value| runner(&app, sid, &[("run", &inputs.to_string())])["run"].clone();
+    let out = run(&mut sid, json!({ "n": 21, "name": "Ada", "color": "Red", "tags": ["a", "b"] }));
+    assert_eq!(out["ok"], true, "{out}");
+    let p = &out["output"]["Ok"]["p"];
+    assert_eq!(p["twice"], 42);
+    assert_eq!(p["greeting"], "hi Ada");
+    assert_eq!(p["count"], 2);
+    assert_eq!(p["warm"], true);
+    assert_eq!(out["output"]["Ok"]["runs"], 1);
+    // the struct keeps its state from run to run
+    let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
+    assert_eq!(out["output"]["Ok"]["runs"], 2);
+    assert_eq!(out["output"]["Ok"]["p"]["warm"], false);
+    // the door of the generated struct: `n` is `Int32 & > 0`
+    let out = run(&mut sid, json!({ "n": 0, "name": "", "color": "Green", "tags": [] }));
+    assert!(out["output"]["Err"].as_str().unwrap().starts_with("p: "), "{out}");
+    // the door of the type: not an i32, not a variant; run is not entered
+    let out = run(&mut sid, json!({ "n": "many", "name": "", "color": "Green", "tags": [] }));
+    assert_eq!(out["ok"], false);
+    assert_eq!(out["error"]["path"], "n");
+    let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Blue", "tags": [] }));
+    assert_eq!(out["error"]["path"], "color");
+    // reset: the state is its Default again
+    let r = runner(&app, &mut sid, &[("reset", "1")]);
+    assert_eq!(r["run"]["ok"], true, "{r}");
+    let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
+    assert_eq!(out["output"]["Ok"]["runs"], 1);
+    // the program changes: the cell follows it (it is still the generated one)
+    let cells = json!([{ "id": "a", "code": format!("{PROGRAM}\nlimit: Int32;\nq: {{ n, limit, over: n > limit }};") }]).to_string();
+    req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    let r = runner(&app, &mut sid, &[]);
+    assert_eq!(r["exports"], json!(["p", "q"]));
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    assert!(r["describe"]["inputs"].as_array().unwrap().iter().any(|i| i[0] == "limit"), "{}", r["describe"]);
+}
+
+const OWN: &str = r#"use graph_runtime::Graph;
+use graph_ui::{runner, Interface};
+use notebook::*;
+
+#[derive(Interface, Default)]
+pub struct App {
+    seen: Vec<String>,
+}
+
+#[derive(Interface, Default)]
+pub enum Tree {
+    #[default]
+    Leaf,
+    Node(Vec<Tree>),
+}
+
+#[derive(Interface)]
+pub struct Out {
+    greeting: String,
+    seen: usize,
+    depth: u32,
+}
+
+fn depth(t: &Tree) -> u32 {
+    match t {
+        Tree::Leaf => 0,
+        Tree::Node(kids) => 1 + kids.iter().map(depth).max().unwrap_or(0),
+    }
+}
+
+#[runner(state)]
+impl App {
+    pub fn run(&mut self, name: &str, n: i32, tree: Tree, spin: bool) -> Out {
+        println!("{{\"ok\":true,\"output\":\"not an answer\"}}");
+        eprintln!("run for {name}");
+        if spin {
+            loop {
+                std::hint::spin_loop();
+            }
+        }
+        assert!(n >= 0, "n is negative");
+        self.seen.push(name.to_string());
+        let p = P::eval(PInputs { tags: Vec::new().into(), name: name.to_string(), n: n.max(1), color: Color::Red }).unwrap();
+        Out { greeting: p.greeting, seen: self.seen.len(), depth: depth(&tree) }
+    }
+}
+"#;
+
+#[test]
+fn a_cell_of_ones_own_keeps_state_and_its_prints_are_only_its_log() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = app();
+    let mut sid = notebook(&app, &format!("{PROGRAM}\nexport p;"));
+    // (the enum of `color` is named by the generator: found in the generated cell)
+    let first = runner(&app, &mut sid, &[]);
+    assert_eq!(first["exports"], json!([]), "the program exports for itself");
+    let color = first["runs"][0]["inputs"].as_array().unwrap().iter().find(|i| i[0] == "color").unwrap()[1].as_str().unwrap().to_string();
+    let own = OWN.replace("Color::Red", &format!("{color}::Red"));
+    let r = runner(&app, &mut sid, &[("cell", &own)]);
+    assert_eq!(r["default"], false);
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    // a type that holds itself has an editor that ends
+    let tree = r["describe"]["inputs"].as_array().unwrap().iter().find(|i| i[0] == "tree").unwrap()[1].clone();
+    assert_eq!(tree["variants"][1], json!(["Node", { "kind": "list", "item": { "kind": "ref", "name": "Tree" }, "min": null, "max": null }]));
+    assert_eq!(r["describe"]["state"]["kind"], "struct", "#[runner(state)] shows the struct");
+    let run = |sid: &mut Option<String>, inputs: Value| runner(&app, sid, &[("run", &inputs.to_string())])["run"].clone();
+    let out = run(&mut sid, json!({ "name": "Ada", "n": 2, "tree": { "Node": ["Leaf", { "Node": ["Leaf"] }] }, "spin": false }));
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["output"], json!({ "greeting": "hi Ada", "seen": 1, "depth": 2 }));
+    assert_eq!(out["state"], json!({ "seen": ["Ada"] }));
+    // what run prints is its log, never its answer
+    let log = out["log"].as_str().unwrap();
+    assert!(log.contains("not an answer") && log.contains("run for Ada"), "{log}");
+    // a panic is an answer; the state stays
+    let out = run(&mut sid, json!({ "name": "Bo", "n": -1, "tree": "Leaf", "spin": false }));
+    assert_eq!(out["ok"], false);
+    assert_eq!(out["panic"], "n is negative");
+    assert_eq!(out["state"], json!({ "seen": ["Ada"] }));
+    // a run that does not end is stopped, and the next starts again from Default
+    let out = run(&mut sid, json!({ "name": "Cy", "n": 1, "tree": "Leaf", "spin": true }));
+    assert_eq!(out["ok"], false);
+    assert!(out["error"]["why"].as_str().unwrap().contains("longer than 2 s"), "{out}");
+    let out = run(&mut sid, json!({ "name": "Di", "n": 1, "tree": "Leaf", "spin": false }));
+    assert_eq!(out["ok"], true, "{out}");
+    assert_eq!(out["state"], json!({ "seen": ["Di"] }));
+    // the generated cell again
+    let r = runner(&app, &mut sid, &[("default", "1")]);
+    assert_eq!(r["default"], true);
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+}
+
+#[test]
+fn the_compilers_errors_are_shown_on_the_cell_and_some_cells_are_refused() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = app();
+    let mut sid = notebook(&app, PROGRAM);
+    let cell = "use graph_ui::runner;\n\n#[derive(Default)]\npub struct App;\n\n#[runner]\nimpl App {\n    pub fn run(&mut self, n: i32) -> i32 {\n        n + nope\n    }\n}\n";
+    let r = runner(&app, &mut sid, &[("cell", cell)]);
+    assert_eq!(r["build"]["ok"], false);
+    let errors = r["build"]["errors"].as_str().unwrap();
+    assert!(errors.contains("cannot find value `nope`") && errors.contains("runner cell:9:13"), "{errors}");
+    assert_eq!(r["build"]["marks"][0]["line"], 9);
+    assert_eq!(r["build"]["marks"][0]["column"], 13);
+    assert!(r["describe"].is_null());
+    // put right, it builds and runs
+    let r = runner(&app, &mut sid, &[("cell", &cell.replace("nope", "1")), ("run", "{\"n\":41}")]);
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    assert_eq!(r["run"]["output"], 42);
+    // refused before the compiler: unsafe, reading files, linking
+    for (bad, why) in [
+        ("fn f() { unsafe { std::hint::unreachable_unchecked() } }", "`unsafe`"),
+        ("const S: &str = include_str!(\"/etc/passwd\");", "cannot read files"),
+        ("extern \"C\" { fn getpid() -> i32; }", "cannot link"),
+        ("mod other;", "cannot read other files"),
+        ("#[path = \"/etc/passwd\"] mod x {}", "cannot name files"),
+    ] {
+        let r = runner(&app, &mut sid, &[("cell", &format!("{cell}\n{bad}\n"))]);
+        assert_eq!(r["build"]["ok"], false, "{bad}");
+        assert_eq!(r["build"]["refused"], true, "{bad}: {}", r["build"]);
+        assert!(r["build"]["errors"].as_str().unwrap().contains(why), "{bad}: {}", r["build"]["errors"]);
+    }
+    // the sandbox: no network, nothing to write to, nothing of the server to read
+    let probe = "use graph_ui::runner;\n\n#[derive(Default)]\npub struct App;\n\n#[runner]\nimpl App {\n    pub fn run(&mut self) -> Vec<String> {\n        let mut out = Vec::new();\n        out.push(format!(\"net: {}\", std::net::TcpStream::connect(\"1.1.1.1:80\").is_ok()));\n        out.push(format!(\"write: {}\", std::fs::write(\"/tmp/x\", \"x\").is_ok() || std::fs::write(\"/x\", \"x\").is_ok()));\n        out.push(format!(\"home: {}\", std::fs::read_dir(\"/home\").is_ok()));\n        out.push(format!(\"etc: {}\", std::fs::read(\"/etc/passwd\").is_ok()));\n        out.push(format!(\"env: {:?}\", std::env::vars().map(|(k, _)| k).filter(|k| k != \"GRAPH_UI_FD\").collect::<Vec<_>>()));\n        out\n    }\n}\n";
+    let r = runner(&app, &mut sid, &[("cell", probe), ("run", "{}")]);
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    assert_eq!(r["run"]["output"], json!(["net: false", "write: false", "home: false", "etc: false", "env: [\"PWD\"]"]), "{}", r["run"]);
+}
+
+#[test]
+fn a_program_with_nothing_to_run_still_has_a_cell() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = app();
+    let mut sid = notebook(&app, "a: 1;\nb: a + 1;");
+    let r = runner(&app, &mut sid, &[("run", "{}")]);
+    assert_eq!(r["exports"], json!([]));
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
+    assert_eq!(r["describe"]["inputs"], json!([]));
+    assert_eq!(r["run"]["output"]["Ok"]["runs"], 1);
+}

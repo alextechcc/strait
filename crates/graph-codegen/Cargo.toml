@@ -21,3 +21,5 @@ graph-std.workspace = true
 graph-runtime.workspace = true
 # the targets of pages compare their nodes as the library does
 graph-html.workspace = true
+# the target with `Interface` derived (`tests/targets/thermostat_ui.rs`)
+graph-ui = { workspace = true, features = ["stores"] }

@@ -46,6 +46,7 @@ pub mod notebook;
 // the server, by what each part does
 mod http;
 mod routes;
+mod runner;
 mod session;
 mod ui;
 mod values;
@@ -53,6 +54,7 @@ mod worker;
 
 pub use http::{form, parse_request, Request, Response};
 pub use routes::{PAGE, VENDOR};
+pub use runner::RunnerLimits;
 pub use session::{App, Limits};
 pub use values::{defined_names, included_names, render_nodes};
 pub use worker::worker_main;
