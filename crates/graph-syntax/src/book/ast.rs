@@ -1,4 +1,4 @@
-//! The syntax tree of the book's notation (`Language.md`, sections 2 to 13).
+//! The syntax tree of the book's notation (`book/src`, the chapters from Getting started to Seeing what is left).
 //!
 //! The tree follows what is written: statements stay in source order and are never merged,
 //! every node carries the span of the text it was read from, and nothing is rewritten into

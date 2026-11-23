@@ -1,15 +1,13 @@
 //! What the model may call: the tools' JSON schemas, a check of each call against its
 //! schema, the repair of arguments that are nearly JSON, and the read-only tools over the
-//! book (`Language.md`, built in) and the library (the Library pane's entries).
+//! book (the pages of `book/src`, built in by `build.rs`) and the library (the Library
+//! pane's entries).
 //!
-//! None of these reaches a file, a shell or the network: the book is a string in the
+//! None of these reaches a file, a shell or the network: the book is strings in the
 //! program, the library a table, and the notebook what the browser sent.
 
 use crate::library;
 use serde_json::{json, Value};
-
-/// The book, built in.
-pub const BOOK: &str = include_str!("../../../../Language.md");
 
 /// The most text one tool result may give the model.
 pub const MAX_RESULT: usize = 6000;
@@ -31,8 +29,8 @@ pub fn schemas() -> Value {
                 "deletes": { "type": "array", "maxItems": 50, "description": "ids of cells taken out", "items": text("a cell's id", 100) }
             }), &[]),
         ),
-        f("search_book", "Searches the book (the language's reference) for words; gives the sections that mention them most, with their numbers.", obj(json!({ "query": text("words to look for", 300) }), &["query"])),
-        f("read_book_section", "Reads a section of the book by its number, e.g. \"5\" or \"3.4\". Long sections come in pages.", obj(json!({ "section": text("the section's number", 20), "page": { "type": "integer", "description": "which page, from 1" } }), &["section"])),
+        f("search_book", "Searches the book (the language's reference) for words; gives the pages that mention them most, each with its name (chapter/page).", obj(json!({ "query": text("words to look for", 300) }), &["query"])),
+        f("read_book", "Reads a chapter of the book (e.g. \"match\": its pages one after the other) or one page (e.g. \"match/arms-over-structs\"), by the name search_book gives. Long ones come in parts.", obj(json!({ "page": text("the chapter or page, e.g. match or names/copying", 100), "part": { "type": "integer", "description": "which part, from 1" } }), &["page"])),
         f("list_library", "What the library gives, grouped: each entry's name, what you give it and what you read.", obj(json!({}), &[])),
         f("read_library_entry", "One library entry in full, with an example.", obj(json!({ "name": text("the entry's name, e.g. split", 100) }), &["name"])),
         f("propose_edit", "Proposes replacing one cell's text. Nothing changes until the person accepts it.", obj(json!({ "cell_id": text("the cell's id", 100), "new_text": text("the cell's whole new text", 40000), "why": text("one sentence: what the change does", 600) }), &["cell_id", "new_text", "why"])),
@@ -283,70 +281,38 @@ pub fn cap(s: &str, max: usize) -> String {
 
 // ---------------------------------------------------------------- the book
 
-/// One section of the book: `5` or `5.2`, its title and text.
-pub struct Section {
-    pub number: String,
-    pub title: String,
-    pub text: String,
+/// One page of the book: its path under `book/src` (`match/arms-over-structs.md`), its title
+/// as `SUMMARY.md` gives it, and its text.
+pub struct Page {
+    pub path: &'static str,
+    pub title: &'static str,
+    pub text: &'static str,
 }
 
-/// The book's sections (`## N. Title`) and their parts (`### Title`, numbered N.1, N.2…).
-pub fn sections() -> Vec<Section> {
-    let mut out: Vec<Section> = Vec::new();
-    let (mut top, mut sub) = (String::new(), 0usize);
-    let mut in_code = false;
-    for line in BOOK.lines() {
-        if line.trim_start().starts_with("```") {
-            in_code = !in_code;
-        }
-        if !in_code {
-            if let Some(h) = line.strip_prefix("## ") {
-                if let Some((n, title)) = h.split_once(". ") {
-                    if n.chars().all(|c| c.is_ascii_digit()) {
-                        top = n.to_string();
-                        sub = 0;
-                        out.push(Section {
-                            number: top.clone(),
-                            title: title.trim().into(),
-                            text: String::new(),
-                        });
-                        continue;
-                    }
-                }
-            } else if let Some(h) = line.strip_prefix("### ") {
-                if !top.is_empty() {
-                    sub += 1;
-                    out.push(Section {
-                        number: format!("{top}.{sub}"),
-                        title: h.trim().into(),
-                        text: String::new(),
-                    });
-                    continue;
-                }
-            }
-        }
-        if let Some(s) = out.last_mut() {
-            s.text.push_str(line);
-            s.text.push('\n');
-        }
+include!(concat!(env!("OUT_DIR"), "/book_pages.rs"));
+
+impl Page {
+    /// The chapter the page is in: the directory of its path (`match`), empty for the
+    /// book's first page.
+    pub fn chapter(&self) -> &'static str {
+        self.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
     }
-    out
+
+    /// What the model writes to read it: `match` for a chapter's first page,
+    /// `match/arms-over-structs` for another.
+    pub fn name(&self) -> String {
+        let p = self.path.trim_end_matches(".md");
+        p.strip_suffix("/README").unwrap_or(p).to_string()
+    }
 }
 
-/// The section's whole text: a top section takes in its parts.
-pub fn section_text(number: &str) -> Option<(String, String)> {
-    let all = sections();
-    let s = all.iter().find(|s| s.number == number)?;
-    let mut text = s.text.clone();
-    if !number.contains('.') {
-        for p in all
-            .iter()
-            .filter(|p| p.number.starts_with(&format!("{number}.")))
-        {
-            text.push_str(&format!("\n### {} {}\n{}", p.number, p.title, p.text));
-        }
-    }
-    Some((s.title.clone(), text))
+/// The book's chapters: each one's name and title, in the book's order.
+fn chapters() -> Vec<(String, &'static str)> {
+    PAGES
+        .iter()
+        .filter(|p| p.path.ends_with("README.md") && !p.chapter().is_empty())
+        .map(|p| (p.name(), p.title))
+        .collect()
 }
 
 fn words(s: &str) -> Vec<String> {
@@ -357,18 +323,17 @@ fn words(s: &str) -> Vec<String> {
         .collect()
 }
 
-/// The book's parts that mention the query's words most.
+/// The book's pages that mention the query's words most.
 pub fn search_book(query: &str) -> String {
     let q = words(query);
     if q.is_empty() {
         return "give one or more words to look for".into();
     }
-    let all = sections();
-    let mut scored: Vec<(usize, &Section)> = all
+    let mut scored: Vec<(usize, &Page)> = PAGES
         .iter()
         .map(|s| {
             let title = s.title.to_lowercase();
-            let body = words(&s.text);
+            let body = words(s.text);
             let score: usize = q
                 .iter()
                 .map(|w| {
@@ -390,8 +355,8 @@ pub fn search_book(query: &str) -> String {
     }
     let mut out = String::new();
     for (_, s) in scored.iter().take(6) {
-        out.push_str(&format!("§{} {}\n", s.number, s.title));
-        let lines: Vec<&str> = s.text.lines().collect();
+        out.push_str(&format!("{}: {}\n", s.name(), s.title));
+        let lines: Vec<&str> = s.text.lines().skip(1).collect();
         let hit = lines.iter().position(|l| {
             let l = l.to_lowercase();
             q.iter().any(|w| l.contains(w.as_str()))
@@ -403,53 +368,73 @@ pub fn search_book(query: &str) -> String {
             out.push_str("\n\n");
         }
     }
-    out.push_str("(read one with read_book_section)");
+    out.push_str("(read one with read_book)");
     out
 }
 
-/// A section of the book, a page at a time.
-pub fn read_book_section(number: &str, page: usize) -> String {
-    let n = number
-        .trim()
-        .trim_start_matches('§')
-        .trim()
-        .trim_end_matches('.');
-    let Some((title, text)) = section_text(n) else {
-        let list: Vec<String> = sections()
+/// The text `read_book` gives for a name: a page, or a whole chapter (its first page, then
+/// each of its other pages).
+pub fn book_text(name: &str) -> Option<(String, String)> {
+    let name = name.trim().trim_matches('/').trim_end_matches(".md");
+    let name = name.strip_suffix("/README").unwrap_or(name);
+    if let Some(p) = PAGES.iter().find(|p| p.name() == name && !p.path.ends_with("README.md")) {
+        return Some((p.title.to_string(), p.text.to_string()));
+    }
+    let first = PAGES
+        .iter()
+        .find(|p| p.chapter() == name && p.path.ends_with("README.md"))?;
+    let mut text = first.text.to_string();
+    for p in PAGES
+        .iter()
+        .filter(|p| p.chapter() == name && !p.path.ends_with("README.md"))
+    {
+        text.push_str(&format!("\n\n(page {})\n{}", p.name(), p.text));
+    }
+    Some((first.title.to_string(), text))
+}
+
+/// A chapter or a page of the book, a part at a time.
+pub fn read_book(name: &str, part: usize) -> String {
+    let Some((title, text)) = book_text(name) else {
+        let list: Vec<String> = chapters()
             .iter()
-            .filter(|s| !s.number.contains('.'))
-            .map(|s| format!("§{} {}", s.number, s.title))
+            .map(|(n, t)| format!("{n}: {t}"))
             .collect();
         return format!(
-            "there is no section {number:?}; the sections are:\n{}",
+            "the book has no chapter or page {name:?}; the chapters are:\n{}\n(a page is \
+             `chapter/page`, as search_book names it)",
             list.join("\n")
         );
     };
     let chars: Vec<char> = text.chars().collect();
     let size = MAX_RESULT - 200;
-    let pages = chars.len().div_ceil(size).max(1);
-    let page = page.clamp(1, pages);
-    let part: String = chars[(page - 1) * size..(page * size).min(chars.len())]
+    let parts = chars.len().div_ceil(size).max(1);
+    let part = part.clamp(1, parts);
+    let piece: String = chars[(part - 1) * size..(part * size).min(chars.len())]
         .iter()
         .collect();
-    let more = if page < pages {
+    let more = if part < parts {
         format!(
-            "\n(page {page} of {pages}; ask for page {} for more)",
-            page + 1
+            "\n(part {part} of {parts}; ask for part {} for more)",
+            part + 1
         )
-    } else if pages > 1 {
-        format!("\n(page {page} of {pages})")
+    } else if parts > 1 {
+        format!("\n(part {part} of {parts})")
     } else {
         String::new()
     };
-    format!("§{n} {title}\n{part}{more}")
+    format!("{} ({title})\n{piece}{more}", name.trim())
 }
 
-/// The book's §1 and §2 (the idea and the basic syntax), for the system prompt.
+/// The book's first chapter (the idea, the basic syntax, numbers and patterns), for the
+/// system prompt.
 pub fn book_basics() -> String {
-    let a = BOOK.find("## 1. ").unwrap_or(0);
-    let b = BOOK.find("## 3. ").unwrap_or(BOOK.len());
-    BOOK[a..b].trim().to_string()
+    PAGES
+        .iter()
+        .filter(|p| p.chapter() == "getting-started")
+        .map(|p| p.text.trim())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 // ---------------------------------------------------------------- the library
@@ -543,12 +528,15 @@ mod tests {
 
     #[test]
     fn the_book_is_found_and_read() {
-        let s = sections();
-        assert!(s.iter().any(|s| s.number == "5" && s.title == "Match"));
-        assert!(search_book("match arms").contains("§5"));
-        assert!(read_book_section("2", 1).starts_with("§2 Basic syntax"));
-        assert!(read_book_section("99", 1).contains("there is no section"));
-        assert!(book_basics().contains("The idea"));
+        assert!(PAGES.len() > 60, "{} pages", PAGES.len());
+        assert!(chapters().iter().any(|(n, t)| n == "match" && *t == "Match"));
+        assert!(search_book("match arms").contains("match/arms-over-structs: Arms over structs"));
+        assert!(read_book("match", 1).starts_with("match (Match)"));
+        assert!(read_book("match", 1).contains("(page match/failures-are-values)"));
+        assert!(read_book("names/copying", 1).starts_with("names/copying (Copying)"));
+        assert!(read_book("getting-started/basic-syntax.md", 1).contains("Comments are `//`"));
+        assert!(read_book("99", 1).contains("the book has no chapter or page"));
+        assert!(book_basics().contains("The idea") && book_basics().contains("Patterns"));
         assert!(read_library_entry("split").contains("parts"));
     }
 }

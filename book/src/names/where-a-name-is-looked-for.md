@@ -1,0 +1,35 @@
+# Where a name is looked for
+
+Scopes: which statement a name means.
+
+A **scope** is a place where names are made: a file, the braces of a struct, a `match`
+arm ([Match](../match/README.md)), and a `for` ([Walking with for](../for/README.md)). A name is looked for in the scope it is written
+in, then in the one around that, and so on outwards, and the first name of that spelling
+is the one meant. In one scope, every statement about a name is a piece of one
+definition. A name made in a scope hides any name of the same spelling outside it.
+
+A file's scope sits inside the library's, wherever the file is included: its names are
+looked for in itself and in the files it includes, never in the file that includes it.
+`include "file";` makes the file's names usable here; a statement here about one of them
+makes a new name, which hides the included one here ([Rust](../rust/README.md)).
+
+- Inside braces, a name finds the nearest field of that spelling, the one being written
+  included: in `{ n: n - 1 }` the two `n`s are the same field, and nothing is one less than
+  itself.
+- `^name` is the second name of that spelling outwards: the one the nearest hides.
+  `{ n: ^n - 1 }` is one less than the `n` outside the braces. `^^name` skips two. In a
+  pattern, `^name` is the set `name` already is, and makes no name ([Data structures](../data/README.md)).
+- `{ name }` says the field `name` and the name `name` around the braces are one value: it
+  is short for `name: ^name`. `comment & { show_user }` gives `comment` the `show_user` of
+  the struct it is written in, and `{ x }: point` names `point.x` as `x`.
+- The names of a definition's braces are the fields written in any of its pieces and those
+  `..` copies in. A field that only the other side of `&` brings is not one of them. To use
+  it, say it: `number_type: _` narrows nothing and makes the name usable.
+- To name one field of another struct, use a path: `Room.area` is the set of every room's
+  area.
+
+```graph
+box:   { v: Int32, r: v + 1 };
+outer: { v: Int32, out: (box & { v }).r };   // box's v is outer's v
+five:  (outer & { v: 4 }).out;               // 5
+```

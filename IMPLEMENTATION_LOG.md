@@ -1,7 +1,8 @@
 # Implementation log
 
-This file records the work of bringing the compiler in line with the book (`Language.md`).
-It is written for someone who has not followed the work. "The book" is `Language.md`;
+This file records the work of bringing the compiler in line with the book (`Language.md`,
+now the mdBook `book/`; `book/src/section-numbers.md` maps the old section numbers below to
+its pages). It is written for someone who has not followed the work. "The book" is `Language.md`;
 "section 14" is its list of what the compiler does not yet build. All work is uncommitted
 and can be compared against commit `9efdee5`.
 

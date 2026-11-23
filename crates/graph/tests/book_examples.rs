@@ -1,5 +1,7 @@
-//! The examples of `Language.md`, as the book writes them now, building. This file takes the
-//! place of `book.rs`, which held the book's examples in the earlier notation.
+//! The examples of the book (`book/src`, an mdBook), as the book writes them now, building.
+//! This file takes the place of `book.rs`, which held the book's examples in the earlier
+//! notation. The test names keep the book's old section numbers (`s5_…` is the chapter
+//! Match); `book/src/section-numbers.md` maps them to pages.
 //!
 //! Each test is one code block of the book (or the blocks of a section that build on each
 //! other), compiled with `compile_book`, with the results its comments give. Where an
@@ -907,33 +909,62 @@ fn s13_the_error_of_an_empty_field() {
     );
 }
 
-// ---------------------------------------------------------------- 14 and 15. The case studies
+// ---------------------------------------------------------------- the pages of the book
 
-/// The code blocks of a section of the book that are programs (they start with a
-/// statement), as the book writes them.
-fn program_blocks(section: &str) -> Vec<String> {
-    let book = include_str!("../../../Language.md");
-    let start = book.find(&format!("\n## {section}")).expect("the section");
-    let rest = &book[start + 1..];
-    let end = rest[3..].find("\n## ").map(|i| i + 3).unwrap_or(rest.len());
-    let text = &rest[..end];
+/// The book's directory of pages, `book/src`.
+fn book_src() -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../book/src")
+}
+
+/// The pages `SUMMARY.md` lists, in its order, as paths under `book/src`.
+fn summary_pages() -> Vec<String> {
+    let summary = std::fs::read_to_string(book_src().join("SUMMARY.md")).expect("SUMMARY.md");
+    summary
+        .lines()
+        .filter_map(|l| {
+            let at = l.find("](")?;
+            let rest = &l[at + 2..];
+            Some(rest[..rest.find(')')?].to_string())
+        })
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// The text of a page of the book, `chapter/page.md`.
+fn page(path: &str) -> String {
+    std::fs::read_to_string(book_src().join(path))
+        .unwrap_or_else(|e| panic!("the book has no page {path}: {e}"))
+}
+
+/// The fenced code blocks of a page: (info string, text).
+fn code_blocks(text: &str) -> Vec<(String, String)> {
     let mut blocks = Vec::new();
-    let mut cur: Option<String> = None;
+    let mut cur: Option<(String, String)> = None;
     for line in text.lines() {
-        if line.starts_with("```") {
+        if let Some(info) = line.trim_start().strip_prefix("```") {
             match cur.take() {
                 Some(b) => blocks.push(b),
-                None => cur = Some(String::new()),
+                None => cur = Some((info.trim().to_string(), String::new())),
             }
             continue;
         }
-        if let Some(b) = cur.as_mut() {
+        if let Some((_, b)) = cur.as_mut() {
             b.push_str(line);
             b.push('\n');
         }
     }
+    assert!(cur.is_none(), "a code block is not closed");
     blocks
-        .into_iter()
+}
+
+/// The `graph` code blocks of `pages` that are programs (they start with a statement), as
+/// the book writes them, page after page.
+fn program_blocks(pages: &[&str]) -> Vec<String> {
+    pages
+        .iter()
+        .flat_map(|p| code_blocks(&page(p)))
+        .filter(|(info, _)| info == "graph")
+        .map(|(_, b)| b)
         .filter(|b| {
             let first = b
                 .lines()
@@ -948,94 +979,125 @@ fn program_blocks(section: &str) -> Vec<String> {
         .collect()
 }
 
-/// The code of a program's text, line by line: without comments, `include` lines and empty
-/// lines, and with its spaces made one (a file may align columns otherwise).
-fn code_lines(text: &str) -> Vec<String> {
-    let mut out = Vec::new();
+/// The code of a program's text, without its layout: comments, `include` lines and white
+/// space are left out, and so is a comma before a closing bracket. Two texts of the same
+/// statements in the same order, laid out differently, give the same code.
+fn code(text: &str) -> String {
+    let mut out = String::new();
     for line in text.lines() {
         // the code of the line, without a comment after it
-        let line = match line.find(" //") {
+        let line = match line.find("//") {
             Some(i) if line[..i].matches('"').count() % 2 == 0 => &line[..i],
             _ => line,
         };
-        let line = line.split_whitespace().collect::<Vec<_>>().join(" ");
-        if line.is_empty() || line.starts_with("//") || line.starts_with("include ") {
+        if line.trim_start().starts_with("include ") {
             continue;
         }
-        out.push(line);
+        out.extend(line.chars().filter(|c| !c.is_whitespace()));
+    }
+    out.replace(",}", "}").replace(",]", "]").replace(",)", ")")
+}
+
+/// Where two codes first differ, with a little of each around it.
+fn first_difference(book: &str, have: &str) -> String {
+    let at = book
+        .chars()
+        .zip(have.chars())
+        .take_while(|(a, b)| a == b)
+        .count();
+    let around = |s: &str| s.chars().skip(at.saturating_sub(40)).take(80).collect::<String>();
+    format!("the book: …{}…\n the files: …{}…", around(book), around(have))
+}
+
+/// Asserts that `files`, one after the other, are exactly the program blocks of `pages`: the
+/// same statements in the same order, nothing left out and nothing added. The layout may
+/// differ.
+#[track_caller]
+fn files_are_blocks(pages: &[&str], files: &[&str]) {
+    let blocks = program_blocks(pages);
+    assert!(!blocks.is_empty(), "no program blocks on {pages:?}");
+    let book: String = blocks.iter().map(|b| code(b)).collect();
+    let have: String = files.iter().map(|f| code(f)).collect();
+    assert!(book == have, "{pages:?} and the files differ:\n {}", first_difference(&book, &have));
+}
+
+/// The statements of a code (`code`), each with its `;`: cut at each `;` outside brackets
+/// and texts.
+fn statements(code: &str) -> Vec<String> {
+    let (mut out, mut cur, mut depth, mut in_text, mut escaped) =
+        (Vec::new(), String::new(), 0i32, false, false);
+    for c in code.chars() {
+        cur.push(c);
+        if in_text {
+            match c {
+                _ if escaped => escaped = false,
+                '\\' => escaped = true,
+                '"' => in_text = false,
+                _ => {}
+            }
+            continue;
+        }
+        match c {
+            '"' => in_text = true,
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ';' if depth == 0 => out.push(std::mem::take(&mut cur)),
+            _ => {}
+        }
+    }
+    if !cur.is_empty() {
+        out.push(cur);
     }
     out
 }
 
-/// Asserts that `files`, one after the other, are exactly the program blocks `which` of
-/// `section` (all of them when `which` is `..`): the same statements in the same order,
-/// nothing left out and nothing added.
+/// Asserts that every statement of every program block of `pages` is in `files` (which may
+/// have more): for an example that shows more than its pages do. The layout may differ.
 #[track_caller]
-fn files_are_blocks(section: &str, which: impl std::ops::RangeBounds<usize>, files: &[&str]) {
-    let blocks = program_blocks(section);
-    assert!(!blocks.is_empty(), "no program blocks in section {section}");
-    let (from, to) = (
-        match which.start_bound() {
-            std::ops::Bound::Included(i) => *i,
-            _ => 0,
-        },
-        match which.end_bound() {
-            std::ops::Bound::Excluded(i) => *i,
-            std::ops::Bound::Included(i) => i + 1,
-            std::ops::Bound::Unbounded => blocks.len(),
-        },
-    );
-    let book: Vec<String> = blocks[from..to]
-        .iter()
-        .flat_map(|b| code_lines(b))
-        .collect();
-    let have: Vec<String> = files.iter().flat_map(|f| code_lines(f)).collect();
-    for (i, (b, h)) in book.iter().zip(&have).enumerate() {
-        assert_eq!(
-            b,
-            h,
-            "section {section}: line {} of its code differs",
-            i + 1
-        );
-    }
-    assert_eq!(
-        book.len(),
-        have.len(),
-        "section {section}: the book has {} lines of code here, the files {}",
-        book.len(),
-        have.len()
-    );
-}
-
-/// Asserts that every line of every program block of `section` is in `files` (which may
-/// have more): for an example that shows more than its section does.
-#[track_caller]
-fn blocks_are_in(section: &str, files: &[&str]) {
-    let blocks = program_blocks(section);
-    assert!(!blocks.is_empty(), "no program blocks in section {section}");
-    let have: Vec<String> = files.iter().flat_map(|f| code_lines(f)).collect();
+fn blocks_are_in(pages: &[&str], files: &[&str]) {
+    let blocks = program_blocks(pages);
+    assert!(!blocks.is_empty(), "no program blocks on {pages:?}");
+    let have: String = files.iter().map(|f| code(f)).collect();
     for b in &blocks {
-        for line in code_lines(b) {
-            assert!(
-                have.iter().any(|h| h.contains(&line)),
-                "section {section}: the example lacks the line `{line}`"
-            );
+        for s in statements(&code(b)) {
+            assert!(have.contains(&s), "the example lacks this statement of {pages:?}:\n{s}\n(in the block\n{b})");
         }
     }
 }
 
+/// The pages of a chapter, as `SUMMARY.md` lists them: its first page and the pages under it.
+fn chapter(dir: &str) -> Vec<String> {
+    let prefix = format!("{dir}/");
+    summary_pages().into_iter().filter(|p| p.starts_with(&prefix)).collect()
+}
+
+#[test]
+fn every_page_of_the_summary_is_there_and_its_blocks_say_their_language() {
+    let pages = summary_pages();
+    assert!(pages.len() > 60, "only {} pages", pages.len());
+    let mut graph_blocks = 0;
+    for p in &pages {
+        for (info, _) in code_blocks(&page(p)) {
+            assert!(
+                ["graph", "rust", "text", "sh", "toml"].contains(&info.as_str()),
+                "{p}: a code block of language {info:?}: a block of the language is ```graph"
+            );
+            graph_blocks += usize::from(info == "graph");
+        }
+    }
+    assert!(graph_blocks > 100, "only {graph_blocks} graph blocks");
+}
+
 #[test]
 fn s11_the_units_library_is_the_book() {
-    // the library is the first three blocks; the fourth is the examples of its use
-    // (`s11_units_examples`), the fifth `pace`
+    // the library is the pages of quantities and operators; `using-it` is the examples of
+    // its use (`s11_units_examples`), and `at-run-time` is `pace`
     files_are_blocks(
-        "11.",
-        0..3,
+        &["units/quantities.md", "units/operators.md"],
         &[include_str!("../examples/units/units.graph")],
     );
     files_are_blocks(
-        "11.",
-        4..5,
+        &["units/at-run-time.md"],
         &[include_str!("../examples/units_book/pace.graph")],
     );
     // and each example includes the library
@@ -1049,11 +1111,9 @@ fn s11_the_units_library_is_the_book() {
 
 #[test]
 fn s14_the_sensor_is_the_example_and_builds() {
-    files_are_blocks(
-        "14.",
-        ..,
-        &[include_str!("../examples/sensor/sensor.graph")],
-    );
+    let pages = chapter("sensor");
+    let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
+    files_are_blocks(&pages, &[include_str!("../examples/sensor/sensor.graph")]);
     // through the Rust boundary, which reads its `export` lines as `graph!` does
     if let Err(d) =
         graph_compiler::Source::text("include \"examples/sensor/sensor.graph\";").lower()
@@ -1064,10 +1124,12 @@ fn s14_the_sensor_is_the_example_and_builds() {
 
 #[test]
 fn s15_the_reactive_page_is_the_example_and_builds() {
-    // the example has more than the section shows (escaping, a sidebar): its blocks are in
-    // it, and in the HTML library it includes, whose shapes are the section's
+    // the example has more than the chapter shows (escaping, a sidebar): its blocks are in
+    // it, and in the HTML library it includes, whose shapes are the chapter's
+    let pages = chapter("page");
+    let pages: Vec<&str> = pages.iter().map(String::as_str).collect();
     blocks_are_in(
-        "15.",
+        &pages,
         &[
             include_str!("../examples/reactive_page/page.graph"),
             include_str!("../../graph-html/html.graph"),

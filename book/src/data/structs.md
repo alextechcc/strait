@@ -1,0 +1,29 @@
+# Structs
+
+The examples use `Point` and `point` from [Structs say what is known](../names/structs-say-what-is-known.md).
+
+[Narrowing, combining and copying](../names/README.md) covers most of what a struct is. What remains:
+
+**There is no changing a field.** A struct is what it was written as. To have a different
+one, write a new one, copying the old and replacing what changes: `{ ..point, x: 10 }`.
+
+**A named struct is a type.** `p: Point` below says `p` is some `Point`, not known yet:
+
+```graph
+mirror: { p: Point, flipped: Point & { x: p.y, y: p.x } };
+there:  (mirror & { p: { x: 1, y: 2 } }).flipped;     // { x: 2, y: 1 }
+```
+
+**A struct is an interface.** Since a struct says only what is known, `HasArea` below is
+everything with an `area`, given or computed:
+
+```graph
+HasArea: { area: Float64 };
+Circle:  { r: Float64, area: r * r * 3.0 };
+Square:  { side: Float64, area: side * side };
+measure: { shape: HasArea, twice: shape.area * 2.0 };
+
+m1: (measure & { shape: Circle & { r: 1.float } }).twice;   // 6.0
+```
+
+There are no methods and no "self". `area` is a field computed from its neighbours.

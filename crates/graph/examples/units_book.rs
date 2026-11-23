@@ -1,4 +1,4 @@
-//! The units case study of `Language.md` section 11, run from Rust.
+//! The units case study of the book (`book/src/units`), run from Rust.
 //!
 //! The program is `units_book/pace.graph`, in the book's notation, included (section 12); it
 //! includes the units library, `units/units.graph`.

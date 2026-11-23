@@ -1,0 +1,76 @@
+# What a value already has
+
+The fields the library gives every value of a kind.
+
+Something computed from one value alone is a field of that value:
+
+| On | Fields |
+| --- | --- |
+| any value | `type` `graph` |
+| a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr` `display` |
+| a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
+| a Bool | `repr` `display` |
+| a tag | `repr` |
+| a struct | `fields` |
+| a set made from a list | `members` `len` |
+
+```graph
+line:  "  two words ";
+shout: line.trim.upper;         // "TWO WORDS"
+low:   [4, 9].min;              // 4
+```
+
+These names are **reserved**: no struct of yours may have a field called `type`, `min`,
+`fields` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `eq`
+`cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
+them, which is what [Operators](../operators/README.md) is for.
+`first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
+([Rust](../rust/README.md)).
+
+Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit
+a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not everything.
+
+- `repr` and `display` follow Rust's `Debug` and `Display`. `repr` is a text that writes
+  the value as you would write it in the language: `[1, "x"].repr` is the text `[1, "x"]`.
+  `display` is a text for people to read: `"x".display` is `x`, without the quotes.
+- **Every value can be written out.** `format`'s `{:?}` writes a struct's own `repr` when it
+  gives one. Otherwise it writes the value's view: numbers, texts and Bools as written in the
+  language, a tag by its name, a list as its members in brackets, and a struct as its data
+  fields in braces (below: its operators and its `repr` and `display` are left out). The view
+  is shallow, so that one line stays one line: the top level is written whole, then each
+  level below it, one depth at a time, as long as the whole text stays within about 160
+  characters. A depth that would go over is not written: each struct there is `{…}`, and
+  each list `[… 3 members]`. A long list is written as its first members and `… 90 more`.
+  `{:#?}` writes all of it. The REPL ([Seeing what is left](../left/README.md)) answers with the view.
+- **`display` is chosen, never made up.** Numbers, texts and Bools have it. A struct has it
+  only when it gives it, as a text computed from its fields, so `{}` of a struct without one
+  does not build. A quantity ([Case study: units](../units/README.md)) could give
+  `display: f"{amount} {unit.short_name}"`.
+- `fields` is a list of `[name, value]` pairs, one for every field the struct is known to
+  have: given or computed, copied or from another piece, operators included. It does not list
+  `type`, `graph` and `fields`, which are about the value, not part of it. Names that are
+  numbers come first, in order, then the others in alphabetical order. The names alone are
+  `[k for [k, _] in s.fields]`.
+- **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr`
+  `display` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), and the
+  holes of `format`. Every other field is data, `members` and `items` included. The library's
+  `data` gives the pairs of `fields` that are data:
+  `(data & { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
+- `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
+- `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members
+  may be `Unordered`, so a list of floats, which may hold a value that is not a number,
+  is matched first. Lists compare member by member. To sort by a key, sort pairs of key
+  and value, and keep the values: `[p for [_, p] in [[p.y, p] for p in ps].sorted]`.
+  Where two keys are the same, the values are compared too, so they need a `cmp`.
+- `int` and `float` of a text are the number it spells, or the tag `NotANumber`.
+- `enumerated` is each member with its position, `[[0, a], [1, b], …]`: the same as
+  `[[i, xs[i]] for i in 0..xs.len]`. `pairs` is each member with the one after it,
+  `[[a, b], [b, c], …]`, one fewer than `len`. Each is a list, so they chain, and changing or
+  choosing the members stays `for` ([Walking with for](../for/README.md)):
+
+  ```graph
+  ranked: thing.items.sorted.enumerated;              // [[0, …], [1, …], …]
+  place:  { [name, i] for [i, name] in names.enumerated };   // a map from name to position
+  rises:  [b - a for [a, b] in readings.pairs];
+  ```

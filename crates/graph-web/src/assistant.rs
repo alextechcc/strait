@@ -984,7 +984,7 @@ pub fn system_prompt() -> String {
         r#"You are the assistant of a notebook for a new programming language. It is not Rust, Python or any language you know: never guess its syntax from them; check it in the book. The person asks for changes to the notebook's cells (or asks questions). You read the cells, look things up, try your change with run_cells, and propose it. A proposal changes nothing until the person accepts it.
 
 How to work:
-1. The notebook is in the person's message. Look up what you are unsure of: search_book and read_book_section for the language, list_library and read_library_entry for what the library gives.
+1. The notebook is in the person's message. Look up what you are unsure of: search_book and read_book for the language, list_library and read_library_entry for what the library gives.
 2. Write the smallest change that does what was asked: keep the person's names, layout and comments, and change only the cells that must change.
 3. Check it with run_cells before proposing. If a cell gives an error, fix it and run again. Never propose a change that gives an error the notebook did not have.
 4. Propose it with propose_edit, propose_new_cell or propose_delete (the whole new text of a cell). Then say in two or three plain sentences what you changed and why, in the book's terms (name, set, pattern, narrow, struct, field, given, computed, match, arm, list).
@@ -1003,7 +1003,7 @@ Key rules from the rest of the book:
 - `&` combines: `Room: {{ w: Int32, h: Int32, area: w * h }}; kitchen: Room & {{ w: 3, h: 4 }};`. There are no functions: what would be one is a struct with given fields and computed ones, used with `&`.
 - There is no changing a field: copy and replace, `{{ ..point, x: 10 }}`.
 - `match v {{ 0 => "zero", > 0 => "positive", _ => "negative" }}`: the arms are not tried in order and must not overlap; `_` is taken when no other arm fits. `x is P` gives a Bool.
-- Walking a list: `[x * 2 for x in xs]`, keeping some: `[x for x in xs, x % 2: 0]` (section 7).
+- Walking a list: `[x * 2 for x in xs]`, keeping some: `[x for x in xs, x % 2: 0]` (the book's chapter `for`).
 "#,
         basics = tools::book_basics()
     )
@@ -1409,9 +1409,9 @@ impl Turn<'_> {
                 }
             }
             "search_book" => ok(tools::search_book(&s("query"))),
-            "read_book_section" => ok(tools::read_book_section(
-                &s("section"),
-                a["page"].as_u64().unwrap_or(1) as usize,
+            "read_book" => ok(tools::read_book(
+                &s("page"),
+                a["part"].as_u64().unwrap_or(1) as usize,
             )),
             "list_library" => ok(tools::list_library()),
             "read_library_entry" => ok(tools::read_library_entry(&s("name"))),

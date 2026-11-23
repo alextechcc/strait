@@ -1,5 +1,5 @@
 //! A pure, lazy, reactive language embedded in Rust. `graph!` compiles a program written as
-//! `Language.md` describes it into Rust items: every name it defines becomes an item of the
+//! the book (`book/src`) describes it into Rust items: every name it defines becomes an item of the
 //! same name, and a struct with fields still to give becomes a type that implements
 //! [`Graph`]. `graph_runtime` is what the generated code uses, and its stores are those of
 //! `graph_std`.

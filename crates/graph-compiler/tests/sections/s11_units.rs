@@ -1,4 +1,4 @@
-//! Conformance tests for `Language.md` section 11, the units case study, and section 13's
+//! Conformance tests for the book's units case study (`book/src/units`, old section 11), and
 //! "Running is giving more", which uses it.
 //!
 //! The case study is an example library, not part of the standard library: its whole

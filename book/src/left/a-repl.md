@@ -1,0 +1,37 @@
+# A REPL
+
+The same compiler used a line at a time.
+
+Since a program, its types and what is left of it are all written in the language, the
+same compiler can be used a line at a time: a REPL, where you type statements and ask
+about names.
+
+```graph
+> Adult: Int & >= 18;
+> Adult                       // a set is shown as what it is
+Int & >= 18
+> age: Adult;
+> age + 1                     // not known yet: what is left is shown
+age + 1, where age: Int & >= 18
+> age: 30;
+> age + 1
+31
+> (trip / time).amount        // with [Case study: units](../units/README.md) loaded
+50
+> (trip / time).unit.short_name
+"km/h"
+```
+
+- **A line is a statement added to the program**, and an expression on its own is a
+  question about it. The answer is what is left ([Seeing what is left](README.md)): a value when everything
+  it needs is known, and otherwise the part still waiting, with what is known about it.
+  It is the value itself, written in the language with the view of [The library](../library/README.md) (the data
+  fields, one depth at a time within a size), not its `display` or `repr`: those are
+  fields like any other, and you see them by asking for them.
+- **A statement about a name already given narrows it, as anywhere else.** `age: 30`
+  after `age: Adult` says more about `age`. It does not replace it. To change your mind,
+  the REPL takes a statement back, which a program never does.
+- **Rust is the edge.** The language, the library and stores written in it all run in
+  the REPL. A Rust function named with `extern`, or a store that is your own Rust type,
+  needs that Rust compiled first and loaded, so a REPL that only has the language itself
+  shows such names as waiting.

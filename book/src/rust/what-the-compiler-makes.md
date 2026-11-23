@@ -1,0 +1,88 @@
+# What the compiler makes
+
+The Rust form of an exported name, when you do not choose it.
+
+How an exported name looks in Rust is the compiler's choice, unless you choose it with
+`export Name = rust::Path;` ([Choosing the Rust form](choosing-the-rust-form.md)). Its defaults:
+
+| In the language | In Rust, by default |
+| --- | --- |
+| a known number, text or Bool | a constant |
+| `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
+| `in 0..=255`; `in 1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
+| a struct | a struct of the fields that are given and not known to one value |
+| `[T; _]`, and a list of any length | `Vec<T>` |
+| `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
+| `[T; 3]`, and a list of known length whose members have one Rust type | `[T; 3]` (a constant when known) |
+| `[Str, Int32]`, and a list of known length whose members differ | `(String, i32)` |
+| `[A, B, C; _]` | `Vec<(A, B, C)>`, or a `Vec` of a struct when the parts need names |
+| `[Header, ..[A, B; _], Checksum]` | a tuple of the parts: `(Header, Vec<(A, B)>, Checksum)` |
+| `[..[A; _], Sep, ..[B; _]]` | a tuple of the parts: `(Vec<A>, Sep, Vec<B>)` |
+| `[A \| B; _]` | a `Vec` of an `enum`: a tag for each member |
+| `[A; _] \| [B; _]` | an `enum` of `Vec`s: one tag for the whole list |
+| `T \| None` | `Option<T>` |
+| `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each tag |
+| a `Template`, such as an `Html` | its `value`, a `String` |
+| a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
+| a choice of structs with a field that tells them apart, like `Step` ([Compile time and run time](../compile-and-run-time/README.md)) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
+
+A choice of values whose Rust types differ is an `enum` with a variant for each kind of value,
+named for its type (`Int32(i32)`, `Float64(f64)`, `Str(String)`, `Bool(bool)`, a struct's
+name, a list's for its members), and a variant for each tag, as a programmer would write it.
+The variants come in one order, whatever order the set is written in: numbers, Bools, texts,
+lists (by their members), values of stores, then the tags.
+Values whose Rust types join into one are one kind: `Int8 | Int32` is an `i32`, and one kind
+of value with some tags keeps its one variant `Value(T)` (`enum { Value(i32), Fast, Slow }`).
+It is named after the program's name for a set of that Rust form (`Cell: Int32 | Str;` is
+`enum Cell`), else after where it is (`OneX` for the field `x` of `one`), and it is `Copy`,
+`Eq` and `Hash` when each variant's type is. A `match` on such a value is a Rust `match` on
+the `enum`, each arm the variant it asks for with the value bound:
+
+```graph
+one: { x: Int32 & > 0 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
+```
+
+```rust
+pub enum OneX { Int32(i32), Str(String) }
+
+fn n(x: &OneX) -> i64 {
+    match x {
+        OneX::Int32(i) => *i as i64 + 1,
+        OneX::Str(text) => text.chars().count() as i64,
+    }
+}
+```
+
+`[Int32 | Str; _]` is a `Vec` of such an `enum`, a tag for each member. `[Float64; _] |
+[Str; _]` is an `enum` of `Vec`s, `{ Float64(Vec<f64>), Str(Vec<String>) }`, one tag for the
+whole list. The empty list is in both sets, so Rust may give it as either variant: the
+program sees one empty list either way, and a `match` on its members takes neither variant's
+arm. A list the program gives to Rust in such a set is in the first variant that holds it, so
+an empty one is in the first variant. The door tests the variant Rust gives against that
+variant's set: `[Float64; <= 3] | [Str; _]` tests the length of the numbers only.
+
+A list's Rust form follows the shape it is written in, so a program pays only for what it
+leaves open: a count that is known needs no length kept, a group that repeats is kept as
+groups, so a half group cannot be there to test, and a choice made once for the whole list
+costs one tag, not one for each member. What the Rust type cannot say, such as a length of
+at most 64 kept in a `Vec`, or members `> 0`, is tested when Rust gives the value. Two ways
+of writing one set may get different Rust forms (`[Float64, Float64, Float64; _]` is a `Vec`
+of triples, `[Float64; _] & [_, _, _; _]` a `Vec` of numbers whose length is tested): the
+shape written is how the program says what to keep. The language still sees the list it
+wrote: a `Vec` of triples is a list of numbers whose `len` is three times as many, and
+`[head, ..body, sum]` taking `(Header, Vec<(A, B)>, Checksum)` apart reads the three parts
+where they are kept. A list given by Rust is tested against a set made of parts as the
+compiler reasons about it: the members are read once, front to back, each asked once which
+of the set's member sets it is in; a test that only counts members (`[_, _, _; _]`) reads
+only the length.
+
+A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
+computed field, like their `result`, are not stored, so the Rust struct does not hold
+them. A template is kept as the text it makes: its `text` is known, and its `with`
+is what the text is made from, so Rust reads only its `value`. `Rational`, `Int` and `Nat` values and fields that hold sets have no
+default Rust form: what uses them must be known when the program is compiled, or given a
+store with `export Name = rust::Path;`.
+
+Values known when the program is compiled are worked out then: by this compiler, or by
+Rust `const` code it writes, which Rust runs in a `const {}` block. Which of the two is
+the compiler's choice; the answer is the same.

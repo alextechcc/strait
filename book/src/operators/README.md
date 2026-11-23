@@ -1,0 +1,51 @@
+# Operators
+
+`+ - * / %` read a field of the values on either side: `add`, `sub`, `mul`, `div` and
+`rem`. The field holds a struct with two fields to give, `left` and `right`, and one to
+read, `value`. Both sides are given the pair:
+
+```graph
+a * b    is short for
+
+((a.mul | b.mul) & { left: a, right: b }).value
+```
+
+`a.mul | b.mul` is the two sides' operators together. When both sides have the same one, as
+two numbers do, it is that one ([The idea](../getting-started/README.md)). A side whose operator has no value for the pair is
+an empty struct for it ([Narrowing, combining and copying](../names/README.md)), and an empty part of `|` leaves nothing ([Narrowing, combining and copying](../names/README.md)), so the
+result is the answer of the side that has one.
+
+`a` and `b` here are the two values, worked out where the operator is written. They are
+not names looked up again inside the braces.
+
+Numbers have these fields already ([The library](../library/README.md)), so on numbers the operators do what
+[Basic syntax](../getting-started/basic-syntax.md) says. They are provided by the compiler: a number's `mul` is multiplying, and
+cannot be written in terms of anything simpler. `-x`, before something that is not a
+number written out, is short for `x * -1`.
+
+- **Both sides must be known to have the field.** A struct with no `mul` cannot be
+  multiplied.
+- **An operator gives `never` for the pairs it does not know.** That is usually a `match` on
+  `[left, right]` whose last arm is `_ => never` ([Match](../match/README.md)). The other side may still answer
+  them: a number's `mul` knows two numbers, so in `trip * 2` only the quantity's `mul` has a
+  value, and that is the result. A type written later answers for a pair from its own side.
+- **If neither side has a value, the result is `never`,** the empty set. So wherever its value
+  is needed, it does not build ([Narrowing, combining and copying](../names/README.md)).
+- **If both sides have a value and they differ, the result is either of them.** That can only
+  happen when two different types both answer for one pair. Give each pair to one of them.
+
+A struct gets an operator as one more piece of its definition:
+
+```graph
+Vec2: { x: Rational, y: Rational };
+Vec2: { add: { left: _, right: _, value: match [left, right] {
+    [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+    _                    => never,
+} } };
+
+p: Vec2 & { x: 1, y: 2 };
+q: p + p;                                // { x: 2, y: 4 }
+```
+
+`left` repeats the value whose field this is. That is on purpose: a struct has no name
+for itself, and with both sides in the pattern one `match` covers either order.

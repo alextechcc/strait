@@ -157,8 +157,8 @@ an accepted change is applied as your own edit would be, so the notebook runs ag
 kept in the browser for the notebook's session; **clear** forgets it.
 
 What it can do: read the cells, run a changed copy of the notebook in the sandbox (same
-limits as any compile, `include` refused), search and read the book (`Language.md`, built
-into the program), read the library's entries, and propose edits, new cells and deletions.
+limits as any compile, `include` refused), search and read the book (the pages of `book/`,
+built into the program, by chapter and page), read the library's entries, and propose edits, new cells and deletions.
 What it cannot do: change anything without you, read or write files, run commands, or
 reach the network. Its only way out is the proposals you see.
 

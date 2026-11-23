@@ -1,0 +1,15 @@
+[book]
+title = "The newlang book"
+language = "en"
+src = "src"
+
+[build]
+build-dir = "build"
+# The State chapter's pages are written separately; a page SUMMARY.md names that is not
+# there is an error, not an empty page made for it.
+create-missing = false
+
+[output.html]
+# `theme/highlight.js` is mdBook's highlight.js with the language's `graph` blocks added;
+# `theme/graph.css` colours holes in texts like the REPL does.
+additional-css = ["theme/graph.css"]

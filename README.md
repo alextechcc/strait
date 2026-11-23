@@ -20,11 +20,27 @@ assert!(s.double_changed() && !s.triple_changed());
 `a` and `b` are given by Rust; `double` and `triple` follow from them. Inside the language
 the same struct is used by giving its fields: `(scale & { a: 1.float, b: 2.float }).double`.
 
-**[`Language.md`](Language.md) is the book of the language**: statements, narrowing and
-combining with `&`, copying with `..`, lists and structs, `match`, compile time and run
-time, `for`, names that mention themselves, operators read from fields, the library, a
-units case study, and how a program meets Rust. Its last section says what the compiler
-does not build yet. `OPEN_QUESTIONS.md` lists the places where the book is not settled.
+**[The book](book/src/SUMMARY.md) (`book/`) is the book of the language**, an
+[mdBook](https://rust-lang.github.io/mdBook/) of chapters and pages like the Rust book:
+statements, narrowing and combining with `&`, copying with `..`, lists and structs, `match`,
+compile time and run time, `for`, names that mention themselves, operators read from fields,
+the library, a units case study, how a program meets Rust, and state. Its last chapter says
+what the compiler does not build yet. `OPEN_QUESTIONS.md` lists the places where the book is
+not settled. The book was once one file, `Language.md`; code and notes that cite its section
+numbers ("section 5") are mapped to pages by
+[`book/src/section-numbers.md`](book/src/section-numbers.md).
+
+To read it as a site, build or serve it with mdBook (`cargo install mdbook`, version 0.5):
+
+```sh
+mdbook serve book        # http://localhost:3000, rebuilt on every change
+mdbook build book        # the site in book/build/
+```
+
+Its `graph` code blocks are coloured by `book/theme/highlight.js`, mdBook's highlight.js with
+the language added. `mdbook test` does not apply (the blocks are not Rust):
+`crates/graph/tests/book_examples.rs` and `crates/graph-syntax/tests/book_parse.rs` read
+the pages instead.
 
 ## The Rust side
 
@@ -90,11 +106,11 @@ REPL answers (`crates/cargo-graph/tests/examples.rs` asks every one). Step 10 is
 from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
-  (section 11): the units library is `crates/graph/examples/units/units.graph`, the book's
+  (book: [Case study: units](book/src/units/README.md)): the units library is `crates/graph/examples/units/units.graph`, the book's
   blocks as written, and `units_book/pace.graph` includes it and exports `pace`. Rust gives
   two amounts and reads the speed, whose unit and dimensions the compiler already worked
   out.
-- `cargo run -p graph --example sensor` runs the sensor case study (section 14,
+- `cargo run -p graph --example sensor` runs the sensor case study ([book](book/src/sensor/README.md),
   `crates/graph/examples/sensor/sensor.graph`, which includes the same units library):
   raw counts from Rust in a fixed pool, a calibrated and smoothed pressure kept from one
   settle to the next, and events when it crosses a limit.
@@ -106,13 +122,13 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   Its `page.html` cell previews a value in `Html`, which extends `Template`; edit the
   name and count controls in the page to update its outputs. `page` and Runtime show
   ordinary values. Cell edits also run automatically after a short pause. The fixed
-  template avoids the larger component tree of the section 15 example. Source:
+  template avoids the larger component tree of the reactive page example. Source:
   `crates/graph-web/examples/plain_page.graph`. Each compile runs in a child process
   with memory and time limits; `include` is refused there.
   Its **Assistant** panel asks a local model (llama.cpp in Docker, `deploy/llm/`) for
   changes to the cells, which you accept or reject; set `NEWLANG_LLM_KEY_FILE` to the
   model server's key file. See `crates/graph-web/README.md`.
-- `cargo run -p graph --example reactive_page` builds an HTML page from a program (section 15,
+- `cargo run -p graph --example reactive_page` builds an HTML page from a program ([book](book/src/page/README.md),
   `crates/graph/examples/reactive_page/page.graph`): a component given its database once
   with `&` and passed down a tree of views; `settle` works out only what reads what changed.
 - `cargo run -p htmx-demo`, then open the address it prints in two windows: a shared to-do
@@ -145,7 +161,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 | `graph` | Facade: the macro, the runtime types and `graph_std` |
 | `graph-html` | A UI library: HTML primitives, a renderer, an htmx server |
 | `htmx-demo` | The unit converter built on it |
-| `graph-repl` | The REPL (section 13) without a terminal: a line at a time, completion, colours, the library's view of a value |
+| `graph-repl` | The REPL (book: Seeing what is left) without a terminal: a line at a time, completion, colours, the library's view of a value |
 | `cargo-graph` | `cargo graph …`: errors, pictures, the expansion of a program, and the REPL in a terminal |
 | `graph-web` | The web REPL (`App::handle` without a socket; each compile in a child process), on `graph-repl` |
 
@@ -172,8 +188,9 @@ bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set an
 `GRAPH_BUDGET_REPORT=1` prints what each compile used.
 
 - `crates/graph-compiler/tests/sections/`: the book's claims on the evaluator, one binary
-  with a module per section (`s02_syntax`, `s03_narrowing`, `s05_match`, `s07_for`,
-  `s09_operators`, `s10_library`, `s11_units`, `s13_left`, …) and per subject of a section
+  with a module per old section of the book (`s02_syntax`, `s03_narrowing`, `s05_match`,
+  `s07_for`, `s09_operators`, `s10_library`, `s11_units`, `s13_left`, …; the numbers are
+  mapped to pages in `book/src/section-numbers.md`) and per subject of a section
   (`s03_names`, `s03_every_name_has_a_value`, `s07_members`, `s10_view`, …);
   `errors_and_left.rs` (error codes and what is left for run time), `include.rs`
   (`include` refused, capped, never quoting a file) and `speed.rs`; the evaluator's own
@@ -181,7 +198,7 @@ bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set an
 - `crates/graph/tests/`: what crosses to Rust through `graph!`. `book_examples.rs` builds
   the book's examples (and checks that the units library, the sensor's and the page's files
   are the book's blocks); `book_rust.rs`, `book_lists_rust.rs`, `rust_behaviour.rs`,
-  `door_checks.rs`, `target_rules.rs` and `module_paths.rs` check section 12;
+  `door_checks.rs`, `target_rules.rs` and `module_paths.rs` check the book's Rust chapter;
   `worked_examples_rust.rs`, `features.rs`, `library.rs`, `list_helpers.rs`, `fstrings.rs`
   and `units.rs` run programs from Rust; `sensor.rs`, `reactive_page.rs`, `page_stack.rs`
   and `examples.rs` run the examples (and check what they print); `many_expansions.rs`
@@ -199,5 +216,5 @@ bounded too. `GRAPH_MAX_STEPS`, `GRAPH_MAX_TERMS` and `GRAPH_MAX_STRUCTS` set an
 A test of something not built yet is kept with `#[ignore = "not built: …"]`, and one that
 waits for a question of `OPEN_QUESTIONS.md` names it.
 
-`docs/history/Design.md` is the earlier design, kept for its history; `Language.md`
+`docs/history/Design.md` is the earlier design, kept for its history; the book (`book/`)
 supersedes it. `docs/notes/` holds notes of past work sessions and reviews.

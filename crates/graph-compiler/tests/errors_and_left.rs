@@ -1,4 +1,4 @@
-//! Compile-time conformance (`Language.md`): the worked examples of the earlier
+//! Compile-time conformance (the book, `book/src`): the worked examples of the earlier
 //! specification's section 18, and the errors, rewritten to what the book says now. Values are read with `Source::evaluate`; what is left for Rust (`book::lower`) is
 //! read from the terms the code generator would get.
 

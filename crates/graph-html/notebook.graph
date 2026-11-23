@@ -1,4 +1,4 @@
-// What a notebook shows, in the book's notation (Language.md, section 10; the notebook's
+// What a notebook shows, in the book's notation (book/src/library/what-a-value-is-shown-as.md; the notebook's
 // side is docs/notes/NOTEBOOK_OUTPUTS.md).
 //
 // A value says how it is shown with two fields: `content_type`, a MIME type, and `value`,

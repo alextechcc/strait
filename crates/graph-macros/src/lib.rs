@@ -1,10 +1,10 @@
 //! `graph!`: a thin wrapper over the compiler library. It reads a program written as
-//! `Language.md` describes it.
+//! the book (`book/src`) describes it.
 
 use proc_macro::TokenStream;
 
-/// Compile a program written as `Language.md` describes it into Rust items (book section
-/// 12): every name it defines becomes a Rust item of the same name.
+/// Compile a program written as the book (`book/src`) describes it into Rust items (the book's
+/// chapter Rust): every name it defines becomes a Rust item of the same name.
 #[proc_macro]
 pub fn graph(input: TokenStream) -> TokenStream {
     let dir = std::env::var_os("CARGO_MANIFEST_DIR").map(std::path::PathBuf::from);

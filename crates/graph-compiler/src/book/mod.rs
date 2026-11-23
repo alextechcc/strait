@@ -1,4 +1,4 @@
-//! The language as the book (`Language.md`) describes it. Its way in is `crate::Source`
+//! The language as the book (`book/src`) describes it. Its way in is `crate::Source`
 //! (`Source::text(src).evaluate()` gives a `BookProgram`):
 //! - `BookProgram::show(path)` gives the value of a name, or a path of fields such as
 //!   `"kitchen.area"`, written as the language would write it (its `show`). Asking for a

@@ -1,4 +1,4 @@
-//! The parser of the language as `Language.md` (the book) writes it (`book`): Rust tokens in,
+//! The parser of the language as the book (`book/src`) writes it (`book`): Rust tokens in,
 //! a syntax tree out. No rule depends on spacing.
 
 extern crate proc_macro;

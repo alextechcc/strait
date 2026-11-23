@@ -1,5 +1,9 @@
 # Design analysis of the open questions
 
+> "Section N" and "§N" below are the numbered sections of the book when it was one file,
+> `Language.md`; the book is now `book/` (an mdBook), and
+> [`book/src/section-numbers.md`](book/src/section-numbers.md) gives the page each is on.
+
 This page holds only the questions that are **still open**. Questions you have already decided
 are taken out (they are recorded in `OPEN_QUESTIONS.md` and the implementation log):
 2, 3, 9, 12, 13, 21, 41 and most of 43 (the "total" design: empty values are errors, no endless

@@ -1,4 +1,4 @@
-//! Conformance tests for `Language.md` section 9: operators and comparisons read from
+//! Conformance tests for the book's chapter Operators (`book/src/operators`, old section 9): operators and comparisons read from
 //! fields (`add` `sub` `mul` `div` `rem`, `eq`, `cmp`), the two sides put together with `|`, and
 //! `by_fields`.
 //!

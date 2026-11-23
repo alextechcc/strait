@@ -1,0 +1,23 @@
+# Comparisons
+
+`==`, `<` and the rest, read from fields as the [operators](README.md) are.
+
+Comparisons are read from fields in the same way, and combined the same way.
+
+- `a == b` reads `eq`, whose answer is a Bool. `a != b` is `not (a == b)`.
+- `a < b`, `a <= b`, `a > b` and `a >= b` read `cmp`, whose answer is one of the tags
+  `Less`, `Same`, `Greater` and `Unordered`. `a < b` is whether it is `Less`, `a <= b`
+  whether it is `Less` or `Same`, and so on. `Unordered` makes all four false, as a float
+  that is not a number does in Rust.
+- The patterns `== a`, `< 0` and the rest read the same fields.
+
+Numbers, text, Bools, lists, tags and sets have `eq` already. Numbers, text, Bools and
+lists have `cmp`. A struct has neither until it gives them, so two structs cannot be
+compared until one says how. The library's `by_fields` gives both, comparing the data
+fields one by one in the order of `fields` ([The library](../library/README.md)), for a struct that copies it in:
+
+```graph
+Point: { ..by_fields, x: Int32, y: Int32 };
+```
+
+`and`, `or` and `not` are for Bools.

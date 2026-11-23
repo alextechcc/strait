@@ -1,8 +1,9 @@
 # Open questions
 
-Places where the book (`Language.md`) does not say clearly what a program means, found while
+Places where the book (`book/src`, once `Language.md`) does not say clearly what a program means, found while
 building it. Nothing that depends on an answer has been built; each question says what is on
-hold. The most important come first. Section numbers are the book's.
+hold. The most important come first. Section numbers are those of the book when it was one file, `Language.md`;
+[`book/src/section-numbers.md`](book/src/section-numbers.md) gives the page each is now on.
 
 Each question stands on its own: it gives a small program, says what is unclear about it, and
 lists the possible answers.

@@ -1,0 +1,77 @@
+# Not built yet
+
+What is decided and not built yet.
+
+What a program exports by its own `export` line and that needs one of these does not build:
+the error names the field and why it has no Rust form yet ([Rust](../rust/README.md)). What is not exported
+is left out of the Rust items.
+
+- **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
+  one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
+  walking such a value with `for`; a choice of sets of lists made of parts
+  (`[A, B; _] | [C; _]`), or of two sets whose members Rust keeps alike
+  (`[Int32 & > 0; _] | [Int32 & < 0; _]`), which would have to keep which set beside the list;
+  a stored field of a struct's store that is a choice of values; and a choice of a struct and
+  a value (`Inc | Str`). Each has no Rust form and is refused. A list made of several parts of
+  any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
+  for each repeat.
+- **Lists that arrive while the program runs**: telling whether one is in a narrower list
+  set member by member, a member at a position not known when compiling, parts and ranges
+  whose ends are not known, sorting or taking apart such a list inside a definition, and a
+  `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
+  definition, and taking apart in a `match` are built.
+- **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose
+  members are elements, as a `body`; in general, walking a run-time list of lists of
+  structs), so the comment list of the [reactive page](../page/passing-it-down.md) writes each comment out where it is made and holds
+  the finished `Html`, and a browser is sent that list as HTML to morph into, not as ops.
+  The page's other parts are elements whose nodes Rust compares.
+- **A part of a list that may be there or not, in a struct Rust runs**
+  (`[..match shown { true => [x], false => [] }, y]` with `shown` given by Rust): the output
+  has no Rust form. So in the HTML library an attribute that is a `Bool` given by Rust
+  (`checked: done`), a component's part that is left out when empty (`card`'s `title`) given
+  by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
+  build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
+  the notebook, all of them build.
+- **What changed on a page worked out by the compiler.** Rust compares the nodes of an
+  output before and after a settle ([Case study: a reactive page](../page/README.md)); a settle that yields the ops itself, with
+  nothing compared, waits for the point above (open question 66).
+- **A plot of data given by Rust** ([The library](../library/README.md)): it is written with `zip`, below.
+- **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
+  Rust's rules on implementing traits stand in the way (open question 39).
+- **Taking each pair apart while walking a list from Rust** (`[k, v]` in `rates`, on
+  [Values that may be missing](../library/values-that-may-be-missing.md)).
+- **Two Rust items of one name**: a struct Rust runs that an included file defines and the
+  program defines again (hiding it, [Narrowing, combining and copying](../names/README.md)) would need a Rust module for the included
+  file; the two are not kept apart yet.
+- **What is left of a name that `^` reached** ([Seeing what is left](../left/README.md)) is written with the name alone,
+  which may then mean the nearer one.
+- **Seeing that a struct that combines with itself ends, when what it is given arrives
+  while the program runs** ([Sets, and names that mention themselves](../sets-and-self/README.md)): such a struct, like `fact` given its `n` by Rust,
+  builds without the check. When what it is given is known, the compiler works it out and
+  does not build if it cannot finish.
+- **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
+  does not build, so asking whether a number is in it does not come up.
+- **An input whose set depends on another input** (`{ n: UInt8, i: in 0..n }`, the
+  `Window` of [Conditions](../names/conditions.md) with `from: Int32 & <= to`), given by Rust: Rust's door tests each input against
+  its own set, not against another input. Such a struct is refused. Known to the compiler,
+  both are checked; and `i is in 0..n` in a `match` or as a Bool is built.
+- **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**
+  ([The library](../library/README.md)): each is written with a range as long as the list, and a range whose end
+  arrives has no run-time step yet. Walking the positions has the same limit.
+- **A quotient worked out as the program runs, rounded or compared with a constant**
+  (`(a / b).round`, `a / b < 1 / 2` with `b` given by Rust); its `floor`, `ceil` and `float`
+  are built.
+- **A store of your own for a set of maps** (a `for` in braces over a set of lists).
+- **`starts_with`, `ends_with` and `contains` with a `this` that arrives while the program
+  runs** ([The library](../library/README.md)). A `this` known when compiling, asked of a text that arrives, is built:
+  it is Rust's method of that name.
+- **`format` details**: refusing a value the text does not use; a width or precision
+  (`{:1$}`, `{x:>w$}`) that arrives while the program runs; a negative number in base 16, 8
+  or 2 (`{:x}`), whose digits are the bits of the Rust integer that keeps it; `{:x?}` of
+  anything but a number.
+- **The drawing of a graph** in the HTML library (`graph_view`): it builds as a definition
+  and has no value for a real graph, since its rows read themselves at a position that
+  arrives.
+- **A field said to be a `Bool`, given a `Bool` member of a list from Rust inside a `for`**
+  is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
+  `htmx-demo` does so).

@@ -962,7 +962,7 @@ fn the_book_and_library_tools_answer() {
     let s = setup(
         vec![
             call("search_book", "{\"query\": \"match arms\"}"),
-            call("read_book_section", "{\"section\": \"5\"}"),
+            call("read_book", "{\"page\": \"match\"}"),
             call("read_library_entry", "{\"name\": \"split\"}"),
             answer("", "ok"),
         ],
@@ -970,8 +970,8 @@ fn the_book_and_library_tools_answer() {
     );
     let evs = run(&s, &chat_req("n", cells(), "how does match work?"));
     let r = of(&evs, "tool_result");
-    assert!(r[0]["text"].as_str().unwrap().contains("§5"));
-    assert!(r[1]["text"].as_str().unwrap().starts_with("§5 Match"));
+    assert!(r[0]["text"].as_str().unwrap().contains("match/"));
+    assert!(r[1]["text"].as_str().unwrap().starts_with("match (Match)"));
     assert!(r[2]["text"].as_str().unwrap().contains("parts"));
 }
 

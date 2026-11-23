@@ -1,9 +1,10 @@
-//! The book's claims (`Language.md`), section by section, checked on the evaluator: each
+//! The book's claims (`book/src`), chapter by chapter, checked on the evaluator: each
 //! module compiles small programs with `compile_book` and asks for values with `show`, or
 //! checks that a program does not build. What crosses to Rust through `graph!` is tested in
 //! `crates/graph/tests`.
 //!
-//! The modules are named by the section they follow (`s05_match` is section 5); a module
+//! The modules are named by the old section of the book they follow (`s05_match` is section
+//! 5, the chapter Match; `book/src/section-numbers.md` maps each old number to its pages); a module
 //! after a section's name and a subject (`s03_names`) checks one subject of it in depth.
 
 mod support;

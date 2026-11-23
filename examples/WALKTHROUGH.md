@@ -4,7 +4,7 @@ This page takes you from nothing to the larger examples, one small step at a tim
 no knowledge of the language, and for the first nine steps no knowledge of Rust either.
 Every answer printed below is what the program really prints.
 
-The book, [`Language.md`](../Language.md), is the full and exact account. This page is the
+The book, [`book/`](../book/src/SUMMARY.md) (an mdBook: `mdbook serve book`), is the full and exact account. This page is the
 gentle way in: it shows each idea working before the book defines it.
 
 - [Setting up](#setting-up)
@@ -889,7 +889,7 @@ section opens the library and shows how.
 ### Units
 
 [`crates/graph/examples/units/units.graph`](../crates/graph/examples/units/units.graph)
-(book section 11)
+(book: [Case study: units](../book/src/units/README.md))
 
 The library is about a hundred lines. Read it with the tour in mind; nothing in it is new.
 
@@ -999,7 +999,7 @@ not known is worked out when the program runs; and it is one language for both.*
 ### A sensor
 
 [`crates/graph/examples/sensor/sensor.graph`](../crates/graph/examples/sensor/sensor.graph),
-run by [`sensor.rs`](../crates/graph/examples/sensor.rs) (book section 14)
+run by [`sensor.rs`](../crates/graph/examples/sensor.rs) (book: [Case study: a sensor](../book/src/sensor/README.md))
 
 A small machine reads a pressure sensor. At each settle, Rust hands the program the raw
 numbers it read from the hardware. The program turns them into a pressure, smooths it, and
@@ -1088,7 +1088,7 @@ pool is not in the set to begin with.
 ### A page
 
 [`crates/graph/examples/reactive_page/page.graph`](../crates/graph/examples/reactive_page/page.graph),
-run by [`reactive_page.rs`](../crates/graph/examples/reactive_page.rs) (book section 15)
+run by [`reactive_page.rs`](../crates/graph/examples/reactive_page.rs) (book: [Case study: a reactive page](../book/src/page/README.md))
 
 A web page built by a program: a header, a sidebar and a list of comments, each showing user
 names looked up in a table of users.
@@ -1253,5 +1253,5 @@ For a program that builds, `lint` prints nothing.
 | Operators are fields | `a + b` reads `add` | 8 |
 | Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |
 
-From here: read [`Language.md`](../Language.md) from the start. Its examples are these, and
+From here: read [the book](../book/src/SUMMARY.md) from the start. Its examples are these, and
 you have now seen each of them run.

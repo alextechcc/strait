@@ -1,0 +1,24 @@
+# Structs say what is known
+
+Structs, first met here and covered more fully in [Data structures](../data/structs.md).
+
+A struct is values by name. Its fields are statements, exactly like those of a program:
+
+```graph
+point: { x: 3, y: 4 };
+px:    point.x;             // 3
+```
+
+A struct says what is known about its fields, and nothing about any others. So
+`{ x: 3, y: 4 }` is every struct whose `x` is 3 and whose `y` is 4, whatever else it has.
+A field need not be narrowed to one value:
+
+```graph
+Point: { x: Int32, y: Int32 };
+```
+
+`Point` is every struct with an `x` and a `y` that are `Int32`s, and `point` is inside
+it.
+
+**A field can be read only when the value is known to have it.** `point.x` builds.
+`point.colour` does not: nothing says `point` has a colour.

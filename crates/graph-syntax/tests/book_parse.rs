@@ -1,51 +1,67 @@
-//! The parser of the book's notation (`graph_syntax::book`): every program in `Language.md`
-//! parses, and the grouping, patterns and spans are as the book says.
+//! The parser of the book's notation (`graph_syntax::book`): every program of the book's
+//! pages (`book/src`) parses, and the grouping, patterns and spans are as the book says.
 
 use graph_syntax::book::*;
 
 /// Blocks of the book that are not programs, found by a snippet of their text.
 const NOT_PROGRAMS: &[(&str, &str)] = &[
-    // Section 9 shows what `a * b` stands for: prose ("is short for") and a bare expression.
+    // operators/README.md shows what `a * b` stands for: prose ("is short for") and a bare expression.
     (
         "a * b    is short for",
         "an illustration in prose, not a program",
     ),
-    // Section 10: `…` stands for fields left out.
+    // library/stores.md: `…` stands for fields left out.
     (
         "log:      { latest: Readings, … };",
         "`…` stands for fields left out",
     ),
-    // Section 10: `…` stands for the rest of an arm.
+    // library/values-that-may-be-missing.md: `…` stands for the rest of an arm.
     (
         "m             => …,",
         "`…` stands for an arm's result left out",
     ),
-    // Section 13: a REPL session, with prompts and answers.
+    // left/a-repl.md: a REPL session, with prompts and answers.
     (
         "> Adult: Int & >= 18;",
         "a REPL session with prompts and answers",
     ),
 ];
 
-/// The fenced code blocks of the book: (line of the opening fence, info string, text).
-fn blocks() -> Vec<(usize, String, String)> {
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/../../Language.md");
-    let book = std::fs::read_to_string(path).expect("Language.md is readable");
+/// The fenced code blocks of the book's pages (`book/src`, in the order `SUMMARY.md` lists
+/// them): (page and line of the opening fence, info string, text).
+fn blocks() -> Vec<(String, String, String)> {
+    let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../book/src");
+    let summary = std::fs::read_to_string(src.join("SUMMARY.md")).expect("SUMMARY.md is readable");
+    let pages: Vec<String> = summary
+        .lines()
+        .filter_map(|l| {
+            let rest = &l[l.find("](")? + 2..];
+            Some(rest[..rest.find(')')?].to_string())
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    assert!(pages.len() > 60, "only {} pages", pages.len());
     let mut out = Vec::new();
-    let mut open: Option<(usize, String, String)> = None;
-    for (i, line) in book.lines().enumerate() {
-        let t = line.trim_start();
-        if let Some(info) = t.strip_prefix("```") {
-            match open.take() {
-                None => open = Some((i + 1, info.trim().to_string(), String::new())),
-                Some(b) => out.push(b),
+    for page in pages {
+        let text = std::fs::read_to_string(src.join(&page))
+            .unwrap_or_else(|e| panic!("the page {page}: {e}"));
+        let mut open: Option<(String, String, String)> = None;
+        for (i, line) in text.lines().enumerate() {
+            let t = line.trim_start();
+            if let Some(info) = t.strip_prefix("```") {
+                match open.take() {
+                    None => {
+                        open = Some((format!("{page}:{}", i + 1), info.trim().to_string(), String::new()))
+                    }
+                    Some(b) => out.push(b),
+                }
+            } else if let Some((_, _, text)) = open.as_mut() {
+                text.push_str(line);
+                text.push('\n');
             }
-        } else if let Some((_, _, text)) = open.as_mut() {
-            text.push_str(line);
-            text.push('\n');
         }
+        assert!(open.is_none(), "a code block of {page} is not closed");
     }
-    assert!(open.is_none(), "a code block of the book is not closed");
     out
 }
 
@@ -55,7 +71,7 @@ fn every_program_of_the_book_parses() {
     let mut parsed = 0;
     let mut skipped = Vec::new();
     for (line, info, text) in blocks() {
-        if info == "rust" || info == "text" {
+        if info != "graph" {
             continue;
         }
         if let Some((snip, why)) = NOT_PROGRAMS.iter().find(|(s, _)| text.contains(s)) {
@@ -66,12 +82,12 @@ fn every_program_of_the_book_parses() {
             Ok(p) => {
                 assert!(
                     !p.items.is_empty(),
-                    "the block at line {line} gives no items"
+                    "the block at {line} gives no items"
                 );
                 parsed += 1;
             }
             Err(e) => failures.push(format!(
-                "block at Language.md line {line}, its line {}: {}",
+                "block at {line}, its line {}: {}",
                 line_col(e.at).0,
                 e.message
             )),
@@ -512,7 +528,7 @@ fn errors_are_plain() {
 #[ignore = "prints every book program as parsed, for reading"]
 fn dump_book() {
     for (line, info, text) in blocks() {
-        if info == "rust" || NOT_PROGRAMS.iter().any(|(s, _)| text.contains(s)) {
+        if info != "graph" || NOT_PROGRAMS.iter().any(|(s, _)| text.contains(s)) {
             continue;
         }
         println!("--- line {line}\n{}", parse_program_str(&text).unwrap());

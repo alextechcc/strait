@@ -1,4 +1,4 @@
-// The HTML library, in the book's notation (Language.md, sections 10 and 15).
+// The HTML library, in the book's notation (book/src: The library, and the reactive page case study).
 //
 // A page is written as it is in HTML: an element is a struct, its attributes are its fields,
 // and what is inside it is its `body`.
