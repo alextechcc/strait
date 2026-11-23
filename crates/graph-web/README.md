@@ -10,6 +10,57 @@ the language) and its value. Plain clicks place the caret as before. `POST /api/
 answers with the compiler's own name resolution (`src/definition.rs`,
 `graph_compiler::book::definition`), in the sandboxed worker; tests in `tests/definition.rs`.
 
+## The selection, hover cards, the menu
+
+One selection drives the editor, the Rust and the graph. A click, a tap or a move of the
+caret onto a name or field selects it (not typing); the compiler resolves it
+(`/api/definition`, which answers with `uses`, every place in the cells that writes the same
+thing by the compiler's resolution, `graph_compiler::book::definition::uses_at`, so a field
+`count` of one struct is not a use of another's; `doc`, the doc comment where it is
+defined; and `tree`, what a name of the program is worked out to). Every use is marked in
+the cells; the **Rust · Graph** panel (beside the notebook: the Rust above, the graph
+below, a divider between them that is dragged or moved with the arrow keys and kept; on a
+phone a Rust | Graph switch) shows the name's Rust and centres it in the graph, lighting
+what it reads and what reads it and dimming the rest, without a new layout. Esc clears it;
+with nothing selected the Rust is the whole expansion.
+
+**View Rust implementation** (`/api/rust_for?name=…`): the Rust `graph!` writes for one name
+as if the program exported it (the program with `export name;` added, through the same code
+generator as `cargo graph expand`): the items about it (its struct, its `impl`s, its
+`Inputs`/`Outputs`) and every item of the expansion they name, followed in turn; or the
+compiler's reason it has no Rust form. A crumb goes to the whole expansion with its items
+marked; **pin as tab** opens it as a read-only `name.rs` tab. Kept for the program it was
+made from. Tests: `tests/rust_for.rs`.
+
+**Hover cards.** Over a name, after a moment: its definition as written and where, what it
+is worked out to (in Runtime, with the values given; a struct's fields open and close), and
+the first paragraphs of its doc comment, with go to, uses, docs and Rust. It stays while the
+pointer is on it and never moves the caret; on a phone a tap on a word shows it.
+
+**Right click** (a long press on a phone) on a name: Go to definition (F12), Find all uses
+(Shift+F12, with a count), Show docs, View Rust implementation (Alt+R), Show in graph, Peek
+definition (Alt+Enter). Shift+right-click, or a place that is no name, keeps the browser's
+own menu. Ctrl+click and the peek work as before.
+
+## Docs
+
+The **Docs** pane reads doc comments (book section 2: `///` documents the statement or
+field after it, `//!` the file) and lays them out as rustdoc lays out a crate: a sidebar of
+the items of the file open (sets, names, tags), a page for a file (its overview and a table
+of its items with their first lines) and a page for an item (its definition as written, its
+docs, its fields), crumbs (libraries › file › item), back and forward (Alt+←/→), and a
+search over every book. It covers the library (`library`), the libraries this page has
+(`units.graph`, `html.graph`, `notebook.graph`) and the notebook's own cells and tabs, which
+it follows as they are written; a cell clicked shows its items. An example's **try it** puts
+it into a new cell (with the library's `include` when the notebook has none). Endpoints:
+`GET /api/docs?file=…` and `POST /api/docs` (a tab's text), `GET /api/libraries`.
+
+**+ library** (the notebook's header) lists the libraries, each with the first line of its
+`//!` doc comment, searchable; picking one writes `include "name.graph";` at the top of the
+cell last written in (or a new first cell) and opens it as a tab, with the files it includes
+(`/api/library_tabs`); the library every program has opens its docs. A file that is only a
+part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
+
 ## The preview and Runtime
 
 **What a cell shows** follows IPython's rule: only what its last line leaves without a `;`.
@@ -22,7 +73,9 @@ in its hover card, whatever the cell shows. In Runtime, a value given narrows wh
 shows (it flashes when it changes), and each input has its editor under the cell that
 defines it, with or without a `;`. A Markdown cell shows nothing.
 
-**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off") keeps the same cells and previews, and adds
+**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off";
+the cells' text is read-only while it is on, and every name shows the value it holds under
+its cell, flashing when it changes) keeps the same cells and previews, and adds
 an editor for each **input**: a name the program writes as a set and nothing more, and takes
 as a value: read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as
 `age + 1`) or given whole to a field of a value of the program (`order: { qty, name }`).
@@ -70,16 +123,20 @@ tab's cells are edited like the notebook's, and the notebook is worked out again
 adds a tab, and the tab's **rename** (what includes it follows) and **✕** change or close
 it. The tabs stay with the session (`/api/notebook` sends and gives them as `tabs`), and are
 the files of every compile, set in the worker from its job. Show definition on a name of an
-included file opens its tab at its line. The library stays in the Library pane. Tests in
+included file opens its tab at its line. The library's docs are in the Docs pane. Tests in
 `tests/tabs.rs`.
 
 **Cells, as in Jupyter.** Esc leaves a cell's text with the cell picked (command mode);
 then A adds a cell above it, B one below, D D deletes it, M makes it a Markdown cell and Y
 a code cell again, ↑/↓ or K/J pick the cell above or below, Enter writes in it again, and
 Shift+Enter runs and goes to the next (in a cell's text too; everything is checked again
-anyway). The **+** at a cell's top edge (on hover or focus) adds a cell above it; each
-cell's buttons move it, add cells above or below, switch md/code, and collapse its output
-(▾/▸; always shown on a phone). A **Markdown** cell shows its text rendered (headings, paragraphs, lists, quotes,
+anyway). A cell is added one way: the **+** in the gap above a cell (on hover or focus)
+or after the last cell, or A/B in command mode. Each cell's toolbar has M↓/{ } (Markdown or
+code), ▾/▸ (hide or show the output), ⋯ (insert above or below, move up or down, show
+definition, run every cell) and ✕ (delete; D D in command mode); always shown on a phone.
+Cells are bounded boxes on the page's background: a bar on the left is the accent when the
+cell is picked (command mode, Esc) and the editor lights up while it is written (edit mode);
+the code colours have at least 4.5:1 contrast on the editor's background in both themes. A **Markdown** cell shows its text rendered (headings, paragraphs, lists, quotes,
 tables, rules, inline code, emphasis, links to the web or this page; nothing in it is
 taken as HTML: every text is escaped first) and is written on double-click or Enter, and
 rendered again on Shift+Enter or when it loses focus. A fenced code block is an example in
@@ -109,7 +166,7 @@ at its end (`//   question => answer`) become question cells, each with the answ
 
 ## The Visualizer panel
 
-The **Visualizer** (Panels… → Visualizer) draws the steps left when the program runs for a
+The graph (the lower half of **Rust · Graph**) draws the steps left when the program runs for a
 name (`/api/steps?name=…`: each step's operation, text, the steps it reads, its statement and
 the field it computes) as a directed graph. Wheel or pinch zooms, dragging pans (on a step
 too, so a phone pans wherever the finger lands), and the buttons zoom, **fit** the whole

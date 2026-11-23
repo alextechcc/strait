@@ -56,6 +56,43 @@ ratio:    1 / 3;           // exact: one third, not 0.333…
 Statements are not run in order, so they may come in any order and refer to each other.
 Comments are `//` to the end of the line.
 
+### Doc comments
+
+A comment of three slashes, `///`, says what the statement or field written after it is
+for; one of `//!` says what the whole file is for. They are comments: a program means the
+same with them or without them. They are kept, so that a file's names can be read about:
+the web REPL's Docs pane shows them, and Rust shows them on the items the names become
+(section 12). Four slashes, `////`, is a plain comment again.
+
+~~~
+//! Rooms and what they cost.
+
+/// A room: its width and height, and the area they make.
+Room: {
+    /// In metres.
+    w: Int32,
+    h: Int32,
+    area: w * h,
+};
+~~~
+
+A doc comment is Markdown. A code block in it is an example, written as a cell of a
+notebook that includes the file would be: a few statements, and lines that ask a question
+and say its answer after `// =>`, the answer as the REPL writes it:
+
+~~~
+/// ```
+/// kitchen: Room & { w: 3, h: 4 };
+/// kitchen.area        // => 12
+/// ```
+~~~
+
+`cargo graph test` runs every example: its statements must build together with the file,
+and each question must be answered as written (`// => error E-CODE` asks for an error with
+that code). A block marked `refused` must not build, which is how a doc shows what a name
+does not allow; one marked `ignore`, or with another language (`text`, `rust`), is not run.
+So what the docs say stays true as the file changes.
+
 `value -> name;` is the same statement written the other way round, for when that reads
 better: `answer + 1 -> after;` is `after: answer + 1;`.
 
@@ -1241,7 +1278,9 @@ The library adds no way of using things. It is fields and structs.
 The library is written in the language, as a file of its own that every program sees. Like
 any file, it is a scope of its own (section 3): its names are looked for in itself, never in
 the program, and a name the program defines hides the library's of the same spelling in the
-program only.
+program only. Its names carry doc comments with examples (section 2), which `cargo graph
+test` runs; the libraries that come beside it (`units.graph`, `html.graph`,
+`notebook.graph`) are documented the same way.
 
 ### What a value already has
 
@@ -2025,6 +2064,9 @@ program, and only the values in it are not known yet.
   values can be carried and given to Rust, but not looked inside.
 - `export name;` and `export Name = rust::Path;` make a name of the program visible to Rust
   (above).
+- A name's doc comment (section 2) is the doc of the Rust item it becomes (its struct, enum
+  or constant), so Rust's tools show it. An example in it is marked as written in this
+  language, so Rust does not take it for Rust to test.
 
 Inside `graph! { … }` Rust reads the program's tokens itself, and it keeps `f"` and `t"` for
 itself: there a text with holes is written with a space, `f "{n} of {total}"`, which is the
@@ -2827,6 +2869,11 @@ is left out of the Rust items.
   `htmx-demo` does so).
 
 ### Built, with limits
+
+- **Doc comments** are kept on statements, tags and the fields of a struct written in
+  braces; one before an `extern`, `export` or `include` line, or anywhere else, is a plain
+  comment. `//!` documents the file wherever in it it is written. In an example, a question
+  that is checked is one line.
 
 - **The check that `match` arms are apart is as strong as the prover**, which handles
   ranges, comparisons, lengths, shapes, literals, tags, regexes and sets of lists (the last
