@@ -9,6 +9,7 @@
 
 mod support;
 
+mod s02_number_sets;
 mod s02_syntax;
 mod s03_every_name_has_a_value;
 mod s03_name_patterns;

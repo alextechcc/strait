@@ -25,6 +25,10 @@ pub enum V {
     /// A set of scalars written by a descriptor: `Desc::Range` (exact numbers), `Desc::F64`,
     /// `Desc::F32` or `Desc::Str`. Nothing else is kept here.
     Ty(Rc<Desc>),
+    /// A set of exact numbers that is not one interval of every number or of every whole
+    /// number (those are `Ty(Desc::Range)`, which the residual layer reads): open ends,
+    /// several intervals, a step (`% 2 == 0`). One canonical form, shared (`numset.rs`).
+    Num(Rc<super::numset::NumSet>),
     /// `> x`, `== x`, …: everything that compares so with `x`.
     Cmp(ast::Compare, Rc<V>),
     /// A value not known when compiling: its residual term and the set it is known to be in.
@@ -65,6 +69,33 @@ pub enum V {
 }
 
 impl V {
+    /// A set of exact numbers as the evaluator keeps it: nothing, one value, one interval
+    /// of every number or of every whole number (`Ty(Desc::Range)`), or else `Num`. Each set
+    /// has one such form.
+    pub fn nums(ns: super::numset::NumSet) -> V {
+        use std::ops::Bound;
+        if ns.is_empty() {
+            return V::Never;
+        }
+        if let Some(x) = ns.single() {
+            return V::Val(Value::Num(x.clone()));
+        }
+        if let Some((l, h, whole)) = ns.one_interval() {
+            let end = |b: &Bound<crate::value::Rat>| match b {
+                Bound::Included(x) => Some(Some(x.clone())),
+                Bound::Unbounded => Some(None),
+                Bound::Excluded(_) => None,
+            };
+            if let (Some(lo), Some(hi)) = (end(l), end(h)) {
+                return V::Ty(crate::value::range(lo, hi, whole));
+            }
+        }
+        V::Num(super::numset::intern(ns))
+    }
+    /// A range as the residual layer writes it (closed ends), in the form `nums` gives.
+    pub fn range(lo: Option<crate::value::Rat>, hi: Option<crate::value::Rat>, whole: bool) -> V {
+        V::nums(super::numset::NumSet::range(lo, hi, whole))
+    }
     pub fn is_never(&self) -> bool {
         matches!(self, V::Never)
     }
@@ -82,6 +113,29 @@ impl V {
                 V::Never => {}
                 V::Union(xs) => out.extend(xs.iter().cloned()),
                 other => out.push(other),
+            }
+        }
+        // sets of exact numbers with a set among them (not only values): one canonical set
+        // where it can be kept so (`numset.rs`): `Int8 | Int16` is `Int16`
+        if out.iter().any(|a| matches!(a, V::Ty(d) if matches!(**d, crate::value::Desc::Range { .. })) || matches!(a, V::Num(_))) {
+            let mut acc = super::numset::NumSet::empty();
+            let mut rest: Vec<V> = Vec::new();
+            for a in out {
+                let part = match &a {
+                    V::Val(Value::Num(_)) | V::Num(_) => super::sets::exact_part(&a),
+                    V::Ty(d) if matches!(**d, crate::value::Desc::Range { .. }) => {
+                        super::sets::exact_part(&a)
+                    }
+                    _ => None,
+                };
+                match part.and_then(|p| acc.join(&p).map(|j| (p, j))) {
+                    Some((_, j)) => acc = j,
+                    None => rest.push(a),
+                }
+            }
+            out = rest;
+            if !acc.is_empty() {
+                out.insert(0, V::nums(acc));
             }
         }
         // drop repeated known values

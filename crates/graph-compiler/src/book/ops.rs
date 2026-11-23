@@ -50,6 +50,7 @@ fn value_nk(v: &Value) -> NK {
 pub fn set_nk(v: &V) -> NK {
     match v {
         V::Val(x) => value_nk(x),
+        V::Num(_) => NK::Exact,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => NK::Exact,
             Desc::F64 => NK::F64,

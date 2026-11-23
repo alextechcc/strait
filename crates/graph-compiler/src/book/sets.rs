@@ -6,6 +6,7 @@ use super::ops::same_value;
 use super::val::*;
 use crate::cx::{Op, TagKey, Term};
 use crate::facts::V3;
+use super::numset::NumSet;
 use crate::value::{is_whole, range, union_of, Desc, Rat, TermId, Value};
 use graph_syntax::book as ast;
 use num_traits::Zero;
@@ -150,6 +151,27 @@ fn ns_of(v: &V, loose: bool) -> Option<NS> {
             Desc::F32 => Some(NS::all(KF32, true)),
             _ => None,
         },
+        V::Num(ns) => {
+            // one interval exactly; several, or a step, only as a set around them
+            let one = ns.one_interval();
+            if one.is_none() && !loose {
+                return None;
+            }
+            let end = |b: &std::ops::Bound<Rat>| match b {
+                std::ops::Bound::Included(x) => Some((x.clone(), false)),
+                std::ops::Bound::Excluded(x) => Some((x.clone(), true)),
+                std::ops::Bound::Unbounded => None,
+            };
+            let lo = ns.ivs.first().and_then(|iv| end(&iv.0));
+            let hi = ns.ivs.last().and_then(|iv| end(&iv.1));
+            Some(NS {
+                kinds: KE,
+                lo,
+                hi,
+                whole: ns.is_whole(),
+                nan: false,
+            })
+        }
         V::Val(Value::Num(r)) => Some(NS::point(r.clone(), KE)),
         V::Val(x @ Value::F64(_)) => float_rat(x).map(|r| NS::point(r, KF64)),
         V::Val(x @ Value::F32(_)) => float_rat(x).map(|r| NS::point(r, KF32)),
@@ -224,6 +246,7 @@ fn kmask(v: &V) -> u16 {
         V::Never => 0,
         V::Any | V::Lazy(_) => M_ALL,
         V::Val(x) => value_mask(x),
+        V::Num(_) => M_EXACT,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => M_EXACT,
             Desc::F64 => M_F64,
@@ -335,6 +358,10 @@ impl Ev {
             V::Val(Value::Num(r)) => range(Some(r.clone()), Some(r.clone()), is_whole(r)),
             V::Val(x) => crate::value::single(x.clone()),
             V::Ty(d) => d.clone(),
+            V::Num(ns) => {
+                let (lo, hi, whole) = ns.hull();
+                range(lo, hi, whole)
+            }
             V::Res(_, s) => self.to_desc(&s.clone()),
             V::Union(xs) => {
                 let ds = xs.iter().map(|x| self.to_desc(x)).collect();
@@ -709,6 +736,12 @@ impl Ev {
             (_, Union(_)) => return self.meet_sets(b, a, span),
             _ => {}
         }
+        // two sets of exact numbers: the canonical form of what is in both (`numset.rs`)
+        if let Some((x, y)) = exact_pair(&a, &b) {
+            if let Some(m) = x.meet(&y) {
+                return Ok(V::nums(m));
+            }
+        }
         if self.disjoint(&a, &b)? {
             return Ok(Never);
         }
@@ -897,6 +930,10 @@ impl Ev {
         }
         match (v, s) {
             (Val(x), Val(y)) => Ok(if same_value(x, y) { Fit::Yes } else { Fit::No }),
+            (Val(x), Num(ns)) => Ok(match x {
+                Value::Num(r) if ns.contains(r) => Fit::Yes,
+                _ => Fit::No,
+            }),
             (Val(x), Ty(d)) => Ok(if value_in_desc(x, d) {
                 Fit::Yes
             } else {
@@ -960,7 +997,7 @@ impl Ev {
                 span,
                 "whether a list is in a struct set written with braces (OPEN_QUESTIONS 6)",
             ),
-            (Struct(_) | List(_), Ty(_)) => Ok(Fit::No),
+            (Struct(_) | List(_), Ty(_) | Num(_)) => Ok(Fit::No),
             (Struct(_), List(_)) => Ok(Fit::No),
             (Struct(_) | List(_), Res(..) | Choice(..) | Guarded(..)) => {
                 super::eval::unsupported(span, "comparing a struct with a value not known")
@@ -1004,6 +1041,16 @@ impl Ev {
                 Desc::Str => self.cx.term(Term::TagIs(t, TagKey::Str), b),
                 _ => return super::eval::unsupported(span, "this test as the program runs"),
             },
+            Num(ns) => {
+                let ns = ns.clone();
+                let r = self.numset_test(t, &ns);
+                if exact_only {
+                    r
+                } else {
+                    let k = self.cx.term(Term::TagIs(t, TagKey::Rational), b);
+                    self.cx.and_term(k, r)
+                }
+            }
             Res(u, _) => self.cx.term(Term::Prim(Op::Eq, vec![t, *u]), b),
             Struct(ss) => {
                 // a set that mentions itself (section 8): where checking a value against it
@@ -1108,6 +1155,51 @@ impl Ev {
             _ => return super::eval::unsupported(span, "this test as the program runs"),
         };
         Ok(self.from_term(term))
+    }
+
+    /// The test, as the program runs, that the exact number `t` is in `ns`: in one of its
+    /// intervals, and one of its step's remainders.
+    fn numset_test(&mut self, t: TermId, ns: &NumSet) -> TermId {
+        use super::numset::Step;
+        use std::ops::Bound::*;
+        let b = self.cx.d_bool.clone();
+        let whole = ns.step == Step::whole();
+        let mut any = self.cx.const_bool(false);
+        for (lo, hi) in &ns.ivs {
+            let incl = |x: &std::ops::Bound<Rat>| match x {
+                Included(v) => Some(v.clone()),
+                _ => None,
+            };
+            let mut one = self.cx.range_test(t, &incl(lo), &incl(hi), whole && !self.cx.whole(t, true));
+            if let Excluded(v) = lo {
+                let c = self.cx.const_term(Value::Num(v.clone()));
+                let s = self.cx.term(Term::Prim(Op::Lt, vec![c, t]), b.clone());
+                one = self.cx.and_term(one, s);
+            }
+            if let Excluded(v) = hi {
+                let c = self.cx.const_term(Value::Num(v.clone()));
+                let s = self.cx.term(Term::Prim(Op::Lt, vec![t, c]), b.clone());
+                one = self.cx.and_term(one, s);
+            }
+            any = self.cx.or_term(any, one);
+        }
+        if let Step::Every { m, res } = &ns.step {
+            if !whole {
+                // `(t - r) % m == 0` for one of the remainders
+                let mc = self.cx.const_term(Value::Num(m.clone()));
+                let zero = self.cx.const_term(Value::Num(Rat::zero()));
+                let mut step = self.cx.const_bool(false);
+                for r in res {
+                    let rc = self.cx.const_term(Value::Num(r.clone()));
+                    let d = self.cx.term(Term::Prim(Op::Sub, vec![t, rc]), range(None, None, false));
+                    let rem = self.cx.term(Term::Prim(Op::Rem, vec![d, mc]), range(None, None, false));
+                    let eq = self.cx.term(Term::Prim(Op::Eq, vec![rem, zero]), b.clone());
+                    step = self.cx.or_term(step, eq);
+                }
+                any = self.cx.and_term(any, step);
+            }
+        }
+        any
     }
 
     /// Every statement a struct set makes about `f`, worked out with `this` as the value its
@@ -1384,6 +1476,11 @@ impl Ev {
         if kmask(a) & kmask(b) == 0 {
             return Ok(true);
         }
+        if let Some((x, y)) = exact_pair(a, b) {
+            if let Some(d) = x.disjoint(&y) {
+                return Ok(d);
+            }
+        }
         let span = Span::call_site();
         match (a, b) {
             (Never, _) | (_, Never) => return Ok(true),
@@ -1614,6 +1711,14 @@ impl Ev {
             }
             _ => {}
         }
+        // a set of exact numbers inside another set: a question about exact numbers
+        if kmask(s) == M_EXACT {
+            if let (Some(x), Some(y)) = (exact_part(s), exact_part(c)) {
+                if let Some(r) = x.subset(&y) {
+                    return Ok(r);
+                }
+            }
+        }
         if let (Some(x), Some(y)) = (ns_of(s, true), ns_of(c, false)) {
             if x.within(&y) {
                 return Ok(true);
@@ -1672,6 +1777,58 @@ impl Ev {
             _ => Ok(false),
         }
     }
+}
+
+/// The exact numbers a set holds, in canonical form (`numset.rs`), when that can be said:
+/// all of them for a set of exact numbers, none for a set of texts or structs, the bound for
+/// `> 3`. `None` for what has to be worked out first (a value not known, a name not yet
+/// worked out) or cannot be kept in the form.
+pub fn exact_part(v: &V) -> Option<NumSet> {
+    match v {
+        V::Never => Some(NumSet::empty()),
+        V::Any => Some(NumSet::all()),
+        V::Val(Value::Num(r)) => Some(NumSet::point(r.clone())),
+        V::Val(_) => Some(NumSet::empty()),
+        V::Num(ns) => Some((**ns).clone()),
+        V::Ty(d) => match &**d {
+            Desc::Range { lo, hi, whole } => Some(NumSet::range(lo.clone(), hi.clone(), *whole)),
+            Desc::Rational => Some(NumSet::all()),
+            Desc::F64 | Desc::F32 | Desc::Str => Some(NumSet::empty()),
+            _ => None,
+        },
+        V::Cmp(op, x) => match &**x {
+            V::Val(Value::Num(r)) => Some(NumSet::compared(*op, r.clone())),
+            _ => None,
+        },
+        V::Union(xs) => {
+            let mut acc = NumSet::empty();
+            for x in xs.iter() {
+                acc = acc.join(&exact_part(x)?)?;
+            }
+            Some(acc)
+        }
+        V::Inter(xs) => {
+            let mut acc = NumSet::all();
+            for x in xs.iter() {
+                // a part that cannot be said leaves a set around the answer: not exact
+                acc = acc.meet(&exact_part(x)?)?;
+            }
+            Some(acc)
+        }
+        V::Struct(_) | V::List(_) | V::Rec(_) | V::Regex(_) | V::Map(_) | V::Seq(_)
+        | V::ListSet(_) | V::Gen(..) => Some(NumSet::empty()),
+        V::Listed(l) => exact_part(&l.members),
+        _ => None,
+    }
+}
+
+/// The exact parts of two sets, when one of them holds nothing but exact numbers (so what
+/// is in both, and whether one is inside the other, is a question about exact numbers).
+fn exact_pair(a: &V, b: &V) -> Option<(NumSet, NumSet)> {
+    if kmask(a) != M_EXACT && kmask(b) != M_EXACT {
+        return None;
+    }
+    Some((exact_part(a)?, exact_part(b)?))
 }
 
 /// An interval of exact numbers, when the set is one.
@@ -1777,6 +1934,7 @@ pub fn question_key(v: &V) -> Option<String> {
         V::Gen(g, o) => Some(format!("g{:p}/{o}", Rc::as_ptr(g))),
         V::Lazy(i) => Some(format!("n{i}")),
         V::Ty(d) => Some(format!("d{d}")),
+        V::Num(ns) => Some(format!("n{:p}", Rc::as_ptr(ns))),
         _ => None,
     }
 }

@@ -73,6 +73,80 @@ pub fn fmt_value(v: &Value) -> String {
     }
 }
 
+/// How a set of exact numbers is written: what it is narrowed from (`Int`, `Rational`), the
+/// step as `% m == r` tests, and the intervals as bounds.
+pub fn numset_text(ns: &super::numset::NumSet) -> String {
+    use super::numset::Step;
+    use std::ops::Bound::*;
+    if ns.is_empty() {
+        return "never".into();
+    }
+    let iv_text = |l: &std::ops::Bound<Rat>, h: &std::ops::Bound<Rat>| -> Vec<String> {
+        let mut out = Vec::new();
+        match l {
+            Included(x) => out.push(format!(">= {}", fmt_rat(x))),
+            Excluded(x) => out.push(format!("> {}", fmt_rat(x))),
+            Unbounded => {}
+        }
+        match h {
+            Included(x) => out.push(format!("<= {}", fmt_rat(x))),
+            Excluded(x) => out.push(format!("< {}", fmt_rat(x))),
+            Unbounded => {}
+        }
+        out
+    };
+    let mut parts: Vec<String> = Vec::new();
+    match &ns.step {
+        Step::All => parts.push("Rational".into()),
+        s if *s == Step::whole() => parts.push("Int".into()),
+        Step::Every { m, res } => {
+            let below = ns.ivs.first().is_some_and(|iv| match &iv.0 {
+                Unbounded => true,
+                Included(x) | Excluded(x) => x.is_negative(),
+            });
+            let above = ns.ivs.last().is_some_and(|iv| match &iv.1 {
+                Unbounded => true,
+                Included(x) | Excluded(x) => x.is_positive(),
+            });
+            let mut alts = Vec::new();
+            for r in res {
+                if r.is_zero() {
+                    alts.push(format!("% {} == 0", fmt_rat(m)));
+                    continue;
+                }
+                if above {
+                    alts.push(format!("% {} == {}", fmt_rat(m), fmt_rat(r)));
+                }
+                if below {
+                    alts.push(format!("% {} == {}", fmt_rat(m), fmt_rat(&(r - m))));
+                }
+            }
+            parts.push(if alts.len() == 1 {
+                alts.pop().unwrap()
+            } else {
+                format!("({})", alts.join(" | "))
+            });
+        }
+    }
+    match ns.ivs.as_slice() {
+        [(l, h)] => parts.extend(iv_text(l, h)),
+        ivs => {
+            let alts: Vec<String> = ivs
+                .iter()
+                .map(|(l, h)| {
+                    let t = iv_text(l, h);
+                    match (l, h) {
+                        (Included(a), Included(b)) if a == b => format!("== {}", fmt_rat(a)),
+                        _ => t.join(" & "),
+                    }
+                })
+                .collect();
+            parts.push(format!("({})", alts.join(" | ")));
+        }
+    }
+    parts.join(" & ")
+}
+
 /// The name a range of exact numbers has, or how it is written.
 fn range_text(lo: &Option<Rat>, hi: &Option<Rat>, whole: bool) -> String {
     if let (Some(l), Some(h)) = (lo, hi) {
@@ -239,6 +313,7 @@ impl Ev {
             V::Any => "_".into(),
             V::Val(x) => fmt_value(x),
             V::Ty(d) => desc_text(d),
+            V::Num(ns) => numset_text(ns),
             V::Cmp(op, x) => format!("{} {}", op.text(), self.set_text(x, depth + 1)),
             V::Res(_, s) => self.set_text(&s.clone(), depth),
             V::Lazy(i) => self.defs[*i].name.clone(),

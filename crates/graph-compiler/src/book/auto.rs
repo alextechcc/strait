@@ -286,7 +286,7 @@ impl Ev {
                 }
                 Ok(Some(s))
             }
-            V::Val(_) | V::Ty(_) | V::Regex(_) | V::Map(_) => self.dead(b),
+            V::Val(_) | V::Ty(_) | V::Num(_) | V::Regex(_) | V::Map(_) => self.dead(b),
             V::Cmp(..) => Ok(None),
             V::Res(_, s) => {
                 let s = (**s).clone();

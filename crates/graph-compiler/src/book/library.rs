@@ -350,6 +350,7 @@ impl Ev {
                 V::Ty(d) if matches!(**d, Desc::F64 | Desc::F32 | Desc::Range { .. }) => {
                     ("number", vec![])
                 }
+                V::Num(_) => ("number", vec![]),
                 V::Struct(sv) => {
                     let own = super::show::sorted_fields(sv.fields());
                     ("struct", own)
@@ -357,7 +358,7 @@ impl Ev {
                 _ => ("unknown", vec![]),
             },
             V::Ty(d) if matches!(**d, Desc::Str) => ("text", vec![]),
-            V::Ty(_) => ("number", vec![]),
+            V::Ty(_) | V::Num(_) => ("number", vec![]),
             _ => ("unknown", vec![]),
         }
     }
