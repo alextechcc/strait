@@ -589,6 +589,7 @@ impl Repl {
         let mut names: Found = Vec::new();
         let program = ast::Program {
             items: items.clone(),
+            doc: None,
         };
         let expanded =
             graph_compiler::book::include::expand_in(&program, self.dir.as_deref(), self.files)

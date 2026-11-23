@@ -108,6 +108,7 @@ pub fn definition_at(
         col,
         frames: vec![],
         found: None,
+        all: None,
     };
     finder.items(&program.items);
     let Some((target, frames)) = finder.found else {
@@ -130,6 +131,104 @@ pub fn definition_at(
     };
     d.built = built.is_some();
     Ok(Some(d))
+}
+
+/// One place a name or field is written (`uses_at`): its line (1-based) and columns (0-based
+/// characters, end not included), and whether it is written there as being defined.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Use {
+    pub line: usize,
+    pub col: usize,
+    pub end_col: usize,
+    pub defines: bool,
+}
+
+/// Every place of `src` that writes the same name or field as the one at `line` and `col`:
+/// the same by the compiler's resolution (each place's definition is the same), not by
+/// spelling, so a field `count` of one struct is not a use of another struct's `count`.
+/// `Ok(None)` when no name is there; the places come in the order written.
+pub fn uses_at(
+    src: &str,
+    files: Files,
+    line: usize,
+    col: usize,
+) -> Result<Option<(Definition, Vec<Use>)>, String> {
+    let program = ast::parse_program_str(src).map_err(|e| e.message)?;
+    let mut finder = Finder {
+        line,
+        col,
+        frames: vec![],
+        found: None,
+        all: None,
+    };
+    finder.items(&program.items);
+    let Some((target, frames)) = finder.found else {
+        return Ok(None);
+    };
+    let mut every = Finder {
+        line,
+        col,
+        frames: vec![],
+        found: None,
+        all: Some(vec![]),
+    };
+    every.items(&program.items);
+    let every = every.all.unwrap_or_default();
+    let built = crate::Source::text(src)
+        .files(files)
+        .noting_uses()
+        .evaluate()
+        .ok();
+    let resolve = |t: &Target, f: &[SFrame]| -> Definition {
+        match &built {
+            Some(p) => {
+                let mut ev = p.ev.borrow_mut();
+                let saved = ev.save();
+                let d = ev.definition(t, f, &program);
+                ev.restore(saved);
+                d
+            }
+            None => from_syntax(t, f, &program),
+        }
+    };
+    let mut d = resolve(&target, &frames);
+    d.built = built.is_some();
+    if d.kind == Kind::Nothing {
+        return Ok(Some((d, vec![])));
+    }
+    let same = |o: &Definition| {
+        o.kind == d.kind
+            && o.name == d.name
+            && if d.places.is_empty() {
+                o.places.is_empty() && o.provided == d.provided
+            } else {
+                o.places == d.places
+            }
+    };
+    let mut uses = Vec::new();
+    for (t, f) in &every {
+        let (name, defines) = match t {
+            Target::Use { name, .. } | Target::Read { name } => (name, false),
+            Target::Def { name, .. } => (name, true),
+        };
+        if name.name != d.name {
+            continue;
+        }
+        if same(&resolve(t, f)) {
+            let (s, e) = (name.span.start(), name.span.end());
+            let u = Use {
+                line: s.line,
+                col: s.column,
+                end_col: e.column,
+                defines,
+            };
+            if !uses.contains(&u) {
+                uses.push(u);
+            }
+        }
+    }
+    uses.sort_by_key(|u| (u.line, u.col));
+    Ok(Some((d, uses)))
 }
 
 // ---------------------------------------------------------------- what is at the place
@@ -162,14 +261,24 @@ struct Finder {
     col: usize,
     frames: Vec<SFrame>,
     found: Option<(Target, Vec<SFrame>)>,
+    /// When every name and field is wanted (`uses_at`), not the one at the place: each with
+    /// the names around it.
+    all: Option<Vec<(Target, Vec<SFrame>)>>,
 }
 
 impl Finder {
     fn hit(&self, n: &ast::Name) -> bool {
+        if self.all.is_some() {
+            return true;
+        }
         let (s, e) = (n.span.start(), n.span.end());
         s.line == self.line && s.column <= self.col && self.col <= e.column
     }
     fn found(&mut self, t: Target) {
+        if let Some(all) = &mut self.all {
+            all.push((t, self.frames.clone()));
+            return;
+        }
         if self.found.is_none() {
             self.found = Some((t, self.frames.clone()));
         }

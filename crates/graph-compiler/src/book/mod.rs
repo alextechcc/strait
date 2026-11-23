@@ -80,6 +80,7 @@ pub(crate) fn compile_parsed(
             .into_iter()
             .filter(|i| !matches!(i, graph_syntax::book::Item::Export(_)))
             .collect(),
+        doc: program.doc,
     };
     let mut ev = Ev::new(program)?;
     // the whole compile is one request of the budget (`eval::Budget`): when it is spent,
