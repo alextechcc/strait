@@ -26,7 +26,7 @@ span: { element: "span" };
   list is, so a list of rows is a walk: `ul & { body: [li & { body: w } for w in words] }`.
 - **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
   `hx_post` is `hx-post` and `data_id` is `data-id`. A `_` at the end is left out, for the
-  names the language keeps for itself: `type_`, `for_`, `min_`, `max_`. An attribute that is
+  names the language keeps for itself: `for_`, `min_`, `max_`. An attribute that is
   `true` is written alone (`disabled`), one that is `false` is left out, and a number is
   written as it is.
 - **Nobody escapes anything.** A text is escaped where it is written out, whether it is

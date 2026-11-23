@@ -46,5 +46,5 @@ Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, the
 of the same rank group from the left: `a - b - c` is `(a - b) - c`.
 
 These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
-`or` `not` `export` `include` `extern` `tag` `here` `as` `fn` `any` `never` `type` `if`
+`or` `not` `export` `include` `extern` `tag` `here` `as` `fn` `any` `never` `if`
 `then` `else` `where` `impl` `static`.

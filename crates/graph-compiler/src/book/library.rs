@@ -18,7 +18,7 @@
 //! | `repr`, `display` of numbers, texts, Bools; `repr` of tags | writing a number or a tag as text needs text made from it, which only `format!` does |
 //! | `format` | Rust's `format!`: text built from values |
 //! | `fields` of a struct | the language has no way to list the fields of a value |
-//! | `type`, `graph` | what the compiler knows about a value |
+//! | `graph` | what the compiler knows about a value |
 //! | a Rust function's `value` (`extern`) | it is Rust |
 //!
 //! A number's fields (`abs` `floor` `ceil` `round` `float` `float32` and the operator fields)
@@ -54,7 +54,7 @@ pub const LIBRARY_SOURCE: &str = include_str!("library.graph");
 /// fields and `repr` and `display` may be given by any struct (sections 9 and 10), so those
 /// are not here.
 pub const RESERVED_FIELDS: &[&str] = &[
-    "type", "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min", "max",
+    "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min", "max",
     "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields",
 ];
 
@@ -336,7 +336,7 @@ impl Ev {
             V::Struct(sv) => {
                 let own: Vec<String> = super::show::sorted_fields(sv.fields())
                     .into_iter()
-                    .filter(|f| !matches!(f.as_str(), "type" | "graph" | "fields"))
+                    .filter(|f| !matches!(f.as_str(), "graph" | "fields"))
                     .collect();
                 if sv.has("first") && sv.has("rest") {
                     ("list", own)
@@ -375,9 +375,7 @@ impl Ev {
             }
         }
         if !matches!(kind, "unknown") {
-            for f in ["type", "graph"] {
-                out.push(f.to_string());
-            }
+            out.push("graph".to_string());
         }
         let (data, notation): (Vec<String>, Vec<String>) = out
             .into_iter()
@@ -468,7 +466,7 @@ impl Ev {
 
     /// `fields` of a struct (provided: the language has no way to list the fields of a
     /// value): a `[name, value]` pair for every field it is known to have, given or computed,
-    /// operators included (OPEN_QUESTIONS 7, decided). `type`, `graph` and `fields`, which
+    /// operators included (OPEN_QUESTIONS 7, decided). `graph` and `fields`, which
     /// every struct has, are not among them.
     pub fn fields_of(&mut self, sv: &Rc<StructV>, span: Span) -> R<V> {
         // the struct's own pieces: not those of the library's `Struct`, which every struct
@@ -504,11 +502,10 @@ impl Ev {
             }
         }
         // every field, given or computed, copied or from another piece, operators included;
-        // not `type`, `graph` and `fields`, which are about the value, not part of it
-        // (section 10)
+        // not `graph` and `fields`, which are about the value, not part of it (section 10)
         let names: Vec<String> = super::show::sorted_fields(own.fields())
             .into_iter()
-            .filter(|f| !matches!(f.as_str(), "type" | "graph" | "fields"))
+            .filter(|f| !matches!(f.as_str(), "graph" | "fields"))
             .collect();
         let mut out = Vec::new();
         for f in names {
@@ -573,12 +570,6 @@ impl Ev {
     /// is of a kind that has it. `None` leaves the field to the other readers.
     pub fn library_value_field(&mut self, v: &V, name: &str, span: Span) -> R<Option<V>> {
         match name {
-            "type" => {
-                return Ok(Some(match v {
-                    V::Res(_, s) => (**s).clone(),
-                    other => other.clone(),
-                }))
-            }
             // a struct has `repr` and `display` only when it gives them (section 10)
             "repr" | "display" if !matches!(v, V::Struct(_)) => {
                 if let V::Res(t, s) = v {
@@ -1458,7 +1449,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
             return Some("a value is written as text by its `display` (for people) or `repr` (as written in the language), or in a hole: `f\"{x}\"` (section 10)");
         }
         "typeof" | "kind" | "class" if kind != "struct" => {
-            return Some("the set a value is known to be in is its field `type` (section 6)");
+            return Some("the set a value is known to be in is what the REPL answers for its name; a check of your own is a field you write, `type: value >= 0`");
         }
         _ => {}
     }

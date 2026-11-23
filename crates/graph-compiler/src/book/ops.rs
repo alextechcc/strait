@@ -745,7 +745,7 @@ impl Ev {
 
     fn no_scalar_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
-            "type" | "graph" | "show" | "trim" | "upper" | "lower" | "chars" | "int" | "add"
+            "graph" | "show" | "trim" | "upper" | "lower" | "chars" | "int" | "add"
             | "sub" | "mul" | "div" | "rem" | "eq" | "cmp" => unsupported(
                 span,
                 &format!("the field `.{name}` of this value (sections 6, 9 and 10)"),

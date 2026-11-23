@@ -518,8 +518,7 @@ fn a_value_that_is_not_of_its_type_does_not_build() {
 
 // ---------------------------------------------------------------- everything has a type
 
-/// Was `(5).type` in arms. Rust's rule makes `Int8 =>` a test; `.type` is the set a value
-/// is known to be in (section 6).
+/// Rust's rule makes `Int8 =>` a test (section 5).
 #[test]
 fn types_are_sets_to_match_on() {
     shows(
@@ -530,16 +529,6 @@ fn types_are_sets_to_match_on() {
     shows(
         "too_big: match 500 { Int8 => true, _ => false };",
         "too_big",
-        "false",
-    );
-    shows(
-        "five: (5).type;\nown: match 5 { five => true, _ => false };",
-        "own",
-        "true",
-    );
-    shows(
-        "x: (\"x\").type;\nother: match 5 { x => true, _ => false };",
-        "other",
         "false",
     );
 }

@@ -12,10 +12,10 @@ fields ([Rust](../rust/README.md)), so the compiler always knows which fields a 
 it does not know what is in them. What is seen is therefore the same at compile time and
 as the program runs.
 
-What the compiler knows about a value can be read like a field.
+What the compiler knows about how a value is worked out can be read like a field. (The set
+a value is known to be in is not a field: there is no `v.type`. The REPL says what a name is
+known to be when it is asked for it, [A REPL](../left/a-repl.md).)
 
-- `v.type` is the set `v` is known to be in. For a known value that is the set of just
-  that value.
 - `v.graph` is how a value follows from what is not known yet: a list of steps, each
   `{ op, text, reads }`, where `reads` holds the positions of the earlier steps it uses.
 

@@ -339,8 +339,10 @@ fn ampersand_binds_tighter_than_bar() {
 fn reserved_words_cannot_be_names() {
     for w in [
         "match", "for", "in", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
-        "any", "never", "type", "if", "then", "else", "where", "impl", "static",
+        "any", "never", "if", "then", "else", "where", "impl", "static",
     ] {
         rejected(&format!("{w}: 3;"));
     }
+    // `type` is a name like any other
+    shows("type: 3;", "type", "3");
 }

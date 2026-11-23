@@ -38,7 +38,7 @@ fn err<T>(span: Span, msg: impl Into<String>) -> R<T> {
 /// The words that belong to the language and cannot be names (section 2).
 pub const RESERVED: &[&str] = &[
     "match", "for", "in", "is", "and", "or", "not", "export", "include", "extern", "tag", "here",
-    "as", "fn", "any", "never", "type", "if", "then", "else", "where", "impl", "static",
+    "as", "fn", "any", "never", "if", "then", "else", "where", "impl", "static",
 ];
 
 /// What to write in place of a reserved word that the language keeps but gives no meaning
@@ -51,7 +51,6 @@ fn reserved_hint(word: &str) -> Option<&'static str> {
         "fn" => {
             "There is no `fn`: write a struct whose field is computed from the others, `double: { n: Int, value: n * 2 }`, and give its fields with `&`: `(double & { n: 4 }).value` (section 3)"
         }
-        "type" => "A type is a name like any other: write `Name: set;` (section 2)",
         "where" => "A condition is one more statement in the braces: `{ lo: Int, hi: Int, lo <= hi: true }` (section 3)",
         "any" => "Anything is written `_`",
         _ => return None,
