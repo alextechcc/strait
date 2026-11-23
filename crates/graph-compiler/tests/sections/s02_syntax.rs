@@ -346,3 +346,12 @@ fn reserved_words_cannot_be_names() {
     // `type` is a name like any other
     shows("type: 3;", "type", "3");
 }
+
+#[test]
+fn remainder_of_any_exact_numbers() {
+    // what is left after taking whole `b`s away, toward zero, as Rust's `%` (section 2)
+    shows("x: 3.5 % 1;", "x", "0.5");
+    shows("x: -3.5 % 1;", "x", "-0.5");
+    shows("x: 7 % 2.5;", "x", "2");
+    shows("x: 1 / 3 % (1 / 4);", "x", "1 / 12");
+}

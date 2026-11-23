@@ -325,7 +325,7 @@ impl Ev {
             }
         }
         for (a, b, sp) in self.struct_conditions(sv)? {
-            match self.fits(&a, &b, sp)? {
+            match self.condition_fit(&a, &b, sp)? {
                 Fit::No => return Ok(State::Empty("one of its conditions does not hold".into())),
                 Fit::Test(t) => {
                     cond = Some(self.and_cond(cond, t));

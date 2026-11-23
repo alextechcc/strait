@@ -285,7 +285,8 @@ fn values_of_kinds_that_do_not_compare() {
     // a struct has no `eq` until it gives one, so it cannot be a side of `==` (section 9)
     assert_eq!(build_error("p: { x: 1 };\nq: p == p;"), "E-NO-FIELD");
     assert_eq!(build_error("x: _;\ny: x + 1;"), "E-NO-FIELD");
-    assert_eq!(build_error("x: 7 % 2.5;"), "E-NEVER");
+    // `%` is defined on every exact number: `7 % 2.5` is 2 (section 2)
+    assert_eq!(show("x: 7 % 2.5;", "x"), "2");
 }
 
 #[test]

@@ -1963,6 +1963,17 @@ impl Ev {
         Ok(acc)
     }
 
+    /// Whether a condition `a: b` holds: its left is a value like a field's, narrowed by its
+    /// right. A left with no value (`value / 0 == 1`) is an empty value, and a struct with
+    /// an empty value is empty (section 3), so the condition does not hold, whatever its
+    /// right says (`never` lies inside every set, but it is no value).
+    pub fn condition_fit(&mut self, a: &V, b: &V, span: Span) -> R<Fit> {
+        if a.is_never() {
+            return Ok(Fit::No);
+        }
+        self.fits(a, b, span)
+    }
+
     /// The conditions of a struct value, each worked out in its own piece's scope.
     pub fn struct_conditions(&mut self, sv: &Rc<StructV>) -> R<Vec<(V, V, Span)>> {
         let mut out = Vec::new();

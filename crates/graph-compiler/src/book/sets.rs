@@ -1269,7 +1269,7 @@ impl Ev {
                             let b = a.and_then(|a| self.eval(&c.right, &env2).map(|b| (a, b)));
                             self.lenient -= 1;
                             let (a, b) = b?;
-                            let r = self.fits(&a, &b, span)?;
+                            let r = self.condition_fit(&a, &b, span)?;
                             acc = self.fit_and(acc, r);
                         }
                     }

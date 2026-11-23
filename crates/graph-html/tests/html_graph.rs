@@ -70,7 +70,7 @@ fn a_field_is_an_attribute_named_with_dashes() {
     assert_eq!(html("", "label & { for_: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
     // `true` is written alone, `false` is left out
     assert_eq!(
-        html("", "input & { type: \"checkbox\", checked: true, disabled: false }"),
+        html("", "input & { type_: \"checkbox\", checked: true, disabled: false }"),
         "<input checked=\"\" type=\"checkbox\">"
     );
     assert_eq!(show("", "(attr_name & { of: \"aria_label\" }).name"), "\"aria-label\"");

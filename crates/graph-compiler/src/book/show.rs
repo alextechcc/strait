@@ -162,7 +162,7 @@ impl Ev {
             V::Struct(sv) => {
                 // the conditions first: a struct whose condition fails has no value at all
                 for (a, b, sp) in self.struct_conditions(sv)? {
-                    match self.fits(&a, &b, sp)? {
+                    match self.condition_fit(&a, &b, sp)? {
                         Fit::Yes => {}
                         Fit::No => return err("E-NEVER", sp, "this struct has no value: one of its conditions does not hold"),
                         _ => return err("E-NOT-KNOWN", sp, "whether this struct's condition holds is not known when compiling"),
