@@ -53,25 +53,41 @@ generated item lands on its statement.
 
 ## Examples
 
-Start with **the tour**, [`examples/tour/`](examples/tour/): ten small programs, each a
-step of the book, from names up.
+**New here? Read [`examples/WALKTHROUGH.md`](examples/WALKTHROUGH.md).** It goes from
+nothing through every example below in plain words, with what each one prints.
 
-| File | Shows | Book |
+To try a program, load it into the REPL and ask about its names:
+
+```
+cargo run -q -p cargo-graph -- repl examples/tour/01_hello.graph
+```
+
+After `cargo install --path crates/cargo-graph` the same is `cargo graph repl <file>`, which
+is how the examples write it. `cargo graph lint <file>` prints a program's errors (nothing
+when it builds), `cargo graph expand <file>` the Rust written for its exports, and
+`cargo graph dot <file>` a Graphviz picture of each exported struct. In a browser, the web
+REPL (below) has every example in its Examples menu.
+
+Start with **the tour**, [`examples/tour/`](examples/tour/): eleven small programs, one idea
+each, each building on the one before.
+
+| File | The idea | Book |
 | --- | --- | --- |
-| [`01_hello.graph`](examples/tour/01_hello.graph) | names, exact numbers, text | 1, 2 |
-| [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | narrowing, `&` and `\|`, `never` | 3 |
-| [`03_structs.graph`](examples/tour/03_structs.graph) | structs, computed fields, `&`, `..`, a struct asks only for what it names | 3, 4 |
-| [`04_lists_for.graph`](examples/tour/04_lists_for.graph) | lists, `[items; n]`, `..` anywhere, `for`, `sorted`, `enumerated` | 4, 7, 10 |
-| [`05_match.graph`](examples/tour/05_match.graph) | `match` | 5 |
-| [`06_sets_and_self.graph`](examples/tour/06_sets_and_self.graph) | `in`, regexes, `is`, names that mention themselves | 2, 5, 8 |
-| [`07_operators.graph`](examples/tour/07_operators.graph) | `+` read from a field, a unit | 9, 11 |
-| [`08_texts.graph`](examples/tour/08_texts.graph) | texts with holes, `f"…"` | 2, 10 |
-| [`09_rust.graph`](examples/tour/09_rust.graph) | `export`, a struct Rust runs, `next` and `^` | 3, 12 |
-| [`10_units.graph`](examples/tour/10_units.graph) | `include`, the units library | 11, 12 |
+| [`01_hello.graph`](examples/tour/01_hello.graph) | names; statements have no order; exact numbers | 1, 2 |
+| [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | a name is a set; `:` narrows; `&`, `\|`, `is`, `never` | 2, 3 |
+| [`03_structs.graph`](examples/tour/03_structs.graph) | structs; a computed field; giving fields with `&`; `..` | 3, 4 |
+| [`04_lists.graph`](examples/tour/04_lists.graph) | lists, ranges, `[items; n]`, taking apart, sets of lists, `in` | 4 |
+| [`05_for.graph`](examples/tour/05_for.graph) | walking a list with `for`; `sorted`, `enumerated`, `sum` | 7, 10 |
+| [`06_match.graph`](examples/tour/06_match.graph) | `match`; narrowing with an arm; a tag for what went wrong | 5 |
+| [`07_self.graph`](examples/tour/07_self.graph) | names that mention themselves: the one way to repeat | 8 |
+| [`08_operators.graph`](examples/tour/08_operators.graph) | `+` reads the field `add` | 9 |
+| [`09_texts.graph`](examples/tour/09_texts.graph) | `f"…"`, regexes as sets, `t"…"` and `Html` | 2, 10 |
+| [`10_rust.graph`](examples/tour/10_rust.graph) | `export`; inputs, outputs and `settle`; `next` and `^` | 12 |
+| [`11_units.graph`](examples/tour/11_units.graph) | `include`; the units library at work | 11, 12 |
 
-Each file ends with what the REPL answers; `cargo graph repl examples/tour/03_structs.graph`
-loads one and lets you ask (`crates/cargo-graph/tests/examples.rs` checks every answer).
-The web REPL's Examples menu has the same files. Then the case studies:
+Each file says at its top how to run it, and ends with the questions to ask and what the
+REPL answers (`crates/cargo-graph/tests/examples.rs` asks every one). Step 10 is also run
+from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
   (section 11): the units library is `crates/graph/examples/units/units.graph`, the book's
@@ -105,9 +121,10 @@ The web REPL's Examples menu has the same files. Then the case studies:
   page on the Rust side with `graph-html`; `reactive_page` above is a page the program
   builds itself. `crates/graph-html/html.graph` is the page library in the book's notation.
   The page loads htmx from unpkg, so the browser needs network access.
-- `examples/refused/*.graph` (`cargo graph lint`): programs the compiler refuses, each
-  with the error code it gives at the line marked `// refused:`. `examples/report.graph`
-  (`cargo graph expand`): a struct of Rust functions, exported.
+- `examples/refused/*.graph` (`cargo graph lint examples/refused/empty_value.graph`):
+  programs the compiler refuses, one mistake each; each file quotes the error it gets, at
+  the line marked `// refused:`. `examples/report.graph` (`cargo graph expand`): a struct
+  that arranges work done by Rust, exported.
 - What each Rust example prints is in its `.out` file beside it (`crates/graph/examples/`).
 
 ## Layout
