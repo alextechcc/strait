@@ -11,4 +11,4 @@
 //     and `> 200` have nothing in common
 
 f:   { x: Int32, small: match x { Int8 => x, _ => 0 } };   // builds
-odd: Int8 & > 200;                                          // refused: E-NEVER
+odd: Int8 & > 200;                                          // does not build: no value

@@ -1,48 +1,71 @@
-// Tour 5 of 11: walking a list with `for`.                    Book: sections 7 and 10.
-//
-// `[e for p in xs]` walks the list `xs` and writes `e` for each member. What stands
-// between `for` and `in` is a pattern: members that do not fit it are left out. So one
-// form both changes the members and chooses among them.
-//
-// Try it:
-//     cargo graph repl examples/tour/05_for.graph
-// then ask for `doubled`, or type a walk of your own: `[x + 1 for x in xs]`.
+//! # Tour 5 of 11: walking a list with `for`
+//!
+//! `[e for p in xs]` walks the list `xs` and writes `e` for each member. What stands
+//! between `for` and `in` is a pattern: members that do not fit it are left out. So one
+//! form both changes the members and chooses among them. (Book: sections 7 and 10.)
+//!
+//! ## Changing every member
 
 xs:      [3, 1, 2];
-doubled: [x * 2 for x in xs];           // change every member
-big:     [x for x & > 1 in xs];         // keep the members above 1
-evens:   [x for x in xs, x % 2: 0];     // keep those for which `x % 2` is 0
+doubled: [x * 2 for x in xs];
 
-// A range is what is walked to do something a number of times.
+//! Try a walk of your own:
+//!
+//! ```
+//! [x + 1 for x in xs]
+//! ```
+//!
+//! ## Choosing members
+//!
+//! A pattern that some members do not fit leaves them out: here, the members above 1.
+
+big: [x for x & > 1 in xs];
+
+//! A condition after a comma chooses too: the members for which `x % 2` is 0.
+
+evens: [x for x in xs, x % 2: 0];
+
+//! ## Doing something a number of times
+//!
+//! A range is what is walked to do something a number of times.
+
 squares: [i * i for i in 1..=4];
 
-// The pattern may take each member apart.
-pairs:  [[1, "one"], [2, "two"]];
-words:  [word for [_, word] in pairs];
+//! ## Taking each member apart
+//!
+//! The pattern may take each member apart, and name the pieces it needs.
 
-// Two `in` parts give every combination.
+pairs: [[1, "one"], [2, "two"]];
+words: [word for [_, word] in pairs];
+
+//! Two `in` parts give every combination.
+
 grid: [[x, y] for x in 0..2, y in 0..2];
 
-// A list has fields of its own (the library, section 10): `sorted`, `sum`, `enumerated`
-// (each member with its position) and more. They are lists too, so they can be walked.
-names:  ["cy", "ann", "bo"];
-ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];   // places from 1
-total:  [x * x for x in xs].sum;        // the sum of the squares
+//! ## A list's own fields
+//!
+//! A list has fields of its own (the library, section 10): `sorted`, `sum`, `enumerated`
+//! (each member with its position) and more. They are lists too, so they can be walked.
 
-// In braces, a `for` writes a struct: each `[name, value]` pair gives one field.
+names: ["cy", "ann", "bo"];
+
+//! ```
+//! names.sorted
+//! names.sorted.enumerated
+//! ```
+//!
+//! Walked, they give places from 1, or the sum of the squares:
+
+ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];
+total:  [x * x for x in xs].sum;
+total:  14;
+
+//! ## A struct from a walk
+//!
+//! In braces, a `for` writes a struct: each `[name, value]` pair gives one field.
+
 place: { [n, i] for [i, n] in names.sorted.enumerated };
 
-// What the REPL answers:
-//   doubled => [6, 2, 4]
-//   big => [3, 2]
-//   evens => [2]
-//   squares => [1, 4, 9, 16]
-//   words => ["one", "two"]
-//   grid => [[0, 0], [0, 1], [1, 0], [1, 1]]
-//   names.sorted => ["ann", "bo", "cy"]
-//   names.sorted.enumerated => [[0, "ann"], [1, "bo"], [2, "cy"]]
-//   ranked => [[1, "ann"], [2, "bo"], [3, "cy"]]
-//   total => 14
-//   place => { ann: 0, bo: 1, cy: 2 }
-//   place.bo => 1
-//   [x + 1 for x in xs] => [4, 2, 3]
+//! ```
+//! place.bo
+//! ```

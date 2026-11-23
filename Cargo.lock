@@ -342,6 +342,7 @@ dependencies = [
  "graph-repl",
  "graph-syntax",
  "libc",
+ "proc-macro2",
  "serde_json",
 ]
 

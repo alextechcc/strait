@@ -57,6 +57,145 @@ struct Chunk {
     last_line: usize,
 }
 
+/// Where each name a cell's statements define is written: (the name, the first and the last
+/// line of its statement, 0-based in the cell). A statement written last without its `;`
+/// counts (the notebook puts the `;` back). The inline values sit at the end of the last.
+pub fn statement_lines(code: &str) -> Vec<(String, usize, usize)> {
+    let mut out = Vec::new();
+    for ch in chunks(code).iter().filter(|c| c.statement) {
+        let Ok(p) = ast::parse_program_str(&ch.text) else { continue };
+        for it in &p.items {
+            let name = match it {
+                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+                ast::Item::Tag(t) => Some(t.name.name.clone()),
+                _ => None,
+            };
+            if let Some(n) = name {
+                out.push((n, ch.line, ch.last_line));
+            }
+        }
+    }
+    out
+}
+
+/// Where a name's value is shown in its cell: after the expression its statement writes
+/// (`end`, line and column in characters, 0-based), with that expression as written
+/// (`text`); and for a struct written in braces, after each field's expression the same way
+/// (`fields`, by path: `order.qty`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct NamePlace {
+    pub name: String,
+    pub first: usize,
+    pub last: usize,
+    pub end: (usize, usize),
+    pub text: String,
+    pub fields: Vec<(String, (usize, usize), String)>,
+}
+
+/// The places of the names a cell's statements define (`NamePlace`). The cell is read as a
+/// file: a statement written last without its `;` counts, and a question written last is
+/// left out.
+pub fn name_places(code: &str) -> Vec<NamePlace> {
+    // the text read: the cell, with a last statement's `;` put back, or a last question
+    // blanked out (spaces keep every place where it is)
+    let tries = {
+        let mut t = vec![code.to_string(), format!("{code};")];
+        // a last statement without its `;`, and a comment after it: the `;` goes where the
+        // statement ends, before the comment
+        if let Some(last) = chunks(code).last().filter(|c| c.statement && !code.trim_end().ends_with(';')) {
+            let text = last.text.trim_end_matches(';');
+            let tl: Vec<&str> = text.lines().collect();
+            let end_line = last.line + tl.len().saturating_sub(1);
+            let end_col = if tl.len() <= 1 { last.col + text.chars().count() } else { tl.last().map_or(0, |l| l.chars().count()) };
+            let mut lines: Vec<String> = code.lines().map(str::to_string).collect();
+            if let Some(l) = lines.get_mut(end_line) {
+                let mut cs: Vec<char> = l.chars().collect();
+                cs.insert(end_col.min(cs.len()), ';');
+                *l = cs.into_iter().collect();
+                t.insert(0, lines.join("\n"));
+            }
+        }
+        if let Some(last) = chunks(code).last().filter(|c| !c.statement) {
+            let mut lines: Vec<String> = code.lines().map(str::to_string).collect();
+            for (k, l) in lines.iter_mut().enumerate() {
+                if k > last.last_line || k < last.line {
+                    continue;
+                }
+                let from = if k == last.line { last.col } else { 0 };
+                *l = l.chars().enumerate().map(|(i, c)| if i >= from { ' ' } else { c }).collect();
+            }
+            t.push(lines.join("\n"));
+        }
+        t
+    };
+    let Some(program) = tries.iter().find_map(|t| ast::parse_program_str(t).ok()) else {
+        return vec![];
+    };
+    let lines: Vec<Vec<char>> = code.lines().map(|l| l.chars().collect()).collect();
+    let at = |lc: proc_macro2::LineColumn| (lc.line.saturating_sub(1), lc.column);
+    let slice = |a: (usize, usize), b: (usize, usize)| -> String {
+        let mut out = String::new();
+        for k in a.0..=b.0.min(lines.len().saturating_sub(1)) {
+            let l = &lines[k];
+            let from = if k == a.0 { a.1.min(l.len()) } else { 0 };
+            let to = if k == b.0 { b.1.min(l.len()) } else { l.len() };
+            if k > a.0 {
+                out.push('\n');
+            }
+            out.extend(&l[from..to.max(from)]);
+        }
+        out
+    };
+    fn fields(
+        e: &ast::Expr,
+        prefix: &str,
+        out: &mut Vec<(String, (usize, usize), String)>,
+        at: &dyn Fn(proc_macro2::LineColumn) -> (usize, usize),
+        slice: &dyn Fn((usize, usize), (usize, usize)) -> String,
+    ) {
+        match &e.kind {
+            ast::ExprKind::Struct { entries } => {
+                for en in entries {
+                    let ast::Entry::Statement(st) = en else { continue };
+                    let Some(n) = st.left.as_name() else { continue };
+                    if st.arrow || matches!(st.right.kind, ast::ExprKind::Outer { .. }) {
+                        continue;
+                    }
+                    let path = format!("{prefix}.{}", n.name);
+                    let (a, b) = (at(st.right.span.start()), at(st.right.span.end()));
+                    out.push((path.clone(), b, slice(a, b)));
+                    fields(&st.right, &path, out, at, slice);
+                }
+            }
+            ast::ExprKind::Binary { left, right, .. } => {
+                fields(left, prefix, out, at, slice);
+                fields(right, prefix, out, at, slice);
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    for it in &program.items {
+        let ast::Item::Statement(st) = it else { continue };
+        let Some(n) = st.left.as_name() else { continue };
+        if st.arrow {
+            continue;
+        }
+        let (a, b) = (at(st.right.span.start()), at(st.right.span.end()));
+        let mut fs = Vec::new();
+        fields(&st.right, &n.name, &mut fs, &at, &slice);
+        out.push(NamePlace {
+            name: n.name.clone(),
+            first: at(st.span.start()).0,
+            last: at(st.span.end()).0,
+            end: b,
+            text: slice(a, b),
+            fields: fs,
+        });
+    }
+    out
+}
+
 /// The pieces of a cell's code, as the notebook takes them apart: its commands (`:…`, one
 /// a line) left out, the rest cut at each `;` outside brackets and texts.
 fn chunks(code: &str) -> Vec<Chunk> {
@@ -445,20 +584,53 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
     };
     // what a name of the program is worked out to, as the preview writes it (the hover
     // card shows it; in Runtime the page has the narrowed one)
-    let tree = match d.kind {
+    let (tree, fields) = match d.kind {
         Kind::Name if d.places.iter().any(|p| p.file == File::Program) => {
-            crate::worker::compile(&b.src)
-                .ok()
-                .and_then(|p| p.tree(&d.name, 3, 30).ok())
-                .map(|t| crate::values::tree_json(&t, &d.name, &Default::default()))
+            match crate::worker::compile(&b.src) {
+                Ok(p) => {
+                    let tree = p
+                        .tree(&d.name, 3, 30)
+                        .ok()
+                        .map(|t| crate::values::tree_json(&t, &d.name, &Default::default()));
+                    // the fields its definition writes, in the cell it is written in
+                    let written: Vec<String> = d
+                        .places
+                        .iter()
+                        .find(|p| p.file == File::Program)
+                        .and_then(|pl| b.cell_line(pl.line))
+                        .map(|(ci, _)| {
+                            name_places(&cells[ci].code)
+                                .into_iter()
+                                .filter(|np| np.name == d.name)
+                                .flat_map(|np| np.fields)
+                                .filter_map(|(path, _, _)| {
+                                    let f = path.strip_prefix(&format!("{}.", d.name))?;
+                                    (!f.contains('.')).then(|| f.to_string())
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // the fields the program's other definitions write (`Room` for `kitchen:
+                    // Room & { … }`), by definition
+                    let program: Vec<(String, String)> = cells
+                        .iter()
+                        .flat_map(|c| name_places(&c.code))
+                        .flat_map(|np| np.fields.into_iter().map(move |(path, _, _)| (np.name.clone(), path)))
+                        .filter_map(|(of, path)| Some((path.rsplit('.').next()?.to_string(), of)))
+                        .collect();
+                    (tree, all_fields(&p, &d.name, &written, &program))
+                }
+                Err(_) => (None, Value::Null),
+            }
         }
-        _ => None,
+        _ => (None, Value::Null),
     };
     json!({
         "found": d.kind != Kind::Nothing || !places.is_empty(),
         "uses": uses_json,
         "doc": doc,
         "tree": tree,
+        "fields": fields,
         "name": d.name,
         "kind": kind,
         "value": d.value,
@@ -470,6 +642,59 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
         "about": about,
         "at": span,
     })
+}
+
+/// Every field the value of `name` has, each with where it comes from: `written` (its
+/// definition writes it), `program` (another definition of the program writes it, the one
+/// it narrows), `prelude` (a struct of the library it narrows or copies writes it,
+/// or a field every value of its kind has that the library writes: `where` says which and
+/// at what line of the prelude), or `provided` (the compiler works it out: `fields`, `type`,
+/// `graph`, and a kind's fields the library does not write); and its value as the view
+/// writes it, when it has one. A hover card shows the written ones, or (toggled) all.
+fn all_fields(
+    p: &graph_compiler::book::BookProgram,
+    name: &str,
+    written: &[String],
+    program: &[(String, String)],
+) -> Value {
+    let Ok(names) = p.field_names(name) else { return Value::Null };
+    // where the library writes each field: the struct whose braces write it, and the line
+    let prelude: Vec<(String, String, usize)> = graph_compiler::book::docs::file_docs(
+        graph_compiler::book::library::LIBRARY_SOURCE,
+    )
+    .map(|d| {
+        d.entries
+            .iter()
+            .flat_map(|e| e.fields.iter().map(move |f| (f.name.clone(), e.name.clone(), f.line)))
+            .collect()
+    })
+    .unwrap_or_default();
+    let mut out = Vec::new();
+    for f in names.iter().take(60) {
+        let (origin, at) = if written.contains(f) {
+            ("written", Value::Null)
+        } else if let Some((_, of)) = program.iter().find(|(n, of)| n == f && of != name) {
+            ("program", json!({ "of": of }))
+        } else if matches!(f.as_str(), "type" | "graph" | "fields") {
+            ("provided", Value::Null)
+        } else if let Some((_, of, line)) = prelude
+            .iter()
+            .filter(|(n, _, _)| n == f)
+            // (of the library's structs that write it, the one the value is most like: the
+            // one that writes most of the value's fields)
+            .max_by_key(|(_, of, _)| prelude.iter().filter(|(n, o, _)| o == of && names.contains(n)).count())
+        {
+            ("prelude", json!({ "of": of, "line": line }))
+        } else {
+            ("provided", Value::Null)
+        };
+        let value = p
+            .view(&format!("{name}.{f}"))
+            .ok()
+            .map(|v| if v.chars().count() > 80 { format!("{}…", v.chars().take(79).collect::<String>()) } else { v });
+        out.push(json!({ "name": f, "origin": origin, "at": at, "value": value }));
+    }
+    json!(out)
 }
 
 #[cfg(test)]
@@ -484,6 +709,27 @@ mod tests {
         assert_eq!((cs[1].line, cs[1].col, cs[1].last_line), (0, 7, 1));
         assert_eq!((cs[2].line, cs[2].col, cs[2].statement), (3, 2, false));
         assert_eq!(cs[2].text, "a + 1");
+    }
+
+    #[test]
+    fn where_each_name_is_written() {
+        let ls = statement_lines("// a note\nx: 3;\nRoom: {\n  w: Int32,\n  h: Int32 };\nx + 1");
+        assert_eq!(ls, vec![("x".into(), 1, 1), ("Room".into(), 2, 4)]);
+        assert_eq!(statement_lines("a: 1; b: 2\n"), vec![("a".into(), 0, 0), ("b".into(), 0, 0)]);
+    }
+
+    #[test]
+    fn where_each_value_goes() {
+        let ps = name_places("n: Int32;\nOrder: {\n  qty: in 1..=9,\n  twice: qty * 2,\n};\nn + 1");
+        assert_eq!(ps.len(), 2);
+        assert_eq!((ps[0].end, ps[0].text.as_str()), ((0, 8), "Int32"));
+        assert_eq!(ps[1].fields, vec![
+            ("Order.qty".to_string(), (2, 15), "in 1..=9".to_string()),
+            ("Order.twice".to_string(), (3, 16), "qty * 2".to_string()),
+        ]);
+        // a statement written last without its `;`, with a comment after it or not
+        assert_eq!(name_places("x: 3")[0].end, (0, 4));
+        assert_eq!(name_places("x: { a: 3 }   // a comment")[0].end, (0, 11));
     }
 
     #[test]

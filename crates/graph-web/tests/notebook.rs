@@ -202,10 +202,10 @@ fn every_example_types_into_cells_that_build() {
         let typed = req(&app, &mut sid, "GET", "/api/session", &[])["typed"].clone();
         let mut other = None;
         for c in &cells {
-            for (_, st) in graph_web::examples::statements(c)
-                .into_iter()
-                .filter(|(_, s)| s.trim_end().ends_with(';'))
-            {
+            // a cell's last statement is written without its `;`, to be shown: typed, it
+            // takes its `;` again
+            for (_, st) in graph_web::examples::statements(c) {
+                let st = if st.trim_end().ends_with(';') { st } else { format!("{st};") };
                 let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
                 assert_eq!(o["output"], "", "example {id}: typing `{st}`");
             }
@@ -714,7 +714,13 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
         );
         assert!(t["error"].is_null(), "{t}");
         assert!(t["refused"].is_null(), "{t}");
-        let html = t["results"][0]["html"].as_str().unwrap();
+        let preview = t["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "preview")
+            .unwrap();
+        let html = preview["html"].as_str().unwrap();
         assert!(
             html.contains("Ada &lt;b&gt;&amp; friends&lt;/b&gt;"),
             "{html}"
@@ -737,20 +743,17 @@ fn vendored_libraries_are_served_locally_without_a_session() {
     let app = app();
     // (path, type, smallest and largest sane size in bytes, a text the file must hold)
     let js = "text/javascript; charset=utf-8";
-    let css = "text/css; charset=utf-8";
+    let _css = "text/css; charset=utf-8";
     let text = "text/plain; charset=utf-8";
-    let files: [(&str, &str, usize, usize, &str); 10] = [
+    let files: [(&str, &str, usize, usize, &str); 7] = [
         (
-            "golden-layout/golden-layout.min.js",
+            "dockview/dockview-core.min.js",
             js,
-            50_000,
-            400_000,
-            "GoldenLayout",
+            300_000,
+            1_000_000,
+            "dockview-core",
         ),
-        ("golden-layout/base.css", css, 1_000, 50_000, ".lm_"),
-        ("golden-layout/light.css", css, 500, 50_000, ".lm_"),
-        ("golden-layout/dark.css", css, 500, 50_000, ".lm_"),
-        ("golden-layout/LICENSE", text, 500, 5_000, "MIT"),
+        ("dockview/LICENSE.md", text, 500, 5_000, "MIT"),
         (
             "cytoscape/cytoscape.min.js",
             js,
@@ -799,7 +802,7 @@ fn vendored_libraries_are_served_locally_without_a_session() {
     // everything the server serves under /vendor/ is in the list above
     assert_eq!(graph_web::VENDOR.len(), files.len());
     for path in [
-        "/vendor/golden-layout/missing",
+        "/vendor/dockview/missing",
         "/vendor/cytoscape/README.md",
         "/vendor/elkjs/../lib.rs",
         "/vendor/",
@@ -840,12 +843,12 @@ fn the_page_loads_every_script_it_names_from_this_server() {
             found += 1;
         }
     }
-    for lib in ["cytoscape.min.js", "elk-api.js"] {
+    for lib in ["dockview-core.min.js", "cytoscape.min.js", "elk-api.js"] {
         assert!(page.contains(lib), "{lib}");
     }
     // the layout worker is started from the page's script, not a tag
     assert!(page.contains("/vendor/elkjs/elk-worker.min.js"));
-    assert!(found >= 7, "{found}");
+    assert!(found >= 3, "{found}");
 }
 
 #[test]

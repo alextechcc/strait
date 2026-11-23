@@ -1281,6 +1281,12 @@ fn written_names(inside: &str) -> Vec<String> {
 pub struct RustOf {
     pub whole: String,
     pub focused: String,
+    /// `focused` parted (`split_kinds`): its types, and its impls and helpers.
+    pub types: String,
+    pub impls: String,
+    /// `whole` parted the same way.
+    pub whole_types: String,
+    pub whole_impls: String,
     /// The Rust names of the items about the name itself.
     pub items: Vec<String>,
 }
@@ -1320,9 +1326,18 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
     let whole = prettyplease::unparse(&file);
     let camel = graph_compiler::book::lower::upper_camel(name);
     let (focused, items) = focused_items(&file, &[name.to_string(), camel]);
+    let (types, impls) = match syn::parse_file(&focused) {
+        Ok(f) => split_kinds(&f),
+        Err(_) => (focused.clone(), String::new()),
+    };
+    let (whole_types, whole_impls) = split_kinds(&file);
     Ok(RustOf {
         whole,
         focused,
+        types,
+        impls,
+        whole_types,
+        whole_impls,
         items,
     })
 }
@@ -1433,4 +1448,46 @@ fn focused_items(file: &syn::File, names: &[String]) -> (String, Vec<String>) {
         items,
     };
     (prettyplease::unparse(&f), own)
+}
+
+/// An expansion parted in two, each laid out by prettyplease: its types (the shapes of the
+/// data: structs, enums, type aliases, constants and statics) and its impls (the logic:
+/// `impl` blocks, functions, the macros that write impls, traits). The items of its modules
+/// are taken out of them; `use` lines are left out.
+pub fn split_kinds(file: &syn::File) -> (String, String) {
+    fn walk(items: &[syn::Item], types: &mut Vec<syn::Item>, impls: &mut Vec<syn::Item>) {
+        for it in items {
+            match it {
+                syn::Item::Mod(m) => {
+                    if let Some((_, inner)) = &m.content {
+                        walk(inner, types, impls);
+                    }
+                }
+                syn::Item::Use(_) => {}
+                syn::Item::Struct(_)
+                | syn::Item::Enum(_)
+                | syn::Item::Type(_)
+                | syn::Item::Union(_)
+                | syn::Item::Static(_) => types.push(it.clone()),
+                syn::Item::Const(c) if c.ident != "_" => types.push(it.clone()),
+                other => impls.push(other.clone()),
+            }
+        }
+    }
+    let (mut types, mut impls) = (Vec::new(), Vec::new());
+    walk(&file.items, &mut types, &mut impls);
+    let out = |items: Vec<syn::Item>| prettyplease::unparse(&syn::File { shebang: None, attrs: vec![], items });
+    (out(types), out(impls))
+}
+
+/// The Rust of a program (`rust_of_in`), and the same parted (`split_kinds`).
+pub fn rust_split(src: &str, files: Files) -> (String, String, String) {
+    let whole = rust_of_in(src, files);
+    match syn::parse_file(&whole) {
+        Ok(f) => {
+            let (t, i) = split_kinds(&f);
+            (whole, t, i)
+        }
+        Err(_) => (whole.clone(), whole, String::new()),
+    }
 }

@@ -21,19 +21,17 @@ Room: {
 };
 ~~~
 
-A doc comment is Markdown. A code block in it is an example, written as a cell of a
-notebook that includes the file would be: a few statements, and lines that ask a question
-and say its answer after `// =>`, the answer as the REPL writes it:
+A doc comment is Markdown. A code block in it is an example: code to read and to try,
+written as a cell of a notebook that includes the file would be. The web REPL's Docs pane
+shows it highlighted, with a button that puts it into a cell. It is not run: an example is
+an example, and no comment, in it or anywhere else, means anything to the program.
 
 ~~~graph
 /// ```
 /// kitchen: Room & { w: 3, h: 4 };
-/// kitchen.area        // => 12
+/// kitchen.area
 /// ```
 ~~~
 
-`cargo graph test` runs every example: its statements must build together with the file,
-and each question must be answered as written (`// => error E-CODE` asks for an error with
-that code). A block marked `refused` must not build, which is how a doc shows what a name
-does not allow; one marked `ignore`, or with another language (`text`, `rust`), is not run.
-So what the docs say stays true as the file changes.
+Running the examples of doc comments as tests is not built yet ([Not built
+yet](../limits/not-built-yet.md)).

@@ -726,7 +726,7 @@ const DOCUMENTED: &str = r#"//! Rooms and what they cost.
 /// A room: its width and height, and the area they make.
 ///
 /// ```
-/// (Room & { w: 3, h: 4 }).area   // => 12
+/// (Room & { w: 3, h: 4 }).area
 /// ```
 Room: {
     /// The width, in metres.
@@ -757,7 +757,7 @@ fn doc_comments_attach_to_the_statement_or_field_after_them() {
     assert_eq!(room.left.as_name().unwrap().name, "Room");
     let doc = room.doc.as_deref().unwrap();
     assert!(doc.starts_with("A room: its width and height"), "{doc}");
-    assert!(doc.contains("```\n(Room & { w: 3, h: 4 }).area   // => 12\n```"), "{doc}");
+    assert!(doc.contains("```\n(Room & { w: 3, h: 4 }).area\n```"), "{doc}");
     let ExprKind::Struct { entries } = &room.right.kind else {
         panic!("a struct")
     };

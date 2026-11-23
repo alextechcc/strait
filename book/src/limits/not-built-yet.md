@@ -36,6 +36,10 @@ is left out of the Rust items.
   output before and after a settle ([Case study: a reactive page](../page/README.md)); a settle that yields the ops itself, with
   nothing compared, waits for the point above (open question 66).
 - **A plot of data given by Rust** ([The library](../library/README.md)): it is written with `zip`, below.
+- **Doc examples run as tests.** A code block in a doc comment is shown, not run
+  ([Doc comments](../getting-started/doc-comments.md)). Running each as a cell of a
+  notebook that includes its file, so that an example that no longer builds is caught, is
+  future work.
 - **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in `rates`, on

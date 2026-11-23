@@ -1,37 +1,57 @@
-// Tour 1 of 11: names.                                        Book: sections 1 and 2.
-//
-// A program is statements, each `name: something;`. A statement says what the name is.
-// Statements are not run from top to bottom: they may come in any order and mention
-// each other.
-//
-// Try it:
-//     cargo graph repl examples/tour/01_hello.graph
-// then type a name, such as `twice`, and press Enter. `:defs` lists every name, and
-// Ctrl-D leaves. (No `cargo graph`? See "Setting up" in examples/WALKTHROUGH.md.)
-// The answers to expect are at the end of this file.
+//! # Tour 1 of 11: names
+//!
+//! A program is a list of statements, each `name: something;`, and each says what a name
+//! is. The statements are not steps carried out from top to bottom: they are facts that all
+//! hold at once, so they may come in any order and mention each other. This first step
+//! writes a few names and looks at what they are. (Book: sections 1 and 2.)
+//!
+//! Each code cell shows the value of its last statement. Reading a file in a terminal
+//! instead, `cargo graph repl examples/tour/01_hello.graph` loads it: type a name, such as
+//! `twice`, and press Enter; `:defs` lists every name, and Ctrl-D leaves.
+//!
+//! ## A name and its value
+//!
+//! The simplest statement gives a name a value written out in full: a text in quotes, or a
+//! number.
 
-greeting: "hello";          // a text
-answer:   42;               // a number
-twice:    answer * 2;       // worked out from another name
+/// A text.
+greeting: "hello";
 
-// In a file the order does not matter: `twice` could stand above `answer`, and mean the
-// same. (Typed into the REPL a line at a time, a name has to be there before it is used.)
+/// A number.
+answer: 42;
 
-// A number written plainly is exact. One third is one third, not 0.333…, so three of
-// them are exactly 1.
+//! A name may also be worked out from other names:
+
+twice: answer * 2;
+
+//! The order of the statements does not matter: `twice` could stand above `answer` and
+//! mean the same. (Typed into the REPL a line at a time, a name has to be there before it
+//! is used.)
+//!
+//! ## Exact numbers
+//!
+//! A number written plainly is exact. One third is one third, not 0.333…:
+
 third: 1 / 3;
-whole: third * 3;
 
-// A float is another kind of number, `f64` in Rust, and it rounds. `.float` gives
-// the float nearest to an exact number. The REPL writes a float with `.float` after it, so
-// that you can tell the two kinds apart.
+//! so three of them are exactly 1. A second statement about `whole` says so, and checks
+//! it: both statements hold, so if `third * 3` were anything else, the program would not
+//! build.
+
+whole: third * 3;
+whole: 1;
+
+//! ## Floats
+//!
+//! A float is another kind of number, `f64` in Rust, and it rounds. `.float` gives the float
+//! nearest to an exact number. A float is written with `.float` after it, so that you can
+//! always tell the two kinds apart.
+
 rounded: third.float;
 
-// What the REPL answers:
-//   greeting => "hello"
-//   answer => 42
-//   twice => 84
-//   third => 1 / 3
-//   whole => 1
-//   rounded => 0.3333333333333333.float
-//   answer + 0.5 => 42.5
+//! A question is an expression with no name: try it in a cell of your own.
+//!
+//! ```
+//! answer + 0.5
+//! twice / answer
+//! ```

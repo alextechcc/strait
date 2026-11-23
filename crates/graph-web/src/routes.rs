@@ -48,6 +48,13 @@ impl App {
                     None => Response::json(json!({ "error": "no such library" })),
                 };
             }
+            // the prelude: the library every program has, as its source (a read-only tab)
+            ("GET", "/api/prelude") => {
+                return Response::json(json!({
+                    "name": "prelude.graph",
+                    "text": graph_compiler::book::library::LIBRARY_SOURCE,
+                }))
+            }
             // the libraries a notebook can include, each with its one line
             ("GET", "/api/libraries") => return Response::json(docs::libraries()),
             // the book of a library, from its doc comments
@@ -89,9 +96,17 @@ impl App {
             ("GET", "/api/example") => {
                 let q = form(&req.query);
                 let id = get(&q, "id").unwrap_or("");
-                return match examples::example_cells(id) {
+                return match examples::example_notebook(id) {
+                    // `cells`: each cell's text as the file has it (the prose as its `//!`
+                    // lines, which a code cell reads as comments); `notebook`: the cells as
+                    // the notebook writes them, `{ code }` or `{ code, type: "markdown" }`
                     Some(cells) => Response::json(json!({
-                        "cells": cells,
+                        "cells": cells.iter().map(|c| c.as_written()).collect::<Vec<_>>(),
+                        "notebook": cells.iter().map(|c| if c.markdown {
+                            json!({ "code": c.code, "type": "markdown" })
+                        } else {
+                            json!({ "code": c.code })
+                        }).collect::<Vec<_>>(),
                         "tabs": examples::example_tabs(id).unwrap_or_default().into_iter()
                             .map(|(name, cells)| json!({ "name": name, "cells": cells }))
                             .collect::<Vec<_>>(),
@@ -487,17 +502,33 @@ impl App {
             "given": given,
             "questions": questions,
         });
-        // the cell each name is defined in, for its preview there
+        // the cell each name is defined in, and the line its value is shown at the end of
+        // (the last line of its statement)
         let mut at: serde_json::Map<String, Value> = serde_json::Map::new();
+        let mut lines: serde_json::Map<String, Value> = serde_json::Map::new();
         // (a name of a tab is shown in that tab's cell)
         for c in s.cells.iter().chain(s.tabs.iter().flat_map(|t| t.cells.iter())) {
             for n in defined_names(&c.code) {
                 at.entry(n).or_insert_with(|| json!(c.id));
             }
+            for (n, first, last) in crate::definition::statement_lines(&c.code) {
+                lines.entry(n).or_insert_with(|| json!({ "cell": c.id, "first": first, "line": last }));
+            }
+            // where each value goes: after the expression written, and after each field's
+            for p in crate::definition::name_places(&c.code) {
+                if let Some(Value::Object(o)) = lines.get_mut(&p.name) {
+                    if o["cell"] == json!(c.id) && o.get("end").is_none() {
+                        o.insert("end".into(), json!([p.end.0, p.end.1]));
+                        o.insert("text".into(), json!(p.text));
+                        o.insert("fields".into(), json!(p.fields.iter().map(|(path, e, t)| json!({ "path": path, "end": [e.0, e.1], "text": t })).collect::<Vec<_>>()));
+                    }
+                }
+            }
         }
         match self.job_for(s, job) {
             Ok(mut v) => {
                 v["cells"] = Value::Object(at);
+                v["lines"] = Value::Object(lines);
                 Response::json(v)
             }
             Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),
@@ -536,7 +567,7 @@ impl App {
 
     pub(crate) fn rust(&self, s: &Session) -> Response {
         match self.job_for(s, json!({ "job": "rust", "src": s.repl.program_text() })) {
-            Ok(code) => Response::json(json!({ "rust": code })),
+            Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "rust": "", "error": e })),
         }
     }
@@ -555,29 +586,14 @@ pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
 pub const VENDOR: &[(&str, &str, &str)] = &[
     // the docking panels
     (
-        "/vendor/golden-layout/golden-layout.min.js",
+        "/vendor/dockview/dockview-core.min.js",
         JS,
-        include_str!("vendor/golden-layout/golden-layout.min.js"),
+        include_str!("vendor/dockview/dockview-core.min.js"),
     ),
     (
-        "/vendor/golden-layout/base.css",
-        CSS,
-        include_str!("vendor/golden-layout/base.css"),
-    ),
-    (
-        "/vendor/golden-layout/light.css",
-        CSS,
-        include_str!("vendor/golden-layout/light.css"),
-    ),
-    (
-        "/vendor/golden-layout/dark.css",
-        CSS,
-        include_str!("vendor/golden-layout/dark.css"),
-    ),
-    (
-        "/vendor/golden-layout/LICENSE",
+        "/vendor/dockview/LICENSE.md",
         TEXT,
-        include_str!("vendor/golden-layout/LICENSE"),
+        include_str!("vendor/dockview/LICENSE.md"),
     ),
     // the Visualizer's graph: Cytoscape.js draws it, ELK's layered layout places it
     (

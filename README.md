@@ -101,8 +101,8 @@ each, each building on the one before.
 | [`10_rust.graph`](examples/tour/10_rust.graph) | `export`; inputs, outputs and `settle`; `next` and `^` | 12 |
 | [`11_units.graph`](examples/tour/11_units.graph) | `include`; the units library at work | 11, 12 |
 
-Each file says at its top how to run it, and ends with the questions to ask and what the
-REPL answers (`crates/cargo-graph/tests/examples.rs` asks every one). Step 10 is also run
+Each file is a literate notebook: `//!` prose between small groups of statements, each
+group showing the value of its last statement, and examples to try in the prose. Step 10 is also run
 from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 
 - `cargo run -p graph --example units_book` runs `pace` from the book's units case study
@@ -143,8 +143,8 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   besides HTML (Markdown, SVG, plots as Vega-Lite specs). `docs/notes/NOTEBOOK_OUTPUTS.md`
   is the hand-off for the notebook.
 - `examples/refused/*.graph` (`cargo graph lint examples/refused/empty_value.graph`):
-  programs the compiler refuses, one mistake each; each file quotes the error it gets, at
-  the line marked `// refused:`. `examples/report.graph` (`cargo graph expand`): a struct
+  programs the compiler refuses, one mistake each; each file quotes the error it gets
+  (`crates/cargo-graph/tests/examples.rs` lists each one's code and line). `examples/report.graph` (`cargo graph expand`): a struct
   that arranges work done by Rust, exported.
 - What each Rust example prints is in its `.out` file beside it (`crates/graph/examples/`).
 

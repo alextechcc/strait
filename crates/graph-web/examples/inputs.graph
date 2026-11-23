@@ -1,33 +1,53 @@
-// Inputs of many shapes, written as a notebook writes them: each name under "the inputs" is
-// a set and nothing more, and the order below takes it, so it is an input. Turn Runtime on
-// and each gets an editor of its set's shape under its cell (a number, a text, a choice of
-// tags or of structs, a map, a Bool, a list); give one, and every set that follows from it
-// narrows, down to one value.
+//! # Inputs of many shapes
+//!
+//! A name written as a set and nothing more, that the program takes as a value, is an
+//! input. Turn **Runtime** on and each input gets an editor made from its set's shape: a
+//! number, a text, a choice of tags or of structs, a map, a `Bool`, a list. Give one, and
+//! every set that follows from it narrows, down to one value.
+//!
+//! ## What the inputs are made of
+//!
+//! Two tags, and three kinds of struct. (In a REPL typed a line at a time, a name is there
+//! before it is used, so these come first.)
 
-// what the inputs are made of (in a REPL typed a line at a time, a name is there before
-// it is used)
 tag Small;
 tag Large;
-Item:   { name: Str, qty: Int32 & >= 1 };
+
+/// A line of an order: a name and how many, at least one.
+Item: { name: Str, qty: Int32 & >= 1 };
+
+/// A shape: a circle or a square, told apart by `kind`.
 Circle: { kind: "circle", r: Float64 };
 Square: { kind: "square", side: Float64 };
+
+/// Prices by name: a struct whose fields are written by a walk (tour step 5).
 Prices: { [k, v] for [k, v] in [[Str, Int32]; _] };
 
-// the inputs
+//! ## The inputs
+//!
+//! Each is a set, and the order below takes it, so each is an input. With Runtime on, each
+//! line gets its editor.
+
 id:     Int32 & > 0;
-code:   Str & r"[A-Z]{3}";
-note:   Str | None;
+code:   Str & r"[A-Z]{3}";      // three capital letters
+note:   Str | None;             // a text, or nothing
 size:   Small | Large;
 shape:  Circle | Square;
 prices: Prices & {};
 rush:   Bool;
-items:  [Item; <= 4];
+items:  [Item; <= 4];           // up to four lines
 
-// the order, given the inputs: `{ id }` is `id: ^id`, the `id` above
+//! ## The order, given the inputs
+//!
+//! `{ id }` is `id: ^id`, the `id` above: the order takes every input as it is, and works
+//! out two fields from them.
+
 order: {
     id, code, note, size, shape, prices, rush, items,
     count: items.len,
     label: f"{code} x{count}",
 };
 
-order.label
+//! The label waits for `code` and `items`; give them and it is known.
+
+label: order.label;

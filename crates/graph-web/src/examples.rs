@@ -2,9 +2,10 @@
 //! case studies and an example of the inputs Runtime gives. They are part of the program, through
 //! `include_str!` (no file is read while it runs).
 //!
-//! Loading one types its statements, one line each, as if the visitor had typed them: each
-//! goes through `/api/line`, so it can be taken back with `:undo` or `:drop`, and the session
-//! is the same as if it had been typed.
+//! Each is written as a literate notebook (`example_notebook`): its `//!` prose becomes
+//! Markdown cells, and its statements, a few at a time, code cells between them, each
+//! showing the value of its last statement. The files stay programs: doc comments do not
+//! change what they mean, so `cargo graph lint` reads them as they are.
 
 /// One example: a name for the menu, where it comes from, and its statements in order.
 pub struct Example {
@@ -141,15 +142,65 @@ pub const EXAMPLES: &[Example] = &[
     },
 ];
 
-/// The cells an example is typed into: one for each block of the source (lines not parted
-/// by an empty line), as written, its comments kept. A block of comments alone is the note
-/// above the block after it. The list a tour ends with (`// What the REPL answers:`, then
-/// `//   question => answer` lines) becomes question cells, one a question, each with the
-/// answer to expect as a comment. An `include` names its file by its name alone: the tab it
-/// opens in (`example_tabs`).
-pub fn example_cells(id: &str) -> Option<Vec<String>> {
+/// One cell of an example: Markdown (from its `//!` lines) or code.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExampleCell {
+    pub code: String,
+    pub markdown: bool,
+}
+
+impl ExampleCell {
+    /// The cell as a code cell: a Markdown cell as `//!` lines, which code reads as comments.
+    pub fn as_written(&self) -> String {
+        if !self.markdown {
+            return self.code.clone();
+        }
+        self.code
+            .lines()
+            .map(|l| {
+                if l.is_empty() {
+                    "//!".to_string()
+                } else {
+                    format!("//! {l}")
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+}
+
+/// The cells an example is typed into, written as a literate notebook:
+///
+/// - a run of `//!` lines (a file doc comment, which a program means the same without) is a
+///   Markdown cell, the `//!` taken off; runs parted only by empty lines are one cell, so a
+///   long piece of prose may have empty lines in it;
+/// - every other block of the source (lines not parted by an empty line) is a code cell, as
+///   written: its `///` doc comments stay on the statement they are about, and its `//`
+///   comments are kept. A block of `//` comments alone is the note above the block after it;
+/// - a code cell shows the value of its last statement, as IPython's rule has it: when that
+///   statement defines names, it is written without its `;` (which the notebook reads as
+///   the same statement, shown). A cell that ends with `tag`, `include`, `export` or
+///   `extern` shows nothing.
+///
+/// An `include` of a library names its file by its name alone: the tab it opens in
+/// (`example_tabs`); an included file that is a part of the example is written in its place.
+pub fn example_notebook(id: &str) -> Option<Vec<ExampleCell>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
-    Some(cells_of_text(&crate::includes_by_name(&inlined(ex.dir, ex.source))))
+    Some(literate_cells(&crate::includes_by_name(&inlined(
+        ex.dir, ex.source,
+    ))))
+}
+
+/// The code cells of an example (`example_notebook`), in order: what the program is made of
+/// (a Markdown cell is empty to the program).
+pub fn example_cells(id: &str) -> Option<Vec<String>> {
+    Some(
+        example_notebook(id)?
+            .into_iter()
+            .filter(|c| !c.markdown)
+            .map(|c| c.code)
+            .collect(),
+    )
 }
 
 /// The files that are libraries: an example that includes one opens it as a tab. Any other
@@ -256,54 +307,34 @@ fn walk(dir: &str, src: &str, out: &mut Vec<(String, Vec<String>)>) {
     }
 }
 
-/// The cells of a program's text (`example_cells`).
+/// The cells of a file opened as a tab: one for each block of its text, as written (its
+/// doc comments too: the tab is the file).
 fn cells_of_text(source: &str) -> Vec<String> {
     let mut cells: Vec<String> = Vec::new();
     // comments waiting for the block they are about
     let mut note: Vec<String> = Vec::new();
-    for block in blocks(source) {
-        let mut code: Vec<String> = Vec::new();
-        let mut answers = false;
-        for line in block {
-            let t = line.trim_start();
-            if t.starts_with("//")
-                && t.trim_start_matches('/')
-                    .trim()
-                    .starts_with("What the REPL answers")
-            {
-                answers = true;
-                if !code.is_empty() {
-                    note.append(&mut code);
-                }
-                note.push(line);
-                continue;
-            }
-            if answers {
-                // `//   question => answer`
-                let q = t.trim_start_matches('/').trim();
-                if let Some((question, answer)) = q.rsplit_once(" => ") {
-                    note.push(format!("{question}   // the answer: {answer}"));
-                    cells.push(note.join("\n"));
-                    note.clear();
-                    continue;
-                }
-                note.push(line);
-                continue;
-            }
-            code.push(line);
-        }
-        let has_code = code.iter().any(|l| !l.trim_start().starts_with("//"));
-        if !has_code {
-            // a note of its own, parted from what it is above by an empty line
-            note.append(&mut code);
-            note.push(String::new());
-            continue;
-        }
-        note.append(&mut code);
+    for code in blocks(source) {
+        push_code(&mut cells, &mut note, code);
+    }
+    end_notes(&mut cells, note);
+    cells
+}
+
+/// Adds a block of code to `cells`: a block of comments alone waits in `note` for the block
+/// after it, parted from it by an empty line.
+fn push_code(cells: &mut Vec<String>, note: &mut Vec<String>, mut code: Vec<String>) {
+    let has_code = code.iter().any(|l| !l.trim_start().starts_with("//"));
+    note.append(&mut code);
+    if has_code {
         cells.push(note.join("\n"));
         note.clear();
+    } else {
+        note.push(String::new());
     }
-    // comments with nothing after them go with the last cell
+}
+
+/// Comments with nothing after them go with the last cell.
+fn end_notes(cells: &mut Vec<String>, mut note: Vec<String>) {
     while note.last().is_some_and(|l| l.is_empty()) {
         note.pop();
     }
@@ -316,7 +347,117 @@ fn cells_of_text(source: &str) -> Vec<String> {
             None => cells.push(note.join("\n")),
         }
     }
-    cells
+}
+
+/// Whether a line is a line of a file doc comment, `//!`.
+fn is_file_doc(line: &str) -> bool {
+    line.trim_start().starts_with("//!")
+}
+
+/// The literate cells of a program's text (`example_notebook`).
+fn literate_cells(source: &str) -> Vec<ExampleCell> {
+    let mut out: Vec<ExampleCell> = Vec::new();
+    let mut note: Vec<String> = Vec::new();
+    // the code cells made since the last Markdown cell
+    let mut code: Vec<String> = Vec::new();
+    // whether the last cell made is Markdown, and so takes the next run of `//!` lines
+    let mut prose = false;
+    let flush = |out: &mut Vec<ExampleCell>, code: &mut Vec<String>| {
+        out.extend(code.drain(..).map(|c| ExampleCell {
+            code: shown(&c),
+            markdown: false,
+        }));
+    };
+    for block in blocks(source) {
+        // the block's runs: `//!` lines, and the lines between them
+        let mut k = 0;
+        while k < block.len() {
+            let doc = is_file_doc(&block[k]);
+            let run: Vec<String> = block[k..]
+                .iter()
+                .take_while(|l| is_file_doc(l) == doc)
+                .cloned()
+                .collect();
+            k += run.len();
+            if !doc {
+                push_code(&mut code, &mut note, run);
+                prose = false;
+                continue;
+            }
+            let text: Vec<&str> = run
+                .iter()
+                .map(|l| {
+                    let t = l.trim_start().trim_start_matches("//!");
+                    t.strip_prefix(' ').unwrap_or(t)
+                })
+                .collect();
+            let text = text.join("\n");
+            flush(&mut out, &mut code);
+            match out.last_mut() {
+                Some(c) if prose && note.is_empty() => {
+                    c.code.push_str("\n\n");
+                    c.code.push_str(&text);
+                }
+                _ => out.push(ExampleCell {
+                    code: text,
+                    markdown: true,
+                }),
+            }
+            prose = true;
+        }
+    }
+    end_notes(&mut code, note);
+    flush(&mut out, &mut code);
+    out
+}
+
+/// A code cell that shows its last statement: written without its `;` when that statement
+/// defines names (not `tag`, `include`, `export` or `extern`, which define no value to show).
+fn shown(cell: &str) -> String {
+    let Some((_, last)) = statements(cell).pop() else {
+        return cell.to_string();
+    };
+    let word = last
+        .split(|c: char| !c.is_alphanumeric() && c != '_')
+        .next()
+        .unwrap_or("");
+    if !last.ends_with(';') || ["tag", "include", "export", "extern"].contains(&word) {
+        return cell.to_string();
+    }
+    // the last `;` outside texts, comments and brackets
+    let cs: Vec<char> = cell.chars().collect();
+    let (mut in_str, mut esc, mut depth, mut at) = (false, false, 0i32, None);
+    let mut i = 0;
+    while i < cs.len() {
+        let c = cs[i];
+        if in_str {
+            if esc {
+                esc = false;
+            } else if c == '\\' {
+                esc = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+        } else if c == '/' && cs.get(i + 1) == Some(&'/') {
+            while i < cs.len() && cs[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        } else {
+            match c {
+                '"' => in_str = true,
+                '{' | '[' | '(' => depth += 1,
+                '}' | ']' | ')' => depth -= 1,
+                ';' if depth == 0 => at = Some(i),
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    match at {
+        Some(i) => cs[..i].iter().chain(&cs[i + 1..]).collect(),
+        None => cell.to_string(),
+    }
 }
 
 /// A program's blocks: its lines, parted at each empty line outside brackets.
@@ -466,4 +607,80 @@ pub fn statements(src: &str) -> Vec<(usize, String)> {
         out.push((group, s.to_string()));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn md(code: &str) -> ExampleCell {
+        ExampleCell {
+            code: code.into(),
+            markdown: true,
+        }
+    }
+    fn code(code: &str) -> ExampleCell {
+        ExampleCell {
+            code: code.into(),
+            markdown: false,
+        }
+    }
+
+    #[test]
+    fn file_doc_comments_become_markdown_cells() {
+        let src = "\
+//! # Rooms
+//!
+//! A room has an *area*:
+//!
+//! ```
+//! kitchen.area
+//! ```
+
+//! It is worked out from `w` and `h`.
+
+/// A room: its width and height.
+Room: { w: Int32, h: Int32, area: w * h };   // a struct
+
+// the kitchen
+kitchen: Room & { w: 3, h: 4 };
+//! ## Kinds
+//! - a tag shows nothing
+tag Odd;
+";
+        assert_eq!(
+            literate_cells(src),
+            [
+                // two runs parted by an empty line are one cell
+                md("# Rooms\n\nA room has an *area*:\n\n```\nkitchen.area\n```\n\nIt is worked out from `w` and `h`."),
+                // `///` stays on its statement; the last statement shows its value
+                code("/// A room: its width and height.\nRoom: { w: Int32, h: Int32, area: w * h }   // a struct"),
+                // a note of `//` comments stays with the code after it
+                code("// the kitchen\nkitchen: Room & { w: 3, h: 4 }"),
+                // `//!` lines inside a block part it
+                md("## Kinds\n- a tag shows nothing"),
+                code("tag Odd;"),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_cell_shows_its_last_statement() {
+        assert_eq!(shown("a: 1;\nb: a + 1;"), "a: 1;\nb: a + 1");
+        assert_eq!(shown("s: \"x;\"; // a; b;"), "s: \"x;\" // a; b;");
+        assert_eq!(
+            shown("p: {\n  x: 1,\n};\n// after"),
+            "p: {\n  x: 1,\n}\n// after"
+        );
+        for quiet in [
+            "tag Odd;",
+            "export scale;",
+            "include \"units.graph\";",
+            "extern Order;",
+        ] {
+            assert_eq!(shown(quiet), quiet);
+        }
+        // an expression already shown is left as it is
+        assert_eq!(shown("a: 1;\na + 1"), "a: 1;\na + 1");
+    }
 }
