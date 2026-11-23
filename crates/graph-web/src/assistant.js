@@ -17,7 +17,8 @@ tpl.innerHTML = `<div class="pane asst" data-id="assistant"><header><span class=
 (document.body || document.documentElement).appendChild(tpl);
 
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
-const $ = id => document.getElementById(id);
+// (in the page, or in the Assistant's pane while the docking holds it apart from the page)
+const $ = id => document.getElementById(id) || window.graphPaneEl?.assistant?.querySelector?.(`#${CSS.escape(id)}`) || null;
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } },

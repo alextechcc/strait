@@ -238,8 +238,10 @@ Types, Rust: Impls, Graph, Docs and the Assistant. Any tab can be dragged into a
 group's tabs, to a group's edge or the window's (a new split); the layout is kept in the
 browser and read back at the next visit (one that cannot be read gives the default:
 the notebook, and the others as tabs on its right, Rust: Types in front); Panels… →
-Reset the layout gives it again. A pane's DOM stays in the page while its tab is behind
-another. On a phone the panels are tabs of one group and are not dragged. Rust: Types holds
+Reset the layout gives it again. A pane is kept whole while its tab is behind another or closed,
+and the page finds a pane's parts by id wherever the docking holds them, so the page starts
+whichever pane is in front (`tests/browser/startup.mjs`: each pane in front, desktop and
+phone, then every pane opened). On a phone the panels are tabs of one group and are not dragged. Rust: Types holds
 the data shapes of the expansion (structs, enums, type aliases, constants), Rust: Impls its
 logic (impls, functions, the macros that write impls); `/api/rust` and `/api/rust_for` give
 both (`graph_repl::repl::split_kinds`). A selection, or View Rust implementation, brings the

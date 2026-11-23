@@ -426,7 +426,10 @@
 <script src="/vendor/elkjs/elk-api.js?v=0.12.0"></script>
 <script type="module">
 "use strict";
-const $ = id => document.getElementById(id);
+// An element by id: in the page, or in a pane whose content is not in the page now (a pane
+// is kept whole while it is closed or behind another tab, but the docking may hold its DOM
+// apart from the document), so wiring a pane never depends on which tab is in front.
+const $ = id => document.getElementById(id) || (window.graphPaneEl ? Object.values(window.graphPaneEl).map(p => p.id === id ? p : p.querySelector?.(`#${CSS.escape(id)}`)).find(Boolean) : null) || null;
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" })[c]);
 async function api(method, path, data) {
   const opt = { method, credentials:"same-origin" };
@@ -536,8 +539,9 @@ function hlRust(src) {
 const PANES = ["notebook", "rusttypes", "rustimpls", "graph", "docs", "assistant"];
 const TITLES = { notebook:"Notebook", rusttypes:"Rust: Types", rustimpls:"Rust: Impls", graph:"Graph", docs:"Docs", assistant:"Assistant" };
 const paneEl = {}, paneContainers = {};
+window.graphPaneEl = paneEl;
 for (const p of PANES) {
-  paneEl[p] = $("t-" + p).content.firstElementChild.cloneNode(true);
+  paneEl[p] = document.getElementById("t-" + p).content.firstElementChild.cloneNode(true);
   $("parkedpanes").appendChild(paneEl[p]);
 }
 const DV = window["dockview-core"];
