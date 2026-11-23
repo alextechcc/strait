@@ -319,6 +319,11 @@ impl<'c> Gen<'c> {
         let rt = rt();
         match r {
             Repr::Int(t) => t.name().parse().unwrap(),
+            Repr::Ratio(t) => {
+                let t: TokenStream = t.name().parse().unwrap();
+                quote!(::graph_std::Ratio<#t>)
+            }
+            Repr::BigRatio => quote!(::graph_std::BigRational),
             Repr::F64 => quote!(f64),
             Repr::F32 => quote!(f32),
             Repr::Bool => quote!(bool),
@@ -361,7 +366,7 @@ impl<'c> Gen<'c> {
 
     pub(crate) fn is_copy(&self, r: &Repr) -> bool {
         match r {
-            Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool => true,
+            Repr::Int(_) | Repr::Ratio(_) | Repr::F64 | Repr::F32 | Repr::Bool => true,
             Repr::Array(e, _) => self.is_copy(e),
             // a plain struct or enum of such values (it derives `Copy`)
             Repr::Extern(id) => self.copy_stores.contains(id),
@@ -534,6 +539,34 @@ impl<'c> Gen<'c> {
                 let e = uncast(e);
                 Ok(quote!((#e as #tt)))
             }
+            // exact numbers that may not be whole: widened or narrowed with their value kept
+            (Repr::Int(_), Repr::Ratio(t)) => {
+                let e = self.coerce(e, from, &Repr::Int(*t))?;
+                Ok(quote!(::graph_std::Ratio::from_integer(#e)))
+            }
+            (Repr::Int(_), Repr::BigRatio) => {
+                let e = uncast(e);
+                Ok(quote!(::graph_std::BigRational::from_integer(::graph_std::BigInt::from(#e))))
+            }
+            (Repr::Ratio(a), Repr::Ratio(b)) => {
+                let (an, bn): (TokenStream, TokenStream) =
+                    (a.name().parse().unwrap(), b.name().parse().unwrap());
+                Ok(if a < b {
+                    quote!(::graph_std::ratio::widen::<#an, #bn>(#e))
+                } else {
+                    quote!(::graph_std::ratio::narrow::<#an, #bn>(&#e))
+                })
+            }
+            (Repr::Ratio(a), Repr::BigRatio) => {
+                let an: TokenStream = a.name().parse().unwrap();
+                Ok(quote!(::graph_std::ratio::widen::<#an, ::graph_std::BigInt>(#e)))
+            }
+            (Repr::BigRatio, Repr::Ratio(b)) => {
+                let bn: TokenStream = b.name().parse().unwrap();
+                Ok(quote!(::graph_std::ratio::narrow::<::graph_std::BigInt, #bn>(&#e)))
+            }
+            // a number proven whole
+            (Repr::Ratio(_), Repr::Int(_)) => Ok(quote!((#e.to_integer() as #tt))),
             (Repr::Tuple(a), Repr::Tuple(b)) if a.len() == b.len() => {
                 let mut parts = Vec::new();
                 for (i, (x, y)) in a.iter().zip(b).enumerate() {
@@ -607,6 +640,31 @@ impl<'c> Gen<'c> {
                 return bug(format!("the exact number {n} as an integer"))
             }
             (Value::Num(n), Repr::Int(t)) => int_lit(n, *t),
+            // `Ratio::new_raw` is a `const fn`: the number in lowest terms, as it is kept
+            (Value::Num(n), Repr::Ratio(t)) => {
+                let t: TokenStream = t.name().parse().unwrap();
+                let (p, q): (TokenStream, TokenStream) = (
+                    n.numer().to_string().parse().unwrap(),
+                    n.denom().to_string().parse().unwrap(),
+                );
+                quote!(::graph_std::Ratio::<#t>::new_raw(#p, #q))
+            }
+            (Value::Num(n), Repr::BigRatio) => {
+                let part = |x: &num_bigint::BigInt| -> TokenStream {
+                    match i64::try_from(x) {
+                        Ok(v) => {
+                            let l = Literal::i64_suffixed(v);
+                            quote!(::graph_std::BigInt::from(#l))
+                        }
+                        Err(_) => {
+                            let s = x.to_string();
+                            quote!(#s.parse::<::graph_std::BigInt>().unwrap())
+                        }
+                    }
+                };
+                let (p, q) = (part(n.numer()), part(n.denom()));
+                quote!(::graph_std::BigRational::new_raw(#p, #q))
+            }
             (Value::F64(f), _) => {
                 let b = f.to_bits();
                 if f.is_finite() && *f >= 0.0 {
@@ -644,6 +702,176 @@ impl<'c> Gen<'c> {
             }
             _ => return bug(format!("the constant `{v}` at run time")),
         })
+    }
+
+    /// The type an operation on exact numbers that may not be whole is worked in: a
+    /// `BigRational` if any side is one, else the `Ratio` of the widest integers among the
+    /// sides (each of which the compiler sized to hold the work, `facts::RatBound`).
+    fn ratio_compute(reprs: &[&Repr]) -> Repr {
+        let mut best: Option<IntTy> = None;
+        for r in reprs {
+            let t = match r {
+                Repr::BigRatio => return Repr::BigRatio,
+                Repr::Ratio(t) => *t,
+                Repr::Int(t) => t.compute(),
+                _ => continue,
+            };
+            let t = t.max(IntTy::I32);
+            best = Some(best.map_or(t, |b| b.max(t)));
+        }
+        Repr::Ratio(best.unwrap_or(IntTy::I32))
+    }
+
+    /// `op` on exact numbers of which one may not be whole (`Ratio` or `BigRational`). The
+    /// compiler sized the types so that no step overflows: Rust's own operators are exact.
+    fn ratio_prim(&mut self, op: Op, a: &[TermId], r: &Repr, reprs: &[Repr], cx: &Ctx) -> G<TokenStream> {
+        let mut sides: Vec<&Repr> = reprs.iter().collect();
+        if matches!(op, Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Neg | Op::Abs) {
+            sides.push(r);
+        }
+        let ct = Self::ratio_compute(&sides);
+        let int = |r: &Repr| matches!(r, Repr::Int(_));
+        // a whole operand of an operation on a `Ratio<T>` is a `T` (`Ratio` has `+`, `*`, …
+        // with its integer type on the right)
+        let ct_int = match &ct {
+            Repr::Ratio(t) => Some(Repr::Int(*t)),
+            _ => None,
+        };
+        let e = match op {
+            Op::Add | Op::Sub | Op::Mul | Op::Div => {
+                let (ra, rb) = (&reprs[0], &reprs[1]);
+                match &ct_int {
+                    // a whole number over a whole number: the `Ratio` of the two
+                    Some(ti) if op == Op::Div && int(ra) && int(rb) => {
+                        let (x, y) = (self.ratio_operand(a[0], ti, cx)?, self.ratio_operand(a[1], ti, cx)?);
+                        quote!(::graph_std::Ratio::new(#x, #y))
+                    }
+                    Some(ti) => {
+                        // the whole side on the right (`+` and `*` either way round)
+                        let swap = int(ra) && !int(rb) && matches!(op, Op::Add | Op::Mul);
+                        let (l, rr) = if swap { (a[1], a[0]) } else { (a[0], a[1]) };
+                        let lr = if swap { rb } else { ra };
+                        let rr_r = if swap { ra } else { rb };
+                        let x = if int(lr) {
+                            self.ratio_operand(l, &ct, cx)?
+                        } else {
+                            self.ratio_operand(l, &ct, cx)?
+                        };
+                        let y = if int(rr_r) {
+                            self.ratio_operand(rr, ti, cx)?
+                        } else {
+                            self.ratio_operand(rr, &ct, cx)?
+                        };
+                        match op {
+                            Op::Add => quote!((#x + #y)),
+                            Op::Sub => quote!((#x - #y)),
+                            Op::Mul => quote!((#x * #y)),
+                            _ => quote!((#x / #y)),
+                        }
+                    }
+                    None => {
+                        let big = Repr::Int(IntTy::I128);
+                        if op == Op::Div && int(ra) && int(rb) {
+                            let (x, y) = (self.ratio_operand(a[0], &big, cx)?, self.ratio_operand(a[1], &big, cx)?);
+                            let (x, y) = (uncast(x), uncast(y));
+                            quote!(::graph_std::BigRational::new(
+                                ::graph_std::BigInt::from(#x),
+                                ::graph_std::BigInt::from(#y)
+                            ))
+                        } else {
+                            let swap = int(ra) && !int(rb) && matches!(op, Op::Add | Op::Mul);
+                            let (l, rr) = if swap { (a[1], a[0]) } else { (a[0], a[1]) };
+                            let rr_r = if swap { ra } else { rb };
+                            let x = self.big_ref(l, cx)?;
+                            let y = if int(rr_r) {
+                                let y = uncast(self.ratio_operand(rr, &Repr::Int(IntTy::I128), cx)?);
+                                quote!(::graph_std::BigInt::from(#y))
+                            } else {
+                                self.big_ref(rr, cx)?
+                            };
+                            match op {
+                                Op::Add => quote!((#x + #y)),
+                                Op::Sub => quote!((#x - #y)),
+                                Op::Mul => quote!((#x * #y)),
+                                _ => quote!((#x / #y)),
+                            }
+                        }
+                    }
+                }
+            }
+            Op::Neg if ct == Repr::BigRatio => {
+                let x = self.big_ref(a[0], cx)?;
+                quote!((-#x))
+            }
+            Op::Neg => {
+                let x = self.ratio_operand(a[0], &ct, cx)?;
+                quote!((-#x))
+            }
+            Op::Abs if ct == Repr::BigRatio => {
+                let x = self.big_ref(a[0], cx)?;
+                quote!(::graph_std::ratio::abs(#x))
+            }
+            Op::Abs => {
+                let x = self.ratio_operand(a[0], &ct, cx)?;
+                quote!(::graph_std::ratio::abs(&#x))
+            }
+            Op::IsWhole => {
+                let x = self.expr(a[0], cx, false)?;
+                return Ok(quote!(#x.is_integer()));
+            }
+            Op::Lt | Op::Le | Op::Eq => {
+                let (x, y) = if ct == Repr::BigRatio {
+                    let (x, y) = (self.big_ref(a[0], cx)?, self.big_ref(a[1], cx)?);
+                    return Ok(match op {
+                        Op::Lt => quote!(::graph_std::ratio::lt(#x, #y)),
+                        Op::Le => quote!(::graph_std::ratio::le(#x, #y)),
+                        _ => quote!(::graph_std::ratio::eq(#x, #y)),
+                    });
+                } else {
+                    (self.ratio_operand(a[0], &ct, cx)?, self.ratio_operand(a[1], &ct, cx)?)
+                };
+                return Ok(match op {
+                    Op::Lt => quote!((#x < #y)),
+                    Op::Le => quote!((#x <= #y)),
+                    _ => quote!((#x == #y)),
+                });
+            }
+            _ => return bug("an operation on exact numbers that are not whole"),
+        };
+        self.coerce(e, &ct, r)
+    }
+
+    /// An operand of an operation on exact numbers, as `to`: a known number written in that
+    /// type (not written in its own and converted).
+    fn ratio_operand(&mut self, t: TermId, to: &Repr, cx: &Ctx) -> G<TokenStream> {
+        if let Term::Const(v) = self.cx.terms[t as usize].clone() {
+            let whole = matches!(&v, Value::Num(n) if is_whole(n));
+            // a whole number beside a typed one: the literal, its type read from the other
+            if let (Value::Num(n), true) = (&v, whole) {
+                let lit: TokenStream = n.to_integer().to_string().parse().unwrap();
+                let lit = if n.is_negative() { quote!((#lit)) } else { lit };
+                return Ok(match to {
+                    Repr::Ratio(_) => quote!(::graph_std::Ratio::from_integer(#lit)),
+                    Repr::BigRatio => {
+                        quote!(::graph_std::BigRational::from_integer(::graph_std::BigInt::from(#lit)))
+                    }
+                    _ => lit,
+                });
+            }
+            if matches!(&v, Value::Num(_)) && (matches!(to, Repr::Ratio(_) | Repr::BigRatio) || whole) {
+                return self.const_expr(&v, to);
+            }
+        }
+        self.expr_as(t, to, cx)
+    }
+
+    /// A `BigRational` operand, borrowed: read in place when it is one already.
+    fn big_ref(&mut self, t: TermId, cx: &Ctx) -> G<TokenStream> {
+        if self.repr(t)? == Repr::BigRatio && !matches!(self.cx.terms[t as usize], Term::Const(_)) {
+            return self.expr_ref(t, cx);
+        }
+        let e = self.ratio_operand(t, &Repr::BigRatio, cx)?;
+        Ok(quote!((&#e)))
     }
 
     fn compute_ty(reprs: &[&Repr]) -> IntTy {
@@ -1254,6 +1482,10 @@ impl<'c> Gen<'c> {
                         (Some(false), Some(true)) => return Ok(negate(ce)),
                         (_, Some(false)) => {
                             let ae = self.expr_as(a, &r, cx)?;
+                            // a test that always holds at run time (a number is a number)
+                            if ce.to_string() == "true" {
+                                return Ok(ae);
+                            }
                             return Ok(quote!((#ce && #ae)));
                         }
                         (Some(true), _) => {
@@ -1626,6 +1858,25 @@ impl<'c> Gen<'c> {
             }
         }
         let float = matches!(reprs.first(), Some(Repr::F64 | Repr::F32));
+        let fraction = |r: &Repr| matches!(r, Repr::Ratio(_) | Repr::BigRatio);
+        if !reprs.iter().any(|r| matches!(r, Repr::F64 | Repr::F32))
+            && (fraction(r) || reprs.iter().any(fraction))
+            && matches!(
+                op,
+                Op::Add
+                    | Op::Sub
+                    | Op::Mul
+                    | Op::Div
+                    | Op::Neg
+                    | Op::Abs
+                    | Op::Lt
+                    | Op::Le
+                    | Op::Eq
+                    | Op::IsWhole
+            )
+        {
+            return self.ratio_prim(op, a, r, &reprs, cx);
+        }
         match op {
             Op::Add | Op::Sub | Op::Mul | Op::Div | Op::Quot | Op::Rem => {
                 if float {
@@ -3884,6 +4135,8 @@ impl<'c> Gen<'c> {
                         self.coerce(quote!(inputs.#user), &pr, &seen)?,
                         self.coerce(quote!(v), &pr, &seen)?,
                     )
+                } else if pr == seen && self.tpls.ref_tpls.contains(&tpl) {
+                    (quote!(&inputs.#user), quote!(&v))
                 } else {
                     (
                         self.coerce(quote!(inputs.#user.clone()), &pr, &seen)?,
@@ -5411,6 +5664,15 @@ impl<'c> Gen<'c> {
         };
         if plain {
             self.tpls.plain_tpls.insert(tpl);
+            // a `BigRational` is tested where it is, borrowed
+            let params = self.cx.templates[tpl].params.clone();
+            if !params.is_empty()
+                && params
+                    .iter()
+                    .all(|d| self.cx.repr_of(d, self.span).is_ok_and(|r| r == Repr::BigRatio))
+            {
+                self.tpls.ref_tpls.insert(tpl);
+            }
         }
         self.template(tpl)?;
         Ok((self.tpl_ident(tpl), plain))
@@ -6317,7 +6579,7 @@ impl<'c> Gen<'c> {
         }
         match r {
             Repr::F64 | Repr::F32 => false,
-            Repr::Int(_) | Repr::Bool | Repr::Str | Repr::Unit(_) => true,
+            Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::Bool | Repr::Str | Repr::Unit(_) => true,
             Repr::Tuple(rs) => rs.iter().all(|x| self.no_float(x, depth + 1)),
             Repr::Vector(e) | Repr::Array(e, _) => self.no_float(e, depth + 1),
             Repr::Map(..) | Repr::HashMap(..) => false,
@@ -6359,7 +6621,7 @@ impl<'c> Gen<'c> {
             return false;
         }
         match r {
-            Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str => true,
+            Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str => true,
             Repr::Vector(_) | Repr::Map(..) | Repr::HashMap(..) => true,
             Repr::Tuple(rs) => rs.len() <= 12 && rs.iter().all(|x| self.has_default(x, depth + 1)),
             Repr::Array(e, n) => *n <= 32 && self.has_default(e, depth + 1),
@@ -7507,18 +7769,32 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
                     continue;
                 }
                 let name = Ident::new(rust_name, *span);
-                let allow = quote!(#[allow(non_upper_case_globals)]);
+                // a name the program writes in capitals is a Rust constant's name already
+                let allow = if rust_name.chars().all(|c| !c.is_lowercase()) {
+                    quote!()
+                } else {
+                    quote!(#[allow(non_upper_case_globals)])
+                };
                 g.span = *span;
                 let item = match value {
-                    Value::Num(n) => {
-                        if !is_whole(n) {
+                    // an exact number that is not whole: the narrowest `Ratio` that holds its
+                        // numerator and denominator, made when compiling
+                    Value::Num(n) if !is_whole(n) => {
+                        let d = graph_compiler::value::single(value.clone());
+                        let r = diag(g.cx.repr_of(&d, *span))?;
+                        if r == Repr::BigRatio {
                             return Err(Error {
                                 code: "E-EXPORT",
-                                message: "an exact number that is not whole has no Rust type"
+                                message: "an exact number whose numerator or denominator needs \
+                                          more than 128 bits has no `const` Rust form"
                                     .into(),
                                 at: *span,
                             });
                         }
+                        let (ty, e) = (g.ty(&r), g.const_expr(value, &r)?);
+                        quote!(#allow pub const #name: #ty = #e;)
+                    }
+                    Value::Num(n) => {
                         let d = range(Some(n.clone()), Some(n.clone()), true);
                         let Repr::Int(t) = diag(g.cx.repr_of(&d, *span))? else {
                             unreachable!()

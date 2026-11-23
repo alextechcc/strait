@@ -1019,3 +1019,147 @@ pub fn sized_iv(bits: u32, signed: bool) -> Iv {
         }
     }
 }
+
+// ---------------------------------------------------------------- exact numbers that are not whole
+
+/// How large the integers of an exact number that may not be whole can be: the numerator and
+/// the denominator in lowest terms, and every integer the work that makes it reaches
+/// (`num-rational`'s `+` goes through the least common multiple of the denominators, `*` and
+/// `/` through the products of the parts). A `Ratio` whose integers hold `work` makes the
+/// value without overflowing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RatBound {
+    pub num: num_bigint::BigInt,
+    pub den: num_bigint::BigInt,
+    pub work: num_bigint::BigInt,
+}
+
+/// Whether a term of this type may be an exact number that is not whole.
+pub fn may_be_fraction(d: &Desc) -> bool {
+    match d {
+        Desc::Rational => true,
+        Desc::Range { whole, .. } => !whole,
+        Desc::Single(Value::Num(r)) => !is_whole(r),
+        Desc::Union(ms) => {
+            crate::types::num_kind(d) == Some(crate::types::NumKind::Exact)
+                && ms.iter().any(|m| may_be_fraction(m))
+        }
+        _ => false,
+    }
+}
+
+impl Cx {
+    /// The bound of an exact term (`None`: nothing bounds it), kept.
+    pub fn rat_bound(&mut self, t: TermId) -> Option<RatBound> {
+        if let Some(b) = self.rat_bounds.get(&t) {
+            return b.clone();
+        }
+        let b = self.rat_bound_uncached(t);
+        self.rat_bounds.insert(t, b.clone());
+        b
+    }
+
+    fn rat_bound_uncached(&mut self, t: TermId) -> Option<RatBound> {
+        use num_bigint::BigInt;
+        let abs_ceil = |r: &Rat| -> BigInt { rat_ceil(&r.abs()).to_integer() };
+        let iv = self.interval(t, false);
+        let value_max = iv.abs_max();
+        if self.whole(t, false) {
+            let n = abs_ceil(&value_max?);
+            return Some(RatBound {
+                num: n.clone(),
+                den: BigInt::from(1),
+                work: n,
+            });
+        }
+        let max = |xs: &[&BigInt]| -> BigInt { xs.iter().map(|x| (*x).clone()).max().unwrap() };
+        match self.terms[t as usize].clone() {
+            Term::Const(Value::Num(r)) => {
+                let (n, d) = (r.numer().abs(), r.denom().clone());
+                Some(RatBound {
+                    work: max(&[&n, &d]),
+                    num: n,
+                    den: d,
+                })
+            }
+            Term::Prim(op, a) => match op {
+                Op::Add | Op::Sub => {
+                    let (x, y) = (self.rat_bound(a[0])?, self.rat_bound(a[1])?);
+                    let den = &x.den * &y.den;
+                    // |a| <= its numerator, since its denominator is at least 1
+                    let vx = self.interval(a[0], false).abs_max().map(|v| abs_ceil(&v));
+                    let vy = self.interval(a[1], false).abs_max().map(|v| abs_ceil(&v));
+                    let (vx, vy) = (vx.unwrap_or(x.num.clone()), vy.unwrap_or(y.num.clone()));
+                    let sum = (&vx + &vy) * &den;
+                    let num = match &value_max {
+                        Some(v) => abs_ceil(v) * &den,
+                        None => sum.clone(),
+                    };
+                    Some(RatBound {
+                        work: max(&[&x.work, &y.work, &sum, &den, &num]),
+                        num,
+                        den,
+                    })
+                }
+                Op::Mul => {
+                    let (x, y) = (self.rat_bound(a[0])?, self.rat_bound(a[1])?);
+                    let (num, den) = (&x.num * &y.num, &x.den * &y.den);
+                    Some(RatBound {
+                        work: max(&[&x.work, &y.work, &num, &den]),
+                        num,
+                        den,
+                    })
+                }
+                Op::Div => {
+                    let (x, y) = (self.rat_bound(a[0])?, self.rat_bound(a[1])?);
+                    let (num, den) = (&x.num * &y.den, &x.den * &y.num);
+                    Some(RatBound {
+                        work: max(&[&x.work, &y.work, &num, &den]),
+                        num,
+                        den,
+                    })
+                }
+                Op::Neg | Op::Abs => self.rat_bound(a[0]),
+                _ => None,
+            },
+            Term::Select(_, x, y) => {
+                let (x, y) = (self.rat_bound(x)?, self.rat_bound(y)?);
+                Some(RatBound {
+                    num: x.num.max(y.num),
+                    den: x.den.max(y.den),
+                    work: x.work.max(y.work),
+                })
+            }
+            Term::Cast(r) if self.is_exact(r) => self.rat_bound(r),
+            _ => match &*self.term_desc[t as usize] {
+                Desc::Single(Value::Num(r)) => {
+                    let (n, d) = (r.numer().abs(), r.denom().clone());
+                    Some(RatBound {
+                        work: max(&[&n, &d]),
+                        num: n,
+                        den: d,
+                    })
+                }
+                _ => None,
+            },
+        }
+    }
+
+    /// Notes a new term that may be an exact number that is not whole: its type needs integers
+    /// as large as its bound's `work`.
+    pub fn note_fraction(&mut self, t: TermId) {
+        let need = self.rat_bound(t).map(|b| b.work);
+        let d = self.term_desc[t as usize].clone();
+        let merged = match self.rat_work.get(&d) {
+            None => need,
+            Some(None) => None,
+            Some(Some(old)) => need.map(|n| n.max(old.clone())),
+        };
+        if self.rat_work.get(&d) != Some(&merged) {
+            self.rat_work.insert(d.clone(), merged);
+            // the Rust forms are worked out again (a choice that holds this type may change too)
+            self.repr_memo.clear();
+            self.repr_none.clear();
+        }
+    }
+}

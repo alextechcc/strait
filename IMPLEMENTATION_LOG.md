@@ -1804,3 +1804,47 @@ Decisions: `OPEN_QUESTIONS.md`, "Decided 2026-11-23: types as data, second part"
   program struct costs nothing measurable, since it joins the twin keys.
 - Workspace: 1163 passed, 0 failed, 56 ignored (`many_expansions::an_error_leaves_nothing_behind`
   passes).
+
+### Exact numbers that are not whole reach Rust (2026-11-23)
+
+`third: 1 / 3; export third;` gave "E-EXPORT: an exact number that is not whole has no Rust
+type", although the compiler works with exact rationals and the same value must reach Rust.
+
+- **Forms** (`num-rational`'s types, named through `graph_std`, which now depends on
+  `num-rational` and, with `alloc`, `num-bigint`): a known one is
+  `pub const THIRD: Ratio<i32> = Ratio::new_raw(1, 3);` with the narrowest of
+  `i32`/`i64`/`i128` that holds its numerator and denominator (`new_raw` is a `const fn`;
+  `num-rational` fits, so no type of our own). One worked out as the program runs is a
+  `Ratio<T>` when the compiler can bound it, else a `BigRational`. Whole numbers and floats
+  are as before.
+- **The bound** (`facts::RatBound`, `Cx::rat_bound`): for each exact term that may not be
+  whole, the largest numerator, denominator and integer `Ratio`'s own work reaches
+  (`+`/`-` through the least common multiple of the denominators, at most their product
+  times the larger operand; `*` and `/` through the products of the parts; whole operands
+  from their interval; constants from their value; `match` the larger of its arms). Each
+  new such term adds its bound to its set's entry (`Cx::rat_work`), and `repr_of` takes the
+  narrowest `Ratio` that holds every entry, either sign. Since the type holds every step,
+  Rust's own operators cannot overflow and nothing is tested as the program runs: the
+  checked arithmetic first planned would never fail, so it is not written (a refusal stays
+  where the program narrows, `Int32 & n / 2`, which is refused when not whole or too large).
+  Anything not followed (an input in `Rational`, a field read, a kept value) is unbounded:
+  a `BigRational`.
+- **Generated Rust** (`ratio_prim`): a whole number over a whole number is
+  `Ratio::new(a, b)`; a whole operand is `Ratio`'s integer on the right (`flour / 3`); a
+  known operand is written in the operation's type; `BigRational`s are borrowed where they
+  are (`amount * BigInt::from(by) / BigInt::from(3)`), compared through
+  `graph_std::ratio::{lt, le, eq}` (which see through a borrow of a borrow); conversions
+  are `graph_std::ratio::{widen, narrow}`. Functions working with them are plain `fn`s
+  (`Ratio`'s arithmetic is not `const`). An input in `Rational & …` is a `BigRational`
+  tested at the door by reference. A known number beyond 128 bits is refused at `export`
+  (a `BigRational` cannot be made in `const` code). A constant whose name is in capitals
+  no longer gets `#[allow(non_upper_case_globals)]`.
+- **Target** `shares.rs` (`THIRD`, `split`, `scaled`): generated 246 lines against 222,
+  ratio 1.11 (ceiling 1.12 in `targets_compare.rs`).
+- **Tests**: `crates/graph/tests/rationals_rust.rs` (known `Ratio<i32>`/`<i64>`/`<i128>`
+  constants; bounded `Ratio`s for `servings * 3 / 4`, `cents / people`, `Int64 / (1..=1000)
+  + 1 / 7`; `BigRational` from `Rational & >= 0` with its door; `Int32 & n / 2` refused),
+  each Rust answer compared with the evaluator's; `export_errors.rs` now expects E-EXPORT
+  only past 128 bits; `book_rust.rs` exports `ratio: 1 / 3`.
+- **Not built yet** (Limits page): `.float`, `floor`, `ceil` and `%` of such a number at run
+  time beyond whole over whole; bounds through field reads and kept values.

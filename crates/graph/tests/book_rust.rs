@@ -40,8 +40,9 @@ mod consts {
         greeting: "hello";
         big:      answer > 40;
         half:     1.float / 2.float;
-        ratio:    1 / 3;              // exact and not whole: no Rust form, so no item
+        ratio:    1 / 3;              // exact and not whole: a `const` `Ratio<i32>`
         export answer;
+        export ratio;
         export big;
         export greeting;
         export half;
@@ -54,6 +55,7 @@ fn known_numbers_texts_and_bools_are_constants() {
     assert_eq!(consts::greeting, "hello");
     assert!(consts::big);
     assert_eq!(consts::half, 0.5);
+    assert_eq!(consts::ratio, graph_std::Ratio::new(1, 3));
 }
 
 // ---------------------------------------------------------------- stores

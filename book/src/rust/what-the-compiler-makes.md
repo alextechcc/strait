@@ -10,6 +10,9 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | a known number, text or Bool | a constant |
 | `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
 | `0..=255`; `1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
+| a known exact number that is not whole, such as `1 / 3` | a constant `Ratio<i32>`, `Ratio<i64>` or `Ratio<i128>` (the narrowest that holds it) |
+| an exact number not known yet whose numerator and denominator the compiler can bound, such as `n / 4` or `cents / people` for `Int32`s | a `Ratio` of the narrowest integers that hold every step of the work |
+| `Rational`, and an exact number made from one, which nothing bounds | `BigRational` |
 | a struct | a struct of the fields that are given and not known to one value |
 | `[T; _]`, and a list of any length | `Vec<T>` |
 | `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
@@ -79,9 +82,41 @@ only the length.
 A field known to be one value, like the `kind` that tells `Inc` from `Dbl`, and a
 computed field, like their `result`, are not stored, so the Rust struct does not hold
 them. A template is kept as the text it makes: its `text` is known, and its `with`
-is what the text is made from, so Rust reads only its `value`. `Rational`, `Int` and `Nat` values and fields that hold sets have no
-default Rust form: what uses them must be known when the program is compiled, or given a
-store with `export Name = rust::Path;`.
+is what the text is made from, so Rust reads only its `value`. `Int` and `Nat` values and
+fields that hold sets have no default Rust form: what uses them must be known when the
+program is compiled, or given a store with `export Name = rust::Path;`.
+
+An exact number that is not whole keeps its exact value in Rust too: the same number the
+compiler would work out ([Compile time and run time](../compile-and-run-time/README.md)).
+The `Ratio` and `BigRational` types are the `num-rational` crate's, named through
+`graph_std`. The compiler follows the numerators and denominators through the arithmetic:
+`cents / people`, for `cents: Int32 & >= 0` and `people: Int32 & >= 1 & <= 12`, has a
+numerator at most `cents` and a denominator at most 12, so it is a `Ratio<i32>` made by
+`Ratio::new(cents, people)`; `a / b` for an `Int64` `a` needs `i128`s (the numerator may be
+2^63); `q + 1 / 7` needs the product of the two denominators. The type is chosen so that no
+step of `Ratio`'s own `+`, `-`, `*`, `/` and comparisons can overflow, so none is tested as
+the program runs. An input in `Rational` (with bounds or not, such as `Rational & >= 0`)
+says nothing of its denominator, so it is a `BigRational`, tested at the door against its
+set, and what is made from it is one too. A number narrowed to a sized set of whole numbers
+(`Int32 & n / 2`) is refused when it is not in it, never cut or wrapped.
+
+```graph
+THIRD:  1 / 3;
+split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people };
+scaled: { amount: Rational & >= 0, by: Int32 & >= 1 & <= 8, out: amount * by / 3 };
+```
+
+```rust
+pub const THIRD: Ratio<i32> = Ratio::new_raw(1, 3);
+
+fn each(cents: i32, people: i32) -> Ratio<i32> {
+    Ratio::new(cents, people)
+}
+
+fn out(amount: &BigRational, by: i32) -> BigRational {
+    amount * BigInt::from(by) / BigInt::from(3)
+}
+```
 
 Values known when the program is compiled are worked out then: by this compiler, or by
 Rust `const` code it writes, which Rust runs in a `const {}` block. Which of the two is

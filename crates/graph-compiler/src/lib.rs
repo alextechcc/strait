@@ -98,6 +98,8 @@ impl Cx {
             variant_casts: Default::default(),
             repr_memo: Default::default(),
             repr_none: Default::default(),
+            rat_bounds: Default::default(),
+            rat_work: Default::default(),
             lfacts: vec![],
             gtruth: Default::default(),
             ltruth: Default::default(),
