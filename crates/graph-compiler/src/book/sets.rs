@@ -247,6 +247,7 @@ fn kmask(v: &V) -> u16 {
         V::Any | V::Lazy(_) => M_ALL,
         V::Val(x) => value_mask(x),
         V::Num(_) => M_EXACT,
+        V::Sect(_) => M_ALL,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => M_EXACT,
             Desc::F64 => M_F64,
@@ -742,6 +743,15 @@ impl Ev {
                 return Ok(V::nums(m));
             }
         }
+        // texts and a bound on `.len`: the texts' automaton for those lengths
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let Sect(s) = y {
+                if let (Some(lens), M_STR) = (s.text_len, kmask(x)) {
+                    let r = self.len_regex(lens, span)?;
+                    return self.meet(x.clone(), r, span);
+                }
+            }
+        }
         if self.disjoint(&a, &b)? {
             return Ok(Never);
         }
@@ -922,6 +932,12 @@ impl Ev {
             let r = r.clone();
             return self.fits_regex(v, &r, span);
         }
+        if let Sect(sec) = s {
+            if !matches!(v, Res(..)) {
+                let sec = sec.clone();
+                return self.fits_section(v, &sec, span);
+            }
+        }
         if let Map(m) = v {
             let m = m.clone();
             if let Some(f) = self.fits_map(&m, s, span)? {
@@ -1041,6 +1057,10 @@ impl Ev {
                 Desc::Str => self.cx.term(Term::TagIs(t, TagKey::Str), b),
                 _ => return super::eval::unsupported(span, "this test as the program runs"),
             },
+            Sect(sec) => {
+                let sec = sec.clone();
+                return self.fits_section(&V::Res(t, Rc::new(vs.clone())), &sec, span);
+            }
             Num(ns) => {
                 let ns = ns.clone();
                 let r = self.numset_test(t, &ns);
@@ -1818,6 +1838,8 @@ pub fn exact_part(v: &V) -> Option<NumSet> {
         V::Struct(_) | V::List(_) | V::Rec(_) | V::Regex(_) | V::Map(_) | V::Seq(_)
         | V::ListSet(_) | V::Gen(..) => Some(NumSet::empty()),
         V::Listed(l) => exact_part(&l.members),
+        // a test the compiler reasons about holds exactly these exact numbers
+        V::Sect(s) => s.num.clone(),
         _ => None,
     }
 }

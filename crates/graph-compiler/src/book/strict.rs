@@ -695,7 +695,9 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
         | K::Any
         | K::Never
         | K::Here
+        | K::Subject
         | K::FieldName(_) => {}
+        K::Section(x) => f(x, free),
         // `^name`: a name around this place, past the nearest (always counted as mentioned)
         K::Outer { name, .. } => {
             free.insert(name.name.clone());

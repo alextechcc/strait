@@ -1406,7 +1406,9 @@ fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
         | K::Any
         | K::Never
         | K::Here
+        | K::Subject
         | K::FieldName(_) => false,
+        K::Section(x) => m(x),
         K::Is { value, .. } => m(value),
         K::Field { base, .. } => m(base),
         K::Index { base, index } => m(base) || m(index),

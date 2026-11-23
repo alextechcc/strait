@@ -31,6 +31,8 @@ pub enum V {
     Num(Rc<super::numset::NumSet>),
     /// `> x`, `== x`, …: everything that compares so with `x`.
     Cmp(ast::Compare, Rc<V>),
+    /// A test with its subject left out: `% 2 == 0`, `.len <= 80` (`sections.rs`).
+    Sect(Rc<super::sections::SectV>),
     /// A value not known when compiling: its residual term and the set it is known to be in.
     Res(TermId, Rc<V>),
     /// A struct: values by name.

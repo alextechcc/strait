@@ -39,6 +39,7 @@ pub mod opfields;
 pub(crate) mod ops;
 pub(crate) mod regex;
 pub(crate) mod residual;
+pub(crate) mod sections;
 pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;

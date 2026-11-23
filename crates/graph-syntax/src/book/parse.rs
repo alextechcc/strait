@@ -727,9 +727,55 @@ impl Parser {
         }
     }
 
+    /// Whether the cursor is at a test with its subject left out (`% 2 == 0`,
+    /// `.len <= 80`): an operator of arithmetic other than `-` (which is a minus sign), or a
+    /// field read followed by more of the test. `.x` alone is a field name as a value.
+    fn at_section(&self) -> bool {
+        if self.op1('%', &['=']) || self.op1('*', &['=']) || self.op1('/', &['=']) {
+            return true;
+        }
+        if self.op1('+', &['=']) {
+            return true;
+        }
+        if self.punct_at(0, '.') && !self.op2('.', '.') {
+            if !matches!(self.tok(1), Some(TokenTree::Ident(_))) {
+                return false;
+            }
+            return match self.tok(2) {
+                Some(TokenTree::Punct(p)) => {
+                    matches!(p.as_char(), '.' | '=' | '!' | '<' | '>' | '+' | '-' | '*' | '/' | '%')
+                }
+                Some(TokenTree::Group(g)) => g.delimiter() == Delimiter::Bracket,
+                Some(TokenTree::Ident(i)) => i.to_string() == "is",
+                _ => false,
+            };
+        }
+        false
+    }
+
+    /// The operands of a test with its subject left out, up to its comparison: the subject,
+    /// then what is done to it (`% 2`, `.len`, `* 2 + 1`).
+    fn section_operand(&mut self) -> R<Expr> {
+        let s = self.span();
+        let subject = mk(ExprKind::Subject, s);
+        if self.punct_at(0, '.') {
+            let e = self.postfix_after(subject)?;
+            let e = self.mul_rest(e)?;
+            return self.add_rest(e);
+        }
+        if self.op1('+', &['=']) {
+            return self.add_rest(subject);
+        }
+        let e = self.mul_rest(subject)?;
+        self.add_rest(e)
+    }
+
     fn compare(&mut self) -> R<Expr> {
         let s = self.span();
-        let mut e = if let Some((op, n)) = self.compare_op() {
+        let section = self.at_section();
+        let mut e = if section {
+            self.section_operand()?
+        } else if let Some((op, n)) = self.compare_op() {
             // `> 0`, `<= hi`, `== a`: a bound
             self.pos += n;
             let v = self.range()?;
@@ -769,6 +815,22 @@ impl Parser {
             } else {
                 break;
             }
+        }
+        if section {
+            if !matches!(
+                e.kind,
+                ExprKind::Binary {
+                    op: BinOp::Compare(_),
+                    ..
+                } | ExprKind::Is { .. }
+            ) {
+                return err(
+                    e.span,
+                    "a test with its subject left out ends in a comparison: `% 2 == 0`, `.len <= 80`",
+                );
+            }
+            let span = join(s, e.span);
+            e = mk(ExprKind::Section(Box::new(e)), span);
         }
         Ok(e)
     }
@@ -878,7 +940,12 @@ impl Parser {
     }
 
     fn add(&mut self) -> R<Expr> {
-        let mut e = self.mul()?;
+        let e = self.mul()?;
+        self.add_rest(e)
+    }
+
+    /// `+` and `-` after a first operand already read.
+    fn add_rest(&mut self, mut e: Expr) -> R<Expr> {
         loop {
             let s = self.span();
             let op = if self.eat_op1('+', &['=']) {
@@ -894,7 +961,12 @@ impl Parser {
     }
 
     fn mul(&mut self) -> R<Expr> {
-        let mut e = self.unary()?;
+        let e = self.unary()?;
+        self.mul_rest(e)
+    }
+
+    /// `*`, `/` and `%` after a first operand already read.
+    fn mul_rest(&mut self, mut e: Expr) -> R<Expr> {
         loop {
             let s = self.span();
             let op = if self.eat_op1('*', &['=']) {

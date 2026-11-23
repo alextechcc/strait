@@ -64,3 +64,67 @@ fn a_value_is_checked_against_open_bounds() {
     does_not_build("x: (Int & != 3) & 3;");
     shows("x: (Int & != 3) & 4;", "x", "4");
 }
+
+// ---------------------------------------------------------------- tests with the subject left out
+
+#[test]
+fn a_test_may_start_with_an_operator() {
+    let src = "Even: Int & % 2 == 0;\na: Even & 4;";
+    shows(src, "a", "4");
+    does_not_build("Even: Int & % 2 == 0;\na: Even & 3;");
+    // `% 1 == 0` is the whole numbers: the same set as `Int`
+    assert_eq!(type_of("W: Rational & % 1 == 0;", "W"), "Int");
+    assert_eq!(type_of("E: Rational & % 2 == 0;", "E"), "% 2 == 0");
+    assert_eq!(type_of("O: Int & % 2 == 1 & >= 0;", "O"), "% 2 == 1 & >= 1");
+    assert_eq!(type_of("B: Int & % 2 == 0 & >= 0 & <= 6;", "B"), "% 2 == 0 & >= 0 & <= 6");
+}
+
+#[test]
+fn a_remainder_test_is_reasoned_about() {
+    // nothing is both even and odd
+    does_not_build("a: (Int & % 2 == 0) & (Int & % 2 == 1);");
+    // the even numbers and the odd ones cover the whole numbers in a `match`
+    let src = "\
+f: { n: Int32, w: match n { % 2 == 0 => \"even\", % 2 == 1 => \"odd\", % 2 == -1 => \"odd\" } };
+a: (f & { n: 6 }).w;
+b: (f & { n: -3 }).w;
+";
+    shows(src, "a", "\"even\"");
+    shows(src, "b", "\"odd\"");
+}
+
+#[test]
+fn a_test_may_start_with_a_field_read() {
+    let src = "Short: Str & .len <= 3;\na: Short & \"abc\";";
+    shows(src, "a", "\"abc\"");
+    does_not_build("Short: Str & .len <= 3;\na: Short & \"abcd\";");
+    // a bound on the length is the texts' automaton: apart from a longer one
+    does_not_build("a: (Str & .len <= 3) & (Str & .len > 5);");
+    // `.x` alone is still a field name as a value
+    shows("a: .x;", "a", "\"x\"");
+}
+
+#[test]
+fn a_test_the_compiler_does_not_reason_about_is_worked_out() {
+    let src = "Big: Int & * 2 + 1 > 10;\na: Big & 5;";
+    shows(src, "a", "5");
+    does_not_build("Big: Int & * 2 + 1 > 10;\na: Big & 4;");
+}
+
+#[test]
+fn a_test_with_its_subject_left_out_ends_in_a_comparison() {
+    rejected("a: Int & % 2;");
+}
+
+#[test]
+fn the_books_claims_about_number_sets() {
+    let src = "a: Int & in 0..=255;\nb: Int & > -1 & < 256;\nc: Int8 | Int16;";
+    assert_eq!(type_of(src, "a"), "UInt8");
+    assert_eq!(type_of(src, "b"), "UInt8");
+    assert_eq!(type_of(src, "c"), "Int16");
+    let src = "\
+f: { n: Int32, w: match n { % 2 == 0 => \"even\", % 2 == 1 | % 2 == -1 => \"odd\" } };
+a: (f & { n: 7 }).w;
+";
+    shows(src, "a", "\"odd\"");
+}

@@ -1237,6 +1237,14 @@ impl Ev {
                 let v = self.eval(xs, env)?;
                 self.members_in(v, e.span)
             }
+            K::Section(body) => self.section_value(body, env),
+            K::Subject => {
+                let n = ast::Name {
+                    name: super::sections::SUBJECT.to_string(),
+                    span: e.span,
+                };
+                self.lookup(&n, env)
+            }
             K::Binary {
                 op, left, right, ..
             } => {
