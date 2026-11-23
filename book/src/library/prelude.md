@@ -11,6 +11,10 @@ numbers and texts listed in [What a value already has](what-a-value-already-has.
 `graph`) is listed where it is used, with the reason the language cannot write it. A struct's
 fields are not one of them: `for` walks a struct.
 
+It states the sets of numbers as patterns (`Int: Rational & % 1 == 0;`, with the Rust form of
+each sized one), and the default module's rule, `Sound`: every struct written in a program
+has a `type` that is `true` when it has one ([Rules](../for/rules.md)).
+
 This is the whole file, as the compiler reads it:
 
 ```graph

@@ -7378,6 +7378,10 @@ fn door_call(f: &Ident, plain: bool, args: Vec<TokenStream>) -> TokenStream {
 /// The Rust for a compiled program (`Source::lower`), with or without the items only Rust
 /// tooling reads.
 pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error> {
+    generate_items(c, tooling).map(post::raw_program_keywords)
+}
+
+fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error> {
     let nav = tooling == Tooling::With;
     let uid = c
         .exports

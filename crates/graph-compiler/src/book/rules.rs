@@ -95,6 +95,8 @@ impl Ev {
         let as_text = V::Val(Value::Str(Rc::from(f)));
         let fit = match self.fits(&as_text, &r.names, span)? {
             Fit::Yes => Fit::Yes,
+            // a position is a number, which a set of texts says nothing of
+            _ if !matches!(name, V::Val(Value::Str(_))) => Fit::No,
             _ => self.fits(&name, &r.names, span)?,
         };
         if fit != Fit::Yes {

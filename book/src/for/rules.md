@@ -45,6 +45,39 @@ A rule writes no field, so `for` does not walk it: `[p for p in Deep]` is `[]`.
 The pair is written `[k, T]`, with `k` the name walked, one `in` part and no conditions;
 anything else is refused (`E-RULE`), since there is nothing to walk.
 
+## The default module's rule
+
+Every struct written in a program is in one rule, which the [prelude](../library/prelude.md)
+writes:
+
+```graph
+Sound: { [k, true] for k in r"type" };
+```
+
+Any member named `type` is `true`. That is how a type checks its values: a struct type
+computes a Bool in its `type`, and a struct whose `type` works out to `false` has a field
+with no value, so it is empty and does not build:
+
+```graph
+Span: { lo: Int32, hi: Int32, type: lo <= hi };
+s:    Span & { lo: 2, hi: 9 };          // fine
+```
+
+```text
+t: Span & { lo: 9, hi: 2 };
+error: in `t`, the field `type` has no value: `type` is false, but `Sound` (prelude) says
+every member whose name is in `r"type"` is `true`
+```
+
+The rule reaches every depth because every struct written in the program holds it: a
+`Span` inside a list or inside another struct is checked where it is written. Numbers,
+texts, Bools and tags are not structs and are not given it; a struct with no `type` has
+nothing for it to say, and a misspelt field is still an error, since the rule is about the
+name `type` only. In Rust, a `type` that depends on an input is a test at the door: `new`
+refuses the inputs that make it `false` ([Structs Rust runs](../rust/structs-rust-runs.md)).
+
+The prelude's own structs are not in the rule: the prelude is where it is stated.
+
 ## In Rust
 
 Where every name is known when compiling, the rule was checked by the compiler and leaves

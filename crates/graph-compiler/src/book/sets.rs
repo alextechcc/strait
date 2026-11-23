@@ -599,6 +599,11 @@ impl Ev {
                             }
                             _ => false,
                         }),
+                        // one rule said twice is said once
+                        Piece::Rule(r) => a
+                            .pieces
+                            .iter()
+                            .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r))),
                         _ => false,
                     };
                     if !dup {
@@ -1867,6 +1872,7 @@ impl Ev {
         }
     }
 }
+
 
 /// The exact numbers a set holds, in canonical form (`numset.rs`), when that can be said:
 /// all of them for a set of exact numbers, none for a set of texts or structs, the bound for

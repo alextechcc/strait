@@ -28,9 +28,11 @@ them, which is what [Operators](../operators/README.md) is for.
 `first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
 ([Rust](../rust/README.md)).
 
-`type` is not among them: it is a field name like any other. A struct may have a `type`,
-and give it whatever it computes, usually a Bool that says whether the struct is what it
-should be: `Whole: { value: Rational, type: value.floor == value }`. The set a value is known
+`type` is not among them: it is a field name like any other, and the prelude's rule
+([Rules](../for/rules.md), "The default module's rule") says it is `true`. A struct type
+computes in its `type` whether a struct is what it should be:
+`Span: { lo: Int32, hi: Int32, type: lo <= hi }` holds only the spans whose `lo` is at most
+their `hi`. The set a value is known
 to be in is not a field: the REPL says it when asked for the value ([A REPL](../left/a-repl.md)).
 
 Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit

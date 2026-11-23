@@ -797,6 +797,17 @@ impl Ev {
         Ok(acc)
     }
 
+    /// The default module's rule, the prelude's `Sound`, when the prelude says one.
+    pub fn module_rule(&mut self) -> R<Option<Rc<StructV>>> {
+        let Some(i) = self.lib_by_name.get("Sound").copied() else {
+            return Ok(None);
+        };
+        Ok(match self.name_value(i)? {
+            V::Struct(sv) => Some(sv),
+            _ => None,
+        })
+    }
+
     /// Why the set an expression writes is empty, when it is and the expression shows why:
     /// two sides of `&` that each have a value and share none, or a division by zero. The
     /// expression is worked out again piece by piece, without failing, to find the piece.
@@ -1549,6 +1560,23 @@ impl Ev {
             group,
             copied: false,
         });
+        // the default module's rule (OPEN_QUESTIONS 70): every struct written in a file of
+        // the program (not in the prelude, which states the rule) is in the prelude's
+        // `Sound`, and so holds what it says of any member
+        if !in_library(env) {
+            if let Some(sound) = self.module_rule()? {
+                for p in &sound.pieces {
+                    if let Piece::Rule(r) = p {
+                        let had = pieces
+                            .iter()
+                            .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r)));
+                        if !had {
+                            pieces.push(Piece::Rule(r.clone()));
+                        }
+                    }
+                }
+            }
+        }
         Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }
 

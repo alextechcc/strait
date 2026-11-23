@@ -1771,3 +1771,30 @@ analysis is `T-types-as-data.md` (Parts 1 to 3 and 5).
   (7), new cases in `s04_ranges.rs`, `s04_data.rs`, `s03_every_name_has_a_value.rs`,
   `s08_sets_and_self.rs`, `s10_library*.rs`; `crates/graph/tests/lists_and_rules_rust.rs` (5,
   run from Rust).
+
+### Types as data, second part: number types in the prelude, no provided fields, the type rule (2026-11-23)
+
+Decisions: `OPEN_QUESTIONS.md`, "Decided 2026-11-23: types as data, second part" and question
+70.
+
+- **Number types are prelude patterns.** `Int`, `Nat`, `Int8` … `UInt64`, `Numeric`, `Bool`
+  are written in `prelude.graph` with `export Int32 = i32;` lines; `Ev::builtin` keeps the
+  leaves `Rational`, `Float32`, `Float64`, `Str`; the compiler's own Bool set is `bool_set`.
+  Pattern names: the prelude's names are seen where top-level names are (`is_top_level_name`
+  checks the prelude), and a prelude set before `&` is a test (`is_prelude_name`). The
+  graph-web definition test now finds `Int32` in the prelude.
+- **`fields` removed.** `walk_order` walks a struct as `fields_of` (now internal) and a map as
+  `map_pairs`; the prelude's `Struct`, the provided op's entry, the list `fields`, the map
+  field and the REPL's entry are gone; prelude `data`/`get`, `html.graph`, `units.graph`,
+  generated "what is left" text, tests and book use `for [k, v] in s`.
+- **The default module's rule.** `Sound: { [k, true] for k in r"type" };` in the prelude;
+  `make_struct` adds its rule pieces to every struct written outside the prelude. Rules are
+  part of twin and definition keys; list automata skip a rule about none of `first`, `rest`,
+  `len`. A first build that applied a deep rule over every name to the program's names was
+  dropped (misspelt fields stopped being errors, lists recursed without end, structs lost
+  their twins: see question 70).
+- **Generated Rust:** `r#type` for a field named `type` (a pass over the generated tokens that
+  leaves the generator's own `type X = …;`); `d != 3`; `i32::MIN..=2 | 9..=12`.
+- Tests: prelude number sets and their Rust forms (`s10_library`), the type rule (five in
+  `s07_rules`, and the door check in `crates/graph/tests/library.rs`), walking structs and
+  lists (`s07_members`, `s07_for`).

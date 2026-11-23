@@ -138,10 +138,12 @@ fn type_is_not_a_field_the_compiler_gives() {
 
 #[test]
 fn type_is_a_field_like_any_other() {
-    // a struct may have a field called `type`, worked out like any other
-    let src = "Whole: { value: Rational, type: value.floor == value };\nw: Whole & { value: 3 };\nh: Whole & { value: 3.5 };";
+    // a struct may have a field called `type`, worked out like any other; the default
+    // module's rule (`Sound`, OPEN_QUESTIONS 70) says it is `true`
+    let src = "Whole: { value: Rational, type: value.floor == value };\nw: Whole & { value: 3 };";
     shows(src, "w.type", "true");
-    shows(src, "h.type", "false");
+    shows(src, "w.value", "3");
+    does_not_build("Whole: { value: Rational, type: value.floor == value };\nh: Whole & { value: 3.5 };");
 }
 
 #[test]

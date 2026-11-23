@@ -143,6 +143,22 @@ export Float32 = f32;
 export Float64 = f64;
 export Bool = bool;
 
+// ------------------------------------------------------------------ the default module's rule
+
+// Every struct written in a file of the program is in this rule, the default module's
+// (OPEN_QUESTIONS 70): any member of it named `type` is `true`. So a struct type written with
+// a `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`) holds only the structs whose
+// `type` works out to `true`, at whatever depth they are written. A plain value (a number,
+// a text, a Bool, a tag) is not a struct, and is not given the rule; a struct with no `type`
+// has nothing for it to say.
+/// The default module's rule: a struct's `type` is `true`.
+///
+/// ```
+/// ({ type: true }) is Sound   // => true
+/// ({ a: 1 }) is Sound         // => true
+/// ```
+Sound: { [k, true] for k in r"type" };
+
 // ------------------------------------------------------------------ lists (section 10)
 
 // Every list, with the fields every list has. A list's own fields are `first`, `rest` and
