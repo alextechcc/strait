@@ -1637,3 +1637,372 @@ that was not asked for by name.
    test one input against another; `{ from: Int32 & <= to, to: Int32 }` (section 3's
    `Window`) given by Rust has the same gap and is already refused. Nothing to decide; it is
    listed in section 16.
+
+## Questions from the HTML library (2026-11-22)
+
+The HTML library (`crates/graph-html/html.graph`, book section 15) is written with what the
+language has: an element is a struct, its attributes are fields, what is inside is `body`.
+Questions 62 to 67 are what writing it, the daisyUI components, the reactive page and the
+to-do demo raised. Each is built in its option (a), which adds nothing to the language.
+
+## 62. A shorter way to put one element inside another
+
+**The problem.** You wrote the model as you would like to read it:
+
+```
+element: p & {h1 & {body: f"Hello {name}"}}
+```
+
+That does not mean anything today: braces hold fields, and `h1 & { … }` there has no name.
+What is built is the nearest thing the language can say, and it says `body` once per level:
+
+```
+element: p & { class: "lead", body: h1 & { body: f"Hello {name}" } };
+```
+
+For a real page that is a `body:` and a pair of brackets on every line that nests:
+
+```
+view: main & { body: [top_view, div & { class: "body", body: [side_view, talk_view] }] },
+```
+
+HTML itself says neither word: `<main>…<div class="body">…</div></main>`.
+
+**What other languages do.**
+
+- *Elm, and its many copies*: an element is given two lists, attributes and children:
+  `div [ class "body" ] [ sideView, talkView ]`. No word for "children", but two brackets
+  always, even when one is empty.
+- *JSX (React)*: the HTML notation itself inside the language, `<div className="body">{side}{talk}</div>`,
+  turned into calls by a preprocessor. Reads as HTML; costs a second grammar.
+- *Kotlin's HTML builders, Swift UI*: the children are the statements of a block after the
+  element: `div(classes = "body") { +side; +talk }`. Needs blocks that collect what is
+  written in them, which those languages added for this.
+- *Hiccup (Clojure)*: an element is a list: its name, then optionally a map of attributes,
+  then the children: `[:div {:class "body"} side talk]`. Plain data, no syntax of its own.
+- *Jsonnet and CUE*: only fields, like here; HTML libraries in them write `children: [...]`.
+
+**Options.**
+
+- **(a) Keep it** (built). `body:` is said at every level.
+- **(b) Braces straight after a value narrow it** (question 59's option (b)), which removes
+  the `&` and the parentheses everywhere, here too:
+
+  ```
+  element: p { class: "lead", body: h1 { body: f"Hello {name}" } };
+  view:    main { body: [top_view, div { class: "body", body: [side_view, talk_view] }] };
+  btn { color: "primary", body: "Save" }
+  ```
+
+  It does not remove `body:`, but an element then looks like `p { … }`, close to what you
+  wrote, and it is one decision for the whole language, not one for HTML.
+- **(c) What is inside is the element's members, as a list's.** The language already says a
+  list is a struct, and that a struct may be a list and have other fields too
+  (`[1, 2] & { colour: "red" }`, section 10 "Stores"). So an element could *be* the list of
+  what is inside it, with its attributes as its other fields, and no new notation:
+
+  ```
+  element: p & { class: "lead" } & [h1 & [f"Hello {name}"]];
+  view:    main & [top_view, div & { class: "body" } & [side_view, talk_view]];
+  ```
+
+  This is Hiccup's shape, and the nearest to yours: the brackets are the nesting. Costs: an
+  element with one text inside is `p & ["hi"]`, with brackets; an element is then a list,
+  so `len`, `first`, `rest`, `sum` and the others are fields of it that are not attributes
+  (the renderer leaves them out, as it leaves out `element` today); and a list with other
+  fields fits no store (section 10), so such an element has no Rust form of its own, which
+  costs nothing here, since Rust is given its `nodes` and its `html`, never the element.
+  With (b) as well it is `p { class: "lead" } & [h1 & [f"Hello {name}"]]`.
+- **(d) A field without a name in braces is the `body`**, exactly what you wrote. It is a
+  rule about one field name, built into the notation: a special case, and "body" would have
+  to mean the same in every struct. Not recommended.
+
+**Consequences.** (a) and (b) change nothing in the library. (c) changes what an element is:
+`body` goes, the renderer walks the element itself, a component's `view` is such a list,
+and the book's section 15 and the examples are rewritten; nothing in the compiler changes.
+
+**Recommended:** decide question 59 first. If (b) there is taken, take it here and stop:
+`p { body: h1 { … } }` is then the general notation doing its work. If you want the page to
+read with no `body:` at all, (c) is the one that needs no new rule; I would try it on the
+reactive page and the demo before deciding, since "an element is a list" has to feel right
+when read, not only be sound. Nothing beyond (a) is built.
+
+**On hold:** rewriting the library and the examples in a shorter form.
+
+## 63. Elements are names like any other, and they are short common words
+
+**The problem.** The library defines `a`, `b`, `i`, `p`, `q`, `s`, `u`, and `html`, `body`,
+`title`, `header`, `label`, `main`, `time`, `code`, `link`, `form`, `input`, `table` … as
+names at the top of a file, because that is what makes `p & { … }` read as HTML. A program
+that includes the library has all of them. Two rules of the language then bite, and each
+bit me while writing the library and its examples:
+
+1. **In a pattern, a name defined at the top of a file means its set** (section 4). So with
+   the library included,
+
+   ```
+   authors: [a for [a, w] in comments];
+   ```
+
+   no longer names the first of each pair `a`. It asks for pairs whose first member is an
+   `a` element, finds none, and gives `[]`. Nothing is refused. The reactive page had exactly
+   this line; it now says `[who, said]`.
+2. **Inside braces, a name finds the nearest field of that spelling** (section 3), and an
+   element's fields are named like elements and like the things around them. Each of these
+   was written wrongly first, and each built and gave an empty or wrong page:
+
+   ```
+   document: { title: "", body: [], html: …,
+       view: html & { … },                          // `html` is this struct's field: `^html`
+           title & { body: title }                  // the element is `^title`
+           body & { hx_ext: "morph", body }         // inside `html & { body: [ … ] }`: two levels out
+   card: { body: [], view: div & { body: div & { body: [ …, body, … ] } } }   // which `body`?
+   item: { id: Str, view: li & { id: f"item-{id}", … } }                      // the `li`'s own `id`
+   ```
+
+   The rule is doing what it says. But a page is the place where the same few words (`body`,
+   `title`, `id`, `class`, `label`, `header`) are both what you have and what you are making.
+
+**What other languages do.**
+
+- *Rust* has rule 1 (a constant's name in a pattern is a test) and avoids the accident by
+  spelling: constants are `UPPER_CASE`, and the compiler warns when a pattern's name looks
+  like one or the other wrongly.
+- *Elm, Haskell*: constructors are capitalised by the grammar, so a lowercase name in a
+  pattern is always a new name.
+- *Elm's Html, Kotlin's html, Python's dominate/htpy*: elements are ordinary lowercase names
+  in a module, and the usual advice is to import them under a name (`Html.div`, `H.div`) or
+  to import only those used. Those that export everything (`a`, `i`, `p`, `s`) are a known
+  source of clashes with loop variables.
+- *JSX*: lowercase tags are HTML, capitalised ones are yours; they live in a notation of
+  their own, so they clash with nothing.
+
+**Options.**
+
+- **(a) Keep it** (built): lowercase elements, included unqualified. The library's own
+  patterns avoid element names, and the book says so in section 15. A program's own struct
+  cannot be called `header`, `title` or `form` and still use that element: its statement
+  hides the included name in the whole file, and `^header` does not reach it (the reactive
+  page's `header` is now `banner`).
+- **(b) Elements under a name always**: `include "html.graph" as h;` and
+  `h.p & { body: h.h1 & { … } }`. Safe from rule 1, not from rule 2 (`body` and `id` are
+  fields either way), and further from what you wrote. It does not build today, for a
+  reason that is rule 1 again: under `as h` the file's names are fields of `h`, not names
+  at the top of a file, so the library's own tests by name (`color is State: true`) turn
+  into patterns that make a new name, and are refused. A file that tests against its own
+  sets cannot be included under a name.
+- **(c) Capitalised elements**: `P & { body: H1 & { … } }`. Safe from rule 1 by the
+  convention the book already follows for sets (`Point`, `Str`), not from rule 2.
+- **(d) A change to rule 1**: a bare name in a pattern is refused when it is a top-level
+  name *and the same name is read inside the scope the pattern makes*. In
+  `[a for [a, w] in comments]` the pattern's `a` tests and the result's `a` reads the
+  element: almost certainly a slip. It is a refusal, not a new meaning; the test is still
+  written `_ & a` or `^a`-style when meant. It would not catch a pattern whose name is not
+  read (`[w for [a, w] in comments]` would still keep nothing).
+- **(e) A change to rule 1 the other way**: a bare name in a pattern always makes a new
+  name; testing against a set is always written with `&` (`_ & Str`, `s & Odd`). Then no
+  library can change what a program's patterns mean. Costs: `match v { Str => …, Odd => … }`
+  becomes `match v { _ & Str => … }`, in every book example that tests a set by name; it
+  undoes "follows Rust's rule" (decided 2026-11-21).
+
+**Consequences.** Rule 2 is not something to change for HTML's sake; what would have helped
+is being told. A check that fits the language: *a field that mentions only itself is
+refused where it is written* (today `{ body: [body] }` is an empty value found only when
+read). That is question 51's subject ("what must the compiler be able to see").
+
+**Recommended:** (a) with (d). The look is the one you asked for, and the one silent
+failure that changes a program's meaning from outside becomes an error at the line. I would
+not take (e): tests by name are most of what `match` is for. Not built beyond (a).
+
+## 64. A field with a usual value: `&` cannot give one, so components are copied
+
+**The problem.** An element is given its fields with `&`. A daisyUI button has a colour, a
+size and a look, each with a usual value, and one wants to say only what differs:
+
+```
+p   & { class: "lead", body: "Hello" }          // an element: `&`
+{ ..btn, color: "primary", body: "Save" }       // a component: copied
+```
+
+`&` cannot do the second. `btn: { size: "md", … }` says `size` *is* "md", so
+`btn & { size: "lg" }` is `never`. And `btn: { size: Size, … }` says `size` is some size not
+known yet, so `btn & { body: "Save" }` has a class that is not known. The book's answer is
+section 3's: "this is also how a default is written: copy a struct that has every field, and
+replace the ones that differ". So components are copied with `..`, and since a field written
+beside `..` is not checked against the one it replaces, each component has a condition that
+checks it (`size is Size: true`), which `..` copies.
+
+It works, and a wrong variant does not build. What is unsatisfying:
+
+- Two notations side by side in one page, for things that look alike.
+- `btn & { color: "primary" }`, the natural thing to try first, is `never`, and the error is
+  about a struct with no value, not about defaults.
+- The check is written twice in each component: the usual value, and the condition.
+- The error for `{ ..btn, size: "huge" }` is "this struct has no value: one of its
+  conditions does not hold". It does not say which, or what was allowed.
+
+**What other languages do.**
+
+- *CUE* (the closest relative) has a mark for it: `size: *"md" | "xs" | "sm" | "lg"` says
+  "one of these, and `md` if nothing else is said". Unifying with `size: "lg"` gives "lg".
+- *Nickel*: `size | default = "md"`; merging with a value that is not a default wins.
+- *Dhall*: record completion, `Button::{ color = "primary" }`, fills the rest from a
+  `default` record that the type carries.
+- *Jsonnet*: objects inherit, `btn { color: "primary" }`: what the language's `..` does.
+- *Rust*: `Button { color: Primary, ..Default::default() }`: copy and replace, as here.
+
+**Options.**
+
+- **(a) Keep it** (built): `..` for anything with usual values.
+- **(b) A default that `&` respects**: some way to say "this value, unless narrowed
+  otherwise", as CUE and Nickel have. Then `btn & { color: "primary" }` works, elements and
+  components are written alike, and the set is written once (`size: Size`, usually "md").
+  This is a change to what a field's statement can say, at the core: a value that gives way.
+  It touches "a struct with an empty field is empty" (question 2) and question 49.
+- **(c) Copy everything**: write elements with `..` too (`{ ..p, class: "lead" }`), for one
+  notation. It works today, since an element is a struct with one known field. It gives up
+  the check `&` makes and the look you wrote.
+
+**Consequences.** (b) is the only one that makes `card & { title: "Hi" }` mean what a reader
+expects, and it is not a library matter. Until it is decided, improving the error is
+possible on its own: a condition that fails could say which one and with what value.
+
+**Recommended:** (a) now; decide (b) together with question 49, where "does a struct say all
+of its fields" is already asked. If (b) is refused, keep (a) and improve the error.
+
+## 65. What a notebook shows, and what it shows for an element
+
+**Built.** A value says how it is shown with two fields: `content_type`, a MIME type, and
+`value`, the text of that type (book section 10, "What a value is shown as"). `Html` already
+was such a value; `Markdown`, `Svg` and the plots are the same and need nothing from the
+notebook but a way to draw each type. Everything is also shown as text
+(`docs/notes/NOTEBOOK_OUTPUTS.md`).
+
+**The questions.**
+
+1. **An element is shown as a struct.** `p & { body: "hi" }` in a cell shows
+   `{ body: "hi", element: "p" }`; the page is `(render & { of: it }).html`. That follows
+   from the rule (an element has no `content_type`), and from the book ("a struct that
+   merely has a field named `html` has no preview"). But someone building a page in a
+   notebook wants to see the page. An element cannot give itself a `content_type` and a
+   `value`: they would be computed from its own fields by `render`, and a struct has no name
+   for itself (section 4, "there are no methods and no self"). Options: (a) keep, the user
+   writes `render`; (b) the notebook offers "show as a page" for a value that has `element`
+   or `view`, by working out `render` on it, which is the notebook knowing the library;
+   (c) with question 62's option (c) or any way for a struct to read its own fields, the
+   element gives the two fields itself.
+2. **One cell, one value.** Jupyter cells can show several things (`display(a); display(b)`).
+   Here a cell has one value; a list of two plots is a list, shown as text. Options: (a)
+   keep; (b) a list whose members each have a `content_type` is shown as each in turn; (c) a
+   library struct that lays values out (`{ ..row, of: [plot, table] }`), made of HTML.
+3. **`Markdown` and `Svg` are not `Template`s**, so `Markdown & t"…"` does not work as
+   `Html & t"…"` does; they are `Markdown & { value: f"…" }`. A program cannot define a set
+   as `Template & { content_type: … }` itself: the library may leave `format`'s `with` open,
+   a program may not ("`format` with a list not known when compiling"). Either the two move
+   into the language's library beside `Html`, or the check learns to pass a template whose
+   holes are still open.
+
+**Recommended:** 1 (b), as a button, not as the default, so the rule stays one rule; 2 (b),
+which is the same rule applied to each member; 3: move `Markdown` and `Svg` into the
+library beside `Html` (two lines), which I did not do because the web notebook lists the
+library's names and its tests were not mine to change.
+
+## 66. Who works out what changed on a page: Rust comparing nodes, or the compiler
+
+**The aim (yours, 2026-11-22).** "The dirty tracking and the struct representation of the
+HTML elements should be super efficiently rendered […] it should know exactly what elements
+to mutate. Especially if a user adds `id` to the HTML elements, that should let elements
+persist where order or element identity matters."
+
+**Built.** Half of it, with nothing added to the compiler:
+
+- The page as data: `(render & { of: page }).nodes`, a flat list in which every node the
+  compiler knows is a constant. `settle` says which outputs changed.
+- For an output that changed, `graph_html::patch::diff(before, after)` compares its two node
+  lists and gives exact ops (`text`, `set_attr`, `move`, `insert`, `remove`), by `key`, else
+  `id`, else place; `graph-patch.js` applies them. Measured on the reactive page (1000
+  users, 200 comments, release build): making the page again 80 µs and 21.6 kB sent;
+  settling and sending the two parts that changed as HTML 0.7 µs and 150 B; settling,
+  comparing and sending ops 1.7 µs and 102 B. Comparing the header's six nodes takes 0.2 µs.
+- Where only HTML text is known, the browser morphs into it (idiomorph, keyed by `id`).
+
+**Not built.** The comparing happens as the program runs, over the nodes of each output that
+changed, constants included (they are compared and found equal). What you describe is the
+compiler knowing, for each value that arrives, the one place on the page it lands, so that a
+settle yields `text [1, 0] "Bo"` without comparing anything. And a list of elements whose
+length arrives while the program runs has no Rust form at all yet, so the comment list and
+the demo's to-do list are sent as HTML and morphed, not as `move` ops.
+
+Both can be written in the language as it is, with no knowledge of HTML in the compiler,
+which is why I did not put any there:
+
+```
+page: { …, view: …,
+    next: { shown: view },                       // what the browser has (section 12)
+    ops: (patch & { before: shown, after: view }).ops,
+};
+```
+
+with `patch` an ordinary library struct that walks two elements side by side. Where both
+are the same known element, there is nothing to walk; where a text differs, it gives one op.
+What is known is worked out by the compiler (section 6), so what would be left is exactly
+one comparison for each value that arrives. Two things the compiler does not do yet stand
+in the way, and neither is about HTML:
+
+1. **A list made of parts that may be there or not, as an output**: `[..match changed {
+   true => [op], false => [] }, …]` "has no Rust form". The same gap is why a component's
+   optional part (`card`'s title) must be known when compiling, and why a `Bool` attribute
+   that arrives cannot be among an element's nodes.
+2. **A list of structs as long as a list from Rust, walked again** (book section 16): the
+   rows of a list as nodes.
+
+**Options.**
+
+- **(a) Keep comparing in Rust** (built). Simple, exact, and already cheap; costs time in
+  proportion to the nodes of what changed, and needs the list sent as HTML.
+- **(b) Build the two compiler pieces, then write `patch` in the library.** Nothing magic:
+  the compiler never learns what a node is. Order: 2 first (it also makes the comment list
+  what the book wants it to be, and gives keyed `move` ops), then 1.
+- **(c) The compiler gives `changes` of an output itself.** Fastest to the aim, and against
+  "nothing here is built into the compiler": the compiler would know nodes, keys and ops.
+
+**To confirm, built as decided here:** an element is known by its `key`, else its `id`,
+else its place. `key` is not written to the page; `id` is. Both, because an `id` must be
+the only one in the whole page and is visible to styles and scripts, and a key need only
+differ among neighbours: two lists of the same items on one page can share keys and could
+not share `id`s. If one name is enough for you, `key` is the one to drop: `id` is what the
+browser-side morph can see.
+
+**Recommended:** (b). (a) is what it falls back on and stays as the check on it.
+
+**On hold:** ops worked out by the compiler; the lists of the page and the demo as nodes.
+
+## 67. Smaller points from the HTML library
+
+1. **Names the language keeps and HTML wants.** `type`, `min`, `max` are fields every value
+   has, and `for` is a word of the language, so the attributes are written `type_`, `for_`,
+   `min_`, `max_`: a `_` at the end of a field's name is left out of the attribute's
+   (Python's convention, Elm's `type_`). The same in `json` (`type_` is `"type"`, which
+   Vega-Lite needs). `tag` is a word too, so the field that says which element a struct is
+   is `element`. Question 61's point 4 (b) would free `min` and `max` on structs; `type`
+   would stay. Recommended: keep the `_` rule; it is one rule for both libraries.
+2. **`data` is a library name**, so there is no `data` element: a program that includes the
+   HTML library would lose the library's `data`. Recommended: leave `<data>` out (it is
+   rare); question 57 (what a file shows to those who include it) is the general matter.
+3. **Attributes are written in the order of their names**, because that is the order of
+   `fields` (section 10). HTML does not care, tests are stable, and it is one less thing to
+   decide. A `true` attribute is written `checked=""`, which is HTML for "there".
+4. **Only two attributes have a set**: `hx_swap` and `method`. Every other attribute takes
+   any text, a number or a Bool. More can be added as lines of `attr_value`; each is a
+   choice of how strict to be (`type_` differs for `input`, `button` and `script`).
+   `hx_swap`'s modifiers (`"outerHTML swap:1s"`) are outside the set and so refused.
+   Recommended: add sets as they are asked for.
+5. **Found, not changed:** (i) the drawing of a graph (`graph_view`, older than this work)
+   builds as a definition and has no value for any real graph: `graph_rows` reads itself by
+   a position that arrives (`rows[r]`), and comes out empty. It is ported to elements and
+   still does not draw. (ii) A field said to be `Bool`, given a `Bool` that is a member of a
+   list from Rust, inside a `for`, is refused ("this may have no value"); the same field
+   said to be `_`, or a struct holding the Bool, builds. The demo passes each item as a
+   struct for this reason. (iii) `{ ..card, title: name }` with a `name` that arrives does
+   not build for Rust: the title is left out when it is empty, which is a part that may be
+   there or not (question 66, point 1).

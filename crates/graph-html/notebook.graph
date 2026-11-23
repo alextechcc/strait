@@ -1,0 +1,111 @@
+// What a notebook shows, in the book's notation (Language.md, section 10; the notebook's
+// side is docs/notes/NOTEBOOK_OUTPUTS.md).
+//
+// A value says how it is shown with two fields: `content_type`, a MIME type, and `value`,
+// the text of that type. The library's `Html` is such a value ("text/html"). This file adds
+// the others a notebook shows: `Markdown`, `Svg`, and `Plot`, a chart written as data.
+// Nothing here draws anything: a chart is a Vega-Lite spec, a struct, and the notebook's
+// page draws it. Any value without the two fields is shown as text, as the REPL writes it.
+
+//     note:    Markdown & { value: f"**{count}** readings, the largest {top}" };
+//     drawing: Svg & { value: (render & { of: svg & { viewBox: "0 0 10 10", body: … } }).html.value };
+
+Markdown: { content_type: "text/markdown", value: Str };
+Svg:      { content_type: "image/svg+xml", value: Str };
+
+// ---- JSON ------------------------------------------------------------------------------
+// `(json & { of: v }).text` is `v` as JSON: a text, a number, a Bool, a list, or a struct
+// (its data fields, section 10, in the order of `fields`). A tag is `null`. A `_` at the end
+// of a field's name is left out, for the names the language keeps for itself (`type_`).
+// A number that is not whole is written as the float nearest to it.
+
+json_text: { of: Str,
+    back:    (replace & { text: of,      this: "\\", with: "\\\\" }).text_after,
+    quote:   (replace & { text: back,    this: "\"", with: "\\\"" }).text_after,
+    line:    (replace & { text: quote,   this: "\n", with: "\\n" }).text_after,
+    tab:     (replace & { text: line,    this: "\t", with: "\\t" }).text_after,
+    // `<` so that the JSON can stand inside a `<script>`
+    safe:    (replace & { text: tab,     this: "<",  with: "\\u003c" }).text_after,
+    text:    f"\"{safe}\"",
+};
+
+json_key: { of: Str,
+    name: match (ends_with & { text: of, this: "_" }).value {
+        true  => (join & { parts: of.chars[..of.len - 1], by: "" }).text,
+        false => of,
+    },
+    // a field's name has nothing in it to escape
+    text: f"\"{name}\"" };
+
+json_pair: { key: Str, held: _, text: f"{(json_key & { of: key }).text}:{(json & { of: held }).text}" };
+json_list: { members: List,
+    inside: (join & { parts: [(json & { of: member }).text for member in members], by: "," }).text,
+    text: f"[{inside}]" };
+json_struct: { of: {},
+    inside: (join & { parts: [(json_pair & { key, held }).text for [key, held] in (data & { of }).value], by: "," }).text,
+    text: f"{{{inside}}}" };
+
+json: { of: _, text: match of {
+    words & Str      => (json_text & { of: words }).text,
+    flag & Bool      => f"{flag}",
+    exact & Rational => match exact { whole & Int => f"{whole}", _ => f"{exact.float}" },
+    real & (Float64 | Float32) => f"{real}",
+    members & List   => (json_list & { members }).text,
+    rest => match rest {
+        fields & {} => (json_struct & { of: fields }).text,
+        _           => "null",
+    },
+} };
+
+// ---- plots -----------------------------------------------------------------------------
+// A plot is a Vega-Lite spec (version 5): `spec` is the spec as a struct, and `value` the
+// same as JSON, of the type every Jupyter front end reads.
+//
+//     speeds: { ..line_plot, x: hours, y: km, title: "Distance", x_title: "h", y_title: "km" };
+//
+// Each plot has a usual value for every field, so it is copied and the fields that differ
+// are written (section 3, "Copying").
+
+Plot: { spec: {}, content_type: "application/vnd.vegalite.v5+json", value: (json & { of: spec }).text };
+
+// How Vega-Lite reads a list: numbers along a scale, texts as names.
+measure: { of: List, type_: match of is [Str; _] { true => "nominal", false => "quantitative" } };
+
+// `y` against `x`, two lists as long as each other: a line. `mark` is how each pair is
+// drawn: "line", "bar", "point", "area".
+line_plot: {
+    x: [], y: [], mark: "line",
+    title: "", x_title: "x", y_title: "y", width: 480, height: 280,
+    mark is in ["line", "bar", "point", "area"]: true,
+    x.len == y.len: true,
+    spec: {
+        title, width, height, mark,
+        data: { values: [{ x: at, y: up } for [at, up] in (zip & { left: x, right: y }).value] },
+        encoding: {
+            // (`^x` is the list: inside `encoding`, `x` is its own field)
+            x: { field: "x", type_: (measure & { of: ^x }).type_, title: x_title },
+            y: { field: "y", type_: (measure & { of: ^y }).type_, title: y_title },
+        },
+    },
+    content_type: "application/vnd.vegalite.v5+json",
+    value: (json & { of: spec }).text,
+};
+// The same with bars (`x` is usually names), and with a point for each pair.
+bar_plot:     { ..line_plot, mark: "bar" };
+scatter_plot: { ..line_plot, mark: "point" };
+
+// How often values fall in each of at most `bins` ranges.
+histogram: {
+    values: [], bins: 10,
+    title: "", x_title: "value", y_title: "count", width: 480, height: 280,
+    spec: {
+        title, width, height, mark: "bar",
+        data: { values: [{ x: one } for one in ^values] },
+        encoding: {
+            x: { field: "x", type_: "quantitative", bin: { maxbins: bins }, title: x_title },
+            y: { aggregate: "count", type_: "quantitative", title: y_title },
+        },
+    },
+    content_type: "application/vnd.vegalite.v5+json",
+    value: (json & { of: spec }).text,
+};

@@ -16,27 +16,12 @@ graph::graph! {
     include "examples/reactive_page/page.graph";
 }
 
-/// The page's nodes as graph-html's, to write them out with its renderer.
+// The page's nodes are nodes of the HTML library: graph-html writes them out and finds
+// what changed between two lists of them, where they are.
+graph_html::nodes!(Node, Attr);
+
 fn html_of(ns: &VecList<Node>) -> String {
-    let nodes: Vec<graph_html::Node> = ns
-        .iter()
-        .map(|n| match n {
-            Node::Open(o) => graph_html::Node::Open(graph_html::Open {
-                kind: o.kind.to_string(),
-                attrs: o
-                    .attrs
-                    .iter()
-                    .map(|a| graph_html::Attr {
-                        name: a.name.to_string(),
-                        value: a.value.to_string(),
-                    })
-                    .collect(),
-            }),
-            Node::Text(t) => graph_html::Node::Text(graph_html::Text(t.words.to_string())),
-            Node::Close(_) => graph_html::Node::Close(graph_html::Close),
-        })
-        .collect();
-    graph_html::render(&nodes)
+    graph_html::patch::Rendered(ns.as_slice()).to_string()
 }
 
 fn pairs(xs: &[(&str, &str)]) -> VecList<(String, String)> {
@@ -102,11 +87,15 @@ pub fn run() -> String {
     }
 
     // another user is selected: the header and the sidebar change, the comments do not
+    let header_before = page.settled().top_nodes().clone();
     page.set_selected("u2");
     let s = page.settle();
     writeln!(out, "selected u2: changed {}", changed(&s)).unwrap();
     writeln!(out, "  header: {}", s.top()).unwrap();
     writeln!(out, "  header, from its nodes by graph-html: {}", html_of(s.top_nodes())).unwrap();
+    // what a browser showing the page is sent: the one text that changed
+    let ops = graph_html::patch::diff(header_before.as_slice(), s.top_nodes().as_slice());
+    writeln!(out, "  header, what changes in a browser: {}", graph_html::patch::OpsJson(&ops)).unwrap();
     writeln!(out, "\nthe page:\n{}", s.html()).unwrap();
     out
 }

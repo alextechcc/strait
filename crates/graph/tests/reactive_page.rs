@@ -9,27 +9,12 @@ graph::graph! {
     include "examples/reactive_page/page.graph";
 }
 
-/// The page's nodes as graph-html's, to write them out with its renderer.
+// The page's nodes are nodes of the HTML library: graph-html writes them out and finds
+// what changed between two lists of them, where they are.
+graph_html::nodes!(Node, Attr);
+
 fn html_of(ns: &VecList<Node>) -> String {
-    let nodes: Vec<graph_html::Node> = ns
-        .iter()
-        .map(|n| match n {
-            Node::Open(o) => graph_html::Node::Open(graph_html::Open {
-                kind: o.kind.to_string(),
-                attrs: o
-                    .attrs
-                    .iter()
-                    .map(|a| graph_html::Attr {
-                        name: a.name.to_string(),
-                        value: a.value.to_string(),
-                    })
-                    .collect(),
-            }),
-            Node::Text(t) => graph_html::Node::Text(graph_html::Text(t.words.to_string())),
-            Node::Close(_) => graph_html::Node::Close(graph_html::Close),
-        })
-        .collect();
-    graph_html::render(&nodes)
+    graph_html::patch::Rendered(ns.as_slice()).to_string()
 }
 
 fn pairs(xs: &[(&str, &str)]) -> VecList<(String, String)> {
@@ -172,4 +157,40 @@ fn an_output_outlives_the_view() {
     let (nodes, html) = (p.settled().top_nodes(), p.settled().html());
     assert_eq!(nodes.len(), 6);
     assert!(html.starts_with("<main><header>"), "{html}");
+}
+
+/// The page in a browser is changed where it changed: the nodes of a part before and after a
+/// settle give the ops (`graph_html::patch::diff`), and a part nothing reached is not looked
+/// at.
+#[test]
+fn a_settle_gives_the_ops_that_change_the_page_in_place() {
+    use graph_html::patch::{diff, Dom, Op};
+    let mut p = page();
+    let before = p.settle().top_nodes().clone();
+    // nothing shown changed: the settle says so, and there is nothing to compare
+    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
+    assert!(!p.settle().top_nodes_changed());
+    // another user: one text of the header changes, and that is the one op
+    p.set_selected("u2");
+    let s = p.settle();
+    assert!(s.top_nodes_changed());
+    let ops = diff(before.as_slice(), s.top_nodes().as_slice());
+    assert_eq!(ops, [Op::Text { path: vec![1, 0], text: "Bo".into() }]);
+    // done to the page as it was, the ops give the page as it is
+    let mut shown = Dom::of(before.as_slice());
+    shown.apply(&ops);
+    assert_eq!(shown, Dom::of(s.top_nodes().as_slice()));
+    // a user nobody knows: the class of the `span` and its text, two ops
+    let known = s.top_nodes().clone();
+    p.set_selected("u9");
+    let s = p.settle();
+    assert_eq!(
+        diff(known.as_slice(), s.top_nodes().as_slice()),
+        [
+            Op::SetAttr { path: vec![1], name: "class".into(), value: "user missing".into() },
+            Op::Text { path: vec![1, 0], text: "u9".into() },
+        ]
+    );
+    // the same page again: no ops
+    assert_eq!(diff(s.top_nodes().as_slice(), s.top_nodes().as_slice()), []);
 }

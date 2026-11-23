@@ -146,6 +146,18 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
     }
 }
 
+thread_local! {
+    /// Set by the test that checks the store's `split`, `join` and `replace` against their
+    /// written definitions: known texts are then worked out as written, not by the store.
+    pub(crate) static TEXTS_AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether the store answers `split`, `join` and `replace` of known texts (it does, but in
+/// the test that checks it against the written definitions).
+fn store_answers_known_texts() -> bool {
+    !TEXTS_AS_WRITTEN.with(std::cell::Cell::get)
+}
+
 fn text(s: impl Into<String>) -> V {
     V::Val(Value::Str(Rc::from(s.into().as_str())))
 }
@@ -163,11 +175,14 @@ impl Ev {
     ///
     /// - `format`, `fields` and a Rust function's `value` have no written definition: the
     ///   language cannot state them, so they are always answered here.
-    /// - `split`, `join`, `replace`, `same` and `get` are written in `library.graph`. When
-    ///   what they are worked out from is known when compiling, the written definition is
-    ///   used. When it arrives while the program runs, a run-time step of the library's
-    ///   store answers (Rust's `str::split` and the like), which must agree with the written
-    ///   definition (checked by `library_agrees` in the tests).
+    /// - `split`, `join`, `replace`, `same` and `get` are written in `library.graph`, and
+    ///   that definition is what they mean. The library's store answers `split`, `join` and
+    ///   `replace` of texts (Rust's `str::split` and the like), which must agree with the
+    ///   written definition (checked by `library_agrees` in the tests): as a run-time step
+    ///   when a text arrives while the program runs, and here, at once, when the texts are
+    ///   known (the written definitions walk a text a character at a time, and a page
+    ///   escapes every text it shows). Anything else known (`same`, `get`, a `split` by the
+    ///   empty text, which is `never`) is worked out from the written definition.
     pub fn provided_answer(
         &mut self,
         op: ProvidedOp,
@@ -198,7 +213,12 @@ impl Ev {
             ProvidedOp::Split => {
                 let (t, b) = (get(self, "text")?, get(self, "by")?);
                 if self.known(&t) && self.known(&b) {
-                    return Ok(None);
+                    return Ok(match (known_text(&t), known_text(&b)) {
+                        (Some(t), Some(b)) if !b.is_empty() && store_answers_known_texts() => {
+                            Some(list_of(t.split(b.as_str()).map(text).collect()))
+                        }
+                        _ => None,
+                    });
                 }
                 // the written `split` is `never` for an empty `by`: at run time too
                 self.not_empty_text(&b, "split", "by", span)?;
@@ -207,7 +227,13 @@ impl Ev {
             ProvidedOp::Join => {
                 let (p, b) = (get(self, "parts")?, get(self, "by")?);
                 if self.known(&p) && self.known(&b) {
-                    return Ok(None);
+                    if !store_answers_known_texts() {
+                        return Ok(None);
+                    }
+                    let Some(by) = known_text(&b) else { return Ok(None) };
+                    let Some(items) = self.list_items(&p, span)? else { return Ok(None) };
+                    let parts: Option<Vec<String>> = items.iter().map(known_text).collect();
+                    return Ok(parts.map(|parts| text(parts.join(&by))));
                 }
                 if !matches!(p, V::Res(..)) {
                     // a list of a known length: one run-time `format!` with a hole for each
@@ -227,7 +253,12 @@ impl Ev {
             ProvidedOp::Replace => {
                 let (t, a, w) = (get(self, "text")?, get(self, "this")?, get(self, "with")?);
                 if self.known(&t) && self.known(&a) && self.known(&w) {
-                    return Ok(None);
+                    return Ok(match (known_text(&t), known_text(&a), known_text(&w)) {
+                        (Some(t), Some(a), Some(w)) if !a.is_empty() && store_answers_known_texts() => {
+                            Some(text(t.replace(a.as_str(), &w)))
+                        }
+                        _ => None,
+                    });
                 }
                 self.not_empty_text(&a, "replace", "this", span)?;
                 self.res_text(crate::value::TextOp::Replace, &[t, a, w], span)?

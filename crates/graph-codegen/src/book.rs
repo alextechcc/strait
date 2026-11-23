@@ -647,6 +647,22 @@ impl Gen<'_> {
                 return Ok(quote!(<#ty>::EMPTY));
             }
             let et = self.ty(&el);
+            // a member that is a struct of known texts is made by one `const fn` of its
+            // type, written once (`known_attr("class", "user")`), as it would be by hand
+            let parts: Vec<TokenStream> = parts
+                .into_iter()
+                .map(|part| match known_texts_struct(&part) {
+                    Some((maker, call)) => {
+                        let name = maker.0.to_string();
+                        if !self.maps.known_makers.contains(&name) {
+                            self.maps.known_makers.push(name);
+                            self.out.helpers.push(maker.1);
+                        }
+                        call
+                    }
+                    None => part,
+                })
+                .collect();
             let body = quote!(&[#(#parts),*]);
             let key = body.to_string();
             let c = match self.maps.known_lists.iter().find(|k| k.0 == key) {
@@ -3091,4 +3107,39 @@ pub(crate) fn exact_float_compare(
             }
         }
     }
+}
+
+/// A struct written out whose every field is a known text (`Attr { name: Cow::Borrowed("class"),
+/// value: Cow::Borrowed("user") }`): the `const fn` that makes one from its texts (its name
+/// and its item), and this one made with it (`known_attr("class", "user")`).
+fn known_texts_struct(part: &TokenStream) -> Option<((proc_macro2::Ident, TokenStream), TokenStream)> {
+    let syn::Expr::Struct(lit) = syn::parse2::<syn::Expr>(part.clone()).ok()? else {
+        return None;
+    };
+    if lit.rest.is_some() || lit.fields.is_empty() {
+        return None;
+    }
+    let (mut names, mut texts, mut borrowed) = (Vec::new(), Vec::new(), None);
+    for f in &lit.fields {
+        let syn::Member::Named(name) = &f.member else { return None };
+        let syn::Expr::Call(call) = &f.expr else { return None };
+        let syn::Expr::Path(func) = &*call.func else { return None };
+        if func.path.segments.last()?.ident != "Borrowed" || call.args.len() != 1 {
+            return None;
+        }
+        let syn::Expr::Lit(syn::ExprLit { lit: syn::Lit::Str(text), .. }) = &call.args[0] else {
+            return None;
+        };
+        names.push(name.clone());
+        texts.push(text.clone());
+        borrowed.get_or_insert_with(|| func.clone());
+    }
+    let (ty, borrowed) = (&lit.path, borrowed?);
+    let maker = format_ident!("known_{}", ty.segments.last()?.ident.to_string().to_lowercase());
+    let item = quote! {
+        const fn #maker(#(#names: &'static str),*) -> #ty {
+            #ty { #(#names: #borrowed(#names)),* }
+        }
+    };
+    Some(((maker.clone(), item), quote!(#maker(#(#texts),*))))
 }

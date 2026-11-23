@@ -1454,10 +1454,50 @@ whole: Html & t"<p>{part}</p>";          // whole.value is "<p><b>hello</b></p>"
 ```
 
 Nothing is escaped on the way: a hole writes a text exactly as it is, in an `Html` as
-anywhere else. A text that should not be read as HTML, such as a name a user typed, is
-escaped first, as section 15's `esc` does.
+anywhere else. A text that should not be read as HTML, such as a name a user typed, is not
+put in a hole: it is given as a text to an element of the HTML library (section 15), which
+escapes it where it is written. A page is better written with those elements than as a text
+with holes; an `Html` is what they give, and what is used for HTML that is already finished.
 HTML form controls whose `name` identifies a Graph input (such as `page.name`) edit that
 input in the notebook; dependent outputs are recomputed by Graph and patched in place.
+
+### What a value is shown as
+
+A notebook shows the value of a cell. How is the value's own to say, with two fields:
+`content_type`, a MIME type, and `value`, the text of that type. An `Html` is such a value:
+its `content_type` is `"text/html"`, so it is shown as a page. Nothing else is special
+about `Html`, and any struct with the two fields is shown the same way:
+
+| Value | `content_type` | Shown as |
+| --- | --- | --- |
+| `Html` | `text/html` | a page |
+| `Markdown & { value: f"**{n}** readings" }` | `text/markdown` | formatted text |
+| `Svg & { value: … }` | `image/svg+xml` | a drawing |
+| `{ ..line_plot, x: hours, y: km }` | `application/vnd.vegalite.v5+json` | a chart |
+| anything else | | text: the view above |
+
+A value is always shown as text too, so a notebook that cannot draw a type falls back to
+the view. A value that merely holds an `Html`, such as a struct with a field `html`, is
+shown as its view; ask for the field to see the page. An element of the HTML library is a
+struct like any other and is shown as one: `(render & { of: it }).html` is the page.
+
+`Markdown`, `Svg` and the plots are in the notebook library
+(`crates/graph-html/notebook.graph`), written in the language. A plot draws nothing: it is
+data, a [Vega-Lite](https://vega.github.io/vega-lite/) spec as a struct, and its `value` is
+that struct as JSON, which the library's `json` writes. The notebook's page does the
+drawing.
+
+```
+hours: [0, 1, 2, 3];
+km:    [0, 42, 95, 130];
+trip:  { ..line_plot, x: hours, y: km, title: "Distance", x_title: "h", y_title: "km" };
+```
+
+`line_plot`, `bar_plot` and `scatter_plot` take two lists as long as each other, `x` and
+`y`; `histogram` takes one, `values`, and counts how many fall in each of at most `bins`
+ranges. Each has a title, the titles of its axes, a `width` and a `height`, with usual
+values, so it is copied with `..` and the fields that differ are written (section 3).
+`trip.spec` is the chart as a struct, to read or to change: `{ ..trip.spec, mark: "area" }`.
 
 ### Lists
 
@@ -2355,48 +2395,84 @@ what is passed down the page is a component that has its database already.
 
 ### HTML as values
 
-A view is a list of nodes in document order, as in the library `graph-html`. A node is one
-of three structs, told apart by its field `node` (section 6):
+A page is written as it is in HTML. The HTML library (`crates/graph-html/html.graph`) has
+one struct for each element, and nothing else is needed to write one down: its attributes
+are its fields, and what is inside it is its field `body`.
+
+```
+p & { class: "lead", body: h1 & { body: f"Hello {name}" } } -> greeting;
+```
+
+`greeting` is `<p class="lead"><h1>Hello Ann</h1></p>`, as a value: a struct with three fields,
+one of which holds another struct. Each element is one line of the library, and giving it
+fields is section 3's `&`:
+
+```
+p:    { element: "p" };
+span: { element: "span" };
+```
+
+- **`body` is what is inside**: a text, a number, an element, an `Html` (section 10),
+  anything with a `view` (a component, below), or a list of these. A list is written as any
+  list is, so a list of rows is a walk: `ul & { body: [li & { body: w } for w in words] }`.
+- **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
+  `hx_post` is `hx-post` and `data_id` is `data-id`. A `_` at the end is left out, for the
+  names the language keeps for itself: `type_`, `for_`, `min_`, `max_`. An attribute that is
+  `true` is written alone (`disabled`), one that is `false` is left out, and a number is
+  written as it is.
+- **Nobody escapes anything.** A text is escaped where it is written out, whether it is
+  inside an element or the value of an attribute, so a name a user typed is safe wherever
+  it is put. An `Html` is finished text and is put in as it is.
+- **`key` says which element this is** among its neighbours when the page changes (below).
+  It is not written out.
+
+The element is the page as data. Two things are read from it, both through the library's
+`render`, an ordinary struct:
+
+```
+render: { of: _,
+    nodes: (^nodes & { of }).list,
+    html:  (write & { nodes }).html };
+```
+
+`(render & { of: page }).nodes` is the same page as a flat list of nodes in document order:
+an element is its opening node, the nodes of what is inside it, and a closing node. A node is
+one of four structs, told apart by its field `node` (section 6):
 
 ```
 Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, attrs: [Attr; _] };
+Open:  { node: "open", kind: Str, key: Str, attrs: [Attr; _] };
 Text:  { node: "text", words: Str };
+Raw:   { node: "raw", html: Str };
 Close: { node: "close", kind: Str };
-
-txt: { of: Str, nodes: [Text & { words: of }] };
-
-el: {
-    kind: Str, attrs: [Attr; _], children: [List; _],
-    opening: Open & { kind, attrs },
-    closing: Close & { kind },
-    nodes: [n for part in [[opening], [m for child in children, m in child], [closing]], n in part],
-};
 ```
 
-`(el & { kind: "li", attrs: [], children: [a, b] }).nodes` is an element: its opening
-node, the nodes of each child, and its closing node. `Open & { kind, attrs }` gives `Open`
-the element's own `kind` and `attrs` (section 3).
-
-Writing nodes out as HTML is ordinary code too. A text is escaped with `replace`, and each
-node is written by a `match` on which of the three it is:
+`(render & { of: page }).html` is the nodes written out, an `Html`, so the notebook previews
+it as a page. Making the nodes is ordinary code: a `match` on what is inside (a text, a
+number, a list, an element), and the element's attributes read from its `fields` (section
+10). Writing them out is a `match` on which of the four a node is:
 
 ```
-node_html: { n: _, html: match n {
-    o & Open  => (format & { text: "<{}{}>", with: [
-                    o.kind, (join & { parts: [(attr_html & { a: x }).html for x in o.attrs], by: "" }).text,
-                 ] }).value,
-    t & Text  => (esc & { of: t.words }).html,
-    c & Close => f"</{c.kind}>",
+node_html: { node: _, html: match node {
+    opening & Open  => (format & { text: "<{}{}>", with: [
+                          opening.kind,
+                          (join & { parts: [(attr_html & { attr: one }).html for one in opening.attrs], by: "" }).text,
+                       ] }).value,
+    words & Text    => (esc & { of: words.words }).html,
+    finished & Raw  => finished.html,
+    closing & Close => f"</{closing.kind}>",
 } };
-
-render: { nodes: List,
-    written: (join & { parts: [(node_html & { n: m }).html for m in nodes], by: "" }).text,
-    html: Html & t"{written}" };
 ```
 
-`render`'s `html` is an `Html` (section 10), so the notebook previews it as a page. Its one
-hole holds the nodes written out: the words of every text node escaped by `esc`, once.
+`esc` is four `replace`s, written once in the library; it is the only place a text is
+escaped.
+
+In a pattern, a name defined at the top of a file means its set (section 4), and the
+elements are such names: with the library included, `for [a, b] in pairs` asks for pairs of
+an `a` element and a `b` element, and keeps none. A program that includes the library names
+what its patterns make with words that are not elements, as the example does (`who`,
+`said`). A layer of the page cannot be called `header` either: that would hide the element
+in the whole file (section 3), so the example's is `banner`.
 
 ### The component
 
@@ -2405,14 +2481,18 @@ UserProfile: { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     class: match user { Missing => "user missing", _ => "user" },
-    view:  (el & { kind: "span", attrs: [{ name: "class", value: class }],
-                   children: [(txt & { of: shown }).nodes] }).nodes,
+    view:  span & { class, body: shown },
 };
 ```
 
 `UserProfile` waits for two things: a database `db`, a map from ids to names, and a
 `user_id`. Its `view` is the user's name in a `span`. A name that is not in the database is
-`Missing` (section 10), and then the id is shown instead, marked so.
+`Missing` (section 10), and then the id is shown instead, marked so. `{ class }` gives the
+`span` the `class` worked out beside it (section 3).
+
+A struct with a `view` is a **component**: it goes wherever an element goes, and what is
+written there is its `view`. Nothing declares it; having the field is enough (section 4,
+"A struct is an interface").
 
 ### Giving the database once
 
@@ -2427,13 +2507,16 @@ page: {
 
     profile: UserProfile & { db: match ({ [id, name] for [id, name] in users }) {
         NotUnique => {},
-        m         => m,
+        found     => found,
     } },
 
-    top:  (header & { show_user: profile, current: selected }).html,
-    side: (sidebar & { show_user: profile, current: selected }).html,
-    talk: (comment_list & { show_user: profile, items: comments }).html,
-    html: Html & t"<main>{top}<div class=\"body\">{side}{talk}</div></main>",
+    top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
+    side: (render & { of: sidebar & { show_user: profile, current: selected } }).html,
+    talk: (render & { of: comment_list & { show_user: profile, items: comments } }).html,
+    html: (render & { of: main & { body: [top, div & { class: "body", body: [side, talk] }] } }).html,
+
+    top_nodes:  (render & { of: banner & { show_user: profile, current: selected } }).nodes,
+    side_nodes: (render & { of: sidebar & { show_user: profile, current: selected } }).nodes,
 };
 export page;
 ```
@@ -2447,39 +2530,81 @@ struct with a field to give, which is what `UserProfile` was, with one field few
 is worked out yet. Giving fields with `&` a few at a time is section 3's `Room & { w: 10 }`
 again, here used to make a component that knows its database.
 
+Each part is a component with the page's `profile` given to it, and `render` is given it as
+it is: `top` is the banner written out, an `Html`. The whole page is one more element: a
+`main` with the banner in it and a `div` holding the other two parts, each as the `Html` it
+was written out as. An `Html` in a `body` is put in as it is (section 10), so no part is
+worked out twice. The `main` could as well hold the three components themselves; the page
+would be the same.
+
 ### Passing it down
 
 `profile` is an ordinary value, and is passed down the page like any other:
 
 ```
-header: { show_user: UserProfile, current: Str,
-    tree: (el & { kind: "header", attrs: [],
-                  children: [(txt & { of: "Signed in as " }).nodes, (show_user & { user_id: current }).view] }).nodes,
-    html: (render & { nodes: tree }).html };
+banner: { show_user: UserProfile, current: Str,
+    view: header & { body: ["Signed in as ", show_user & { user_id: current }] } };
 
 comment: { show_user: UserProfile, author: Str, words: Str,
-    tree: (el & { kind: "li", attrs: [],
-                  children: [(show_user & { user_id: author }).view, (txt & { of: words }).nodes] }).nodes,
-    html: (render & { nodes: tree }).html };
-
-comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
-    each: [(comment & { show_user, author: a, words: w }).html.value for [a, w] in items],
-    written: (join & { parts: each, by: "" }).text,
-    html: Html & t"<ul class=\"comments\">{written}</ul>" };
+    view: li & { body: [show_user & { user_id: author }, words] } };
 ```
 
-Every layer's `html` is an `Html`, and so is the page's. `top`, `side` and `talk` are put
-in the page's holes as they are: a template's `display` is its finished text (section 10).
-Nothing is escaped twice, and nothing a user wrote reaches the page without `esc`: a name
-and the words of a comment are text nodes. Asking for `page.html`, or a layer's `html`,
-previews it in the notebook.
-
 No layer mentions the database. Each says that `show_user` is some `UserProfile`, and the
-places that show a name give it the one field it still needs: `(show_user & { user_id: author }).view`.
-The sidebar is written like the header.
+places that show a name give it the one field it still needs: `show_user & { user_id: author }`
+is the component finished, and it stands in the list beside the words of the comment. The
+sidebar is written like the banner.
 
-`{ show_user }` gives `comment` the `show_user` of `comment_list` (section 3). Inside the
-braces of `comment & { … }`, `show_user: show_user` would be the field mentioning itself.
+Nothing a user wrote reaches the page unescaped, and nobody had to see to it: a name and the
+words of a comment are texts in a `body`, and a text is escaped where it is written.
+
+The list of comments is as long as the comments Rust gives:
+
+```
+comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
+    each: [(render & { of: comment & { show_user, author: who, words: said } }).html.value
+           for [who, said] in items],
+    written: (join & { parts: each, by: "" }).text,
+    view: ul & { class: "comments", body: Html & t"{written}" } };
+```
+
+It is meant to be `ul & { class: "comments", body: [comment & { … } for [who, said] in
+items] }`, a list of components in a `body`, and in the notebook it can be written so. For
+Rust, each comment is written out where it is made and the `ul` holds the finished `Html`:
+a list of elements whose length arrives while the program runs has no Rust form yet (section
+16). `{ show_user }` gives `comment` the `show_user` of `comment_list` (section 3). Inside
+the braces of `comment & { … }`, `show_user: show_user` would be the field mentioning itself.
+
+Every part's `html` is an `Html`, and so is the page's. Asking for `page.html`, or
+`page.top`, previews it in the notebook.
+
+### Changing the page in place
+
+A page in a browser should not be sent again each time something changes. What changed is
+known twice over, and nothing new is needed to know it.
+
+First, `settle` works out only what reads what changed, and each output says whether its
+value changed (section 12). A part of the page nothing reached is not looked at.
+
+Second, the nodes of a part before a settle and after it are two lists of plain data, and
+comparing them gives exactly what to change in the browser: this text, this attribute,
+this child moved, put in or taken out. The Rust side of the library does the comparing
+(`graph_html::patch::diff`) and a small script in the page does what it says
+(`graph-patch.js`). The nodes the compiler knows are constants, so what is compared is the
+few that arrived.
+
+Two elements are **the same element** when they are of the same kind and known by the same
+thing:
+
+- An element with a `key` is known by it among its neighbours: `li & { key: item.id, … }`.
+- An element with no `key` and an `id` is known by its `id`.
+- An element with neither is known by its place: the third child is the third child.
+
+So a list whose rows have keys can be put in another order, and each row in the browser is
+moved, not written again: what was typed into it, its focus and its scrolling go with it. A
+row with no key that changes places is, to the page, a row whose words changed. `key` is
+for the page's own bookkeeping and is not written out; `id` is an attribute like any other,
+which also names the element to the rest of the page. Keys need only differ among the
+children of one element; `id`s differ in the whole page, as HTML asks.
 
 ### What Rust runs
 
@@ -2494,7 +2619,7 @@ println!("{}", s.html());
 ```
 
 An `Html` reaches Rust as the text it makes (section 12), so `s.html()` is the page's HTML,
-a `&str`, and `s.top()` the header's.
+a `&str`, and `s.top()` the banner's.
 
 ```text
 <main><header>Signed in as <span class="user">Ann</span></header><div class="body">
@@ -2511,6 +2636,58 @@ changed (section 12):
 - Renaming `u2`, who wrote a comment, changes `talk` and `html`, not `top` or `side`.
 - Selecting `u2` changes `top`, `side` and `html`. The comments do not read `selected`,
   and are not worked out again.
+
+The nodes reach Rust as a list of the program's `Node` type. Selecting `u2` changes one text
+of the banner, and that is all a browser showing the page is sent:
+
+```rust
+use graph_html::patch::diff;
+graph_html::nodes!(Node, Attr);          // the program's nodes are the library's
+
+let before = page.settled().top_nodes().clone();
+page.set_selected("u2");
+let s = page.settle();
+if s.top_nodes_changed() {
+    let ops = diff(before.as_slice(), s.top_nodes().as_slice());
+    // [{"op":"text","path":[1,0],"text":"Bo"}]
+}
+```
+
+A path is the positions to follow from the part's own element through child nodes: child 1
+of the `header` is the `span`, and its child 0 is the text. `graph_html::patch::Rendered`
+writes a list of nodes straight into a formatter, for the first time a page is sent.
+
+### Components and styles
+
+The same library has the components of [daisyUI](https://daisyui.com) as structs with a
+`view`, each made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card`,
+`navbar`, `menu`, `tabs`, `data_table`, `text_input`, `select_input`, `toggle`, `checkbox`,
+`modal`, `stat` and `stats`, `progress_bar`, `loading`, `divider`.
+
+```
+{ ..card, title: "Sign in", body: [
+    { ..text_input, name: "email", label: "Email", kind: "email" },
+    { ..alert, color: "warning", body: "Caps lock is on" },
+], actions: [{ ..btn, color: "primary", body: "Go", attrs: { hx_post: "/login" } }] } -> sign_in;
+```
+
+A component has a usual value for every field, so it is copied with `..` and the fields that
+differ are written (section 3, "Copying"). A field with a few values is a set of them, and a
+condition of the component says so:
+
+```
+Size:  in ["xs", "sm", "md", "lg", "xl"];
+```
+
+`{ ..btn, size: "huge" }` has no value, so a program that writes it does not build. `attrs`
+is more attributes for the component's element, and `class` more classes. A component of
+yours is written the same way, as `UserProfile` was.
+
+`{ ..document, title: "Comments", body: page.html }.html` is a whole document a browser can
+be sent. It loads daisyUI's styles, Tailwind (which makes the utility classes a page uses,
+such as `mt-4`), htmx and the script that changes the page in place, each from the server's
+own `/assets`: the files are kept with the library (`crates/graph-html/vendor`), and nothing
+is fetched from anywhere else.
 
 ### What is left
 
@@ -2546,7 +2723,9 @@ let _ = write!(
 
 (Some local names are shortened. `CharMap` writes a text with each character the four
 `replace` steps of `esc` replace written as its replacement, from the table
-`HTML_REPLACEMENTS`.)
+`HTML_REPLACEMENTS`.) That the page was written as structs with a `body`, and not as a text
+with holes, has left nothing behind: the elements, their fields and the walk over them were
+all known, and what is left is the same `write!`.
 
 `profile` itself is not an output. It is a struct still waiting for a `user_id`, which has
 no Rust form. It is used by the outputs and kept by none.
@@ -2591,9 +2770,22 @@ is left out of the Rust items.
   whose ends are not known, sorting or taking apart such a list inside a definition, and a
   `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
   definition, and taking apart in a `match` are built.
-- **Walking a run-time list of lists of structs** (a `for` over node lists made by another
-  `for` over a list from Rust), so section 15's comment list is HTML written in the language;
-  its header and sidebar are node lists rendered by graph-html.
+- **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose
+  members are elements, as a `body`; in general, walking a run-time list of lists of
+  structs), so section 15's comment list writes each comment out where it is made and holds
+  the finished `Html`, and a browser is sent that list as HTML to morph into, not as ops.
+  The page's other parts are elements whose nodes Rust compares.
+- **A part of a list that may be there or not, in a struct Rust runs**
+  (`[..match shown { true => [x], false => [] }, y]` with `shown` given by Rust): the output
+  has no Rust form. So in the HTML library an attribute that is a `Bool` given by Rust
+  (`checked: done`), a component's part that is left out when empty (`card`'s `title`) given
+  by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
+  build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
+  the notebook, all of them build.
+- **What changed on a page worked out by the compiler.** Rust compares the nodes of an
+  output before and after a settle (section 15); a settle that yields the ops itself, with
+  nothing compared, waits for the point above (open question 66).
+- **A plot of data given by Rust** (section 10): it is written with `zip`, below.
 - **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
   Rust's rules on implementing traits stand in the way (open question 39).
 - **Taking each pair apart while walking a list from Rust** (`[k, v]` in section 10's
@@ -2627,8 +2819,12 @@ is left out of the Rust items.
   (`{:1$}`, `{x:>w$}`) that arrives while the program runs; a negative number in base 16, 8
   or 2 (`{:x}`), whose digits are the bits of the Rust integer that keeps it; `{:x?}` of
   anything but a number.
-- **The whole demo `htmx-demo`** in the language: its page, events and kept state are plain
-  Rust for now, since outputs that are lists of a choice of structs are not built.
+- **The drawing of a graph** in the HTML library (`graph_view`): it builds as a definition
+  and has no value for a real graph, since its rows read themselves at a position that
+  arrives.
+- **A field said to be a `Bool`, given a `Bool` member of a list from Rust inside a `for`**
+  is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
+  `htmx-demo` does so).
 
 ### Built, with limits
 

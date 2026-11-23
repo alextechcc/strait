@@ -1145,12 +1145,12 @@ profile: UserProfile & { db: … },
 room that waited only for its `h`. It is an ordinary value, so it is handed down:
 
 ```
-header: { show_user: UserProfile, current: Str,
-    tree: (el & { …, children: […, (show_user & { user_id: current }).view] }).nodes,
-    … };
+banner: { show_user: UserProfile, current: Str,
+    view: header & { body: ["Signed in as ", show_user & { user_id: current }] } };
 ```
 
-The header, the sidebar and each comment are given `show_user`, and finish it with the one
+`header` is an element of the HTML library: a struct whose `body` is what is inside it. The
+banner, the sidebar and each comment are given `show_user`, and finish it with the one
 `user_id` they care about. None of them mentions the table. In other languages this takes a
 special feature (a context, an injected dependency). Here it is giving fields a few at a
 time.

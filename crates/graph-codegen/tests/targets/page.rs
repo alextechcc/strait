@@ -32,8 +32,10 @@ pub struct Attr {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Open {
-    pub kind: Cow<'static, str>,
     pub attrs: VecList<Attr>,
+    /// What the element is known by among its neighbours (its `key`, else its `id`), or "".
+    pub key: Cow<'static, str>,
+    pub kind: Cow<'static, str>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
@@ -41,16 +43,23 @@ pub struct Text {
     pub words: Cow<'static, str>,
 }
 
+/// Finished HTML, written as it is.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Raw {
+    pub html: Cow<'static, str>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct Close {
     pub kind: Cow<'static, str>,
 }
 
-/// `Node: Open | Text | Close`, told apart by `node`, which is not stored.
+/// `Node: Open | Text | Raw | Close`, told apart by `node`, which is not stored.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Node {
     Open(Open),
     Text(Text),
+    Raw(Raw),
     Close(Close),
 }
 
@@ -65,7 +74,7 @@ mod page {
     use std::fmt::Write as _;
 
     const fn open(kind: &'static str, attrs: &'static [Attr]) -> Node {
-        Node::Open(Open { kind: Cow::Borrowed(kind), attrs: VecList::from_static(attrs) })
+        Node::Open(Open { attrs: VecList::from_static(attrs), key: Cow::Borrowed(""), kind: Cow::Borrowed(kind) })
     }
     const fn text(words: &'static str) -> Node {
         Node::Text(Text { words: Cow::Borrowed(words) })
@@ -432,6 +441,7 @@ fn html_of(ns: &VecList<Node>) -> String {
             Node::Text(t) => {
                 out.push_str(&esc(&t.words));
             }
+            Node::Raw(r) => out.push_str(&r.html),
             Node::Close(c) => {
                 let _ = write!(out, "</{}>", c.kind);
             }

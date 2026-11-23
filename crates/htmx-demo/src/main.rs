@@ -1,328 +1,210 @@
-//! A unit converter, rendered as HTML and driven by htmx.
+//! A to-do list shared by everyone who has it open.
 //!
-//! The units and the conversion are the program below, in the book's notation
-//! (`Language.md`): each unit is a known struct, `AnyUnit` is the choice of them (an `enum` in
-//! Rust), and `answer` works out whether two units measure the same thing and the converted
-//! amount. The dimension check and every conversion factor are worked out by the compiler,
-//! for each pair of units; what runs is one multiplication. It is a smaller units model than
-//! the book's case study (section 11, `crates/graph/examples/units/units.graph`): a dimension
-//! is a name and a unit a scale, which is all a converter needs.
+//! The page is a program in the graph language (`board.graph`): HTML elements and daisyUI
+//! components written as structs. This file is the web server around it, and it has three
+//! jobs:
 //!
-//! The Rust side keeps the state, reads a number from the text typed, and builds the page
-//! with `graph-html`. A page built by the program itself is the `reactive_page` example
-//! (`cargo run -p graph --example reactive_page`); the page library in the book's notation
-//! is `crates/graph-html/html.graph`.
+//! 1. keep the state (the items) and give it to the program;
+//! 2. turn requests into changes of the state (small axum handlers);
+//! 3. after each change, send every open browser what changed on the page, and no more.
 //!
-//! Run it with `cargo run -p htmx-demo` and open the address it prints.
+//! Run it with `cargo run -p htmx-demo` and open <http://127.0.0.1:8123> in two windows.
 
-use graph_html::{Attr, Close, Event, Node, Open, Text};
+use axum::extract::{Path, State};
+use axum::http::{header, StatusCode};
+use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::{Html, IntoResponse};
+use axum::routing::{get, post};
+use axum::{Form, Router};
+use graph::graph_std::VecList;
+use graph_html::patch::{Message, MessagesJson, Rendered};
+use std::convert::Infallible;
+use std::sync::{Arc, Mutex};
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::{Stream, StreamExt};
 
+// The page. `graph!` makes a Rust type `Board` that runs it: Rust gives `items` and
+// `watching`, calls `settle`, and reads the parts of the page and whether each changed.
 graph::graph! {
-    // ---- units: an exact scale to the base unit, a dimension, and names -----------------
-    meter:      { short: "m",   long: "meters",      dim: "length", scale: 1 };
-    kilometer:  { short: "km",  long: "kilometers",  dim: "length", scale: 1000 };
-    centimeter: { short: "cm",  long: "centimeters", dim: "length", scale: 1 / 100 };
-    mile:       { short: "mi",  long: "miles",       dim: "length", scale: 1609.344 };
-    foot:       { short: "ft",  long: "feet",        dim: "length", scale: 0.3048 };
-    inch:       { short: "in",  long: "inches",      dim: "length", scale: 0.0254 };
-    second:     { short: "s",   long: "seconds",     dim: "time",   scale: 1 };
-    minute:     { short: "min", long: "minutes",     dim: "time",   scale: 60 };
-    hour:       { short: "h",   long: "hours",       dim: "time",   scale: 3600 };
-    kilogram:   { short: "kg",  long: "kilograms",   dim: "mass",   scale: 1 };
-    pound:      { short: "lb",  long: "pounds",      dim: "mass",   scale: 0.45359237 };
+    include "src/board.graph";
+}
 
-    // The units a value on the page can have: a choice of structs, an `enum` in Rust.
-    AnyUnit: meter | kilometer | centimeter | mile | foot | inch | second | minute | hour | kilogram | pound;
+// The program's nodes are the HTML library's, so graph-html can compare two lists of them.
+graph_html::nodes!(Node, Attr);
 
-    // The names of a unit, for the page.
-    names: { u: AnyUnit, short: u.short, long: u.long, dim: u.dim };
+// ---------------------------------------------------------------- the state
 
-    // ---- the answer -----------------------------------------------------------------------
-    answer: { amount: Float64, from: AnyUnit, into: AnyUnit,
-        same_dim:  from.dim == into.dim,
-        converted: amount * (from.scale / into.scale),
+/// Everything the server remembers.
+struct App {
+    board: Board,
+    items: Vec<Todo>,
+    next_id: u32,
+    watching: i32,
+    /// What changed on the page, as JSON, to every open browser.
+    changes: broadcast::Sender<String>,
+}
+
+type Shared = Arc<Mutex<App>>;
+
+impl App {
+    fn new() -> App {
+        let items = vec![todo(1, "Write the page as structs", true), todo(2, "Serve it with axum", true), todo(3, "Open it in two windows", false)];
+        let board = Board::new(BoardInputs { items: VecList::from(items.clone()), watching: 0 }).expect("no watchers yet");
+        App { board, items, next_id: 4, watching: 0, changes: broadcast::channel(64).0 }
+    }
+
+    /// Gives the program the state as it is now, and tells every browser what that changed.
+    ///
+    /// `settle` works out only what reads what changed, and says which outputs did. The
+    /// summary is three numbers in elements that never change, so its nodes before and after
+    /// give exact ops (one `text` op for each number that moved). The list is as long as
+    /// the items, so it is sent as HTML, and the browser morphs its list into it: a row
+    /// that changed places is moved, because every row has an `id`.
+    fn publish(&mut self) {
+        let before = self.board.settled().summary_nodes().clone();
+        self.board.set_items(VecList::from(self.items.clone()));
+        self.board.set_watching(self.watching).expect("never below zero");
+        let page = self.board.settle();
+        let mut messages = Vec::new();
+        if page.summary_nodes_changed() {
+            messages.push(Message::ops("#summary", before.as_slice(), page.summary_nodes().as_slice()));
+        }
+        if page.list_changed() {
+            messages.push(Message::html("#items", page.list()));
+        }
+        if !messages.is_empty() {
+            // (no browser listening is not an error)
+            let _ = self.changes.send(MessagesJson(&messages).to_string());
+        }
+    }
+
+    /// The whole of both parts, for a browser that has just connected: whatever it missed
+    /// between loading the page and listening, morphing into this brings it up to date.
+    fn snapshot(&self) -> String {
+        let page = self.board.settled();
+        let summary = Rendered(page.summary_nodes().as_slice()).to_string();
+        MessagesJson(&[Message::html("#summary", summary), Message::html("#items", page.list())]).to_string()
+    }
+
+    fn position(&self, id: &str) -> Option<usize> {
+        self.items.iter().position(|t| t.id == id)
+    }
+}
+
+fn todo(id: u32, words: &str, done: bool) -> Todo {
+    Todo { id: id.to_string().into(), words: words.to_string().into(), done }
+}
+
+// ---------------------------------------------------------------- the routes
+
+fn router(app: Shared) -> Router {
+    Router::new()
+        .route("/", get(page))
+        .route("/items", post(add))
+        .route("/items/:id/toggle", post(toggle))
+        .route("/items/:id/up", post(move_up))
+        .route("/items/:id/delete", post(delete))
+        .route("/changes", get(changes))
+        .route("/assets/:name", get(asset))
+        .with_state(app)
+}
+
+/// The whole page, as the program wrote it.
+async fn page(State(app): State<Shared>) -> Html<String> {
+    Html(app.lock().unwrap().board.settled().page().to_owned())
+}
+
+#[derive(serde::Deserialize)]
+struct NewItem {
+    words: String,
+}
+
+/// htmx posts the form. Nothing is answered: the change reaches this browser the way it
+/// reaches every other one, over `/changes`.
+async fn add(State(app): State<Shared>, Form(new): Form<NewItem>) -> StatusCode {
+    let mut app = app.lock().unwrap();
+    let words = new.words.trim();
+    if !words.is_empty() {
+        let id = app.next_id;
+        app.next_id += 1;
+        app.items.push(todo(id, words, false));
+        app.publish();
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn toggle(State(app): State<Shared>, Path(id): Path<String>) -> StatusCode {
+    let mut app = app.lock().unwrap();
+    let Some(i) = app.position(&id) else { return StatusCode::NOT_FOUND };
+    app.items[i].done = !app.items[i].done;
+    app.publish();
+    StatusCode::NO_CONTENT
+}
+
+async fn move_up(State(app): State<Shared>, Path(id): Path<String>) -> StatusCode {
+    let mut app = app.lock().unwrap();
+    let Some(i) = app.position(&id) else { return StatusCode::NOT_FOUND };
+    if i > 0 {
+        app.items.swap(i - 1, i);
+        app.publish();
+    }
+    StatusCode::NO_CONTENT
+}
+
+async fn delete(State(app): State<Shared>, Path(id): Path<String>) -> StatusCode {
+    let mut app = app.lock().unwrap();
+    let Some(i) = app.position(&id) else { return StatusCode::NOT_FOUND };
+    app.items.remove(i);
+    app.publish();
+    StatusCode::NO_CONTENT
+}
+
+/// The changes of the page, as server-sent events named `graph-patch`: first the page as
+/// it is, then each change as it happens. `graph-patch.js` (loaded by the page) applies them.
+async fn changes(State(app): State<Shared>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let (snapshot, later, watcher) = {
+        let mut state = app.lock().unwrap();
+        state.watching += 1;
+        state.publish();
+        // listening starts under the lock, so no change falls between the snapshot and it
+        (state.snapshot(), state.changes.subscribe(), Watcher(app.clone()))
     };
-
-    // what Rust sees
-    export answer;
-    export AnyUnit;
-    export centimeter;
-    export foot;
-    export hour;
-    export inch;
-    export kilogram;
-    export kilometer;
-    export meter;
-    export mile;
-    export minute;
-    export names;
-    export pound;
-    export second;
+    let event = |json: String| Ok(Event::default().event("graph-patch").data(json));
+    let stream = tokio_stream::once(event(snapshot)).chain(BroadcastStream::new(later).filter_map(move |json| {
+        let _held = &watcher; // counted for as long as the browser listens
+        json.ok().map(event)
+    }));
+    Sse::new(stream).keep_alive(KeepAlive::default())
 }
 
-/// Every unit, in the order the page lists them.
-const ALL: [AnyUnit; 11] = [
-    AnyUnit::Meter(Meter {}),
-    AnyUnit::Kilometer(Kilometer {}),
-    AnyUnit::Centimeter(Centimeter {}),
-    AnyUnit::Mile(Mile {}),
-    AnyUnit::Foot(Foot {}),
-    AnyUnit::Inch(Inch {}),
-    AnyUnit::Second(Second {}),
-    AnyUnit::Minute(Minute {}),
-    AnyUnit::Hour(Hour {}),
-    AnyUnit::Kilogram(Kilogram {}),
-    AnyUnit::Pound(Pound {}),
-];
+/// One browser listening; when it goes away, the others are told.
+struct Watcher(Shared);
 
-/// The names of a unit, read from the program.
-fn names_of(u: AnyUnit) -> (String, String, String) {
-    let mut g = Names::new(NamesInputs { u });
-    let s = g.settle();
-    (s.short().to_string(), s.long().to_string(), s.dim().to_string())
-}
-
-// ------------------------------------------------------------------------------ the page
-
-fn attr(name: &str, value: &str) -> Attr {
-    Attr {
-        name: name.into(),
-        value: value.into(),
+impl Drop for Watcher {
+    fn drop(&mut self) {
+        let mut app = self.0.lock().unwrap();
+        app.watching -= 1;
+        app.publish();
     }
 }
 
-fn el(kind: &str, attrs: Vec<Attr>, children: Vec<Vec<Node>>) -> Vec<Node> {
-    let mut out = vec![Node::Open(Open {
-        kind: kind.into(),
-        attrs: attrs.into_iter().collect(),
-    })];
-    out.extend(children.into_iter().flatten());
-    out.push(Node::Close(Close));
-    out
-}
-
-fn txt(s: &str) -> Vec<Node> {
-    vec![Node::Text(Text(s.into()))]
-}
-
-/// htmx: on `trigger`, post this element's value as the event `event`, and replace the
-/// element whose id is `target` with its new self.
-fn on(event: &str, trigger: &str, target: &str) -> Vec<Attr> {
-    vec![
-        attr("hx-post", "/event"),
-        attr("hx-vals", &format!("{{\"event\":\"{event}\"}}")),
-        attr("hx-trigger", trigger),
-        attr("hx-target", &format!("#{target}")),
-        attr("hx-swap", "outerHTML"),
-    ]
-}
-
-/// What the page remembers from one event to the next.
-struct State {
-    amount: String,
-    from: AnyUnit,
-    into: AnyUnit,
-    answer: Answer,
-}
-
-impl State {
-    fn new() -> State {
-        let (from, into) = (AnyUnit::Kilometer(Kilometer {}), AnyUnit::Mile(Mile {}));
-        State {
-            amount: "1".into(),
-            from,
-            into,
-            answer: Answer::new(AnswerInputs {
-                amount: 1.0,
-                from,
-                into,
-            }),
-        }
-    }
-
-    fn unit_named(short: &str) -> Option<AnyUnit> {
-        ALL.into_iter().find(|u| names_of(*u).0 == short)
-    }
-
-    fn apply(&mut self, e: &Event) {
-        match e.name.as_str() {
-            "amount" => self.amount = e.value.clone(),
-            "from" => self.from = Self::unit_named(&e.value).unwrap_or(self.from),
-            "into" => self.into = Self::unit_named(&e.value).unwrap_or(self.into),
-            "swap" => std::mem::swap(&mut self.from, &mut self.into),
-            _ => {}
-        }
-    }
-
-    fn answer_view(&mut self) -> Vec<Node> {
-        let (fs, fl, fd) = names_of(self.from);
-        let (is, il, id) = names_of(self.into);
-        let p = |class: &str, text: String| el("p", vec![attr("class", class)], vec![txt(&text)]);
-        let shown = match self.amount.trim().parse::<f64>() {
-            Ok(x) => {
-                self.answer.set_amount(x);
-                self.answer.set_from(self.from);
-                self.answer.set_into(self.into);
-                let s = self.answer.settle();
-                if s.same_dim() {
-                    p("result", format!("{x} {fs} = {:.4} {is}", s.converted()))
-                } else {
-                    p(
-                        "result error",
-                        format!("{fl} measure {fd}, {il} measure {id}."),
-                    )
-                }
-            }
-            Err(_) => p("result error", "Enter a number.".into()),
-        };
-        el("div", vec![attr("id", "answer")], vec![shown])
-    }
-
-    fn unit_choice(&self, event: &str, chosen: AnyUnit) -> Vec<Node> {
-        let mut attrs = vec![attr("name", "value"), attr("aria-label", event)];
-        attrs.extend(on(event, "change", "app"));
-        let options = ALL
-            .into_iter()
-            .map(|u| {
-                let (short, long, _) = names_of(u);
-                let selected = if u == chosen { "true" } else { "false" };
-                el(
-                    "option",
-                    vec![attr("value", &short), attr("selected", selected)],
-                    vec![txt(&format!("{long} ({short})"))],
-                )
-            })
-            .collect();
-        el("select", attrs, options)
-    }
-
-    fn view(&mut self) -> Vec<Node> {
-        let mut input = vec![
-            attr("name", "value"),
-            attr("value", &self.amount),
-            attr("inputmode", "decimal"),
-            attr("aria-label", "amount"),
-        ];
-        // typing replaces only the answer, so the field keeps its focus
-        input.extend(on("amount", "input changed delay:150ms", "answer"));
-        let row = el(
-            "div",
-            vec![attr("class", "row")],
-            vec![
-                el("input", input, vec![]),
-                self.unit_choice("from", self.from),
-                el("button", on("swap", "click", "app"), vec![txt("⇄")]),
-                self.unit_choice("into", self.into),
-            ],
-        );
-        let answer = self.answer_view();
-        el(
-            "main",
-            vec![attr("id", "app")],
-            vec![
-                el("h1", vec![], vec![txt("Unit converter")]),
-                row,
-                answer,
-                el(
-                    "p",
-                    vec![attr("class", "muted")],
-                    vec![txt("The units and the conversion are a program in the book's notation; the factor for each pair of units is worked out by the compiler.")],
-                ),
-            ],
-        )
+/// The styles and scripts the page loads, from the copies kept with graph-html: nothing is
+/// fetched from a CDN.
+async fn asset(Path(name): Path<String>) -> impl IntoResponse {
+    match graph_html::assets::get(&name) {
+        Some(a) => ([(header::CONTENT_TYPE, a.content_type), (header::CACHE_CONTROL, "public, max-age=3600")], a.bytes).into_response(),
+        None => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
-/// The application, as the UI library wants it: an event in, the view out.
-fn app() -> impl FnMut(Option<Event>) -> Vec<Node> {
-    let mut state = State::new();
-    move |event| {
-        if let Some(e) = event {
-            state.apply(&e);
-        }
-        state.view()
-    }
-}
-
-fn main() -> std::io::Result<()> {
-    let addr = std::env::args()
-        .nth(1)
-        .unwrap_or_else(|| "127.0.0.1:8123".into());
-    graph_html::serve(&addr, "Unit converter", app())
+#[tokio::main]
+async fn main() -> std::io::Result<()> {
+    let addr = std::env::args().nth(1).unwrap_or_else(|| "127.0.0.1:8123".into());
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    println!("To do: http://{}", listener.local_addr()?);
+    axum::serve(listener, router(Arc::new(Mutex::new(App::new())))).await
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use graph_html::{respond, Request};
-
-    fn post(app: &mut dyn FnMut(Option<Event>) -> Vec<Node>, body: &str, target: &str) -> String {
-        let req = Request {
-            method: "POST".into(),
-            path: "/event".into(),
-            target: Some(target.into()),
-            body: body.into(),
-        };
-        respond("t", &req, app).body
-    }
-
-    #[test]
-    fn the_page() {
-        let mut app = app();
-        let page = respond(
-            "Unit converter",
-            &Request {
-                method: "GET".into(),
-                path: "/".into(),
-                target: None,
-                body: String::new(),
-            },
-            &mut app,
-        )
-        .body;
-        assert!(
-            page.contains("<main id=\"app\">") && page.contains("htmx.org"),
-            "{page}"
-        );
-        assert!(
-            page.contains("<option value=\"km\" selected>kilometers (km)</option>"),
-            "{page}"
-        );
-        assert!(page.contains("1 km = 0.6214 mi"), "{page}");
-        assert!(
-            page.contains("hx-vals=\"{&quot;event&quot;:&quot;amount&quot;}\""),
-            "{page}"
-        );
-    }
-
-    #[test]
-    fn events_change_the_state() {
-        let mut app = app();
-        // typing replaces only the answer
-        assert_eq!(
-            post(&mut app, "event=amount&value=10", "answer"),
-            "<div id=\"answer\"><p class=\"result\">10 km = 6.2137 mi</p></div>"
-        );
-        // the amount is remembered when a unit changes
-        let html = post(&mut app, "event=into&value=m", "app");
-        assert!(
-            html.starts_with("<main id=\"app\">") && html.contains("10 km = 10000.0000 m"),
-            "{html}"
-        );
-        assert!(html.contains("<option value=\"m\" selected>"), "{html}");
-        // swapping exchanges the two units
-        let html = post(&mut app, "event=swap&value=", "app");
-        assert!(html.contains("10 m = 0.0100 km"), "{html}");
-        // a unit of another dimension is an answer too, not a crash
-        let html = post(&mut app, "event=into&value=kg", "answer");
-        assert!(
-            html.contains("class=\"result error\"")
-                && html.contains("meters measure length, kilograms measure mass."),
-            "{html}"
-        );
-        // what is not a number says so; an unknown unit changes nothing
-        assert!(post(&mut app, "event=amount&value=ten", "answer").contains("Enter a number."));
-        let html = post(&mut app, "event=into&value=parsec", "app");
-        assert!(html.contains("<option value=\"kg\" selected>"), "{html}");
-    }
-}
+mod tests;

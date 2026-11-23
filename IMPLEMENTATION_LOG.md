@@ -1525,3 +1525,109 @@ errors count the session's lines, not the user's.
   `Int8`s needs no `match`). Seen, not changed: a misspelt field of a set of lists given a
   `len` bound (`w: [UInt16; <= 8]; w.lenght`) says "this struct", the `{ len: <= 8 }` part
   being the one read. `cargo test --workspace`: 1019 pass, 0 fail.
+
+- The HTML library on an element model, daisyUI components, pages changed in place, and
+  what a notebook shows (designer: "we should make nice html components instead of needing
+  strings for all the html and escaping everything. The model should look like html. Like
+  `element: p & {h1 & {body: f"Hello {name}"}}`"; then: "the output of these html things
+  should be the pure data efficient representation of the html, like I did […] it should
+  know exactly what elements to mutate […] if a user adds `id` […] that should let elements
+  persist"; and of `htmx-demo`: "hard to read because the agent that wrote it seemed allergic
+  to using axum").
+  **The model** (`crates/graph-html/html.graph`, all of it ordinary structs): one struct per
+  HTML element (`p: { element: "p" };`, 96 of them), attributes are fields (`_` is `-`, a `_`
+  at the end is left out: `hx_post`, `type_`), what is inside is `body` (a text, a number,
+  an element, an `Html`, anything with a `view`, or a list of these). Your example is not
+  valid as written (braces hold fields); what is built is the nearest reading,
+  `p & { body: h1 & { body: f"Hello {name}" } }`, and a shorter form is open question 62.
+  `render & { of }` gives `nodes`, the page as the flat list of `Open`/`Text`/`Raw`/`Close`
+  you designed (an `Open` now has a `key`: the element's `key`, else its `id`, else ""), and
+  `html`, an `Html`. A text is escaped where it is written (`esc`, the four `replace`s,
+  once); nobody who writes a page escapes. A struct with a `view` is a component and goes
+  where an element goes. `el`, `txt` and `on` are gone.
+  **Components**: `btn`, `badge`, `alert`, `card`, `navbar`, `menu`, `tabs`, `data_table`,
+  `text_input`, `select_input`, `toggle`, `checkbox`, `modal`, `stat`, `stats`,
+  `progress_bar`, `loading`, `divider`; each has a usual value for every field, so it is
+  copied (`{ ..btn, color: "primary" }`), and a condition holds each variant to its set, so
+  a wrong one does not build (open question 64 asks for defaults that `&` respects).
+  `document` wraps a page with the styles. Two attributes have sets (`hx_swap`, `method`).
+  **Vendored** (`crates/graph-html/vendor`, `VENDOR.md`, `SHA256SUMS`, `licences/`; each
+  tarball checked against the npm registry's integrity value): daisyUI 5.7.50 (the full
+  prebuilt CSS), @tailwindcss/browser 4.3.5, htmx 2.0.11, idiomorph 0.8.0, Vega 5.33.1,
+  Vega-Lite 5.23.0, vega-embed 6.29.0; served through `graph_html::assets`. No CDN.
+  **Rust** (`crates/graph-html/src/patch.rs`): `Rendered` writes a node list straight into a
+  formatter; `diff` gives the ops that turn one node list into another (`text`, `set_attr`,
+  `remove_attr`, `move`, `insert`, `remove`, `replace`, `html`), an element being the same
+  one by its key, else its place; `Dom` applies ops to a small tree, and a test checks on
+  2000 random pairs of pages that the ops of any two turn one into the other.
+  `graph_html::nodes!(Node, Attr)` makes a program's own node types readable where they
+  are. `vendor/graph-patch.js` applies ops in a browser and morphs (idiomorph) when only
+  HTML is known. The hand-rolled HTTP server is gone from graph-html; its old `Node`,
+  `render` and `escape` stay for the web notebook, which was not touched.
+  **The reactive page** (`page.graph`, book section 15) is written with elements; the
+  generated Rust is what it was (one `write!` per part, `CharMap` for the escaping, the
+  known nodes constants), plus the `key` of each opening node. Its comment list still
+  writes each comment out and holds the `Html`: a list of elements as long as a list from
+  Rust has no Rust form (section 16). `reactive_page.rs` prints the one op that selecting
+  another user sends.
+  **Code generator**: a struct of known texts in a known list is made by one `const fn` of
+  its type, written once (`const CLASS_USER: &[Attr] = &[known_attr("class", "user")];`),
+  as the targets do. `page` went from 1.30 to 1.29 of its target's lines. New program
+  `crates/graph/examples/components/card.graph` (a daisyUI card: `card`, `badge`, `btn`),
+  target `targets/card.rs`, generated 1.20 times its lines (ceiling 1.25): its `html` is one
+  `format!` text, every class of the components in it.
+  **Measured** (`cargo run --release -p graph --example page_patch_cost`; 1000 users, 200
+  comments, another user selected): the whole page made again 80 µs, 21 626 B sent; settle
+  and the two parts that changed as HTML 0.7 µs, 150 B; settle, their nodes compared and
+  the ops as JSON 1.7 µs, 102 B; comparing the header's nodes alone 0.2 µs; a rename that
+  reaches nothing shown 49 µs (the 1000 users are given again and indexed) and nothing sent.
+  **`htmx-demo`** is a new program: a to-do list shared by every browser that has it open
+  (it was a unit converter with its page built in Rust; that program is in the history).
+  The page is `src/board.graph`, elements and components; `main.rs` is axum (0.7.9, tokio
+  1.48.0, pinned): six handlers, and `publish`, which settles and sends each browser what
+  changed over server-sent events: ops for the summary, whose shape is fixed, and the list
+  as HTML to morph into, since its length arrives. Checked in headless Chromium: with the
+  page open, an item ticked, one added and moved up twice from outside ends as the right
+  page. Not checked there: that a moved row keeps what was typed in it (idiomorph's doing).
+  **What a notebook shows**: a value says so with `content_type` and `value`, which is what
+  `Html` already had. `crates/graph-html/notebook.graph`: `Markdown`, `Svg`, `json`, and
+  plots as data (`line_plot`, `bar_plot`, `scatter_plot`, `histogram`), each a Vega-Lite 5
+  spec as a struct and as JSON (`application/vnd.vegalite.v5+json`). The hand-off for the
+  notebook is `docs/notes/NOTEBOOK_OUTPUTS.md` (bundles, the sandboxed frame, morphing
+  instead of replacing, what to serve).
+  **The evaluator**: `split`, `join` and `replace` of texts that are known are answered by
+  the store (Rust's `str::split`, `join`, `replace`), as they already were for texts that
+  arrive; before, known texts were worked out from the written definitions, a character at
+  a time, and a page escapes every text it shows. `library.graph`'s definitions stay what
+  they mean, and `written_text_structs_agree_with_rust` now checks both ways of answering
+  against Rust's (a switch for the test, `TEXTS_AS_WRITTEN`, makes known texts go by the
+  written definition). This is the compiler answering something the language can state, so
+  it is yours to confirm; it is 25 lines in `library.rs` and can be taken out. Why it was
+  needed: on the element model the reactive page with one comment of 166 characters took
+  5.8 s and 990 MB in the evaluator (the old page 1.1 s and 200 MB), past the notebook's
+  limits; each time a component is narrowed (`part & { view: _ }`, or given to `render`) the
+  evaluator makes a new struct value whose fields are worked out again, so a comment was
+  escaped several times over. Now 0.2 s and 42 MB (the old page 0.02 s), and a plot of 200
+  points 1.1 s. The narrowing that forgets what was worked out is still there, and is the
+  thing to fix; for the same reason `page.html` is made of its parts as they were written
+  out (`main & { body: [top, …] }`), not of the three components again.
+  **One test of the notebook's fails**, in a crate that was not mine to edit:
+  `graph-web/tests/page_example.rs` asks the page for `(header & { … }).html`, and the
+  layer is now `banner` with a `view` (a program's `header` hides the element);
+  `docs/notes/NOTEBOOK_OUTPUTS.md` has the line that passes.
+  **Not built, and said so**: ops worked out by the compiler instead of by comparing (open
+  question 66: it needs lists made of parts that may be there or not as outputs, and lists
+  of elements from Rust; neither is about HTML); a `Bool` attribute, an optional part or a
+  component's variant that arrives from Rust (section 16); a Markdown renderer for the
+  notebook; plots of data from Rust. **Found**: `graph_view` (the drawing of a graph) has
+  had no value for a real graph since before this work; a `Bool` field given a `Bool` from a
+  list of Rust's inside a `for` is refused as possibly empty; `include "html.graph" as h;`
+  does not build (under a name the file's sets are fields, so its own tests by name, `color
+  is State`, become patterns that make a name: open question 63).
+  Book: section 10 ("What a value is shown as", and what escapes a text), section 15
+  (rewritten around elements; "Changing the page in place"; "Components and styles"),
+  section 16. Open questions 62 to 67. Tests: `crates/graph-html/src/patch.rs` (15),
+  `tests/html_graph.rs` (13: escaping, attributes, nesting, keys, every component's
+  classes, wrong variants refused), `tests/notebook_graph.rs` (6), `crates/graph/tests/
+  reactive_page.rs` (8, one new: the ops of a settle), `components.rs` (4),
+  `crates/htmx-demo/src/tests.rs` (7), `targets_compare.rs` (9, one new).
