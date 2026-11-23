@@ -9,8 +9,9 @@ use crate::support::*;
 // member
 #[test]
 fn an_endless_list_is_not_in_a_set_some_of_its_members_leave() {
-    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\n");
-    does_not_build("ones: [1, ..ones];\n");
+    // a list with no end is in no set of lists: asking is refused (every read ends)
+    fails("ones: [1, ..ones];\ne: ones is List;", "e");
+    fails("naturals: [n for n in 0..];\ne: naturals is [Int; _];", "e");
     let src = "S: [] | [Int8, ..S];\nupto: [n for n in 0..200];\n";
     shows(&format!("{src}e: upto is S;"), "e", "false");
     shows(&format!("{src}e: upto[..128] is S;"), "e", "true");
@@ -21,12 +22,12 @@ fn an_endless_list_is_not_in_a_set_some_of_its_members_leave() {
 // themselves, sets that mention themselves: no crash, no endless work
 #[test]
 fn a_list_whose_rest_is_itself() {
-    // (was: it builds, is a `List` but not a list that ends, and `xs[5]` is 1) every list ends now
-    // (section 8): `xs` never reaches the empty list, so it has no value and does not build
-    does_not_build("xs: [1, ..xs];\n");
-    does_not_build("xs: [1, ..xs];\ny: xs[5];");
+    // every read ends (section 8): `xs` has no end, and `xs[5]` is 1; what reads to its end
+    // has no answer
+    shows("xs: [1, ..xs];\ny: xs[5];", "y", "1");
+    fails("xs: [1, ..xs];\ny: xs.len;", "y");
     does_not_build("s: { xs: [1, ..xs] };");
-    does_not_build("xs: [1, ..[x for x in xs]];");
+    shows("xs: [1, ..[x * 2 for x in xs]];\nz: xs[3];", "z", "8");
 }
 
 #[test]

@@ -383,6 +383,14 @@ impl Ev {
                 let m = m.clone();
                 self.cx.term_desc[m.term as usize].clone()
             }
+            // a struct that is only a rule: its names arrive, a map (section 7, "Rules")
+            V::Struct(sv) if super::rules::rule_only(sv).is_some() => {
+                let sv = sv.clone();
+                match self.rule_map_sets(&sv) {
+                    Ok(Some((k, x))) => self.map_desc_of(&k, &x),
+                    _ => crate::types::any(),
+                }
+            }
             // a list of a fixed length: a tuple
             V::List(l) if l.tail.is_none() && !l.items.is_empty() && !v.is_value() => {
                 let l = l.clone();
@@ -489,10 +497,15 @@ impl Ev {
             return Ok(r);
         }
         // a list not known when compiling, kept by the list store, is in `List`: every list
-        // is (section 10)
+        // is (section 10). So is every list of a set of lists (`List & [Inc | Reset; _]` is
+        // `[Inc | Reset; _]`, whose members keep their set)
         for (x, y) in [(&a, &b), (&b, &a)] {
-            if matches!(x, Res(_, s) if matches!(&**s, ListSet(_))) && self.every_list(y)?.is_some()
-            {
+            let lists = match x {
+                Res(_, s) => matches!(&**s, ListSet(_)),
+                ListSet(_) | Seq(_) => true,
+                _ => false,
+            };
+            if lists && self.every_list(y)?.is_some() {
                 return Ok(x.clone());
             }
         }
@@ -1311,6 +1324,11 @@ impl Ev {
                         }
                     }
                     Piece::Provided { .. } => {}
+                    Piece::Rule(r) => {
+                        if let Some(t) = self.rule_value(&r, f, Span::call_site())? {
+                            acc.push(t);
+                        }
+                    }
                 }
             }
             Ok(acc)
@@ -1364,6 +1382,29 @@ impl Ev {
                 acc = self.fit_and(acc, r);
                 if acc == Fit::No {
                     return Ok(acc);
+                }
+            }
+            // the set's rules, about the fields the value has (section 7, "Rules"); a rule
+            // that is one of the value's own pieces holds for it
+            for p in set.pieces.clone() {
+                let Piece::Rule(r) = p else { continue };
+                if v.pieces.iter().any(|q| matches!(q, Piece::Rule(r2) if Rc::ptr_eq(&r, r2))) {
+                    continue;
+                }
+                for g in v.fields() {
+                    let Some(want) = self.rule_value(&r, &g, span)? else {
+                        continue;
+                    };
+                    let have = self.field(v, &g, span)?;
+                    let r = if have.is_never() {
+                        Fit::No
+                    } else {
+                        self.fits(&have, &want, span)?
+                    };
+                    acc = self.fit_and(acc, r);
+                    if acc == Fit::No {
+                        return Ok(acc);
+                    }
                 }
             }
             // the set's conditions, worked out with this value's fields

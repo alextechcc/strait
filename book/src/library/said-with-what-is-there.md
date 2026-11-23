@@ -19,7 +19,7 @@ field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`
 | a list of lists as one list | `[m for part in xss, m in part]` |
 | the sum of the squares | `[x * x for x in xs].sum` |
 | every fifth number up to 20 | `[i * 5 for i in 0..=4]` |
-| a whole number from 1 to 6 | `in 1..=6` |
+| a whole number from 1 to 6 | `1..=6` |
 | a text three times over | `(join & { parts: [s; 3], by: "" }).text` |
 | `v`, or `d` where it is missing | `match v { Missing => d, found => found }` |
 

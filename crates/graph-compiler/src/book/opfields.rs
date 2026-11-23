@@ -154,6 +154,10 @@ impl Ev {
     }
 
     fn no_op_field(&mut self, v: &V, side: Side, name: &str, span: Span) -> R<V> {
+        // a list with no end has `first` and `rest` only: comparing it reads to its end
+        if matches!(v, V::Gen(..) | V::List(_)) && self.list_ends(v)? == Some(false) {
+            return super::lists::endless_field(name, span);
+        }
         let what = match side {
             Side::Number => "a number",
             Side::Text => "a text",
@@ -1110,6 +1114,6 @@ fn written_field(sv: &StructV, f: &str) -> bool {
     sv.pieces.iter().any(|p| match p {
         Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
         Piece::Provided { name, .. } => name == f,
-        Piece::Given { .. } => false,
+        Piece::Given { .. } | Piece::Rule(_) => false,
     })
 }

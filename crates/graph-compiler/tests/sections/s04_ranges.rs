@@ -8,15 +8,15 @@ use crate::support::*;
 
 #[test]
 fn a_range_that_includes_its_end() {
-    shows("r: 1..=5;", "r", "[1, 2, 3, 4, 5]");
+    shows("r: (1..=5).members;", "r", "[1, 2, 3, 4, 5]");
     // it is short for `a..b + 1`
-    holds("ok: (1..=5) == (1..5 + 1);", "ok");
-    holds("ok: (1..=5) == (1..6);", "ok");
-    shows("r: 3..=3;", "r", "[3]");
-    shows("r: 3..=2;", "r", "[]");
+    holds("ok: (1..=5).members == (1..5 + 1).members;", "ok");
+    holds("ok: (1..=5).members == (1..6).members;", "ok");
+    shows("r: [x for x in 3..=3];", "r", "[3]");
+    shows("r: [x for x in 3..=2];", "r", "[]");
     // the end may be anything worked out
     shows("n: 3; r: [i * i for i in 1..=n];", "r", "[1, 4, 9]");
-    shows("n: 3; r: 0..=n - 1;", "r", "[0, 1, 2]");
+    shows("n: 3; r: (0..=n - 1).members;", "r", "[0, 1, 2]");
 }
 
 #[test]
@@ -28,10 +28,40 @@ fn a_part_of_a_list_that_includes_its_end() {
 }
 
 #[test]
-fn a_range_needs_both_ends() {
-    // every list ends (section 8)
-    fails("r: 1..;", "r");
+fn a_range_with_no_end() {
+    // `1..` is the set of whole numbers from 1 up (section 4); `1..=` says nothing
+    builds("r: 1..;");
+    holds("ok: 1000000 is 1..;", "ok");
+    shows("ok: 0 is 1..;", "ok", "false");
     rejected("r: 1..=;");
+}
+
+#[test]
+fn a_range_is_a_pattern_with_no_in() {
+    // the set itself: `in` of a set is the set
+    let src = "Digit: 0..=9;\n";
+    holds(&format!("{src}ok: 7 is Digit;"), "ok");
+    shows(&format!("{src}ok: 10 is Digit;"), "ok", "false");
+    shows(&format!("{src}n: Digit.len;"), "n", "10");
+    shows(
+        "f: { n: Int, w: match n { 0..=9 => \"digit\", _ => \"more\" } };\nx: (f & { n: 4 }).w;",
+        "x",
+        "\"digit\"",
+    );
+    holds("ok: 7 is in 0..=9;", "ok");
+}
+
+#[test]
+fn whole_numbers_are_walked_in_their_order() {
+    // a set of whole numbers has an order: from its least member up
+    shows("r: [x for x in in [3, 1, 2]];", "r", "[1, 2, 3]");
+    shows("Small: Int & >= 2 & <= 4;\nr: [x * 10 for x in Small];", "r", "[20, 30, 40]");
+    shows("r: [n for n in Nat][..3];", "r", "[0, 1, 2]");
+    // other sets have none: walk a list of their members
+    does_not_build("r: [s for s in in [\"b\", \"a\"]];");
+    shows("r: [s for s in (in [\"b\", \"a\"]).members];", "r", "[\"b\", \"a\"]");
+    // in braces the order does not matter
+    shows("r: { [k, 0] for k in in [\"a\", \"b\"] };", "r", "{ a: 0, b: 0 }");
 }
 
 // ---------------------------------------------------------------- in a..=b

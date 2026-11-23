@@ -141,6 +141,8 @@ impl Ev {
                 }
                 Piece::Given { name, .. } => given.push(name.clone()),
                 Piece::Provided { name, .. } => parts.push(Part::Provided(name.clone())),
+                // a rule is about names that may come: no key
+                Piece::Rule(_) => return None,
             }
         }
         // a field a definition gives (`n: Int32`, `len: 0`, `add: { … }`: written without

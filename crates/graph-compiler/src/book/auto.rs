@@ -653,7 +653,7 @@ impl Ev {
                     }
                     others.push(p.clone());
                 }
-                Piece::Provided { .. } => return Ok(None),
+                Piece::Provided { .. } | Piece::Rule(_) => return Ok(None),
             }
         }
         if has_empty && has_cons {

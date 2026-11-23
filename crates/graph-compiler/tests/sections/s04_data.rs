@@ -95,15 +95,23 @@ fn len_counts_members() {
 }
 
 #[test]
-fn range_is_a_list() {
-    shows("r: 0..5;", "r", "[0, 1, 2, 3, 4]");
+fn range_is_a_set_walked_in_order() {
+    // `a..b` is the set of whole numbers from `a` to before `b`; a list of them is a walk
+    shows("r: [x for x in 0..5];", "r", "[0, 1, 2, 3, 4]");
+    holds("r: 3 is 0..5;", "r");
+    shows("r: 5 is 0..5;", "r", "false");
+    shows("r: (0..5).members;", "r", "[0, 1, 2, 3, 4]");
+    shows("r: (0..5).len;", "r", "5");
 }
 
 #[test]
 fn range_without_end_does_not_build() {
-    // (was: `1..` does not end, and `n[3]` is 4) every list ends (section 8, total)
-    does_not_build("n: 1..;\na: n[3];");
-    shows("n: 1..1001;\na: n[999];", "a", "1000");
+    // `1..` is a set with no end; a list walked from it has no end either, and is read a
+    // member at a time
+    shows("n: [x for x in 1..];\na: n[3];", "a", "4");
+    shows("n: [x for x in 1..1001];\na: n[999];", "a", "1000");
+    // a set is not a list: it has no positions
+    fails("n: 1..1001;\na: n[999];", "a");
 }
 
 #[test]
