@@ -273,7 +273,7 @@
   .occ { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--accent) 16%, transparent); border-radius:3px; }
   .occ.def { outline:1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
   /* the hover card and the right-click menu */
-  #hovercard { position:fixed; z-index:40; width:min(460px, calc(100vw - 16px)); max-height:min(56vh, 440px); overflow:auto; background:var(--card); color:var(--fg);
+  #hovercard { position:fixed; z-index:40; width:min(460px, calc(100vw - 16px)); max-height:min(70vh, 520px); overflow:auto; overscroll-behavior:contain; background:var(--card); color:var(--fg);
     border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgb(0 0 0 / .18); padding:8px 10px; font-size:13.5px; }
   #hovercard .hc-head { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
   #hovercard .hc-name { font-weight:700; }
@@ -1779,8 +1779,7 @@ $("cells").addEventListener("click", e => {
   const c = cardEl();
   c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(n?.label || "")}</code><span class="hc-where">${runtime ? "with the values given" : "worked out"}</span></div><div class="hc-val mono">${n ? treeHtml(n, 0) : esc(hn.querySelector(".hv")?.textContent || "")}</div>`;
   c.hidden = false;
-  const rect = hn.getBoundingClientRect(), w = c.offsetWidth;
-  c.style.left = Math.max(4, Math.min(rect.left, innerWidth - w - 4)) + "px"; c.style.top = (rect.bottom + 6) + "px";
+  placeCard(c, hn.getBoundingClientRect());
   if (n?.path) vizPick(n.path);
 });
 function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
@@ -2651,6 +2650,19 @@ document.addEventListener("keydown", async e => {
 // on a phone shows it for the word at the caret.
 let cardTimer = null, cardFor = "", cardHide = null;
 function hideCard() { clearTimeout(cardTimer); cardFor = ""; const c = $("hovercard"); if (c) c.hidden = true; }
+// A card next to `rect`: below it or above it, whichever has more room, never past the
+// window's edges; a value taller than that room scrolls inside the card.
+function placeCard(c, rect) {
+  c.style.maxHeight = ""; c.style.top = "0px"; c.style.left = "0px";
+  const below = innerHeight - rect.bottom - 10, above = rect.top - 10;
+  const room = Math.max(below, above), natural = c.scrollHeight;
+  const h = Math.min(natural, room, Math.min(innerHeight * 0.7, 520));
+  c.style.maxHeight = Math.max(80, h) + "px";
+  const w = c.offsetWidth, hh = c.offsetHeight;
+  const top = below >= hh || below >= above ? rect.bottom + 6 : rect.top - hh - 6;
+  c.style.top = Math.max(4, Math.min(top, innerHeight - hh - 4)) + "px";
+  c.style.left = Math.max(4, Math.min(rect.left, innerWidth - w - 4)) + "px";
+}
 function cardEl() {
   let c = $("hovercard");
   if (!c) {
@@ -2688,9 +2700,7 @@ function cardHtml(r) {
 }
 function showCard(r, rect) {
   const c = cardEl(); c.innerHTML = cardHtml(r); c.hidden = false;
-  const w = c.offsetWidth, h = c.offsetHeight;
-  let top = rect.bottom + 6; if (top + h > innerHeight - 4) top = Math.max(4, rect.top - h - 6);
-  c.style.left = Math.max(4, Math.min(rect.left, innerWidth - w - 4)) + "px"; c.style.top = top + "px";
+  placeCard(c, rect);
   c.querySelectorAll("button[data-h]").forEach(b => {
     b.addEventListener("pointerdown", e => e.preventDefault());
     b.onclick = () => { const a = b.dataset.h; hideCard(); if (a === "go") goDefinition(r, cellDiv(r.cell)); if (a === "uses") findUses(r); if (a === "docs") showDocsFor(r); if (a === "rust") viewRust(r); };
