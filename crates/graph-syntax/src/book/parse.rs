@@ -1,5 +1,9 @@
 //! The parser of the book's notation. Input is Rust tokens, so comments are already gone and
-//! brackets, braces and parentheses arrive as groups.
+//! brackets, braces and parentheses arrive as groups. Doc comments are not gone: Rust's
+//! tokenizer turns `/// text` into `#[doc = " text"]` and `//! text` into `#![doc = " text"]`.
+//! They are taken out of the tokens before anything is read (`Parser::new`), so they stand
+//! nowhere in the grammar and change no meaning (section 2, "Doc comments"); the `///` lines
+//! just before a statement or a field are kept on it, and every `//!` line on the file.
 //!
 //! Ranks, loosest first (section 2, with the places the book leaves open filled in as noted):
 //!
@@ -162,9 +166,18 @@ pub fn parse_program(ts: TokenStream) -> R<Program> {
     let mut p = Parser::top(ts);
     let mut items = Vec::new();
     while !p.at_end() {
-        items.push(p.item()?);
+        let doc = p.doc_here();
+        let mut item = p.item()?;
+        match &mut item {
+            Item::Statement(s) => s.doc = doc,
+            Item::Tag(t) => t.doc = doc,
+            _ => {}
+        }
+        items.push(item);
     }
-    Ok(Program { items })
+    let lines = p.file_docs.borrow();
+    let doc = (!lines.is_empty()).then(|| lines.join("\n"));
+    Ok(Program { items, doc })
 }
 
 /// Parses a program from its text. `//` comments are dropped by the Rust tokenizer.
@@ -193,6 +206,12 @@ fn mk(kind: ExprKind, span: Span) -> Expr {
 struct Parser {
     toks: Vec<TokenTree>,
     pos: usize,
+    /// The `///` lines written just before the token at each position (doc comments are
+    /// not tokens of the grammar).
+    docs: std::collections::HashMap<usize, Vec<String>>,
+    /// The `//!` lines of the whole text, wherever they are written: they document the
+    /// file.
+    file_docs: std::rc::Rc<std::cell::RefCell<Vec<String>>>,
     /// Where the tokens end: the closing delimiter of the group, or the last token of the
     /// text.
     end: Span,
@@ -202,11 +221,44 @@ struct Parser {
 
 impl Parser {
     fn new(ts: TokenStream, end: Span) -> Self {
-        Parser {
-            toks: ts.into_iter().collect(),
+        let mut p = Parser {
+            toks: Vec::new(),
             pos: 0,
+            docs: Default::default(),
+            file_docs: Default::default(),
             end,
             no_brace: false,
+        };
+        p.take_tokens(ts);
+        p
+    }
+    /// Keeps the tokens of the grammar; each doc comment (`#[doc = "…"]` or `#![doc = "…"]`
+    /// as Rust's tokenizer writes `///` and `//!`) is noted instead, the `///` lines with the
+    /// token that follows them. Lines with nothing after them in their group are dropped.
+    fn take_tokens(&mut self, ts: TokenStream) {
+        let all: Vec<TokenTree> = ts.into_iter().collect();
+        let mut pending: Vec<String> = Vec::new();
+        let mut i = 0;
+        while i < all.len() {
+            let hash = matches!(&all[i], TokenTree::Punct(p) if p.as_char() == '#');
+            if hash {
+                let inner = matches!(all.get(i + 1), Some(TokenTree::Punct(p)) if p.as_char() == '!');
+                let at = if inner { i + 2 } else { i + 1 };
+                if let Some(text) = all.get(at).and_then(doc_text) {
+                    if inner {
+                        self.file_docs.borrow_mut().push(text);
+                    } else {
+                        pending.push(text);
+                    }
+                    i = at + 1;
+                    continue;
+                }
+            }
+            if !pending.is_empty() {
+                self.docs.insert(self.toks.len(), std::mem::take(&mut pending));
+            }
+            self.toks.push(all[i].clone());
+            i += 1;
         }
     }
     /// The parser of a whole text: the end is at its last token.
@@ -218,7 +270,20 @@ impl Parser {
         p
     }
     fn sub(&self, ts: TokenStream, end: Span) -> Self {
-        Parser::new(ts, end)
+        let mut p = Parser {
+            toks: Vec::new(),
+            pos: 0,
+            docs: Default::default(),
+            file_docs: self.file_docs.clone(),
+            end,
+            no_brace: false,
+        };
+        p.take_tokens(ts);
+        p
+    }
+    /// The `///` lines written just before the token at the cursor, as one Markdown text.
+    fn doc_here(&self) -> Option<String> {
+        self.docs.get(&self.pos).map(|lines| lines.join("\n"))
     }
 
     // ---- tokens ----
@@ -381,7 +446,11 @@ impl Parser {
         if self.eat_word("tag") {
             let name = self.name("the name of a tag")?;
             let span = join(start, self.end_item("`tag Name`")?);
-            return Ok(Item::Tag(Tag { name, span }));
+            return Ok(Item::Tag(Tag {
+                name,
+                span,
+                doc: None,
+            }));
         }
         if self.eat_word("include") {
             let (file, file_span) = match self.tok(0) {
@@ -532,6 +601,7 @@ impl Parser {
                 right,
                 arrow: false,
                 span,
+                doc: None,
             });
         }
         if self.arrow() {
@@ -543,6 +613,7 @@ impl Parser {
                 right: first,
                 arrow: true,
                 span,
+                doc: None,
             });
         }
         err(
@@ -1157,6 +1228,7 @@ impl Parser {
         let mut entries = Vec::new();
         while !self.at_end() {
             let start = self.span();
+            let doc = self.doc_here();
             if self.eat_op2('.', '.') {
                 let from = self.expr()?;
                 let span = join(start, from.span);
@@ -1181,6 +1253,7 @@ impl Parser {
                             right: mk(ExprKind::Outer { name: n, up: 1 }, span),
                             arrow: false,
                             span,
+                            doc,
                         }));
                         if !self.eat_comma() && !self.at_end() {
                             return err(self.span(), "expected `,` between the fields of a struct");
@@ -1202,7 +1275,9 @@ impl Parser {
                         ),
                     );
                 }
-                entries.push(Entry::Statement(self.statement_after(e)?));
+                let mut st = self.statement_after(e)?;
+                st.doc = doc;
+                entries.push(Entry::Statement(st));
             }
             if !self.eat_comma() && !self.at_end() {
                 let instead = if self.punct_at(0, ';') {
@@ -1570,6 +1645,31 @@ fn number_literal(s: &str, span: Span) -> R<Option<BigRational>> {
     let den = num_traits::pow(BigInt::from(10), frac.len());
     let r = BigRational::new(mant, den);
     Ok(Some(if neg { -r } else { r }))
+}
+
+/// The text of a doc comment as Rust's tokenizer writes it, `[doc = "…"]`: the line
+/// without the one space usually written after `///`. `None` for any other group.
+fn doc_text(t: &TokenTree) -> Option<String> {
+    let TokenTree::Group(g) = t else { return None };
+    if g.delimiter() != Delimiter::Bracket {
+        return None;
+    }
+    let ts: Vec<TokenTree> = g.stream().into_iter().collect();
+    match ts.as_slice() {
+        [TokenTree::Ident(i), TokenTree::Punct(eq), TokenTree::Literal(l)]
+            if i == "doc" && eq.as_char() == '=' =>
+        {
+            let text = text_literal(&l.to_string(), l.span()).ok()??;
+            // a `/** … */` block is several lines; each line loses the one space too
+            Some(
+                text.split('\n')
+                    .map(|line| line.strip_prefix(' ').unwrap_or(line))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            )
+        }
+        _ => None,
+    }
 }
 
 /// Text in double quotes (or a raw string). `None` when the literal is not text.

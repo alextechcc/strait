@@ -26,6 +26,49 @@ impl App {
                     None => Response::not_found(),
                 };
             }
+            // the vendored files a cell's page (in its sandboxed frame) and a plot load
+            // (docs/notes/NOTEBOOK_OUTPUTS.md): no credentials needed, cached
+            ("GET", path) if path.starts_with("/assets/") => {
+                return match graph_html::assets::get(&path["/assets/".len()..]) {
+                    Some(a) => Response {
+                        content_type: a.content_type,
+                        cache: true,
+                        ..Response::plain(200, &String::from_utf8_lossy(a.bytes))
+                    },
+                    None => Response::not_found(),
+                };
+            }
+            // the tabs a library opens when it is included: it and the files it includes
+            ("GET", "/api/library_tabs") => {
+                let q = form(&req.query);
+                return match examples::library_tabs(get(&q, "name").unwrap_or("")) {
+                    Some(tabs) => Response::json(json!({ "tabs": tabs.into_iter()
+                        .map(|(name, cells)| json!({ "name": name, "cells": cells }))
+                        .collect::<Vec<_>>() })),
+                    None => Response::json(json!({ "error": "no such library" })),
+                };
+            }
+            // the libraries a notebook can include, each with its one line
+            ("GET", "/api/libraries") => return Response::json(docs::libraries()),
+            // the book of a library, from its doc comments
+            ("GET", "/api/docs") => {
+                let q = form(&req.query);
+                let file = get(&q, "file").unwrap_or(docs::BUILT_IN);
+                return match docs::library_text(file) {
+                    Some(t) => Response::json(docs::book_json(file, t)),
+                    None => Response::json(json!({ "file": file, "error": "no such library" })),
+                };
+            }
+            // the book of a tab, from its text as the page has it
+            ("POST", "/api/docs") => {
+                let f = form(&req.body);
+                let file = get(&f, "file").unwrap_or("");
+                let text = get(&f, "text").unwrap_or("");
+                if text.len() > self.limits.max_program {
+                    return Response::json(json!({ "file": file, "error": "the file is too long" }));
+                }
+                return Response::json(docs::book_json(file, text));
+            }
             // the page before the notebook, kept while the new one settles
             ("GET", "/api/library") => {
                 let groups: Vec<Value> = library::GROUPS
@@ -85,9 +128,15 @@ impl App {
             ("POST", "/api/run") => self.run(&mut s, &form(&req.body)),
             ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
             ("GET", "/api/rust") => self.rust(&s),
+            ("GET", "/api/rust_for") => {
+                let q = form(&req.query);
+                let name = get(&q, "name").unwrap_or("").to_string();
+                self.rust_for(&mut s, &name)
+            }
             ("GET", "/api/notebook") => Response::json(json!({
                 "cells": s.cells.iter().map(|c| match s.markdown.get(&c.id) {
                     Some(text) => json!({ "id": c.id, "code": text, "type": "markdown" }),
+                    None if s.docs_shown.contains(&c.id) => json!({ "id": c.id, "code": c.code, "docs": true }),
                     None => json!({ "id": c.id, "code": c.code }),
                 }).collect::<Vec<_>>(),
                 "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
@@ -340,6 +389,14 @@ impl App {
         };
         // a Markdown cell (`type: "markdown"`) is kept here, and is empty to the program
         let mut markdown = HashMap::new();
+        // a cell whose doc comments are shown rendered says so (`docs: true`); kept here
+        s.docs_shown = cells
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|c| c["docs"] == true)
+            .filter_map(|c| c["id"].as_str().map(str::to_string))
+            .collect();
         for c in cells.as_array_mut().into_iter().flatten() {
             if c["type"] == "markdown" {
                 let id = c["id"].as_str().unwrap_or("").to_string();
@@ -394,6 +451,9 @@ impl App {
                         c["code"] = json!(text);
                         c["type"] = json!("markdown");
                     }
+                    if c["id"].as_str().is_some_and(|id| s.docs_shown.contains(id)) {
+                        c["docs"] = json!(true);
+                    }
                 }
                 Response::json(json!({ "cells": cells, "results": results }))
             }
@@ -442,6 +502,36 @@ impl App {
             }
             Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),
         }
+    }
+
+    /// The Rust of one name, as if the program exported it: the items about it and those
+    /// they use (`focused`), the whole expansion (`whole`), and the Rust names of its own
+    /// items (`items`); or `error`, the compiler's reason it has no Rust form. Made in a
+    /// worker like any compile, and kept for the program it was made from.
+    pub(crate) fn rust_for(&self, s: &mut Session, name: &str) -> Response {
+        let ident = |c: char| c.is_alphanumeric() || c == '_';
+        if name.is_empty() || !name.chars().all(ident) {
+            return Response::json(json!({ "error": "a name of the program" }));
+        }
+        let src = s.repl.program_text();
+        if let Some((p, kept)) = &s.rust_for {
+            if *p == src {
+                if let Some(v) = kept.get(name) {
+                    return Response::json(v.clone());
+                }
+            }
+        }
+        let v = match self.job_for(s, json!({ "job": "rust_for", "src": src, "name": name })) {
+            Ok(v) => v,
+            Err(e) => json!({ "name": name, "error": e }),
+        };
+        match &mut s.rust_for {
+            Some((p, kept)) if *p == src => {
+                kept.insert(name.to_string(), v.clone());
+            }
+            _ => s.rust_for = Some((src, HashMap::from([(name.to_string(), v.clone())]))),
+        }
+        Response::json(v)
     }
 
     pub(crate) fn rust(&self, s: &Session) -> Response {

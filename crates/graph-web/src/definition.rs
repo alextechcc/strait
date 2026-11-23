@@ -81,9 +81,14 @@ fn chunks(code: &str) -> Vec<Chunk> {
         if let Some((l, c)) = start.take() {
             let text = std::mem::take(cur);
             let t = text.trim_end();
-            let statement =
-                t.ends_with(';') && ast::parse_program_str(t).is_ok_and(|p| !p.items.is_empty());
-            let text = if statement {
+            let reads = |x: &str| ast::parse_program_str(x).is_ok_and(|p| !p.items.is_empty());
+            // a statement written last without its `;` is a statement (the notebook puts
+            // the `;` back)
+            let unended = !t.ends_with(';') && reads(&format!("{t};"));
+            let statement = (t.ends_with(';') && reads(t)) || unended;
+            let text = if unended {
+                format!("{t};")
+            } else if statement {
                 t.to_string()
             } else {
                 t.trim_end_matches(';').to_string()
@@ -309,10 +314,10 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
         let Some(line) = b.program_line(cell, cl) else {
             continue;
         };
-        match def::definition_at(&b.src, crate::files(), line, cc) {
-            Ok(Some(d)) => {
+        match def::uses_at(&b.src, crate::files(), line, cc) {
+            Ok(Some((d, uses))) => {
                 let built = d.built;
-                answer = Some((b, d));
+                answer = Some((b, d, uses));
                 if built {
                     break;
                 }
@@ -326,15 +331,33 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
             }
         }
     }
-    let Some((b, d)) = answer else {
+    let Some((b, d, uses)) = answer else {
         return json!({ "found": false, "why": "no name here" });
     };
+    // every place of the cells that writes the same thing (the compiler's resolution)
+    let uses_json: Vec<Value> = uses
+        .iter()
+        .filter_map(|u| {
+            let (ci, l) = b.cell_line(u.line)?;
+            let code = &cells[ci].code;
+            Some(json!({
+                "cell": cells[ci].id, "index": ci, "line": l,
+                "from": offset_of(code, l, u.col), "to": offset_of(code, l, u.end_col),
+                "defines": u.defines,
+            }))
+        })
+        .collect();
+    // the doc comment of where it is defined: the `///` lines above its first place
+    let mut doc: Option<String> = None;
     let mut places = Vec::new();
     for p in &d.places {
         match &p.file {
             File::Program => {
                 if let Some((ci, l)) = b.cell_line(p.line) {
                     let code = &cells[ci].code;
+                    if doc.is_none() {
+                        doc = crate::docs::doc_at(code, l, p.col);
+                    }
                     let text = code.lines().nth(l).unwrap_or("").trim().to_string();
                     let last = b.cell_line(p.last_line).map_or(l, |(_, x)| x);
                     places.push(json!({
@@ -346,6 +369,13 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
                 }
             }
             File::Library => {
+                if doc.is_none() {
+                    doc = crate::docs::doc_at(
+                        graph_compiler::book::library::LIBRARY_SOURCE,
+                        p.line.saturating_sub(1),
+                        p.col,
+                    );
+                }
                 let (source, from) = library_source(p.line);
                 places.push(json!({
                     "where": "library", "of": p.of, "line": p.line, "source": source,
@@ -361,6 +391,9 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
                 }) {
                     Some((path, text)) => {
                         let name = crate::file_name(path);
+                        if doc.is_none() {
+                            doc = crate::docs::doc_at(text, p.line.saturating_sub(1), p.col);
+                        }
                         let line = text
                             .lines()
                             .nth(p.line.saturating_sub(1))
@@ -410,8 +443,22 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
         (None, Kind::Nothing) => Some("Nothing here defines it.".to_string()),
         _ => None,
     };
+    // what a name of the program is worked out to, as the preview writes it (the hover
+    // card shows it; in Runtime the page has the narrowed one)
+    let tree = match d.kind {
+        Kind::Name if d.places.iter().any(|p| p.file == File::Program) => {
+            crate::worker::compile(&b.src)
+                .ok()
+                .and_then(|p| p.tree(&d.name, 3, 30).ok())
+                .map(|t| crate::values::tree_json(&t, &d.name, &Default::default()))
+        }
+        _ => None,
+    };
     json!({
         "found": d.kind != Kind::Nothing || !places.is_empty(),
+        "uses": uses_json,
+        "doc": doc,
+        "tree": tree,
         "name": d.name,
         "kind": kind,
         "value": d.value,

@@ -23,6 +23,8 @@ pub fn line_col(span: Span) -> (usize, usize) {
 #[derive(Debug, Clone)]
 pub struct Program {
     pub items: Vec<Item>,
+    /// The file's doc comment: its `//!` lines (section 2, "Doc comments"), Markdown.
+    pub doc: Option<String>,
 }
 
 impl Program {
@@ -98,6 +100,8 @@ pub struct Name {
 pub struct Tag {
     pub name: Name,
     pub span: Span,
+    /// The `///` lines just before it (section 2, "Doc comments").
+    pub doc: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -157,6 +161,9 @@ pub struct Statement {
     /// Written the other way round, as `right -> left`.
     pub arrow: bool,
     pub span: Span,
+    /// The `///` lines just before it (section 2, "Doc comments"), Markdown: what it is
+    /// for. A comment: it changes nothing the statement means.
+    pub doc: Option<String>,
 }
 
 /// What stands on the left of `:` (or after `->`).

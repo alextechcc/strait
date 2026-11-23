@@ -7376,6 +7376,8 @@ pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error
         .collect();
     let mut keyed: Vec<(book::ItemKey, TokenStream)> = Vec::new();
     let mut notes_item = quote!();
+    // the names' doc comments, put on the items they become (section 12)
+    let docs = book::program_docs(&c.items.program);
     let b = &c.items;
     g.stores = book::infos(b);
     // a store the program names and exports is a `pub type` of that name, and a pool's
@@ -7787,7 +7789,7 @@ pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error
     let helpers = all.split_off(n_items.min(all.len()));
     let items: Vec<TokenStream> = all
         .into_iter()
-        .map(|it| narrow_super_glob(it, &defined, &relative))
+        .map(|it| book::add_docs(narrow_super_glob(it, &defined, &relative), &docs))
         .collect();
     Ok(tidy::tidy(quote! {
         #(#items)*

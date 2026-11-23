@@ -2833,6 +2833,131 @@ impl BookNav {
     }
 }
 
+/// The doc comments of a program's names (section 2, "Doc comments"), by name: those of its
+/// own statements and of the files it includes, as the text a Rust doc comment has. An
+/// example in the language (a fenced block with no info string) is marked `graph`, so that
+/// rustdoc shows it and does not take it for Rust to test.
+pub fn program_docs(p: &graph_syntax::book::Program) -> BTreeMap<String, String> {
+    use graph_syntax::book as ast;
+    fn walk(items: &[ast::Item], out: &mut BTreeMap<String, String>) {
+        for it in items {
+            let (name, doc) = match it {
+                ast::Item::Statement(st) => match (st.left.as_name(), &st.doc) {
+                    (Some(n), Some(d)) => (n.name.clone(), d),
+                    _ => continue,
+                },
+                ast::Item::Tag(t) => match &t.doc {
+                    Some(d) => (t.name.name.clone(), d),
+                    None => continue,
+                },
+                ast::Item::Scope(sc) => {
+                    walk(&sc.items, out);
+                    continue;
+                }
+                _ => continue,
+            };
+            let d = rust_doc(doc);
+            out.entry(name)
+                .and_modify(|x| {
+                    x.push_str("\n\n");
+                    x.push_str(&d);
+                })
+                .or_insert(d);
+        }
+    }
+    let mut out = BTreeMap::new();
+    walk(&p.items, &mut out);
+    out
+}
+
+/// A doc text as a Rust doc comment says it: each line after a space, and a fence with no
+/// info string (or `ignore`, `refused`) marked `graph`.
+fn rust_doc(doc: &str) -> String {
+    doc.lines()
+        .map(|l| {
+            let t = l.trim_start();
+            let fence = if t.starts_with("```") { "```" } else if t.starts_with("~~~") { "~~~" } else { "" };
+            let info = t.get(3..).unwrap_or("").trim();
+            if !fence.is_empty() && matches!(info, "" | "ignore" | "refused") {
+                format!(" {fence}graph")
+            } else {
+                format!(" {l}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// `docs` put on the items of an expansion that a program's names became: a `pub struct`,
+/// `enum`, `type`, `const` or `fn` (in any module) whose name is the program's name or that
+/// name in UpperCamelCase (`pace` is `struct Pace`). Each item gets the doc of its name
+/// once; the items it does not name are as they were.
+pub fn add_docs(ts: TokenStream, docs: &BTreeMap<String, String>) -> TokenStream {
+    use proc_macro2::{Group, TokenTree};
+    if docs.is_empty() {
+        return ts;
+    }
+    let mut by_rust: BTreeMap<String, &String> = BTreeMap::new();
+    for (n, d) in docs {
+        by_rust.entry(n.clone()).or_insert(d);
+        by_rust
+            .entry(graph_compiler::book::lower::upper_camel(n))
+            .or_insert(d);
+    }
+    fn go(ts: TokenStream, by_rust: &BTreeMap<String, &String>, done: &mut BTreeSet<String>) -> TokenStream {
+        let toks: Vec<TokenTree> = ts.into_iter().collect();
+        let mut out: Vec<TokenTree> = Vec::with_capacity(toks.len());
+        let word = |t: Option<&TokenTree>, w: &str| matches!(t, Some(TokenTree::Ident(i)) if i == w);
+        let mut i = 0;
+        while i < toks.len() {
+            // `pub struct Name`, `pub const fn name`, …
+            if word(toks.get(i), "pub") {
+                let mut k = i + 1;
+                if word(toks.get(k), "const") && word(toks.get(k + 1), "fn") {
+                    k += 1;
+                }
+                let kind_ok = ["struct", "enum", "type", "const", "fn", "trait"].iter().any(|w| word(toks.get(k), w));
+                if kind_ok {
+                    if let Some(TokenTree::Ident(name)) = toks.get(k + 1) {
+                        let n = name.to_string();
+                        if let Some(d) = by_rust.get(&n) {
+                            if done.insert(n) {
+                                // before the item's attributes, as a `///` is written
+                                let mut at = out.len();
+                                while at >= 2
+                                    && matches!(&out[at - 1], TokenTree::Group(g) if g.delimiter() == proc_macro2::Delimiter::Bracket)
+                                    && matches!(&out[at - 2], TokenTree::Punct(p) if p.as_char() == '#')
+                                {
+                                    at -= 2;
+                                }
+                                let d: &str = d;
+                                let doc: Vec<TokenTree> = quote!(#[doc = #d]).into_iter().collect();
+                                out.splice(at..at, doc);
+                            }
+                        }
+                    }
+                }
+            }
+            match &toks[i] {
+                // into modules (an included file's items), not into the bodies of items
+                TokenTree::Group(g)
+                    if g.delimiter() == proc_macro2::Delimiter::Brace
+                        && i >= 2
+                        && word(toks.get(i - 2), "mod") =>
+                {
+                    let mut ng = Group::new(g.delimiter(), go(g.stream(), by_rust, done));
+                    ng.set_span(g.span());
+                    out.push(TokenTree::Group(ng));
+                }
+                t => out.push(t.clone()),
+            }
+            i += 1;
+        }
+        out.into_iter().collect()
+    }
+    go(ts, &by_rust, &mut BTreeSet::new())
+}
+
 /// The library's names, each with the text of its statements.
 pub fn library_names() -> Vec<(String, String)> {
     use graph_syntax::book as ast;
@@ -2865,11 +2990,18 @@ pub fn library_names() -> Vec<(String, String)> {
 /// `graph::library`: one item per library name, documented with its statements.
 pub fn library_anchors() -> TokenStream {
     let mut out = Vec::new();
+    let docs = graph_syntax::book::parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE)
+        .map(|p| program_docs(&p))
+        .unwrap_or_default();
     for (n, text) in library_names() {
         let Some(i) = nav::ident(&n, Span::call_site()) else {
             continue;
         };
-        let doc = format!("```text\n{text}\n```");
+        // its doc comment, then its statements
+        let doc = match docs.get(&n) {
+            Some(d) => format!("{d}\n\n```text\n{text}\n```"),
+            None => format!("```text\n{text}\n```"),
+        };
         out.push(quote! {
             #[doc = #doc]
             #[allow(non_camel_case_types)]

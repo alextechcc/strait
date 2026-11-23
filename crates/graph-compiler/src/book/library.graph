@@ -1,3 +1,15 @@
+//! The library: what every program has without including anything (book section 10).
+//!
+//! Lists (`sum`, `sorted`, `zip`, …), texts (`split`, `join`, `replace`, …), comparing
+//! (`same`, `order`, `by_fields`), `format`, `Template` and `Html`, and the tags `None`,
+//! `Missing` and the others. Each is a struct: give it its fields with `&` and read the one
+//! it works out.
+//!
+//! ```
+//! (join & { parts: ["a", "b", "c"], by: "-" }).text  // => "a-b-c"
+//! [3, 1, 2].sorted                                    // => [1, 2, 3]
+//! ```
+
 // The library (book section 10), written in the book's own notation, as code a program could
 // have written. The evaluator reads these statements in a scope of their own: the program's
 // names are not seen here, and a name the program defines hides the library's name of the
@@ -11,13 +23,43 @@
 //
 // The library's tags (section 10): each a value equal only to itself (`tag Name;` is short
 // for `Name: here;`, section 4).
+/// What a value that may be missing holds when it is: `Int32 | None`.
+///
+/// ```
+/// maybe: 3 | None;
+/// match None { None => 0, n => n + 1 }  // => 0
+/// ```
 tag None;
+/// What `get` gives for a field that is not there.
+///
+/// ```
+/// (get & { from: { a: 1 }, at: "b" }).value  // => Missing
+/// ```
 tag Missing;
+/// What `.int` and `.float` of a text give when it does not spell a number.
+///
+/// ```
+/// "x".int  // => NotANumber
+/// ```
 tag NotANumber;
+/// What `order` (and `cmp`) give when the first value is before the second.
+///
+/// ```
+/// (order & { a: 1, b: 2 }).value  // => Less
+/// ```
 tag Less;
+/// What `order` gives for two values neither before the other.
 tag Same;
+/// What `order` gives when the first value is after the second.
 tag Greater;
+/// What `order` gives for two values that cannot be put in order (a float that is not a
+/// number).
 tag Unordered;
+/// What a map made with `{ [k, v] for … }` is when two pairs have the same name.
+///
+/// ```
+/// { [k, v] for [k, v] in [["a", 1], ["a", 2]] }  // => NotUnique
+/// ```
 tag NotUnique;
 //
 // A struct that combines with itself passes its own fields on with `^` and `{ name }`
@@ -37,45 +79,109 @@ tag NotUnique;
 // A list is one of two shapes, each named (OPEN_QUESTIONS 6): `Empty` and `Cons`. `[]` is
 // short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. `xs: Cons` says a list
 // is known not to be empty (what `first`, `min` and `max` need).
+/// The empty list, `[]`: its `len` is 0 and it has no `first`, `sum`, `min` or `max`.
+///
+/// ```
+/// [] is Empty  // => true
+/// [].len       // => 0
+/// ```
 Empty: { len: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [] };
+/// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
+/// known not to be empty, which `first`, `sum`, `min` and `max` need.
+///
+/// ```
+/// [4, 5, 6].first  // => 4
+/// [4, 5, 6].rest   // => [5, 6]
+/// [1] is Cons      // => true
+/// ```
 Cons:  { first: _, rest: List, len: rest.len + 1,
+        /// The members added up.
+        ///
+        /// ```
+        /// [4, 9, 1].sum  // => 14
+        /// ```
         sum: match len {
             1 => first,
             _ => first + rest.sum,
         },
+        /// The least member, by `<=`.
+        ///
+        /// ```
+        /// [4, 9, 1].min  // => 1
+        /// ```
         min: match len {
             1 => first,
             _ => match first <= rest.min { true => first, false => rest.min },
         },
+        /// The greatest member, by `>=`.
+        ///
+        /// ```
+        /// [4, 9, 1].max  // => 9
+        /// ```
         max: match len {
             1 => first,
             _ => match first >= rest.max { true => first, false => rest.max },
         },
         // position i of the reversed list is position len - 1 - i of this one
+        /// The members last to first.
+        ///
+        /// ```
+        /// [1, 2, 3].reversed  // => [3, 2, 1]
+        /// ```
         reversed: match len {
             _ => [match len - 1 - i { 0 => first, k => rest[k - 1] } for i in 0..len],
         },
+        /// The members in the order their `cmp` gives, least first.
+        ///
+        /// ```
+        /// [3, 1, 2].sorted        // => [1, 2, 3]
+        /// ["bo", "al"].sorted     // => ["al", "bo"]
+        /// ```
         sorted: match len {
             _ => (insert & { x: first, into: rest.sorted }).value,
         },
         // each member with its position: `[[0, a], [1, b], …]`
+        /// Each member with its position, counting from 0.
+        ///
+        /// ```
+        /// ["cy", "ann"].enumerated  // => [[0, "cy"], [1, "ann"]]
+        /// ```
         enumerated: match len {
             _ => [[i, match i { 0 => first, k => rest[k - 1] }] for i in 0..len],
         },
         // each member with the one after it: `[[a, b], [b, c], …]`, one fewer than `len`
+        /// Each member with the one after it: one pair fewer than there are members.
+        ///
+        /// ```
+        /// [b - a for [a, b] in [1, 4, 9].pairs]  // => [3, 5]
+        /// ```
         pairs: match len {
             _ => [[match i { 0 => first, k => rest[k - 1] }, rest[i]] for i in 0..len - 1],
         },
+        /// The list written as the language writes it.
         repr: match len {
             _ => (format & { text: "[{}]", with: [
                     (join & { parts: [m.repr for m in [first, ..rest]], by: ", " }).text,
                  ] }).value,
         },
       };
+/// Every list: `Empty` or `Cons`. `[T; n]` is a list of `n` members of `T`, `[T; _]` one of
+/// any length.
+///
+/// ```
+/// [1, 2] is List   // => true
+/// [1, 2, 3].len    // => 3
+/// ```
 List: Empty | Cons;
 
 // `x` put into a sorted list before the first member it is not after. Two members that are
 // `Unordered` (a float that is not a number) leave nothing (section 10, `sorted`).
+/// `x` put into the sorted list `into`, before the first member it is not after: how
+/// `sorted` is written.
+///
+/// ```
+/// (insert & { x: 3, into: [1, 2, 4] }).value  // => [1, 2, 3, 4]
+/// ```
 insert: { x: _, into: _, value: match into.len {
     0 => [x],
     _ => match x <= into.first {
@@ -124,6 +230,12 @@ list_operators: {
 
 // The tag `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
 // them: `Unordered`).
+/// Which of two values comes first: `Less`, `Same`, `Greater`, or `Unordered`.
+///
+/// ```
+/// (order & { a: 1, b: 2 }).value      // => Less
+/// (order & { a: "b", b: "a" }).value  // => Greater
+/// ```
 order: { a: _, b: _, value: match a < b {
     true => Less,
     _    => match a > b { true => Greater, _ => match a == b { true => Same, _ => Unordered } },
@@ -134,26 +246,60 @@ order: { a: _, b: _, value: match a < b {
 // What every struct has besides its own fields. `fields` is provided: the language has no
 // way to list the fields of a value. It lists every field, operators included, but not
 // `type`, `graph` and `fields` itself.
+/// Every struct, with what it has besides its own fields: `fields`, each `[name, value]`.
+///
+/// ```
+/// { a: 1, b: 2 }.fields  // => [["a", 1], ["b", 2]]
+/// ```
 Struct: { fields: List };
 
 // Renderable templates are ordinary values. Html extends Template with a media type;
 // merely having a field named `html` does not make its owner a page. A template's
 // `display` is its finished text, so `{}` writes it into another text as it is.
+/// A text with holes (`{}`), filled from `with` as `format` fills them; the notebook shows its
+/// finished text, and a hole of another text writes it as it is.
+///
+/// ```
+/// (Template & { text: "{} + {}", with: [1, 2] }).value  // => "1 + 2"
+/// ```
 Template: { text: Str, with: List,
     value: (format & { text, with }).value,
     display: value };
+/// A `Template` of HTML: the notebook shows it as a page. Nothing is escaped: an `Html` in a
+/// hole of another is put in as it is.
+///
+/// ```
+/// (Html & { text: "<b>{}</b>", with: ["hi"] }).value  // => "<b>hi</b>"
+/// ```
 Html: Template & { content_type: "text/html" };
 
 // The names that back the language's notation (sections 9 and 10): the operators and
 // comparisons, and the holes of `format`. A field of one of these names is behaviour; every
 // other field is data.
+/// The names of fields that are behaviour, not data: the operators, `repr` and `display`.
+///
+/// ```
+/// "add" is notation  // => true
+/// ```
 notation: in ["add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display"];
 
 // The data of a struct: the pairs of its `fields` whose names are not `notation`.
+/// The data of a struct: the `[name, value]` pairs of its `fields` that are not `notation`.
+///
+/// ```
+/// (data & { of: { a: 1, repr: "x" } }).value  // => [["a", 1]]
+/// ```
 data: { of: {}, value: [[k, w] for [k, w] in of.fields, k is notation: false] };
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
 // of `fields`.
+/// Copied into a struct with `..by_fields`: `==` and `<` that compare its data fields one by
+/// one, in the order of `fields`.
+///
+/// ```
+/// P: { x: Int32, y: Int32, ..by_fields };
+/// (P & { x: 1, y: 2 }) < (P & { x: 1, y: 3 })  // => true
+/// ```
 by_fields: {
     eq:  { left: _, right: _, value: match [left, right] {
         [a & {}, b & {}] => (data & { of: a }).value == (data & { of: b }).value,
@@ -169,6 +315,12 @@ by_fields: {
 // ------------------------------------------------------------------ more than one value
 
 // `join` writes texts one after another with `format`.
+/// The texts `parts` one after another, with `by` between each two.
+///
+/// ```
+/// (join & { parts: ["a", "b", "c"], by: ", " }).text  // => "a, b, c"
+/// (join & { parts: [], by: ", " }).text               // => ""
+/// ```
 join: { parts: [Str; _], by: Str, text: match parts {
     []             => "",
     [only]         => only,
@@ -176,10 +328,21 @@ join: { parts: [Str; _], by: Str, text: match parts {
 } };
 
 // The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+/// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
+///
+/// ```
+/// (zip & { left: [1, 2, 3], right: ["a", "b"] }).value  // => [[1, "a"], [2, "b"]]
+/// ```
 zip: { left: List, right: List,
     value: [[left[i], right[i]] for i in 0..[left.len, right.len].min] };
 
 // `split` looks for `by` among the characters of `text`, from the left, as Rust's `split`.
+/// `text` cut at each `by`, from the left, as Rust's `split`. `by` may not be empty.
+///
+/// ```
+/// (split & { text: "a b c", by: " " }).parts  // => ["a", "b", "c"]
+/// (split & { text: "abc", by: "-" }).parts    // => ["abc"]
+/// ```
 split: { text: Str, by: Str, parts: match by {
     "" => never,
     _  => (split_from & { cs: text.chars, bs: by.chars, at: 0, start: 0 }).parts,
@@ -201,6 +364,11 @@ split_from: { cs: _, bs: _, at: Nat, start: Nat,
 };
 
 // `replace` is `split` and `join`.
+/// `text` with every `this` written as `with` (in `text_after`).
+///
+/// ```
+/// (replace & { text: "a-b-c", this: "-", with: "+" }).text_after  // => "a+b+c"
+/// ```
 replace: { text: Str, this: Str, with: Str,
     text_after: (join & { parts: (split & { text, by: this }).parts, by: with }).text };
 
@@ -208,14 +376,30 @@ replace: { text: Str, this: Str, with: Str,
 // `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and
 // inside of every text. `contains` is `split`: a text cut at `this` is in more than one part
 // exactly when `this` is in it.
+/// Whether `text` begins with `this`.
+///
+/// ```
+/// (starts_with & { text: "graph", this: "gr" }).value  // => true
+/// ```
 starts_with: { text: Str, this: Str, value: match this.len <= text.len {
     true  => text.chars[..this.len] == this.chars,
     false => false,
 } };
+/// Whether `text` ends with `this`.
+///
+/// ```
+/// (ends_with & { text: "graph", this: "ph" }).value  // => true
+/// ```
 ends_with: { text: Str, this: Str, value: match this.len <= text.len {
     true  => text.chars[text.len - this.len..] == this.chars,
     false => false,
 } };
+/// Whether `this` is anywhere in `text` (the empty text is in every text).
+///
+/// ```
+/// (contains & { text: "graph", this: "ra" }).value  // => true
+/// (contains & { text: "graph", this: "x" }).value   // => false
+/// ```
 contains: { text: Str, this: Str, value: match this {
     "" => true,
     _  => (split & { text, by: this }).parts.len > 1,
@@ -223,9 +407,22 @@ contains: { text: Str, this: Str, value: match this {
 
 // `format` is provided: it is Rust's `format!`, and writing text from numbers is not
 // something the language can state.
+/// `text` with each `{}` filled from `with`, in turn, as Rust's `format!`: `{}` writes a
+/// value's `display`, `{:?}` its `repr`.
+///
+/// ```
+/// (format & { text: "{} of {:?}", with: [2, "three"] }).value  // => "2 of \"three\""
+/// ```
 format: { text: Str, with: List, value: Str };
 
 // `same`: whether two values are the same, field by field.
+/// Whether two values are the same: numbers, texts and Bools by `==`, lists member by
+/// member, structs by their data fields, a tag only as itself.
+///
+/// ```
+/// (same & { a: { x: 1 }, b: { x: 1 } }).value  // => true
+/// (same & { a: [1, 2], b: [1] }).value         // => false
+/// ```
 same: { a: _, b: _, value: match [a, b] {
     [_ & Numeric, _ & Numeric] => a == b,
     [_ & Str, _ & Str]         => a == b,
@@ -249,6 +446,12 @@ same: { a: _, b: _, value: match [a, b] {
 } };
 
 // `get`: the field of `from` named `at`, or `Missing`.
+/// The field of `from` named `at`, or `Missing`.
+///
+/// ```
+/// (get & { from: { a: 1 }, at: "a" }).value  // => 1
+/// (get & { from: { a: 1 }, at: "b" }).value  // => Missing
+/// ```
 get: { from: {}, at: _, value: match [p for [k, p] in from.fields, k == at: true] {
     []        => Missing,
     [v, .._]  => v,

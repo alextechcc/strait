@@ -152,6 +152,13 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             Ok(json!({ "steps": list, "left": left }))
         }
         "rust" => Ok(json!(graph_repl::repl::rust_of_in(&src, crate::files()))),
+        "rust_for" => {
+            let name = text("name");
+            Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {
+                Ok(r) => json!({ "name": name, "focused": r.focused, "whole": r.whole, "items": r.items }),
+                Err(e) => json!({ "name": name, "error": e }),
+            })
+        }
         "notebook" => {
             let cells = cells_of(&job["cells"]);
             let run = notebook::run(&text("base"), cells);

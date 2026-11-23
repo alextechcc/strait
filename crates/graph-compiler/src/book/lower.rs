@@ -245,7 +245,10 @@ pub(crate) fn compile_program(
             other => items.push(other.clone()),
         }
     }
-    let stripped = ast::Program { items };
+    let stripped = ast::Program {
+        items,
+        doc: program.doc.clone(),
+    };
     let bp = super::compile_parsed(&stripped, None, Files::Read, |ev| {
         super::externs::register(ev, &fns, &ext_tys)
     })?;

@@ -1,8 +1,18 @@
-// `pace`: two amounts in, a speed out, on the units library (book section 11). Rust runs it:
-// `cargo run -p graph --example units_book` (units_book.rs; what it prints is units_book.out).
+//! `pace`: a distance and the time it took in, a speed out, on the units library (book
+//! section 11).
+//!
+//! ```
+//! run: pace & { distance: Kilometres & { amount: 10.0.float }, taken: Hours & { amount: 0.5.float } };
+//! run.speed.amount           // => 20.float
+//! run.speed.unit.short_name  // => "km/h"
+//! ```
+
+// Rust runs it: `cargo run -p graph --example units_book` (units_book.rs; what it prints is
+// units_book.out).
 
 include "../units/units.graph";
 
+/// A speed from a distance in kilometres and a time in hours, each a `Float64` amount.
 pace: { distance: Kilometres & { amount: Float64 },
         taken:    Hours & { amount: Float64 },
         speed:    distance / taken };

@@ -650,3 +650,97 @@ fn errors_in_a_hole_point_at_its_code() {
     let e = parse_program_str("b: f\"{a:q}\";").unwrap_err();
     assert_eq!(line_col(e.at), (1, 9), "{}", e.message);
 }
+
+// ---------------------------------------------------------------- doc comments (section 2)
+
+const DOCUMENTED: &str = r#"//! Rooms and what they cost.
+//!
+//! A second paragraph of the file's doc.
+
+/// A room: its width and height, and the area they make.
+///
+/// ```
+/// (Room & { w: 3, h: 4 }).area   // => 12
+/// ```
+Room: {
+    /// The width, in metres.
+    w: Int32,
+    h: Int32, // a plain comment is not kept
+    /// Worked out from the other two.
+    area: w * h,
+};
+//// four slashes: a plain comment
+plain: 1;
+/// A tag of its own.
+tag Closed;
+sizes: [
+    /// a doc comment inside a list documents nothing, and changes nothing
+    1, 2,
+];
+/// dangling at the end of the file
+"#;
+
+#[test]
+fn doc_comments_attach_to_the_statement_or_field_after_them() {
+    let p = prog(DOCUMENTED);
+    assert_eq!(
+        p.doc.as_deref(),
+        Some("Rooms and what they cost.\n\nA second paragraph of the file's doc.")
+    );
+    let room = p.statements().next().unwrap();
+    assert_eq!(room.left.as_name().unwrap().name, "Room");
+    let doc = room.doc.as_deref().unwrap();
+    assert!(doc.starts_with("A room: its width and height"), "{doc}");
+    assert!(doc.contains("```\n(Room & { w: 3, h: 4 }).area   // => 12\n```"), "{doc}");
+    let ExprKind::Struct { entries } = &room.right.kind else {
+        panic!("a struct")
+    };
+    let docs: Vec<(String, Option<String>)> = entries
+        .iter()
+        .map(|e| match e {
+            Entry::Statement(s) => (s.left.to_string(), s.doc.clone()),
+            Entry::Copy { .. } => panic!("no copies"),
+        })
+        .collect();
+    assert_eq!(
+        docs,
+        vec![
+            ("w".into(), Some("The width, in metres.".into())),
+            ("h".into(), None),
+            ("area".into(), Some("Worked out from the other two.".into())),
+        ]
+    );
+    let plain = p.statements().nth(1).unwrap();
+    assert_eq!(plain.left.to_string(), "plain");
+    assert_eq!(plain.doc, None, "`////` is a plain comment");
+    let tag = p
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Tag(t) => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(tag.doc.as_deref(), Some("A tag of its own."));
+}
+
+#[test]
+fn doc_comments_change_no_meaning() {
+    // the same program with every comment taken out reads as the same tree
+    let bare: String = DOCUMENTED
+        .lines()
+        .map(|l| l.split("//").next().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let with = prog(DOCUMENTED);
+    let without = prog(&bare);
+    assert_eq!(with.to_string(), without.to_string());
+    assert_eq!(without.doc, None);
+    assert!(without.statements().all(|s| s.doc.is_none()));
+}
+
+#[test]
+fn a_block_doc_comment_is_a_doc_too() {
+    let s = stmt("/** Several\n lines. */\nx: 1;");
+    assert_eq!(s.doc.as_deref(), Some("Several\nlines. "));
+}

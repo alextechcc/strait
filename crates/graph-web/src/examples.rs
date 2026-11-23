@@ -149,7 +149,57 @@ pub const EXAMPLES: &[Example] = &[
 /// opens in (`example_tabs`).
 pub fn example_cells(id: &str) -> Option<Vec<String>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
-    Some(cells_of_text(&crate::includes_by_name(ex.source)))
+    Some(cells_of_text(&crate::includes_by_name(&inlined(ex.dir, ex.source))))
+}
+
+/// The files that are libraries: an example that includes one opens it as a tab. Any other
+/// file an example includes (`pace.graph`, a part of the example) is put into the notebook
+/// as cells in the place of its `include`.
+pub const LIBRARIES: &[&str] = &["units.graph", "html.graph", "notebook.graph"];
+
+/// The path (from the repository's root) and text of the file an `include` line names.
+fn included(dir: &str, line: &str) -> Option<(String, &'static str)> {
+    let t = line.trim_start();
+    if !t.starts_with("include \"") {
+        return None;
+    }
+    let at = from_root(dir, t);
+    let path = at
+        .strip_prefix("include \"")
+        .and_then(|r| r.split_once('"'))
+        .map(|(p, _)| p.to_string())?;
+    let (_, text) = crate::FILES.iter().find(|(p, _)| *p == path)?;
+    Some((path, text))
+}
+
+/// `src` (in `dir`) with each `include` of a file that is no library replaced by that file's
+/// text (its own includes made relative to `dir`'s root, and the same done to them).
+fn inlined(dir: &str, src: &str) -> String {
+    let mut out = String::new();
+    for line in src.split_inclusive('\n') {
+        match included(dir, line) {
+            Some((path, text)) if !LIBRARIES.contains(&crate::file_name(&path)) => {
+                let sub = path.rsplit_once('/').map_or("", |(d, _)| d);
+                // its includes, from the root, so that they read the same here
+                let rooted: String = text
+                    .split_inclusive('\n')
+                    .map(|l| {
+                        if l.trim_start().starts_with("include \"") {
+                            from_root(sub, l.trim_start())
+                        } else {
+                            l.to_string()
+                        }
+                    })
+                    .collect();
+                out.push_str(&inlined("", &rooted));
+                if !out.ends_with('\n') {
+                    out.push('\n');
+                }
+            }
+            _ => out.push_str(line),
+        }
+    }
+    out
 }
 
 /// The tabs an example opens beside its cells: each file it includes, and each file those
@@ -157,34 +207,53 @@ pub fn example_cells(id: &str) -> Option<Vec<String>> {
 pub fn example_tabs(id: &str) -> Option<Vec<(String, Vec<String>)>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
     let mut out: Vec<(String, Vec<String>)> = Vec::new();
-    fn walk(dir: &str, src: &str, out: &mut Vec<(String, Vec<String>)>) {
-        for line in src.lines() {
-            let t = line.trim_start();
-            if !t.starts_with("include \"") {
-                continue;
-            }
-            let at = from_root(dir, t);
-            let Some(path) = at
-                .strip_prefix("include \"")
-                .and_then(|r| r.split_once('"'))
-                .map(|(p, _)| p.to_string())
-            else {
-                continue;
-            };
-            let Some((_, text)) = crate::FILES.iter().find(|(p, _)| *p == path) else {
-                continue;
-            };
-            let name = crate::file_name(&path).to_string();
-            if out.iter().any(|(n, _)| *n == name) {
-                continue;
-            }
-            out.push((name, cells_of_text(&crate::includes_by_name(text))));
-            let sub = path.rsplit_once('/').map_or("", |(d, _)| d).to_string();
-            walk(&sub, text, out);
-        }
-    }
     walk(ex.dir, ex.source, &mut out);
     Some(out)
+}
+
+/// The tabs a library of `FILES` opens when it is included (the include-library picker):
+/// the file itself (by its name or path), then each file it includes, once.
+pub fn library_tabs(name: &str) -> Option<Vec<(String, Vec<String>)>> {
+    let (path, text) = crate::FILES
+        .iter()
+        .find(|(p, _)| crate::file_name(p) == name || *p == name)?;
+    let mut out = vec![(
+        crate::file_name(path).to_string(),
+        cells_of_text(&crate::includes_by_name(text)),
+    )];
+    walk(path.rsplit_once('/').map_or("", |(d, _)| d), text, &mut out);
+    Some(out)
+}
+
+/// Each file `src` (in `dir`) includes, and each file those include, once, as tabs.
+fn walk(dir: &str, src: &str, out: &mut Vec<(String, Vec<String>)>) {
+    for line in src.lines() {
+        let t = line.trim_start();
+        if !t.starts_with("include \"") {
+            continue;
+        }
+        let at = from_root(dir, t);
+        let Some(path) = at
+            .strip_prefix("include \"")
+            .and_then(|r| r.split_once('"'))
+            .map(|(p, _)| p.to_string())
+        else {
+            continue;
+        };
+        let Some((_, text)) = crate::FILES.iter().find(|(p, _)| *p == path) else {
+            continue;
+        };
+        let name = crate::file_name(&path).to_string();
+        if out.iter().any(|(n, _)| *n == name) {
+            continue;
+        }
+        // a file that is no library is in the notebook's cells, not a tab (`inlined`)
+        if LIBRARIES.contains(&name.as_str()) {
+            out.push((name, cells_of_text(&crate::includes_by_name(text))));
+        }
+        let sub = path.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+        walk(&sub, text, out);
+    }
 }
 
 /// The cells of a program's text (`example_cells`).
@@ -197,7 +266,11 @@ fn cells_of_text(source: &str) -> Vec<String> {
         let mut answers = false;
         for line in block {
             let t = line.trim_start();
-            if t.starts_with("//") && t.trim_start_matches('/').trim().starts_with("What the REPL answers") {
+            if t.starts_with("//")
+                && t.trim_start_matches('/')
+                    .trim()
+                    .starts_with("What the REPL answers")
+            {
                 answers = true;
                 if !code.is_empty() {
                     note.append(&mut code);
