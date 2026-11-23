@@ -47,6 +47,17 @@ desktop and phone width, and checks that no error reaches the page and that each
 its editor. Only what you do (go to definition, find uses, a node picked in the
 graph, an example tried) scrolls to what it shows.
 
+**A card's fields.** The card shows a value as the view does: its own data fields, those
+its definition writes and those of what it narrows (`kitchen: Room & { w: 3, h: 4 }` shows
+`w`, `h` and `area`). Left out are the fields that back the language's notation (`add`,
+`sub`, `mul`, `div`, `rem`, `eq`, `cmp`, `repr`, `display`), the fields every value of its
+kind has (a list's `len`, `sum`, …), and the ones the compiler works out (`fields`, `type`,
+`graph`). The card's **all fields** toggle (kept in the browser) lists every field the value
+has, each with its value and where it comes from: written by its definition, from another
+definition of the program (`from Room`), from the prelude (`prelude.graph:122 (Template)`:
+of the library's structs that write it, the one that writes most of the value's fields), or
+provided by the compiler. `/api/definition` gives them as `fields` (`origin`, `at`, `value`).
+
 **Right click** (a long press on a phone) on a name: Go to definition (F12), Find all uses
 (Shift+F12, with a count), Show docs, View Rust implementation (Alt+R), Show in graph, Peek
 definition (Alt+Enter). Shift+right-click, or a place that is no name, keeps the browser's
@@ -73,21 +84,27 @@ part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 
 ## The preview and Runtime
 
-**Values inline.** What the program worked out is written right where the set is, as one
-more `:` with the value faded: `n: Int32` given 7 reads `n: Int32: 7`, `total: price * qty`
-reads `total: price * qty: 15`, and a field of a struct written in braces gets it after its
-own set (`{ element: Str: "foo" }`). Only what differs from what is written is shown:
-`table: { element: "table" };` shows nothing. A bare expression's answer is shown the same
-way after it (IPython's rule for what shows: only the last line without `;`; a statement
-written last without its `;` is still a statement, the notebook putting the `;` back). A
-value is a decoration of the highlighted copy of the text, never text: the caret, a
-selection and a copy do not take it; what follows it on its line (`,`, `;`, a comment) is
-drawn again after it. One longer than the room on its line is cut; hovering it shows it
-whole. Under a cell are only an error, a page (`Html`), a plot and the other rich outputs.
-`/api/tree` gives each name's place (`lines`: its cell, the lines of its statement, where
-its expression ends and what it writes, and the same for each field written in braces);
-tests in `tests/inline.rs`, `tests/shown.rs` and the unit tests of `definition.rs`. A value
-that cannot be drawn is left out, and never stops the notebook.
+**What a cell shows** follows IPython's rule: only what its last line leaves without a `;`
+(`x: 3` shows 3, `x: 3;` nothing, `x + 1` its value), under the cell. A statement written
+last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
+end every statement with `;`). Tests: `tests/shown.rs`.
+
+**Runtime state inline.** In Runtime, a value narrowed by the values given is written right
+where its set is, as one more `:` with the value faded: `n: Int32` given 7 reads
+`n: Int32: 7`, `total: price * qty` reads `total: price * qty: 15`, and a field of a struct
+written in braces gets it after its own set (`{ element: Str: "foo" }`). Only runtime state
+is shown: what the program decides by itself (`ann: Adult & 30`, `table: { element:
+"table" }`, `whole: third * 3`) never gets an inline value, in either mode, and while
+writing there are none at all. Which is which is the compiler's: with values given,
+`/api/tree` gives each node its `base`, its value without them; a node whose value differs
+from its `base` is runtime state. A value is a decoration of the highlighted copy of the
+text, never text (the caret, a selection and a copy do not take it); what follows it on its
+line (`,`, `;`, a comment) is drawn again after it. One longer than the room on its line is
+cut, and hovering shows it whole. `/api/tree` gives each name's place (`lines`: its cell,
+the lines of its statement, where its expression ends, and the same for each field written
+in braces). Tests: `tests/inline.rs`, the unit tests of `definition.rs`. A value that cannot
+be drawn is left out and never stops the notebook. Comments are only comments: nothing reads
+them.
 
 **Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off")
 is the same editor, with the text read-only. A cell that defines inputs of the program has
@@ -97,8 +114,8 @@ while writing: hover cards, the caret, the marked uses, the menu, F12, the Rust 
 graph following the selection. An input is a name the program writes as a set and nothing more, and takes as a value:
 read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as `age + 1`)
 or given whole to a field of a value of the program (`order: { qty, name }`). Once given, its
-value shows after its set; every other value narrows in place and flashes (its old value is
-in its tooltip), on every line of every cell it reaches. A name
+value shows after its set; every value it narrows shows after its own, flashing when it
+changes (its old value is in its tooltip), on every line of every cell it reaches. A name
 used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a field of a
 definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an input; a
 name computed from others is not an input either (`values::roles`). The program's inputs
@@ -236,10 +253,7 @@ source of the library every program has (`/api/prelude`), highlighted, with hove
 to definition on a library name (`sorted`, `Html`) opens it at that name's line; the docs
 are a click away on the card.
 
-**Checked comments.** An example's line `name: …   // => answer` (or `question   // => answer`)
-shows a small ✓ in place of the comment when the value is the answer, and ✗ with the answer
-when it is not. An example opens with its Markdown cells rendered (`notebook` from
-`/api/example`).
+**Examples** open with their Markdown cells rendered (`notebook` from `/api/example`).
 
 **Libraries.** [Cytoscape.js](https://js.cytoscape.org/) 3.34.4 (MIT) draws the graph and
 [elkjs](https://github.com/kieler/elkjs) 0.12.0 (EPL-2.0) places it with ELK's `layered`

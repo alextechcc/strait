@@ -282,11 +282,28 @@ pub(crate) fn tree_job(
     // a name whose value is exactly what its one statement writes (`x: 3;`) is not shown
     // again under its cell: the preview lists what was worked out, not a copy of the code
     let written = written_once(src);
+    // with values given, each node also says what it was before them (`base`): what the
+    // program decides alone. A node whose value differs from its `base` is runtime state,
+    // narrowed by the values given; one that does not is decided by what is written.
+    let before = if values.is_empty() { None } else { compile(src).ok() };
+    fn put_base(t: &mut Value, b: &Value) {
+        t["base"] = b["text"].clone();
+        if let (Some(ts), Some(bs)) = (t["children"].as_array_mut(), b["children"].as_array()) {
+            for c in ts.iter_mut() {
+                if let Some(bc) = bs.iter().find(|x| x["label"] == c["label"]) {
+                    put_base(c, bc);
+                }
+            }
+        }
+    }
     let names_v: Vec<Value> = every_name
         .iter()
         .map(|n| {
             let mut t = tree(n);
             t["label"] = json!(n);
+            if let Some(b) = before.as_ref().and_then(|b| b.tree(n, 6, 50).ok()) {
+                put_base(&mut t, &tree_json(&b, n, &HashMap::new()));
+            }
             if let (Some(w), Some(text)) = (written.get(n), t["text"].as_str()) {
                 if t["kind"] != "error" && squeeze(w) == squeeze(text) {
                     t["as_written"] = json!(true);

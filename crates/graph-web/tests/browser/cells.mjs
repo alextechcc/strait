@@ -43,8 +43,8 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await settle(page); await settle(page);
   const rows = async () => (await page.locator(".cell").first().locator(".hint .hn").allTextContents()).map(t => t.replace(/\s+/g, " ").trim());
   const out = async () => ((await page.locator(".cell").first().locator(".out").textContent()) || "").trim();
-  check(JSON.stringify(await rows()) === JSON.stringify([": is 4"]), `${label}: a value is inline only where it differs from what is written (y: x + 1: 4; x: 3 shows nothing) (${JSON.stringify(await rows())})`);
-  check((await out()) === "" && !(await page.locator(".cell").first().locator(".pv:not([hidden])").count()), `${label}: nothing under the cell`);
+  check((await rows()).length === 0, `${label}: while writing nothing is inline (what is decided by what is written is not runtime state) (${JSON.stringify(await rows())})`);
+  check(/4$/.test(await out()), `${label}: the last line without \`;\` shows its value under the cell (${await out()})`);
   check(!(await ta.inputValue()).includes("⟶"), `${label}: the hints are not part of the text`);
   // M then Y, in command mode
   const cell = page.locator(".cell").first();
@@ -57,7 +57,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check((await c1.locator("textarea").count()) === 1 && (await c1.locator(".ed").isVisible()), `${label}: one editor`);
   check(!(await c1.locator(".mdview").isVisible()), `${label}: no Markdown view left on the code cell`);
   check((await c1.locator("textarea").inputValue()).includes("// a comment"), `${label}: the comments are kept`);
-  check((await rows()).length === 1 && (await out()) === "", `${label}: after M, Y the values are inline as before, and nothing else`);
+  check((await rows()).length === 0 && /4$/.test(await out()), `${label}: after M, Y the cell shows what it showed`);
   // the md/code button both ways
   await c1.locator('[data-a="type"]').click(); await settle(page);
   await page.locator(".cell").first().locator('[data-a="type"]').click(); await settle(page); await settle(page);
@@ -65,10 +65,10 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   // a `;` keeps it quiet
   await page.locator(".cell textarea").first().fill("x: 3;\ny: x + 1;");
   await settle(page); await settle(page);
-  check((await out()) === "" && (await rows()).length === 1, `${label}: with \`;\` nothing is under the cell; the values stay inline`);
+  check((await out()) === "" && (await rows()).length === 0, `${label}: with \`;\` the cell shows nothing`);
   await page.locator(".cell textarea").first().fill("x: 3;\nx + 10");
   await settle(page); await settle(page);
-  check((await rows()).includes(": is 13") && (await out()) === "", `${label}: a bare expression's answer is inline too (${JSON.stringify(await rows())})`);
+  check(/13$/.test(await out()) && (await rows()).length === 0, `${label}: a bare expression's answer is the cell's output (${await out()})`);
 
   // Runtime: the play/pause left of the tabs
   const rt = page.locator("#runtime");
@@ -80,7 +80,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check((await rt.getAttribute("aria-label")) === "Runtime: off", `${label}: it says Runtime: off`);
   await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
   await settle(page); await settle(page);
-  check(JSON.stringify(await rows()) === JSON.stringify([": is Int & >= -4294967296 & <= 4294967294"]), `${label}: while writing, a set worked out is inline; n: Int32 shows nothing (${JSON.stringify(await rows())})`);
+  check((await rows()).length === 0, `${label}: no inline values while writing`);
   await rt.click(); await settle(page); await settle(page);
   check((await rt.getAttribute("aria-label")) === "Runtime: on" && (await rt.getAttribute("aria-pressed")) === "true", `${label}: pressed, it says Runtime: on`);
   check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly), `${label}: in Runtime the text is read-only`);
@@ -88,7 +88,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   const nIn = page.locator('.pv .inslot[data-in="n"] input').first();
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
   await page.waitForTimeout(2800);
-  check((await rows()).some(t => /: is 42$/.test(t)), `${label}: given n, m's hint narrows to 42 in place (${JSON.stringify(await rows())})`);
+  check(JSON.stringify(await rows()) === JSON.stringify([": is 21", ": is 42"]), `${label}: given n, n and m show their runtime state inline (${JSON.stringify(await rows())})`);
   // Runtime is the same editor: the text is there (read-only), and a word, a value and the
   // right-click menu answer as while writing
   const rta = page.locator(".cell textarea").first();
@@ -131,6 +131,20 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.locator(".cell").first().locator(".mdview").dblclick();
   check(await page.locator(".cell").first().locator("textarea").isVisible(), `${label}: double-click edits it`);
   await page.locator(".cell").first().locator("textarea").press("Shift+Enter"); await settle(page);
+
+  // a card's own fields, and (toggled) all of them with where they come from
+  await page.locator(".cell textarea").last().fill("Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room & { w: 3, h: 4 };"); await settle(page); await settle(page);
+  const kat = await page.evaluate(() => { const pre = [...document.querySelectorAll(".cell .ed pre")].pop(); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.data.indexOf("kitchen"); if (i >= 0) { const rg = document.createRange(); rg.setStart(n, i + 2); rg.setEnd(n, i + 3); const q = rg.getBoundingClientRect(); return { x:q.left + 1, y:q.top + q.height / 2 }; } } return null; });
+  await page.mouse.move(kat.x, kat.y); await page.mouse.move(kat.x + 1, kat.y); await page.waitForTimeout(2200);
+  const card = page.locator("#hovercard");
+  if (await card.locator('button[data-f="own"][aria-pressed="false"]').count()) await card.locator('button[data-f="own"]').click();
+  await page.waitForTimeout(200);
+  check((await card.textContent()).includes("area") && !(await card.textContent()).includes("provided by the compiler"), `${label}: a card shows its own fields`);
+  await card.locator('button[data-f="all"]').click(); await page.waitForTimeout(300);
+  const ct = await card.textContent();
+  check(ct.includes("from Room") && ct.includes("provided by the compiler"), `${label}: all fields, each with where it comes from`);
+  await card.locator('button[data-f="own"]').click();
+  await page.keyboard.press("Escape");
 
   // the prelude is a read-only tab after the notebook; a library name's definition is there
   check(JSON.stringify((await page.locator("#tabbar .tab").allTextContents()).slice(0, 2)) === JSON.stringify(["notebook", "prelude.graph"]), `${label}: prelude.graph is the first tab after the notebook`);

@@ -291,6 +291,11 @@
   #hovercard details { margin-left:12px; } #hovercard summary { cursor:pointer; }
   #hovercard .hc-doc { margin-top:6px; border-top:1px solid var(--line); padding-top:4px; }
   #hovercard .hc-doc .mdview { padding:0; font-size:13.5px; }
+  #hovercard .hc-toggle { display:inline-flex; margin-top:6px; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  #hovercard .hc-toggle button { border:0; border-radius:0; font-size:11.5px; padding:1px 8px; }
+  #hovercard .hc-toggle button[aria-pressed="true"] { background:var(--sel); color:var(--accent); font-weight:600; }
+  #hovercard .hc-fields { margin-top:4px; padding:4px 8px; background:var(--edbg); border-radius:6px; font-size:12.5px; }
+  #hovercard .hc-origin { color:var(--muted); font:11px system-ui, sans-serif; margin-left:6px; }
   #hovercard .hc-btns { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
   #hovercard .hc-btns button { font-size:12px; padding:2px 8px; }
   #ctxmenu { position:fixed; z-index:45; min-width:230px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 28px rgb(0 0 0 / .2); padding:4px; font-size:13.5px; }
@@ -351,9 +356,6 @@
   /* inline values (inlay hints): after the line a statement ends on, dimmed; never text */
   .ed { --edcur:var(--edbg); }
   .cell:focus-within:not(:focus) .ed { --edcur:var(--edfocus); }
-  .ed .hint .hcheck { font:600 11px system-ui, sans-serif; padding:0 4px; border-radius:6px; margin-left:.3em; }
-  .ed .hint .hcheck.ok { color:var(--str); }
-  .ed .hint .hcheck.no { color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); }
   .ed .hint .hcolon { color:var(--op); opacity:.55; }
   .ed .hint .hrest { color:var(--fg); }
   .ed .hint { background:var(--edcur); padding-right:2px; }
@@ -804,8 +806,7 @@ function showResult(id, flash) {
   const withInputs = runtime && r.fromInputs && r.base !== undefined && r.output !== r.base && !r.error;
   // the value of a cell's last line is shown inline at the end of that line (`hintsOf`);
   // under the cell are only errors, pages, plots and other rich outputs
-  const waiting = r.error && /^error E-NOT-KNOWN/.test(r.output || "");
-  const inlineOnly = (!r.error || waiting) && r.html == null && r.template == null && !richKind(r);
+  const inlineOnly = false;
   tx.innerHTML = r.output && !inlineOnly && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error && !waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${waits ? '<span class="note">waiting for its inputs…</span>' : r.error ? esc(r.output) : hl(r.output)}</div>` : "";
   if (withInputs && !inlineOnly && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs note">with the values given in Runtime</div>`);
   if (r.html != null && !(c && c.fold)) {
@@ -1623,15 +1624,16 @@ async function loadTree(focusPath) {
   // the answers given with the inputs are inline too
   if ((r.results || []).length) drawPreviews();
 }
-// Writes what the program worked out inline, as one more `:` right where the set is written:
-// `n: Int32: 7`, `total: price * qty: 15`, a field of a struct after that field's set
-// (`{ element: Str: "foo" }`). Only what differs from what is written is shown (`table: {
-// element: "table" }` shows nothing), faded. A hint is a decoration of the highlighted copy
-// of the text, never part of the text (the caret, a selection and a copy do not take it);
-// what follows it on its line (`,`, `;`, a comment) is drawn again after it. A hint longer
-// than the room on its line is cut; hovering it shows the whole value. In Runtime the same,
-// with each input's editor at its place (after the set it narrows). What changes flashes
-// (the value only); what it was is in its tooltip.
+// In Runtime, writes the runtime state inline, as one more `:` right where the set is written,
+// faded: `n: Int32: 7`, `total: price * qty: 15`, a field of a struct after that field's set
+// (`{ element: Str: "foo" }`). Runtime state is a value narrowed by the values given: one
+// the program decides alone (`ann: Adult & 30`, `table: { element: "table" }`) is never
+// shown inline, in either mode; the compiler says which (each node's `base`, its value
+// without the values given). A hint is a decoration of the highlighted copy of the text,
+// never part of the text (the caret, a selection and a copy do not take it); what follows it
+// on its line (`,`, `;`, a comment) is drawn again after it. One longer than the room on its
+// line is cut; hovering it shows the whole value. What changes flashes (the value only);
+// what it was is in its tooltip.
 const squeeze = t => String(t ?? "").replace(/\s+/g, "");
 // the node of the cells' tree at a path (`order.qty`)
 function nodeAt(path) {
@@ -1644,76 +1646,48 @@ function nodeAt(path) {
 // can stand there, drawing them again after it)
 const restAt = (lines, line, col) => Array.from(lines[line] || "").slice(col).join("");
 const placeable = rest => /^\s*[,;)\]}]*\s*(\/\/.*)?$/.test(rest);
+// Runtime state: a node whose value, with the values given, is not what the program decides
+// alone (`base`, from the compiler); a struct when one of its fields is
+function narrowed(n) {
+  if (!n) return false;
+  if (n.base !== undefined && n.base !== null && squeeze(n.base) !== squeeze(n.text)) return true;
+  return (n.children || []).some(narrowed);
+}
 function hintsOf(c) {
-  const r = treeData; if (!r || c.type === "markdown") return [];
+  // only Runtime has runtime state: what is decided by what is written is never shown
+  // inline (a cell shows it as its output, by IPython's rule)
+  const r = treeData; if (!r || !runtime || c.type === "markdown") return [];
   const lines = c.code.split("\n"), out = [];
   const endOf = line => Array.from(lines[line] || "").length;
   for (const n of [...(r.names || []), ...(r.loaded || [])]) {
     const at = r.lines?.[n.label]; if (!at || at.cell !== c.id || out.some(h => h.top === n.label)) continue;
-    // an input's editor is in the cell's Inputs box (Runtime); its hint is its value
-    const input = false;
-    // the fields whose worked-out value differs from what is written
+    if (!narrowed(n)) continue;
+    // the fields narrowed, each after its own set when there is room for it there
     const fields = [];
     for (const f of at.fields || []) {
-      const node = nodeAt(f.path); if (!node) continue;
-      if (squeeze(hintText(node)) === squeeze(f.text)) continue;
-      fields.push({ n:node, line:f.end[0], col:f.end[1], top:n.label });
+      const node = nodeAt(f.path);
+      if (narrowed(node)) fields.push({ n:node, line:f.end[0], col:f.end[1], top:n.label });
     }
-    const same = squeeze(hintText(n)) === squeeze(at.text ?? "");
-    if (!input && fields.length && fields.every(h => placeable(restAt(lines, h.line, h.col)))) {
-      // the deepest differences only: a field whose own fields are shown is not repeated
+    if (fields.length && fields.every(h => placeable(restAt(lines, h.line, h.col)))) {
+      // the deepest only: a field whose own fields are shown is not repeated
       out.push(...fields.filter(h => !fields.some(o => o !== h && String(o.n.path).startsWith(h.n.path + "."))));
       continue;
     }
-    if (same && !input) continue;
     let line = at.end?.[0] ?? at.line, col = at.end?.[1];
     if (col == null || !placeable(restAt(lines, line, col))) { line = at.line; col = endOf(line); }
-    out.push({ n, line, col, top:n.label, input });
-  }
-  // a statement's line that ends with `// => answer` (a checked example) and shows no value
-  // gets the check alone, drawn over the comment
-  for (const n of [...(r.names || []), ...(r.loaded || [])]) {
-    const at = r.lines?.[n.label]; if (!at || at.cell !== c.id) continue;
-    const l = lines[at.line] || "", k = l.indexOf("// =>"); if (k < 0) continue;
-    if (out.some(h => h.line === at.line)) continue;
-    out.push({ n, line:at.line, col:Array.from(l.slice(0, k)).length, check:true });
-  }
-  // a bare expression's answer (IPython's rule) is shown the same way, after it, unless it
-  // is a page or a plot (then it is the output under the cell)
-  const res = results[c.id];
-  const waits = res?.error && /^error E-NOT-KNOWN/.test(res.output || "");
-  if (res && res.output && (!res.error || waits) && res.html == null && res.template == null && !richKind(res) && lastIsQuestion(c.code)) {
-    const line = lastLine(c.code), raw = Array.from(lines[line] || ""), cut = (lines[line] || "").indexOf("//");
-    let col = cut >= 0 ? Array.from(lines[line].slice(0, cut)).length : raw.length;
-    while (col > 0 && /\s/.test(raw[col - 1])) col--;
-    out.push({ n:{ label:"", path:"__answer:" + c.id, text:waits ? "… (waiting for its inputs)" : res.output, kind:waits ? "wait" : "answer" }, line, col });
+    out.push({ n, line, col, top:n.label });
   }
   return out.sort((a, b) => a.line - b.line || a.col - b.col);
 }
 const richKind = r => r?.bundle && graphOutputs.order.find(m => m in r.bundle && graphOutputs.renderers[m]);
-function lastLine(code) { const ls = code.split("\n"); let k = ls.length - 1; while (k > 0 && !ls[k].trim()) k--; return k; }
-// whether a cell's last piece is a question (an expression, not `name: …`)
-function lastIsQuestion(code) {
-  const body = code.replace(/\/\/.*$/gm, "").trim(); if (!body || body.endsWith(";")) return false;
-  const last = body.split(";").pop().trim();
-  return !!last && !/^[A-Za-z_^][A-Za-z0-9_]*\s*:(?!:)/.test(last) && !/^tag\s/.test(last) && !last.startsWith(":");
-}
 // the text of a hint: the value written on one line, or `{ … }` for one too long
 function hintText(n) { return n.kind === "answer" || n.kind === "wait" ? n.text : (inline(n, 400) ?? n.text ?? ""); }
-// a checked example's comment, `// => answer`, as ✓ when the value is the answer (✗ and the
-// answer when it is not)
-function checkHtml(want, text) {
-  const ok = squeeze(want) === squeeze(text);
-  return `<span class="hcheck ${ok ? "ok" : "no"}" title="${esc(ok ? "as the comment says: " + want : "the comment says " + want + "; it is " + text)}">${ok ? "✓" : "✗ " + esc(want)}</span>`;
-}
 function hintHtml(h, lines, texts) {
   const n = h.n, p = n.path, text = hintText(n);
   texts[p] = n.text;
   const rest = restAt(lines, h.line, h.col);
-  if (h.check) { const m = /\/\/\s*=>\s*(.*)$/.exec(rest); return `<span class="hn" data-p="${esc(p)}">${checkHtml(m ? m[1].trim() : "", text)}</span>`; }
-  const cm = /^(.*?)\/\/\s*=>\s*(.*)$/.exec(rest);
   const value = h.input ? "" : `<span class="hv">${n.kind === "error" || n.kind === "wait" ? esc(text) : hl(text)}</span>`;
-  const restHtml = cm ? `${hl(cm[1].replace(/\s+$/, ""))} ${checkHtml(cm[2].trim(), text)}` : rest ? hl(rest) : "";
+  const restHtml = rest ? hl(rest) : "";
   return `<span class="hn${n.kind === "error" ? " bad" : n.kind === "wait" ? " wait" : ""}" data-p="${esc(p)}"><span class="hcolon">:</span><span class="sr"> is</span> ${h.input ? `<span class="inslot" data-in="${esc(p)}"></span>` : ""}${value}</span>${restHtml ? `<span class="hrest">${restHtml}</span>` : ""}`;
 }
 // the hints of one cell put into its highlighted text, each at its place
@@ -1772,8 +1746,6 @@ function fitHints(d) {
     const slot = el.querySelector(".inslot"), least = slot ? slot.offsetWidth + 36 : 28;
     const room = w - el.offsetLeft - 10;
     el.style.maxWidth = Math.max(least, room) + "px"; el.classList.toggle("tight", room < 60);
-    // one drawn over a checked comment covers the line to its end
-    el.style.width = el.querySelector(".hcheck") ? Math.max(least, room) + "px" : "";
   }
 }
 new ResizeObserver(() => document.querySelectorAll(".cell").forEach(fitHints)).observe($("cells"));
@@ -2770,7 +2742,12 @@ function cardHtml(r) {
   const tree = live || r.tree;
   let html = `<div class="hc-head"><code class="hc-name">${hl(r.name || "")}</code><span class="hc-where">${esc(kindText(r))}${where ? " · " + esc(where) : ""}</span></div>`;
   if (written) html += `<div class="hc-label">as written</div><pre class="hc-def mono">${hl(written)}</pre>`;
-  if (tree) html += `<div class="hc-label">${live ? "with the values given" : "worked out"}</div><div class="hc-val mono">${treeHtml(tree, 0)}</div>`;
+  // own fields (what the definition writes, as the view shows a value: its data fields) or,
+  // toggled, every field the value has, each with where it comes from
+  const all = !!(r.fields && store.get("graph.card.all", false));
+  if (r.fields) html += `<div class="hc-toggle" role="group" aria-label="which fields"><button type="button" data-f="own" aria-pressed="${!all}">own fields</button><button type="button" data-f="all" aria-pressed="${all}">all fields</button></div>`;
+  if (all) html += `<div class="hc-label">every field</div><div class="hc-fields mono">${r.fields.map(f => `<div class="hc-f"><span class="k-fld">${esc(f.name)}</span>${f.value != null ? `: ${hl(f.value)}` : ""} <span class="hc-origin">${esc(originText(f))}</span></div>`).join("")}</div>`;
+  else if (tree) html += `<div class="hc-label">${live ? "with the values given" : "worked out"}</div><div class="hc-val mono">${treeHtml(tree, 0)}</div>`;
   else if (r.value) html += `<div class="hc-label">worked out</div><div class="hc-val mono">${hl(r.value)}</div>`;
   else if (r.about) html += `<div class="hc-label">about</div><div>${esc(r.about)}</div>`;
   if (r.doc) {
@@ -2780,9 +2757,20 @@ function cardHtml(r) {
   html += `<div class="hc-btns"><button type="button" data-h="go">go to</button><button type="button" data-h="uses">uses (${(r.uses || []).length})</button>${r.doc || p?.where !== "cell" ? '<button type="button" data-h="docs">docs</button>' : ""}${r.kind === "name" && p?.where === "cell" ? '<button type="button" data-h="rust">Rust</button>' : ""}</div>`;
   return html;
 }
+// where a field comes from, for the card's "all fields"
+function originText(f) {
+  if (f.origin === "written") return "";
+  if (f.origin === "program") return `from ${f.at?.of ?? "a definition"}`;
+  if (f.origin === "prelude") return `prelude.graph:${f.at?.line} (${f.at?.of})`;
+  return "provided by the compiler";
+}
 function showCard(r, rect) {
   const c = cardEl(); c.innerHTML = cardHtml(r); c.hidden = false;
   placeCard(c, rect);
+  c.querySelectorAll("button[data-f]").forEach(b => {
+    b.addEventListener("pointerdown", e => e.preventDefault());
+    b.onclick = () => { store.set("graph.card.all", b.dataset.f === "all"); const pinned = c.dataset.pinned; c.innerHTML = cardHtml(r); if (pinned) c.dataset.pinned = pinned; showCard(r, rect); if (pinned) c.dataset.pinned = pinned; };
+  });
   c.querySelectorAll("button[data-h]").forEach(b => {
     b.addEventListener("pointerdown", e => e.preventDefault());
     b.onclick = () => { const a = b.dataset.h; hideCard(); if (a === "go") goDefinition(r, cellDiv(r.cell)); if (a === "uses") findUses(r); if (a === "docs") showDocsFor(r); if (a === "rust") viewRust(r); };

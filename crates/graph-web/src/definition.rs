@@ -584,20 +584,53 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
     };
     // what a name of the program is worked out to, as the preview writes it (the hover
     // card shows it; in Runtime the page has the narrowed one)
-    let tree = match d.kind {
+    let (tree, fields) = match d.kind {
         Kind::Name if d.places.iter().any(|p| p.file == File::Program) => {
-            crate::worker::compile(&b.src)
-                .ok()
-                .and_then(|p| p.tree(&d.name, 3, 30).ok())
-                .map(|t| crate::values::tree_json(&t, &d.name, &Default::default()))
+            match crate::worker::compile(&b.src) {
+                Ok(p) => {
+                    let tree = p
+                        .tree(&d.name, 3, 30)
+                        .ok()
+                        .map(|t| crate::values::tree_json(&t, &d.name, &Default::default()));
+                    // the fields its definition writes, in the cell it is written in
+                    let written: Vec<String> = d
+                        .places
+                        .iter()
+                        .find(|p| p.file == File::Program)
+                        .and_then(|pl| b.cell_line(pl.line))
+                        .map(|(ci, _)| {
+                            name_places(&cells[ci].code)
+                                .into_iter()
+                                .filter(|np| np.name == d.name)
+                                .flat_map(|np| np.fields)
+                                .filter_map(|(path, _, _)| {
+                                    let f = path.strip_prefix(&format!("{}.", d.name))?;
+                                    (!f.contains('.')).then(|| f.to_string())
+                                })
+                                .collect()
+                        })
+                        .unwrap_or_default();
+                    // the fields the program's other definitions write (`Room` for `kitchen:
+                    // Room & { … }`), by definition
+                    let program: Vec<(String, String)> = cells
+                        .iter()
+                        .flat_map(|c| name_places(&c.code))
+                        .flat_map(|np| np.fields.into_iter().map(move |(path, _, _)| (np.name.clone(), path)))
+                        .filter_map(|(of, path)| Some((path.rsplit('.').next()?.to_string(), of)))
+                        .collect();
+                    (tree, all_fields(&p, &d.name, &written, &program))
+                }
+                Err(_) => (None, Value::Null),
+            }
         }
-        _ => None,
+        _ => (None, Value::Null),
     };
     json!({
         "found": d.kind != Kind::Nothing || !places.is_empty(),
         "uses": uses_json,
         "doc": doc,
         "tree": tree,
+        "fields": fields,
         "name": d.name,
         "kind": kind,
         "value": d.value,
@@ -609,6 +642,59 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
         "about": about,
         "at": span,
     })
+}
+
+/// Every field the value of `name` has, each with where it comes from: `written` (its
+/// definition writes it), `program` (another definition of the program writes it, the one
+/// it narrows), `prelude` (a struct of the library it narrows or copies writes it,
+/// or a field every value of its kind has that the library writes: `where` says which and
+/// at what line of the prelude), or `provided` (the compiler works it out: `fields`, `type`,
+/// `graph`, and a kind's fields the library does not write); and its value as the view
+/// writes it, when it has one. A hover card shows the written ones, or (toggled) all.
+fn all_fields(
+    p: &graph_compiler::book::BookProgram,
+    name: &str,
+    written: &[String],
+    program: &[(String, String)],
+) -> Value {
+    let Ok(names) = p.field_names(name) else { return Value::Null };
+    // where the library writes each field: the struct whose braces write it, and the line
+    let prelude: Vec<(String, String, usize)> = graph_compiler::book::docs::file_docs(
+        graph_compiler::book::library::LIBRARY_SOURCE,
+    )
+    .map(|d| {
+        d.entries
+            .iter()
+            .flat_map(|e| e.fields.iter().map(move |f| (f.name.clone(), e.name.clone(), f.line)))
+            .collect()
+    })
+    .unwrap_or_default();
+    let mut out = Vec::new();
+    for f in names.iter().take(60) {
+        let (origin, at) = if written.contains(f) {
+            ("written", Value::Null)
+        } else if let Some((_, of)) = program.iter().find(|(n, of)| n == f && of != name) {
+            ("program", json!({ "of": of }))
+        } else if matches!(f.as_str(), "type" | "graph" | "fields") {
+            ("provided", Value::Null)
+        } else if let Some((_, of, line)) = prelude
+            .iter()
+            .filter(|(n, _, _)| n == f)
+            // (of the library's structs that write it, the one the value is most like: the
+            // one that writes most of the value's fields)
+            .max_by_key(|(_, of, _)| prelude.iter().filter(|(n, o, _)| o == of && names.contains(n)).count())
+        {
+            ("prelude", json!({ "of": of, "line": line }))
+        } else {
+            ("provided", Value::Null)
+        };
+        let value = p
+            .view(&format!("{name}.{f}"))
+            .ok()
+            .map(|v| if v.chars().count() > 80 { format!("{}…", v.chars().take(79).collect::<String>()) } else { v });
+        out.push(json!({ "name": f, "origin": origin, "at": at, "value": value }));
+    }
+    json!(out)
 }
 
 #[cfg(test)]
