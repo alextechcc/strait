@@ -39,6 +39,7 @@ sidebar: { show_user: UserProfile, current: Str,
 comment: { show_user: UserProfile, author: Str, words: Str,
     view: li & { body: [show_user & { user_id: author }, words] } };
 
+// each comment is written out where it is made, and the list holds the finished `Html`
 comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
     each: [(render & { of: comment & { show_user, author: who, words: said } }).html.value
            for [who, said] in items],
@@ -60,10 +61,11 @@ page: {
     top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
     side: (render & { of: sidebar & { show_user: profile, current: selected } }).html,
     talk: (render & { of: comment_list & { show_user: profile, items: comments } }).html,
-    // the whole page: an `Html` in a `body` is put in as it is
+
+    // the whole page: an element holding the parts as they were written
     html: (render & { of: main & { body: [top, div & { class: "body", body: [side, talk] }] } }).html,
 
-    // the banner and the sidebar as nodes, for Rust to compare and patch
+    // the banner and the sidebar as nodes, for Rust to compare and change the page in place
     top_nodes:  (render & { of: banner & { show_user: profile, current: selected } }).nodes,
     side_nodes: (render & { of: sidebar & { show_user: profile, current: selected } }).nodes,
 };
