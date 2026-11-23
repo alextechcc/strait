@@ -1053,10 +1053,7 @@ pub fn rust_of_in(src: &str, files: Files) -> String {
 // ---------------------------------------------------------------- completion
 
 /// The sets that come with the language (section 2), for completion.
-const BUILTIN_SETS: &[&str] = &[
-    "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Int", "Nat",
-    "Rational", "Float64", "Float32", "Numeric", "Str", "Bool",
-];
+const BUILTIN_SETS: &[&str] = &["Rational", "Float64", "Float32", "Str"];
 
 /// The REPL's commands, for completion.
 const COMMANDS: &[&str] = &[

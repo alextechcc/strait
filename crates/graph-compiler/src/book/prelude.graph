@@ -66,6 +66,83 @@ tag NotUnique;
 // (section 3): `insert & { x, into: ^into.rest }` gives the next `insert` this one's `x` and
 // the rest of its `into`. So no field here exists only to give a value a second name.
 
+// ------------------------------------------------------------------ numbers and Bools (section 2)
+
+// The sets of numbers, written as patterns over the language's own leaves: `Rational` (the
+// exact numbers), `Float32` and `Float64`. `% 1 == 0` is a test with its subject left out
+// ("Patterns"): the numbers that leave nothing when divided by 1. The compiler keeps each of
+// these in one canonical form, so `Int & >= 0 & <= 255` is `UInt8`.
+/// The whole numbers.
+///
+/// ```
+/// 3 is Int    // => true
+/// 3.5 is Int  // => false
+/// ```
+Int: Rational & % 1 == 0;
+/// The whole numbers from 0 up.
+///
+/// ```
+/// 0 is Nat   // => true
+/// -1 is Nat  // => false
+/// ```
+Nat: Int & >= 0;
+/// The whole numbers that fit 8 bits with a sign: -128 to 127.
+///
+/// ```
+/// 127 is Int8  // => true
+/// 128 is Int8  // => false
+/// ```
+Int8: Int & >= -128 & <= 127;
+/// The whole numbers that fit 16 bits with a sign.
+Int16: Int & >= -32768 & <= 32767;
+/// The whole numbers that fit 32 bits with a sign.
+Int32: Int & >= -2147483648 & <= 2147483647;
+/// The whole numbers that fit 64 bits with a sign.
+Int64: Int & >= -9223372036854775808 & <= 9223372036854775807;
+/// The whole numbers from 0 that fit 8 bits: 0 to 255.
+///
+/// ```
+/// 255 is UInt8  // => true
+/// -1 is UInt8   // => false
+/// ```
+UInt8: Int & >= 0 & <= 255;
+/// The whole numbers from 0 that fit 16 bits.
+UInt16: Int & >= 0 & <= 65535;
+/// The whole numbers from 0 that fit 32 bits.
+UInt32: Int & >= 0 & <= 4294967295;
+/// The whole numbers from 0 that fit 64 bits.
+UInt64: Int & >= 0 & <= 18446744073709551615;
+/// Any number: exact, or a float of either size.
+///
+/// ```
+/// 1.5 is Numeric        // => true
+/// 1.5.float is Numeric  // => true
+/// "1" is Numeric        // => false
+/// ```
+Numeric: Rational | Float32 | Float64;
+/// `true` and `false`.
+///
+/// ```
+/// true is Bool  // => true
+/// 1 is Bool     // => false
+/// ```
+Bool: true | false;
+
+// The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
+// (section 12, "Choosing the Rust form"). The Rust boundary (`lower.rs`) reads these lines;
+// the evaluator does not.
+export Int8 = i8;
+export Int16 = i16;
+export Int32 = i32;
+export Int64 = i64;
+export UInt8 = u8;
+export UInt16 = u16;
+export UInt32 = u32;
+export UInt64 = u64;
+export Float32 = f32;
+export Float64 = f64;
+export Bool = bool;
+
 // ------------------------------------------------------------------ lists (section 10)
 
 // Every list, with the fields every list has. A list's own fields are `first`, `rest` and

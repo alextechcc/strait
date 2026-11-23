@@ -569,3 +569,40 @@ fn get_with_a_name_not_known_on_a_known_struct() {
     let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get & { from: prices, at: k }).value };\n";
     assert_eq!(type_of(src, "s.p"), "3 | 2 | Missing");
 }
+
+#[test]
+fn the_number_sets_are_written_in_the_prelude_with_their_rust_forms() {
+    use graph_syntax::book::{parse_program_str, Item};
+    let p = parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).expect("the prelude reads");
+    let mut forms = Vec::new();
+    for it in p.items {
+        if let Item::Export(e) = it {
+            if let Some(path) = e.path {
+                forms.push((e.name.name.clone(), path.tokens.to_string()));
+            }
+        }
+    }
+    // each sized set is the Rust integer of its bits, and holds exactly that integer's values
+    for (name, bits, signed) in [
+        ("Int8", 8u32, true), ("Int16", 16, true), ("Int32", 32, true), ("Int64", 64, true),
+        ("UInt8", 8, false), ("UInt16", 16, false), ("UInt32", 32, false), ("UInt64", 64, false),
+    ] {
+        let rust = format!("{}{bits}", if signed { "i" } else { "u" });
+        assert!(forms.contains(&(name.to_string(), rust.clone())), "{name} = {rust}: {forms:?}");
+        let (lo, hi) = if signed {
+            (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
+        } else {
+            (0, (1i128 << bits) - 1)
+        };
+        let src = format!("x: {name};\nlo: (Int & >= {lo} & <= {hi}) == {name};");
+        holds(&src, "lo");
+        assert_eq!(type_of(&src, "x"), name);
+    }
+    // the leaves are the language's; the rest are prelude patterns
+    holds("ok: (Rational & % 1 == 0) == Int;", "ok");
+    holds("ok: (Int & >= 0) == Nat;", "ok");
+    shows("x: 1.5 is Numeric;", "x", "true");
+    shows("x: true is Bool;", "x", "true");
+    // a program may name its own `Int`, which hides the prelude's in that program only
+    shows("Int: 3;\nx: Int + 1;", "x", "4");
+}

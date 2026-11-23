@@ -252,7 +252,7 @@ impl Ev {
                         self.bool_res(t)
                     }
                     // structs whose fields are not known: a Bool not known yet
-                    _ => self.builtin("Bool").unwrap_or(V::Any),
+                    _ => self.bool_set(),
                 }
             }
             ProvidedOp::TextTest(at) => {
