@@ -8,8 +8,9 @@
 //!   the book's examples into cells (`examples.rs`).
 //!   Its **Values** view shows the same program resolved: every name as a tree of values
 //!   written in the language; a field nothing decides (or a name that is still a set) is an
-//!   input, edited in place, and everything that depends on it is worked out again
-//!   (`/api/tree`).
+//!   input. Every input is listed in its Inputs panel, each with an editor made from the
+//!   compiler's description of its set (`InputShape`), and everything that depends on an
+//!   input is worked out again when it is given (`/api/tree`).
 //! - **Library**: what the library gives, by group, each with an example to try
 //!   (`library.rs`, `/api/library`).
 //! - **Visualizer**: the steps left for a name (section 13); a step opens the value it

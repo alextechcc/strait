@@ -10,6 +10,31 @@ the language) and its value. Plain clicks place the caret as before. `POST /api/
 answers with the compiler's own name resolution (`src/definition.rs`,
 `graph_compiler::book::definition`), in the sandboxed worker; tests in `tests/definition.rs`.
 
+## The Inputs panel
+
+The notebook's **Values** view starts with **Inputs**: every input of the program (a field
+nothing decides, or a name that is still a set) in one list, grouped by the struct it is a
+field of, each with its set, how it stands (given, started at its `Default` or first value,
+needs a value, or not taken and why) and an editor; beside it (below it on a phone) the tree
+of every value, where an input's **input** button goes to its editor. The editor is made
+from the compiler's description of the input's set (`graph_compiler::book::view::InputShape`,
+sent as `shape` by `/api/tree`), not guessed from how the set is written:
+
+- a choice of values (`"a" | "b"`, `Red | Green`, a whole number with fewer than 16
+  members such as `in 0..=9`): a list to pick from;
+- a text (`Str`, a regex): a text box, typed as itself; the server writes it as a text
+  (`kind` `Str` in `given`), so quotes and backslashes are part of the text;
+- a number: a number box within the set's bounds; a `Float64` typed `2.5` is given as
+  `(2.5).float`; `Bool`: a checkbox;
+- a choice that holds an open set (`Int32 | None`, `Int32 | "auto"`): the alternative, then
+  its editor;
+- a list (`[T; <= n]`), map or set held as data: rows of the member's editor, no more than
+  the set allows; a struct: its fields; a choice of structs: which one, then its fields;
+- anything else: a value written in the language.
+
+A value the program refuses is not taken: the last one taken stays, and the row says why in
+the compiler's words. Tests in `tests/inputs.rs`.
+
 ## The Visualizer panel
 
 The **Visualizer** (Panels… → Visualizer) draws the steps left when the program runs for a
