@@ -21,6 +21,7 @@
 
 pub(crate) mod auto;
 pub mod definition;
+pub mod docs;
 pub(crate) mod eval;
 pub(crate) mod externs;
 pub(crate) mod forc;
