@@ -44,6 +44,7 @@
     - [What can go wrong](sets-and-self/what-can-go-wrong.md)
 - [Operators](operators/README.md)
     - [Comparisons](operators/comparisons.md)
+    - [Operators and their families](operators/families.md)
 - [The library](library/README.md)
     - [The prelude](library/prelude.md)
     - [What a value already has](library/what-a-value-already-has.md)

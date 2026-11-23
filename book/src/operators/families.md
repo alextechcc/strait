@@ -1,0 +1,342 @@
+# Operators and their families
+
+Names for which operators a value has, and for what holds of them.
+
+`a + b` reads the field `add` of the two values ([Operators](README.md)). That rule is all
+there is to an operator, and this page adds nothing to it. It gives names to what is
+already there, all written in the [prelude](../library/prelude.md):
+
+- **One operator each**, under Rust's name for it: `Add` is everything that has `add`.
+  Whether a value is in one is seen from the value alone.
+- **What holds of the operators of a whole set of values**, under the name mathematics gives
+  it: the whole numbers are a `Ring`, the exact numbers a `Field`. A set is in one because
+  its laws hold, and a law is something that can be tried on values that are known.
+
+Rust's names are used where the name says only "this operator is there", which is what a
+Rust trait says. The names of mathematics are used where the name promises a law, which a
+Rust trait cannot say and mathematics has had words for since long before.
+
+## One operator each
+
+| Set | Has the field | So may be a side of | Rust's trait |
+| --- | --- | --- | --- |
+| `Add` | `add` | `+` | `Add` |
+| `Sub` | `sub` | `-` | `Sub` |
+| `Mul` | `mul` | `*` | `Mul` |
+| `Div` | `div` | `/` | `Div` |
+| `Rem` | `rem` | `%` | `Rem` |
+| `Neg` | `neg` | `-x` | `Neg` |
+| `PartialEq` | `eq` | `==` `!=` | `PartialEq` |
+| `PartialOrd` | `cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
+
+Each is one line of the prelude. `Operator` is the shape every operator field has:
+
+```graph
+Operator: { left: _, right: _, value: _ };
+Add:      Numeric | { add: Operator };
+```
+
+`{ add: Operator }` is every struct with an `add`. Numbers are named beside it because a
+number is not a struct ([What a value already has](../library/what-a-value-already-has.md)),
+and has the field all the same. `PartialEq` and `PartialOrd` name numbers, texts, Bools and
+lists that way.
+
+```graph
+a: 3 is Add;                    // true
+b: "a" is Add;                  // false: a text has no `add`
+c: "a" is PartialOrd;           // true
+d: ({ x: 1 }) is PartialEq;     // false: a struct has no `eq` until it gives one
+```
+
+A struct that works on values it does not know yet says which operator they must have.
+Without it the struct does not build: both sides of an operator must be known to have its
+field.
+
+```graph
+double: { x: Add, value: x + x };
+
+eight: (double & { x: 4 }).value;                       // 8
+twice: (double & { x: Vec2 & { x: 1, y: 2 } }).value;   // { x: 2, y: 4 }
+```
+
+**Mixed sides.** In Rust, `impl Add<Rhs> for T` says which right sides a `T` adds, and
+`Output` what comes of it. Here that is the arms of the operator's `match`: each arm is one
+pair of sides and its answer. Both sides are asked, so the arm for a number on the left of a
+vector is written in the vector, and nothing is written in the numbers:
+
+```graph
+Vec2: {
+    mul: { left: _, right: _,
+        value: match [left, right] {
+            [k & Rational, v & Vec2] => Vec2 & { x: k * v.x, y: k * v.y },
+            [v & Vec2, k & Rational] => Vec2 & { x: k * v.x, y: k * v.y },
+            _                        => never,
+        },
+    },
+};
+```
+
+## The families
+
+A **structure** is a struct that says what holds of the operators of some set of values:
+
+| Field | What it holds |
+| --- | --- |
+| `has` | whether a value is one of them: `{ x: _, value: x is Int }` |
+| `zero`, `one` | the value that changes nothing when added, and when multiplied by |
+| `samples` | some known values to try the laws on |
+| `laws` | the laws it promises, each by name: `{ add_associative: true, … }` |
+
+`has` is a struct that answers, and not the set itself, because a field narrowed to a set
+is a value of that set not known yet ([Structs say what is
+known](../names/structs-say-what-is-known.md)).
+
+Each family is the one before it with more laws. `&` of two structs has the fields of both,
+so `&` of two families has the laws of both, and the whole tree is written with `&`:
+
+- `Equivalence`: `==` is true of a value and itself, goes both ways, and goes through a
+  third. Rust's `Eq`.
+    - `PartialOrder`: `<=` is an order.
+        - `TotalOrder`: every two values are in order. Rust's `Ord`.
+        - `Lattice`: `and` and `or`.
+            - `BooleanAlgebra`: a `bottom`, a `top`, and `not`.
+    - `AddSemigroup`: `+` stays among the values, and `(a + b) + c == a + (b + c)`.
+        - `AddMonoid`: a `zero`.
+            - `AddGroup`: every value has an opposite, `-a`, and `a - b` is `a + -b`.
+                - `AbelianGroup`: `a + b == b + a`.
+                    - `Module`: a number of a ring `scalars` times a value.
+                        - `VectorSpace`: the `scalars` are a `Field`.
+    - `MulSemigroup`: `*` stays among the values, and `(a * b) * c == a * (b * c)`.
+        - `MulMonoid`: a `one`.
+    - `Semiring`: an `AddMonoid` and a `MulMonoid`, where `a + b == b + a`, `*` goes through
+      `+`, and `zero` times anything is `zero`.
+        - `Ring`: a `Semiring` and an `AbelianGroup`.
+            - `CommutativeRing`: `a * b == b * a`.
+                - `IntegralDomain`: a product is `zero` only when a side is.
+                    - `EuclideanDomain`: `%`, with `a` less `a % b` whole `b`s.
+                    - `Field`: `/` undoes `*`, for every value but `zero`.
+            - `OrderedRing`: a `Ring` and a `TotalOrder` that go together.
+                - `OrderedField`: an `OrderedRing` and a `Field`.
+
+```graph
+AddSemigroup: Equivalence & { laws: { add_closed: true, add_associative: true } };
+AddMonoid:    AddSemigroup & { zero: _, laws: { add_identity: true } };
+Ring:         Semiring & AbelianGroup;
+```
+
+The names for `+` say `Add` and the names for `*` say `Mul`, because the two are different
+fields and a set may keep the laws of one and not the other. `AbelianGroup` has no prefix:
+in mathematics an abelian group is written with `+`.
+
+## Laws are tried, not assumed
+
+`law` is given the name of a law, a structure, and three of its values, and says whether
+the law holds of them. `holds` tries every law of a structure on every three of its samples:
+
+```graph
+one: (law & { name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }).value;
+                                               // true
+
+all:  (holds & { of: integers }).value;        // true
+none: (holds & { of: integers }).broken;       // []
+```
+
+`failures` lists what did not hold, each as `[law, a, b, c]`, and `broken` the names of
+those laws. This is a test on known values and not a proof: it finds a law that is broken
+when a sample breaks it.
+
+| Law | Says |
+| --- | --- |
+| `eq_reflexive` `eq_symmetric` `eq_transitive` | `a == a`; `a == b` is `b == a`; `a == b` and `b == c` give `a == c` |
+| `le_reflexive` `le_antisymmetric` `le_transitive` | the same three for `<=` |
+| `lt_strict` | `a < b` is `a <= b` and not `a == b` |
+| `le_total` | `a <= b` or `b <= a` |
+| `add_closed` `neg_closed` `sub_closed` `mul_closed` `div_closed` `rem_closed` | the answer is one of the values again (`has`) |
+| `add_associative` `mul_associative` | `(a + b) + c == a + (b + c)`, and the same for `*` |
+| `add_identity` `mul_identity` | `a + zero == a`; `a * one == a`; from either side |
+| `add_commutative` `mul_commutative` | `a + b == b + a`; `a * b == b * a` |
+| `neg_inverse` `sub_adds_opposite` | `a + -a == zero`; `a - b == a + -b` |
+| `distributive` `zero_annihilates` | `a * (b + c) == a * b + a * c`; `a * zero == zero` |
+| `no_zero_divisors` | `a * b == zero` only when `a` or `b` is `zero` |
+| `div_inverse` `rem_divides` | `(a / b) * b == a`; `(a - a % b) % b == zero`; for `b` not `zero` |
+| `add_monotone` `mul_positive` | `a <= b` gives `a + c <= b + c`; two values not below `zero` have a product not below `zero` |
+| `scale_closed` `scale_distributes` `scalars_distribute` `scale_associative` `scale_identity` | for scalars `k` and `l`: `k * a` is a value; `k * (a + b) == k * a + k * b`; `(k + l) * a == k * a + l * a`; `(k * l) * a == k * (l * a)`; `one * a == a` |
+| `lattice_commutative` `lattice_associative` `lattice_absorption` `lattice_order` `lattice_distributive` `complement` | the laws of `and`, `or` and `not` |
+
+## What the prelude's sets are
+
+| Structure | The set | Which families |
+| --- | --- | --- |
+| `rationals` | `Rational` | `OrderedField`, `EuclideanDomain` |
+| `integers` | `Int` | `OrderedRing`, `EuclideanDomain` |
+| `naturals` | `Nat` | `Semiring`, `TotalOrder` |
+| `bools` | `Bool` | `BooleanAlgebra`, `TotalOrder` |
+| `texts` | `Str` | `TotalOrder` |
+
+```graph
+rationals: OrderedField & EuclideanDomain & {
+    has: { x: _, value: x is Rational }, zero: 0, one: 1,
+    samples: [-3, -0.5, 0, 1, 2.5],
+};
+```
+
+What a set is not can be asked the same way: narrow a copy to the family and see which
+laws break.
+
+```graph
+halves: (holds & { of: Field & { ..integers } }).broken;
+                                    // ["div_closed"]: 1 / 2 is not whole
+below:  (holds & { of: Ring & { ..naturals } }).broken;
+                                    // ["neg_closed", "sub_closed"]: -2 is below 0
+```
+
+Three things this says plainly:
+
+- **A float is in no family.** Its `+` does not group freely, and the float that is not a
+  number is not equal to itself. Floats have the eight operators, and no laws: `Float64` is
+  in `Add` … `PartialOrd`, and there is no `floats`.
+
+  ```graph
+  floats: Field & {
+      has: { x: _, value: x is Float64 }, zero: 0.float, one: 1.float,
+      samples: [0.1.float, 0.2.float, 0.3.float],
+  };
+  broken: (holds & { of: floats }).broken;
+  // ["add_associative", "distributive", "mul_associative"]
+  ```
+
+- **A sized set is in no family.** Arithmetic is exact
+  ([Numbers, text and Bools](../getting-started/numbers-text-and-bools.md)), so the sum of
+  two `Int32`s may be outside `Int32`: `add_closed` breaks. Rust's `i32` with wrapping is a
+  ring; this language has no wrapping `+`.
+- **A text has no `add`,** so `texts` is an order and no more. Texts put one after another
+  do keep the laws of a monoid, and so do lists; neither is written with `+`
+  ([What is not built](../limits/waiting-on-an-open-question.md)).
+
+A list has `eq` and `cmp` when its members do.
+
+## Quantities
+
+A quantity of the [units case study](../units/operators.md) is in `Add`, `Sub`, `Mul`,
+`Div`, `Neg` and `PartialOrd`. It has no `eq`, and the laws are written with `==`, so it is given an
+exact one before they are tried (`&` gives a struct the fields of both sides):
+
+```graph
+exact: {
+    eq: { left: _, right: _,
+        value: match [left, right] {
+            [a & Quantity, b & Quantity] => (a - b).amount == 0,
+            _                            => never,
+        },
+    },
+};
+
+lengths: VectorSpace & {
+    has:     { x: _, value: x is Length },
+    zero:    Metres & exact & { amount: 0 },
+    scalars: rationals,
+    samples: [
+        Metres & exact & { amount: 3 },
+        Kilometres & exact & { amount: 1.5 },
+        Metres & exact & { amount: -20 },
+    ],
+};
+
+lawful: (holds & { of: lengths }).value;     // true
+```
+
+Lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the
+samples are in. Temperatures do not. Tried the same way as an `AbelianGroup`, with a sample
+in °C and one in K, `+` breaks `add_associative`, `add_commutative`, `add_identity`,
+`neg_inverse` and `sub_adds_opposite`: adding brings the right side into the left side's unit, offset included, so
+`20 °C + 5 K` and `5 K + 20 °C` are different temperatures. A temperature on a scale with
+an offset is a point, and only differences of temperatures add.
+
+## A type of your own
+
+`Vec2` with `+`, `-`, a minus sign and a number times a vector, and `==` from `by_fields`:
+
+```graph
+Vec2: { x: Rational, y: Rational, ..by_fields };
+Vec2: {
+    add: { left: _, right: _,
+        value: match [left, right] {
+            [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+            _                    => never,
+        },
+    },
+    sub: { left: _, right: _,
+        value: match [left, right] {
+            [a & Vec2, b & Vec2] => Vec2 & { x: a.x - b.x, y: a.y - b.y },
+            _                    => never,
+        },
+    },
+    neg: { of: _,
+        value: match of {
+            v & Vec2 => Vec2 & { x: -v.x, y: -v.y },
+            _        => never,
+        },
+    },
+    mul: { left: _, right: _,
+        value: match [left, right] {
+            [k & Rational, v & Vec2] => Vec2 & { x: k * v.x, y: k * v.y },
+            [v & Vec2, k & Rational] => Vec2 & { x: k * v.x, y: k * v.y },
+            _                        => never,
+        },
+    },
+};
+
+vectors: VectorSpace & {
+    has:     { x: _, value: x is Vec2 },
+    zero:    Vec2 & { x: 0, y: 0 },
+    scalars: rationals,
+    samples: [Vec2 & { x: 1, y: 2 }, Vec2 & { x: -3, y: 0.5 }, Vec2 & { x: 0, y: 0 }],
+};
+
+lawful: true & (holds & { of: vectors }).value;
+```
+
+The last line makes the laws part of the program today: `true & false` is `never`, so a `Vec2`
+whose `sub` forgot a minus sign does not build.
+
+`Vec2` joined nothing by being written. `(Vec2 & { x: 1, y: 2 }) is Add` is `true` because
+it has the field. `vectors` is in `VectorSpace` because it says so, and `holds` is what
+checks it.
+
+## What it costs
+
+Nothing. The sets and structures are known when the program is compiled, as every set is
+([Sets cost nothing](../compile-and-run-time/sets-cost-nothing.md)): no Rust is made for
+`Add` or `Ring`, and a program that does not name them compiles to the Rust it did before.
+
+## What is not there
+
+- **`and`, `or` and `not` are for Bools.** They read no field, so `bools` is the only
+  `Lattice` there can be.
+- **What an operator gives.** `x: Add` says `x + x` builds and nothing about its answer, so
+  `(x + x) + x` does not build. Rust says it with `Output`.
+- **`PartialEq` and `PartialOrd` as the set of a field** that is compared before its value
+  is known do not build yet ([Built, with limits](../limits/built-with-limits.md)).
+  `is PartialOrd` does.
+
+These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
+
+## To come: the laws as a family's own `type`
+
+Decided, and waiting for a way to name the value being defined (`OPEN_QUESTIONS.md`, 72 and
+73). `holds` will then not be something a program asks for. The root of the families says
+that its `type` is whether its laws hold, and the prelude's rule says a `type` is `true`
+([Rules](../for/rules.md)):
+
+```text
+Equivalence: s & { has: { x: _, value: _ }, samples: List,
+    laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
+    type: (holds & { of: s }).value,
+};
+```
+
+`s` is the whole structure, with every law a family further down adds and every field a
+program gives. So narrowing with a family is the check: `vectors: VectorSpace & { … }`
+builds only when the laws of a `VectorSpace` hold of its samples, with no `lawful` line.
+`Field & { ..integers }` then does not build, and the error names the laws that broke
+(what `broken` holds), where today the program reads `broken` itself.

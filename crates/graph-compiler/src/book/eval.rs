@@ -1242,7 +1242,7 @@ impl Ev {
             }
             K::Neg(x) => {
                 let v = self.eval(x, env)?;
-                self.arith(ast::BinOp::Mul, v, V::Val(Value::Num(rat(-1))), e.span)
+                self.negate(v, e.span)
             }
             K::Not(x) => {
                 let v = self.eval(x, env)?;

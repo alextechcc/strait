@@ -45,6 +45,14 @@ What is built, and how far it goes.
   does not build: the compiler cannot see that the `rest` whose `max` it would read is not
   empty. A list not known that is given nothing (`xs: List`, or a field `xs: List`) builds,
   and its `len` is a whole number.
+- **The operator sets as the set of a field.** `x: Add` (and `Sub`, `Mul`, `Div`, `Rem`, `Neg`)
+  lets a struct use that operator on `x` before `x` is known, once: the answer is not known
+  to have any operator. A field in `PartialEq` or `PartialOrd` that is compared before its
+  value is known does not build: a value that may be a number, a text, a Bool, a list or a
+  struct is not compared yet. `is PartialOrd` and the others, asked of a known value, are
+  built ([Operators and their families](../operators/families.md)).
+- **Laws are tried on samples**, by `holds`, when the program is compiled; nothing proves a
+  law of every value. `law` knows the laws the prelude names, and no others.
 - **Solving backwards.** `b + 1: 10` is a condition that must hold. The compiler does not
   work out from it that `b` is 9.
 - **Go-to-definition from a library name** lands on an item in `graph::library` whose

@@ -21,3 +21,8 @@ Point: { ..by_fields, x: Int32, y: Int32 };
 ```
 
 `and`, `or` and `not` are for Bools.
+
+Everything that has `eq` is the set `PartialEq`, and everything that has `cmp` is
+`PartialOrd`, as in Rust. The names promise nothing about the answers: a float that is not
+a number is not equal to itself. A set whose `==` and `<=` keep the usual laws is an
+`Equivalence` or a `TotalOrder` ([Operators and their families](families.md)).

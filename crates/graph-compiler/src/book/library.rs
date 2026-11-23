@@ -63,7 +63,7 @@ pub const RESERVED_FIELDS: &[&str] = &[
 /// checks they agree). A field of one of these names is behaviour; every other field is data
 /// (section 10).
 pub const NOTATION: &[&str] = &[
-    "add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display",
+    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display",
 ];
 
 /// The fields every value of a kind has (section 10), by kind: what completion offers after
@@ -73,7 +73,7 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
         "number",
         &[
             "abs", "floor", "ceil", "round", "float", "float32", "repr", "display", "add", "sub",
-            "mul", "div", "rem", "eq", "cmp",
+            "mul", "div", "rem", "neg", "eq", "cmp",
         ],
     ),
     (

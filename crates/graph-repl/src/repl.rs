@@ -770,6 +770,7 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
             ("mul", "operator field: `x * y`"),
             ("div", "operator field: `x / y`"),
             ("rem", "operator field: `x % y`"),
+            ("neg", "operator field: `-x`"),
             ("eq", "operator field: `x == y`"),
             (
                 "cmp",

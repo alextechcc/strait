@@ -43,7 +43,7 @@ pub fn is_library_tag(name: &str) -> bool {
 }
 
 /// The operator fields (section 10: "the exception that is not one").
-pub const OP_FIELDS: [&str; 7] = ["add", "sub", "mul", "div", "rem", "eq", "cmp"];
+pub const OP_FIELDS: [&str; 8] = ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp"];
 
 /// What kind of value a side of an operator is, for which fields it has.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -177,6 +177,7 @@ impl Ev {
             (Side::List, "add") => ". Two lists one after the other are `[..xs, ..ys]` (section 4)",
             (Side::Bool, "add" | "mul") => ". Bools are combined with `and`, `or` and `not` (section 2)",
             (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)",
+            (Side::Fields, "neg") => ". A struct has no `neg` until it gives one, `neg: { of: _, value: … }` (section 9)",
             (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: copy the library's in with `..by_fields` (section 9)",
             _ => "",
         };
@@ -201,11 +202,17 @@ impl Ev {
         let e = super::Error::new(
             "E-NO-FIELD",
             span,
-            format!("{op} cannot work on {which} since it is not known to have the field `{name}`"),
+            if name == "neg" {
+                format!("a minus sign cannot stand before {which} since it is not known to have the field `neg`")
+            } else {
+                format!("{op} cannot work on {which} since it is not known to have the field `{name}`")
+            },
         )
-        .with_because(format!(
-            "{op} reads the field `{name}` of its sides, and both must be known to have it (section 9)"
-        ))
+        .with_because(if name == "neg" {
+            "a minus sign reads the field `neg` of the value after it (section 9)".to_string()
+        } else {
+            format!("{op} reads the field `{name}` of its sides, and both must be known to have it (section 9)")
+        })
         .with_help(lower_first(instead.trim_start_matches(". ")));
         Err(e)
     }
@@ -499,6 +506,80 @@ impl Ev {
             self.why_none.truncate(reasons);
         }
         V::Never
+    }
+
+    // ------------------------------------------------------------------ -x
+
+    /// `-x` (section 9): short for `(x.neg & { of: x }).value`. A number's `neg` is provided,
+    /// as its other operators are: it is the number times -1.
+    pub fn negate(&mut self, v: V, span: Span) -> R<V> {
+        let v = self.need(v, span)?;
+        self.negate_v(v, span)
+    }
+
+    fn negate_v(&mut self, v: V, span: Span) -> R<V> {
+        match v {
+            V::Never => Ok(V::Never),
+            V::Choice(c, x, y) => {
+                let p = self.negate_v((*x).clone(), span)?;
+                let q = self.negate_v((*y).clone(), span)?;
+                Ok(self.choice(c, p, q))
+            }
+            V::Guarded(c, x) => {
+                let r = self.negate_v((*x).clone(), span)?;
+                Ok(super::eval::guard(c, r))
+            }
+            V::Res(t, s) if structural_set(&s) => {
+                let w = self.view(t, (*s).clone())?;
+                if matches!(w, V::Res(..)) {
+                    self.no_op_field(&w, Side::Unknown, "neg", span)
+                } else {
+                    self.negate_v(w, span)
+                }
+            }
+            V::Struct(_) => self.neg_answer(&v, span),
+            other => {
+                let minus_one = V::Val(Value::Num(crate::value::rat(-1)));
+                self.arith(ast::BinOp::Mul, other, minus_one, span)
+            }
+        }
+    }
+
+    /// `(x.neg & { of: x }).value` for a struct, which gives the field itself.
+    fn neg_answer(&mut self, x: &V, span: Span) -> R<V> {
+        if let V::Struct(sv) = x {
+            if sv.has("neg") && !written_field(sv, "neg") {
+                return err(
+                    "E-NO-FIELD",
+                    span,
+                    "this struct's `neg` is data, a value it was given (a pair of a `for` in braces), so it is no operator: operators are read only from fields written in braces (section 10)".to_string(),
+                );
+            }
+        }
+        let f = match self.get_field(x.clone(), "neg", span) {
+            Err(e) if e.code == "E-NO-FIELD" => {
+                return self.no_op_field(x, Side::Fields, "neg", span)
+            }
+            other => other?,
+        };
+        let of = V::Struct(StructV::new(
+            vec![Piece::Given {
+                name: "of".into(),
+                val: x.clone(),
+            }],
+            None,
+            &self.made,
+        ));
+        let q = self.meet(f, of, span)?;
+        if q.is_never() {
+            return Ok(V::Never);
+        }
+        let v = self.get_field(q, "value", span)?;
+        if let V::Struct(sv) = &v {
+            let inst = sv.inst.get();
+            return Ok(V::Struct(StructV::new(sv.pieces.clone(), inst, &self.made)));
+        }
+        Ok(v)
     }
 
     // ------------------------------------------------------------------ + - * / %

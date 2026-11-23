@@ -1848,3 +1848,61 @@ type", although the compiler works with exact rationals and the same value must 
   only past 128 bits; `book_rust.rs` exports `ratio: 1 / 3`.
 - **Not built yet** (Limits page): `.float`, `floor`, `ceil` and `%` of such a number at run
   time beyond whole over whole; bounds through field reads and kept values.
+
+## Operator families (2026-11-23, OPEN_QUESTIONS 73)
+
+Names for which operators a value has, and for the laws they keep, written in
+`prelude.graph`. No Rust of the compiler changed: `a + b` finds `add` as before, and no
+program or generated Rust changes (the codegen targets' ratios are as they were).
+
+- **Operator sets** (Rust's names): `Operator: { left: _, right: _, value: _ }`, and `Add`,
+  `Sub`, `Mul`, `Div`, `Rem`, `PartialEq`, `PartialOrd`, each `Numeric | { add: Operator }`
+  (the comparing ones also name `Str`, `Bool` and `List`): a number is not a struct, so it is
+  named beside the structs. `number_operators`, `text_operators`, `bool_operators` and
+  `list_operators` are unchanged (they are where `2.mul` is read from); each is in the sets
+  of its fields, which a test checks.
+- **Families** (names of mathematics): `Equivalence` … `BooleanAlgebra`, 21 structs built
+  from each other with `&`. A structure has `has` (`{ x: _, value: x is Int }`: a field
+  cannot hold a set, question 1), `zero`, `one`, `samples`, and `laws`, a struct of
+  `name: true` so that `&` of two families has the laws of both.
+- **Laws**: `law: { name, over, a, b, c, value: match name { … } }`, 39 arms written with the
+  operators themselves; a name that is no law gives `false`. `holds: { of, failures, broken,
+  value }` tries every law on every three samples.
+- **Why laws are chosen by name and are not structs held in `laws`** (tried first, twice): a
+  struct held in a field is worked out with the sides it was written with, and arithmetic on
+  a side not known does not build, in the prelude as in a program; a `match a { _ & Add => …
+  }` around it is taken for a side that may be in `Add`, and fails the same way. A top-level
+  definition narrowed where it is used (`law & { name, … }`) is worked out only with what it
+  is given.
+- **The prelude's sets**: `rationals`, `integers`, `naturals`, `bools`, `texts`. Floats and
+  sized sets are in none; the tests show the laws they break.
+- **`units.graph`**: unchanged. A quantity has no `eq`, so the laws are tested on quantities
+  given an exact one (`Metres & exact & { … }`): lengths are a `VectorSpace` over
+  `rationals`; temperatures in °C and K break four laws of `+` (question 73, point 7).
+- **Tests**: `crates/graph-compiler/tests/sections/s09_operator_families.rs`.
+- **Cost**: `holds` of `rationals` (5 samples, 28 laws) is a fraction of a second; of a
+  `VectorSpace` of structs with 3 samples about 3 s in a debug build.
+- **Limits found** (Limits page): `PartialEq`/`PartialOrd` as the set of a field compared
+  before it is known (E-UNSUPPORTED or E-NO-FIELD, from the `Bool` and `List` parts of the
+  union); `x: Add` gives one use of `+`, since its answer is not known to have `add`.
+
+## `neg`, and the laws as `type` prepared (2026-11-23, OPEN_QUESTIONS 73 points 3 and 9)
+
+- **`-x` reads the field `neg`**: `(x.neg & { of: x }).value` (`opfields.rs`, `negate`,
+  `neg_answer`; `eval.rs` no longer writes `x * -1`). A struct's `neg` is read like any
+  operator field (written in braces, not data); a number's is provided, and is the old
+  number times -1, so folded arithmetic and generated Rust are as before. `neg` joined
+  `OP_FIELDS`, the two `NOTATION` lists and the prelude's `notation`, the number's field
+  lists (completion, definition, the REPL's help), and `number_operators`.
+- **Prelude**: `Neg: Numeric | { neg: { of: _, value: _ } }`; `AddGroup`'s laws are now
+  `neg_closed`, `neg_inverse`, `sub_closed`, `sub_adds_opposite` (were `sub_closed`,
+  `sub_inverse`, `sub_undoes_add`).
+- **`units.graph`**: `Quantity` gives `neg` (after `cmp`, so earlier lines keep their
+  numbers); the book's units page shows it.
+- **Changed for programs**: a struct with `mul` and no `neg` has no minus sign any more
+  (the test `minus_before_a_name_is_times_minus_one` became `minus_before_a_name_reads_neg`);
+  `neg` is notation, so it is no data field (`rationals_rust.rs` had one, now `opposite`).
+- **Laws found again**: floats now break three laws (`sub_adds_opposite` holds for floats,
+  `sub_undoes_add` did not); temperatures in °C and K break five.
+- **Laws as a family's `type`**: written as the target in question 73 point 9 and on the
+  families page ("To come"); not built, it waits for self-binding.

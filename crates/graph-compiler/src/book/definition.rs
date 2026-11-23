@@ -888,7 +888,7 @@ impl Ev {
         let homes: &[&str] = match (kind, f) {
             ("list", "eq" | "cmp") => &["list_operators"],
             ("list", _) => &["Empty", "Cons"],
-            ("number", "add" | "sub" | "mul" | "div" | "rem" | "eq" | "cmp") => {
+            ("number", "add" | "sub" | "mul" | "div" | "rem" | "neg" | "eq" | "cmp") => {
                 &["number_operators"]
             }
             ("text", "eq" | "cmp") => &["text_operators"],
