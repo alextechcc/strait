@@ -527,6 +527,19 @@ impl App {
         }
         match self.job_for(s, job) {
             Ok(mut v) => {
+                // Only what follows from values waits for them: a cell that shows a set (an
+                // input, a definition, a set nothing reads) and has no value here keeps what
+                // the notebook showed for it when it ran, its set as written.
+                for r in v["results"].as_array_mut().into_iter().flatten() {
+                    let no_value = r["error"] == true
+                        && r["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"));
+                    let shown = r["id"].as_str().and_then(|id| s.outputs.get(id));
+                    if let (true, false, Some(old)) = (no_value, r["follows"] == true, shown) {
+                        if old["error"] != true {
+                            *r = old.clone();
+                        }
+                    }
+                }
                 v["cells"] = Value::Object(at);
                 v["lines"] = Value::Object(lines);
                 Response::json(v)

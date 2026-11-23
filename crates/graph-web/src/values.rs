@@ -176,6 +176,16 @@ pub(crate) fn tree_job(
                 .collect()
         })
         .unwrap_or_default();
+    // A value given is one value written in the language. Anything else (`5; other: 1`, which
+    // would be a statement more in the program; `5 // five`, whose comment would take the
+    // statement's end) is not taken: the one just edited (the last) says why.
+    let mut unread: Option<String> = None;
+    if let Some((_, v)) = raw.last() {
+        if let Err(e) = graph_syntax::book::parse_expr_str(v) {
+            unread = Some(format!("{}: {} (give one value)", e.code, e.message));
+        }
+    }
+    raw.retain(|(_, v)| graph_syntax::book::parse_expr_str(v).is_ok());
     let with = |values: &[(String, String)]| -> String {
         let mut out = src.to_string();
         if values.is_empty() {
@@ -241,12 +251,15 @@ pub(crate) fn tree_job(
             if let Some((path, text)) = &not_taken {
                 if let Some(w) = member_refused(&with(&values), path, text, shapes.get(path)) {
                     why = w;
+                } else if let Some(w) = input_refused(src, &with(&values), path, text, &why) {
+                    why = w;
                 }
             }
             refused = Some(plain_lines(&why, src.lines().count()));
             p
         }
     };
+    let refused = unread.or(refused);
     // an input not given is not started: it stays its set, and so does what follows from
     // it; its editor offers where it would start (the `Default` of its store, else the least
     // member that can be named)
@@ -324,6 +337,21 @@ pub(crate) fn tree_job(
     // Questions are evaluated after discovering and applying the program's inputs. A bad
     // question must not stop the Values tree or another cell's preview from updating.
     let questions: Vec<&Value> = questions.as_array().into_iter().flatten().collect();
+    // the inputs, and every name that uses one or uses a name that follows from one
+    let mut from_inputs: std::collections::HashSet<String> =
+        inputs.iter().map(|(p, _, _)| p.clone()).collect();
+    loop {
+        let more: Vec<String> = roles
+            .uses
+            .iter()
+            .filter(|(n, used)| !from_inputs.contains(*n) && used.iter().any(|u| from_inputs.contains(u)))
+            .map(|(n, _)| n.clone())
+            .collect();
+        if more.is_empty() {
+            break;
+        }
+        from_inputs.extend(more);
+    }
     let query_source = |qs: &[&Value]| {
         let mut text = with(&all);
         for q in qs {
@@ -350,12 +378,29 @@ pub(crate) fn tree_job(
                 .flatten()
                 .filter_map(|x| x[0].as_str().map(str::to_string))
                 .collect();
+            // Whether what the cell shows follows from the inputs: a question does, and so
+            // does a name whose statements use an input, or a name that follows from one
+            // (`total: qty * price`, `label: order.label`). An input itself shows its set,
+            // and a set that uses no input (`Item: { name: Str }`, `n: Int32 & >= 0`) shows
+            // what is written: neither waits for a value.
+            let follows = q[1].as_array().into_iter().flatten().any(|x| {
+                let asked = x[1].as_str().unwrap_or("");
+                if !every_name.iter().any(|n| n == asked) {
+                    return true;
+                }
+                from_inputs.contains(asked) && !inputs.iter().any(|(p, _, _)| p == asked)
+            });
+            let marked = |r: notebook::CellResult| {
+                let mut v = cell_result_json(&r);
+                v["follows"] = json!(follows);
+                v
+            };
             if let Some(program) = &query_program {
-                return cell_result_json(&notebook::answer_questions(program, id, &names));
+                return marked(notebook::answer_questions(program, id, &names));
             }
             match compile(&query_source(&[q])) {
-                Ok(program) => cell_result_json(&notebook::answer_questions(&program, id, &names)),
-                Err(e) => cell_result_json(&notebook::CellResult {
+                Ok(program) => marked(notebook::answer_questions(&program, id, &names)),
+                Err(e) => marked(notebook::CellResult {
                     id: id.into(),
                     // (the names the questions are asked by are the page's own)
                     output: format!(
@@ -382,6 +427,20 @@ pub(crate) fn tree_job(
         "computed": roles.computed.iter().collect::<Vec<_>>(),
         "results": results,
     }))
+}
+
+/// Why a value given to the input `path` is refused, when it is not in the input's set as
+/// written and the compiler's reason (`why`) is about something else: a struct that takes
+/// the input (`this struct has no value: its field `code` is empty`) says nothing of the
+/// value typed. Then the reason is the compiler's for the set and the value side by side.
+fn input_refused(src: &str, program: &str, path: &str, text: &str, why: &str) -> Option<String> {
+    if path.contains('.') || why.contains(&format!("`{path}` has no value")) {
+        return None;
+    }
+    let written = written_once(src).remove(path)?;
+    let e = compile(&format!("{program}\n__given: ({written}) & ({text});")).err()?;
+    let msg = e.message.strip_prefix("`__given` has no value: ")?;
+    Some(format!("{}: `{path}` has no value: {msg}", e.code))
 }
 
 /// Why a list given to `path` is refused, when one of its members is not in the list's
@@ -477,6 +536,9 @@ pub(crate) struct Roles {
     pub taken: std::collections::HashSet<String>,
     /// The names a statement computes from another name's value (`size: kitchen.area`).
     pub computed: std::collections::HashSet<String>,
+    /// Each name the program defines, with every name its statements use (as a set or as
+    /// a value).
+    pub uses: std::collections::HashMap<String, std::collections::HashSet<String>>,
 }
 
 /// The roles of the names of a program. A name is used as a set where a set stands: on the
@@ -656,7 +718,13 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
             .cloned()
             .collect();
         if next == defs {
-            return Roles { taken, computed };
+            let mut uses: HashMap<String, HashSet<String>> = HashMap::new();
+            for (n, _, owner) in &all {
+                if let Some(o) = owner {
+                    uses.entry(o.clone()).or_default().insert(n.clone());
+                }
+            }
+            return Roles { taken, computed, uses };
         }
         defs = next;
     }
@@ -743,8 +811,8 @@ pub(crate) fn literal(kind: &str, text: &str) -> String {
             };
             if t.ends_with(&format!(".{suffix}")) {
                 t.to_string()
-            } else if t.parse::<f64>().is_ok() {
-                format!("({t}).{suffix}")
+            } else if let Some(n) = plain_number(t) {
+                format!("({n}).{suffix}")
             } else {
                 t.to_string()
             }
@@ -754,6 +822,24 @@ pub(crate) fn literal(kind: &str, text: &str) -> String {
         "Str" => format!("{text:?}"),
         _ => t.to_string(),
     }
+}
+
+/// A number typed, written as the language writes numbers: digits, with a decimal point if
+/// needed. A number box also takes `1e5`, `.5` and `5.`, which are written out (`100000`,
+/// `0.5`, `5`); what is no finite number (`NaN`, `inf`) is not one.
+pub(crate) fn plain_number(t: &str) -> Option<String> {
+    let digits = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let body = t.strip_prefix('-').unwrap_or(t);
+    let as_written = match body.split_once('.') {
+        Some((a, b)) => digits(a) && digits(b),
+        None => digits(body),
+    };
+    if as_written {
+        return Some(t.to_string());
+    }
+    // (Rust writes an `f64` without an exponent, with the fewest digits that read back as it)
+    let x: f64 = t.parse().ok()?;
+    x.is_finite().then(|| format!("{x}"))
 }
 
 /// `{ a: { b: v } }` for the given paths.

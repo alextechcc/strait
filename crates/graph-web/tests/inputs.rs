@@ -305,3 +305,115 @@ fn a_value_refused_leaves_the_one_before_it() {
     assert_eq!(t["inputs"]["tags"]["given"], "[\"a\", \"b\"]");
     assert_eq!(t["inputs"]["n"]["given"], "4");
 }
+
+#[test]
+fn a_value_given_is_one_value_and_never_a_statement_more() {
+    let app = app();
+    let mut sid = session(&app);
+    // what is typed into an input written in the language is one value: a `;` and a
+    // statement after it would be a line more of the program
+    for typed in ["3; mode: \"off\"", "3 // three", "3; ", "3)"] {
+        let t = tree(&app, &mut sid, json!([["n", "4", "value"], ["n", typed, "value"]]));
+        let why = t["refused"].as_str().unwrap_or_else(|| panic!("{typed:?} is taken: {t}"));
+        assert!(why.starts_with("E-SYNTAX"), "{typed:?}: {why}");
+        assert_eq!(t["given"], json!([["n", "4"]]), "{typed:?}: the value before it stands");
+        assert_eq!(t["inputs"]["mode"]["given"], Value::Null, "{typed:?}");
+    }
+    // one that is not the last given is left out without a word (the last is the one edited)
+    let t = tree(&app, &mut sid, json!([["n", "3; x: 1", "value"], ["ok", "true", "value"]]));
+    assert!(t["refused"].is_null(), "{t}");
+    assert_eq!(t["given"], json!([["ok", "true"]]));
+}
+
+#[test]
+fn a_number_typed_as_a_number_box_takes_it_is_written_as_the_language_writes_it() {
+    let app = app();
+    let mut sid = session(&app);
+    for (typed, value) in [
+        ("1e3", "1000.float"),
+        (".5", "0.5.float"),
+        ("-.5", "-0.5.float"),
+        ("5.", "5.float"),
+        ("2.50", "2.5.float"),
+        ("1.5e-3", "0.0015.float"),
+    ] {
+        let t = tree(&app, &mut sid, json!([["scale", typed, "Float64"]]));
+        assert!(t["refused"].is_null(), "{typed}: {}", t["refused"]);
+        assert_eq!(value_of(&t, "scale"), value, "{typed}");
+    }
+    for typed in ["NaN", "inf", "1e999", "abc"] {
+        let t = tree(&app, &mut sid, json!([["scale", typed, "Float64"]]));
+        assert!(t["refused"].is_string(), "{typed} is no number: {t}");
+    }
+}
+
+#[test]
+fn a_cell_that_shows_a_set_does_not_wait_for_inputs() {
+    let app = app();
+    let mut sid = None;
+    // `Item` is a definition (used only as a set), `n` a set nothing reads and `age` an
+    // input: each cell shows its set, as written. `next` and `age + 1` follow from `age`.
+    let cells = json!([
+        { "id": "item", "code": "Item: { name: Str, qty: Int32 }" },
+        { "id": "items", "code": "items: [Item; <= 4];\nitems.len;" },
+        { "id": "n", "code": "n: Int32 & >= 0" },
+        { "id": "age", "code": "age: Int32 & >= 18" },
+        { "id": "next", "code": "next: age + 1" },
+        { "id": "question", "code": "age + 1" },
+    ])
+    .to_string();
+    let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    let result = |t: &Value, id: &str| {
+        t["results"].as_array().unwrap().iter().find(|x| x["id"] == id).cloned().unwrap_or(Value::Null)
+    };
+    assert!(result(&r, "item")["output"].as_str().unwrap().contains("name: Str"), "{r}");
+    assert_eq!(result(&r, "n")["output"], "Int32 & >= 0", "{r}");
+    // the tree's answers (which the page shows over the notebook's): the sets stay, and
+    // only what follows from a value waits for it
+    for given in [json!([]), json!([["age", "40", "value"]])] {
+        let t = tree(&app, &mut sid, given.clone());
+        for id in ["item", "n"] {
+            assert_eq!(result(&t, id)["output"], result(&r, id)["output"], "{id}, given {given}: {t}");
+            assert_eq!(result(&t, id)["error"], false, "{id}, given {given}");
+        }
+    }
+    let waits = |t: &Value, id: &str| {
+        result(t, id)["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"))
+    };
+    let t = tree(&app, &mut sid, json!([]));
+    assert_eq!(result(&t, "age")["output"], result(&r, "age")["output"], "an input shows its set: {t}");
+    assert!(waits(&t, "next") && waits(&t, "question"), "{t}");
+    let t = tree(&app, &mut sid, json!([["age", "40", "value"]]));
+    assert_eq!(result(&t, "age")["output"], "40", "{t}");
+    assert_eq!(result(&t, "next")["output"], "41", "{t}");
+    assert_eq!(result(&t, "question")["output"], "41", "{t}");
+}
+
+#[test]
+fn a_refusal_is_about_the_value_given_also_when_a_struct_takes_the_input() {
+    let app = app();
+    let mut sid = None;
+    // the Inputs example: `order` takes every input, and the compiler's first word on a
+    // value outside its set is about `order` (`this struct has no value: its field …`)
+    let ex = req(&app, &mut sid, "GET", "/api/example?id=inputs", "");
+    let cells: Vec<Value> = ex["notebook"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|c| c["type"] != "markdown")
+        .enumerate()
+        .map(|(i, c)| json!({ "id": format!("c{i}"), "code": c["code"] }))
+        .collect();
+    req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&json!(cells).to_string())));
+    for (path, text, kind, set, value) in [
+        ("code", "abc", "Str", "r\"[A-Z]{3}\"", "\"abc\""),
+        ("id", "0", "value", "Int32 & (> 0)", "`0`"),
+        ("size", "\"big\"", "value", "Small | Large", "\"big\""),
+    ] {
+        let t = tree(&app, &mut sid, json!([[path, text, kind]]));
+        let why = t["refused"].as_str().unwrap_or_else(|| panic!("{path}: taken: {t}"));
+        assert!(why.contains(&format!("`{path}` has no value")), "{path}: {why}");
+        assert!(why.contains(set) && why.contains(value), "{path}: {why}");
+        assert!(!why.contains("this struct"), "{path}: {why}");
+    }
+}
