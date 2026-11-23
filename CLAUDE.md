@@ -47,3 +47,6 @@ flock /home/alex/.claude/jobs/8d19ff31/tmp/cargo.lock \
 ```
 
 Never `pkill -f cargo` (it kills your own shell); stop processes by PID.
+
+When your work in a worktree is finished and committed, delete that worktree's `target/`
+folder: build caches fill the disk (it filled completely once).
