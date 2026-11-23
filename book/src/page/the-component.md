@@ -20,9 +20,10 @@ A **component** is a struct that shows something, its `view`. The library says w
 means in one line:
 
 ```graph
-Component: Html & { view: Html, text: "{}", with: [view] };
+Component: Html & { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
 ```
 
-A `Component` is an `Html` ([HTML as values](html-as-values.md)) whose text is its `view`'s: it goes wherever an element
+A `Component` is an `Html` ([HTML as values](html-as-values.md)) whose text is its `view`'s (its `view` is said to
+be what a `body` reads of an `Html`: its `content_type` and its text): it goes wherever an element
 goes, and a page holding it is written out with it. Its own fields cannot be named `text`,
 `with`, `html`, `content_type` or `display`: those are `Html`'s.

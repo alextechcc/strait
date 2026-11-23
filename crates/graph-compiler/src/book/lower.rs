@@ -2396,12 +2396,12 @@ impl Lower<'_> {
     fn waits_on_a_part(&self, v: &V) -> bool {
         let (V::Res(t, _), Some((inst, given))) = (v, &self.cur_struct) else { return false };
         let mut t = *t;
-        let mut first: Option<String> = None;
+        let first: String;
         loop {
             match &self.ev.cx.terms[t as usize] {
                 Term::Field(b, Value::Kw(k)) => {
-                    first = Some(k.to_string());
                     if *b == *inst {
+                        first = k.to_string();
                         break;
                     }
                     t = *b;
@@ -2413,7 +2413,7 @@ impl Lower<'_> {
         // a field of the struct itself is given; one under a computed part waits
         let V::Res(t0, _) = v else { return false };
         let under_a_part = matches!(&self.ev.cx.terms[*t0 as usize], Term::Field(b, _) if *b != *inst);
-        under_a_part && first.is_some_and(|k| !given.contains(&k))
+        under_a_part && !given.contains(&first)
     }
 
     /// The outputs a computed value gives: itself when it is a number, text or Bool, or each

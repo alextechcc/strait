@@ -387,8 +387,8 @@ fn clamp_against_its_target() {
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
 const MONITOR: f64 = 1.13;
-const PAGE: f64 = 1.30;
-const CARD: f64 = 1.25;
+const PAGE: f64 = 1.08;
+const CARD: f64 = 1.11;
 const SCALE_COUNTER: f64 = 1.19;
 const CLAMP_CEILING: f64 = 1.136;
 const LISTS: f64 = 1.25;

@@ -31,7 +31,6 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "a button value written as a bare expression, not a statement",
     ),
     // style.md: pieces of programs, to show their layout.
-    ("html: (render & { of:", "a field of a struct, shown for its layout"),
     ("  rows: [\n", "a field of a struct, shown for its layout"),
     ("offset: 0 } },\n   b & Quantity", "the start of an arm"),
     ("written: (join & {", "a field of a struct, shown for its layout"),

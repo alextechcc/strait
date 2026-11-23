@@ -76,7 +76,7 @@ fn the_reactive_page_runs_in_the_web_repl_within_its_limits() {
     let comments = format!(r#"[["u2", "{LONG}"], ["u9", "Who? <b>bold</b> & more"]]"#);
     cells.push(json!({
         "id": "ask",
-        "code": format!("p: page & {{ users: {users}, comments: {comments}, selected: \"u1\" }};\np.html"),
+        "code": format!("p: page & {{ users: {users}, comments: {comments}, selected: \"u1\" }};\np.view.html"),
     }));
 
     // the notebook: every cell, and the page's HTML

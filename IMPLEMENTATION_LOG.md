@@ -1814,3 +1814,26 @@ thing"; "no user ever calls `esc`"). OPEN_QUESTIONS: "Decided 2026-11-23: HTML i
   `board.graph`, `graph-web/examples/*.graph` (`plain_page` with no `esc`), the tour, the
   walkthrough, the book's page, State, templates and style pages. The codegen targets `page.rs`
   and `card.rs` rewritten for the new outputs.
+
+Measured (2026-11-23, release, each run under the resource caps):
+
+| | before | after |
+| --- | --- | --- |
+| evaluator, notebook page (`page_cost notebook`) | 0.41 s, 158 MiB | 1.05 s, 328 MiB |
+| evaluator, the book's page (`page_cost book`) | 0.25 s, 82 MiB | 0.62 s, 168 MiB |
+| generated Rust, page against its target (lines) | 413 / 321 = 1.29 (ceiling 1.30) | 255 / 238 = 1.07 (ceiling now 1.08) |
+| generated Rust, card against its target | 257 / 219 = 1.17 (ceiling 1.25) | 122 / 111 = 1.10 (ceiling now 1.11) |
+| `page_patch_cost`: page made again | 80 µs, 21.6 kB | 80.2 µs, 21.6 kB |
+| settle, the two parts sent as HTML | 0.7 µs, 150 B | 0.2 µs, 150 B |
+| settle, compared, ops sent | 1.7 µs, 102 B (node lists) | 1.6 µs, 102 B (trees read back with `parse`) |
+| comparing the header | 0.2 µs | 0.20 µs (+0.25 µs to read it back) |
+
+The generated Rust is smaller and as direct as before: each element writes into the
+formatter, the known tags and classes one text with holes, each comment written straight into
+the list's buffer (`comment_into`), a number written as it is (`{unread}`, no `format!` and
+escape of it). The evaluator is about 2.5 times slower on the page: every element is now a
+struct with five more fields (`Html`'s), each attribute an `Html` of its own, and `fields` is
+listed inside each element. Not yet tuned.
+
+Tests: the workspace, 1159 passed, 0 failed, 56 ignored (the last full run had the book's
+page example out of step with the chapter, fixed and run again).

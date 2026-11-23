@@ -28,25 +28,27 @@ sidebar is written like the banner.
 Nothing a user wrote reaches the page unescaped, and nobody had to see to it: a name and the
 words of a comment are texts in a `body`, and a text is escaped where it is written.
 
-The list of comments is as long as the comments Rust gives:
+The list of comments is as long as the comments Rust gives. It is meant to be a list of
+components in a `body`, `ul & { class: "comments", body: [comment & { show_user, author:
+who, words: said } for [who, said] in items] }`, and in the notebook it can be written so.
+For Rust, each comment is written out where it is made and the `ul` holds the finished text:
+a list of components whose length arrives while the program runs has no Rust form yet ([What is not built](../limits/README.md)).
 
 ```graph
 comment_list: Component & { show_user: UserProfile, items: [[Str, Str]; _],
-    view: ul & { class: "comments", body: [
-        comment & { show_user, author: who, words: said }
+    each: [
+        (comment & { show_user, author: who, words: said }).html
         for [who, said] in items
-    ] },
+    ],
+    written: (join & { parts: each, by: "" }).text,
+    view: ul & { class: "comments", body: { content_type: "text/html", html: written } },
 };
 ```
 
-A list of components in a `body`, one for each pair. `{ show_user }` gives `comment` the
-`show_user` of `comment_list` ([Narrowing, combining and copying](../names/README.md)). Inside the braces of `comment & { … }`,
-`show_user: show_user` would be the field mentioning itself.
-
-In the notebook it is written so. For Rust, the example writes each comment out where it is
-made and the `ul` holds the finished text, `{ content_type: "text/html", html: written }`
-(what a `body` reads of an `Html`): a list of components whose length arrives while the
-program runs has no Rust form yet ([What is not built](../limits/README.md)).
+`{ content_type: "text/html", html: written }` is what a `body` reads of an `Html`, so the text
+is put in as it is. `{ show_user }` gives `comment` the `show_user` of `comment_list` ([Narrowing, combining and copying](../names/README.md)).
+Inside the braces of `comment & { … }`, `show_user: show_user` would be the field mentioning
+itself.
 
 Every layer is a `Component`, so an `Html`, and its `html` is its view written out.
 Asking for `page.view`, or `page.top`, previews it in the notebook.

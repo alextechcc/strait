@@ -443,7 +443,7 @@ impl Ev {
         let mut out = V::Any;
         // worked out inside a template that is dropped: only the value's shape is kept
         let mark = self.cx.templates.len();
-        let r = self.build_template(
+        let _ = self.build_template(
             "member",
             vec![ed],
             Some(crate::types::any()),

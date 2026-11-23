@@ -21,7 +21,8 @@ dev-dependencies (structure round S2).
 | `pace.rs` | `units_book/pace.graph` (`export pace;`) | 84 | 80 |
 | `step_run.rs` | section 6 `Inc`/`Dbl`/`Step`/`run` | 103 | 97 |
 | `monitor.rs` | `sensor/sensor.graph` | 322 | 285 |
-| `page.rs` | `reactive_page/page.graph` | 431 | 315 |
+| `page.rs` | `reactive_page/page.graph` (2026-11-23, `Html` one set) | 255 | 238 |
+| `card.rs` | `components/card.graph` (2026-11-23) | 122 | 111 |
 | `scale_counter.rs` | `scale` + `acc` | 214 | 180 |
 | `clamp.rs` | `clamp` (door), `room`, `s`, `clamped` (the book's `clamp` with a `match`) | 322 | 287 |
 | `lists.rs` | `tagged` (a tuple), `pairs` (a `Vec` of groups), `shapes` (sets made of parts tested as the program runs) | 340 | 277 |
