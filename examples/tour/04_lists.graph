@@ -1,0 +1,64 @@
+// Tour 4 of 11: lists.                                        Book: section 4.
+//
+// A list is values in order, written in brackets. Like any value, a list can be read,
+// built from other lists, taken apart, and asked which sets it is in.
+//
+// Try it:
+//     cargo graph repl examples/tour/04_lists.graph
+// then ask for `xs[0]`, `xs.sorted`, or `[1, 2] is Ints`.
+
+xs:     [3, 1, 2];
+second: xs[1];              // positions count from 0
+count:  xs.len;
+
+// `..` before a list puts its members there.
+longer: [0, ..xs, 9];
+
+// A range is a list of whole numbers. `0..3` stops before 3, and `1..=3` includes it.
+upto: 0..3;
+days: 1..=7;
+
+// `[items; n]` is the members before `;` written out `n` times.
+zeros: [0; 3];
+beat:  ["tick", "tock"; 2];
+
+// The left of `:` may be shaped like the value, to take it apart and name the pieces.
+[head, ..middle, last]: [1, 2, 3, 4];
+
+// A set of lists is written the same way, with sets where the members go. `_` is
+// "anything", so as a count it means "any number of times".
+Pair:   [Str, Int32];               // a text, then a number
+Ints:   [Int32; _];                 // any number of Int32s
+Rows:   [Str, Int32; _];            // a text and a number, again and again
+Hand:   [Str; in 1..=5];            // one to five texts
+Framed: [Str, ..Ints, Bool];        // a text, then any Ints, then a Bool
+
+// `in` makes a set from a list: its members.
+primes: [2, 3, 5, 7];
+Prime:  in primes;                  // the same set as 2 | 3 | 5 | 7
+
+// What the REPL answers:
+//   second => 1
+//   count => 3
+//   longer => [0, 3, 1, 2, 9]
+//   upto => [0, 1, 2]
+//   days => [1, 2, 3, 4, 5, 6, 7]
+//   zeros => [0, 0, 0]
+//   beat => ["tick", "tock", "tick", "tock"]
+//   head => 1
+//   middle => [2, 3]
+//   last => 4
+//   xs[..2] => [3, 1]
+//   xs.sorted => [1, 2, 3]
+//   xs.sum => 6
+//   xs.max => 3
+//   ["a", 1] is Pair => true
+//   [1, 2] is Ints => true
+//   ["a", 1, "b", 2] is Rows => true
+//   ["a", 1, "b"] is Rows => false
+//   [] is Hand => false
+//   ["n", 1, 2, true] is Framed => true
+//   7 is Prime => true
+//   4 is Prime => false
+//   xs is [> 0; _] => true
+//   xs is [.._, > 2, .._] => true

@@ -23,17 +23,19 @@ const PAGE: &str = include_str!("../../graph/examples/reactive_page/page.graph")
 
 const INPUTS: &str = include_str!("../examples/inputs.graph");
 
-// The tour (`examples/tour/` at the root): small programs graded from names up.
+// The tour (`examples/tour/` at the root): small programs graded from names up, each one
+// idea. `examples/WALKTHROUGH.md` reads them in order.
 const HELLO: &str = include_str!("../../../examples/tour/01_hello.graph");
 const NARROWING: &str = include_str!("../../../examples/tour/02_narrowing.graph");
 const STRUCTS: &str = include_str!("../../../examples/tour/03_structs.graph");
-const LISTS: &str = include_str!("../../../examples/tour/04_lists_for.graph");
-const MATCH: &str = include_str!("../../../examples/tour/05_match.graph");
-const SETS: &str = include_str!("../../../examples/tour/06_sets_and_self.graph");
-const OPERATORS: &str = include_str!("../../../examples/tour/07_operators.graph");
-const TEXTS: &str = include_str!("../../../examples/tour/08_texts.graph");
-const RUST: &str = include_str!("../../../examples/tour/09_rust.graph");
-const UNITS_TOUR: &str = include_str!("../../../examples/tour/10_units.graph");
+const LISTS: &str = include_str!("../../../examples/tour/04_lists.graph");
+const FOR: &str = include_str!("../../../examples/tour/05_for.graph");
+const MATCH: &str = include_str!("../../../examples/tour/06_match.graph");
+const SELF: &str = include_str!("../../../examples/tour/07_self.graph");
+const OPERATORS: &str = include_str!("../../../examples/tour/08_operators.graph");
+const TEXTS: &str = include_str!("../../../examples/tour/09_texts.graph");
+const RUST: &str = include_str!("../../../examples/tour/10_rust.graph");
+const UNITS_TOUR: &str = include_str!("../../../examples/tour/11_units.graph");
 
 const TOUR: &str = "examples/tour";
 
@@ -41,13 +43,13 @@ const TOUR: &str = "examples/tour";
 pub const EXAMPLES: &[Example] = &[
     Example {
         id: "hello",
-        title: "Tour 1: names (section 2)",
+        title: "Tour 1: names (sections 1 and 2)",
         source: HELLO,
         dir: TOUR,
     },
     Example {
         id: "narrowing",
-        title: "Tour 2: narrowing, `&` and `|` (section 3)",
+        title: "Tour 2: sets and narrowing, `&`, `|`, `is` (sections 2 and 3)",
         source: NARROWING,
         dir: TOUR,
     },
@@ -58,45 +60,50 @@ pub const EXAMPLES: &[Example] = &[
         dir: TOUR,
     },
     Example {
-        id: "ranks",
-        title: "Tour 4: lists and `for` (sections 4, 7 and 10)",
+        id: "lists",
+        title: "Tour 4: lists, ranges, `[items; n]`, sets of lists (section 4)",
         source: LISTS,
         dir: TOUR,
     },
     Example {
-        id: "shapes",
-        title: "Tour 5: match (section 5)",
+        id: "ranks",
+        title: "Tour 5: walking a list with `for` (sections 7 and 10)",
+        source: FOR,
+        dir: TOUR,
+    },
+    Example {
+        id: "match",
+        title: "Tour 6: match (section 5)",
         source: MATCH,
         dir: TOUR,
     },
     Example {
-        id: "words",
-        title:
-            "Tour 6: sets, regexes, `is`, and names that mention themselves (sections 2, 5 and 8)",
-        source: SETS,
+        id: "self",
+        title: "Tour 7: names that mention themselves (section 8)",
+        source: SELF,
         dir: TOUR,
     },
     Example {
         id: "vec2",
-        title: "Tour 7: operators, Vec2 and `+` (section 9)",
+        title: "Tour 8: operators, Vec2 and `+` (section 9)",
         source: OPERATORS,
         dir: TOUR,
     },
     Example {
         id: "texts",
-        title: "Tour 8: texts with holes, f\"…\" (sections 2 and 10)",
+        title: "Tour 9: texts with holes, f\"…\", regexes, Html (sections 2 and 10)",
         source: TEXTS,
         dir: TOUR,
     },
     Example {
         id: "rust",
-        title: "Tour 9: export to Rust, the counter (section 12)",
+        title: "Tour 10: export to Rust, scale and the counter (section 12)",
         source: RUST,
         dir: TOUR,
     },
     Example {
         id: "trip",
-        title: "Tour 10: a library included, the units (sections 11 and 12)",
+        title: "Tour 11: a library included, the units (sections 11 and 12)",
         source: UNITS_TOUR,
         dir: TOUR,
     },

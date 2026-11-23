@@ -1,33 +1,45 @@
-// The tour, step 2: narrowing (book section 3).
+// Tour 2 of 11: sets, and narrowing.                          Book: sections 2 and 3.
 //
-// Every name stands for a set of values it could be. `:` narrows it, and a name may be
-// narrowed more than once: all its statements hold. `&` is what is in both sets, `|` what
-// is in either. A type is a name like any other that nobody narrows to one value.
+// Every name stands for a set: the values it could be. `:` narrows the name to the set
+// written on its right. `3` is a set of one value, and `Int32` a set of many. A name
+// narrowed to one value is known. A type is a name nobody narrowed that far.
+//
+// Try it:
+//     cargo graph repl examples/tour/02_narrowing.graph
+// then ask the questions at the end of this file, such as `19 is Teen`.
 
-a: Int32;
-a: > 0;
-a: 3;                       // an Int32, above zero, and 3: so a is 3
+Adult: Int & >= 18;         // `&` is "in both": a whole number, and 18 or more
+Teen:  in 13..=19;          // the whole numbers from 13 to 19
+Small: 1 | 2 | 3;           // `|` is "in either": one of these three
 
-Adult: Int & >= 18;
-Teen:  Int & >= 13 & < 20;
-Small: 1 | 2 | 3;
+// `x is Set` asks whether `x` is in the set, and answers `true` or `false`.
+old_enough: 30 is Adult;
 
-age:   Adult;               // some adult age: not known yet
-ann:   Adult & 30;
+// A name may have several statements. All of them hold, so each narrows it further.
+a: Int32;                   // somewhere in Int32
+a: > 0;                     // and above zero
+a: 3;                       // and 3. So `a` is 3
 
-// A set may be empty, a value may not. `Int8 & > 200` is `never`, the empty set: as a
-// pattern it fits nothing, but a name narrowed to it would not build.
-fits:  5 is (Int8 & > 200);
+// A name in a set is not known yet: it is as wide as the set. `ann` is narrowed to one
+// value, and `Adult &` checks that the value is an adult.
+age: Adult;
+ann: Adult & 30;
 
-// A struct can be narrowed too: these are the Points whose x is 0.
-Point:    { x: Int32, y: Int32 };
-origin_x: Point & { x: 0 };
+// A set may be empty: no number is both an `Int8` (-128 to 127) and above 200. The empty
+// set is written `never`. Asking about it is fine, and the answer is `false`. But a name
+// must have a value, so `odd: Int8 & > 200;` does not build: see
+// examples/refused/empty_value.graph.
 
 // What the REPL answers:
-//   a => 3
 //   Adult => Int & >= 18
-//   ann => 30
+//   Teen => in 13..=19
 //   19 is Teen => true
+//   20 is Teen => false
 //   2 is Small => true
-//   fits => false
-//   origin_x.x => 0
+//   old_enough => true
+//   a => 3
+//   age => Int & >= 18
+//   age + 1 => age + 1, where age: Int & >= 18
+//   ann => 30
+//   Int8 & > 200 => never
+//   5 is (Int8 & > 200) => false
