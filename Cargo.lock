@@ -338,6 +338,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "graph-ui"
+version = "0.1.0"
+dependencies = [
+ "graph-ui-derive",
+ "num-bigint",
+ "num-rational",
+]
+
+[[package]]
+name = "graph-ui-derive"
+version = "0.1.0"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "graph-web"
 version = "0.1.0"
 dependencies = [
@@ -345,6 +363,7 @@ dependencies = [
  "graph-html",
  "graph-repl",
  "graph-syntax",
+ "graph-ui",
  "libc",
  "proc-macro2",
  "serde_json",

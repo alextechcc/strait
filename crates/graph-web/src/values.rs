@@ -143,6 +143,9 @@ pub(crate) fn tree_job(
     let mut starts: HashMap<String, (String, bool)> = HashMap::new();
     let mut set_text: HashMap<String, String> = HashMap::new();
     let mut shapes: HashMap<String, Value> = HashMap::new();
+    // the compiler's description of each input's set: its editor (`ui`) is made from it, and
+    // what the editor sends is written in the language by it
+    let mut shape_of: HashMap<String, graph_compiler::book::view::InputShape> = HashMap::new();
     if let Ok(p0) = compile(src) {
         for r in names {
             if !roles.taken.contains(r) || roles.computed.contains(r) {
@@ -155,6 +158,7 @@ pub(crate) fn tree_job(
             set_text.insert(r.clone(), t.text.clone());
             if let Some(sh) = &t.shape {
                 shapes.insert(r.clone(), shape_json(sh));
+                shape_of.insert(r.clone(), sh.clone());
             }
             if let Some(d) = t.default.clone() {
                 starts.insert(r.clone(), d);
@@ -163,14 +167,36 @@ pub(crate) fn tree_job(
         }
     }
     let every_name = names;
+    // A value from an input's editor (`kind` "ui") is in the JSON form of the editor's
+    // schema; it is written in the language by the input's shape, and kept beside what it
+    // was written as, so the page gets back what its editor holds. One that cannot be
+    // written (a number box holding `inf`) is not taken: the last one says why.
+    let mut ui_given: HashMap<(String, String), Value> = HashMap::new();
+    let mut unwritten: Option<String> = None;
+    let count = given.as_array().map_or(0, Vec::len);
     let mut raw: Vec<(String, String)> = given
         .as_array()
         .map(|a| {
             a.iter()
-                .map(|x| {
+                .enumerate()
+                .filter_map(|(k, x)| {
                     let path = x[0].as_str().unwrap_or("").to_string();
                     let kind = x[2].as_str().unwrap_or("value");
-                    (path, literal(kind, x[1].as_str().unwrap_or("")))
+                    if kind != "ui" {
+                        return Some((path, literal(kind, x[1].as_str().unwrap_or(""))));
+                    }
+                    match crate::ui::shape_text(shape_of.get(&path)?, &x[1]) {
+                        Ok(text) => {
+                            ui_given.insert((path.clone(), text.clone()), x[1].clone());
+                            Some((path, text))
+                        }
+                        Err(why) => {
+                            if k + 1 == count {
+                                unwritten = Some(why);
+                            }
+                            None
+                        }
+                    }
                 })
                 .filter(|(p, v)| !p.is_empty() && !v.trim().is_empty())
                 .collect()
@@ -180,7 +206,7 @@ pub(crate) fn tree_job(
     // would be a statement more in the program; `5 // five`, whose comment would take the
     // statement's end) is not taken: the one just edited (the last) says why.
     let mut unread: Option<String> = None;
-    if let Some((_, v)) = raw.last() {
+    if let (Some((_, v)), None) = (raw.last(), &unwritten) {
         if let Err(e) = graph_syntax::book::parse_expr_str(v) {
             unread = Some(format!("{}: {} (give one value)", e.code, e.one_line()));
         }
@@ -266,7 +292,7 @@ pub(crate) fn tree_job(
             p
         }
     };
-    let refused = unread.or(refused);
+    let refused = unwritten.or(unread).or(refused);
     // an input not given is not started: it stays its set, and so does what follows from
     // it; its editor offers where it would start (the `Default` of its store, else the least
     // member that can be named)
@@ -284,9 +310,24 @@ pub(crate) fn tree_job(
             } else {
                 None
             };
+            // `ui`: the editor's schema (graph-ui), which the page renders; `value`: what the
+            // editor holds for the value given, in the schema's JSON form, in a list of
+            // one (`null` is a value: `None`), when it is known
+            let value = given.as_ref().and_then(|g| {
+                ui_given
+                    .get(&(path.clone(), g.clone()))
+                    .cloned()
+                    .or_else(|| crate::ui::shape_value(shape_of.get(path)?, g))
+                    .map(|v| json!([v]))
+            });
+            let start_value = start
+                .as_ref()
+                .and_then(|t| crate::ui::shape_value(shape_of.get(path)?, t))
+                .map(|v| json!([v]));
             (
                 path.clone(),
                 json!({ "kind": kind, "kept": kept, "given": given, "start": start, "rust_default": rust_default, "set": set_text.get(path), "shape": shapes.get(path),
+                        "ui": shape_of.get(path).map(crate::ui::ui_json), "value": value, "start_value": start_value,
                         "pick": given.is_none(), "next": next }),
             )
         })
@@ -428,7 +469,11 @@ pub(crate) fn tree_job(
         "inputs": input_info,
         // the values given and taken (not those started at their defaults), written in the
         // language: what the page gives again after a refusal
-        "given": values.iter().map(|(p, v)| json!([p, v])).collect::<Vec<_>>(),
+        // (with, for a value from an editor, what the editor sent: the page gives that again)
+        "given": values.iter().map(|(p, v)| match ui_given.get(&(p.clone(), v.clone())) {
+            Some(j) => json!([p, v, { "ui": j }]),
+            None => json!([p, v]),
+        }).collect::<Vec<_>>(),
         "refused": refused,
         // the names worked out from others: one still a set waits for its inputs
         "computed": roles.computed.iter().collect::<Vec<_>>(),

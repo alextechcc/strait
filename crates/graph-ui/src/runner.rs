@@ -1,0 +1,113 @@
+//! A runner: a struct you write, with a `run(&mut self, …inputs) -> output` whose
+//! parameters are the run-time inputs. `#[runner]` on its `impl` writes [`Runner`] for it;
+//! [`serve`] answers a line of JSON a request, so a notebook (or anything) can drive it.
+//!
+//! ```text
+//! → {"op":"describe"}
+//! ← {"ok":true,"inputs":[["celsius",{"kind":"float","type":"f64"}],…],"output":{…},"state":{…}|null}
+//! → {"op":"run","inputs":{"celsius":21.5,…}}
+//! ← {"ok":true,"output":…,"state":…|null}
+//! ← {"ok":false,"error":{"path":"celsius","why":"expected a number, got a text"}}
+//! ← {"ok":false,"panic":"index out of bounds…","state":…|null}
+//! → {"op":"reset"}                      the struct is its Default again
+//! ← {"ok":true,"state":…|null}
+//! → {"op":"restore","state":…}          the struct is this state (one a run answered with):
+//! ← {"ok":true,"state":…}               how a runner built again goes on where it was
+//! ```
+
+use crate::{Error, Json, Ui};
+use std::io::{BufRead, Write};
+
+/// What `#[runner]` writes from `impl App { fn run(&mut self, …) -> … }`.
+pub trait Runner {
+    /// The parameters of `run` after `&mut self`, by name, in order.
+    fn inputs() -> Vec<(&'static str, Ui)>;
+    /// What `run` returns.
+    fn output() -> Ui;
+    /// `run` with its parameters read from an object of them by name. A value that is not
+    /// of its parameter's type is refused before `run` is entered.
+    fn run_json(&mut self, inputs: &Json) -> Result<Json, Error>;
+    /// The struct itself, when it is shown (`#[runner(state)]`, the struct an `Interface`).
+    fn state_ui() -> Option<Ui> {
+        None
+    }
+    fn state_json(&self) -> Option<Json> {
+        None
+    }
+    /// Makes the struct the state given (what `state_json` wrote, maybe by an earlier build
+    /// of the runner): refused when it is not a value of the struct as it is now.
+    fn restore_json(&mut self, _state: &Json) -> Result<(), Error> {
+        Err(Error::new("this runner does not show its state (#[runner(state)])"))
+    }
+}
+
+fn state<R: Runner>(app: &R) -> Json {
+    app.state_json().unwrap_or(Json::Null)
+}
+
+/// The answer to one request line.
+pub fn answer<R: Runner + Default>(app: &mut R, line: &str) -> Json {
+    let fail = |why: String| Json::obj([("ok", Json::Bool(false)), ("error", Json::obj([("path", Json::str("")), ("why", Json::Str(why))]))]);
+    let req = match Json::parse(line) {
+        Ok(r) => r,
+        Err(e) => return fail(format!("the request is not JSON: {e}")),
+    };
+    match req.get("op").and_then(Json::as_str) {
+        Some("describe") => Json::obj([
+            ("ok", Json::Bool(true)),
+            ("inputs", Json::Arr(R::inputs().into_iter().map(|(n, u)| Json::Arr(vec![Json::str(n), u.to_json()])).collect())),
+            ("output", R::output().to_json()),
+            ("state", R::state_ui().map_or(Json::Null, |u| u.to_json())),
+        ]),
+        Some("reset") => {
+            *app = R::default();
+            Json::obj([("ok", Json::Bool(true)), ("state", state(app))])
+        }
+        Some("restore") => match app.restore_json(req.get("state").unwrap_or(&Json::Null)) {
+            Ok(()) => Json::obj([("ok", Json::Bool(true)), ("state", state(app))]),
+            Err(e) => Json::obj([
+                ("ok", Json::Bool(false)),
+                ("error", Json::obj([("path", Json::Str(e.path)), ("why", Json::Str(e.why))])),
+            ]),
+        },
+        Some("run") => {
+            let empty = Json::Obj(Vec::new());
+            let inputs = req.get("inputs").unwrap_or(&empty);
+            // a panic in `run` is an answer, not the end of the process; the struct is kept
+            // as the panic left it, and shown
+            let out = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| app.run_json(inputs)));
+            match out {
+                Ok(Ok(v)) => Json::obj([("ok", Json::Bool(true)), ("output", v), ("state", state(app))]),
+                Ok(Err(e)) => Json::obj([
+                    ("ok", Json::Bool(false)),
+                    ("error", Json::obj([("path", Json::Str(e.path)), ("why", Json::Str(e.why))])),
+                ]),
+                Err(p) => {
+                    let msg = p.downcast_ref::<&str>().map(|s| s.to_string()).or_else(|| p.downcast_ref::<String>().cloned());
+                    Json::obj([
+                        ("ok", Json::Bool(false)),
+                        ("panic", Json::Str(msg.unwrap_or_else(|| "run panicked".into()))),
+                        ("state", state(app)),
+                    ])
+                }
+            }
+        }
+        _ => fail("op is describe, run, reset or restore".into()),
+    }
+}
+
+/// Answers requests from `input`, a line each, until it ends. A runner's `main` is
+/// `graph_ui::serve::<App>(stdin().lock(), stdout().lock())`.
+pub fn serve<R: Runner + Default>(input: impl BufRead, mut output: impl Write) -> std::io::Result<()> {
+    // what a panic prints goes to stderr, which the notebook shows as the run's log
+    let mut app = R::default();
+    for line in input.lines() {
+        let line = line?;
+        if line.trim().is_empty() {
+            continue;
+        }
+        writeln!(output, "{}", answer(&mut app, &line))?;
+        output.flush()?;
+    }
+    Ok(())
+}

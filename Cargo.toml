@@ -29,3 +29,4 @@ graph-runtime = { path = "crates/graph-runtime" }
 graph-std = { path = "crates/graph-std" }
 graph-html = { path = "crates/graph-html" }
 graph-repl = { path = "crates/graph-repl" }
+graph-ui = { path = "crates/graph-ui" }

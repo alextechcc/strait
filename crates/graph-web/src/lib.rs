@@ -47,6 +47,7 @@ pub mod notebook;
 mod http;
 mod routes;
 mod session;
+mod ui;
 mod values;
 mod worker;
 
