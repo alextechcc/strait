@@ -170,8 +170,51 @@ fn lex_error(src: &str, e: proc_macro2::LexError) -> Error {
     }
 }
 
+/// A parser's error with what to write instead moved to its help: the parser says both in
+/// one text, as "expected …, found …: what to write" or "what is wrong. What to write".
+fn with_hint_as_help(mut e: Error) -> Error {
+    if e.help.is_some() {
+        return e;
+    }
+    // the places outside backticks where `pat` starts
+    let outside = |text: &str, pat: &str| -> Option<usize> {
+        let mut quoted = false;
+        for (i, c) in text.char_indices() {
+            if c == '`' {
+                quoted = !quoted;
+            } else if !quoted && text[i..].starts_with(pat) {
+                return Some(i);
+            }
+        }
+        None
+    };
+    let m = e.message.clone();
+    let cut = match m.find(", found ") {
+        // after what was found: the found thing is quoted or a few words
+        Some(f) => outside(&m[f..], ": ").map(|i| (f + i, 2)),
+        None => outside(&m, ". ").map(|i| (i, 2)),
+    };
+    if let Some((at, skip)) = cut {
+        let (head, rest) = (m[..at].to_string(), m[at + skip..].to_string());
+        if !rest.is_empty() && !head.is_empty() {
+            let mut c = rest.chars();
+            let help: String = match c.next() {
+                Some(f) => f.to_lowercase().chain(c).collect(),
+                None => String::new(),
+            };
+            e.message = head;
+            e.help = Some(help);
+        }
+    }
+    e
+}
+
 /// Parses a whole program: its items, in source order.
 pub fn parse_program(ts: TokenStream) -> R<Program> {
+    parse_items(ts).map_err(with_hint_as_help)
+}
+
+fn parse_items(ts: TokenStream) -> R<Program> {
     let mut p = Parser::top(ts);
     let mut items = Vec::new();
     while !p.at_end() {
@@ -199,8 +242,8 @@ pub fn parse_program_str(src: &str) -> R<Program> {
 pub fn parse_expr_str(src: &str) -> R<Expr> {
     let ts: TokenStream = crate::tokens(src).map_err(|e| lex_error(src, e))?;
     let mut p = Parser::top(ts);
-    let e = p.expr()?;
-    p.done("after the expression")?;
+    let e = p.expr().map_err(with_hint_as_help)?;
+    p.done("after the expression").map_err(with_hint_as_help)?;
     Ok(e)
 }
 

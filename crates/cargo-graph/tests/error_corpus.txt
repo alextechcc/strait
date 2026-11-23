@@ -2,11 +2,12 @@
 
 a = 3;
 
-error[E-SYNTAX]: expected `:` or `->` in the statement, found `=`: a statement is `name: set;`, and says what the name is (section 2)
+error[E-SYNTAX]: expected `:` or `->` in the statement, found `=`
  --> program.graph:1:3
   |
 1 | a = 3;
   |   ^
+  = help: a statement is `name: set;`, and says what the name is (section 2)
 
 
 ## if then else
@@ -14,11 +15,12 @@ error[E-SYNTAX]: expected `:` or `->` in the statement, found `=`: a statement i
 n: 3;
 x: if n > 2 then 1 else 2;
 
-error[E-SYNTAX]: `if` is a word of the language and cannot be a name. There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)
+error[E-SYNTAX]: `if` is a word of the language and cannot be a name
  --> program.graph:2:4
   |
 2 | x: if n > 2 then 1 else 2;
   |    ^^
+  = help: there is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)
 
 
 ## single quotes
@@ -69,11 +71,12 @@ error[E-SYNTAX]: the text cannot be read: this text is never closed: a text ends
 
 p: { x: 1; y: 2 };
 
-error[E-SYNTAX]: expected `,` between the fields of a struct, found `;`: `;` ends a statement of the file, and the fields in braces are separated by `,`
+error[E-SYNTAX]: expected `,` between the fields of a struct, found `;`
  --> program.graph:1:10
   |
 1 | p: { x: 1; y: 2 };
   |          ^
+  = help: `;` ends a statement of the file, and the fields in braces are separated by `,`
 
 
 ## and written &&
