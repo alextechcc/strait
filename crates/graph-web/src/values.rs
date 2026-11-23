@@ -134,6 +134,18 @@ pub(crate) fn tree_job(
     // given by a statement of the program
     let mut inputs: Vec<(String, String, bool)> = Vec::new();
     let mut runners = Vec::new();
+    // only the names the program is for have inputs, not its definitions (`definitions`)
+    let asked: Vec<String> = questions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|q| q[1].as_array().cloned().unwrap_or_default())
+        .filter_map(|x| x[1].as_str().map(str::to_string))
+        .collect();
+    let (defs, computed) = definitions(src, &asked);
+    let names_with_inputs: Vec<String> = names.iter().filter(|n| !defs.contains(*n)).cloned().collect();
+    let every_name = names;
+    let names = &names_with_inputs[..];
     // a struct the program gives fields to with `&` (`Room & { w: 3 }`) is offered folded:
     // its inputs start given by nothing, and its tree is closed with where it is used
     let used = given_where_used(src);
@@ -188,7 +200,7 @@ pub(crate) fn tree_job(
                 let mut found = Vec::new();
                 // a value of the program that is still a set (`age: Int32 & >= 18;`) is
                 // an input itself, given with a statement of its own (`age: 40;`)
-                if t.kind == "set" && values_of_program.contains(r) {
+                if t.kind == "set" && values_of_program.contains(r) && !computed.contains(r) {
                     found.push((
                         r.clone(),
                         t.default.clone(),
@@ -276,16 +288,24 @@ pub(crate) fn tree_job(
         Err(e) => {
             // a value given that the program refuses is not taken: the last one given (the
             // one just edited) is taken back, or, if that is not enough, all of them
-            refused = Some(format!("{}: {}", e.code, e.message));
-            raw.pop();
+            let mut why = format!("{}: {}", e.code, e.message);
+            let not_taken = raw.pop();
             values = last_of_each(&raw);
-            match compile(&with(&values)) {
+            let p = match compile(&with(&values)) {
                 Ok(p) => p,
                 Err(_) => {
                     values.clear();
                     compile(src).map_err(|e| format!("{}: {}", e.code, e.message))?
                 }
+            };
+            // a list refused for one of its members names that member
+            if let Some((path, text)) = &not_taken {
+                if let Some(w) = member_refused(&with(&values), path, text, shapes.get(path)) {
+                    why = w;
+                }
             }
+            refused = Some(plain_lines(&why, src.lines().count()));
+            p
         }
     };
     let mut candidates: Vec<(String, String, bool)> = Vec::new();
@@ -361,7 +381,7 @@ pub(crate) fn tree_job(
             }
         }
     };
-    let names_v: Vec<Value> = names
+    let names_v: Vec<Value> = every_name
         .iter()
         .map(|n| {
             let mut t = tree(n);
@@ -477,6 +497,286 @@ pub(crate) fn given_where_used(src: &str) -> BTreeMap<String, Vec<usize>> {
         }
     }
     out
+}
+
+/// Why a list given to `path` is refused, when one of its members is not in the list's
+/// member set: that member (counted from 1, and as the language indexes it) and the
+/// compiler's reason. `None` when every member is (the list is refused for its length, say),
+/// or the member set cannot be written.
+fn member_refused(program: &str, path: &str, text: &str, shape: Option<&Value>) -> Option<String> {
+    use graph_syntax::book::{self as ast, ExprKind};
+    let shape = shape?;
+    if shape["kind"] != "list" {
+        return None;
+    }
+    let m = &shape["member"];
+    let set = match m["kind"].as_str()? {
+        "str" | "number" | "text" => m["set"].as_str()?.to_string(),
+        "values" => m["values"]
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<Vec<_>>()
+            .join(" | "),
+        "bool" => "Bool".to_string(),
+        "struct" => m["name"].as_str()?.to_string(),
+        _ => return None,
+    };
+    let p = ast::parse_program_str(&format!("__given: {text};")).ok()?;
+    let ast::Item::Statement(st) = p.items.first()? else {
+        return None;
+    };
+    let ExprKind::List { items, rest: None } = &st.right.kind else {
+        return None;
+    };
+    for (k, item) in items.iter().enumerate() {
+        let probe = format!("{program}\n__member: ({set}) & ({item});");
+        if let Err(e) = compile(&probe) {
+            let msg = e
+                .message
+                .replace("`__member` has no value: ", "")
+                .replace("in `__member`, ", "")
+                .replace("`__member`", "it");
+            return Some(format!(
+                "{}: member {} of `{path}` (`{path}[{k}]`): {msg}",
+                e.code,
+                k + 1
+            ));
+        }
+    }
+    None
+}
+
+/// A refusal's words with its line numbers made plain: a line of the values given (written
+/// after the program's `lines`) is "the value given"; a line of the program is left out,
+/// since the program's lines are not the cells' lines.
+pub(crate) fn plain_lines(msg: &str, lines: usize) -> String {
+    let mut out = String::new();
+    let mut rest = msg;
+    while let Some(at) = rest.find("(line ") {
+        let after = &rest[at + 6..];
+        let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
+        let tail = &after[digits.len()..];
+        let close = tail.find(')');
+        let (Ok(n), Some(close)) = (digits.parse::<usize>(), close) else {
+            out.push_str(&rest[..at + 6]);
+            rest = after;
+            continue;
+        };
+        // what follows the number up to `)`: nothing, or `, column C`
+        let column = &tail[..close];
+        if !(column.is_empty() || column.starts_with(", column")) {
+            out.push_str(&rest[..at + 6]);
+            rest = after;
+            continue;
+        }
+        let before = &rest[..at];
+        if n > lines {
+            out.push_str(before);
+            out.push_str(if column.is_empty() { "(the value given)" } else { "(in the value given)" });
+        } else {
+            out.push_str(before.strip_suffix(' ').unwrap_or(before));
+        }
+        rest = &tail[close + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// The program's definitions: the names it uses, and uses only as sets. A name is used as a
+/// set where a set stands: on the right of a statement or a field (`mode: Mode`), on either
+/// side of `&` or `|` (`Room & { w: 3 }`, `Circle | Square`), as the members of a list of
+/// sets (`[Item; <= 4]`), copied with `..`, or in a pattern (`x is Teen`). It is read as a
+/// value everywhere else: by a computation (`age + 1`), a field read (`kitchen.area`), a
+/// comparison, a text with holes, a `match`, or a walk, in a statement or in a question of
+/// the notebook (a question that is only a name shows it, as written: `Teen`).
+///
+/// Each use of a definition is a value of its own (`kitchen` is `Room` given its fields), so
+/// nothing needs the definition's own fields, and it has no inputs (book section 12: inputs
+/// are the fields nothing decides that something needs). A name nothing uses is what the
+/// program is for: its fields that nothing decides are inputs.
+///
+/// Also the names a statement computes, reading another name's value (`size:
+/// kitchen.area`): what they are follows from others, so they are not inputs either, even
+/// while still sets.
+pub(crate) fn definitions(
+    src: &str,
+    questions: &[String],
+) -> (
+    std::collections::HashSet<String>,
+    std::collections::HashSet<String>,
+) {
+    use graph_syntax::book::{self as ast, BinOp, Entry, ExprKind, Left, PatternKind};
+    use std::collections::HashSet;
+    // the expressions that stand where a set stands (by address; found before their parts,
+    // as `Expr::each` visits an expression before what is inside it)
+    fn mark_pattern(p: &ast::Pattern, set: &mut HashSet<*const ast::Expr>) {
+        match &p.kind {
+            PatternKind::Name(_) | PatternKind::Any => {}
+            PatternKind::Within { pattern, set: s } => {
+                mark_pattern(pattern, set);
+                set.insert(&**s as *const _);
+            }
+            PatternKind::List { items, rest } => {
+                for q in items {
+                    mark_pattern(q, set);
+                }
+                if let Some(r) = rest {
+                    mark_pattern(r, set);
+                }
+            }
+            PatternKind::Struct { fields } => {
+                for f in fields {
+                    mark_pattern(&f.pattern, set);
+                }
+            }
+            PatternKind::Seq { parts } => {
+                for q in parts {
+                    mark_pattern(q.inner(), set);
+                }
+            }
+            PatternKind::Test(e) => {
+                set.insert(e as *const _);
+            }
+        }
+    }
+    fn mark_statement(st: &ast::Statement, set: &mut HashSet<*const ast::Expr>) {
+        set.insert(&st.right as *const _);
+        if let Left::Pattern(p) = &st.left {
+            mark_pattern(p, set);
+        }
+    }
+    // each name with whether it was read as a value somewhere
+    type Uses = std::collections::HashMap<String, bool>;
+    // a name a pattern tests against (`x is Teen`) is used as a set
+    fn pattern_names(p: &ast::Pattern, uses: &mut Uses) {
+        match &p.kind {
+            PatternKind::Name(n) => {
+                uses.entry(n.name.clone()).or_default();
+            }
+            PatternKind::Within { pattern, .. } => pattern_names(pattern, uses),
+            PatternKind::List { items, rest } => {
+                for q in items {
+                    pattern_names(q, uses);
+                }
+                if let Some(r) = rest {
+                    pattern_names(r, uses);
+                }
+            }
+            PatternKind::Struct { fields } => {
+                for f in fields {
+                    pattern_names(&f.pattern, uses);
+                }
+            }
+            PatternKind::Seq { parts } => {
+                for q in parts {
+                    pattern_names(q.inner(), uses);
+                }
+            }
+            PatternKind::Any | PatternKind::Test(_) => {}
+        }
+    }
+    fn walk(root: &ast::Expr, set: &mut HashSet<*const ast::Expr>, uses: &mut Uses) -> bool {
+        let mut reads = false;
+        root.each(&mut |e: &ast::Expr| {
+            let here = set.contains(&(e as *const _));
+            match &e.kind {
+                ExprKind::Name(n) => {
+                    *uses.entry(n.name.clone()).or_default() |= !here;
+                    reads |= !here;
+                }
+                ExprKind::Binary {
+                    op: BinOp::Both | BinOp::Either,
+                    left,
+                    right,
+                    ..
+                } => {
+                    set.insert(&**left as *const _);
+                    set.insert(&**right as *const _);
+                }
+                ExprKind::List { items, rest } if here => {
+                    for x in items {
+                        set.insert(x as *const _);
+                    }
+                    if let Some(r) = rest {
+                        set.insert(&**r as *const _);
+                    }
+                }
+                ExprKind::Concat { parts, .. } if here => {
+                    for x in parts {
+                        set.insert(x.inner() as *const _);
+                    }
+                }
+                ExprKind::Repeat { group, .. } if here => {
+                    set.insert(&**group as *const _);
+                }
+                ExprKind::Struct { entries } => {
+                    for en in entries {
+                        match en {
+                            Entry::Statement(st) => mark_statement(st, set),
+                            Entry::Copy { from, .. } => {
+                                set.insert(from as *const _);
+                            }
+                        }
+                    }
+                }
+                ExprKind::Is { pattern, .. } => {
+                    mark_pattern(pattern, set);
+                    pattern_names(pattern, uses);
+                }
+                ExprKind::Match { arms, .. } => {
+                    for a in arms {
+                        mark_pattern(&a.pattern, set);
+                        pattern_names(&a.pattern, uses);
+                    }
+                }
+                _ => {}
+            }
+        });
+        reads
+    }
+    let mut uses = Uses::new();
+    let mut computed = HashSet::new();
+    let mut defined = Vec::new();
+    if let Ok(p) = ast::parse_program_str(src) {
+        for it in &p.items {
+            if let ast::Item::Statement(st) = it {
+                if let Some(n) = st.left.as_name() {
+                    defined.push(n.name.clone());
+                }
+                let mut set = HashSet::new();
+                mark_statement(st, &mut set);
+                if let Left::Pattern(pat) = &st.left {
+                    pat.each_expr(&mut |e| {
+                        if let ExprKind::Name(n) = &e.kind {
+                            *uses.entry(n.name.clone()).or_default() |= !set.contains(&(e as *const _));
+                        }
+                    });
+                }
+                if walk(&st.right, &mut set, &mut uses) {
+                    if let Some(n) = st.left.as_name() {
+                        computed.insert(n.name.clone());
+                    }
+                }
+            }
+        }
+    }
+    // a question of the notebook shows what it asks for (`Teen` shows the set), and reads
+    // the values it computes with (`age + 1`)
+    for q in questions {
+        if let Ok(p) = ast::parse_program_str(&format!("__question: {q};")) {
+            if let Some(ast::Item::Statement(st)) = p.items.first() {
+                let mut set = HashSet::new();
+                set.insert(&st.right as *const _);
+                walk(&st.right, &mut set, &mut uses);
+            }
+        }
+    }
+    let defs = defined
+        .into_iter()
+        .filter(|n| uses.get(n) == Some(&false))
+        .collect();
+    (defs, computed)
 }
 
 /// The names the files a program includes define (from `crate::FILES`), in order, each
