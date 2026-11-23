@@ -79,3 +79,21 @@ fn a_struct_given_the_same_values_is_worked_out_once() {
     let p = graph_compiler::Source::text(&src).evaluate().unwrap();
     assert_eq!(p.show("x").unwrap(), "2504730781961");
 }
+
+#[test]
+fn reading_every_member_of_a_long_list_by_position() {
+    // `xs[i]` and `xs[a..b]` of a list kept as members read it where it is (they walked
+    // `rest` one step at a time, so reading every member was as many steps as the list is
+    // long, squared)
+    let items: Vec<String> = (0..3000).map(|i| i.to_string()).collect();
+    let src = format!(
+        "xs: [{}];\nys: [xs[2999 - i] for i in 0..3000];\nzs: [xs[i..i + 2] for i in 0..2999];\n\
+         a: ys[0];\nb: zs[2998];\n",
+        items.join(", ")
+    );
+    let t = Instant::now();
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap();
+    assert_eq!(p.show("a").unwrap(), "2999");
+    assert_eq!(p.show("b").unwrap(), "[2998, 2999]");
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+}

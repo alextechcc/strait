@@ -2289,6 +2289,15 @@ impl Ev {
             return err("E-NO-FIELD", span, "a position counts from 0");
         }
         let n = num_traits::ToPrimitive::to_usize(k.numer()).unwrap_or(usize::MAX);
+        // a member of a list kept as members is read where it is, not by walking `rest` a
+        // step at a time (the list is needed first, as reading `first` needs it)
+        if matches!(&b, V::List(l) if n < l.items.len()) {
+            if let V::List(l) = self.need_list(b.clone(), span)? {
+                if n < l.items.len() {
+                    return Ok(l.items[n].clone());
+                }
+            }
+        }
         let mut cur = b;
         for _ in 0..n {
             cur = self.index_rest(cur, span)?;
