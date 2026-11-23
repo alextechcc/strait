@@ -186,7 +186,7 @@
   .rn-errors.warnonly { color:var(--muted); }
   .rn-out { padding:0 10px; min-width:0; }
   .rn-out > * { margin:6px 0; }
-  .rn-out.changed { animation:flash 1.2s; }
+  .rn-out .rn-chg { animation:flash 1.2s; border-radius:3px; }
   .rn-value { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
   .rn-out details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
   .rn-out details pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16em; overflow:auto; }
@@ -1952,6 +1952,26 @@ function valueText(ui, v, ind = "") {
   }
 }
 function valueHtml(ui, v) { uiDefs = collectDefs(ui); return hlRust(valueText(ui, v)); }
+// A value written again after a run: only what differs from the last time it was shown is
+// marked (to flash), line by line, the part between what the two lines share at each end.
+const shownBefore = {};
+function valueHtmlDiff(key, ui, v) {
+  uiDefs = collectDefs(ui);
+  const text = valueText(ui, v), before = shownBefore[key]; shownBefore[key] = text;
+  if (before == null || before === text) return hlRust(text);
+  const was = before.split("\n");
+  return text.split("\n").map((line, i) => {
+    const old = was[i];
+    if (old === line) return hlRust(line);
+    if (old == null) return `<span class="rn-chg">${hlRust(line)}</span>`;
+    let a = 0; while (a < line.length && a < old.length && line[a] === old[a]) a++;
+    let b = 0; while (b < line.length - a && b < old.length - a && line[line.length - 1 - b] === old[old.length - 1 - b]) b++;
+    // keep a word whole: widen to the edges of the token that changed
+    while (a > 0 && /[\w.]/.test(line[a - 1])) a--;
+    while (b > 0 && /[\w.]/.test(line[line.length - b])) b--;
+    return hlRust(line.slice(0, a)) + `<span class="rn-chg">${hlRust(line.slice(a, line.length - b))}</span>` + hlRust(line.slice(line.length - b));
+  }).join("\n");
+}
 // The answer of the server: the cell, its build, its inputs, a run.
 function applyRunner(r) {
   runner.last = r;
@@ -2044,7 +2064,7 @@ function runnerOutput(r) {
     // a `Result`: what it holds, or its error as one
     const res = ui?.kind === "enum" && ui.name === "Result" && v && typeof v === "object";
     if (res && "Err" in v) parts.push(h("pre", "mono rn-value bad", esc("Err: " + (typeof v.Err === "string" ? v.Err : valueText(ui.variants[1][1], v.Err)))));
-    else if (ui && ui.kind !== "unit") parts.push(h("pre", "mono rn-value", valueHtml(res ? ui.variants[0][1] : ui, res ? v.Ok : v)));
+    else if (ui && ui.kind !== "unit") parts.push(h("pre", "mono rn-value", valueHtmlDiff("out", res ? ui.variants[0][1] : ui, res ? v.Ok : v)));
   } else if (run.panic != null) parts.push(h("pre", "mono rn-value bad", esc("run panicked: " + run.panic)));
   else if (run.error) {
     const path = run.error.path || "", name = path.split(/[.[]/)[0], e = runner.eds[name];
@@ -2055,13 +2075,11 @@ function runnerOutput(r) {
   if (run.state != null && r.describe?.state) {
     const d = h("details", "rn-state"); d.open = store.get("graph.runner.state", true) !== false;
     d.ontoggle = () => store.set("graph.runner.state", d.open);
-    d.append(h("summary", "", "state"), h("pre", "mono rn-value", valueHtml(r.describe.state, run.state)));
+    d.append(h("summary", "", "state"), h("pre", "mono rn-value", valueHtmlDiff("state", r.describe.state, run.state)));
     parts.push(d);
   }
   if (run.log) { const d = h("details", "rn-log"); d.append(h("summary", "", "what the run printed"), h("pre", "mono", esc(run.log))); parts.push(d); }
-  const was = out.textContent;
   out.replaceChildren(...parts);
-  if (was && was !== out.textContent) { out.classList.remove("changed"); void out.offsetWidth; out.classList.add("changed"); }
 }
 // Asks the server: the cell as it is (when it was written in), and a run with the inputs
 // as they are. An answer overtaken by a later question is dropped.
