@@ -2451,6 +2451,13 @@ function queueSelect(ta) {
   selTimer = setTimeout(() => { if (document.activeElement === ta && ta.selectionStart === ta.selectionEnd) selectAt(ta.closest(".cell"), ta.selectionStart); }, 250);
 }
 $("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
+// in Runtime the text is read-only: a click on a word shows what it is (its definition and
+// value) in a card that stays until a click elsewhere
+$("cells").addEventListener("mouseup", e => {
+  if (!runtime || e.button !== 0 || modHeld(e)) return;
+  const ta = e.target.closest?.(".cell textarea"); if (!ta || ta.selectionStart !== ta.selectionEnd) return;
+  setTimeout(() => cardAtCaret(ta, true), 0);
+});
 $("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell textarea"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
 $("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
 $("cells").addEventListener("input", () => { clearOcc(); selAsked++; hideCard(); });
@@ -2735,8 +2742,8 @@ $("cells").addEventListener("mousemove", e => {
   }, 400);
 });
 $("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, 250); });
-async function cardAtCaret(ta) {
-  if (matchMedia("(pointer: fine)").matches) return;
+async function cardAtCaret(ta, clicked) {
+  if (!clicked && matchMedia("(pointer: fine)").matches) return;
   const d = ta.closest(".cell"), i = ta.selectionStart, wd = wordAround(ta.value, i); if (!wd) return;
   const r = await definitionAt(d, i); if (!r || !(r.found || r.kind)) return;
   cardFor = d.dataset.id + ":" + wd[0]; showCard(r, wordRect(d, wd[0], wd[1])); $("hovercard").dataset.pinned = "1";
