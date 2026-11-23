@@ -1542,14 +1542,35 @@ errors count the session's lines, not the user's.
   spec as a struct and as JSON (`application/vnd.vegalite.v5+json`). The hand-off for the
   notebook is `docs/notes/NOTEBOOK_OUTPUTS.md` (bundles, the sandboxed frame, morphing
   instead of replacing, what to serve).
+  **The evaluator**: `split`, `join` and `replace` of texts that are known are answered by
+  the store (Rust's `str::split`, `join`, `replace`), as they already were for texts that
+  arrive; before, known texts were worked out from the written definitions, a character at
+  a time, and a page escapes every text it shows. `library.graph`'s definitions stay what
+  they mean, and `written_text_structs_agree_with_rust` now checks both ways of answering
+  against Rust's (a switch for the test, `TEXTS_AS_WRITTEN`, makes known texts go by the
+  written definition). This is the compiler answering something the language can state, so
+  it is yours to confirm; it is 25 lines in `library.rs` and can be taken out. Why it was
+  needed: on the element model the reactive page with one comment of 166 characters took
+  5.8 s and 990 MB in the evaluator (the old page 1.1 s and 200 MB), past the notebook's
+  limits; each time a component is narrowed (`part & { view: _ }`, or given to `render`) the
+  evaluator makes a new struct value whose fields are worked out again, so a comment was
+  escaped several times over. Now 0.2 s and 42 MB (the old page 0.02 s), and a plot of 200
+  points 1.1 s. The narrowing that forgets what was worked out is still there, and is the
+  thing to fix; for the same reason `page.html` is made of its parts as they were written
+  out (`main & { body: [top, …] }`), not of the three components again.
+  **One test of the notebook's fails**, in a crate that was not mine to edit:
+  `graph-web/tests/page_example.rs` asks the page for `(header & { … }).html`, and the
+  layer is now `banner` with a `view` (a program's `header` hides the element);
+  `docs/notes/NOTEBOOK_OUTPUTS.md` has the line that passes.
   **Not built, and said so**: ops worked out by the compiler instead of by comparing (open
   question 66: it needs lists made of parts that may be there or not as outputs, and lists
   of elements from Rust; neither is about HTML); a `Bool` attribute, an optional part or a
   component's variant that arrives from Rust (section 16); a Markdown renderer for the
   notebook; plots of data from Rust. **Found**: `graph_view` (the drawing of a graph) has
   had no value for a real graph since before this work; a `Bool` field given a `Bool` from a
-  list of Rust's inside a `for` is refused as possibly empty; a plot of 200 points takes
-  about 2.5 s in the evaluator, which runs `replace` and `join` as the library writes them.
+  list of Rust's inside a `for` is refused as possibly empty; `include "html.graph" as h;`
+  does not build (under a name the file's sets are fields, so its own tests by name, `color
+  is State`, become patterns that make a name: open question 63).
   Book: section 10 ("What a value is shown as", and what escapes a text), section 15
   (rewritten around elements; "Changing the page in place"; "Components and styles"),
   section 16. Open questions 62 to 67. Tests: `crates/graph-html/src/patch.rs` (15),

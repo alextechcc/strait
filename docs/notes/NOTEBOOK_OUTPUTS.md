@@ -212,11 +212,10 @@ vegaEmbed(container, spec, { mode: "vega-lite", actions: false, renderer: "svg" 
   `bar_plot` and `scatter_plot` differ in `mark` (`"bar"`, `"point"`); a list of texts
   along `x` is `"type":"nominal"`. `histogram` bins `x` (`"bin":{"maxbins":10}`) and counts
   (`"y":{"aggregate":"count"}`). Tests: `crates/graph-html/tests/notebook_graph.rs`.
-- Cost today: the JSON is written by the language's own `replace` and `join`, which the
-  evaluator runs as written. A plot of 200 points takes about 2.5 s to work out in a debug
-  build. If that is too slow for the notebook, the fix is a faster `replace`/`join` in the
-  evaluator (a store answering more quickly than the definition, book section 10), not a
-  special case for plots.
+- Cost today: a plot of 200 points takes about 1 s to work out in a debug build. The JSON
+  is written by the library's `json`, a struct that combines with itself for every point;
+  `replace`, `split` and `join` of known texts are answered by the store (Rust's own), which
+  is what brought the reactive page from 5.8 s to 0.2 s in the notebook.
 
 ## 5. The ops (`graph-patch.js`)
 
@@ -254,3 +253,19 @@ in a `<p>`) breaks them. Then `apply` throws, and the fall-back is to morph.
 - **Rust-run plots**: `zip` of lists that arrive while the program runs is not built (book
   section 16), so a plot of data given by Rust has no Rust form yet. In the notebook every
   value is known when a cell is worked out, so this does not come up there.
+
+## 7. One test of the notebook's that this branch breaks
+
+`crates/graph-web/tests/page_example.rs`, `the_page_and_each_view_preview_as_html_with_names_escaped`,
+asks the reactive page for `(header & { show_user: p.profile, current: "u1" }).html`. The
+example's layer is now called `banner` (a program's `header` would hide the `header`
+element in the whole file) and has a `view`, an element, not an `html`. The line that
+passes is:
+
+```rust
+("(render & { of: banner & { show_user: p.profile, current: \"u1\" } }).html", "<header>"),
+```
+
+Everything else that test asks (`p.html`, `p.top`, `p.side`, `p.talk`, the escaping) holds
+as before, and `page_speed.rs` passes within the notebook's limits. `crates/graph-web` was
+not edited.

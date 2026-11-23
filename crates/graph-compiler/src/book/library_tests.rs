@@ -92,6 +92,10 @@ fn written_text_structs_agree_with_rust() {
         ("°C,K", ","),
     ];
     for (t, by) in cases {
+        // once as written in `library.graph`, once as the store answers known texts: both
+        // are what Rust's functions give
+        for as_written in [true, false] {
+        super::library::TEXTS_AS_WRITTEN.with(|w| w.set(as_written));
         let src = format!(
             "ps: (split & {{ text: {t:?}, by: {by:?} }}).parts;\n\
              back: (join & {{ parts: ps, by: {by:?} }}).text;\n\
@@ -111,6 +115,8 @@ fn written_text_structs_agree_with_rust() {
             format!("{:?}", t.replace(by, "+")),
             "replace {by:?} in {t:?}"
         );
+        }
+        super::library::TEXTS_AS_WRITTEN.with(|w| w.set(false));
     }
 }
 

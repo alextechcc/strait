@@ -490,8 +490,8 @@ divider: {
 // a scope of its own (section 3). They are none of them the name of an element, because in
 // a pattern a name defined at the top of the file means its set (section 4): here `a`, `b`,
 // `i`, `p`, `q`, `s` and `u` are elements, so `for [a, b] in pairs` would keep no pair.
-// A program that includes this file has the same names; `include "html.graph" as h;` keeps
-// them under `h` instead (`h.p & { … }`).
+// A program that includes this file has the same names, so it names what its own patterns
+// make with words that are not elements (OPEN_QUESTIONS 63).
 
 // ---- the graph of a definition ---------------------------------------------------------
 // Nothing here is built into the compiler. How any value depends on the values that are

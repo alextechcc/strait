@@ -1780,11 +1780,17 @@ bit me while writing the library and its examples:
 **Options.**
 
 - **(a) Keep it** (built): lowercase elements, included unqualified. The library's own
-  patterns avoid element names; the book says so in section 15, and offers
-  `include "html.graph" as h;` (`h.p & { … }`) to whoever prefers that.
-- **(b) Elements under a name always**: the book and examples write `h.p & { body: h.h1 & { … } }`.
-  Safe from rule 1, not from rule 2 (`body` and `id` are fields either way), and further
-  from what you wrote.
+  patterns avoid element names, and the book says so in section 15. A program's own struct
+  cannot be called `header`, `title` or `form` and still use that element: its statement
+  hides the included name in the whole file, and `^header` does not reach it (the reactive
+  page's `header` is now `banner`).
+- **(b) Elements under a name always**: `include "html.graph" as h;` and
+  `h.p & { body: h.h1 & { … } }`. Safe from rule 1, not from rule 2 (`body` and `id` are
+  fields either way), and further from what you wrote. It does not build today, for a
+  reason that is rule 1 again: under `as h` the file's names are fields of `h`, not names
+  at the top of a file, so the library's own tests by name (`color is State: true`) turn
+  into patterns that make a new name, and are refused. A file that tests against its own
+  sets cannot be included under a name.
 - **(c) Capitalised elements**: `P & { body: H1 & { … } }`. Safe from rule 1 by the
   convention the book already follows for sets (`Point`, `Str`), not from rule 2.
 - **(d) A change to rule 1**: a bare name in a pattern is refused when it is a top-level

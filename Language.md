@@ -2471,7 +2471,8 @@ In a pattern, a name defined at the top of a file means its set (section 4), and
 elements are such names: with the library included, `for [a, b] in pairs` asks for pairs of
 an `a` element and a `b` element, and keeps none. A program that includes the library names
 what its patterns make with words that are not elements, as the example does (`who`,
-`said`), or includes it under a name: `include "html.graph" as h;` and `h.p & { … }`.
+`said`). A layer of the page cannot be called `header` either: that would hide the element
+in the whole file (section 3), so the example's is `banner`.
 
 ### The component
 
@@ -2509,18 +2510,13 @@ page: {
         found     => found,
     } },
 
-    top_view:  banner & { show_user: profile, current: selected },
-    side_view: sidebar & { show_user: profile, current: selected },
-    talk_view: comment_list & { show_user: profile, items: comments },
-    view: main & { body: [top_view, div & { class: "body", body: [side_view, talk_view] }] },
+    top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
+    side: (render & { of: sidebar & { show_user: profile, current: selected } }).html,
+    talk: (render & { of: comment_list & { show_user: profile, items: comments } }).html,
+    html: (render & { of: main & { body: [top, div & { class: "body", body: [side, talk] }] } }).html,
 
-    top:  (render & { of: top_view }).html,
-    side: (render & { of: side_view }).html,
-    talk: (render & { of: talk_view }).html,
-    html: (render & { of: view }).html,
-
-    top_nodes:  (render & { of: top_view }).nodes,
-    side_nodes: (render & { of: side_view }).nodes,
+    top_nodes:  (render & { of: banner & { show_user: profile, current: selected } }).nodes,
+    side_nodes: (render & { of: sidebar & { show_user: profile, current: selected } }).nodes,
 };
 export page;
 ```
@@ -2534,8 +2530,12 @@ struct with a field to give, which is what `UserProfile` was, with one field few
 is worked out yet. Giving fields with `&` a few at a time is section 3's `Room & { w: 10 }`
 again, here used to make a component that knows its database.
 
-`view` is the whole page as one element: a `main` with the banner in it and a `div` holding
-the other two parts. Each part is a component, and is put in the list as it is.
+Each part is a component with the page's `profile` given to it, and `render` is given it as
+it is: `top` is the banner written out, an `Html`. The whole page is one more element: a
+`main` with the banner in it and a `div` holding the other two parts, each as the `Html` it
+was written out as. An `Html` in a `body` is put in as it is (section 10), so no part is
+worked out twice. The `main` could as well hold the three components themselves; the page
+would be the same.
 
 ### Passing it down
 
@@ -2683,7 +2683,7 @@ Size:  in ["xs", "sm", "md", "lg", "xl"];
 is more attributes for the component's element, and `class` more classes. A component of
 yours is written the same way, as `UserProfile` was.
 
-`{ ..document, title: "Comments", body: page.view }.html` is a whole document a browser can
+`{ ..document, title: "Comments", body: page.html }.html` is a whole document a browser can
 be sent. It loads daisyUI's styles, Tailwind (which makes the utility classes a page uses,
 such as `mt-4`), htmx and the script that changes the page in place, each from the server's
 own `/assets`: the files are kept with the library (`crates/graph-html/vendor`), and nothing
