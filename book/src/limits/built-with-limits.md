@@ -21,9 +21,6 @@ What is built, and how far it goes.
   lies inside another is seen when each member set of one is inside or apart from each of
   the other's (`Int32` and `_`, `Int32` and `Str`); a member set that overlaps another only
   in part (`> 0` and `< 10`) leaves it unseen.
-- **A range is written out before `in` reads it**, and a list of more than ten million
-  members is refused, so `in 0..5000000000` does not build: write the bounds,
-  `Int & >= 0 & < 5000000000`. Up to that length the set is kept as its two ends.
 - **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
 - **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)

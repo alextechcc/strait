@@ -1,15 +1,21 @@
 # Walking with for
 
 `for p in xs` walks a list: its `first`, then the `first` of its `rest`, and so on until
-the empty list. `xs` must be known to be a list. Lists are the only thing `for` walks, and
-the program always says which list: `for x in xs`, `for x in bag.items`, `for u in
-users.members`. Nothing else is walked by a rule of its own. What is around it says what it
-writes:
+the empty list. The program says which list: `for x in xs`, `for x in bag.items`, `for u in
+users.members`. Besides lists, `for` walks a set whose members have an order: a set of whole
+numbers, from its least member up. That is how a range is walked: `for i in 0..5` is 0, 1, 2,
+3, 4, and `for n in 0..` goes on with no end ([Ranges](../data/ranges.md)). What is around it
+says what it writes:
 
 | Written | Writes |
 | --- | --- |
 | `[e for p in xs]` | a list: `e` for each member kept, in order |
 | `{ e for p in xs }` | a struct: each `e` is a `[name, value]` pair, and gives that field |
+| `{ [k, T] for k in S }`, `S` a set of names that cannot be listed | no field: a rule, that any field whose name is in `S` is a `T` ([Rules](rules.md)) |
+
+In braces the order does not matter, so any set that can be listed is walked there:
+`{ [k, 0] for k in in ["a", "b"] }` is `{ a: 0, b: 0 }`. In brackets a set of texts has no
+order: walk the list of its members, `s.members`.
 
 A struct is not walked: a list it holds is, or its `fields`, a list of `[name, value]`
 pairs ([The library](../library/README.md)). A text is not walked either: its `chars` are.

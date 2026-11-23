@@ -9,7 +9,7 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | --- | --- |
 | a known number, text or Bool | a constant |
 | `Int8` … `UInt64`, `Float32`, `Float64`, `Bool`, `Str` | `i8` … `u64`, `f32`, `f64`, `bool`, `String` |
-| `in 0..=255`; `in 1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
+| `0..=255`; `1..=31` | `u8`; an integer that holds the range, tested against its two ends when Rust gives it |
 | a struct | a struct of the fields that are given and not known to one value |
 | `[T; _]`, and a list of any length | `Vec<T>` |
 | `[T; <= 64]`, `[T; >= 1]` | `Vec<T>`, its length tested when Rust gives it |
