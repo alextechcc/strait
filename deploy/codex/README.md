@@ -14,9 +14,9 @@ for the browser session that started it. "clear" in the panel starts a new threa
 different model or thinking level applies from the next message on, in the same thread.
 
 The model's tools are the notebook's (read the cells, run them in graph-web's sandboxed
-worker, search and read the book and the library, propose changes). graph-web serves them as
-an MCP server on its *sandbox port*; Codex calls them from inside the container. A proposal
-changes nothing until the person accepts it in the browser.
+worker, search and read the book and the library, change cells). graph-web serves them as
+an MCP server on its *sandbox port*; Codex calls them from inside the container. A change to
+a cell is made in the browser at once, and shown in the conversation with an undo.
 
 Codex's own tools are turned off as far as it allows: `--disable shell_tool unified_exec
 apps plugins image_generation browser_use computer_use multi_agent …`, `web_search =

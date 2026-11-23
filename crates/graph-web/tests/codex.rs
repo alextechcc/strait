@@ -303,7 +303,7 @@ fn a_turn_runs_codex_in_the_sandbox_and_a_follow_up_resumes_its_thread() {
     );
 
     // the events: Codex's reasoning and message, the tools as graph-web ran them, the
-    // proposal checked in the worker, and the thread in `done`
+    // change checked in the worker, and the thread in `done`
     let calls: Vec<&str> = of(&evs, "tool_call")
         .iter()
         .map(|c| c["name"].as_str().unwrap())
@@ -327,7 +327,7 @@ fn a_turn_runs_codex_in_the_sandbox_and_a_follow_up_resumes_its_thread() {
     assert!(done["history"]
         .as_str()
         .unwrap()
-        .contains("(proposed: edit c1"));
+        .contains("(changed: edit c1"));
     assert!(of(&evs, "error").is_empty(), "{evs:?}");
 
     // a follow-up with the thread: `codex exec resume <thread>`, told the notebook may have

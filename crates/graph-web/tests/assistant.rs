@@ -361,7 +361,7 @@ fn an_answer_streams_its_thinking_and_text_and_sends_the_key() {
 }
 
 #[test]
-fn a_checked_change_is_proposed_and_nothing_is_changed() {
+fn a_checked_change_is_sent_to_be_made() {
     let edit = json!({ "edits": [{ "cell_id": "c1", "new_text": "point: { x: 3, y: 4, doubled: x * 2 };" }] }).to_string();
     let prop = json!({ "cell_id": "c1", "new_text": "point: { x: 3, y: 4, doubled: x * 2 };", "why": "adds a field doubling x" }).to_string();
     let s = setup(
@@ -402,11 +402,11 @@ fn a_checked_change_is_proposed_and_nothing_is_changed() {
     assert!(done["history"]
         .as_str()
         .unwrap()
-        .contains("(proposed: edit c1"));
+        .contains("(changed: edit c1"));
 }
 
 #[test]
-fn a_proposal_that_breaks_the_notebook_says_so() {
+fn a_change_that_breaks_the_notebook_says_so() {
     let prop = json!({ "cell_id": "c2", "new_text": "point.z", "why": "reads z" }).to_string();
     let s = setup(
         vec![call("propose_edit", &prop), answer("", "Proposed.")],
@@ -930,7 +930,7 @@ fn the_step_limit_ends_a_turn_that_never_answers() {
 }
 
 #[test]
-fn new_cells_and_deletes_are_proposed() {
+fn new_cells_and_deletes_are_made() {
     let new = json!({ "after_id": "c1", "text": "point.y", "why": "shows y" }).to_string();
     let fix =
         json!({ "cell_id": "new1", "new_text": "point.y + 1", "why": "shows y + 1" }).to_string();
@@ -949,12 +949,53 @@ fn new_cells_and_deletes_are_proposed() {
     assert_eq!(props.len(), 3);
     assert_eq!(props[0]["kind"], "new");
     assert_eq!(props[0]["after_id"], "c1");
-    // the edit of the new cell changed that proposal (same pid)
+    // the edit of the new cell changed that change (same pid)
     assert_eq!(props[1]["pid"], props[0]["pid"]);
     assert_eq!(props[1]["text"], "point.y + 1");
     assert_eq!(props[2]["kind"], "delete");
     assert_eq!(props[2]["cell_id"], "c2");
     assert!(props.iter().all(|p| p["check"]["ok"] == true), "{props:?}");
+}
+
+/// There is no approval: the model is told a change is made at once, the tool's answer says
+/// it was made, and for the rest of the turn the tools read the notebook with it.
+#[test]
+fn a_change_is_made_at_once_and_the_tools_see_it() {
+    let prop = json!({ "cell_id": "c1", "new_text": "point: { x: 30, y: 4 };", "why": "x is 30" }).to_string();
+    let new = json!({ "after_id": "c1", "text": "point.x + 1", "why": "shows x + 1" }).to_string();
+    let s = setup(
+        vec![
+            call("propose_edit", &prop),
+            call("propose_new_cell", &new),
+            call("read_cells", "{}"),
+            call("read_cell", "{\"cell_id\": \"new1\"}"),
+            call("run_cells", "{}"),
+            // the same text again: nothing would change
+            call("propose_edit", &prop),
+            answer("", "done"),
+        ],
+        |_| {},
+    );
+    let evs = run(&s, &chat_req("at-once", cells(), "make x 30"));
+    let r = of(&evs, "tool_result");
+    let text = |k: usize| r[k]["text"].as_str().unwrap().to_string();
+    assert!(text(0).starts_with("change p1 made; the notebook runs with it"), "{}", text(0));
+    assert!(text(1).contains("the new cell's id is new1 for the rest of this answer"), "{}", text(1));
+    assert!(text(2).contains("point: { x: 30, y: 4 };") && text(2).contains("(id new1)"), "{}", text(2));
+    assert!(text(3).contains("point.x + 1") && text(3).contains("31"), "{}", text(3));
+    assert!(text(4).contains("(id new1)") && text(4).contains("31"), "{}", text(4));
+    assert_eq!(r[5]["ok"], false);
+    assert!(text(5).contains("nothing would change"), "{}", text(5));
+    assert_eq!(of(&evs, "proposal").len(), 2);
+    // what the model is told: nowhere that a change waits for the person
+    // (its own words: the pages of the book that follow in the prompt are not about this)
+    let prompt = graph_web::assistant::system_prompt();
+    let own = prompt.split("The language, from the book:").next().unwrap();
+    let told = format!("{own}{}", graph_web::assistant::tools::schemas());
+    for word in ["accept", "Accept", "reject", "until the person"] {
+        assert!(!told.contains(word), "the model is still told of {word:?}");
+    }
+    assert!(told.contains("at once"));
 }
 
 #[test]

@@ -22,7 +22,7 @@ pub fn schemas() -> Value {
         f("read_cell", "One cell's text and what it gives when run.", obj(json!({ "cell_id": text("the cell's id (or its number)", 100) }), &["cell_id"])),
         f(
             "run_cells",
-            "Runs the notebook with your changes applied, without changing it, and gives what every cell gives (its value, or its error). Use it to check a change before you propose it. With no changes it runs the notebook as it is.",
+            "Runs the notebook with the changes you give here applied, without changing it, and gives what every cell gives (its value, or its error). Use it to check a change before you make it. With no changes it runs the notebook as it is.",
             obj(json!({
                 "edits": { "type": "array", "maxItems": 50, "description": "cells whose text is replaced", "items": obj(json!({ "cell_id": text("the cell's id", 100), "new_text": text("the cell's whole new text", 40000) }), &["cell_id", "new_text"]) },
                 "new_cells": { "type": "array", "maxItems": 20, "description": "cells added", "items": obj(json!({ "after_id": text("the cell it goes after; empty for the end", 100), "text": text("the new cell's text", 40000) }), &["text"]) },
@@ -33,9 +33,9 @@ pub fn schemas() -> Value {
         f("read_book", "Reads a chapter of the book (e.g. \"match\": its pages one after the other) or one page (e.g. \"match/arms-over-structs\"), by the name search_book gives. Long ones come in parts.", obj(json!({ "page": text("the chapter or page, e.g. match or set-operations/copying", 100), "part": { "type": "integer", "description": "which part, from 1" } }), &["page"])),
         f("list_library", "What the library gives, grouped: each entry's name, what you give it and what you read.", obj(json!({}), &[])),
         f("read_library_entry", "One library entry in full, with an example.", obj(json!({ "name": text("the entry's name, e.g. split", 100) }), &["name"])),
-        f("propose_edit", "Proposes replacing one cell's text. Nothing changes until the person accepts it.", obj(json!({ "cell_id": text("the cell's id", 100), "new_text": text("the cell's whole new text", 40000), "why": text("one sentence: what the change does", 600) }), &["cell_id", "new_text", "why"])),
-        f("propose_new_cell", "Proposes adding a cell. Nothing changes until the person accepts it.", obj(json!({ "after_id": text("the cell it goes after; empty for the end", 100), "text": text("the new cell's text", 40000), "why": text("one sentence: what it does", 600) }), &["text", "why"])),
-        f("propose_delete", "Proposes taking a cell out. Nothing changes until the person accepts it.", obj(json!({ "cell_id": text("the cell's id", 100), "why": text("one sentence: why", 600) }), &["cell_id", "why"])),
+        f("propose_edit", "Replaces one cell's text, in the person's notebook, at once (no approval; the person sees the change and can undo it). Check it with run_cells first.", obj(json!({ "cell_id": text("the cell's id", 100), "new_text": text("the cell's whole new text", 40000), "why": text("one sentence: what the change does", 600) }), &["cell_id", "new_text", "why"])),
+        f("propose_new_cell", "Adds a cell to the person's notebook, at once (no approval; the person sees it and can undo it). Check it with run_cells first.", obj(json!({ "after_id": text("the cell it goes after; empty for the end", 100), "text": text("the new cell's text", 40000), "why": text("one sentence: what it does", 600) }), &["text", "why"])),
+        f("propose_delete", "Takes a cell out of the person's notebook, at once (no approval; the person sees it and can undo it).", obj(json!({ "cell_id": text("the cell's id", 100), "why": text("one sentence: why", 600) }), &["cell_id", "why"])),
     ])
 }
 

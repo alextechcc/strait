@@ -305,17 +305,21 @@ are the way around it.
 The **Assistant** panel (Panels… → Assistant) is a chat with a local model about the
 notebook. Ask it for a change ("add a field doubling x") or a question about the language.
 It reads the cells, the book and the library, tries its change in the same sandbox every
-compile runs in, and proposes it. A proposal shows as a diff against the cell, with
-whether the notebook still runs with it. Nothing changes until you press **Accept**, and
-an accepted change is applied as your own edit would be, so the notebook runs again.
-**Accept all** takes every pending proposal. **Stop** ends an answer. The conversation is
+compile runs in, and makes it: there is no Accept. A change is made in the notebook at
+once, as your own edit would be, so the notebook runs again. Each one is a line in the
+conversation, folded ("edited cell 3 (+4 −1)", "added a cell after cell 2 (+5)", "deleted
+cell 4 (−3)"); opened, it shows why, whether the notebook still runs with it, the diff, and
+**undo this change** (the cell as it was before, a new cell out again, a deleted one back
+in its place). Checked in a browser, with the chat answered by the test, by
+`tests/browser/assistant_changes.mjs`. The undo is not an approval: nothing waits for it. A change read again (the
+stream opened again, the page loaded again) is not made twice. **Stop** ends an answer. The conversation is
 kept in the browser for the notebook's session; **clear** forgets it.
 
 What it can do: read the cells, run a changed copy of the notebook in the sandbox (same
 limits as any compile, `include` refused), search and read the book (the pages of `book/`,
-built into the program, by chapter and page), read the library's entries, and propose edits, new cells and deletions.
+built into the program, by chapter and page), read the library's entries, and edit, add and delete cells (the tools are still named `propose_edit`, `propose_new_cell` and `propose_delete`; for the rest of an answer they read the notebook with the changes made).
 What it cannot do: change anything without you, read or write files, run commands, or
-reach the network. Its only way out is the proposals you see.
+reach the network. Its only way out is the changes to cells, each of which you see and can undo.
 
 ### Starting the model
 
@@ -362,7 +366,7 @@ lost connection does not.
 The conversation stays in the browser's storage. The server keeps each session's last turn
 for 30 minutes after it ends, so a page that is reloaded, during the turn or after it, asks
 `GET /api/assistant/turn` for the session's turn and reads it again from the start, with
-its proposals. A turn whose log is gone (it ended over half an hour ago, or the server
+its changes (those made already are not made again). A turn whose log is gone (it ended over half an hour ago, or the server
 restarted) is marked as no longer kept. Turn numbers start from the server's start time,
 so a restarted server does not reuse them.
 
