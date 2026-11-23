@@ -122,6 +122,9 @@ pub struct Ev {
     pub lenient: u32,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
+    /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
+    /// walked in any order there, since a struct's fields have none.
+    pub walk_in_braces: bool,
     /// Above zero while working out only the set a field says it is in (a struct that combines
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
@@ -300,6 +303,7 @@ impl Ev {
             lits: HashMap::new(),
             here: HashMap::new(),
             lenient: 0,
+            walk_in_braces: false,
             residual: 0,
             declare: 0,
             active: vec![],
@@ -2112,6 +2116,10 @@ impl Ev {
             // the order they first come (section 8)
             V::Listed(l) if name == "members" => self.listed_members(&l, span),
             V::Listed(l) if name == "len" => {
+                // a range is counted from its ends, not laid out
+                if matches!(l.list, V::Gen(..)) {
+                    return self.list_len(&l.list, span);
+                }
                 let ms = self.listed_members(&l, span)?;
                 self.get_field(ms, "len", span)
             }
@@ -2297,7 +2305,12 @@ impl Ev {
             V::Val(Value::Num(r)) if crate::value::is_whole(r) => r.clone(),
             V::Never => return Ok(V::Never),
             V::Val(_) => return err("E-NO-FIELD", span, "a position is a whole number"),
-            _ => return self.index_unknown(b, i, span),
+            _ => {
+                if matches!(b, V::Gen(..)) && self.list_ends(&b)? == Some(false) {
+                    return self.endless_at(&b, i, span);
+                }
+                return self.index_unknown(b, i, span);
+            }
         };
         if num_traits::Signed::is_negative(&k) {
             return err("E-NO-FIELD", span, "a position counts from 0");
@@ -2387,6 +2400,8 @@ impl Ev {
             V::Struct(sv) => self.need_struct(sv, span),
             // a list value, also one whose rest is itself (`xs: [1, ..xs]`)
             V::List(_) if super::lists::is_list_value(&v) => self.need_list(v, span),
+            // a list described with no end: each member is worked out where it is read
+            V::Gen(..) if self.list_ends(&v)? == Some(false) => Ok(v),
             other => self.make_member(other, Origin::Sym),
         }
     }

@@ -39,7 +39,7 @@ fn written_len_agrees_with_the_store() {
         "xs: [7];",
         "xs: [1, 2, 3];",
         "xs: [\"a\", [1, 2], { x: 1 }, 4];",
-        "xs: 0..40;",
+        "xs: [n for n in 0..40];",
         "xs: [n * 2 for n in 0..25, n % 3: 0];",
     ] {
         let program = graph_syntax::book::parse_program_str(src).unwrap();

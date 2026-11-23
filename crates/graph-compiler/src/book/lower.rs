@@ -677,6 +677,25 @@ impl Lower<'_> {
                 }
                 V::Union(_) => {}
                 // a set made with `in` from a known list: a constant of the set store
+                // a range (`0..=9`): its members laid out, when it ends and is not too long
+                V::Listed(l) if matches!(&l.list, V::Gen(..))
+                    && self.ev.list_ends(&l.list).ok() == Some(Some(true))
+                    && self.ev.list_count(&l.list, span).is_ok_and(|n| n <= 1 << 16) =>
+                {
+                    let items = self.ev.list_items(&l.list, span)?.unwrap_or_default();
+                    let members: Vec<Value> = items.iter().filter_map(|x| if let V::Val(v) = x { Some(v.clone()) } else { None }).collect();
+                    let elem = list_member_desc(self.ev, &V::union(items.clone()));
+                    self.known_sets.push(KnownSet { name, span, elem, members });
+                }
+                V::Listed(l) if matches!(&l.list, V::Gen(..)) => self.note(
+                    &name,
+                    span,
+                    "a range with no end, or a long one, has no Rust item of its own (it is used where it is named)",
+                ),
+                V::Gen(..) if self.ev.list_ends(&values[i]).ok() == Some(Some(false)) => {
+                    let msg = format!("`{name}` has no end, and Rust is handed only what ends: export a part, `{name}[..n]`");
+                    self.note(&name, span, &msg)
+                }
                 V::Listed(l) if matches!(&l.list, V::List(xs) if xs.tail.is_none() && xs.items.iter().all(|x| matches!(x, V::Val(Value::Num(_)) | V::Val(Value::Str(_))))) => {
                     let V::List(xs) = &l.list else { unreachable!() };
                     let mut members: Vec<Value> = xs.items.iter().map(|x| if let V::Val(v) = x { v.clone() } else { unreachable!() }).collect();

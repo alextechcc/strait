@@ -17,12 +17,22 @@ use proc_macro2::Span;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
-/// A list that never reaches the empty list has no value (section 8: every list ends).
+/// A read that needs the end of a list described with no end (`0..`, `[n * n for n in 0..]`)
+/// has no answer (section 8: every read ends, and everything kept ends).
 pub fn endless<T>(span: Span) -> R<T> {
     err(
-        "E-NEVER",
+        "E-NO-END",
         span,
-        "this list never reaches the empty list, so it has no value (section 8: a name that mentions itself holds only what is built in finitely many steps)",
+        "this list has no end, and this reads to its end, so it has no answer: take a part first, `xs[..n]` (every read ends)",
+    )
+}
+
+/// The same, for a field that reads to the end (`len`, `sum`, `sorted`, …).
+pub fn endless_field<T>(name: &str, span: Span) -> R<T> {
+    err(
+        "E-NO-END",
+        span,
+        format!("`{name}` reads to the end of a list, and this list has no end: take a part first, `xs[..n].{name}` (every read ends)"),
     )
 }
 
@@ -158,6 +168,7 @@ impl Ev {
                     self.list_ends(&t)
                 }
             },
+            GenKind::Count { to, .. } => Ok(Some(to.is_some())),
             GenKind::For { f, source, .. } => {
                 // a length that needs itself is no whole number: the list does not end
                 if g.busy.get() {
@@ -201,6 +212,13 @@ impl Ev {
                             self.list_at(&t, k - list.items.len(), span)
                         }
                     };
+                }
+                GenKind::Count { from, to } => {
+                    let x = from.clone() + rat(k as i64);
+                    if to.as_ref().is_some_and(|t| &x >= t) {
+                        return Ok(None);
+                    }
+                    return Ok(Some(V::Val(Value::Num(x))));
                 }
                 GenKind::For { f, env, source } => {
                     if g.busy.get() {
@@ -299,13 +317,7 @@ impl Ev {
     /// (section 8).
     pub fn list_len(&mut self, v: &V, span: Span) -> R<V> {
         match self.list_ends(v)? {
-            Some(false) => {
-                self.empty_needed::<()>(
-                    span,
-                    "this list does not end, so its `len` is no whole number",
-                )?;
-                Ok(V::Never)
-            }
+            Some(false) => endless_field("len", span),
             Some(true) => {
                 let n = self.list_count(v, span)?;
                 Ok(V::Val(Value::int(n as i64)))
@@ -338,6 +350,11 @@ impl Ev {
                 Ok(l.items.len() + more)
             }
             V::Gen(g, off) => match &g.kind {
+                GenKind::Count { from, to: Some(to) } => {
+                    let n = (to.clone() - from.clone()).max(rat(0));
+                    let n = num_traits::ToPrimitive::to_usize(&n.to_integer()).unwrap_or(usize::MAX);
+                    Ok(n.saturating_sub(*off))
+                }
                 GenKind::Of { list } => {
                     let n = list.items.len();
                     match &list.tail {
@@ -536,6 +553,16 @@ impl Ev {
         }
         let Some(to) = to else { return Ok(cur) };
         let to = self.need(to, span)?;
+        // the first members of a list with no end, as many as a value that arrives says:
+        // worked out as the program runs from the description (section 8)
+        if !matches!(to, V::Val(_)) && matches!(cur, V::Gen(..)) && self.list_ends(&cur)? == Some(false) {
+            let k = if a == 0 {
+                to
+            } else {
+                self.arith(ast::BinOp::Sub, to, V::Val(Value::int(a as i64)), span)?
+            };
+            return self.endless_prefix(&cur, k, span);
+        }
         let Some(z) = self.known_position(&to, span)? else {
             return unsupported(
                 span,
@@ -582,8 +609,10 @@ impl Ev {
         }))))
     }
 
-    /// `from..to`: the numbers from `from`, one at a time, stopping before `to`. A range
-    /// has an end: every list ends (section 8).
+    /// `from..to`: the set of the whole numbers from `from` up to before `to`, and `from..`
+    /// those from `from` up (section 4, "Ranges"). A set of whole numbers has an order, so
+    /// it is walked from its least member up: it keeps that walk as its list, worked out a
+    /// member at a time (`GenKind::Count`), never laid out.
     pub fn range(&mut self, from: V, to: Option<V>, span: Span) -> R<V> {
         let from = self.need(from, span)?;
         let V::Val(Value::Num(a)) = &from else {
@@ -592,27 +621,43 @@ impl Ev {
                 "a range whose start is not a number known when compiling",
             );
         };
-        let Some(to) = to else {
+        if !is_whole(a) {
             return err(
                 "E-NEVER",
                 span,
-                "a range needs an end: `from..` would never reach the empty list, and every list ends (section 8); write `from..to`",
+                "a range is a set of whole numbers, and its start is not one",
             );
+        }
+        let Some(to) = to else {
+            let list = V::Gen(new_gen(GenKind::Count { from: a.clone(), to: None }), 0);
+            return Ok(V::Listed(Rc::new(ListedV {
+                list,
+                members: V::Ty(crate::value::range(Some(a.clone()), None, true)),
+            })));
         };
         let to = self.need(to, span)?;
         let V::Val(Value::Num(z)) = &to else {
-            return self.range_residual(a.clone(), &to, span);
+            let list = self.range_residual(a.clone(), &to, span)?;
+            let members = match &list {
+                V::Res(_, s) => self.res_member_set(s).unwrap_or(V::Any),
+                _ => V::Any,
+            };
+            return Ok(V::Listed(Rc::new(ListedV { list, members })));
         };
-        let mut items = Vec::new();
-        let mut x: Rat = a.clone();
-        while &x < z {
-            items.push(V::Val(Value::Num(x.clone())));
-            x += rat(1);
-            if items.len() > 10_000_000 {
-                return err("E-DEPTH", span, "this range is too long to keep");
-            }
-        }
-        Ok(list_of(items))
+        // the end, rounded up to a whole number: `0..2.5` is 0, 1 and 2
+        let z = z.ceil();
+        let list = V::Gen(
+            new_gen(GenKind::Count { from: a.clone(), to: Some(z.clone()) }),
+            0,
+        );
+        let members = if &z <= a {
+            V::Never
+        } else if z.clone() - a.clone() == rat(1) {
+            V::Val(Value::Num(a.clone()))
+        } else {
+            V::Ty(crate::value::range(Some(a.clone()), Some(z - rat(1)), true))
+        };
+        Ok(V::Listed(Rc::new(ListedV { list, members })))
     }
 
     /// `from..to` where `to` arrives while the program runs: a list worked out then. Each
@@ -652,6 +697,8 @@ impl Ev {
     pub fn members_in(&mut self, v: V, span: Span) -> R<V> {
         let v = self.settle_list(&v)?;
         match &v {
+            // `in` of a set is the set (`in 0..10` is `0..10`)
+            V::Listed(_) => Ok(v.clone()),
             V::List(_) | V::Gen(..) => match self.list_ends(&v)? {
                 Some(false) => endless(span),
                 _ => match self.list_items(&v, span)? {
@@ -689,6 +736,15 @@ impl Ev {
     /// they first come in the list (section 8). For a list not known when compiling, a list
     /// of its distinct members worked out as the program runs.
     pub fn listed_members(&mut self, l: &ListedV, span: Span) -> R<V> {
+        // a range: its walk holds each member once already, from the least up
+        if is_range_walk(self, &l.list) {
+            // a list kept is laid out when it ends; one with no end stays a description
+            if matches!(l.list, V::Gen(..)) && self.list_ends(&l.list)? == Some(true) {
+                let items = self.list_items(&l.list, span)?.unwrap_or_default();
+                return Ok(list_of(items));
+            }
+            return Ok(l.list.clone());
+        }
         if let V::Res(t, set) = &l.list {
             let member = self.res_member_set(set).unwrap_or(V::Any);
             let d = self.to_desc(&V::ListSet(Rc::new(ListSetV {
@@ -857,10 +913,10 @@ impl Ev {
                 return Ok(Some(self.fit_and(f, m)));
             }
             V::Struct(set) if vl => {
-                // a list that never reaches the empty list has no value, so it is in no set
-                // (section 8)
+                // every set of lists holds lists that end: whether a list with no end is in
+                // one is never answered (section 8: every read ends)
                 if self.list_ends(v)? == Some(false) {
-                    return Ok(Some(Fit::No));
+                    return endless(span);
                 }
                 let ck = match v {
                     V::List(l) => Some((Rc::as_ptr(l) as usize, 0, set.lit_keys())),
@@ -889,9 +945,9 @@ impl Ev {
                 if matches!(v, V::Gen(..))
                     || (matches!(v, V::List(_)) && self.list_ends(v)? == Some(false)) =>
             {
-                // a list that never reaches the empty list has no value (section 8)
+                // a list with no end is in no set of lists that is asked about (section 8)
                 if self.list_ends(v)? == Some(false) {
-                    return Ok(Some(Fit::No));
+                    return endless(span);
                 }
                 let mut acc = Fit::Yes;
                 for (i, want) in shape.items.iter().enumerate() {
@@ -991,7 +1047,7 @@ impl Ev {
 
 /// Whether a `for` may leave members out: a pattern that is not only a name or `_`, or a
 /// condition.
-fn for_chooses(f: &ast::For) -> bool {
+pub(crate) fn for_chooses(f: &ast::For) -> bool {
     f.clauses.iter().any(|c| match c {
         ast::Clause::Walk { pattern, .. } => !matches!(
             pattern.kind,
@@ -1021,4 +1077,91 @@ fn whole_run(xs: &[V]) -> Option<V> {
         }
     }
     Some(V::Ty(crate::value::range(Some(lo), Some(at), true)))
+}
+
+/// Whether `v` is the walk of a range: the whole numbers from one up, known (`0..5`, `0..`)
+/// or ending where a value that arrives says (`0..n`).
+pub fn is_range_walk(ev: &Ev, v: &V) -> bool {
+    match v {
+        V::Gen(g, _) => matches!(g.kind, GenKind::Count { .. }),
+        V::Res(t, _) => matches!(
+            ev.cx.terms[*t as usize],
+            crate::cx::Term::Prim(crate::cx::Op::List(crate::value::ListOp::Range), _)
+        ),
+        _ => false,
+    }
+}
+
+impl Ev {
+    /// The member at position `i` (a value that arrives) of a list described with no end:
+    /// the description worked out at that position, with no list made. A range's member is
+    /// its start plus `i`; a `for` that keeps every member gives its body for the member of
+    /// what it walks at the same position.
+    pub fn endless_at(&mut self, v: &V, i: V, span: Span) -> R<V> {
+        let V::Gen(g, off) = v else {
+            return unsupported(span, "a position not known when compiling, in this list");
+        };
+        let i = if *off == 0 {
+            i
+        } else {
+            self.arith(ast::BinOp::Add, i, V::Val(Value::int(*off as i64)), span)?
+        };
+        match &g.kind {
+            GenKind::Count { from, .. } => {
+                self.arith(ast::BinOp::Add, V::Val(Value::Num(from.clone())), i, span)
+            }
+            GenKind::For { f, env, source } if f.get().clauses.len() == 1 && !for_chooses(f.get()) => {
+                let (f, env, source) = (f.clone(), env.clone(), source.clone());
+                let x = self.endless_at(&source, i, span)?;
+                let mut out = Vec::new();
+                self.for_first_member(f.get(), &env, x, &mut out)?;
+                match out.pop() {
+                    Some(m) if out.is_empty() => Ok(m),
+                    _ => unsupported(span, "a position not known when compiling, in this list"),
+                }
+            }
+            _ => unsupported(
+                span,
+                "a position not known when compiling, in a list with no end made this way",
+            ),
+        }
+    }
+
+    /// The first `k` members (`k` a value that arrives) of a list described with no end: a
+    /// list worked out as the program runs (a range's members, then each `for` over them).
+    pub fn endless_prefix(&mut self, v: &V, k: V, span: Span) -> R<V> {
+        let V::Gen(g, off) = v else {
+            return unsupported(span, "a part of this list at positions not known when compiling");
+        };
+        match &g.kind {
+            GenKind::Count { from, .. } => {
+                let a = from.clone() + rat(*off as i64);
+                let z = self.arith(ast::BinOp::Add, k, V::Val(Value::Num(a.clone())), span)?;
+                self.range_residual(a, &z, span)
+            }
+            GenKind::For { f, env, source } if f.get().clauses.len() == 1 && !for_chooses(f.get()) => {
+                let (f, env, source) = (f.clone(), env.clone(), source.clone());
+                let k = if *off == 0 {
+                    k
+                } else {
+                    self.arith(ast::BinOp::Add, k, V::Val(Value::int(*off as i64)), span)?
+                };
+                let src = self.endless_prefix(&source, k, span)?;
+                let V::Res(t, set) = &src else {
+                    return unsupported(span, "a part of this list at positions not known when compiling");
+                };
+                let member = self.res_member_set(set).unwrap_or(V::Any);
+                let r = self.for_residual(f.get(), &env, *t, member, span)?;
+                if *off == 0 {
+                    return Ok(r);
+                }
+                // the members before `off` were walked too: cut them off
+                self.slice(r, Some(V::Val(Value::int(*off as i64))), None, span)
+            }
+            _ => unsupported(
+                span,
+                "a part at positions not known when compiling, of a list with no end made this way",
+            ),
+        }
+    }
 }

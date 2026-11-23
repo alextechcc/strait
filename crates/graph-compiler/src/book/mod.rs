@@ -150,11 +150,15 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
                 format!("`{}` has no value: {why}", d.name),
             ));
         }
-        // every list ends (section 8): a list that comes back to itself has no value
-        if ev.list_ends(&v)? == Some(false) {
+        // a list described with no end is a value when each read of it ends: it has a first
+        // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
+        // with nothing written first (`xs: [..xs]`) has no value (section 8)
+        if ev.list_ends(&v)? == Some(false)
+            && !matches!(ev.list_at(&v, 0, ev.defs[i].span), Ok(Some(x)) if x.is_value())
+        {
             let d = &ev.defs[i];
             return Err(Error::new("E-NEVER", d.span, format!(
-                    "`{}` never reaches the empty list, so it has no value (section 8: a name that mentions itself holds only what is built in finitely many steps)",
+                    "`{}` has no value: asking for its first member never ends (section 8: every read ends)",
                     d.name
                 )));
         }

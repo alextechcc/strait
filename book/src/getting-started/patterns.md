@@ -26,13 +26,13 @@ Teen:  Int & >= 13 & < 20;
 
 primes: [2, 3, 5, 7];
 Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
-Digit:  in 0..=9;           // the whole numbers 0 to 9
+Digit:  0..=9;              // the whole numbers 0 to 9
 
 Word:   Str & r"[a-z]+";    // the texts made only of a to z
 ```
 
-`0..=9` is the list of the whole numbers from 0 to 9 ([Data structures](../data/README.md)), so `in 0..=9` is the set of
-them: a range of whole numbers, as a set, is `in` and the range.
+`0..=9` is the set of the whole numbers from 0 to 9, a range ([Data structures](../data/README.md)). `in` of a
+set is the set, so `in 0..=9` is the same.
 
 A regex is a set of texts, as a bound is a set of numbers. Like a bound, which reads the
 `cmp` of what it is asked about ([Operators](../operators/README.md)), it asks only about something known to be a

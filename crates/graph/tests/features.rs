@@ -340,14 +340,14 @@ fn get_with_a_name_given_later() {
 
 #[test]
 fn ranges_and_parts_while_compiling() {
-    let src = "n: 5;\nidx: 0..n;\nfirsts: match idx.len { < 2 => idx, _ => idx[..2] };\n";
+    let src = "n: 5;\nidx: [i for i in 0..n];\nfirsts: match idx.len { < 2 => idx, _ => idx[..2] };\n";
     shows(src, "firsts", "[0, 1]");
 }
 
 #[test]
 fn ranges_of_a_length_given_later() {
     shows(
-        "s: { n: UInt8, idx: 0..n };\nr: (s & { n: 3 }).idx;",
+        "s: { n: UInt8, idx: [i for i in 0..n] };\nr: (s & { n: 3 }).idx;",
         "r",
         "[0, 1, 2]",
     );
@@ -359,7 +359,7 @@ fn run_time_maps_and_ranges() {
     makes_rust(
         "summary: { pairs: [[Str, Int32]; _], n: UInt8, extra: Str,
             prices: { [k, v] for [k, v] in pairs },
-            idx: 0..n,
+            idx: [i for i in 0..n],
             found: match prices { NotUnique => -1, m => match (get & { from: m, at: extra }).value { Missing => -1, v => v } },
         };",
         "summary",

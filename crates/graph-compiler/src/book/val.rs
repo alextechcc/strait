@@ -163,6 +163,9 @@ pub enum GenKind {
     /// The members of a list kept side by side, seen from a position on without copying
     /// them (the `rest` of a long list).
     Of { list: Rc<ListV> },
+    /// The whole numbers from `from` up, one at a time, stopping before `to`, or never when
+    /// there is no `to` (a range walked in its order, section 4: `0..5`, `0..`).
+    Count { from: crate::value::Rat, to: Option<crate::value::Rat> },
     /// `[e for p in xs, …]` whose members are worked out as they are read.
     For {
         f: AstRef<ast::For>,
