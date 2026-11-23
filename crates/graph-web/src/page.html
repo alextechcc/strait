@@ -370,14 +370,12 @@
   .ed .hint .hn.bad .hv { color:var(--warn); }
   .ed .hint .hn.changed .hv { animation:flash 1.2s; border-radius:4px; }
   .ed .hint:hover .hv { opacity:1; text-decoration:underline dotted; }
-  /* Runtime: the text is read-only and shown as it is, with each hint in the flow (below its
-     line when there is no room) and each input's editor at the end of its line */
-  .ed.inlay textarea { display:none; }
-  .ed.inlay pre { pointer-events:auto; }
-  .ed.inlay .hint { position:static; display:inline-block; vertical-align:top; white-space:normal; max-width:100%; margin-left:1.4em; overflow:visible; cursor:default; }
-  .ed.inlay .hint .hn { display:inline-flex; flex-wrap:wrap; align-items:baseline; gap:0 .3em; }
-  .ed.inlay .hint .inslot { display:inline-flex; margin-right:.4em; font-size:13px; }
-  .ed.inlay .hint .inslot .inmeta { display:none; }
+  /* an input's editor, in its hint (Runtime): above the text, as small as a line */
+  .ed .hint .inslot { display:inline-flex; vertical-align:baseline; margin-right:.4em; }
+  .ed .hint .inslot .inmeta { display:none; }
+  .ed .hint .inslot input.v, .ed .hint .inslot select.v { height:1.45em; padding:0 4px; font-size:12px; line-height:1.2; border-radius:4px; vertical-align:baseline; }
+  .ed .hint .inslot .vrow, .ed .hint .inslot .veither { display:inline-flex; gap:3px; }
+  .ed .hint:has(.inslot) { cursor:default; }
 </style>
 </head>
 <body>
@@ -1742,12 +1740,17 @@ function paintHints(d, c, texts = {}) {
   }
   fitHints(d);
 }
-// a hint written over the text is cut to the room left on its line
+// a hint written over the text is cut to the room left on its line (an input's editor in
+// it always shows: then the value is what is cut)
 function fitHints(d) {
-  if (runtime) return;
   const pre = d.querySelector(".ed pre"); if (!pre) return;
   const w = pre.clientWidth;
-  for (const el of pre.querySelectorAll(".hint")) { el.style.maxWidth = ""; const room = w - el.offsetLeft - 10; el.style.maxWidth = Math.max(28, room) + "px"; el.classList.toggle("tight", room < 60); }
+  for (const el of pre.querySelectorAll(".hint")) {
+    el.style.maxWidth = "";
+    const slot = el.querySelector(".inslot"), least = slot ? slot.offsetWidth + 36 : 28;
+    const room = w - el.offsetLeft - 10;
+    el.style.maxWidth = Math.max(least, room) + "px"; el.classList.toggle("tight", room < 60);
+  }
 }
 new ResizeObserver(() => document.querySelectorAll(".cell").forEach(fitHints)).observe($("cells"));
 function drawPreviews(focusPath) {
@@ -1755,7 +1758,6 @@ function drawPreviews(focusPath) {
   const texts = {};
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
-    d.querySelector(".ed").classList.toggle("inlay", runtime && c.type !== "markdown");
     paintHints(d, c, texts);
   }
   // what narrowed (or changed) flashes, like everything else that changes; what it was
@@ -1769,18 +1771,24 @@ function drawPreviews(focusPath) {
   lastTexts = texts;
   flashViz(changed);
   mountInputs();
+  document.querySelectorAll(".cell").forEach(fitHints);
   headerButtons();
-  if (focusPath) reveal(focusPath);
+  if (focusPath) reveal(focusPath, false);   // a redraw never moves the page
 }
-// a hint clicked shows its whole value
-$("cells").addEventListener("click", e => {
-  const hn = e.target.closest?.(".hint .hn"); if (!hn || e.target.closest(".inslot")) return;
+// A value's card: the whole value (a struct's fields open and close). Hovering a value opens
+// it as hovering a word does; a click pins it (it stays until a click elsewhere or Esc).
+function valueCard(hn, pin) {
   const p = hn.dataset.p, n = [...(treeData?.names || []), ...(treeData?.loaded || [])].find(x => x.path === p);
   const c = cardEl();
   c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(n?.label || "")}</code><span class="hc-where">${runtime ? "with the values given" : "worked out"}</span></div><div class="hc-val mono">${n ? treeHtml(n, 0) : esc(hn.querySelector(".hv")?.textContent || "")}</div>`;
-  c.hidden = false; c.dataset.pinned = "1"; clearTimeout(cardTimer); clearTimeout(cardHide);
+  c.hidden = false; cardFor = "v:" + p; clearTimeout(cardTimer); clearTimeout(cardHide);
+  if (pin) c.dataset.pinned = "1"; else delete c.dataset.pinned;
   placeCard(c, hn.getBoundingClientRect());
-  if (n?.path) vizPick(n.path);
+  if (pin && n?.path) vizPick(n.path);
+}
+$("cells").addEventListener("click", e => {
+  const hn = e.target.closest?.(".hint .hn"); if (!hn || e.target.closest(".inslot")) return;
+  valueCard(hn, true);
 });
 function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
 function rowOf(p) { return document.querySelector(`.hint .hn[data-p="${CSS.escape(p)}"]`); }
@@ -2058,7 +2066,7 @@ function inputState(p, extra) {
   if (refused) html += `<span class="inwhy" title="${esc(refused.full || refused.why)}">not taken: ${esc(refused.why)}${i.given != null ? ` · still ${esc(i.given)}` : ""}</span>`;
   e.meta.innerHTML = html;
 }
-function reveal(path) {
+function reveal(path, scroll = true) {
   // open every entry on the way, then show the row in the preview of its cell
   showTab("notebook");
   const parts = path.split("."); for (let k = 1; k < parts.length; k++) treeOpen[parts.slice(0, k).join(".")] = true;
@@ -2067,7 +2075,7 @@ function reveal(path) {
   if (!row) { const ps = path.split("."); while (ps.length > 1 && !row) { ps.pop(); row = rowOf(ps.join(".")); } }
   if (!row) return;
   document.querySelectorAll(".row.hl").forEach(x => x.classList.remove("hl"));
-  row.classList.add("hl"); row.scrollIntoView({ block:"center", behavior:"smooth" });
+  row.classList.add("hl"); if (scroll) row.scrollIntoView({ block:"center", behavior:"smooth" });
 }
 
 // ---------------------------------------------------------------- Visualizer
@@ -2451,13 +2459,6 @@ function queueSelect(ta) {
   selTimer = setTimeout(() => { if (document.activeElement === ta && ta.selectionStart === ta.selectionEnd) selectAt(ta.closest(".cell"), ta.selectionStart); }, 250);
 }
 $("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
-// in Runtime the text is read-only: a click on a word shows what it is (its definition and
-// value) in a card that stays until a click elsewhere
-$("cells").addEventListener("mouseup", e => {
-  if (!runtime || e.button !== 0 || modHeld(e)) return;
-  const ta = e.target.closest?.(".cell textarea"); if (!ta || ta.selectionStart !== ta.selectionEnd) return;
-  setTimeout(() => cardAtCaret(ta, true), 0);
-});
 $("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell textarea"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
 $("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
 $("cells").addEventListener("input", () => { clearOcc(); selAsked++; hideCard(); });
@@ -2521,7 +2522,9 @@ function drawRust() {
       return mark ? `<span class="rfocus">${hlRust(l)}</span>` : hlRust(l);
     }).join("\n");
     $("rustcode").innerHTML = html;
-    $("rustcode").querySelector(".rfocus")?.scrollIntoView({ block:"start" });
+    // scroll the Rust pane itself, never the page around it
+    const rc = $("rustcode"), rf = rc.querySelector(".rfocus");
+    if (rf) { const box = rc.scrollHeight > rc.clientHeight + 1 ? rc : rc.parentElement; box.scrollTop += rf.getBoundingClientRect().top - box.getBoundingClientRect().top; }
   }
 }
 $("rustcrumbs").addEventListener("click", e => {
@@ -2684,7 +2687,7 @@ function cardEl() {
   if (!c) {
     c = document.createElement("div"); c.id = "hovercard"; c.setAttribute("role", "tooltip"); c.hidden = true; document.body.append(c);
     c.addEventListener("mouseenter", () => clearTimeout(cardHide));
-    c.addEventListener("mouseleave", () => { cardHide = setTimeout(hideHoverCard, 250); });
+    c.addEventListener("mouseleave", () => { cardHide = setTimeout(hideHoverCard, 300); });
   }
   return c;
 }
@@ -2723,25 +2726,39 @@ function showCard(r, rect) {
   });
 }
 function wordRect(d, a, b) { const rg = preRange(d.querySelector("pre"), a, b); return rg ? (rg.getClientRects()[0] || rg.getBoundingClientRect()) : d.getBoundingClientRect(); }
+// Hovering opens a card for a word of the code or a value after ⟶, after a short rest (so
+// passing over text opens nothing); it stays while the pointer rests on the word, the value
+// or the card, and goes when the pointer has left them all for a moment (or on Esc, or a
+// click elsewhere). The same in Runtime as while writing.
+const CARD_REST = 350, CARD_GRACE = 300;
 $("cells").addEventListener("mousemove", e => {
   if (modHeld(e) || e.buttons || cardPinned()) return;
+  const hn = e.target.closest?.(".hint .hn");
+  if (hn) {
+    if (e.target.closest(".inslot")) return;
+    clearTimeout(cardHide);
+    if (cardFor === "v:" + hn.dataset.p && !$("hovercard")?.hidden) return;
+    clearTimeout(cardTimer);
+    cardTimer = setTimeout(() => { if (hn.isConnected && hn.matches(":hover")) valueCard(hn, false); }, CARD_REST);
+    return;
+  }
   const ta = e.target.closest?.(".cell textarea");
-  if (!ta) return;
+  if (!ta) { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, CARD_GRACE); return; }
   clearTimeout(cardTimer); clearTimeout(cardHide);
   const x = e.clientX, y = e.clientY;
   cardTimer = setTimeout(async () => {
     const d = ta.closest(".cell"); if (!d || d.classList.contains("mdcell")) return;
     const i = indexAt(d, x, y);
-    if (i < 0) { cardHide = setTimeout(hideHoverCard, 200); return; }
+    if (i < 0) { cardHide = setTimeout(hideHoverCard, CARD_GRACE); return; }
     const [a, b] = wordAround(ta.value, i), key = d.dataset.id + ":" + a;
     if (key === cardFor && !$("hovercard")?.hidden) return;
     cardFor = key;
     const r = await definitionAt(d, i);
     if (cardFor !== key || !r || !(r.found || r.kind)) return;
     showCard(r, wordRect(d, a, b));
-  }, 400);
+  }, CARD_REST);
 });
-$("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, 250); });
+$("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, CARD_GRACE); });
 async function cardAtCaret(ta, clicked) {
   if (!clicked && matchMedia("(pointer: fine)").matches) return;
   const d = ta.closest(".cell"), i = ta.selectionStart, wd = wordAround(ta.value, i); if (!wd) return;

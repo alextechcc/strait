@@ -11,6 +11,7 @@
 //   editor and its comments, and shows what it showed before;
 // - the Runtime play/pause sits left of the tabs, says on/off, makes the text read-only,
 //   gives each input its editor at the end of its line, and narrows every hint in place;
+//   it is the same editor: hover cards (on words and on values), the menu work in it;
 // - a Markdown cell renders headings, lists, tables, quotes, links and code (as newlang),
 //   takes no HTML, edits on double-click and renders again on Shift+Enter; its code
 //   block's button puts the example into a new code cell;
@@ -91,6 +92,25 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
   await page.waitForTimeout(2800);
   check((await rows()).some(t => /⟶ is 42$/.test(t)), `${label}: given n, m's hint narrows to 42 in place (${JSON.stringify(await rows())})`);
+  // Runtime is the same editor: the text is there (read-only), and a word, a value and the
+  // right-click menu answer as while writing
+  const rta = page.locator(".cell textarea").first();
+  check(await rta.isVisible(), `${label}: in Runtime the editor is the same (its text box is there)`);
+  const wordAt = await page.evaluate(() => { const pre = document.querySelector(".cell .ed pre"); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.parentElement.closest(".hint")) continue; const i = n.data.indexOf("m"); if (i >= 0 && n.data.trim() === "m") { const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1); const q = rg.getBoundingClientRect(); return { x:q.left + q.width / 2, y:q.top + q.height / 2 }; } } return null; });
+  if (wordAt) {
+    await page.mouse.move(wordAt.x, wordAt.y); await page.mouse.move(wordAt.x + 1, wordAt.y); await page.waitForTimeout(1800);
+    check(await page.locator("#hovercard").isVisible(), `${label}: in Runtime hovering a word opens its card`);
+    await page.mouse.move(wordAt.x + 1, wordAt.y + 400); await page.waitForTimeout(900);
+    check(!(await page.locator("#hovercard").isVisible()), `${label}: and it goes when the pointer leaves`);
+    await page.mouse.click(wordAt.x, wordAt.y, { button:"right" }); await page.waitForTimeout(1800);
+    check((await page.locator("#ctxmenu button").allTextContents()).some(t => t.startsWith("Go to definition")), `${label}: in Runtime the right-click menu is there`);
+    await page.keyboard.press("Escape");
+  } else check(false, `${label}: found the word m`);
+  const val = page.locator('.cell').first().locator('.hint .hn[data-p="m"] .hv');
+  const vb = await val.boundingBox();
+  await page.mouse.move(vb.x + 4, vb.y + vb.height / 2); await page.mouse.move(vb.x + 5, vb.y + vb.height / 2); await page.waitForTimeout(1200);
+  check(await page.locator("#hovercard").isVisible() && (await page.locator("#hovercard").textContent()).includes("42"), `${label}: hovering a value opens its card`);
+  await page.keyboard.press("Escape");
   await rt.click(); await settle(page);
 
   // Markdown: typography, safety, editing, code blocks as newlang with "to a cell"
