@@ -115,6 +115,39 @@ pub(crate) fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
     }
 }
 
+/// The inputs of a program, each with the compiler's description of its set: the names
+/// written as a set and nothing more that the program takes as a value (`roles`), as
+/// `tree_job` finds them.
+pub(crate) fn program_inputs(
+    src: &str,
+    names: &[String],
+    questions: &Value,
+) -> Vec<(String, graph_compiler::book::view::InputShape)> {
+    let asked: Vec<String> = questions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|q| q[1].as_array().cloned().unwrap_or_default())
+        .filter_map(|x| x[1].as_str().map(str::to_string))
+        .collect();
+    let roles = roles(src, &asked);
+    let mut out = Vec::new();
+    let Ok(p0) = compile(src) else { return out };
+    for r in names {
+        if !roles.taken.contains(r) || roles.computed.contains(r) {
+            continue;
+        }
+        let Ok(t) = p0.tree(r, 1, 50) else { continue };
+        if t.kind != "set" {
+            continue;
+        }
+        if let Some(sh) = t.shape {
+            out.push((r.clone(), sh));
+        }
+    }
+    out
+}
+
 /// The notebook in runtime: every name of the program as a tree of values, with the values
 /// given so far (`given`: `[[path, text, kind]]`). An input is a name of the program written
 /// as a set and nothing more, that the program takes as a value (`roles`): `name: Str;`
@@ -265,14 +298,31 @@ pub(crate) fn tree_job(
     // the inputs not given start at their defaults
     let first = compile(&with(&values));
     let mut refused = None;
+    // the input whose value was refused, when it is known
+    let mut refused_path: Option<String> = None;
     let p = match first {
         Ok(p) => p,
         Err(e) => {
-            // a value given that the program refuses is not taken: the last one given (the
-            // one just edited) is taken back, or, if that is not enough, all of them
+            // a value given that the program refuses is not taken, and the others are: each
+            // is tried on top of those taken so far, in the order given (a later value of a
+            // path in place of its earlier one, which stands when the later is refused)
             let mut why = format!("{}: {}", e.code, e.one_line());
-            let not_taken = raw.pop();
-            values = last_of_each(&raw);
+            let mut kept: Vec<(String, String)> = Vec::new();
+            let mut not_taken: Option<(String, String)> = None;
+            for (path, v) in &raw {
+                let mut trial = kept.clone();
+                trial.retain(|(q, _)| q != path);
+                trial.push((path.clone(), v.clone()));
+                match compile(&with(&trial)) {
+                    Ok(_) => kept = trial,
+                    Err(e) => {
+                        // (the one given last is the one said to be refused)
+                        why = format!("{}: {}", e.code, e.one_line());
+                        not_taken = Some((path.clone(), v.clone()));
+                    }
+                }
+            }
+            values = kept;
             let p = match compile(&with(&values)) {
                 Ok(p) => p,
                 Err(_) => {
@@ -280,6 +330,7 @@ pub(crate) fn tree_job(
                     compile(src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?
                 }
             };
+            refused_path = not_taken.as_ref().map(|(p, _)| p.clone());
             // a list refused for one of its members names that member
             if let Some((path, text)) = &not_taken {
                 if let Some(w) = member_refused(&with(&values), path, text, shapes.get(path)) {
@@ -475,6 +526,7 @@ pub(crate) fn tree_job(
             None => json!([p, v]),
         }).collect::<Vec<_>>(),
         "refused": refused,
+        "refused_path": refused_path,
         // the names worked out from others: one still a set waits for its inputs
         "computed": roles.computed.iter().collect::<Vec<_>>(),
         "results": results,

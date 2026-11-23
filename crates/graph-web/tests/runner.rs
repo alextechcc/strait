@@ -270,3 +270,31 @@ fn a_program_with_nothing_to_run_still_has_a_cell() {
     assert_eq!(r["describe"]["inputs"], json!([]));
     assert_eq!(r["run"]["output"]["Ok"]["runs"], 1);
 }
+
+/// A runner lives from request to request although each request is a thread of its own
+/// (a sandbox ends with the thread that started it: runners are started from one that
+/// stays).
+#[test]
+fn a_runner_outlives_the_thread_of_the_request_that_started_it() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = std::sync::Arc::new(app());
+    let mut sid = notebook(&app, "a: 1;");
+    let mut runs = Vec::new();
+    for _ in 0..3 {
+        let (app, s) = (app.clone(), sid.clone());
+        let (r, s) = std::thread::spawn(move || {
+            let mut s = s;
+            let r = runner(&app, &mut s, &[("run", "{}")]);
+            (r, s)
+        })
+        .join()
+        .unwrap();
+        sid = s;
+        assert_eq!(r["run"]["restarted"], Value::Null, "{}", r["run"]);
+        runs.push(r["run"]["output"]["Ok"]["runs"].as_u64().unwrap());
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(runs, [1, 2, 3]);
+}

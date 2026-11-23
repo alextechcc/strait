@@ -236,12 +236,16 @@ pub(crate) struct Runners {
     tools: std::sync::OnceLock<Result<Tools, String>>,
     /// One build at a time, over all sessions.
     building: Mutex<()>,
+    /// The thread that starts the runners. A sandbox ends with the thread that started it
+    /// (`--die-with-parent`), so they are started from one that lives as long as the
+    /// server, not from the thread of a request.
+    starter: Mutex<Option<std::sync::mpsc::Sender<Box<dyn FnOnce() + Send>>>>,
     states: Mutex<HashMap<String, Arc<Mutex<State>>>>,
 }
 
 impl Runners {
     pub(crate) fn new(dir: PathBuf, limits: RunnerLimits) -> Runners {
-        Runners { dir, limits, tools: Default::default(), building: Mutex::new(()), states: Mutex::new(HashMap::new()) }
+        Runners { dir, limits, tools: Default::default(), building: Mutex::new(()), starter: Mutex::new(None), states: Mutex::new(HashMap::new()) }
     }
 
     /// Where runners are built when nothing says: `$NEWLANG_RUNNER_DIR`, else the user's
@@ -473,7 +477,28 @@ impl Runners {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
         rlimits(&mut c, (!tools.scope).then_some(self.limits.run_memory * 4), 120, Some(write_end));
-        let spawned = c.spawn();
+        let spawned = {
+            let (tx, rx) = std::sync::mpsc::channel();
+            let mut starter = lock(&self.starter);
+            let job: Box<dyn FnOnce() + Send> = Box::new(move || {
+                let _ = tx.send(c.spawn());
+            });
+            let job = match starter.as_ref() {
+                Some(s) => s.send(job).err().map(|e| e.0),
+                None => Some(job),
+            };
+            if let Some(job) = job {
+                let (jobs, todo) = std::sync::mpsc::channel::<Box<dyn FnOnce() + Send>>();
+                std::thread::spawn(move || {
+                    for job in todo {
+                        job();
+                    }
+                });
+                let _ = jobs.send(job);
+                *starter = Some(jobs);
+            }
+            rx.recv().unwrap_or_else(|_| Err(std::io::Error::other("the runners' thread is gone")))
+        };
         // SAFETY: both ends are ours; the child has its own copy of the write end.
         unsafe { libc::close(write_end) };
         let mut child = match spawned {
@@ -621,7 +646,10 @@ impl App {
         (&src, &tabs).hash(&mut h);
         let program_key = h.finish();
         if !s.runner_rust.as_ref().is_some_and(|(k, _)| *k == program_key) {
-            let v = match self.job_for(s, json!({ "job": "runner_rust", "src": src })) {
+            let typed = s.repl.typed().join("\n");
+            let valid: Vec<notebook::Cell> = s.cells.iter().filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true)).cloned().collect();
+            let job = json!({ "job": "runner_rust", "src": src, "names": defined_names(&typed), "questions": notebook::questions(&valid) });
+            let v = match self.job_for(s, job) {
                 Ok(v) => v,
                 Err(e) => json!({ "error": e }),
             };
@@ -633,7 +661,7 @@ impl App {
         let cell = s.runner.clone().unwrap_or_else(|| default_cell.clone());
         let mut answer = json!({
             "cell": cell, "default": is_default, "default_cell": default_cell,
-            "exports": rust["exports"], "runs": rust["runs"],
+            "exports": rust["exports"], "runs": rust["runs"], "skipped": rust["skipped"],
             "program_error": rust["error"],
         });
         let Some(sid) = sid else {

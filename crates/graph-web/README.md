@@ -33,12 +33,12 @@ marked; **pin as tab** opens it as a read-only `name.rs` tab. Kept for the progr
 made from. Tests: `tests/rust_for.rs`.
 
 **Hover cards.** Over a word of the code, after a short rest (so passing over text opens
-nothing): its definition as written and where, what it is worked out to (in Runtime, with the
+nothing): its definition as written and where, what it is worked out to (with the
 values given; a struct's fields open and close), and the first paragraphs of its doc comment,
 with go to, uses, docs and Rust. Over a value after ⟶: the whole value. A card stays while
 the pointer rests on the word, the value or the card, and goes when the pointer has left them
 all for a moment, or on Esc or a click elsewhere; a click on a value pins its card. It never
-moves the caret, and the same holds in Runtime. On a phone a tap opens it.
+moves the caret. On a phone a tap opens it.
 
 Nothing that happens because values changed scrolls the notebook or the page: a redraw
 keeps the selection without scrolling to it, and the Rust pane, the peek and the tab bar
@@ -82,7 +82,7 @@ cell last written in (or a new first cell) and opens it as a tab, with the files
 (`/api/library_tabs`); the library every program has opens its docs. A file that is only a
 part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 
-## The preview and Runtime
+## The preview
 
 **What a cell shows** follows IPython's rule: only what its last line leaves without a `;`
 (`x: 3` shows 3, `x: 3;` nothing, `x + 1` its value), under the cell. A cell that shows a set
@@ -93,79 +93,139 @@ until they are given. A statement written
 last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
 end every statement with `;`). Tests: `tests/shown.rs`.
 
-**Runtime state inline.** In Runtime, a value narrowed by the values given is written right
-where its set is, as one more `:` with the value faded: `n: Int32` given 7 reads
-`n: Int32: 7`, `total: price * qty` reads `total: price * qty: 15`, and a field of a struct
-written in braces gets it after its own set (`{ element: Str: "foo" }`). Only runtime state
-is shown: what the program decides by itself (`ann: Adult & 30`, `table: { element:
-"table" }`, `whole: third * 3`) never gets an inline value, in either mode, and while
-writing there are none at all. Which is which is the compiler's: with values given,
-`/api/tree` gives each node its `base`, its value without them; a node whose value differs
-from its `base` is runtime state. A value is a decoration of the highlighted copy of the
-text, never text (the caret, a selection and a copy do not take it); what follows it on its
-line (`,`, `;`, a comment) is drawn again after it. One longer than the room on its line is
-cut, and hovering shows it whole. `/api/tree` gives each name's place (`lines`: its cell,
-the lines of its statement, where its expression ends, and the same for each field written
-in braces). Tests: `tests/inline.rs`, the unit tests of `definition.rs`. A value that cannot
-be drawn is left out and never stops the notebook. Comments are only comments: nothing reads
-them.
+**Always live.** There is no running and paused, and no Runtime button. The cells are
+always written in; the Inputs pane is always there; a value given runs the runner again and
+narrows every set that follows from it, at once; a cell edited is checked and run again
+about a third of a second after typing stops, the caret and the scroll where they were.
 
-**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off")
-is the same editor, with the text read-only. A cell that defines inputs of the program has
-an **Inputs** box on top of its code: each input by name with its editor (a list's rows
-added and taken away, a struct's fields, a choice's alternatives). Everything else works as
-while writing: hover cards, the caret, the marked uses, the menu, F12, the Rust and the
-graph following the selection. An input is a name the program writes as a set and nothing more, and takes as a value:
-read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as `age + 1`)
-or given whole to a field of a value of the program (`order: { qty, name }`). Once given, its
-value shows after its set; every value it narrows shows after its own, flashing when it
-changes (its old value is in its tooltip), on every line of every cell it reaches. A name
-used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a field of a
-definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an input; a
-name computed from others is not an input either (`values::roles`). The program's inputs
-are plain names, so an example puts them in its first cells and gives them to its structs
-(`examples/inputs.graph`, `plain_page.graph`, and the notebook versions of the book's case
-studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's own files stay as
-they are).
+**Runtime state inline.** A value narrowed by the values given is written right where its
+set is, as one more `:` with the value faded: `n: Int32` given 7 reads `n: Int32: 7`,
+`total: price * qty` reads `total: price * qty: 15`, and a field of a struct written in
+braces gets it after its own set (`{ element: Str: "foo" }`). Only runtime state is shown:
+what the program decides by itself (`ann: Adult & 30`, `whole: third * 3`) never gets an
+inline value. Which is which is the compiler's: with values given, `/api/tree` gives each
+node its `base`, its value without them; a node whose value differs from its `base` is
+runtime state. A value is a decoration of the highlighted copy of the text, never text (the
+caret, a selection and a copy do not take it); what follows it on its line is drawn again
+after it. In the cell being typed in, the values are taken away until it has been worked out
+again. One that changes flashes (its old value is in its tooltip). `/api/tree` gives each
+name's place (`lines`). Tests: `tests/inline.rs`, the unit tests of `definition.rs`.
 
-An input not given is its set, and so is everything that follows from it. Its editor is
-shown faded, at where it could start (the `Default` of its store when that is in the set,
-else the least member that can be named; the language has no way to write a set with a
-starting value, so nothing is started), with **give**; editing it, or **give**, gives what
-it holds, and ✕ takes it back. An empty text is a value like any other. A value given
-narrows every set that follows from it, down to one value, in the same place: what narrowed
-flashes, with the set it was beside it for a moment (and in its tooltip). Runtime off: the
-values given are kept but not applied.
+## The runner cell
+
+Every notebook has one Rust cell, first, always there: the **runner**. It is ordinary Rust
+(crate `graph-ui`): a struct `App` you write, which holds whatever is kept from one run to
+the next, with `impl Default` (yours, or derived) and
+
+```rust
+#[runner]
+impl App {
+    pub fn run(&mut self, celsius: f64, mode: Mode) -> Out { … }
+}
+```
+
+Every parameter of `run` after `&mut self` is a run-time input. **The Inputs pane**, on top
+of the cell, shows exactly those, each with an editor drawn from its Rust type
+(`Interface::interface()`: integers within their type's bounds, floats, `char`, `String` and
+`&str` between double quotes, `Option`, `Vec` and arrays, tuples, maps, structs, enums as a
+variant to pick and then its fields, types that hold themselves). An input starts at its
+type's `Default` when it has one. Every change runs `run` again; what it gives is shown
+under the cell, drawn from its type too; `#[runner(state)]` (with `App` an `Interface`)
+shows the struct after each run. What `run` prints is its log ("what the run printed"),
+never taken for its answer. **reset state** makes the struct its `Default` again; **reset
+inputs** (the notebook's header) puts every input back where it starts.
+
+**What it can name.** `use notebook::*;` brings what the cells `export` (book, "Rust"): the
+Rust `graph!` writes for them, with `Interface` derived for the types a caller writes
+values of (every `…Inputs` and `…Outputs`, the enums and tags:
+`graph_codegen::interface`). A program that exports nothing gets an `export` line for each
+of its names that is a struct Rust runs; the cell's header says which ("exported for it:
+`export thermo;`"). Hovering the header says why a struct has no Rust form yet.
+
+**The generated cell.** A notebook that has not written the cell has one generated from
+its program (`graph_repl::runner`): `run` takes one parameter for each input of the structs
+Rust runs, works each struct out for them (`Thermo::eval(ThermoInputs { … })`) and gives
+their outputs. It also takes the program's inputs that no such struct takes (a top-level
+name that is a set and nothing more, which the program takes as a value), each with a Rust
+type its set's values fit (`ui::rust_type`: a struct or an enum declared in the cell; a set
+with no such type is `graph_ui::Written`, a value written in the language). It follows the
+program as the cells change. Writing in the cell makes it your own; **generated cell**
+takes the generated one back.
+
+**The program is given the same values.** A parameter of `run` named as an input of the
+program gives that input its value too, so the cells show their runtime state inline, by
+the evaluator, beside what the Rust gave. Its editor is then drawn from the program's
+description of the input's set (the bounds of `Int32 & > 0`, the three values of
+`"fast" | "slow" | "off"`, a regex), when what that editor writes fits the parameter's Rust
+type (`fits` in `page.html`), and it starts where the program says the set could. A value
+the program does not take says so beside its input, in the compiler's words; the other
+inputs stand (`/api/tree` takes each value given on top of those it took, and names the
+one refused, `refused_path`).
+
+**How it is built and run** (`src/runner.rs`, `POST /api/runner`). For a session the server
+writes a crate: `notebook.rs` (the program's Rust), `cell.rs` (the cell as written) and a
+`main.rs` and `Cargo.toml` of its own, so a cell cannot add a dependency or a build script.
+It is built with `cargo build --offline`, one build at a time, all sessions into one target
+folder: the libraries (graph-ui, graph-std, graph-runtime, kept in the server's program and
+written out once) are built once, and a cell edited takes a fraction of a second. The
+compiler's errors are shown on the cell as rustc writes them, their places underlined in
+the text. The runner is one long-lived process for a session: requests as lines of JSON on
+its stdin (`describe`, `run`, `reset`), answers on a file descriptor of their own.
+
+Both steps run in **bubblewrap**. The build: no network; the toolchain, the registry and the
+libraries read-only; only the session's folder and the target folder writable; memory capped
+(a cgroup through `systemd-run --user --scope`, when the server can make one), lowest
+priority, two jobs, a time limit. The run: nothing writable at all, no network, no `/proc`,
+`/home` or `/etc`, an empty environment; memory and tasks capped; a request that takes
+longer than 3 s stops the process, and the state starts again at its `Default`. At most
+eight runners live at once (the one unused longest is stopped). Before the compiler sees a
+cell, one that writes `unsafe`, reads a file into itself (`include!`, `mod name;`,
+`#[path]`) or links other code (`extern`, `#[link]`) is refused, and a cell is at most 64 KB.
+**Without `bwrap` on the server nothing is built or run**, and the cell says so. The server
+needs a Rust toolchain and the crates of `Cargo.lock` in cargo's registry (it builds
+offline). `NEWLANG_RUNNER_DIR` says where runners are built (default: the user's cache
+folder, `newlang-runner`).
+
+Tests: `tests/runner.rs` (the generated cell built and run; a cell with state, a panic, a
+run that does not end, what it prints; the compiler's errors and what is refused; what the
+sandbox shows a runner), `crates/graph-ui/tests`, the tests of `graph_repl::runner`, the
+target `crates/graph-codegen/tests/targets/thermostat_ui.rs`, and in a browser
+`tests/browser/runner.mjs`.
+
+Not done: the runner cell is not in a saved `.ipynb` or in the `.graph` export; the
+Assistant does not read or change it; the generated types of an input's set are not
+bounded as the set is (the program's own door refuses what is outside); a struct that runs
+keeps no state in the generated cell (it is worked out anew each run: write the cell to
+keep one).
+
+## The editors of the inputs
 
 Every editor is drawn by one renderer (`make` in `page.html`), by recursion, over a `Ui`
-schema of the crate `graph-ui`: the schema a Rust type gives with `Interface::interface()`.
-For an input of the program the server makes it from the compiler's description of the
-input's set (`graph_compiler::book::view::InputShape`; `src/ui.rs`, sent as `ui` by
-`/api/tree`, beside the older `shape`), not from how the set is written. Each kind is drawn
-the same wherever it is, at the top or inside a list, a struct or a choice:
+schema of the crate `graph-ui`: what a Rust type gives with `Interface::interface()`, and
+what the server makes from the compiler's description of an input's set
+(`graph_compiler::book::view::InputShape`; `src/ui.rs`, sent as `ui` by `/api/tree`, beside
+the older `shape`). Each kind is drawn the same wherever it is, at the top or inside a
+list, a struct or a choice:
 
-- `str` (`Str`, a regex): a box between double quotes, always; what is typed is the text
-  itself, so quotes and backslashes typed are part of it;
-- `int`: a number box with its set after it, within the set's bounds; fewer than 16 members
-  (`in 0..=9`) is a list to pick from; `float`: a box that takes a number (`NaN` and `inf`
-  can be typed, and are refused: the language does not write them); `bool`: a checkbox;
+- `str` (`Str`, a regex, `String`): a box between double quotes, always; what is typed is
+  the text itself, so quotes and backslashes typed are part of it; `char`: between single
+  quotes;
+- `int`: a number box with its set or type after it, within its bounds; fewer than 16
+  members (`in 0..=9`) is a list to pick from; `float`: a box that takes a number, `NaN`,
+  `inf` (the language does not write those, so the program refuses them); `bool`: a checkbox;
 - `oneof` (a choice of texts or numbers, `"a" | "b"`) and `enum` with nothing more to give
   (tags, `Red | Green`): a list to pick from, a text shown quoted;
-- `option` (`T | None`): None or Some, then the editor; `enum` (`Int32 | "auto"`, a choice
-  of structs): the alternative, then its editor or its fields;
-- `list` (`[T; <= n]`), `map`, `set`: rows of the member's editor, no more than the set
-  allows; `struct`: its fields;
+- `option` (`T | None`, `Option<T>`): None or Some, then the editor; `enum` (`Int32 |
+  "auto"`, a choice of structs, a Rust enum): the variant, then its body;
+- `list` (`[T; <= n]`, `Vec<T>`, `[T; N]`), `map`, `set`: rows of the member's editor, no
+  more than the type allows; `struct`, `tuple`: its fields;
+- `ref`: a type inside itself (`struct Tree { kids: Vec<Tree> }`), made as deep as asked;
 - `expr`, anything else: a value written in the language.
 
 What an editor holds travels as JSON in the schema's form (a given value of kind `"ui"`),
-and the server writes it in the language for the program (`ui::shape_text`); `/api/tree`
-gives back what each editor holds (`value`). A value given another way (a form of a page,
-kind `"Str"`, `"Float64"` or `"value"`) is taken as before.
-
-A value the program refuses is not taken: the last one taken stays, and the editor says why
-in the compiler's words, with the lines of the values given called "the value given" (the
-program's lines are not the cells' lines, so they are left out), and a list refused for one
-of its members naming that member (``member 2 of `tags` (`tags[1]`)``).
+and the server writes it in the language for the program (`ui::shape_text`). A value given
+another way (a form of a page, kind `"Str"`, `"Float64"` or `"value"`) is taken as before.
+Tests: `tests/inputs.rs`.
 
 **Tabs.** A notebook holds files as tabs beside its own cells. `include "units.graph";` in
 a cell reads the tab named `units.graph` (a tab's own includes too), so an include is a file
@@ -195,9 +255,9 @@ rendered again on Shift+Enter or when it loses focus. A fenced code block is an 
 the language, highlighted as a cell is (unless its info string names another, as
 ```` ```text ````). The
 server keeps it with the session (`type: "markdown"`) and the program sees it as empty. A
-scripted browser check of cells, previews, Markdown and Runtime:
+scripted browser check of cells, previews, Markdown and the values given:
 `tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header). The
-faults a bug hunt found (the Docs pane loading, Runtime and the read-only tabs changing
+faults a bug hunt found (the Docs pane loading, the read-only tabs changing
 nothing, a cell moved, .ipynb files that are not quite notebooks, completion, number boxes,
 list rows, the marks after a resize) are checked by `tests/browser/regressions.mjs`.
 
@@ -226,7 +286,7 @@ gives the cells as the file writes them (`cells`, the prose as `//!` lines) and 
 notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
 checks that every comment is kept and every cell builds; a result an example pins is pinned
 by a second statement about the same name (`whole: 1;`), which does not build when wrong.
-Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/inputs.mjs`.
+Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/runner.mjs`.
 
 ## The Visualizer panel
 

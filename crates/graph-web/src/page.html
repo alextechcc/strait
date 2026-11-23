@@ -82,7 +82,6 @@
   #chips:empty { display:none; }
   #chips button { padding:1px 8px; border-radius:12px; font-family: ui-monospace, monospace; font-size:12.5px; }
   .addcell { display:block; margin:10px auto 4px; padding:0 14px; font-size:15px; line-height:22px; border-radius:11px; color:var(--muted); border-style:dashed; }
-  body.running .addcell, body.running .cell .gap, body.running .ctl [data-a="type"], body.running .ctl [data-a="del"] { display:none; }
   .ctl button { min-width:26px; }
   .cell.prelude .ctl, .cell.prelude .gap, body.fixedtab .addcell { display:none; }
   #libpick[hidden], #hovercard[hidden], #ctxmenu[hidden] { display:none; }
@@ -99,8 +98,6 @@
   .tree .ingo { padding:0 6px; font-size:11px; border-radius:9px; color:var(--accent); margin-left:4px; vertical-align:1px; font-family:system-ui, sans-serif; }
   /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
   /* the preview: what each name of the cell was worked out to, set off from the code */
-  body.running .ed textarea { cursor:default; }
-  body.running .cell:focus-within:not(:focus) .ed { background:var(--edbg); --edcur:var(--edbg); }
   /* the Inputs box (Runtime): on top of a cell that defines inputs of the program */
   .pv { margin:0; padding:6px 10px 8px 12px; border-bottom:1px solid var(--line); background:color-mix(in srgb, var(--accent) 6%, var(--card)); border-radius:0 7px 0 0; font-size:12.5px; color:var(--fg); }
   .pv .row.inp { display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; padding:3px 0; }
@@ -170,13 +167,32 @@
   .tabrow { display:flex; align-items:flex-end; gap:6px; padding:0 8px; border-bottom:1px solid var(--line); flex:none; min-width:0; }
   .tabrow .inclib { flex:none; align-self:center; margin-left:auto; }
   .tabrow .tabbar { flex:1 1 auto; min-width:0; border-bottom:0; padding-left:0; }
-  .rtbtn { flex:none; width:38px; height:38px; padding:0; margin:3px 0; border-radius:50%; display:inline-grid; place-items:center; border:2px solid var(--accent); background:var(--card); color:var(--accent); cursor:pointer; }
-  .rtbtn svg { width:22px; height:22px; fill:currentColor; }
-  .rtbtn .rtpause, .rtbtn[aria-pressed="true"] .rtplay { display:none; }
-  .rtbtn[aria-pressed="true"] .rtpause { display:block; }
-  .rtbtn[aria-pressed="true"] { background:var(--accent); color:var(--card); }
-  .rtbtn:hover { filter:brightness(1.08); }
-  .rtbtn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
+  /* the runner cell: always first; its inputs, its Rust, what the compiler says, what a run gave */
+  .runner { background:var(--card); border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:8px; margin:0 0 12px; display:grid; min-width:0; }
+  .runner.bad { border-left-color:var(--warn); }
+  .rn-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:4px 8px; min-width:0; }
+  .rn-head .rn-title { font:600 11px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
+  .rn-head .note { min-width:0; overflow-wrap:anywhere; font-size:12px; }
+  .rn-head .sp { flex:1; }
+  .rn-head button.tiny { padding:0 8px; font-size:12px; min-height:24px; }
+  .runner .rn-inputs { padding:4px 10px 8px; border-top:1px solid var(--line); }
+  /* (its Rust scrolls in a box of its own: the notebook's cells stay near the top) */
+  .runner .ed { border-top:1px solid var(--line); border-radius:0; max-height:17em; overflow:auto; resize:vertical; }
+  .runner .ed textarea { overflow:hidden; }
+  .runner.folded .ed { display:none; }
+  .rn-mark { position:absolute; height:3px; pointer-events:none; background:repeating-linear-gradient(90deg, var(--warn) 0 3px, transparent 3px 5px); }
+  .rn-mark.warning { opacity:.55; }
+  .rn-errors { margin:0; padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--warn); font-size:12.5px; max-height:22em; overflow:auto; border-top:1px solid var(--line); }
+  .rn-errors.warnonly { color:var(--muted); }
+  .rn-out { padding:0 10px; min-width:0; }
+  .rn-out > * { margin:6px 0; }
+  .rn-out.changed { animation:flash 1.2s; }
+  .rn-value { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
+  .rn-out details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
+  .rn-out details pre { white-space:pre-wrap; overflow-wrap:anywhere; max-height:16em; overflow:auto; }
+  body.fixedtab .runner, body.filetab .runner { display:none; }
+  /* a cell being written: its inline values come back when it has been worked out again */
+  .cell.typing .ed .hint { display:none; }
   /* a Markdown cell reads as the page's text until it is written */
   .cell.mdcell:not(.editing) { background:transparent; border-color:transparent; box-shadow:none; }
   .cell.mdcell:not(.editing)::before { background:transparent; }
@@ -402,9 +418,15 @@
 <div id="parkedpanes" hidden></div>
 
 <template id="t-notebook"><div class="pane" data-id="notebook"><header>
-  <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="take back every value given, so each input is its set again">clear inputs</button></header>
-  <div class="tabrow"><button id="runtime" class="rtbtn" aria-pressed="false" aria-label="Runtime: off" title="Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow"><svg class="rtplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="rtpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
-  <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
+  <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="put every input back where it starts">reset inputs</button></header>
+  <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
+  <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="runner" aria-label="the runner cell: the Rust that runs the notebook">
+      <div class="rn-head"><button id="rnfold" class="tiny" aria-label="show or hide the runner's Rust" aria-expanded="true">▾</button><span class="rn-title">runner</span><span class="note" id="rnstate">…</span><span class="sp"></span><button id="rndefault" class="tiny" hidden title="forget this cell and take the one generated from the program's inputs again">generated cell</button><button id="rnreset" class="tiny" title="make the runner's state its Default again">reset state</button></div>
+      <div class="pv tree rn-inputs" id="rninputs" aria-label="the inputs of run"></div>
+      <div class="ed" id="rned"><pre class="mono" id="rnpre"></pre><textarea id="rnta" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="the runner cell (Rust)"></textarea></div>
+      <pre class="mono rn-errors" id="rnerrors" hidden></pre>
+      <div class="rn-out" id="rnout" aria-live="polite"></div>
+    </div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
     <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
 </div></template>
@@ -614,43 +636,28 @@ $("panels").onchange = () => {
   if (p === "-reset") resetLayout(); else if (p) showTab(p);
 };
 
-// ---- Runtime: the same cells and previews; the names that are sets and nothing more, that
-// the program takes, get editors in their previews, and the values given narrow every set
-// that follows from them
-let runtime = store.get("graph.runtime", false) === true;
-function setRuntime(on) {
-  runtime = !!on; store.set("graph.runtime", runtime);
-  runtimeButton(); runtimeCells();
-  headerButtons(); loadTree();
-}
-// In Runtime the program's text is read-only: what changes is the inputs, given in their
-// editors under the cells that define them.
-// The tab shown can be written in: not in Runtime, and not the prelude or a pinned Rust tab
-// (their cells are not the program's: one added there would belong to nothing).
+// ---- always live: there is no running and paused. The cells are always written in; the
+// Inputs pane (the parameters of the runner's `run`) is always there; a value given runs
+// the runner again and narrows every set that follows from it, at once; a cell edited is
+// checked and run again a moment after typing stops.
+const runtime = true;
+// the runner cell (its code is further down: "the runner cell")
+const runner = { values:{}, eds:{}, order:"", timer:null, asked:0, last:null, dirty:false, edited:null, folded:store.get("graph.runner.fold", false) === true };
+// The tab shown can be written in: not the prelude or a pinned Rust tab (their cells are
+// not the program's: one added there would belong to nothing).
 const fixedTab = () => curTab >= 0 && !!tabs[curTab]?.readonly;
-const writable = () => !runtime && !fixedTab();
+const writable = () => !fixedTab();
 function runtimeCells() {
-  document.body.classList.toggle("running", runtime);
-  document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = runtime || t.closest(".cell")?.dataset.id === "prelude"; });
-}
-// the play/pause button says whether Runtime is on (its name, pressed state and tooltip)
-function runtimeButton() {
-  const b = $("runtime"); if (!b) return;
-  b.setAttribute("aria-pressed", String(runtime));
-  b.setAttribute("aria-label", "Runtime: " + (runtime ? "on" : "off"));
-  b.title = runtime
-    ? "Runtime (on): the cells are read-only; each input (a name that is a set and nothing more) has an editor, and every name shows the value it holds. Press to pause it and write again (the values are kept, not applied)."
-    : "Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow";
+  document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = t.closest(".cell")?.dataset.id === "prelude"; });
 }
 function headerButtons() {
-  $("inputsreset").hidden = !runtime || !treeGiven.length;
+  $("inputsreset").hidden = !Object.keys(runner.eds).length;
 }
-$("runtime").onclick = () => setRuntime(!runtime);
 $("inputsreset").onclick = () => {
   treeGiven = []; lastEdited = null; lastRefused = null; givenVersion++;
-  // every editor is made again, empty
   inputEds = {};
-  loadTree();
+  // every editor of the runner's inputs is made again, where it starts
+  runnerClearInputs();
 };
 
 // ---------------------------------------------------------------- the notebook
@@ -689,18 +696,18 @@ function cellEl(c) {
     else if (e.key === "ArrowDown" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
   });
   const ta = d.querySelector("textarea");
-  ta.value = c.code; paint(d); ta.readOnly = runtime || c.id === "prelude";
+  ta.value = c.code; paint(d); ta.readOnly = c.id === "prelude";
   if (c.id === "prelude") d.classList.add("prelude");
   // a Markdown cell shows its text rendered, and its editor while it is written
   if (md) {
     const view = d.querySelector(".mdview");
     const show = () => { view.innerHTML = markdown(c.code) || '<span class="note">an empty Markdown cell: double-click to write</span>'; };
     show();
-    view.ondblclick = () => { if (runtime) return; d.classList.add("editing"); ta.focus(); };
+    view.ondblclick = () => { d.classList.add("editing"); ta.focus(); };
     ta.addEventListener("blur", () => { d.classList.remove("editing"); show(); });
     ta.addEventListener("focus", () => d.classList.add("editing"));
   }
-  ta.oninput = () => { c.code = ta.value; edited = true; closePeek(); paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
+  ta.oninput = () => { d.classList.add("typing"); c.code = ta.value; edited = true; closePeek(); paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
   ta.onkeydown = e => keys(e, c, ta);
   ta.addEventListener("mousedown", e => defClick(e, d, ta));
   d.querySelectorAll(".ctl button, .gap").forEach(b => b.onclick = e => act(b.dataset.a, c, e));
@@ -807,7 +814,7 @@ function showResult(id, flash) {
   // under the cell are only errors, pages, plots and other rich outputs
   const inlineOnly = false;
   tx.innerHTML = r.output && !inlineOnly && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error && !waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${waits ? '<span class="note">waiting for its inputs…</span>' : r.error ? esc(r.output) : hl(r.output)}</div>` : "";
-  if (withInputs && !inlineOnly && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs note">with the values given in Runtime</div>`);
+  if (withInputs && !inlineOnly && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs note">with the values given</div>`);
   if (r.html != null && !(c && c.fold)) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
     showPage(box, r.html);
@@ -880,10 +887,10 @@ function act(a, c, e) {
     const r = (e?.currentTarget || e?.target)?.getBoundingClientRect?.() || { left:innerWidth / 2, bottom:100 };
     const ta = cellDiv(c.id)?.querySelector("textarea");
     showMenu(r.left, r.bottom + 4, [
-      { label:"Insert a cell above", key:"A", run:() => act("above", c), off:runtime },
-      { label:"Insert a cell below", key:"B", run:() => act("below", c), off:runtime },
-      { label:"Move up", run:() => act("up", c), off:runtime || k === 0 },
-      { label:"Move down", run:() => act("down", c), off:runtime || k === cells.length - 1 },
+      { label:"Insert a cell above", key:"A", run:() => act("above", c), off:false },
+      { label:"Insert a cell below", key:"B", run:() => act("below", c), off:false },
+      { label:"Move up", run:() => act("up", c), off:k === 0 },
+      { label:"Move down", run:() => act("down", c), off:k === cells.length - 1 },
       { label:"Show definition at the caret", key:"Alt+Enter", run:() => act("def", c), off:!ta || !wordAround(ta.value, ta.selectionStart) },
     ]);
     return;
@@ -936,6 +943,8 @@ async function runNotebook() {
   defCache.clear(); docsFollow();
   for (const x of r.results) showResult(x.id, true);
   refreshPanes();
+  // the runner is built on the program: again, and run
+  runnerRun();
 }
 // The Assistant panel (assistant.js) reads the cells, and makes each change of the
 // assistant's as the person's own edit would be made: the cell changes and the notebook
@@ -971,6 +980,7 @@ function drawTabs() {
   const bar = $("tabbar"); if (!bar) return;
   ensurePrelude();
   document.body.classList.toggle("fixedtab", fixedTab());
+  document.body.classList.toggle("filetab", curTab >= 0);
   const t = (k, label) => `<button role="tab" class="tab" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name"}">${esc(label)}</button>`;
   bar.innerHTML = t(-1, "notebook") + tabs.map((x, k) => t(k, x.name)).join("")
     + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`
@@ -1553,7 +1563,6 @@ function bindPage(f) {
       else { text = el.value.trim(); if (!text) return; }
       give(path, text, el.type === "checkbox" ? "value" : kind);
       // a value given in a page is given in Runtime
-      if (!runtime) { runtime = true; store.set("graph.runtime", true); runtimeButton(); runtimeCells(); }
       clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
     };
     el.oninput = change; el.onchange = change;
@@ -1599,8 +1608,8 @@ async function loadTree(focusPath) {
   const asked = ++treeAsked, version = givenVersion;
   let r;
   setBusy(1);
-  // the values given count only in Runtime
-  const given = runtime ? treeGiven : [];
+  // the runner's inputs, and what was given another way
+  const given = mergedGiven();
   try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(given))); }
   catch (e) { r = { error:"the server could not be reached: " + e.message, names:[] }; }
   finally { setBusy(-1); }
@@ -1608,10 +1617,10 @@ async function loadTree(focusPath) {
   if (r.error) $("status").textContent = r.error;
   // a value the program refuses is not taken: the editor shows the refusal, the preview what
   // was (the compiler's words, without their code, which stays in the title)
-  lastRefused = r.refused ? { path:lastEdited, why:r.refused.replace(/^E-[A-Z-]+: /, ""), full:r.refused } : null;
+  lastRefused = r.refused ? { path:r.refused_path ?? lastEdited, why:r.refused.replace(/^E-[A-Z-]+: /, ""), full:r.refused } : null;
   // what was taken, each path once, written in the language (unless more was given since)
   // (a value from an editor is given again as the editor sent it)
-  if (runtime && r.given && version === givenVersion) treeGiven = r.given.map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
+  if (r.given && version === givenVersion) treeGiven = r.given.filter(([p]) => !(p in runner.values)).map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
   treeData = r; drawPreviews(focusPath);
   $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
@@ -1727,7 +1736,8 @@ function paintHints(d, c, texts = {}) {
 // fields, a choice's alternatives). Its value is then the hint after its set.
 function inputsBox(d, c) {
   const pv = d.querySelector(".pv"); if (!pv) return;
-  const ins = runtime && c.type !== "markdown" ? [...(treeData?.names || [])].filter(n => n.input && treeData.lines?.[n.label]?.cell === c.id) : [];
+  // (the inputs are the runner's, in its pane at the top: a cell has no box of its own)
+  const ins = [];
   const key = ins.map(n => n.path).join(",");
   if (pv.dataset.inputs === key) { pv.hidden = !ins.length || !!c.fold; return; }
   pv.dataset.inputs = key;
@@ -1751,6 +1761,14 @@ function fitHints(d) {
 new ResizeObserver(() => { document.querySelectorAll(".cell").forEach(fitHints); if (selection && occMarks.length) markUses(selection); }).observe($("cells"));
 function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
+  for (const c of cells) { const d = cellDiv(c.id); if (d && d.querySelector("textarea")?.value === c.code) d.classList.remove("typing"); }
+  // the runner's inputs that are the program's are drawn from the program's sets, now known
+  try {
+    if (runner.last?.describe && runnerInputs(runner.last.describe)) { clearTimeout(runner.timer); runner.timer = setTimeout(() => { runnerRun(); loadTree(); }, 0); }
+    // a value the program does not take says so beside its input
+    const e = lastRefused && runner.eds[lastRefused.path];
+    if (e && !e.inbox.classList.contains("refused")) e.meta.innerHTML = `<span class="inwhy" title="${esc(lastRefused.full || "")}">the program does not take it: ${esc(lastRefused.why)}</span>`;
+  } catch (e) { console.warn("the runner's inputs could not be drawn", e); }
   const texts = {};
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
@@ -1797,7 +1815,7 @@ function node(n, depth, texts, top) {
   const end = top ? "" : ",";
   texts[p] = n.text;
   // an input, in Runtime: its editor (put in by `mountInputs`), then its set
-  if (n.input && runtime) return `<div class="row inp" data-p="${esc(p)}"><span class="tg"></span>${head}<span class="inslot" data-in="${esc(p)}"></span></div>`;
+  if (false) return `<div class="row inp" data-p="${esc(p)}"><span class="tg"></span>${head}<span class="inslot" data-in="${esc(p)}"></span></div>`;
   const many = (n.kind === "struct" || n.kind === "list") && n.children.length;
   if (!many) return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${n.kind === "error" ? `<span class="bad">${esc(n.text)}</span>` : hl(n.text)}${end}</div>`;
   // a list or struct short enough to write on one line stays on one line unless it is opened
@@ -1824,6 +1842,264 @@ function inline(n, room) {
     parts.push(part);
   }
   return n.kind === "list" ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
+}
+// ---------------------------------------------------------------- the runner cell
+// The notebook's one Rust cell, always first: a struct `App` and its `run(&mut self, …)`,
+// whose parameters are the run-time inputs. The server builds it on the Rust of the cells
+// and runs it, shut off in a sandbox (`/api/runner`). The Inputs pane above it shows
+// exactly `run`'s parameters, each drawn from its Rust type (`make`); every change of an
+// input runs it again, and what `run` gives is shown under the cell. The same values are
+// given to the program's names of the same name, so the cells show their runtime state.
+// A notebook that has written no cell of its own has the one generated from its program.
+const rn = id => document.getElementById(id);
+// (a value written in the language is given as that text)
+const runnerGiven = () => Object.entries(runner.values).map(([n, v]) => [n, v, runner.eds[n]?.rust?.kind === "expr" ? "value" : "ui"]);
+// Whether every value the editor `own` writes is a value of the Rust type `rust` describes
+// (in the JSON form both use).
+function fits(rust, own, defs) {
+  if (!rust || !own) return false;
+  if (rust.kind === "ref") return !!defs[rust.name] && fits(defs[rust.name], own, defs);
+  const all = (xs, f) => xs.every(f);
+  switch (own.kind) {
+    case "oneof": return fits(rust, own.of, defs);
+    case "option": return rust.kind === "option" && fits(rust.some, own.some, defs);
+    case "list": case "set": return (rust.kind === "list" || rust.kind === "set") && fits(rust.item, own.item, defs);
+    case "map":
+      if (rust.kind === "map") return fits(rust.key, own.key, defs) && fits(rust.value, own.value, defs);
+      return rust.kind === "list" && rust.item.kind === "tuple" && rust.item.items.length === 2 && fits(rust.item.items[0], own.key, defs) && fits(rust.item.items[1], own.value, defs);
+    case "struct":
+      return rust.kind === "struct" && rust.fields.length === own.fields.length
+        && all(own.fields, ([f, u]) => { const r = rust.fields.find(x => x[0] === f); return !!r && fits(r[1], u, defs); });
+    case "enum":
+      if (rust.kind === "str") return all(own.variants, v => v[1].kind === "unit");
+      return rust.kind === "enum" && all(own.variants, ([n, u]) => { const r = rust.variants.find(x => x[0] === n); return !!r && fits(r[1], u, defs); });
+    default: return rust.kind === own.kind;
+  }
+}
+// The editor of a parameter of `run`: its Rust type's. A parameter that is an input of the
+// program by name takes the program's own description of that input's set instead (its
+// bounds, its few values, its pattern), when what that editor writes fits the Rust type.
+function runnerUi(name, rust) {
+  const own = treeData?.inputs?.[name]?.ui;
+  return own && fits(rust, own, collectDefs(rust)) ? own : rust;
+}
+// What the program is given: the runner's inputs, and what was given another way (a form
+// of a page). The input edited last goes last: should the program refuse it, the rest stand.
+function mergedGiven() {
+  const out = [...treeGiven.filter(g => !(g[0] in runner.values)), ...runnerGiven()];
+  const k = out.findIndex(g => g[0] === runner.edited);
+  if (k >= 0) out.push(...out.splice(k, 1));
+  return out;
+}
+function paintRunner() {
+  const ta = rn("rnta"), pre = rn("rnpre"); if (!ta || !pre) return;
+  pre.innerHTML = hlRust(ta.value) + "\n";
+  runnerMarks();
+}
+// the places of the cell the compiler's messages are about, underlined where they are
+function runnerMarks() {
+  const ed = rn("rned"), pre = rn("rnpre"), ta = rn("rnta"); if (!ed) return;
+  ed.querySelectorAll(".rn-mark").forEach(x => x.remove());
+  const b = runner.last?.build; if (!b || runner.dirty) return;
+  const lines = ta.value.split("\n"), starts = []; let at = 0;
+  for (const l of lines) { starts.push(at); at += l.length + 1; }
+  const box = ed.getBoundingClientRect();
+  for (const m of b.marks || []) {
+    const from = (starts[m.line - 1] ?? 0) + units(lines[m.line - 1] || "", m.column - 1);
+    const to = m.end_line === m.line ? (starts[m.line - 1] ?? 0) + units(lines[m.line - 1] || "", m.end_column - 1) : from + 1;
+    const r = preRange(pre, from, Math.max(to, from + 1)); if (!r) continue;
+    for (const rect of r.getClientRects()) {
+      const x = h("span", "rn-mark " + (m.level || "error")); x.title = m.message || "";
+      x.style.left = rect.left - box.left + "px"; x.style.top = rect.bottom - box.top - 3 + "px"; x.style.width = Math.max(6, rect.width) + "px";
+      ed.appendChild(x);
+    }
+  }
+}
+// a value of a type, written out (what a run gave; the state)
+function valueText(ui, v, ind = "") {
+  const more = ind + "  ";
+  switch (ui?.kind) {
+    case "unit": return "()";
+    case "str": return quote(String(v));
+    case "char": return `'${v}'`;
+    case "option": return v == null ? "None" : `Some(${valueText(ui.some, v.some, ind)})`;
+    case "list": case "set": case "tuple": {
+      const parts = (v || []).map((x, k) => valueText(ui.kind === "tuple" ? ui.items[k] : ui.item, x, more));
+      const [o, c] = ui.kind === "tuple" ? ["(", ")"] : ["[", "]"];
+      const one = o + parts.join(", ") + c;
+      return one.length <= 72 && !one.includes("\n") ? one : `${o}\n${parts.map(p => more + p).join(",\n")}\n${ind}${c}`;
+    }
+    case "map": {
+      const parts = (v || []).map(([k, x]) => `${valueText(ui.key, k, more)} → ${valueText(ui.value, x, more)}`);
+      return parts.length ? `{\n${parts.map(p => more + p).join(",\n")}\n${ind}}` : "{}";
+    }
+    case "struct": {
+      const parts = ui.fields.map(([f, u]) => `${f}: ${valueText(u, v?.[f], more)}`);
+      const one = (ui.name ? ui.name + " " : "") + "{ " + parts.join(", ") + " }";
+      if (!parts.length) return ui.name || "{}";
+      return one.length <= 72 && !one.includes("\n") ? one : `${ui.name ? ui.name + " " : ""}{\n${parts.map(p => more + p).join(",\n")}\n${ind}}`;
+    }
+    case "enum": {
+      if (typeof v === "string") return v;
+      const name = Object.keys(v ?? {})[0], body = ui.variants.find(x => x[0] === name)?.[1];
+      if (!body) return JSON.stringify(v);
+      const t = valueText(body, v[name], ind);
+      return body.kind === "struct" || body.kind === "tuple" ? `${name}${body.kind === "struct" ? " " : ""}${t}` : `${name}(${t})`;
+    }
+    case "oneof": return shown(ui.of, v);
+    case "ref": return uiDefs[ui.name] ? valueText(uiDefs[ui.name], v, ind) : JSON.stringify(v);
+    default: return typeof v === "string" ? v : JSON.stringify(v);
+  }
+}
+function valueHtml(ui, v) { uiDefs = collectDefs(ui); return hlRust(valueText(ui, v)); }
+// The answer of the server: the cell, its build, its inputs, a run.
+function applyRunner(r) {
+  runner.last = r;
+  const ta = rn("rnta"); if (!ta) return;
+  // the generated cell follows the program; a cell of one's own is only ever what was typed
+  if (r.default && !runner.dirty && ta.value !== r.cell) { ta.value = r.cell || ""; }
+  rn("rndefault").hidden = !!r.default;
+  const b = r.build, errs = rn("rnerrors"), state = rn("rnstate");
+  let line = r.default ? "generated from the program's inputs" : "your own";
+  state.title = (r.skipped || []).map(([n, why]) => `${n} has no Rust form yet: ${why}`).join("\n");
+  if (r.default && !(r.runs || []).length && (r.skipped || []).length) line += " · no struct of the program has a Rust form yet (the inputs are given to the program all the same)";
+  if (r.exports?.length) line += " · exported for it: " + r.exports.map(x => "`export " + x + ";`").join(" ");
+  let trouble = "";
+  if (r.unavailable) trouble = r.unavailable;
+  else if (typeof r.program_error === "string") trouble = "the program has no Rust to run yet: " + r.program_error;
+  else if (b && !b.ok) trouble = b.errors || "it does not build";
+  else if (b?.warnings) trouble = b.warnings;
+  errs.hidden = !trouble; errs.textContent = trouble; errs.classList.toggle("warnonly", !!(b?.ok && b?.warnings));
+  if (b?.ok) line += ` · built${b.seconds != null ? " in " + (b.seconds < 10 ? b.seconds.toFixed(2) : Math.round(b.seconds)) + " s" : ""}`;
+  else if (b || r.unavailable || typeof r.program_error === "string") line += " · not running";
+  state.textContent = line;
+  rn("runnerbox").classList.toggle("bad", !!trouble && !(b?.ok));
+  paintRunner();
+  let changed = false;
+  if (r.describe) changed = runnerInputs(r.describe);
+  runnerOutput(r);
+  headerButtons();
+  return changed;
+}
+// The editors of run's parameters: each kept while its type stays (what is in it stays),
+// made when it is new, at its type's Default when it has one.
+function runnerInputs(d) {
+  const box = rn("rninputs"), seen = new Set();
+  let changed = false;
+  (d.inputs || []).forEach(([name, rust], k) => {
+    seen.add(name);
+    const ui = runnerUi(name, rust), key = JSON.stringify(ui);
+    let e = runner.eds[name];
+    if (!e || e.key !== key) {
+      const ed = makeRoot(ui, () => runnerInput(name));
+      // what was given it (the same parameter, drawn anew); else where the program says its set
+      // could start, for an input of the program; else its type's Default
+      const kept = !!e && e.touched && same(e.rust, rust);
+      const start = kept ? [runner.values[name]] : (ui !== rust && treeData?.inputs?.[name]?.start_value) || d.starts?.[k];
+      if (start) ed.set(start[0]);
+      const inbox = h("span", "inbox"), meta = h("span", "inmeta");
+      meta.setAttribute("aria-live", "polite");
+      if (ed.input) ed.input.setAttribute("aria-label", name);
+      inbox.append(ed.el, meta);
+      e = runner.eds[name] = { ed, key, inbox, meta, rust, touched:kept };
+      runner.values[name] = ed.get();
+      changed = true;
+    }
+  });
+  for (const name of Object.keys(runner.eds)) if (!seen.has(name)) { delete runner.eds[name]; delete runner.values[name]; changed = true; }
+  const order = (d.inputs || []).map(i => i[0]).join(",");
+  if (changed || order !== runner.order || !box.children.length) {
+    runner.order = order;
+    box.replaceChildren(h("div", "inhead", "inputs"), ...(d.inputs || []).map(([name]) => {
+      const row = h("div", "row inp"); row.dataset.p = name;
+      const slot = h("span", "inslot"); slot.dataset.in = name; slot.append(runner.eds[name].inbox);
+      row.append(h("span", "k-def", esc(name)), slot);
+      return row;
+    }));
+    if (!(d.inputs || []).length) box.append(h("div", "note", "run takes no inputs"));
+  }
+  return changed;
+}
+function runnerInput(name) {
+  const e = runner.eds[name]; if (!e) return;
+  const bad = e.ed.check?.();
+  e.inbox.classList.toggle("refused", !!bad);
+  e.meta.innerHTML = bad ? `<span class="inwhy">${esc(bad)}</span>` : "";
+  if (bad) return;
+  const v = e.ed.get();
+  if (same(v, runner.values[name])) return;
+  e.touched = true;
+  runner.values[name] = v; runner.edited = name; lastEdited = name; givenVersion++;
+  clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 60);
+  clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
+}
+// what a run gave, under the cell; an input its type refuses says so beside it
+function runnerOutput(r) {
+  const out = rn("rnout"), run = r.run;
+  if (run) for (const e of Object.values(runner.eds)) if (!e.inbox.classList.contains("refused")) e.meta.querySelector(".rnwhy")?.remove();
+  if (!run) { if (!r.build?.ok) out.replaceChildren(); return; }
+  const parts = [];
+  if (run.ok) {
+    const ui = r.describe?.output, v = run.output;
+    // a `Result`: what it holds, or its error as one
+    const res = ui?.kind === "enum" && ui.name === "Result" && v && typeof v === "object";
+    if (res && "Err" in v) parts.push(h("pre", "mono rn-value bad", esc("Err: " + (typeof v.Err === "string" ? v.Err : valueText(ui.variants[1][1], v.Err)))));
+    else if (ui && ui.kind !== "unit") parts.push(h("pre", "mono rn-value", valueHtml(res ? ui.variants[0][1] : ui, res ? v.Ok : v)));
+  } else if (run.panic != null) parts.push(h("pre", "mono rn-value bad", esc("run panicked: " + run.panic)));
+  else if (run.error) {
+    const path = run.error.path || "", name = path.split(/[.[]/)[0], e = runner.eds[name];
+    if (e) e.meta.innerHTML = `<span class="inwhy rnwhy">${esc((path.length > name.length ? path.slice(name.length).replace(/^\./, "") + ": " : "") + run.error.why)}</span>`;
+    else parts.push(h("pre", "mono rn-value bad", esc((path ? path + ": " : "") + run.error.why)));
+  }
+  if (run.restarted) parts.push(h("div", "note", "the runner was started again: its state is at its Default"));
+  if (run.state != null && r.describe?.state) {
+    const d = h("details", "rn-state"); d.open = store.get("graph.runner.state", true) !== false;
+    d.ontoggle = () => store.set("graph.runner.state", d.open);
+    d.append(h("summary", "", "state"), h("pre", "mono rn-value", valueHtml(r.describe.state, run.state)));
+    parts.push(d);
+  }
+  if (run.log) { const d = h("details", "rn-log"); d.append(h("summary", "", "what the run printed"), h("pre", "mono", esc(run.log))); parts.push(d); }
+  const was = out.textContent;
+  out.replaceChildren(...parts);
+  if (was && was !== out.textContent) { out.classList.remove("changed"); void out.offsetWidth; out.classList.add("changed"); }
+}
+// Asks the server: the cell as it is (when it was written in), and a run with the inputs
+// as they are. An answer overtaken by a later question is dropped.
+async function runnerRun(extra) {
+  const asked = ++runner.asked, ta = rn("rnta"); if (!ta) return;
+  const data = { ...(extra || {}) }, sentCell = runner.dirty ? ta.value : null;
+  if (sentCell != null && !data.default) data.cell = sentCell;
+  if (!data.reset) data.run = JSON.stringify(runner.values);
+  let r;
+  setBusy(1);
+  try { r = await api("POST", "/api/runner", data); }
+  catch (e) { r = { unavailable:"the server could not be reached: " + e.message, cell:ta.value, default:runner.last?.default }; }
+  finally { setBusy(-1); }
+  if (asked !== runner.asked) return;
+  if (sentCell != null && ta.value === sentCell) runner.dirty = false;
+  if (data.default) runner.dirty = false;
+  // inputs that are new since (the cell or the program changed): run with them
+  if (applyRunner(r) || data.reset) { clearTimeout(runner.timer); runner.timer = setTimeout(() => { runnerRun(); loadTree(); }, 0); }
+}
+function runnerStart() {
+  const ta = rn("rnta"); if (!ta || ta.dataset.wired) return;
+  ta.dataset.wired = "1";
+  ta.oninput = () => { runner.dirty = true; paintRunner(); clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 450); };
+  ta.onkeydown = e => {
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); document.execCommand("insertText", false, "    "); }
+  };
+  rn("rndefault").onclick = () => { runner.dirty = false; runnerRun({ default:"1" }); };
+  rn("rnreset").onclick = () => runnerRun({ reset:"1" });
+  const fold = () => { rn("runnerbox").classList.toggle("folded", runner.folded); rn("rnfold").textContent = runner.folded ? "▸" : "▾"; rn("rnfold").setAttribute("aria-expanded", String(!runner.folded)); if (!runner.folded) paintRunner(); };
+  rn("rnfold").onclick = () => { runner.folded = !runner.folded; store.set("graph.runner.fold", runner.folded); fold(); };
+  fold();
+  new ResizeObserver(() => runnerMarks()).observe(rn("rned"));
+}
+// every input back where it starts
+function runnerClearInputs() {
+  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null;
+  if (runner.last?.describe) runnerInputs(runner.last.describe);
+  runnerRun(); loadTree();
 }
 // ---- the editors of the inputs
 // One renderer, by recursion, over the Ui schema of the crate graph-ui: what a Rust type
@@ -1876,9 +2152,25 @@ const wholeJson = t => Math.abs(Number(t)) < SAFE ? Number(t) : String(t);
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 // a value of a leaf type as it is shown: a text in double quotes, a character in single ones
 const shown = (ui, v) => ui.kind === "str" ? quote(String(v)) : ui.kind === "char" ? `'${v}'` : typeof v === "string" ? v : JSON.stringify(v);
+// The named types of a schema (its structs and enums), by name: what a `ref` refers to (a
+// type that holds itself). Those of the schema an editor is being made for.
+let uiDefs = {};
+function collectDefs(ui, out = {}) {
+  if (!ui || typeof ui !== "object") return out;
+  if ((ui.kind === "struct" || ui.kind === "enum") && ui.name && !out[ui.name]) out[ui.name] = ui;
+  for (const u of [ui.some, ui.item, ui.key, ui.value, ui.of, ...(ui.items || []), ...(ui.fields || []).map(f => f[1]), ...(ui.variants || []).map(v => v[1])]) if (u) collectDefs(u, out);
+  return out;
+}
+// the editor of a whole schema
+function makeRoot(ui, changed) { uiDefs = collectDefs(ui); return make(ui, changed); }
+// a type whose every value holds one more of itself here (a tuple or struct of itself):
+// not where an editor starts
+const endless = u => u.kind === "ref" || (u.kind === "tuple" && u.items.some(endless)) || (u.kind === "struct" && u.fields.some(f => endless(f[1])));
+const firstVariant = ui => Math.max(0, ui.variants.findIndex(v => !endless(v[1])));
 // where an editor starts: the first value of its type
 function startOf(ui) {
   switch (ui.kind) {
+    case "ref": return uiDefs[ui.name] ? startOf(uiDefs[ui.name]) : null;
     case "unit": case "option": return null;
     case "bool": return false;
     case "int": {
@@ -1893,7 +2185,7 @@ function startOf(ui) {
     case "set": case "map": return [];
     case "tuple": return ui.items.map(startOf);
     case "struct": return Object.fromEntries(ui.fields.map(([f, u]) => [f, startOf(u)]));
-    case "enum": { const [n, u] = ui.variants[0] || ["", { kind:"unit" }]; return u.kind === "unit" ? n : { [n]: startOf(u) }; }
+    case "enum": { const [n, u] = ui.variants[firstVariant(ui)] || ["", { kind:"unit" }]; return u.kind === "unit" ? n : { [n]: startOf(u) }; }
     case "oneof": return ui.values[0] ?? null;
     default: return "";
   }
@@ -1999,23 +2291,37 @@ function make(ui, changed) {
     }
     case "enum": {
       const names = ui.variants.map(v => v[0]);
-      // each variant's editor is made once: what was typed in one stays when another is picked
-      const eds = ui.variants.map(([, u]) => u.kind === "unit" ? null : make(u, changed));
+      // each variant's editor is made once, when it is first picked: what was typed in one
+      // stays when another is picked (and a type that holds itself is made only as deep as asked)
+      const made = ui.variants.map(() => undefined), defs = uiDefs;
+      const edOf = k => {
+        if (made[k] === undefined) { const u = ui.variants[k][1], saved = uiDefs; uiDefs = defs; made[k] = u.kind === "unit" ? null : make(u, changed); uiDefs = saved; }
+        return made[k];
+      };
       const block = ui.variants.some(([, u]) => blockKinds.has(u.kind));
       const wrap = h(block ? "div" : "span", block ? "vchoice" : "veither"), slot = h(block ? "div" : "span", "vslot");
-      const show = () => slot.replaceChildren(...(eds[p.index()] ? [eds[p.index()].el] : []));
+      const show = () => { const e = edOf(p.index()); slot.replaceChildren(...(e ? [e.el] : [])); };
       const p = pick(names, () => { show(); changed(); });
       if (!names.length) return { el:h("span", "note", "no variants: it has no value"), get:() => null, set() {}, check:() => "this type has no value" };
+      p.setIndex(firstVariant(ui));
       show(); wrap.append(p.el, slot);
       return { el:wrap, input:p.input,
-        get:() => { const k = p.index(); return eds[k] ? { [names[k]]: eds[k].get() } : names[k]; },
+        get:() => { const k = p.index(), e = edOf(k); return e ? { [names[k]]: e.get() } : names[k]; },
         set:v => {
           const name = typeof v === "string" ? v : Object.keys(v ?? {})[0], k = names.indexOf(name);
           if (k < 0) return;
-          p.setIndex(k); if (eds[k] && typeof v !== "string") eds[k].set(v[name]);
+          p.setIndex(k); const e = edOf(k); if (e && typeof v !== "string") e.set(v[name]);
           show();
         },
-        check:() => eds[p.index()]?.check?.() ?? null };
+        check:() => edOf(p.index())?.check?.() ?? null };
+    }
+    case "ref": {
+      // the type it is inside of: its editor is made when it is first shown or read
+      const defs = uiDefs, def = defs[ui.name];
+      if (!def) return make({ kind:"expr", set:ui.name }, changed);
+      let inner = null; const wrap = h("span", "vref");
+      const need = () => { if (!inner) { const saved = uiDefs; uiDefs = defs; inner = make(def, changed); uiDefs = saved; wrap.append(inner.el); } return inner; };
+      return { get el() { need(); return wrap; }, get input() { return inner?.input; }, get:() => need().get(), set:v => need().set(v), check:() => need().check?.() ?? null };
     }
     case "oneof": {
       const p = pick(ui.values.map(v => shown(ui.of, v)), changed);
@@ -2040,7 +2346,8 @@ function make(ui, changed) {
       const isMap = ui.kind === "map", what = isMap ? "pair" : "member";
       const wrap = h("div", "vlist"), body = h("div", "vrows"), add = h("button", "vadd", "+ " + what), count = h("span", "note");
       const min = ui.kind === "list" ? ui.min ?? 0 : 0, max = ui.kind === "list" ? ui.max : null, fixedLen = max != null && min === max;
-      const row = () => isMap ? { k:make(ui.key, changed), v:make(ui.value, changed) } : { v:make(ui.item, changed) };
+      const defs = uiDefs;
+      const row = () => { const saved = uiDefs; uiDefs = defs; const r = isMap ? { k:make(ui.key, changed), v:make(ui.value, changed) } : { v:make(ui.item, changed) }; uiDefs = saved; return r; };
       let rows = Array.from({ length:Math.min(min, 64) }, row);
       const redraw = () => {
         body.replaceChildren(...rows.map((r, k) => {
@@ -2125,13 +2432,15 @@ function give(p, text, kind) {
 // Puts each input's editor in its place in the preview (made again only when its schema
 // changes), and brings its state up to date.
 function mountInputs() {
+  // (the inputs are the runner's, drawn in its pane: `runnerInputs`)
+  return;
   for (const slot of document.querySelectorAll(".pv .inslot")) try {
     const p = slot.dataset.in, i = treeData?.inputs?.[p]; if (!i) continue;
     const ui = i.ui || { kind:"expr", set:i.set || "" };
     const key = JSON.stringify(ui);
     let e = inputEds[p];
     if (!e || e.key !== key) {
-      const ed = make(ui, () => inputChanged(p));
+      const ed = makeRoot(ui, () => inputChanged(p));
       // where it could start, when the server knows it in the editor's form
       if (i.given == null && i.start_value) ed.set(i.start_value[0]);
       const box = h("span", "inbox"), meta = h("span", "inmeta");
@@ -3047,7 +3356,7 @@ $("ipynbfile").onchange = async () => {
 
 // ---------------------------------------------------------------- start
 (async () => {
-  runtimeButton(); runtimeCells();
+  runtimeCells(); runnerStart();
   const s = await api("GET", "/api/notebook");
   mainCells = cells = (s.cells || []).map(c => ({ id:c.id, code:c.code, type:c.type }));
   tabs = (s.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) }));

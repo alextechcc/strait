@@ -155,13 +155,29 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             let (whole, types, impls) = graph_repl::repl::rust_split(&src, crate::files());
             Ok(json!({ "rust": whole, "types": types, "impls": impls }))
         }
-        "runner_rust" => Ok(match graph_repl::runner::runner_rust(&src, crate::files()) {
+        "runner_rust" => {
+            Ok(match graph_repl::runner::runner_rust(&src, crate::files()).map(|mut r| {
+                // the program's inputs that no struct Rust runs takes are parameters of the
+                // generated cell all the same, each with a Rust type its editor's values fit
+                let mut decls = Vec::new();
+                let extras: Vec<graph_repl::runner::Extra> = program_inputs(&src, &strs(&job["names"]), &job["questions"])
+                    .iter()
+                    .filter(|(n, _)| n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && n.starts_with(|c: char| c.is_ascii_lowercase() || c == '_'))
+                    .filter(|(n, _)| !r.runs.iter().any(|x| x.inputs.iter().any(|(f, _)| f == n)))
+                    .map(|(n, sh)| graph_repl::runner::Extra { name: n.clone(), ty: crate::ui::rust_type(sh, n, &mut decls).0 })
+                    .collect();
+                let decls: String = decls.iter().map(|(_, t)| format!("{t}\n")).collect();
+                r.default_cell = graph_repl::runner::default_cell_with(&r.runs, &extras, &decls);
+                r
+            }) {
             Ok(r) => json!({
                 "rust": r.rust, "exports": r.exports, "interfaces": r.interfaces, "default_cell": r.default_cell,
+                "skipped": r.skipped.iter().map(|(n, w)| json!([n, w])).collect::<Vec<_>>(),
                 "runs": r.runs.iter().map(|x| json!({ "name": x.name, "type": x.ty, "inputs_type": x.inputs_ty, "outputs_type": x.outputs_ty, "inputs": x.inputs })).collect::<Vec<_>>(),
             }),
             Err(e) => json!({ "error": e }),
-        }),
+            })
+        }
         "rust_for" => {
             let name = text("name");
             Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {

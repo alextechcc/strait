@@ -314,6 +314,23 @@ impl<T: Interface> Interface for Option<T> {
     }
 }
 
+/// A value written in the language, as text: for an input whose set has no Rust type
+/// here. The page shows it as a box to write the value in. JSON: the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Written(pub String);
+
+impl Interface for Written {
+    fn interface() -> Ui {
+        Ui::Expr { set: String::new() }
+    }
+    fn to_json(&self) -> Json {
+        Json::Str(self.0.clone())
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        String::from_json(v).map(Written)
+    }
+}
+
 /// JSON: `{"Ok": value}` or `{"Err": error}`.
 impl<T: Interface, E: Interface> Interface for Result<T, E> {
     fn interface() -> Ui {

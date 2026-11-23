@@ -6,7 +6,7 @@
 //
 // It checks that
 // - the Docs pane loads when its tab is brought forward (it stayed at "loading…");
-// - in Runtime nothing changes the program: Shift+Enter on the last cell adds no cell, a
+// - (there is no Runtime mode any more: the notebook is always live) a
 //   cell is not moved, Tab completes nothing;
 // - the prelude's tab and a pinned Rust tab take no cell: no +, and A/B/D D/M/Shift+Enter
 //   leave them as they are;
@@ -45,7 +45,6 @@ let answer = "my.graph";
 page.on("dialog", d => d.accept(answer));
 await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
 const fresh = async () => {
-  if (await page.locator("#runtime").getAttribute("aria-pressed") === "true") { await page.click("#runtime"); await settle(page, 300); }
   await page.click("#reset"); await settle(page, 600);
 };
 const first = () => page.locator(".cell textarea").first();
@@ -70,20 +69,10 @@ await first().click(); await page.keyboard.press("Control+End"); await page.keyb
 check((await texts(page))[0] === "price: Int32;\ntotal: price", `Tab completes a name the cell being written defines (${JSON.stringify((await texts(page))[0])})`);
 await page.keyboard.type(" + 1;"); await settle(page, 1200);
 
-// ---- Runtime changes nothing of the program
-await page.click("#runtime"); await settle(page, 900);
-await first().click(); await page.keyboard.press("Shift+Enter"); await settle(page, 1000);
-check((await page.locator(".cell").count()) === 1, "Runtime: Shift+Enter on the last cell adds no cell");
-await first().click(); await page.keyboard.press("Tab"); await settle(page, 500);
-check((await texts(page))[0] === "price: Int32;\ntotal: price + 1;", "Runtime: Tab completes nothing");
-await page.locator(".cell").first().hover(); await page.locator('.cell [data-a="more"]').first().click(); await settle(page, 300);
-check(await page.locator("#ctxmenu button", { hasText: "Move up" }).isDisabled() && await page.locator("#ctxmenu button", { hasText: "Insert a cell below" }).isDisabled(), "Runtime: a cell's menu moves and inserts nothing");
-await page.keyboard.press("Escape");
 // a number as a number box takes it
 await page.locator('.row.inp[data-p="price"] input').fill("1e3"); await settle(page, 1500);
 const hints = await page.locator(".hint .hn").evaluateAll(hs => hs.map(h => h.dataset.p + "=" + h.querySelector(".hv")?.textContent));
 check(hints.includes("price=1000") && hints.includes("total=1001"), `a number typed as 1e3 is given as 1000 (${JSON.stringify(hints)}, ${JSON.stringify(await page.locator(".inwhy").allInnerTexts())})`);
-await page.click("#runtime"); await settle(page, 400);
 
 // ---- the prelude's tab takes no cell
 await fresh();
@@ -146,25 +135,22 @@ await page.locator("#tabbar [role=tab]").first().click();
 await page.selectOption("#examples", "inputs"); await settle(page, 3500);
 const outs = () => page.locator(".cell:not(.mdcell)").evaluateAll(cs => cs.map(c => [c.querySelector("textarea").value.trim().split("\n").pop().slice(0, 12), (c.querySelector(".out").innerText || "").replace(/\s+/g, " ").trim()]));
 const shows = (list, last, re) => list.some(([l, o]) => l.startsWith(last) && re.test(o));
-for (const mode of ["while writing", "in Runtime"]) {
+{
   const o = await outs();
-  check(shows(o, "Item:", /^Item: \{ name: Str/) && shows(o, "items:", /^\[Item; <= 4\]$/), `${mode}: a definition and an input show their sets (${JSON.stringify(o.map(x => x[1].slice(0, 24)))})`);
-  check(shows(o, "label:", /^waiting for its inputs/), `${mode}: a name that follows from the inputs waits for them`);
-  if (mode === "while writing") { await page.click("#runtime"); await settle(page, 3000); }
+  check(shows(o, "Item:", /^Item: \{ name: Str/), `a definition shows its set (${JSON.stringify(o.map(x => x[1].slice(0, 24)))})`);
+  check(shows(o, "label:", /^waiting for its inputs/), `a name that follows from inputs the program has not taken waits for them`);
 }
-await page.click("#runtime"); await settle(page, 400);
 
 // ---- a row added to a list is written in at once
 await fresh();
 await first().fill("nums: [Int32; _];\nall: { nums, s: nums.sum };"); await settle(page, 1200);
-await page.click("#runtime"); await settle(page, 1200);
+await settle(page, 2500);
 await page.locator('.row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
 await page.keyboard.type("12", { delay: 40 }); await settle(page, 900);
 await page.locator('.row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
 await page.keyboard.type("-5", { delay: 40 }); await settle(page, 1200);
 const sum = await page.locator(".hint .hn").evaluateAll(hs => hs.map(h => h.dataset.p + "=" + h.querySelector(".hv")?.textContent));
 check(sum.includes("nums=[12, -5]") && sum.includes("all.s=7"), `what is typed into a new row of a list takes the place of what the row starts at (${JSON.stringify(sum)})`);
-await page.click("#runtime"); await settle(page, 400);
 
 // ---- the marks of the selection follow the text when the width changes
 await fresh();
