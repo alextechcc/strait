@@ -2922,8 +2922,17 @@ pub fn add_docs(ts: TokenStream, docs: &BTreeMap<String, String>) -> TokenStream
                         let n = name.to_string();
                         if let Some(d) = by_rust.get(&n) {
                             if done.insert(n) {
+                                // before the item's attributes, as a `///` is written
+                                let mut at = out.len();
+                                while at >= 2
+                                    && matches!(&out[at - 1], TokenTree::Group(g) if g.delimiter() == proc_macro2::Delimiter::Bracket)
+                                    && matches!(&out[at - 2], TokenTree::Punct(p) if p.as_char() == '#')
+                                {
+                                    at -= 2;
+                                }
                                 let d: &str = d;
-                                out.extend(quote!(#[doc = #d]));
+                                let doc: Vec<TokenTree> = quote!(#[doc = #d]).into_iter().collect();
+                                out.splice(at..at, doc);
                             }
                         }
                     }

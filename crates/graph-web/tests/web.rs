@@ -463,14 +463,14 @@ fn defs_and_the_library_panel() {
     assert_eq!(out, "typed:\n  age: 30");
     assert!(line(&app, &mut sid, ":defs").contains("\nunits.graph:\n"));
     assert!(line(&app, &mut sid, ":help").contains(":defs"));
-    // the page shows the library as a panel of its own (`/api/library`); `:defs` stays
+    // the page shows the library's docs in its Docs pane (`/api/docs`); `:defs` stays
     let page = app.handle(&Request {
         method: "GET".into(),
         path: "/".into(),
         ..Default::default()
     });
-    assert!(page.body.contains("id=\"t-library\""));
-    assert!(page.body.contains("/api/library"));
+    assert!(page.body.contains("id=\"t-docs\""));
+    assert!(page.body.contains("/api/docs"));
 }
 
 #[test]
