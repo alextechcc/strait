@@ -49,24 +49,25 @@ Event: { name: Str, value: Str };
 //   the page changes (`graph_html::patch`), else its `id`, else its place.
 //
 // An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
-// attributes and what is inside it. `fields` is its own fields: the attributes are read from
-// them, and so is its `body`, which an element may not have. An element of `Void`, with
+// attributes and what is inside it. `e` names the element being defined, with every field it is
+// given later (`e & { … }`, book/src/names/naming-the-value.md): the attributes are read by
+// walking it, and so is its `body`, which an element may not have. An element of `Void`, with
 // nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag.
 
-Element: Html & { element: Str,
+Element: e & Html & { element: Str,
     text: "<{}{}>{}</{}>",
     with: [
         element,
-        (attrs_of & { of: ^fields }).attrs,
-        [inside for [field, inside] in fields, field == "body": true],
+        (attrs_of & { of: e }).attrs,
+        [inside for [field, inside] in e, field == "body": true],
         element,
     ],
 };
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
-VoidElement: Html & { element: Str,
+VoidElement: e & Html & { element: Str,
     text: "<{}{}>",
-    with: [element, (attrs_of & { of: ^fields }).attrs],
+    with: [element, (attrs_of & { of: e }).attrs],
 };
 
 // the document
@@ -180,10 +181,9 @@ Void: in [
     "track", "wbr",
 ];
 
-/// The fields of an element that are not attributes: its own, and those of `Html`.
-NotAttr: in [
-    "element", "body", "key", "content_type", "text", "with", "html", "display",
-];
+/// The fields of an element that are not attributes: those `Element` itself is written with
+/// (its own and `Html`'s, read by walking it), what is inside it, and its `key`.
+NotAttr: in [..[name for [name, _] in Element], "body", "key"];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
@@ -215,12 +215,12 @@ attr_value: { field: Str, of: _,
     },
 };
 
-/// The attributes of an element, from its fields (`of`, its `fields`) but for `NotAttr`, in the order of their
+/// The attributes of an element (`of`): its fields but for `NotAttr`, in the order of their
 /// names: each a text of HTML, ` name="value"` (the value escaped where it is put in), or
 /// ` name` alone for `true`. A field holding something no attribute can be (a struct, a tag,
 /// a list: an `onclick` that holds a message, below) is not written out; the runtime that
 /// keeps state reads it.
-attrs_of: { of: List,
+attrs_of: { of: {},
     attrs: [
         attr
         for [field, given] in of,

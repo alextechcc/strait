@@ -91,12 +91,12 @@ fn an_attribute_with_a_set_refuses_what_is_outside_it() {
 #[test]
 fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
     // every element is in `Html`, and so is a text of HTML; a struct with a field `html` is not
-    let src = r#"e: ul & { id: "list", body: [li & { key: "k7", body: "x" }, li & { body: "y" }] };"#;
-    assert_eq!(show(src, r#"[e is Html, (Html & t"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
+    let src = r#"list: ul & { id: "list", body: [li & { key: "k7", body: "x" }, li & { body: "y" }] };"#;
+    assert_eq!(show(src, r#"[list is Html, (Html & t"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
     // the top element's `html` is the whole tree, each child written as its own `html`;
     // `key` is not written out
-    assert_eq!(html(src, "e"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);
-    assert_eq!(show(src, "e.body[0].html"), r#""<li>x</li>""#);
+    assert_eq!(html(src, "list"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);
+    assert_eq!(show(src, "list.body[0].html"), r#""<li>x</li>""#);
 }
 
 #[test]
