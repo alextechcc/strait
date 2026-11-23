@@ -139,24 +139,118 @@ pub const EXAMPLES: &[Example] = &[
     },
 ];
 
-/// The cells an example is typed into: one for each block of the source (statements not
-/// parted by an empty line), each holding its statements as written, comments taken out.
-/// An `include` names its file from the repository's root, where the programs typed here
-/// are (`crate::FILES`): the path the file writes, from the file's directory.
+/// The cells an example is typed into: one for each block of the source (lines not parted
+/// by an empty line), as written, its comments kept. A block of comments alone is the note
+/// above the block after it. The list a tour ends with (`// What the REPL answers:`, then
+/// `//   question => answer` lines) becomes question cells, one a question, each with the
+/// answer to expect as a comment. An `include` names its file from the repository's root,
+/// where the programs typed here are (`crate::FILES`): the path the file writes, from the
+/// file's directory.
 pub fn example_cells(id: &str) -> Option<Vec<String>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
-    let mut cells: Vec<(usize, String)> = Vec::new();
-    for (g, st) in statements(ex.source) {
-        let st = from_root(ex.dir, &st);
-        match cells.last_mut() {
-            Some((lg, c)) if *lg == g => {
-                c.push('\n');
-                c.push_str(&st);
+    let mut cells: Vec<String> = Vec::new();
+    // comments waiting for the block they are about
+    let mut note: Vec<String> = Vec::new();
+    for block in blocks(ex.source) {
+        let mut code: Vec<String> = Vec::new();
+        let mut answers = false;
+        for line in block {
+            let t = line.trim_start();
+            if t.starts_with("//") && t.trim_start_matches('/').trim().starts_with("What the REPL answers") {
+                answers = true;
+                if !code.is_empty() {
+                    note.append(&mut code);
+                }
+                note.push(line);
+                continue;
             }
-            _ => cells.push((g, st)),
+            if answers {
+                // `//   question => answer`
+                let q = t.trim_start_matches('/').trim();
+                if let Some((question, answer)) = q.rsplit_once(" => ") {
+                    note.push(format!("{question}   // the answer: {answer}"));
+                    cells.push(note.join("\n"));
+                    note.clear();
+                    continue;
+                }
+                note.push(line);
+                continue;
+            }
+            code.push(if t.starts_with("include \"") { from_root(ex.dir, t) } else { line });
+        }
+        let has_code = code.iter().any(|l| !l.trim_start().starts_with("//"));
+        if !has_code {
+            // a note of its own, parted from what it is above by an empty line
+            note.append(&mut code);
+            note.push(String::new());
+            continue;
+        }
+        note.append(&mut code);
+        cells.push(note.join("\n"));
+        note.clear();
+    }
+    // comments with nothing after them go with the last cell
+    while note.last().is_some_and(|l| l.is_empty()) {
+        note.pop();
+    }
+    if !note.is_empty() {
+        match cells.last_mut() {
+            Some(c) => {
+                c.push('\n');
+                c.push_str(&note.join("\n"));
+            }
+            None => cells.push(note.join("\n")),
         }
     }
-    Some(cells.into_iter().map(|(_, c)| c).collect())
+    Some(cells)
+}
+
+/// A program's blocks: its lines, parted at each empty line outside brackets.
+fn blocks(src: &str) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    let mut cur: Vec<String> = Vec::new();
+    let mut depth: i32 = 0;
+    for line in src.lines() {
+        if line.trim().is_empty() {
+            if depth == 0 {
+                if !cur.is_empty() {
+                    out.push(std::mem::take(&mut cur));
+                }
+                continue;
+            }
+        }
+        // the brackets the line opens and closes, outside texts and comments
+        let (mut in_str, mut esc) = (false, false);
+        let cs: Vec<char> = line.chars().collect();
+        let mut i = 0;
+        while i < cs.len() {
+            let c = cs[i];
+            if in_str {
+                if esc {
+                    esc = false;
+                } else if c == '\\' {
+                    esc = true;
+                } else if c == '"' {
+                    in_str = false;
+                }
+            } else if c == '/' && cs.get(i + 1) == Some(&'/') {
+                break;
+            } else {
+                match c {
+                    '"' => in_str = true,
+                    '{' | '[' | '(' => depth += 1,
+                    '}' | ']' | ')' => depth -= 1,
+                    _ => {}
+                }
+            }
+            i += 1;
+        }
+        cur.push(line.trim_end().to_string());
+    }
+    if !cur.is_empty() {
+        out.push(cur);
+    }
+    out
 }
 
 /// The statement, an `include "path"…;` written from `dir` written from the root instead.

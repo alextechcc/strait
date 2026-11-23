@@ -152,9 +152,66 @@ fn each_input_gets_the_editor_its_set_describes() {
         auto["alts"][1]["shape"],
         json!({ "kind": "values", "values": ["\"auto\""] })
     );
-    // a name that is still a set is an input too, with its editor
-    assert_eq!(shape("Mode")["kind"], "values");
-    assert_eq!(shape("Color")["kind"], "values");
+    // `Mode` and `Color` are definitions: the program uses them only as sets
+    assert!(t["inputs"].get("Mode").is_none(), "{}", t["inputs"]);
+    assert!(t["inputs"].get("Color").is_none());
+}
+
+/// The names of the program that have inputs (`/api/tree`'s inputs, by the name they are in).
+fn names_with_inputs(cells: &[(&str, &str)]) -> Vec<String> {
+    let app = app();
+    let mut sid = None;
+    let cells: Vec<Value> = cells
+        .iter()
+        .map(|(id, code)| json!({ "id": id, "code": code }))
+        .collect();
+    req(
+        &app,
+        &mut sid,
+        "POST",
+        "/api/notebook",
+        &format!("cells={}", enc(&Value::Array(cells).to_string())),
+    );
+    let t = tree(&app, &mut sid, json!([]));
+    let mut out: Vec<String> = t["inputs"]
+        .as_object()
+        .unwrap()
+        .keys()
+        .map(|k| k.split('.').next().unwrap().to_string())
+        .collect();
+    out.dedup();
+    out
+}
+
+#[test]
+fn a_name_used_only_as_a_set_is_a_definition_without_inputs() {
+    let names = names_with_inputs(&[
+        // used as a field's set, with `&`, in `|`, as a list's members, in a pattern
+        ("1", "Mode: \"fast\" | \"slow\";\nItem: { name: Str };\nRoom: { w: Int32, h: Int32, area: w * h };"),
+        ("2", "Circle: { r: Float64 };\nSquare: { side: Float64 };\nTeen: in 13..=19;"),
+        ("3", "p: { mode: Mode, items: [Item; <= 3], shape: Circle | Square, kid: 15 is Teen };"),
+        ("4", "kitchen: Room & { w: 3 };\nsize: kitchen.area;"),
+        // a name still a set that a question computes with is an input; one that a question
+        // only names is shown as written
+        ("5", "age: Int32 & >= 18;"),
+        ("6", "age + 1"),
+        ("7", "Teen"),
+    ]);
+    // `p` is what the program is for; `kitchen` is read by `size`; `age` by `age + 1`
+    assert_eq!(names, ["age", "kitchen", "p"]);
+}
+
+#[test]
+fn a_refusal_names_the_member_and_no_hidden_line() {
+    let app = app();
+    let mut sid = session(&app);
+    let t = tree(&app, &mut sid, json!([["p.tags", "[\"a\", 3]", "value"]]));
+    let why = t["refused"].as_str().expect("refused");
+    assert!(why.contains("member 2 of `p.tags` (`p.tags[1]`)"), "{why}");
+    let t = tree(&app, &mut sid, json!([["p.code", "abc", "Str"]]));
+    let why = t["refused"].as_str().expect("refused");
+    assert!(!why.contains("(line"), "the lines given are not the user's: {why}");
+    assert!(why.contains("`\"abc\"` (the value given)"), "{why}");
 }
 
 #[test]

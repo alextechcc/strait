@@ -12,8 +12,13 @@ answers with the compiler's own name resolution (`src/definition.rs`,
 
 ## The Inputs panel
 
-The notebook's **Values** view starts with **Inputs**: every input of the program (a field
-nothing decides, or a name that is still a set) in one list, grouped by the struct it is a
+The notebook's **Values** view starts with **Inputs**: every input of the program in one
+list. An input is a value nothing decides that the program needs (book section 12): a field
+of a name the program is for, given a set and no value, or a name still a set that something
+computes with (`age` in `age + 1`). A name the program only uses as a set (on the right of a
+field, beside `&` or `|`, as a list's members, in a pattern) is a definition: each use is a
+value of its own, so it has no inputs (`values::definitions`); a name worked out from others
+is an output. The inputs are grouped by the struct each is a
 field of, each with its set, how it stands (given, started at its `Default` or first value,
 needs a value, or not taken and why) and an editor; beside it (below it on a phone) the tree
 of every value, where an input's **input** button goes to its editor. The editor is made
@@ -33,7 +38,13 @@ sent as `shape` by `/api/tree`), not guessed from how the set is written:
 - anything else: a value written in the language.
 
 A value the program refuses is not taken: the last one taken stays, and the row says why in
-the compiler's words. Tests in `tests/inputs.rs`.
+the compiler's words, with the lines of the values given called "the value given" (the
+program's lines are not the cells' lines, so they are left out), and a list refused for one
+of its members naming that member (`member 2 of `p.tags` (`p.tags[1]`)`).
+
+The **Examples** menu types an example into cells with its comments; the answers a tour lists
+at its end (`//   question => answer`) become question cells, each with the answer to expect
+(`tests/examples.rs` checks each answers so). Tests in `tests/inputs.rs`.
 
 ## The Visualizer panel
 
