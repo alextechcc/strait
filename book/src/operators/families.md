@@ -25,6 +25,7 @@ Rust trait cannot say and mathematics has had words for since long before.
 | `Mul` | `mul` | `*` | `Mul` |
 | `Div` | `div` | `/` | `Div` |
 | `Rem` | `rem` | `%` | `Rem` |
+| `Neg` | `neg` | `-x` | `Neg` |
 | `PartialEq` | `eq` | `==` `!=` | `PartialEq` |
 | `PartialOrd` | `cmp` | `<` `<=` `>` `>=` | `PartialOrd` |
 
@@ -101,7 +102,7 @@ so `&` of two families has the laws of both, and the whole tree is written with 
             - `BooleanAlgebra`: a `bottom`, a `top`, and `not`.
     - `AddSemigroup`: `+` stays among the values, and `(a + b) + c == a + (b + c)`.
         - `AddMonoid`: a `zero`.
-            - `AddGroup`: `-` undoes `+`.
+            - `AddGroup`: every value has an opposite, `-a`, and `a - b` is `a + -b`.
                 - `AbelianGroup`: `a + b == b + a`.
                     - `Module`: a number of a ring `scalars` times a value.
                         - `VectorSpace`: the `scalars` are a `Field`.
@@ -150,11 +151,11 @@ when a sample breaks it.
 | `le_reflexive` `le_antisymmetric` `le_transitive` | the same three for `<=` |
 | `lt_strict` | `a < b` is `a <= b` and not `a == b` |
 | `le_total` | `a <= b` or `b <= a` |
-| `add_closed` `sub_closed` `mul_closed` `div_closed` `rem_closed` | the answer is one of the values again (`has`) |
+| `add_closed` `neg_closed` `sub_closed` `mul_closed` `div_closed` `rem_closed` | the answer is one of the values again (`has`) |
 | `add_associative` `mul_associative` | `(a + b) + c == a + (b + c)`, and the same for `*` |
 | `add_identity` `mul_identity` | `a + zero == a`; `a * one == a`; from either side |
 | `add_commutative` `mul_commutative` | `a + b == b + a`; `a * b == b * a` |
-| `sub_inverse` `sub_undoes_add` | `a - a == zero`; `(a + b) - b == a` |
+| `neg_inverse` `sub_adds_opposite` | `a + -a == zero`; `a - b == a + -b` |
 | `distributive` `zero_annihilates` | `a * (b + c) == a * b + a * c`; `a * zero == zero` |
 | `no_zero_divisors` | `a * b == zero` only when `a` or `b` is `zero` |
 | `div_inverse` `rem_divides` | `(a / b) * b == a`; `(a - a % b) % b == zero`; for `b` not `zero` |
@@ -186,13 +187,13 @@ laws break.
 halves: (holds & { of: Field & { ..integers } }).broken;
                                     // ["div_closed"]: 1 / 2 is not whole
 below:  (holds & { of: Ring & { ..naturals } }).broken;
-                                    // ["sub_closed"]: 2 - 7 is below 0
+                                    // ["neg_closed", "sub_closed"]: -2 is below 0
 ```
 
 Three things this says plainly:
 
 - **A float is in no family.** Its `+` does not group freely, and the float that is not a
-  number is not equal to itself. Floats have the seven operators, and no laws: `Float64` is
+  number is not equal to itself. Floats have the eight operators, and no laws: `Float64` is
   in `Add` … `PartialOrd`, and there is no `floats`.
 
   ```graph
@@ -201,7 +202,7 @@ Three things this says plainly:
       samples: [0.1.float, 0.2.float, 0.3.float],
   };
   broken: (holds & { of: floats }).broken;
-  // ["add_associative", "distributive", "mul_associative", "sub_undoes_add"]
+  // ["add_associative", "distributive", "mul_associative"]
   ```
 
 - **A sized set is in no family.** Arithmetic is exact
@@ -216,8 +217,8 @@ A list has `eq` and `cmp` when its members do.
 
 ## Quantities
 
-A quantity of the [units case study](../units/operators.md) is in `Add`, `Sub`, `Mul`, `Div`
-and `PartialOrd`. It has no `eq`, and the laws are written with `==`, so it is given an
+A quantity of the [units case study](../units/operators.md) is in `Add`, `Sub`, `Mul`,
+`Div`, `Neg` and `PartialOrd`. It has no `eq`, and the laws are written with `==`, so it is given an
 exact one before they are tried (`&` gives a struct the fields of both sides):
 
 ```graph
@@ -246,14 +247,14 @@ lawful: (holds & { of: lengths }).value;     // true
 
 Lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the
 samples are in. Temperatures do not. Tried the same way as an `AbelianGroup`, with a sample
-in °C and one in K, `+` breaks `add_associative`, `add_commutative`, `add_identity` and
-`sub_inverse`: adding brings the right side into the left side's unit, offset included, so
+in °C and one in K, `+` breaks `add_associative`, `add_commutative`, `add_identity`,
+`neg_inverse` and `sub_adds_opposite`: adding brings the right side into the left side's unit, offset included, so
 `20 °C + 5 K` and `5 K + 20 °C` are different temperatures. A temperature on a scale with
 an offset is a point, and only differences of temperatures add.
 
 ## A type of your own
 
-`Vec2` with `+`, `-` and a number times a vector, and `==` from `by_fields`:
+`Vec2` with `+`, `-`, a minus sign and a number times a vector, and `==` from `by_fields`:
 
 ```graph
 Vec2: { x: Rational, y: Rational, ..by_fields };
@@ -268,6 +269,12 @@ Vec2: {
         value: match [left, right] {
             [a & Vec2, b & Vec2] => Vec2 & { x: a.x - b.x, y: a.y - b.y },
             _                    => never,
+        },
+    },
+    neg: { of: _,
+        value: match of {
+            v & Vec2 => Vec2 & { x: -v.x, y: -v.y },
+            _        => never,
         },
     },
     mul: { left: _, right: _,
@@ -289,7 +296,7 @@ vectors: VectorSpace & {
 lawful: true & (holds & { of: vectors }).value;
 ```
 
-The last line makes the laws part of the program: `true & false` is `never`, so a `Vec2`
+The last line makes the laws part of the program today: `true & false` is `never`, so a `Vec2`
 whose `sub` forgot a minus sign does not build.
 
 `Vec2` joined nothing by being written. `(Vec2 & { x: 1, y: 2 }) is Add` is `true` because
@@ -304,9 +311,6 @@ Nothing. The sets and structures are known when the program is compiled, as ever
 
 ## What is not there
 
-- **A minus sign of its own.** `-x` is `x * -1` ([Operators](README.md)), so a `Vec2` with
-  `add` and `sub` and no `mul` has no `-v`. Rust has `Neg`; here the opposite of `a` is
-  `zero - a`.
 - **`and`, `or` and `not` are for Bools.** They read no field, so `bools` is the only
   `Lattice` there can be.
 - **What an operator gives.** `x: Add` says `x + x` builds and nothing about its answer, so
@@ -316,3 +320,23 @@ Nothing. The sets and structures are known when the program is compiled, as ever
   `is PartialOrd` does.
 
 These are open questions for the designer (`OPEN_QUESTIONS.md`, question 73).
+
+## To come: the laws as a family's own `type`
+
+Decided, and waiting for a way to name the value being defined (`OPEN_QUESTIONS.md`, 72 and
+73). `holds` will then not be something a program asks for. The root of the families says
+that its `type` is whether its laws hold, and the prelude's rule says a `type` is `true`
+([Rules](../for/rules.md)):
+
+```text
+Equivalence: s & { has: { x: _, value: _ }, samples: List,
+    laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
+    type: (holds & { of: s }).value,
+};
+```
+
+`s` is the whole structure, with every law a family further down adds and every field a
+program gives. So narrowing with a family is the check: `vectors: VectorSpace & { … }`
+builds only when the laws of a `VectorSpace` hold of its samples, with no `lawful` line.
+`Field & { ..integers }` then does not build, and the error names the laws that broke
+(what `broken` holds), where today the program reads `broken` itself.

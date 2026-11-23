@@ -1885,3 +1885,24 @@ program or generated Rust changes (the codegen targets' ratios are as they were)
 - **Limits found** (Limits page): `PartialEq`/`PartialOrd` as the set of a field compared
   before it is known (E-UNSUPPORTED or E-NO-FIELD, from the `Bool` and `List` parts of the
   union); `x: Add` gives one use of `+`, since its answer is not known to have `add`.
+
+## `neg`, and the laws as `type` prepared (2026-11-23, OPEN_QUESTIONS 73 points 3 and 9)
+
+- **`-x` reads the field `neg`**: `(x.neg & { of: x }).value` (`opfields.rs`, `negate`,
+  `neg_answer`; `eval.rs` no longer writes `x * -1`). A struct's `neg` is read like any
+  operator field (written in braces, not data); a number's is provided, and is the old
+  number times -1, so folded arithmetic and generated Rust are as before. `neg` joined
+  `OP_FIELDS`, the two `NOTATION` lists and the prelude's `notation`, the number's field
+  lists (completion, definition, the REPL's help), and `number_operators`.
+- **Prelude**: `Neg: Numeric | { neg: { of: _, value: _ } }`; `AddGroup`'s laws are now
+  `neg_closed`, `neg_inverse`, `sub_closed`, `sub_adds_opposite` (were `sub_closed`,
+  `sub_inverse`, `sub_undoes_add`).
+- **`units.graph`**: `Quantity` gives `neg` (after `cmp`, so earlier lines keep their
+  numbers); the book's units page shows it.
+- **Changed for programs**: a struct with `mul` and no `neg` has no minus sign any more
+  (the test `minus_before_a_name_is_times_minus_one` became `minus_before_a_name_reads_neg`);
+  `neg` is notation, so it is no data field (`rationals_rust.rs` had one, now `opposite`).
+- **Laws found again**: floats now break three laws (`sub_adds_opposite` holds for floats,
+  `sub_undoes_add` did not); temperatures in °C and K break five.
+- **Laws as a family's `type`**: written as the target in question 73 point 9 and on the
+  families page ("To come"); not built, it waits for self-binding.

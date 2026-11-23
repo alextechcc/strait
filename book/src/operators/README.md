@@ -20,8 +20,17 @@ not names looked up again inside the braces.
 
 Numbers have these fields already ([The library](../library/README.md)), so on numbers the operators do what
 [Basic syntax](../getting-started/basic-syntax.md) says. They are provided by the compiler: a number's `mul` is multiplying, and
-cannot be written in terms of anything simpler. `-x`, before something that is not a
-number written out, is short for `x * -1`.
+cannot be written in terms of anything simpler. 
+
+A minus sign before a value reads a field too, `neg`, which is given the one value as `of`:
+
+```graph
+minus_x: (x.neg & { of: x }).value;     // what -x is short for
+```
+
+A number's `neg` is the number times -1. A struct has no `neg` until it gives one, whatever
+its `mul` says: `neg: { of: _, value: match of { v & Vec2 => …, _ => never } }`. (A minus
+sign written straight before a number is part of the number.)
 
 - **Both sides must be known to have the field.** A struct with no `mul` cannot be
   multiplied.

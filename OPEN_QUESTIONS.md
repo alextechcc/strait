@@ -2367,7 +2367,7 @@ Order of building: after the operator taxonomy and self-binding land (they chang
 prelude and evaluator); numbers first, then texts, then `Bool`, measuring the evaluator at each
 step.
 
-## 73. Operator families: names for the operators a value has, and for the laws they keep (built 2026-11-23, to confirm)
+## 73. Operator families: names for the operators a value has, and for the laws they keep (built 2026-11-23; naming, `neg` and laws-as-`type` decided the same day)
 
 **What this is about.** `a + b` reads the field `add` of the two values (question 47). Until
 now nothing named "everything that can be added", and nothing said what `+` promises: that
@@ -2407,8 +2407,8 @@ mathematics uses. (The number 73 leaves 71 and 72 to the questions written on th
 **What is built** (all in `prelude.graph`; nothing in the compiler changed, and no program
 or generated Rust changes).
 
-1. *One operator each, under Rust's name:* `Add`, `Sub`, `Mul`, `Div`, `Rem`, `PartialEq`,
-   `PartialOrd`. Each is the set of every value with that field:
+1. *One operator each, under Rust's name:* `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`,
+   `PartialEq`, `PartialOrd`. Each is the set of every value with that field:
    `Add: Numeric | { add: Operator };` with `Operator: { left: _, right: _, value: _ };`.
    `3 is Add` and `(Vec2 & { x: 1, y: 2 }) is Add` are `true`; `"a" is Add` is `false`.
    `double: { x: Add, value: x + x }` builds, for a number and for a struct with `add`.
@@ -2443,17 +2443,25 @@ names of mathematics (`Magma` for `Add`: no programmer looks for that); Lean's s
 
 **Open points, each with a recommendation.**
 
-1. **Confirm the two layers and the naming.** Recommended: as built.
+1. **The two layers and the naming.** *Decided 2026-11-23: confirmed as built.* Rust's
+   names for single operators, the names of mathematics for the families of laws.
 2. **Numbers are named beside structs** (`Add: Numeric | { add: Operator }`), because a
    number does not fit a struct pattern today. If everything becomes a struct (analysis
    T-types-as-data, Part 6), `Numeric |` goes and nothing else changes; the structures do
    not change at all. Recommended: keep until then.
-3. **A minus sign of its own (Rust's `Neg`).** `-x` is `x * -1`, so a struct with `add` and
-   `sub` and no `mul` has no `-v`, and "the opposite of `a`" is written `zero - a` in the
-   laws. Options: (a) keep; (b) `-x` reads a field `neg` (`{ of: _, value: _ }`), numbers
-   have it, and `AddGroup` asks for it; (c) `-x` is `x.sub`'s zero less `x`, which needs a
-   zero the value does not carry. Recommended: (b); it is one more operator field read the
-   same way as the seven, and it removes the one place an operator is defined by another.
+3. **A minus sign of its own (Rust's `Neg`).** *Decided 2026-11-23 and built: `-x` reads
+   the field `neg`,* short for `(x.neg & { of: x }).value`; the field is given one value,
+   `of`, where the others are given `left` and `right`. Before, `-x` was `x * -1`, the one
+   operator defined by another. Numbers have `neg` (provided, as their other operators:
+   `number_operators.neg`), `Neg: Numeric | { neg: { of: _, value: _ } }` is the set, and
+   `Quantity` gives one in `units.graph`. `AddGroup` now asks for it: its laws are
+   `neg_closed`, `neg_inverse` (`a + -a == zero`), `sub_closed` and `sub_adds_opposite`
+   (`a - b == a + -b`). **What changes for programs:** a struct with `mul` and no `neg` no
+   longer has a minus (`-v` does not build, and the message says to give `neg`); `v * -1`
+   still works; and `neg` is now a name of notation like `add`, so a struct's own data
+   field can no longer be called `neg` (one test's field was renamed). Generated Rust is unchanged: a number's `-x` is what it was. Small point
+   left: a value known only as "a number or a struct" that is not in `Neg` is still tried
+   through `mul`; it is refused when the struct has none.
 4. **`and`, `or` and `not` read no field**, so `bools` is the only `Lattice` there can be,
    and sets of flags or a three-valued logic cannot join. Options: (a) keep; (b) they read
    `and`, `or`, `not` fields as `+` reads `add` (Rust's `BitAnd`, `BitOr`, `Not`).
@@ -2490,12 +2498,42 @@ names of mathematics (`Magma` for `Add`: no programmer looks for that); Lean's s
    known. `is Add` is the strict test. This is question 49 again (open or closed structs);
    with its option (c), `Add` would be `{ add: Operator, .._ }` and narrowing would only
    narrow.
-9. **Laws in a structure's own `type`.** `type: (holds & { of: ‹this structure› }).value`
-   would make every structure check itself where it is written, by the prelude's rule that
-   `type` is `true`. It needs the name self-binding gives (`s & { … holds & { of: s } }`).
-   Until then a program writes `lawful: true & (holds & { of: vectors }).value;`.
-   Recommended: add it when self-binding is merged, and measure: every structure a program
-   writes would then cost its laws at compile time.
+9. **Laws in a family's own `type`.** *Decided 2026-11-23: yes; to be built when
+   self-binding (question 72) is merged.* The designer asked why `broken` is not the
+   `type` field. The target: the root family says its `type` is whether its laws hold, and
+   the prelude's rule (question 70) says a `type` is `true`:
+
+   ```
+   Equivalence: s & { has: { x: _, value: _ }, samples: List,
+       laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
+       type: (holds & { of: s }).value,
+   };
+   ```
+
+   `s` names the whole value, with every law a family further down adds and every field a
+   program gives later (what self-binding's tests call "the name sees what narrowing adds
+   later"), so the one line at the root serves every family, and
+   `Field: IntegralDomain & { laws: { … } }` stays as it is. Narrowing with a family is then
+   the check: `vectors: VectorSpace & { … }` builds only when the laws hold of its samples,
+   and the `lawful: true & …` line goes. `broken` and `failures` stay as fields of `holds`,
+   and their job becomes saying *why* in the error. Points to settle when building it:
+   - **How the error comes to show `broken` without a special case.** Recommended: a
+     general rule for the message of a `type` that is not `true`: when the `type` was read
+     from a field of a struct (`(holds & { … }).value`), the message shows that struct's
+     other fields that are known (`broken: ["div_closed"]`), cut to a line. No name is
+     special; any program's own checker gets the same.
+   - **A family before it is given samples** (`Ring` itself, `scalars: Ring`) has a `type`
+     that is not known yet; it must wait and not be refused. That is today's rule for a
+     computed field of a struct not given its inputs.
+   - **Asking what a set is not** (`Field & { ..integers }`, today read with `.broken`)
+     would no longer build. The tests of "a float is in no family" then read `holds` of a
+     plain struct that is in no family: `holds & { of: { ..integers, laws: Field.laws } }`,
+     which needs `..` not to copy `type` (question 5) or the copy written out.
+   - **Cost.** Every structure a program writes tries its laws when compiled: a fraction of
+     a second for numbers, about 3 s for a `VectorSpace` of structs with 3 samples in a debug
+     build. Measure; if it is too much, try laws of one value on each sample once and not
+     on every three.
+   - Until it is built, a program writes `lawful: true & (holds & { of: vectors }).value;`.
 10. **Exact meets float (question 53).** The operators of numbers are still one arm
     (`[x & Numeric, y & Numeric] => x + y`), answered by the compiler. The families say
     plainly that an exact number and a float live under different laws; splitting the arm by
@@ -2506,15 +2544,15 @@ names of mathematics (`Magma` for `Add`: no programmer looks for that); Lean's s
     Copy>(x: T) -> T`. The seven sets map one to one onto `std::ops` and `std::cmp`; the
     families map onto nothing in `std` (onto `num-traits` at most). Not built; today such a
     field is a union of a number and a struct, which has no Rust form. Recommended: build
-    the mapping for the seven sets only when a case study wants it, and after point 5.
+    the mapping for the eight sets only when a case study wants it, and after point 5.
 12. **Two limits of the compiler found on the way** (Limits page): a field narrowed to
     `PartialEq` or `PartialOrd` that is compared before its value is known does not build
     (a value that may be a number, a text, a Bool, a list or a struct is not compared yet);
     and a struct held in a field is worked out with the sides it was written with, so a law
     cannot be a struct kept in `laws` (arithmetic on a side not known does not build). That
     is why a structure lists its laws by name and `law` chooses by name.
-13. **Thirty-six more names in the prelude.** A program's own name hides the prelude's, so
-    nothing breaks, but every program sees them. Options: (a) keep; (b) the seven operator
+13. **Thirty-seven more names in the prelude.** A program's own name hides the prelude's, so
+    nothing breaks, but every program sees them. Options: (a) keep; (b) the eight operator
     sets stay in the prelude and the families move to a file to include (`algebra.graph`,
     beside `units.graph`). Recommended: (b) if the list in the notebook gets in the way.
 ||||||| 7d06058

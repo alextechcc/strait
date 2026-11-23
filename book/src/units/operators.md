@@ -82,6 +82,13 @@ Quantity: {
             _ => never,
         },
     },
+
+    neg: { of: _,
+        value: match of {
+            a & Quantity => Quantity & { ..a, amount: -a.amount },
+            _            => never,
+        },
+    },
 };
 
 convert: { from: Quantity, to: Unit,
@@ -115,13 +122,15 @@ How each part works:
 - **`convert`** gives the same quantity in another unit. Its result says `dims` twice,
   once from `from` and once, through `Quantity`, from the new unit, so the two must have
   the same dimensions.
+- **A minus sign** before a quantity reads `neg`: the same quantity with the opposite
+  amount.
 - **Comparing** subtracts, which brings both sides into one unit and checks their dims,
   and looks at the sign. A quantity has no `eq`, so `==` does not build: amounts that
   were converted are rarely exactly equal. `close` asks whether two quantities are within
   a tolerance instead.
 
-**Which families quantities are in.** A quantity is in `Add`, `Sub`, `Mul`, `Div` and
-`PartialOrd`, and not in `PartialEq` ([Operators and their
+**Which families quantities are in.** A quantity is in `Add`, `Sub`, `Mul`, `Div`, `Neg`
+and `PartialOrd`, and not in `PartialEq` ([Operators and their
 families](../operators/families.md)). The laws of a family are written with `==`, so a
 quantity must be given one before they can be tried. With an exact one, lengths keep every
 law of a `VectorSpace` over the exact numbers, whatever units the samples are in.

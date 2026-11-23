@@ -17,8 +17,7 @@ What is not built because the book leaves a question open.
   member's `type` is `true`: waiting on how a plain value has a `value` (OPEN_QUESTIONS,
   "Decided 2026-11-22: types as data") and on a `for` over a set of names. Until then these
   sets are provided by the compiler, in the canonical form of [Patterns](../getting-started/patterns.md).
-- **Operators the families have no word for** (OPEN_QUESTIONS 73): a minus sign that reads a
-  field of its own; `and`, `or` and `not` read from fields, so that something other than
+- **Operators the families have no word for** (OPEN_QUESTIONS 73): `and`, `or` and `not` read from fields, so that something other than
   Bools is a `Lattice`; texts and lists put one after another as a monoid; what an operator
   gives (`x: Add` says nothing of `x + x`); and `+` of temperatures in units with an offset,
   which keeps no law of a group ([Operators and their families](../operators/families.md)).

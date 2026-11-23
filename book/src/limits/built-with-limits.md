@@ -45,7 +45,7 @@ What is built, and how far it goes.
   does not build: the compiler cannot see that the `rest` whose `max` it would read is not
   empty. A list not known that is given nothing (`xs: List`, or a field `xs: List`) builds,
   and its `len` is a whole number.
-- **The operator sets as the set of a field.** `x: Add` (and `Sub`, `Mul`, `Div`, `Rem`)
+- **The operator sets as the set of a field.** `x: Add` (and `Sub`, `Mul`, `Div`, `Rem`, `Neg`)
   lets a struct use that operator on `x` before `x` is known, once: the answer is not known
   to have any operator. A field in `PartialEq` or `PartialOrd` that is compared before its
   value is known does not build: a value that may be a number, a text, a Bool, a list or a
