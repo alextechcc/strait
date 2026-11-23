@@ -1,9 +1,17 @@
-// A struct of Rust functions (book section 12, "Files and Rust items"): `report` gives each
-// its inputs; Rust supplies the types and the work. An `extern` line without `= path` means
-// the Rust item of the same name. `export report;` is what Rust sees: a type `Report` that
-// runs the three Rust functions, each when what it reads has changed.
+// Rust's own work, arranged by a program.                     Book: section 12.
 //
-//     cargo graph expand examples/report.graph
+// `extern` names a Rust type or a Rust `fn` the program does not define. A Rust `fn` is used
+// like any struct with a computed field: give it `of`, the list of what it takes, and read
+// `value`. `report` says which work reads what; Rust does the work. Exported, `report` is a
+// Rust type `Report` that runs each of the three Rust `fn`s only when what it reads changed:
+// a new `style` runs `render_table` again, and neither of the other two.
+//
+// Try it:
+//     cargo graph expand examples/report.graph     the Rust the compiler writes: `Report`,
+//                                                  `ReportInputs` with `orders`, `rates` and
+//                                                  `style`, `set_orders`, …, `settle`
+//     cargo graph dot examples/report.graph        the same as a picture, for Graphviz
+// (This file is not run on its own: the six Rust items it names are not written anywhere.)
 
 extern Order;
 extern Rates;

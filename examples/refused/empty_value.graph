@@ -1,8 +1,14 @@
-// Refused: E-NEVER. A set may be empty; a value may not (book section 3, "Narrowing").
-// `Int8 & > 200` has nothing in it, so `odd` has no value, and the program does not build,
-// whether or not anything reads it.
+// Refused: a name with no value (E-NEVER).                   Book: section 3, "Narrowing".
 //
+// A set may be empty; a value may not. No number is both an `Int8` (-128 to 127) and above
+// 200, so `odd` has no value, and the program does not build, whether or not anything
+// reads `odd`. `f`, above it, shows the way out: a `match` gives every `x` a value.
+//
+// Try it:
 //     cargo graph lint examples/refused/empty_value.graph
+// prints
+//     examples/refused/empty_value.graph:14:1: error E-NEVER: `odd` has no value: `Int8`
+//     and `> 200` have nothing in common
 
 f:   { x: Int32, small: match x { Int8 => x, _ => 0 } };   // builds
 odd: Int8 & > 200;                                          // refused: E-NEVER

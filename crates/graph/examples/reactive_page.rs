@@ -7,7 +7,8 @@
 //! comment leaves the comment list as it was; selecting another user changes the header and
 //! the sidebar, not the comments.
 //!
-//! Run it with `cargo run -p graph --example reactive_page`.
+//! Run it with `cargo run -p graph --example reactive_page`. What it prints is in
+//! `reactive_page.out`; `examples/WALKTHROUGH.md` ("A page") explains it in plain words.
 
 use graph::graph_std::VecList;
 

@@ -1,6 +1,6 @@
-// A sensor pipeline: raw ADC counts in, a pressure out, smoothed, with its rate of change
-// and log events when it crosses a limit (Language.md section 14). The case study of the
-// units library of section 11 at work.
+// A sensor: raw counts from Rust in, a pressure out, smoothed, with an event when it crosses a
+// limit (book section 14). Run it: `cargo run -p graph --example sensor` (sensor.rs; output in
+// sensor.out). In plain words: examples/WALKTHROUGH.md, "A sensor". Built on the units library:
 
 include "../units/units.graph";
 

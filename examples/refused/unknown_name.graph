@@ -1,7 +1,12 @@
-// Refused: E-NAME. A name is looked for in its scope, then outwards (book section 3, "Where
-// a name is looked for"); `width` is nowhere.
+// Refused: a name that is nowhere (E-NAME).                   Book: section 3, "Where a name
+//                                                             is looked for".
+// A name is looked for where it is written, then outwards. `width` is nowhere.
 //
+// Try it:
 //     cargo graph lint examples/refused/unknown_name.graph
+// prints
+//     examples/refused/unknown_name.graph:12:9: error E-NAME: nothing called `width` is
+//     here
 
 height: 3;
 area:   width * height;   // refused: E-NAME

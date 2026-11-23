@@ -1,5 +1,5 @@
-// The end of section 11 of Language.md: `pace`, exported to Rust (section 12), on the units
-// library of that section. `units_book.rs` runs it.
+// `pace`: two amounts in, a speed out, on the units library (book section 11). Rust runs it:
+// `cargo run -p graph --example units_book` (units_book.rs; what it prints is units_book.out).
 
 include "../units/units.graph";
 

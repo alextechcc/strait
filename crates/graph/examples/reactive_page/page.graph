@@ -1,5 +1,5 @@
-// A reactive page: a component given its database once, with `&`, and passed down a tree of
-// views as an ordinary value. Run from Rust by `examples/reactive_page.rs`.
+// A page built by a program (book section 15; in plain words: examples/WALKTHROUGH.md, "A page").
+// Run it: `cargo run -p graph --example reactive_page` (reactive_page.rs; output in .out).
 
 // ---- HTML values ---------------------------------------------------------------------
 // The UI library, `crates/graph-html/html.graph`: a view is a list of nodes in document order,

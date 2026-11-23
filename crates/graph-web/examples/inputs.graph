@@ -1,6 +1,10 @@
-// Inputs of many shapes, for the web REPL's Values view: each field of `order` that is not
-// known yet is an input the view lets you give, in a control of its shape (a number, a
-// text, a choice of tags or of structs, a map, a Bool, a list).
+// Inputs of many shapes, for the web REPL's Values view.
+//
+// Try it: start the web REPL (`cargo run -p graph-web -- 0.0.0.0:8790`), open it in a
+// browser, and choose "Inputs of many shapes" in Examples. Every field of `order` that
+// nothing decides is an input, and the Values view gives each a control of its shape: a
+// number, a text, a choice of tags or of structs, a map, a Bool, a list. `count` and
+// `label` follow from what you give.
 
 tag Small;
 tag Large;

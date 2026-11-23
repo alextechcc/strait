@@ -1,8 +1,8 @@
-// Section 11 of Language.md, "Case study: units": a units-of-measure library written in the
-// language with nothing but sections 1 to 10. Its statements are the book's, as the book
-// writes them (crates/graph/tests/book_examples.rs checks that this file is exactly the
-// book's blocks); not part of the standard library. `units_book/pace.graph` and
-// `sensor/sensor.graph` include it.
+// A units-of-measure library written in the language (book section 11, whose blocks these are,
+// word for word: crates/graph/tests/book_examples.rs checks it). Not part of the standard library.
+// Read it after the tour: examples/WALKTHROUGH.md, "Units", goes through it in plain words.
+// Try it: `cargo graph repl crates/graph/examples/units/units.graph`, then ask
+// `((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount`, which answers 3.5.
 
 Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
 no_dims: Dims & { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
