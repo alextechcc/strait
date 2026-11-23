@@ -5,11 +5,12 @@
 //     node crates/graph-web/tests/browser/cells.mjs http://127.0.0.1:8799
 //
 // It checks that
-// - a cell shows what its last line leaves without `;` (IPython's rule), and nothing else;
+// - each statement's value is inline at the end of its line (a decoration, not text), and a
+//   bare expression's answer too; nothing is under a cell but errors and rich outputs;
 // - a code cell made Markdown (M) and code again (Y), or by the md/code button, keeps one
 //   editor and its comments, and shows what it showed before;
 // - the Runtime play/pause sits left of the tabs, says on/off, makes the text read-only,
-//   gives each input its editor and shows what every name holds;
+//   gives each input its editor at the end of its line, and narrows every hint in place;
 // - a Markdown cell renders headings, lists, tables, quotes, links and code (as newlang),
 //   takes no HTML, edits on double-click and renders again on Shift+Enter; its code
 //   block's button puts the example into a new code cell;
@@ -39,22 +40,26 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   const ta = page.locator(".cell textarea").first();
   await ta.fill("// the starting value\nx: 3; // a comment\ny: x + 1");
   await settle(page); await settle(page);
-  const rows = async () => page.locator(".cell").first().locator(".pv .row[data-p]").allTextContents();
+  const rows = async () => (await page.locator(".cell").first().locator(".hint .hn").allTextContents()).map(t => t.replace(/\s+/g, " ").trim());
   const out = async () => ((await page.locator(".cell").first().locator(".out").textContent()) || "").trim();
-  check((await rows()).length === 0, `${label}: while writing, no name is repeated under its cell`);
-  check(/4$/.test(await out()), `${label}: the last line without \`;\` shows its value (${await out()})`);
+  check(JSON.stringify(await rows()) === JSON.stringify(["⟶ is 3", "⟶ is 4"]), `${label}: each statement's value is inline at the end of its line (${JSON.stringify(await rows())})`);
+  check((await out()) === "" && !(await page.locator(".cell").first().locator(".pv:not([hidden])").count()), `${label}: nothing under the cell`);
+  check(!(await ta.inputValue()).includes("⟶"), `${label}: the hints are not part of the text`);
+  const hintTop = await page.locator(".cell").first().locator(".hint").nth(1).evaluate(e => e.getBoundingClientRect().top);
+  const lineTop = await page.locator(".cell").first().locator(".ed pre").evaluate(p => { const r = document.createRange(); const t = [...p.childNodes].filter(n => n.nodeType === 3 || !n.classList?.contains("hint")); return p.getBoundingClientRect().top; });
+  check(hintTop > lineTop, `${label}: the second hint is on a later line`);
   // M then Y, in command mode
   const cell = page.locator(".cell").first();
   await ta.press("Escape"); await cell.press("m"); await settle(page);
   check(await page.locator(".cell").first().evaluate(d => d.classList.contains("mdcell")), `${label}: M makes it Markdown`);
-  check((await page.locator(".cell").first().locator(".pv .row").count()) === 0, `${label}: a Markdown cell has no preview`);
+  check((await page.locator(".cell").first().locator(".hint:visible").count()) === 0, `${label}: a Markdown cell has no values`);
   await page.locator(".cell").first().focus(); await page.locator(".cell").first().press("y"); await settle(page); await settle(page);
   const c1 = page.locator(".cell").first();
   check(!(await c1.evaluate(d => d.classList.contains("mdcell"))), `${label}: Y makes it code again`);
   check((await c1.locator("textarea").count()) === 1 && (await c1.locator(".ed").isVisible()), `${label}: one editor`);
   check(!(await c1.locator(".mdview").isVisible()), `${label}: no Markdown view left on the code cell`);
   check((await c1.locator("textarea").inputValue()).includes("// a comment"), `${label}: the comments are kept`);
-  check((await rows()).length === 0 && /4$/.test(await out()), `${label}: after M, Y the output is as before, and nothing else`);
+  check((await rows()).length === 2 && (await out()) === "", `${label}: after M, Y the values are inline as before, and nothing else`);
   // the md/code button both ways
   await c1.locator('[data-a="type"]').click(); await settle(page);
   await page.locator(".cell").first().locator('[data-a="type"]').click(); await settle(page); await settle(page);
@@ -62,7 +67,10 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   // a `;` keeps it quiet
   await page.locator(".cell textarea").first().fill("x: 3;\ny: x + 1;");
   await settle(page); await settle(page);
-  check((await out()) === "", `${label}: with \`;\` the cell shows nothing`);
+  check((await out()) === "" && (await rows()).length === 2, `${label}: with \`;\` nothing is under the cell; the values stay inline`);
+  await page.locator(".cell textarea").first().fill("x: 3;\nx + 10");
+  await settle(page); await settle(page);
+  check((await rows()).includes("⟶ is 13") && (await out()) === "", `${label}: a bare expression's answer is inline too (${JSON.stringify(await rows())})`);
 
   // Runtime: the play/pause left of the tabs
   const rt = page.locator("#runtime");
@@ -74,14 +82,15 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check((await rt.getAttribute("aria-label")) === "Runtime: off", `${label}: it says Runtime: off`);
   await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
   await settle(page); await settle(page);
-  check((await rows()).length === 0, `${label}: no values while writing`);
+  check(JSON.stringify(await rows()) === JSON.stringify(["⟶ is Int32", "⟶ is Int & >= -4294967296 & <= 4294967294"]), `${label}: while writing, the sets are inline (${JSON.stringify(await rows())})`);
   await rt.click(); await settle(page); await settle(page);
   check((await rt.getAttribute("aria-label")) === "Runtime: on" && (await rt.getAttribute("aria-pressed")) === "true", `${label}: pressed, it says Runtime: on`);
   check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly), `${label}: in Runtime the text is read-only`);
-  check((await page.locator('.cell').first().locator('.pv .row.inp[data-p="n"]').count()) === 1, `${label}: in Runtime the input n has its editor`);
-  const nIn = page.locator('.pv .inslot[data-in="n"] input').first();
+  check((await page.locator('.cell').first().locator('.hint .inslot[data-in="n"] input').count()) === 1, `${label}: in Runtime the input n has its editor at the end of its line`);
+  const nIn = page.locator('.hint .inslot[data-in="n"] input').first();
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
-  check((await rows()).some(t => /^m\b.*42/.test(t.replace(/\s+/g, " "))), `${label}: given n, m holds 42 (${JSON.stringify(await rows())})`);
+  await page.waitForTimeout(2800);
+  check((await rows()).some(t => /⟶ is 42$/.test(t)), `${label}: given n, m's hint narrows to 42 in place (${JSON.stringify(await rows())})`);
   await rt.click(); await settle(page);
 
   // Markdown: typography, safety, editing, code blocks as newlang with "to a cell"

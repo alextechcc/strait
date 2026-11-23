@@ -487,17 +487,23 @@ impl App {
             "given": given,
             "questions": questions,
         });
-        // the cell each name is defined in, for its preview there
+        // the cell each name is defined in, and the line its value is shown at the end of
+        // (the last line of its statement)
         let mut at: serde_json::Map<String, Value> = serde_json::Map::new();
+        let mut lines: serde_json::Map<String, Value> = serde_json::Map::new();
         // (a name of a tab is shown in that tab's cell)
         for c in s.cells.iter().chain(s.tabs.iter().flat_map(|t| t.cells.iter())) {
             for n in defined_names(&c.code) {
                 at.entry(n).or_insert_with(|| json!(c.id));
             }
+            for (n, first, last) in crate::definition::statement_lines(&c.code) {
+                lines.entry(n).or_insert_with(|| json!({ "cell": c.id, "first": first, "line": last }));
+            }
         }
         match self.job_for(s, job) {
             Ok(mut v) => {
                 v["cells"] = Value::Object(at);
+                v["lines"] = Value::Object(lines);
                 Response::json(v)
             }
             Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),

@@ -57,6 +57,27 @@ struct Chunk {
     last_line: usize,
 }
 
+/// Where each name a cell's statements define is written: (the name, the first and the last
+/// line of its statement, 0-based in the cell). A statement written last without its `;`
+/// counts (the notebook puts the `;` back). The inline values sit at the end of the last.
+pub fn statement_lines(code: &str) -> Vec<(String, usize, usize)> {
+    let mut out = Vec::new();
+    for ch in chunks(code).iter().filter(|c| c.statement) {
+        let Ok(p) = ast::parse_program_str(&ch.text) else { continue };
+        for it in &p.items {
+            let name = match it {
+                ast::Item::Statement(st) => st.left.as_name().map(|n| n.name.clone()),
+                ast::Item::Tag(t) => Some(t.name.name.clone()),
+                _ => None,
+            };
+            if let Some(n) = name {
+                out.push((n, ch.line, ch.last_line));
+            }
+        }
+    }
+    out
+}
+
 /// The pieces of a cell's code, as the notebook takes them apart: its commands (`:…`, one
 /// a line) left out, the rest cut at each `;` outside brackets and texts.
 fn chunks(code: &str) -> Vec<Chunk> {
@@ -484,6 +505,13 @@ mod tests {
         assert_eq!((cs[1].line, cs[1].col, cs[1].last_line), (0, 7, 1));
         assert_eq!((cs[2].line, cs[2].col, cs[2].statement), (3, 2, false));
         assert_eq!(cs[2].text, "a + 1");
+    }
+
+    #[test]
+    fn where_each_name_is_written() {
+        let ls = statement_lines("// a note\nx: 3;\nRoom: {\n  w: Int32,\n  h: Int32 };\nx + 1");
+        assert_eq!(ls, vec![("x".into(), 1, 1), ("Room".into(), 2, 4)]);
+        assert_eq!(statement_lines("a: 1; b: 2\n"), vec![("a".into(), 0, 0), ("b".into(), 0, 0)]);
     }
 
     #[test]

@@ -63,29 +63,34 @@ part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 
 ## The preview and Runtime
 
-**What a cell shows** follows IPython's rule: only what its last line leaves without a `;`.
-`x: 3;` shows nothing; `x: 3` (no `;`) defines `x` and shows its value, `3`; an expression
-`x + 1` shows its value, and `x + 1;` nothing; `n: Int32` shows `Int32`. A statement
-written without its `;` is still a statement: the notebook puts the `;` back when it makes
-the program (this is the notebook's way, not a change to the language; `.graph` files
-still end each statement with `;`). Tests: `tests/shown.rs`. A name's value or set is also
-in its hover card, whatever the cell shows. In Runtime, a value given narrows what a cell
-shows (it flashes when it changes), and each input has its editor under the cell that
-defines it, with or without a `;`. A Markdown cell shows nothing.
+**Values inline.** Each statement's value (or set) is written at the end of the line it
+ends on, dimmed, as an inlay hint: `total: price * qty;   ⟶ Int & >= 0 & <= 900`, a struct
+written on several lines after its closing line. A hint is a decoration of the highlighted
+copy of the text, never text: the caret, a selection and a copy do not take it. A hint
+longer than the room on its line is cut with … and shown whole on a click (in a card that
+opens and closes the fields of a struct). A bare expression's answer is inline too, at the
+cell's last line (IPython's rule for what shows: only the last line without `;`; a statement
+written last without its `;` is still a statement, the notebook putting the `;` back when it
+makes the program; `.graph` files end every statement with `;`). Under a cell are only an
+error, a page (`Html`), a plot and the other rich outputs. `/api/tree` gives each name's
+place (`lines`: its cell, and the first and last line of its statement); tests in
+`tests/inline.rs` and `tests/shown.rs`. A name's value is also in its hover card.
 
-**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off";
-the cells' text is read-only while it is on, and every name shows the value it holds under
-its cell, flashing when it changes) keeps the same cells and previews, and adds
-an editor for each **input**: a name the program writes as a set and nothing more, and takes
-as a value: read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as
-`age + 1`) or given whole to a field of a value of the program (`order: { qty, name }`).
-A name used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a
-field of a definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an
-input; a name computed from others is not an input either (`values::roles`). The
-program's inputs are plain names, so an example puts them in its first cells and gives
-them to its structs (`examples/inputs.graph`, `plain_page.graph`, and the notebook versions
-of the book's case studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's
-own files stay as they are).
+**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off")
+makes the cells' text read-only and shows it as it is, each hint in the flow after its line
+(below it when there is no room, as on a phone), and gives each **input** its editor at the
+end of its line: a name the program writes as a set and nothing more, and takes as a value:
+read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as `age + 1`)
+or given whole to a field of a value of the program (`order: { qty, name }`). Its hint shows
+its set until it is given, then its value; every other hint narrows in place, the old set
+struck through beside it for a moment, on every line of every cell it reaches. A name
+used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a field of a
+definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an input; a
+name computed from others is not an input either (`values::roles`). The program's inputs
+are plain names, so an example puts them in its first cells and gives them to its structs
+(`examples/inputs.graph`, `plain_page.graph`, and the notebook versions of the book's case
+studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's own files stay as
+they are).
 
 An input not given is its set, and so is everything that follows from it; its editor says
 where it could start (the `Default` of its store when that is in the set, else the least
