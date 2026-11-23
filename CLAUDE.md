@@ -1,7 +1,7 @@
 # newlang: rules for working in this repository
 
-The book (`Language.md`, moving to `book/`) decides what the language means. Read the parts
-you touch before changing anything.
+The book (`book/src/`, an mdBook; `Language.md` only points to it) decides what the language
+means. Read the pages you touch before changing anything.
 
 ## Absolutely minimal magic
 
