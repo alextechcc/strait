@@ -1778,7 +1778,7 @@ $("cells").addEventListener("click", e => {
   const p = hn.dataset.p, n = [...(treeData?.names || []), ...(treeData?.loaded || [])].find(x => x.path === p);
   const c = cardEl();
   c.innerHTML = `<div class="hc-head"><code class="hc-name">${hl(n?.label || "")}</code><span class="hc-where">${runtime ? "with the values given" : "worked out"}</span></div><div class="hc-val mono">${n ? treeHtml(n, 0) : esc(hn.querySelector(".hv")?.textContent || "")}</div>`;
-  c.hidden = false;
+  c.hidden = false; c.dataset.pinned = "1"; clearTimeout(cardTimer); clearTimeout(cardHide);
   placeCard(c, hn.getBoundingClientRect());
   if (n?.path) vizPick(n.path);
 });
@@ -2649,7 +2649,16 @@ document.addEventListener("keydown", async e => {
 // stays while the pointer is on it, and never takes the focus or moves the caret. A tap
 // on a phone shows it for the word at the caret.
 let cardTimer = null, cardFor = "", cardHide = null;
-function hideCard() { clearTimeout(cardTimer); cardFor = ""; const c = $("hovercard"); if (c) c.hidden = true; }
+function hideCard() { clearTimeout(cardTimer); cardFor = ""; const c = $("hovercard"); if (c) { c.hidden = true; delete c.dataset.pinned; } }
+// a card opened by a click stays until a click elsewhere (or Esc); one opened by hovering goes
+// when the pointer leaves
+const cardPinned = () => !!$("hovercard")?.dataset.pinned;
+const hideHoverCard = () => { if (!cardPinned()) hideCard(); };
+document.addEventListener("pointerdown", e => {
+  if (!cardPinned()) return;
+  if (e.target.closest?.("#hovercard") || e.target.closest?.(".hint .hn")) return;
+  hideCard();
+});
 // A card next to `rect`: below it or above it, whichever has more room, never past the
 // window's edges; a value taller than that room scrolls inside the card.
 function placeCard(c, rect) {
@@ -2668,7 +2677,7 @@ function cardEl() {
   if (!c) {
     c = document.createElement("div"); c.id = "hovercard"; c.setAttribute("role", "tooltip"); c.hidden = true; document.body.append(c);
     c.addEventListener("mouseenter", () => clearTimeout(cardHide));
-    c.addEventListener("mouseleave", () => { cardHide = setTimeout(hideCard, 250); });
+    c.addEventListener("mouseleave", () => { cardHide = setTimeout(hideHoverCard, 250); });
   }
   return c;
 }
@@ -2708,7 +2717,7 @@ function showCard(r, rect) {
 }
 function wordRect(d, a, b) { const rg = preRange(d.querySelector("pre"), a, b); return rg ? (rg.getClientRects()[0] || rg.getBoundingClientRect()) : d.getBoundingClientRect(); }
 $("cells").addEventListener("mousemove", e => {
-  if (modHeld(e) || e.buttons) return;
+  if (modHeld(e) || e.buttons || cardPinned()) return;
   const ta = e.target.closest?.(".cell textarea");
   if (!ta) return;
   clearTimeout(cardTimer); clearTimeout(cardHide);
@@ -2716,7 +2725,7 @@ $("cells").addEventListener("mousemove", e => {
   cardTimer = setTimeout(async () => {
     const d = ta.closest(".cell"); if (!d || d.classList.contains("mdcell")) return;
     const i = indexAt(d, x, y);
-    if (i < 0) { cardHide = setTimeout(hideCard, 200); return; }
+    if (i < 0) { cardHide = setTimeout(hideHoverCard, 200); return; }
     const [a, b] = wordAround(ta.value, i), key = d.dataset.id + ":" + a;
     if (key === cardFor && !$("hovercard")?.hidden) return;
     cardFor = key;
@@ -2725,12 +2734,12 @@ $("cells").addEventListener("mousemove", e => {
     showCard(r, wordRect(d, a, b));
   }, 400);
 });
-$("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideCard, 250); });
+$("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, 250); });
 async function cardAtCaret(ta) {
   if (matchMedia("(pointer: fine)").matches) return;
   const d = ta.closest(".cell"), i = ta.selectionStart, wd = wordAround(ta.value, i); if (!wd) return;
   const r = await definitionAt(d, i); if (!r || !(r.found || r.kind)) return;
-  cardFor = d.dataset.id + ":" + wd[0]; showCard(r, wordRect(d, wd[0], wd[1]));
+  cardFor = d.dataset.id + ":" + wd[0]; showCard(r, wordRect(d, wd[0], wd[1])); $("hovercard").dataset.pinned = "1";
 }
 
 // ---------------------------------------------------------------- Rust · Graph
