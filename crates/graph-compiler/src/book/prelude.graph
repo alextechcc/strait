@@ -350,6 +350,348 @@ order: { a: _, b: _, value: match a < b {
     _    => match a > b { true => Greater, _ => match a == b { true => Same, _ => Unordered } },
 } };
 
+// ------------------------------------------------------------------ operator families
+
+// The sets below say which operators a value has, and what holds of them. Nothing here is
+// provided, and nothing is read by the compiler: `a + b` finds `add` as it always has, in
+// the fields of the two values (section 9). These are names for what is already there.
+//
+// Two kinds of name:
+//
+// - One operator each, under Rust's name for it (`Add`, `Sub`, `Mul`, `Div`, `Rem`,
+//   `PartialEq`, `PartialOrd`): the set of every value that has the field. Whether a
+//   value is in one is seen from the value alone: `p is Add`.
+// - What holds of the operators of a whole set of values, under the name mathematics
+//   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
+//   values it is about (`has`), names the special ones (`zero`, `one`), lists some known
+//   ones to try (`samples`), and says which laws it promises (`laws`). `holds` tries
+//   every law on every three samples.
+
+/// The shape of an operator field: given the two sides, it has a `value` for the pairs it
+/// knows.
+///
+/// ```
+/// 2.mul is Operator
+/// (2.mul & { left: 2, right: 3 }).value
+/// ```
+Operator: { left: _, right: _, value: _ };
+
+// A number, a text, a Bool and a list are not structs, so they do not fit `{ add: _ }`
+// (section 10); they have the fields all the same (`number_operators` and the others
+// above). So each set names them beside the structs. If every value becomes a struct, the
+// part before the last `|` goes and nothing else changes. (A tag has `eq` too, and is in
+// no set here: the language has no name for "any tag".)
+/// Everything that has `add`, so may be a side of `+`: numbers, and a struct that gives
+/// the field. As Rust's `Add`.
+///
+/// ```
+/// 3 is Add
+/// "a" is Add
+/// double: { x: Add, value: x + x };
+/// (double & { x: 4 }).value
+/// ```
+Add: Numeric | { add: Operator };
+/// Everything that has `sub`, so may be a side of `-`. As Rust's `Sub`.
+Sub: Numeric | { sub: Operator };
+/// Everything that has `mul`, so may be a side of `*`. As Rust's `Mul`.
+Mul: Numeric | { mul: Operator };
+/// Everything that has `div`, so may be a side of `/`. As Rust's `Div`.
+Div: Numeric | { div: Operator };
+/// Everything that has `rem`, so may be a side of `%`. As Rust's `Rem`.
+Rem: Numeric | { rem: Operator };
+/// Everything that has `eq`, so may be a side of `==` and `!=`. As Rust's `PartialEq`:
+/// the name promises nothing about the answers (a float that is not a number is not equal
+/// to itself). What is promised is an `Equivalence`.
+///
+/// ```
+/// "a" is PartialEq
+/// ({ x: 1 }) is PartialEq
+/// ```
+PartialEq: Numeric | Str | Bool | List | { eq: Operator };
+/// Everything that has `cmp`, so may be a side of `<`, `<=`, `>` and `>=`. As Rust's
+/// `PartialOrd`: `cmp` may answer `Unordered`. Where it never does is a `TotalOrder`.
+PartialOrd: Numeric | Str | Bool | List | { cmp: Operator };
+
+// The laws, by name. `law` is given a law's name, the structure it is asked about
+// (`over`) and three of its values, and its `value` is whether the law holds of those
+// three. A law of fewer values does not read the others. A name that is no law does not
+// hold.
+/// Whether the law named by `name` holds of the values `a`, `b` and `c` of the structure
+/// `over`. A structure lists the laws it promises by these names.
+///
+/// ```
+/// (law & { name: "add_commutative", over: rationals, a: 1, b: 2, c: 0 }).value
+/// (law & { name: "add_associative", over: rationals,
+///     a: 0.1.float, b: 0.2.float, c: 0.3.float }).value
+/// ```
+law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
+    // ==
+    "eq_reflexive"         => a == a,
+    "eq_symmetric"         => (a == b) == (b == a),
+    "eq_transitive"        => not (a == b and b == c) or a == c,
+
+    // <=
+    "le_reflexive"         => a <= a,
+    "le_antisymmetric"     => not (a <= b and b <= a) or a == b,
+    "le_transitive"        => not (a <= b and b <= c) or a <= c,
+    "lt_strict"            => (a < b) == (a <= b and not (a == b)),
+    // no two values are `Unordered`
+    "le_total"             => a <= b or b <= a,
+
+    // +: `closed` is that the answer is one of the values again
+    "add_closed"           => (over.has & { x: a + b }).value,
+    "add_associative"      => (a + b) + c == a + (b + c),
+    "add_identity"         => a + over.zero == a and over.zero + a == a,
+    "add_commutative"      => a + b == b + a,
+
+    // -: every value has an opposite, `zero - a`, and taking away undoes adding
+    "sub_closed"           => (over.has & { x: a - b }).value,
+    "sub_inverse"          => a - a == over.zero,
+    "sub_undoes_add"       => (a + b) - b == a,
+
+    // *
+    "mul_closed"           => (over.has & { x: a * b }).value,
+    "mul_associative"      => (a * b) * c == a * (b * c),
+    "mul_identity"         => a * over.one == a and over.one * a == a,
+    "mul_commutative"      => a * b == b * a,
+
+    // + and * together
+    "distributive"         =>
+        a * (b + c) == a * b + a * c and (a + b) * c == a * c + b * c,
+    "zero_annihilates"     => a * over.zero == over.zero and over.zero * a == over.zero,
+    "no_zero_divisors"     =>
+        not (a * b == over.zero) or a == over.zero or b == over.zero,
+
+    // / and %: asked only where the right side is not `zero`
+    "div_closed"           => match b == over.zero {
+        true  => true,
+        false => (over.has & { x: a / b }).value,
+    },
+    // dividing undoes multiplying
+    "div_inverse"          => match b == over.zero {
+        true  => true,
+        false => (a / b) * b == a,
+    },
+    "rem_closed"           => match b == over.zero {
+        true  => true,
+        false => (over.has & { x: a % b }).value,
+    },
+    // `a` less `a % b` is whole `b`s
+    "rem_divides"          => match b == over.zero {
+        true  => true,
+        false => (a - a % b) % b == over.zero,
+    },
+
+    // the order with + and *
+    "add_monotone"         => not (a <= b) or a + c <= b + c,
+    "mul_positive"         =>
+        not (over.zero <= a and over.zero <= b) or over.zero <= a * b,
+
+    // a scalar times a value: asked for every sample `k` and `l` of the scalars
+    "scale_closed"         => [
+        k for k in over.scalars.samples,
+        (over.has & { x: k * a }).value: false
+    ].len == 0,
+    "scale_distributes"    => [
+        k for k in over.scalars.samples,
+        k * (a + b) == k * a + k * b: false
+    ].len == 0,
+    "scalars_distribute"   => [
+        k for k in over.scalars.samples, l in over.scalars.samples,
+        (k + l) * a == k * a + l * a: false
+    ].len == 0,
+    "scale_associative"    => [
+        k for k in over.scalars.samples, l in over.scalars.samples,
+        (k * l) * a == k * (l * a): false
+    ].len == 0,
+    "scale_identity"       => over.scalars.one * a == a,
+
+    // and, or, not (which are for Bools, section 2)
+    "lattice_commutative"  => (a and b) == (b and a) and (a or b) == (b or a),
+    "lattice_associative"  =>
+        ((a and b) and c) == (a and (b and c)) and ((a or b) or c) == (a or (b or c)),
+    "lattice_absorption"   => (a and (a or b)) == a and (a or (a and b)) == a,
+    // the order is the one `and` gives
+    "lattice_order"        => (a <= b) == ((a and b) == a),
+    "lattice_distributive" => (a and (b or c)) == ((a and b) or (a and c)),
+    "complement"           => (a and not a) == over.bottom and (a or not a) == over.top,
+
+    _ => false,
+} };
+
+// The structures. Each is a struct: `has` asks whether a value is one of those it is
+// about (`{ x: _, value: Bool }`; a set cannot be held in a field, since a field narrowed
+// to a set is a value of it not known yet), `samples` are known values to try, and `laws`
+// says which laws it promises, each by its name in `law`. `&` of two structures has the
+// laws of both, which is how each line below builds on the ones before it.
+
+// == and <
+/// Values whose `==` is an equivalence: every value equals itself, and equality goes both
+/// ways and through a third. As Rust's `Eq`.
+///
+/// ```
+/// (holds & { of: texts }).value
+/// ```
+Equivalence: { has: { x: _, value: _ }, samples: List,
+    laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
+};
+/// An `Equivalence` whose `<=` is an order, though two values may be neither before nor
+/// after one another.
+PartialOrder: Equivalence & {
+    laws: { le_reflexive: true, le_antisymmetric: true, le_transitive: true,
+            lt_strict: true },
+};
+/// A `PartialOrder` in which every two values are in order: `cmp` never answers
+/// `Unordered`. As Rust's `Ord`; what `sorted` needs.
+TotalOrder: PartialOrder & { laws: { le_total: true } };
+
+// +
+/// Values that `+` keeps among themselves and groups freely:
+/// `(a + b) + c == a + (b + c)`.
+AddSemigroup: Equivalence & {
+    laws: { add_closed: true, add_associative: true },
+};
+/// An `AddSemigroup` with a `zero`, which changes nothing when added.
+AddMonoid: AddSemigroup & { zero: _, laws: { add_identity: true } };
+/// An `AddMonoid` with `-`, which undoes `+`: every value has an opposite, `zero - a`.
+AddGroup: AddMonoid & {
+    laws: { sub_closed: true, sub_inverse: true, sub_undoes_add: true },
+};
+/// An `AddGroup` whose `+` does not mind the order: `a + b == b + a`. Vectors, and
+/// amounts of one kind.
+///
+/// ```
+/// (holds & { of: AbelianGroup & { ..integers } }).value
+/// ```
+AbelianGroup: AddGroup & { laws: { add_commutative: true } };
+
+// *
+/// Values that `*` keeps among themselves and groups freely.
+MulSemigroup: Equivalence & {
+    laws: { mul_closed: true, mul_associative: true },
+};
+/// A `MulSemigroup` with a `one`, which changes nothing when multiplied by.
+MulMonoid: MulSemigroup & { one: _, laws: { mul_identity: true } };
+
+// + and *
+/// `+` with `zero` and `*` with `one`, where `+` does not mind the order, `*` goes
+/// through `+`, and `zero` times anything is `zero`. The whole numbers from 0 up.
+Semiring: AddMonoid & MulMonoid & {
+    laws: { add_commutative: true, distributive: true, zero_annihilates: true },
+};
+/// A `Semiring` with `-`: square matrices, the whole numbers.
+Ring: Semiring & AbelianGroup;
+/// A `Ring` whose `*` does not mind the order.
+CommutativeRing: Ring & { laws: { mul_commutative: true } };
+/// A `CommutativeRing` in which a product is `zero` only when one of its sides is.
+IntegralDomain: CommutativeRing & { laws: { no_zero_divisors: true } };
+/// An `IntegralDomain` with `%`: `a` less `a % b` is whole `b`s. (Mathematics also asks
+/// that the rest be smaller than `b` by some measure; that is not among the laws tried
+/// here.)
+EuclideanDomain: IntegralDomain & {
+    laws: { rem_closed: true, rem_divides: true },
+};
+/// An `IntegralDomain` with `/`, which undoes `*` for every value but `zero`. The exact
+/// numbers.
+///
+/// ```
+/// (holds & { of: rationals }).value
+/// (holds & { of: Field & { ..integers } }).broken
+/// ```
+Field: IntegralDomain & { laws: { div_closed: true, div_inverse: true } };
+/// A `Ring` in order, where adding the same to both sides keeps the order and the product
+/// of two values not below `zero` is not below `zero`.
+OrderedRing: Ring & TotalOrder & {
+    laws: { add_monotone: true, mul_positive: true },
+};
+/// A `Field` that is an `OrderedRing`.
+OrderedField: Field & OrderedRing;
+
+// a number times a value
+/// An `AbelianGroup` whose values a number of the ring `scalars` multiplies:
+/// `k * (a + b)` is `k * a + k * b`, and so on.
+Module: AbelianGroup & { scalars: Ring,
+    laws: { scale_closed: true, scale_distributes: true, scalars_distribute: true,
+            scale_associative: true, scale_identity: true },
+};
+/// A `Module` whose `scalars` are a `Field`: vectors, and amounts of one kind.
+VectorSpace: Module & { scalars: Field };
+
+// and, or, not
+/// A `PartialOrder` with `and` and `or`: the greatest value below two, and the least
+/// above.
+Lattice: PartialOrder & {
+    laws: { lattice_commutative: true, lattice_associative: true,
+            lattice_absorption: true, lattice_order: true },
+};
+/// A `Lattice` with a least value `bottom`, a greatest `top`, and `not`.
+///
+/// ```
+/// (holds & { of: bools }).value
+/// ```
+BooleanAlgebra: Lattice & { bottom: _, top: _,
+    laws: { lattice_distributive: true, complement: true },
+};
+
+/// Whether the laws of a structure hold of its `samples`: every law tried on every three
+/// of them. `failures` is what did not hold, each `[law, a, b, c]`, and `broken` the
+/// names of those laws, each once. It is a test on known values, not a proof.
+///
+/// ```
+/// (holds & { of: integers }).value
+/// (holds & { of: Field & { ..integers } }).broken
+/// ```
+holds: { of: _,
+    failures: [
+        [name, a, b, c]
+        for [name, _] in of.laws, a in of.samples, b in of.samples, c in of.samples,
+        (law & { name, over: of, a, b, c }).value: false
+    ],
+    broken: [
+        name
+        for [name, _] in of.laws,
+        [1 for [n, _, _, _] in failures, n == name: true].len > 0: true
+    ],
+    value: failures.len == 0,
+};
+
+// The structures of the prelude's own sets. A float is in none: its `+` does not group
+// freely (`(0.1 + 0.2) + 0.3` is not `0.1 + (0.2 + 0.3)`), and the float that is not a
+// number is not equal to itself, so floats are not even an `Equivalence`. They have the
+// operators (`Add` … `PartialOrd`) and no laws. A sized set (`Int32`) is in none either:
+// arithmetic is exact, so the sum of two `Int32`s may be outside `Int32`.
+/// The exact numbers: an `OrderedField`, and a `EuclideanDomain` by `%`.
+///
+/// ```
+/// (holds & { of: rationals }).value
+/// ```
+rationals: OrderedField & EuclideanDomain & {
+    has: { x: _, value: x is Rational }, zero: 0, one: 1,
+    samples: [-3, -0.5, 0, 1, 2.5],
+};
+/// The whole numbers: an `OrderedRing` and a `EuclideanDomain`. Not a `Field`: `1 / 2` is
+/// not whole.
+integers: OrderedRing & EuclideanDomain & {
+    has: { x: _, value: x is Int }, zero: 0, one: 1,
+    samples: [-7, -1, 0, 2, 5],
+};
+/// The whole numbers from 0 up: a `Semiring` in order. Not a `Ring`: `2 - 7` is below 0.
+naturals: Semiring & TotalOrder & {
+    has: { x: _, value: x is Nat }, zero: 0, one: 1,
+    samples: [0, 1, 2, 7],
+};
+/// `true` and `false`: a `BooleanAlgebra`, in order (`false` before `true`).
+bools: BooleanAlgebra & TotalOrder & {
+    has: { x: _, value: x is Bool }, bottom: false, top: true,
+    samples: [false, true],
+};
+/// Texts: in order, and no more. A text has no `add`: texts are put together with
+/// `f"{a}{b}"`.
+texts: TotalOrder & {
+    has: { x: _, value: x is Str },
+    samples: ["", "a", "ab", "b"],
+};
+
 // ------------------------------------------------------------------ structs (section 10)
 
 // A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
