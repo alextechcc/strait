@@ -2868,11 +2868,7 @@ impl<'c> Gen<'c> {
                 self.nonzero.insert(i, quote!(::core::num::#nz));
             }
         }
-        let any_door = !ge.checks.is_empty()
-            || ge
-                .doors
-                .iter()
-                .any(|d| ge.ports[d.0].kind == PortKind::Value);
+        let any_door = !ge.checks.is_empty() || !ge.doors.is_empty();
         // the struct's conditions: each a template over the inputs it reads, tested in `new`
         // on the inputs, and in the setter of each input it reads on the value being set
         let (door_checks, cond_fns, mut door_memo) = self.door_conditions(ge)?;
@@ -3816,6 +3812,43 @@ impl<'c> Gen<'c> {
             } else {
                 inits.push(quote!(#pf: inputs.#user.clone()));
             }
+            // the door: a value Rust gives is tested against the input's set, in `new` and in
+            // its setter; a kept field's first value too (book section 12), since what `next`
+            // gives it after that is in its set only if the first value was
+            let mut door_set = None;
+            if let Some(tpl) = ge.doors.iter().find(|d| d.0 == i).map(|d| d.1) {
+                let site = self.cx.site(port.span);
+                let site = self.refusal(tpl, &[port.name.clone()], None, Some(&port.name), site);
+                let (f, plain) = self.door_template(tpl)?;
+                door_memo |= !plain;
+                // the test reads the value as its plain fields
+                let seen = diag(
+                    self.cx
+                        .repr_of(&self.cx.templates[tpl].params[0].clone(), port.span),
+                )?;
+                let (at_new, at_set) = if self.is_copy(&pr) {
+                    (
+                        self.coerce(quote!(inputs.#user), &pr, &seen)?,
+                        self.coerce(quote!(v), &pr, &seen)?,
+                    )
+                } else {
+                    (
+                        self.coerce(quote!(inputs.#user.clone()), &pr, &seen)?,
+                        self.coerce(quote!(v.clone()), &pr, &seen)?,
+                    )
+                };
+                let (tn, ts) = (call(&f, plain, vec![at_new]), call(&f, plain, vec![at_set]));
+                new_checks.push(quote! {
+                    if !#tn {
+                        return Err(Self::#site);
+                    }
+                });
+                door_set = Some(quote! {
+                    if !#ts {
+                        return Err(Self::#site);
+                    }
+                });
+            }
             match port.kind {
                 PortKind::Value => {
                     let setter = Ident::new(&format!("set_{}", port.name), port.span);
@@ -3853,43 +3886,7 @@ impl<'c> Gen<'c> {
                             }
                         });
                     }
-                    let door = ge.doors.iter().find(|d| d.0 == i).map(|d| d.1);
-                    let mut tests = Vec::new();
-                    if let Some(tpl) = door {
-                        let site = self.cx.site(port.span);
-                        let site =
-                            self.refusal(tpl, &[port.name.clone()], None, Some(&port.name), site);
-                        let (f, plain) = self.door_template(tpl)?;
-                        door_memo |= !plain;
-                        // the test reads the value as its plain fields
-                        let seen = diag(
-                            self.cx
-                                .repr_of(&self.cx.templates[tpl].params[0].clone(), port.span),
-                        )?;
-                        let (at_new, at_set) = if self.is_copy(&pr) {
-                            (
-                                self.coerce(quote!(inputs.#user), &pr, &seen)?,
-                                self.coerce(quote!(v), &pr, &seen)?,
-                            )
-                        } else {
-                            (
-                                self.coerce(quote!(inputs.#user.clone()), &pr, &seen)?,
-                                self.coerce(quote!(v.clone()), &pr, &seen)?,
-                            )
-                        };
-                        let (tn, ts) =
-                            (call(&f, plain, vec![at_new]), call(&f, plain, vec![at_set]));
-                        new_checks.push(quote! {
-                            if !#tn {
-                                return Err(Self::#site);
-                            }
-                        });
-                        tests.push(quote! {
-                            if !#ts {
-                                return Err(Self::#site);
-                            }
-                        });
-                    }
+                    let mut tests: Vec<TokenStream> = door_set.iter().cloned().collect();
                     tests.extend(cond_tests);
                     // a refusal names the first statement, in the program's order, that fails
                     let sites = self.refusal_sites();
@@ -7181,9 +7178,7 @@ impl<'c> Gen<'c> {
             }
         }
         for (i, tpl) in &ge.doors {
-            if ge.ports[*i].kind == PortKind::Value
-                && !holds(self, *tpl, defaults[*i].clone().map(|d| vec![d]))
-            {
+            if !holds(self, *tpl, defaults[*i].clone().map(|d| vec![d])) {
                 return false;
             }
         }

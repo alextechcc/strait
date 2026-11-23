@@ -1,6 +1,7 @@
 a = 1, b = 1: double = 2, triple = 3
 a = 4:        double = 8, triple = 3
               worked out again: double true, triple false
+a first count of 500: refused as out of range: Some(true)
 3 clicks: the count is now 98, big = true
 0 clicks: the count is now 98, big = true
 4 clicks: the count is now 2, big = false

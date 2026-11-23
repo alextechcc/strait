@@ -192,3 +192,74 @@ fn a_partial_match_checks_its_domain_at_the_rust_boundary() {
     g.set_n(9).unwrap();
     assert_eq!(g.settle().value(), 9);
 }
+
+// A kept field (book section 12) is given by Rust once, as its first value, and the program
+// keeps it in its set from then on only because `next` is proven to stay in the set *given*
+// that the kept value is in it. So the first value is tested at the door like any input.
+mod kept_counter {
+    graph::graph! {
+        include "../../examples/tour/10_rust.graph";
+    }
+}
+
+#[test]
+fn a_kept_fields_first_value_is_tested_at_the_door() {
+    use graph::graph_std::VecList;
+    use kept_counter::*;
+    let given = |count| CounterInputs {
+        count,
+        clicks: VecList::from(vec![1, 1, 1]),
+    };
+    // 500 is not in `count: in 0..=99`: refused, with the reason the program states
+    let refused = Counter::new(given(500)).err().expect("500 is refused");
+    assert_eq!(refused, Counter::COUNT_OUT_OF_RANGE);
+    assert!(Counter::new(given(-1)).is_err());
+    assert!(Counter::new(given(100)).is_err());
+    // 5 is in the set, and so is every count after it
+    let mut c = Counter::new(given(5)).expect("5 is in 0..=99");
+    assert_eq!(c.count(), 5, "before a settle: the first value");
+    let s = c.settle();
+    assert_eq!((s.count(), s.big()), (8, false));
+    c.set_clicks(VecList::from(vec![1; 95]));
+    let s = c.settle();
+    assert_eq!((s.count(), s.big()), (3, false), "(8 + 95) % 100");
+    // the ends of the set
+    assert!(Counter::new(given(0)).is_ok());
+    assert!(Counter::new(given(99)).is_ok());
+}
+
+/// The Rust a program becomes, as text.
+fn expand(src: &str) -> String {
+    graph_codegen::expand(
+        graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None),
+        graph_codegen::Tooling::With,
+    )
+    .to_string()
+}
+
+#[test]
+fn a_kept_field_whose_rust_type_is_its_set_has_no_test() {
+    // `Int32` is all of `i32`, and `in 0..=255` all of `u8`: nothing to test, so `new` is not
+    // a `Result`
+    for set in ["Int32", "in 0..=255"] {
+        let code = expand(&format!(
+            "c: {{ clicks: [Int32; _], count: {set}, next: {{ count: match ^count + clicks.len {{ n & {set} => n, _ => 0 }} }}, out: count }}; export c;"
+        ));
+        assert!(code.contains("pub struct C "), "{code}");
+        assert!(code.contains("fn new (inputs : CInputs) -> Self"), "{code}");
+        assert!(!code.contains("door_count"), "{code}");
+    }
+}
+
+#[test]
+fn a_kept_field_whose_set_leaves_out_0_makes_the_inputs_not_default() {
+    let code = expand(
+        "c: { clicks: [Int32; _], count: in 1..=99, next: { count: match ^count + clicks.len { n & in 1..=99 => n, _ => 1 } }, out: count }; export c;",
+    );
+    assert!(code.contains("-> Result < Self , Mismatch >"), "{code}");
+    assert!(code.contains("door_count"), "{code}");
+    // `count: 0` is not in the set, so `CInputs` has no `Default`
+    let inputs = &code[code.find("pub struct CInputs").unwrap() - 120..];
+    let derive = &inputs[..120];
+    assert!(!derive.contains("Default"), "{derive}");
+}

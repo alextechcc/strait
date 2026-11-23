@@ -820,10 +820,16 @@ $ cargo run -p graph --example tour_rust
 a = 1, b = 1: double = 2, triple = 3
 a = 4:        double = 8, triple = 3
               worked out again: double true, triple false
+a first count of 500: refused as out of range: Some(true)
 3 clicks: the count is now 98, big = true
 0 clicks: the count is now 98, big = true
 4 clicks: the count is now 2, big = false
 ```
+
+Rust's first count is tested like any input it gives: 500 is not in `0..=99`, so
+`Counter::new` refuses it (it returns a `Result`, and the error names the reason,
+`Counter::COUNT_OUT_OF_RANGE`). After that `count` needs no test: the compiler has checked
+that `next.count` is in `0..=99` whenever the kept `count` is.
 
 The counter started at 95. Three clicks made it 98; four more took it past 99 and round to 2.
 

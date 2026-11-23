@@ -1453,3 +1453,22 @@ errors count the session's lines, not the user's.
   `crates/graph/tests/export_errors.rs` (one per reason, and what is not exported builds, in
   Rust too); `door_checks.rs` and `features.rs` now expect the error where they expected the
   note. `cargo test --workspace`: 999 pass, 0 fail.
+
+- Soundness: a kept field's first value is tested at the door. A kept field (`count: in
+  0..=99`, named in `next`) is given by Rust once, to `new`, and the compiler proves that
+  `next.count` stays in `count`'s set *given* that the kept `count` is in it (`lower.rs`,
+  `E-NEVER` otherwise). The door test for it was made (`GraphExport::doors`), but the code
+  generator wrote door tests only for ports of kind `Value`, so `Counter::new` was not a
+  `Result` and took a first count of 500, after which every settle worked from a value outside
+  the set. Now every door test is written in `new`, whatever the port's kind: `new` returns
+  `Result<Self, Mismatch>` and refuses with `COUNT_OUT_OF_RANGE`, and the inputs struct
+  derives `Default` only when the default (0) passes the kept fields' tests too. A kept field
+  has no setter, so `new` is the one door. No test where the Rust type is the set (`Int32` as
+  `i32`, `in 0..=255` as `u8`): `new` stays `-> Self`. Book: section 12 says the first values
+  of kept fields are tested like inputs, and that `next` needs no test because the program
+  builds only if it stays in the set. Tour step 10 (`tour_rust.rs`, its `.out`,
+  WALKTHROUGH) shows 500 refused. Tests: `crates/graph/tests/door_checks.rs` (500, -1, 100
+  refused with the reason; 0, 5, 99 accepted and settled; no test for `Int32`/`in 0..=255`;
+  no `Default` for `in 1..=99`). Found while there, not changed: a refusal's site for a struct
+  in an included file is the `include` line in the Rust file, not the field in the included
+  file. `cargo test --workspace`: 1003 pass, 0 fail.

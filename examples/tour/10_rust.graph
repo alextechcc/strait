@@ -17,9 +17,10 @@ scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
 export scale;
 
 // A struct that remembers. `next` says what `count` will be at the next settle, so `count`
-// is kept from one settle to the next, and Rust gives only its first value. Inside the
-// braces of `next`, `count` would mean the new count being written, so the kept one is
-// written `^count`: "the `count` outside these braces".
+// is kept from one settle to the next, and Rust gives only its first value, tested like any
+// input (`Counter::new` refuses a first count of 500). Inside the braces of `next`, `count`
+// would mean the new count being written, so the kept one is written `^count`: "the `count`
+// outside these braces".
 counter: {
     clicks: [Int32; _],     // given by Rust: what happened since the last settle
     count:  in 0..=99,      // kept

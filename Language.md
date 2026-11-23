@@ -1928,16 +1928,18 @@ counter: {
 export counter;
 ```
 
-Rust gives `count` its first value. At each settle after that, it is what `next.count`
-was at the one before. Nothing is changed in place: `count` is what was kept, and
+Rust gives `count` its first value, which is tested against `count`'s set like any input.
+At each settle after that, it is what `next.count` was at the one before, and that needs no
+test: a program builds only if `next.count` is in `count`'s set whenever `count` is. Nothing is changed in place: `count` is what was kept, and
 `next.count` is a new value. Inside the braces of `next`, `count` means `next.count`;
 `^count` is the kept `count` it hides (section 3).
 
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
 until Rust has provided that one.
 
-Rust's inputs are tested when they are given, for every reason the struct could be left
-without a value: a condition that does not hold, an input outside its set, or a computed
+Rust's inputs, and the first values of kept fields, are tested when they are given, for
+every reason the struct could be left without a value: a condition that does not hold, an
+input outside its set, or a computed
 field that would be empty for these inputs. Then `new` returns a `Result`, and a setter that
 would empty the struct is refused and keeps the old value. An output that is a value or one
 of some tags is an `enum`.

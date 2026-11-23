@@ -37,13 +37,21 @@ pub fn run() -> String {
     )
     .unwrap();
 
-    // `counter`: Rust gives the first `count` (95), and after that only the clicks.
-    // `count()` is the count after the clicks: what `next` wrote.
-    let no_clicks = VecList::from(vec![]);
+    // `counter`: Rust gives the first `count`, and after that only the clicks. The first
+    // count is tested like any input: `count` is `in 0..=99`, so 500 is refused, with the
+    // reason (`COUNT_OUT_OF_RANGE`, where `count` is said), and `new` returns a `Result`.
+    let refused = Counter::new(CounterInputs {
+        count: 500,
+        clicks: VecList::from(vec![]),
+    });
+    let why = refused.err().map(|e| e == Counter::COUNT_OUT_OF_RANGE);
+    writeln!(out, "a first count of 500: refused as out of range: {why:?}").unwrap();
+    // 95 is in the set. `count()` is the count after the clicks: what `next` wrote.
     let mut counter = Counter::new(CounterInputs {
         count: 95,
-        clicks: no_clicks,
-    });
+        clicks: VecList::from(vec![]),
+    })
+    .expect("95 is in 0..=99");
     for clicks in [vec![1, 1, 1], vec![], vec![1, 1, 1, 1]] {
         let n = clicks.len();
         counter.set_clicks(VecList::from(clicks));
