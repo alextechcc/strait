@@ -1,0 +1,112 @@
+# Fields: the button names what it changes
+
+The state is the component's own fields. A button holds, as its `onclick`, a struct with some
+of those fields and their new values. When it is clicked, the host gives those fields to the
+component the button is in, keeps them, and redraws. Fields the button does not name stay as
+they were. A component says how it starts with `start`, and the host keeps each component's
+fields apart by its `key` (a component with no `key` is known by its place on the page).
+
+## The counter
+
+```graph
+include "html.graph";
+Count: in 0..=999;
+
+counter: {
+    count: Count,
+    start: { count: 0 },
+    view:  div & { body: [
+        p      & { body: f"{count}" },
+        button & { body: "+1",    onclick: { count: [^count + 1, 999].min } },
+        button & { body: "reset", onclick: { count: 0 } },
+    ] },
+};
+```
+
+`onclick: { count: … }` is a new struct, and inside its braces `count` means *its own*
+field: the new count being written. So `{ count: count + 1 }` would say "the new count is one
+more than the new count", which has no value and does not build. `^count` is the next `count`
+outwards, the one the braces hide: the counter's count as it is now. Read `^` as "the one
+outside".
+
+## What a click does
+
+The page is drawn from the state, so the button always holds the answer for the state it was
+drawn from:
+
+| Click | The button held | `count` after | The "+1" button now holds |
+| --- | --- | --- | --- |
+| (start) | | 0 | `{ count: 1 }` |
+| +1 | `{ count: 1 }` | 1 | `{ count: 2 }` |
+| +1 | `{ count: 2 }` | 2 | `{ count: 3 }` |
+| reset | `{ count: 0 }` | 0 | `{ count: 1 }` |
+
+**Stale answers.** A button holds an answer, worked out when the page was drawn, not a
+request. If a click arrives before the page is redrawn, it carries an old answer. Over a
+server this happens: at 2, click "+1" twice quickly, and both clicks may carry
+`{ count: 3 }`, so the count goes to 3, not 4. The usual cure is **compare-and-set**: the button also carries
+the value it was drawn from, and the host refuses a click whose value is no longer the
+current one. The runtime this chapter describes does not do that yet. Where it matters, use
+a [reducer](reducers.md): a message says "add one", which is right however late it arrives.
+
+## A todo list
+
+Each row keeps its own `done`. The list keeps only its texts, and its "add" button names the
+new list:
+
+```graph
+todos: {
+    items: [Str; _],
+    start: { items: [] },
+    view:  div & { body: [
+        button & {
+            body:    "add",
+            onclick: { items: [..^items, f"task {^items.len + 1}"] },
+        },
+        ul & { body: [todo_row & { key: t, text: t } for t in items] },
+    ] },
+};
+
+todo_row: {
+    key:   Str,
+    text:  Str,
+    done:  Bool,
+    start: { done: false },
+    view:  li & { body: [
+        text,
+        button & {
+            body:    match done { true => "undo", false => "done" },
+            onclick: { done: not ^done },
+        },
+    ] },
+};
+```
+
+A click on a row's button goes to that row, found by its `key`. The list never hears of it.
+
+## For and against
+
+- The least to write: no messages, no `update`. The button says what happens where it stands.
+- State is local. A row has its own fields; the parent only places it.
+- A button holds an answer, so a late click overwrites newer state (above).
+- A list change is a whole new list in the button, once per button that changes the list.
+- Forgetting `^` on the field being set does not build. But reading *another* field the same
+  button sets gives its new value, silently: in `{ items: [..^items, draft], draft: "" }`,
+  `draft` is `""`.
+- No one place lists what can happen, so a run of clicks is clumsy to test.
+
+## Testing a run
+
+One click is ordinary narrowing: give the counter a count, read what a button holds. A run
+of three clicks feeds each answer into the next:
+
+```graph
+one:   (counter & { count: 0 }).view.body[1].onclick.count;     // +1
+two:   (counter & { count: one }).view.body[1].onclick.count;   // +1
+three: (counter & { count: two }).view.body[2].onclick.count;   // reset
+check: [one, two, three];
+check: [1, 2, 0];
+```
+
+The buttons are picked out by their place in the `div` (`body[1]` is "+1"), which is the
+clumsy part.
