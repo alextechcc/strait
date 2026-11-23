@@ -122,9 +122,10 @@
   .pv input.vtext { width:min(100%, 22em); }
   .pv input.vnum { width:min(100%, 12em); }
   .pv input:focus-visible, .pv select:focus-visible, .pv button:focus-visible, .pv .tg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
-  .tabbar { display:flex; gap:2px; align-items:flex-end; padding:4px 8px 0; border-bottom:1px solid var(--line); overflow-x:auto; white-space:nowrap; scrollbar-width:thin; flex:none; }
-  .tabbar button { font-size:12.5px; padding:3px 10px; border-radius:6px 6px 0 0; border-bottom:0; flex:none; }
-  .tabbar .tab[aria-selected="true"] { background:var(--bg); color:var(--accent); font-weight:600; border-color:var(--accent); }
+  .tabbar { display:flex; gap:3px; align-items:flex-end; padding:6px 8px 0; border-bottom:1px solid var(--line); overflow-x:auto; white-space:nowrap; scrollbar-width:thin; flex:none; }
+  .tabbar button { font-size:13.5px; padding:8px 14px; min-height:36px; border-radius:7px 7px 0 0; border-bottom:0; flex:none; background:var(--card); color:var(--muted); }
+  .tabbar .tab[aria-selected="true"] { background:var(--bg); color:var(--fg); font-weight:600; border-color:var(--line); box-shadow:inset 0 3px 0 var(--accent); position:relative; top:1px; }
+  .tabbar .tab:not([aria-selected="true"]):hover { color:var(--fg); background:var(--sel); }
   .tabbar .tab { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .tabbar .tabadd { color:var(--muted); border-style:dashed; }
   .tabbar .tabtools { margin-left:auto; display:flex; gap:2px; padding-left:8px; }
@@ -156,7 +157,8 @@
   .rich { padding:4px 8px 0 18px; overflow:auto; }
   .rich img { max-width:100%; }
   /* Runtime: the big play/pause at the left of the tabs (the notebook's primary control) */
-  .tabrow { display:flex; align-items:center; gap:6px; padding-left:8px; border-bottom:1px solid var(--line); flex:none; min-width:0; }
+  .tabrow { display:flex; align-items:flex-end; gap:6px; padding:0 8px; border-bottom:1px solid var(--line); flex:none; min-width:0; }
+  .tabrow .inclib { flex:none; align-self:center; margin-left:auto; }
   .tabrow .tabbar { flex:1 1 auto; min-width:0; border-bottom:0; padding-left:0; }
   .rtbtn { flex:none; width:38px; height:38px; padding:0; margin:3px 0; border-radius:50%; display:inline-grid; place-items:center; border:2px solid var(--accent); background:var(--card); color:var(--accent); cursor:pointer; }
   .rtbtn svg { width:22px; height:22px; fill:currentColor; }
@@ -392,10 +394,8 @@
 <div id="parkedpanes" hidden></div>
 
 <template id="t-notebook"><div class="pane" data-id="notebook"><header>
-  <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes · <span class="modkey">Ctrl</span>+click: definition · Esc then A/B: a cell above/below</span>
-  <button id="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button>
   <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="take back every value given, so each input is its set again">clear inputs</button></header>
-  <div class="tabrow"><button id="runtime" class="rtbtn" aria-pressed="false" aria-label="Runtime: off" title="Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow"><svg class="rtplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="rtpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div></div>
+  <div class="tabrow"><button id="runtime" class="rtbtn" aria-pressed="false" aria-label="Runtime: off" title="Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow"><svg class="rtplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="rtpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
     <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
