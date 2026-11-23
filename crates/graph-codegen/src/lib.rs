@@ -6703,7 +6703,7 @@ impl<'c> Gen<'c> {
         self.fold_unique_flags(&parents, roots);
     }
 
-    /// `match { [k, v] for [k, v] in xs } { NotUnique => {}, m => m }` is written as a flag
+    /// `match { k: v for [k, v] in xs } { NotUnique => {}, m => m }` is written as a flag
     /// (`not unique`) and a map, each lookup asking `flag or not m has k`. When every use of
     /// the flag is such a test, the map is made empty when a name comes with two values, and
     /// the flag is not worked out: one value, one lookup.

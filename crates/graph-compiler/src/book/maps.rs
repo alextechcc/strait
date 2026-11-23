@@ -1,7 +1,7 @@
 //! Maps whose field names arrive while the program runs (book section 10, "Values that may
 //! be missing, maps and sets").
 //!
-//! `{ [k, v] for [k, v] in incoming }` with `incoming` from Rust is a map or the tag
+//! `{ k: v for [k, v] in incoming }` with `incoming` from Rust is a map or the tag
 //! `NotUnique`, decided as the program runs. The map is kept as a run-time term of the
 //! runtime's `Map` (`Desc::MapT`): only the names that arrive are in it. Fields known when
 //! compiling (`{ unit: "km" } & rates`) are not stored; they are kept beside the term.
@@ -54,7 +54,7 @@ impl Ev {
         }))
     }
 
-    /// `{ [k, v] for … }` when the pairs arrive while the program runs: the map, or
+    /// `{ k: v for … }` when the pairs arrive while the program runs: the map, or
     /// `NotUnique` when a name comes with two values.
     pub fn map_of_pairs(&mut self, pairs: TermId, pair_set: &V, span: Span) -> R<V> {
         let (key, value) = match pair_set {

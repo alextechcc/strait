@@ -594,7 +594,17 @@ impl BookProgram {
     }
     /// Notes that do not stop the program building, such as an empty set nothing uses.
     pub fn warnings(&self) -> Vec<Error> {
-        self.ev.borrow().warnings.clone()
+        let ev = self.ev.borrow();
+        let mut out = ev.warnings.clone();
+        let mut never: Vec<&Error> = ev
+            .rest_arms
+            .values()
+            .filter(|(never, taken, _)| *never && !*taken)
+            .map(|(_, _, w)| w)
+            .collect();
+        never.sort_by_key(|w| (w.line(), w.column()));
+        out.extend(never.into_iter().cloned());
+        out
     }
 }
 

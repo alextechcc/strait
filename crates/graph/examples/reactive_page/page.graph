@@ -67,7 +67,7 @@ page: {
 
     // the database, given once: `profile` now waits only for a `user_id`
     profile: UserProfile & {
-        db: match ({ [id, name] for [id, name] in users }) {
+        db: match ({ id: name for [id, name] in users }) {
             NotUnique => {},             // an id given twice: nobody is known
             found     => found,
         },

@@ -1,7 +1,7 @@
 //! Rules: a `for` in braces over a set of names that cannot be listed (book section 7,
 //! "Rules").
 //!
-//! `{ [k, T] for k in S }` with `S` a set of texts that cannot be listed (`Str`, a regex
+//! `{ k: T for k in S }` with `S` a set of texts that cannot be listed (`Str`, a regex
 //! `r"…"`) writes no field. It says what any field with such a name is: wherever a struct
 //! that holds the rule has a field whose name is in `S`, that field is also a `T` (worked out
 //! with `k` the field's name). So
@@ -35,7 +35,7 @@ impl Ev {
             return Ok(None);
         }
         let say = "a `for` in braces over a set that cannot be listed writes no field: it says \
-                   what any field with such a name is, written `{ [k, T] for k in S }`";
+                   what any field with such a name is, written `{ k: T for k in S }`";
         if f.clauses.len() > 1 {
             return err("E-RULE", span, format!("{say}, with one `in` part"));
         }
@@ -43,7 +43,7 @@ impl Ev {
             return err("E-RULE", pattern.span, format!("{say}: `k` is a name"));
         };
         let ast::ExprKind::List { items, rest: None } = &f.body.kind else {
-            return err("E-RULE", f.body.span, format!("{say}: the pair `[k, T]`"));
+            return err("E-RULE", f.body.span, format!("{say}: the field `k: T`"));
         };
         let first_is_k = items.len() == 2
             && matches!(&items[0].kind, ast::ExprKind::Name(n) if n.name == k.name);
@@ -51,7 +51,7 @@ impl Ev {
             return err(
                 "E-RULE",
                 f.body.span,
-                format!("{say}: the pair's name is the name walked, `[{}, T]`", k.name),
+                format!("{say}: the field's name is the name walked, `{}: T`", k.name),
             );
         }
         // the definition the rule is written in, for errors: the statement whose right

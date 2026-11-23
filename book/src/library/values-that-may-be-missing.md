@@ -11,12 +11,12 @@ maybe: Int32 | None;
 ```
 
 A **map** is a struct whose field names arrive while the program runs. It is made from
-`[name, value]` pairs with a `for` in braces ([Walking with for](../for/README.md)). Pairs that arrive from Rust
+`[name, value]` pairs with a `for` in braces, `{ k: v for [k, v] in pairs }` ([Walking with for](../for/README.md)). Pairs that arrive from Rust
 are not known to give each name one value, so the result may be the tag `NotUnique`:
 
 ```graph
 incoming: [[Str, Float64]; _];          // given by Rust
-rates:    { [k, v] for [k, v] in incoming };         // a map, or NotUnique
+rates:    { k: v for [k, v] in incoming };         // a map, or NotUnique
 use:      match rates {
     NotUnique     => 0.0,                            // a name came twice, with two values
     m             => …,                              // m is the map
@@ -24,8 +24,8 @@ use:      match rates {
 ```
 
 A map's fields are not known, so it is read with `get`, and the answer is the value or
-`Missing`. It is walked with `for`, as any struct is: its entries are `[name, value]` pairs, so
-`[k for [k, _] in rates]` are its names. Its names are data: a name `add` that arrives is not `+`.
+`Missing`. It is walked with `for`, as any struct is, a name and a value for each entry, so
+`[k for k: _ in rates]` are its names. Its names are data: a name `add` that arrives is not `+`.
 
 A map may also have fields that are known when the program is compiled:
 `{ unit: "km" } & rates`. The known fields are worked out then and not stored ([Compile time and run time](../compile-and-run-time/README.md));

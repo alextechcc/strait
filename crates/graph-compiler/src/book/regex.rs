@@ -264,7 +264,7 @@ impl Ev {
         for a in arms {
             let s = match &a.pattern.kind {
                 ast::PatternKind::Test(e) => self.eval(e, env)?,
-                ast::PatternKind::Name(n) if self.is_top_level_name(&n.name, env)? => {
+                ast::PatternKind::Name(n) if self.pattern_reads(&n.name, env)? => {
                     self.lookup(n, env)?
                 }
                 _ => return Ok(false),
@@ -289,7 +289,7 @@ impl Ev {
         for a in arms {
             let s = match &a.pattern.kind {
                 ast::PatternKind::Test(e) => self.eval(e, env)?,
-                ast::PatternKind::Name(n) if self.is_top_level_name(&n.name, env)? => {
+                ast::PatternKind::Name(n) if self.pattern_reads(&n.name, env)? => {
                     self.lookup(n, env)?
                 }
                 _ => return Ok(None),
@@ -314,23 +314,10 @@ impl Ev {
         // a pattern that fits anything (`_`, or a name that makes a new name)
         let any = match &pattern.kind {
             ast::PatternKind::Any => true,
-            ast::PatternKind::Name(n) => !self.is_top_level_name(&n.name, env)?,
+            ast::PatternKind::Name(n) => !self.pattern_reads(&n.name, env)?,
             _ => false,
         };
         if any {
-            // a new name that hides another, and is never used (`a is b` with `b` a field):
-            // refused, as in a `match` (`matching.rs`)
-            self.check_hiding_names(
-                &ast::Arm {
-                    pattern: pattern.clone(),
-                    result: ast::Expr {
-                        kind: ast::ExprKind::Bool(true),
-                        span: e.span,
-                    },
-                    span: e.span,
-                },
-                env,
-            )?;
             let v = self.eval(value, env)?;
             let v = self.need(v, value.span)?;
             return Ok(if v.is_never() {

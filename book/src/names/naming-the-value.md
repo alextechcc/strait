@@ -10,7 +10,7 @@ field that somebody adds later with `&`. For those, the definition gives the val
 ```graph
 Room: r & { w: Int32, h: Int32,
     area:  r.w * r.h,
-    names: [k for [k, _] in r],
+    names: [k for k: _ in r],
 };
 
 kitchen: Room & { w: 3, h: 4, floor: "tiles" };
@@ -28,7 +28,7 @@ written before anybody thought of a floor.
   same thing. A field read by name is one the definition says the value has, as anywhere
   else: `Room` itself is a value that is checked, so `r.floor` does not build unless the
   braces say what `floor` is. What nobody can name ahead is reached by walking.
-- **`for [k, v] in r` walks every field the value has** ([Walking with for](../for/structs.md)), the computed ones and
+- **`for k: v in r` walks every field the value has** ([Walking with for](../for/structs.md)), the computed ones and
   the one being written included, in the usual order. A walk reads the names, and works a
   value out only when it reads `v`: `names` above reads no value at all, and a walk that keeps
   some members by their names reads only theirs.
@@ -36,7 +36,7 @@ written before anybody thought of a floor.
   (`(area_of & { room: r }).value`), compared, or be what a field holds: `same: r` holds the
   value itself, not a copy of it.
 - **A field that needs itself has no value**, as in `{ n: n - 1 }`: `{ a: r.a + 1 }`, and
-  `all: [v for [_, v] in r]`, which reads every value, its own among them.
+  `all: [v for _: v in r]`, which reads every value, its own among them.
 - **`r` is not a field.** It is not walked, not copied, takes no room, and Rust never sees it:
   in the Rust the compiler makes, `r.w` is `self.w`.
 
@@ -61,7 +61,7 @@ The name follows the definition wherever it goes. In a copy (`{ ..Room, floor: "
 asked about:
 
 ```graph
-Budget: b & { limit: Int } & { [k, Int & <= b.limit] for k in r".*_cost" };
+Budget: b & { limit: Int } & { k: Int & <= b.limit for k in r".*_cost" };
 
 trip: Budget & { limit: 100, hotel_cost: 80, food_cost: 30 };    // fine
 over: Budget & { limit: 100, hotel_cost: 120 };

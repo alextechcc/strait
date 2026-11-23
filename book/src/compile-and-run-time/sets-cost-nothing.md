@@ -10,7 +10,7 @@ Celsius: Float64 & >= -273.15;
 warmer:  { t: Celsius, by: Float64,
     total: t + by,
     value: Celsius & match total {
-        ok & Celsius => ok,
+        fine & Celsius => fine,
         _            => t,
     },
 };

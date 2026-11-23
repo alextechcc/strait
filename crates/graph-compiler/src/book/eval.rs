@@ -74,7 +74,7 @@ pub enum Meaning {
     /// The name a definition gives the value being defined (`e` of `e & { … }`), read
     /// inside its braces: `this`, the whole value.
     This(Rc<StructV>),
-    /// The value of a member of a struct being walked (`v` of `for [k, v] in s`): a field,
+    /// The value of a member of a struct being walked (`v` of `for k: v in s`): a field,
     /// worked out when read.
     Member(Rc<StructV>, String),
     /// A name a pattern made: a `match` arm's or a `for`'s.
@@ -156,6 +156,11 @@ pub struct Ev {
     /// Conditions written at the top of the file.
     pub conds: Vec<Rc<ast::Statement>>,
     pub warnings: Vec<Error>,
+    /// For each arm of the program's own file that names the rest of a `match` (by its
+    /// place): `(never, taken)`, whether some time the match was worked out another arm fit
+    /// every value it could be given, and whether some time this arm could be taken. An arm
+    /// only ever in the first case is never taken (`warnings`).
+    pub rest_arms: HashMap<(usize, usize), (bool, bool, Error)>,
     /// Membership questions being answered (a set that mentions itself, section 8).
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
@@ -341,6 +346,7 @@ impl Ev {
             pat_memo: HashMap::new(),
             conds: vec![],
             warnings: vec![],
+            rest_arms: HashMap::new(),
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,

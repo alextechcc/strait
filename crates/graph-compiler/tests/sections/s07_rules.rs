@@ -3,8 +3,8 @@
 
 use crate::support::*;
 
-const RULES: &str = "Ints_i: { [k, Int] for k in r\".*_i\" };\n\
-                     Deep:   { [k, (Int & > 5) | Deep] for k in Str };\n";
+const RULES: &str = "Ints_i: { k: Int for k in r\".*_i\" };\n\
+                     Deep:   { k: (Int & > 5) | Deep for k in Str };\n";
 
 #[test]
 fn and_narrows_the_fields_that_are_there() {
@@ -18,8 +18,8 @@ fn and_narrows_the_fields_that_are_there() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    shows(&format!("{RULES}n: [p for p in Deep].len;"), "n", "0");
-    shows(&format!("{RULES}n: [p for p in Deep & {{ a: 9 }}].len;"), "n", "1");
+    shows(&format!("{RULES}n: [k for k: _ in Deep].len;"), "n", "0");
+    shows(&format!("{RULES}n: [k for k: _ in Deep & {{ a: 9 }}].len;"), "n", "1");
 }
 
 #[test]
@@ -50,7 +50,7 @@ fn a_field_a_rule_refuses_names_the_rule() {
     // at any depth, through the rule mentioning itself
     does_not_build(&format!("{RULES}d: Deep & {{ a: 6, b: {{ c: 1 }} }};"));
     // and on computed fields
-    does_not_build("Pos: { [k, > 0] for k in Str };\np: Pos & { a: 1, b: a - 2 };");
+    does_not_build("Pos: { k: > 0 for k in Str };\np: Pos & { a: 1, b: a - 2 };");
 }
 
 #[test]
@@ -82,34 +82,34 @@ fn a_rule_mixes_with_written_fields_and_copies() {
 #[test]
 fn what_a_rule_says_may_read_the_name() {
     shows(
-        "Named: { [k, { name: k }] for k in Str };\nv: (Named & { a: { name: \"a\" } }).a.name;",
+        "Named: { k: { name: k } for k in Str };\nv: (Named & { a: { name: \"a\" } }).a.name;",
         "v",
         "\"a\"",
     );
-    does_not_build("Named: { [k, { name: k }] for k in Str };\nv: Named & { a: { name: \"b\" } };");
+    does_not_build("Named: { k: { name: k } for k in Str };\nv: Named & { a: { name: \"b\" } };");
 }
 
 #[test]
 fn any_others_is_a_rule_that_says_nothing() {
     // question 49: `..` could be defined as a copy of this; recorded, not changed
-    holds("Open: { [k, _] for k in Str };\nok: ({ z: 1 }) is Open;", "ok");
+    holds("Open: { k: _ for k in Str };\nok: ({ z: 1 }) is Open;", "ok");
 }
 
 #[test]
 fn a_rule_is_written_as_a_pair_of_the_name_walked() {
-    let e = source("R: { [\"x\", Int] for k in Str };").evaluate().err().expect("refused");
+    let e = source("R: { \"x\": Int for k in Str };").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
-    let e = source("R: { [k, Int] for k & \"a\" in Str };").evaluate().err().expect("refused");
+    let e = source("R: { k: Int for k & \"a\" in Str };").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
     // over a set that can be listed, a `for` in braces writes fields
-    shows("R: { [k, 0] for k in in [\"a\", \"b\"] };", "R", "{ a: 0, b: 0 }");
+    shows("R: { k: 0 for k in in [\"a\", \"b\"] };", "R", "{ a: 0, b: 0 }");
 }
 
 #[test]
 fn a_rule_used_for_every_value_deep() {
     // the shape of a rule over every member at any depth (the library's `type` rule will be
     // written this way): every member has `ok: true`, or is a struct of such members
-    let src = "Checked: { [k, { ok: true } | Checked] for k in Str };\n";
+    let src = "Checked: { k: { ok: true } | Checked for k in Str };\n";
     builds(&format!("{src}v: Checked & {{ a: {{ ok: true }}, b: {{ c: {{ ok: true }} }} }};"));
     // `&` gives fields (a struct says nothing of others, question 49): `{ c: 5 }` & `{ ok:
     // true }` is `{ c: 5, ok: true }`, so `&` refuses only a member that is no struct; `is`

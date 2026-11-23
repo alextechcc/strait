@@ -55,7 +55,7 @@ fn helpers_chain() {
 #[test]
 fn a_map_from_enumerated_names() {
     shows(
-        "names: [\"bo\", \"ann\"];\nplace: { [name, i] for [i, name] in names.enumerated };",
+        "names: [\"bo\", \"ann\"];\nplace: { name: i for [i, name] in names.enumerated };",
         "place",
         "{ ann: 1, bo: 0 }",
     );

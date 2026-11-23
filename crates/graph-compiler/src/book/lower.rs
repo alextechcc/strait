@@ -978,7 +978,7 @@ impl Lower<'_> {
                         return Err(Error::new(
                             "E-UNSUPPORTED",
                             span,
-                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ [k, T] for k in Str }}` with `T` a Rust type (`Int32`, `Str`, `Float64`) is a `HashMap<String, T>`"),
+                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ k: T for k in Str }}` with `T` a Rust type (`Int32`, `Str`, `Float64`) is a `HashMap<String, T>`"),
                         ));
                     }
                 }
@@ -989,7 +989,7 @@ impl Lower<'_> {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
-                        format!("not built yet: `{f}`, a struct whose names arrive while the program runs under a rule that mentions itself (`{{ [k, Int | Deep] for k in Str }}`); a rule whose members are of a set that does not mention it is a `HashMap`"),
+                        format!("not built yet: `{f}`, a struct whose names arrive while the program runs under a rule that mentions itself (`{{ k: Int | Deep for k in Str }}`); a rule whose members are of a set that does not mention it is a `HashMap`"),
                     ));
                 }
             }

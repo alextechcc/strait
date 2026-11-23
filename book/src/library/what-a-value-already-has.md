@@ -12,7 +12,7 @@ Something computed from one value alone is a field of that value:
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | a tag | `repr` |
-| a struct | nothing: `for [k, v] in s` walks its fields ([Walking with for](../for/structs.md)) |
+| a struct | nothing: `for k: v in s` walks its fields ([Walking with for](../for/structs.md)) |
 | a set made from a list | `members` `len` |
 
 ```graph
@@ -63,11 +63,11 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   only when it gives it, as a text computed from its fields, so `{}` of a struct without one
   does not build. A quantity ([Case study: units](../units/README.md)) could give
   `display: f"{amount} {unit.short_name}"`.
-- **No field lists a struct's fields.** `for [k, v] in s` walks them, one `[name, value]`
-  pair for every field the struct is known to have: given or computed, copied or from
+- **No field lists a struct's fields.** `for k: v in s` walks them, a name and a value
+  for every field the struct is known to have: given or computed, copied or from
   another piece, operators included, but not `graph`, which is about the value, not part of
   it. Names that are numbers come first, in order, then the others in alphabetical order.
-  The names alone are `[k for [k, _] in s]`.
+  The names alone are `[k for k: _ in s]`.
 - **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr`
   `display` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), and the
   holes of `format`. Every other field is data, `members` and `items` included. The library's
@@ -87,6 +87,6 @@ also when the program runs: the Rust made from a program may use Rust's own `str
 
   ```graph
   ranked: thing.items.sorted.enumerated;                  // [[0, …], [1, …], …]
-  place:  { [name, i] for [i, name] in names.enumerated }; // from name to position
+  place:  { name: i for [i, name] in names.enumerated }; // from name to position
   rises:  [b - a for [a, b] in readings.pairs];
   ```

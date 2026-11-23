@@ -2,18 +2,25 @@
 
 Walking the fields of a struct. The examples use `point` from [Structs say what is known](../structs/structs-say-what-is-known.md), and `cost` is from [Walking with for](README.md).
 
-A struct is walked as its members: `for [k, v] in point` walks one `[name, value]` pair for
-every field the struct is known to have, given or computed, copied or from another piece,
+A struct is walked as its fields, written as a field is: `for k: v in point` walks each
+field the struct is known to have, `k` its name and `v` its value, given or computed, copied or from another piece,
 operators included. Names that are numbers come first, in order, then the others in
 alphabetical order. Nothing is provided for this: walking is what `for` does to a struct, as
 it walks a list's members. The names are known without working anything out, and a
-member's value is worked out when the walk reads it: `[k for [k, _] in point]` reads no
-value, and `[v for [k & != "x", v] in point]` does not read `x`. A field is chosen by its
-name with a text in the pattern: `[v for ["x", v] in point]` is `[3]`. `.x` on its own is a field name as a value. A `for` in braces
-makes a struct from such pairs:
+member's value is worked out when the walk reads it: `[k for k: _ in point]` reads no
+value, and `[v for k & != "x": v in point]` does not read `x`. A field is chosen by its
+name with a text in the pattern: `[v for "x": v in point]` is `[3]`. `k` and `v` are patterns like any other ([Taking apart](../data/taking-apart.md)): a name
+nothing around says anything about is new, and one something says something about is read,
+so `[k for k: Int in point]` is the names of the fields whose value is an `Int`. `.x` on its
+own is a field name as a value.
+
+A struct is walked only this way, and a list only as its members: `for p in point` and
+`for a: b in pairs` do not build (`E-WALK`). A `for` in braces writes a field for each
+member, written as a field is, `name: value`; the name before `:` is read, not written
+(without `for`, `{ k: … }` is the field called `k`):
 
 ```graph
-twice: { [k, v * 2] for [k, v] in point };     // { x: 6, y: 8 }
+twice: { k: v * 2 for k: v in point };     // { x: 6, y: 8 }
 ```
 
 A container of yours keeps what it holds in a list, an ordinary field. Walking the container
@@ -25,16 +32,16 @@ b:    Bag & { items: [5, 6] };
 more: [x * 2 for x in b.items];          // [10, 12]
 ```
 
-A pair cannot give `graph`, which every value has ([The library](../library/README.md)). And the
-names a `for` in braces gives are data: `+` does not read an `add` that came as a pair, since
+A `for` in braces cannot give `graph`, which every value has ([The library](../library/README.md)). And the
+names a `for` in braces gives are data: `+` does not read an `add` given that way, since
 an operator is read only from a field written in braces ([Operators](../operators/README.md)).
 
-Two pairs with the same name and the same value give one field. When two pairs give one
+Two members that give the same name and the same value give one field. When two give one
 name different values, the result is not a struct but the tag `NotUnique`, so a `for` in
 braces gives the struct or `NotUnique`. Where the compiler can see that no name gets two
 values, the result is known to be the struct, and `NotUnique` does not come into it.
 That is so when the names come straight from the fields of one struct, as in `twice`
-above and `cost` on [Walking with for](README.md), and when the compiler can see every pair. Otherwise, as with
+above and `cost` on [Walking with for](README.md), and when the compiler can see every member. Otherwise, as with
 pairs that arrive from Rust, whoever uses the result matches ([The library](../library/README.md)).
 
 Walking a list walks its members. To have the positions as well, walk the positions:

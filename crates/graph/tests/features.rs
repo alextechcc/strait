@@ -309,9 +309,9 @@ fn errors_reach_the_user_as_compile_errors() {
 /// now a map made with a `for` in braces (section 7), `.keys`, a range, a part of a list,
 /// and `get` (section 10). `dissoc` has no counterpart in the book.
 const SUMMARY: &str = "summary: { prices: { apple: Int32, pear: Int32 }, n: UInt8, extra: Str,
-    doubled: { [k, p * 2] for [k, p] in prices },
-    total:   [v for [_, v] in doubled].sum,
-    names:   [k for [k, _] in prices],
+    doubled: { k: p * 2 for k: p in prices },
+    total:   [v for _: v in doubled].sum,
+    names:   [k for k: _ in prices],
 };";
 
 #[test]
@@ -358,7 +358,7 @@ fn ranges_of_a_length_given_later() {
 fn run_time_maps_and_ranges() {
     makes_rust(
         "summary: { pairs: [[Str, Int32]; _], n: UInt8, extra: Str,
-            prices: { [k, v] for [k, v] in pairs },
+            prices: { k: v for [k, v] in pairs },
             idx: [i for i in 0..n],
             found: match prices { NotUnique => -1, m => match (get & { from: m, at: extra }).value { Missing => -1, v => v } },
         };",

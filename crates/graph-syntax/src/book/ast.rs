@@ -465,19 +465,36 @@ pub enum Entry {
 /// What follows the opening bracket or brace in `[e for …]` and `{ e for … }`.
 #[derive(Debug, Clone)]
 pub struct For {
-    /// What each member kept writes.
+    /// What each member kept writes. In braces (`{ k: v for … }`) it is the field written,
+    /// kept as the pair `[k, v]`, and `fields` is set.
     pub body: Box<Expr>,
+    pub fields: bool,
     /// The `in` parts, in order: two or more give every combination. Which members are kept
     /// is said by their patterns; there is no other way to choose them.
     pub clauses: Vec<Clause>,
 }
 
-/// `pattern in list`: one `in` part of a `for`.
+/// `pattern in list`: one `in` part of a `for`. `k: v in s` walks the fields of a struct:
+/// `fields` is set, and `pattern` is the two patterns `[k, v]`, the field's name and its
+/// value.
 #[derive(Debug, Clone)]
 pub struct Clause {
     pub pattern: Pattern,
     pub list: Expr,
     pub span: Span,
+    pub fields: bool,
+}
+
+impl Clause {
+    /// The patterns of a walk of fields, `k: v`: the name's and the value's.
+    pub fn field_patterns(&self) -> Option<(&Pattern, &Pattern)> {
+        match (&self.pattern.kind, self.fields) {
+            (PatternKind::List { items, rest: None }, true) if items.len() == 2 => {
+                Some((&items[0], &items[1]))
+            }
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]

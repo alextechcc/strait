@@ -89,7 +89,7 @@ pub const ENTRIES: &[Entry] = &[
     // sets, maps, missing
     e("sets", "in", "a list", "a set held as data", "The set of the list's members, each once.", "\"ann\" is in [\"ann\", \"bo\"]"),
     e("sets", "members, len", "a set made from a list", "members, len", "Its members as a list, each once; how many there are.", "(in [\"ann\", \"bo\", \"ann\"]).len"),
-    e("sets", "{ [k, v] for … }", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs.", "{ [k, v] for [k, v] in [[\"a\", 1], [\"b\", 2]] }"),
+    e("sets", "{ k: v for … }", "[name, value] pairs", "a map, or NotUnique", "A struct whose names arrive while the program runs.", "{ k: v for [k, v] in [[\"a\", 1], [\"b\", 2]] }"),
     e("sets", "get", "from, at", "value", "The field of `from` named `at`, or the tag Missing.", "(get & { from: { a: 1 }, at: \"b\" }).value"),
     e("sets", "T | None", "", "a value that may be missing", "A set with a tag in it; `match` tells them apart.", "match 3 { None => 0, n => n + 1 }"),
     e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value equal only to itself. Write your own with `tag Name;`.", "Missing"),

@@ -618,10 +618,10 @@ impl Writer<'_> {
             (Op::Push, [x, _]) => format!("[..{x}, {}]", a0[1]),
             (Op::Concat, [x, y]) => format!("[..{x}, ..{y}]"),
             (Op::Assoc, [m, _, _]) => format!(
-                "{{ [k, v] for [k, v] in [..[p for p in {m}], [{}, {}]] }}",
+                "{{ k: v for [k, v] in [..[p for p in {m}], [{}, {}]] }}",
                 a0[1], a0[2]
             ),
-            (Op::Keys, [m]) => format!("[k for [k, _] in {m}]"),
+            (Op::Keys, [m]) => format!("[k for k: _ in {m}]"),
             (Op::Text(TextOp::Split), [_, _]) => {
                 format!("(split & {{ text: {}, by: {} }}).parts", a0[0], a0[1])
             }
@@ -649,9 +649,9 @@ impl Writer<'_> {
             (Op::List(ListOp::Pairs), [x]) => format!("{x}.pairs"),
             (Op::List(ListOp::Distinct), [_]) => format!("(in {}).members", a0[0]),
             (Op::List(ListOp::Contains), [_, _]) => paren(format!("{} is in {}", a0[1], a0[0])),
-            (Op::List(ListOp::ToMap), [_]) => format!("{{ [k, v] for [k, v] in {} }}", a0[0]),
+            (Op::List(ListOp::ToMap), [_]) => format!("{{ k: v for [k, v] in {} }}", a0[0]),
             (Op::List(ListOp::UniqueKeys), [_]) => {
-                format!("not ({{ [k, v] for [k, v] in {} }} is NotUnique)", a0[0])
+                format!("not ({{ k: v for [k, v] in {} }} is NotUnique)", a0[0])
             }
             (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
             (Op::List(ListOp::Slice), [x, _, _]) => format!("{x}[{}..{}]", a0[1], a0[2]),

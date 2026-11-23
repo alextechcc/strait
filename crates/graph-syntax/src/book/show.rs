@@ -145,12 +145,21 @@ impl Display for Expr {
 
 impl Display for For {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{} for ", self.body)?;
+        // in braces the body is the field written, `k: v`, kept as the pair `[k, v]`
+        match (&self.body.kind, self.fields) {
+            (ExprKind::List { items, rest: None }, true) if items.len() == 2 => {
+                write!(f, "{}: {} for ", items[0], items[1])?
+            }
+            _ => write!(f, "{} for ", self.body)?,
+        }
         for (i, c) in self.clauses.iter().enumerate() {
             if i > 0 {
                 f.write_str(", ")?;
             }
-            write!(f, "{} in {}", c.pattern, c.list)?;
+            match c.field_patterns() {
+                Some((k, v)) => write!(f, "{k}: {v} in {}", c.list)?,
+                None => write!(f, "{} in {}", c.pattern, c.list)?,
+            }
         }
         Ok(())
     }

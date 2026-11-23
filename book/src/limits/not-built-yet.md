@@ -78,8 +78,8 @@ is left out of the Rust items.
   is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
   `htmx-demo` does so).
 - **A map Rust gives under a rule that says more than the Rust types** ([Rules](../for/rules.md)):
-  `{ [k, Int32 & >= 0] for k in Str }` or names in a regex would check each entry at the door,
-  and a rule that mentions itself (`Deep`) has no map form. A rule `{ [k, T] for k in Str }`
+  `{ k: Int32 & >= 0 for k in Str }` or names in a regex would check each entry at the door,
+  and a rule that mentions itself (`Deep`) has no map form. A rule `{ k: T for k in Str }`
   with `T` a Rust type is built (a `Map<String, T>`).
 - **Lists with no end** ([Lists](../data/lists.md#lists-with-no-end)): `zip` of one with a list
   that ends (the library's `zip` reads `len`; written on `first` and `rest` it would stop at

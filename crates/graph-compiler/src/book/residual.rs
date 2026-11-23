@@ -1472,6 +1472,7 @@ impl Ev {
                 pattern,
                 list,
                 span: ws,
+                ..
             } => {
                 let l = self.eval(list, &env2)?;
                 if let V::Res(t, set) = &l {

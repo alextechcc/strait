@@ -12,7 +12,7 @@ page: {
     selected: Str,
 
     profile: UserProfile & {
-        db: match ({ [id, name] for [id, name] in users }) {
+        db: match ({ id: name for [id, name] in users }) {
             NotUnique => {},
             found     => found,
         },

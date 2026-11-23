@@ -239,7 +239,7 @@ pub(crate) fn shape_text(s: &S, v: &Value) -> Result<String, String> {
                 parts.push((key, shape_text(value, &pair[1]).map_err(|e| format!("pair {}: {e}", k + 1))?));
             }
             let pairs: Vec<String> = parts.iter().map(|(k, v)| format!("[{k}, {v}]")).collect();
-            Ok(format!("{{ [k, v] for [k, v] in [{}] }}", pairs.join(", ")))
+            Ok(format!("{{ k: v for [k, v] in [{}] }}", pairs.join(", ")))
         }
         S::SetData { member } => {
             let mut parts: Vec<String> = Vec::new();
@@ -250,7 +250,7 @@ pub(crate) fn shape_text(s: &S, v: &Value) -> Result<String, String> {
                 }
                 parts.push(m);
             }
-            Ok(format!("{{ [m, None] for m in [{}] }}", parts.join(", ")))
+            Ok(format!("{{ m: None for m in [{}] }}", parts.join(", ")))
         }
     }
 }

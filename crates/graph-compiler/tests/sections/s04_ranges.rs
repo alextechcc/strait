@@ -61,7 +61,7 @@ fn whole_numbers_are_walked_in_their_order() {
     does_not_build("r: [s for s in in [\"b\", \"a\"]];");
     shows("r: [s for s in (in [\"b\", \"a\"]).members];", "r", "[\"b\", \"a\"]");
     // in braces the order does not matter
-    shows("r: { [k, 0] for k in in [\"a\", \"b\"] };", "r", "{ a: 0, b: 0 }");
+    shows("r: { k: 0 for k in in [\"a\", \"b\"] };", "r", "{ a: 0, b: 0 }");
 }
 
 // ---------------------------------------------------------------- in a..=b

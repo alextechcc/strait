@@ -34,7 +34,8 @@ pub enum Member {
 impl Ev {
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
-        let ast::Clause { list, pattern, .. } = &f.clauses[0];
+        let clause = &f.clauses[0];
+        let ast::Clause { list, pattern, .. } = clause;
         let in_braces = std::mem::take(&mut self.walk_in_braces);
         let src = self.eval(list, env)?;
         let src = match src {
@@ -43,7 +44,8 @@ impl Ev {
         };
         // a struct walked as `[name, value]` pairs: each value is worked out when its name is
         // read, so a walk that keeps some members by their names reads only their values
-        if let Some((sv, fields)) = self.struct_walk(&src, pattern, env, &HashMap::new(), list.span)? {
+        self.walk_kind(&src, clause)?;
+        if let Some((sv, fields)) = self.struct_walk(&src, clause, env, &HashMap::new(), list.span)? {
             // (a value that needs the field being worked out is empty, as `a: a + 1` is,
             // and the list that holds it has no value where it is needed)
             let mut out = Vec::new();
@@ -122,6 +124,32 @@ impl Ev {
     /// 1]` walks 1 then 3): whole numbers have an order. In braces a set that can be listed
     /// is walked through its members, since a struct's fields have no order. Anything else
     /// is left for `walks_a_list` to refuse.
+    /// A struct is walked as its fields, `for k: v in s`, and anything else as its members,
+    /// `for x in xs`: the two are told apart where they are written (section 7).
+    pub(crate) fn walk_kind(&mut self, src: &V, clause: &ast::Clause) -> R<()> {
+        let is_struct = match src {
+            V::Struct(sv) => !sv.has("len") && !sv.has("first"),
+            V::Map(_) => true,
+            _ => false,
+        };
+        if is_struct && !clause.fields {
+            return err(
+                "E-WALK",
+                clause.span,
+                "a struct is walked as its fields, each a name and a value: `for k: v in s`",
+            );
+        }
+        // (what is not known yet is asked about where it is known)
+        if clause.fields && !is_struct && !matches!(src, V::Never | V::Any | V::Lazy(_) | V::Res(..)) {
+            return err(
+                "E-WALK",
+                clause.span,
+                "`k: v` walks the fields of a struct, and this is not one: a list is walked as its members, `for x in xs`",
+            );
+        }
+        Ok(())
+    }
+
     pub(crate) fn walk_order(&mut self, src: V, in_braces: bool, span: Span) -> R<V> {
         match &src {
             // a struct is walked as its members, each a `[name, value]` pair, names in order
@@ -273,7 +301,7 @@ impl Ev {
         match &pattern.kind {
             ast::PatternKind::Any => {}
             // the name is some member: in the set the members are in
-            ast::PatternKind::Name(n) if !self.is_top_level_name(&n.name, env)? => {
+            ast::PatternKind::Name(n) if !self.pattern_reads(&n.name, env)? => {
                 m.insert(n.name.clone(), member_value.clone());
             }
             _ => {
@@ -334,7 +362,7 @@ impl Ev {
     fn struct_walk(
         &mut self,
         src: &V,
-        pattern: &ast::Pattern,
+        clause: &ast::Clause,
         env: &Env,
         names: &HashMap<String, V>,
         _span: Span,
@@ -345,16 +373,13 @@ impl Ev {
         if sv.has("len") || sv.has("first") {
             return Ok(None);
         }
-        let ast::PatternKind::List { items, rest: None } = &pattern.kind else {
+        let Some((_, value)) = clause.field_patterns() else {
             return Ok(None);
         };
-        if items.len() != 2 {
-            return Ok(None);
-        }
-        match &items[1].kind {
+        match &value.kind {
             ast::PatternKind::Any => {}
             ast::PatternKind::Name(n) => {
-                if names.contains_key(&n.name) || self.is_top_level_name(&n.name, env)? {
+                if names.contains_key(&n.name) || self.pattern_reads(&n.name, env)? {
                     return Ok(None);
                 }
             }
@@ -390,13 +415,15 @@ impl Ev {
                 pattern,
                 list,
                 span,
+                ..
             } => {
                 let members = match first {
                     Some(x) => vec![x],
                     None => {
                         let env2 = push(env, Frame::Local(names.clone()));
                         let l = self.eval(list, &env2)?;
-                        if let Some((sv, fields)) = self.struct_walk(&l, pattern, &env2, &names, *span)? {
+                        self.walk_kind(&l, &f.clauses[k])?;
+                        if let Some((sv, fields)) = self.struct_walk(&l, &f.clauses[k], &env2, &names, *span)? {
                             for field in fields {
                                 let m = Some(Member::Field(sv.clone(), field));
                                 self.for_clauses(f, k, env, names.clone(), m, out)?;
@@ -520,7 +547,7 @@ impl Ev {
                 return self.map_of_pairs(t, &member, span);
             }
         }
-        // pairs of a set of lists (a definition, `{ [k, v] for [k, v] in [[Str, Float64]; _] }`):
+        // pairs of a set of lists (a definition, `{ k: v for [k, v] in [[Str, Float64]; _] }`):
         // the maps they may give, a value not known yet
         if let V::ListSet(ls) = &pairs {
             let member = ls.member.clone();

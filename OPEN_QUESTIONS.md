@@ -374,6 +374,9 @@ the field `f` of this same value, seen as an `S`. Points to settle with it:
 
 ## 20. Does a bare name in a pattern make a new name? (raised by you, 2026-11-20)
 
+**Superseded 2026-11-23 by question 75** (patterns are unification: one rule for every
+name of every pattern). The text below is the history.
+
 You said a bare name in a pattern does not make a new name. The book currently says it does:
 section 4, "A bare name fits anything", and in a `match` arm or a `for` "its names are always
 new"; section 5, an arm that is only a name is the default; membership is tested with
@@ -2766,3 +2769,97 @@ Built: `crates/graph-syntax/src/book/parse.rs` (`for_rest`, `filter_help`), `ast
 (`Clause`). Tests: `crates/graph-syntax/tests/book_parse.rs` (`walks`),
 `crates/graph-compiler/tests/sections/s07_for.rs`, `crates/cargo-graph/tests/error_corpus.rs`
 ("condition after a for"). Book: [Walking with for](book/src/for/README.md).
+
+## 75. Patterns are unification: one rule for every name (decided 2026-11-23)
+
+**What it was about.** A name in a pattern had three rules, by where it stood. A bare name
+in an arm or a `for` followed Rust's rule: a name of the top level (the file, an included
+file, the library) was a test, any other a new name, even one a field or an outer pattern
+already had (question 20). The name before `&` was always new (`m & Money`), unless it was a
+set of the prelude, which was a test (`Int8 & > 200`). And a new name that hid another and
+was not used was refused (question 40). Three rules, and the second had an exception.
+
+**Decided (the designer): one rule, everywhere a pattern stands** (an arm, between `for` and
+`in`, after `is`, nested in lists and structs). A name is **read** if anything in scope says
+something about it: a statement of the file or of an included file, a name of the library or
+of the language, a field of the braces around, a name an outer pattern made, a field walked.
+Then the part looked at must be in that name's value (it constrains, like a set: `Missing`,
+`Int`, an outer `x`). Otherwise the name is **new**: it is the part, narrowed by whatever else
+the pattern says about it. A name said twice in one pattern must match equal parts
+(`[x, x]`). `n & Int` says of a new `n` what the statement `n: Int` says of a name: `n` is
+this part and it is in `Int`. On the left of a statement the names are the scope's own
+(the statement says something about them), so a statement narrows them, as before.
+
+```graph
+limit: 10;
+a: match 10 { limit => "the limit", _ => "another" };      // `limit` is read
+b: match [2, 2] { [x, x] => "a pair of equals", _ => "not" };
+c: { k: Int32, v: match 4 { k => "k", _ => "not k" } };    // `k` is the field
+d: match 7 { n & Int => n + 1 };                            // `n` is new
+```
+
+**What it replaced.** The rule "the name before `&` is always new", the rule "a prelude set
+before `&` is a test", the refusal of an unused name that hides another (a name cannot hide
+anything now: one in scope is read), and the warning `W-PATTERN-CONSTANT`. `^name` stays: the
+name one scope out.
+
+**New notation that came with it.**
+
+- **A struct is walked as its fields**, `for k: v in s`: `k` is the field's name and `v` its
+  value, each a pattern by the one rule. `for k: Int in point` keeps the fields whose value
+  is an `Int` (`Int` is read); `for "body": v in e` keeps one field. A struct is walked only
+  this way and a list only as its members: `for p in point` and `for a: b in pairs` are
+  refused (`E-WALK`).
+- **A `for` in braces writes fields as a field is written**: `{ k: v * 2 for k: v in point }`,
+  rules `{ k: Int for k in r".*_i" }`, `Deep: { k: (Int & > 5) | Deep for k in Str }`. With
+  `for` the name before `:` is read (the walked name); without `for`, `{ k: … }` is the field
+  `k`. The pair form `{ [k, v] for … }` is refused with that help. `[a, b]` still takes lists
+  apart.
+
+**Lints** (warnings, not meaning; shown by `cargo graph lint`, the REPL, the notebook and
+`graph!`):
+
+1. `W-PATTERN-NEW-NAME`: a capitalised name that comes out new ("this makes a new name
+   `Missign`, which fits anything: no set or tag of that spelling exists", help "did you
+   mean `Missing`?").
+2. `W-ARM-NEVER`: the arm that names the rest of a `match` is never taken, because in every
+   place the `match` was worked out another arm fit every value it was given. Only the
+   arms of the program's own file are judged (a library's `match` serves other uses).
+3. `W-PATTERN-READS`: a lowercase name read only because an included file or the library
+   says something about it ("`item` here tests against `item` from `html.graph`").
+
+The notebook draws a lowercase name of a pattern as new (dotted underline) or read (the
+colour of a set), from the names of the cells; fields and outer patterns' names are left to
+the compiler's warnings.
+
+**What other languages do.** Prolog and miniKanren unify: a variable already bound
+constrains, a fresh one binds, a repeated one must match. Erlang and Elixir do the same in
+patterns (Elixir writes `^x` to read a bound `x`; Erlang reads it bare). Rust and Haskell
+bind fresh names always (Rust looks up constants and enum variants first, by spelling) and
+refuse a repeated name. OCaml refuses a repeated name too. Elm and F# bind fresh always.
+
+**Consequences.** A pattern means the same in every position. The price is that what is in
+scope decides: a name meant to be new must be one nothing else has (the lints catch the
+common slips), and a name of the program, an included file or the library is read in every
+pattern (a statement named `v` makes `for k: v in s` keep only fields equal to `v`; found
+twice in the tests while building, and renamed). Every `[k, v]` walk of a struct and every
+`{ [k, v] for … }` was rewritten (82 walks, 103 outputs, by a script; the walks of lists of
+pairs were kept). Generated Rust: the notation is the parser's; the evaluator reads the same
+pair it read before.
+
+**Open, for you: a pattern inside a hole of `f"…"`.** `f"…"` is short for
+`format & { text: …, with: [ … ] }`, and a hole's expressions are moved out of those braces
+(`{text}` reads the `text` around, as `^text`). A name of a pattern in a hole has no such
+form: `f"{[text for text in xs]}"` reads the `format` struct's own `text` (the template) and
+keeps nothing. Options: (a) leave it (rare; the lint cannot see it, since `text` is a field
+there); (b) write `f"…"` so that a hole is not inside the braces (the holes worked out
+first, `with` given from outside); (c) refuse a pattern name `text` or `with` in a hole.
+Recommended: (b), when `format` is next changed.
+
+Built: `matching.rs` (`pattern_reads`, `walk`, the lints), `forc.rs` (`walk_kind`, the walk
+of fields), `parse.rs` (`for_rest`, `struct_body`), `ast.rs` (`Clause::fields`,
+`For::fields`), `page.html` (the highlighter). Tests:
+`crates/graph-compiler/tests/sections/s03_name_patterns.rs`, `s07_members.rs`,
+`crates/cargo-graph/tests/error_corpus.rs`. Book: [Taking apart](book/src/data/taking-apart.md),
+[Match](book/src/match/README.md), [Structs](book/src/for/structs.md),
+[Rules](book/src/for/rules.md).

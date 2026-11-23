@@ -38,7 +38,7 @@ Quantity: {
              b & Quantity & { unit: { offset: 0 } }] => Quantity & {
                 unit: {
                     dims: {
-                        [k, x + y] for [k, x] in a.dims, [k, y] in b.dims
+                        k: x + y for k: x in a.dims, k: y in b.dims
                     },
                     scale:      a.unit.scale * b.unit.scale,
                     offset:     0,
@@ -58,7 +58,7 @@ Quantity: {
              b & Quantity & { unit: { offset: 0 } }] => Quantity & {
                 unit: {
                     dims: {
-                        [k, x - y] for [k, x] in a.dims, [k, y] in b.dims
+                        k: x - y for k: x in a.dims, k: y in b.dims
                     },
                     scale:      a.unit.scale / b.unit.scale,
                     offset:     0,

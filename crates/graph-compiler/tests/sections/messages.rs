@@ -111,7 +111,7 @@ fn another_languages_name_for_a_field() {
     says("s: \"abc\"; a: s[0];", &["this text", "`chars`"]);
     says("s: \"abc\"; a: s.starts_with;", &["`(starts_with & { text: s, this: \"ab\" }).value`"]);
     says("n: 3.5; a: n.to_string;", &["`display`"]);
-    says("p: { x: 1 }; a: p.keys;", &["`[k for [k, _] in s]`"]);
+    says("p: { x: 1 }; a: p.keys;", &["`[k for k: _ in s]`"]);
     // a field of texts asked of a number is a field it does not have, not one still to build
     says("n: 3.5; a: n.int;", &["E-NO-FIELD", "`floor`, `ceil` or `round`"]);
     says("n: 3.5.float; a: n.upper;", &["E-NO-FIELD"]);
@@ -205,7 +205,7 @@ fn a_type_that_is_false_names_the_rule_and_the_values() {
     );
     // a rule of the program is named by its definition, at any depth of the value
     says(
-        "Deep: { [k, (Int & > 5) | Deep] for k in Str };\nsmall: Deep & { a: 3 };",
+        "Deep: { k: (Int & > 5) | Deep for k in Str };\nsmall: Deep & { a: 3 };",
         &["`small` is not `Deep`", "its `a` is 3", "the set `(Int & > 5) | Deep`"],
     );
 }

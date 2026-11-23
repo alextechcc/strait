@@ -2079,3 +2079,41 @@ Decided by the designer: one obvious way to keep members, a pattern on the walke
 - **Generated Rust unchanged**: `pretty` on the 28 programs of the examples, the htmx demo
   and `graph-html` gives the same Rust before and after, apart from the numbers of two
   temporary names in `card` and `page` (the prelude has more statements).
+
+## Patterns are unification (2026-11-23, branch `self-binding`, OPEN_QUESTIONS 75)
+
+Decided by the designer: one rule for every name of every pattern.
+
+- **The rule** (`matching.rs`, `pattern_reads`, which replaces `is_top_level_name`): a name of
+  a pattern is read when any scope around says something about it (a field of the braces,
+  a name an outer arm or `for` made, a field walked, a name of the file, of an included
+  file, of the library or of the language); otherwise it is new. `walk` reads it as a set,
+  or binds it, and a name the same pattern bound already asks for an equal part. `p & S`
+  walks `p` like any other pattern: the rules "the name before `&` is always new" and "a
+  prelude set before `&` is a test" are gone, and so are `check_hiding_names` (refused an
+  unused name that hid another) and `W-PATTERN-CONSTANT`. `pat_set`, `regex.rs`'s arms and
+  `is`, and `forc.rs` follow the same function.
+- **Walking a struct is `for k: v in s`** (`parse.rs`, `for_rest`; `Clause::fields`, the
+  patterns kept as `[k, v]`); a struct walked any other way, or a list walked as fields, is
+  `E-WALK` (`forc.rs`, `walk_kind`). **A `for` in braces is `{ k: v for … }`** (`struct_body`;
+  `For::fields`, the body kept as the pair `[k, v]`, so the evaluator, the rules and the
+  code generator are unchanged); `{ [k, v] for … }` is refused with that help.
+- **Lints**: `W-PATTERN-NEW-NAME` (a capitalised new name, with the nearest name as help),
+  `W-PATTERN-READS` (a lowercase name read only because an included file or the library
+  has it), `W-ARM-NEVER` (the arm that names the rest, never taken in any place the `match`
+  of the program's own file was worked out: `Ev::rest_arms`, gathered by `warnings`).
+- **Notebook** (`page.html`, `hl`): in an arm's pattern and between `for` and `in`, a
+  lowercase name the cells define is drawn as read (`k-read`), any other as new (`k-bind`,
+  a dotted underline). Fields and outer patterns' names are left to the warnings.
+- **Rewritten by a script** (balanced brackets, the walked expression's name chosen from the
+  structs of the corpus; walks of lists of pairs kept): 82 walks `for [k, v] in s` and 103
+  `{ [k, v] for … }`, across the prelude, `html.graph`, `units.graph`, the examples, the book,
+  the notebook's library and the tests; 7 walks of lists the first pass took for structs were
+  put back by hand.
+- **What the rule changed in the corpus**: four tests used a top-level name as a pattern name
+  (`ok`, `v`, `x`, `a` of a pasted `units.graph`); renamed. A pattern inside an `f"…"` hole
+  reads the `format` struct's own `text` (open point in question 75; the test says so).
+- **Generated Rust unchanged** (`pretty` on the 28 programs, temporary names aside).
+- Tests: `s03_name_patterns.rs` (bind, read, `&`, repeated names, nested scopes, struct walks,
+  an include changing a pattern, each lint), `s07_members.rs` (`E-WALK`), the error corpus
+  (six new entries).

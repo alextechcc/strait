@@ -1170,7 +1170,7 @@ Key rules from the rest of the book:
 - `&` combines: `Room: {{ w: Int32, h: Int32, area: w * h }}; kitchen: Room & {{ w: 3, h: 4 }};`. There are no functions: what would be one is a struct with given fields and computed ones, used with `&`.
 - There is no changing a field: copy and replace, `{{ ..point, x: 10 }}`.
 - `match v {{ 0 => "zero", > 0 => "positive", _ => "negative" }}`: the arms are not tried in order and must not overlap; `_` is taken when no other arm fits. `x is P` gives a Bool.
-- Walking a list: `[x * 2 for x in xs]`, keeping some by a pattern on the member: `[x for x & % 2 == 0 in xs]`, `[v for ["body", v] in s]` (the book's chapter `for`).
+- Walking a list: `[x * 2 for x in xs]`, keeping some by a pattern on the member: `[x for x & % 2 == 0 in xs]`, `[v for "body": v in s]` (the book's chapter `for`).
 "#,
         basics = tools::book_basics()
     )

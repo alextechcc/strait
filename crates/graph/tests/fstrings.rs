@@ -114,10 +114,15 @@ fn rusts_whole_spec() {
 fn texts_and_withs_in_a_hole_are_those_around_it() {
     // a hole's `text` is the one where the text is written, not the field of the struct
     // `f"…"` is short for
+    // A pattern in a hole is the exception (OPEN_QUESTIONS 75, open): `f"…"` is short for
+    // `format & { text: …, with: [ … ] }`, and a name of a pattern is read when something in
+    // scope has it, so `text` there reads that struct's own `text`, the template, and the
+    // walk keeps nothing. An expression in a hole is moved out (`^text`); a pattern's name
+    // has no such form.
     shows(
-        "text: \"outer\"; with: \"w\"; r: f\"{text}-{with}-{[text for text in [1]]:?}-{({ text }).text}\";",
+        "text: \"outer\"; with: \"w\"; both: [1, \"outer\"]; r: f\"{text}-{with}-{[text for text in both]:?}-{({ text }).text}\";",
         "r",
-        "\"outer-w-[1]-outer\"",
+        "\"outer-w-[]-outer\"",
     );
 }
 

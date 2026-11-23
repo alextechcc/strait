@@ -83,7 +83,7 @@ fn fields_of_a_struct_with_no_value_do_not_build() {
         "k",
     );
     shows(
-        "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p];",
+        "p: { x: 1, y: 2 };\nnames: [k for k: _ in p];",
         "names",
         "[\"x\", \"y\"]",
     );
@@ -248,7 +248,7 @@ fn get_with_a_name_that_is_any_of_a_set() {
 // the set of maps the pairs give, and a map given to it is that map, checked
 #[test]
 fn a_field_that_holds_a_map_takes_a_given_map() {
-    let src = "Rates: { [k, v] for [k, v] in [[Str, Float64]; _] };\n\
+    let src = "Rates: { k: v for [k, v] in [[Str, Float64]; _] };\n\
                s: { m: Rates & {}, eur: (get & { from: m, at: \"eur\" }).value };\n";
     builds(src);
     shows(
@@ -263,7 +263,7 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
     );
     does_not_build(&format!("{src}bad: s & {{ m: {{ eur: \"x\" }} }};"));
     // pairs that may give one name twice: `NotUnique` is among what it may be
-    let t = "Rates: { [k, v] for [k, v] in [[Str, Float64]; _] };\n\
+    let t = "Rates: { k: v for [k, v] in [[Str, Float64]; _] };\n\
              t: { m: Rates, n: match m { NotUnique => 0, x => 1 } };\n";
     shows(
         &format!("{t}u: (t & {{ m: {{ a: 1.0.float }} }}).n;"),
@@ -276,10 +276,10 @@ fn a_field_that_holds_a_map_takes_a_given_map() {
 // names are texts, so it builds; every pair gives `None`, so it is always a map
 #[test]
 fn a_map_from_the_members_of_a_set_of_texts() {
-    let src = "Seen: { [m, None] for m in [Str; _] };\n";
+    let src = "Seen: { m: None for m in [Str; _] };\n";
     builds(src);
     assert_eq!(type_of(src, "Seen"), "a map of Str to None");
-    let s = "s: { names: [Str; _], seen: { [m, None] for m in names } };\n";
+    let s = "s: { names: [Str; _], seen: { m: None for m in names } };\n";
     shows(
         &format!("{s}t: (s & {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),
         "t",

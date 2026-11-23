@@ -10,14 +10,14 @@ says what it writes:
 | Written | Writes |
 | --- | --- |
 | `[e for p in xs]` | a list: `e` for each member kept, in order |
-| `{ e for p in xs }` | a struct: each `e` is a `[name, value]` pair, and gives that field |
-| `{ [k, T] for k in S }`, `S` a set of names that cannot be listed | no field: a rule, that any field whose name is in `S` is a `T` ([Rules](rules.md)) |
+| `{ k: e for p in xs }` | a struct: each member gives the field `k` (read, not written) with the value `e` |
+| `{ k: T for k in S }`, `S` a set of names that cannot be listed | no field: a rule, that any field whose name is in `S` is a `T` ([Rules](rules.md)) |
 
 In braces the order does not matter, so any set that can be listed is walked there:
-`{ [k, 0] for k in in ["a", "b"] }` is `{ a: 0, b: 0 }`. In brackets a set of texts has no
+`{ k: 0 for k in in ["a", "b"] }` is `{ a: 0, b: 0 }`. In brackets a set of texts has no
 order: walk the list of its members, `s.members`.
 
-A struct is walked as its `[name, value]` pairs ([Structs](structs.md)); a list it holds is
+A struct is walked as its fields, `for k: v in s` ([Structs](structs.md)); a list it holds is
 walked as that list's members. A text is not walked: its `chars` are.
 
 ```graph
@@ -82,6 +82,6 @@ the same in both. That joins two walks:
 ```graph
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { [k, p * c] for [k, p] in prices, [k, c] in counts };
+cost:   { k: p * c for k: p in prices, k: c in counts };
                                           // { apple: 12, pear: 10 }
 ```

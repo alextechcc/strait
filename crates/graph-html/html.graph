@@ -59,7 +59,7 @@ Element: e & Html & { element: Str,
     with: [
         element,
         (attrs_of & { of: e }).attrs,
-        [inside for ["body", inside] in e],
+        [inside for "body": inside in e],
         element,
     ],
 };
@@ -183,7 +183,7 @@ Void: in [
 
 /// The fields of an element that are not attributes: those `Element` itself is written with
 /// (its own and `Html`'s, read by walking it), what is inside it, and its `key`.
-NotAttr: in [..[field for [field, _] in Element], "body", "key"];
+NotAttr: in [..[field for field: _ in Element], "body", "key"];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
@@ -223,7 +223,7 @@ attr_value: { field: Str, of: _,
 attrs_of: { of: {},
     attrs: [
         attr
-        for [field, given] in of,
+        for field: given in of,
         // a name that is not an attribute gives nothing, and its value is not read
         attr in match field is NotAttr {
             true  => [],
@@ -691,7 +691,7 @@ divider: Component & {
 // The names patterns make here (`words`, `number`, `one`, …) are this file's own: a file is
 // a scope of its own (section 3). They are none of them the name of an element, because in
 // a pattern a name defined at the top of the file means its set (section 4): here `a`, `b`,
-// `i`, `p`, `q`, `s` and `u` are elements, so `for [a, b] in pairs` would keep no pair.
+// `i`, `p`, `q`, `s` and `u` are elements, [so `for a, b] in pairs` would keep no pair.
 // A program that includes this file has the same names, so it names what its own patterns
 // make with words that are not elements (OPEN_QUESTIONS 63).
 

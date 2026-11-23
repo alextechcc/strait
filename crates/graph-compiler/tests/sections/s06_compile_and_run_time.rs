@@ -77,7 +77,7 @@ fn sum_of_two_int32s_is_an_int() {
 const CELSIUS: &str = "\
 Celsius: Float64 & >= -273.15;
 warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
-    ok & Celsius => ok,
+    fine & Celsius => fine,
     _            => t,
 } };
 ";
@@ -219,11 +219,19 @@ fn unknown_bare_name_in_an_arm_is_a_catch_all() {
 }
 
 #[test]
-fn bare_name_of_a_field_around_the_arm_is_a_new_name() {
-    // `n` is a field of the struct around the arm, not a top-level name: a new name
+fn bare_name_of_a_field_around_the_arm_is_read() {
+    // `n` is a field of the struct around the arm: something says something about it, so the
+    // arm tests against it (section 4, "Taking apart")
     shows(
-        "n: 99;\ns: { n: Int32, v: match 5 { n => n } };\nx: (s & { n: 1 }).v;",
+        "n: 99;\ns: { n: Int32, v: match 5 { n => 1, _ => 0 } };\nx: (s & { n: 5 }).v;",
         "x",
-        "5",
+        "1",
     );
+    shows(
+        "n: 99;\ns: { n: Int32, v: match 5 { n => 1, _ => 0 } };\nx: (s & { n: 1 }).v;",
+        "x",
+        "0",
+    );
+    // a name nothing says anything about is new, and names the part
+    shows("s: { n: Int32, v: match 5 { m => m } };\nx: (s & { n: 1 }).v;", "x", "5");
 }

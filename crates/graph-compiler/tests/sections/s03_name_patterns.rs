@@ -2,6 +2,20 @@
 //! (OPEN_QUESTIONS 40), as decided from the analysis of names and scopes.
 
 use crate::support::*;
+use std::path::PathBuf;
+
+/// A directory of its own for this test's files.
+fn dir(test: &str) -> PathBuf {
+    let d = std::env::temp_dir().join(format!("graph-patterns-{}-{test}", std::process::id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+fn write(d: &PathBuf, name: &str, text: &str) -> String {
+    let p = d.join(name);
+    std::fs::write(&p, text).unwrap();
+    format!("{:?}", p.display().to_string())
+}
 
 #[test]
 fn copy_takes_conditions_along() {
@@ -54,33 +68,122 @@ fn caret_in_a_pattern_tests_the_set_it_names() {
     shows(&format!("{g}r: (G & {{ a: 3, b: 4 }}).w;"), "r", "0");
 }
 
+// ---------------------------------------------------------------- the one rule of patterns
+//
+// A name in a pattern is read when anything in scope says something about it, and is
+// otherwise a new name for the part, narrowed by whatever else the pattern says about it.
+// The same in a `match` arm, a `for`, a list or struct taken apart, and `is`.
+
 #[test]
-fn an_unused_pattern_name_that_hides_another_is_refused() {
-    // `b` here would be a new name that fits anything: refused, pointing to `^b`
-    does_not_build("F: { a: Int8, b: Int32, w: a is b };");
-    does_not_build("G: { a: Int8, b: Int32, w: match a { b => 1 } };");
-    // a new name that hides nothing, or that is used, is fine
-    shows(
-        "H: { k: Int32, w: match k { x => 1 } };\nr: (H & { k: 1 }).w;",
-        "r",
-        "1",
-    );
-    shows(
-        "H: { k: Int32, w: match k { k => k + 1 } };\nr: (H & { k: 1 }).w;",
-        "r",
-        "2",
-    );
+fn a_name_nothing_says_anything_about_names_the_part() {
+    shows("x: match 3 { n => n + 1 };", "x", "4");
+    shows("x: match [1, 2] { [a, b] => a + b };", "x", "3");
+    shows("x: match ({ p: 7 }) { { p: q } => q };", "x", "7");
+    shows("x: [n * 2 for n in [1, 2]];", "x", "[2, 4]");
+    shows("x: [k for k: _ in { a: 1, b: 2 }];", "x", "[\"a\", \"b\"]");
+    holds("ok: 3 is n;", "ok");
 }
 
 #[test]
-fn a_pattern_name_that_tests_a_constant_gives_a_warning() {
-    let p = graph_compiler::Source::text("limit: 10;\nx: match 3 { limit => 1, _ => 0 };")
-        .evaluate()
-        .unwrap();
-    assert!(p.warnings().iter().any(|w| w.code == "W-PATTERN-CONSTANT"));
-    // a tag is what such a name is meant to test: no warning
-    let p = graph_compiler::Source::text("tag Odd;\nx: match 3 { Odd => 1, _ => 0 };")
-        .evaluate()
-        .unwrap();
-    assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-CONSTANT"));
+fn a_name_something_says_something_about_is_read() {
+    // a name of the file
+    let f = "limit: 10;\n";
+    shows(&format!("{f}x: match 10 {{ limit => 1, _ => 0 }};"), "x", "1");
+    shows(&format!("{f}x: match 11 {{ limit => 1, _ => 0 }};"), "x", "0");
+    // a field of the braces around
+    shows("s: { k: Int32, v: match 4 { k => 1, _ => 0 } };\nx: (s & { k: 4 }).v;", "x", "1");
+    // a name an outer pattern made
+    shows("x: match [2, 2] { [a, b] => match b { a => \"same\", _ => \"other\" } };", "x", "\"same\"");
+    shows("x: match [2, 3] { [a, b] => match b { a => \"same\", _ => \"other\" } };", "x", "\"other\"");
+    // a set of the library and a tag
+    shows("x: match \"s\" { Str => 1, _ => 0 };", "x", "1");
+    shows("tag Odd;\nx: match Odd { Odd => 1, _ => 0 };", "x", "1");
+    // in a `for`: a name of the file chooses the members
+    shows("want: 2;\nx: [1 for want in [1, 2, 2]];", "x", "[1, 1]");
+    // in `is`
+    holds("limit: 10;\nok: not (3 is limit);", "ok");
+}
+
+#[test]
+fn a_name_before_and_after_amp_follows_the_same_rule() {
+    // new: names the part, narrowed
+    shows("x: match 7 { n & Int => n + 1, _ => 0 };", "x", "8");
+    // read: the part must be in the name's value and in the set
+    shows("n: 7;\nx: match 7 { n & Int => 1, _ => 0 };", "x", "1");
+    shows("n: 7;\nx: match 8 { n & Int => 1, _ => 0 };", "x", "0");
+    // a set of the library before `&` is read like any other name
+    shows("x: match 300 { Int8 & > 0 => 1, _ => 0 };", "x", "0");
+    shows("x: match 5 { Int8 & > 0 => 1, _ => 0 };", "x", "1");
+}
+
+#[test]
+fn a_name_said_twice_in_one_pattern_asks_for_equal_parts() {
+    shows("x: match [1, 1] { [a, a] => \"pair\", _ => \"not\" };", "x", "\"pair\"");
+    shows("x: match [1, 2] { [a, a] => \"pair\", _ => \"not\" };", "x", "\"not\"");
+    shows("x: [a for [a, a] in [[1, 1], [1, 2], [3, 3]]];", "x", "[1, 3]");
+    shows("x: match ({ p: 4, q: 4 }) { { p: v, q: v } => v, _ => 0 };", "x", "4");
+    // two `in` parts: the second reads the first's name, and joins the walks
+    shows("x: [k for k: _ in { a: 1, b: 2 }, k: _ in { b: 3, c: 4 }];", "x", "[\"b\"]");
+}
+
+#[test]
+fn nested_patterns_read_the_names_outer_ones_made() {
+    // the inner `for` reads `x`, made by the outer one
+    shows("out: [[1 for x in [1, 2, 1]].len for x in [1, 2]];", "out", "[2, 1]");
+    // a name of the file is in scope everywhere in it: the walk keeps the members equal to it
+    shows("k: 2;\nout: [k for k in [1, 2, 2]];", "out", "[2, 2]");
+    // a name an inner pattern makes is new only inside it
+    shows("x: match 1 { a => [b * 10 + a for b in [1, 2]] };", "x", "[11, 21]");
+}
+
+#[test]
+fn walking_a_struct_names_or_tests_the_field_and_its_value() {
+    let p = "point: { x: 3, y: 4, label: \"p\" };\n";
+    shows(&format!("{p}v: {{ k: w * 2 for k: w & Int in point }};"), "v", "{ x: 6, y: 8 }");
+    // `Int` is read: the fields whose value is in it
+    shows(&format!("{p}v: [k for k: Int in point];"), "v", "[\"x\", \"y\"]");
+    // a text for the name: that field only
+    shows(&format!("{p}v: [w for \"y\": w in point];"), "v", "[4]");
+    // rules are written with the same braces
+    holds("Ints_i: { k: Int for k in r\".*_i\" };\nok: ({ a_i: 3 }) is Ints_i;", "ok");
+}
+
+#[test]
+fn an_included_file_changes_what_a_pattern_reads_and_says_so() {
+    let d = dir("pattern_lint");
+    let lib = write(&d, "lib.graph", "item: 5;\n");
+    let src = format!("include {lib};\nx: match 3 {{ item => 1, _ => 0 }};");
+    let p = program(&src);
+    assert_eq!(p.show("x").unwrap(), "0");
+    let w = p.warnings();
+    assert!(
+        w.iter().any(|w| w.code == "W-PATTERN-READS" && w.message.contains("`item`")),
+        "{w:?}"
+    );
+    // a name of the program's own file is meant: no warning
+    let p = program("item: 5;\nx: match 3 { item => 1, _ => 0 };");
+    assert!(!p.warnings().iter().any(|w| w.code == "W-PATTERN-READS"));
+}
+
+#[test]
+fn a_capitalised_new_name_is_a_warning() {
+    let p = program("tag Missing;\nx: match 3 { Missign => 1 };");
+    let w = p.warnings();
+    let found = w.iter().find(|w| w.code == "W-PATTERN-NEW-NAME").expect("warned");
+    assert!(found.message.contains("`Missign`"), "{}", found.message);
+    assert!(found.help.as_deref().unwrap_or("").contains("`Missing`"), "{:?}", found.help);
+    // a lowercase new name is the usual thing
+    let p = program("x: match 3 { n => n };");
+    assert!(p.warnings().is_empty(), "{:?}", p.warnings());
+}
+
+#[test]
+fn an_arm_that_can_never_be_taken_is_a_warning() {
+    // `Int32` covers every value of `n`: the arm that names the rest is never taken
+    let p = program("s: { n: Int32, v: match n { Int32 => 1, other => 2 } };");
+    assert!(
+        p.warnings().iter().any(|w| w.code == "W-ARM-NEVER"),
+        "{:?}",
+        p.warnings()
+    );
 }

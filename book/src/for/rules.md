@@ -7,13 +7,13 @@ cannot be listed, such as `Str` or a regex, there is nothing to walk: it writes 
 says what any field with such a name is. That is a **rule**:
 
 ```graph
-Ints_i: { [k, Int] for k in r".*_i" };              // any name ending _i is an Int
-Deep:   { [k, (Int & > 5) | Deep] for k in Str };   // every member, at any depth
+Ints_i: { k: Int for k in r".*_i" };              // any name ending _i is an Int
+Deep:   { k: (Int & > 5) | Deep for k in Str };   // every member, at any depth
 bigger: Deep & { a: 6, b: { c: 7 } };               // fine: 6, and a struct whose c is 7
 ```
 
-`k` is each name the rule is about, and `T` (the second of the pair) may read it:
-`{ [k, { name: k }] for k in Str }` says every member's `name` is its own name. A rule may
+`k` is each name the rule is about, and `T` (the field's value) may read it:
+`{ k: { name: k } for k in Str }` says every member's `name` is its own name. A rule may
 mention itself, as `Deep` does, to reach members at any depth.
 
 **`&` narrows the fields that are there.** `Deep & { a: 6, b: { c: 7 } }` has the fields `a`
@@ -40,9 +40,9 @@ rule names none.)
 yet: `bigger.zzz` waits, as `h` of `Room & { w: 10 }` does. A rule over `Str` therefore does not
 catch a misspelt name; a rule over a regex leaves names outside it alone.
 
-A rule writes no field, so `for` does not walk it: `[p for p in Deep]` is `[]`.
+A rule writes no field, so `for` does not walk it: `[k for k: _ in Deep]` is `[]`.
 
-The pair is written `[k, T]`, with `k` the name walked and one `in` part;
+The field is written `k: T`, with `k` the name walked and one `in` part;
 anything else is refused (`E-RULE`), since there is nothing to walk.
 
 ## The default module's rule
@@ -51,7 +51,7 @@ Every struct written in a program is in one rule, which the [prelude](../library
 writes:
 
 ```graph
-Sound: { [k, true] for k in r"type" };
+Sound: { k: true for k in r"type" };
 ```
 
 Any member named `type` is `true`. That is how a type checks its values: a struct type
@@ -86,7 +86,7 @@ rule, given by Rust, is a map whose names arrive while the program runs, read wi
 ([Values that may be missing, maps and sets](../library/values-that-may-be-missing.md)):
 
 ```graph
-Prices: { [k, Int32] for k in Str };
+Prices: { k: Int32 for k in Str };
 inv:    { prices: Prices, at: Str,
     found: match (get & { from: prices, at }).value { Missing => -1, v => v },
 };

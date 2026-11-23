@@ -490,7 +490,7 @@ mod warmer {
     graph::graph! {
         Celsius: Float64 & >= -273.15;
         warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
-            ok & Celsius => ok,
+            fine & Celsius => fine,
             _            => t,
         } };
         export warmer;
@@ -515,7 +515,7 @@ fn s6_warmer_runs() {
 fn s6_warmer_while_compiling() {
     let src = "Celsius: Float64 & >= -273.15;
                warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
-                   ok & Celsius => ok,
+                   fine & Celsius => fine,
     _            => t,
 } };
 ";
@@ -564,9 +564,9 @@ fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
 grid: [[x, y] for x in 0..3, y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { [k, p * c] for [k, p] in prices, [k, c] in counts };
+cost:   { k: p * c for k: p in prices, k: c in counts };
 point:  { x: 3, y: 4 };
-twice: { [k, v * 2] for [k, v] in point };     // { x: 6, y: 8 }
+twice: { k: v * 2 for k: v in point };     // { x: 6, y: 8 }
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 
@@ -696,7 +696,7 @@ fn s10_fields_a_value_has() {
                label: (format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
                maybe: Int32 | None;\n\
                names: [\"ann\", \"bo\", \"ann\"];\n\
-               seen:  { [name, None] for name in names };    // { ann: None, bo: None }\n";
+               seen:  { name: None for name in names };    // { ann: None, bo: None }\n";
     shows(src, "shout", "\"TWO WORDS\"");
     shows(src, "low", "4");
     shows(src, "words", "[\"two\", \"words\"]");
@@ -771,7 +771,7 @@ fn s10_sets_held_as_data() {
 
 #[test]
 fn s10_a_map_with_known_fields() {
-    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { [k, v] for [k, v] in pairs };\nm: { unit: \"km\" } & rates;\n";
+    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { k: v for [k, v] in pairs };\nm: { unit: \"km\" } & rates;\n";
     shows(
         &format!("{src}r: (get & {{ from: m, at: \"unit\" }}).value;"),
         "r",
@@ -812,7 +812,7 @@ fn s10_stores() {}
 fn s10_maps_from_rust() {
     builds(
         "incoming: [[Str, Float64]; _];\n\
-         rates:    { [k, v] for [k, v] in incoming };\n\
+         rates:    { k: v for [k, v] in incoming };\n\
          use:      match rates { NotUnique => 0.0, m => 1.0 };\n",
     );
 }
@@ -884,10 +884,12 @@ fn s13_repl_answers() {
     shows(src, "r", "31");
     let src = format!(
         "{UNITS}\ntrip:  Kilometres & {{ amount: 12.5 }};\ntime:  Hours & {{ amount: 1 / 4 }};\n\
-         a: (trip / time).amount;\nu: (trip / time).unit.short_name;\n"
+         amt: (trip / time).amount;\nshort: (trip / time).unit.short_name;\n"
     );
-    shows(&src, "a", "50");
-    shows(&src, "u", "\"km/h\"");
+    // (the library is pasted into the program, so its patterns see the program's names:
+    // a top-level `a` would be read by the library's `[a & Quantity, …]`)
+    shows(&src, "amt", "50");
+    shows(&src, "short", "\"km/h\"");
 }
 
 #[test]

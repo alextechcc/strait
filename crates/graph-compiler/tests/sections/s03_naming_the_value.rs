@@ -14,7 +14,7 @@ fn the_name_reads_the_fields_of_the_value() {
 #[test]
 fn the_name_sees_what_narrowing_adds_later() {
     // `names` is written before anybody adds `colour`
-    let src = "Thing: t & { size: Int32, names: [k for [k, _] in t] };\n\
+    let src = "Thing: t & { size: Int32, names: [k for k: _ in t] };\n\
                red: Thing & { size: 1, colour: \"red\" };\n";
     shows(&format!("{src}v: red.names;"), "v", "[\"colour\", \"names\", \"size\"]");
     shows(&format!("{src}v: Thing.names;"), "v", "[\"names\", \"size\"]");
@@ -26,7 +26,7 @@ fn a_walk_reads_only_the_values_it_uses() {
     // `given` walks the whole value, itself included, and keeps the members by their
     // names: its own value is never read, so nothing needs itself
     let src = "Thing: t & { size: Int32,\n\
-               given: [x for [k & != \"given\" & != \"size\", x] in t] };\n\
+               given: [x for k & != \"given\" & != \"size\": x in t] };\n\
                red: Thing & { size: 1, colour: \"red\", weight: 3 };\n";
     shows(&format!("{src}v: red.given;"), "v", "[\"red\", 3]");
 }
@@ -37,7 +37,7 @@ fn a_field_that_needs_itself_through_the_name_has_no_value() {
     fails("P: p & { a: p.a + 1 };\nv: P.a;", "v");
     fails("P: p & { a: p.b, b: p.a };\nv: P.a;", "v");
     // a walk that reads every value reads the field being worked out
-    fails("P: p & { x: 1, all: [x for [_, x] in p] };\nv: P.all;", "v");
+    fails("P: p & { x: 1, all: [w for _: w in p] };\nv: P.all;", "v");
 }
 
 #[test]
@@ -51,7 +51,7 @@ fn a_name_in_scope_is_that_name_and_a_name_nobody_reads_is_nowhere() {
 #[test]
 fn the_name_is_not_one_of_the_fields() {
     does_not_build("P: p & { p: 1, q: p };");
-    shows("P: p & { x: 1, ks: [k for [k, _] in p] };\nv: P.ks;", "v", "[\"ks\", \"x\"]");
+    shows("P: p & { x: 1, ks: [k for k: _ in p] };\nv: P.ks;", "v", "[\"ks\", \"x\"]");
 }
 
 #[test]
@@ -71,7 +71,7 @@ fn the_name_is_given_to_another_struct() {
 
 #[test]
 fn copying_names_the_copy() {
-    let src = "Thing: t & { size: 1, names: [k for [k, _] in t] };\n\
+    let src = "Thing: t & { size: 1, names: [k for k: _ in t] };\n\
                other: { ..Thing, colour: \"red\" };\n";
     shows(&format!("{src}v: other.names;"), "v", "[\"colour\", \"names\", \"size\"]");
 }
@@ -132,7 +132,7 @@ fn a_value_that_holds_a_new_one_like_it_without_end_is_refused() {
 #[test]
 fn a_rule_reads_the_value_by_its_name() {
     // every member whose name ends `_cost` is at most the `limit` of the same value
-    let src = "Budget: b & { limit: Int } & { [k, Int & <= b.limit] for k in r\".*_cost\" };\n";
+    let src = "Budget: b & { limit: Int } & { k: Int & <= b.limit for k in r\".*_cost\" };\n";
     shows(
         &format!("{src}trip: Budget & {{ limit: 100, hotel_cost: 80, food_cost: 30 }};\nout: trip.hotel_cost;"),
         "out",
@@ -146,7 +146,7 @@ fn a_rule_reads_the_value_by_its_name() {
 #[test]
 fn a_piece_combined_in_sees_the_whole_value() {
     // a "derive" written in the language: `described` walks whatever it is combined with
-    let src = "described: d & { summary: (join & { parts: [f\"{k}\" for [k & != \"summary\", _] in d], by: \", \" }).text };\n\
+    let src = "described: d & { summary: (join & { parts: [f\"{k}\" for k & != \"summary\": _ in d], by: \", \" }).text };\n\
                Point: { x: Int32, y: Int32 } & described;\n";
     shows(&format!("{src}out: (Point & {{ x: 1, y: 2 }}).summary;"), "out", "\"x, y\"");
     // a field the definition reads by name is one it says the value has:

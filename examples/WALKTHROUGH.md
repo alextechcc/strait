@@ -500,7 +500,7 @@ In braces, a `for` writes a struct instead of a list. Each `[name, value]` pair 
 field:
 
 ```
-place: { [n, i] for [i, n] in names.sorted.enumerated };
+place: { n: i for [i, n] in names.sorted.enumerated };
 ```
 
 ```

@@ -367,7 +367,7 @@ error[E-NEVER]: the condition `used <= limit: true` does not hold: `used <= limi
 
 ## a rule refuses a field
 
-Deep: { [k, (Int & > 5) | Deep] for k in Str };
+Deep: { k: (Int & > 5) | Deep for k in Str };
 small: Deep & { a: 3 };
 
 error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int & > 5) | Deep`
@@ -581,6 +581,80 @@ error[E-NOT-LIST]: `for` walks a list, and this is not one
   |                ^
 
 
+## struct walked as a list
+
+point: { x: 3, y: 4 };
+v: [p for p in point];
+
+error[E-WALK]: a struct is walked as its fields, each a name and a value: `for k: v in s`
+ --> program.graph:2:11
+  |
+2 | v: [p for p in point];
+  |           ^^^^^^^^^^
+
+
+## list walked as a struct
+
+pairs: [[1, 2]];
+v: [a for a: b in pairs];
+
+error[E-WALK]: `k: v` walks the fields of a struct, and this is not one: a list is walked as its members, `for x in xs`
+ --> program.graph:2:11
+  |
+2 | v: [a for a: b in pairs];
+  |           ^^^^^^^^^^^^^
+
+
+## for in braces written as a pair
+
+zeros: { [k, 0] for k in in ["a", "b"] };
+
+error[E-SYNTAX]: a `for` in braces writes a field for each member, `name: value`: `{ k: v * 2 for k: v in point }`
+ --> program.graph:1:10
+  |
+1 | zeros: { [k, 0] for k in in ["a", "b"] };
+  |          ^^^^^^
+
+
+## misspelt tag in a pattern
+
+tag Missing;
+found: Int32 | Missing;
+x: { f: found, v: match f { Missign => 0, n & Int32 => n } };
+
+warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anything: no set or tag of that spelling exists
+ --> program.graph:3:29
+  |
+3 | x: { f: found, v: match f { Missign => 0, n & Int32 => n } };
+  |                             ^^^^^^^
+  = help: did you mean `Missing`?
+
+
+## pattern name read from the library
+
+pairs: [[1, 2], [3, 4]];
+firsts: [data for [data, _] in pairs];
+
+warning[W-PATTERN-READS]: `data` here tests against `data` from the library
+ --> program.graph:2:20
+  |
+2 | firsts: [data for [data, _] in pairs];
+  |                    ^^^^
+  = help: a name something says something about is read in a pattern; to name the part, choose a name nothing else has (`data_`, say)
+
+
+## arm never taken
+
+s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
+
+warning[W-ARM-NEVER]: this arm is never taken: the arm on line 1 fits every value this `match` is given
+ --> program.graph:1:41
+  |
+1 | s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
+  |                                         ^^^^^^^^^^
+  = help: remove the arm, or narrow the other one
+
+
 ## condition after a for
 
 xs: [1, 2, 3];
@@ -596,13 +670,13 @@ error[E-SYNTAX]: a `for` keeps the members its pattern fits, and takes no condit
 
 ## rule written wrongly
 
-R: { [k, Int] for k & != "a" in Str };
+R: { k: Int for k & != "a" in Str };
 
-error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ [k, T] for k in S }`: `k` is a name
- --> program.graph:1:19
+error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ k: T for k in S }`: `k` is a name
+ --> program.graph:1:17
   |
-1 | R: { [k, Int] for k & != "a" in Str };
-  |                   ^^^^^^^^^^
+1 | R: { k: Int for k & != "a" in Str };
+  |                 ^^^^^^^^^^
 
 
 ## field every value has

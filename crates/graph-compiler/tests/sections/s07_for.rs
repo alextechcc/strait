@@ -82,7 +82,7 @@ fn two_in_parts_give_every_combination() {
 fn name_in_two_in_parts_joins_two_walks() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, pear: 5 };\n\
-         cost: { [k, p * c] for [k, p] in prices, [k, c] in counts };",
+         cost: { k: p * c for k: p in prices, k: c in counts };",
         "cost",
         "{ apple: 12, pear: 10 }",
     );
@@ -92,7 +92,7 @@ fn name_in_two_in_parts_joins_two_walks() {
 fn join_keeps_only_names_in_both() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, kiwi: 5 };\n\
-         cost: { [k, p * c] for [k, p] in prices, [k, c] in counts };",
+         cost: { k: p * c for k: p in prices, k: c in counts };",
         "cost",
         "{ apple: 12 }",
     );
@@ -101,7 +101,7 @@ fn join_keeps_only_names_in_both() {
 #[test]
 fn for_in_braces_walks_fields() {
     shows(
-        "point: { x: 3, y: 4 };\ntwice: { [k, v * 2] for [k, v] in point };",
+        "point: { x: 3, y: 4 };\ntwice: { k: v * 2 for k: v in point };",
         "twice",
         "{ x: 6, y: 8 }",
     );
@@ -109,13 +109,13 @@ fn for_in_braces_walks_fields() {
 
 #[test]
 fn field_name_as_a_value() {
-    shows("s: { [.x, 1] for _ in [0] };", "s", "{ x: 1 }");
+    shows("s: { .x: 1 for _ in [0] };", "s", "{ x: 1 }");
 }
 
 #[test]
 fn two_pairs_with_one_name_and_one_value_give_one_field() {
     shows(
-        "s: { [k, 1] for k in [.a, .a, .b] };",
+        "s: { k: 1 for k in [.a, .a, .b] };",
         "s",
         "{ a: 1, b: 1 }",
     );
@@ -124,7 +124,7 @@ fn two_pairs_with_one_name_and_one_value_give_one_field() {
 #[test]
 fn two_values_for_one_name_give_not_unique() {
     holds(
-        "s: { [k, v] for [k, v] in [[.a, 1], [.a, 2]] };\nok: s == NotUnique;",
+        "s: { k: v for [k, v] in [[.a, 1], [.a, 2]] };\nok: s == NotUnique;",
         "ok",
     );
 }
@@ -160,5 +160,5 @@ fn list_of_any_number_of_int32s() {
 fn for_walks_lists_and_structs() {
     does_not_build("xs: [x for x in 5];");
     // a struct is walked as its `[name, value]` pairs
-    shows("point: { x: 3, y: 4 };\nxs: [v for [_, v] in point];", "xs", "[3, 4]");
+    shows("point: { x: 3, y: 4 };\nxs: [v for _: v in point];", "xs", "[3, 4]");
 }

@@ -67,10 +67,10 @@ fn parts_of_a_list_with_no_end() {
 
 mod rules {
     graph::graph! {
-        Prices: { [k, Int32] for k in Str };
+        Prices: { k: Int32 for k in Str };
         inv: { prices: Prices, at: Str, found: match (get & { from: prices, at }).value { Missing => -1, v => v } };
         export inv;
-        Deep: { [k, (Int & > 5) | Deep] for k in Str };
+        Deep: { k: (Int & > 5) | Deep for k in Str };
         bigger: Deep & { a: 6, b: 7 };
         export bigger;
     }

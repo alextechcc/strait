@@ -11,7 +11,7 @@ fn s(x: &str) -> Str {
 
 #[test]
 fn map_from_pairs_without_conflict() {
-    // rates: { [k, v] for [k, v] in incoming };
+    // rates: { k: v for [k, v] in incoming };
     let incoming = vec![(s("eur"), 1.0), (s("usd"), 1.1), (s("gbp"), 0.85)];
     let rates = Rates::from_pairs(incoming).unwrap();
     assert_eq!(rates.len(), 3);
@@ -43,7 +43,7 @@ fn map_values_are_looked_at_through_their_own_store() {
 
 #[test]
 fn set_held_as_data() {
-    // names: ["ann", "bo", "ann"]; seen: { [name, None] for name in names };
+    // names: ["ann", "bo", "ann"]; seen: { name: None for name in names };
     let names = ["ann", "bo", "ann"];
     let seen: HashSetStore<Str> = HashSetStore::from_pairs(names.iter().map(|n| (s(n), tag::None))).unwrap();
     assert_eq!(seen.len(), 2);

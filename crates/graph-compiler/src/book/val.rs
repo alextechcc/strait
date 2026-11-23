@@ -324,7 +324,7 @@ pub enum Piece {
         name: String,
         op: super::library::ProvidedOp,
     },
-    /// A rule: `{ [k, T] for k in S }` with `S` a set of names that cannot be listed (`Str`,
+    /// A rule: `{ k: T for k in S }` with `S` a set of names that cannot be listed (`Str`,
     /// a regex). It writes no field; any field whose name is in `S` is also a `T`, read with
     /// `k` the field's name (section 7, "Rules").
     Rule(Rc<RuleV>),
@@ -335,7 +335,7 @@ pub struct RuleV {
     pub names: V,
     /// The name the `for` gives each name (`k`).
     pub name: String,
-    /// What any such field is (`T` of `[k, T]`), worked out where it is read.
+    /// What any such field is (`T` of `k: T`), worked out where it is read.
     pub value: AstRef<ast::Expr>,
     /// The scope around the braces.
     pub env: Env,
@@ -343,7 +343,7 @@ pub struct RuleV {
     pub span: proc_macro2::Span,
     pub owner: Option<String>,
     /// The name the definition the rule is written in gives its value (`b` of `b & { … } &
-    /// { [k, Int & <= b.limit] for k in … }`), as a scope of that one name: what the rule
+    /// { k: Int & <= b.limit for k in … }`), as a scope of that one name: what the rule
     /// says is worked out with it the struct the field is read from.
     pub whole: Option<Rc<Group>>,
 }
@@ -497,7 +497,7 @@ pub enum Frame {
     Struct { group: Rc<Group>, this: Rc<StructV> },
     /// A `match` arm: the names its pattern makes.
     Local(HashMap<String, V>),
-    /// A name a `for` over a struct gives a member's value (`v` of `for [k, v] in s`): the
+    /// A name a `for` over a struct gives a member's value (`v` of `for k: v in s`): the
     /// field `field` of `of`, worked out when the name is read (a walk reads only the values
     /// it uses).
     Member { name: String, of: Rc<StructV>, field: String },

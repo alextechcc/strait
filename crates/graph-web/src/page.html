@@ -227,6 +227,7 @@
   .welcome p { margin:6px 0; }
   /* highlighting */
   .k-doc { color:var(--str); font-style:italic; opacity:.9; } .k-kw { color:var(--kw); } .k-def { color:var(--def); font-weight:600; } .k-fld { color:var(--fld); } .k-set { color:var(--set); }
+  .k-bind { text-decoration:underline dotted; text-underline-offset:3px; } .k-read { color:var(--set); }
   .k-tag { color:var(--tag); } .k-num { color:var(--num); } .k-str { color:var(--str); } .k-cmt { color:var(--cmt); font-style:italic; } .k-op { color:var(--op); }
   .k-rk { color:var(--kw); } .k-rt { color:var(--set); } .k-rm { color:var(--def); }
   /* library */
@@ -452,8 +453,18 @@ const store = { get(k, d) { try { const v = localStorage.getItem(k); return v ? 
 const KW = new Set("match for in is and or not export extern include tag here never true false".split(" "));
 // `f"…"` and `t"…"` are texts whose holes are code: each hole's code is highlighted as code
 // (`inner`, where a quote is written `\"`), its braces and spec as punctuation.
+// In a pattern (an arm's left, between `for` and `in`) a name is read when something says
+// something about it and new otherwise (book: Taking apart). The highlighter knows the
+// names of the cells (`patternNames`); a lowercase name it does not know is drawn as new
+// (`k-bind`), one it knows as read (`k-read`). It does not know fields or the names outer
+// patterns made: the compiler's warnings say what it alone can tell.
+let patternNames = new Set();
 function hl(src, inner) {
   let out = "", i = 0, depth = 0, start = !inner;
+  // the brackets open, each `{ arms }` of a `match` or plain; whether the place is a
+  // pattern: of an arm (until `=>`) or of a `for` (until `in` at its depth)
+  const stack = []; let pendingMatch = false, forAt = -1;
+  const inPattern = () => { if (forAt >= 0) return true; const a = [...stack].reverse().find(f => f.arms); return !!(a && a.pat); };
   const n = src.length;
   const span = (k, t) => `<span class="k-${k}">${esc(t)}</span>`;
   const isQ = k => inner ? src[k] === "\\" && src[k + 1] === '"' : src[k] === '"';
@@ -506,7 +517,11 @@ function hl(src, inner) {
       const m = /^\^?[A-Za-z_][A-Za-z0-9_]*/.exec(src.slice(i)); const w = m[0]; const rest = src.slice(i + w.length);
       const colon = /^\s*:(?!:)/.test(rest);
       let k = "";
+      if (w === "match") pendingMatch = true;
+      if (w === "for") forAt = depth;
+      if (w === "in" && forAt === depth) forAt = -1;
       if (KW.has(w)) k = "kw";
+      else if (inPattern() && /^[a-z]/.test(w) && src[i - 1] !== "." && !(colon && forAt < 0)) k = patternNames.has(w) ? "read" : "bind";
       else if (colon && depth === 0 && start) k = "def";
       else if (colon) k = "fld";
       else if (/^\^/.test(w)) k = "op";
@@ -514,8 +529,11 @@ function hl(src, inner) {
       else if (src[i - 1] === ".") k = "fld";
       out += k ? span(k, w) : esc(w); i += w.length; start = false; continue;
     }
-    if ("{[(".includes(c)) depth++;
-    if ("}])".includes(c)) depth--;
+    if ("{[(".includes(c)) { depth++; stack.push({ arms: c === "{" && pendingMatch, pat: true }); if (c === "{") pendingMatch = false; }
+    if ("}])".includes(c)) { depth--; stack.pop(); if (forAt > depth) forAt = -1; }
+    // `=>` ends an arm's pattern, `,` in the arms starts the next
+    const top = stack[stack.length - 1];
+    if (top && top.arms) { if (c === "=" && src[i + 1] === ">") top.pat = false; else if (c === ",") top.pat = true; }
     if (c === ";") start = true;
     else if (!/\s/.test(c)) start = false;
     out += /[{}\[\]();,:&|=<>+\-*\/%.!]/.test(c) ? span("op", c) : esc(c);
@@ -1612,7 +1630,7 @@ async function loadTree(focusPath) {
   // what was taken, each path once, written in the language (unless more was given since)
   // (a value from an editor is given again as the editor sent it)
   if (runtime && r.given && version === givenVersion) treeGiven = r.given.map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
-  treeData = r; drawPreviews(focusPath);
+  treeData = r; patternNames = new Set([...(r.names || []), ...(r.loaded || [])].map(n => n.label)); drawPreviews(focusPath);
   $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
     const old = results[result.id];

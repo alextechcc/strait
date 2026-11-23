@@ -176,19 +176,19 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for [k, _] in point] == [.x, .y];"),
+        &format!("{src}ok: [k for k: _ in point] == [.x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: [p for p in point].len;"), "n", "2");
-    shows(&format!("{src}v: [p for p in point][1][1];"), "v", "4");
-    holds(&format!("{src}ok: [p for p in point][0][0] == .x;"), "ok");
+    shows(&format!("{src}n: [k for k: _ in point].len;"), "n", "2");
+    shows(&format!("{src}v: [w for _: w in point][1];"), "v", "4");
+    holds(&format!("{src}ok: [k for k: _ in point][0] == .x;"), "ok");
 }
 
 #[test]
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
-        "m: { [k, v] for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]] };\n\
-         ok: [k for [k, _] in m] == [2, 10, .a, .b];",
+        "m: { k: v for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]] };\n\
+         ok: [k for k: _ in m] == [2, 10, .a, .b];",
         "ok",
     );
 }
@@ -197,7 +197,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for k: _ in room] == [.area, .h, .w];",
         "ok",
     );
 }
@@ -487,7 +487,7 @@ fn library_tags_are_distinct() {
 #[test]
 fn map_from_pairs_the_compiler_can_see() {
     shows(
-        "m: { [k, v] for [k, v] in [[.a, 1], [.b, 2]] };\nx: (get & { from: m, at: .b }).value;",
+        "m: { k: v for [k, v] in [[.a, 1], [.b, 2]] };\nx: (get & { from: m, at: .b }).value;",
         "x",
         "2",
     );
@@ -553,14 +553,14 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
 fn in_keys_is_the_set_of_names() {
     // a map's keys, with `in`: a set of the names
     // (`keys` is gone, Q7: the names are the first of each pair of `fields`)
-    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in [k for [k, _] in m];\n";
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { name: None for name in names };\nSeen: in [k for k: _ in m];\n";
     holds(&format!("{src}x: Seen & \"bo\";\nok: x == \"bo\";"), "ok");
     fails(&format!("{src}x: Seen & \"cy\";"), "x");
 }
 
 #[test]
 fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
-    let src = "s: { incoming: [[Str, Float64]; _],\n     rates: { [k, v] for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get & { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
+    let src = "s: { incoming: [[Str, Float64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get & { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     assert_eq!(type_of(src, "s.use"), "0.float | Float64");

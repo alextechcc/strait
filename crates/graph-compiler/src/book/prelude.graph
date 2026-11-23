@@ -55,10 +55,10 @@ tag Greater;
 /// What `order` gives for two values that cannot be put in order (a float that is not a
 /// number).
 tag Unordered;
-/// What a map made with `{ [k, v] for … }` is when two pairs have the same name.
+/// What a map made with `{ k: v for … }` is when two pairs have the same name.
 ///
 /// ```
-/// { [k, v] for [k, v] in [["a", 1], ["a", 2]] }
+/// { k: v for [k, v] in [["a", 1], ["a", 2]] }
 /// ```
 tag NotUnique;
 //
@@ -157,7 +157,7 @@ export Bool = bool;
 /// ({ type: true }) is Sound
 /// ({ a: 1 }) is Sound
 /// ```
-Sound: { [k, true] for k in r"type" };
+Sound: { k: true for k in r"type" };
 
 // ------------------------------------------------------------------ lists (section 10)
 
@@ -655,10 +655,10 @@ holds: { of: _,
     // each try with whether the law held, and the tries where it did not
     tries: [
         [name, a, b, c, (law & { name, over: of, a, b, c }).value]
-        for [name, _] in of.laws, a in of.samples, b in of.samples, c in of.samples
+        for name: _ in of.laws, a in of.samples, b in of.samples, c in of.samples
     ],
     failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
-    broken: [name for [name & in [n for [n, _, _, _] in failures], _] in of.laws],
+    broken: [name for name & in [n for [n, _, _, _] in failures]: _ in of.laws],
     value: failures.len == 0,
 };
 
@@ -703,9 +703,9 @@ texts: TotalOrder & {
 
 // A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
 // pair, names that are numbers first, in order, then the others alphabetically, operators
-// included. Nothing is provided for it: `for [k, v] in s` is how a struct is read whole.
+// included. Nothing is provided for it: `for k: v in s` is how a struct is read whole.
 //
-//     [k for [k, _] in { b: 2, a: 1 }]   gives ["a", "b"]
+//     [k for k: _ in { b: 2, a: 1 }]   gives ["a", "b"]
 
 // Renderable templates are ordinary values. A template's `display` is its finished text, so
 // `{}` writes it into another text as it is.
@@ -794,8 +794,8 @@ notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "di
 /// (data & { of: { a: 1, repr: "x" } }).value
 /// ```
 data: { of: {},
-    names: [k for [k, false] in [[k, k is notation] for [k, _] in of]],
-    value: [[k, w] for [k & in names, w] in of],
+    names: [k for [k, false] in [[k, k is notation] for k: _ in of]],
+    value: [[k, w] for k & in names: w in of],
 };
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
@@ -959,7 +959,7 @@ same: { a: _, b: _, value: match [a, b] {
 /// (get & { from: { a: 1 }, at: "a" }).value
 /// (get & { from: { a: 1 }, at: "b" }).value
 /// ```
-get: { from: {}, at: _, value: match [p for [== at, p] in from] {
+get: { from: {}, at: _, value: match [p for == at: p in from] {
     []        => Missing,
     [v, .._]  => v,
 } };

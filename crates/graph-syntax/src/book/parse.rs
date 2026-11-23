@@ -1360,8 +1360,10 @@ impl Parser {
             } else {
                 let e = self.expr()?;
                 if entries.is_empty() && self.is_word("for") {
-                    let f = self.for_rest(e)?;
-                    return Ok(mk(ExprKind::StructFor(f), gspan));
+                    return err(
+                        e.span,
+                        "a `for` in braces writes a field for each member, `name: value`: `{ k: v * 2 for k: v in point }`",
+                    );
                 }
                 // `{ name }`: the field `name` and the name `name` around the braces are one
                 // value, `name: ^name` (section 3)
@@ -1399,7 +1401,22 @@ impl Parser {
                         ),
                     );
                 }
+                let written = e.clone();
                 let mut st = self.statement_after(e)?;
+                // `{ k: v for … }`: a field for each member, the name `k` read, not written
+                if entries.is_empty() && !st.arrow && self.is_word("for") {
+                    let span = join(written.span, st.right.span);
+                    let body = mk(
+                        ExprKind::List {
+                            items: vec![written, st.right],
+                            rest: None,
+                        },
+                        span,
+                    );
+                    let mut f = self.for_rest(body)?;
+                    f.fields = true;
+                    return Ok(mk(ExprKind::StructFor(f), gspan));
+                }
                 st.doc = doc;
                 entries.push(Entry::Statement(st));
             }
@@ -1434,6 +1451,65 @@ impl Parser {
             }
             let start = self.span();
             let e = self.expr()?;
+            // `k: v in s`: the fields of a struct, each its name and its value
+            let mut condition = None;
+            if self.colon() {
+                self.pos += 1;
+                let v = self.expr()?;
+                if self.eat_word("in") {
+                    let list = self.expr()?;
+                    let span = join(start, list.span);
+                    let pspan = join(e.span, v.span);
+                    clauses.push(Clause {
+                        pattern: Pattern {
+                            kind: PatternKind::List {
+                                items: vec![to_pattern(e), to_pattern(v)],
+                                rest: None,
+                            },
+                            span: pspan,
+                        },
+                        list,
+                        span,
+                        fields: true,
+                    });
+                    if !self.eat_comma() && !self.at_end() {
+                        return err(
+                            self.span(),
+                            format!("expected `,` between the parts of a `for`, found {}", self.describe()),
+                        );
+                    }
+                    continue;
+                }
+                let span = join(e.span, v.span);
+                condition = Some(Statement {
+                    left: left_of(e.clone()),
+                    right: v,
+                    arrow: false,
+                    span,
+                    doc: None,
+                });
+            } else if self.arrow() {
+                condition = Some(self.statement_after(e.clone())?);
+            }
+            if let Some(st) = condition {
+                // a condition after the `in` parts: the members kept are those the walk's
+                // pattern fits, and that is the one way to choose them
+                if clauses.is_empty() {
+                    return err(
+                        self.span(),
+                        format!(
+                            "expected `in` after the pattern of `for`, found {}",
+                            self.describe()
+                        ),
+                    );
+                }
+                return Err(Error::new(
+                    "E-SYNTAX",
+                    st.span,
+                    "a `for` keeps the members its pattern fits, and takes no condition after its `in` parts",
+                )
+                .with_help(filter_help(&clauses, &st)));
+            }
             if self.eat_word("in") {
                 let list = self.expr()?;
                 let span = join(start, list.span);
@@ -1441,6 +1517,7 @@ impl Parser {
                     pattern: to_pattern(e),
                     list,
                     span,
+                    fields: false,
                 });
             } else if clauses.is_empty() {
                 return err(
@@ -1450,16 +1527,6 @@ impl Parser {
                         self.describe()
                     ),
                 );
-            } else if self.colon() || self.arrow() {
-                // a condition after the `in` parts: the members kept are those the walk's
-                // pattern fits, and that is the one way to choose them
-                let st = self.statement_after(e)?;
-                return Err(Error::new(
-                    "E-SYNTAX",
-                    st.span,
-                    "a `for` keeps the members its pattern fits, and takes no condition after its `in` parts",
-                )
-                .with_help(filter_help(&clauses, &st)));
             } else {
                 return err(
                     self.span(),
@@ -1481,6 +1548,7 @@ impl Parser {
         }
         Ok(For {
             body: Box::new(body),
+            fields: false,
             clauses,
         })
     }
@@ -1646,8 +1714,10 @@ fn spread(parts: Vec<Expr>, span: Span) -> Expr {
         },
         list,
         span,
+        fields: false,
     };
     let f = For {
+        fields: false,
         body: Box::new(mk(ExprKind::Name(name(member)), span)),
         clauses: vec![
             walk(
@@ -1830,7 +1900,7 @@ fn text_literal(s: &str, span: Span) -> R<Option<String>> {
 /// name the last walk makes; otherwise the two ways a pattern says it.
 fn filter_help(clauses: &[Clause], st: &Statement) -> String {
     let general = "write the test as the pattern of what is walked: `[x for x & % 2 == 0 in xs]`, \
-`[v for [\"body\", v] in s]`, `[e for e & { done: false } in items]`; a later pattern \
+`[v for \"body\": v in s]`, `[e for e & { done: false } in items]`; a later pattern \
 may read an earlier walked name: `for a in xs, b & > a in ys`; any other test is a pattern \
 on a list that holds its result: `[x for [x, true] in [[x, test] for x in xs]]`";
     let Some(Clause { pattern, list, .. }) = clauses.last() else {
