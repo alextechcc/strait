@@ -84,7 +84,7 @@
   .addcell { display:block; margin:10px auto 4px; padding:0 14px; font-size:15px; line-height:22px; border-radius:11px; color:var(--muted); border-style:dashed; }
   body.running .addcell, body.running .cell .gap, body.running .ctl [data-a="type"], body.running .ctl [data-a="del"] { display:none; }
   .ctl button { min-width:26px; }
-  .cell.prelude .ctl, .cell.prelude .gap { display:none; }
+  .cell.prelude .ctl, .cell.prelude .gap, body.fixedtab .addcell { display:none; }
   #libpick[hidden], #hovercard[hidden], #ctxmenu[hidden] { display:none; }
   /* runtime tree */
   .tree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
@@ -619,6 +619,10 @@ function setRuntime(on) {
 }
 // In Runtime the program's text is read-only: what changes is the inputs, given in their
 // editors under the cells that define them.
+// The tab shown can be written in: not in Runtime, and not the prelude or a pinned Rust tab
+// (their cells are not the program's: one added there would belong to nothing).
+const fixedTab = () => curTab >= 0 && !!tabs[curTab]?.readonly;
+const writable = () => !runtime && !fixedTab();
 function runtimeCells() {
   document.body.classList.toggle("running", runtime);
   document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = runtime || t.closest(".cell")?.dataset.id === "prelude"; });
@@ -665,7 +669,7 @@ function cellEl(c) {
     if (e.target !== d || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = cells.indexOf(c), key = e.key.toLowerCase();
     // Runtime: the program is read-only (only its inputs change)
-    if (runtime && "abdmy".includes(key) && !e.shiftKey) return;
+    if (!writable() && "abdmy".includes(key) && !e.shiftKey) return;
     if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll(); (cells[k + 1] ? cellDiv(cells[k + 1].id) : null)?.focus(); return; }
     if (key === "a") { e.preventDefault(); addCell(k, ""); }
     else if (key === "b") { e.preventDefault(); addCell(k + 1, ""); }
@@ -868,7 +872,7 @@ Object.assign(graphOutputs.renderers, {
 });
 for (const m of ["application/vnd.vegalite.v5+json", "image/svg+xml", "image/png", "text/markdown"]) if (!graphOutputs.order.includes(m)) graphOutputs.order.push(m);
 function keys(e, c, ta) {
-  if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll().then(() => { const k = cells.indexOf(c); if (k === cells.length - 1) addCell(k + 1, ""); else focusCell(cells[k + 1]); }); }
+  if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll().then(() => { const k = cells.indexOf(c); if (k < 0) return; if (k === cells.length - 1) { if (writable()) addCell(k + 1, ""); } else focusCell(cells[k + 1]); }); }
   else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runAll(); }
   else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); complete(ta, true); }
   else if (e.key === "Enter" && e.altKey) { e.preventDefault(); openPeek(cellDiv(c.id), ta.selectionStart); }
@@ -888,16 +892,19 @@ function act(a, c, e) {
     showMenu(r.left, r.bottom + 4, [
       { label:"Insert a cell above", key:"A", run:() => act("above", c), off:runtime },
       { label:"Insert a cell below", key:"B", run:() => act("below", c), off:runtime },
-      { label:"Move up", run:() => act("up", c), off:k === 0 },
-      { label:"Move down", run:() => act("down", c), off:k === cells.length - 1 },
+      { label:"Move up", run:() => act("up", c), off:runtime || k === 0 },
+      { label:"Move down", run:() => act("down", c), off:runtime || k === cells.length - 1 },
       { label:"Show definition at the caret", key:"Alt+Enter", run:() => act("def", c), off:!ta || !wordAround(ta.value, ta.selectionStart) },
       { label:"Run every cell", key:"Shift+Enter", run:() => runAll() },
     ]);
     return;
   }
   if (a === "run") runAll();
-  if (a === "up" && k > 0) { cells.splice(k, 1); cells.splice(k - 1, 0, c); renderCells(); }
-  if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); renderCells(); }
+  // what changes the program is not done in Runtime, nor in a tab that is not the program's
+  if (!writable() && ["up", "down", "above", "below", "type", "del"].includes(a)) return;
+  // a cell moved is moved in the session too (the order is kept when the page is loaded again)
+  if (a === "up" && k > 0) { cells.splice(k, 1); cells.splice(k - 1, 0, c); edited = true; renderCells(); queueNotebook(); }
+  if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); edited = true; renderCells(); queueNotebook(); }
   if (a === "above") addCell(k, "");
   if (a === "below") addCell(k + 1, "");
   if (a === "fold") { c.fold = !c.fold; renderCells(); }
@@ -905,7 +912,7 @@ function act(a, c, e) {
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
   if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
 }
-$("addcell").onclick = () => { if (!runtime) addCell(cells.length, ""); };
+$("addcell").onclick = () => { if (writable()) addCell(cells.length, ""); };
 $("runall").onclick = () => runAll();
 async function runAll() {
   clearTimeout(notebookTimer);
@@ -975,6 +982,7 @@ function ensurePrelude() {
 function drawTabs() {
   const bar = $("tabbar"); if (!bar) return;
   ensurePrelude();
+  document.body.classList.toggle("fixedtab", fixedTab());
   const t = (k, label) => `<button role="tab" class="tab" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name"}">${esc(label)}</button>`;
   bar.innerHTML = t(-1, "notebook") + tabs.map((x, k) => t(k, x.name)).join("")
     + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`
@@ -994,7 +1002,7 @@ function openTab(k) {
     drawTabs(); return;
   }
   cells = curTab < 0 ? mainCells : tabs[curTab].cells;
-  if (!cells.length) cells.push({ id:newId(), code:"" });
+  if (!cells.length && !fixedTab()) cells.push({ id:newId(), code:"" });
   renderCells(); drawTabs();
 }
 const fileName = n => /^[A-Za-z0-9_.-]{1,58}\.graph$/.test(n);
@@ -1065,7 +1073,15 @@ async function askCompletion(ta) {
   const line = v.slice(ls, le), pos = Array.from(v.slice(ls, at)).length, asked = ++compAsked;
   const r = await api("GET", "/api/complete?line=" + encodeURIComponent(line) + "&pos=" + pos);
   if (asked !== compAsked) return null;
-  comp = { ta, ls, line, pos, start:r.start || 0, candidates:r.candidates || [] }; return comp;
+  comp = { ta, ls, line, pos, start:r.start || 0, candidates:r.candidates || [] };
+  // the names the cells define are offered too: the server knows only those of the cells that
+  // build, and the cell being written seldom does (not after a `.`, where a field is meant)
+  const cs = Array.from(line), typed = cs.slice(comp.start, pos).join("");
+  if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(typed) && cs[comp.start - 1] !== ".") {
+    const own = [...mainCells, ...(curTab >= 0 && !fixedTab() ? cells : [])].filter(c => c.type !== "markdown").flatMap(c => defined(c.code));
+    for (const n of own) if (n.startsWith(typed) && n !== typed && !comp.candidates.includes(n)) comp.candidates.push(n);
+  }
+  return comp;
 }
 function applyCompletion(w) {
   const { ta, ls, line, pos, start } = comp, cs = Array.from(line);
@@ -1075,6 +1091,8 @@ function applyCompletion(w) {
 function chipsBox(ta) { let b = $("chips"); if (!b) { b = document.createElement("div"); b.id = "chips"; } ta.closest(".cell").appendChild(b); return b; }
 function hideChips() { const b = $("chips"); if (b) b.innerHTML = ""; }
 async function complete(ta, tab) {
+  // (a text that is read-only, in Runtime or the prelude, is not completed)
+  if (ta.readOnly) return;
   const c = await askCompletion(ta); if (!c) return;
   const typed = Array.from(c.line).slice(c.start, c.pos).join("");
   if (tab && c.candidates.length === 1) { applyCompletion(c.candidates[0]); hideChips(); return; }
@@ -1310,7 +1328,8 @@ window.addEventListener("resize", () => placePeek());
 $("examples").onchange = async () => {
   const id = $("examples").value; $("examples").value = ""; if (!id) return;
   // an example starts a notebook of its own (names of two examples would clash)
-  if (cells.some(c => c.code.trim())) { if (!keepCells()) return; await newNotebook(); }
+  // (the notebook's own cells and its files, whichever tab is shown)
+  if (mainCells.some(c => c.code.trim()) || tabs.some(t => !t.readonly)) { if (!keepCells()) return; await newNotebook(); }
   else if (resetting) await resetting;
   const mine = ++exampleRun;
   const r = await api("GET", "/api/example?id=" + encodeURIComponent(id));
@@ -1465,8 +1484,9 @@ function showDocsFor(r) {
 $("docsfile").onchange = () => docsGo({ file:$("docsfile").value });
 let docsTimer = null;
 $("docsq").oninput = () => { clearTimeout(docsTimer); docsTimer = setTimeout(drawDocs, 150); };
-$("docsprev").onclick = () => { if (!docsBack.length) return; docsFwd.push(docsAt); docsAt = docsBack.pop(); drawDocs(); };
-$("docsnext").onclick = () => { if (!docsFwd.length) return; docsBack.push(docsAt); docsAt = docsFwd.pop(); drawDocs(); };
+// (back and forward go to a page: a search shown over it is left)
+$("docsprev").onclick = () => { if (!docsBack.length) return; $("docsq").value = ""; docsFwd.push(docsAt); docsAt = docsBack.pop(); drawDocs(); };
+$("docsnext").onclick = () => { if (!docsFwd.length) return; $("docsq").value = ""; docsBack.push(docsAt); docsAt = docsFwd.pop(); drawDocs(); };
 paneEl.docs.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") $("docsprev").click(); if (e.altKey && e.key === "ArrowRight") $("docsnext").click(); });
 // a cell clicked: the Docs pane (when it is shown) shows that cell's items
 document.addEventListener("focusin", e => {
@@ -1560,7 +1580,7 @@ function bindPage(f) {
       else { text = el.value.trim(); if (!text) return; }
       give(path, text, el.type === "checkbox" ? "value" : kind);
       // a value given in a page is given in Runtime
-      if (!runtime) { runtime = true; store.set("graph.runtime", true); runtimeButton(); }
+      if (!runtime) { runtime = true; store.set("graph.runtime", true); runtimeButton(); runtimeCells(); }
       clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
     };
     el.oninput = change; el.onchange = change;
@@ -1752,7 +1772,9 @@ function fitHints(d) {
     el.style.maxWidth = Math.max(least, room) + "px"; el.classList.toggle("tight", room < 60);
   }
 }
-new ResizeObserver(() => document.querySelectorAll(".cell").forEach(fitHints)).observe($("cells"));
+// (the marks of the selection are placed over the text as it is laid out: when the cells
+// change width the text wraps anew, and they are placed again)
+new ResizeObserver(() => { document.querySelectorAll(".cell").forEach(fitHints); if (selection && occMarks.length) markUses(selection); }).observe($("cells"));
 function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
   const texts = {};
@@ -1854,6 +1876,19 @@ function unquote(v) {
 }
 // a number as typed, from how the language writes it (`2.5.float`, `(-1).float32`, `3`)
 const numberOf = v => { const m = /^\(?(.*?)\)?\.float(?:32)?$/.exec(v ?? ""); return m ? m[1] : v ?? ""; };
+// a number typed in a number box, written as the language writes numbers: digits, with a
+// decimal point if needed (the box also takes `1e5`, `.5` and `-.5`, which the language does not)
+function plainNumber(t) {
+  if (/^-?[0-9]+(\.[0-9]+)?$/.test(t)) return t;
+  const m = /^(-?)([0-9]*)(?:\.([0-9]*))?(?:[eE]([+-]?[0-9]+))?$/.exec(t);
+  if (!m || !(m[2] || m[3])) return t;
+  let int = m[2] || "", frac = m[3] || "";
+  const e = Math.max(-400, Math.min(400, +(m[4] || 0)));
+  if (e >= 0) { int += frac.slice(0, e).padEnd(e, "0"); frac = frac.slice(e); }
+  else { frac = int.slice(Math.max(0, int.length + e)).padStart(-e, "0") + frac; int = int.slice(0, Math.max(0, int.length + e)); }
+  int = int.replace(/^0+(?=[0-9])/, "") || "0"; frac = frac.replace(/0+$/, "");
+  return m[1] + int + (frac ? "." + frac : "");
+}
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const plainBox = (cls) => { const i = h("input", cls || "v"); i.spellcheck = false; i.autocapitalize = "off"; i.setAttribute("autocorrect", "off"); i.setAttribute("autocomplete", "off"); return i; };
 const typed = (inp, changed) => { inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 150); }; inp.onchange = () => { clearTimeout(inp.t); changed(); }; };
@@ -1899,7 +1934,7 @@ function makeOf(sh, changed) {
       if (sh.whole && sh.min != null && +sh.min >= 0) inp.inputMode = "numeric";
       inp.placeholder = sh.suggest != null ? "e.g. " + numberOf(sh.suggest) : sh.whole ? "a whole number" : "a number";
       typed(inp, changed);
-      const t = () => inp.value.trim();
+      const t = () => plainNumber(inp.value.trim());
       return { el:inp, input:inp,
         text:() => !t() ? sh.start ?? "0" : sh.float ? `(${t()}).${sh.float === "Float32" ? "float32" : "float"}` : t(),
         give:() => [t(), sh.float || "value"], set:v => { inp.value = numberOf(v); },
@@ -2814,6 +2849,13 @@ $("cells").addEventListener("mousemove", e => {
   }, CARD_REST);
 });
 $("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideHoverCard, CARD_GRACE); });
+// a card that was drawn again smaller (own fields | all fields) may no longer be under the
+// pointer, and then no `mouseleave` tells that the pointer has gone: a move anywhere outside
+// the card and the cells does
+document.addEventListener("mousemove", e => {
+  const c = $("hovercard"); if (!c || c.hidden || cardPinned() || e.target.closest?.("#hovercard, #cells")) return;
+  clearTimeout(cardHide); cardHide = setTimeout(hideHoverCard, CARD_GRACE);
+});
 async function cardAtCaret(ta, clicked) {
   if (!clicked && matchMedia("(pointer: fine)").matches) return;
   const d = ta.closest(".cell"), i = ta.selectionStart, wd = wordAround(ta.value, i); if (!wd) return;
@@ -2877,8 +2919,9 @@ $("libpickq").onkeydown = e => {
   else if (e.key === "Enter" && items[libPicked]) { e.preventDefault(); pickLibrary(items[libPicked].dataset.n); }
 };
 
-dock.onDidActivePanelChange(panel => {
-  const item = { componentType:panel?.id };
+// (Dockview gives the event `{ panel, origin }`)
+dock.onDidActivePanelChange(e => {
+  const item = { componentType:(e?.panel ?? e)?.id };
   if ((item.componentType === "rusttypes" || item.componentType === "rustimpls") && !rustWhole && !rustFocus) loadRust();
   if (item.componentType === "graph") setTimeout(() => cy?.resize(), 0);
   if (item?.componentType === "docs") loadDocs();
@@ -2913,13 +2956,27 @@ $("ipynbfile").onchange = async () => {
   const f = $("ipynbfile").files[0]; $("ipynbfile").value = ""; if (!f) return;
   let nb; try { nb = JSON.parse(await f.text()); } catch (e) { $("status").textContent = "not a notebook: " + e.message; return; }
   if (!nb || nb.nbformat !== 4 || !Array.isArray(nb.cells)) { $("status").textContent = "not a Jupyter notebook (nbformat 4)"; return; }
-  if (cells.some(c => c.code.trim()) && !keepCells()) return;
-  await newNotebook();
+  // the file is read whole before the notebook on the page is cleared: one that cannot be
+  // read leaves the page as it is. What is not a cell, or a file tab, of the right form is
+  // left out.
   const text = s => Array.isArray(s) ? s.join("") : String(s ?? "");
-  mainCells = cells = nb.cells.filter(c => c.cell_type === "code" || c.cell_type === "markdown" || c.cell_type === "raw")
-    .map(c => ({ id:newId(), code:text(c.source), type:c.cell_type === "code" ? undefined : "markdown", fold:!!c.metadata?.collapsed }));
+  const list = x => Array.isArray(x) ? x : [];
+  let read, readTabs;
+  try {
+    read = nb.cells.filter(c => c && typeof c === "object" && ["code", "markdown", "raw"].includes(c.cell_type))
+      .map(c => ({ id:newId(), code:text(c.source), type:c.cell_type === "code" ? undefined : "markdown", fold:!!c.metadata?.collapsed }));
+    readTabs = [];
+    for (const t of list(nb.metadata?.graph?.tabs)) {
+      if (!t || typeof t.name !== "string" || !fileName(t.name) || readTabs.some(x => x.name === t.name)) continue;
+      const cs = list(t.cells).map(code => ({ id:newId(), code:text(code) }));
+      readTabs.push({ name:t.name, cells:cs.length ? cs : [{ id:newId(), code:"" }] });
+    }
+  } catch (e) { $("status").textContent = "not a notebook: " + e.message; return; }
+  if ((mainCells.some(c => c.code.trim()) || tabs.some(t => !t.readonly)) && !keepCells()) return;
+  await newNotebook();
+  mainCells = cells = read;
   if (!cells.length) cells.push({ id:newId(), code:"" });
-  tabs = (nb.metadata?.graph?.tabs || []).filter(t => fileName(t.name || "")).map(t => ({ name:t.name, cells:(t.cells || []).map(code => ({ id:newId(), code:text(code) })) }));
+  tabs = readTabs;
   curTab = -1; drawTabs(); renderCells(); edited = true; runAll();
 };
 
