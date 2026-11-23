@@ -2020,7 +2020,9 @@ function makeOf(sh, changed) {
       const count = h("span", "note");
       add.type = "button";
       add.onclick = () => { rows.push(sh.kind === "map" ? { k:make(sh.key, changed), v:make(sh.value, changed) } : { v:make(sh.member, changed) }); redraw(); changed();
-        const last = rows[rows.length - 1]; (last.k || last.v).input?.focus(); };
+        // the new row is written in at once: what it starts at (a number's `0`) is selected,
+        // so that what is typed takes its place (typed after it, `12` read `012` and `-5` nothing)
+        const last = rows[rows.length - 1], first = (last.k || last.v).input; first?.focus(); first?.select?.(); };
       const foot = h("div", "vfoot"); foot.append(add, count);
       wrap.append(body, foot);
       redraw();

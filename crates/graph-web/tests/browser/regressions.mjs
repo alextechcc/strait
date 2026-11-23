@@ -18,6 +18,7 @@
 // - a number typed as `1e3` into a number box is given as the language writes it;
 // - a cell that shows a set (a definition, an input) shows it, and only what follows from
 //   the inputs waits for them;
+// - what is typed into a row just added to a list replaces the value the row starts at;
 // - the Docs pane's back leaves a search;
 // - the marks of the selection follow the text when the notebook's width changes.
 import { createRequire } from "node:module";
@@ -151,6 +152,18 @@ for (const mode of ["while writing", "in Runtime"]) {
   check(shows(o, "label:", /^waiting for its inputs/), `${mode}: a name that follows from the inputs waits for them`);
   if (mode === "while writing") { await page.click("#runtime"); await settle(page, 3000); }
 }
+await page.click("#runtime"); await settle(page, 400);
+
+// ---- a row added to a list is written in at once
+await fresh();
+await first().fill("nums: [Int32; _];\nall: { nums, s: nums.sum };"); await settle(page, 1200);
+await page.click("#runtime"); await settle(page, 1200);
+await page.locator('.row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
+await page.keyboard.type("12", { delay: 40 }); await settle(page, 900);
+await page.locator('.row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
+await page.keyboard.type("-5", { delay: 40 }); await settle(page, 1200);
+const sum = await page.locator(".hint .hn").evaluateAll(hs => hs.map(h => h.dataset.p + "=" + h.querySelector(".hv")?.textContent));
+check(sum.includes("nums=[12, -5]") && sum.includes("all.s=7"), `what is typed into a new row of a list takes the place of what the row starts at (${JSON.stringify(sum)})`);
 await page.click("#runtime"); await settle(page, 400);
 
 // ---- the marks of the selection follow the text when the width changes
