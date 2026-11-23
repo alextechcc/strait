@@ -1,24 +1,61 @@
+//! Units of measure: quantities that carry their unit, add and compare across units, and
+//! refuse to add a length to a time.
+//!
+//! A `Quantity` is an `amount` in a `Unit`; `Metres`, `Kilometres`, `Seconds`, `Hours` and
+//! `DegreesC` are the quantities of one unit. `+`, `-`, `*`, `/` and the comparisons work on
+//! them, and `convert` writes one in another unit.
+//!
+//! ```
+//! trip: Kilometres & { amount: 12.5 };
+//! time: Hours & { amount: 1 / 4 };
+//! (trip / time).amount               // => 50
+//! (trip / time).unit.short_name      // => "km/h"
+//! ```
+
 // A units-of-measure library written in the language (the book's units case study,
-// book/src/units, whose blocks these are, statement for statement:
-// crates/graph/tests/book_examples.rs checks it). Not part of the standard library.
+// book/src/units, whose blocks these are, with doc comments added:
+// crates/graph/tests/book_examples.rs checks it). Not part of
+// the standard library.
 // Read it after the tour: examples/WALKTHROUGH.md, "Units", goes through it in plain words.
 // Try it: `cargo graph repl crates/graph/examples/units/units.graph`, then ask
 // `((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount`, which answers 3.5.
 
+/// The dimensions of a unit: the power of each SI base unit in it (metres, kilograms,
+/// seconds, amperes, kelvins, moles, candelas). A speed is `m: 1, s: -1`.
 Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
+/// The dimensions of a plain number: every power 0. Others are written from it with `..`.
 no_dims: Dims & { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
 
+/// A unit: its dimensions, and how an amount in it is written in the SI unit of those
+/// dimensions, `amount * scale + offset` (a kilometre's `scale` is 1000; degrees Celsius
+/// have an `offset` of 273.15).
 Unit:     { dims: Dims, scale: Rational & > 0, offset: Rational, short_name: Str };
+/// An amount in a unit. Two quantities add, subtract and compare only when their
+/// dimensions are the same; they multiply and divide into a quantity of new dimensions.
+///
+/// ```
+/// ((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount  // => 3.5
+/// (Kilometres & { amount: 1 }) > (Metres & { amount: 999 })            // => true
+/// ```
+///
+/// A length and a time do not add:
+///
+/// ```refused
+/// odd: (Metres & { amount: 1 }) + (Seconds & { amount: 1 });
+/// ```
 Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
 
 length_dims:      { ..no_dims, m: 1 };
 time_dims:        { ..no_dims, s: 1 };
 temperature_dims: { ..no_dims, K: 1 };
 
+/// The quantities of one dimension, in any unit of it.
 Length:      Quantity & { dims: length_dims };
 Time:        Quantity & { dims: time_dims };
 Temperature: Quantity & { dims: temperature_dims };
 
+/// The units this file defines; another is written the same way, as a struct with
+/// `dims`, `scale`, `offset` and `short_name`.
 metre:     { dims: length_dims,      scale: 1,    offset: 0,      short_name: "m" };
 kilometre: { dims: length_dims,      scale: 1000, offset: 0,      short_name: "km" };
 second:    { dims: time_dims,        scale: 1,    offset: 0,      short_name: "s" };
@@ -26,6 +63,11 @@ hour:      { dims: time_dims,        scale: 3600, offset: 0,      short_name: "h
 kelvin:    { dims: temperature_dims, scale: 1,    offset: 0,      short_name: "K" };
 celsius:   { dims: temperature_dims, scale: 1,    offset: 273.15, short_name: "°C" };
 
+/// The quantities in one unit: give an `amount`.
+///
+/// ```
+/// (Metres & { amount: 5 }).unit.short_name  // => "m"
+/// ```
 Metres:     Length & { unit: metre };
 Kilometres: Length & { unit: kilometre };
 Seconds:    Time & { unit: second };
@@ -111,6 +153,12 @@ Quantity: {
     },
 };
 
+/// `from` written in the unit `to`, which must have the same dimensions.
+///
+/// ```
+/// (convert & { from: Kilometres & { amount: 2 }, to: metre }).value.amount  // => 2000
+/// (convert & { from: DegreesC & { amount: 100 }, to: kelvin }).value.amount // => 373.15
+/// ```
 convert: { from: Quantity, to: Unit,
     value: Quantity & {
         ..from,
@@ -121,6 +169,16 @@ convert: { from: Quantity, to: Unit,
     },
 };
 
+/// Whether `a` and `b` are no further apart than `within`, in any units of one dimension.
+///
+/// ```
+/// near: close & {
+///     a:      Kilometres & { amount: 1 },
+///     b:      Metres & { amount: 999.5 },
+///     within: Metres & { amount: 1 },
+/// };
+/// near.value  // => true
+/// ```
 close: { a: Quantity, b: Quantity, within: Quantity,
     gap:   a - b,
     value: gap.amount.abs <= (convert & { from: within, to: gap.unit }).value.amount,

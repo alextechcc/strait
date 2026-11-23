@@ -12,7 +12,8 @@
   `3` is a set of one. Both are written on the right of `:`.
 - **Nothing is worked out until it is asked for.**
 - **Two things with the same definition are the same thing.** Where they were written
-  does not matter.
+  does not matter. A struct given the same values as another of the same definition is that
+  one, so what is worked out for one is not worked out again for the other.
 
 Everything else in the book is this idea applied: to structures, to values that arrive
 while the program runs, and to repetition.

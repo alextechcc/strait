@@ -1,0 +1,28 @@
+// A counter that keeps nothing but what happened (the `EventLog` contract): each button holds
+// an event, the host adds it to `events`, and the count is a fact about that list: how many
+// came after the last reset.
+
+include "../../../graph-html/html.graph";
+
+tag Inc;
+tag Reset;
+
+counter: EventLog & {
+    events: [Inc | Reset; _],
+    resets: [at for [at, Reset] in events.enumerated],    // where each reset is
+    since:  [0, ..[at + 1 for at in resets]].max,         // just after the last, or 0
+    count:  events.len - since,                           // how many came after
+    view:   div & { class: "counter", body: [
+        span   & { body: f"{count}" },
+        button & { key: "inc",   body: "+1",    onclick: Inc },
+        button & { key: "reset", body: "reset", onclick: Reset },
+    ] },
+};
+
+page: div & { id: "app", body: [
+    counter & { key: "a" },
+    counter & { key: "b" },
+] };
+
+check: (counter & { events: [Inc, Inc, Reset, Inc, Inc] }).count;
+check: 2;

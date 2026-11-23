@@ -51,6 +51,11 @@ pub(crate) struct Session {
     pub(crate) tabs: Vec<notebook::Tab>,
     /// The notebook's Markdown cells, by id: their text. The program sees them as empty.
     pub(crate) markdown: HashMap<String, String>,
+    /// The cells whose doc comments are shown rendered (`docs: true`), by id.
+    pub(crate) docs_shown: std::collections::HashSet<String>,
+    /// The Rust of one name (`/api/rust_for`), for the program it was made from: kept
+    /// while the program stays the same.
+    pub(crate) rust_for: Option<(String, HashMap<String, Value>)>,
 }
 
 impl Session {
@@ -63,6 +68,8 @@ impl Session {
             outputs: HashMap::new(),
             tabs: Vec::new(),
             markdown: HashMap::new(),
+            docs_shown: Default::default(),
+            rust_for: None,
         }
     }
 }

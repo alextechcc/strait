@@ -16,13 +16,26 @@ Count: in 0..=999;
 counter: Fields & {
     count: Count,
     start: { count: 0 },
-    view:  div & { body: [
-        p      & { body: f"{count}" },
-        button & { body: "+1",    onclick: { count: [^count + 1, 999].min } },
-        button & { body: "reset", onclick: { count: 0 } },
+    view:  div & { class: "counter", body: [
+        span   & { body: f"{count}" },
+        // inside these braces `count` is the new count; `^count` is the count now
+        button & {
+            key:     "inc",
+            body:    "+1",
+            onclick: { count: [^count + 1, 999].min },
+        },
+        button & { key: "reset", body: "reset", onclick: { count: 0 } },
     ] },
 };
+
+page: div & { id: "app", body: [
+    counter & { key: "a" },
+    counter & { key: "b" },
+] };
 ```
+
+This is `crates/graph/examples/state/fields.graph`, which `graph-html`'s tests run. Two
+counters on one page are told apart by their `key`.
 
 `onclick: { count: … }` is a new struct, and inside its braces `count` means *its own*
 field: the new count being written. So `{ count: count + 1 }` would say "the new count is one
@@ -51,10 +64,15 @@ stops at 3. The cure is **compare-and-set**: the button also says what it was dr
 and the host refuses the click unless every field there is still the same:
 
 ```graph
-button & { body: "+1", onclick: { count: [^count + 1, 999].min, was: { count: ^count } } }
+button & {
+    body:    "+1",
+    onclick: { count: [^count + 1, 999].min, was: { count: ^^count } },
+}
 ```
 
-`was` is not given to the component; it is only compared. A [reducer](reducers.md) needs
+Inside `was`'s braces, `count` is `was`'s own field and `^count` is the new count of the
+`onclick` around it, so the count now is `^^count`, two out. `was` is not given to the
+component; it is only compared. A [reducer](reducers.md) needs
 none of this: a message says "add one", which is right however late it arrives.
 
 ## A todo list
@@ -109,11 +127,16 @@ One click is ordinary narrowing: give the counter a count, read what a button ho
 of three clicks feeds each answer into the next:
 
 ```graph
-one:   (counter & { count: 0 }).view.body[1].onclick.count;     // +1
-two:   (counter & { count: one }).view.body[1].onclick.count;   // +1
-three: (counter & { count: two }).view.body[2].onclick.count;   // reset
-check: [one, two, three];
-check: [1, 2, 0];
+// one click, worked out when compiling: the "+1" of a counter at 41 holds 42
+check: (counter & { count: 41 }).view.body[1].onclick.count;
+check: 42;
+
+// a run of three clicks, each answer given to the next: +1, +1, reset
+one:    (counter & { count: 0 }).view.body[1].onclick.count;     // +1
+two:    (counter & { count: one }).view.body[1].onclick.count;   // +1
+three:  (counter & { count: two }).view.body[2].onclick.count;   // reset
+clicks: [one, two, three];
+clicks: [1, 2, 0];
 ```
 
 The buttons are picked out by their place in the `div` (`body[1]` is "+1"), which is the

@@ -124,5 +124,46 @@
     messages.forEach(receive);
   });
 
-  window.GraphPatch = { apply: apply, morph: morph, receive: receive, listen: listen };
+  // Events for a page whose state the server keeps (graph_html::App). An element with
+  // handlers is drawn with `data-graph-key` (its address) and `data-graph-on` (the events it
+  // has handlers for). `GraphPatch.events(url)` posts each such event to `url` as a form:
+  // `target` (the address), `name` (the event: click, input, change, submit) and `value`
+  // (for input and change, the element's value; for submit, the value of the form's first
+  // input, select or textarea). The answer is not read: what changed arrives as ops, over
+  // `listen`. A submit is not sent the browser's way, and its form is emptied.
+  function events(url) {
+    function send(element, name, value) {
+      var body = new URLSearchParams();
+      body.set("target", element.getAttribute("data-graph-key"));
+      body.set("name", name);
+      if (value != null) body.set("value", value);
+      return fetch(url, { method: "POST", body: body }).then(function (answer) {
+        if (!answer.ok) answer.text().then(function (why) { console.warn("graph-patch:", why); });
+      });
+    }
+    function on(name) {
+      document.addEventListener(name, function (event) {
+        var element = event.target.closest && event.target.closest("[data-graph-on]");
+        while (element && element.getAttribute("data-graph-on").split(" ").indexOf(name) < 0) {
+          element = element.parentElement && element.parentElement.closest("[data-graph-on]");
+        }
+        if (!element) return;
+        var value = null;
+        if (name === "submit") {
+          event.preventDefault();
+          var field = element.querySelector("input, select, textarea");
+          value = field ? field.value : "";
+          element.reset();
+        } else if (name === "input" || name === "change") {
+          value = element.value;
+        } else if (name === "click" && element.closest("form")) {
+          event.preventDefault();
+        }
+        send(element, name, value);
+      }, true);
+    }
+    ["click", "input", "change", "submit"].forEach(on);
+  }
+
+  window.GraphPatch = { apply: apply, morph: morph, receive: receive, listen: listen, events: events };
 })();

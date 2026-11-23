@@ -96,6 +96,7 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
                 right,
                 arrow: false,
                 span: sp,
+                doc: None,
             })
         };
         let lit = ast::Expr {
@@ -202,6 +203,7 @@ pub(crate) fn compile_with_externs(
 ) -> Result<super::BookProgram, super::Error> {
     let (program, _) = split_exports(program)?;
     let (mut fns, mut tys, mut items) = (Vec::new(), Vec::new(), Vec::new());
+    let doc = program.doc;
     for it in program.items {
         match it {
             ast::Item::ExternRustFn(e) => fns.push(e),
@@ -209,7 +211,7 @@ pub(crate) fn compile_with_externs(
             other => items.push(other),
         }
     }
-    let stripped = ast::Program { items };
+    let stripped = ast::Program { items, doc };
     super::compile_parsed(&stripped, dir, files, |ev| {
         if noting_uses {
             ev.uses = Some(Default::default());
@@ -315,7 +317,13 @@ pub fn split_exports(
     let mut items = split(program.items, &defined, &library, &mut exports, &mut stores)
         .map_err(|(sp, m)| refuse(sp, m))?;
     items.extend(stores);
-    Ok((ast::Program { items }, exports))
+    Ok((
+        ast::Program {
+            items,
+            doc: program.doc,
+        },
+        exports,
+    ))
 }
 
 impl Ev {

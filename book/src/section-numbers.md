@@ -3,14 +3,16 @@
 The book was one file, `Language.md`, with numbered sections, and code, tests, notes and
 `OPEN_QUESTIONS.md` cite those numbers ("section 5", "§12"). This table gives the page
 each old section and sub-section is now on. A sub-section's number (`3.4`) counts its
-`###` headings in order, as the notebook's assistant numbered them.
+`###` headings in order, as the notebook's assistant numbered them; the numbers are those of
+the last `Language.md`, where 2.1 was Doc comments.
 
 | Old section | Now |
 | --- | --- |
 | 1. The idea | [The idea](getting-started/README.md) |
 | 2. Basic syntax | [Basic syntax](getting-started/basic-syntax.md) |
-| 2.1 Numbers, text and Bools | [Numbers, text and Bools](getting-started/numbers-text-and-bools.md) |
-| 2.2 Patterns | [Patterns](getting-started/patterns.md) |
+| 2.1 Doc comments | [Doc comments](getting-started/doc-comments.md) |
+| 2.2 Numbers, text and Bools | [Numbers, text and Bools](getting-started/numbers-text-and-bools.md) |
+| 2.3 Patterns | [Patterns](getting-started/patterns.md) |
 | 3. Narrowing, combining and copying | [Narrowing, combining and copying](names/README.md) |
 | 3.1 Narrowing | [Narrowing](names/narrowing.md) |
 | 3.2 Structs say what is known | [Structs say what is known](names/structs-say-what-is-known.md) |

@@ -31,6 +31,16 @@ them, which is what [Operators](../operators/README.md) is for.
 Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit
 a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not everything.
 
+Where these come from: a list's fields are written in the library's file, as fields of the
+two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
+`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: `fields`, because the language has no way to
+list the fields of a value; `type` and `graph`, which are what the compiler knows about a
+value; and the fields of numbers, texts, Bools and tags and `format`, because a number or a
+text is not a struct, so a written field would have no name for the value it belongs to
+(whether to give it one is an open question). A written definition is what its field means,
+also when the program runs: the Rust made from a program may use Rust's own `str::split` or a
+`Vec`'s length, which must give the same answer.
+
 - `repr` and `display` follow Rust's `Debug` and `Display`. `repr` is a text that writes
   the value as you would write it in the language: `[1, "x"].repr` is the text `[1, "x"]`.
   `display` is a text for people to read: `"x".display` is `x`, without the quotes.

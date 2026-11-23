@@ -1,0 +1,47 @@
+# newlang: rules for working in this repository
+
+The book (`Language.md`, moving to `book/`) decides what the language means. Read the parts
+you touch before changing anything.
+
+## Absolutely minimal magic
+
+- No field is magic. Every field of the library is written in the language itself
+  (`library.graph`, `html.graph`, …), with one exception: `fields`, the field that walks
+  over a struct's members, because the language cannot state it.
+- Anything else the compiler would "just know" (text splitting and joining, `format`,
+  `same`, `get`, list fields, …) is either written in the language or is an open question
+  for the designer, never added quietly.
+- The evaluator must not answer a library field natively as a shortcut, even when the
+  answer is the same. If the written definition is too slow, fix the evaluator's cost, not
+  the definition's meaning.
+- Generated Rust may use the idiomatic Rust equivalent (`str::split`, `format!`, a `Vec`)
+  where it does exactly what the written definition says; tests must check the two agree.
+- No special-case rules: fix the core definition instead of adding an exception.
+- Never describe the language with the words "function" or "call": computations are
+  structs narrowed with `&`, whose fields are worked out.
+
+## Generated Rust
+
+Pay for what you use, and what you pay for is as good as a Rust programmer would write
+it: `const` wherever a value is known, `dyn`, enums and maps only where they make sense.
+Each codegen target in `crates/graph-codegen/tests/targets/` is hand-written first; the
+generator is changed to match it.
+
+## Design questions
+
+Open questions go in `OPEN_QUESTIONS.md`, each explained for a reader with no context:
+what it is, examples, what other languages do, options and their consequences, and a
+recommendation. Settle them before building. Remove a question from the open list once it
+is decided.
+
+## Resource limits (the designer's desktop shares this machine)
+
+Run every cargo build, test and program capped, one at a time:
+
+```
+flock /home/alex/.claude/jobs/8d19ff31/tmp/cargo.lock \
+  systemd-run --user --scope -q -p MemoryMax=3G -p MemorySwapMax=0 \
+  timeout 2400 nice -n 19 cargo … -j 2        # tests: -- --test-threads=2
+```
+
+Never `pkill -f cargo` (it kills your own shell); stop processes by PID.

@@ -1,71 +1,123 @@
 // The page of the demo: a list of things to do, shared by everyone who has it open.
-// Everything shown is worked out here, from three things Rust gives: the items, the words
-// being looked for, and how many browsers are watching.
+//
+// The list is a `Reducer` (html.graph, "state"): its model is the items, each button holds a
+// message that says what happened, and `update` says what a message does. The server keeps
+// the model (`graph_html::App`); this file only says what the page looks like for a model and
+// what each message does to it. Rust gives one thing: how many browsers are watching.
 
 include "../../graph-html/html.graph";
 
-// ---- one item ------------------------------------------------------------------------
-// What Rust keeps for each thing to do. `id` is what its row is known by when the list
-// changes (book section 15): a row that moves is moved in the browser, with whatever was
-// typed into its box.
+// ---- the model -------------------------------------------------------------------------
+// `id` is what a row is known by when the list changes (book section 15): a row that moves is
+// moved in the browser, with whatever was typed into its box.
 
-Todo: { id: Str, words: Str, done: Bool };
+Todo:  { id: Str, words: Str, done: Bool };
+Model: { items: [Todo; _], made: Int32 & >= 1 };
+
+// ---- the messages ----------------------------------------------------------------------
+// Plain data, told apart by `kind` (section 6). `Add` waits for `value`: the form sends the
+// words typed, and the runtime gives them as `value`.
+
+Add:    { kind: "add", value: Str };
+Toggle: { kind: "toggle", id: Str };
+Up:     { kind: "up", id: Str };
+Delete: { kind: "delete", id: Str };
+Message: Add | Toggle | Up | Delete;
+
+// The items with the one whose id is `id` swapped with the one before it; the same items
+// when it is first, or not there. A struct that combines with itself (section 8), each time
+// with a shorter list.
+moved: { items: [Todo; _], id: Str, list: [Todo; _] & match items {
+    [first, second, ..later] => match second.id == id {
+        true  => [second, first, ..later],
+        false => [first, ..(moved & { items: [second, ..later], id }).list],
+    },
+    short => short,
+} };
+
+// What each message does to the model.
+step: { was: Model, message: Message, now: Model & match message {
+    add & Add => match add.value.trim {
+        ""    => was,
+        // a new item goes first (`[..was.items, new]` is not yet seen to be in `Model`:
+        // README, "What is not built")
+        typed => { items: [{ id: f"{was.made}", words: typed, done: false }, ..was.items], made: was.made + 1 },
+    },
+    tick & Toggle => { made: was.made, items: [match one.id == tick.id {
+        true  => { id: one.id, words: one.words, done: not one.done },
+        false => one,
+    } for one in was.items] },
+    up & Up => { made: was.made, items: (moved & { items: was.items, id: up.id }).list },
+    gone & Delete => { made: was.made, items: [one for one in was.items, one.id == gone.id: false] },
+} };
+
+// ---- one item --------------------------------------------------------------------------
+// A row has no contract: its clicks go out to the list.
 
 item: { todo: Todo,
-    view: li & { id: f"item-{todo.id}", class: "list-row items-center", body: [
-        { ..btn, size: "sm", look: "ghost", body: match todo.done { true => "☑", false => "☐" },
-          attrs: { hx_post: f"/items/{todo.id}/toggle", hx_swap: "none", title: "Done or not" } },
+    view: li & { id: f"item-{todo.id}", key: todo.id, class: "list-row items-center", body: [
+        button & { key: "toggle", class: "btn btn-sm btn-ghost", title: "Done or not",
+                   body: match todo.done { true => "☑", false => "☐" },
+                   onclick: Toggle & { id: todo.id } },
         span & { class: match todo.done { true => "list-col-grow line-through opacity-50", false => "list-col-grow" },
                  body: todo.words },
         { ..text_input, size: "sm", placeholder: "a note (stays put when the row moves)" },
-        { ..btn, size: "sm", body: "↑", attrs: { hx_post: f"/items/{todo.id}/up", hx_swap: "none", title: "Move up" } },
-        { ..btn, size: "sm", color: "error", look: "soft", body: "✕",
-          attrs: { hx_post: f"/items/{todo.id}/delete", hx_swap: "none", title: "Delete" } },
-    ] },
-    html: (render & { of: view }).html.value,
-};
+        button & { key: "up", class: "btn btn-sm", title: "Move up", body: "↑", onclick: Up & { id: todo.id } },
+        button & { key: "delete", class: "btn btn-sm btn-error btn-soft", title: "Delete", body: "✕",
+                   onclick: Delete & { id: todo.id } },
+    ] } };
 
-// ---- the page ------------------------------------------------------------------------
+// ---- the list --------------------------------------------------------------------------
 
-board: {
-    items:    [Todo; _],
+board: Reducer & {
+    key:      "board",
     watching: Int32 & >= 0,
-
-    left: [1 for one in items, one.done: false].len,
-    all:  items.len,
-
-    // the numbers at the top: three elements whose texts arrive. Rust compares their nodes
-    // before and after a settle and sends a browser only the texts that changed.
-    summary: { ..stats, class: "w-full", attrs: { id: "summary" }, body: [
-        { ..stat, title: "To do", value: f"{left} of {all}" },
-        { ..stat, title: "Done", value: all - left },
-        { ..stat, title: "Watching", value: watching, desc: "browsers with this page open" },
+    model:    Model,
+    start:    { made: 4, items: [
+        { id: "1", words: "Write the page as structs", done: true },
+        { id: "2", words: "Keep its state with a reducer", done: true },
+        { id: "3", words: "Open it in two windows", done: false },
     ] },
-    summary_nodes: (render & { of: summary }).nodes,
+    update: step,
 
-    // the list: as long as the items Rust gives, so it is written out as `Html`, and a
-    // browser is sent the new text and morphs the list it has into it
-    rows: (join & { parts: [(item & { todo: one }).html for one in items], by: "" }).text,
-    list: (render & { of: ul & { id: "items", class: "list bg-base-100 rounded-box shadow-sm",
-                                 body: Html & t"{rows}" } }).html,
+    left: [1 for one in model.items, one.done: false].len,
+    all:  model.items.len,
 
-    // the form that adds an item: htmx posts it and puts nothing back; the list arrives
-    // like every other change
-    add: form & { class: "join w-full", hx_post: "/items", hx_swap: "none",
-                  hx_on__after_request: "this.reset()", body: [
-        { ..text_input, name: "words", placeholder: "Something to do", class: "join-item grow",
-          attrs: { required: true, autofocus: true } },
-        { ..btn, color: "primary", class: "join-item", body: "Add" },
+    view: div & { id: "board", class: "flex flex-col gap-4", body: [
+        // the numbers at the top
+        { ..stats, class: "w-full", attrs: { id: "summary" }, body: [
+            { ..stat, title: "To do", value: f"{left} of {all}" },
+            { ..stat, title: "Done", value: all - left },
+            { ..stat, title: "Watching", value: watching, desc: "browsers with this page open" },
+        ] },
+        // the form that adds an item: it sends the words typed, as `Add`'s `value`
+        form & { key: "add", class: "join w-full", onsubmit: Add, body: [
+            { ..text_input, name: "words", placeholder: "Something to do", class: "join-item grow",
+              attrs: { required: true, autofocus: true } },
+            { ..btn, color: "primary", class: "join-item", body: "Add" },
+        ] },
+        ul & { id: "items", class: "list bg-base-100 rounded-box shadow-sm",
+               body: [item & { todo: one } for one in model.items] },
     ] },
-
-    page: { ..document, title: "To do", body: main & { class: "max-w-2xl mx-auto p-6 flex flex-col gap-4", body: [
-        h1 & { class: "text-3xl font-bold", body: "To do" },
-        summary,
-        add,
-        list,
-        p & { class: "text-sm opacity-60", body: "Open this page twice: what one does, the other sees." },
-        script & { body: Html & t"GraphPatch.listen('/changes')" },
-    ] } }.html,
 };
 
-export board;
+// ---- the page ----------------------------------------------------------------------------
+// The whole document is what the runtime draws, so a change anywhere in it is sent as ops.
+
+page: { watching: Int32 & >= 0,
+    view: { ..frame, title: "To do", body: main & { class: "max-w-2xl mx-auto p-6 flex flex-col gap-4", body: [
+        h1 & { class: "text-3xl font-bold", body: "To do" },
+        board & { watching },
+        p & { class: "text-sm opacity-60", body: "Open this page twice: what one does, the other sees." },
+        script & { body: Html & t"GraphPatch.listen('/changes'); GraphPatch.events('/event');" },
+    ] } }.view };
+
+// a run of messages, worked out when compiling
+check: (run & { update: board.update, start: board.start, messages: [
+    Add & { value: "  Buy milk " }, Toggle & { id: "3" }, Up & { id: "3" }, Delete & { id: "1" }, Add & { value: "  " },
+] }).now;
+check: { made: 5, items: [
+    { id: "4", words: "Buy milk", done: false },
+    { id: "3", words: "Open it in two windows", done: true },
+    { id: "2", words: "Keep its state with a reducer", done: true },
+] };

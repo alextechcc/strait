@@ -24,9 +24,14 @@
 //! A number's fields (`abs` `floor` `ceil` `round` `float` `float32` and the operator fields)
 //! are in `ops.rs` and `opfields.rs`.
 //!
-//! The store answers some written fields faster, and must agree (`library_tests.rs`): a
-//! list's `len` (the `Vec`'s length), and `split`, `join`, `replace`, `same`, `sum` and
-//! `sorted` of values that arrive while the program runs (run-time steps, `residual.rs`).
+//! Run-time steps answer written fields of values that arrive while the program runs, as
+//! the generated Rust does (`str::split`, an iterator's sum, a sort), and tests check that
+//! they agree with the written definitions (`library_tests.rs`): `split`, `join`, `replace`,
+//! `same`, `get`, `starts_with`, `ends_with`, `contains`, `sum`, `sorted`. Known values are
+//! worked out from the written definitions, with two exceptions still answered here, which
+//! OPEN_QUESTIONS 68 is about: a known list's `len` (the `Vec`'s length) and its `sum`,
+//! `min`, `max`, `reversed` and `sorted` (`store_list_field`: the written ones go one
+//! member deeper per member, and `sorted` is an insertion sort).
 
 use super::eval::{err, unsupported, Ev, R};
 use super::forc::field_name_value;
@@ -146,18 +151,6 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
     }
 }
 
-thread_local! {
-    /// Set by the test that checks the store's `split`, `join` and `replace` against their
-    /// written definitions: known texts are then worked out as written, not by the store.
-    pub(crate) static TEXTS_AS_WRITTEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
-}
-
-/// Whether the store answers `split`, `join` and `replace` of known texts (it does, but in
-/// the test that checks it against the written definitions).
-fn store_answers_known_texts() -> bool {
-    !TEXTS_AS_WRITTEN.with(std::cell::Cell::get)
-}
-
 fn text(s: impl Into<String>) -> V {
     V::Val(Value::Str(Rc::from(s.into().as_str())))
 }
@@ -175,14 +168,12 @@ impl Ev {
     ///
     /// - `format`, `fields` and a Rust function's `value` have no written definition: the
     ///   language cannot state them, so they are always answered here.
-    /// - `split`, `join`, `replace`, `same` and `get` are written in `library.graph`, and
-    ///   that definition is what they mean. The library's store answers `split`, `join` and
-    ///   `replace` of texts (Rust's `str::split` and the like), which must agree with the
-    ///   written definition (checked by `library_agrees` in the tests): as a run-time step
-    ///   when a text arrives while the program runs, and here, at once, when the texts are
-    ///   known (the written definitions walk a text a character at a time, and a page
-    ///   escapes every text it shows). Anything else known (`same`, `get`, a `split` by the
-    ///   empty text, which is `never`) is worked out from the written definition.
+    /// - `split`, `join`, `replace`, `same`, `get`, `starts_with`, `ends_with` and
+    ///   `contains` are written in `library.graph`, and that definition is what they mean:
+    ///   when what they are worked out from is known when compiling, the written definition
+    ///   is worked out (`None` here). When it arrives while the program runs, a run-time
+    ///   step answers (Rust's `str::split` and the like), which must agree with the written
+    ///   definition (checked in `library_tests.rs`).
     pub fn provided_answer(
         &mut self,
         op: ProvidedOp,
@@ -213,12 +204,7 @@ impl Ev {
             ProvidedOp::Split => {
                 let (t, b) = (get(self, "text")?, get(self, "by")?);
                 if self.known(&t) && self.known(&b) {
-                    return Ok(match (known_text(&t), known_text(&b)) {
-                        (Some(t), Some(b)) if !b.is_empty() && store_answers_known_texts() => {
-                            Some(list_of(t.split(b.as_str()).map(text).collect()))
-                        }
-                        _ => None,
-                    });
+                    return Ok(None);
                 }
                 // the written `split` is `never` for an empty `by`: at run time too
                 self.not_empty_text(&b, "split", "by", span)?;
@@ -227,13 +213,7 @@ impl Ev {
             ProvidedOp::Join => {
                 let (p, b) = (get(self, "parts")?, get(self, "by")?);
                 if self.known(&p) && self.known(&b) {
-                    if !store_answers_known_texts() {
-                        return Ok(None);
-                    }
-                    let Some(by) = known_text(&b) else { return Ok(None) };
-                    let Some(items) = self.list_items(&p, span)? else { return Ok(None) };
-                    let parts: Option<Vec<String>> = items.iter().map(known_text).collect();
-                    return Ok(parts.map(|parts| text(parts.join(&by))));
+                    return Ok(None);
                 }
                 if !matches!(p, V::Res(..)) {
                     // a list of a known length: one run-time `format!` with a hole for each
@@ -253,12 +233,7 @@ impl Ev {
             ProvidedOp::Replace => {
                 let (t, a, w) = (get(self, "text")?, get(self, "this")?, get(self, "with")?);
                 if self.known(&t) && self.known(&a) && self.known(&w) {
-                    return Ok(match (known_text(&t), known_text(&a), known_text(&w)) {
-                        (Some(t), Some(a), Some(w)) if !a.is_empty() && store_answers_known_texts() => {
-                            Some(text(t.replace(a.as_str(), &w)))
-                        }
-                        _ => None,
-                    });
+                    return Ok(None);
                 }
                 self.not_empty_text(&a, "replace", "this", span)?;
                 self.res_text(crate::value::TextOp::Replace, &[t, a, w], span)?
@@ -740,7 +715,10 @@ impl Ev {
         }
         // the store's answer, for a list that ends whose members are kept: what the written
         // definition means, worked out without walking it step by step (`library_tests.rs`
-        // checks that the two agree)
+        // checks that the two agree). For a known list this is the evaluator answering a
+        // written field natively, which OPEN_QUESTIONS 68 (point 2) keeps open: the written
+        // `sum` of 20 000 members goes 20 000 fields deep, and `sorted` is an insertion sort
+        // (`library_fields_of_long_lists_are_quick` does not finish within 3 GB without it).
         if let Some(x) = self.store_list_field(v, name, span)? {
             return Ok(Some(x));
         }

@@ -936,21 +936,40 @@ fn page(path: &str) -> String {
         .unwrap_or_else(|e| panic!("the book has no page {path}: {e}"))
 }
 
+/// A fence line: the run of three or more backticks or tildes it starts with, and what
+/// follows it.
+fn fence(line: &str) -> Option<(&str, &str)> {
+    let t = line.trim_start();
+    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then(|| (&t[..n], t[n..].trim()))
+}
+
+/// Whether `line` closes the block `open` began: the same character, as many or more, and
+/// nothing after it.
+fn closes(open: &str, line: &str) -> bool {
+    matches!(fence(line), Some((run, "")) if run.starts_with(&open[..1]) && run.len() >= open.len())
+}
+
 /// The fenced code blocks of a page: (info string, text).
 fn code_blocks(text: &str) -> Vec<(String, String)> {
     let mut blocks = Vec::new();
-    let mut cur: Option<(String, String)> = None;
+    let mut cur: Option<(String, String, String)> = None;
     for line in text.lines() {
-        if let Some(info) = line.trim_start().strip_prefix("```") {
-            match cur.take() {
-                Some(b) => blocks.push(b),
-                None => cur = Some((info.trim().to_string(), String::new())),
+        match cur.as_mut() {
+            Some((run, _, _)) if closes(run, line) => {
+                let (_, info, b) = cur.take().unwrap();
+                blocks.push((info, b));
             }
-            continue;
-        }
-        if let Some((_, b)) = cur.as_mut() {
-            b.push_str(line);
-            b.push('\n');
+            Some((_, _, b)) => {
+                b.push_str(line);
+                b.push('\n');
+            }
+            None => {
+                if let Some((run, info)) = fence(line) {
+                    cur = Some((run.to_string(), info.to_string(), String::new()));
+                }
+            }
         }
     }
     assert!(cur.is_none(), "a code block is not closed");
@@ -1086,6 +1105,52 @@ fn every_page_of_the_summary_is_there_and_its_blocks_say_their_language() {
         }
     }
     assert!(graph_blocks > 100, "only {graph_blocks} graph blocks");
+}
+
+/// The `graph` blocks of a page that contain one of `markers`, in the page's order.
+fn marked_blocks(path: &str, markers: &[&str]) -> Vec<String> {
+    let blocks: Vec<String> = code_blocks(&page(path))
+        .into_iter()
+        .filter(|(info, b)| info == "graph" && markers.iter().any(|m| b.contains(m)))
+        .map(|(_, b)| b)
+        .collect();
+    for m in markers {
+        assert!(blocks.iter().any(|b| b.contains(m)), "{path}: no block has {m:?}");
+    }
+    blocks
+}
+
+#[test]
+fn the_state_chapter_is_the_examples() {
+    // each example of `crates/graph/examples/state/` is the blocks of its page that hold
+    // these markers, statement for statement
+    let cases: [(&str, &[&str], &str); 4] = [
+        (
+            "state/fields.md",
+            &["counter: Fields &", "// one click"],
+            include_str!("../examples/state/fields.graph"),
+        ),
+        (
+            "state/reducers.md",
+            &["counter: Reducer &", "kept: { ..counter", "update: counter.update"],
+            include_str!("../examples/state/reducer_local.graph"),
+        ),
+        (
+            "state/reducers.md",
+            &["Model:   { a: Count", "update:   page.update"],
+            include_str!("../examples/state/reducer_global.graph"),
+        ),
+        (
+            "state/event-log.md",
+            &["counter: EventLog &", "check: (counter & { events"],
+            include_str!("../examples/state/event_log.graph"),
+        ),
+    ];
+    for (path, markers, file) in cases {
+        let book: String = marked_blocks(path, markers).iter().map(|b| code(b)).collect();
+        let have = code(file);
+        assert!(book == have, "{path} and its example differ:\n {}", first_difference(&book, &have));
+    }
 }
 
 #[test]

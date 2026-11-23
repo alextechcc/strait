@@ -16,6 +16,9 @@
   values can be carried and given to Rust, but not looked inside.
 - `export name;` and `export Name = rust::Path;` make a name of the program visible to Rust
   ([Rust](README.md)).
+- A name's doc comment ([Doc comments](../getting-started/doc-comments.md)) is the doc of the Rust item it becomes (its struct, enum
+  or constant), so Rust's tools show it. An example in it is marked as written in this
+  language, so Rust does not take it for Rust to test.
 
 Inside `graph! { … }` Rust reads the program's tokens itself, and it keeps `f"` and `t"` for
 itself: there a text with holes is written with a space, `f "{n} of {total}"`, which is the

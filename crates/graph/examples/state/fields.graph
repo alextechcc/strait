@@ -1,0 +1,38 @@
+// A counter whose state is its own field `count` (the `Fields` contract): each button holds
+// the new value of the field it changes. The host (`graph_html::App`) keeps `count` for each
+// counter by its `key`.
+
+include "../../../graph-html/html.graph";
+
+Count: in 0..=999;
+
+counter: Fields & {
+    count: Count,
+    start: { count: 0 },
+    view:  div & { class: "counter", body: [
+        span   & { body: f"{count}" },
+        // inside these braces `count` is the new count; `^count` is the count now
+        button & {
+            key:     "inc",
+            body:    "+1",
+            onclick: { count: [^count + 1, 999].min },
+        },
+        button & { key: "reset", body: "reset", onclick: { count: 0 } },
+    ] },
+};
+
+page: div & { id: "app", body: [
+    counter & { key: "a" },
+    counter & { key: "b" },
+] };
+
+// one click, worked out when compiling: the "+1" of a counter at 41 holds 42
+check: (counter & { count: 41 }).view.body[1].onclick.count;
+check: 42;
+
+// a run of three clicks, each answer given to the next: +1, +1, reset
+one:    (counter & { count: 0 }).view.body[1].onclick.count;     // +1
+two:    (counter & { count: one }).view.body[1].onclick.count;   // +1
+three:  (counter & { count: two }).view.body[2].onclick.count;   // reset
+clicks: [one, two, three];
+clicks: [1, 2, 0];

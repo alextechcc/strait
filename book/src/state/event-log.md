@@ -9,27 +9,37 @@ is not kept anywhere; it is read off the history each time.
 
 ```graph
 include "html.graph";
-tag Inc; tag Reset;
+tag Inc;
+tag Reset;
 
 counter: EventLog & {
     events: [Inc | Reset; _],
-    resets: [n for [n, Reset] in events.enumerated],             // where each Reset is
-    since:  match resets { [] => 0, [.._, last] => last + 1 },   // just after the last
-    count:  events.len - since,                                  // how many came after
-    view:   div & { body: [
-        p      & { body: f"{count}" },
-        button & { body: "+1",    onclick: Inc },
-        button & { body: "reset", onclick: Reset },
+    resets: [at for [at, Reset] in events.enumerated],    // where each reset is
+    since:  [0, ..[at + 1 for at in resets]].max,         // just after the last, or 0
+    count:  events.len - since,                           // how many came after
+    view:   div & { class: "counter", body: [
+        span   & { body: f"{count}" },
+        button & { key: "inc",   body: "+1",    onclick: Inc },
+        button & { key: "reset", body: "reset", onclick: Reset },
     ] },
 };
+
+page: div & { id: "app", body: [
+    counter & { key: "a" },
+    counter & { key: "b" },
+] };
 ```
+
+This is `crates/graph/examples/state/event_log.graph`.
 
 Read the three facts from the top:
 
 - `events.enumerated` is each event with its position: `[[0, Inc], [1, Inc], [2, Reset], …]`.
-  `[n for [n, Reset] in …]` keeps the positions of those that are `Reset`.
-- `since` is the position just after the last reset, or 0 if there was none.
-  `[.._, last]` takes the list apart and names its last member.
+  `[at for [at, Reset] in …]` keeps the positions of those that are `Reset`.
+- `since` is the position just after the last reset, or 0 if there was none: the largest of
+  0 and each reset's position plus one. (Taking `resets` apart to name its last member,
+  `match resets { [] => 0, [.._, last] => last + 1 }`, says the same, but taking apart a list
+  not known when compiling is not built yet.)
 - Everything from `since` on is an `Inc`, so `count` is how many events there are from there.
 
 No largest value is needed: `count` is not kept, and it is never more than the length of the
@@ -82,7 +92,9 @@ page: EventLog & {
 ```
 
 `{ side: ^side, did }` fits an event whose `side` is this tally's `side` (`^side`, the one
-outside the pattern), and names its `did`. A tally's count is the counter's count, given only
+outside the pattern), and names its `did`. (Not built yet: a tally given a list of events
+not known when compiling, since the counter's `enumerated` would walk a list made by a walk;
+given a known list, as in a test, it builds.) A tally's count is the counter's count, given only
 its own events. A tally is not an `EventLog`, so its clicks go up to the page,
 which appends them; `{ events }` hands each tally the page's list.
 
@@ -116,7 +128,7 @@ todos: EventLog & {
 row: {
     id:     Nat,
     events: [Item; _],
-    flips:  [e for e & { toggle: ^id } in events].len,
+    flips:  [t for { toggle: t } in events, t == id: true].len,
     done:   flips % 2 == 1,               // odd: the remainder after halving is 1
     view:   li & { key: id, body: [
         f"task {id}",

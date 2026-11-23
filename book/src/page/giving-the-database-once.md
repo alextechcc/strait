@@ -28,8 +28,12 @@ page: {
         ] },
     }).html,
 
-    top_nodes:  (render & { of: banner & { show_user: profile, current: selected } }).nodes,
-    side_nodes: (render & { of: sidebar & { show_user: profile, current: selected } }).nodes,
+    top_nodes: (render & { of:
+        banner & { show_user: profile, current: selected },
+    }).nodes,
+    side_nodes: (render & { of:
+        sidebar & { show_user: profile, current: selected },
+    }).nodes,
 };
 export page;
 ```

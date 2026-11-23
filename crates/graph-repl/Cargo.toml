@@ -12,3 +12,4 @@ proc-macro2.workspace = true
 # `:rust`: the Rust `graph!` would write, laid out
 prettyplease = "0.2.37"
 syn = { version = "2", features = ["full"] }
+quote.workspace = true

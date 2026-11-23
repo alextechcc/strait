@@ -1,4 +1,13 @@
-// The HTML library, in the book's notation (book/src: The library, and the reactive page case study).
+//! HTML as values: each element a struct (`p`, `a`, `ul`, …), its attributes its fields and
+//! what is inside it its `body`; daisyUI components (`btn`, `card`, `badge`, …); `render`
+//! writes a page out, and `document` makes a whole page with its styles.
+//!
+//! ```
+//! hello: p & { class: "lead", body: "Hi & bye" };
+//! (render & { of: hello }).html.value  // => "<p class=\"lead\">Hi &amp; bye</p>"
+//! ```
+
+// The HTML library, in the book's notation (Language.md, sections 10 and 15).
 //
 // A page is written as it is in HTML: an element is a struct, its attributes are its fields,
 // and what is inside it is its `body`.
@@ -32,7 +41,7 @@ Raw:   { node: "raw", html: Str };
 Close: { node: "close", kind: Str };
 Node:  Open | Text | Raw | Close;
 
-// What the page sends back: the name an element gave its event, and the element's value.
+/// What the page sends back: the name an element gave its event, and the element's value.
 Event: { name: Str, value: Str };
 
 // ---- elements --------------------------------------------------------------------------
@@ -112,28 +121,28 @@ path: { element: "path" };              polyline: { element: "polyline" };
 polygon: { element: "polygon" };        svg_text: { element: "text" };
 svg_title: { element: "title" };
 
-// The elements with nothing inside and no closing tag.
+/// The elements with nothing inside and no closing tag.
 Void: in [
     "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source",
     "track", "wbr",
 ];
 
-// The fields of an element that are not attributes.
+/// The fields of an element that are not attributes.
 NotAttr: in ["element", "body", "key"];
 
-// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
-// element that is there into the new one, keeping what did not change (and so the caret, the
-// focus and the scrolling); it needs the `morph` extension, which `document` loads.
+/// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
+/// element that is there into the new one, keeping what did not change (and so the caret, the
+/// focus and the scrolling); it needs the `morph` extension, which `document` loads.
 HxSwap: in [
     "innerHTML", "outerHTML", "textContent", "beforebegin", "afterbegin", "beforeend",
     "afterend", "delete", "none", "morph", "morph:innerHTML", "morph:outerHTML",
 ];
-// How a form is sent (`method`).
+/// How a form is sent (`method`).
 Method: in ["get", "post", "dialog"];
 
 // ---- from an element to its nodes ------------------------------------------------------
 
-// A field's name as an attribute's: `_` is `-`, and a `_` at the end is left out.
+/// A field's name as an attribute's: `_` is `-`, and a `_` at the end is left out.
 attr_name: { of: Str,
     dashed: (replace & { text: of, this: "_", with: "-" }).text_after,
     name: match (ends_with & { text: of, this: "_" }).value {
@@ -142,7 +151,7 @@ attr_name: { of: Str,
     },
 };
 
-// An attribute whose values are a set is tested here, so one outside it does not build.
+/// An attribute whose values are a set is tested here, so one outside it does not build.
 attr_value: { field: Str, of: _,
     value: match field {
         "hx_swap" => match of is HxSwap { true => of, false => never },
@@ -151,25 +160,31 @@ attr_value: { field: Str, of: _,
     },
 };
 
-// The attributes of an element: its fields, but for `NotAttr`, in the order of their names.
+/// The attributes of an element: its fields, but for `NotAttr`, in the order of their names.
+/// A field holding something no attribute can be (a struct, a tag, a list: an `onclick` that
+/// holds a message, below) is not written out; the runtime that keeps state reads it.
 attrs_of: { of: {},
     attrs: [
         attr
         for [field, given] in of.fields,
         field is NotAttr: false,
         attr in match (attr_value & { field, of: given }).value {
-            true        => [{ name: (attr_name & { of: field }).name, value: "" }],
-            false       => [],
-            words & Str => [{ name: (attr_name & { of: field }).name, value: words }],
-            number      => [{
+            true             => [{ name: (attr_name & { of: field }).name, value: "" }],
+            false            => [],
+            words & Str      => [{
+                name:  (attr_name & { of: field }).name,
+                value: words,
+            }],
+            number & Numeric => [{
                 name:  (attr_name & { of: field }).name,
                 value: f"{number}",
             }],
+            _ => [],
         }
     ],
 };
 
-// What an element is known by: its `key`, else its `id`, else "".
+/// What an element is known by: its `key`, else its `id`, else "".
 key_of: { of: {},
     key: match (get & { from: of, at: "key" }).value {
         Missing => match (get & { from: of, at: "id" }).value {
@@ -180,7 +195,7 @@ key_of: { of: {},
     },
 };
 
-// The nodes of anything that can be inside an element.
+/// The nodes of anything that can be inside an element.
 nodes: { of: _,
     list: match of {
         words & Str      => [Text & { words }],
@@ -228,7 +243,7 @@ attr_html: { attr: Attr,
     html: f" {attr.name}=\"{(esc & { of: attr.value }).html}\"",
 };
 
-// Each node is written by a `match` on which of the four it is.
+/// Each node is written by a `match` on which of the four it is.
 node_html: { node: _,
     html: match node {
         opening & Open => (format & { text: "<{}{}>", with: [
@@ -244,7 +259,7 @@ node_html: { node: _,
     },
 };
 
-// A list of nodes as HTML: `(write & { nodes: view }).html`, an `Html`.
+/// A list of nodes as HTML: `(write & { nodes: view }).html`, an `Html`.
 write: { nodes: List,
     written: (join & {
         parts: [(node_html & { node: one }).html for one in nodes],
@@ -253,9 +268,14 @@ write: { nodes: List,
     html: Html & t"{written}",
 };
 
-// An element, or anything that can be inside one, as its nodes and as HTML:
-// `(render & { of: tree }).html`. The `Html` is what the notebook previews, and what Rust
-// reads as a text; `nodes` is what Rust compares to change a page in place.
+/// An element, or anything that can be inside one, as its nodes and as HTML:
+/// `(render & { of: tree }).html`. The `Html` is what the notebook previews, and what Rust
+/// reads as a text; `nodes` is what Rust compares to change a page in place.
+///
+/// ```
+/// (render & { of: ul & { body: [li & { body: "one" }, li & { body: "two" }] } }).html.value  // => "<ul><li>one</li><li>two</li></ul>"
+/// (render & { of: br }).nodes.len  // => 1
+/// ```
 render: { of: _,
     nodes: (^nodes & { of }).list,
     html:  (write & { nodes }).html,
@@ -268,7 +288,10 @@ render: { of: _,
 // is fetched from anywhere else). `{ ..x, … }` copies `document` and replaces the fields
 // written (section 3): that is how the fields that have a usual value are given.
 
-document: {
+// `frame` is the same document without its `html`: its elements, `view`, for a runtime that
+// draws the page itself (`graph_html::App`), so that nothing writes the whole page out as a
+// text too.
+frame: {
     title:  "",
     lang:   "en",
     theme:  "light",          // a daisyUI theme: "light", "dark", …
@@ -285,7 +308,7 @@ document: {
     },
     // (`^body` is the element: inside these braces `body` is this struct's field)
     shown: ^body & { hx_ext: "morph", body },
-    view: ^html & { lang, data_theme: theme, body: [
+    view: html & { lang, data_theme: theme, body: [
         head & { body: [
             meta & { charset: "utf-8" },
             meta & { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -296,8 +319,46 @@ document: {
         ] },
         shown,
     ] },
-    html: Html & t"<!doctype html>{(render & { of: view }).html}",
 };
+
+// (a copied statement's `html` is the element still: it is not a field of `frame`, section 3)
+document: { ..frame, html: Html & t"<!doctype html>{(render & { of: view }).html}" };
+
+// ---- state: what a component keeps between clicks --------------------------------------
+// The language keeps nothing between clicks: a value is what it was written as. The host
+// keeps it (`graph_html::App`, the crate's runtime). A component says how it wants its state
+// kept by narrowing with one of these three contracts, plain structs whose field `state`
+// tells them apart (section 6); the runtime reads that field and nothing else.
+//
+// An element's handler is a field `on` + the event's name (`onclick`, `oninput`, `onchange`,
+// `onsubmit`). One that holds a text is an attribute like any other (a script, for the
+// browser); one that holds anything else is data for the runtime: a struct of fields
+// (`Fields`), a message (`Reducer`) or an event (`EventLog`). A handler that waits for a
+// field `value` is given what the element sends (the text typed, for `oninput`) as `value`.
+// A click goes to the nearest component around the element that has a contract; a
+// component with none (a row that only shows) passes it out to the next. Each component
+// keeps its state by its `key` (one with no `key` by its place among the components around
+// it), and a component that leaves the page leaves its state with it.
+
+// The handler holds some of the component's fields with their new values; the runtime gives
+// them to the component (each replaces the field's value) and draws it again. `start` is the
+// fields the first time. Inside the handler's braces a field's name is the new value, and
+// `^count` the value now (section 3). A handler may also hold `was: { … }`, the values it was
+// worked out from: when those are no longer the component's, the click is refused
+// (compare-and-set).
+Fields: { state: "fields", start: {}, view: _ };
+
+// The handler holds a message; `update` says what a message does to the model it `was`, and
+// the runtime keeps `(update & { was: model, message }).now`, the new `model`. `start` is the
+// first model. With `keep_messages: true` the runtime also keeps each message, in order, and
+// gives them as `messages` (for a history, an undo or a replay: `run` folds them again); a
+// component that does not give `keep_messages` keeps none.
+Reducer: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
+           keep_messages: Bool, messages: List, view: _ };
+
+// The handler holds an event; the runtime adds it to the end of `events`, which starts empty,
+// and the component's facts are read from that list.
+EventLog: { state: "log", events: List, view: _ };
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is a struct with a `view`, an element made from its other fields. It goes
@@ -317,7 +378,7 @@ State: in ["default", "info", "success", "warning", "error"];
 Size:  in ["xs", "sm", "md", "lg", "xl"];
 Look:  in ["default", "outline", "soft", "dash", "ghost", "link"];
 
-// One class of a component: nothing for the usual value, else `name-value` ("btn-primary").
+/// One class of a component: nothing for the usual value, else `name-value` ("btn-primary").
 variant: { name: Str, of: Str,
     class: match of {
         "default" => "",
@@ -326,9 +387,9 @@ variant: { name: Str, of: Str,
     },
 };
 
-// Classes side by side: the first, then each of the others that is not empty after a space.
-// (Each is a text with or without its space, so nothing is left out of a list: a class that
-// arrives while the program runs is written the same way.)
+/// Classes side by side: the first, then each of the others that is not empty after a space.
+/// (Each is a text with or without its space, so nothing is left out of a list: a class that
+/// arrives while the program runs is written the same way.)
 spaced:  { of: Str, text: match of { "" => "", _ => f" {of}" } };
 classes: { base: Str, more: [Str; _],
     others: (join & {
@@ -338,7 +399,18 @@ classes: { base: Str, more: [Str; _],
     text: f"{base}{others}",
 };
 
-// A button. `look`: "outline", "soft", "dash", "ghost", "link".
+/// A button. `look`: "outline", "soft", "dash", "ghost", "link".
+///
+/// ```
+/// save: { ..btn, color: "primary", body: "Save" };
+/// (render & { of: save.view }).html.value  // => "<button class=\"btn btn-primary\">Save</button>"
+/// ```
+///
+/// A colour daisyUI does not have does not build:
+///
+/// ```refused
+/// oops: { ..btn, color: "prinary" }.view;
+/// ```
 btn: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true, size is Size: true, look is Look: true,
@@ -353,7 +425,7 @@ btn: {
     },
 };
 
-// A small label beside something.
+/// A small label beside something.
 badge: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true,
@@ -370,7 +442,7 @@ badge: {
     },
 };
 
-// A message that stands out.
+/// A message that stands out.
 alert: {
     color: "default", look: "default", class: "", attrs: {}, body: "",
     color is State: true, look is in ["default", "outline", "soft", "dash"]: true,
@@ -385,8 +457,14 @@ alert: {
     },
 };
 
-// A box with a title, something inside, and buttons at its foot. A part left empty is
-// not written.
+/// A box with a title, something inside, and buttons at its foot. A part left empty is
+/// not written.
+///
+/// ```
+/// c: { ..card, title: "Hi", body: [p & { body: "inside" }] };
+/// out: (render & { of: c.view }).html.value;
+/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value  // => true
+/// ```
 card: {
     title: "", body: [], actions: [], size: "md", look: "default", class: "", attrs: {},
     size is Size: true, look is in ["default", "border", "dash"]: true,
@@ -410,7 +488,7 @@ card: {
     },
 };
 
-// The bar at the top of a page: what is at its start, its middle and its end.
+/// The bar at the top of a page: what is at its start, its middle and its end.
 navbar: {
     start: [], center: [], end: [], class: "", attrs: {},
     view: div & attrs & {
@@ -423,7 +501,7 @@ navbar: {
     },
 };
 
-// A list of links, each `[words, href]`; the one whose href is `active` is marked.
+/// A list of links, each `[words, href]`; the one whose href is `active` is marked.
 menu: {
     items: [], active: "", direction: "vertical", size: "md", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true, size is Size: true,
@@ -443,7 +521,7 @@ menu: {
     },
 };
 
-// Tabs, each `[words, href]`; the one whose href is `active` is the open one.
+/// Tabs, each `[words, href]`; the one whose href is `active` is the open one.
 tabs: {
     items: [], active: "", look: "default", size: "md", class: "", attrs: {},
     look is in ["default", "border", "lift", "box"]: true, size is Size: true,
@@ -466,8 +544,8 @@ tabs: {
     },
 };
 
-// A table of rows under headings: `head` is the headings, `rows` a list of rows, each a
-// list of what is in its cells.
+/// A table of rows under headings: `head` is the headings, `rows` a list of rows, each a
+/// list of what is in its cells.
 data_table: {
     head: [], rows: [], zebra: false, size: "md", class: "", attrs: {},
     zebra is Bool: true, size is Size: true,
@@ -490,7 +568,7 @@ data_table: {
     view: div & { class: "overflow-x-auto", body: grid },
 };
 
-// A box to type in. `kind` is the `type` of the `input`; `label` is written before it.
+/// A box to type in. `kind` is the `type` of the `input`; `label` is written before it.
 text_input: {
     name: "", value: "", placeholder: "", kind: "text", label: "",
     color: "default", size: "md", class: "", attrs: {},
@@ -512,7 +590,7 @@ text_input: {
     },
 };
 
-// A choice of one of `options`, each `[value, words]`; `selected` is the value chosen.
+/// A choice of one of `options`, each `[value, words]`; `selected` is the value chosen.
 select_input: {
     name: "", options: [], selected: "",
     color: "default", size: "md", class: "", attrs: {},
@@ -531,7 +609,7 @@ select_input: {
     },
 };
 
-// A switch, and a box to tick.
+/// A switch, and a box to tick.
 toggle: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
@@ -561,8 +639,8 @@ checkbox: {
     },
 };
 
-// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
-// button; its own "Close" button closes it.
+/// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
+/// button; its own "Close" button closes it.
 modal: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
     inside: div & { class: (classes & { base: "modal-box", more: [^class] }).text, body: [
@@ -579,7 +657,7 @@ modal: {
     view: dialog & attrs & { id, class: "modal", body: inside },
 };
 
-// One number with what it is and a note under it; `stats` is several side by side.
+/// One number with what it is and a note under it; `stats` is several side by side.
 stat: {
     title: "", value: "", desc: "", class: "", attrs: {},
     view: div & attrs & {
@@ -603,7 +681,7 @@ stats: {
     },
 };
 
-// How far along something is: `value` out of `out_of`.
+/// How far along something is: `value` out of `out_of`.
 progress_bar: {
     value: 0, out_of: 100, color: "default", class: "", attrs: {},
     color is Color: true,
@@ -617,7 +695,7 @@ progress_bar: {
     },
 };
 
-// Something is being worked out.
+/// Something is being worked out.
 loading: {
     look: "spinner", size: "md", class: "", attrs: {},
     look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true,
@@ -631,7 +709,7 @@ loading: {
     },
 };
 
-// A line across, with words in it or none.
+/// A line across, with words in it or none.
 divider: {
     body: "", class: "", attrs: {},
     view: div & attrs & {
@@ -656,13 +734,13 @@ divider: {
 Step:  { op: Str, text: Str, reads: [Nat; _] };
 Steps: [Step; _];
 
-// The values a graph starts from: what it depends on that is not known yet.
+/// The values a graph starts from: what it depends on that is not known yet.
 graph_inputs: { steps: Steps,
     names: [step.text for step in steps, step.op == "input": true],
 };
 
-// How far each step is from the inputs: one more than the furthest thing it reads. A list
-// that reads itself by position (section 8).
+/// How far each step is from the inputs: one more than the furthest thing it reads. A list
+/// that reads itself by position (section 8).
 graph_rows: { steps: Steps,
     rows: [
         [0, ..[rows[read] + 1 for read in steps[at].reads]].max
@@ -670,7 +748,7 @@ graph_rows: { steps: Steps,
     ],
 };
 
-// The label a step is drawn with.
+/// The label a step is drawn with.
 graph_label: { step: Step,
     label: match step.op {
         "input"    => step.text,
@@ -685,8 +763,8 @@ graph_label: { step: Step,
     },
 };
 
-// The picture: a row for each distance from the inputs, a line for each thing read.
-// `(graph_view & { steps: v.graph }).view` is the drawing, an `svg` element.
+/// The picture: a row for each distance from the inputs, a line for each thing read.
+/// `(graph_view & { steps: v.graph }).view` is the drawing, an `svg` element.
 graph_view: {
     steps: Steps,
     rows: (graph_rows & { steps }).rows,

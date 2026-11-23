@@ -4,6 +4,7 @@
 
 - [Getting started](getting-started/README.md)
     - [Basic syntax](getting-started/basic-syntax.md)
+    - [Doc comments](getting-started/doc-comments.md)
     - [Numbers, text and Bools](getting-started/numbers-text-and-bools.md)
     - [Patterns](getting-started/patterns.md)
 - [Narrowing, combining and copying](names/README.md)

@@ -1,4 +1,14 @@
-// What a notebook shows, in the book's notation (book/src/library/what-a-value-is-shown-as.md; the notebook's
+//! What a notebook shows besides text: `Markdown`, `Svg` and plots (`line_plot`,
+//! `bar_plot`, `scatter_plot`, `histogram`), each a value with a `content_type` and a
+//! `value` of that type; `json` writes any value as JSON.
+//!
+//! ```
+//! (json & { of: { a: 1, b: ["x", true] } }).text  // => "{\"a\":1,\"b\":[\"x\",true]}"
+//! squares: { ..line_plot, x: [0, 1, 2], y: [0, 1, 4], title: "Squares" };
+//! squares.content_type  // => "application/vnd.vegalite.v5+json"
+//! ```
+
+// What a notebook shows, in the book's notation (Language.md, section 10; the notebook's
 // side is docs/notes/NOTEBOOK_OUTPUTS.md).
 //
 // A value says how it is shown with two fields: `content_type`, a MIME type, and `value`,
@@ -10,7 +20,13 @@
 //     note:    Markdown & { value: f"**{count}** readings, the largest {top}" };
 //     drawing: Svg & { value: (render & { of: svg & { viewBox: "0 0 10 10", body: … } }).html.value };
 
+/// Markdown text, shown rendered.
+///
+/// ```
+/// (Markdown & { value: "**bold**" }).content_type  // => "text/markdown"
+/// ```
 Markdown: { content_type: "text/markdown", value: Str };
+/// An SVG drawing, shown as an image.
 Svg:      { content_type: "image/svg+xml", value: Str };
 
 // ---- JSON ------------------------------------------------------------------------------
@@ -89,13 +105,27 @@ Plot: { spec: {},
     value:        (json & { of: spec }).text,
 };
 
-// How Vega-Lite reads a list: numbers along a scale, texts as names.
+/// How Vega-Lite reads a list: numbers along a scale, texts as names.
 measure: { of: List,
     type_: match of is [Str; _] { true => "nominal", false => "quantitative" },
 };
 
-// `y` against `x`, two lists as long as each other: a line. `mark` is how each pair is
-// drawn: "line", "bar", "point", "area".
+/// `y` against `x`, two lists as long as each other: a line. Copy it and write the fields
+/// that differ:
+///
+/// ```
+/// p: { ..line_plot, x: [1, 2], y: [3, 4], mark: "bar" };
+/// p.spec.mark  // => "bar"
+/// ```
+///
+/// Lists of two lengths do not build:
+///
+/// ```refused
+/// p: { ..line_plot, x: [1, 2, 3], y: [3, 4] }.value;
+/// ```
+///
+/// Also: `mark` is how each pair is
+/// drawn: "line", "bar", "point", "area".
 line_plot: {
     x: [], y: [], mark: "line",
     title: "", x_title: "x", y_title: "y", width: 480, height: 280,
@@ -115,11 +145,11 @@ line_plot: {
     content_type: "application/vnd.vegalite.v5+json",
     value: (json & { of: spec }).text,
 };
-// The same with bars (`x` is usually names), and with a point for each pair.
+/// The same with bars (`x` is usually names), and with a point for each pair.
 bar_plot:     { ..line_plot, mark: "bar" };
 scatter_plot: { ..line_plot, mark: "point" };
 
-// How often values fall in each of at most `bins` ranges.
+/// How often values fall in each of at most `bins` ranges.
 histogram: {
     values: [], bins: 10,
     title: "", x_title: "value", y_title: "count", width: 480, height: 280,

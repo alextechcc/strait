@@ -11,12 +11,12 @@ cargo test -p htmx-demo
 
 What to click:
 
-- **Add** something to do. The form is posted by htmx; the new row arrives in every window.
-- **☐ / ☑** ticks an item. The numbers at the top change: the server sends one `text` op
-  for each number that moved, not the summary again.
+- **Add** something to do. The new row arrives in every window, at the top.
+- **☐ / ☑** ticks an item. The numbers at the top change: each number that moved is one
+  `text` op, and the row's box and line-through one op each.
 - Type a note into a row's box, then press **↑** on it or on the row below. The row moves
-  and the note is still in its box, with the caret where it was: the row in the browser was
-  moved, not written again, because it has an `id`.
+  and the note is still in its box: the row in the browser was moved (one `move` op), not
+  written again, because it has a `key`.
 - **✕** deletes an item.
 - Open a second window and watch "Watching" count it.
 
@@ -24,39 +24,38 @@ What to click:
 
 | File | What it is |
 | --- | --- |
-| `src/board.graph` | The page, in the graph language: HTML elements (`li`, `form`, `main`) and daisyUI components (`btn`, `stat`, `text_input`) written as structs, with htmx attributes as fields (`hx_post`, `hx_swap`). |
-| `src/main.rs` | The server: the state, six small axum handlers, and `publish`, which tells every browser what changed. |
+| `src/board.graph` | The page, in the graph language: HTML elements and daisyUI components written as structs, and the list as a `Reducer` (book, "State"): its model, its messages (`Add`, `Toggle`, `Up`, `Delete`), and `step`, what each message does. A `check` at its end runs a list of messages when compiling. |
+| `src/main.rs` | The server: a `graph_html::App` holding the page, a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
 The page is not a template with holes and nobody escapes anything: `span & { body:
 todo.words }` is an element with a text inside, and a text is escaped where it is written.
-`hx_swap: "none"` is one of a set of texts, so a misspelt one does not build.
 
-`graph!` turns the program into a Rust type, `Board`. Rust gives it the items and calls
-`settle`, which works out only what reads what changed and says which parts of the page did:
+Each button holds a message as plain data, `onclick: Toggle & { id: todo.id }`; it is not
+written into the HTML. The button is drawn with its address (`data-graph-key="board/3/toggle"`)
+and `graph-patch.js` (`GraphPatch.events('/event')`) posts the address and the event's name.
+The server hands it to the app:
 
 ```rust
-let page = self.board.settle();
-if page.summary_nodes_changed() {
-    messages.push(Message::ops("#summary", before.as_slice(), page.summary_nodes().as_slice()));
-}
-if page.list_changed() {
-    messages.push(Message::html("#items", page.list()));
-}
+async fn event(State(server): State<Server>, Form(event): Form<Event>) -> (StatusCode, String) {
+    match server.with_app(move |app| app.handle(&event)).await {
+        Ok(ops) => { server.publish(ops); (StatusCode::NO_CONTENT, String::new()) }
+        …
 ```
 
-Two kinds of change go to the browsers, over one server-sent event stream (`/changes`):
+The app finds the button's message in the page as it last drew it, gives it to the list (the
+nearest component with a contract: a row has none), keeps `(step & { was: model, message
+}).now` as the new model, draws the list again and answers the ops that change the page.
+Every open browser is sent them over one server-sent event stream (`/changes`); the first
+thing a browser is sent there is the list as it is, to morph into.
 
-- **Ops**, where the shape of a part is fixed (the summary): its nodes before and after the
-  settle are compared (`graph_html::patch::diff`), and what comes out is exact, for example
-  `{"op":"text","path":[0,1,0],"text":"2 of 4"}`. Moving an item changes no number, so
-  nothing is sent for the summary at all.
-- **HTML to morph into**, where a part is as long as the data (the list): the browser
-  changes the list it has into the new one with idiomorph, which keeps the elements whose
-  `id`s are in both and moves them.
+How many browsers are watching is the one thing Rust gives the page (`app.give("watching",
+…)`); the list keeps its model when it is given.
 
-`graph-patch.js` (a small script, in `crates/graph-html/vendor`) applies both. htmx is used for
-what it is good at: posting forms and clicks without a line of JavaScript in the page.
+The app works the page out with the language's evaluator, on a thread of its own
+(`graph_html::AppThread`; the evaluator is not `Send`). Mounting takes about 40 ms and an event
+about 3 ms in a debug build. `crates/graph-html/README.md` says what generated Rust would
+need instead.
 
 Everything the page loads is served by the application from the copies in
 `crates/graph-html/vendor` (daisyUI, Tailwind's browser build, htmx, idiomorph); nothing is
@@ -64,7 +63,6 @@ fetched from a CDN. Versions and checksums are in `crates/graph-html/vendor/VEND
 
 ## Limits
 
-- The list is sent as HTML and not as ops because a list of elements whose length arrives
-  while the program runs has no Rust form yet (book section 16). When it has, the list's
-  nodes will be compared like the summary's, and a moved row will be one `move` op.
-- The state is in memory, and one lock guards it: it is a demo.
+- The model is in memory: it is a demo.
+- A new item goes first: appending it, `[..was.items, new]`, inside `Model & …` does not build
+  yet (`crates/graph-html/README.md`, "What is not built").

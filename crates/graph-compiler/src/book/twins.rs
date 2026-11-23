@@ -1,0 +1,219 @@
+//! Two things with the same definition are the same thing (book section 1): a struct value
+//! made again from the same definition and given the same values is the value made before,
+//! with every field it has worked out already.
+//!
+//! A struct is needed (`need_struct`) each time a field of it is read with `.`, and a struct
+//! that is needed has every field worked out (section 3, `strict.rs`). Narrowing makes a new
+//! struct value each time it is written (`render & { of: card }` in two places, `replace & {
+//! text: name, … }` for every name, `esc & { of: words }` for the same words again), so the
+//! same fields were worked out again for each. Here a struct value, the first time it is
+//! needed, is given a key: the definitions it is made of and the values it is given. When a
+//! value with the same key was needed before, that value is used instead, and nothing is
+//! worked out again.
+//!
+//! The key, piece by piece:
+//!
+//! - a literal that mentions no name of the place it is written (no field of a struct around
+//!   it, no name an arm made): it is the same set wherever it is made, so it is known by its
+//!   place in the source (as in `strict.rs`, "once per definition");
+//! - a literal that does mention such names and only gives fields (`{ text: of, this: "&" }`:
+//!   statements `name: …`, no conditions, no `..`): what it says is the values of those
+//!   fields, so it is known by them (the struct's own fields, which are those values met with
+//!   what the other pieces say);
+//! - a field given as a worked-out value, or provided by the library: by its value, or its
+//!   name;
+//! - a field a definition gives without mentioning the others (`len: 0`, `n: Int32`) is the
+//!   definition's own, the same wherever it is made; but when it is still a set of many
+//!   values (a definition not yet given its inputs) the struct is a set, not one value, and
+//!   has no key: two of them are not one value;
+//! - anything else (a value not known when compiling, a literal with conditions that mentions
+//!   the place): no key, and the value is its own.
+//!
+//! Values are compared as `same_value` does for scalars, member by member for lists, and by
+//! the value itself for structs (each first replaced by its own twin, so equal structs made
+//! in two places count as the same).
+
+use super::eval::{Ev, R};
+use super::val::*;
+use crate::value::Value;
+use num_rational::BigRational;
+use proc_macro2::Span;
+use std::rc::Rc;
+
+/// A value as a key: equal keys are the same value.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub enum VKey {
+    Num(BigRational),
+    F64(u64),
+    F32(u32),
+    Str(Rc<str>),
+    Tag(usize),
+    Struct(usize),
+    List(Vec<VKey>, Option<Box<VKey>>),
+    Gen(usize, usize),
+}
+
+/// One piece of a struct as a key.
+#[derive(Clone, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
+enum Part {
+    /// A literal known by its place, the fields it leaves to a copy, and whether it is a copy.
+    Def(usize, Vec<String>, bool),
+    /// A field known by its value (the index of the value in `values`).
+    Given(String, usize),
+    Provided(String),
+}
+
+/// A struct's key: its pieces, and the values its given fields hold.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
+pub struct SKey {
+    parts: Vec<Part>,
+    values: Vec<VKey>,
+}
+
+/// The longest list a key is made of member by member (longer lists are their own value: a
+/// key costs as much to make as the list is long).
+const KEY_LIST_MAX: usize = 4096;
+
+/// How deep structs given to structs are looked for among those needed before.
+const KEY_DEPTH_MAX: u32 = 32;
+
+impl Ev {
+    /// The value to use for `sv` where it is needed: one with the same key needed before, or
+    /// `sv` itself (then kept for the next).
+    pub fn twin(&mut self, sv: Rc<StructV>, span: Span) -> R<Rc<StructV>> {
+        if let Some(t) = sv.twin.borrow().as_ref() {
+            return Ok(t.clone());
+        }
+        if sv.keyed.get() || sv.state.borrow().is_some() || sv.inst.get().is_some() {
+            return Ok(sv);
+        }
+        sv.keyed.set(true);
+        let Some((key, keep)) = self.struct_key(&sv, span) else {
+            return Ok(sv);
+        };
+        if let Some((t, _)) = self.twins.get(&key) {
+            // (a value being worked out is not used: what it is still working out would be
+            // taken as needing itself)
+            let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
+                || t.memo.borrow().values().any(|s| matches!(s, Slot::Busy));
+            if !busy {
+                let t = t.clone();
+                *sv.twin.borrow_mut() = Some(t.clone());
+                return Ok(t);
+            }
+            return Ok(sv);
+        }
+        self.twins.insert(key, (sv.clone(), keep));
+        Ok(sv)
+    }
+
+    fn struct_key(&mut self, sv: &Rc<StructV>, span: Span) -> Option<(SKey, Vec<V>)> {
+        let mut parts = Vec::new();
+        let mut given: Vec<String> = Vec::new();
+        for p in &sv.pieces {
+            match p {
+                Piece::Lit {
+                    lit,
+                    skip,
+                    env,
+                    copied,
+                    ..
+                } => {
+                    if !self.mentions_place(lit, env) {
+                        parts.push(Part::Def(lit.key, skip.iter().cloned().collect(), *copied));
+                    } else if lit.conds.is_empty()
+                        && lit.copies.is_empty()
+                        && !*copied
+                        && lit.stmts.iter().all(|st| {
+                            matches!(
+                                &st.left,
+                                graph_syntax::book::Left::Pattern(graph_syntax::book::Pattern {
+                                    kind: graph_syntax::book::PatternKind::Name(_),
+                                    ..
+                                })
+                            )
+                        })
+                    {
+                        given.extend(lit.written.iter().filter(|n| !skip.contains(*n)).cloned());
+                    } else {
+                        return None;
+                    }
+                }
+                Piece::Given { name, .. } => given.push(name.clone()),
+                Piece::Provided { name, .. } => parts.push(Part::Provided(name.clone())),
+            }
+        }
+        // a field a definition gives (`n: Int32`, `len: 0`, `add: { … }`: written without
+        // the other fields) is the same in every value of the definition when it is one
+        // value. A struct whose such field is still a set of many values (`f` before it is
+        // given its `n`) is a set, not one value, and has no key. (A struct there, such as an
+        // operator field with open `left` and `right`, is the definition's own, the same
+        // wherever it is made: it is not part of the key, and not looked into.)
+        let mut fixed: Vec<String> = Vec::new();
+        for p in &sv.pieces {
+            if let Piece::Lit { lit, skip, .. } = p {
+                for n in lit.written.iter().filter(|n| !skip.contains(*n)) {
+                    if !given.contains(n) && !fixed.contains(n) && self.field_is_given(sv, n) {
+                        fixed.push(n.clone());
+                    }
+                }
+            }
+        }
+        for n in &fixed {
+            match self.field(sv, n, span).ok()? {
+                V::Val(_) | V::Struct(_) => {}
+                V::List(l) if l.items.iter().all(|x| matches!(x, V::Val(_))) && l.tail.is_none() => {}
+                _ => return None,
+            }
+        }
+        given.sort();
+        given.dedup();
+        let mut values = Vec::new();
+        let mut keep = Vec::new();
+        for (i, name) in given.into_iter().enumerate() {
+            let v = self.field(sv, &name, span).ok()?;
+            values.push(self.value_key(&v, span)?);
+            keep.push(v);
+            parts.push(Part::Given(name, i));
+        }
+        parts.sort();
+        Some((SKey { parts, values }, keep))
+    }
+
+    /// A value as a key, or `None` when it has none (a value not known when compiling, a
+    /// set of many values).
+    pub fn value_key(&mut self, v: &V, span: Span) -> Option<VKey> {
+        Some(match v {
+            V::Val(Value::Num(r)) => VKey::Num(r.clone()),
+            V::Val(Value::F64(f)) => VKey::F64(f.to_bits()),
+            V::Val(Value::F32(f)) => VKey::F32(f.to_bits()),
+            V::Val(Value::Str(s)) => VKey::Str(s.clone()),
+            V::Val(Value::Tag(t, None)) => VKey::Tag(t.id),
+            // (a struct deep inside others, such as the end of a long chain of them, is known
+            // as itself: looking for its twin would go as deep as the chain)
+            V::Struct(s) if self.key_depth >= KEY_DEPTH_MAX => VKey::Struct(Rc::as_ptr(s) as usize),
+            V::Struct(s) => {
+                self.key_depth += 1;
+                let t = self.twin(s.clone(), span);
+                self.key_depth -= 1;
+                VKey::Struct(Rc::as_ptr(&t.ok()?) as usize)
+            }
+            V::List(l) => {
+                if l.items.len() > KEY_LIST_MAX {
+                    return None;
+                }
+                let mut items = Vec::with_capacity(l.items.len());
+                for x in &l.items {
+                    items.push(self.value_key(x, span)?);
+                }
+                let tail = match &l.tail {
+                    None => None,
+                    Some(t) => Some(Box::new(self.value_key(t, span)?)),
+                };
+                VKey::List(items, tail)
+            }
+            V::Gen(g, off) => VKey::Gen(Rc::as_ptr(g) as usize, *off),
+            _ => return None,
+        })
+    }
+}

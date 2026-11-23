@@ -19,9 +19,9 @@ and redraws what changed. The program only says what a click means. The host doe
 remembering.
 
 ```rust
-let mut app = graph_html::App::new(source, "page");  // the program, and what to show
+let mut app = graph_html::App::new(source, "page")?; // the program, and what to show
 let first = app.render();                           // the page's html and nodes
-let ops = app.handle(&event);                       // a click: what changes on the page
+let ops = app.handle(&event)?;                      // a click: what changes on the page
 ```
 
 The browser sends each click back with the element's key, and the host finds what that

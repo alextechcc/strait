@@ -27,7 +27,7 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     // state/fields.md: one button, a bare expression.
     (
-        "onclick: { count: [^count + 1, 999].min, was: { count: ^count } } }",
+        "onclick: { count: [^count + 1, 999].min, was: { count: ^^count } },",
         "a button value written as a bare expression, not a statement",
     ),
     // style.md: pieces of programs, to show their layout.
@@ -35,12 +35,29 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ("  rows: [\n", "a field of a struct, shown for its layout"),
     ("offset: 0 } },\n   b & Quantity", "the start of an arm"),
     ("written: (join & {", "a field of a struct, shown for its layout"),
+    // getting-started/doc-comments.md: an example inside a doc comment, all comments.
+    ("/// kitchen: Room & { w: 3, h: 4 };", "only doc comments: an example as a doc writes it"),
     // left/a-repl.md: a REPL session, with prompts and answers.
     (
         "> Adult: Int & >= 18;",
         "a REPL session with prompts and answers",
     ),
 ];
+
+/// A fence line: the run of three or more backticks or tildes it starts with, and what
+/// follows it.
+fn fence(line: &str) -> Option<(&str, &str)> {
+    let t = line.trim_start();
+    let c = t.chars().next().filter(|c| *c == '`' || *c == '~')?;
+    let n = t.chars().take_while(|x| *x == c).count();
+    (n >= 3).then(|| (&t[..n], t[n..].trim()))
+}
+
+/// Whether `line` closes the block `open` began: the same character, as many or more, and
+/// nothing after it.
+fn closes(open: &str, line: &str) -> bool {
+    matches!(fence(line), Some((run, "")) if run.starts_with(&open[..1]) && run.len() >= open.len())
+}
 
 /// The fenced code blocks of the book's pages (`book/src`, in the order `SUMMARY.md` lists
 /// them): (page and line of the opening fence, info string, text).
@@ -60,19 +77,23 @@ fn blocks() -> Vec<(String, String, String)> {
     for page in pages {
         let text = std::fs::read_to_string(src.join(&page))
             .unwrap_or_else(|e| panic!("the page {page}: {e}"));
-        let mut open: Option<(String, String, String)> = None;
+        let mut open: Option<(String, String, String, String)> = None;
         for (i, line) in text.lines().enumerate() {
-            let t = line.trim_start();
-            if let Some(info) = t.strip_prefix("```") {
-                match open.take() {
-                    None => {
-                        open = Some((format!("{page}:{}", i + 1), info.trim().to_string(), String::new()))
-                    }
-                    Some(b) => out.push(b),
+            match open.as_mut() {
+                Some((run, _, _, _)) if closes(run, line) => {
+                    let (_, at, info, text) = open.take().unwrap();
+                    out.push((at, info, text));
                 }
-            } else if let Some((_, _, text)) = open.as_mut() {
-                text.push_str(line);
-                text.push('\n');
+                Some((_, _, _, text)) => {
+                    text.push_str(line);
+                    text.push('\n');
+                }
+                None => {
+                    if let Some((run, info)) = fence(line) {
+                        let at = format!("{page}:{}", i + 1);
+                        open = Some((run.to_string(), at, info.to_string(), String::new()));
+                    }
+                }
             }
         }
         assert!(open.is_none(), "a code block of {page} is not closed");
@@ -680,4 +701,98 @@ fn errors_in_a_hole_point_at_its_code() {
     // a bad spec points at the spec
     let e = parse_program_str("b: f\"{a:q}\";").unwrap_err();
     assert_eq!(line_col(e.at), (1, 9), "{}", e.message);
+}
+
+// ---------------------------------------------------------------- doc comments (section 2)
+
+const DOCUMENTED: &str = r#"//! Rooms and what they cost.
+//!
+//! A second paragraph of the file's doc.
+
+/// A room: its width and height, and the area they make.
+///
+/// ```
+/// (Room & { w: 3, h: 4 }).area   // => 12
+/// ```
+Room: {
+    /// The width, in metres.
+    w: Int32,
+    h: Int32, // a plain comment is not kept
+    /// Worked out from the other two.
+    area: w * h,
+};
+//// four slashes: a plain comment
+plain: 1;
+/// A tag of its own.
+tag Closed;
+sizes: [
+    /// a doc comment inside a list documents nothing, and changes nothing
+    1, 2,
+];
+/// dangling at the end of the file
+"#;
+
+#[test]
+fn doc_comments_attach_to_the_statement_or_field_after_them() {
+    let p = prog(DOCUMENTED);
+    assert_eq!(
+        p.doc.as_deref(),
+        Some("Rooms and what they cost.\n\nA second paragraph of the file's doc.")
+    );
+    let room = p.statements().next().unwrap();
+    assert_eq!(room.left.as_name().unwrap().name, "Room");
+    let doc = room.doc.as_deref().unwrap();
+    assert!(doc.starts_with("A room: its width and height"), "{doc}");
+    assert!(doc.contains("```\n(Room & { w: 3, h: 4 }).area   // => 12\n```"), "{doc}");
+    let ExprKind::Struct { entries } = &room.right.kind else {
+        panic!("a struct")
+    };
+    let docs: Vec<(String, Option<String>)> = entries
+        .iter()
+        .map(|e| match e {
+            Entry::Statement(s) => (s.left.to_string(), s.doc.clone()),
+            Entry::Copy { .. } => panic!("no copies"),
+        })
+        .collect();
+    assert_eq!(
+        docs,
+        vec![
+            ("w".into(), Some("The width, in metres.".into())),
+            ("h".into(), None),
+            ("area".into(), Some("Worked out from the other two.".into())),
+        ]
+    );
+    let plain = p.statements().nth(1).unwrap();
+    assert_eq!(plain.left.to_string(), "plain");
+    assert_eq!(plain.doc, None, "`////` is a plain comment");
+    let tag = p
+        .items
+        .iter()
+        .find_map(|i| match i {
+            Item::Tag(t) => Some(t),
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(tag.doc.as_deref(), Some("A tag of its own."));
+}
+
+#[test]
+fn doc_comments_change_no_meaning() {
+    // the same program with every comment taken out reads as the same tree
+    let bare: String = DOCUMENTED
+        .lines()
+        .map(|l| l.split("//").next().unwrap())
+        .collect::<Vec<_>>()
+        .join("\n");
+    let with = prog(DOCUMENTED);
+    let without = prog(&bare);
+    assert_eq!(with.to_string(), without.to_string());
+    assert_eq!(without.doc, None);
+    assert!(without.statements().all(|s| s.doc.is_none()));
+}
+
+#[test]
+fn a_block_doc_comment_is_a_doc_too() {
+    let s = stmt("/** Several\n lines. */\nx: 1;");
+    assert_eq!(s.doc.as_deref(), Some("Several\nlines. "));
 }

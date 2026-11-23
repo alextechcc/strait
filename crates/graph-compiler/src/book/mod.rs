@@ -20,7 +20,9 @@
 //! generator can later consume what this evaluator leaves for run time.
 
 pub(crate) mod auto;
+pub mod data;
 pub mod definition;
+pub mod docs;
 pub(crate) mod eval;
 pub(crate) mod externs;
 pub(crate) mod forc;
@@ -39,6 +41,7 @@ pub(crate) mod residual;
 pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;
+pub(crate) mod twins;
 pub(crate) mod val;
 pub mod view;
 
@@ -60,6 +63,10 @@ pub struct BookProgram {
     ev: RefCell<Ev>,
     /// The program's text, when it was read from text (`left` writes given fields as written).
     pub(crate) source: String,
+    /// The expressions a host asked for (`data`), by their text. The evaluator knows a
+    /// struct literal by where its tree is, so a tree it has seen is kept for as long as the
+    /// program lives (as the program's own statements are).
+    pub(crate) asked: RefCell<std::collections::HashMap<String, Rc<graph_syntax::book::Expr>>>,
 }
 
 /// A program already parsed, its `include`s read relative to `dir` (or refused), with
@@ -80,6 +87,7 @@ pub(crate) fn compile_parsed(
             .into_iter()
             .filter(|i| !matches!(i, graph_syntax::book::Item::Export(_)))
             .collect(),
+        doc: program.doc,
     };
     let mut ev = Ev::new(program)?;
     // the whole compile is one request of the budget (`eval::Budget`): when it is spent,
@@ -92,6 +100,7 @@ pub(crate) fn compile_parsed(
     Ok(BookProgram {
         ev: RefCell::new(ev),
         source: String::new(),
+        asked: RefCell::new(Default::default()),
     })
 }
 

@@ -52,12 +52,48 @@ fn a_quantity_divided_by_another_is_checked_once() {
 #[test]
 fn work_without_end_stops_with_e_too_big() {
     // twice the work for each step down: the budget (`eval::Budget`) stops it, with an error
-    // that says where, instead of running and growing until the machine has no memory left
-    let src = "f: { n: Int32, value: match n { 0 => 1, 1 => 1, \
-               m & > 1 => (f & { n: m - 1 }).value + (f & { n: m - 2 }).value, _ => never } };\n\
-               x: (f & { n: 60 }).value;\n"
+    // that says where, instead of running and growing until the machine has no memory left.
+    // (Each step makes a list twice as long as the one before: a struct given the same
+    // values is worked out once, `twins.rs`, but the list it makes is 2^60 long.)
+    let src = "f: { n: Int32, value: match n { 0 => [1], \
+               m & > 0 => [..(f & { n: m - 1 }).value, ..(f & { n: m - 1 }).value], _ => never } };\n\
+               x: (f & { n: 60 }).value.len;\n"
         .to_string();
     let r = code_within(src, 300);
     assert!(r.starts_with("E-TOO-BIG: "), "{r}");
     assert!(r.contains("too big for the compiler"), "{r}");
+}
+
+#[test]
+fn a_struct_given_the_same_values_is_worked_out_once() {
+    // the same definition given the same values is the same value (book section 1): each
+    // `f & { n: k }` is worked out once, so this takes 60 steps, not 2^60 (it stopped with
+    // E-TOO-BIG for `n: 30`)
+    let src = "f: { n: Int32, value: Int64 & match n { 0 => 1, 1 => 1, \
+               m & > 1 => (f & { n: m - 1 }).value + (f & { n: m - 2 }).value, _ => never } };\n\
+               x: (f & { n: 60 }).value;\n"
+        .to_string();
+    let t = Instant::now();
+    assert_eq!(code_within(src.clone(), 120), "ok");
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap();
+    assert_eq!(p.show("x").unwrap(), "2504730781961");
+}
+
+#[test]
+fn reading_every_member_of_a_long_list_by_position() {
+    // `xs[i]` and `xs[a..b]` of a list kept as members read it where it is (they walked
+    // `rest` one step at a time, so reading every member was as many steps as the list is
+    // long, squared)
+    let items: Vec<String> = (0..3000).map(|i| i.to_string()).collect();
+    let src = format!(
+        "xs: [{}];\nys: [xs[2999 - i] for i in 0..3000];\nzs: [xs[i..i + 2] for i in 0..2999];\n\
+         a: ys[0];\nb: zs[2998];\n",
+        items.join(", ")
+    );
+    let t = Instant::now();
+    let p = graph_compiler::Source::text(&src).evaluate().unwrap();
+    assert_eq!(p.show("a").unwrap(), "2999");
+    assert_eq!(p.show("b").unwrap(), "[2998, 2999]");
+    assert!(t.elapsed() < Duration::from_secs(20), "{:?}", t.elapsed());
 }

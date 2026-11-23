@@ -218,6 +218,11 @@ pub struct Ev {
     pub checking_structs: Vec<Rc<StructV>>,
     /// The struct values this evaluator made, whose memos are emptied when it is dropped.
     pub made: Made,
+    /// Each struct value needed so far that has a key, by its key, with the values the key
+    /// names kept alive (`twins.rs`).
+    pub twins: HashMap<super::twins::SKey, (Rc<StructV>, Vec<V>)>,
+    /// How deep `twins.rs` is in structs given to structs.
+    pub key_depth: u32,
 }
 
 /// The most work one request may take: compiling a program, or asking one value of it (the
@@ -337,6 +342,8 @@ impl Ev {
             checking: Vec::new(),
             checking_structs: Vec::new(),
             made: Made::default(),
+            twins: HashMap::new(),
+            key_depth: 0,
             budget: Budget::default(),
             reached_never: None,
             why_none: Vec::new(),
@@ -1758,6 +1765,9 @@ impl Ev {
             // (those not being worked out) give it a known value, that is its value.
             Some(Slot::Busy) => {
                 self.field_cycles += 1;
+                // a `for` that reads it waits until it is read, as for a name being worked
+                // out (section 8: a list that reads itself by position, here a field's)
+                self.busy_seen += 1;
                 let v = self.field_statements(sv, f, span, true)?;
                 return Ok(match v {
                     V::Val(_) => v,
@@ -2282,6 +2292,15 @@ impl Ev {
             return err("E-NO-FIELD", span, "a position counts from 0");
         }
         let n = num_traits::ToPrimitive::to_usize(k.numer()).unwrap_or(usize::MAX);
+        // a member of a list kept as members is read where it is, not by walking `rest` a
+        // step at a time (the list is needed first, as reading `first` needs it)
+        if matches!(&b, V::List(l) if n < l.items.len()) {
+            if let V::List(l) = self.need_list(b.clone(), span)? {
+                if n < l.items.len() {
+                    return Ok(l.items[n].clone());
+                }
+            }
+        }
         let mut cur = b;
         for _ in 0..n {
             cur = self.index_rest(cur, span)?;

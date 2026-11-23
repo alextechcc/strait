@@ -4,6 +4,9 @@
 //!     cargo graph dot <file>         the graph of every struct Rust runs, as Graphviz
 //!     cargo graph expand <file>      the Rust the macro would generate
 //!     cargo graph repl [file]...     the REPL of book section 13, with the files loaded
+//!     cargo graph test [file]...     the examples of the files' doc comments (section 2),
+//!                                    run; with no file, the library's and those of every
+//!                                    `.graph` file under the working directory
 //!
 //! A `.rs` file is searched for `graph! { … }`; any other file is one program. Both are read
 //! in the book's notation.
@@ -238,18 +241,83 @@ fn dot(c: &Compiled) {
     }
 }
 
+/// `cargo graph test`: runs the examples of doc comments (`graph_repl::doctest`).
+fn test(files: &[String]) -> bool {
+    use graph_repl::doctest;
+    let mut runs: Vec<(String, Result<Vec<doctest::Outcome>, String>)> = Vec::new();
+    let mut paths: Vec<std::path::PathBuf> = files.iter().map(std::path::PathBuf::from).collect();
+    if files.is_empty() {
+        runs.push((
+            "the library".into(),
+            doctest::run_text(
+                graph_compiler::book::library::LIBRARY_SOURCE,
+                "",
+                graph_repl::repl::Files::Refused,
+                None,
+            ),
+        ));
+        fn walk(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
+            let Ok(rd) = std::fs::read_dir(dir) else { return };
+            let mut es: Vec<_> = rd.filter_map(|e| e.ok()).map(|e| e.path()).collect();
+            es.sort();
+            for p in es {
+                let name = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                if p.is_dir() && !name.starts_with('.') && name != "target" {
+                    walk(&p, out);
+                } else if name.ends_with(".graph") {
+                    out.push(p);
+                }
+            }
+        }
+        walk(Path::new("."), &mut paths);
+    }
+    for p in paths {
+        // `library.graph` is the library itself: its examples include nothing
+        let library = p.file_name().is_some_and(|n| n == "library.graph");
+        runs.push((p.display().to_string(), doctest::run_file(&p, library)));
+    }
+    let (mut passed, mut failed) = (0, 0);
+    for (file, r) in &runs {
+        match r {
+            Err(e) => {
+                println!("{file}: cannot read its docs: {e}");
+                failed += 1;
+            }
+            Ok(outs) => {
+                for o in outs {
+                    match &o.failure {
+                        None => {
+                            println!("test {} ... ok", o.label(file));
+                            passed += 1;
+                        }
+                        Some(why) => {
+                            println!("test {} ... FAILED\n    {why}", o.label(file));
+                            failed += 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("\ndoc tests: {passed} passed; {failed} failed");
+    failed == 0
+}
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(|a| a == "graph").unwrap_or(false) {
         args.remove(0);
     }
     let Some(cmd) = args.first().cloned() else {
-        eprintln!("usage: cargo graph <lint|dot|expand|repl> <file>...");
+        eprintln!("usage: cargo graph <lint|dot|expand|repl|test> <file>...");
         std::process::exit(2);
     };
     if cmd == "repl" {
         repl(&args[1..]);
         return;
+    }
+    if cmd == "test" {
+        std::process::exit(if test(&args[1..]) { 0 } else { 1 });
     }
     let mut failed = false;
     for file in &args[1..] {

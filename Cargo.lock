@@ -284,6 +284,7 @@ version = "0.1.0"
 dependencies = [
  "graph-compiler",
  "graph-runtime",
+ "serde",
 ]
 
 [[package]]
@@ -302,6 +303,7 @@ dependencies = [
  "graph-syntax",
  "prettyplease",
  "proc-macro2",
+ "quote",
  "syn 2.0.119",
 ]
 
@@ -365,12 +367,8 @@ name = "htmx-demo"
 version = "0.1.0"
 dependencies = [
  "axum",
- "graph",
  "graph-html",
- "graph-runtime",
- "graph-std",
  "http-body-util",
- "serde",
  "tokio",
  "tokio-stream",
  "tower",

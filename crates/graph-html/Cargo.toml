@@ -4,8 +4,12 @@ version.workspace = true
 edition.workspace = true
 description = "A UI library for the graph language: HTML primitives, a renderer, and an htmx server"
 
+[features]
+# `Event` and `State` as serde values, for a host that sends them as JSON (the notebook)
+serde = ["dep:serde"]
+
 [dependencies]
 graph-runtime.workspace = true
-
-[dev-dependencies]
+# the runtime that keeps state (`app`) works a page out with the language's evaluator
 graph-compiler.workspace = true
+serde = { version = "1", features = ["derive"], optional = true }

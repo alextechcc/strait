@@ -142,7 +142,10 @@ pub fn expand_in(
         &mut hoisted,
     )?;
     hoisted.extend(items);
-    Ok(ast::Program { items: hoisted })
+    Ok(ast::Program {
+        items: hoisted,
+        doc: program.doc.clone(),
+    })
 }
 
 /// Where the files read so far are.
@@ -278,6 +281,7 @@ fn load(
                             },
                             arrow: false,
                             span: t.span,
+                            doc: t.doc.clone(),
                         })),
                         sc @ ast::Item::Scope(_) => scope_items.push(sc),
                         other => hoisted.push(other),
@@ -294,6 +298,7 @@ fn load(
                     },
                     arrow: false,
                     span: inc.span,
+                    doc: None,
                 }));
                 out.push(ast::Item::Scope(ast::Scope {
                     id,

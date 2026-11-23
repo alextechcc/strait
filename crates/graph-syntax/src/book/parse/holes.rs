@@ -207,6 +207,7 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
             right,
             arrow: false,
             span: whole,
+            doc: None,
         })
     };
     let fields = mk(

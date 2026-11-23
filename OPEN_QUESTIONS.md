@@ -2007,3 +2007,106 @@ browser-side morph can see.
    struct for this reason. (iii) `{ ..card, title: name }` with a `name` that arrives does
    not build for Rust: the title is left out when it is empty, which is a part that may be
    there or not (question 66, point 1).
+
+## 68. The fields the compiler still answers itself
+
+**What this is about.** The rule is now: no field of the library is magic, except `fields`
+(the one that walks over a struct's members, which the language cannot state). Every other
+field is written in the language (`library.graph`, `html.graph`), and the compiler works it
+out from what is written. Where the program runs, the generated Rust may use Rust's own
+`str::split` or `Vec::len`, with a test that the two agree. This question lists every field
+the compiler still answers itself, for a value known when compiling, and asks what to do
+with each.
+
+**Done in this round.** `split`, `join` and `replace` of texts known when compiling were
+answered with Rust's `str::split`, `join` and `replace` (added because the written ones made
+the reactive page take 5.8 s). That is gone: they are worked out as written, and the page
+takes 0.37 s, because the evaluator was made cheaper instead (a struct given the same values
+as one already worked out is that one; a list is cut and read at a position at once; see
+IMPLEMENTATION_LOG). `same`, `get`, `starts_with`, `ends_with`, `contains`, `zip`, `data`,
+`by_fields`, `Template`, `Html` and the list fields were already written, and are worked out
+as written for known values (but point 2).
+
+**What is left**, in four groups.
+
+**1. Fields of numbers, texts, Bools and tags.** A number's `abs` `floor` `ceil` `round`
+`float` `float32`; a text's `len` `trim` `upper` `lower` `chars` `int` `float`; `repr` and
+`display` of numbers, texts and Bools, and `repr` of tags; and the operators themselves
+(`x + y` of two numbers, `==` and `<` of texts and Bools). The library writes a list's
+fields because a list *is* a struct: `Cons: { first: _, rest: List, sum: first + rest.sum, …
+}` names the list's own fields. A number or a text is not a struct, so a written field has no
+name for the value it belongs to. That, not the computing, is what stops most of them:
+
+| Field | Could it be written, given a name for the value? |
+| --- | --- |
+| `abs` | yes: `match x < 0 { true => 0 - x, false => x }` |
+| `floor` `ceil` `round` | yes, from `%`: `x - x % 1` for `x >= 0`, one less below 0 when there is a rest |
+| text `len` | yes: `chars.len` |
+| text `int` | yes, from `chars` and a table `"0" => 0, …, "9" => 9` |
+| `repr`/`display` of a whole number | yes, digits from `%` and `/`, and the same table |
+| `chars` | no: it is how a text is seen as a list at all (with joining characters, the primitive pair) |
+| `upper` `lower` `trim` | in principle: tables of Unicode's cases and white space (thousands of lines of data) |
+| `float` of a number or text, `repr` of a float | no: the nearest float to an exact number, and the shortest digits that read back as the same float (Rust's own algorithms) |
+| `+ - * / % == <` of numbers, `==` `<` of texts | no: arithmetic and comparison are the primitives (section 9 says so) |
+
+What other languages do: Haskell's `abs`, `floor` and `show` are written in Haskell, as
+class instances, over a few primitive operations (`+#`, `quotInt#`); Rust's `i32::abs` is
+Rust over compiler intrinsics; Smalltalk's numbers are objects whose methods are written in
+Smalltalk, down to a set of "primitive" methods the VM provides. All three name the value a
+method belongs to (`self`, or the instance's argument), and keep a short, listed set of
+primitives.
+
+Options:
+- **(a) A struct per kind that names the value, and a short list of primitives.** The library
+  writes `number_fields: { of: _, abs: match of < 0 { true => 0 - of, false => of }, floor:
+  …, repr: … }`, and `x.abs` reads `(number_fields & { of: x }).abs`, as `2.mul` already
+  reads `number_operators.mul`; the same for `text_fields`. What can be written is written
+  (the rows marked yes). What cannot is a named list of primitives in the book (section 10):
+  arithmetic and comparison, a text as its characters and back, a number as the nearest
+  float, a float's shortest digits. Consequence: one more rule (how a value's own fields are
+  found: its kind's struct, with `of` the value), which is the rule lists already follow;
+  some fields get slower in the evaluator until it is made cheaper for them.
+- **(b) Declare all of group 1 primitive.** The book lists them as the compiler's, as it now
+  lists arithmetic. Nothing changes in the code; the "no magic" rule gets a list of
+  exceptions about thirty long.
+- **(c) Leave it as it is.** The fields stay where they are, and the rule is not true yet.
+
+Recommendation: (a). It is the rule the library already follows for lists, it shrinks the
+compiler's part to what is really primitive, and it makes each primitive visible in one list.
+
+**2. A known list's `len`, `sum`, `min`, `max`, `reversed` and `sorted`.** These are written
+(`Cons` and `Empty` in `library.graph`), and the written ones are what they mean; for a list
+whose members arrive while the program runs, a run-time step answers, which is allowed. But
+for a *known* list the evaluator still answers them itself (`store_list_field`), because the
+written ones are too slow there: `sum: first + rest.sum` goes one field deeper for each
+member, and `sorted` is an insertion sort. With the shortcut off, the test of long lists
+(`reversed.sorted` of 1 000 members, `sum` and `max` of 20 000) did not finish within 3 GB.
+Measured (release): `sum` of 4 000 members 0.13 s; `sorted` of 400 members 1.4 s as written,
+0.07 s with `sorted` written as a merge sort (same meaning: stable, and `never` for members
+that are `Unordered`), but the merge sort of 2 000 members took 22 s, a cliff not yet
+understood. This needs
+no decision of yours; it is evaluator work for the next round: work a field that combines
+with itself along `rest` out from the end of the list, one member at a time, instead of one
+level deeper per member, and write `sorted` as a merge sort. One point does need you: is a
+list's `len` its own field, as `first` and `rest` are (what the list is kept as answers it),
+or the computed `len: rest.len + 1` that `library.graph` writes? Recommended: computed, as
+written; the evaluator then keeps it per list as it keeps any field.
+
+**3. `format`.** It is Rust's `format!`: the holes, widths, alignment, fill, signs, bases,
+precision and exponents. With group 1 decided as (a), most of it can be written: finding the
+holes and reading the spec is work on characters, and padding and aligning is joining texts.
+What stays primitive is writing a number's digits (a float's especially). Recommended: once
+group 1 is settled, write `format` in the language over those primitives; until then it stays
+provided.
+
+**4. `type` and `graph`.** Every value has them: its set, and the drawing of what it is worked
+out from. They are what the compiler knows about a value, as `fields` is, and cannot be written
+in the language by their nature. Options: (a) they are reflection, like `fields`, and the rule
+names all three as its exceptions; (b) they leave the library and become things the REPL and
+the notebook show (`:type x`), not fields. Recommended: (b) for `graph` (it is a tool's view,
+and has had no value for a real graph for a while, question 67, point 5), (a) for `type`.
+
+The rest is not magic: `fields` (the rule's one exception), a Rust function's `value` (it is
+Rust, section 12), and the run-time steps the generated Rust uses for values that arrive.
+A set made with `in` (its `members` and `len`) and a map's `len` and `fields` belong to group 1
+if (a) is chosen: `members` can be written from the list it was made from.
