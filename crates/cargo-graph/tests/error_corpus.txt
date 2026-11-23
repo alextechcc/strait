@@ -1,0 +1,407 @@
+## equals sign
+
+a = 3;
+
+program.graph:1:3: error E-SYNTAX: expected `:` or `->` in the statement, found `=`: a statement is `name: set;`, and says what the name is (section 2)
+
+
+## if then else
+
+n: 3;
+x: if n > 2 then 1 else 2;
+
+program.graph:2:4: error E-SYNTAX: `if` is a word of the language and cannot be a name. There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)
+
+
+## single quotes
+
+a: 'hello';
+
+program.graph: cannot tokenize: cannot parse string into token stream
+
+
+## bracket never closed
+
+a: [1, 2;
+
+program.graph: cannot tokenize: cannot parse string into token stream
+
+
+## bracket closed by the wrong one
+
+a: (1 + 2];
+
+program.graph: cannot tokenize: cannot parse string into token stream
+
+
+## text never closed
+
+a: "abc;
+
+program.graph: cannot tokenize: cannot parse string into token stream
+
+
+## semicolon in braces
+
+p: { x: 1; y: 2 };
+
+program.graph:1:10: error E-SYNTAX: expected `,` between the fields of a struct, found `;`: `;` ends a statement of the file, and the fields in braces are separated by `,`
+
+
+## and written &&
+
+a: true && false;
+
+program.graph:1:9: error E-SYNTAX: `&&` is not part of the language: `&` is what is in both, `and` combines Bools
+
+
+## word the language keeps
+
+match: 3;
+
+program.graph:1:1: error E-SYNTAX: `match` is a word of the language and cannot be a name
+
+
+## bad escape
+
+a: "\q";
+
+program.graph: cannot tokenize: cannot parse string into token stream
+
+
+## misspelt name
+
+total: 3;
+b: totl + 1;
+
+program.graph:2:4: error E-NAME: nothing called `totl` is here: did you mean `total`?
+
+
+## unknown name
+
+height: 3;
+area: width * height;
+
+program.graph:2:7: error E-NAME: nothing called `width` is here
+
+
+## misspelt set
+
+a: Int23;
+
+program.graph:1:4: error E-NAME: nothing called `Int23` is here: did you mean `Int`?
+
+
+## another language's word
+
+a: null;
+
+program.graph:1:4: error E-NAME: nothing called `null` is here: a value that may be missing is a set with a tag in it, `Int32 | None` (section 10)
+
+
+## self
+
+p: { w: 3, a: self.w };
+
+program.graph:1:15: error E-NAME: nothing called `self` is here: a struct has no name for itself: inside its braces a field is named directly, `area: w * h` (section 3)
+
+
+## wrong field of a struct
+
+point: { x: Int32, y: Int32 };
+depth: point.z;
+
+program.graph:2:14: error E-NO-FIELD: nothing says this struct has a field `z`: did you mean `x`?
+
+
+## misspelt field
+
+p: { width: 3, area: widht * 2 };
+
+program.graph:1:22: error E-NAME: nothing called `widht` is here: did you mean `width`?
+
+
+## field of a number
+
+n: 3;
+a: n.colour;
+
+program.graph:2:6: error E-NO-FIELD: nothing says this number has a field `colour`
+
+
+## another language's field
+
+xs: [1, 2];
+a: xs.length;
+
+program.graph:2:7: error E-NO-FIELD: nothing says this list has a field `length`: the number of members is the field `len`
+
+
+## index past the end
+
+v: [10, 20][5];
+
+program.graph:1:4: error E-NO-FIELD: the list is not known to have a member at this position
+
+
+## index of a text
+
+s: "abc";
+a: s[0];
+
+program.graph:2:4: error E-NO-FIELD: nothing says this text has a field `first`: a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)
+
+
+## two statements disagree
+
+x: 3;
+x: 4;
+
+program.graph:1:1: error E-NEVER: `x` has no value: its statements have nothing in common: `3` (line 1) and `4` (line 2)
+
+
+## value outside a sized set
+
+a: Int8;
+a: 300;
+
+program.graph:1:1: error E-NEVER: `a` has no value: its statements have nothing in common: `Int8` (line 1) and `300` (line 2)
+
+
+## narrowing with nothing in common
+
+a: Int8 & > 200;
+
+program.graph:1:1: error E-NEVER: `a` has no value: `Int8` and `> 200` have nothing in common
+
+
+## three statements
+
+a: Int32;
+a: > 0;
+a: -3;
+
+program.graph:1:1: error E-NEVER: `a` has no value: its statements have nothing in common: `Int32` (line 1), `> 0` (line 2) and `-3` (line 3)
+
+
+## text where a number goes
+
+Room: { w: Int32, h: Int32, area: w * h };
+k: Room & { w: "wide", h: 4 };
+
+program.graph:2:1: error E-NEVER: in `k`, the field `w` has no value: its statements have nothing in common: `Int32` (line 1) and `"wide"` (line 2)
+
+
+## type rule false (Sound)
+
+Span: { lo: Int32, hi: Int32, type: lo <= hi };
+t: Span & { lo: 9, hi: 2 };
+
+program.graph:2:1: error E-NEVER: in `t`, the field `type` has no value: `type` is false, but `Sound` (line 160) says every member whose name is in `r"type"` is `true`
+
+
+## type rule false, number
+
+Positive: { value: Int32, type: value > 0 };
+my_number: Positive & { value: -1 };
+
+program.graph:2:1: error E-NEVER: in `my_number`, the field `type` has no value: `type` is false, but `Sound` (line 160) says every member whose name is in `r"type"` is `true`
+
+
+## struct condition false
+
+S: { lo: Int32, hi: Int32, lo <= hi: true };
+s: S & { lo: 9, hi: 2 };
+
+program.graph:1:28: error E-NEVER: this struct has no value: one of its conditions does not hold
+
+
+## top-level condition false
+
+limit: 10;
+used: 12;
+used <= limit: true;
+
+program.graph:3:1: error E-NEVER: this condition does not hold
+
+
+## a rule refuses a field
+
+Deep: { [k, (Int & > 5) | Deep] for k in Str };
+small: Deep & { a: 3 };
+
+program.graph:2:1: error E-NEVER: in `small`, the field `a` has no value: `a` is 3, but `Deep` (line 1) says every member is `(Int & (> 5)) | Deep`
+
+
+## division by zero
+
+a: 5 / 0;
+
+program.graph:1:1: error E-NEVER: `a` has no value: dividing by zero has no value (section 2: `a / b` and `a % b` need `b` known not to be 0)
+
+
+## result outside Int32
+
+a: Int32 & 2000000000;
+b: Int32 & a + a;
+
+program.graph:2:1: error E-NEVER: `b` has no value: `Int32` and `a + a` have nothing in common
+
+
+## pattern that does not fit
+
+limit: 10;
+[limit, x]: [11, 2];
+
+program.graph:1:1: error E-NEVER: `limit` has no value: its set is empty (`never`)
+
+
+## adding a text to a number
+
+v: 1 + "a";
+
+program.graph:1:4: error E-NO-FIELD: a text is not known to have the field `add`, so it cannot be a side of this operator (section 9: both sides must be known to have the field). Texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
+
+
+## adding two texts
+
+a: "x" + "y";
+
+program.graph:1:4: error E-NO-FIELD: a text is not known to have the field `add`, so it cannot be a side of this operator (section 9: both sides must be known to have the field). Texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
+
+
+## comparing a number with a text
+
+a: 3 == "x";
+
+program.graph:1:1: error E-NEVER: `a` has no value: neither side's `eq` has a value for [3, "x"]
+
+
+## ordering a text and a number
+
+a: "x" < 3;
+
+program.graph:1:1: error E-NEVER: `a` has no value: neither side's `cmp` has a value for ["x", 3]
+
+
+## operator on structs
+
+p: { x: 1 };
+a: p == p;
+
+program.graph:2:4: error E-NO-FIELD: this struct is not known to have the field `eq`, so it cannot be a side of this operator (section 9: both sides must be known to have the field). A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)
+
+
+## match with no arm for a value
+
+f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };
+
+program.graph:1:23: error E-MATCH: the arms of this `match` do not cover everything the value could be (add an arm for it, an arm that is only a name such as `_`, or `_ => never` to give no value there)
+
+
+## match arm never reached
+
+v: match 3 { 0 => 1, _ => 2, _ => 3 };
+
+program.graph:1:30: error E-MATCH: a `match` has at most one arm that is only a name (it is taken when no other arm fits)
+
+
+## match on a known value, no arm
+
+v: match 5 { 0 => 1, 1 => 2 };
+
+program.graph:1:4: error E-MATCH: no arm of this `match` fits the value 5: the arms must cover everything the value is known to be (add an arm for it, or `_ => never` to give no value there)
+
+
+## pattern that fits in several ways
+
+[..a, ..b]: [1, 2, 3];
+
+program.graph:1:1: error E-PATTERN: this pattern fits the list in 4 ways, and the names it makes would each hold more than one value: a pattern that names things must fit in one way only (section 4)
+
+
+## length of an endless list
+
+naturals: 0..;
+n: naturals.len;
+
+program.graph:2:13: error E-NO-END: `len` reads to the end of a list, and this list has no end: take a part first, `xs[..n].len` (every read ends)
+
+
+## filter of an endless list
+
+naturals: 0..;
+small: [n for n in naturals, n < 5: true];
+
+program.graph:2:8: error E-NO-END: this `for` keeps only some members of a list that has no end, so its next member may never come: take a part of the list first, `xs[..n]` (every read ends)
+
+
+## list that needs itself
+
+xs: [..xs];
+
+program.graph:1:1: error E-NEVER: `xs` has no value: asking for its first member never ends (section 8: every read ends)
+
+
+## for over a number
+
+a: [x for x in 3];
+
+program.graph:1:16: error E-NOT-LIST: `for` walks a list, and this is not one
+
+
+## rule written wrongly
+
+R: { [k, Int] for k in Str, k != "a": true };
+
+program.graph:1:4: error E-RULE: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ [k, T] for k in S }`, with one `in` part and no conditions
+
+
+## field every value has
+
+p: { len: 3 };
+
+
+
+
+## value that needs itself
+
+x: { n: n - 1 };
+
+program.graph:1:1: error E-NEVER: in `x`, the field `n` has no value: its set is empty (`never`)
+
+
+## export of an input with no size
+
+s: {
+  x: Int, y: x + 1 };
+export s;
+
+program.graph:2:3: error E-UNBOUNDED: `s` is exported, but has no Rust form: the input `x` is in `Int in [-inf, +inf]`, which has no Rust form (say a sized set such as `Int32`)
+
+
+## export of a name not defined
+
+export nothing;
+
+program.graph:1:8: error E-EXPORT: `export nothing`, but the program does not define `nothing` (a Rust type it only carries is `extern nothing = rust::Path;`)
+
+
+## export of a set of many values
+
+Small: Int32 & > 0;
+export Small;
+
+program.graph:1:1: error E-UNSUPPORTED: `Small` is exported, but has no Rust form yet: a set of many values has no Rust item of its own (it is used where it is named)
+
+
+## bad regex
+
+a: "x" is r"(";
+
+program.graph:1:11: error E-REGEX: this regex does not read: regex parse error:
+    ^(?:()$
+     ^
+error: unclosed group
+
+
