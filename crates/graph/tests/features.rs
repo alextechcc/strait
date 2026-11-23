@@ -288,9 +288,13 @@ fn errors_reach_the_user_as_compile_errors() {
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32 & a + b };\nexport f;");
     assert!(out.contains("Result < Self , Mismatch >"), "{out}");
-    // was E-UNBOUNDED: an `Int` with no size the compiler can show has no Rust form
+    // an `Int` with no size the compiler can show has no Rust form: `f` is exported by its
+    // own line, so that is an error, not a note (section 12)
     let out = expand("f: { x: Int32, value: x * x * x * x * x };\nexport f;");
-    assert!(out.contains("`f`: E-UNBOUNDED"), "{out}");
+    assert!(
+        out.contains("compile_error") && out.contains("E-UNBOUNDED: `f` is exported"),
+        "{out}"
+    );
     // a program that does not build is a compile error
     let out = expand("f: { x: Int32, value: x.colour };");
     assert!(

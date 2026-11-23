@@ -88,7 +88,7 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
 }
 
 #[test]
-fn rule4_an_emptiness_rust_cannot_test_stays_refused_with_a_note() {
+fn rule4_an_emptiness_rust_cannot_test_is_an_error_when_exported() {
     let code = graph_codegen::expand(
         graph_compiler::Source::tokens(
             "r: { w: Int32, h: Int32, q: Int64 & w / h };\nexport r;"
@@ -100,7 +100,9 @@ fn rule4_an_emptiness_rust_cannot_test_stays_refused_with_a_note() {
     )
     .to_string();
     assert!(
-        code.contains("`r`: E-NEVER") && code.contains("cannot be made while the program runs"),
+        code.contains("compile_error")
+            && code.contains("E-NEVER: `r` is exported, but has no Rust form:")
+            && code.contains("cannot be made while the program runs"),
         "{code}"
     );
     assert!(!code.contains("pub struct R "), "{code}");
@@ -170,7 +172,8 @@ fn a_kept_field_whose_next_value_may_be_refused_does_not_build() {
         )
         .to_string();
         assert!(
-            code.contains("`acc`: E-NEVER") && code.contains("kept field `total`"),
+            code.contains("E-NEVER: `acc` is exported, but has no Rust form:")
+                && code.contains("kept field `total`"),
             "{code}"
         );
         assert!(!code.contains("pub struct Acc "), "{code}");

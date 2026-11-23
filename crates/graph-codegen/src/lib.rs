@@ -7400,14 +7400,10 @@ pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error
         .notes
         .iter()
         .filter(|n| {
-            let name: String = n
-                .trim_start_matches('`')
-                .chars()
-                .take_while(|c| c.is_alphanumeric() || *c == '_')
-                .collect();
-            exported.contains(&name) && !g.names.aliases.values().any(|(a, _)| *a == name)
+            let name = n.name.split('.').next().unwrap_or_default();
+            exported.contains(name) && !g.names.aliases.values().any(|(a, _)| *a == name)
         })
-        .cloned()
+        .map(|n| n.to_string())
         .collect();
     if !notes.is_empty() {
         notes_item = quote! {
@@ -7559,27 +7555,30 @@ pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error
             Export::Graph(_) => {}
         }
     }
-    // a name exported by its own line that got no Rust item for an error is that error (a
-    // note says why a set of many values has none: that is not one)
+    // a name the program exports by its own `export` line asks for its Rust item: when it got
+    // none, the reason it got none is an error (section 12), at the field or statement that is
+    // the reason. What only something exported needs, and is left out, stays a note.
     let b = &c.items;
     for e in &b.exported {
         let n = &e.name.name;
         let made = keyed.iter().any(|(k, _)| match k {
             book::ItemKey::Value(v) => v == n,
             book::ItemKey::Defines(ds) => ds.contains(n),
-        });
+        }) || g.names.aliases.values().any(|(a, _)| a == n);
         if made {
             continue;
         }
-        let head = format!("`{n}`: ");
-        if let Some(why) = b.notes.iter().find_map(|x| x.strip_prefix(&head)) {
-            if let Some(rest) = why.strip_prefix("E-UNSUPPORTED: ") {
-                return Err(Error {
-                    code: "E-UNSUPPORTED",
-                    message: rest.to_string(),
-                    at: e.name.span,
-                });
-            }
+        if let Some(note) = b.notes.iter().find(|x| &x.name == n) {
+            // what is not built has no Rust form yet; an error of the program has none
+            let yet = if note.why.code == "E-UNSUPPORTED" { " yet" } else { "" };
+            return Err(Error {
+                code: note.why.code,
+                message: format!(
+                    "`{n}` is exported, but has no Rust form{yet}: {}",
+                    note.why.message
+                ),
+                at: note.why.at,
+            });
         }
     }
     // after the structs: generating them may meet tags nobody named

@@ -63,11 +63,10 @@ fn refused(src: &str, name: &str) -> Option<String> {
         Err(d) => Some(d.code.to_string()),
         Ok(c) => {
             let b = &c.items;
-            let head = format!("`{name}`: ");
-            b.notes.iter().find_map(|n| {
-                n.strip_prefix(&head)
-                    .map(|r| r.split(':').next().unwrap_or("").to_string())
-            })
+            b.notes
+                .iter()
+                .find(|n| n.name == name)
+                .map(|n| n.why.code.to_string())
         }
     }
 }

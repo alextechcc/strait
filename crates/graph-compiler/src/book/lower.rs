@@ -33,6 +33,21 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
+/// Something of the program that got no Rust item: its name (`s`, or `s.f` for a field of
+/// it), and why, as the error it is when that name is exported, pointing at the field or the
+/// statement that is the reason.
+#[derive(Clone, Debug)]
+pub struct Note {
+    pub name: String,
+    pub why: Error,
+}
+
+impl std::fmt::Display for Note {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "`{}`: {}: {}", self.name, self.why.code, self.why.message)
+    }
+}
+
 /// What the new pipeline adds to `Compiled` for the code generator: the stores, the known
 /// values built in `const` code, and the program for go-to-definition.
 pub struct BookItems {
@@ -48,8 +63,10 @@ pub struct BookItems {
     pub program: ast::Program,
     /// Names given a store with `extern`, with the path.
     pub externs: Vec<(ast::Name, Option<ast::RustPath>)>,
-    /// What could not be given a Rust item, and why (shown by tests; not an error).
-    pub notes: Vec<String>,
+    /// What could not be given a Rust item, and why. Not an error here: it is one when the
+    /// program exports that name by its own `export` line (section 12), and the code
+    /// generator reports it then.
+    pub notes: Vec<Note>,
     /// For each struct Rust runs (by the span of its name): where each output's field is
     /// written, so that its getter goes to the statement.
     pub output_spans: Vec<(Span, Vec<(String, Span)>)>,
@@ -326,7 +343,7 @@ struct Lower<'a> {
     plain: Vec<(String, Span, PlainVal)>,
     known_sets: Vec<KnownSet>,
     exports: Vec<Export>,
-    notes: Vec<String>,
+    notes: Vec<Note>,
     output_spans: Vec<(Span, Vec<(String, Span)>)>,
     runners: Vec<RunnerInfo>,
     store_fields: Vec<(usize, GraphExport)>,
@@ -407,6 +424,23 @@ fn scalar_tokens(cx: &mut crate::Cx, d: &Rc<Desc>, span: Span) -> Option<TokenSt
 
 impl Lower<'_> {
     /// Where name `i` is defined: its first statement (the name in it), or its tag.
+    /// A note that `name` has no Rust item: it has no Rust form yet, for the reason `why`
+    /// found at `at`.
+    fn note(&mut self, name: &str, at: Span, why: impl Into<String>) {
+        self.notes.push(Note {
+            name: name.to_string(),
+            why: Error::new("E-UNSUPPORTED", at, why),
+        });
+    }
+
+    /// A note that `name` has no Rust item because of the error `d`.
+    fn note_error(&mut self, name: &str, d: Error) {
+        self.notes.push(Note {
+            name: name.to_string(),
+            why: d,
+        });
+    }
+
     fn def_span(&self, i: usize) -> Span {
         match self.ev.defs[i].sources.first() {
             Some(super::eval::Source::Stmt(st) | super::eval::Source::Pat(st)) => {
@@ -488,10 +522,13 @@ impl Lower<'_> {
                     if ok {
                         enum_defs.push(i);
                     } else {
-                        self.notes.push(format!(
-                            "`{}`: a choice of structs that are not each a named definition has no Rust form yet",
-                            self.ev.defs[i].name
-                        ));
+                        let name = self.ev.defs[i].name.clone();
+                        let at = self.def_span(i);
+                        self.note(
+                            &name,
+                            at,
+                            "a choice of structs that are not each a named definition has no Rust form yet",
+                        );
                     }
                 }
             }
@@ -509,8 +546,7 @@ impl Lower<'_> {
                 let a = match self.analyse(sv, span) {
                     Ok(a) => a,
                     Err(d) => {
-                        self.notes
-                            .push(format!("`{name}`: {}: {}", d.code, d.message));
+                        self.note_error(&name, d);
                         continue;
                     }
                 };
@@ -523,10 +559,8 @@ impl Lower<'_> {
         let mut busy = BTreeSet::new();
         for &i in &store_defs {
             if let Err(d) = self.struct_store(i, &values, &store_defs, &mut busy) {
-                self.notes.push(format!(
-                    "`{}`: {}: {}",
-                    self.ev.defs[i].name, d.code, d.message
-                ));
+                let name = self.ev.defs[i].name.clone();
+                self.note_error(&name, d);
             }
         }
         // 3. the stores of choices
@@ -544,10 +578,9 @@ impl Lower<'_> {
                 out.push((upper_camel(&self.ev.defs[d].name), self.def_span(d), s));
             }
             if out.len() != alts.len() {
-                self.notes.push(format!(
-                    "`{}`: an alternative has no store, so the choice has none",
-                    self.ev.defs[i].name
-                ));
+                let name = self.ev.defs[i].name.clone();
+                let at = self.def_span(i);
+                self.note(&name, at, "an alternative has no store, so the choice has none");
                 continue;
             }
             let name = upper_camel(&self.ev.defs[i].name);
@@ -567,9 +600,14 @@ impl Lower<'_> {
                         value: x.clone(),
                         span,
                     }),
-                    Value::Num(_) => self.notes.push(format!(
-                        "`{name}`: an exact number that is not whole has no Rust form"
-                    )),
+                    Value::Num(_) => self.note_error(
+                        &name,
+                        Error::new(
+                            "E-EXPORT",
+                            span,
+                            "an exact number that is not whole has no Rust type",
+                        ),
+                    ),
                     Value::F64(_) | Value::F32(_) | Value::Str(_) => {
                         self.exports.push(Export::Const {
                             rust_name: name,
@@ -582,14 +620,14 @@ impl Lower<'_> {
                         value: x.clone(),
                         span,
                     }),
-                    _ => self.notes.push(format!("`{name}`: a tag has no Rust item of its own yet")),
+                    _ => self.note(&name, span, "a tag has no Rust item of its own yet"),
                 },
                 V::Struct(sv) if !store_defs.contains(&i) => {
                     let sv = sv.clone();
                     // a struct that cannot be run yet gets no Rust item (and a note); the
                     // others are still made
                     if let Err(d) = self.struct_item(i, &sv, span) {
-                        self.notes.push(format!("`{}`: {}: {}", self.ev.defs[i].name, d.code, d.message));
+                        self.note_error(&name, d);
                     }
                 }
                 // a store's struct with fields worked out from its stored ones: those fields,
@@ -651,16 +689,18 @@ impl Lower<'_> {
                         let elem = if texts { Rc::new(Desc::Str) } else { list_member_desc(self.ev, &V::union(xs.items.clone())) };
                         self.known_sets.push(KnownSet { name, span, elem, members });
                     } else {
-                        self.notes.push(format!("`{name}`: a set of members that are not whole numbers or texts has no Rust item yet"));
+                        self.note(&name, span, "a set of members that are not whole numbers or texts has no Rust item yet");
                     }
                 }
                 V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))) => {
                     let l = l.clone();
                     self.known_list(i, &l, span)?;
                 }
-                _ => self.notes.push(format!(
-                    "`{name}`: a set of many values has no Rust item of its own (it is used where it is named)"
-                )),
+                _ => self.note(
+                    &name,
+                    span,
+                    "a set of many values has no Rust item of its own (it is used where it is named)",
+                ),
             }
         }
         Ok(())
@@ -811,9 +851,11 @@ impl Lower<'_> {
                     });
                 }
                 GivenField::Scalar(d) if !self.ev.cx.has_repr(d, fspan) => {
-                    self.notes.push(format!(
-                        "`{name}`: its field `{f}` is in `{d}`, which has no Rust form, so the set has no store"
-                    ));
+                    self.note(
+                        &name,
+                        fspan,
+                        format!("its field `{f}` is in `{d}`, which has no Rust form, so the set has no store"),
+                    );
                     busy.remove(&i);
                     return Ok(None);
                 }
@@ -1023,15 +1065,20 @@ impl Lower<'_> {
             // fields and is not an output of its own: noted, and left out
             let is_struct = matches!(v, V::Struct(_));
             let before = outs.len();
-            if let Err(d) = self.flatten(vec![f.clone()], v, &mut outs, span, 0) {
+            let fspan = field_span(&a.this, &f).unwrap_or(span);
+            if let Err(d) = self.flatten(vec![f.clone()], v, &mut outs, fspan, 0) {
                 if !is_struct {
-                    return Err(d);
+                    // named with its set as written (`a: Inc | Str`)
+                    let written: Vec<String> = field_statements_ast(&a.this, &f)
+                        .iter()
+                        .map(|st| st.right.to_string())
+                        .collect();
+                    let message = format!("the field `{f}: {}`: {}", written.join(" & "), d.message);
+                    return Err(Error::new(d.code, d.at, message));
                 }
                 outs.truncate(before);
-                self.notes.push(format!(
-                    "`{name}.{f}` is not an output: {}: {}",
-                    d.code, d.message
-                ));
+                let why = Error::new(d.code, d.at, format!("not an output: {}", d.message));
+                self.note_error(&format!("{name}.{f}"), why);
             }
             self.cur_list_set = None;
         }
@@ -1210,9 +1257,13 @@ impl Lower<'_> {
                 .iter()
                 .any(|suf| taken(&format!("{rust_name}{suf}"), self))
         {
-            self.notes.push(format!(
-                "`{name}`: its Rust type is `{name}`, since `{rust_name}` is another item's name"
-            ));
+            // the item is made: a note of how it is named, not of a reason it is missing
+            let why = Error::new(
+                "W-RUST-NAME",
+                span,
+                format!("its Rust type is `{name}`, since `{rust_name}` is another item's name"),
+            );
+            self.note_error(&name, why);
             rust_name = name.clone();
         }
         // what the struct is given and gives, by path, for tools (the web REPL's runtime)
@@ -1320,7 +1371,7 @@ impl Lower<'_> {
             return Ok(());
         }
         let Some(et) = scalar_tokens(&mut self.ev.cx, &elem, span) else {
-            self.notes.push(format!("`{name}`: a known list of members that are not numbers or Bools has no Rust item yet"));
+            self.note(&name, span, "a known list of members that are not numbers or Bools has no Rust item yet");
             return Ok(());
         };
         // a set named on the right of the definition, with a store of its own
@@ -2040,9 +2091,7 @@ impl Lower<'_> {
             // a constant of a plain struct of its values
             match self.plain_value(sv, name, span, 0) {
                 Ok(v) => self.plain.push((name.to_string(), span, v)),
-                Err(why) => self
-                    .notes
-                    .push(format!("`{name}`: {why}, so it has no Rust item")),
+                Err(why) => self.note(name, span, format!("{why}, so it has no Rust item")),
             }
             return Ok(());
         };
@@ -2056,9 +2105,12 @@ impl Lower<'_> {
             match v {
                 V::Val(x) => vals.push(x),
                 _ => {
-                    self.notes.push(format!(
-                        "`{name}`: the field `{f}` is not a known number, text or Bool, so no constant is made yet"
-                    ));
+                    let at = field_span(sv, &f).unwrap_or(span);
+                    self.note(
+                        name,
+                        at,
+                        format!("the field `{f}` is not a known number, text or Bool, so no constant is made yet"),
+                    );
                     return Ok(());
                 }
             }
@@ -2225,9 +2277,11 @@ impl Lower<'_> {
             let ok = walk(&v, span, &mut types, &self.ev.cx, &mut clash).is_some();
             if !ok || clash {
                 types.truncate(before);
-                self.notes.push(format!(
-                    "`{name}`: its fields do not match those of another constant of the same type, so it has no Rust item"
-                ));
+                self.note(
+                    &name,
+                    span,
+                    "its fields do not match those of another constant of the same type, so it has no Rust item",
+                );
                 continue;
             }
             consts.push(PlainConst {
@@ -2252,23 +2306,23 @@ impl Lower<'_> {
             .map(|t| t.name.clone())
             .collect();
         if !bad.is_empty() {
-            fn uses(v: &PlainVal, bad: &BTreeSet<String>) -> bool {
+            // the type of `v` (or of a field in it) whose name is taken
+            fn uses<'v>(v: &'v PlainVal, bad: &BTreeSet<String>) -> Option<&'v str> {
                 match v {
-                    PlainVal::Scalar(_) => false,
-                    PlainVal::Struct(n, fs) => {
-                        bad.contains(n) || fs.iter().any(|f| uses(&f.1, bad))
-                    }
+                    PlainVal::Scalar(_) => None,
+                    PlainVal::Struct(n, _) if bad.contains(n) => Some(n),
+                    PlainVal::Struct(_, fs) => fs.iter().find_map(|f| uses(&f.1, bad)),
                 }
             }
-            consts.retain(|c| {
-                let keep = !uses(&c.value, &bad);
-                if !keep {
-                    self.notes.push(format!(
-                        "`{}`: its type's name is another item's, so it has no Rust item",
-                        c.name
-                    ));
+            consts.retain(|c| match uses(&c.value, &bad) {
+                None => true,
+                Some(t) => {
+                    let why = format!(
+                        "its type would be `{t}`, which is another item's name, so it has no Rust item"
+                    );
+                    self.note(&c.name, c.span, why);
+                    false
                 }
-                keep
             });
             types.retain(|t| !bad.contains(&t.name));
         }

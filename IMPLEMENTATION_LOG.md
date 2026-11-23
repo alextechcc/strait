@@ -1431,3 +1431,25 @@ errors count the session's lines, not the user's.
   sets of lists made of parts or kept alike in Rust (book section 16). `cargo test
   --workspace`: 988 pass, 0 fail.
 
+
+- What an `export` line asks for (designer: "if you explicitly request it to be exported it
+  should be a hard error"). A name exported by its own `export` line that got no Rust item was
+  an error only when its reason was an `E-UNSUPPORTED` lowering error; any other reason (an
+  input `x: Int` with no size, a stored field in `Int32 | Str`, a tag, a set of many values, an
+  exact number that is not whole, a choice of unnamed structs, a known struct whose type name
+  is taken, an output that may be empty) left the name out with only a doc note in
+  `mod __graph_notes`, read by rust-analyzer. Now every such name is a compile error, with the
+  reason's own code (`E-UNSUPPORTED` for what has no Rust form yet; `E-UNBOUNDED`, `E-NEVER`,
+  `E-EXPORT` for errors of the program), at the field or statement that is the reason:
+  "`S` is exported, but has no Rust form yet: its field `a` is in `Str | Int in [...]`, which
+  has no Rust form, so the set has no store". The notes are structured
+  (`book::lower::Note { name, why: Error }`, made by `Lower::note` and `Lower::note_error`)
+  instead of text, so the error keeps the reason's span; the one check is in
+  `graph_codegen::generate`, which `graph!` and `cargo graph` both go through. A field that is
+  a choice of a struct and a value (`a: Inc | Str`) now points at the field and names it with
+  its set. A name no `export` line names is still left out with no error, and an exported
+  struct that needs only the fields of it that have a Rust form still builds. Book: section 12
+  (what an `export` line asks for), section 16 (intro of "Not built yet"). Tests:
+  `crates/graph/tests/export_errors.rs` (one per reason, and what is not exported builds, in
+  Rust too); `door_checks.rs` and `features.rs` now expect the error where they expected the
+  note. `cargo test --workspace`: 999 pass, 0 fail.

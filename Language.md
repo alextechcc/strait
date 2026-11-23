@@ -1790,6 +1790,14 @@ What an exported item needs comes with it: a struct Rust runs brings the types o
 and outputs, so `export run;` brings `Step` without `export Step;`. Everything else stays
 inside the language, and the compiler generates nothing for it.
 
+An `export` line asks for a Rust item, so a name it exports that cannot have one does not
+build. The error points at the field or statement that is the reason and says why: an input
+`x: Int` has no size, a stored field in `Int32 | Str` or `Inc | Str` has no Rust form yet
+(section 16), a tag or a set of many values has no Rust item of its own. A name no `export`
+line names gets no Rust item when it cannot have one, and that is no error: nothing asked for
+it. An exported struct that only reads such a name's fields that do have a Rust form still
+builds.
+
 ### What the compiler makes
 
 How an exported name looks in Rust is the compiler's choice, unless you choose it with
@@ -2562,6 +2570,10 @@ the tests in `crates/graph-compiler/tests/sections/`. Questions the book leaves 
 - **A pool of memory shared by several stores** (section 10).
 
 ### Not built yet
+
+What a program exports by its own `export` line and that needs one of these does not build:
+the error names the field and why it has no Rust form yet (section 12). What is not exported
+is left out of the Rust items.
 
 - **Choices of values in Rust, the rest**: a list the program writes out and gives to Rust as
   one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
