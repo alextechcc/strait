@@ -58,6 +58,17 @@ in the compiler's words, with the lines of the values given called "the value gi
 program's lines are not the cells' lines, so they are left out), and a list refused for one
 of its members naming that member (``member 2 of `tags` (`tags[1]`)``).
 
+**Tabs.** A notebook holds files as tabs beside its own cells. `include "units.graph";` in
+a cell reads the tab named `units.graph` (a tab's own includes too), so an include is a file
+you can open. An example that includes files opens a tab for each, and for what those
+include (`examples::example_tabs`; the bundled files' includes are written by name). A
+tab's cells are edited like the notebook's, and the notebook is worked out again; **+ file**
+adds a tab, and the tab's **rename** (what includes it follows) and **✕** change or close
+it. The tabs stay with the session (`/api/notebook` sends and gives them as `tabs`), and are
+the files of every compile, set in the worker from its job. Show definition on a name of an
+included file opens its tab at its line. The library stays in the Library pane. Tests in
+`tests/tabs.rs`.
+
 **Cells.** Esc leaves a cell's text with the cell picked; then A adds a cell above it, B
 one below, ↑/↓ pick the cell above or below, Enter writes in it again. The **+** at a cell's
 top edge (on hover or focus) adds a cell above it; each cell's buttons move it up or down

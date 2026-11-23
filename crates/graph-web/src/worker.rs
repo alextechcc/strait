@@ -15,6 +15,14 @@ pub fn worker_main() -> i32 {
         Ok(v) => v,
         Err(_) => return 2,
     };
+    // the notebook's tabs are files `include` reads by name, for this job (a process of its own)
+    let tabs: Vec<(String, String)> = job["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|t| Some((t[0].as_str()?.to_string(), t[1].as_str()?.to_string())))
+        .collect();
+    crate::set_tabs(&tabs);
     // a large stack: the compiler goes deep on big programs
     let out = std::thread::Builder::new()
         .stack_size(256 << 20)
@@ -167,7 +175,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         "tree" => tree_job(
             &src,
             &strs(&job["names"]),
-            &strs(&job["base_names"]),
+            &loaded_names(&text("base"), &text("typed")),
             &job["given"],
             &job["questions"],
         ),
@@ -191,4 +199,15 @@ pub(crate) fn cells_of(v: &Value) -> Vec<notebook::Cell> {
 
 pub(crate) fn cell_result_json(r: &notebook::CellResult) -> Value {
     json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template })
+}
+
+/// What is loaded: the names of the files loaded first, and of what the program includes.
+pub(crate) fn loaded_names(base: &str, typed: &str) -> Vec<String> {
+    let mut out = defined_names(base);
+    for n in included_names(base).into_iter().chain(included_names(typed)) {
+        if !out.contains(&n) {
+            out.push(n);
+        }
+    }
+    out
 }

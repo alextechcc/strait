@@ -145,15 +145,54 @@ pub const EXAMPLES: &[Example] = &[
 /// by an empty line), as written, its comments kept. A block of comments alone is the note
 /// above the block after it. The list a tour ends with (`// What the REPL answers:`, then
 /// `//   question => answer` lines) becomes question cells, one a question, each with the
-/// answer to expect as a comment. An `include` names its file from the repository's root,
-/// where the programs typed here are (`crate::FILES`): the path the file writes, from the
-/// file's directory.
+/// answer to expect as a comment. An `include` names its file by its name alone: the tab it
+/// opens in (`example_tabs`).
 pub fn example_cells(id: &str) -> Option<Vec<String>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
+    Some(cells_of_text(&crate::includes_by_name(ex.source)))
+}
+
+/// The tabs an example opens beside its cells: each file it includes, and each file those
+/// include, once, in the order first included: (its name, its cells).
+pub fn example_tabs(id: &str) -> Option<Vec<(String, Vec<String>)>> {
+    let ex = EXAMPLES.iter().find(|e| e.id == id)?;
+    let mut out: Vec<(String, Vec<String>)> = Vec::new();
+    fn walk(dir: &str, src: &str, out: &mut Vec<(String, Vec<String>)>) {
+        for line in src.lines() {
+            let t = line.trim_start();
+            if !t.starts_with("include \"") {
+                continue;
+            }
+            let at = from_root(dir, t);
+            let Some(path) = at
+                .strip_prefix("include \"")
+                .and_then(|r| r.split_once('"'))
+                .map(|(p, _)| p.to_string())
+            else {
+                continue;
+            };
+            let Some((_, text)) = crate::FILES.iter().find(|(p, _)| *p == path) else {
+                continue;
+            };
+            let name = crate::file_name(&path).to_string();
+            if out.iter().any(|(n, _)| *n == name) {
+                continue;
+            }
+            out.push((name, cells_of_text(&crate::includes_by_name(text))));
+            let sub = path.rsplit_once('/').map_or("", |(d, _)| d).to_string();
+            walk(&sub, text, out);
+        }
+    }
+    walk(ex.dir, ex.source, &mut out);
+    Some(out)
+}
+
+/// The cells of a program's text (`example_cells`).
+fn cells_of_text(source: &str) -> Vec<String> {
     let mut cells: Vec<String> = Vec::new();
     // comments waiting for the block they are about
     let mut note: Vec<String> = Vec::new();
-    for block in blocks(ex.source) {
+    for block in blocks(source) {
         let mut code: Vec<String> = Vec::new();
         let mut answers = false;
         for line in block {
@@ -178,7 +217,7 @@ pub fn example_cells(id: &str) -> Option<Vec<String>> {
                 note.push(line);
                 continue;
             }
-            code.push(if t.starts_with("include \"") { from_root(ex.dir, t) } else { line });
+            code.push(line);
         }
         let has_code = code.iter().any(|l| !l.trim_start().starts_with("//"));
         if !has_code {
@@ -204,7 +243,7 @@ pub fn example_cells(id: &str) -> Option<Vec<String>> {
             None => cells.push(note.join("\n")),
         }
     }
-    Some(cells)
+    cells
 }
 
 /// A program's blocks: its lines, parted at each empty line outside brackets.

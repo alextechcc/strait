@@ -47,6 +47,8 @@ pub(crate) struct Session {
     /// The notebook: its cells, and the last output of each (by the cell's id).
     pub(crate) cells: Vec<notebook::Cell>,
     pub(crate) outputs: HashMap<String, Value>,
+    /// The notebook's other tabs: files its cells may include by name.
+    pub(crate) tabs: Vec<notebook::Tab>,
 }
 
 impl Session {
@@ -57,6 +59,7 @@ impl Session {
             last: HashMap::new(),
             cells: Vec::new(),
             outputs: HashMap::new(),
+            tabs: Vec::new(),
         }
     }
 }

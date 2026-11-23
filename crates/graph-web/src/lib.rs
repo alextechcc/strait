@@ -87,9 +87,67 @@ pub const FILES: &[(&str, &str)] = &[
     ),
 ];
 
+/// The last part of a file's path: its name, which is its tab's name (`units.graph`).
+pub fn file_name(path: &str) -> &str {
+    path.rsplit('/').next().unwrap_or(path)
+}
+
+/// A program's text with each `include "path"` naming the file by its name alone: the tab
+/// it is (`include "../units/units.graph";` is `include "units.graph";`).
+pub fn includes_by_name(text: &str) -> String {
+    let mut out = String::new();
+    for line in text.split_inclusive('\n') {
+        let t = line.trim_start();
+        match t.strip_prefix("include \"").and_then(|r| r.split_once('"')) {
+            Some((path, after)) => {
+                out.push_str(&line[..line.len() - t.len()]);
+                out.push_str(&format!("include \"{}\"{after}", file_name(path)));
+            }
+            None => out.push_str(line),
+        }
+    }
+    out
+}
+
+/// The files `include` reads here: the notebook's tabs (set in a worker, from its job), then
+/// each bundled file by its name (its own includes by name too), then by its path.
+static ALL_FILES: std::sync::OnceLock<&'static [(&'static str, &'static str)]> =
+    std::sync::OnceLock::new();
+
+fn leak(s: &str) -> &'static str {
+    Box::leak(s.to_string().into_boxed_str())
+}
+
+fn files_with(tabs: &[(String, String)]) -> &'static [(&'static str, &'static str)] {
+    let mut all: Vec<(&'static str, &'static str)> = Vec::new();
+    for (name, text) in tabs {
+        all.push((leak(name), leak(text)));
+    }
+    for (path, text) in FILES {
+        all.push((file_name(path), leak(&includes_by_name(text))));
+    }
+    all.extend_from_slice(FILES);
+    Box::leak(all.into_boxed_slice())
+}
+
+/// Sets the notebook's tabs as files `include` reads, by their names: done once, in a
+/// worker, before anything is compiled (each job is a process of its own).
+pub(crate) fn set_tabs(tabs: &[(String, String)]) {
+    let _ = ALL_FILES.set(files_with(tabs));
+}
+
+/// The text of a file `include` reads here, by its name or path.
+pub fn file_text(name: &str) -> Option<&'static str> {
+    all_files().iter().find(|(n, _)| *n == name).map(|(_, t)| *t)
+}
+
+pub(crate) fn all_files() -> &'static [(&'static str, &'static str)] {
+    ALL_FILES.get_or_init(|| files_with(&[]))
+}
+
 /// Which files `include` reads here.
 pub fn files() -> Files {
-    Files::Given(FILES)
+    Files::Given(all_files())
 }
 
 /// A REPL of this page: these files loaded first and these statements typed, its

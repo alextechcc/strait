@@ -354,12 +354,13 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
             }
             // a file this page has (`crate::FILES`), named by its module (its file's name)
             File::Included(m) => {
-                match crate::FILES.iter().find(|(path, _)| {
-                    let name = path.rsplit('/').next().unwrap_or(path);
+                // (a tab of the notebook first: its file is that tab's text)
+                match crate::all_files().iter().find(|(path, _)| {
+                    let name = crate::file_name(path);
                     m.as_deref() == name.strip_suffix(".graph")
                 }) {
                     Some((path, text)) => {
-                        let name = path.rsplit('/').next().unwrap_or(path);
+                        let name = crate::file_name(path);
                         let line = text
                             .lines()
                             .nth(p.line.saturating_sub(1))

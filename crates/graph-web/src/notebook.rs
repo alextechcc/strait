@@ -22,6 +22,26 @@ pub struct Cell {
     pub code: String,
 }
 
+/// A tab of the notebook: a file a cell may include by its name (`include "units.graph";`),
+/// written as cells.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tab {
+    pub name: String,
+    pub cells: Vec<Cell>,
+}
+
+impl Tab {
+    /// The file's text: its cells, parted by an empty line (a line of it is found in its
+    /// cells by counting so).
+    pub fn text(&self) -> String {
+        self.cells
+            .iter()
+            .map(|c| c.code.as_str())
+            .collect::<Vec<_>>()
+            .join("\n\n")
+    }
+}
+
 /// What a cell gives.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CellResult {
@@ -108,7 +128,8 @@ pub(crate) fn answer_questions(
             Ok(text) => lines.push(text),
             Err(e) => {
                 result.error = true;
-                lines.push(format!("error {}: {}", e.code, e.message));
+                let msg = e.message.replace(&format!("`{name}`"), "this");
+                lines.push(format!("error {}: {}", e.code, msg));
             }
         }
         if let Ok(Some(preview)) = program.preview(name) {

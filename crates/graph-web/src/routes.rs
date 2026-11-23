@@ -47,7 +47,12 @@ impl App {
                 let q = form(&req.query);
                 let id = get(&q, "id").unwrap_or("");
                 return match examples::example_cells(id) {
-                    Some(cells) => Response::json(json!({ "cells": cells })),
+                    Some(cells) => Response::json(json!({
+                        "cells": cells,
+                        "tabs": examples::example_tabs(id).unwrap_or_default().into_iter()
+                            .map(|(name, cells)| json!({ "name": name, "cells": cells }))
+                            .collect::<Vec<_>>(),
+                    })),
                     None => Response::json(json!({ "error": "no such example" })),
                 };
             }
@@ -83,9 +88,17 @@ impl App {
             ("GET", "/api/notebook") => Response::json(json!({
                 "cells": s.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
                 "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
+                "tabs": tabs_json(&s.tabs),
             })),
             ("POST", "/api/notebook") => {
-                self.notebook(&mut s, get(&form(&req.body), "cells").unwrap_or("[]"))
+                let f = form(&req.body);
+                if let Some(tabs) = get(&f, "tabs") {
+                    match tabs_of(tabs) {
+                        Ok(t) => s.tabs = t,
+                        Err(e) => return Response::json(json!({ "error": e })),
+                    }
+                }
+                self.notebook(&mut s, get(&f, "cells").unwrap_or("[]"))
             }
             ("GET", "/api/tree") => self.tree(&s, get(&form(&req.query), "given").unwrap_or("[]")),
             ("GET", "/api/export") => {
@@ -110,6 +123,12 @@ impl App {
         resp
     }
 
+    /// Does a job with the session's tabs, the files its cells may include by name.
+    pub(crate) fn job_for(&self, s: &Session, mut job: Value) -> Result<Value, String> {
+        job["tabs"] = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
+        self.job(job)
+    }
+
     pub(crate) fn too_big(&self, s: &Session, extra: usize) -> Option<Response> {
         if s.repl.program_text().len() + extra > self.limits.max_program {
             return Some(Response::json(
@@ -126,7 +145,7 @@ impl App {
         }
         let job =
             json!({ "job": "line", "base": s.repl.base(), "typed": s.repl.typed(), "line": line });
-        match self.job(job) {
+        match self.job_for(s, job) {
             Ok(v) => {
                 s.repl = crate::repl_of(s.repl.base(), strs(&v["typed"]));
                 Response::json(json!({ "output": v["output"], "typed": s.repl.typed() }))
@@ -139,7 +158,7 @@ impl App {
 
     pub(crate) fn units(&self, s: &mut Session, on: bool) -> Response {
         let base = if on { units() } else { "" };
-        match self.job(json!({ "job": "units", "base": base, "typed": s.repl.typed() })) {
+        match self.job_for(s, json!({ "job": "units", "base": base, "typed": s.repl.typed() })) {
             Ok(_) => {
                 s.repl = crate::repl_of(base, s.repl.typed().to_vec());
                 s.units = on;
@@ -150,7 +169,7 @@ impl App {
     }
 
     pub(crate) fn runners(&self, s: &Session) -> Response {
-        match self.job(json!({ "job": "runners", "src": s.repl.program_text() })) {
+        match self.job_for(s, json!({ "job": "runners", "src": s.repl.program_text() })) {
             Ok(list) => Response::json(json!({ "runners": list })),
             Err(e) => Response::json(json!({ "runners": [], "error": e })),
         }
@@ -207,7 +226,7 @@ impl App {
                 .unwrap_or_default()
         };
         match self
-            .job(json!({ "job": "run", "src": src, "outs": pick("out"), "kept": pick("kept") }))
+            .job_for(s, json!({ "job": "run", "src": src, "outs": pick("out"), "kept": pick("kept") }))
         {
             Ok(v) => {
                 let (o, n) = (pairs(&v["o"]), pairs(&v["n"]));
@@ -240,7 +259,7 @@ impl App {
         {
             return Response::json(json!({ "steps": [], "error": "name a struct or a value" }));
         }
-        match self.job(json!({ "job": "steps", "src": s.repl.program_text(), "name": name })) {
+        match self.job_for(s, json!({ "job": "steps", "src": s.repl.program_text(), "name": name })) {
             Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "steps": [], "error": e })),
         }
@@ -254,7 +273,7 @@ impl App {
         }
         let pos = pos.min(line.chars().count());
         let job = json!({ "job": "complete", "base": s.repl.base(), "typed": s.repl.typed(), "line": line, "pos": pos });
-        match self.job(job) {
+        match self.job_for(s, job) {
             Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "start": pos, "candidates": [], "error": e })),
         }
@@ -267,7 +286,7 @@ impl App {
         }
         let job =
             json!({ "job": "defs", "base": s.repl.base(), "typed": s.repl.typed(), "of": of });
-        match self.job(job) {
+        match self.job_for(s, job) {
             Ok(list) => Response::json(json!({ "defs": list })),
             Err(e) => Response::json(json!({ "defs": [], "error": e })),
         }
@@ -303,7 +322,7 @@ impl App {
             "job": "definition", "base": s.repl.base(), "cells": cells,
             "cell": num("cell"), "offset": num("offset"), "bad": bad,
         });
-        match self.job(job) {
+        match self.job_for(s, job) {
             Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "found": false, "error": e })),
         }
@@ -321,13 +340,14 @@ impl App {
                 .map(|c| c["code"].as_str().map_or(0, str::len))
                 .sum()
         });
-        if size + s.repl.base().len() > self.limits.max_program {
+        let tabs: usize = s.tabs.iter().map(|t| t.text().len()).sum();
+        if size + tabs + s.repl.base().len() > self.limits.max_program {
             return Response::json(
                 json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
             );
         }
         let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells });
-        match self.job(job) {
+        match self.job_for(s, job) {
             Ok(v) => {
                 s.cells = v["cells"]
                     .as_array()
@@ -376,32 +396,26 @@ impl App {
             .cloned()
             .collect();
         let questions = notebook::questions(&valid_cells);
-        // what is loaded: the files loaded first, and what the program includes
-        let mut base_names = defined_names(s.repl.base());
-        for n in included_names(s.repl.base())
-            .into_iter()
-            .chain(included_names(&typed))
-        {
-            if !base_names.contains(&n) {
-                base_names.push(n);
-            }
-        }
+        // what is loaded (the files loaded first, and what the program includes, from the
+        // tabs too) is worked out in the worker, which has the tabs as files
         let job = json!({
             "job": "tree",
             "src": s.repl.program_text(),
+            "base": s.repl.base(),
+            "typed": typed,
             "names": defined_names(&typed),
-            "base_names": base_names,
             "given": given,
             "questions": questions,
         });
         // the cell each name is defined in, for its preview there
         let mut at: serde_json::Map<String, Value> = serde_json::Map::new();
-        for c in &s.cells {
+        // (a name of a tab is shown in that tab's cell)
+        for c in s.cells.iter().chain(s.tabs.iter().flat_map(|t| t.cells.iter())) {
             for n in defined_names(&c.code) {
                 at.entry(n).or_insert_with(|| json!(c.id));
             }
         }
-        match self.job(job) {
+        match self.job_for(s, job) {
             Ok(mut v) => {
                 v["cells"] = Value::Object(at);
                 Response::json(v)
@@ -411,7 +425,7 @@ impl App {
     }
 
     pub(crate) fn rust(&self, s: &Session) -> Response {
-        match self.job(json!({ "job": "rust", "src": s.repl.program_text() })) {
+        match self.job_for(s, json!({ "job": "rust", "src": s.repl.program_text() })) {
             Ok(code) => Response::json(json!({ "rust": code })),
             Err(e) => Response::json(json!({ "rust": "", "error": e })),
         }
@@ -482,3 +496,33 @@ pub const VENDOR: &[(&str, &str, &str)] = &[
         include_str!("vendor/elkjs/LICENSE.md"),
     ),
 ];
+
+/// The tabs as the page reads them.
+pub(crate) fn tabs_json(tabs: &[notebook::Tab]) -> Value {
+    json!(tabs
+        .iter()
+        .map(|t| json!({ "name": t.name, "cells": t.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>() }))
+        .collect::<Vec<_>>())
+}
+
+/// The tabs the page sends (`[{ name, cells: [{ id, code }] }]`): each named as a file is
+/// (letters, digits, `_ - .`, ending `.graph`), each name once.
+pub(crate) fn tabs_of(text: &str) -> Result<Vec<notebook::Tab>, String> {
+    let v: Value = serde_json::from_str(text).map_err(|_| "tabs is a JSON list of { name, cells }")?;
+    let mut out: Vec<notebook::Tab> = Vec::new();
+    for t in v.as_array().ok_or("tabs is a JSON list of { name, cells }")? {
+        let name = t["name"].as_str().unwrap_or("").to_string();
+        let ok = name.ends_with(".graph")
+            && name.len() > 6
+            && name.len() <= 64
+            && name.chars().all(|c| c.is_ascii_alphanumeric() || "_-.".contains(c));
+        if !ok {
+            return Err(format!("a tab is named as a file, such as units.graph: not {name:?}"));
+        }
+        if out.iter().any(|x| x.name == name) {
+            return Err(format!("two tabs are named {name}"));
+        }
+        out.push(notebook::Tab { name, cells: crate::worker::cells_of(&t["cells"]) });
+    }
+    Ok(out)
+}

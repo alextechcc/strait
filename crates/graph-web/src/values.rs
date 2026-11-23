@@ -332,7 +332,12 @@ pub(crate) fn tree_job(
                 Ok(program) => cell_result_json(&notebook::answer_questions(&program, id, &names)),
                 Err(e) => cell_result_json(&notebook::CellResult {
                     id: id.into(),
-                    output: format!("error {}: {}", e.code, e.message),
+                    // (the names the questions are asked by are the page's own)
+                    output: format!(
+                        "error {}: {}",
+                        e.code,
+                        names.iter().fold(e.message.clone(), |m, n| m.replace(&format!("`{n}`"), "this"))
+                    ),
                     error: true,
                     html: None,
                     template: None,

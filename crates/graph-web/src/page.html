@@ -93,6 +93,13 @@
   .pv input.vtext { width:min(100%, 22em); }
   .pv input.vnum { width:min(100%, 12em); }
   .pv input:focus-visible, .pv select:focus-visible, .pv button:focus-visible, .pv .tg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .tabbar { display:flex; gap:2px; align-items:flex-end; padding:4px 8px 0; border-bottom:1px solid var(--line); overflow-x:auto; white-space:nowrap; scrollbar-width:thin; flex:none; }
+  .tabbar button { font-size:12.5px; padding:3px 10px; border-radius:6px 6px 0 0; border-bottom:0; flex:none; }
+  .tabbar .tab[aria-selected="true"] { background:var(--bg); color:var(--accent); font-weight:600; border-color:var(--accent); }
+  .tabbar .tab { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .tabbar .tabadd { color:var(--muted); border-style:dashed; }
+  .tabbar .tabtools { margin-left:auto; display:flex; gap:2px; padding-left:8px; }
+  .tabbar .tabtools button { border-radius:6px; margin-bottom:3px; padding:1px 8px; }
   .rtbtn[aria-pressed="true"] { background:var(--sel); color:var(--accent); border-color:var(--accent); font-weight:600; }
   .cell:focus { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px; }
   .cell .gap { position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:0 9px; font-size:12px; line-height:18px; border-radius:9px; opacity:0; z-index:3; }
@@ -221,6 +228,7 @@
   <button id="runtime" class="rtbtn" aria-pressed="false" title="Runtime: give a value to each name that is a set and nothing more, and watch every set that follows from it narrow">Runtime</button>
   <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes · <span class="modkey">Ctrl</span>+click: definition · Esc then A/B: a cell above/below</span>
   <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="take back every value given, so each input is its set again">clear inputs</button></header>
+  <div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
     <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. Under each cell is every name it defines, with its set. Turn on <b>Runtime</b> to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
@@ -496,7 +504,8 @@ $("inputsreset").onclick = () => {
 };
 
 // ---------------------------------------------------------------- the notebook
-let cells = [], results = {}, nextId = 1, running = 0, notebookTimer = null, runPromise = null, runAgain = false;
+// `cells` are the cells of the tab shown: the notebook's own (`mainCells`), or a file's
+let cells = [], mainCells = cells, results = {}, nextId = 1, running = 0, notebookTimer = null, runPromise = null, runAgain = false;
 function queueNotebook() { clearTimeout(notebookTimer); notebookTimer = setTimeout(() => runAll(), 350); }
 const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
@@ -599,21 +608,27 @@ async function runAll() {
   catch (e) { $("status").textContent = "could not run: " + e.message; }
   finally { runPromise = null; }
 }
+const cellsJson = cs => JSON.stringify(cs.map(c => ({ id:c.id, code:c.code })));
+const tabsJson = () => JSON.stringify(tabs.map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
 async function runNotebook() {
-  const sent = cells.map(c => ({ id:c.id, code:c.code }));
+  const sent = cellsJson(mainCells), sentTabs = tabsJson();
   const asked = ++running;
   setBusy(1);
   let r;
-  try { r = await api("POST", "/api/notebook", { cells: JSON.stringify(sent) }); }
+  try { r = await api("POST", "/api/notebook", { cells:sent, tabs:sentTabs }); }
   catch (e) { r = { error:"the server could not be reached: " + e.message }; }
   finally { setBusy(-1); }
   if (asked !== running) return;
-  if (JSON.stringify(sent) !== JSON.stringify(cells.map(c => ({ id:c.id, code:c.code })))) { runAgain = true; return; }
+  if (sent !== cellsJson(mainCells) || sentTabs !== tabsJson()) { runAgain = true; return; }
   $("status").textContent = r.error || "";
   if (r.error) return;
   // `:undo` and `:drop` change the cells
-  const same = r.cells.length === cells.length && r.cells.every((x, k) => x.id === cells[k].id && x.code === cells[k].code);
-  if (!same) { const old = Object.fromEntries(cells.map(c => [c.id, c])); cells = r.cells.map(x => Object.assign(old[x.id] || {}, x)); renderCells(); }
+  const same = r.cells.length === mainCells.length && r.cells.every((x, k) => x.id === mainCells[k].id && x.code === mainCells[k].code);
+  if (!same) {
+    const old = Object.fromEntries(mainCells.map(c => [c.id, c]));
+    mainCells = r.cells.map(x => Object.assign(old[x.id] || {}, x));
+    if (curTab < 0) { cells = mainCells; renderCells(); }
+  }
   results = Object.fromEntries(r.results.map(x => [x.id, { ...x, base:x.output }]));
   for (const x of r.results) showResult(x.id, true);
   refreshPanes();
@@ -621,16 +636,80 @@ async function runNotebook() {
 // The Assistant panel (assistant.js) reads the cells, and applies a proposal the person
 // accepts as their own edit would be: the cell changes and the notebook runs again.
 window.graphAssistant?.attach({
-  cells: () => cells.map(c => ({ id:c.id, code:c.code })),
-  edit(id, code) { const c = cells.find(x => x.id === id); if (!c) return false; c.code = code; edited = true; renderCells(); runAll(); return true; },
+  // (the notebook's own cells: the Assistant works on those, and shows that tab)
+  cells: () => mainCells.map(c => ({ id:c.id, code:c.code })),
+  edit(id, code) { const c = mainCells.find(x => x.id === id); if (!c) return false; c.code = code; edited = true; openTab(-1); runAll(); return true; },
   insert(afterId, code) {
-    const k = afterId ? cells.findIndex(x => x.id === afterId) : cells.length - 1;
+    const k = afterId ? mainCells.findIndex(x => x.id === afterId) : mainCells.length - 1;
     if (afterId && k < 0) return null;
-    const c = { id:newId(), code }; cells.splice(k + 1, 0, c); edited = true; renderCells(); runAll(); return c.id;
+    const c = { id:newId(), code }; mainCells.splice(k + 1, 0, c); edited = true; openTab(-1); runAll(); return c.id;
   },
-  remove(id) { const k = cells.findIndex(x => x.id === id); if (k < 0) return false; cells.splice(k, 1); renderCells(); runAll(); return true; },
+  remove(id) { const k = mainCells.findIndex(x => x.id === id); if (k < 0) return false; mainCells.splice(k, 1); openTab(-1); runAll(); return true; },
   highlight: hl,
 });
+// ---- tabs: the notebook, and files its cells include by name (`include "units.graph";`
+// reads the tab units.graph). An example opens a tab for each file it includes; a file's
+// cells are edited like the notebook's, and the notebook is worked out again.
+let tabs = [], curTab = -1;
+function drawTabs() {
+  const bar = $("tabbar"); if (!bar) return;
+  const t = (k, label) => `<button role="tab" class="tab" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name"}">${esc(label)}</button>`;
+  bar.innerHTML = t(-1, "notebook") + tabs.map((x, k) => t(k, x.name)).join("")
+    + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`
+    + (curTab >= 0 ? `<span class="tabtools"><button data-a="rename" title="rename this file (its includes follow)">rename</button><button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
+  bar.querySelectorAll("[data-t]").forEach(b => b.onclick = () => openTab(+b.dataset.t));
+  bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => tabAction(b.dataset.a));
+  bar.querySelector('[aria-selected="true"]')?.scrollIntoView({ block:"nearest", inline:"nearest" });
+}
+function openTab(k) {
+  curTab = k >= 0 && k < tabs.length ? k : -1;
+  cells = curTab < 0 ? mainCells : tabs[curTab].cells;
+  if (!cells.length) cells.push({ id:newId(), code:"" });
+  renderCells(); drawTabs();
+}
+const fileName = n => /^[A-Za-z0-9_.-]{1,58}\.graph$/.test(n);
+function askName(now) {
+  const n = (prompt("The file's name (a cell includes it as include \"name.graph\";)", now || "my.graph") || "").trim();
+  if (!n || n === now) return null;
+  if (!fileName(n)) { alert("A file's name is letters, digits, _ - and ., ending .graph"); return null; }
+  if (tabs.some(t => t.name === n)) { alert("There is a file " + n + " already"); return null; }
+  return n;
+}
+function tabAction(a) {
+  if (a === "add") { const n = askName(); if (!n) return; tabs.push({ name:n, cells:[{ id:newId(), code:"" }] }); edited = true; openTab(tabs.length - 1); queueNotebook(); }
+  if (a === "rename" && curTab >= 0) {
+    const old = tabs[curTab].name, n = askName(old); if (!n) return;
+    tabs[curTab].name = n;
+    // what included it by its old name includes it by its new one
+    const re = new RegExp(`(include\\s+")${old.replace(/[.]/g, "\\.")}(")`, "g");
+    for (const c of [...mainCells, ...tabs.flatMap(t => t.cells)]) c.code = c.code.replace(re, `$1${n}$2`);
+    edited = true; openTab(curTab); queueNotebook();
+  }
+  if (a === "close" && curTab >= 0) {
+    if (tabs[curTab].cells.some(c => c.code.trim()) && !confirm(`Close ${tabs[curTab].name}? Its cells will be gone, and what includes it will not build.`)) return;
+    tabs.splice(curTab, 1); edited = true; openTab(-1); queueNotebook();
+  }
+}
+// Opens a file's tab at a line of it (its cells are parted by an empty line, as the server
+// joins them into the file's text).
+function goToFile(name, line) {
+  const k = tabs.findIndex(t => t.name === name); if (k < 0) return;
+  openTab(k);
+  let at = 1;
+  for (const c of cells) {
+    const n = c.code.split("\n").length;
+    if (line < at + n) {
+      const d = cellDiv(c.id); if (!d) return;
+      d.scrollIntoView({ block:"center", behavior:"smooth" });
+      const ta = d.querySelector("textarea"), ls = c.code.split("\n").slice(0, line - at), a = ls.join("\n").length + (ls.length ? 1 : 0);
+      const b = a + (c.code.split("\n")[line - at] || "").length;
+      markRange(d, a, b, "defmark").forEach(m => setTimeout(() => m.remove(), 1700));
+      if (matchMedia("(pointer: fine)").matches) { ta.focus({ preventScroll:true }); ta.setSelectionRange(a, b); }
+      return;
+    }
+    at += n + 1;
+  }
+}
 function refreshPanes() { treeGiven = treeGiven || []; loadTree(); if ($("rustcode").textContent) loadRust(); if (vizShown) loadViz(vizShown); }
 // A new notebook: what is on the page is cleared at once, and answers still on their way for
 // the old one are not shown (a run or tree asked before is counted out).
@@ -638,7 +717,7 @@ let resetting = null, edited = false, exampleRun = 0;
 function newNotebook() {
   exampleRun++; skipping = true; $("skip").hidden = true;
   clearTimeout(notebookTimer); clearTimeout(treeTimer); running++; treeAsked++;
-  cells = []; results = {}; treeGiven = []; givenVersion++; lastTexts = {}; lastEdited = lastRefused = null; edited = false;
+  mainCells = cells = []; tabs = []; curTab = -1; drawTabs(); results = {}; treeGiven = []; givenVersion++; lastTexts = {}; lastEdited = lastRefused = null; edited = false;
   inputEds = {};
   $("status").textContent = "";
   $("rustcode").textContent = ""; steps = []; vizShown = ""; drawViz(true); $("vizinfo").textContent = "";
@@ -819,7 +898,7 @@ function drawPeek() {
   const md = t => esc(t).replace(/`([^`]+)`/g, "<code>$1</code>");
   let html = `<div class="pk-head"><code class="pk-name">${hl(name)}</code><span class="note">${esc(r.found || r.kind ? kindText(r) : (r.error || r.why || "nothing found"))}</span><span class="sp"></span>`
     + `<button type="button" data-p="back"${peek.back.length ? "" : " hidden"} title="back to where you were">← back</button>`
-    + `<button type="button" data-p="go"${goTarget(r) ? "" : " hidden"} title="${r.places?.[0]?.where === "cell" ? "go to the definition" : "open it in the Library panel"}">${r.places?.[0]?.where === "cell" ? "go to" : "Library"}</button>`
+    + `<button type="button" data-p="go"${goTarget(r) ? "" : " hidden"} title="${["cell", "loaded"].includes(goTarget(r)?.where) ? "go to the definition" : "open it in the Library panel"}">${["cell", "loaded"].includes(goTarget(r)?.where) ? "go to" : "Library"}</button>`
     + `<button type="button" data-p="close" aria-label="close">✕</button></div>`;
   if (r.value) html += `<div class="pk-val mono">= ${hl(r.value)}</div>`;
   if (r.about) html += `<div class="pk-about">${md(r.about)}</div>`;
@@ -829,7 +908,7 @@ function drawPeek() {
   }
   (r.places || []).slice(0, 6).forEach((p, k) => {
     if (p.where === "cell") html += `<div class="pk-place"><button type="button" data-p="place" data-k="${k}" title="go to it">cell ${p.index + 1}:${p.line + 1}</button><code>${hl(p.text)}</code></div>`;
-    else if (p.where === "loaded") html += `<div class="pk-place"><span class="note">${esc(p.file)}:${p.line}</span><code>${hl(p.text)}</code></div>`;
+    else if (p.where === "loaded") html += `<div class="pk-place">${tabs.some(t => t.name === p.file) ? `<button type="button" data-p="file" data-k="${k}" title="open its tab">${esc(p.file)}:${p.line}</button>` : `<span class="note">${esc(p.file)}:${p.line}</span>`}<code>${hl(p.text)}</code></div>`;
     else if (p.where === "library") {
       const src = p.source.split("\n").map((l, j) => j + p.source_line === p.line ? `<span class="pk-line">${hl(l)}</span>` : hl(l)).join("\n");
       html += `<div class="pk-note">library.graph · <b>${esc(p.of || "")}</b> · line ${p.line}</div><pre class="mono pk-src">${src}</pre>`;
@@ -839,14 +918,15 @@ function drawPeek() {
   box.innerHTML = html; bindPeek(); placePeek();
   box.querySelector(".pk-line")?.scrollIntoView?.({ block:"nearest" });
 }
-function goTarget(r) { const p = r.places?.[0]; return p && p.where === "cell" ? p : r.entry ? { where:"entry" } : null; }
+function goTarget(r) { const p = r.places?.[0]; return p && p.where === "cell" ? p : p && p.where === "loaded" && tabs.some(t => t.name === p.file) ? p : r.entry ? { where:"entry" } : null; }
 function bindPeek() {
   $("peek").querySelectorAll("button[data-p]").forEach(b => b.onclick = () => {
     const a = b.dataset.p;
     if (a === "close") closePeek();
     if (a === "back") peekBack();
-    if (a === "go") { const t = goTarget(peek.data); if (t?.where === "cell") goToPlace(t); else if (t) openEntry(peek.data.entry.name); }
+    if (a === "go") { const t = goTarget(peek.data); if (t?.where === "cell") goToPlace(t); else if (t?.where === "loaded") { closePeek(); goToFile(t.file, t.line); } else if (t) openEntry(peek.data.entry.name); }
     if (a === "place") goToPlace(peek.data.places[+b.dataset.k]);
+    if (a === "file") { const p = peek.data.places[+b.dataset.k]; closePeek(); goToFile(p.file, p.line); }
   });
 }
 // go to a place in a cell: the cell scrolls into view, the name is selected (a fine pointer)
@@ -903,6 +983,9 @@ $("examples").onchange = async () => {
   if (mine !== exampleRun) return;
   if (r.error) { $("status").textContent = r.error; return; }
   if (innerWidth <= 900) showTab("notebook");
+  // each file it includes opens in a tab of its own, as it is written
+  tabs = (r.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(code => ({ id:newId(), code })) }));
+  openTab(-1);
   skipping = false; $("skip").hidden = false;
   // an empty last cell is used first
   if (cells.length && !cells[cells.length - 1].code.trim()) { cells.pop(); renderCells(); }
@@ -1096,7 +1179,8 @@ async function loadTree(focusPath) {
 function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
   const byCell = {};
-  for (const n of r.names || []) { const id = r.cells?.[n.label]; if (id) (byCell[id] ||= []).push(n); }
+  // (a name of a file included is shown in its tab's cell)
+  for (const n of [...(r.names || []), ...(r.loaded || [])]) { const id = r.cells?.[n.label]; if (id && !(byCell[id] || []).some(m => m.label === n.label)) (byCell[id] ||= []).push(n); }
   const texts = {};
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
@@ -1762,7 +1846,9 @@ dock.on("activeContentItemChanged", item => {
 (async () => {
   $("runtime").setAttribute("aria-pressed", String(runtime));
   const s = await api("GET", "/api/notebook");
-  cells = (s.cells || []).map(c => ({ id:c.id, code:c.code }));
+  mainCells = cells = (s.cells || []).map(c => ({ id:c.id, code:c.code }));
+  tabs = (s.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) }));
+  drawTabs();
   for (const r of s.results || []) results[r.id] = r;
   if (!cells.length) cells.push({ id:newId(), code:"" });
   renderCells(); loadTree();
