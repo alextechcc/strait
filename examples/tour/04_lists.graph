@@ -27,10 +27,22 @@ count:  xs.len;
 
 longer: [0, ..xs, 9];
 
-//! A range is a list of whole numbers. `0..3` stops before 3, and `1..=3` includes it.
+//! A range is a set of whole numbers: `0..3` stops before 3, `1..=3` includes it, and
+//! `0..` has no end. Whole numbers have an order, so a `for` (step 5) walks a range from its
+//! least member up, and that makes a list of them.
 
-upto: 0..3;
-days: 1..=7;
+upto: [i for i in 0..3];
+days: [d for d in 1..=7];
+
+//! A list walked from `0..` has no end: it is worked out as it is read, and only the part
+//! that is read is kept.
+
+squares: [n * n for n in 0..];
+first4:  squares[..4];
+
+//! ```
+//! squares[10]
+//! ```
 
 //! `[items; n]` is the members before `;` written out `n` times.
 
@@ -61,7 +73,7 @@ Ints: [Int32; _];
 /// A text and a number, again and again.
 Rows: [Str, Int32; _];
 /// One to five texts.
-Hand: [Str; in 1..=5];
+Hand: [Str; 1..=5];
 /// A text, then any `Ints`, then a `Bool`.
 Framed: [Str, ..Ints, Bool];
 

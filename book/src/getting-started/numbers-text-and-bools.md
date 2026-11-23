@@ -25,12 +25,27 @@ The values a [statement](basic-syntax.md) can name, and the sets that come with 
 - `true` and `false` are the two Bools. `and`, `or` and `not` combine them, and the
   comparisons `== != < <= > >=` produce them.
 
-These sets come with the language:
+These sets come with the language. They are the leaves every other set is narrowed from,
+and no statement can write them:
 
 | Set | What is in it |
 | --- | --- |
-| `Rational`, `Int`, `Nat` | the exact numbers; the whole ones; the whole ones from zero up |
-| `Int8` … `Int64`, `UInt8` … `UInt64` | the whole numbers that fit that many bits |
+| `Rational` | the exact numbers |
 | `Float32`, `Float64` | floats |
-| `Numeric` | `Rational \| Float32 \| Float64`: any number |
-| `Str`, `Bool` | text; `true` and `false` |
+| `Str` | text |
+
+Tags (`here`, `tag None;`) and structs are the other kinds of value. Every other named set
+is written in the [prelude](../library/prelude.md) as a [pattern](patterns.md):
+
+| Set | Written as | Rust form |
+| --- | --- | --- |
+| `Int` | `Rational & % 1 == 0`: the whole numbers | |
+| `Nat` | `Int & >= 0` | |
+| `Int8` … `Int64` | `Int & >= -128 & <= 127`, … | `i8` … `i64` |
+| `UInt8` … `UInt64` | `Int & >= 0 & <= 255`, … | `u8` … `u64` |
+| `Numeric` | `Rational \| Float32 \| Float64`: any number | |
+| `Bool` | `true \| false` | `bool` |
+
+The Rust form is stated in the prelude the way any program states one, `export Int32 =
+i32;` ([Choosing the Rust form](../rust/choosing-the-rust-form.md)). A program may define a
+name of the same spelling, which hides the prelude's in that program only.

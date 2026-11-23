@@ -504,10 +504,7 @@ fn left_names<'a>(st: &'a ast::Statement, name: &str) -> Vec<&'a ast::Name> {
 }
 
 /// The sets of the language (section 2), which no statement writes.
-const SETS: &[&str] = &[
-    "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Int", "Nat",
-    "Rational", "Float64", "Float32", "Numeric", "Str", "Bool",
-];
+const SETS: &[&str] = &["Rational", "Float64", "Float32", "Str"];
 
 /// The library's statements, read once per call.
 fn library_program() -> Vec<ast::Item> {
@@ -896,7 +893,6 @@ impl Ev {
             }
             ("text", "eq" | "cmp") => &["text_operators"],
             ("bool", "eq" | "cmp") => &["bool_operators"],
-            ("struct" | "map", "fields") => &["Struct"],
             _ => &[],
         };
         let items = library_program();

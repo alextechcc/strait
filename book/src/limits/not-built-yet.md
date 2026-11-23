@@ -79,3 +79,15 @@ is left out of the Rust items.
 - **A field said to be a `Bool`, given a `Bool` member of a list from Rust inside a `for`**
   is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
   `htmx-demo` does so).
+- **A map Rust gives under a rule that says more than the Rust types** ([Rules](../for/rules.md)):
+  `{ [k, Int32 & >= 0] for k in Str }` or names in a regex would check each entry at the door,
+  and a rule that mentions itself (`Deep`) has no map form. A rule `{ [k, T] for k in Str }`
+  with `T` a Rust type is built (a `Map<String, T>`).
+- **Lists with no end** ([Lists](../data/lists.md#lists-with-no-end)): `zip` of one with a list
+  that ends (the library's `zip` reads `len`; written on `first` and `rest` it would stop at
+  the shorter); a struct that combines with itself describing one; an exported one as a Rust
+  iterator. A part whose length arrives (`squares[..k]`) is worked out only for a `for` that
+  keeps every member, over a range.
+- **Walking a set of whole numbers in several runs that is too long to lay out**
+  (`[n for n in Int & % 2 == 0 & >= 0]`): a range, and one run with a least member, are
+  walked a member at a time; several runs only when they have at most 100 000 members.

@@ -85,6 +85,19 @@ fn blocks() -> Vec<(String, String, String)> {
                     out.push((at, info, text));
                 }
                 Some((_, _, _, text)) => {
+                    // mdBook's `{{#include path}}`: the file itself, as the book shows it
+                    let inc = line
+                        .trim()
+                        .strip_prefix("{{#include ")
+                        .and_then(|r| r.strip_suffix("}}"));
+                    if let Some(path) = inc {
+                        let dir = src.join(&page);
+                        let file = dir.parent().unwrap().join(path.trim());
+                        let body = std::fs::read_to_string(&file)
+                            .unwrap_or_else(|e| panic!("{page} includes {path}: {e}"));
+                        text.push_str(&body);
+                        continue;
+                    }
                     text.push_str(line);
                     text.push('\n');
                 }
@@ -386,14 +399,14 @@ fn walks() {
             ..
         })
     ));
-    let e = parse_expr_str("{ [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields }")
+    let e = parse_expr_str("{ [k, p * c] for [k, p] in prices, [k, c] in counts }")
         .unwrap();
     let ExprKind::StructFor(f) = e.kind else {
         panic!()
     };
     assert_eq!(
         f.to_string(),
-        "[k, (p * c)] for [k, p] in prices.fields, [k, c] in counts.fields"
+        "[k, (p * c)] for [k, p] in prices, [k, c] in counts"
     );
     assert_eq!(ex("[Int32; _]"), "[Int32; _]");
 }

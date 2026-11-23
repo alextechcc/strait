@@ -154,7 +154,6 @@ fn a_cards_fields_each_with_where_it_comes_from() {
     let origin = |n: &str| fields.iter().find(|f| f["name"] == n).map(|f| (f["origin"].clone(), f["at"]["of"].clone(), f["value"].clone()));
     assert_eq!(origin("w").unwrap().0, "written");
     assert_eq!(origin("area").unwrap(), (json!("program"), json!("Room"), json!("12")));
-    assert_eq!(origin("fields").unwrap().0, "provided");
     let at = cells[0].find("t: Template").unwrap();
     let v = definition(&cells, 0, at);
     let fields = v["fields"].as_array().unwrap();

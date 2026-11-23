@@ -377,6 +377,13 @@ impl Ev {
 
     /// `a op b` (sections 2 and 9): read from `eq` or `cmp` of both sides (`opfields.rs`).
     pub fn compare(&mut self, op: ast::Compare, a: V, b: V, span: Span) -> R<V> {
+        // comparing a list with no end reads to its end (section 8: every read ends)
+        for x in [&a, &b] {
+            if matches!(x, V::Gen(..) | V::List(_)) && self.list_ends(x)? == Some(false) {
+                let name = if matches!(op, ast::Compare::Eq | ast::Compare::Ne) { "eq" } else { "cmp" };
+                return super::lists::endless_field(name, span);
+            }
+        }
         self.comparison(op, a, b, span)
     }
 
@@ -556,7 +563,7 @@ impl Ev {
             if let Some(k) = self.cx.term_const_bool(t) {
                 return Ok(V::Val(self.cx.bool_val(k)));
             }
-            let b = self.builtin("Bool").unwrap();
+            let b = self.bool_set();
             return Ok(V::Res(t, Rc::new(b)));
         }
         Ok(self.bool_res(t))
@@ -571,7 +578,7 @@ impl Ev {
             V3::Yes => V::Val(self.cx.bool_val(true)),
             V3::No => V::Val(self.cx.bool_val(false)),
             V3::Unknown => {
-                let b = self.builtin("Bool").unwrap();
+                let b = self.bool_set();
                 V::Res(t, Rc::new(b))
             }
         }

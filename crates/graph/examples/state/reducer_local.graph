@@ -15,7 +15,7 @@ include "../../../graph-html/html.graph";
 //!
 //! Two messages, `Inc` and `Reset`, each a tag. `update` says what each does to the count.
 
-Count: in 0..=999;
+Count: 0..=999;
 tag Inc;
 tag Reset;
 

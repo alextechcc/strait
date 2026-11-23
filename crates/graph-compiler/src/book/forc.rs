@@ -30,11 +30,13 @@ impl Ev {
         let ast::Clause::Walk { list, pattern, .. } = &f.clauses[0] else {
             return err("E-SYNTAX", span, "a `for` starts with an `in` part");
         };
+        let in_braces = std::mem::take(&mut self.walk_in_braces);
         let src = self.eval(list, env)?;
         let src = match src {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
             other => other,
         };
+        let src = self.walk_order(src, in_braces, list.span)?;
         match &src {
             V::Never => {
                 return self.empty_needed(span, "`for` walks a list, and this set is empty");
@@ -58,6 +60,21 @@ impl Ev {
             return self.walk_set(f, pattern, env, src, list.span);
         }
         if self.list_ends(&src)? != Some(true) {
+            // keeping only some members of a list with no end: the next member kept may
+            // never come, so a read of it might not end (section 8: every read ends)
+            if self.list_ends(&src)? == Some(false) && super::lists::for_chooses(f) {
+                return err(
+                    "E-NO-END",
+                    span,
+                    "this `for` keeps only some members of a list that has no end, so its next member may never come: take a part of the list first, `xs[..n]` (every read ends)",
+                );
+            }
+            return Ok(self.lazy_for(f, env, src));
+        }
+        // a long range is not laid out: its walk is worked out a member at a time, as read
+        if matches!(&src, V::Gen(g, _) if matches!(g.kind, GenKind::Count { .. }))
+            && self.list_count(&src, span)? > 100_000
+        {
             return Ok(self.lazy_for(f, env, src));
         }
         // Try to work every member out now. A member that reads a name being worked out (a
@@ -81,17 +98,86 @@ impl Ev {
         }
     }
 
-    /// `for` walks lists, and nothing else: no field is read for it (section 7). A set made
-    /// from a list keeps its members in its field `members`, a record its fields in `fields`,
-    /// and a text its characters in `chars`; the program says which it walks.
+    /// What a `for` walks, in its order. A list is walked as it is. A set of whole numbers
+    /// with a least member is walked from it up (a range, `0..5` and `0..`; `Nat`; `in [3,
+    /// 1]` walks 1 then 3): whole numbers have an order. In braces a set that can be listed
+    /// is walked through its members, since a struct's fields have no order. Anything else
+    /// is left for `walks_a_list` to refuse.
+    pub(crate) fn walk_order(&mut self, src: V, in_braces: bool, span: Span) -> R<V> {
+        match &src {
+            // a struct is walked as its members, each a `[name, value]` pair, names in order
+            // (numbers first, then the others alphabetically): what is walked of a record
+            V::Struct(sv) if !sv.has("len") && !sv.has("first") => {
+                let sv = sv.clone();
+                self.fields_of(&sv, span)
+            }
+            // a map whose names arrive while the program runs: its entries, as the program runs
+            V::Map(m) => {
+                let m = m.clone();
+                self.map_pairs(&m, span)
+            }
+            V::Listed(l) => {
+                if super::lists::is_range_walk(self, &l.list) {
+                    return Ok(l.list.clone());
+                }
+                let l = l.clone();
+                let ms = self.listed_members(&l, span)?;
+                if in_braces {
+                    return Ok(ms);
+                }
+                // whole numbers, known: from the least up
+                if let Some(items) = self.list_items(&ms, span)? {
+                    let mut nums = Vec::new();
+                    for x in &items {
+                        match x {
+                            V::Val(Value::Num(n)) if crate::value::is_whole(n) => {
+                                nums.push(n.clone())
+                            }
+                            _ => return Ok(src),
+                        }
+                    }
+                    nums.sort();
+                    return Ok(list_of(
+                        nums.into_iter().map(|n| V::Val(Value::Num(n))).collect(),
+                    ));
+                }
+                Ok(src)
+            }
+            V::Ty(d) => match &**d {
+                crate::value::Desc::Range {
+                    lo: Some(lo),
+                    hi,
+                    whole: true,
+                } => {
+                    let lo = lo.ceil();
+                    let to = hi.as_ref().map(|h| h.floor() + crate::value::rat(1));
+                    Ok(V::Gen(
+                        new_gen(GenKind::Count { from: lo, to }),
+                        0,
+                    ))
+                }
+                _ => Ok(src),
+            },
+            // whole numbers in several runs (`Int & % 2 == 0 & >= 0 & < 10`): from the least
+            // up, when they are not too many to lay out
+            V::Num(ns) if ns.is_whole() => match ns.members(100_000) {
+                Some(mut ms) => {
+                    ms.sort();
+                    Ok(list_of(ms.into_iter().map(|n| V::Val(Value::Num(n))).collect()))
+                }
+                None => Ok(src),
+            },
+            _ => Ok(src),
+        }
+    }
+
+    /// `for` walks lists and structs (a struct as its `[name, value]` pairs), and nothing else
+    /// (section 7). A set made from a list keeps its members in its field `members`, and a
+    /// text its characters in `chars`; the program says which it walks.
     fn walks_a_list(&mut self, src: &V, span: Span) -> R<()> {
         let why = match src {
-            V::Listed(_) => "a set: walk the list of its members, `s.members`",
-            V::Map(_) => "a map: walk its entries, `m.fields`",
+            V::Listed(_) => "a set whose members have no order: walk the list of its members, `s.members`, or walk it in braces, where order does not matter",
             V::Val(Value::Str(_)) => "a text: walk its characters, `t.chars`",
-            V::Struct(sv) if !sv.has("len") && !sv.has("first") => {
-                "a struct that is not a list: walk a list it holds (`bag.items`), or its fields, `s.fields`"
-            }
             _ => return Ok(()),
         };
         err(
@@ -250,6 +336,7 @@ impl Ev {
                     None => {
                         let env2 = push(env, Frame::Local(names.clone()));
                         let l = self.eval(list, &env2)?;
+                        let l = self.walk_order(l, false, *span)?;
                         self.walks_a_list(&l, *span)?;
                         if !is_list_value(&l) {
                             return err(
@@ -356,7 +443,14 @@ impl Ev {
 
     /// `{ e for p in xs, … }`: the struct the `[name, value]` pairs give, or `NotUnique`.
     pub fn eval_struct_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
-        let pairs = self.eval_list_for(f, env, span)?;
+        // over a set of names that cannot be listed: a rule, not fields (`rules.rs`)
+        if let Some(r) = self.struct_rule(f, env, span)? {
+            return Ok(r);
+        }
+        self.walk_in_braces = true;
+        let pairs = self.eval_list_for(f, env, span);
+        self.walk_in_braces = false;
+        let pairs = pairs?;
         // pairs that arrive while the program runs: a map, or `NotUnique` (section 10)
         if let V::Res(t, set) = &pairs {
             if let Some(member) = self.res_member_set(set) {
@@ -433,8 +527,8 @@ impl Ev {
                     return unsupported(span, "a map whose names arrive while the program runs")
                 }
             };
-            // every struct has `fields` and `graph`: a pair cannot give one (section 10)
-            if matches!(key.as_str(), "fields" | "graph") {
+            // every value has `graph`: a pair cannot give one (section 10)
+            if matches!(key.as_str(), "graph") {
                 return err(
                     "E-RESERVED",
                     span,
@@ -492,7 +586,7 @@ pub fn field_name_value(name: &str) -> V {
 
 /// What a walk of a set of lists gives for one member, as a set: a value not known yet (read
 /// from the member) is any of its set, in a list written in brackets too.
-fn set_of_member(v: &V) -> V {
+pub(crate) fn set_of_member(v: &V) -> V {
     match v {
         V::Res(_, s) => (**s).clone(),
         V::List(l) => V::List(Rc::new(ListV {

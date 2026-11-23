@@ -95,7 +95,6 @@ pub const ENTRIES: &[Entry] = &[
     e("sets", "tags", "", "None, Missing, NotANumber, NotUnique, Less, Same, Greater, Unordered", "Each a value equal only to itself. Write your own with `tag Name;`.", "Missing"),
     // structs and comparing
     e("structs", "S & { … }", "a struct, fields", "a struct with more known", "Narrowing a struct gives it values: running is giving more.", "({ w: Int32, h: Int32, area: w * h } & { w: 3, h: 4 }).area"),
-    e("structs", "fields", "a struct", "fields", "A [name, value] pair for every field it is known to have.", "{ a: 1, b: 2 }.fields"),
     e("structs", "data", "of", "value", "The pairs of `fields` that are data (no operators, repr or display).", "(data & { of: { a: 1, repr: \"x\" } }).value"),
     e("structs", "same", "a, b", "value", "Whether two values are the same, data field by data field.", "(same & { a: { x: 1 }, b: { x: 1 } }).value"),
     e("structs", "by_fields", "copied in with ..", "eq, cmp", "eq and cmp that compare the data fields one by one.", ""),

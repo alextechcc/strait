@@ -14,7 +14,7 @@ include "../../../graph-html/html.graph";
 //!
 //! A count for each side, `a` and `b`; a message says which side, and what to do.
 
-Count: in 0..=999;
+Count: 0..=999;
 tag Inc;
 tag Reset;
 Side:    in ["a", "b"];

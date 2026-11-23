@@ -653,6 +653,16 @@ impl Ev {
                     }
                     others.push(p.clone());
                 }
+                // a rule about none of a list's own fields says nothing a list must be (the
+                // module's rule is about `type`)
+                Piece::Rule(r) => {
+                    let sp = proc_macro2::Span::call_site();
+                    for f in ["first", "rest", "len"] {
+                        if self.rule_value(r, f, sp)?.is_some() {
+                            return Ok(None);
+                        }
+                    }
+                }
                 Piece::Provided { .. } => return Ok(None),
             }
         }

@@ -1172,7 +1172,15 @@ impl<'c> Gen<'c> {
                 // one number in one of some ranges: `matches!(d, 1..=3 | 7..=9)`
                 if r == Repr::Bool && self.cx.term_const_bool(a) == Some(true) {
                     let (_, rg) = self.int_range(c).unwrap();
-                    let mut pats = vec![range_pattern(rg, it)];
+                    // a pattern of `matches!` may not start with `..=`: from the type's least
+                    let first = if rg.0.is_none() && rg.1.is_some() {
+                        let ty = self.ty(&Repr::Int(it));
+                        let h = range_pattern((rg.1, rg.1), it);
+                        quote!(#ty::MIN..=#h)
+                    } else {
+                        range_pattern(rg, it)
+                    };
+                    let mut pats = vec![first];
                     let mut rest = b;
                     let done = loop {
                         if self.cx.term_const_bool(rest) == Some(false) {
@@ -7370,6 +7378,10 @@ fn door_call(f: &Ident, plain: bool, args: Vec<TokenStream>) -> TokenStream {
 /// The Rust for a compiled program (`Source::lower`), with or without the items only Rust
 /// tooling reads.
 pub fn generate(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error> {
+    generate_items(c, tooling).map(post::raw_program_keywords)
+}
+
+fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Error> {
     let nav = tooling == Tooling::With;
     let uid = c
         .exports

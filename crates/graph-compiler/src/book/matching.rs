@@ -113,6 +113,22 @@ impl Ev {
                     pattern = inner;
                 }
                 let pattern: &ast::Pattern = pattern;
+                // the name before `&` is a new name for the value, unless it means a set of
+                // the prelude or the language (`5 is (Int8 & > 200)`): those are the
+                // language's words for sets, and stay tests wherever they are written, so
+                // that what an arm means does not hang on the names a program defines
+                let mut pattern = pattern;
+                let any = ast::Pattern {
+                    kind: P::Any,
+                    span: pattern.span,
+                };
+                if let P::Name(n) = &pattern.kind {
+                    if arm && self.is_prelude_name(n, env) {
+                        let named = self.lookup(n, env)?;
+                        s = self.meet(named, s, n.span)?;
+                        pattern = &any;
+                    }
+                }
                 let f = self.fits(v, &s, set.span)?;
                 if f == Fit::No {
                     self.walk(&V::Never, pattern, env, out, arm)?;
@@ -134,6 +150,26 @@ impl Ev {
                 Ok(self.fit_and(f, f2))
             }
             P::List { items, rest } => {
+                // a list with no end: members written first are read one by one; a pattern
+                // that asks for an end does not fit (section 8)
+                if matches!(v, V::Gen(..) | V::List(_)) && self.list_ends(v)? == Some(false) {
+                    let Some(r) = rest else {
+                        for it in items {
+                            self.walk(&V::Never, it, env, out, arm)?;
+                        }
+                        return Ok(Fit::No);
+                    };
+                    let mut acc = Fit::Yes;
+                    let mut cur = v.clone();
+                    for it in items {
+                        let first = self.get_field(cur.clone(), "first", it.span)?;
+                        let fi = self.walk(&first, it, env, out, arm)?;
+                        acc = self.fit_and(acc, fi);
+                        cur = self.get_field(cur, "rest", it.span)?;
+                    }
+                    let fr = self.walk(&cur, r, env, out, arm)?;
+                    return Ok(self.fit_and(acc, fr));
+                }
                 let mut shape = any_list(items.len(), rest.is_some());
                 let mut f = self.fits(v, &shape, p.span)?;
                 if f == Fit::No && !matches!(v, V::List(_) | V::Never) {
@@ -174,7 +210,17 @@ impl Ev {
                 }
                 Ok(acc)
             }
-            P::Seq { parts } => self.walk_seq(v, p, parts, env, out, arm),
+            P::Seq { parts } => {
+                // members after a `..` are counted from the end, and a list with no end has
+                // none (section 8)
+                if matches!(v, V::Gen(..) | V::List(_)) && self.list_ends(v)? == Some(false) {
+                    for q in parts {
+                        self.walk(&V::Never, q.inner(), env, out, arm)?;
+                    }
+                    return Ok(Fit::No);
+                }
+                self.walk_seq(v, p, parts, env, out, arm)
+            }
             P::Struct { fields } => {
                 let shape = V::Rec(Rc::new(
                     fields
@@ -252,7 +298,7 @@ impl Ev {
             P::Test(e) => self.eval_pattern_set(e, env)?,
             P::Within { pattern, set } => {
                 let a = match &pattern.kind {
-                    P::Name(_) => V::Any,
+                    P::Name(n) if !self.is_prelude_name(n, env) => V::Any,
                     _ => self.pat_set(pattern, env)?,
                 };
                 let b = self.eval(set, env)?;
@@ -664,8 +710,9 @@ impl Ev {
                         return Ok(false);
                     }
                 }
+                // the file's names, then the prelude's (the scope after a file's own)
                 Frame::File => {
-                    if self.by_name.contains_key(name) {
+                    if self.by_name.contains_key(name) || self.lib_by_name.contains_key(name) {
                         return Ok(true);
                     }
                 }
@@ -685,7 +732,8 @@ impl Ev {
             }
             cur = e.parent.clone();
         }
-        Ok(self.builtin(name).is_some())
+        // the prelude's names are seen everywhere a program is
+        Ok(self.lib_by_name.contains_key(name) || self.builtin(name).is_some())
     }
 
     /// The set a test in a pattern writes. `^name` there is the set `name` already is: the
@@ -712,6 +760,16 @@ impl Ev {
         self.eval(e, env)
     }
 
+    /// Whether `name`, written where `env` is, means a set of the prelude or of the language
+    /// (`Int8`, `Numeric`, `Str`), not a name of the program or of a pattern.
+    pub fn is_prelude_name(&mut self, name: &ast::Name, env: &Env) -> bool {
+        match self.meaning(name, env, 0) {
+            super::eval::Meaning::Def { i, .. } => self.defs[i].lib,
+            super::eval::Meaning::Outside => self.builtin(&name.name).is_some(),
+            _ => false,
+        }
+    }
+
     /// Refuses a name an arm's pattern makes that hides another name of the same spelling
     /// and is used nowhere in the arm.
     pub(crate) fn check_hiding_names(&mut self, arm: &ast::Arm, env: &Env) -> R<()> {
@@ -721,6 +779,9 @@ impl Ev {
             let bare = matches!(&arm.pattern.kind, ast::PatternKind::Name(m) if m.name == n.name)
                 || pattern_has_bare(&arm.pattern, &n.name);
             if bare && self.is_top_level_name(&n.name, env)? {
+                continue;
+            }
+            if self.is_prelude_name(n, env) && pattern_has_within_name(&arm.pattern, &n.name) {
                 continue;
             }
             if names.iter().filter(|m| m.name == n.name).count() > 1 {
@@ -994,6 +1055,15 @@ impl Ev {
         let span = Span::call_site();
         match v {
             V::Res(t, s) => {
+                // a set of lists: the arms together may cover it where no one arm takes a
+                // piece off it (`[]` and `[.._, last]` of `[Int; _]`), which the automata
+                // of `auto.rs` see by comparing it with the union of the arms
+                if super::listsets::is_set_of_lists(s) && !sets.is_empty() {
+                    let all = V::union(sets.to_vec());
+                    if let Some(true) = self.includes_list_sets(s, &all, span)? {
+                        return Ok(V::Never);
+                    }
+                }
                 let mut cur = (**s).clone();
                 for _ in 0..2 {
                     for x in sets {
@@ -1174,6 +1244,24 @@ impl Ev {
 }
 
 /// Whether `name` stands in the pattern as a bare name (not the name before `&`).
+/// Whether `name` stands before `&` somewhere in `p` (`Int8 & > 200`).
+fn pattern_has_within_name(p: &ast::Pattern, name: &str) -> bool {
+    use ast::PatternKind as P;
+    match &p.kind {
+        P::Name(_) | P::Any | P::Test(_) => false,
+        P::Within { pattern, .. } => match &pattern.kind {
+            P::Name(n) => n.name == name,
+            _ => pattern_has_within_name(pattern, name),
+        },
+        P::List { items, rest } => {
+            items.iter().any(|i| pattern_has_within_name(i, name))
+                || rest.as_ref().is_some_and(|r| pattern_has_within_name(r, name))
+        }
+        P::Struct { fields } => fields.iter().any(|f| pattern_has_within_name(&f.pattern, name)),
+        P::Seq { parts } => parts.iter().any(|x| pattern_has_within_name(x.inner(), name)),
+    }
+}
+
 fn pattern_has_bare(p: &ast::Pattern, name: &str) -> bool {
     use ast::PatternKind as P;
     match &p.kind {

@@ -176,19 +176,19 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for [k, _] in point.fields] == [.x, .y];"),
+        &format!("{src}ok: [k for [k, _] in point] == [.x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: point.fields.len;"), "n", "2");
-    shows(&format!("{src}v: point.fields[1][1];"), "v", "4");
-    holds(&format!("{src}ok: point.fields[0][0] == .x;"), "ok");
+    shows(&format!("{src}n: [p for p in point].len;"), "n", "2");
+    shows(&format!("{src}v: [p for p in point][1][1];"), "v", "4");
+    holds(&format!("{src}ok: [p for p in point][0][0] == .x;"), "ok");
 }
 
 #[test]
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
         "m: { [k, v] for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]] };\n\
-         ok: [k for [k, _] in m.fields] == [2, 10, .a, .b];",
+         ok: [k for [k, _] in m] == [2, 10, .a, .b];",
         "ok",
     );
 }
@@ -197,7 +197,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room.fields] == [.area, .h, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .w];",
         "ok",
     );
 }
@@ -205,12 +205,14 @@ fn fields_of_a_struct_with_computed_fields() {
 #[test]
 fn library_field_names_are_reserved() {
     for f in [
-        "round", "graph", "min", "fields", "abs", "sum", "trim", "float",
+        "round", "graph", "min", "abs", "sum", "trim", "float",
     ] {
         rejected(&format!("s: {{ {f}: 1 }};"));
     }
-    // `type` is not the library's: a struct may have one
-    shows("s: { type: 1 };", "s.type", "1");
+    // `type` is not the library's: a struct may have one, and the default module's rule
+    // says it is `true`
+    shows("s: { type: true };", "s.type", "true");
+    does_not_build("s: { type: 1 };");
 }
 
 #[test]
@@ -536,7 +538,9 @@ fn a_set_of_structs_made_from_a_list() {
 
 #[test]
 fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
-    does_not_build("xs: [v for v in Int32];");
+    // whole numbers have an order: a set of them is walked from its least member up, a
+    // member at a time when it is long
+    shows("xs: [v for v in Int32];\nx: xs[2];", "x", "-2147483646");
     does_not_build("Word: Str & r\"[a-z]+\";\nxs: [w for w in Word];");
     does_not_build("n: Int32.len;");
     does_not_build(
@@ -549,7 +553,7 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
 fn in_keys_is_the_set_of_names() {
     // a map's keys, with `in`: a set of the names
     // (`keys` is gone, Q7: the names are the first of each pair of `fields`)
-    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in [k for [k, _] in m.fields];\n";
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in [k for [k, _] in m];\n";
     holds(&format!("{src}x: Seen & \"bo\";\nok: x == \"bo\";"), "ok");
     fails(&format!("{src}x: Seen & \"cy\";"), "x");
 }
@@ -566,4 +570,41 @@ fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
 fn get_with_a_name_not_known_on_a_known_struct() {
     let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get & { from: prices, at: k }).value };\n";
     assert_eq!(type_of(src, "s.p"), "3 | 2 | Missing");
+}
+
+#[test]
+fn the_number_sets_are_written_in_the_prelude_with_their_rust_forms() {
+    use graph_syntax::book::{parse_program_str, Item};
+    let p = parse_program_str(graph_compiler::book::library::LIBRARY_SOURCE).expect("the prelude reads");
+    let mut forms = Vec::new();
+    for it in p.items {
+        if let Item::Export(e) = it {
+            if let Some(path) = e.path {
+                forms.push((e.name.name.clone(), path.tokens.to_string()));
+            }
+        }
+    }
+    // each sized set is the Rust integer of its bits, and holds exactly that integer's values
+    for (name, bits, signed) in [
+        ("Int8", 8u32, true), ("Int16", 16, true), ("Int32", 32, true), ("Int64", 64, true),
+        ("UInt8", 8, false), ("UInt16", 16, false), ("UInt32", 32, false), ("UInt64", 64, false),
+    ] {
+        let rust = format!("{}{bits}", if signed { "i" } else { "u" });
+        assert!(forms.contains(&(name.to_string(), rust.clone())), "{name} = {rust}: {forms:?}");
+        let (lo, hi) = if signed {
+            (-(1i128 << (bits - 1)), (1i128 << (bits - 1)) - 1)
+        } else {
+            (0, (1i128 << bits) - 1)
+        };
+        let src = format!("x: {name};\nlo: (Int & >= {lo} & <= {hi}) == {name};");
+        holds(&src, "lo");
+        assert_eq!(type_of(&src, "x"), name);
+    }
+    // the leaves are the language's; the rest are prelude patterns
+    holds("ok: (Rational & % 1 == 0) == Int;", "ok");
+    holds("ok: (Int & >= 0) == Nat;", "ok");
+    shows("x: 1.5 is Numeric;", "x", "true");
+    shows("x: true is Bool;", "x", "true");
+    // a program may name its own `Int`, which hides the prelude's in that program only
+    shows("Int: 3;\nx: Int + 1;", "x", "4");
 }

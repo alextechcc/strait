@@ -30,9 +30,6 @@ What is built, and how far it goes.
   the shapes [Patterns](../getting-started/patterns.md) lists; `.len` bounds above 4096 are
   only worked out. Any other test is worked out on a value, and a `match` whose arms are
   such tests needs a `_` arm.
-- **A range is written out before `in` reads it**, and a list of more than ten million
-  members is refused, so `in 0..5000000000` does not build: write the bounds,
-  `Int & >= 0 & < 5000000000`. Up to that length the set is kept as its two ends.
 - **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
 - **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)

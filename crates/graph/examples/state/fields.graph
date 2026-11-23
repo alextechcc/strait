@@ -16,7 +16,7 @@ include "../../../graph-html/html.graph";
 //! A count from 0 to 999, starting at 0. The "+1" button holds the count after its click,
 //! never above 999; "reset" holds 0.
 
-Count: in 0..=999;
+Count: 0..=999;
 
 counter: Fields & {
     count: Count,

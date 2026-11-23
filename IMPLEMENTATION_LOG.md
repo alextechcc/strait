@@ -1732,3 +1732,75 @@ analysis is `T-types-as-data.md` (Parts 1 to 3 and 5).
 - **Held back** (waiting for the designer, Part 5): `Int` and the other number sets written
   in the prelude, `v.value` on plain values, the prelude's `type` rule, `Bool` as tags;
   structs shared by value beyond what `twins.rs` already does.
+
+## Lists, ranges as sets, lists with no end, and rules (2026-11-22, branch `lists-and-rules`)
+
+- **Bugs in lists not known when compiling** (the State chapter's natural forms):
+  `[..was.items, new]` inside a narrowing was refused (`E-NOT-LIST`): the walk it is short for
+  could not walk a part that arrives; now the parts are joined as a run-time step
+  (`Op::Concat`, `listsets.rs`). `match xs { [] => 0, [.._, last] => … }` over a list not
+  known was refused (`E-MATCH`): no single arm takes a piece off `[Int; _]`; now the arms
+  together are compared with the set by the list automata (`matching.rs`, `exclude`). The
+  two-counter tally failed with `E-NO-FIELD` because `List & [Inc | Reset; _]` (from
+  `EventLog &`) was kept as two alternatives whose members lost their set; every list of a set
+  of lists is a `List`, so the meet is now the set of lists (`sets.rs`). The todo row's
+  `[e for e & { toggle: ^id } in events]` was not a bug: after `&` a pattern holds a set,
+  where `id` already names the row's `id`; the error now says so. The State pages and
+  `crates/graph/examples/state/` use `match resets { [] => 0, [.._, last] => last + 1 }`,
+  `[..was.todos, new]`, `[e for e & { toggle: id } in events]`, and `Count: 0..=999`.
+- **Ranges are sets** (the designer's decision): `a..b`, `a..=b` and `a..` are sets of whole
+  numbers (`V::Listed` whose list is `GenKind::Count`, worked out a member at a time and
+  never laid out, so `0..5000000000` costs nothing). `in` of a set is the set. `for` walks a
+  set of whole numbers from its least member up (a range, `Nat`, `in [3, 1]`, a canonical
+  set in several runs up to 100 000 members); in braces any set that can be listed. Book:
+  Ranges rewritten, Patterns, Lists, the tour's lists file.
+- **Lists with no end** (question 58, decided): every read ends, and everything kept ends.
+  `[n for n in 0..]`, `[1, ..ones]` and `[1, ..[p * 2 for p in powers]]` are values read a
+  member at a time; reads that need the end (`len`, `sum`, `sorted`, `==`, `is` a set of
+  lists, a filter, a field, an export) are refused with `E-NO-END` and "take a part first";
+  `[.._, last]` does not fit. `squares[k]` and `squares[..k]` with `k` from Rust are worked
+  out from the description (`lists.rs`, `endless_at`, `endless_prefix`): `k * k`, and the
+  range `0..k` mapped. A part known when compiling is a constant array.
+- **Rules** (question 69, decided): `{ [k, T] for k in S }` over `Str` or a regex is a
+  `Piece::Rule` (`rules.rs`): no field written; `&` narrows the fields that are there (the
+  rules are applied last, so an empty field names the rule); `is`/`match` test the fields
+  there; a name nobody gave reads as the rule's set. A struct that is only a rule, given by
+  Rust, is a `graph_runtime::Map<String, T>` for `T` a Rust type; a narrower set or a regex of
+  names (door checks of each entry) and a rule that mentions itself are refused with a message.
+- Tests: `sections/s07_lists_not_known.rs` (8), `s07_rules.rs` (9), `s08_lists_with_no_end.rs`
+  (7), new cases in `s04_ranges.rs`, `s04_data.rs`, `s03_every_name_has_a_value.rs`,
+  `s08_sets_and_self.rs`, `s10_library*.rs`; `crates/graph/tests/lists_and_rules_rust.rs` (5,
+  run from Rust).
+
+### Types as data, second part: number types in the prelude, no provided fields, the type rule (2026-11-23)
+
+Decisions: `OPEN_QUESTIONS.md`, "Decided 2026-11-23: types as data, second part" and question
+70.
+
+- **Number types are prelude patterns.** `Int`, `Nat`, `Int8` … `UInt64`, `Numeric`, `Bool`
+  are written in `prelude.graph` with `export Int32 = i32;` lines; `Ev::builtin` keeps the
+  leaves `Rational`, `Float32`, `Float64`, `Str`; the compiler's own Bool set is `bool_set`.
+  Pattern names: the prelude's names are seen where top-level names are (`is_top_level_name`
+  checks the prelude), and a prelude set before `&` is a test (`is_prelude_name`). The
+  graph-web definition test now finds `Int32` in the prelude.
+- **`fields` removed.** `walk_order` walks a struct as `fields_of` (now internal) and a map as
+  `map_pairs`; the prelude's `Struct`, the provided op's entry, the list `fields`, the map
+  field and the REPL's entry are gone; prelude `data`/`get`, `html.graph`, `units.graph`,
+  generated "what is left" text, tests and book use `for [k, v] in s`.
+- **The default module's rule.** `Sound: { [k, true] for k in r"type" };` in the prelude;
+  `make_struct` adds its rule pieces to every struct written outside the prelude. Rules are
+  part of twin and definition keys; list automata skip a rule about none of `first`, `rest`,
+  `len`. A first build that applied a deep rule over every name to the program's names was
+  dropped (misspelt fields stopped being errors, lists recursed without end, structs lost
+  their twins: see question 70).
+- **Generated Rust:** `r#type` for a field named `type` (a pass over the generated tokens that
+  leaves the generator's own `type X = …;`); `d != 3`; `i32::MIN..=2 | 9..=12`.
+- Tests: prelude number sets and their Rust forms (`s10_library`), the type rule (five in
+  `s07_rules`, and the door check in `crates/graph/tests/library.rs`), walking structs and
+  lists (`s07_members`, `s07_for`).
+- **Measurements** (release, `page_cost`): notebook page 0.42–0.44 s / 160 MiB / 48 669
+  structs / 2 777 terms; book's page 0.25 s / 83 MiB / 43 195 structs / 1 808 terms (before
+  this part: 0.41–0.43 s / 158 MiB / 48 822; 0.24–0.26 s / 82 MiB / 43 314). The rule on every
+  program struct costs nothing measurable, since it joins the twin keys.
+- Workspace: 1163 passed, 0 failed, 56 ignored (`many_expansions::an_error_leaves_nothing_behind`
+  passes).

@@ -369,6 +369,8 @@ impl Ev {
                     key.push((lit.key, k));
                 }
                 Piece::Provided { name, .. } => key.push((0, vec![name.clone()])),
+                // a rule, the same object wherever it is held (the module's rule)
+                Piece::Rule(r) => key.push((Rc::as_ptr(r) as usize, vec!["\u{0}rule".into()])),
                 _ => return None,
             }
         }

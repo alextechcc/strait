@@ -191,10 +191,13 @@ fn a_provided_field() {
     // a number's `add` is written in the library
     let v = at(&["2.add"], 0, "add", 0);
     assert_eq!(v["places"][0]["of"], "number_operators");
-    // a set of the language
-    let v = at(&["age: Int32 & >= 18;"], 0, "Int32", 0);
+    // a set of the language: a leaf
+    let v = at(&["name: Str;"], 0, "Str", 0);
     assert_eq!(v["kind"], "set");
-    assert_eq!(v["entry"]["name"], "Int32");
+    assert_eq!(v["entry"]["name"], "Str");
+    // `Int32` is written in the prelude, as a pattern
+    let v = at(&["age: Int32 & >= 18;"], 0, "Int32", 0);
+    assert_eq!(v["kind"], "name", "{v}");
 }
 
 #[test]

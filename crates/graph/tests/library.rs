@@ -695,3 +695,21 @@ fn sets_of_numbers_are_tested_in_rust() {
         assert_eq!(s.not_three(), d != 3, "{d}");
     }
 }
+
+// ---------------------------------------------------------------- the default module's rule
+
+mod checked_by_type {
+    graph::graph! {
+        span: { lo: Int32, hi: Int32, type: lo <= hi, width: hi - lo };
+        export span;
+    }
+}
+
+/// A struct type with a `type` (the default module's rule says it is `true`) refuses, at
+/// Rust's door, the inputs that make it `false`.
+#[test]
+fn a_type_is_checked_at_the_door() {
+    let mut g = checked_by_type::Span::new(checked_by_type::SpanInputs { lo: 2, hi: 9 }).expect("2 <= 9");
+    assert_eq!(g.settle().width(), 7);
+    assert!(checked_by_type::Span::new(checked_by_type::SpanInputs { lo: 9, hi: 2 }).is_err());
+}

@@ -24,8 +24,8 @@ use:      match rates {
 ```
 
 A map's fields are not known, so it is read with `get`, and the answer is the value or
-`Missing`. It is walked through its `fields`, which are its entries: `[k for [k, _] in
-rates.fields]` are its names. Its names are data: a name `add` that arrives is not `+`.
+`Missing`. It is walked with `for`, as any struct is: its entries are `[name, value]` pairs, so
+`[k for [k, _] in rates]` are its names. Its names are data: a name `add` that arrives is not `+`.
 
 A map may also have fields that are known when the program is compiled:
 `{ unit: "km" } & rates`. The known fields are worked out then and not stored ([Compile time and run time](../compile-and-run-time/README.md));

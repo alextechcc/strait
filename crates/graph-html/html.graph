@@ -213,7 +213,7 @@ attr_value: { field: Str, of: _,
 attrs_of: { of: {},
     attrs: [
         attr
-        for [field, given] in of.fields,
+        for [field, given] in of,
         field is NotAttr: false,
         attr in match (attr_value & { field, of: given }).value {
             true             => [{ name: (attr_name & { of: field }).name, value: "" }],

@@ -122,6 +122,11 @@ pub struct Ev {
     pub lenient: u32,
     /// Above zero inside the arm of a `match` decided as the program runs.
     pub residual: u32,
+    /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
+    /// walked in any order there, since a struct's fields have none.
+    pub walk_in_braces: bool,
+    /// The fields a rule left empty, by rule and field, with what to say (`rules.rs`).
+    pub rule_refusals: HashMap<(usize, String), String>,
     /// Above zero while working out only the set a field says it is in (a struct that combines
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
@@ -304,6 +309,8 @@ impl Ev {
             lits: HashMap::new(),
             here: HashMap::new(),
             lenient: 0,
+            walk_in_braces: false,
+            rule_refusals: HashMap::new(),
             residual: 0,
             declare: 0,
             active: vec![],
@@ -790,6 +797,17 @@ impl Ev {
         Ok(acc)
     }
 
+    /// The default module's rule, the prelude's `Sound`, when the prelude says one.
+    pub fn module_rule(&mut self) -> R<Option<Rc<StructV>>> {
+        let Some(i) = self.lib_by_name.get("Sound").copied() else {
+            return Ok(None);
+        };
+        Ok(match self.name_value(i)? {
+            V::Struct(sv) => Some(sv),
+            _ => None,
+        })
+    }
+
     /// Why the set an expression writes is empty, when it is and the expression shows why:
     /// two sides of `&` that each have a value and share none, or a division by zero. The
     /// expression is worked out again piece by piece, without failing, to find the piece.
@@ -929,11 +947,22 @@ impl Ev {
         }
         {
             if up > 0 {
+                // the one that is there, when there is one: `^` was one too many
+                let nearer = !matches!(self.meaning(name, env, up - 1), Meaning::Outside);
+                let hint = if nearer {
+                    format!(
+                        ": `{}{}` already names the one there is",
+                        "^".repeat(up as usize - 1),
+                        name.name
+                    )
+                } else {
+                    String::new()
+                };
                 return err(
                     "E-NAME",
                     name.span,
                     format!(
-                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden",
+                        "nothing called `{}` is here for `{}{}` to name: no {} `{}` is hidden{hint}",
                         name.name,
                         "^".repeat(up as usize),
                         name.name,
@@ -1023,10 +1052,7 @@ impl Ev {
         }
         names.extend(self.lib_by_name.keys().cloned());
         names.extend(
-            [
-                "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Int",
-                "Nat", "Rational", "Float32", "Float64", "Numeric", "Str", "Bool",
-            ]
+            ["Rational", "Float32", "Float64", "Str"]
             .iter()
             .map(|n| n.to_string()),
         );
@@ -1098,39 +1124,26 @@ impl Ev {
         Meaning::Outside
     }
 
-    /// The sets that come with the language (section 2).
+    /// The sets that come with the language (section 2): the leaves no statement can write.
+    /// Every other named set (`Int`, `Nat`, `Int32`, `Numeric`, `Bool`) is written in the
+    /// prelude (`prelude.graph`).
     pub fn builtin(&mut self, name: &str) -> Option<V> {
-        let sized = |bits: u32, signed: bool| {
-            let iv = crate::facts::sized_iv(bits, signed);
-            V::Ty(range(iv.lo, iv.hi, true))
-        };
         Some(match name {
-            "Int8" => sized(8, true),
-            "Int16" => sized(16, true),
-            "Int32" => sized(32, true),
-            "Int64" => sized(64, true),
-            "UInt8" => sized(8, false),
-            "UInt16" => sized(16, false),
-            "UInt32" => sized(32, false),
-            "UInt64" => sized(64, false),
-            "Int" => V::Ty(range(None, None, true)),
-            "Nat" => V::Ty(range(Some(rat(0)), None, true)),
             "Rational" => V::Ty(range(None, None, false)),
             "Float64" => V::Ty(Rc::new(Desc::F64)),
             "Float32" => V::Ty(Rc::new(Desc::F32)),
-            "Numeric" => V::Union(Rc::new(vec![
-                V::Ty(range(None, None, false)),
-                V::Ty(Rc::new(Desc::F32)),
-                V::Ty(Rc::new(Desc::F64)),
-            ])),
             "Str" => V::Ty(Rc::new(Desc::Str)),
-            "Bool" => V::Union(Rc::new(vec![
-                V::Val(self.cx.bool_val(true)),
-                V::Val(self.cx.bool_val(false)),
-            ])),
             // the library's tags (section 10), kept in `opfields.rs`
             _ => return self.library_tag(name).map(V::Val),
         })
+    }
+
+    /// The two Bools, as the compiler keeps a Bool not known yet (the prelude's `Bool`).
+    pub fn bool_set(&mut self) -> V {
+        V::Union(Rc::new(vec![
+            V::Val(self.cx.bool_val(true)),
+            V::Val(self.cx.bool_val(false)),
+        ]))
     }
 
     // ------------------------------------------------------------------ expressions
@@ -1535,6 +1548,7 @@ impl Ev {
                             });
                         }
                     }
+                    Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
                 }
             }
             group.names.borrow_mut().extend(sv.fields());
@@ -1546,6 +1560,23 @@ impl Ev {
             group,
             copied: false,
         });
+        // the default module's rule (OPEN_QUESTIONS 70): every struct written in a file of
+        // the program (not in the prelude, which states the rule) is in the prelude's
+        // `Sound`, and so holds what it says of any member
+        if !in_library(env) {
+            if let Some(sound) = self.module_rule()? {
+                for p in &sound.pieces {
+                    if let Piece::Rule(r) = p {
+                        let had = pieces
+                            .iter()
+                            .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r)));
+                        if !had {
+                            pieces.push(Piece::Rule(r.clone()));
+                        }
+                    }
+                }
+            }
+        }
         Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }
 
@@ -1614,6 +1645,17 @@ impl Ev {
                     V::Res(t, Rc::new(V::Lazy(i)))
                 }
             },
+            // a struct that is only a rule, as a value not known: a map of the names that
+            // arrive (`rules.rs`); a rule that mentions itself stays a struct
+            V::Struct(sv)
+                if sv.inst.get().is_none()
+                    && super::rules::rule_only(&sv).is_some()
+                    && self.rule_map_sets(&sv)?.is_some() =>
+            {
+                let d = self.to_desc(&V::Struct(sv.clone()));
+                let t = self.origin_term(&o, d);
+                self.view(t, V::Struct(sv))?
+            }
             V::Struct(sv) => {
                 if sv.inst.get().is_some() {
                     V::Struct(sv)
@@ -1653,6 +1695,19 @@ impl Ev {
             }
             // a value of a set made with `in`: one of its members
             V::Listed(l) => return self.view(t, l.members.clone()),
+            // a struct that is only a rule, whose names arrive: a map whose names are the
+            // rule's and whose values are what it says (section 7, "Rules")
+            V::Struct(sv) if super::rules::rule_only(&sv).is_some() => {
+                let Some((key, value)) = self.rule_map_sets(&sv)? else {
+                    return Ok(V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made)));
+                };
+                V::Map(Rc::new(super::maps::MapV {
+                    term: t,
+                    key,
+                    value,
+                    known: vec![],
+                }))
+            }
             V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made)),
             V::List(l) => {
                 let mut items = Vec::new();
@@ -1764,6 +1819,11 @@ impl Ev {
     /// same value (section 3).
     pub fn field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
         if !sv.has(f) {
+            // a name no one gave, under a rule: what the rule says such a field is, not
+            // known yet (section 7, "Rules")
+            if let Some(t) = self.rules_for(sv, f, span)? {
+                return Ok(t);
+            }
             return err(
                 "E-NO-FIELD",
                 span,
@@ -1848,7 +1908,7 @@ impl Ev {
                     self.view(t, v)?
                 }
             }
-        } else if v.is_value() {
+        } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
             v
         } else {
             let base = self.inst(sv);
@@ -1965,7 +2025,19 @@ impl Ev {
                         acc = self.meet(acc, val, span)?;
                     }
                 }
-                Piece::Provided { .. } => {}
+                Piece::Provided { .. } | Piece::Rule(_) => {}
+            }
+        }
+        // the rules last: what was said of the field is then what a rule refuses
+        for p in sv.pieces.clone() {
+            if let Piece::Rule(r) = p {
+                if let Some(t) = self.rule_value(&r, f, span)? {
+                    let before = acc.clone();
+                    acc = self.meet(acc, t, span)?;
+                    if acc.is_never() && !before.is_never() {
+                        self.note_rule_refusal(sv, f, &before, &r);
+                    }
+                }
             }
         }
         Ok(acc)
@@ -2125,6 +2197,10 @@ impl Ev {
             // the order they first come (section 8)
             V::Listed(l) if name == "members" => self.listed_members(&l, span),
             V::Listed(l) if name == "len" => {
+                // a range is counted from its ends, not laid out
+                if matches!(l.list, V::Gen(..)) {
+                    return self.list_len(&l.list, span);
+                }
                 let ms = self.listed_members(&l, span)?;
                 self.get_field(ms, "len", span)
             }
@@ -2273,7 +2349,7 @@ impl Ev {
     fn library_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
             "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
-            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "trim"
+            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "trim"
             | "upper" | "lower" | "chars" | "int" => {
                 unsupported(span, &format!("the library's `.{name}` (section 10)"))
             }
@@ -2310,7 +2386,12 @@ impl Ev {
             V::Val(Value::Num(r)) if crate::value::is_whole(r) => r.clone(),
             V::Never => return Ok(V::Never),
             V::Val(_) => return err("E-NO-FIELD", span, "a position is a whole number"),
-            _ => return self.index_unknown(b, i, span),
+            _ => {
+                if matches!(b, V::Gen(..)) && self.list_ends(&b)? == Some(false) {
+                    return self.endless_at(&b, i, span);
+                }
+                return self.index_unknown(b, i, span);
+            }
         };
         if num_traits::Signed::is_negative(&k) {
             return err("E-NO-FIELD", span, "a position counts from 0");
@@ -2400,6 +2481,8 @@ impl Ev {
             V::Struct(sv) => self.need_struct(sv, span),
             // a list value, also one whose rest is itself (`xs: [1, ..xs]`)
             V::List(_) if super::lists::is_list_value(&v) => self.need_list(v, span),
+            // a list described with no end: each member is worked out where it is read
+            V::Gen(..) if self.list_ends(&v)? == Some(false) => Ok(v),
             other => self.make_member(other, Origin::Sym),
         }
     }

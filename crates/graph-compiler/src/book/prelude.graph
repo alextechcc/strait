@@ -66,6 +66,99 @@ tag NotUnique;
 // (section 3): `insert & { x, into: ^into.rest }` gives the next `insert` this one's `x` and
 // the rest of its `into`. So no field here exists only to give a value a second name.
 
+// ------------------------------------------------------------------ numbers and Bools (section 2)
+
+// The sets of numbers, written as patterns over the language's own leaves: `Rational` (the
+// exact numbers), `Float32` and `Float64`. `% 1 == 0` is a test with its subject left out
+// ("Patterns"): the numbers that leave nothing when divided by 1. The compiler keeps each of
+// these in one canonical form, so `Int & >= 0 & <= 255` is `UInt8`.
+/// The whole numbers.
+///
+/// ```
+/// 3 is Int
+/// 3.5 is Int
+/// ```
+Int: Rational & % 1 == 0;
+/// The whole numbers from 0 up.
+///
+/// ```
+/// 0 is Nat
+/// -1 is Nat
+/// ```
+Nat: Int & >= 0;
+/// The whole numbers that fit 8 bits with a sign: -128 to 127.
+///
+/// ```
+/// 127 is Int8
+/// 128 is Int8
+/// ```
+Int8: Int & >= -128 & <= 127;
+/// The whole numbers that fit 16 bits with a sign.
+Int16: Int & >= -32768 & <= 32767;
+/// The whole numbers that fit 32 bits with a sign.
+Int32: Int & >= -2147483648 & <= 2147483647;
+/// The whole numbers that fit 64 bits with a sign.
+Int64: Int & >= -9223372036854775808 & <= 9223372036854775807;
+/// The whole numbers from 0 that fit 8 bits: 0 to 255.
+///
+/// ```
+/// 255 is UInt8
+/// -1 is UInt8
+/// ```
+UInt8: Int & >= 0 & <= 255;
+/// The whole numbers from 0 that fit 16 bits.
+UInt16: Int & >= 0 & <= 65535;
+/// The whole numbers from 0 that fit 32 bits.
+UInt32: Int & >= 0 & <= 4294967295;
+/// The whole numbers from 0 that fit 64 bits.
+UInt64: Int & >= 0 & <= 18446744073709551615;
+/// Any number: exact, or a float of either size.
+///
+/// ```
+/// 1.5 is Numeric
+/// 1.5.float is Numeric
+/// "1" is Numeric
+/// ```
+Numeric: Rational | Float32 | Float64;
+/// `true` and `false`.
+///
+/// ```
+/// true is Bool
+/// 1 is Bool
+/// ```
+Bool: true | false;
+
+// The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
+// (section 12, "Choosing the Rust form"). The Rust boundary (`lower.rs`) reads these lines;
+// the evaluator does not.
+export Int8 = i8;
+export Int16 = i16;
+export Int32 = i32;
+export Int64 = i64;
+export UInt8 = u8;
+export UInt16 = u16;
+export UInt32 = u32;
+export UInt64 = u64;
+export Float32 = f32;
+export Float64 = f64;
+export Bool = bool;
+
+// ------------------------------------------------------------------ the default module's rule
+
+// Every struct written in a file of the program is in this rule, the default module's
+// (OPEN_QUESTIONS 70): any member of it named `type` is `true`. So a struct type written with
+// a `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`) holds only the structs whose
+// `type` works out to `true`, at whatever depth they are written. A plain value (a number,
+// a text, a Bool, a tag) is not a struct, and is not given the rule; a struct with no `type`
+// has nothing for it to say.
+/// The default module's rule: a struct's `type` is `true`.
+///
+/// ```
+/// ({ type: true }) is Sound
+/// ({ a: 1 }) is Sound
+/// ```
+Sound: { [k, true] for k in r"type" };
+
 // ------------------------------------------------------------------ lists (section 10)
 
 // Every list, with the fields every list has. A list's own fields are `first`, `rest` and
@@ -259,15 +352,11 @@ order: { a: _, b: _, value: match a < b {
 
 // ------------------------------------------------------------------ structs (section 10)
 
-// What every struct has besides its own fields. `fields` is provided: the language has no
-// way to list the fields of a value. It lists every field, operators included, but not
-// `graph` and `fields` itself.
-/// Every struct, with what it has besides its own fields: `fields`, each `[name, value]`.
-///
-/// ```
-/// { a: 1, b: 2 }.fields
-/// ```
-Struct: { fields: List };
+// A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
+// pair, names that are numbers first, in order, then the others alphabetically, operators
+// included. Nothing is provided for it: `for [k, v] in s` is how a struct is read whole.
+//
+//     [k for [k, _] in { b: 2, a: 1 }]   gives ["a", "b"]
 
 // Renderable templates are ordinary values. Html extends Template with a media type;
 // merely having a field named `html` does not make its owner a page. A template's
@@ -299,18 +388,18 @@ Html: Template & { content_type: "text/html" };
 /// ```
 notation: in ["add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display"];
 
-// The data of a struct: the pairs of its `fields` whose names are not `notation`.
-/// The data of a struct: the `[name, value]` pairs of its `fields` that are not `notation`.
+// The data of a struct: its members whose names are not `notation`.
+/// The data of a struct: its `[name, value]` members that are not `notation`.
 ///
 /// ```
 /// (data & { of: { a: 1, repr: "x" } }).value
 /// ```
-data: { of: {}, value: [[k, w] for [k, w] in of.fields, k is notation: false] };
+data: { of: {}, value: [[k, w] for [k, w] in of, k is notation: false] };
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
-// of `fields`.
+// a `for` walks them.
 /// Copied into a struct with `..by_fields`: `==` and `<` that compare its data fields one by
-/// one, in the order of `fields`.
+/// one, in the order a `for` walks them.
 ///
 /// ```
 /// P: { x: Int32, y: Int32, ..by_fields };
@@ -468,7 +557,7 @@ same: { a: _, b: _, value: match [a, b] {
 /// (get & { from: { a: 1 }, at: "a" }).value
 /// (get & { from: { a: 1 }, at: "b" }).value
 /// ```
-get: { from: {}, at: _, value: match [p for [k, p] in from.fields, k == at: true] {
+get: { from: {}, at: _, value: match [p for [k, p] in from, k == at: true] {
     []        => Missing,
     [v, .._]  => v,
 } };
