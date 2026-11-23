@@ -34,10 +34,10 @@ fn graph_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The examples that must not build: each file (from the root), the code of its error, and
 /// the line the error is at. (A file says why in its own prose; no comment is read.)
 const REFUSED: &[(&str, &str, usize)] = &[
-    ("examples/refused/empty_value.graph", "E-NEVER", 14),
-    ("examples/refused/missing_field.graph", "E-NO-FIELD", 13),
-    ("examples/refused/two_ways.graph", "E-PATTERN", 14),
-    ("examples/refused/unknown_name.graph", "E-NAME", 12),
+    ("examples/refused/empty_value.graph", "E-NEVER", 18),
+    ("examples/refused/missing_field.graph", "E-NO-FIELD", 18),
+    ("examples/refused/two_ways.graph", "E-PATTERN", 18),
+    ("examples/refused/unknown_name.graph", "E-NAME", 15),
 ];
 
 fn examples() -> Vec<PathBuf> {
@@ -105,7 +105,7 @@ fn every_example_program_does_what_it_shows() {
             let (ok, out) = lint(f);
             assert!(!ok, "{name} should be refused:\n{out}");
             assert!(
-                out.contains(&format!("error {want}:")),
+                out.contains(&format!("error[{want}]:")),
                 "{name}: wants {want}:\n{out}"
             );
             assert!(

@@ -2,7 +2,11 @@
 
 a = 3;
 
-program.graph:1:3: error E-SYNTAX: expected `:` or `->` in the statement, found `=`: a statement is `name: set;`, and says what the name is (section 2)
+error[E-SYNTAX]: expected `:` or `->` in the statement, found `=`: a statement is `name: set;`, and says what the name is (section 2)
+ --> program.graph:1:3
+  |
+1 | a = 3;
+  |   ^
 
 
 ## if then else
@@ -10,63 +14,99 @@ program.graph:1:3: error E-SYNTAX: expected `:` or `->` in the statement, found 
 n: 3;
 x: if n > 2 then 1 else 2;
 
-program.graph:2:4: error E-SYNTAX: `if` is a word of the language and cannot be a name. There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)
+error[E-SYNTAX]: `if` is a word of the language and cannot be a name. There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)
+ --> program.graph:2:4
+  |
+2 | x: if n > 2 then 1 else 2;
+  |    ^^
 
 
 ## single quotes
 
 a: 'hello';
 
-program.graph: cannot tokenize: cannot parse string into token stream
+error[E-SYNTAX]: the text cannot be read: a text is written in double quotes: "…"
+ --> program.graph:1:4
+  |
+1 | a: 'hello';
+  |    ^
 
 
 ## bracket never closed
 
 a: [1, 2;
 
-program.graph: cannot tokenize: cannot parse string into token stream
+error[E-SYNTAX]: the text cannot be read: this `[` is never closed
+ --> program.graph:1:4
+  |
+1 | a: [1, 2;
+  |    ^
 
 
 ## bracket closed by the wrong one
 
 a: (1 + 2];
 
-program.graph: cannot tokenize: cannot parse string into token stream
+error[E-SYNTAX]: the text cannot be read: this `]` closes the `(` opened on line 1, which is another kind of bracket
+ --> program.graph:1:10
+  |
+1 | a: (1 + 2];
+  |          ^
 
 
 ## text never closed
 
 a: "abc;
 
-program.graph: cannot tokenize: cannot parse string into token stream
+error[E-SYNTAX]: the text cannot be read: this text is never closed: a text ends with `"`
+ --> program.graph:1:4
+  |
+1 | a: "abc;
+  |    ^
 
 
 ## semicolon in braces
 
 p: { x: 1; y: 2 };
 
-program.graph:1:10: error E-SYNTAX: expected `,` between the fields of a struct, found `;`: `;` ends a statement of the file, and the fields in braces are separated by `,`
+error[E-SYNTAX]: expected `,` between the fields of a struct, found `;`: `;` ends a statement of the file, and the fields in braces are separated by `,`
+ --> program.graph:1:10
+  |
+1 | p: { x: 1; y: 2 };
+  |          ^
 
 
 ## and written &&
 
 a: true && false;
 
-program.graph:1:9: error E-SYNTAX: `&&` is not part of the language: `&` is what is in both, `and` combines Bools
+error[E-SYNTAX]: `&&` is not part of the language: `&` is what is in both, `and` combines Bools
+ --> program.graph:1:9
+  |
+1 | a: true && false;
+  |         ^
 
 
 ## word the language keeps
 
 match: 3;
 
-program.graph:1:1: error E-SYNTAX: `match` is a word of the language and cannot be a name
+error[E-SYNTAX]: `match` is a word of the language and cannot be a name
+ --> program.graph:1:1
+  |
+1 | match: 3;
+  | ^^^^^
 
 
 ## bad escape
 
 a: "\q";
 
-program.graph: cannot tokenize: cannot parse string into token stream
+error[E-SYNTAX]: the text cannot be read (line 1, column 5): `\q` is no escape: the escapes in a text are `\n`, `\t`, `\r`, `\\`, `\"`, `\0`, `\x41` and `\u{…}`
+ --> program.graph:1:4
+  |
+1 | a: "\q";
+  |    ^
 
 
 ## misspelt name
@@ -74,7 +114,12 @@ program.graph: cannot tokenize: cannot parse string into token stream
 total: 3;
 b: totl + 1;
 
-program.graph:2:4: error E-NAME: nothing called `totl` is here: did you mean `total`?
+error[E-NAME]: nothing called `totl` is here
+ --> program.graph:2:4
+  |
+2 | b: totl + 1;
+  |    ^^^^
+  = help: did you mean `total`?
 
 
 ## unknown name
@@ -82,28 +127,47 @@ program.graph:2:4: error E-NAME: nothing called `totl` is here: did you mean `to
 height: 3;
 area: width * height;
 
-program.graph:2:7: error E-NAME: nothing called `width` is here
+error[E-NAME]: nothing called `width` is here
+ --> program.graph:2:7
+  |
+2 | area: width * height;
+  |       ^^^^^
 
 
 ## misspelt set
 
 a: Int23;
 
-program.graph:1:4: error E-NAME: nothing called `Int23` is here: did you mean `Int`?
+error[E-NAME]: nothing called `Int23` is here
+ --> program.graph:1:4
+  |
+1 | a: Int23;
+  |    ^^^^^
+  = help: did you mean `Int`?
 
 
 ## another language's word
 
 a: null;
 
-program.graph:1:4: error E-NAME: nothing called `null` is here: a value that may be missing is a set with a tag in it, `Int32 | None` (section 10)
+error[E-NAME]: nothing called `null` is here
+ --> program.graph:1:4
+  |
+1 | a: null;
+  |    ^^^^
+  = help: a value that may be missing is a set with a tag in it, `Int32 | None` (section 10)
 
 
 ## self
 
 p: { w: 3, a: self.w };
 
-program.graph:1:15: error E-NAME: nothing called `self` is here: a struct has no name for itself: inside its braces a field is named directly, `area: w * h` (section 3)
+error[E-NAME]: nothing called `self` is here
+ --> program.graph:1:15
+  |
+1 | p: { w: 3, a: self.w };
+  |               ^^^^
+  = help: a struct has no name for itself: inside its braces a field is named directly, `area: w * h` (section 3)
 
 
 ## wrong field of a struct
@@ -111,14 +175,25 @@ program.graph:1:15: error E-NAME: nothing called `self` is here: a struct has no
 point: { x: Int32, y: Int32 };
 depth: point.z;
 
-program.graph:2:14: error E-NO-FIELD: nothing says this struct has a field `z`: did you mean `x`?
+error[E-NO-FIELD]: nothing says `point` (a struct) has a field `z`
+ --> program.graph:2:14
+  |
+2 | depth: point.z;
+  |              ^
+  = because: its fields are `x`, `y`
+  = help: did you mean `x`?
 
 
 ## misspelt field
 
 p: { width: 3, area: widht * 2 };
 
-program.graph:1:22: error E-NAME: nothing called `widht` is here: did you mean `width`?
+error[E-NAME]: nothing called `widht` is here
+ --> program.graph:1:22
+  |
+1 | p: { width: 3, area: widht * 2 };
+  |                      ^^^^^
+  = help: did you mean `width`?
 
 
 ## field of a number
@@ -126,7 +201,11 @@ program.graph:1:22: error E-NAME: nothing called `widht` is here: did you mean `
 n: 3;
 a: n.colour;
 
-program.graph:2:6: error E-NO-FIELD: nothing says this number has a field `colour`
+error[E-NO-FIELD]: nothing says `n` (a number) has a field `colour`
+ --> program.graph:2:6
+  |
+2 | a: n.colour;
+  |      ^^^^^^
 
 
 ## another language's field
@@ -134,14 +213,23 @@ program.graph:2:6: error E-NO-FIELD: nothing says this number has a field `colou
 xs: [1, 2];
 a: xs.length;
 
-program.graph:2:7: error E-NO-FIELD: nothing says this list has a field `length`: the number of members is the field `len`
+error[E-NO-FIELD]: nothing says `xs` (a list) has a field `length`
+ --> program.graph:2:7
+  |
+2 | a: xs.length;
+  |       ^^^^^^
+  = help: the number of members is the field `len`
 
 
 ## index past the end
 
 v: [10, 20][5];
 
-program.graph:1:4: error E-NO-FIELD: the list is not known to have a member at this position
+error[E-NO-FIELD]: the list is not known to have a member at this position
+ --> program.graph:1:4
+  |
+1 | v: [10, 20][5];
+  |    ^^^^^^^^^^^
 
 
 ## index of a text
@@ -149,7 +237,12 @@ program.graph:1:4: error E-NO-FIELD: the list is not known to have a member at t
 s: "abc";
 a: s[0];
 
-program.graph:2:4: error E-NO-FIELD: nothing says this text has a field `first`: a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)
+error[E-NO-FIELD]: nothing says this text has a field `first`
+ --> program.graph:2:4
+  |
+2 | a: s[0];
+  |    ^^^^
+  = help: a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)
 
 
 ## two statements disagree
@@ -157,7 +250,12 @@ program.graph:2:4: error E-NO-FIELD: nothing says this text has a field `first`:
 x: 3;
 x: 4;
 
-program.graph:1:1: error E-NEVER: `x` has no value: its statements have nothing in common: `3` (line 1) and `4` (line 2)
+error[E-NEVER]: `x` has no value: it is said to be `3` (line 1) and also `4` (line 2), and nothing is both
+ --> program.graph:1:1
+  |
+1 | x: 3;
+  | ^
+  = help: a name has one value: give the others names of their own
 
 
 ## value outside a sized set
@@ -165,14 +263,24 @@ program.graph:1:1: error E-NEVER: `x` has no value: its statements have nothing 
 a: Int8;
 a: 300;
 
-program.graph:1:1: error E-NEVER: `a` has no value: its statements have nothing in common: `Int8` (line 1) and `300` (line 2)
+error[E-NEVER]: `a` has no value: `300` (line 2) is not in `Int8` (line 1)
+ --> program.graph:1:1
+  |
+1 | a: Int8;
+  | ^
+  = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
 
 
 ## narrowing with nothing in common
 
 a: Int8 & > 200;
 
-program.graph:1:1: error E-NEVER: `a` has no value: `Int8` and `> 200` have nothing in common
+error[E-NEVER]: `a` has no value: `Int8` and `> 200` have nothing in common
+ --> program.graph:1:1
+  |
+1 | a: Int8 & > 200;
+  | ^
+  = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
 
 
 ## three statements
@@ -181,7 +289,11 @@ a: Int32;
 a: > 0;
 a: -3;
 
-program.graph:1:1: error E-NEVER: `a` has no value: its statements have nothing in common: `Int32` (line 1), `> 0` (line 2) and `-3` (line 3)
+error[E-NEVER]: `a` has no value: `-3` (line 3) is not in `> 0` (line 2)
+ --> program.graph:1:1
+  |
+1 | a: Int32;
+  | ^
 
 
 ## text where a number goes
@@ -189,7 +301,13 @@ program.graph:1:1: error E-NEVER: `a` has no value: its statements have nothing 
 Room: { w: Int32, h: Int32, area: w * h };
 k: Room & { w: "wide", h: 4 };
 
-program.graph:2:1: error E-NEVER: in `k`, the field `w` has no value: its statements have nothing in common: `Int32` (line 1) and `"wide"` (line 2)
+error[E-NEVER]: `k.w` has no value: `"wide"` (line 2) is not in `Int32` (line 1)
+ --> program.graph:2:1
+  |
+2 | k: Room & { w: "wide", h: 4 };
+  | ^
+  = because: `k.area` has no value because `k.w` has none
+  = because: `Int32` is `Int & >= -2147483648 & <= 2147483647` (prelude)
 
 
 ## type rule false (Sound)
@@ -197,7 +315,12 @@ program.graph:2:1: error E-NEVER: in `k`, the field `w` has no value: its statem
 Span: { lo: Int32, hi: Int32, type: lo <= hi };
 t: Span & { lo: 9, hi: 2 };
 
-program.graph:2:1: error E-NEVER: in `t`, the field `type` has no value: `type` is false, but `Sound` (line 160) says every member whose name is in `r"type"` is `true`
+error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
+ --> program.graph:2:1
+  |
+2 | t: Span & { lo: 9, hi: 2 };
+  | ^
+  = because: `Sound` (prelude) says every member named `type` is in the set `true`
 
 
 ## type rule false, number
@@ -205,7 +328,12 @@ program.graph:2:1: error E-NEVER: in `t`, the field `type` has no value: `type` 
 Positive: { value: Int32, type: value > 0 };
 my_number: Positive & { value: -1 };
 
-program.graph:2:1: error E-NEVER: in `my_number`, the field `type` has no value: `type` is false, but `Sound` (line 160) says every member whose name is in `r"type"` is `true`
+error[E-NEVER]: `my_number` is not `Sound`: its `type`, `value > 0`, is `-1 > 0`, which is false, but it needs to be in the set `true`
+ --> program.graph:2:1
+  |
+2 | my_number: Positive & { value: -1 };
+  | ^^^^^^^^^
+  = because: `Sound` (prelude) says every member named `type` is in the set `true`
 
 
 ## struct condition false
@@ -213,7 +341,12 @@ program.graph:2:1: error E-NEVER: in `my_number`, the field `type` has no value:
 S: { lo: Int32, hi: Int32, lo <= hi: true };
 s: S & { lo: 9, hi: 2 };
 
-program.graph:1:28: error E-NEVER: this struct has no value: one of its conditions does not hold
+error[E-NEVER]: `s` has no value: its condition `lo <= hi: true` does not hold: `lo <= hi` is `9 <= 2`, which is false, but it needs to be in the set `true`
+ --> program.graph:2:1
+  |
+2 | s: S & { lo: 9, hi: 2 };
+  | ^
+  = because: the condition is written on line 1
 
 
 ## top-level condition false
@@ -222,7 +355,11 @@ limit: 10;
 used: 12;
 used <= limit: true;
 
-program.graph:3:1: error E-NEVER: this condition does not hold
+error[E-NEVER]: the condition `used <= limit: true` does not hold: `used <= limit` is `12 <= 10`, which is false, but it needs to be in the set `true`
+ --> program.graph:3:1
+  |
+3 | used <= limit: true;
+  | ^^^^^^^^^^^^^^^^^^^
 
 
 ## a rule refuses a field
@@ -230,14 +367,24 @@ program.graph:3:1: error E-NEVER: this condition does not hold
 Deep: { [k, (Int & > 5) | Deep] for k in Str };
 small: Deep & { a: 3 };
 
-program.graph:2:1: error E-NEVER: in `small`, the field `a` has no value: `a` is 3, but `Deep` (line 1) says every member is `(Int & (> 5)) | Deep`
+error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int & > 5) | Deep`
+ --> program.graph:2:1
+  |
+2 | small: Deep & { a: 3 };
+  | ^^^^^
+  = because: `Deep` (line 1) says every member is in the set `(Int & > 5) | Deep`
 
 
 ## division by zero
 
 a: 5 / 0;
 
-program.graph:1:1: error E-NEVER: `a` has no value: dividing by zero has no value (section 2: `a / b` and `a % b` need `b` known not to be 0)
+error[E-NEVER]: `a` has no value: `5 / 0` divides by zero, which has no value
+ --> program.graph:1:1
+  |
+1 | a: 5 / 0;
+  | ^
+  = because: `a / b` and `a % b` need `b` known not to be 0 (section 2)
 
 
 ## result outside Int32
@@ -245,7 +392,12 @@ program.graph:1:1: error E-NEVER: `a` has no value: dividing by zero has no valu
 a: Int32 & 2000000000;
 b: Int32 & a + a;
 
-program.graph:2:1: error E-NEVER: `b` has no value: `Int32` and `a + a` have nothing in common
+error[E-NEVER]: `b` has no value: `a + a` is `2000000000 + 2000000000`, that is 4000000000, which is not in `Int32`
+ --> program.graph:2:1
+  |
+2 | b: Int32 & a + a;
+  | ^
+  = because: `Int32` is `Int & >= -2147483648 & <= 2147483647` (prelude)
 
 
 ## pattern that does not fit
@@ -253,35 +405,59 @@ program.graph:2:1: error E-NEVER: `b` has no value: `Int32` and `a + a` have not
 limit: 10;
 [limit, x]: [11, 2];
 
-program.graph:1:1: error E-NEVER: `limit` has no value: its set is empty (`never`)
+error[E-NEVER]: `limit` has no value: the pattern `[limit, x]` (line 2) gives it `11`, which is not `10` (line 1)
+ --> program.graph:1:1
+  |
+1 | limit: 10;
+  | ^^^^^
 
 
 ## adding a text to a number
 
 v: 1 + "a";
 
-program.graph:1:4: error E-NO-FIELD: a text is not known to have the field `add`, so it cannot be a side of this operator (section 9: both sides must be known to have the field). Texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
+error[E-NO-FIELD]: `+` cannot work on `"a"`, a text, since it is not known to have the field `add`
+ --> program.graph:1:4
+  |
+1 | v: 1 + "a";
+  |    ^^^^^^^
+  = because: `+` reads the field `add` of its sides, and both must be known to have it (section 9)
+  = help: texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
 
 
 ## adding two texts
 
 a: "x" + "y";
 
-program.graph:1:4: error E-NO-FIELD: a text is not known to have the field `add`, so it cannot be a side of this operator (section 9: both sides must be known to have the field). Texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
+error[E-NO-FIELD]: `+` cannot work on `"x"`, a text, since it is not known to have the field `add`
+ --> program.graph:1:4
+  |
+1 | a: "x" + "y";
+  |    ^^^^^^^^^
+  = because: `+` reads the field `add` of its sides, and both must be known to have it (section 9)
+  = help: texts are put together in a text with holes, `f"{a}{b}"`, or with the library's `join` (section 10)
 
 
 ## comparing a number with a text
 
 a: 3 == "x";
 
-program.graph:1:1: error E-NEVER: `a` has no value: neither side's `eq` has a value for [3, "x"]
+error[E-NEVER]: `a` has no value: `3 == "x"` has none: neither side's `eq` has a value for [3, "x"]
+ --> program.graph:1:1
+  |
+1 | a: 3 == "x";
+  | ^
 
 
 ## ordering a text and a number
 
 a: "x" < 3;
 
-program.graph:1:1: error E-NEVER: `a` has no value: neither side's `cmp` has a value for ["x", 3]
+error[E-NEVER]: `a` has no value: neither side's `cmp` has a value for ["x", 3]
+ --> program.graph:1:1
+  |
+1 | a: "x" < 3;
+  | ^
 
 
 ## operator on structs
@@ -289,35 +465,65 @@ program.graph:1:1: error E-NEVER: `a` has no value: neither side's `cmp` has a v
 p: { x: 1 };
 a: p == p;
 
-program.graph:2:4: error E-NO-FIELD: this struct is not known to have the field `eq`, so it cannot be a side of this operator (section 9: both sides must be known to have the field). A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)
+error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since it is not known to have the field `eq`
+ --> program.graph:2:4
+  |
+2 | a: p == p;
+  |    ^^^^^^
+  = because: `==` reads the field `eq` of its sides, and both must be known to have it (section 9)
+  = help: a struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)
 
 
 ## match with no arm for a value
 
 f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };
 
-program.graph:1:23: error E-MATCH: the arms of this `match` do not cover everything the value could be (add an arm for it, an arm that is only a name such as `_`, or `_ => never` to give no value there)
+error[E-MATCH]: the arms of this `match` do not cover everything `x` could be
+ --> program.graph:1:23
+  |
+1 | f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };
+  |                       ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = because: `x` is in `Int32`
+  = help: add an arm for what is left, an arm that is only a name such as `_`, or `_ => never` to give no value there
 
 
 ## match arm never reached
 
 v: match 3 { 0 => 1, _ => 2, _ => 3 };
 
-program.graph:1:30: error E-MATCH: a `match` has at most one arm that is only a name (it is taken when no other arm fits)
+error[E-MATCH]: this arm is never taken: the arm on line 1 is only a name too, and takes every value no other arm fits
+ --> program.graph:1:30
+  |
+1 | v: match 3 { 0 => 1, _ => 2, _ => 3 };
+  |                              ^^^^^^
+  = because: a `match` has at most one arm that is only a name (section 5)
+  = help: remove one of the two arms
 
 
 ## match on a known value, no arm
 
 v: match 5 { 0 => 1, 1 => 2 };
 
-program.graph:1:4: error E-MATCH: no arm of this `match` fits the value 5: the arms must cover everything the value is known to be (add an arm for it, or `_ => never` to give no value there)
+error[E-MATCH]: no arm of this `match` fits the value `5`
+ --> program.graph:1:4
+  |
+1 | v: match 5 { 0 => 1, 1 => 2 };
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = because: the arms must cover everything the value is known to be (section 5)
+  = help: add an arm for it, or `_ => never` to give no value there
 
 
 ## pattern that fits in several ways
 
 [..a, ..b]: [1, 2, 3];
 
-program.graph:1:1: error E-PATTERN: this pattern fits the list in 4 ways, and the names it makes would each hold more than one value: a pattern that names things must fit in one way only (section 4)
+error[E-PATTERN]: this pattern fits the list in 4 ways, so the names it makes would each hold more than one value
+ --> program.graph:1:1
+  |
+1 | [..a, ..b]: [1, 2, 3];
+  | ^^^^^^^^^^
+  = because: a pattern that names things must fit in one way only (section 4)
+  = help: say where one of the parts ends, as in `[first, ..rest]` or `[..front, last]`
 
 
 ## length of an endless list
@@ -325,7 +531,13 @@ program.graph:1:1: error E-PATTERN: this pattern fits the list in 4 ways, and th
 naturals: 0..;
 n: naturals.len;
 
-program.graph:2:13: error E-NO-END: `len` reads to the end of a list, and this list has no end: take a part first, `xs[..n].len` (every read ends)
+error[E-NO-END]: `len` reads to the end of a list, and this list has no end
+ --> program.graph:2:13
+  |
+2 | n: naturals.len;
+  |             ^^^
+  = because: every read ends (section 8)
+  = help: take a part first: `xs[..n].len`
 
 
 ## filter of an endless list
@@ -333,42 +545,73 @@ program.graph:2:13: error E-NO-END: `len` reads to the end of a list, and this l
 naturals: 0..;
 small: [n for n in naturals, n < 5: true];
 
-program.graph:2:8: error E-NO-END: this `for` keeps only some members of a list that has no end, so its next member may never come: take a part of the list first, `xs[..n]` (every read ends)
+error[E-NO-END]: this `for` keeps only some members of a list that has no end, so its next member may never come
+ --> program.graph:2:8
+  |
+2 | small: [n for n in naturals, n < 5: true];
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  = because: every read ends (section 8)
+  = help: take a part of the list first: `xs[..n]`
 
 
 ## list that needs itself
 
 xs: [..xs];
 
-program.graph:1:1: error E-NEVER: `xs` has no value: asking for its first member never ends (section 8: every read ends)
+error[E-NEVER]: `xs` has no value: asking for its first member never ends, since the list starts with itself
+ --> program.graph:1:1
+  |
+1 | xs: [..xs];
+  | ^^
+  = because: every read of a list ends (section 8)
+  = help: write its first member before the rest: `ones: [1, ..ones]`
 
 
 ## for over a number
 
 a: [x for x in 3];
 
-program.graph:1:16: error E-NOT-LIST: `for` walks a list, and this is not one
+error[E-NOT-LIST]: `for` walks a list, and this is not one
+ --> program.graph:1:16
+  |
+1 | a: [x for x in 3];
+  |                ^
 
 
 ## rule written wrongly
 
 R: { [k, Int] for k in Str, k != "a": true };
 
-program.graph:1:4: error E-RULE: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ [k, T] for k in S }`, with one `in` part and no conditions
+error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ [k, T] for k in S }`, with one `in` part and no conditions
+ --> program.graph:1:4
+  |
+1 | R: { [k, Int] for k in Str, k != "a": true };
+  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
 
 ## field every value has
 
-p: { len: 3 };
+p: { abs: 3 };
 
-
+error[E-RESERVED]: `abs` is a field every value already has, so no struct may have a field of that name
+ --> program.graph:1:4
+  |
+1 | p: { abs: 3 };
+  |    ^^^^^^^^^^
+  = because: the library writes the fields every value has (section 10)
+  = help: give the field another name, such as `abs_value`
 
 
 ## value that needs itself
 
 x: { n: n - 1 };
 
-program.graph:1:1: error E-NEVER: in `x`, the field `n` has no value: its set is empty (`never`)
+error[E-NEVER]: `x.n` has no value: it is worked out from itself, `n - 1`, with nothing to start from
+ --> program.graph:1:1
+  |
+1 | x: { n: n - 1 };
+  | ^
+  = help: give `n` a value that does not need `n`, or a struct input it is worked out from
 
 
 ## export of an input with no size
@@ -377,14 +620,24 @@ s: {
   x: Int, y: x + 1 };
 export s;
 
-program.graph:2:3: error E-UNBOUNDED: `s` is exported, but has no Rust form: the input `x` is in `Int in [-inf, +inf]`, which has no Rust form (say a sized set such as `Int32`)
+error[E-UNBOUNDED]: `s` is exported, but has no Rust form: the input `x` is in `Int`, which has no Rust form
+ --> program.graph:2:3
+  |
+2 |   x: Int, y: x + 1 };
+  |   ^
+  = because: a value Rust gives is kept in a Rust type of a size, and this set has no end (section 12)
+  = help: say a sized set for it, such as `x: Int32`
 
 
 ## export of a name not defined
 
 export nothing;
 
-program.graph:1:8: error E-EXPORT: `export nothing`, but the program does not define `nothing` (a Rust type it only carries is `extern nothing = rust::Path;`)
+error[E-EXPORT]: `export nothing`, but the program does not define `nothing` (a Rust type it only carries is `extern nothing = rust::Path;`)
+ --> program.graph:1:8
+  |
+1 | export nothing;
+  |        ^^^^^^^
 
 
 ## export of a set of many values
@@ -392,16 +645,21 @@ program.graph:1:8: error E-EXPORT: `export nothing`, but the program does not de
 Small: Int32 & > 0;
 export Small;
 
-program.graph:1:1: error E-UNSUPPORTED: `Small` is exported, but has no Rust form yet: a set of many values has no Rust item of its own (it is used where it is named)
+error[E-UNSUPPORTED]: `Small` is exported, but has no Rust form yet: a set of many values has no Rust item of its own (it is used where it is named)
+ --> program.graph:1:1
+  |
+1 | Small: Int32 & > 0;
+  | ^^^^^
 
 
 ## bad regex
 
 a: "x" is r"(";
 
-program.graph:1:11: error E-REGEX: this regex does not read: regex parse error:
-    ^(?:()$
-     ^
-error: unclosed group
+error[E-REGEX]: this regex does not read: unclosed group
+ --> program.graph:1:11
+  |
+1 | a: "x" is r"(";
+  |           ^^^^
 
 

@@ -23,8 +23,8 @@ A field the rule leaves with nothing is an error that names the rule:
 
 ```text
 small: Deep & { a: 3 };
-error: in `small`, the field `a` has no value: `a` is 3, but `Deep` (line 2) says
-every member is `(Int & (> 5)) | Deep`
+error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int & > 5) | Deep`
+  = because: `Deep` (line 2) says every member is in the set `(Int & > 5) | Deep`
 ```
 
 A rule and written fields go together, by `&` or by copying: `{ x: Str } & Ints_i` is an `x`
@@ -65,8 +65,8 @@ s:    Span & { lo: 2, hi: 9 };          // fine
 
 ```text
 t: Span & { lo: 9, hi: 2 };
-error: in `t`, the field `type` has no value: `type` is false, but `Sound` (prelude) says
-every member whose name is in `r"type"` is `true`
+error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
+  = because: `Sound` (prelude) says every member named `type` is in the set `true`
 ```
 
 The rule reaches every depth because every struct written in the program holds it: a

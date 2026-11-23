@@ -65,7 +65,7 @@ const CORPUS: &[(&str, &str)] = &[
     ("for over a number", "a: [x for x in 3];\n"),
     // ---------------------------------------------------------------- rules and structs
     ("rule written wrongly", "R: { [k, Int] for k in Str, k != \"a\": true };\n"),
-    ("field every value has", "p: { len: 3 };\n"),
+    ("field every value has", "p: { abs: 3 };\n"),
     ("value that needs itself", "x: { n: n - 1 };\n"),
     // ---------------------------------------------------------------- Rust
     ("export of an input with no size", "s: {\n  x: Int, y: x + 1 };\nexport s;\n"),

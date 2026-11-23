@@ -92,8 +92,9 @@ with no end has no answer, so it does not build.
 The refusal says what to do instead:
 
 ```text
-error E-NO-END: `len` reads to the end of a list, and this list has no end: take a
-part first, `xs[..n].len`
+error[E-NO-END]: `len` reads to the end of a list, and this list has no end
+  = because: every read ends (section 8)
+  = help: take a part first: `xs[..n].len`
 ```
 
 `[n for n in naturals[..100], n < 5: true]` builds: the part ends, so the filter does too.
