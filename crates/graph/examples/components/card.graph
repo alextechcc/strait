@@ -4,12 +4,14 @@
 //! ```
 //! me: profile_card & { name: "Ada", unread: 2, online: true };
 //! me.view.title  // => "Profile"
+//! (contains & { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value  // => true
 //! ```
 
 include "../../../graph-html/html.graph";
 
 /// A user's card: their name (escaped where it is written), how many messages are unread,
-/// and whether they are online.
+/// and whether they are online. Its `view` is a component, so an `Html`: Rust reads it as its
+/// `html`, the card written out.
 profile_card: {
     name:   Str,                  // what a user typed: escaped where it is written
     unread: Int32 & >= 0,
@@ -42,10 +44,6 @@ profile_card: {
             },
         ],
     },
-
-    // the card written out, and as nodes: what Rust compares to change a page in place
-    html:  (render & { of: view }).html,
-    nodes: (render & { of: view }).nodes,
 };
 
 export profile_card;

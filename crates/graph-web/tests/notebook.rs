@@ -656,17 +656,16 @@ fn a_map_given_a_name_twice_is_not_taken() {
 }
 
 #[test]
-fn html_nodes_remain_values_in_the_runtime_tree() {
+fn html_values_show_their_page_in_the_runtime_tree() {
     let app = app();
     let mut sid = None;
-    let src = "Attr: { name: Str, value: Str };\nOpen: { node: \"open\", kind: Str, attrs: [Attr; _] };\nText: { node: \"text\", words: Str };\nClose: { node: \"close\" };\nview: [Open & { kind: \"p\", attrs: [Attr & { name: \"id\", value: \"x\" }] }, Text & { words: \"a < b\" }, Close];";
+    let src = "w: \"a < b\";\nview: Html & t\"<p id=\\\"x\\\">{w}</p>\";";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
     let v = root(&t, "view");
-    // rendered by graph-html's renderer, escaped
+    // its `html`: the text in the hole escaped
     assert_eq!(v["html"], "<p id=\"x\">a &lt; b</p>", "{v}");
-    assert_eq!(v["html_nodes"], true);
 }
 
 #[test]

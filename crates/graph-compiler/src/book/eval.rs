@@ -916,6 +916,9 @@ impl Ev {
     /// whose name hides the library's has both, its own nearer.
     pub fn lookup_up(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
         match self.meaning(name, env, up) {
+            Meaning::Field(this) if name.name == "fields" && !this.has("fields") => {
+                return self.fields_inside(&this, name.span)
+            }
             Meaning::Field(this) => return self.field(&this, &name.name, name.span),
             Meaning::Local(v) => return Ok(v),
             Meaning::Def { i, file } => {
@@ -1047,7 +1050,9 @@ impl Ev {
         while let Some(e) = cur {
             match &e.frame {
                 Frame::Struct { group, this } => {
-                    if group.names.borrow().contains(&name.name) {
+                    // `fields` is a field every struct has (section 10), so inside a
+                    // struct's braces it is that struct's, as its other fields are
+                    if name.name == "fields" || group.names.borrow().contains(&name.name) {
                         if skip == 0 {
                             return Meaning::Field(this.clone());
                         }

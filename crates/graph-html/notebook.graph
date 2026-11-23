@@ -12,13 +12,14 @@
 // side is docs/notes/NOTEBOOK_OUTPUTS.md).
 //
 // A value says how it is shown with two fields: `content_type`, a MIME type, and `value`,
-// the text of that type. The library's `Html` is such a value ("text/html"). This file adds
+// the text of that type. The library's `Html` says its type the same way ("text/html"), its
+// text in `html` (an element's `value` is one of its attributes). This file adds
 // the others a notebook shows: `Markdown`, `Svg`, and `Plot`, a chart written as data.
 // Nothing here draws anything: a chart is a Vega-Lite spec, a struct, and the notebook's
 // page draws it. Any value without the two fields is shown as text, as the REPL writes it.
 
 //     note:    Markdown & { value: f"**{count}** readings, the largest {top}" };
-//     drawing: Svg & { value: (render & { of: svg & { viewBox: "0 0 10 10", body: … } }).html.value };
+//     drawing: Svg & { value: (svg & { viewBox: "0 0 10 10", body: … }).html };
 
 /// Markdown text, shown rendered.
 ///
@@ -85,7 +86,7 @@ json: { of: _,
         real & (Float64 | Float32) => f"{real}",
         members & List   => (json_list & { members }).text,
         rest => match rest {
-            fields & {} => (json_struct & { of: fields }).text,
+            record & {} => (json_struct & { of: record }).text,
             _           => "null",
         },
     },

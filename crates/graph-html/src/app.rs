@@ -52,7 +52,6 @@
 use crate::patch::{self, diff, Op, Rendered};
 use graph_compiler::book::data::{Handle, Look};
 use graph_compiler::book::BookProgram;
-use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::path::PathBuf;
@@ -82,7 +81,7 @@ impl Event {
     }
 }
 
-/// The page as it is drawn: its HTML, and the same as nodes (for [`patch::diff`]).
+/// The page as it is drawn: its HTML, and its tree of elements (for [`patch::diff`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Render {
     pub html: String,
@@ -165,11 +164,13 @@ enum Contract {
     Log,
 }
 
-/// A part of what a component draws: nodes of its own, or the place of a component inside
+/// What a component draws: its tree of elements, with the place of each component inside
 /// it with a contract (drawn by that component).
 #[derive(Clone)]
-enum Piece {
-    Node(patch::Node),
+enum Drawn {
+    El { kind: String, key: String, attrs: Vec<patch::Attr>, children: Vec<Drawn> },
+    Text(String),
+    Raw(String),
     Comp(Path),
 }
 
@@ -178,7 +179,7 @@ struct Comp {
     placed: Handle,
     contract: Option<Contract>,
     state: Option<State>,
-    pieces: Vec<Piece>,
+    drawn: Vec<Drawn>,
     /// The handlers of its elements, by address and event name.
     targets: HashMap<String, Vec<(String, Handle)>>,
     /// The components with a contract it drew, in order.
@@ -229,7 +230,7 @@ impl App {
             drawn: Vec::new(),
         };
         app.draw_page()?;
-        app.drawn = app.flat(&[]);
+        app.drawn = app.tree(&[]);
         Ok(app)
     }
 
@@ -253,10 +254,10 @@ impl App {
     /// The HTML of the component at `path` (`"a/b"`), as it is drawn now.
     pub fn html_of(&self, path: &str) -> Option<String> {
         let p = split_path(path);
-        self.comps.contains_key(&p).then(|| Rendered(self.flat(&p).as_slice()).to_string())
+        self.comps.contains_key(&p).then(|| Rendered(self.tree(&p).as_slice()).to_string())
     }
 
-    /// The nodes of the page.
+    /// The page's tree of elements.
     pub fn nodes(&self) -> &[patch::Node] {
         &self.drawn
     }
@@ -392,24 +393,36 @@ impl App {
 
     /// The ops from the page last answered to the page now.
     fn changes(&mut self) -> Vec<Op> {
-        let now = self.flat(&[]);
+        let now = self.tree(&[]);
         let ops = diff(self.drawn.as_slice(), now.as_slice());
         self.drawn = now;
         ops
     }
 
-    fn flat(&self, path: &[String]) -> Vec<patch::Node> {
+    /// The tree of the component at `path`, each component inside it drawn as it is now.
+    fn tree(&self, path: &[String]) -> Vec<patch::Node> {
         let mut out = Vec::new();
-        self.flat_into(path, &mut out);
+        if let Some(c) = self.comps.get(path) {
+            self.tree_into(&c.drawn, &mut out);
+        }
         out
     }
 
-    fn flat_into(&self, path: &[String], out: &mut Vec<patch::Node>) {
-        let Some(c) = self.comps.get(path) else { return };
-        for p in &c.pieces {
-            match p {
-                Piece::Node(n) => out.push(n.clone()),
-                Piece::Comp(child) => self.flat_into(child, out),
+    fn tree_into(&self, drawn: &[Drawn], out: &mut Vec<patch::Node>) {
+        for d in drawn {
+            match d {
+                Drawn::El { kind, key, attrs, children } => {
+                    let mut inside = Vec::new();
+                    self.tree_into(children, &mut inside);
+                    out.push(patch::Node::El { kind: kind.clone().into(), key: key.clone().into(), attrs: attrs.clone(), children: inside });
+                }
+                Drawn::Text(t) => out.push(patch::Node::Text(t.clone().into())),
+                Drawn::Raw(r) => out.push(patch::Node::Raw(r.clone().into())),
+                Drawn::Comp(child) => {
+                    if let Some(c) = self.comps.get(child) {
+                        self.tree_into(&c.drawn, out);
+                    }
+                }
             }
         }
     }
@@ -436,10 +449,11 @@ impl App {
             Some(v) if !self.is_element(&given)? => v,
             _ => given,
         };
-        let mut walk = Walk { path: path.clone(), keys: Vec::new(), pieces: Vec::new(), targets: HashMap::new(), children: Vec::new(), comps: 0, elements: 0 };
+        let mut walk = Walk { path: path.clone(), keys: Vec::new(), targets: HashMap::new(), children: Vec::new(), comps: 0, elements: 0 };
         let before: HashSet<Path> = self.descendants(&path);
-        self.walk(&view, &mut walk)?;
-        let comp = Comp { placed, contract, state, pieces: walk.pieces, targets: walk.targets, children: walk.children };
+        let mut drawn = Vec::new();
+        self.walk(&view, &mut walk, &mut drawn)?;
+        let comp = Comp { placed, contract, state, drawn, targets: walk.targets, children: walk.children };
         self.comps.insert(path.clone(), comp);
         let now = self.descendants(&path);
         for gone in before.difference(&now) {
@@ -509,17 +523,18 @@ impl App {
         self.eval(&format!("c & {{ {} }}", fields.join(", ")), &[("c", placed)])
     }
 
-    fn walk(&mut self, h: &Handle, w: &mut Walk) -> R<()> {
+    /// What is inside an element, or a component's view: a text, a number, an element, a
+    /// component, finished HTML (an `Html` that is neither), or a list of these.
+    fn walk(&mut self, h: &Handle, w: &mut Walk, out: &mut Vec<Drawn>) -> R<()> {
         match self.look(h)? {
-            Look::Text(t) => w.pieces.push(Piece::Node(patch::Node::Text(t.into()))),
-            Look::Number(n) => w.pieces.push(Piece::Node(patch::Node::Text(n.into()))),
-            Look::Html(t) => w.pieces.push(Piece::Node(patch::Node::Raw(t.into()))),
+            Look::Text(t) => out.push(Drawn::Text(t)),
+            Look::Number(n) => out.push(Drawn::Text(n)),
             Look::List(items) => {
                 for x in &items {
-                    self.walk(x, w)?;
+                    self.walk(x, w, out)?;
                 }
             }
-            Look::Struct(fields) if fields.iter().any(|f| f == "element") => self.element(h, &fields, w)?,
+            Look::Struct(fields) if fields.iter().any(|f| f == "element") => self.element(h, &fields, w, out)?,
             Look::Struct(fields) if fields.iter().any(|f| f == "view") => {
                 let state = self.text_field(h, "state")?;
                 if matches!(state.as_deref(), Some("fields" | "reducer" | "log")) {
@@ -537,26 +552,31 @@ impl App {
                     }
                     self.draw(path.clone(), h.clone())?;
                     w.children.push(path.clone());
-                    w.pieces.push(Piece::Comp(path));
+                    out.push(Drawn::Comp(path));
                 } else {
                     let view = self.field(h, "view")?.unwrap();
-                    self.walk(&view, w)?;
+                    self.walk(&view, w, out)?;
                 }
             }
+            // finished HTML: a text of HTML (`Html & t"…"`), put in as its `html`
+            Look::Struct(fields) if self.text_field(h, "content_type")?.as_deref() == Some("text/html") && fields.iter().any(|f| f == "html") => {
+                let html = self.text_field(h, "html")?.ok_or_else(|| AppError::Draw("an `Html` whose `html` is not known".into()))?;
+                out.push(Drawn::Raw(html));
+            }
             Look::NotKnown => return Err(AppError::Draw("a part of the page is not known: it waits for a field nobody gave".into())),
-            Look::Bool(b) => return Err(AppError::Draw(format!("`{b}` is not something an element can hold (a text, a number, an element, an `Html`, a component, or a list of these)"))),
+            Look::Bool(b) => return Err(AppError::Draw(format!("`{b}` is not something an element can hold (a text, a number, an `Html`, or a list of these)"))),
             Look::Tag(t) => return Err(AppError::Draw(format!("the tag `{t}` is not something an element can hold"))),
             Look::Struct(fields) => {
-                return Err(AppError::Draw(format!("a struct with the fields {fields:?} is neither an element (`element`) nor a component (`view`)")))
+                return Err(AppError::Draw(format!("a struct with the fields {fields:?} is not `Html` (an element, a component or a text of HTML)")))
             }
             Look::Other(s) => return Err(AppError::Draw(format!("`{s}` is not one value"))),
         }
         Ok(())
     }
 
-    /// An element, as `html.graph`'s `nodes` writes it: its attributes are its fields but
-    /// `element`, `body` and `key`, in the order of their names; a handler is not written.
-    fn element(&mut self, h: &Handle, fields: &[String], w: &mut Walk) -> R<()> {
+    /// An element, as `html.graph` writes it: its attributes are its fields but `NotAttr`
+    /// (its own and those of `Html`), in the order of their names; a handler is not written.
+    fn element(&mut self, h: &Handle, fields: &[String], w: &mut Walk, out: &mut Vec<Drawn>) -> R<()> {
         w.elements += 1;
         let place = w.elements;
         let kind = self.text_field(h, "element")?.ok_or_else(|| AppError::Draw("an element's `element` is a text".into()))?;
@@ -565,20 +585,20 @@ impl App {
             Some(k) => k.clone(),
             None => self.text_field(h, "id")?.unwrap_or_default(),
         };
-        let mut attrs: Vec<(Cow<'static, str>, Cow<'static, str>)> = Vec::new();
+        let mut attrs: Vec<patch::Attr> = Vec::new();
         let mut handlers: Vec<(String, Handle)> = Vec::new();
         for f in fields {
-            if matches!(f.as_str(), "element" | "body" | "key") {
+            if NOT_ATTR.contains(&f.as_str()) {
                 continue;
             }
             let v = self.field(h, f)?.unwrap();
             let look = self.look(&v)?;
             let name = attr_name(f);
             match look {
-                Look::Bool(true) => attrs.push((name.into(), "".into())),
+                Look::Bool(true) => attrs.push(patch::Attr::alone(name)),
                 Look::Bool(false) => {}
-                Look::Text(t) => attrs.push((name.into(), t.into())),
-                Look::Number(n) => attrs.push((name.into(), n.into())),
+                Look::Text(t) => attrs.push(patch::Attr::new(name, t)),
+                Look::Number(n) => attrs.push(patch::Attr::new(name, n)),
                 _ if f.starts_with("on") && f.len() > 2 => handlers.push((f[2..].to_string(), v)),
                 _ => {}
             }
@@ -592,26 +612,25 @@ impl App {
                 return Err(AppError::Draw(format!("two elements with handlers at `{address}`: give them different keys")));
             }
             let on: Vec<&str> = handlers.iter().map(|(n, _)| n.as_str()).collect();
-            attrs.push(("data-graph-key".into(), address.clone().into()));
-            attrs.push(("data-graph-on".into(), on.join(" ").into()));
-            attrs.sort_by(|a, b| a.0.cmp(&b.0));
+            attrs.push(patch::Attr::new("data-graph-key", address.clone()));
+            attrs.push(patch::Attr::new("data-graph-on", on.join(" ")));
+            attrs.sort_by(|a, b| a.name.cmp(&b.name));
             w.targets.insert(address, handlers);
         }
-        w.pieces.push(Piece::Node(patch::Node::Open { kind: kind.clone().into(), key: key.into(), attrs }));
-        if patch::VOID.contains(&kind.as_str()) {
-            return Ok(());
-        }
-        if let Some(body) = self.field(h, "body")? {
-            if let Some(k) = &own_key {
-                w.keys.push(k.clone());
+        let mut children = Vec::new();
+        if !patch::VOID.contains(&kind.as_str()) {
+            if let Some(body) = self.field(h, "body")? {
+                if let Some(k) = &own_key {
+                    w.keys.push(k.clone());
+                }
+                let r = self.walk(&body, w, &mut children);
+                if own_key.is_some() {
+                    w.keys.pop();
+                }
+                r?;
             }
-            let r = self.walk(&body, w);
-            if own_key.is_some() {
-                w.keys.pop();
-            }
-            r?;
         }
-        w.pieces.push(Piece::Node(patch::Node::Close));
+        out.push(Drawn::El { kind, key, attrs, children });
         Ok(())
     }
 
@@ -741,7 +760,6 @@ struct Walk {
     path: Path,
     /// The keys of the elements with one that the walk is inside, in this component.
     keys: Vec<String>,
-    pieces: Vec<Piece>,
     targets: HashMap<String, Vec<(String, Handle)>>,
     children: Vec<Path>,
     comps: usize,
@@ -769,6 +787,9 @@ fn state_fields(s: &State) -> Vec<String> {
         State::Log(es) => vec![format!("events: [{}]", es.join(", "))],
     }
 }
+
+/// The fields of an element that are not attributes: `html.graph`'s `NotAttr`.
+const NOT_ATTR: &[&str] = &["element", "body", "key", "content_type", "text", "with", "html", "display"];
 
 /// `html.graph`'s `attr_name`: `_` is `-`, and a `_` at the end is left out.
 fn attr_name(field: &str) -> String {

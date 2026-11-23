@@ -17,7 +17,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         .collect();
     cells.push(Cell {
         id: "ask".into(),
-        code: "p: page & { users: [[\"u1\", \"Ann\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u9\", \"Who?\"]], selected: \"u1\" };\np.html"
+        code: "p: page & { users: [[\"u1\", \"Ann\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u9\", \"Who?\"]], selected: \"u1\" };\np.view"
             .into(),
     });
     let r = run("", cells);
@@ -60,11 +60,11 @@ fn ask(question: &str) -> graph_web::notebook::CellResult {
 
 #[test]
 fn the_page_and_each_view_preview_as_html_with_names_escaped() {
-    let page = ask("p.html");
+    let page = ask("p.view");
     let html = page
         .html
         .as_deref()
-        .expect("`page.html` is in `Html`, so it previews");
+        .expect("`page.view` is an element, so `Html`, and it previews");
     assert!(
         html.starts_with("<main><header>Signed in as <span class=\"user\">"),
         "{html}"
@@ -88,7 +88,7 @@ fn the_page_and_each_view_preview_as_html_with_names_escaped() {
         ("p.side", "<aside class=\"profile\">"),
         ("p.talk", "<ul class=\"comments\">"),
         (
-            "(render & { of: banner & { show_user: p.profile, current: \"u1\" } }).html",
+            "banner & { show_user: p.profile, current: \"u1\" }",
             "<header>",
         ),
     ] {

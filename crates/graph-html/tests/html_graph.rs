@@ -1,5 +1,5 @@
-//! `html.graph`, the HTML library in the book's notation: elements as structs, their nodes,
-//! their HTML, and the daisyUI components.
+//! `html.graph`, the HTML library in the book's notation: elements as structs, each `Html`
+//! with its text in `html`, and the daisyUI components.
 
 const HTML: &str = include_str!("../html.graph");
 
@@ -17,7 +17,7 @@ fn show(src: &str, expr: &str) -> String {
 
 /// The HTML of the element `expr`.
 fn html(src: &str, expr: &str) -> String {
-    let text = show(src, &format!("(render & {{ of: {expr} }}).html.value"));
+    let text = show(src, &format!("({expr}).html"));
     // the view writes a text as the language does: take the quotes and the escapes off
     let inner = &text[1..text.len() - 1];
     inner.replace("\\\"", "\"").replace("\\\\", "\\")
@@ -71,7 +71,7 @@ fn a_field_is_an_attribute_named_with_dashes() {
     // `true` is written alone, `false` is left out
     assert_eq!(
         html("", "input & { type_: \"checkbox\", checked: true, disabled: false }"),
-        "<input checked=\"\" type=\"checkbox\">"
+        "<input checked type=\"checkbox\">"
     );
     assert_eq!(show("", "(attr_name & { of: \"aria_label\" }).name"), "\"aria-label\"");
 }
@@ -82,27 +82,49 @@ fn an_attribute_with_a_set_refuses_what_is_outside_it() {
         html("", "button & { hx_post: \"/x\", hx_swap: \"morph\", body: \"Go\" }"),
         "<button hx-post=\"/x\" hx-swap=\"morph\">Go</button>"
     );
-    let wrong = program("asked: (render & { of: button & { hx_swap: \"morf\", body: \"Go\" } }).html.value;");
+    let wrong = program("asked: (button & { hx_swap: \"morf\", body: \"Go\" }).html;");
     assert!(wrong.is_err(), "`hx_swap: \"morf\"` builds");
-    let wrong = program("asked: (render & { of: form & { method: \"push\" } }).html.value;");
+    let wrong = program("asked: (form & { method: \"push\" }).html;");
     assert!(wrong.is_err(), "`method: \"push\"` builds");
 }
 
 #[test]
-fn the_nodes_of_an_element_are_flat_and_keyed() {
-    let src = "view: (render & { of: ul & { id: \"list\", body: [li & { key: \"k7\", body: \"x\" }, li & { body: \"y\" }] } }).nodes;";
-    assert_eq!(show(src, "view.len"), "8");
-    assert_eq!(show(src, "[one.node for one in view]"), "[\"open\", \"open\", \"text\", \"close\", \"open\", \"text\", \"close\", \"close\"]");
-    // known by its `key`, else its `id`, else by its place; `key` is not an attribute
-    assert_eq!(show(src, "[view[0].key, view[1].key, view[4].key]"), "[\"list\", \"k7\", \"\"]");
-    assert_eq!(show(src, "view[1].attrs"), "[]");
-    assert_eq!(show(src, "view[0].attrs"), "[{ name: \"id\", value: \"list\" }]");
+fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
+    // every element is in `Html`, and so is a text of HTML; a struct with a field `html` is not
+    let src = r#"e: ul & { id: "list", body: [li & { key: "k7", body: "x" }, li & { body: "y" }] };"#;
+    assert_eq!(show(src, r#"[e is Html, (Html & t"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
+    // the top element's `html` is the whole tree, each child written as its own `html`;
+    // `key` is not written out
+    assert_eq!(html(src, "e"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);
+    assert_eq!(show(src, "e.body[0].html"), r#""<li>x</li>""#);
+}
+
+#[test]
+fn a_body_holding_what_is_not_html_does_not_build() {
+    for wrong in ["p & { body: true }", r#"p & { body: ["a", { x: 1 }] }"#, "div & { body: None }"] {
+        assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
+    }
+}
+
+#[test]
+fn a_text_is_escaped_in_a_body_and_in_a_hole_and_html_is_not_escaped_twice() {
+    let src = r#"evil: "<script>alert(1)</script>";"#;
+    assert_eq!(html(src, "p & { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+    assert_eq!(html(src, r#"Html & t"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
+    // an `Html` in a hole, or in a body, is put in as it is
+    let src = r#"amp: "&"; bold: Html & t"<b>{amp}</b>"; item: li & { body: "<i>" };"#;
+    assert_eq!(html(src, r#"Html & t"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
+    assert_eq!(html(src, r#"Html & t"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
+    assert_eq!(html(src, "p & { body: bold }"), "<p><b>&amp;</b></p>");
+    // a number in a hole keeps its format
+    assert_eq!(html("x: 2.25;", r#"Html & t"<i>{x:.1}</i>""#), "<i>2.2</i>");
 }
 
 #[test]
 fn anything_with_a_view_goes_where_an_element_goes() {
-    let src = "Shout: { words: Str, view: strong & { body: words.upper } };";
-    assert_eq!(html(src, "p & { body: [\"He said \", Shout & { words: \"hi\" }] }"), "<p>He said <strong>HI</strong></p>");
+    let src = "Shout: Component & { words: Str, view: strong & { body: words.upper } };";
+    assert_eq!(html(src, r#"p & { body: ["He said ", Shout & { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
+    assert_eq!(html(src, r#"Shout & { words: "hi" }"#), "<strong>HI</strong>");
 }
 
 #[test]
@@ -150,11 +172,11 @@ fn components_write_daisyui_classes() {
     );
     assert_eq!(
         html("", "{ ..select_input, name: \"unit\", options: [[\"m\", \"meters\"], [\"km\", \"kilometers\"]], selected: \"km\" }"),
-        "<select class=\"select\" name=\"unit\"><option value=\"m\">meters</option><option selected=\"\" value=\"km\">kilometers</option></select>"
+        "<select class=\"select\" name=\"unit\"><option value=\"m\">meters</option><option selected value=\"km\">kilometers</option></select>"
     );
     assert_eq!(
         html("", "{ ..toggle, name: \"on\", checked: true, color: \"success\" }"),
-        "<input checked=\"\" class=\"toggle toggle-success\" name=\"on\" type=\"checkbox\">"
+        "<input checked class=\"toggle toggle-success\" name=\"on\" type=\"checkbox\">"
     );
     assert_eq!(html("", "{ ..checkbox, name: \"ok\", size: \"xs\" }"), "<input class=\"checkbox checkbox-xs\" name=\"ok\" type=\"checkbox\">");
     assert_eq!(
@@ -215,7 +237,7 @@ fn a_document_loads_the_vendored_styles_and_nothing_from_elsewhere() {
 }
 
 fn html_of_document(expr: &str) -> String {
-    let text = show("", &format!("{expr}.html.value"));
+    let text = show("", &format!("{expr}.html"));
     text[1..text.len() - 1].replace("\\\"", "\"")
 }
 

@@ -9,14 +9,6 @@ graph::graph! {
     include "examples/reactive_page/page.graph";
 }
 
-// The page's nodes are nodes of the HTML library: graph-html writes them out and finds
-// what changed between two lists of them, where they are.
-graph_html::nodes!(Node, Attr);
-
-fn html_of(ns: &VecList<Node>) -> String {
-    graph_html::patch::Rendered(ns.as_slice()).to_string()
-}
-
 fn pairs(xs: &[(&str, &str)]) -> VecList<(String, String)> {
     VecList::from(
         xs.iter()
@@ -57,11 +49,14 @@ fn the_page_shows_each_user_by_name() {
          <li><span class=\"user\">Ann</span>Thanks.</li>\
          <li><span class=\"user missing\">u9</span>Who am I?</li></ul>"
     );
-    assert!(s.html().starts_with("<main><header>"));
-    // the header and the sidebar as lists of nodes, written out by graph-html's renderer: the
-    // same HTML
-    assert_eq!(html_of(s.top_nodes()), *s.top());
-    assert_eq!(html_of(s.side_nodes()), *s.side());
+    // the whole page is the top element's `html`, each part written once
+    assert_eq!(
+        s.view(),
+        format!("<main>{}<div class=\"body\">{}{}</div></main>", s.top(), s.side(), s.talk())
+    );
+    // read back by graph-html, the header is the same tree, written out the same
+    let tree = graph_html::patch::parse(s.top());
+    assert_eq!(graph_html::patch::Rendered(&tree).to_string(), s.top());
 }
 
 #[test]
@@ -72,20 +67,20 @@ fn settle_recomputes_only_what_reads_what_changed() {
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
     {
         let s = p.settle();
-        assert!(!s.top_changed() && !s.side_changed() && !s.talk_changed() && !s.html_changed());
+        assert!(!s.top_changed() && !s.side_changed() && !s.talk_changed() && !s.view_changed());
     }
     // the author of a comment: the comments change, the header does not
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
     {
         let s = p.settle();
-        assert!(s.talk_changed() && s.html_changed());
+        assert!(s.talk_changed() && s.view_changed());
         assert!(!s.top_changed() && !s.side_changed());
         assert!(s.talk().contains("Bob"));
     }
     // another user selected: the header and the sidebar change, the comments do not
     p.set_selected("u2");
     let s = p.settle();
-    assert!(s.top_changed() && s.side_changed() && s.html_changed());
+    assert!(s.top_changed() && s.side_changed() && s.view_changed());
     assert!(!s.talk_changed());
     assert!(s.top().contains("Bob"));
 }
@@ -118,7 +113,7 @@ fn rule4_a_new_name_reaches_only_what_shows_that_user() {
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
     assert!(p.is_stale());
     let s = p.settle();
-    assert!(s.talk_changed() && !s.top_changed() && !s.top_nodes_changed());
+    assert!(s.talk_changed() && !s.top_changed() && !s.side_changed());
 }
 
 #[test]
@@ -154,43 +149,44 @@ fn an_output_outlives_the_view() {
     let top = p.settle().top();
     assert!(top.contains("Ann"), "{top}");
     // and two views' outputs at once
-    let (nodes, html) = (p.settled().top_nodes(), p.settled().html());
-    assert_eq!(nodes.len(), 6);
-    assert!(html.starts_with("<main><header>"), "{html}");
+    let (top, whole) = (p.settled().top(), p.settled().view());
+    assert!(whole.starts_with(top), "{whole}");
+    assert!(whole.starts_with("<main><header>"), "{whole}");
 }
 
-/// The page in a browser is changed where it changed: the nodes of a part before and after a
-/// settle give the ops (`graph_html::patch::diff`), and a part nothing reached is not looked
-/// at.
+/// The page in a browser is changed where it changed: a part before and after a settle,
+/// read back as its tree of elements (`graph_html::patch::parse`), gives the ops
+/// (`graph_html::patch::diff`), and a part nothing reached is not looked at.
 #[test]
 fn a_settle_gives_the_ops_that_change_the_page_in_place() {
-    use graph_html::patch::{diff, Dom, Op};
+    use graph_html::patch::{diff, parse, Dom, Op};
     let mut p = page();
-    let before = p.settle().top_nodes().clone();
+    let before = parse(p.settle().top());
     // nothing shown changed: the settle says so, and there is nothing to compare
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
-    assert!(!p.settle().top_nodes_changed());
+    assert!(!p.settle().top_changed());
     // another user: one text of the header changes, and that is the one op
     p.set_selected("u2");
     let s = p.settle();
-    assert!(s.top_nodes_changed());
-    let ops = diff(before.as_slice(), s.top_nodes().as_slice());
+    assert!(s.top_changed());
+    let now = parse(s.top());
+    let ops = diff(&before, &now);
     assert_eq!(ops, [Op::Text { path: vec![1, 0], text: "Bo".into() }]);
     // done to the page as it was, the ops give the page as it is
-    let mut shown = Dom::of(before.as_slice());
+    let mut shown = Dom::of(&before);
     shown.apply(&ops);
-    assert_eq!(shown, Dom::of(s.top_nodes().as_slice()));
+    assert_eq!(shown, Dom::of(&now));
     // a user nobody knows: the class of the `span` and its text, two ops
-    let known = s.top_nodes().clone();
     p.set_selected("u9");
     let s = p.settle();
+    let unknown = parse(s.top());
     assert_eq!(
-        diff(known.as_slice(), s.top_nodes().as_slice()),
+        diff(&now, &unknown),
         [
             Op::SetAttr { path: vec![1], name: "class".into(), value: "user missing".into() },
             Op::Text { path: vec![1, 0], text: "u9".into() },
         ]
     );
     // the same page again: no ops
-    assert_eq!(diff(s.top_nodes().as_slice(), s.top_nodes().as_slice()), []);
+    assert_eq!(diff(&unknown, &unknown), []);
 }

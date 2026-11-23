@@ -31,11 +31,6 @@ pub(crate) fn tree_json(
     if let Some(h) = &n.html {
         v["html"] = json!(h);
     }
-    // a list of the HTML library's nodes is shown as the page they make
-    if let Some(nodes) = &n.nodes {
-        v["html"] = json!(render_nodes(nodes));
-        v["html_nodes"] = json!(true);
-    }
     if let Some(sh) = &n.shape {
         v["shape"] = shape_json(sh);
     }
@@ -46,30 +41,6 @@ pub(crate) fn tree_json(
         v["default"] = json!({ "text": d, "rust_default": plain });
     }
     v
-}
-
-/// A list of the HTML library's nodes as HTML, by graph-html's own renderer.
-pub fn render_nodes(nodes: &[graph_compiler::book::view::HtmlNode]) -> String {
-    use graph_compiler::book::view::HtmlNode as H;
-    let ns: Vec<graph_html::Node> = nodes
-        .iter()
-        .map(|n| match n {
-            H::Open { kind, attrs } => graph_html::Node::Open(graph_html::Open {
-                kind: kind.clone(),
-                attrs: attrs
-                    .iter()
-                    .map(|(name, value)| graph_html::Attr {
-                        name: name.clone(),
-                        value: value.clone(),
-                    })
-                    .collect::<Vec<_>>()
-                    .into(),
-            }),
-            H::Text(t) => graph_html::Node::Text(graph_html::Text(t.clone())),
-            H::Close => graph_html::Node::Close(graph_html::Close),
-        })
-        .collect();
-    graph_html::render(&ns)
 }
 
 /// The editor of an input, as JSON for the page.

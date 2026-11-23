@@ -1,45 +1,31 @@
 //! HTML as values: each element a struct (`p`, `a`, `ul`, …), its attributes its fields and
-//! what is inside it its `body`; daisyUI components (`btn`, `card`, `badge`, …); `render`
-//! writes a page out, and `document` makes a whole page with its styles.
+//! what is inside it its `body`; daisyUI components (`btn`, `card`, `badge`, …); `document`
+//! makes a whole page with its styles. Every one of them is `Html` (the library's), and its
+//! text is its field `html`.
 //!
 //! ```
 //! hello: p & { class: "lead", body: "Hi & bye" };
-//! (render & { of: hello }).html.value  // => "<p class=\"lead\">Hi &amp; bye</p>"
+//! hello.html  // => "<p class=\"lead\">Hi &amp; bye</p>"
 //! ```
 
-// The HTML library, in the book's notation (Language.md, sections 10 and 15).
+// The HTML library, in the book's notation (book/src/page).
 //
 // A page is written as it is in HTML: an element is a struct, its attributes are its fields,
 // and what is inside it is its `body`.
 //
 //     greeting: p & { class: "lead", body: h1 & { body: f"Hello {name}" } };
 //
-// That struct is the page: pure data. Three things read it, all written below as ordinary
-// structs:
+// That struct is the page: pure data, and it is `Html`, the library's set of HTML values,
+// as a text of HTML with holes (`Html & t"…"`) is. Its field `html` is the page written out:
+// each element's `html` is made from what is inside it (an element its own `html`, a text
+// escaped, a number written, an `Html` text as it is), so `greeting.html` is the whole page
+// and no part is written out by hand.
 //
-//     (render & { of: greeting }).nodes   the same page as a flat list of nodes in document
-//                                         order: what Rust keeps, compares and patches
-//     (render & { of: greeting }).html    the page written out, an `Html` (section 10)
 //     { ..document, title: "Hi", body: greeting }.html      a whole document, with the styles
 //
 // Nothing here is built into the compiler. The Rust side (the crate `graph-html`) reads the
-// node lists: it writes them into a formatter, and finds what changed between two of them
+// same tree of elements: it keeps it, and finds what changed between two of them
 // (`graph_html::patch`), so a page in a browser is changed where it changed, not replaced.
-
-// ---- nodes: the page as flat data -----------------------------------------------------
-// A view is a list of nodes in document order: an element is its opening node, the nodes
-// of what is inside it, and a closing node. A node is one of four structs, told apart by
-// the field `node` (section 6).
-//
-// `key` is what an element is known by among its neighbours when the page changes: its
-// `key`, else its `id`, else "" (then it is known by its position). It is not written out.
-
-Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, key: Str, attrs: [Attr; _] };
-Text:  { node: "text", words: Str };
-Raw:   { node: "raw", html: Str };
-Close: { node: "close", kind: Str };
-Node:  Open | Text | Raw | Close;
 
 /// What the page sends back: the name an element gave its event, and the element's value.
 Event: { name: Str, value: Str };
@@ -51,122 +37,138 @@ Event: { name: Str, value: Str };
 //     img & { src: "/cat.png", alt: "A cat" }
 //     ul & { body: [li & { body: w } for w in words] }
 //
-// - `body` is what is inside: a text, a number, an element, an `Html`, anything with a
-//   `view` (a component, below), or a list of these. A text is escaped when it is written
-//   out; an `Html` is finished text and is put in as it is.
+// - `body` is what is inside: a text, a number, an `Html` (an element, a component, below,
+//   or a text of HTML), or a list of these. A text is escaped when it is written out; an
+//   `Html` is written as its `html`. Anything else in a `body` does not build.
 // - Every other field is an attribute. A field name is written as the attribute's name with
 //   `_` for `-` (`hx_post` is `hx-post`, `data_id` is `data-id`), and a `_` at the end is
 //   left out, for the names the language keeps for itself (`type_`, `for_`, `min_`, `max_`).
 // - An attribute that is `true` is written alone (`disabled`), one that is `false` is left
 //   out, and a number is written as it is.
-// - `key` is not written out: it names the element among its neighbours (above).
+// - `key` is not written out: it is what the element is known by among its neighbours when
+//   the page changes (`graph_html::patch`), else its `id`, else its place.
+//
+// An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
+// attributes and what is inside it. `fields` is its own fields: the attributes are read from
+// them, and so is its `body`, which an element may not have (`br`).
 
-Element: { element: Str };
+Element: Html & { element: Str,
+    text: match element is Void { true => "<{}{}>", false => "<{}{}>{}</{}>" },
+    with: match element is Void {
+        true  => [element, (attrs_of & { of: ^fields }).attrs],
+        false => [
+            element,
+            (attrs_of & { of: ^fields }).attrs,
+            [inside for [field, inside] in fields, field == "body": true],
+            element,
+        ],
+    },
+};
 
 // the document
-html: { element: "html" };
-head: { element: "head" };
-body: { element: "body" };
-title: { element: "title" };
-meta: { element: "meta" };
-link: { element: "link" };
-style: { element: "style" };
-script: { element: "script" };
-template: { element: "template" };
+html: Element & { element: "html" };
+head: Element & { element: "head" };
+body: Element & { element: "body" };
+title: Element & { element: "title" };
+meta: Element & { element: "meta" };
+link: Element & { element: "link" };
+style: Element & { element: "style" };
+script: Element & { element: "script" };
+template: Element & { element: "template" };
 // sections
-main: { element: "main" };
-header: { element: "header" };
-footer: { element: "footer" };
-nav: { element: "nav" };
-section: { element: "section" };
-article: { element: "article" };
-aside: { element: "aside" };
-div: { element: "div" };
-h1: { element: "h1" };
-h2: { element: "h2" };
-h3: { element: "h3" };
-h4: { element: "h4" };
-h5: { element: "h5" };
-h6: { element: "h6" };
+main: Element & { element: "main" };
+header: Element & { element: "header" };
+footer: Element & { element: "footer" };
+nav: Element & { element: "nav" };
+section: Element & { element: "section" };
+article: Element & { element: "article" };
+aside: Element & { element: "aside" };
+div: Element & { element: "div" };
+h1: Element & { element: "h1" };
+h2: Element & { element: "h2" };
+h3: Element & { element: "h3" };
+h4: Element & { element: "h4" };
+h5: Element & { element: "h5" };
+h6: Element & { element: "h6" };
 // text
-p: { element: "p" };
-span: { element: "span" };
-a: { element: "a" };
-b: { element: "b" };
-i: { element: "i" };
-u: { element: "u" };
-s: { element: "s" };
-q: { element: "q" };
-em: { element: "em" };
-strong: { element: "strong" };
-small: { element: "small" };
-mark: { element: "mark" };
-code: { element: "code" };
-pre: { element: "pre" };
-kbd: { element: "kbd" };
-sub: { element: "sub" };
-sup: { element: "sup" };
-abbr: { element: "abbr" };
-time: { element: "time" };
-blockquote: { element: "blockquote" };
-br: { element: "br" };
-hr: { element: "hr" };
+p: Element & { element: "p" };
+span: Element & { element: "span" };
+a: Element & { element: "a" };
+b: Element & { element: "b" };
+i: Element & { element: "i" };
+u: Element & { element: "u" };
+s: Element & { element: "s" };
+q: Element & { element: "q" };
+em: Element & { element: "em" };
+strong: Element & { element: "strong" };
+small: Element & { element: "small" };
+mark: Element & { element: "mark" };
+code: Element & { element: "code" };
+pre: Element & { element: "pre" };
+kbd: Element & { element: "kbd" };
+sub: Element & { element: "sub" };
+sup: Element & { element: "sup" };
+abbr: Element & { element: "abbr" };
+time: Element & { element: "time" };
+blockquote: Element & { element: "blockquote" };
+br: Element & { element: "br" };
+hr: Element & { element: "hr" };
 // lists
-ul: { element: "ul" };
-ol: { element: "ol" };
-li: { element: "li" };
-dl: { element: "dl" };
-dt: { element: "dt" };
-dd: { element: "dd" };
+ul: Element & { element: "ul" };
+ol: Element & { element: "ol" };
+li: Element & { element: "li" };
+dl: Element & { element: "dl" };
+dt: Element & { element: "dt" };
+dd: Element & { element: "dd" };
 // tables
-table: { element: "table" };
-caption: { element: "caption" };
-thead: { element: "thead" };
-tbody: { element: "tbody" };
-tfoot: { element: "tfoot" };
-tr: { element: "tr" };
-th: { element: "th" };
-td: { element: "td" };
+table: Element & { element: "table" };
+caption: Element & { element: "caption" };
+thead: Element & { element: "thead" };
+tbody: Element & { element: "tbody" };
+tfoot: Element & { element: "tfoot" };
+tr: Element & { element: "tr" };
+th: Element & { element: "th" };
+td: Element & { element: "td" };
 // forms
-form: { element: "form" };
-label: { element: "label" };
-input: { element: "input" };
-button: { element: "button" };
-select: { element: "select" };
-option: { element: "option" };
-optgroup: { element: "optgroup" };
-textarea: { element: "textarea" };
-fieldset: { element: "fieldset" };
-legend: { element: "legend" };
-datalist: { element: "datalist" };
-output: { element: "output" };
-progress: { element: "progress" };
-meter: { element: "meter" };
+form: Element & { element: "form" };
+label: Element & { element: "label" };
+input: Element & { element: "input" };
+button: Element & { element: "button" };
+select: Element & { element: "select" };
+option: Element & { element: "option" };
+optgroup: Element & { element: "optgroup" };
+textarea: Element & { element: "textarea" };
+fieldset: Element & { element: "fieldset" };
+legend: Element & { element: "legend" };
+datalist: Element & { element: "datalist" };
+output: Element & { element: "output" };
+progress: Element & { element: "progress" };
+meter: Element & { element: "meter" };
 // things that open, and media
-details: { element: "details" };
-summary: { element: "summary" };
-dialog: { element: "dialog" };
-figure: { element: "figure" };
-figcaption: { element: "figcaption" };
-img: { element: "img" };
-picture: { element: "picture" };
-source: { element: "source" };
-video: { element: "video" };
-audio: { element: "audio" };
-iframe: { element: "iframe" };
-canvas: { element: "canvas" };
+details: Element & { element: "details" };
+summary: Element & { element: "summary" };
+dialog: Element & { element: "dialog" };
+figure: Element & { element: "figure" };
+figcaption: Element & { element: "figcaption" };
+img: Element & { element: "img" };
+picture: Element & { element: "picture" };
+source: Element & { element: "source" };
+video: Element & { element: "video" };
+audio: Element & { element: "audio" };
+iframe: Element & { element: "iframe" };
+canvas: Element & { element: "canvas" };
 // drawing (SVG); `svg_text` is SVG's `text`
-svg: { element: "svg" };
-g: { element: "g" };
-line: { element: "line" };
-rect: { element: "rect" };
-circle: { element: "circle" };
-ellipse: { element: "ellipse" };
-path: { element: "path" };
-polyline: { element: "polyline" };
-polygon: { element: "polygon" };
-svg_text: { element: "text" };
-svg_title: { element: "title" };
+svg: Element & { element: "svg" };
+g: Element & { element: "g" };
+line: Element & { element: "line" };
+rect: Element & { element: "rect" };
+circle: Element & { element: "circle" };
+ellipse: Element & { element: "ellipse" };
+path: Element & { element: "path" };
+polyline: Element & { element: "polyline" };
+polygon: Element & { element: "polygon" };
+svg_text: Element & { element: "text" };
+svg_title: Element & { element: "title" };
 
 /// The elements with nothing inside and no closing tag.
 Void: in [
@@ -174,8 +176,10 @@ Void: in [
     "track", "wbr",
 ];
 
-/// The fields of an element that are not attributes.
-NotAttr: in ["element", "body", "key"];
+/// The fields of an element that are not attributes: its own, and those of `Html`.
+NotAttr: in [
+    "element", "body", "key", "content_type", "text", "with", "html", "display",
+];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
@@ -187,7 +191,7 @@ HxSwap: in [
 /// How a form is sent (`method`).
 Method: in ["get", "post", "dialog"];
 
-// ---- from an element to its nodes ------------------------------------------------------
+// ---- attributes ------------------------------------------------------------------------
 
 /// A field's name as an attribute's: `_` is `-`, and a `_` at the end is left out.
 attr_name: { of: Str,
@@ -207,125 +211,30 @@ attr_value: { field: Str, of: _,
     },
 };
 
-/// The attributes of an element: its fields, but for `NotAttr`, in the order of their names.
-/// A field holding something no attribute can be (a struct, a tag, a list: an `onclick` that
-/// holds a message, below) is not written out; the runtime that keeps state reads it.
-attrs_of: { of: {},
+/// The attributes of an element, from its fields (`of`, its `fields`) but for `NotAttr`, in the order of their
+/// names: each a text of HTML, ` name="value"` (the value escaped where it is put in), or
+/// ` name` alone for `true`. A field holding something no attribute can be (a struct, a tag,
+/// a list: an `onclick` that holds a message, below) is not written out; the runtime that
+/// keeps state reads it.
+attrs_of: { of: List,
     attrs: [
         attr
-        for [field, given] in of.fields,
+        for [field, given] in of,
         field is NotAttr: false,
         attr in match (attr_value & { field, of: given }).value {
-            true             => [{ name: (attr_name & { of: field }).name, value: "" }],
+            true             => [Html & { text: " {}", with: [(attr_name & { of: field }).name] }],
             false            => [],
-            words & Str      => [{
-                name:  (attr_name & { of: field }).name,
-                value: words,
+            words & Str      => [Html & {
+                text: " {}=\"{}\"",
+                with: [(attr_name & { of: field }).name, words],
             }],
-            number & Numeric => [{
-                name:  (attr_name & { of: field }).name,
-                value: f"{number}",
+            number & Numeric => [Html & {
+                text: " {}=\"{}\"",
+                with: [(attr_name & { of: field }).name, number],
             }],
             _ => [],
         }
     ],
-};
-
-/// What an element is known by: its `key`, else its `id`, else "".
-key_of: { of: {},
-    key: match (get & { from: of, at: "key" }).value {
-        Missing => match (get & { from: of, at: "id" }).value {
-            Missing => "",
-            name    => f"{name}",
-        },
-        name => f"{name}",
-    },
-};
-
-/// The nodes of anything that can be inside an element.
-nodes: { of: _,
-    list: match of {
-        words & Str      => [Text & { words }],
-        number & Numeric => [Text & { words: f"{number}" }],
-        children & List  => [
-            node for child in children, node in (nodes & { of: child }).list
-        ],
-        other => match other {
-            finished & Html       => [Raw & { html: finished.value }],
-            part & { view: _ }    => (nodes & { of: part.view }).list,
-            el & { element: Str } => [
-                Open & {
-                    kind:  el.element,
-                    key:   (key_of & { of: el }).key,
-                    attrs: (attrs_of & { of: el }).attrs,
-                },
-                ..match el.element is Void {
-                    true  => [],
-                    false => [
-                        ..match (get & { from: el, at: "body" }).value {
-                            Missing => [],
-                            inside  => (nodes & { of: inside }).list,
-                        },
-                        Close & { kind: el.element },
-                    ],
-                },
-            ],
-        },
-    },
-};
-
-// ---- writing nodes out as HTML ---------------------------------------------------------
-// A text is escaped with `replace`, written once here. Nobody who writes a page does it:
-// `nodes` makes a text node of every text, and a text node is escaped when it is written.
-// (Rust writes the four in one pass over the text, `graph_std::text::CharMap`.)
-
-esc: { of: Str,
-    amp:  (replace & { text: of,   this: "&", with: "&amp;" }).text_after,
-    lt:   (replace & { text: amp,  this: "<", with: "&lt;" }).text_after,
-    gt:   (replace & { text: lt,   this: ">", with: "&gt;" }).text_after,
-    html: (replace & { text: gt,   this: "\"", with: "&quot;" }).text_after,
-};
-
-attr_html: { attr: Attr,
-    html: f" {attr.name}=\"{(esc & { of: attr.value }).html}\"",
-};
-
-/// Each node is written by a `match` on which of the four it is.
-node_html: { node: _,
-    html: match node {
-        opening & Open => (format & { text: "<{}{}>", with: [
-            opening.kind,
-            (join & {
-                parts: [(attr_html & { attr: one }).html for one in opening.attrs],
-                by:    "",
-            }).text,
-        ] }).value,
-        words & Text    => (esc & { of: words.words }).html,
-        finished & Raw  => finished.html,
-        closing & Close => f"</{closing.kind}>",
-    },
-};
-
-/// A list of nodes as HTML: `(write & { nodes: view }).html`, an `Html`.
-write: { nodes: List,
-    written: (join & {
-        parts: [(node_html & { node: one }).html for one in nodes],
-        by:    "",
-    }).text,
-    html: Html & t"{written}",
-};
-
-/// An element, or anything that can be inside one, as its nodes and as HTML:
-/// `(render & { of: tree }).html`. The `Html` is what the notebook previews, and what Rust
-/// reads as a text; `nodes` is what Rust compares to change a page in place.
-///
-/// ```
-/// (render & { of: ul & { body: [li & { body: "one" }, li & { body: "two" }] } }).html.value  // => "<ul><li>one</li><li>two</li></ul>"
-/// (render & { of: br }).nodes.len  // => 1
-/// ```
-render: { of: _,
-    nodes: (^nodes & { of }).list,
-    html:  (write & { nodes }).html,
 };
 
 // ---- a whole document ------------------------------------------------------------------
@@ -335,9 +244,8 @@ render: { of: _,
 // is fetched from anywhere else). `{ ..x, … }` copies `document` and replaces the fields
 // written (section 3): that is how the fields that have a usual value are given.
 
-// `frame` is the same document without its `html`: its elements, `view`, for a runtime that
-// draws the page itself (`graph_html::App`), so that nothing writes the whole page out as a
-// text too.
+// `frame` is the same document without its doctype: its elements, `view`, for a runtime that
+// draws the page itself (`graph_html::App`).
 frame: {
     title:  "",
     lang:   "en",
@@ -368,8 +276,15 @@ frame: {
     ] },
 };
 
-// (a copied statement's `html` is the element still: it is not a field of `frame`, section 3)
-document: { ..frame, html: Html & t"<!doctype html>{(render & { of: view }).html}" };
+// `document` is an `Html` too: the doctype, then its `view`.
+document: Html & { ..frame, text: "<!doctype html>{}", with: [view] };
+
+// ---- components ------------------------------------------------------------------------
+// A component is a struct that shows something: its `view`, an `Html` made from its other
+// fields. It is an `Html` itself, written as its `view`, so it goes wherever an element goes,
+// and a page holding it is written out with it.
+
+Component: Html & { view: Html, text: "{}", with: [view] };
 
 // ---- state: what a component keeps between clicks --------------------------------------
 // The language keeps nothing between clicks: a value is what it was written as. The host
@@ -393,19 +308,19 @@ document: { ..frame, html: Html & t"<!doctype html>{(render & { of: view }).html
 // `^count` the value now (section 3). A handler may also hold `was: { … }`, the values it was
 // worked out from: when those are no longer the component's, the click is refused
 // (compare-and-set).
-Fields: { state: "fields", start: {}, view: _ };
+Fields: Component & { state: "fields", start: {}, view: _ };
 
 // The handler holds a message; `update` says what a message does to the model it `was`, and
 // the runtime keeps `(update & { was: model, message }).now`, the new `model`. `start` is the
 // first model. With `keep_messages: true` the runtime also keeps each message, in order, and
 // gives them as `messages` (for a history, an undo or a replay: `run` folds them again); a
 // component that does not give `keep_messages` keeps none.
-Reducer: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
+Reducer: Component & { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
            keep_messages: Bool, messages: List, view: _ };
 
 // The handler holds an event; the runtime adds it to the end of `events`, which starts empty,
 // and the component's facts are read from that list.
-EventLog: { state: "log", events: List, view: _ };
+EventLog: Component & { state: "log", events: List, view: _ };
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is a struct with a `view`, an element made from its other fields. It goes
@@ -450,7 +365,7 @@ classes: { base: Str, more: [Str; _],
 ///
 /// ```
 /// save: { ..btn, color: "primary", body: "Save" };
-/// (render & { of: save.view }).html.value  // => "<button class=\"btn btn-primary\">Save</button>"
+/// save.html  // => "<button class=\"btn btn-primary\">Save</button>"
 /// ```
 ///
 /// A colour daisyUI does not have does not build:
@@ -458,7 +373,7 @@ classes: { base: Str, more: [Str; _],
 /// ```refused
 /// oops: { ..btn, color: "prinary" }.view;
 /// ```
-btn: {
+btn: Component & {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true, size is Size: true, look is Look: true,
     view: button & attrs & {
@@ -473,7 +388,7 @@ btn: {
 };
 
 /// A small label beside something.
-badge: {
+badge: Component & {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true,
     size is Size: true,
@@ -490,7 +405,7 @@ badge: {
 };
 
 /// A message that stands out.
-alert: {
+alert: Component & {
     color: "default", look: "default", class: "", attrs: {}, body: "",
     color is State: true, look is in ["default", "outline", "soft", "dash"]: true,
     view: div & attrs & {
@@ -509,10 +424,10 @@ alert: {
 ///
 /// ```
 /// c: { ..card, title: "Hi", body: [p & { body: "inside" }] };
-/// out: (render & { of: c.view }).html.value;
+/// out: c.html;
 /// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value  // => true
 /// ```
-card: {
+card: Component & {
     title: "", body: [], actions: [], size: "md", look: "default", class: "", attrs: {},
     size is Size: true, look is in ["default", "border", "dash"]: true,
     // (inside an element's braces `body` and `class` are the element's own fields, so what
@@ -536,7 +451,7 @@ card: {
 };
 
 /// The bar at the top of a page: what is at its start, its middle and its end.
-navbar: {
+navbar: Component & {
     start: [], center: [], end: [], class: "", attrs: {},
     view: div & attrs & {
         class: (classes & { base: "navbar bg-base-100 shadow-sm", more: [^class] }).text,
@@ -549,7 +464,7 @@ navbar: {
 };
 
 /// A list of links, each `[words, href]`; the one whose href is `active` is marked.
-menu: {
+menu: Component & {
     items: [], active: "", direction: "vertical", size: "md", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true, size is Size: true,
     view: ul & attrs & {
@@ -569,7 +484,7 @@ menu: {
 };
 
 /// Tabs, each `[words, href]`; the one whose href is `active` is the open one.
-tabs: {
+tabs: Component & {
     items: [], active: "", look: "default", size: "md", class: "", attrs: {},
     look is in ["default", "border", "lift", "box"]: true, size is Size: true,
     view: div & attrs & {
@@ -593,7 +508,7 @@ tabs: {
 
 /// A table of rows under headings: `head` is the headings, `rows` a list of rows, each a
 /// list of what is in its cells.
-data_table: {
+data_table: Component & {
     head: [], rows: [], zebra: false, size: "md", class: "", attrs: {},
     zebra is Bool: true, size is Size: true,
     grid: table & attrs & {
@@ -616,7 +531,7 @@ data_table: {
 };
 
 /// A box to type in. `kind` is the `type` of the `input`; `label` is written before it.
-text_input: {
+text_input: Component & {
     name: "", value: "", placeholder: "", kind: "text", label: "",
     color: "default", size: "md", class: "", attrs: {},
     kind is in [
@@ -638,7 +553,7 @@ text_input: {
 };
 
 /// A choice of one of `options`, each `[value, words]`; `selected` is the value chosen.
-select_input: {
+select_input: Component & {
     name: "", options: [], selected: "",
     color: "default", size: "md", class: "", attrs: {},
     color is Color: true, size is Size: true,
@@ -657,7 +572,7 @@ select_input: {
 };
 
 /// A switch, and a box to tick.
-toggle: {
+toggle: Component & {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
     view: input & attrs & {
@@ -671,7 +586,7 @@ toggle: {
         ] }).text,
     },
 };
-checkbox: {
+checkbox: Component & {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
     view: input & attrs & {
@@ -688,7 +603,7 @@ checkbox: {
 
 /// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
 /// button; its own "Close" button closes it.
-modal: {
+modal: Component & {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
     inside: div & { class: (classes & { base: "modal-box", more: [^class] }).text, body: [
         ..match title {
@@ -705,7 +620,7 @@ modal: {
 };
 
 /// One number with what it is and a note under it; `stats` is several side by side.
-stat: {
+stat: Component & {
     title: "", value: "", desc: "", class: "", attrs: {},
     view: div & attrs & {
         class: (classes & { base: "stat", more: [^class] }).text,
@@ -716,7 +631,7 @@ stat: {
         ],
     },
 };
-stats: {
+stats: Component & {
     body: [], direction: "horizontal", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true,
     view: div & attrs & {
@@ -729,7 +644,7 @@ stats: {
 };
 
 /// How far along something is: `value` out of `out_of`.
-progress_bar: {
+progress_bar: Component & {
     value: 0, out_of: 100, color: "default", class: "", attrs: {},
     color is Color: true,
     view: progress & attrs & {
@@ -743,7 +658,7 @@ progress_bar: {
 };
 
 /// Something is being worked out.
-loading: {
+loading: Component & {
     look: "spinner", size: "md", class: "", attrs: {},
     look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true,
     size is Size: true,
@@ -757,7 +672,7 @@ loading: {
 };
 
 /// A line across, with words in it or none.
-divider: {
+divider: Component & {
     body: "", class: "", attrs: {},
     view: div & attrs & {
         body,
@@ -812,7 +727,7 @@ graph_label: { step: Step,
 
 /// The picture: a row for each distance from the inputs, a line for each thing read.
 /// `(graph_view & { steps: v.graph }).view` is the drawing, an `svg` element.
-graph_view: {
+graph_view: Component & {
     steps: Steps,
     rows: (graph_rows & { steps }).rows,
     count: steps.len,

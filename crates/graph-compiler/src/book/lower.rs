@@ -949,7 +949,11 @@ impl Lower<'_> {
                 .ev
                 .cx
                 .term(Term::Field(inst, Value::kw(&f)), crate::types::any());
-            match self.classify(&v, inst, &f, 0, span) {
+            let class = self.classify(&v, inst, &f, 0, span);
+            if std::env::var("GRAPH_DEBUG_LOWER").is_ok() {
+                eprintln!("DEBUG analyse {f}: {}", match &class { Class::Known => "known", Class::GivenScalar(_) => "given scalar", Class::GivenStruct(_) => "given struct", Class::GivenChoice(_) => "given choice", Class::Computed => "computed" });
+            }
+            match class {
                 Class::Known => a.known.push(f),
                 Class::GivenScalar(_) if made_of_parts(&v) && super::listsets::layout_of(&v).is_none() && super::listsets::parts_of(&v).is_none() && list_set_of(&v).is_none() => {
                     return Err(Error::new(
@@ -2343,12 +2347,36 @@ impl Lower<'_> {
         depth: u32,
     ) -> Result<(), Error> {
         let what = path.join(".");
-        // a template (the library's `Template`, so also `Html`) is given to Rust as its
-        // finished text, its `value`: its `text` is known, and its `with` is what the text
-        // is made from (section 12)
+        // HTML (the library's `Html`: a text of HTML, an element, a component) is given to
+        // Rust as its finished text, its `html`, and another template (`Template`) as its
+        // `value`: its `text` is known, and its `with` is what the text is made from
+        // (section 12)
         if let V::Struct(sv) = &v {
-            if self.ev.is_template(&v, span) {
-                let text = self.ev.field(&sv.clone(), "value", span)?;
+            let field = if self.ev.is_html(&v, span) {
+                Some("html")
+            } else if self.ev.is_template(&v, span) {
+                Some("value")
+            } else {
+                None
+            };
+            if let Some(field) = field {
+                // a component still waiting for a field of its own (`UserProfile & { db: … }`,
+                // its `user_id` a set): what it would show is not an output; it is used where
+                // the program gives it the rest
+                for f in sv.fields() {
+                    if f == field || OPERATOR_FIELDS.contains(&f.as_str()) {
+                        continue;
+                    }
+                    let fv = self.ev.field(&sv.clone(), &f, span)?;
+                    if matches!(fv, V::Ty(_) | V::Union(_) | V::Inter(_) | V::Cmp(..) | V::Rec(_) | V::Any | V::Num(_)) && !fv.is_value() {
+                        return Err(Error::new(
+                            "E-UNSUPPORTED",
+                            span,
+                            format!("`{what}` waits for its field `{f}`, which nothing gives it"),
+                        ));
+                    }
+                }
+                let text = self.ev.field(&sv.clone(), field, span)?;
                 return self.flatten(path, text, outs, span, depth);
             }
         }

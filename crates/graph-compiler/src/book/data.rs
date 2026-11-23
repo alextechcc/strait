@@ -28,8 +28,6 @@ pub enum Look {
     Bool(bool),
     /// A tag (`Inc`), by its name.
     Tag(String),
-    /// A value in the library's `Html`: its finished text.
-    Html(String),
     /// A known list: its members.
     List(Vec<Handle>),
     /// A struct: the names of its fields (each read with [`BookProgram::field_of`]).
@@ -92,10 +90,7 @@ impl BookProgram {
                         Value::Tag(t, None) => Look::Tag(t.name.clone()),
                         _ => Look::Other(super::show::fmt_value(x)),
                     },
-                    V::Struct(sv) => match ev.template_preview(&v, sp) {
-                        Some(p) if p.content_type == "text/html" => Look::Html(p.text),
-                        _ => Look::Struct(super::show::sorted_fields(sv.fields())),
-                    },
+                    V::Struct(sv) => Look::Struct(super::show::sorted_fields(sv.fields())),
                     V::List(_) | V::Gen(..) => {
                         let len = ev.get_field(v.clone(), "len", sp)?;
                         let V::Val(Value::Num(n)) = &len else {

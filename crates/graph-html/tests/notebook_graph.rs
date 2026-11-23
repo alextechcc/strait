@@ -93,13 +93,13 @@ fn markdown_and_svg_say_their_type() {
     assert_eq!(show_in(NOTEBOOK, src, "[note.content_type, note.value]"), "[\"text/markdown\", \"**3** readings\"]");
     // a drawing made of the HTML library's elements
     let both = format!("{HTML}\n{NOTEBOOK}");
-    let src = "dot: Svg & { value: (render & { of: svg & { viewBox: \"0 0 10 10\", body: circle & { cx: 5, cy: 5, r: 4 } } }).html.value };";
+    let src = "dot: Svg & { value: (svg & { viewBox: \"0 0 10 10\", body: circle & { cx: 5, cy: 5, r: 4 } }).html };";
     assert_eq!(
         show_in(&both, src, "[dot.content_type, dot.value]"),
         "[\"image/svg+xml\", \"<svg viewBox=\\\"0 0 10 10\\\"><circle cx=\\\"5\\\" cy=\\\"5\\\" r=\\\"4\\\"></circle></svg>\"]"
     );
     // the library's `Html` says its type the same way
-    assert_eq!(show_in(NOTEBOOK, "page: Html & t\"<p>{1 + 1}</p>\";", "[page.content_type, page.value]"), "[\"text/html\", \"<p>2</p>\"]");
+    assert_eq!(show_in(NOTEBOOK, "page: Html & t\"<p>{1 + 1}</p>\";", "[page.content_type, page.html]"), "[\"text/html\", \"<p>2</p>\"]");
 }
 
 /// The book's component example (section 15) builds, and is a page.
@@ -109,6 +109,6 @@ fn the_books_sign_in_card() {
                { ..text_input, name: \"email\", label: \"Email\", kind: \"email\" },\n\
                { ..alert, color: \"warning\", body: \"Caps lock is on\" },\n\
                ], actions: [{ ..btn, color: \"primary\", body: \"Go\", attrs: { hx_post: \"/login\" } }] };";
-    let out = show_in(HTML, src, "(render & { of: sign_in }).html.value");
+    let out = show_in(HTML, src, "sign_in.html");
     assert!(out.contains("card-title") && out.contains("alert alert-warning") && out.contains("hx-post=\\\"/login\\\""), "{out}");
 }

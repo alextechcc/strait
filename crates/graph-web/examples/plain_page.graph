@@ -7,9 +7,8 @@
 //
 // `name` and `count` are sets and nothing more, and the page reads them, so they are its
 // inputs. A form control whose `name` is `name` or `count` edits that input. Each part of
-// the page is an `Html` (tour step 9), and a part in a hole of another is put in as it is.
-// The name is a text a visitor typed, so it is escaped first, with `esc` of the HTML
-// library (`crates/graph-html/html.graph`).
+// the page is an `Html` (tour step 9): a part in a hole of another is put in as it is, and a
+// text in a hole is escaped, so the name a visitor typed is shown as the words it is.
 //
 // The last line is a question for the notebook, not a statement, so `cargo graph lint`
 // refuses this file at that line.
@@ -17,15 +16,13 @@
 name:  Str;
 count: Int32 & >= 0;
 
-include "../../graph-html/html.graph";
 page: {
     name, count,                        // given: the names above
-    safe_name:  (esc & { of: name }).html,
-    shown_name: match name { "" => "World", _ => safe_name },
+    shown_name: match name { "" => "World", _ => name },
     twice:      count * 2,
 
     heading:   Html & t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
-    name_box:  Html & t"<label>Name <input name=\"name\" value=\"{safe_name}\" placeholder=\"World\"></label>",
+    name_box:  Html & t"<label>Name <input name=\"name\" value=\"{name}\" placeholder=\"World\"></label>",
     count_box: Html & t"<label>Count <input name=\"count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label>",
     results:   Html & t"<p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p>",
 

@@ -52,9 +52,10 @@ step: { was: Model, message: Message, now: Model & match message {
 } };
 
 // ---- one item --------------------------------------------------------------------------
-// A row has no contract: its clicks go out to the list.
+// A row is a `Component` (an `Html` written as its `view`), with no contract: its clicks go
+// out to the list.
 
-item: { todo: Todo,
+item: Component & { todo: Todo,
     view: li & { id: f"item-{todo.id}", key: todo.id, class: "list-row items-center", body: [
         button & { key: "toggle", class: "btn btn-sm btn-ghost", title: "Done or not",
                    body: match todo.done { true => "☑", false => "☐" },

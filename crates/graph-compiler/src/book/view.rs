@@ -180,14 +180,12 @@ pub struct TreeNode {
     pub more: usize,
     /// Whether the bounded view writes it open.
     pub open: bool,
-    /// For a struct known to be in the library's `Html`, its page.
+    /// For a value known to be in the library's `Html`, its page.
     pub html: Option<String>,
     /// Whether it is a field its struct gives a set for (not one computed from others).
     pub given: bool,
     /// For a set: the editor it takes (a list's rows, a struct's fields, …).
     pub shape: Option<InputShape>,
-    /// For a list of the HTML library's nodes (`Open | Text | Close`): the nodes.
-    pub nodes: Option<Vec<HtmlNode>>,
     /// For a set (a value not known yet): where an editor starts, written in the language
     /// (Rust's `Default` of its store when that is in the set, else the least member that
     /// can be named), and whether it is the `Default`. `None`: pick a value.
@@ -202,7 +200,7 @@ pub struct TemplatePreview {
 }
 
 impl Ev {
-    /// Whether a value is known to be in the library's `Template` (so also in `Html`).
+    /// Whether a value is known to be in the library's `Template`.
     pub fn is_template(&mut self, v: &V, span: Span) -> bool {
         let V::Struct(sv) = v else { return false };
         if !sv.has("text") || !sv.has("with") || !sv.has("value") {
@@ -217,18 +215,33 @@ impl Ev {
         matches!(self.fits(v, &template, span), Ok(Fit::Yes))
     }
 
+    /// Whether a value is known to be in the library's `Html` (a text of HTML with holes,
+    /// or an element or a component of the HTML library).
+    pub fn is_html(&mut self, v: &V, span: Span) -> bool {
+        let V::Struct(sv) = v else { return false };
+        if !sv.has("content_type") || !sv.has("html") {
+            return false;
+        }
+        let Some(&i) = self.lib_by_name.get("Html") else {
+            return false;
+        };
+        let Ok(html) = self.name_value(i) else {
+            return false;
+        };
+        matches!(self.fits(v, &html, span), Ok(Fit::Yes))
+    }
+
+    /// An `Html` as its page (its `html`), or a `Template` as its text (its `value`).
     pub fn template_preview(&mut self, v: &V, span: Span) -> Option<TemplatePreview> {
         let V::Struct(sv) = v else { return None };
-        if !self.is_template(v, span) {
-            return None;
-        }
-        let html = self.name_value(*self.lib_by_name.get("Html")?).ok()?;
-        let content_type = if matches!(self.fits(v, &html, span), Ok(Fit::Yes)) {
-            "text/html"
+        let (content_type, field) = if self.is_html(v, span) {
+            ("text/html", "html")
+        } else if self.is_template(v, span) {
+            ("text/plain", "value")
         } else {
-            "text/plain"
+            return None;
         };
-        let V::Val(Value::Str(text)) = self.field(sv, "value", span).ok()? else {
+        let V::Val(Value::Str(text)) = self.field(sv, field, span).ok()? else {
             return None;
         };
         Some(TemplatePreview {
@@ -315,17 +328,6 @@ impl Ev {
                 shapes[i] = Some(sh);
             }
         }
-        // lists of the HTML library's nodes
-        let mut nodes = vec![None; a.nodes.len()];
-        for i in 0..a.nodes.len() {
-            if let Shape::Many {
-                list: true, value, ..
-            } = &a.nodes[i]
-            {
-                let value = value.clone();
-                nodes[i] = self.html_nodes(&value, span);
-            }
-        }
         Ok(tree_of(
             &a,
             root,
@@ -334,46 +336,7 @@ impl Ev {
             &html,
             &defaults,
             &shapes,
-            &nodes,
         ))
-    }
-
-    /// The nodes of a list of the HTML library's `Open | Text | Close` (told apart by their
-    /// field `node`), when every member is one and known.
-    fn html_nodes(&mut self, v: &V, span: Span) -> Option<Vec<HtmlNode>> {
-        let items = self.list_items(v, span).ok()??;
-        if items.is_empty() {
-            return None;
-        }
-        let text = |ev: &mut Self, sv: &std::rc::Rc<StructV>, f: &str| -> Option<String> {
-            match ev.field(sv, f, span) {
-                Ok(V::Val(Value::Str(t))) => Some(t.to_string()),
-                _ => None,
-            }
-        };
-        let mut out = Vec::new();
-        for x in items {
-            let V::Struct(sv) = x else { return None };
-            if !sv.has("node") {
-                return None;
-            }
-            match text(self, &sv, "node")?.as_str() {
-                "open" => {
-                    let kind = text(self, &sv, "kind")?;
-                    let attrs_v = self.field(&sv, "attrs", span).ok()?;
-                    let mut attrs = Vec::new();
-                    for a in self.list_items(&attrs_v, span).ok()?? {
-                        let V::Struct(asv) = a else { return None };
-                        attrs.push((text(self, &asv, "name")?, text(self, &asv, "value")?));
-                    }
-                    out.push(HtmlNode::Open { kind, attrs });
-                }
-                "text" => out.push(HtmlNode::Text(text(self, &sv, "words")?)),
-                "close" => out.push(HtmlNode::Close),
-                _ => return None,
-            }
-        }
-        Some(out)
     }
 
     /// The editor a value in `s` takes: a list's rows, a struct's fields, a choice, a map's
@@ -935,7 +898,6 @@ fn tree_of(
     html: &[Option<String>],
     defaults: &[Option<(String, bool)>],
     shapes: &[Option<InputShape>],
-    nodes: &[Option<Vec<HtmlNode>>],
 ) -> TreeNode {
     let (kind, more, children) = match &a.nodes[i] {
         Shape::Leaf {
@@ -955,7 +917,7 @@ fn tree_of(
                             p.push(label.clone());
                             (
                                 label,
-                                tree_of(a, *x, p, shown, html, defaults, shapes, nodes),
+                                tree_of(a, *x, p, shown, html, defaults, shapes),
                             )
                         })
                         .collect();
@@ -976,24 +938,12 @@ fn tree_of(
         default: defaults.get(i).cloned().flatten(),
         given: a.given.contains(&i),
         shape: shapes.get(i).cloned().flatten(),
-        nodes: nodes.get(i).cloned().flatten(),
     }
 }
 
 /// A struct's own `repr`, when it gives one: the reason `{:?}` does not use the view.
 pub fn gives_repr(v: &V) -> bool {
     matches!(v, V::Struct(sv) if sv.has("repr"))
-}
-
-/// A node of the HTML library (`html.graph`): an element's opening, words, or a closing.
-#[derive(Clone, Debug, PartialEq)]
-pub enum HtmlNode {
-    Open {
-        kind: String,
-        attrs: Vec<(String, String)>,
-    },
-    Text(String),
-    Close,
 }
 
 /// The editor a value given to a struct takes (the web REPL's Runtime pane). What it makes

@@ -53,7 +53,7 @@ mod worker;
 pub use http::{form, parse_request, Request, Response};
 pub use routes::{PAGE, VENDOR};
 pub use session::{App, Limits};
-pub use values::{defined_names, included_names, render_nodes};
+pub use values::{defined_names, included_names};
 pub use worker::worker_main;
 #[allow(unused_imports)]
 use {http::*, routes::*, session::*, values::*, worker::*};

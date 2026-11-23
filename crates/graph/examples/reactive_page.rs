@@ -3,7 +3,7 @@
 //! notation).
 //!
 //! Rust gives the page its users, its comments and the selected user, and reads the HTML of
-//! each part. `settle` works out only what reads what changed: renaming a user who wrote no
+//! each part (each part is `Html`, given to Rust as its `html`). `settle` works out only what reads what changed: renaming a user who wrote no
 //! comment leaves the comment list as it was; selecting another user changes the header and
 //! the sidebar, not the comments.
 //!
@@ -14,14 +14,6 @@ use graph::graph_std::VecList;
 
 graph::graph! {
     include "examples/reactive_page/page.graph";
-}
-
-// The page's nodes are nodes of the HTML library: graph-html writes them out and finds
-// what changed between two lists of them, where they are.
-graph_html::nodes!(Node, Attr);
-
-fn html_of(ns: &VecList<Node>) -> String {
-    graph_html::patch::Rendered(ns.as_slice()).to_string()
 }
 
 fn pairs(xs: &[(&str, &str)]) -> VecList<(String, String)> {
@@ -38,7 +30,7 @@ fn changed(s: &PageSettled<'_>) -> String {
         ("top", s.top_changed()),
         ("side", s.side_changed()),
         ("talk", s.talk_changed()),
-        ("html", s.html_changed()),
+        ("view", s.view_changed()),
     ] {
         if c {
             out.push(name);
@@ -66,7 +58,7 @@ pub fn run() -> String {
     });
     {
         let s = page.settle();
-        writeln!(out, "the page:\n{}\n", s.html()).unwrap();
+        writeln!(out, "the page:\n{}\n", s.view()).unwrap();
     }
 
     // Cy wrote no comment: renaming Cy changes nothing that is shown
@@ -87,16 +79,18 @@ pub fn run() -> String {
     }
 
     // another user is selected: the header and the sidebar change, the comments do not
-    let header_before = page.settled().top_nodes().clone();
+    let header_before = graph_html::patch::parse(page.settled().top());
     page.set_selected("u2");
     let s = page.settle();
     writeln!(out, "selected u2: changed {}", changed(&s)).unwrap();
     writeln!(out, "  header: {}", s.top()).unwrap();
-    writeln!(out, "  header, from its nodes by graph-html: {}", html_of(s.top_nodes())).unwrap();
-    // what a browser showing the page is sent: the one text that changed
-    let ops = graph_html::patch::diff(header_before.as_slice(), s.top_nodes().as_slice());
+    // what a browser showing the page is sent: the one text that changed, found by reading
+    // the header back as its tree of elements
+    let header = graph_html::patch::parse(s.top());
+    writeln!(out, "  header, read back by graph-html: {}", graph_html::patch::Rendered(&header)).unwrap();
+    let ops = graph_html::patch::diff(&header_before, &header);
     writeln!(out, "  header, what changes in a browser: {}", graph_html::patch::OpsJson(&ops)).unwrap();
-    writeln!(out, "\nthe page:\n{}", s.html()).unwrap();
+    writeln!(out, "\nthe page:\n{}", s.view()).unwrap();
     out
 }
 

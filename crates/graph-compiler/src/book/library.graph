@@ -269,9 +269,8 @@ order: { a: _, b: _, value: match a < b {
 /// ```
 Struct: { fields: List };
 
-// Renderable templates are ordinary values. Html extends Template with a media type;
-// merely having a field named `html` does not make its owner a page. A template's
-// `display` is its finished text, so `{}` writes it into another text as it is.
+// Renderable templates are ordinary values. A template's `display` is its finished text, so
+// `{}` writes it into another text as it is.
 /// A text with holes (`{}`), filled from `with` as `format` fills them; the notebook shows its
 /// finished text, and a hole of another text writes it as it is.
 ///
@@ -281,13 +280,56 @@ Struct: { fields: List };
 Template: { text: Str, with: List,
     value: (format & { text, with }).value,
     display: value };
-/// A `Template` of HTML: the notebook shows it as a page. Nothing is escaped: an `Html` in a
-/// hole of another is put in as it is.
+
+// HTML is one set, `Html`, told apart by its `content_type`. A text of HTML with holes is
+// one (`Html & t"<b>{name}</b>"`), and so is every element and component of the HTML
+// library (`crates/graph-html/html.graph`): an element is a text of HTML too, its tags with
+// holes for its attributes and for what is inside it. Merely having a field named `html`
+// does not make a struct HTML.
+/// HTML: the notebook shows it as a page. Its finished text is `html`: `text` with each hole
+/// filled as HTML fills it (`html_part`): a text is escaped, a number written, an `Html` put
+/// in as it is (so nothing is escaped twice), a list each of its members side by side. In a
+/// hole with a format (`{:.1}`) a number is formatted as `format` formats it.
 ///
 /// ```
-/// (Html & { text: "<b>{}</b>", with: ["hi"] }).value  // => "<b>hi</b>"
+/// (Html & t"<b>{"Tom & Jerry"}</b>").html  // => "<b>Tom &amp; Jerry</b>"
+/// bold: Html & t"<b>{1}</b>";
+/// (Html & t"<p>{bold} {2.5:.1}</p>").html  // => "<p><b>1</b> 2.5</p>"
 /// ```
-Html: Template & { content_type: "text/html" };
+Html: { content_type: "text/html", text: Str, with: List,
+    html: (format & { text, with: [
+        match one { number & Numeric => number, _ => (html_part & { of: one }).html }
+        for one in ^with
+    ] }).value,
+    display: html };
+
+/// What a part of HTML writes: a text escaped (`esc`), a number as `f"{…}"` writes it, an
+/// `Html` its `html`, a list each of its members side by side. Nothing else is HTML: a hole
+/// or a `body` holding a `Bool`, a tag or a struct that is not `Html` does not build.
+///
+/// ```
+/// (html_part & { of: ["a<b", 3, Html & t"<br>"] }).html  // => "a&lt;b3<br>"
+/// ```
+html_part: { of: _, html: Str & match of {
+    words & Str      => (esc & { of: words }).html,
+    number & Numeric => f"{number}",
+    many & List      => (join & { parts: [(html_part & { of: one }).html for one in many], by: "" }).text,
+    finished & Html  => finished.html,
+} };
+
+/// A text as HTML writes it: `&`, `<`, `>` and `"` escaped. The one definition of escaping:
+/// `html_part` escapes every text that is put into HTML, so no program escapes a text
+/// itself. (Rust writes the four in one pass over the text, `graph_std::text::CharMap`.)
+///
+/// ```
+/// (esc & { of: "<script>" }).html  // => "&lt;script&gt;"
+/// ```
+esc: { of: Str,
+    amp:  (replace & { text: of,   this: "&", with: "&amp;" }).text_after,
+    lt:   (replace & { text: amp,  this: "<", with: "&lt;" }).text_after,
+    gt:   (replace & { text: lt,   this: ">", with: "&gt;" }).text_after,
+    html: (replace & { text: gt,   this: "\"", with: "&quot;" }).text_after,
+};
 
 // The names that back the language's notation (sections 9 and 10): the operators and
 // comparisons, and the holes of `format`. A field of one of these names is behaviour; every

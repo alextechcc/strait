@@ -21,7 +21,7 @@ fn main() {
             let ts: proc_macro2::TokenStream = text.parse().expect("tokens");
             graph_codegen::expand(
                 graph_compiler::Source::tokens(ts).relative_to(dir),
-                graph_codegen::Tooling::Without,
+                if std::env::var("GRAPH_NOTES").is_ok() { graph_codegen::Tooling::With } else { graph_codegen::Tooling::Without },
             )
             .to_string()
         })

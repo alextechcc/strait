@@ -3,17 +3,17 @@
 
 // ---- HTML values ---------------------------------------------------------------------
 // The HTML library, `crates/graph-html/html.graph`: an element is a struct (`span`, `li`,
-// `main`), its attributes are its fields and what is inside it is its `body`; `render`
-// gives its nodes and its HTML.
+// `main`), its attributes are its fields and what is inside it is its `body`. Every element
+// is `Html`, and its `html` is its text, made from what is inside it.
 
 include "../../../graph-html/html.graph";
 
 // ---- the component -----------------------------------------------------------------------
 // A user's name, looked up in the database by id. `db` is given once, near the top of the
-// page; `user_id` is given where the name is shown. A struct with a `view` goes wherever an
-// element goes.
+// page; `user_id` is given where the name is shown. A `Component` is an `Html` written as
+// its `view`, so it goes wherever an element goes.
 
-UserProfile: { db: {}, user_id: Str,
+UserProfile: Component & { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     class: match user { Missing => "user missing", _ => "user" },
@@ -24,39 +24,32 @@ UserProfile: { db: {}, user_id: Str,
 // None of them mentions the database: each is given `show_user`, the component with its
 // database already given, and gives it only a `user_id`.
 
-banner: { show_user: UserProfile, current: Str,
+banner: Component & { show_user: UserProfile, current: Str,
     view: header & { body: [
         "Signed in as ",
         show_user & { user_id: current },
     ] },
 };
 
-sidebar: { show_user: UserProfile, current: Str,
+sidebar: Component & { show_user: UserProfile, current: Str,
     view: aside & { class: "profile", body: [
         "Profile: ",
         show_user & { user_id: current },
     ] },
 };
 
-comment: { show_user: UserProfile, author: Str, words: Str,
+comment: Component & { show_user: UserProfile, author: Str, words: Str,
     view: li & { body: [
         show_user & { user_id: author },
         words,
     ] },
 };
 
-// (Each comment is written out where it is made, and the list holds the finished `Html`:
-// walking a list of elements whose length arrives while the program runs is not built yet
-// for Rust: book/src/limits/not-built-yet.md.)
-comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
-    each: [
-        (render & { of:
-            comment & { show_user, author: who, words: said },
-        }).html.value
+comment_list: Component & { show_user: UserProfile, items: [[Str, Str]; _],
+    view: ul & { class: "comments", body: [
+        comment & { show_user, author: who, words: said }
         for [who, said] in items
-    ],
-    written: (join & { parts: each, by: "" }).text,
-    view:    ul & { class: "comments", body: Html & t"{written}" },
+    ] },
 };
 
 // ---- the page: a struct Rust runs -------------------------------------------------------
@@ -74,27 +67,17 @@ page: {
         },
     },
 
-    // each part written out: an `Html`. `render` is given the component as it is
-    top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
-    side: (render & { of: sidebar & { show_user: profile, current: selected } }).html,
-    talk: (render & { of: comment_list & { show_user: profile, items: comments } }).html,
+    // the parts, each given the component as it is; Rust reads each as its `html`
+    top:  banner & { show_user: profile, current: selected },
+    side: sidebar & { show_user: profile, current: selected },
+    talk: comment_list & { show_user: profile, items: comments },
 
-    // the whole page: an element holding the parts as they were written (an `Html` in a
-    // `body` is put in as it is, so no part is worked out twice)
-    html: (render & { of:
-        main & { body: [
-            top,
-            div & { class: "body", body: [side, talk] },
-        ] },
-    }).html,
-
-    // the banner and the sidebar as nodes: what Rust compares to change the page in place
-    top_nodes: (render & { of:
-        banner & { show_user: profile, current: selected },
-    }).nodes,
-    side_nodes: (render & { of:
-        sidebar & { show_user: profile, current: selected },
-    }).nodes,
+    // the whole page: an element holding the parts. Its `html` is the page written out,
+    // each part written once, as its own `html`.
+    view: main & { body: [
+        top,
+        div & { class: "body", body: [side, talk] },
+    ] },
 };
 
 export page;

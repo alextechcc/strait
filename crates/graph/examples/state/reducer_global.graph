@@ -19,8 +19,9 @@ step: { was: Count, message: Inc | Reset,
     },
 };
 
-// a counter that only shows: its count is given, its buttons say which side they are
-tally: { side: Side, count: Count,
+// a counter that only shows (a `Component`: an `Html` written as its `view`): its count is
+// given, its buttons say which side they are
+tally: Component & { side: Side, count: Count,
     view: div & { key: side, class: "counter", body: [
         span   & { body: f"{count}" },
         button & { key: "inc",   body: "+1",    onclick: { side, says: Inc } },

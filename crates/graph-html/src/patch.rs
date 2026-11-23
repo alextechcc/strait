@@ -1,9 +1,11 @@
-//! Node lists: writing one out, and finding what changed between two.
+//! The tree of elements: writing it out, and finding what changed between two of them.
 //!
-//! A page reaches Rust as `(render & { of: page }).nodes` (`html.graph`): a list of nodes in
-//! document order. `graph!` gives each program its own `Node` type, so this module reads any
-//! type that can show its nodes ([`AsNode`]); [`nodes!`](crate::nodes) says so for a program's
-//! types in one line.
+//! In the language a page is a tree of elements (`html.graph`): each element a struct, what
+//! is inside it its `body`. That tree is what this module compares. [`App`](crate::App)
+//! keeps the tree it walked from the program's values as [`Node`]s; any other Rust type can
+//! show its tree ([`AsNode`]). A program run as Rust code `graph!` generates gives an `Html`
+//! as its finished text (its `html`); [`parse`] reads such a text back as the same tree, an
+//! element known there by its `id`.
 //!
 //! # What changed
 //!
@@ -23,96 +25,85 @@
 //! before it left it. Texts side by side are one text node, and an empty text is none, as a
 //! browser reads them.
 //!
-//! An element with an `Html` inside it (a [`Look::Raw`] node) is compared as the text it
-//! writes: what is inside finished HTML is not known here, so when it changed, all that is
-//! inside the element is written again ([`Op::Html`]).
+//! An element with finished HTML inside it (a text of HTML, `Html & t"…"`: a [`Look::Raw`]
+//! node) is compared as the text it writes: what is inside finished HTML is not known here,
+//! so when it changed, all that is inside the element is written again ([`Op::Html`]).
 
 use std::borrow::Cow;
 use std::fmt::{self, Write as _};
 
-/// What a node is, borrowed from the program's own type.
-pub enum Look<'a, A> {
-    /// An element starts. `key` is "" when it has none.
-    Open { kind: &'a str, key: &'a str, attrs: &'a [A] },
+/// What a node of the tree is, borrowed from the type that holds it.
+pub enum Look<'a, N, A> {
+    /// An element: its kind (`"p"`), what it is known by among its neighbours (`""` when
+    /// nothing), its attributes and what is inside it.
+    El { kind: &'a str, key: &'a str, attrs: &'a [A], children: &'a [N] },
     /// Words, not yet escaped.
     Text(&'a str),
     /// Finished HTML, written as it is.
     Raw(&'a str),
-    /// The element opened last ends.
-    Close,
 }
 
-/// A type that is a node of `html.graph`.
-pub trait AsNode {
+/// A type that is a node of a tree of elements.
+pub trait AsNode: Sized {
     type Attr: AsAttr;
-    fn look(&self) -> Look<'_, Self::Attr>;
+    fn look(&self) -> Look<'_, Self, Self::Attr>;
 }
 
-/// A type that is an attribute: a name and a value.
+/// A type that is an attribute: a name and a value, or no value for one written alone (an
+/// attribute that is `true`, `disabled`).
 pub trait AsAttr {
     fn name(&self) -> &str;
-    fn value(&self) -> &str;
+    fn value(&self) -> Option<&str>;
 }
 
-/// `graph_html::nodes!(Node, Attr);` says that the `Node` and `Attr` types `graph!` made for a
-/// program that includes `html.graph` are nodes, so [`diff`] and [`Rendered`] read them where
-/// they are (nothing is copied).
-#[macro_export]
-macro_rules! nodes {
-    ($node:ident, $attr:ident) => {
-        impl $crate::patch::AsAttr for $attr {
-            fn name(&self) -> &str {
-                &self.name
-            }
-            fn value(&self) -> &str {
-                &self.value
-            }
-        }
-        impl $crate::patch::AsNode for $node {
-            type Attr = $attr;
-            fn look(&self) -> $crate::patch::Look<'_, $attr> {
-                match self {
-                    $node::Open(o) => $crate::patch::Look::Open { kind: &o.kind, key: &o.key, attrs: o.attrs.as_slice() },
-                    $node::Text(t) => $crate::patch::Look::Text(&t.words),
-                    $node::Raw(r) => $crate::patch::Look::Raw(&r.html),
-                    $node::Close(_) => $crate::patch::Look::Close,
-                }
-            }
-        }
-    };
+/// An attribute of a [`Node`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attr {
+    pub name: Cow<'static, str>,
+    /// `None`: written alone.
+    pub value: Option<Cow<'static, str>>,
 }
 
-/// A node written in Rust: for tests, and for a page a Rust program builds itself.
+impl Attr {
+    pub fn new(name: impl Into<Cow<'static, str>>, value: impl Into<Cow<'static, str>>) -> Attr {
+        Attr { name: name.into(), value: Some(value.into()) }
+    }
+    /// An attribute written alone (`disabled`).
+    pub fn alone(name: impl Into<Cow<'static, str>>) -> Attr {
+        Attr { name: name.into(), value: None }
+    }
+}
+
+/// A node of the tree, owned: what [`App`](crate::App) keeps of the page it drew, what
+/// [`parse`] reads, and what a Rust program that builds a page itself writes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Node {
-    Open { kind: Cow<'static, str>, key: Cow<'static, str>, attrs: Vec<(Cow<'static, str>, Cow<'static, str>)> },
+    El { kind: Cow<'static, str>, key: Cow<'static, str>, attrs: Vec<Attr>, children: Vec<Node> },
     Text(Cow<'static, str>),
     Raw(Cow<'static, str>),
-    Close,
 }
 
-impl AsAttr for (Cow<'static, str>, Cow<'static, str>) {
+impl AsAttr for Attr {
     fn name(&self) -> &str {
-        &self.0
+        &self.name
     }
-    fn value(&self) -> &str {
-        &self.1
+    fn value(&self) -> Option<&str> {
+        self.value.as_deref()
     }
 }
 
 impl AsNode for Node {
-    type Attr = (Cow<'static, str>, Cow<'static, str>);
-    fn look(&self) -> Look<'_, Self::Attr> {
+    type Attr = Attr;
+    fn look(&self) -> Look<'_, Node, Self::Attr> {
         match self {
-            Node::Open { kind, key, attrs } => Look::Open { kind, key, attrs },
+            Node::El { kind, key, attrs, children } => Look::El { kind, key, attrs, children },
             Node::Text(t) => Look::Text(t),
             Node::Raw(r) => Look::Raw(r),
-            Node::Close => Look::Close,
         }
     }
 }
 
-/// The elements with nothing inside and no closing node (`html.graph`'s `Void`).
+/// The elements with nothing inside and no closing tag (`html.graph`'s `Void`).
 pub const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
 fn is_void(kind: &str) -> bool {
@@ -121,7 +112,7 @@ fn is_void(kind: &str) -> bool {
 
 // ---------------------------------------------------------------- writing out
 
-/// A text with `&`, `<`, `>` and `"` written as HTML writes them (`html.graph`'s `esc`), in
+/// A text with `&`, `<`, `>` and `"` written as HTML writes them (the library's `esc`), in
 /// one pass, straight into the formatter.
 pub struct Escaped<'a>(pub &'a str);
 
@@ -142,40 +133,118 @@ impl fmt::Display for Escaped<'_> {
     }
 }
 
-/// A node list as HTML, as `html.graph`'s `write` writes it: `format!("{}", Rendered(nodes))`,
-/// or `write!(out, "{}", Rendered(nodes))` into a response. No text is made on the way.
+/// Nodes as HTML, as each element's `html` writes it: `format!("{}", Rendered(nodes))`, or
+/// `write!(out, "{}", Rendered(nodes))` into a response. No text is made on the way.
 pub struct Rendered<'a, N>(pub &'a [N]);
 
 impl<N: AsNode> fmt::Display for Rendered<'_, N> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let mut open: Vec<&str> = Vec::new();
         for n in self.0 {
-            match n.look() {
-                Look::Open { kind, attrs, .. } => {
-                    write_open(f, kind, attrs)?;
-                    if !is_void(kind) {
-                        open.push(kind);
-                    }
-                }
-                Look::Text(t) => Escaped(t).fmt(f)?,
-                Look::Raw(r) => f.write_str(r)?,
-                Look::Close => {
-                    if let Some(kind) = open.pop() {
-                        write!(f, "</{kind}>")?;
-                    }
-                }
-            }
+            write_node(f, n)?;
         }
         Ok(())
     }
 }
 
-fn write_open<A: AsAttr>(f: &mut impl fmt::Write, kind: &str, attrs: &[A]) -> fmt::Result {
-    write!(f, "<{kind}")?;
-    for a in attrs {
-        write!(f, " {}=\"{}\"", a.name(), Escaped(a.value()))?;
+fn write_node<N: AsNode>(f: &mut impl fmt::Write, n: &N) -> fmt::Result {
+    match n.look() {
+        Look::El { kind, attrs, children, .. } => {
+            write!(f, "<{kind}")?;
+            for a in attrs {
+                match a.value() {
+                    None => write!(f, " {}", a.name())?,
+                    Some(v) => write!(f, " {}=\"{}\"", a.name(), Escaped(v))?,
+                }
+            }
+            f.write_char('>')?;
+            if !is_void(kind) {
+                for c in children {
+                    write_node(f, c)?;
+                }
+                write!(f, "</{kind}>")?;
+            }
+            Ok(())
+        }
+        Look::Text(t) => write!(f, "{}", Escaped(t)),
+        Look::Raw(r) => f.write_str(r),
     }
-    f.write_char('>')
+}
+
+// ---------------------------------------------------------------- reading HTML back
+
+/// The tree of HTML as the library writes it (tags, quoted attributes, an attribute that is
+/// `true` alone, escaped texts): what a program run as generated Rust gives for an `Html`.
+/// An element is known by its `id` (its `key` is not written out). A `<!doctype …>` is
+/// left out.
+pub fn parse(html: &str) -> Vec<Node> {
+    fn unescape(s: &str) -> Cow<'static, str> {
+        if s.contains('&') {
+            Cow::Owned(s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&"))
+        } else {
+            Cow::Owned(s.to_string())
+        }
+    }
+    type Open = (Cow<'static, str>, Cow<'static, str>, Vec<Attr>, Vec<Node>);
+    let mut stack: Vec<Open> = vec![(Cow::Borrowed(""), Cow::Borrowed(""), Vec::new(), Vec::new())];
+    let mut rest = html;
+    let close = |stack: &mut Vec<Open>| {
+        let (kind, key, attrs, children) = stack.pop().expect("an open element");
+        stack.last_mut().expect("a parent").3.push(Node::El { kind, key, attrs, children });
+    };
+    while !rest.is_empty() {
+        if let Some(after) = rest.strip_prefix("</") {
+            let end = after.find('>').unwrap_or(after.len());
+            let kind = &after[..end];
+            // close up to the element of this kind (one left open is closed with it)
+            if stack[1..].iter().any(|o| o.0 == kind) {
+                while stack.last().is_some_and(|o| o.0 != kind) {
+                    close(&mut stack);
+                }
+                close(&mut stack);
+            }
+            rest = after.get(end + 1..).unwrap_or("");
+        } else if let Some(after) = rest.strip_prefix("<!") {
+            let end = after.find('>').unwrap_or(after.len());
+            rest = after.get(end + 1..).unwrap_or("");
+        } else if let Some(after) = rest.strip_prefix('<') {
+            let end = after.find('>').unwrap_or(after.len());
+            let tag = &after[..end];
+            let (kind, mut attr_text) = tag.split_once(' ').unwrap_or((tag, ""));
+            let mut attrs = Vec::new();
+            loop {
+                attr_text = attr_text.trim_start();
+                if attr_text.is_empty() {
+                    break;
+                }
+                let name_end = attr_text.find([' ', '=']).unwrap_or(attr_text.len());
+                let name = attr_text[..name_end].to_string();
+                attr_text = &attr_text[name_end..];
+                match attr_text.strip_prefix("=\"") {
+                    Some(more) => {
+                        let (value, more) = more.split_once('"').unwrap_or((more, ""));
+                        attrs.push(Attr { name: Cow::Owned(name), value: Some(unescape(value)) });
+                        attr_text = more;
+                    }
+                    None => attrs.push(Attr::alone(name)),
+                }
+            }
+            let key = attrs.iter().find(|a| a.name == "id").and_then(|a| a.value.clone()).unwrap_or(Cow::Borrowed(""));
+            if is_void(kind) {
+                stack.last_mut().expect("a parent").3.push(Node::El { kind: Cow::Owned(kind.into()), key, attrs, children: Vec::new() });
+            } else {
+                stack.push((Cow::Owned(kind.into()), key, attrs, Vec::new()));
+            }
+            rest = after.get(end + 1..).unwrap_or("");
+        } else {
+            let end = rest.find('<').unwrap_or(rest.len());
+            stack.last_mut().expect("a parent").3.push(Node::Text(unescape(&rest[..end])));
+            rest = &rest[end..];
+        }
+    }
+    while stack.len() > 1 {
+        close(&mut stack);
+    }
+    stack.pop().expect("the root").3
 }
 
 // ---------------------------------------------------------------- what changed
@@ -202,87 +271,52 @@ pub enum Op {
     Html { path: Vec<u32>, html: String },
 }
 
-/// One thing inside an element: an element (its nodes, from its opening node to its closing
-/// one), a run of texts, or finished HTML.
+/// One thing inside an element: an element, a run of texts, or finished HTML.
 enum Child<'a, N> {
-    El(&'a [N]),
+    El(&'a N),
     Text(Cow<'a, str>),
     Raw(&'a str),
     /// Put in by an [`Op::Insert`] already: never looked at again.
     Placed,
 }
 
-/// The things inside: `nodes` is what is between an opening node and its closing one.
+/// The things inside, as a browser reads them: texts side by side are one, an empty one is
+/// none.
 fn children<N: AsNode>(nodes: &[N]) -> Vec<Child<'_, N>> {
     let mut out: Vec<Child<'_, N>> = Vec::new();
-    let mut i = 0;
-    while i < nodes.len() {
-        match nodes[i].look() {
-            Look::Open { kind, .. } => {
-                let end = if is_void(kind) { i + 1 } else { close_of(nodes, i) + 1 };
-                out.push(Child::El(&nodes[i..end]));
-                i = end;
-                continue;
-            }
+    for n in nodes {
+        match n.look() {
+            Look::El { .. } => out.push(Child::El(n)),
             Look::Text("") => {}
             Look::Text(t) => match out.last_mut() {
                 Some(Child::Text(before)) => before.to_mut().push_str(t),
                 _ => out.push(Child::Text(Cow::Borrowed(t))),
             },
             Look::Raw(r) => out.push(Child::Raw(r)),
-            Look::Close => {}
         }
-        i += 1;
     }
     out
 }
 
-/// The position of the closing node of the element opened at `at` (the last node when the
-/// list ends first).
-fn close_of<N: AsNode>(nodes: &[N], at: usize) -> usize {
-    let mut depth = 0usize;
-    for (i, n) in nodes.iter().enumerate().skip(at) {
-        match n.look() {
-            Look::Open { kind, .. } if !is_void(kind) => depth += 1,
-            Look::Close => {
-                depth -= 1;
-                if depth == 0 {
-                    return i;
-                }
-            }
-            _ => {}
-        }
-    }
-    nodes.len() - 1
-}
-
-/// What is inside an element's nodes: all but its opening node and its closing one.
-fn inside<N: AsNode>(el: &[N]) -> &[N] {
-    match el.first().map(AsNode::look) {
-        Some(Look::Open { kind, .. }) if !is_void(kind) && el.len() >= 2 => &el[1..el.len() - 1],
-        _ => &[],
-    }
-}
-
-fn kind_key<N: AsNode>(el: &[N]) -> (&str, &str) {
-    match el[0].look() {
-        Look::Open { kind, key, .. } => (kind, key),
+fn kind_key<N: AsNode>(el: &N) -> (&str, &str) {
+    match el.look() {
+        Look::El { kind, key, .. } => (kind, key),
         _ => ("", ""),
     }
 }
 
 fn child_html<N: AsNode>(c: &Child<'_, N>) -> String {
     match c {
-        Child::El(nodes) => Rendered(nodes).to_string(),
+        Child::El(n) => Rendered(std::slice::from_ref(*n)).to_string(),
         Child::Text(t) => Escaped(t).to_string(),
         Child::Raw(r) => (*r).to_string(),
         Child::Placed => String::new(),
     }
 }
 
-/// What turns the page `old` into the page `new`. Each is the nodes of one element (as an
-/// output of a struct Rust runs is); when the two are not the same element, the one op is to
-/// replace it.
+/// What turns the page `old` into the page `new`: each is one element (what is in a list of
+/// roots past the first is not looked at); when the two are not the same element, the one op
+/// is to replace it.
 ///
 /// Call it for the outputs whose `…_changed()` is true: the struct already knows which parts
 /// of the page nothing reached, and those are not looked at.
@@ -290,20 +324,20 @@ pub fn diff<N: AsNode, M: AsNode>(old: &[N], new: &[M]) -> Vec<Op> {
     let mut ops = Vec::new();
     let (o, n) = (children(old), children(new));
     match (&o[..], &n[..]) {
-        ([Child::El(a)], [Child::El(b)]) if kind_key(a) == kind_key(b) => element(a, b, &mut Vec::new(), &mut ops),
+        ([Child::El(a)], [Child::El(b)]) if kind_key(*a) == kind_key(*b) => element(*a, *b, &mut Vec::new(), &mut ops),
         _ => ops.push(Op::Replace { path: Vec::new(), html: Rendered(new).to_string() }),
     }
     ops
 }
 
 /// The ops for one element that is in both pages: its attributes, then what is inside it.
-fn element<N: AsNode, M: AsNode>(old: &[N], new: &[M], path: &mut Vec<u32>, ops: &mut Vec<Op>) {
-    let (Look::Open { attrs: before, .. }, Look::Open { attrs: after, .. }) = (old[0].look(), new[0].look()) else {
+fn element<N: AsNode, M: AsNode>(old: &N, new: &M, path: &mut Vec<u32>, ops: &mut Vec<Op>) {
+    let (Look::El { attrs: before, children: old_in, .. }, Look::El { attrs: after, children: new_in, .. }) = (old.look(), new.look()) else {
         return;
     };
     for a in after {
         if !before.iter().any(|b| b.name() == a.name() && b.value() == a.value()) {
-            ops.push(Op::SetAttr { path: path.clone(), name: a.name().into(), value: a.value().into() });
+            ops.push(Op::SetAttr { path: path.clone(), name: a.name().into(), value: a.value().unwrap_or("").into() });
         }
     }
     for b in before {
@@ -311,7 +345,6 @@ fn element<N: AsNode, M: AsNode>(old: &[N], new: &[M], path: &mut Vec<u32>, ops:
             ops.push(Op::RemoveAttr { path: path.clone(), name: b.name().into() });
         }
     }
-    let (old_in, new_in) = (inside(old), inside(new));
     let (mut cur, want) = (children(old_in), children(new_in));
     // finished HTML on either side: what is inside is compared as the text it writes
     if cur.iter().any(|c| matches!(c, Child::Raw(_))) || want.iter().any(|c| matches!(c, Child::Raw(_))) {
@@ -326,8 +359,8 @@ fn element<N: AsNode, M: AsNode>(old: &[N], new: &[M], path: &mut Vec<u32>, ops:
         // a keyed child here that is not wanted any more is taken out first, so that the
         // ones after it are found at their places
         while let Some(Child::El(a)) = cur.get(i) {
-            let (kind, key) = kind_key(a);
-            if key.is_empty() || want[i..].iter().any(|w| matches!(w, Child::El(b) if kind_key(b) == (kind, key))) {
+            let (kind, key) = kind_key(*a);
+            if key.is_empty() || want[i..].iter().any(|w| matches!(w, Child::El(b) if kind_key(*b) == (kind, key))) {
                 break;
             }
             ops.push(Op::Remove { path: path.clone(), at });
@@ -335,13 +368,13 @@ fn element<N: AsNode, M: AsNode>(old: &[N], new: &[M], path: &mut Vec<u32>, ops:
         }
         match w {
             Child::El(b) => {
-                let (kind, key) = kind_key(b);
+                let (kind, key) = kind_key(*b);
                 // the element that is the same one: by its key anywhere after here, or with
                 // no key the one at this position
                 let found = if key.is_empty() {
-                    matches!(cur.get(i), Some(Child::El(a)) if kind_key(a) == (kind, "")).then_some(i)
+                    matches!(cur.get(i), Some(Child::El(a)) if kind_key(*a) == (kind, "")).then_some(i)
                 } else {
-                    (i..cur.len()).find(|&j| matches!(&cur[j], Child::El(a) if kind_key(a) == (kind, key)))
+                    (i..cur.len()).find(|&j| matches!(&cur[j], Child::El(a) if kind_key(*a) == (kind, key)))
                 };
                 match found {
                     Some(j) => {
@@ -352,7 +385,7 @@ fn element<N: AsNode, M: AsNode>(old: &[N], new: &[M], path: &mut Vec<u32>, ops:
                         }
                         let Child::El(a) = &cur[i] else { unreachable!() };
                         path.push(at);
-                        element(a, b, path, ops);
+                        element(*a, *b, path, ops);
                         path.pop();
                     }
                     None => place(&mut cur, &want, i, path, ops),
@@ -383,8 +416,8 @@ fn place<N: AsNode, M: AsNode>(cur: &mut Vec<Child<'_, N>>, want: &[Child<'_, M>
     let html = child_html(&want[i]);
     let wanted_later = |c: &Child<'_, N>| match c {
         Child::El(a) => {
-            let (kind, key) = kind_key(a);
-            !key.is_empty() && want[i + 1..].iter().any(|w| matches!(w, Child::El(b) if kind_key(b) == (kind, key)))
+            let (kind, key) = kind_key(*a);
+            !key.is_empty() && want[i + 1..].iter().any(|w| matches!(w, Child::El(b) if kind_key(*b) == (kind, key)))
         }
         _ => false,
     };
@@ -561,51 +594,26 @@ pub enum Dom {
 }
 
 impl Dom {
-    /// The tree of one element's nodes.
+    /// The tree of one element.
     pub fn of<N: AsNode>(nodes: &[N]) -> Dom {
         let mut all = Dom::parse(&Rendered(nodes).to_string());
-        assert_eq!(all.len(), 1, "the nodes of one element");
+        assert_eq!(all.len(), 1, "one element");
         all.remove(0)
     }
 
-    /// The trees of HTML as this crate writes it (tags, quoted attributes, escaped texts).
+    /// The trees of HTML as this crate writes it ([`parse`]).
     pub fn parse(html: &str) -> Vec<Dom> {
-        fn unescape(s: &str) -> String {
-            s.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
-        }
-        let mut stack: Vec<(String, Vec<(String, String)>, Vec<Dom>)> = vec![(String::new(), Vec::new(), Vec::new())];
-        let mut rest = html;
-        while !rest.is_empty() {
-            if let Some(after) = rest.strip_prefix("</") {
-                let end = after.find('>').expect("`>`");
-                let (kind, attrs, children) = stack.pop().expect("an open element");
-                assert_eq!(kind, &after[..end]);
-                stack.last_mut().expect("a parent").2.push(Dom::El { kind, attrs, children });
-                rest = &after[end + 1..];
-            } else if let Some(after) = rest.strip_prefix('<') {
-                let end = after.find('>').expect("`>`");
-                let tag = &after[..end];
-                let (kind, mut attr_text) = tag.split_once(' ').unwrap_or((tag, ""));
-                let mut attrs = Vec::new();
-                while let Some((name, more)) = attr_text.split_once("=\"") {
-                    let (value, more) = more.split_once('"').expect("a closing quote");
-                    attrs.push((name.trim().to_string(), unescape(value)));
-                    attr_text = more;
-                }
-                if is_void(kind) {
-                    stack.last_mut().expect("a parent").2.push(Dom::El { kind: kind.into(), attrs, children: Vec::new() });
-                } else {
-                    stack.push((kind.into(), attrs, Vec::new()));
-                }
-                rest = &after[end + 1..];
-            } else {
-                let end = rest.find('<').unwrap_or(rest.len());
-                stack.last_mut().expect("a parent").2.push(Dom::Text(unescape(&rest[..end])));
-                rest = &rest[end..];
+        fn dom(n: Node) -> Dom {
+            match n {
+                Node::El { kind, attrs, children, .. } => Dom::El {
+                    kind: kind.into_owned(),
+                    attrs: attrs.into_iter().map(|a| (a.name.into_owned(), a.value.map(Cow::into_owned).unwrap_or_default())).collect(),
+                    children: children.into_iter().map(dom).collect(),
+                },
+                Node::Text(t) | Node::Raw(t) => Dom::Text(t.into_owned()),
             }
         }
-        assert_eq!(stack.len(), 1, "every element closed");
-        stack.pop().expect("the root").2
+        parse(html).into_iter().map(dom).collect()
     }
 
     fn at(&mut self, path: &[u32]) -> &mut Dom {
@@ -696,30 +704,21 @@ mod tests {
         T::Text(t.to_string())
     }
 
-    fn flat(t: &T, out: &mut Vec<Node>) {
+    fn node(t: &T) -> Node {
         match t {
-            T::El(kind, key, attrs, children) => {
-                out.push(Node::Open {
-                    kind: Cow::Borrowed(kind),
-                    key: Cow::Borrowed(key),
-                    attrs: attrs.iter().map(|(n, v)| (Cow::Borrowed(*n), Cow::Owned(v.clone()))).collect(),
-                });
-                if !is_void(kind) {
-                    for c in children {
-                        flat(c, out);
-                    }
-                    out.push(Node::Close);
-                }
-            }
-            T::Text(t) => out.push(Node::Text(Cow::Owned(t.clone()))),
-            T::Raw(r) => out.push(Node::Raw(Cow::Borrowed(r))),
+            T::El(kind, key, attrs, children) => Node::El {
+                kind: Cow::Borrowed(kind),
+                key: Cow::Borrowed(key),
+                attrs: attrs.iter().map(|(n, v)| if v.is_empty() { Attr::alone(*n) } else { Attr::new(*n, v.clone()) }).collect(),
+                children: if is_void(kind) { Vec::new() } else { children.iter().map(node).collect() },
+            },
+            T::Text(t) => Node::Text(Cow::Owned(t.clone())),
+            T::Raw(r) => Node::Raw(Cow::Borrowed(r)),
         }
     }
 
     fn nodes(t: &T) -> Vec<Node> {
-        let mut out = Vec::new();
-        flat(t, &mut out);
-        out
+        vec![node(t)]
     }
 
     /// The ops from `old` to `new`, checked: done to `old`'s page, they give `new`'s.
@@ -743,6 +742,19 @@ mod tests {
             Rendered(&nodes(&page)).to_string(),
             "<p class=\"a&quot;b\" id=\"x\">1 &lt; 2 &amp; 3<br><b>raw</b></p>"
         );
+    }
+
+    #[test]
+    fn html_reads_back_as_the_same_tree() {
+        let page = el("main", vec![with("p", &[("class", "a\"b"), ("id", "x")], vec![text("1 < 2 & 3"), el("br", vec![])]), with("input", &[("disabled", "")], vec![])]);
+        let html = Rendered(&nodes(&page)).to_string();
+        assert_eq!(html, "<main><p class=\"a&quot;b\" id=\"x\">1 &lt; 2 &amp; 3<br></p><input disabled></main>");
+        let back = parse(&html);
+        assert_eq!(Rendered(&back).to_string(), html);
+        // an element is known there by its `id`
+        let Node::El { children, .. } = &back[0] else { panic!() };
+        assert!(matches!(&children[0], Node::El { key, .. } if key == "x"));
+        assert_eq!(Rendered(&parse("<!doctype html><p>a</p>")).to_string(), "<p>a</p>");
     }
 
     #[test]

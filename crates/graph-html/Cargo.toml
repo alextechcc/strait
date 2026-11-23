@@ -9,7 +9,6 @@ description = "A UI library for the graph language: HTML primitives, a renderer,
 serde = ["dep:serde"]
 
 [dependencies]
-graph-runtime.workspace = true
 # the runtime that keeps state (`app`) works a page out with the language's evaluator
 graph-compiler.workspace = true
 serde = { version = "1", features = ["derive"], optional = true }
