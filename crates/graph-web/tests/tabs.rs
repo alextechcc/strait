@@ -109,20 +109,21 @@ fn an_example_opens_a_tab_for_each_file_it_includes() {
     };
     assert_eq!(names("page"), ["html.graph"]);
     assert_eq!(names("trip"), ["units.graph"]);
-    // and what those include, each once
-    assert_eq!(names("units"), ["pace.graph", "units.graph"]);
+    // a file that is only a part of the example (pace.graph) is in its cells; the library it
+    // includes is a tab
+    assert_eq!(names("units"), ["units.graph"]);
     assert!(names("hello").is_empty());
-    // the cells include each by its name, and a tab's own includes too
     let r = req(&app, &mut None, "GET", "/api/example?id=units", "");
-    assert!(r["cells"][0].as_str().unwrap().contains("include \"pace.graph\";"), "{r}");
-    let pace: String = r["tabs"][0]["cells"]
+    let all: String = r["cells"]
         .as_array()
         .unwrap()
         .iter()
         .map(|c| c.as_str().unwrap())
         .collect::<Vec<_>>()
         .join("\n");
-    assert!(pace.contains("include \"units.graph\";"), "{pace}");
+    assert!(!all.contains("pace.graph"), "{all}");
+    assert!(all.contains("include \"units.graph\";"), "{all}");
+    assert!(all.contains("pace: { distance:"), "{all}");
     // with its tabs, the example builds
     let mut sid = None;
     let cells: Vec<Value> = r["cells"]

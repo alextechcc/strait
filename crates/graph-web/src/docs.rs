@@ -20,8 +20,12 @@ pub fn libraries() -> Value {
         "built_in": true,
         "include": Value::Null,
     })];
+    // the files that are libraries (`examples::LIBRARIES`), not the parts of examples
     for (path, text) in crate::FILES {
         let name = crate::file_name(path);
+        if !crate::examples::LIBRARIES.contains(&name) {
+            continue;
+        }
         out.push(json!({
             "name": name,
             "title": name,

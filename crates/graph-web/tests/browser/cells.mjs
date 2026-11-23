@@ -5,12 +5,11 @@
 //     node crates/graph-web/tests/browser/cells.mjs http://127.0.0.1:8799
 //
 // It checks that
+// - a cell shows what its last line leaves without `;` (IPython's rule), and nothing else;
 // - a code cell made Markdown (M) and code again (Y), or by the md/code button, keeps one
-//   editor and no second copy of its statements: no preview row for a name whose value is
-//   just what it writes (`x: 3;`), and a preview row for one worked out (`y: x + 1` → 4);
-// - the preview is set off from the code (its own caption, smaller, no `;`);
-// - the Runtime play/pause sits left of the tabs, says on/off, and shows an input's editor
-//   even for a name the preview leaves out;
+//   editor and its comments, and shows what it showed before;
+// - the Runtime play/pause sits left of the tabs, says on/off, makes the text read-only,
+//   gives each input its editor and shows what every name holds;
 // - a Markdown cell renders headings, lists, tables, quotes, links and code (as newlang),
 //   takes no HTML, edits on double-click and renders again on Shift+Enter; its code
 //   block's button puts the example into a new code cell;
@@ -38,13 +37,12 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.click("#reset").catch(() => {});
   await settle(page);
   const ta = page.locator(".cell textarea").first();
-  await ta.fill("// the starting value\nx: 3; // a comment\ny: x + 1;");
+  await ta.fill("// the starting value\nx: 3; // a comment\ny: x + 1");
   await settle(page); await settle(page);
   const rows = async () => page.locator(".cell").first().locator(".pv .row[data-p]").allTextContents();
-  let r = await rows();
-  check(!r.some(t => /^x\b/.test(t)), `${label}: \`x: 3\` is not repeated under its cell (${JSON.stringify(r)})`);
-  check(r.some(t => /^y\s*is\s*→?\s*4/.test(t.replace(/\s+/g, " ").trim())), `${label}: \`y: x + 1\` shows 4 (${JSON.stringify(r)})`);
-  check(!r.some(t => t.includes(";")), `${label}: the preview is not written as statements`);
+  const out = async () => ((await page.locator(".cell").first().locator(".out").textContent()) || "").trim();
+  check((await rows()).length === 0, `${label}: while writing, no name is repeated under its cell`);
+  check(/4$/.test(await out()), `${label}: the last line without \`;\` shows its value (${await out()})`);
   // M then Y, in command mode
   const cell = page.locator(".cell").first();
   await ta.press("Escape"); await cell.press("m"); await settle(page);
@@ -56,16 +54,15 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check((await c1.locator("textarea").count()) === 1 && (await c1.locator(".ed").isVisible()), `${label}: one editor`);
   check(!(await c1.locator(".mdview").isVisible()), `${label}: no Markdown view left on the code cell`);
   check((await c1.locator("textarea").inputValue()).includes("// a comment"), `${label}: the comments are kept`);
-  r = await rows();
-  check(!r.some(t => /^x\b/.test(t)) && r.length === 1, `${label}: after M, Y the preview is as before (${JSON.stringify(r)})`);
-  const outText = (await c1.locator(".out").textContent()).trim();
-  check(!outText.includes("x: 3"), `${label}: no copy of the code in the output`);
+  check((await rows()).length === 0 && /4$/.test(await out()), `${label}: after M, Y the output is as before, and nothing else`);
   // the md/code button both ways
   await c1.locator('[data-a="type"]').click(); await settle(page);
   await page.locator(".cell").first().locator('[data-a="type"]').click(); await settle(page); await settle(page);
   check((await page.locator(".cell").first().locator(".ed:visible").count()) === 1, `${label}: the md/code button both ways keeps one editor`);
-  r = await rows();
-  check(r.length === 1, `${label}: and the normal preview (${JSON.stringify(r)})`);
+  // a `;` keeps it quiet
+  await page.locator(".cell textarea").first().fill("x: 3;\ny: x + 1;");
+  await settle(page); await settle(page);
+  check((await out()) === "", `${label}: with \`;\` the cell shows nothing`);
 
   // Runtime: the play/pause left of the tabs
   const rt = page.locator("#runtime");
@@ -75,17 +72,21 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   const wasOn = (await rt.getAttribute("aria-pressed")) === "true";
   if (wasOn) { await rt.click(); await settle(page); }
   check((await rt.getAttribute("aria-label")) === "Runtime: off", `${label}: it says Runtime: off`);
-  await ta.fill("n: Int32;\nm: n * 2;");
+  await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
   await settle(page); await settle(page);
-  r = await rows();
-  check(!r.some(t => /^n\b/.test(t)), `${label}: \`n: Int32\` is not repeated with Runtime off (${JSON.stringify(r)})`);
+  check((await rows()).length === 0, `${label}: no values while writing`);
   await rt.click(); await settle(page); await settle(page);
   check((await rt.getAttribute("aria-label")) === "Runtime: on" && (await rt.getAttribute("aria-pressed")) === "true", `${label}: pressed, it says Runtime: on`);
+  check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly), `${label}: in Runtime the text is read-only`);
   check((await page.locator('.cell').first().locator('.pv .row.inp[data-p="n"]').count()) === 1, `${label}: in Runtime the input n has its editor`);
+  const nIn = page.locator('.pv .inslot[data-in="n"] input').first();
+  await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
+  check((await rows()).some(t => /^m\b.*42/.test(t.replace(/\s+/g, " "))), `${label}: given n, m holds 42 (${JSON.stringify(await rows())})`);
   await rt.click(); await settle(page);
 
   // Markdown: typography, safety, editing, code blocks as newlang with "to a cell"
   await page.locator(".cell").first().locator("textarea").fill("");
+  await page.locator(".cell").first().locator("textarea").press("Escape");
   await page.locator(".cell").first().locator("textarea").press("Escape");
   await page.locator(".cell").first().press("m"); await settle(page);
   const md = page.locator(".cell").first();

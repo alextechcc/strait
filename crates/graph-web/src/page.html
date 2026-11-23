@@ -72,13 +72,15 @@
   .ctl { position:absolute; right:4px; top:2px; display:none; gap:3px; z-index:2; }
   .cell:hover .ctl, .cell:focus-within .ctl { display:flex; }
   .ctl button { padding:0 6px; font-size:12px; opacity:.85; }
-  .runbtn { display:none; }
   iframe.page { width:100%; border:1px solid var(--line); border-radius:6px; background:#fff; margin-top:4px; min-height:60px; }
   .htmlbar { font-size:12px; color:var(--muted); padding-left:18px; }
   #chips { display:flex; gap:4px; flex-wrap:wrap; padding:4px 8px; }
   #chips:empty { display:none; }
   #chips button { padding:1px 8px; border-radius:12px; font-family: ui-monospace, monospace; font-size:12.5px; }
-  .addcell { margin:8px 0; color:var(--muted); }
+  .addcell { display:block; margin:10px auto 4px; padding:0 14px; font-size:15px; line-height:22px; border-radius:11px; color:var(--muted); border-style:dashed; }
+  body.running .addcell, body.running .cell .gap, body.running .ctl [data-a="type"], body.running .ctl [data-a="del"] { display:none; }
+  .ctl button { min-width:26px; }
+  #libpick[hidden], #hovercard[hidden], #ctxmenu[hidden] { display:none; }
   /* runtime tree */
   .tree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
   .tree .n { padding-left:16px; }
@@ -92,8 +94,10 @@
   .tree .ingo { padding:0 6px; font-size:11px; border-radius:9px; color:var(--accent); margin-left:4px; vertical-align:1px; font-family:system-ui, sans-serif; }
   /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
   /* the preview: what each name of the cell was worked out to, set off from the code */
+  body.running .ed textarea { cursor:default; }
+  body.running .cell:focus-within:not(:focus) .ed { background:var(--edbg); }
   .pv { margin:2px 8px 4px 14px; padding:2px 8px 3px 10px; border-left:2px solid var(--line); font-size:12.5px; color:var(--muted); }
-  .pv::before { content:"inputs"; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
+  .pv::before { content:"values"; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
   .pv .pvto { color:var(--muted); margin:0 .45em; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .pv .row { padding:1px 0; }
@@ -265,6 +269,95 @@
        textarea is the same size, so the caret stays on the text it shows */
     textarea, input.v, select.v, .ed pre { font-size:16px; }
   }
+  /* the selection: every use of the name or field at the caret (the compiler's resolution) */
+  .occ { position:absolute; pointer-events:none; background:color-mix(in srgb, var(--accent) 16%, transparent); border-radius:3px; }
+  .occ.def { outline:1px solid color-mix(in srgb, var(--accent) 55%, transparent); }
+  /* the hover card and the right-click menu */
+  #hovercard { position:fixed; z-index:40; width:min(460px, calc(100vw - 16px)); max-height:min(56vh, 440px); overflow:auto; background:var(--card); color:var(--fg);
+    border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgb(0 0 0 / .18); padding:8px 10px; font-size:13.5px; }
+  #hovercard .hc-head { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  #hovercard .hc-name { font-weight:700; }
+  #hovercard .hc-where { color:var(--muted); font-size:12px; }
+  #hovercard .hc-def, #hovercard .hc-val { margin:6px 0 0; padding:5px 8px; background:var(--edbg); border-radius:6px; white-space:pre-wrap; word-break:break-word; }
+  #hovercard .hc-label { font:600 10px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); margin-top:6px; }
+  #hovercard details { margin-left:12px; } #hovercard summary { cursor:pointer; }
+  #hovercard .hc-doc { margin-top:6px; border-top:1px solid var(--line); padding-top:4px; }
+  #hovercard .hc-doc .mdview { padding:0; font-size:13.5px; }
+  #hovercard .hc-btns { display:flex; gap:6px; margin-top:8px; flex-wrap:wrap; }
+  #hovercard .hc-btns button { font-size:12px; padding:2px 8px; }
+  #ctxmenu { position:fixed; z-index:45; min-width:230px; background:var(--card); color:var(--fg); border:1px solid var(--line); border-radius:8px; box-shadow:0 8px 28px rgb(0 0 0 / .2); padding:4px; font-size:13.5px; }
+  #ctxmenu button { display:flex; width:100%; justify-content:space-between; gap:16px; border:0; border-radius:5px; background:transparent; text-align:left; padding:6px 10px; }
+  #ctxmenu button:hover, #ctxmenu button:focus-visible { background:var(--sel); outline:none; }
+  #ctxmenu button[disabled] { opacity:.45; cursor:default; }
+  #ctxmenu .key { color:var(--muted); font-size:12px; }
+  #ctxmenu .ctx-head { padding:4px 10px 6px; color:var(--muted); font-size:12px; border-bottom:1px solid var(--line); margin-bottom:3px; }
+  /* the include-library picker */
+  #libpick { position:absolute; z-index:6; top:6px; left:8px; width:min(520px, calc(100% - 16px)); max-height:min(70vh, 520px); display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:10px; box-shadow:0 8px 28px rgb(0 0 0 / .18); }
+  #libpick .lp-head { display:flex; gap:6px; padding:8px; border-bottom:1px solid var(--line); }
+  #libpick input { flex:1; min-width:0; font:inherit; padding:5px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); }
+  #libpicklist { overflow:auto; padding:4px; }
+  .lp-item { display:grid; grid-template-columns:1fr auto; gap:2px 8px; padding:7px 8px; border-radius:7px; cursor:pointer; }
+  .lp-item:hover, .lp-item[aria-selected="true"] { background:var(--sel); }
+  .lp-item .lp-name { font-family:ui-monospace, monospace; font-weight:600; }
+  .lp-item .lp-about { grid-column:1 / -1; color:var(--muted); font-size:13px; }
+  .lp-item .lp-btns { display:flex; gap:4px; } .lp-item .lp-btns button { font-size:12px; padding:1px 8px; }
+  .lp-item .lp-in { color:var(--str); font-size:12px; }
+  /* the Docs pane */
+  .docstop { display:flex; gap:6px; padding:6px 8px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .docstop select, .docstop input { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg); min-width:0; }
+  .docstop input { flex:1 1 10em; }
+  .docwrap { display:grid; grid-template-columns:minmax(120px, 190px) 1fr; gap:14px; }
+  .docside { position:sticky; top:0; align-self:start; max-height:calc(100vh - 140px); overflow:auto; font-size:13.5px; border-right:1px solid var(--line); padding-right:8px; }
+  .docside a { display:block; padding:1px 4px; border-radius:4px; text-decoration:none; font-family:ui-monospace, monospace; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .docside a[aria-current] { background:var(--sel); font-weight:600; }
+  .docside .ds-kind { font-weight:600; margin:8px 0 2px; color:var(--fg); }
+  .docmain { min-width:0; }
+  .docmain h1 { font-size:1.35em; margin:.2em 0 .5em; font-family:ui-monospace, monospace; }
+  .docmain h1 .note { font-family:system-ui, sans-serif; font-weight:400; margin-right:4px; }
+  .docmain h2 { font-size:1.1em; border-bottom:1px solid var(--line); padding-bottom:3px; margin:1.1em 0 .4em; }
+  .doccrumbs { font-size:12.5px; color:var(--muted); margin-bottom:4px; }
+  .doc-items { border-collapse:collapse; width:100%; font-size:14px; }
+  .doc-items td { padding:4px 8px 4px 0; vertical-align:top; border-bottom:1px solid var(--line); }
+  .doc-items td:first-child { font-family:ui-monospace, monospace; white-space:nowrap; width:1%; }
+  .doc-entry .doc-src { margin-left:8px; font-family:system-ui, sans-serif; font-size:11.5px; }
+  @media (max-width: 700px) { .docwrap { grid-template-columns:1fr; } .docside { position:static; max-height:none; border-right:0; border-bottom:1px solid var(--line); padding:0 0 6px; display:flex; flex-wrap:wrap; gap:2px 8px; } .docside .ds-group { display:contents; } .docside .ds-kind, .docside .hc-label { width:100%; } }
+  .doc-entry { border-top:1px solid var(--line); padding:10px 2px; }
+  .doc-entry h3 { margin:0 0 4px; font:700 15px ui-monospace, monospace; }
+  .doc-entry h3 .kind { font:500 11px system-ui, sans-serif; color:var(--muted); margin-left:6px; text-transform:uppercase; letter-spacing:.05em; }
+  .doc-entry pre.doc-def { background:var(--edbg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:4px 0; overflow:auto; max-height:14em; }
+  .doc-entry .doc-fields { margin:6px 0 0 12px; border-left:2px solid var(--line); padding-left:10px; }
+  .doc-entry .doc-field h4 { margin:6px 0 2px; font:600 13.5px ui-monospace, monospace; }
+  .doc-entry.hl { background:var(--sel); border-radius:6px; }
+  .doc-undoc { color:var(--muted); font-size:13px; margin-top:8px; }
+  .doc-undoc code { margin-right:6px; }
+  /* Rust · Graph: one panel split between the Rust and the visualizer */
+  .pane[data-id="inspect"] { --split:50%; }
+  .inspect { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .inspect.wide { flex-direction:row; }
+  .inspect > section { min-height:0; min-width:0; display:flex; flex-direction:column; overflow:hidden; }
+  .inspect > .insrust { flex:0 0 var(--split); }
+  .inspect > .insviz { flex:1 1 0; }
+  .insrust > header { display:flex; align-items:center; gap:6px; padding:3px 8px; border-bottom:1px solid var(--line); font-size:13px; }
+  .insrust > header .sp { flex:1; } .insrust > header button { padding:1px 7px; font-size:12px; }
+  .insrust > .body { flex:1; min-height:0; overflow:auto; padding:8px 10px; }
+  .insviz #viz { flex:1; min-height:0; display:flex; flex-direction:column; }
+  .insdiv { flex:none; background:var(--line); cursor:row-resize; height:5px; }
+  .inspect.wide > .insdiv { cursor:col-resize; width:5px; height:auto; }
+  .insdiv:hover, .insdiv:focus-visible { background:var(--accent); outline:none; }
+  .crumbs { display:flex; gap:4px; align-items:center; min-width:0; overflow:hidden; white-space:nowrap; }
+  .crumbs button { border:0; background:none; color:var(--accent); padding:0 2px; font-size:12.5px; }
+  .crumbs b { font-family:ui-monospace, monospace; font-size:12.5px; overflow:hidden; text-overflow:ellipsis; }
+  #rustcode .rfocus { background:color-mix(in srgb, var(--accent) 12%, transparent); display:inline-block; width:100%; }
+  .insswitch { display:none; margin:4px 8px; align-self:flex-start; }
+  .insswitch button { border:0; border-radius:0; padding:2px 12px; font-size:12.5px; }
+  @media (max-width: 900px) {
+    .insswitch { display:inline-flex; }
+    .inspect > .insdiv { display:none; }
+    .inspect > section { flex:1 1 auto !important; }
+    .inspect[data-show="rust"] > .insviz, .inspect[data-show="graph"] > .insrust { display:none; }
+  }
+  .rotab { padding:8px 10px; }
+  .rotab .note { margin-bottom:6px; }
 </style>
 </head>
 <body>
@@ -273,7 +366,7 @@
   <select id="examples"><option value="">Examples…</option></select>
   <button id="runall" title="run every cell (Shift+Enter in a cell)">run all</button>
   <button id="reset" title="clear every cell and start again">new notebook</button>
-  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="library">Library</option><option value="viz">Visualizer</option><option value="rust">Rust</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
+  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="inspect">Rust · Graph</option><option value="docs">Docs</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
   <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
   <button id="saveipynb" title="save the notebook (its cells, Markdown, outputs and file tabs) as a Jupyter .ipynb file">save .ipynb</button>
   <button id="openipynb" title="open a Jupyter .ipynb notebook">open .ipynb</button><input type="file" id="ipynbfile" accept=".ipynb,application/x-ipynb+json,application/json" hidden>
@@ -284,23 +377,30 @@
 
 <template id="t-notebook"><div class="pane" data-id="notebook"><header>
   <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes · <span class="modkey">Ctrl</span>+click: definition · Esc then A/B: a cell above/below</span>
+  <button id="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button>
   <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="take back every value given, so each input is its set again">clear inputs</button></header>
   <div class="tabrow"><button id="runtime" class="rtbtn" aria-pressed="false" aria-label="Runtime: off" title="Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow"><svg class="rtplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="rtpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div></div>
-  <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button>
+  <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. Under each cell is what its names were worked out to, when that is more than the cell writes. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel and press <b>try it</b>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
 </div></template>
-<template id="t-library"><div class="pane" data-id="library"><div id="libtop"><input id="libfilter" type="search" placeholder="search the library: split, sorted, Html…" aria-label="search the library" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
-  <div class="body" id="liblist"><p class="note">loading…</p></div></div></template>
-<template id="t-viz"><div class="pane" data-id="viz"><div id="viz">
+
+<template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div class="body" id="docsbody"><p class="note">loading…</p></div></div></template>
+<template id="t-inspect"><div class="pane" data-id="inspect">
+  <div class="insswitch seg" role="tablist" aria-label="Rust or the graph"><button role="tab" data-v="rust" aria-selected="true">Rust</button><button role="tab" data-v="graph" aria-selected="false">Graph</button></div>
+  <div class="inspect" id="inspect">
+    <section class="insrust" aria-label="Rust"><header><nav class="crumbs" id="rustcrumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button id="rustgo" title="the whole expansion of what the program exports">whole</button><button id="rustpin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button id="copy">copy</button></header>
+      <div class="body"><div id="rusthint" class="note" hidden></div><pre id="rustcode" class="mono"></pre></div></section>
+    <div class="insdiv" id="insdiv" role="separator" tabindex="0" aria-label="drag to share the panel between Rust and the graph"></div>
+    <section class="insviz" aria-label="graph"><div id="viz">
   <div class="vizrow"><input id="vizname" class="v" placeholder="a name, e.g. pace" list="viznames" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="the name whose steps to show"><datalist id="viznames"></datalist><button id="vizgo">show</button></div>
   <div class="vizrow" id="viztools" hidden><input id="vizfind" type="search" placeholder="find a step…" aria-label="find a step by name" autocapitalize="off" autocorrect="off" spellcheck="false"><span class="note" id="vizfindn"></span>
     <span class="vizbtns"><button id="vizout" title="zoom out" aria-label="zoom out">−</button><button id="vizin" title="zoom in" aria-label="zoom in">+</button><button id="vizfit" title="fit the whole graph in view">fit</button><button id="vizdir">auto</button><button id="vizgroup" aria-pressed="false" title="frame the steps of each statement; tap a frame to close it into one box">groups</button><button id="vizreset" title="lay the graph out again and fit it">reset</button></span></div>
   <div id="vizgraph" hidden></div>
   <div class="vizkey" aria-hidden="true"><span class="k-in">input</span><span class="k-out">output</span><span class="k-calc">computed</span><span class="k-known">known</span><span class="k-test">test</span><span class="k-choose">choose</span></div>
-  <pre id="vizinfo" class="mono"></pre></div></div></template>
-<template id="t-rust"><div class="pane" data-id="rust"><header><span class="sp"></span><button id="rustgo">generate</button><button id="copy">copy</button></header>
-  <div class="body"><pre id="rustcode" class="mono"></pre></div></div></template>
+  <pre id="vizinfo" class="mono"></pre></div></section>
+  </div></div></template>
 
 <!-- the Assistant panel: its template and window.graphAssistant, before the module below -->
 <script src="/assistant.js"></script>
@@ -413,8 +513,8 @@ function hlRust(src) {
 // Golden Layout owns docking, tabs, splitters and maximising. Keep each pane's DOM when
 // restoring a layout so editors and their event handlers stay attached.
 // A panel is a template `t-<id>` and an entry here; the layouts below take any number.
-const PANES = ["notebook", "library", "viz", "rust", "assistant"];
-const TITLES = { notebook:"Notebook", library:"Library", viz:"Visualizer", rust:"Rust", assistant:"Assistant" };
+const PANES = ["notebook", "inspect", "docs", "assistant"];
+const TITLES = { notebook:"Notebook", inspect:"Rust · Graph", docs:"Docs", assistant:"Assistant" };
 const paneEl = {}, paneContainers = {};
 const dock = new goldenLayout.GoldenLayout($("work"));
 for (const p of PANES) {
@@ -503,7 +603,7 @@ function fromVersion1(config) {
 }
 // a phone and a wide screen keep a layout each (a split saved on one is no use on the other)
 const narrow = innerWidth <= 900;
-const LAYOUT_KEY = narrow ? "graph.dock.v2.narrow" : "graph.dock.v2";
+const LAYOUT_KEY = narrow ? "graph.dock.v3.narrow" : "graph.dock.v3";
 let savedLayout = store.get(LAYOUT_KEY, null);
 if (narrow) { try { localStorage.removeItem("graph.dock.v1"); } catch (e) {} }
 else if (!savedLayout) {
@@ -548,8 +648,14 @@ $("panels").onchange = () => {
 let runtime = store.get("graph.runtime", false) === true;
 function setRuntime(on) {
   runtime = !!on; store.set("graph.runtime", runtime);
-  runtimeButton();
+  runtimeButton(); runtimeCells();
   headerButtons(); loadTree();
+}
+// In Runtime the program's text is read-only: what changes is the inputs, given in their
+// editors under the cells that define them.
+function runtimeCells() {
+  document.body.classList.toggle("running", runtime);
+  document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = runtime; });
 }
 // the play/pause button says whether Runtime is on (its name, pressed state and tooltip)
 function runtimeButton() {
@@ -557,7 +663,7 @@ function runtimeButton() {
   b.setAttribute("aria-pressed", String(runtime));
   b.setAttribute("aria-label", "Runtime: " + (runtime ? "on" : "off"));
   b.title = runtime
-    ? "Runtime (on): each name that is a set and nothing more has an editor; the values given narrow every set that follows. Press to pause it (the values are kept, not applied)."
+    ? "Runtime (on): the cells are read-only; each input (a name that is a set and nothing more) has an editor, and every name shows the value it holds. Press to pause it and write again (the values are kept, not applied)."
     : "Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow";
 }
 function headerButtons() {
@@ -579,7 +685,9 @@ const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
   const md = c.type === "markdown";
   const d = document.createElement("div"); d.className = "cell" + (md ? " mdcell" : ""); d.dataset.id = c.id;
-  d.innerHTML = `<div class="ctl"><button data-a="run" class="runbtn" title="run">▶</button><button data-a="type" title="${md ? "make it a code cell (Y)" : "make it a Markdown cell (M)"}">${md ? "code" : "md"}</button><button data-a="up" title="move up">↑</button><button data-a="down" title="move down">↓</button><button data-a="above" title="add a cell above">+↑</button><button data-a="below" title="add a cell below">+↓</button><button data-a="fold" title="${c.fold ? "show" : "hide"} the output (collapse it)" aria-pressed="${!!c.fold}">${c.fold ? "▸" : "▾"}</button><button data-a="def" class="defbtn" disabled title="show where the word at the caret is defined (Ctrl+click a word, or Alt+Enter)" aria-label="show definition">def</button><button data-a="del" title="delete">✕</button></div>
+  // the cell's toolbar: what is used most, as icons; the rest in its ⋯ menu. A cell is
+  // added with the + in the gap above a cell (or after the last), or A/B in command mode.
+  d.innerHTML = `<div class="ctl"><button data-a="type" title="${md ? "make it a code cell (Y)" : "make it a Markdown cell (M)"}" aria-label="${md ? "make it a code cell" : "make it a Markdown cell"}">${md ? "{ }" : "M↓"}</button><button data-a="fold" title="${c.fold ? "show" : "hide"} the output" aria-label="${c.fold ? "show" : "hide"} the output" aria-pressed="${!!c.fold}">${c.fold ? "▸" : "▾"}</button><button data-a="more" title="more: move, insert, definition…" aria-label="more" aria-haspopup="menu">⋯</button><button data-a="del" title="delete the cell (D D)" aria-label="delete the cell">✕</button></div>
     <div class="mdview" tabindex="-1" title="double-click (or Enter) to edit"></div><div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="${md ? "Markdown: # a heading, *words*, `code`, - a list" : "a statement, or an expression to see"}"></textarea></div><div class="out"></div><div class="pv tree" hidden></div>
     <button class="gap" data-a="above" title="add a cell above this one" aria-label="add a cell above">+</button>`;
   d.tabIndex = -1;
@@ -590,6 +698,8 @@ function cellEl(c) {
   d.addEventListener("keydown", e => {
     if (e.target !== d || e.ctrlKey || e.metaKey || e.altKey) return;
     const k = cells.indexOf(c), key = e.key.toLowerCase();
+    // Runtime: the program is read-only (only its inputs change)
+    if (runtime && "abdmy".includes(key) && !e.shiftKey) return;
     if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); runAll(); (cells[k + 1] ? cellDiv(cells[k + 1].id) : null)?.focus(); return; }
     if (key === "a") { e.preventDefault(); addCell(k, ""); }
     else if (key === "b") { e.preventDefault(); addCell(k + 1, ""); }
@@ -603,23 +713,22 @@ function cellEl(c) {
     else if (e.key === "ArrowDown" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
   });
   const ta = d.querySelector("textarea");
-  ta.value = c.code; paint(d);
+  ta.value = c.code; paint(d); ta.readOnly = runtime;
   // a Markdown cell shows its text rendered, and its editor while it is written
   if (md) {
     const view = d.querySelector(".mdview");
     const show = () => { view.innerHTML = markdown(c.code) || '<span class="note">an empty Markdown cell: double-click to write</span>'; };
     show();
-    view.ondblclick = () => { d.classList.add("editing"); ta.focus(); };
+    view.ondblclick = () => { if (runtime) return; d.classList.add("editing"); ta.focus(); };
     ta.addEventListener("blur", () => { d.classList.remove("editing"); show(); });
     ta.addEventListener("focus", () => d.classList.add("editing"));
   }
   ta.oninput = () => { c.code = ta.value; edited = true; closePeek(); paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
   ta.onkeydown = e => keys(e, c, ta);
   ta.addEventListener("mousedown", e => defClick(e, d, ta));
-  d.querySelectorAll(".ctl button, .gap").forEach(b => b.onclick = () => act(b.dataset.a, c));
-  // the def button keeps the caret (and a phone's keyboard) where they are
-  d.querySelector(".defbtn").addEventListener("pointerdown", e => e.preventDefault());
-  d.querySelector(".defbtn").addEventListener("mousedown", e => e.preventDefault());
+  d.querySelectorAll(".ctl button, .gap").forEach(b => b.onclick = e => act(b.dataset.a, c, e));
+  // the ⋯ button keeps the caret (and a phone's keyboard) where they are
+  d.querySelector('[data-a="more"]').addEventListener("pointerdown", e => e.preventDefault());
   return d;
 }
 function paint(d) { const ta = d.querySelector("textarea"); d.querySelector("pre").innerHTML = (d.classList.contains("mdcell") ? esc(ta.value) : hl(ta.value)) + "\n"; }
@@ -795,8 +904,21 @@ function keys(e, c, ta) {
 }
 function focusCell(c) { const d = cellDiv(c.id); if (d) d.querySelector("textarea").focus(); }
 function addCell(k, code) { const c = { id:newId(), code }; cells.splice(k, 0, c); renderCells(); focusCell(c); return c; }
-function act(a, c) {
+function act(a, c, e) {
   const k = cells.indexOf(c);
+  if (a === "more") {
+    const r = (e?.currentTarget || e?.target)?.getBoundingClientRect?.() || { left:innerWidth / 2, bottom:100 };
+    const ta = cellDiv(c.id)?.querySelector("textarea");
+    showMenu(r.left, r.bottom + 4, [
+      { label:"Insert a cell above", key:"A", run:() => act("above", c), off:runtime },
+      { label:"Insert a cell below", key:"B", run:() => act("below", c), off:runtime },
+      { label:"Move up", run:() => act("up", c), off:k === 0 },
+      { label:"Move down", run:() => act("down", c), off:k === cells.length - 1 },
+      { label:"Show definition at the caret", key:"Alt+Enter", run:() => act("def", c), off:!ta || !wordAround(ta.value, ta.selectionStart) },
+      { label:"Run every cell", key:"Shift+Enter", run:() => runAll() },
+    ]);
+    return;
+  }
   if (a === "run") runAll();
   if (a === "up" && k > 0) { cells.splice(k, 1); cells.splice(k - 1, 0, c); renderCells(); }
   if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); renderCells(); }
@@ -807,7 +929,7 @@ function act(a, c) {
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
   if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
 }
-$("addcell").onclick = () => addCell(cells.length, "");
+$("addcell").onclick = () => { if (!runtime) addCell(cells.length, ""); };
 $("runall").onclick = () => runAll();
 async function runAll() {
   clearTimeout(notebookTimer);
@@ -820,7 +942,7 @@ async function runAll() {
   finally { runPromise = null; }
 }
 const cellsJson = cs => JSON.stringify(cs.map(c => c.type === "markdown" ? { id:c.id, code:c.code, type:"markdown" } : { id:c.id, code:c.code }));
-const tabsJson = () => JSON.stringify(tabs.map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
+const tabsJson = () => JSON.stringify(tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
 async function runNotebook() {
   const sent = cellsJson(mainCells), sentTabs = tabsJson();
   const asked = ++running;
@@ -841,6 +963,7 @@ async function runNotebook() {
     if (curTab < 0) { cells = mainCells; renderCells(); }
   }
   results = Object.fromEntries(r.results.map(x => [x.id, { ...x, base:x.output }]));
+  defCache.clear(); docsFollow();
   for (const x of r.results) showResult(x.id, true);
   refreshPanes();
 }
@@ -867,13 +990,19 @@ function drawTabs() {
   const t = (k, label) => `<button role="tab" class="tab" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name"}">${esc(label)}</button>`;
   bar.innerHTML = t(-1, "notebook") + tabs.map((x, k) => t(k, x.name)).join("")
     + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`
-    + (curTab >= 0 ? `<span class="tabtools"><button data-a="rename" title="rename this file (its includes follow)">rename</button><button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
+    + (curTab >= 0 ? `<span class="tabtools">${tabs[curTab].readonly ? "" : `<button data-a="rename" title="rename this file (its includes follow)">rename</button>`}<button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
   bar.querySelectorAll("[data-t]").forEach(b => b.onclick = () => openTab(+b.dataset.t));
   bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => tabAction(b.dataset.a));
   bar.querySelector('[aria-selected="true"]')?.scrollIntoView({ block:"nearest", inline:"nearest" });
 }
 function openTab(k) {
   curTab = k >= 0 && k < tabs.length ? k : -1;
+  // a pinned Rust tab is read-only text, not cells
+  if (curTab >= 0 && tabs[curTab].readonly) {
+    closePeek(); cells = [];
+    $("cells").innerHTML = `<div class="rotab"><div class="note">${esc(tabs[curTab].note || "")} (read-only; closing it changes nothing)</div><pre class="mono">${hlRust(tabs[curTab].text)}</pre></div>`;
+    drawTabs(); return;
+  }
   cells = curTab < 0 ? mainCells : tabs[curTab].cells;
   if (!cells.length) cells.push({ id:newId(), code:"" });
   renderCells(); drawTabs();
@@ -1161,13 +1290,11 @@ function peekBack() {
   if (d && matchMedia("(pointer: fine)").matches) { const ta = d.querySelector("textarea"); ta.focus({ preventScroll:true }); ta.setSelectionRange(to.b, to.b); }
   peek = { cell:to.cell, a:to.a, b:to.b, data:to.data, back }; drawPeek();
 }
-// the Library panel, filtered to the entry and showing it
+// the Docs pane, at the library's item the entry is about
 function openEntry(name) {
   if (peek) peek.back.push({ cell:peek.cell, a:peek.a, b:peek.b, data:peek.data, scroll:$("cellsview").scrollTop });
-  showTab("library");
-  $("libfilter").value = name; drawLibrary();
-  const el = [...$("liblist").querySelectorAll(".lib")].find(x => x.querySelector(".nm")?.textContent === name);
-  if (el) { el.classList.add("hl"); el.scrollIntoView({ block:"center" }); setTimeout(() => el.classList.remove("hl"), 1800); }
+  const r = peek?.data;
+  if (r) showDocsFor(r); else showDocs("library", name.split(/[ ,]/)[0]);
   if (peek) drawPeek();
 }
 // a tap or click outside the peek closes it (the def button and Ctrl+click open a new one)
@@ -1204,35 +1331,161 @@ $("examples").onchange = async () => {
   await runAll();
 };
 
-// ---- the Library pane: what the library gives, by group; an example goes into a new cell
-let lastTa = null, library = null;
+// ---- the Docs pane: the book of every library and of the notebook, from doc comments
+// (`///` documents the statement or field after it, `//!` the file), laid out as rustdoc
+// lays out a crate: a sidebar of the libraries and the items of the one open, a page for a
+// file (its overview and its items, by kind) and a page for an item (its definition as
+// written, its docs, its documented fields), a search over all of them, and back and
+// forward. Clicking a cell shows its items; the notebook's own docs follow its cells.
+let lastTa = null;
 document.addEventListener("focusin", e => { if (e.target.matches(".cell textarea")) lastTa = e.target; });
-async function loadLibrary() {
-  try { library = await api("GET", "/api/library"); } catch (e) { $("liblist").innerHTML = '<p class="bad">the library could not be loaded</p>'; return; }
-  drawLibrary();
+const books = {};                    // a library's book, by file (`library`, `units.graph`, …)
+let docsAt = null, docsBack = [], docsFwd = [], docsLibs = null;
+const docsVisible = () => !!paneContainers.docs?.visible || !!paneEl.docs?.isConnected && paneEl.docs.offsetParent !== null;
+// the notebook's files: its cells (each a page of its own too) and its tabs
+function notebookTexts() {
+  const out = [{ file:"notebook", title:"this notebook", text:mainCells.filter(c => c.type !== "markdown").map(c => c.code).join("\n\n") }];
+  for (const t of tabs) if (!t.readonly) out.push({ file:t.name, title:t.name, text:t.cells.map(c => c.code).join("\n\n"), tab:true });
+  return out;
 }
-function drawLibrary() {
-  if (!library) return;
-  const q = $("libfilter").value.trim().toLowerCase(), open = store.get("graph.libopen", {});
-  let html = "";
-  for (const g of library.groups) {
-    const es = library.entries.map((e, k) => [e, k]).filter(([e]) => e.group === g.id && (!q || (e.name + " " + e.about + " " + e.give + " " + e.read).toLowerCase().includes(q)));
-    if (!es.length) continue;
-    html += `<details data-g="${esc(g.id)}"${q || open[g.id] ? " open" : ""}><summary>${esc(g.title)} <span class="note">${es.length}</span></summary>`;
-    for (const [e, k] of es) {
-      const io = [e.give && `<span>give <b>${esc(e.give)}</b></span>`, e.read && `<span>read <b>${esc(e.read)}</b></span>`].filter(Boolean).join(" · ");
-      html += `<div class="lib"><span class="nm">${esc(e.name)}</span>${io ? ` <span class="io">${io}</span>` : ""}`
-        + (e.about ? `<div class="about">${esc(e.about).replace(/`([^`]+)`/g, "<code>$1</code>")}</div>` : "")
-        + (e.example ? `<div class="ex"><code>${hl(e.example)}</code><button data-k="${k}" title="put this example in a new cell and run it">try</button></div>` : "") + "</div>";
+async function book(file) {
+  const own = notebookTexts().find(x => x.file === file && (x.file === "notebook" || x.tab));
+  if (own) {
+    // the notebook's text changes as it is written: asked again each time
+    let r = await api("POST", "/api/docs", { file, text:own.text });
+    // a cell that ends with a question does not read as a file: then cell by cell
+    if (r.error && file === "notebook") {
+      const parts = await Promise.all(mainCells.filter(c => c.type !== "markdown" && c.code.trim()).map(c => api("POST", "/api/docs", { file, text:c.code.replace(/\n[^\n;]*$/, "") })));
+      r = { file, overview:null, entries:parts.flatMap(p => p.entries || []) };
     }
-    html += "</details>";
+    return r;
   }
-  $("liblist").innerHTML = html || `<p class="note">nothing in the library matches “${esc(q)}”</p>`;
-  $("liblist").querySelectorAll("details").forEach(d => d.ontoggle = () => { if (q) return; const o = store.get("graph.libopen", {}); o[d.dataset.g] = d.open; store.set("graph.libopen", o); });
-  $("liblist").querySelectorAll("button[data-k]").forEach(b => b.onclick = () => tryExample(library.entries[+b.dataset.k].example));
+  return books[file] ||= await api("GET", "/api/docs?file=" + encodeURIComponent(file));
 }
+const kindOf = e => e.kind === "tag" ? "Tags" : /^[A-Z]/.test(e.name) ? "Sets" : "Names";
+const docsTitle = f => f === "library" ? "the library" : f === "notebook" ? "this notebook" : f;
+function docsGo(at, push = true) {
+  if (push && docsAt) { docsBack.push(docsAt); docsFwd = []; }
+  docsAt = at; drawDocs();
+}
+async function loadDocs() {
+  if (!$("docsbody")) return;
+  if (!docsLibs) docsLibs = (await api("GET", "/api/libraries")).libraries || [];
+  if (!docsAt) docsAt = { file:"library" };
+  drawDocs();
+}
+// an example of a library's docs, put into a cell: with the library's include when the
+// notebook does not include it yet
+function tryDoc(code, file) {
+  let pre = "";
+  if (file && file !== "library" && file !== "notebook" && !tabs.some(t => t.name === file && !t.readonly) && !includedNow(file) && (docsLibs || []).some(l => l.name === file)) pre = `include "${file}";\n`;
+  tryExample(pre + code);
+}
+function docEntryHtml(e, file, full) {
+  const id = "doc-" + e.name;
+  const fields = (e.fields || []).filter(f => full || f.doc);
+  return `<section class="doc-entry" id="${esc(id)}"><h3><a href="#" data-item="${esc(e.name)}">${esc(e.name)}</a><span class="kind">${esc(e.kind === "tag" ? "tag" : kindOf(e) === "Sets" ? "set" : "name")}</span><span class="doc-src note">${esc(docsTitle(file))}:${e.line}</span></h3>`
+    + `<pre class="doc-def mono">${hl(e.definition.split("\n").filter(l => !/^\s*\/\/[\/!](?!\/)/.test(l)).join("\n"))}</pre>`
+    + (e.doc ? `<div class="mdview" data-file="${esc(file)}">${markdown(e.doc)}</div>` : '<p class="note">no doc comment: write <code>///</code> lines above it</p>')
+    + (fields.length ? `<div class="doc-fields"><div class="hc-label">fields</div>${fields.map(f => `<div class="doc-field"><h4>${hl(f.definition)}</h4>${f.doc ? `<div class="mdview" data-file="${esc(file)}">${markdown(f.doc)}</div>` : ""}</div>`).join("")}</div>` : "")
+    + "</section>";
+}
+async function drawDocs() {
+  const body = $("docsbody"); if (!body || !docsAt) return;
+  const at = docsAt, q = ($("docsq")?.value || "").trim().toLowerCase();
+  // the sidebar: the libraries, the notebook's files, and the items of the file open
+  const libs = (docsLibs || []).map(l => ({ file:l.name, title:docsTitle(l.name) }));
+  const mine = notebookTexts().map(x => ({ file:x.file, title:x.title }));
+  const sel = $("docsfile");
+  if (sel) {
+    sel.innerHTML = `<optgroup label="libraries">${libs.map(l => `<option value="${esc(l.file)}">${esc(l.title)}</option>`).join("")}</optgroup><optgroup label="the notebook">${mine.map(l => `<option value="${esc(l.file)}">${esc(l.title)}</option>`).join("")}</optgroup>`;
+    sel.value = at.file;
+  }
+  $("docsprev").disabled = !docsBack.length; $("docsnext").disabled = !docsFwd.length;
+  body.innerHTML = '<p class="note">loading…</p>';
+  // search: every book, names and summaries
+  if (q) {
+    const files = [...libs, ...mine];
+    const all = await Promise.all(files.map(f => book(f.file).then(b => [f.file, b])));
+    if (($("docsq")?.value || "").trim().toLowerCase() !== q) return;
+    const hits = [];
+    for (const [file, b] of all) for (const e of b.entries || []) {
+      const text = (e.name + " " + (e.summary || "") + " " + (e.fields || []).map(f => f.name).join(" ")).toLowerCase();
+      if (text.includes(q)) hits.push([file, e]);
+    }
+    body.innerHTML = `<div class="docmain"><h2>Results for “${esc(q)}”</h2>` + (hits.length ? `<table class="doc-items">${hits.slice(0, 200).map(([f, e]) => `<tr><td><a href="#" data-file="${esc(f)}" data-item="${esc(e.name)}">${esc(e.name)}</a> <span class="note">${esc(docsTitle(f))}</span></td><td>${e.summary ? markdownInline(e.summary) : ""}</td></tr>`).join("")}</table>` : '<p class="note">nothing matches</p>') + "</div>";
+    bindDocs(); return;
+  }
+  const b = await book(at.file);
+  if (docsAt !== at) return;
+  const crumbs = [`<a href="#" data-file="library">libraries</a>`];
+  if (at.file) crumbs.push(`<a href="#" data-file="${esc(at.file)}">${esc(docsTitle(at.file))}</a>`);
+  if (at.cell) crumbs.push(`<span>cell ${at.cellIndex + 1}</span>`);
+  if (at.item) crumbs.push(`<span>${esc(at.item)}</span>`);
+  const groups = {};
+  for (const e of b.entries || []) (groups[kindOf(e)] ||= []).push(e);
+  const side = `<nav class="docside" aria-label="the items of ${esc(docsTitle(at.file))}"><div class="hc-label">${esc(docsTitle(at.file))}</div>${["Sets", "Names", "Tags"].filter(g => groups[g]).map(g => `<div class="ds-group"><div class="ds-kind">${g}</div>${groups[g].map(e => `<a href="#" data-item="${esc(e.name)}"${e.name === at.item ? ' aria-current="page"' : ""}>${esc(e.name)}</a>`).join("")}</div>`).join("")}</nav>`;
+  let main;
+  if (b.error) main = `<p class="bad">${esc(b.error)}</p>`;
+  else if (at.item) {
+    const e = (b.entries || []).find(x => x.name === at.item);
+    main = e ? `<h1><span class="note">${esc(kindOf(e) === "Sets" ? "Set" : e.kind === "tag" ? "Tag" : "Name")}</span> ${esc(e.name)}</h1>` + docEntryHtml(e, at.file, true) : `<p class="note">${esc(docsTitle(at.file))} has no ${esc(at.item)}</p>`;
+  } else if (at.cell) {
+    const names = at.names || [];
+    const es = (b.entries || []).filter(e => names.includes(e.name));
+    main = `<h1><span class="note">Cell</span> ${at.cellIndex + 1}</h1>` + (es.length ? es.map(e => docEntryHtml(e, at.file, false)).join("") : '<p class="note">this cell defines no name</p>');
+  } else {
+    const table = g => `<h2>${g}</h2><table class="doc-items">${groups[g].map(e => `<tr><td><a href="#" data-item="${esc(e.name)}">${esc(e.name)}</a></td><td>${e.summary ? markdownInline(e.summary) : ""}</td></tr>`).join("")}</table>`;
+    main = `<h1><span class="note">${at.file === "library" || (docsLibs || []).some(l => l.name === at.file) ? "Library" : "File"}</span> ${esc(docsTitle(at.file))}</h1>`
+      + (b.overview ? `<div class="mdview" data-file="${esc(at.file)}">${markdown(b.overview)}</div>` : '<p class="note">no file doc: write <code>//!</code> lines at its top</p>')
+      + ["Sets", "Names", "Tags"].filter(g => groups[g]).map(table).join("");
+  }
+  body.innerHTML = `<div class="docwrap">${side}<div class="docmain"><nav class="doccrumbs" aria-label="where this is">${crumbs.join(" › ")}</nav>${main}</div></div>`;
+  bindDocs();
+  if (at.item) body.querySelector(".docmain")?.scrollTo?.(0, 0);
+}
+function markdownInline(t) { return markdown(t).replace(/^<p>|<\/p>$/g, ""); }
+function bindDocs() {
+  const body = $("docsbody");
+  body.querySelectorAll("a[data-item], a[data-file]").forEach(a => a.onclick = e => {
+    e.preventDefault();
+    if ($("docsq").value) $("docsq").value = "";
+    docsGo({ file:a.dataset.file || docsAt.file, item:a.dataset.item || null });
+  });
+  // "try it" in the Docs pane: the example, with its library's include when needed
+  body.querySelectorAll(".mdcopy").forEach(b => b.onclick = e => { e.stopPropagation(); tryDoc(b.closest(".mdcode").querySelector("pre").textContent, b.closest(".mdview")?.dataset.file); });
+}
+function showDocs(file, item) { showTab("docs"); loadDocs().then(() => docsGo({ file, item:item || null })); }
+// the docs of what a definition answer points at: a library's item, an included file's, a
+// cell's
+function showDocsFor(r) {
+  if (!r) return;
+  const p = (r.places || [])[0];
+  if (p?.where === "library" || r.kind === "set" || r.provided) showDocs("library", p?.of || (r.kind === "field" ? null : r.name));
+  else if (p?.where === "loaded") showDocs(p.file, r.kind === "name" ? r.name : null);
+  else showDocs("notebook", r.kind === "name" ? r.name : null);
+}
+$("docsfile").onchange = () => docsGo({ file:$("docsfile").value });
+let docsTimer = null;
+$("docsq").oninput = () => { clearTimeout(docsTimer); docsTimer = setTimeout(drawDocs, 150); };
+$("docsprev").onclick = () => { if (!docsBack.length) return; docsFwd.push(docsAt); docsAt = docsBack.pop(); drawDocs(); };
+$("docsnext").onclick = () => { if (!docsFwd.length) return; docsBack.push(docsAt); docsAt = docsFwd.pop(); drawDocs(); };
+paneEl.docs.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") $("docsprev").click(); if (e.altKey && e.key === "ArrowRight") $("docsnext").click(); });
+// a cell clicked: the Docs pane (when it is shown) shows that cell's items
+document.addEventListener("focusin", e => {
+  const ta = e.target.closest?.(".cell textarea"); if (!ta || !paneContainers.docs?.visible) return;
+  const k = mainCells.findIndex(c => c.id === ta.closest(".cell").dataset.id); if (k < 0) return;
+  const names = defined(mainCells[k].code);
+  if (docsAt?.cell === mainCells[k].id) return;
+  docsGo({ file:"notebook", cell:mainCells[k].id, cellIndex:k, names });
+});
+// the names a cell's statements define (the left of each `name:` at the start of a line)
+function defined(code) { return [...code.matchAll(/^\s*(?:tag\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*(?::(?!:)|;)/gm)].map(m => m[1]); }
+// the notebook's own docs follow its cells as they are written
+function docsFollow() { if (paneContainers.docs?.visible && docsAt && (docsAt.file === "notebook" || tabs.some(t => t.name === docsAt.file))) { clearTimeout(docsTimer); docsTimer = setTimeout(drawDocs, 300); } }
 // the example goes into a new cell below the one last written in (or at the end), and runs
 function tryExample(code) {
+  if (curTab >= 0) openTab(-1);
   const from = lastTa && lastTa.isConnected ? cells.find(c => c.id === lastTa.closest(".cell").dataset.id) : null;
   let k = from ? cells.indexOf(from) + 1 : cells.length;
   if (!from && cells.length && !cells[cells.length - 1].code.trim()) { cells[cells.length - 1].code = code; k = -1; renderCells(); focusCell(cells[cells.length - 1]); }
@@ -1241,9 +1494,6 @@ function tryExample(code) {
   if (innerWidth <= 900) showTab("notebook");
   runAll();
 }
-let libTimer = null;
-$("libfilter").oninput = () => { clearTimeout(libTimer); libTimer = setTimeout(drawLibrary, 120); };
-loadLibrary();
 
 // ---------------------------------------------------------------- HTML pages
 // A page is shown in a frame that runs no script (`sandbox` allows only same-origin); a new
@@ -1392,9 +1642,10 @@ function drawPreviews(focusPath) {
     const pv = d.querySelector(".pv"), next = pv.cloneNode(false);
     // a Markdown cell defines nothing (the names of what it was before are not its own)
     if (c.type === "markdown") { pv.replaceChildren(); pv.hidden = true; continue; }
-    // what a cell shows is its output (IPython's rule: its last line without `;`); here, in
-    // Runtime, only the editors of the inputs it defines
-    next.innerHTML = (byCell[c.id] || []).filter(n => n.input && runtime).map(n => node(n, 0, texts, true)).join("");
+    // in Runtime every name of the cell shows the value it holds, and each input its editor
+    // (whatever its `;`); while the cells are written, a cell shows only its output
+    // (IPython's rule: its last line without `;`)
+    next.innerHTML = runtime ? (byCell[c.id] || []).map(n => node(n, 0, texts, true)).join("") : "";
     morph(pv, next, document);
     pv.hidden = !!c.fold || !next.innerHTML;
   }
@@ -2043,13 +2294,405 @@ function flashViz(paths) {
 }
 function vizFlash(lit) { lit.addClass("flash"); setTimeout(() => lit.removeClass("flash"), 150); }
 
-// ---------------------------------------------------------------- Rust
-async function loadRust() { $("rustcode").textContent = "…"; const r = await api("GET", "/api/rust"); $("rustcode").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : hlRust(r.rust || ""); }
-$("rustgo").onclick = loadRust;
+// ---------------------------------------------------------------- the selection
+// One selection drives the editor, the Rust and the graph: the name or field at the caret
+// (after a click, a tap or a move of the caret, not while typing), resolved by the compiler
+// (`/api/definition`). The editor marks every use of the same thing, the Rust panel shows
+// its Rust, the graph centres it. Esc (or a place that is no name) clears it.
+const defCache = new Map();
+function defKey(k, i) { return JSON.stringify([cellsJson(cells), k, i]); }
+async function definitionAt(d, i) {
+  const ta = d.querySelector("textarea"), k = cells.findIndex(c => c.id === d.dataset.id);
+  const wd = wordAround(ta.value, i); if (k < 0 || !wd) return null;
+  const key = defKey(k, wd[0]);
+  if (defCache.has(key)) return defCache.get(key);
+  const p = api("POST", "/api/definition", { cells:JSON.stringify(cells.map(c => ({ id:c.id, code:c.type === "markdown" ? "" : c.code }))), cell:k, offset:chars(ta.value, i) })
+    .then(r => Object.assign(r, { wa:wd[0], wb:wd[1], cell:d.dataset.id })).catch(() => null);
+  defCache.set(key, p); if (defCache.size > 60) defCache.delete(defCache.keys().next().value);
+  return p;
+}
+let selection = null, occMarks = [], selTimer = null, selAsked = 0;
+function clearOcc() { occMarks.forEach(m => m.remove()); occMarks = []; }
+function markUses(r) {
+  clearOcc();
+  for (const u of r?.uses || []) {
+    const d = cellDiv(u.cell); if (!d) continue;
+    const v = d.querySelector("textarea").value;
+    occMarks.push(...markRange(d, units(v, u.from), units(v, u.to), "occ" + (u.defines ? " def" : "")));
+  }
+}
+function clearSelection() {
+  selection = null; selAsked++; clearOcc();
+  followSelection(null);
+}
+async function selectAt(d, i) {
+  if (!d || d.classList.contains("mdcell") || curTab >= 0 && tabs[curTab]?.readonly) return;
+  const ta = d.querySelector("textarea"), wd = wordAround(ta.value, i);
+  if (!wd) { if (selection) clearSelection(); return; }
+  const asked = ++selAsked;
+  const r = await definitionAt(d, i);
+  if (asked !== selAsked || !r || !(r.found || r.kind)) return;
+  selection = r; markUses(r); followSelection(r);
+}
+function queueSelect(ta) {
+  clearTimeout(selTimer);
+  selTimer = setTimeout(() => { if (document.activeElement === ta && ta.selectionStart === ta.selectionEnd) selectAt(ta.closest(".cell"), ta.selectionStart); }, 250);
+}
+$("cells").addEventListener("mouseup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && e.button === 0 && !modHeld(e)) queueSelect(ta); });
+$("cells").addEventListener("touchend", e => { const ta = e.target.closest?.(".cell textarea"); if (ta) { queueSelect(ta); setTimeout(() => cardAtCaret(ta), 400); } });
+$("cells").addEventListener("keyup", e => { const ta = e.target.closest?.(".cell textarea"); if (ta && /^(Arrow|Home|End|Page)/.test(e.key)) queueSelect(ta); });
+$("cells").addEventListener("input", () => { clearOcc(); selAsked++; hideCard(); });
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { hideCard(); hideMenu(); if (selection) clearSelection(); }
+});
+// what the Rust and the graph do with the selection
+function followSelection(r) {
+  const name = r && (r.kind === "name" || r.kind === "field" || r.kind === "local") ? r.name : null;
+  // a name of the program has Rust of its own; a field shows the Rust of what it is a field
+  // of when the graph shows that (else the whole expansion)
+  const own = r && r.kind === "name" && (r.places || []).some(p => p.where === "cell") ? r.name : null;
+  if (paneContainers.inspect) {
+    if (own) focusRust(own); else if (!r) { rustFocus = null; loadRust(); }
+  }
+  if (paneContainers.inspect && name) vizFocus(r);
+  else if (cy && !r) { cy.elements().removeClass("faded near"); cy.elements().unselect(); }
+}
+
+// ---------------------------------------------------------------- the Rust of the selection
+// The Rust panel shows the whole expansion, or (with a name selected) the Rust of that name
+// as if it were exported (`/api/rust_for`): its items and those they use, with a crumb back
+// to the whole expansion, where its items are marked.
+let rustFocus = null, rustView = "whole";
+async function loadRust() {
+  rustFocus = null; rustView = "whole"; $("rusthint").hidden = true; $("rustpin").hidden = true;
+  $("rustcrumbs").innerHTML = "<b>the whole expansion</b>";
+  $("rustcode").textContent = "…";
+  const r = await api("GET", "/api/rust");
+  if (rustFocus) return;
+  $("rustcode").innerHTML = r.error ? `<span class="bad">${esc(r.error)}</span>` : hlRust(r.rust || "");
+}
+async function focusRust(name) {
+  if (rustFocus?.name === name && rustView === "focused") return;
+  rustFocus = { name }; rustView = "focused";
+  $("rustcrumbs").innerHTML = `<button type="button" data-c="whole" title="the whole expansion, with ${esc(name)} marked">whole expansion</button>›<b>${esc(name)}</b>`;
+  $("rustcode").textContent = "…";
+  const r = await api("GET", "/api/rust_for?name=" + encodeURIComponent(name));
+  if (rustFocus?.name !== name) return;
+  rustFocus = r;
+  drawRust();
+}
+function drawRust() {
+  const r = rustFocus; if (!r) return;
+  $("rustpin").hidden = !!r.error;
+  $("rusthint").hidden = !r.error;
+  if (r.error) { $("rusthint").innerHTML = `<b>${esc(r.name)}</b> has no Rust form: <span class="bad">${esc(r.error)}</span>`; $("rustcode").textContent = ""; return; }
+  if (rustView === "focused") {
+    $("rustcrumbs").innerHTML = `<button type="button" data-c="whole" title="the whole expansion, with ${esc(r.name)} marked">whole expansion</button>›<b>${esc(r.name)}</b>`;
+    $("rustcode").innerHTML = hlRust(r.focused || "");
+  } else {
+    $("rustcrumbs").innerHTML = `<b>whole expansion</b>›<button type="button" data-c="focused">${esc(r.name)}</button>`;
+    // the lines of the name's own items are marked, and the first is scrolled to
+    const own = new RegExp(`^\\s*(pub\\s+)?(struct|enum|const|type|fn|trait|impl(<[^>]*>)?\\s+(\\S+\\s+for\\s+)?)\\s*(${(r.items || []).map(x => x.replace(/\W/g, "")).join("|") || "\\b\\B"})\\b`);
+    let inside = 0;
+    const html = (r.whole || "").split("\n").map(l => {
+      const start = own.test(l);
+      const mark = start || inside > 0;
+      if (start || inside > 0) inside += (l.match(/\{/g) || []).length - (l.match(/\}/g) || []).length;
+      if (start && inside <= 0) inside = 0;
+      return mark ? `<span class="rfocus">${hlRust(l)}</span>` : hlRust(l);
+    }).join("\n");
+    $("rustcode").innerHTML = html;
+    $("rustcode").querySelector(".rfocus")?.scrollIntoView({ block:"start" });
+  }
+}
+$("rustcrumbs").addEventListener("click", e => {
+  const b = e.target.closest("button[data-c]"); if (!b) return;
+  if (!rustFocus || rustFocus.error) { loadRust(); return; }
+  rustView = b.dataset.c; drawRust();
+});
+$("rustgo").onclick = () => { if (rustFocus && !rustFocus.error) { rustView = "whole"; drawRust(); } else loadRust(); };
+$("rustpin").onclick = () => {
+  const r = rustFocus; if (!r || r.error) return;
+  const name = r.name + ".rs", text = rustView === "focused" ? r.focused : r.whole;
+  const k = tabs.findIndex(t => t.name === name);
+  const tab = { name, readonly:true, text, cells:[], note:`the Rust of ${r.name}, as if it were exported` };
+  if (k >= 0) tabs[k] = tab; else tabs.push(tab);
+  openTab(k >= 0 ? k : tabs.length - 1);
+};
 $("copy").onclick = async () => { try { await navigator.clipboard.writeText($("rustcode").textContent); $("copy").textContent = "copied"; } catch (e) {} setTimeout(() => $("copy").textContent = "copy", 1500); };
 
+// ---------------------------------------------------------------- the graph of the selection
+// A name of the program is drawn (its steps, `/api/steps`) and fitted; a field of what is
+// drawn is selected and centred, its neighbours lit and the rest dimmed, without a new layout.
+async function vizFocus(r) {
+  const top = r.kind === "name" && (r.places || []).some(p => p.where === "cell");
+  if (top && vizShown !== r.name) { $("vizname").value = r.name; await loadViz(r.name); return; }
+  if (!cy || !steps.length) return;
+  const want = top ? r.name : r.name;
+  const hit = cy.nodes().filter(n => {
+    const p = n.data("path") || "";
+    return p === want || p.endsWith("." + want) || (n.data("paths") || []).some(x => x === want || x.endsWith("." + want));
+  });
+  cy.elements().removeClass("faded near"); cy.elements().unselect();
+  if (!hit.length) return;
+  const near = hit.closedNeighborhood();
+  cy.elements().not(near).addClass("faded");
+  hit.connectedEdges().addClass("near"); hit.select();
+  cy.animate({ center:{ eles:hit }, duration:250 });
+}
+
+// ---------------------------------------------------------------- menus
+// One small menu, for a cell's ⋯ and for a right click on a name.
+function hideMenu() { const m = $("ctxmenu"); if (m) m.hidden = true; }
+function showMenu(x, y, items, head) {
+  let m = $("ctxmenu");
+  if (!m) { m = document.createElement("div"); m.id = "ctxmenu"; m.setAttribute("role", "menu"); document.body.append(m); }
+  m.innerHTML = (head ? `<div class="ctx-head">${head}</div>` : "") + items.map((it, k) => `<button type="button" role="menuitem" data-k="${k}"${it.off ? " disabled" : ""}><span>${esc(it.label)}</span>${it.key ? `<span class="key">${esc(it.key)}</span>` : ""}</button>`).join("");
+  m.hidden = false;
+  const w = m.offsetWidth, h = m.offsetHeight;
+  m.style.left = Math.max(4, Math.min(x, innerWidth - w - 4)) + "px";
+  m.style.top = Math.max(4, Math.min(y, innerHeight - h - 4)) + "px";
+  m.querySelectorAll("button[data-k]").forEach(b => b.onclick = () => { hideMenu(); items[+b.dataset.k].run(); });
+  m.querySelector("button:not([disabled])")?.focus({ preventScroll:true });
+  return m;
+}
+document.addEventListener("pointerdown", e => { if (!e.target.closest?.("#ctxmenu")) hideMenu(); }, true);
+addEventListener("scroll", hideMenu, true);
+$("ctxmenu")?.addEventListener?.("keydown", () => {});
+document.addEventListener("keydown", e => {
+  const m = $("ctxmenu"); if (!m || m.hidden || !["ArrowDown", "ArrowUp"].includes(e.key)) return;
+  e.preventDefault();
+  const bs = [...m.querySelectorAll("button:not([disabled])")], k = bs.indexOf(document.activeElement);
+  bs[(k + (e.key === "ArrowDown" ? 1 : bs.length - 1)) % bs.length]?.focus();
+});
+
+// What can be done with the name at a place: go to its definition (F12), find its uses
+// (Shift+F12), its docs, its Rust (Alt+R), it in the graph. Shift+right-click (and a
+// place that is no name) keeps the browser's own menu.
+function goDefinition(r, d) {
+  if (!r) return;
+  const t = goTarget(r);
+  if (t?.where === "cell") { peek = { cell:r.cell, a:r.wa, b:r.wb, data:r, back:[] }; $("peek").hidden = false; goToPlace(t); }
+  else if (t?.where === "loaded") goToFile(t.file, t.line);
+  else if ((r.places || []).some(p => p.where === "library") || r.kind === "set") showDocsFor(r);
+  else if (d) openPeek(d, r.wa);
+}
+function findUses(r) {
+  if (!r) return;
+  selection = r; markUses(r);
+  const n = (r.uses || []).length;
+  $("status").textContent = `${n} use${n === 1 ? "" : "s"} of ${r.name}` + (n ? "" : " in these cells");
+  const first = (r.uses || []).find(u => cellDiv(u.cell)); if (first) cellDiv(first.cell).scrollIntoView({ block:"nearest", behavior:"smooth" });
+}
+function viewRust(r) {
+  if (!r) return;
+  showTab("inspect"); setInspect("rust");
+  focusRust(r.kind === "name" ? r.name : r.name);
+}
+function showInGraph(r) { if (!r) return; showTab("inspect"); setInspect("graph"); vizFocus(r); }
+async function nameMenu(d, i, x, y) {
+  const m = showMenu(x, y, [{ label:"looking…", off:true, run:() => {} }]);
+  const r = await definitionAt(d, i);
+  if (m.hidden) return;
+  if (!r || !(r.found || r.kind) || r.kind === "keyword") { hideMenu(); if (r?.kind === "keyword") openPeek(d, i); return; }
+  const n = (r.uses || []).length, prog = r.kind === "name" && (r.places || []).some(p => p.where === "cell");
+  showMenu(x, y, [
+    { label:"Go to definition", key:"F12", run:() => goDefinition(r, d), off:!(r.places || []).length && r.kind !== "set" },
+    { label:`Find all uses (${n})`, key:"Shift+F12", run:() => findUses(r), off:!n },
+    { label:"Show docs", run:() => showDocsFor(r), off:!r.doc && !(r.places || []).some(p => p.where !== "cell") },
+    { label:"View Rust implementation", key:"Alt+R", run:() => viewRust(r), off:!prog },
+    { label:"Show in graph", run:() => showInGraph(r), off:!prog && r.kind !== "field" },
+    { label:"Peek definition", key:"Alt+Enter", run:() => openPeek(d, i) },
+  ], `<code>${hl(r.name || "")}</code> · ${esc(kindText(r))}`);
+}
+$("cells").addEventListener("contextmenu", e => {
+  const ta = e.target.closest?.(".cell textarea"); if (!ta || e.shiftKey) return;
+  const d = ta.closest(".cell"), i = indexAt(d, e.clientX, e.clientY); if (i < 0) return;
+  e.preventDefault(); hideCard();
+  nameMenu(d, i, e.clientX, e.clientY);
+});
+// a long press on a phone is the right click
+let pressTimer = null;
+$("cells").addEventListener("touchstart", e => {
+  const ta = e.target.closest?.(".cell textarea"); if (!ta || e.touches.length !== 1) return;
+  const t = e.touches[0], d = ta.closest(".cell");
+  clearTimeout(pressTimer);
+  pressTimer = setTimeout(() => { const i = indexAt(d, t.clientX, t.clientY); if (i >= 0) nameMenu(d, i, t.clientX, t.clientY + 12); }, 550);
+}, { passive:true });
+for (const ev of ["touchmove", "touchend", "touchcancel"]) $("cells").addEventListener(ev, () => clearTimeout(pressTimer), { passive:true });
+// F12, Shift+F12, Alt+R in a cell's text
+document.addEventListener("keydown", async e => {
+  const ta = e.target.closest?.(".cell textarea"); if (!ta) return;
+  const f12 = e.key === "F12", rust = e.altKey && (e.key === "r" || e.key === "R" || e.code === "KeyR");
+  if (!f12 && !rust) return;
+  e.preventDefault();
+  const d = ta.closest(".cell"), r = await definitionAt(d, ta.selectionStart);
+  if (!r) return;
+  if (rust) viewRust(r); else if (e.shiftKey) findUses(r); else goDefinition(r, d);
+});
+
+// ---------------------------------------------------------------- the hover card
+// Over a name, after a moment: its definition as written (and where), what it is worked
+// out to (in Runtime, with the values given) and the first lines of its doc comment. It
+// stays while the pointer is on it, and never takes the focus or moves the caret. A tap
+// on a phone shows it for the word at the caret.
+let cardTimer = null, cardFor = "", cardHide = null;
+function hideCard() { clearTimeout(cardTimer); cardFor = ""; const c = $("hovercard"); if (c) c.hidden = true; }
+function cardEl() {
+  let c = $("hovercard");
+  if (!c) {
+    c = document.createElement("div"); c.id = "hovercard"; c.setAttribute("role", "tooltip"); c.hidden = true; document.body.append(c);
+    c.addEventListener("mouseenter", () => clearTimeout(cardHide));
+    c.addEventListener("mouseleave", () => { cardHide = setTimeout(hideCard, 250); });
+  }
+  return c;
+}
+function treeHtml(n, depth) {
+  if (!n) return "";
+  const kids = n.children || [];
+  if (!kids.length || depth > 4) return hl(n.text || "");
+  const inner = kids.map(ch => `<div>${/^[0-9]+$/.test(ch.label ?? "") ? "" : `<span class="k-fld">${esc(ch.label)}</span>: `}${treeHtml(ch, depth + 1)}</div>`).join("") + (n.more ? `<div class="note">… ${n.more} more</div>` : "");
+  return `<details${depth < 1 ? " open" : ""}><summary>${hl(inline(n, 60) ?? (n.kind === "list" ? "[…]" : "{ … }"))}</summary>${inner}</details>`;
+}
+function cardHtml(r) {
+  const p = (r.places || [])[0];
+  const where = !p ? "" : p.where === "cell" ? `cell ${p.index + 1}, line ${p.line + 1}` : p.where === "library" ? `library.graph:${p.line}` : p.where === "loaded" ? `${p.file}:${p.line}` : "";
+  const written = !p ? "" : p.where === "library" ? (p.source || "").split("\n").slice(Math.max(0, p.line - p.source_line), Math.max(0, p.line - p.source_line) + 6).join("\n") : p.text || "";
+  // the value: in Runtime the one with the values given (the cells' tree), else the program's
+  const live = runtime && r.kind === "name" && treeData ? (treeData.names || []).find(n => n.label === r.name) : null;
+  const tree = live || r.tree;
+  let html = `<div class="hc-head"><code class="hc-name">${hl(r.name || "")}</code><span class="hc-where">${esc(kindText(r))}${where ? " · " + esc(where) : ""}</span></div>`;
+  if (written) html += `<div class="hc-label">as written</div><pre class="hc-def mono">${hl(written)}</pre>`;
+  if (tree) html += `<div class="hc-label">${live ? "with the values given" : "worked out"}</div><div class="hc-val mono">${treeHtml(tree, 0)}</div>`;
+  else if (r.value) html += `<div class="hc-label">worked out</div><div class="hc-val mono">${hl(r.value)}</div>`;
+  else if (r.about) html += `<div class="hc-label">about</div><div>${esc(r.about)}</div>`;
+  if (r.doc) {
+    const paras = r.doc.split(/\n\s*\n/), short = paras.slice(0, 2).join("\n\n");
+    html += `<div class="hc-doc"><div class="mdview">${markdown(short)}</div></div>`;
+  }
+  html += `<div class="hc-btns"><button type="button" data-h="go">go to</button><button type="button" data-h="uses">uses (${(r.uses || []).length})</button>${r.doc || p?.where !== "cell" ? '<button type="button" data-h="docs">docs</button>' : ""}${r.kind === "name" && p?.where === "cell" ? '<button type="button" data-h="rust">Rust</button>' : ""}</div>`;
+  return html;
+}
+function showCard(r, rect) {
+  const c = cardEl(); c.innerHTML = cardHtml(r); c.hidden = false;
+  const w = c.offsetWidth, h = c.offsetHeight;
+  let top = rect.bottom + 6; if (top + h > innerHeight - 4) top = Math.max(4, rect.top - h - 6);
+  c.style.left = Math.max(4, Math.min(rect.left, innerWidth - w - 4)) + "px"; c.style.top = top + "px";
+  c.querySelectorAll("button[data-h]").forEach(b => {
+    b.addEventListener("pointerdown", e => e.preventDefault());
+    b.onclick = () => { const a = b.dataset.h; hideCard(); if (a === "go") goDefinition(r, cellDiv(r.cell)); if (a === "uses") findUses(r); if (a === "docs") showDocsFor(r); if (a === "rust") viewRust(r); };
+  });
+}
+function wordRect(d, a, b) { const rg = preRange(d.querySelector("pre"), a, b); return rg ? (rg.getClientRects()[0] || rg.getBoundingClientRect()) : d.getBoundingClientRect(); }
+$("cells").addEventListener("mousemove", e => {
+  if (modHeld(e) || e.buttons) return;
+  const ta = e.target.closest?.(".cell textarea");
+  if (!ta) return;
+  clearTimeout(cardTimer); clearTimeout(cardHide);
+  const x = e.clientX, y = e.clientY;
+  cardTimer = setTimeout(async () => {
+    const d = ta.closest(".cell"); if (!d || d.classList.contains("mdcell")) return;
+    const i = indexAt(d, x, y);
+    if (i < 0) { cardHide = setTimeout(hideCard, 200); return; }
+    const [a, b] = wordAround(ta.value, i), key = d.dataset.id + ":" + a;
+    if (key === cardFor && !$("hovercard")?.hidden) return;
+    cardFor = key;
+    const r = await definitionAt(d, i);
+    if (cardFor !== key || !r || !(r.found || r.kind)) return;
+    showCard(r, wordRect(d, a, b));
+  }, 400);
+});
+$("cells").addEventListener("mouseleave", () => { clearTimeout(cardTimer); cardHide = setTimeout(hideCard, 250); });
+async function cardAtCaret(ta) {
+  if (matchMedia("(pointer: fine)").matches) return;
+  const d = ta.closest(".cell"), i = ta.selectionStart, wd = wordAround(ta.value, i); if (!wd) return;
+  const r = await definitionAt(d, i); if (!r || !(r.found || r.kind)) return;
+  cardFor = d.dataset.id + ":" + wd[0]; showCard(r, wordRect(d, wd[0], wd[1]));
+}
+
+// ---------------------------------------------------------------- Rust · Graph
+// One panel beside the notebook: the Rust above, the graph below, a divider between them
+// (dragged, or moved with the arrow keys; where it is is kept). On a phone, one at a time.
+let inspectShown = store.get("graph.inspect", "rust");
+function setInspect(v) {
+  inspectShown = v; store.set("graph.inspect", v);
+  const box = $("inspect"); if (!box) return; box.dataset.show = v;
+  document.querySelectorAll(".insswitch button").forEach(b => b.setAttribute("aria-selected", String(b.dataset.v === v)));
+  if (v === "graph") setTimeout(() => cy?.resize(), 0);
+}
+document.querySelectorAll(".insswitch button").forEach(b => b.onclick = () => setInspect(b.dataset.v));
+setInspect(inspectShown);
+(function divider() {
+  const pane = paneEl.inspect, box = $("inspect"), bar = $("insdiv"); if (!pane || !box || !bar) return;
+  const put = f => { f = Math.max(0.12, Math.min(0.88, f)); pane.style.setProperty("--split", (f * 100).toFixed(1) + "%"); store.set("graph.split", f); cy?.resize(); };
+  put(store.get("graph.split", 0.5));
+  bar.addEventListener("pointerdown", e => {
+    e.preventDefault(); bar.setPointerCapture(e.pointerId);
+    const move = ev => { const r = box.getBoundingClientRect(); put((ev.clientY - r.top) / r.height); };
+    bar.addEventListener("pointermove", move);
+    bar.addEventListener("pointerup", () => bar.removeEventListener("pointermove", move), { once:true });
+  });
+  bar.addEventListener("keydown", e => {
+    if (e.key !== "ArrowUp" && e.key !== "ArrowDown") return;
+    e.preventDefault(); put(store.get("graph.split", 0.5) + (e.key === "ArrowUp" ? -0.05 : 0.05));
+  });
+  bar.addEventListener("dblclick", () => put(0.5));
+})();
+
+// ---------------------------------------------------------------- include a library
+// The libraries this page has (`/api/libraries`), each with the one line its `//!` doc
+// comment begins with. Picking one writes `include "name.graph";` at the top of the cell
+// last written in (or of a new first cell), and opens it as a tab (with the files it
+// includes); the built-in library needs no include, and opens its docs.
+let libraries = null, libPicked = 0;
+async function openLibPick() {
+  const box = $("libpick"); box.hidden = false; $("libpickq").value = ""; $("libpickq").focus();
+  if (!libraries) { $("libpicklist").innerHTML = '<p class="note">loading…</p>'; libraries = (await api("GET", "/api/libraries")).libraries || []; }
+  drawLibPick();
+}
+function includedNow(name) { return mainCells.some(c => new RegExp(`include\\s+"${name.replace(/[.]/g, "\\.")}"`).test(c.code)); }
+function drawLibPick() {
+  const q = $("libpickq").value.trim().toLowerCase();
+  const list = (libraries || []).filter(l => !q || (l.name + " " + l.about).toLowerCase().includes(q));
+  libPicked = Math.min(libPicked, Math.max(0, list.length - 1));
+  $("libpicklist").innerHTML = list.map((l, k) => `<div class="lp-item" role="option" data-n="${esc(l.name)}" aria-selected="${k === libPicked}"><span class="lp-name">${esc(l.built_in ? "the library" : l.name)}</span><span class="lp-btns">${l.built_in ? '<span class="lp-in">built in</span>' : includedNow(l.name) ? '<span class="lp-in">included</span>' : ""}<button type="button" data-d="${esc(l.name)}">docs</button></span><span class="lp-about">${esc(l.about || "")}</span></div>`).join("") || `<p class="note">no library matches “${esc(q)}”</p>`;
+  $("libpicklist").querySelectorAll(".lp-item").forEach(it => it.onclick = e => {
+    const docs = e.target.closest("button[data-d]");
+    if (docs) { closeLibPick(); showDocs(docs.dataset.d); return; }
+    pickLibrary(it.dataset.n);
+  });
+}
+function closeLibPick() { $("libpick").hidden = true; }
+async function pickLibrary(name) {
+  closeLibPick();
+  const lib = (libraries || []).find(l => l.name === name); if (!lib) return;
+  if (lib.built_in) { showDocs(name); return; }
+  if (curTab >= 0) openTab(-1);
+  if (!includedNow(name)) {
+    const line = `include "${name}";`;
+    const from = lastTa && lastTa.isConnected ? mainCells.find(c => c.id === lastTa.closest(".cell").dataset.id && c.type !== "markdown") : null;
+    if (from) from.code = line + "\n" + from.code; else mainCells.unshift({ id:newId(), code:line });
+    renderCells();
+  }
+  const r = await api("GET", "/api/library_tabs?name=" + encodeURIComponent(name));
+  for (const t of r.tabs || []) if (!tabs.some(x => x.name === t.name)) tabs.push({ name:t.name, cells:t.cells.map(code => ({ id:newId(), code })) });
+  edited = true; drawTabs();
+  const k = tabs.findIndex(t => t.name === name); if (k >= 0) openTab(k);
+  runAll();
+}
+$("inclib").onclick = () => $("libpick").hidden ? openLibPick() : closeLibPick();
+$("libpickx").onclick = closeLibPick;
+$("libpickq").oninput = () => { libPicked = 0; drawLibPick(); };
+$("libpickq").onkeydown = e => {
+  const items = [...$("libpicklist").querySelectorAll(".lp-item")];
+  if (e.key === "Escape") { e.preventDefault(); closeLibPick(); }
+  else if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); libPicked = (libPicked + (e.key === "ArrowDown" ? 1 : items.length - 1)) % Math.max(1, items.length); drawLibPick(); }
+  else if (e.key === "Enter" && items[libPicked]) { e.preventDefault(); pickLibrary(items[libPicked].dataset.n); }
+};
+
 dock.on("activeContentItemChanged", item => {
-  if (item?.componentType === "rust" && !$("rustcode").textContent) loadRust();
+  if (item?.componentType === "inspect" && !$("rustcode").textContent) loadRust();
+  if (item?.componentType === "docs") loadDocs();
 });
 
 // ---- Jupyter's .ipynb: the notebook saved (its cells, Markdown, outputs, and its file tabs
@@ -2065,7 +2708,7 @@ function toIpynb() {
   return {
     nbformat:4, nbformat_minor:5,
     metadata:{ kernelspec:{ name:"graph", display_name:"graph", language:"graph" }, language_info:{ name:"graph", file_extension:".graph" },
-               graph:{ tabs:tabs.map(t => ({ name:t.name, cells:t.cells.map(c => c.code) })) } },
+               graph:{ tabs:tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => c.code) })) } },
     cells:mainCells.map(c => c.type === "markdown"
       ? { id:c.id, cell_type:"markdown", metadata:{}, source:sourceLines(c.code) }
       : { id:c.id, cell_type:"code", metadata:c.fold ? { collapsed:true } : {}, execution_count:null, source:sourceLines(c.code), outputs:outputs(c) }),
@@ -2093,7 +2736,7 @@ $("ipynbfile").onchange = async () => {
 
 // ---------------------------------------------------------------- start
 (async () => {
-  runtimeButton();
+  runtimeButton(); runtimeCells();
   const s = await api("GET", "/api/notebook");
   mainCells = cells = (s.cells || []).map(c => ({ id:c.id, code:c.code, type:c.type }));
   tabs = (s.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) }));
@@ -2101,7 +2744,7 @@ $("ipynbfile").onchange = async () => {
   for (const r of s.results || []) results[r.id] = r;
   if (!cells.length) cells.push({ id:newId(), code:"" });
   renderCells(); loadTree();
-  if (paneContainers.rust?.visible) loadRust();
+  if (paneContainers.inspect?.visible) loadRust();
 })();
 </script>
 </body>

@@ -45,7 +45,8 @@ fn the_libraries_each_with_one_line_from_its_doc_comment() {
     let units = by("units.graph");
     assert_eq!(units["include"], "include \"units.graph\";");
     assert!(units["about"].as_str().unwrap().starts_with("Units of measure"), "{units:#}");
-    for n in ["pace.graph", "html.graph", "notebook.graph", "card.graph"] {
+    assert!(!libs.iter().any(|l| l["name"] == "pace.graph"), "a part of an example is no library");
+    for n in ["html.graph", "notebook.graph"] {
         let l = by(n);
         assert!(!l["about"].as_str().unwrap().is_empty(), "{n} has a //! line: {l:#}");
     }
@@ -134,4 +135,12 @@ fn the_vendored_files_are_served() {
     assert!(ct.starts_with("text/javascript"));
     let (body, _) = req(&app, "GET", "/assets/nothing.js", "", &[]);
     assert!(!body.contains("function"));
+}
+
+#[test]
+fn a_library_opens_its_tabs() {
+    let v = get(&app(), "/api/library_tabs", "name=html.graph");
+    assert_eq!(v["tabs"][0]["name"], "html.graph");
+    assert!(v["tabs"][0]["cells"].as_array().unwrap().len() > 3);
+    assert!(get(&app(), "/api/library_tabs", "name=nothing.graph")["error"].is_string());
 }

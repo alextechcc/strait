@@ -38,6 +38,16 @@ impl App {
                     None => Response::not_found(),
                 };
             }
+            // the tabs a library opens when it is included: it and the files it includes
+            ("GET", "/api/library_tabs") => {
+                let q = form(&req.query);
+                return match examples::library_tabs(get(&q, "name").unwrap_or("")) {
+                    Some(tabs) => Response::json(json!({ "tabs": tabs.into_iter()
+                        .map(|(name, cells)| json!({ "name": name, "cells": cells }))
+                        .collect::<Vec<_>>() })),
+                    None => Response::json(json!({ "error": "no such library" })),
+                };
+            }
             // the libraries a notebook can include, each with its one line
             ("GET", "/api/libraries") => return Response::json(docs::libraries()),
             // the book of a library, from its doc comments
