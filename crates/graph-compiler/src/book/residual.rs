@@ -29,7 +29,7 @@ use std::rc::Rc;
 pub struct DeferredMap {
     f: AstRef<ast::For>,
     env: Env,
-    /// The list walked (its members kept by the walk's conditions), and the set of a member.
+    /// The list walked (its members kept by the walk's pattern), and the set of a member.
     coll: TermId,
     member: V,
 }
@@ -289,8 +289,8 @@ impl Ev {
 
     // ------------------------------------------------------------------ `for` at run time
 
-    /// `[e for p in xs, conditions]` with `xs` not known when compiling: a `Filter` when the
-    /// pattern or the conditions may leave members out, then a `Map` of the body.
+    /// `[e for p in xs]` with `xs` not known when compiling: a `Filter` when the pattern may
+    /// leave members out, then a `Map` of the body.
     pub fn for_residual(
         &mut self,
         f: &ast::For,
@@ -302,11 +302,7 @@ impl Ev {
         if let Some(d) = self.deferred_maps.get(&xs).cloned() {
             return self.for_deferred(f, env, d, span);
         }
-        if f.clauses
-            .iter()
-            .skip(1)
-            .any(|c| matches!(c, ast::Clause::Walk { .. }))
-        {
+        if f.clauses.len() > 1 {
             return self.for_flat(f, env, xs, member, span);
         }
         let ed = self.to_desc(&member);
@@ -465,11 +461,9 @@ impl Ev {
     /// (a condition on it is not built yet).
     fn for_deferred(&mut self, f: &ast::For, env: &Env, d: DeferredMap, span: Span) -> R<V> {
         if f.clauses.len() != 1 {
-            return unsupported(span, "a `for` with conditions over a walk whose members are structs");
+            return unsupported(span, "a `for` with two `in` parts over a walk whose members are structs");
         }
-        let ast::Clause::Walk { pattern, .. } = &f.clauses[0] else {
-            return err("E-SYNTAX", span, "a `for` starts with an `in` part");
-        };
+        let ast::Clause { pattern, .. } = &f.clauses[0];
         let inner = d.f.get();
         let ed = self.to_desc(&d.member);
         let made = made_name(&f.body).unwrap_or("each");
@@ -509,8 +503,8 @@ impl Ev {
         self.res_list(t, m)
     }
 
-    /// For a member not known (the term `x`): whether it is kept (the pattern fits and the
-    /// conditions hold), and the names the pattern makes.
+    /// For a member not known (the term `x`): whether it is kept (the pattern fits), and the
+    /// names the pattern makes.
     fn for_member_test(
         &mut self,
         f: &ast::For,
@@ -519,12 +513,10 @@ impl Ev {
         member: &V,
         span: Span,
     ) -> R<(Fit, HashMap<String, V>)> {
-        let ast::Clause::Walk { pattern, .. } = &f.clauses[0] else {
-            return err("E-SYNTAX", span, "a `for` starts with an `in` part");
-        };
+        let ast::Clause { pattern, .. } = &f.clauses[0];
         let xv = self.view(x, member.clone())?;
         let mut binds = Vec::new();
-        let mut fit = self.walk(&xv, pattern, env, &mut binds, true)?;
+        let fit = self.walk(&xv, pattern, env, &mut binds, true)?;
         let mut names: HashMap<String, V> = HashMap::new();
         for (n, v) in binds {
             let v = match names.remove(&n) {
@@ -532,23 +524,6 @@ impl Ev {
                 None => v,
             };
             names.insert(n, v);
-        }
-        for c in f.clauses.iter().skip(1) {
-            let ast::Clause::Condition(st) = c else {
-                continue;
-            };
-            let env2 = push(env, Frame::Local(names.clone()));
-            let ast::Left::Condition(l) = &st.left else {
-                return unsupported(
-                    st.span,
-                    "a statement about a name of the `for` when the list is not known when compiling",
-                );
-            };
-            let a = self.eval(l, &env2)?;
-            let a = self.need(a, l.span)?;
-            let b = self.eval(&st.right, &env2)?;
-            let r = self.fits(&a, &b, st.span)?;
-            fit = self.fit_and(fit, r);
         }
         Ok((fit, names))
     }
@@ -1432,9 +1407,7 @@ impl Ev {
     /// `[e for p in xs, q in ys, …]` with `xs` not known when compiling: for each member of
     /// `xs`, the list the other parts give, one after another (`EachKind::FlatMap`).
     fn for_flat(&mut self, f: &ast::For, env: &Env, xs: TermId, member: V, span: Span) -> R<V> {
-        let ast::Clause::Walk { pattern, .. } = &f.clauses[0] else {
-            return err("E-SYNTAX", span, "a `for` starts with an `in` part");
-        };
+        let ast::Clause { pattern, .. } = &f.clauses[0];
         let ed = self.to_desc(&member);
         let mut body_set = V::Any;
         let (tpl, _) = self.build_template(
@@ -1448,15 +1421,7 @@ impl Ev {
                 let names: HashMap<String, V> = binds.into_iter().collect();
                 let (t, s) = ev.for_rest_vec(f, 1, env, names, span)?;
                 body_set = s;
-                let t = match fit {
-                    Fit::Yes => t,
-                    Fit::Test(c) => {
-                        let d = ev.cx.term_desc[t as usize].clone();
-                        let empty = ev.cx.term(Term::Const(Value::vector(vec![])), d.clone());
-                        ev.cx.select(c, t, empty, d)
-                    }
-                    _ => return unsupported(span, "this `for` pattern as the program runs"),
-                };
+                let t = ev.kept_if(fit, t, span)?;
                 let d = ev.cx.term_desc[t as usize].clone();
                 Ok(V::Res(t, Rc::new(V::Ty(d))))
             },
@@ -1469,7 +1434,22 @@ impl Ev {
         self.res_list(t, body_set)
     }
 
-    /// The list the `in` parts and conditions from `k` on give, as a vector term, and the
+    /// The vector `t` when the pattern fit (`fit`), and the empty vector when it did not: a
+    /// test as the program runs chooses between them.
+    fn kept_if(&mut self, fit: Fit, t: TermId, span: Span) -> R<TermId> {
+        let d = self.cx.term_desc[t as usize].clone();
+        Ok(match fit {
+            Fit::Yes => t,
+            Fit::No => self.cx.term(Term::Const(Value::vector(vec![])), d),
+            Fit::Test(c) => {
+                let empty = self.cx.term(Term::Const(Value::vector(vec![])), d.clone());
+                self.cx.select(c, t, empty, d)
+            }
+            _ => return unsupported(span, "this `for` pattern as the program runs"),
+        })
+    }
+
+    /// The list the `in` parts from `k` on give, as a vector term, and the
     /// set its members are in.
     fn for_rest_vec(
         &mut self,
@@ -1488,25 +1468,7 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(names.clone()));
         match &f.clauses[k] {
-            ast::Clause::Condition(st) => {
-                let ast::Left::Condition(l) = &st.left else {
-                    return unsupported(st.span, "a statement about a name of the `for` here");
-                };
-                let a = self.eval(l, &env2)?;
-                let a = self.need(a, l.span)?;
-                let b = self.eval(&st.right, &env2)?;
-                let fit = self.fits(&a, &b, st.span)?;
-                let (t, s) = self.for_rest_vec(f, k + 1, env, names, span)?;
-                let d = self.cx.term_desc[t as usize].clone();
-                let empty = self.cx.term(Term::Const(Value::vector(vec![])), d.clone());
-                Ok(match fit {
-                    Fit::Yes => (t, s),
-                    Fit::No => (empty, s),
-                    Fit::Test(c) => (self.cx.select(c, t, empty, d), s),
-                    Fit::Partly => return unsupported(st.span, "this condition"),
-                })
-            }
-            ast::Clause::Walk {
+            ast::Clause {
                 pattern,
                 list,
                 span: ws,
@@ -1529,7 +1491,7 @@ impl Ev {
                             let mut binds = Vec::new();
                             let env3 = push(env, Frame::Local(names.clone()));
                             let fit = ev.walk(&x, &pattern, &env3, &mut binds, true)?;
-                            if !matches!(fit, Fit::Yes) {
+                            if !matches!(fit, Fit::Yes | Fit::Test(_)) {
                                 return unsupported(span, "this `for` pattern as the program runs");
                             }
                             let mut n2 = names.clone();
@@ -1538,6 +1500,7 @@ impl Ev {
                             }
                             let (t, s) = ev.for_rest_vec(f, k + 1, env, n2, span)?;
                             body_set = s;
+                            let t = ev.kept_if(fit, t, span)?;
                             let d = ev.cx.term_desc[t as usize].clone();
                             Ok(V::Res(t, Rc::new(V::Ty(d))))
                         },
@@ -1558,10 +1521,8 @@ impl Ev {
                 for x in items {
                     let mut binds = Vec::new();
                     let fit = self.walk(&x, pattern, &env2, &mut binds, true)?;
-                    match fit {
-                        Fit::No => continue,
-                        Fit::Yes => {}
-                        _ => return unsupported(*ws, "this `for` pattern as the program runs"),
+                    if fit == Fit::No {
+                        continue;
                     }
                     let mut n2 = names.clone();
                     for (n, v) in binds {
@@ -1569,7 +1530,7 @@ impl Ev {
                     }
                     let (t, s) = self.for_rest_vec(f, k + 1, env, n2, span)?;
                     set = V::union(vec![set, s]);
-                    parts.push(t);
+                    parts.push(self.kept_if(fit, t, *ws)?);
                 }
                 if parts.is_empty() {
                     let d = Rc::new(Desc::VecT(vec![], Some(crate::types::any())));

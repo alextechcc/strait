@@ -39,7 +39,7 @@ fn reads_that_need_the_end_are_refused() {
         "squares is [Int; _]",
         "ones is List",
         "match naturals { [.._, l] => l }",
-        "[n for n in naturals, n < 5: true][0]",
+        "[n for n & < 5 in naturals][0]",
         "[n for n & > 3 in naturals][0]",
     ] {
         fails(&format!("{NAT}x: {read};"), "x");
@@ -47,7 +47,7 @@ fn reads_that_need_the_end_are_refused() {
     let e = source(&format!("{NAT}x: naturals.len;")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-NO-END");
     assert!(e.text().contains("take a part first: `xs[..n].len`"), "{}", e.text());
-    let e = source(&format!("{NAT}x: [n for n in naturals, n < 5: true];"))
+    let e = source(&format!("{NAT}x: [n for n & < 5 in naturals];"))
         .evaluate()
         .err()
         .expect("refused");
@@ -56,7 +56,7 @@ fn reads_that_need_the_end_are_refused() {
 
 #[test]
 fn a_filter_over_a_part_builds() {
-    shows(&format!("{NAT}x: [n for n in naturals[..100], n < 5: true];"), "x", "[0, 1, 2, 3, 4]");
+    shows(&format!("{NAT}x: [n for n & < 5 in naturals[..100]];"), "x", "[0, 1, 2, 3, 4]");
 }
 
 #[test]

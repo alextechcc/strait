@@ -21,9 +21,9 @@ doubled: [x * 2 for x in xs];
 
 big: [x for x & > 1 in xs];
 
-//! A condition after a comma chooses too: the members for which `x % 2` is 0.
+//! Any test is a pattern: here, the members for which `x % 2` is 0.
 
-evens: [x for x in xs, x % 2: 0];
+evens: [x for x & % 2 == 0 in xs];
 
 //! ## Doing something a number of times
 //!

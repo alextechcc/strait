@@ -8,7 +8,8 @@ operators included. Names that are numbers come first, in order, then the others
 alphabetical order. Nothing is provided for this: walking is what `for` does to a struct, as
 it walks a list's members. The names are known without working anything out, and a
 member's value is worked out when the walk reads it: `[k for [k, _] in point]` reads no
-value, and `[v for [k, v] in point, k != "x": true]` does not read `x`. `.x` on its own is a field name as a value. A `for` in braces
+value, and `[v for [k & != "x", v] in point]` does not read `x`. A field is chosen by its
+name with a text in the pattern: `[v for ["x", v] in point]` is `[3]`. `.x` on its own is a field name as a value. A `for` in braces
 makes a struct from such pairs:
 
 ```graph

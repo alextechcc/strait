@@ -48,7 +48,7 @@ step: { was: Model, message: Message, now: Model & match message {
         false => one,
     } for one in was.items] },
     up & Up => { made: was.made, items: (moved & { items: was.items, id: up.id }).list },
-    gone & Delete => { made: was.made, items: [one for one in was.items, one.id == gone.id: false] },
+    gone & Delete => { made: was.made, items: [one for one & .id != gone.id in was.items] },
 } };
 
 // ---- one item --------------------------------------------------------------------------
@@ -81,7 +81,7 @@ board: Reducer & {
     ] },
     update: step,
 
-    left: [1 for one in model.items, one.done: false].len,
+    left: [1 for { done: false } in model.items].len,
     all:  model.items.len,
 
     view: div & { id: "board", class: "flex flex-col gap-4", body: [

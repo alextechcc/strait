@@ -546,13 +546,13 @@ error[E-NO-END]: `len` reads to the end of a list, and this list has no end
 ## filter of an endless list
 
 naturals: 0..;
-small: [n for n in naturals, n < 5: true];
+small: [n for n & < 5 in naturals];
 
 error[E-NO-END]: this `for` keeps only some members of a list that has no end, so its next member may never come
  --> program.graph:2:8
   |
-2 | small: [n for n in naturals, n < 5: true];
-  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | small: [n for n & < 5 in naturals];
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
   = because: every read ends (section 8)
   = help: take a part of the list first: `xs[..n]`
 
@@ -581,15 +581,28 @@ error[E-NOT-LIST]: `for` walks a list, and this is not one
   |                ^
 
 
+## condition after a for
+
+xs: [1, 2, 3];
+evens: [x for x in xs, x % 2: 0];
+
+error[E-SYNTAX]: a `for` keeps the members its pattern fits, and takes no condition after its `in` parts
+ --> program.graph:2:24
+  |
+2 | evens: [x for x in xs, x % 2: 0];
+  |                        ^^^^^^^^
+  = help: write the test as the pattern of what is walked: `for x & % 2 == 0 in xs`
+
+
 ## rule written wrongly
 
-R: { [k, Int] for k in Str, k != "a": true };
+R: { [k, Int] for k & != "a" in Str };
 
-error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ [k, T] for k in S }`, with one `in` part and no conditions
- --> program.graph:1:4
+error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ [k, T] for k in S }`: `k` is a name
+ --> program.graph:1:19
   |
-1 | R: { [k, Int] for k in Str, k != "a": true };
-  |    ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+1 | R: { [k, Int] for k & != "a" in Str };
+  |                   ^^^^^^^^^^
 
 
 ## field every value has

@@ -371,33 +371,34 @@ fn structs_and_copies() {
 
 #[test]
 fn walks() {
-    let e = parse_expr_str("[x for x & > 1 in xs, y in ys, x % 2: 0]").unwrap();
+    let e = parse_expr_str("[x for x & > 1 in xs, y in ys]").unwrap();
     let ExprKind::ListFor(f) = e.kind else {
         panic!()
     };
-    assert_eq!(f.clauses.len(), 3);
-    match &f.clauses[0] {
-        Clause::Walk { pattern, list, .. } => {
-            assert_eq!(pattern.to_string(), "(x & (> 1))");
-            assert_eq!(list.to_string(), "xs");
-            assert_eq!(
-                pattern
-                    .names()
-                    .iter()
-                    .map(|n| n.name.as_str())
-                    .collect::<Vec<_>>(),
-                ["x"]
-            );
-        }
-        c => panic!("{c:?}"),
+    assert_eq!(f.clauses.len(), 2);
+    let Clause { pattern, list, .. } = &f.clauses[0];
+    assert_eq!(pattern.to_string(), "(x & (> 1))");
+    assert_eq!(list.to_string(), "xs");
+    assert_eq!(
+        pattern
+            .names()
+            .iter()
+            .map(|n| n.name.as_str())
+            .collect::<Vec<_>>(),
+        ["x"]
+    );
+    // members are chosen by the pattern only: a condition after the `in` parts is refused,
+    // and the help writes it as a pattern
+    for (src, help) in [
+        ("[x for x in xs, x % 2: 0]", "`for x & % 2 == 0 in xs`"),
+        ("[x for x in xs, x > 2: false]", "`for x & <= 2 in xs`"),
+        ("[p for p in parts, p.len > 2: true]", "`for p & .len > 2 in parts`"),
+        ("[a for a in xs, b in ys, a < b: true]", "`for a in xs, b & > a in ys`"),
+    ] {
+        let e = parse_expr_str(src).err().expect(src);
+        assert!(e.message.contains("takes no condition"), "{src}: {}", e.message);
+        assert!(e.help.as_deref().unwrap_or("").contains(help), "{src}: {:?}", e.help);
     }
-    assert!(matches!(
-        &f.clauses[2],
-        Clause::Condition(Statement {
-            left: Left::Condition(_),
-            ..
-        })
-    ));
     let e = parse_expr_str("{ [k, p * c] for [k, p] in prices, [k, c] in counts }")
         .unwrap();
     let ExprKind::StructFor(f) = e.kind else {

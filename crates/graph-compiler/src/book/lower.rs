@@ -4933,10 +4933,7 @@ pub(crate) fn expr_names(e: &ast::Expr, out: &mut Vec<String>) {
         K::ListFor(f) | K::StructFor(f) => {
             expr_names(&f.body, out);
             for c in &f.clauses {
-                match c {
-                    ast::Clause::Walk { list, .. } => expr_names(list, out),
-                    ast::Clause::Condition(st) => expr_names(&st.right, out),
-                }
+                expr_names(&c.list, out);
             }
         }
         K::Match { subject, arms } => {

@@ -2046,3 +2046,36 @@ compiling (its terms), so that the same component with the same inputs is one st
 
 Tests: the workspace, 1227 passed, 0 failed, 56 ignored (run in three batches: the whole
 workspace in one command does not finish inside the 2400 s cap on this machine).
+
+## A `for` chooses by patterns only (2026-11-23, branch `self-binding`, OPEN_QUESTIONS 74)
+
+Decided by the designer: one obvious way to keep members, a pattern on the walked member.
+
+- **Parser** (`graph-syntax`, `parse.rs`, `for_rest`): a condition after the `in` parts is
+  refused (`E-SYNTAX`, "a `for` keeps the members its pattern fits, and takes no condition
+  after its `in` parts"). `filter_help` writes the same test as a pattern when the condition
+  tests the last walked name (`x % 2: 0` → `for x & % 2 == 0 in xs`, `x > 2: false` →
+  `x & <= 2`, `p.len > 2: true` → `p & .len > 2`); otherwise the help lists the pattern forms.
+- **Syntax tree**: `Clause` is a struct, `pattern in list`; the `Condition` case is gone, and
+  with it the condition cases of the evaluator (`forc.rs`), the code run as the program runs
+  (`residual.rs`), the name walkers (`strict.rs`, `definition.rs`, `library.rs`, `lower.rs`,
+  `holes.rs`) and the code generator's name resolution (`graph-codegen/src/book.rs`).
+- **What the conditions did as the program runs, patterns now do.** A pattern of a later `in`
+  part decided as the program runs chooses the vector by its test (`residual.rs`, `kept_if`,
+  used by every `in` part; before, only the first `in` part could have such a pattern). A
+  struct tested by a test with its subject left out (`i & .x > 2`) is kept as it is
+  (`matching.rs`, `narrow`), as it is for a set that mentions itself.
+- **Rewritten** (40 places): the prelude 8 (`holds`'s `failures` and `broken` through a new
+  field `tries`; `data` through a new field `names`; `get`; the four scalar laws as
+  `[…] is [true; _]`); `html.graph` 4 (`Element`'s `body`, `attrs_of` as a walk of a
+  `match` that gives `[]` for a name in `NotAttr`, `graph_inputs`, `graph_view`'s `column`
+  as `[row for row & == rows[at] in rows[..at]]`); the htmx demo 2; the book 5, the
+  examples 2, the notebook assistant's prompt 1, `left.rs`'s text of a filter and of "every"
+  2; the tests 16 (and the error corpus, with a new entry for the refused form).
+- **Could not be written as a pattern of its own, and goes through a list holding the
+  test's result**: a test of several walked names that is not a comparison with one of them
+  (`holds`), and "not in a set" (`k is notation: false`): there is no complement pattern.
+  Recorded as open in question 74.
+- **Generated Rust unchanged**: `pretty` on the 28 programs of the examples, the htmx demo
+  and `graph-html` gives the same Rust before and after, apart from the numbers of two
+  temporary names in `card` and `page` (the prelude has more statements).

@@ -450,20 +450,15 @@ impl Finder {
             }
             K::ListFor(f) | K::StructFor(f) => {
                 let depth = self.frames.len();
-                for c in &f.clauses {
-                    match c {
-                        ast::Clause::Walk { pattern, list, .. } => {
-                            self.expr(list);
-                            self.pattern(pattern, None);
-                            let names = pattern
-                                .names()
-                                .into_iter()
-                                .map(|n| (n.clone(), pattern.span))
-                                .collect();
-                            self.frames.push(SFrame { local: true, names });
-                        }
-                        ast::Clause::Condition(st) => self.statement(st, false),
-                    }
+                for ast::Clause { pattern, list, .. } in &f.clauses {
+                    self.expr(list);
+                    self.pattern(pattern, None);
+                    let names = pattern
+                        .names()
+                        .into_iter()
+                        .map(|n| (n.clone(), pattern.span))
+                        .collect();
+                    self.frames.push(SFrame { local: true, names });
                 }
                 self.expr(&f.body);
                 self.frames.truncate(depth);

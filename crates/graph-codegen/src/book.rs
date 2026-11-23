@@ -2804,14 +2804,9 @@ impl BookNav {
             }),
             K::ListFor(f) | K::StructFor(f) => self.block(|n| {
                 use graph_syntax::book as ast;
-                for c in &f.clauses {
-                    match c {
-                        ast::Clause::Walk { pattern, list, .. } => {
-                            n.expr(list);
-                            n.arm_pattern(pattern, true);
-                        }
-                        ast::Clause::Condition(st) => n.statement(st, true),
-                    }
+                for ast::Clause { pattern, list, .. } in &f.clauses {
+                    n.expr(list);
+                    n.arm_pattern(pattern, true);
                 }
                 n.expr(&f.body);
             }),

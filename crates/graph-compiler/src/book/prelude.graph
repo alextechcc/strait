@@ -501,21 +501,17 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 
     // a scalar times a value: asked for every sample `k` and `l` of the scalars
     "scale_closed"         => [
-        k for k in over.scalars.samples,
-        (over.has & { x: k * a }).value: false
-    ].len == 0,
+        (over.has & { x: k * a }).value for k in over.scalars.samples
+    ] is [true; _],
     "scale_distributes"    => [
-        k for k in over.scalars.samples,
-        k * (a + b) == k * a + k * b: false
-    ].len == 0,
+        k * (a + b) == k * a + k * b for k in over.scalars.samples
+    ] is [true; _],
     "scalars_distribute"   => [
-        k for k in over.scalars.samples, l in over.scalars.samples,
-        (k + l) * a == k * a + l * a: false
-    ].len == 0,
+        (k + l) * a == k * a + l * a for k in over.scalars.samples, l in over.scalars.samples
+    ] is [true; _],
     "scale_associative"    => [
-        k for k in over.scalars.samples, l in over.scalars.samples,
-        (k * l) * a == k * (l * a): false
-    ].len == 0,
+        (k * l) * a == k * (l * a) for k in over.scalars.samples, l in over.scalars.samples
+    ] is [true; _],
     "scale_identity"       => over.scalars.one * a == a,
 
     // and, or, not (which are for Bools, section 2)
@@ -647,24 +643,22 @@ BooleanAlgebra: Lattice & { bottom: _, top: _,
 };
 
 /// Whether the laws of a structure hold of its `samples`: every law tried on every three
-/// of them. `failures` is what did not hold, each `[law, a, b, c]`, and `broken` the
-/// names of those laws, each once. It is a test on known values, not a proof.
+/// of them. `tries` is each try with whether the law held, `[law, a, b, c, held]`;
+/// `failures` is what did not hold, each `[law, a, b, c]`, and `broken` the names of those
+/// laws, each once. It is a test on known values, not a proof.
 ///
 /// ```
 /// (holds & { of: integers }).value
 /// (holds & { of: Field & { ..integers } }).broken
 /// ```
 holds: { of: _,
-    failures: [
-        [name, a, b, c]
-        for [name, _] in of.laws, a in of.samples, b in of.samples, c in of.samples,
-        (law & { name, over: of, a, b, c }).value: false
+    // each try with whether the law held, and the tries where it did not
+    tries: [
+        [name, a, b, c, (law & { name, over: of, a, b, c }).value]
+        for [name, _] in of.laws, a in of.samples, b in of.samples, c in of.samples
     ],
-    broken: [
-        name
-        for [name, _] in of.laws,
-        [1 for [n, _, _, _] in failures, n == name: true].len > 0: true
-    ],
+    failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
+    broken: [name for [name & in [n for [n, _, _, _] in failures], _] in of.laws],
     value: failures.len == 0,
 };
 
@@ -793,12 +787,16 @@ esc: { of: Str,
 notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display"];
 
 // The data of a struct: its members whose names are not `notation`.
-/// The data of a struct: its `[name, value]` members that are not `notation`.
+/// The data of a struct: its `[name, value]` members that are not `notation` (`names`
+/// are their names).
 ///
 /// ```
 /// (data & { of: { a: 1, repr: "x" } }).value
 /// ```
-data: { of: {}, value: [[k, w] for [k, w] in of, k is notation: false] };
+data: { of: {},
+    names: [k for [k, false] in [[k, k is notation] for [k, _] in of]],
+    value: [[k, w] for [k & in names, w] in of],
+};
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
 // a `for` walks them.
@@ -961,7 +959,7 @@ same: { a: _, b: _, value: match [a, b] {
 /// (get & { from: { a: 1 }, at: "a" }).value
 /// (get & { from: { a: 1 }, at: "b" }).value
 /// ```
-get: { from: {}, at: _, value: match [p for [k, p] in from, k == at: true] {
+get: { from: {}, at: _, value: match [p for [== at, p] in from] {
     []        => Missing,
     [v, .._]  => v,
 } };

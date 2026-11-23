@@ -45,11 +45,27 @@ fn members_that_do_not_fit_the_pattern_are_left_out() {
 }
 
 #[test]
-fn for_conditions_keep_members() {
+fn a_pattern_keeps_members() {
+    shows(&format!("{XS}evens: [x for x & % 2 == 0 in xs];"), "evens", "[2]");
+    // a later pattern may read an earlier walked name
+    shows("ys: [1, 2, 3];\nup: [[a, b] for a in ys, b & > a in ys];", "up", "[[1, 2], [1, 3], [2, 3]]");
+    // a test of several walked names is a pattern on a list that holds its result
     shows(
-        &format!("{XS}evens: [x for x in xs, x % 2: 0];"),
-        "evens",
-        "[2]",
+        "ys: [1, 2, 3];\nsum4: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in ys, b in ys]];",
+        "sum4",
+        "[[1, 3], [2, 2], [3, 1]]",
+    );
+}
+
+#[test]
+fn a_condition_after_the_in_parts_is_refused() {
+    let e = source(&format!("{XS}evens: [x for x in xs, x % 2: 0];")).evaluate().err().expect("refused");
+    assert_eq!(e.code, "E-SYNTAX");
+    assert!(e.message.contains("keeps the members its pattern fits"), "{}", e.message);
+    assert!(
+        e.help.as_deref().unwrap_or("").contains("`for x & % 2 == 0 in xs`"),
+        "{:?}",
+        e.help
     );
 }
 

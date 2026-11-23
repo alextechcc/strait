@@ -117,7 +117,7 @@ fn a_lists_length_is_tested_at_the_door() {
 mod filt {
     graph::graph! {
         Item: { x: Int32, w: Int32 };
-        a: { items: [Item; _], big: [i.x for i in items, i.x > 2: true] };
+        a: { items: [Item; _], big: [i.x for i & .x > 2 in items] };
         b: { items: [Item; _], heavy: [i.x for i & { w: > 2 } in items] };
         export a;
         export b;

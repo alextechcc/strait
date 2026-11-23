@@ -35,17 +35,45 @@ pairs:  [[1, "one"], [2, "two"]];
 firsts: [a for [a, b] in pairs];          // [1, 2]
 ```
 
-After the `in` part may come conditions, written as they are in a struct. A member is
-kept only if they hold:
+That is the only way to choose members: a test of the member is a pattern on it. A test
+with its subject left out (`% 2 == 0`, `.len > 2`, `!= "x"`) is the member tested, a value
+in a list or a struct pattern is that part of it, and a pattern may read a name from
+outside the `for`:
 
 ```graph
-evens: [x for x in xs, x % 2: 0];         // [2]
+evens: [x for x & % 2 == 0 in xs];        // [2]
+small: [x for x & .len < 3 in [[1], [1, 2, 3]]];
+                                          // [[1]]
+rows:  [{ id: 1, done: true }, { id: 2, done: false }];
+todo:  [r.id for r & { done: false } in rows];   // [2]
+gone:  1;
+kept:  [r for r & .id != gone in rows];   // the row whose id is 2
 ```
+
+There is no condition after the `in` parts: `[x for x in xs, x % 2: 0]` does not build, and
+its help is `for x & % 2 == 0 in xs`. One way to choose means a reader looks in one place to
+see which members are kept, and a filter is read the same in a `for` and in a `match` arm.
 
 Two `in` parts give every combination, the second inside the first:
 
 ```graph
 grid: [[x, y] for x in 0..3, y in 0..2];
+```
+
+A later `in` part's pattern may read a name an earlier one made, so a test that compares
+two walked members is a pattern on the second:
+
+```graph
+ascending: [[a, b] for a in xs, b & > a in xs];   // [[1, 3], [1, 2], [2, 3]]
+```
+
+A test that needs several walked names and is not a comparison with one of them is a
+pattern on a list that holds its result: walk the combinations with the test worked out
+beside them, and keep those where it is `true`:
+
+```graph
+fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
+                                          // [[3, 1], [1, 3], [2, 2]]
 ```
 
 A `for` is one scope, so a name made in two of its `in` parts is said twice, and must be

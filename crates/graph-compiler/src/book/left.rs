@@ -563,8 +563,8 @@ impl Writer<'_> {
         self.params.remove(&(tpl, 0));
         match kind {
             K::Map => format!("[{body_text} for {m} in {coll}]"),
-            K::Filter => format!("[{m} for {m} in {coll}, {body_text}: true]"),
-            K::All => format!("([{m} for {m} in {coll}, {body_text}: false] == [])"),
+            K::Filter => format!("[{m} for [{m}, true] in [[{m}, {body_text}] for {m} in {coll}]]"),
+            K::All => format!("([{body_text} for {m} in {coll}] is [true; _])"),
             K::FlatMap => format!("[x for {m} in {coll}, x in {body_text}]"),
             K::Dfa(i) => format!("({coll} is {})", self.ev.cx.dfas[i].text),
         }

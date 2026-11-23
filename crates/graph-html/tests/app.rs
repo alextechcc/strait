@@ -97,7 +97,7 @@ counter: Fields & { count: Count, start: { count: 0 }, view: div & { body: [
     span & { body: f"{count}" },
     button & { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } } ] } };
 page: Fields & { shown: [Str; _], start: { shown: ["x", "y"] }, view: div & { body: [
-    button & { key: "drop-x", body: "drop x", onclick: { shown: [one for one in ^shown, one == "x": false] } },
+    button & { key: "drop-x", body: "drop x", onclick: { shown: [one for one & != "x" in ^shown] } },
     button & { key: "add-x",  body: "add x",  onclick: { shown: [..^shown, "x"] } },
     ..[counter & { key: one } for one in shown] ] } };
 "#;

@@ -553,7 +553,14 @@ doubled: [x * 2 for x in xs];             // [6, 2, 4]
 big:    [x for x & > 1 in xs];            // [3, 2]
 pairs:  [[1, \"one\"], [2, \"two\"]];
 firsts: [a for [a, b] in pairs];          // [1, 2]
-evens: [x for x in xs, x % 2: 0];         // [2]
+evens: [x for x & % 2 == 0 in xs];        // [2]
+small: [x for x & .len < 3 in [[1], [1, 2, 3]]];
+rows:  [{ id: 1, done: true }, { id: 2, done: false }];
+todo:  [r.id for r & { done: false } in rows];   // [2]
+gone:  1;
+kept:  [r for r & .id != gone in rows];
+ascending: [[a, b] for a in xs, b & > a in xs];
+fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
 grid: [[x, y] for x in 0..3, y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
@@ -569,6 +576,11 @@ fn s7_for() {
     shows(FOR, "big", "[3, 2]");
     shows(FOR, "firsts", "[1, 2]");
     shows(FOR, "evens", "[2]");
+    shows(FOR, "small", "[[1]]");
+    shows(FOR, "todo", "[2]");
+    shows(FOR, "kept", "[{ done: false, id: 2 }]");
+    shows(FOR, "ascending", "[[1, 3], [1, 2], [2, 3]]");
+    shows(FOR, "fours", "[[3, 1], [1, 3], [2, 2]]");
     shows(FOR, "grid.len", "6");
     shows(FOR, "cost", "{ apple: 12, pear: 10 }");
     shows(FOR, "twice", "{ x: 6, y: 8 }");

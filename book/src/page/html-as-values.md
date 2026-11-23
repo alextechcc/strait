@@ -73,7 +73,7 @@ Element: e & Html & { element: Str,
     with: [
         element,
         (attrs_of & { of: e }).attrs,
-        [inside for [field, inside] in e, field == "body": true],
+        [inside for ["body", inside] in e],
         element,
     ],
 };

@@ -1388,12 +1388,7 @@ fn mentions_in(e: &ast::Expr, names: &BTreeSet<String>, nested: u32) -> bool {
         }),
         K::ListFor(f) | K::StructFor(f) => {
             inner(&f.body)
-                || f.clauses.iter().any(|c| match c {
-                    ast::Clause::Walk { list, .. } => inner(list),
-                    ast::Clause::Condition(s) => {
-                        inner(&s.right) || matches!(&s.left, ast::Left::Condition(x) if inner(x))
-                    }
-                })
+                || f.clauses.iter().any(|c| inner(&c.list))
         }
         K::Match { subject, arms } => m(subject) || arms.iter().any(|a| inner(&a.result)),
     }

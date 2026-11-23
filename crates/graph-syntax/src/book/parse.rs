@@ -1421,7 +1421,7 @@ impl Parser {
         Ok(mk(ExprKind::Struct { entries }, gspan))
     }
 
-    /// `for p in xs, q in ys, cond: set` after the body, up to the end of the group.
+    /// `for p in xs, q in ys` after the body, up to the end of the group.
     fn for_rest(&mut self, body: Expr) -> R<For> {
         self.pos += 1; // `for`
         let mut clauses = Vec::new();
@@ -1437,7 +1437,7 @@ impl Parser {
             if self.eat_word("in") {
                 let list = self.expr()?;
                 let span = join(start, list.span);
-                clauses.push(Clause::Walk {
+                clauses.push(Clause {
                     pattern: to_pattern(e),
                     list,
                     span,
@@ -1451,7 +1451,15 @@ impl Parser {
                     ),
                 );
             } else if self.colon() || self.arrow() {
-                clauses.push(Clause::Condition(self.statement_after(e)?));
+                // a condition after the `in` parts: the members kept are those the walk's
+                // pattern fits, and that is the one way to choose them
+                let st = self.statement_after(e)?;
+                return Err(Error::new(
+                    "E-SYNTAX",
+                    st.span,
+                    "a `for` keeps the members its pattern fits, and takes no condition after its `in` parts",
+                )
+                .with_help(filter_help(&clauses, &st)));
             } else {
                 return err(
                     self.span(),
@@ -1631,7 +1639,7 @@ fn spread(parts: Vec<Expr>, span: Span) -> Expr {
         span,
     };
     let (part, member) = ("·part", "·member");
-    let walk = |p: &str, list: Expr| Clause::Walk {
+    let walk = |p: &str, list: Expr| Clause {
         pattern: Pattern {
             kind: PatternKind::Name(name(p)),
             span,
@@ -1815,4 +1823,77 @@ fn text_literal(s: &str, span: Span) -> R<Option<String>> {
         return Ok(Some(s[2 + hashes..s.len() - 1 - hashes].to_string()));
     }
     Ok(None)
+}
+
+/// What to write for a condition after the `in` parts of a `for` (`x % 2: 0`): the same test
+/// as a pattern on the member walked (`x & % 2 == 0 in xs`), when the condition tests the
+/// name the last walk makes; otherwise the two ways a pattern says it.
+fn filter_help(clauses: &[Clause], st: &Statement) -> String {
+    let general = "write the test as the pattern of what is walked: `[x for x & % 2 == 0 in xs]`, \
+`[v for [\"body\", v] in s]`, `[e for e & { done: false } in items]`; a later pattern \
+may read an earlier walked name: `for a in xs, b & > a in ys`; any other test is a pattern \
+on a list that holds its result: `[x for [x, true] in [[x, test] for x in xs]]`";
+    let Some(Clause { pattern, list, .. }) = clauses.last() else {
+        return general.to_string();
+    };
+    let PatternKind::Name(x) = &pattern.kind else {
+        return general.to_string();
+    };
+    let Left::Condition(l) = &st.left else {
+        return general.to_string();
+    };
+    let Some(rest) = without_subject(l, &x.name) else {
+        return general.to_string();
+    };
+    let rest = rest.trim_start().to_string();
+    let test = match (&l.kind, &st.right.kind) {
+        (ExprKind::Binary { op: BinOp::Compare(_), .. }, ExprKind::Bool(true)) => rest,
+        (ExprKind::Binary { op: BinOp::Compare(c), right, .. }, ExprKind::Bool(false)) => {
+            let not = match c {
+                Compare::Eq => Compare::Ne,
+                Compare::Ne => Compare::Eq,
+                Compare::Lt => Compare::Ge,
+                Compare::Le => Compare::Gt,
+                Compare::Gt => Compare::Le,
+                Compare::Ge => Compare::Lt,
+            };
+            let ExprKind::Binary { left, .. } = &l.kind else { unreachable!() };
+            let Some(lhs) = without_subject(left, &x.name) else {
+                return general.to_string();
+            };
+            format!("{} {} {}", lhs.trim_start(), not.text(), plain(right)).trim_start().to_string()
+        }
+        (ExprKind::Binary { op: BinOp::Compare(_), .. }, _) => return general.to_string(),
+        (_, r) if matches!(r, ExprKind::Number(_) | ExprKind::Text(_) | ExprKind::Bool(_) | ExprKind::Name(_)) => {
+            format!("{rest} == {}", plain(&st.right))
+        }
+        _ => return general.to_string(),
+    };
+    format!(
+        "write the test as the pattern of what is walked: `for {} & {test} in {}`",
+        x.name,
+        plain(list)
+    )
+}
+
+/// `e` written without its first operand, when that is the name `x` (`x.len > 2` is
+/// `.len > 2`, `x % 2` is `% 2`): the test with its subject left out.
+fn without_subject(e: &Expr, x: &str) -> Option<String> {
+    match &e.kind {
+        ExprKind::Name(n) if n.name == x => Some(String::new()),
+        ExprKind::Field { base, name } => Some(format!("{}.{}", without_subject(base, x)?, name.name)),
+        ExprKind::Binary { op, left, right, .. } if !matches!(op, BinOp::Both | BinOp::Either | BinOp::And | BinOp::Or) => {
+            Some(format!("{} {} {}", without_subject(left, x)?, op.text(), plain(right)))
+        }
+        _ => None,
+    }
+}
+
+/// An expression as text, without the parentheses `Display` puts around every group.
+fn plain(e: &Expr) -> String {
+    match &e.kind {
+        ExprKind::Binary { op, left, right, .. } => format!("{} {} {}", plain(left), op.text(), plain(right)),
+        ExprKind::Field { base, name } => format!("{}.{}", plain(base), name.name),
+        _ => e.to_string(),
+    }
 }

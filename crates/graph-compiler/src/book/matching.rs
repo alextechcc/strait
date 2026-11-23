@@ -274,6 +274,9 @@ impl Ev {
             }
             V::Guarded(_, x) => self.narrow(x, s, span),
             V::Struct(_) | V::List(_) if matches!(s, V::Rec(_)) => Ok(v.clone()),
+            // a test with its subject left out (`.x > 2`) has been asked of the value; what
+            // it says is about what is read from the value, so the value is kept as it is
+            V::Struct(_) | V::List(_) if matches!(s, V::Sect(_)) => Ok(v.clone()),
             V::List(_) if matches!(s, V::List(l) if l.items.iter().all(|i| matches!(i, V::Any))) => {
                 Ok(v.clone())
             }

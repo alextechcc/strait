@@ -25,9 +25,7 @@ impl Ev {
     /// `{ e for p in s, … }` where `s` is a set of names that cannot be listed: the rule it
     /// says, as a struct with no field written. `None` when `s` is something a `for` walks.
     pub(crate) fn struct_rule(&mut self, f: &ast::For, env: &Env, span: Span) -> R<Option<V>> {
-        let ast::Clause::Walk { list, pattern, .. } = &f.clauses[0] else {
-            return Ok(None);
-        };
+        let ast::Clause { list, pattern, .. } = &f.clauses[0];
         let src = self.eval(list, env)?;
         let src = match src {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
@@ -39,7 +37,7 @@ impl Ev {
         let say = "a `for` in braces over a set that cannot be listed writes no field: it says \
                    what any field with such a name is, written `{ [k, T] for k in S }`";
         if f.clauses.len() > 1 {
-            return err("E-RULE", span, format!("{say}, with one `in` part and no conditions"));
+            return err("E-RULE", span, format!("{say}, with one `in` part"));
         }
         let ast::PatternKind::Name(k) = &pattern.kind else {
             return err("E-RULE", pattern.span, format!("{say}: `k` is a name"));

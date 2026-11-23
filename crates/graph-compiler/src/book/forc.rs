@@ -1,8 +1,8 @@
 //! Walking with `for` (book section 7), in brackets and in braces.
 //!
 //! `[e for p in xs, …]` walks `xs`. The pattern between `for` and `in` chooses as well as
-//! changes (a member that does not fit it is left out), conditions after the `in` parts keep
-//! a member only when they hold, several `in` parts give every combination, and a name made in
+//! changes (a member that does not fit it is left out, and that is the only way to choose),
+//! several `in` parts give every combination, and a name made in
 //! two `in` parts must be the same in both, which joins two walks. A bare name in the pattern
 //! follows Rust's rule (section 4), as in a `match` arm: the pattern is walked by `walk` with
 //! the same rule.
@@ -34,9 +34,7 @@ pub enum Member {
 impl Ev {
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
-        let ast::Clause::Walk { list, pattern, .. } = &f.clauses[0] else {
-            return err("E-SYNTAX", span, "a `for` starts with an `in` part");
-        };
+        let ast::Clause { list, pattern, .. } = &f.clauses[0];
         let in_braces = std::mem::take(&mut self.walk_in_braces);
         let src = self.eval(list, env)?;
         let src = match src {
@@ -255,7 +253,7 @@ impl Ev {
         if f.clauses.len() > 1 {
             return unsupported(
                 span,
-                "conditions or more `in` parts when walking a set of lists",
+                "more `in` parts when walking a set of lists",
             );
         }
         let mut m = HashMap::new();
@@ -299,11 +297,8 @@ impl Ev {
         if matches!(src, V::Res(..)) {
             return unsupported(span, "walking a list not known when compiling");
         }
-        let source_name = match &f.clauses[0] {
-            ast::Clause::Walk { list, .. } => match &list.kind {
-                ast::ExprKind::Name(n) => Some(n.name.clone()),
-                _ => None,
-            },
+        let source_name = match &f.clauses[0].list.kind {
+            ast::ExprKind::Name(n) => Some(n.name.clone()),
             _ => None,
         };
         let (source, source_name) = if all_fit {
@@ -325,7 +320,7 @@ impl Ev {
     }
 
     /// What one member of the first `in` part gives: every combination with the other `in`
-    /// parts whose conditions hold, each written by the body.
+    /// parts whose patterns fit, each written by the body.
     pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<V>) -> R<()> {
         let names = HashMap::new();
         self.for_clauses(f, 0, env, names, Some(Member::One(x)), out)
@@ -391,7 +386,7 @@ impl Ev {
             return Ok(());
         }
         match &f.clauses[k] {
-            ast::Clause::Walk {
+            ast::Clause {
                 pattern,
                 list,
                 span,
@@ -475,37 +470,6 @@ impl Ev {
                     self.for_clauses(f, k + 1, env, n2, None, out)?;
                 }
                 Ok(())
-            }
-            ast::Clause::Condition(st) => {
-                let env2 = push(env, Frame::Local(names.clone()));
-                match &st.left {
-                    ast::Left::Condition(l) => {
-                        let a = self.eval(l, &env2)?;
-                        let a = self.need(a, l.span)?;
-                        let b = self.eval(&st.right, &env2)?;
-                        match self.fits(&a, &b, st.span)? {
-                            Fit::Yes => self.for_clauses(f, k + 1, env, names, None, out),
-                            Fit::No => Ok(()),
-                            _ => unsupported(
-                                st.span,
-                                "a `for` condition decided as the program runs",
-                            ),
-                        }
-                    }
-                    ast::Left::Pattern(p) => {
-                        // a statement about a name of the `for`: one more piece of it
-                        let r = self.eval(&st.right, &env2)?;
-                        let mut binds = Vec::new();
-                        let fit = self.walk(&r, p, &env2, &mut binds, false)?;
-                        if fit == Fit::No {
-                            return Ok(());
-                        }
-                        match self.for_join(&names, binds, st.span)? {
-                            Some(n2) => self.for_clauses(f, k + 1, env, n2, None, out),
-                            None => Ok(()),
-                        }
-                    }
-                }
             }
         }
     }

@@ -150,10 +150,7 @@ impl Display for For {
             if i > 0 {
                 f.write_str(", ")?;
             }
-            match c {
-                Clause::Walk { pattern, list, .. } => write!(f, "{pattern} in {list}")?,
-                Clause::Condition(s) => write!(f, "{s}")?,
-            }
+            write!(f, "{} in {}", c.pattern, c.list)?;
         }
         Ok(())
     }

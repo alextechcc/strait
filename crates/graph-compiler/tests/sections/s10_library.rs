@@ -518,7 +518,7 @@ fn a_set_made_from_a_list_that_ends_can_be_walked() {
     );
     shows(&format!("{src}n: seen.len;"), "n", "3");
     shows(
-        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members, s in seen.members, s == \"bo\": true];"),
+        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members, s & \"bo\" in seen.members];"),
         "w",
         "[[1, \"bo\"], [2, \"bo\"]]",
     );

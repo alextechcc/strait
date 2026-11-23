@@ -47,7 +47,7 @@ mod walk {
             line:  Str,
             parts: (split & { text: line, by: " " }).parts,
             loud:  [p.upper for p in parts],
-            long:  [p for p in parts, p.len > 2: true],
+            long:  [p for p & .len > 2 in parts],
             sizes: [p.len for p in parts],
             order: sizes.sorted,
             total: sizes.sum,
@@ -290,7 +290,7 @@ mod flat {
         flat: {
             t:     Str,
             lines: (split & { text: t, by: ";" }).parts,
-            words: [w.upper for l in lines, w in (split & { text: l, by: " " }).parts, w.len > 1: true],
+            words: [w.upper for l in lines, w & .len > 1 in (split & { text: l, by: " " }).parts],
             count: words.len,
         };
         export flat;

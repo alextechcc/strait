@@ -467,20 +467,17 @@ pub enum Entry {
 pub struct For {
     /// What each member kept writes.
     pub body: Box<Expr>,
-    /// The `in` parts and conditions, in order. The first is always a `Walk`.
+    /// The `in` parts, in order: two or more give every combination. Which members are kept
+    /// is said by their patterns; there is no other way to choose them.
     pub clauses: Vec<Clause>,
 }
 
+/// `pattern in list`: one `in` part of a `for`.
 #[derive(Debug, Clone)]
-pub enum Clause {
-    /// `pattern in list`.
-    Walk {
-        pattern: Pattern,
-        list: Expr,
-        span: Span,
-    },
-    /// A condition after an `in` part, written as in a struct: `x % 2: 0`.
-    Condition(Statement),
+pub struct Clause {
+    pub pattern: Pattern,
+    pub list: Expr,
+    pub span: Span,
 }
 
 #[derive(Debug, Clone)]
@@ -562,14 +559,9 @@ impl Expr {
             }
             ExprKind::ListFor(fo) | ExprKind::StructFor(fo) => {
                 fo.body.each(f);
-                for c in &fo.clauses {
-                    match c {
-                        Clause::Walk { pattern, list, .. } => {
-                            pattern.each_expr(f);
-                            list.each(f);
-                        }
-                        Clause::Condition(st) => st.each_expr(f),
-                    }
+                for Clause { pattern, list, .. } in &fo.clauses {
+                    pattern.each_expr(f);
+                    list.each(f);
                 }
             }
             ExprKind::Match { subject, arms } => {

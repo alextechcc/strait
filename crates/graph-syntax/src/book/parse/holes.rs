@@ -492,25 +492,13 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
             let names = f
                 .clauses
                 .iter()
-                .flat_map(|c| match c {
-                    Clause::Walk { pattern, .. } => pattern
-                        .names()
-                        .into_iter()
-                        .map(|n| n.name.clone())
-                        .collect(),
-                    Clause::Condition(_) => Vec::new(),
-                })
+                .flat_map(|c| c.pattern.names().into_iter().map(|n| n.name.clone()))
                 .collect();
             bound.push(names);
             outward(&mut f.body, bound);
-            for c in &mut f.clauses {
-                match c {
-                    Clause::Walk { pattern, list, .. } => {
-                        outward_pattern(pattern, bound);
-                        outward(list, bound);
-                    }
-                    Clause::Condition(s) => outward_statement(s, bound),
-                }
+            for Clause { pattern, list, .. } in &mut f.clauses {
+                outward_pattern(pattern, bound);
+                outward(list, bound);
             }
             bound.pop();
         }

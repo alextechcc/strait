@@ -40,7 +40,7 @@ fn written_len_agrees_with_the_store() {
         "xs: [1, 2, 3];",
         "xs: [\"a\", [1, 2], { x: 1 }, 4];",
         "xs: [n for n in 0..40];",
-        "xs: [n * 2 for n in 0..25, n % 3: 0];",
+        "xs: [n * 2 for n & % 3 == 0 in 0..25];",
     ] {
         let program = graph_syntax::book::parse_program_str(src).unwrap();
         let mut ev = Ev::new(&program).unwrap();

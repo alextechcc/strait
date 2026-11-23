@@ -440,7 +440,7 @@ false
 xs:      [3, 1, 2];
 doubled: [x * 2 for x in xs];           // change every member
 big:     [x for x & > 1 in xs];         // keep the members above 1
-evens:   [x for x in xs, x % 2: 0];     // keep those for which x % 2 is 0
+evens:   [x for x & % 2 == 0 in xs];  // keep those for which x % 2 is 0
 squares: [i * i for i in 1..=4];        // walk a range to do something 4 times
 ```
 
@@ -458,8 +458,8 @@ $ cargo graph repl examples/tour/05_for.graph
 
 What stands between `for` and `in` is a pattern, like the left of `:` in step 4. A member
 that does not fit it is left out. That is why one form both changes and chooses: in `big`,
-the pattern `x & > 1` fits only the members above 1. A condition after a comma, as in
-`evens`, is written like a statement: "`x % 2` is 0".
+the pattern `x & > 1` fits only the members above 1. It is the only way to choose: any
+test is a pattern, as in `evens`, where `% 2 == 0` is a test with its subject left out.
 
 The pattern may take a member apart, and two `in` parts give every combination:
 

@@ -782,18 +782,11 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
             // a `for` is one scope: the names its patterns make
             let mut inner = bound.clone();
             for c in &fo.clauses {
-                if let ast::Clause::Walk { pattern, .. } = c {
-                    inner.extend(pattern.names().iter().map(|n| n.name.clone()));
-                }
+                inner.extend(c.pattern.names().iter().map(|n| n.name.clone()));
             }
-            for c in &fo.clauses {
-                match c {
-                    ast::Clause::Walk { pattern, list, .. } => {
-                        free_in(list, &inner, free);
-                        free_in_pat(pattern, &inner, free);
-                    }
-                    ast::Clause::Condition(s) => free_in_stmt(s, &inner, free),
-                }
+            for ast::Clause { pattern, list, .. } in &fo.clauses {
+                free_in(list, &inner, free);
+                free_in_pat(pattern, &inner, free);
             }
             free_in(&fo.body, &inner, free);
         }

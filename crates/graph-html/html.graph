@@ -59,7 +59,7 @@ Element: e & Html & { element: Str,
     with: [
         element,
         (attrs_of & { of: e }).attrs,
-        [inside for [field, inside] in e, field == "body": true],
+        [inside for ["body", inside] in e],
         element,
     ],
 };
@@ -224,19 +224,22 @@ attrs_of: { of: {},
     attrs: [
         attr
         for [field, given] in of,
-        field is NotAttr: false,
-        attr in match (attr_value & { field, of: given }).value {
-            true             => [Html & { text: " {}", with: [(attr_name & { of: field }).name] }],
-            false            => [],
-            words & Str      => [Html & {
-                text: " {}=\"{}\"",
-                with: [(attr_name & { of: field }).name, words],
-            }],
-            number & Numeric => [Html & {
-                text: " {}=\"{}\"",
-                with: [(attr_name & { of: field }).name, number],
-            }],
-            _ => [],
+        // a name that is not an attribute gives nothing, and its value is not read
+        attr in match field is NotAttr {
+            true  => [],
+            false => match (attr_value & { field, of: given }).value {
+                true             => [Html & { text: " {}", with: [(attr_name & { of: field }).name] }],
+                false            => [],
+                words & Str      => [Html & {
+                    text: " {}=\"{}\"",
+                    with: [(attr_name & { of: field }).name, words],
+                }],
+                number & Numeric => [Html & {
+                    text: " {}=\"{}\"",
+                    with: [(attr_name & { of: field }).name, number],
+                }],
+                _ => [],
+            },
         }
     ],
 };
@@ -703,7 +706,7 @@ Steps: [Step; _];
 
 /// The values a graph starts from: what it depends on that is not known yet.
 graph_inputs: { steps: Steps,
-    names: [step.text for step in steps, step.op == "input": true],
+    names: [step.text for step & { op: "input" } in steps],
 };
 
 /// How far each step is from the inputs: one more than the furthest thing it reads. A list
@@ -738,7 +741,7 @@ graph_view: Component & {
     count: steps.len,
     // a step's place in its row: how many earlier steps share the row
     column: [
-        [before for before in 0..at, rows[before] == rows[at]: true].len
+        [row for row & == rows[at] in rows[..at]].len
         for at in 0..count
     ],
     px: [60 + column[at] * 130 for at in 0..count],

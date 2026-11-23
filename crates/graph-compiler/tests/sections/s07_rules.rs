@@ -99,7 +99,7 @@ fn any_others_is_a_rule_that_says_nothing() {
 fn a_rule_is_written_as_a_pair_of_the_name_walked() {
     let e = source("R: { [\"x\", Int] for k in Str };").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
-    let e = source("R: { [k, Int] for k in Str, k: \"a\" };").evaluate().err().expect("refused");
+    let e = source("R: { [k, Int] for k & \"a\" in Str };").evaluate().err().expect("refused");
     assert_eq!(e.code, "E-RULE");
     // over a set that can be listed, a `for` in braces writes fields
     shows("R: { [k, 0] for k in in [\"a\", \"b\"] };", "R", "{ a: 0, b: 0 }");

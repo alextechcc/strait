@@ -42,7 +42,7 @@ catch a misspelt name; a rule over a regex leaves names outside it alone.
 
 A rule writes no field, so `for` does not walk it: `[p for p in Deep]` is `[]`.
 
-The pair is written `[k, T]`, with `k` the name walked, one `in` part and no conditions;
+The pair is written `[k, T]`, with `k` the name walked and one `in` part;
 anything else is refused (`E-RULE`), since there is nothing to walk.
 
 ## The default module's rule

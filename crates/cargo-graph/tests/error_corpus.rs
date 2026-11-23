@@ -60,11 +60,12 @@ const CORPUS: &[(&str, &str)] = &[
     // ---------------------------------------------------------------- lists
     ("pattern that fits in several ways", "[..a, ..b]: [1, 2, 3];\n"),
     ("length of an endless list", "naturals: 0..;\nn: naturals.len;\n"),
-    ("filter of an endless list", "naturals: 0..;\nsmall: [n for n in naturals, n < 5: true];\n"),
+    ("filter of an endless list", "naturals: 0..;\nsmall: [n for n & < 5 in naturals];\n"),
     ("list that needs itself", "xs: [..xs];\n"),
     ("for over a number", "a: [x for x in 3];\n"),
+    ("condition after a for", "xs: [1, 2, 3];\nevens: [x for x in xs, x % 2: 0];\n"),
     // ---------------------------------------------------------------- rules and structs
-    ("rule written wrongly", "R: { [k, Int] for k in Str, k != \"a\": true };\n"),
+    ("rule written wrongly", "R: { [k, Int] for k & != \"a\" in Str };\n"),
     ("field every value has", "p: { abs: 3 };\n"),
     ("value that needs itself", "x: { n: n - 1 };\n"),
     // ---------------------------------------------------------------- Rust

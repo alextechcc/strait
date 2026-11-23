@@ -435,9 +435,9 @@ or change the example.
 - **Walking a set with a name.** "`[Int32 for _ in List]` is as long as any list."
   What is `x` in `[x * 2 for x in List]`? Built: only `_`, or a name standing for anything.
   (Question 48 makes `[Int32; _]` the way to write such a set; the walk keeps its meaning.)
-- **A condition written `name: set`.** In `[x for x in xs, x: > 1]`, the build reads `x: > 1`
-  as one more statement about `x`, so a member is left out when nothing is left. Should it
-  instead be refused, or read as a condition like `x > 1: true`?
+- ~~**A condition written `name: set`.**~~ Gone with every condition after the `in` parts:
+  members are chosen by patterns only (question 74, decided 2026-11-23). `x: > 1` is written
+  `for x & > 1 in xs`.
 - **Rust's rule for pattern names meets `for`.** Under question 20's decision, a program with a
   top-level `x` turns the `x` in `[x * x for x in 1..10]` into a test against that `x`, not a new
   name. This is the cost of Rust's rule that was accepted; it is noted here because it is easy
@@ -2328,7 +2328,7 @@ the right of a statement:
 Element: e & Html & { element: Str,
     text: "<{}{}>{}</{}>",
     with: [element, (attrs_of & { of: e }).attrs,
-           [inside for [field, inside] in e, field == "body": true], element],
+           [inside for ["body", inside] in e], element],
 };
 
 Money: m & { cents: Int,
@@ -2702,3 +2702,67 @@ names of mathematics (`Magma` for `Add`: no programmer looks for that); Lean's s
     nothing breaks, but every program sees them. Options: (a) keep; (b) the eight operator
     sets stay in the prelude and the families move to a file to include (`algebra.graph`,
     beside `units.graph`). Recommended: (b) if the list in the notebook gets in the way.
+
+## 74. Choosing members in a `for`: patterns only (decided 2026-11-23)
+
+**What it was about.** A `for` had two ways to leave members out: the pattern between `for`
+and `in` (`[x for x & > 1 in xs]`, `[a for [a, "x"] in pairs]`), and conditions after the
+`in` parts, written as statements of a struct (`[x for x in xs, x % 2: 0]`,
+`[inside for [field, inside] in e, field == "body": true]`). Two ways to say one thing: a
+reader had to look in two places to see what is kept, and the condition form read the
+walked names a second time.
+
+**Decided (the designer): one obvious way, patterns on the walked member.** The condition
+form is removed. The parser refuses it, and its help writes the same test as a pattern:
+
+```text
+error[E-SYNTAX]: a `for` keeps the members its pattern fits, and takes no condition after its `in` parts
+  = help: write the test as the pattern of what is walked: `for x & % 2 == 0 in xs`
+```
+
+The forms that replace it are all patterns the language already had:
+
+| Was | Now |
+| --- | --- |
+| `[x for x in xs, x % 2: 0]` | `[x for x & % 2 == 0 in xs]` (a test with its subject left out) |
+| `[p for p in parts, p.len > 2: true]` | `[p for p & .len > 2 in parts]` |
+| `[one for one in items, one.id == gone.id: false]` | `[one for one & .id != gone.id in items]` (a pattern reads an outer name) |
+| `[1 for one in items, one.done: false]` | `[1 for { done: false } in items]` |
+| `[inside for [field, inside] in e, field == "body": true]` | `[inside for ["body", inside] in e]` |
+| `[p for [k, p] in from, k == at: true]` | `[p for [== at, p] in from]` |
+| `[x for x in xs, y in ys, x < y: true]` | `[x for x in xs, y & > x in ys]` (a later pattern reads an earlier walked name) |
+| `[k for k in s, C(k): false].len == 0` ("every") | `[C(k) for k in s] is [true; _]` |
+
+**Every existing condition could be rewritten** (prelude, `html.graph`, the htmx demo, the
+examples, the book, the tests). Two kinds have no pattern of their own and go through a list
+that holds the test's result, which is a pattern on the walked item all the same:
+
+- **A test that reads several walked names and is not a comparison with one of them.** The
+  prelude's `holds`: `(law & { name, over: of, a, b, c }).value: false` reads four. It is now
+  `tries: [[name, a, b, c, (law & { … }).value] for …]` and
+  `failures: [[name, a, b, c] for [name, a, b, c, false] in tries]`.
+- **"Not in a set".** There is no complement pattern (`not` is for Bools), so
+  `k is notation: false` (the prelude's `data`) is
+  `names: [k for [k, false] in [[k, k is notation] for [k, _] in of]]` and then
+  `[[k, w] for [k & in names, w] in of]`. A short list of texts can be written out instead
+  (`k & != "given" & != "size"`). **Open, for you:** whether "not in `S`" wants a pattern of
+  its own (a complement `not S`, or the section `is S == false` with its subject left out).
+  Neither is built; nothing waits on it.
+
+**What other languages do.** Python and Haskell comprehensions take guards after the
+generators (`[x for x in xs if x % 2 == 0]`, `[x | x <- xs, even x]`), and Haskell also
+skips members whose pattern does not fit (`[x | Just x <- ms]`): two ways, as this language
+had. Rust's iterators separate them (`filter`, `filter_map`, and `let … else` in a loop).
+Erlang and Elixir comprehensions have both as well (filters and generator patterns). Keeping
+only patterns is closer to a `match` arm, which has no guard here either.
+
+**Consequences.** A `for` and a `match` arm choose by the same thing. The `For` of the syntax
+tree has `in` parts only (`Clause` is `pattern in list`), and the evaluator, the code that
+runs as the program runs, and the code generator lost their condition cases; a filter as the
+program runs is the pattern's test (`Fit::Test`), as `[i.x for i & { w: > 2 } in items]`
+already was. A rule (`{ [k, T] for k in S }`) is unchanged: its walk's pattern is a name.
+
+Built: `crates/graph-syntax/src/book/parse.rs` (`for_rest`, `filter_help`), `ast.rs`
+(`Clause`). Tests: `crates/graph-syntax/tests/book_parse.rs` (`walks`),
+`crates/graph-compiler/tests/sections/s07_for.rs`, `crates/cargo-graph/tests/error_corpus.rs`
+("condition after a for"). Book: [Walking with for](book/src/for/README.md).

@@ -26,7 +26,7 @@ fn a_walk_reads_only_the_values_it_uses() {
     // `given` walks the whole value, itself included, and keeps the members by their
     // names: its own value is never read, so nothing needs itself
     let src = "Thing: t & { size: Int32,\n\
-               given: [x for [k, x] in t, k is in [\"given\", \"size\"]: false] };\n\
+               given: [x for [k & != \"given\" & != \"size\", x] in t] };\n\
                red: Thing & { size: 1, colour: \"red\", weight: 3 };\n";
     shows(&format!("{src}v: red.given;"), "v", "[\"red\", 3]");
 }
@@ -146,7 +146,7 @@ fn a_rule_reads_the_value_by_its_name() {
 #[test]
 fn a_piece_combined_in_sees_the_whole_value() {
     // a "derive" written in the language: `described` walks whatever it is combined with
-    let src = "described: d & { summary: (join & { parts: [f\"{k}\" for [k, _] in d, k != \"summary\": true], by: \", \" }).text };\n\
+    let src = "described: d & { summary: (join & { parts: [f\"{k}\" for [k & != \"summary\", _] in d], by: \", \" }).text };\n\
                Point: { x: Int32, y: Int32 } & described;\n";
     shows(&format!("{src}out: (Point & {{ x: 1, y: 2 }}).summary;"), "out", "\"x, y\"");
     // a field the definition reads by name is one it says the value has:

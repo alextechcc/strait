@@ -1045,15 +1045,13 @@ impl Ev {
     }
 }
 
-/// Whether a `for` may leave members out: a pattern that is not only a name or `_`, or a
-/// condition.
+/// Whether a `for` may leave members out: a pattern that is not only a name or `_`.
 pub(crate) fn for_chooses(f: &ast::For) -> bool {
-    f.clauses.iter().any(|c| match c {
-        ast::Clause::Walk { pattern, .. } => !matches!(
-            pattern.kind,
+    f.clauses.iter().any(|c| {
+        !matches!(
+            c.pattern.kind,
             ast::PatternKind::Name(_) | ast::PatternKind::Any
-        ),
-        ast::Clause::Condition(_) => true,
+        )
     })
 }
 

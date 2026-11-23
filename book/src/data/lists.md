@@ -86,7 +86,7 @@ with no end has no answer, so it does not build.
 | `xs.len`, `sum`, `min`, `max`, `sorted`, `reversed`, `enumerated` | refused | they read to the end |
 | `xs == ys`, `xs < ys` | refused | "equal" is never reached |
 | `xs is [T; _]`, `xs is List`, any set of lists | refused | every set of lists holds lists that end |
-| `[x for x in xs, x < 5: true]`, a pattern that may not fit | refused | the next member kept may never come |
+| `[x for x & < 5 in xs]`, a pattern that may not fit | refused | the next member kept may never come |
 | a kept field, or handed to Rust | refused | everything kept ends |
 
 The refusal says what to do instead:
@@ -97,7 +97,7 @@ error[E-NO-END]: `len` reads to the end of a list, and this list has no end
   = help: take a part first: `xs[..n].len`
 ```
 
-`[n for n in naturals[..100], n < 5: true]` builds: the part ends, so the filter does too.
+`[n for n & < 5 in naturals[..100]]` builds: the part ends, so the filter does too.
 A set that mentions itself still holds only lists that end ([Sets, and names that mention
 themselves](../sets-and-self/README.md)), and a list that mentions itself with no member
 written first (`xs: [..xs]`) has no value: asking for its first member never ends.
