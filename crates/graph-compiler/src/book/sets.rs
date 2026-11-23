@@ -1205,16 +1205,24 @@ impl Ev {
         }
         if let Step::Every { m, res } = &ns.step {
             if !whole {
-                // `(t - r) % m == 0` for one of the remainders
+                // `t % m` is `r` (from 0 up) or `r - m` (below 0), Rust's `%` being signed
+                // as `t`: for one of the remainders
                 let mc = self.cx.const_term(Value::Num(m.clone()));
-                let zero = self.cx.const_term(Value::Num(Rat::zero()));
+                let w = m.is_integer() && res.iter().all(|r| r.is_integer());
+                let below = m - Rat::from_integer(1.into());
+                let rd = range(Some(-below.clone()), Some(below), w);
+                let rem = self.cx.term(Term::Prim(Op::Rem, vec![t, mc]), rd);
                 let mut step = self.cx.const_bool(false);
                 for r in res {
-                    let rc = self.cx.const_term(Value::Num(r.clone()));
-                    let d = self.cx.term(Term::Prim(Op::Sub, vec![t, rc]), range(None, None, false));
-                    let rem = self.cx.term(Term::Prim(Op::Rem, vec![d, mc]), range(None, None, false));
-                    let eq = self.cx.term(Term::Prim(Op::Eq, vec![rem, zero]), b.clone());
-                    step = self.cx.or_term(step, eq);
+                    let mut alts = vec![r.clone()];
+                    if !r.is_zero() {
+                        alts.push(r - m);
+                    }
+                    for a in alts {
+                        let c = self.cx.const_term(Value::Num(a));
+                        let eq = self.cx.term(Term::Prim(Op::Eq, vec![rem, c]), b.clone());
+                        step = self.cx.or_term(step, eq);
+                    }
                 }
                 any = self.cx.and_term(any, step);
             }

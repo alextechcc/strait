@@ -671,3 +671,27 @@ fn structs_as_outputs_and_kept_state() {
     // metric true, x 3.0 gives 3.0, metric false 1.5. `machine` kept the `Op` chosen last:
     // with `n` 7 after choosing Dbl, `out` is 14.
 }
+
+// ---------------------------------------------------------------- sets of numbers in Rust
+
+mod number_sets {
+    graph::graph! {
+        Gap:  Int & (>= 1 & <= 3 | >= 7 & <= 9);
+        Even: Int & % 2 == 0;
+        check: { d: Int32, gap: d is Gap, even: d is Even, not_three: d is (Int & != 3) };
+        export check;
+    }
+}
+
+/// A set of several ranges, a step of remainders and a gap are tested in Rust as the
+/// compiler reads them (`matches!(d, 1..=3 | 7..=9)`, `d % 2 == 0`).
+#[test]
+fn sets_of_numbers_are_tested_in_rust() {
+    for d in -12..=12 {
+        let mut g = number_sets::Check::new(number_sets::CheckInputs { d });
+        let s = g.settle();
+        assert_eq!(s.gap(), (1..=3).contains(&d) || (7..=9).contains(&d), "{d}");
+        assert_eq!(s.even(), d % 2 == 0, "{d}");
+        assert_eq!(s.not_three(), d != 3, "{d}");
+    }
+}

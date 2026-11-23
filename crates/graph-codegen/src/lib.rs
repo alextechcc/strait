@@ -1169,6 +1169,39 @@ impl<'c> Gen<'c> {
                 let (x, _) = self.int_range(c).unwrap();
                 let xr = self.repr(x)?;
                 let Repr::Int(it) = xr else { unreachable!() };
+                // one number in one of some ranges: `matches!(d, 1..=3 | 7..=9)`
+                if r == Repr::Bool && self.cx.term_const_bool(a) == Some(true) {
+                    let (_, rg) = self.int_range(c).unwrap();
+                    let mut pats = vec![range_pattern(rg, it)];
+                    let mut rest = b;
+                    let done = loop {
+                        if self.cx.term_const_bool(rest) == Some(false) {
+                            break true;
+                        }
+                        if let Some((y, rg)) = self.int_range(rest) {
+                            if y == x {
+                                pats.push(range_pattern(rg, it));
+                                break true;
+                            }
+                        }
+                        match self.cx.terms[rest as usize].clone() {
+                            Term::Select(c2, a2, b2)
+                                if self.cx.term_const_bool(a2) == Some(true)
+                                    && !cx.plan.slots.contains(&rest)
+                                    && self.int_range(c2).is_some_and(|(y, _)| y == x) =>
+                            {
+                                let (_, rg) = self.int_range(c2).unwrap();
+                                pats.push(range_pattern(rg, it));
+                                rest = b2;
+                            }
+                            _ => break false,
+                        }
+                    };
+                    if done && pats.len() > 1 {
+                        let xe = self.expr(x, cx, false)?;
+                        return Ok(quote!(matches!(#xe, #(#pats)|*)));
+                    }
+                }
                 if r == Repr::Bool
                     && self.cx.term_const_bool(b) == Some(false)
                     && self.int_range(t).is_some_and(|(y, _)| y == x)
@@ -1626,6 +1659,14 @@ impl<'c> Gen<'c> {
                     Op::Sub => quote!((#x - #y)),
                     Op::Mul => quote!((#x * #y)),
                     Op::Quot => quote!((#x).wrapping_div(#y)),
+                    // by a known number other than -1 (and 0, which the compiler has refused),
+                        // Rust's own `%` is exact and cannot overflow
+                    Op::Rem
+                        if matches!(&self.cx.terms[a[1] as usize], Term::Const(Value::Num(n))
+                            if !num_traits::Zero::is_zero(n) && *n != -Rat::from_integer(1.into())) =>
+                    {
+                        quote!((#x % #y))
+                    }
                     Op::Rem => {
                         // what makes it exact, checked by Rust when compiling
                         let t = self.ty(&ct);
