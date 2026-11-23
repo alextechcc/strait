@@ -279,11 +279,19 @@ pub(crate) fn tree_job(
             }
         }
     };
+    // a name whose value is exactly what its one statement writes (`x: 3;`) is not shown
+    // again under its cell: the preview lists what was worked out, not a copy of the code
+    let written = written_once(src);
     let names_v: Vec<Value> = every_name
         .iter()
         .map(|n| {
             let mut t = tree(n);
             t["label"] = json!(n);
+            if let (Some(w), Some(text)) = (written.get(n), t["text"].as_str()) {
+                if t["kind"] != "error" && squeeze(w) == squeeze(text) {
+                    t["as_written"] = json!(true);
+                }
+            }
             t
         })
         .collect();
@@ -635,6 +643,26 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
         }
         defs = next;
     }
+}
+
+/// The right side, as the parser writes it again, of each name that one statement of the
+/// program (not of a file it includes) gives.
+pub(crate) fn written_once(src: &str) -> HashMap<String, String> {
+    let mut seen: HashMap<String, Option<String>> = HashMap::new();
+    if let Ok(p) = graph_syntax::book::parse_program_str(src) {
+        for s in p.statements() {
+            if let Some(n) = s.left.as_name() {
+                let again = seen.contains_key(&n.name);
+                seen.insert(n.name.clone(), (!again).then(|| s.right.to_string()));
+            }
+        }
+    }
+    seen.into_iter().filter_map(|(k, v)| v.map(|v| (k, v))).collect()
+}
+
+/// A text without its spaces, to compare two ways of writing one value.
+fn squeeze(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
 }
 
 /// The names the files a program includes define (from `crate::FILES`), in order, each

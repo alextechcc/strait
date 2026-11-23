@@ -78,7 +78,11 @@
   .tree input.v.bad { border-color:var(--warn); }
   .tree .ingo { padding:0 6px; font-size:11px; border-radius:9px; color:var(--accent); margin-left:4px; vertical-align:1px; font-family:system-ui, sans-serif; }
   /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
-  .pv { padding:2px 8px 2px 18px; }
+  /* the preview: what each name of the cell was worked out to, set off from the code */
+  .pv { margin:2px 8px 4px 14px; padding:2px 8px 3px 10px; border-left:2px solid var(--line); font-size:12.5px; color:var(--muted); }
+  .pv::before { content:"worked out"; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
+  .pv .pvto { color:var(--muted); margin:0 .45em; }
+  .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .pv .row { padding:1px 0; }
   .pv .row.inp { padding:2px 0; }
   .pv .was { color:var(--muted); margin-left:8px; font-size:12px; text-decoration:line-through; animation:fadeout 2.6s forwards; }
@@ -100,18 +104,44 @@
   .tabbar .tabadd { color:var(--muted); border-style:dashed; }
   .tabbar .tabtools { margin-left:auto; display:flex; gap:2px; padding-left:8px; }
   .tabbar .tabtools button { border-radius:6px; margin-bottom:3px; padding:1px 8px; }
-  .mdview { padding:2px 8px; line-height:1.5; }
-  .mdview h1, .mdview h2, .mdview h3 { margin:.4em 0 .2em; line-height:1.25; }
-  .mdview h1 { font-size:1.45em; } .mdview h2 { font-size:1.25em; } .mdview h3 { font-size:1.1em; }
-  .mdview p, .mdview ul, .mdview ol, .mdview blockquote { margin:.3em 0; }
-  .mdview blockquote { border-left:3px solid var(--line); padding-left:10px; color:var(--muted); }
-  .mdview code { background:var(--bg); border-radius:4px; padding:0 4px; }
-  .mdview pre { background:var(--bg); border-radius:6px; padding:6px 8px; overflow:auto; }
+  /* Markdown: a Markdown cell, a text/markdown output, the Docs pane */
+  .mdview { padding:4px 10px 6px; line-height:1.6; font-size:15px; max-width:78ch; overflow-wrap:anywhere; }
+  .mdview > :first-child { margin-top:.2em; } .mdview > :last-child { margin-bottom:.2em; }
+  .mdview h1, .mdview h2, .mdview h3, .mdview h4, .mdview h5, .mdview h6 { margin:.9em 0 .35em; line-height:1.25; font-weight:650; }
+  .mdview h1 { font-size:1.6em; padding-bottom:.2em; border-bottom:1px solid var(--line); }
+  .mdview h2 { font-size:1.3em; padding-bottom:.15em; border-bottom:1px solid var(--line); }
+  .mdview h3 { font-size:1.12em; } .mdview h4, .mdview h5, .mdview h6 { font-size:1em; color:var(--muted); }
+  .mdview p, .mdview ul, .mdview ol, .mdview blockquote, .mdview .mdtable, .mdview .mdcode { margin:.55em 0; }
+  .mdview ul, .mdview ol { padding-left:1.5em; } .mdview li { margin:.15em 0; } .mdview li::marker { color:var(--muted); }
+  .mdview blockquote { border-left:3px solid var(--accent); background:var(--sel); padding:.35em .9em; color:var(--fg); border-radius:0 6px 6px 0; }
+  .mdview blockquote > :first-child { margin-top:0; } .mdview blockquote > :last-child { margin-bottom:0; }
+  .mdview a { color:var(--accent); text-underline-offset:2px; }
+  .mdview code { font-size:.88em; background:var(--bg); border:1px solid var(--line); border-radius:4px; padding:.05em .35em; }
+  .mdview hr { border:0; border-top:1px solid var(--line); margin:1em 0; }
+  .mdview .mdcode { position:relative; }
+  .mdview .mdcode pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:0; overflow:auto; line-height:1.45; white-space:pre; }
+  .mdview .mdcopy { position:absolute; top:5px; right:5px; font-size:11.5px; padding:1px 8px; border-radius:10px; color:var(--accent); border-color:var(--accent); background:var(--card); opacity:.85; }
+  .mdview .mdcopy:hover, .mdview .mdcopy:focus-visible { opacity:1; }
+  .mdview .mdtable { overflow-x:auto; }
+  .mdview table { border-collapse:collapse; font-size:.94em; }
+  .mdview th, .mdview td { border:1px solid var(--line); padding:4px 10px; text-align:left; vertical-align:top; }
+  .mdview th { background:var(--bg); font-weight:600; }
+  .mdview tbody tr:nth-child(even) td { background:color-mix(in srgb, var(--bg) 50%, transparent); }
+  @media (max-width: 600px) { .mdview { font-size:15.5px; padding:4px 6px; } .mdview h1 { font-size:1.4em; } .mdview .mdcopy { position:static; display:block; margin:4px 0 0 auto; } }
   .cell:not(.mdcell) > .mdview, .cell.mdcell:not(.editing) > .ed { display:none; }
   .cell.mdcell.editing > .mdview { display:none; }
   .rich { padding:4px 8px 0 18px; overflow:auto; }
   .rich img { max-width:100%; }
-  .rtbtn[aria-pressed="true"] { background:var(--sel); color:var(--accent); border-color:var(--accent); font-weight:600; }
+  /* Runtime: the big play/pause at the left of the tabs (the notebook's primary control) */
+  .tabrow { display:flex; align-items:center; gap:6px; padding-left:8px; border-bottom:1px solid var(--line); flex:none; min-width:0; }
+  .tabrow .tabbar { flex:1 1 auto; min-width:0; border-bottom:0; padding-left:0; }
+  .rtbtn { flex:none; width:38px; height:38px; padding:0; margin:3px 0; border-radius:50%; display:inline-grid; place-items:center; border:2px solid var(--accent); background:var(--card); color:var(--accent); cursor:pointer; }
+  .rtbtn svg { width:22px; height:22px; fill:currentColor; }
+  .rtbtn .rtpause, .rtbtn[aria-pressed="true"] .rtplay { display:none; }
+  .rtbtn[aria-pressed="true"] .rtpause { display:block; }
+  .rtbtn[aria-pressed="true"] { background:var(--accent); color:var(--card); }
+  .rtbtn:hover { filter:brightness(1.08); }
+  .rtbtn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
   .cell:focus { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px; }
   .cell .gap { position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:0 9px; font-size:12px; line-height:18px; border-radius:9px; opacity:0; z-index:3; }
   .cell:hover > .gap, .cell .gap:focus-visible { opacity:.9; }
@@ -157,7 +187,7 @@
   .welcome code { background:var(--bg); border-radius:4px; padding:0 4px; }
   .welcome p { margin:6px 0; }
   /* highlighting */
-  .k-kw { color:var(--kw); } .k-def { color:var(--def); font-weight:600; } .k-fld { color:var(--fld); } .k-set { color:var(--set); }
+  .k-doc { color:var(--str); font-style:italic; opacity:.9; } .k-kw { color:var(--kw); } .k-def { color:var(--def); font-weight:600; } .k-fld { color:var(--fld); } .k-set { color:var(--set); }
   .k-tag { color:var(--tag); } .k-num { color:var(--num); } .k-str { color:var(--str); } .k-cmt { color:var(--cmt); font-style:italic; } .k-op { color:var(--op); }
   .k-rk { color:var(--kw); } .k-rt { color:var(--set); } .k-rm { color:var(--def); }
   /* library */
@@ -236,13 +266,12 @@
 <div id="parkedpanes" hidden></div>
 
 <template id="t-notebook"><div class="pane" data-id="notebook"><header>
-  <button id="runtime" class="rtbtn" aria-pressed="false" title="Runtime: give a value to each name that is a set and nothing more, and watch every set that follows from it narrow">Runtime</button>
   <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes · <span class="modkey">Ctrl</span>+click: definition · Esc then A/B: a cell above/below</span>
   <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="take back every value given, so each input is its set again">clear inputs</button></header>
-  <div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div>
+  <div class="tabrow"><button id="runtime" class="rtbtn" aria-pressed="false" aria-label="Runtime: off" title="Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow"><svg class="rtplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="rtpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div></div>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. Under each cell is every name it defines, with its set. Turn on <b>Runtime</b> to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. Under each cell is what its names were worked out to, when that is more than the cell writes. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
 </div></template>
 <template id="t-library"><div class="pane" data-id="library"><div id="libtop"><input id="libfilter" type="search" placeholder="search the library: split, sorted, Html…" aria-label="search the library" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <div class="body" id="liblist"><p class="note">loading…</p></div></div></template>
@@ -310,7 +339,9 @@ function hl(src, inner) {
   };
   while (i < n) {
     const c = src[i];
-    if (!inner && c === "/" && src[i + 1] === "/") { let j = src.indexOf("\n", i); if (j < 0) j = n; out += span("cmt", src.slice(i, j)); i = j; continue; }
+    // `///` and `//!` (not `////`) are doc comments: Markdown about the next statement or
+    // field, or about the file
+    if (!inner && c === "/" && src[i + 1] === "/") { let j = src.indexOf("\n", i); if (j < 0) j = n; const t = src.slice(i, j); out += span(/^\/\/(!|\/(?!\/))/.test(t) ? "doc" : "cmt", t); i = j; continue; }
     if ((c === "f" || c === "t") && !/[A-Za-z0-9_]/.test(src[i - 1] || "") && isQ(i + 1)) {
       let j = i + 1 + q, run = i;
       while (j < n && !isQ(j)) {
@@ -500,8 +531,17 @@ $("panels").onchange = () => {
 let runtime = store.get("graph.runtime", false) === true;
 function setRuntime(on) {
   runtime = !!on; store.set("graph.runtime", runtime);
-  $("runtime").setAttribute("aria-pressed", String(runtime));
+  runtimeButton();
   headerButtons(); loadTree();
+}
+// the play/pause button says whether Runtime is on (its name, pressed state and tooltip)
+function runtimeButton() {
+  const b = $("runtime"); if (!b) return;
+  b.setAttribute("aria-pressed", String(runtime));
+  b.setAttribute("aria-label", "Runtime: " + (runtime ? "on" : "off"));
+  b.title = runtime
+    ? "Runtime (on): each name that is a set and nothing more has an editor; the values given narrow every set that follows. Press to pause it (the values are kept, not applied)."
+    : "Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow";
 }
 function headerButtons() {
   $("inputsreset").hidden = !runtime || !treeGiven.length;
@@ -566,31 +606,85 @@ function cellEl(c) {
   return d;
 }
 function paint(d) { const ta = d.querySelector("textarea"); d.querySelector("pre").innerHTML = (d.classList.contains("mdcell") ? esc(ta.value) : hl(ta.value)) + "\n"; }
-// Markdown, as a Markdown cell or a `text/markdown` output shows it: headings, paragraphs,
-// lists, quotes, code, emphasis and links (to the web or this page only); nothing in it is
-// taken as HTML.
+// Markdown, as a Markdown cell, a `text/markdown` output and the Docs pane show it:
+// headings, paragraphs, lists, quotes, tables, rules, code, emphasis and links (to the web or
+// this page only). Nothing in it is taken as HTML: every text is escaped before it is
+// marked up. A fenced code block is an example in the language (highlighted as a cell is,
+// unless its info string names another, like ```text or ```rust) with a button that puts
+// it into a new code cell.
 function markdown(src) {
-  const inline = t => esc(t)
-    .replace(/`([^`]+)`/g, "<code>$1</code>")
-    .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/(^|[^*])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>")
-    .replace(/\[([^\]]+)\]\(((?:https?:\/\/|#|\/)[^)\s]*)\)/g, (m, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`);
+  const inline = t => {
+    // code spans first, so that what is in them is not emphasis or a link
+    const codes = [];
+    t = String(t).replace(/`([^`]+)`/g, (m, x) => { codes.push(x); return `\u0000${codes.length - 1}\u0000`; });
+    t = esc(t)
+      .replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/__([^_]+)__/g, "<b>$1</b>")
+      .replace(/(^|[^*\w])\*([^*\s][^*]*)\*/g, "$1<i>$2</i>").replace(/(^|[^_\w])_([^_\s][^_]*)_(?!\w)/g, "$1<i>$2</i>")
+      .replace(/~~([^~]+)~~/g, "<s>$1</s>")
+      .replace(/\[([^\]]+)\]\(((?:https?:\/\/|#|\/)[^)\s]*)\)/g, (m, text, url) => `<a href="${url}" target="_blank" rel="noopener">${text}</a>`)
+      .replace(/&lt;(https?:\/\/[^\s&]+)&gt;/g, (m, url) => `<a href="${url}" target="_blank" rel="noopener">${url}</a>`);
+    return t.replace(/\u0000(\d+)\u0000/g, (m, k) => `<code>${esc(codes[+k])}</code>`);
+  };
+  const cells = row => row.trim().replace(/^\|/, "").replace(/\|$/, "").split("|").map(x => x.trim());
+  const isRule = l => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l) && l.includes("|");
+  const block = /^(#{1,6}\s|```|~~~|>|\s*[-*+]\s|\s*\d+[.)]\s|\s*([-*_])(\s*\2){2,}\s*$)/;
   const out = [], lines = String(src || "").split("\n");
   for (let k = 0; k < lines.length; k++) {
     const l = lines[k];
-    if (/^```/.test(l)) { const body = []; for (k++; k < lines.length && !/^```/.test(lines[k]); k++) body.push(lines[k]); out.push(`<pre class="mono">${esc(body.join("\n"))}</pre>`); continue; }
     let m;
-    if ((m = /^(#{1,6})\s+(.*)$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
-    if (/^\s*[-*]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)) {
-      const ordered = /^\s*\d/.test(l), items = [];
-      for (; k < lines.length && (/^\s*[-*]\s+/.test(lines[k]) || /^\s*\d+[.)]\s+/.test(lines[k])); k++) items.push(`<li>${inline(lines[k].replace(/^\s*([-*]|\d+[.)])\s+/, ""))}</li>`);
-      k--; out.push(ordered ? `<ol>${items.join("")}</ol>` : `<ul>${items.join("")}</ul>`); continue;
+    if ((m = /^\s*(```|~~~)\s*([\w+-]*)/.exec(l))) {
+      const fence = m[1], info = m[2].toLowerCase(), body = [];
+      for (k++; k < lines.length && !lines[k].trim().startsWith(fence); k++) body.push(lines[k]);
+      const code = body.join("\n");
+      const ours = !info || info === "graph" || info === "newlang" || info === "refused" || info === "ignore";
+      out.push(ours
+        ? `<div class="mdcode"><pre class="mono">${hl(code)}</pre><button class="mdcopy" type="button" title="put this example into a new code cell">try it</button></div>`
+        : `<div class="mdcode"><pre class="mono">${esc(code)}</pre></div>`);
+      continue;
     }
-    if (/^>\s?/.test(l)) { const q = []; for (; k < lines.length && /^>\s?/.test(lines[k]); k++) q.push(lines[k].replace(/^>\s?/, "")); k--; out.push(`<blockquote>${inline(q.join(" "))}</blockquote>`); continue; }
+    if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
+    if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) { out.push("<hr>"); continue; }
+    if (l.includes("|") && k + 1 < lines.length && isRule(lines[k + 1]) && lines[k + 1].includes("|")) {
+      const head = cells(l), align = cells(lines[k + 1]).map(x => x.endsWith(":") ? (x.startsWith(":") ? "center" : "right") : "");
+      const td = (tag, x, j) => `<${tag}${align[j] ? ` style="text-align:${align[j]}"` : ""}>${inline(x)}</${tag}>`;
+      const rows = [];
+      for (k += 2; k < lines.length && lines[k].includes("|") && lines[k].trim(); k++) rows.push(`<tr>${cells(lines[k]).map((x, j) => td("td", x, j)).join("")}</tr>`);
+      k--;
+      out.push(`<div class="mdtable"><table><thead><tr>${head.map((x, j) => td("th", x, j)).join("")}</tr></thead><tbody>${rows.join("")}</tbody></table></div>`);
+      continue;
+    }
+    if (/^\s*[-*+]\s+/.test(l) || /^\s*\d+[.)]\s+/.test(l)) {
+      const ordered = /^\s*\d/.test(l), items = [];
+      for (; k < lines.length && (/^\s*[-*+]\s+/.test(lines[k]) || /^\s*\d+[.)]\s+/.test(lines[k]) || (/^\s{2,}\S/.test(lines[k]) && items.length)); k++) {
+        if (/^\s*([-*+]|\d+[.)])\s+/.test(lines[k])) items.push(lines[k].replace(/^\s*([-*+]|\d+[.)])\s+/, ""));
+        else items[items.length - 1] += " " + lines[k].trim();
+      }
+      k--;
+      const li = items.map(x => `<li>${inline(x)}</li>`).join("");
+      out.push(ordered ? `<ol>${li}</ol>` : `<ul>${li}</ul>`); continue;
+    }
+    if (/^\s*>\s?/.test(l)) { const q = []; for (; k < lines.length && /^\s*>\s?/.test(lines[k]); k++) q.push(lines[k].replace(/^\s*>\s?/, "")); k--; out.push(`<blockquote>${markdown(q.join("\n"))}</blockquote>`); continue; }
     if (!l.trim()) continue;
-    const p = []; for (; k < lines.length && lines[k].trim() && !/^(#{1,6}\s|```|>|\s*[-*]\s|\s*\d+[.)]\s)/.test(lines[k]); k++) p.push(lines[k]);
-    k--; out.push(`<p>${inline(p.join(" "))}</p>`);
+    const p = []; for (; k < lines.length && lines[k].trim() && !block.test(lines[k]) && !(lines[k].includes("|") && isRule(lines[k + 1] || "")); k++) p.push(lines[k]);
+    if (!p.length) { out.push(`<p>${inline(l)}</p>`); continue; }
+    k--; out.push(`<p>${p.map(inline).join(" ")}</p>`);
   }
   return out.join("");
+}
+// "try it": a code block of Markdown (a cell's, an output's or the Docs pane's) goes into a
+// new code cell of the notebook, after the cell it is in (or at the end)
+document.addEventListener("click", e => {
+  const b = e.target.closest(".mdcopy"); if (!b) return;
+  const code = b.closest(".mdcode").querySelector("pre").textContent;
+  tryInCell(code, b.closest(".cell")?.dataset.id);
+});
+function tryInCell(code, afterId) {
+  if (curTab >= 0 && !cells.some(c => c.id === afterId)) openTab(-1);
+  const k = afterId ? cells.findIndex(c => c.id === afterId) : -1;
+  const c = addCell(k >= 0 ? k + 1 : cells.length, code);
+  edited = true; queueNotebook();
+  cellDiv(c.id)?.scrollIntoView({ block:"nearest", behavior:"smooth" });
+  return c;
 }
 function renderCells() {
   closePeek();
@@ -677,7 +771,7 @@ function act(a, c) {
   if (a === "above") addCell(k, "");
   if (a === "below") addCell(k + 1, "");
   if (a === "fold") { c.fold = !c.fold; renderCells(); }
-  if (a === "type") { c.type = c.type === "markdown" ? undefined : "markdown"; edited = true; renderCells(); queueNotebook(); }
+  if (a === "type") { c.type = c.type === "markdown" ? undefined : "markdown"; delete results[c.id]; edited = true; renderCells(); queueNotebook(); }
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
   if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
 }
@@ -1187,7 +1281,7 @@ function bindPage(f) {
       else { text = el.value.trim(); if (!text) return; }
       give(path, text, el.type === "checkbox" ? "value" : kind);
       // a value given in a page is given in Runtime
-      if (!runtime) { runtime = true; store.set("graph.runtime", true); $("runtime").setAttribute("aria-pressed", "true"); }
+      if (!runtime) { runtime = true; store.set("graph.runtime", true); runtimeButton(); }
       clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
     };
     el.oninput = change; el.onchange = change;
@@ -1264,7 +1358,11 @@ function drawPreviews(focusPath) {
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
     const pv = d.querySelector(".pv"), next = pv.cloneNode(false);
-    next.innerHTML = (byCell[c.id] || []).map(n => node(n, 0, texts, true)).join("");
+    // a Markdown cell defines nothing (the names of what it was before are not its own)
+    if (c.type === "markdown") { pv.replaceChildren(); pv.hidden = true; continue; }
+    // a name whose value is just what its statement writes (`x: 3;`) is not repeated; an
+    // input keeps its editor in Runtime
+    next.innerHTML = (byCell[c.id] || []).filter(n => !n.as_written || (n.input && runtime)).map(n => node(n, 0, texts, true)).join("");
     morph(pv, next, document);
     pv.hidden = !!c.fold || !next.innerHTML;
   }
@@ -1292,8 +1390,9 @@ function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
 function rowOf(p) { return document.querySelector(`.pv .row[data-p="${CSS.escape(p)}"]`); }
 function node(n, depth, texts, top) {
   const label = n.label ?? "", p = n.path;
-  const head = top ? `<span class="k-def">${esc(label)}</span>: ` : (/^[0-9]+$/.test(label) ? "" : `<span class="k-fld">${esc(label)}</span>: `);
-  const end = top ? ";" : ",";
+  // a name of the cell, then what it was worked out to (not a statement: no `:` or `;`)
+  const head = top ? `<span class="k-def">${esc(label)}</span><span class="pvto"><span class="sr"> is </span><span aria-hidden="true">→</span></span>` : (/^[0-9]+$/.test(label) ? "" : `<span class="k-fld">${esc(label)}</span>: `);
+  const end = top ? "" : ",";
   texts[p] = n.text;
   // an input, in Runtime: its editor (put in by `mountInputs`), then its set
   if (n.input && runtime) return `<div class="row inp" data-p="${esc(p)}"><span class="tg"></span>${head}<span class="inslot" data-in="${esc(p)}"></span></div>`;
@@ -1962,7 +2061,7 @@ $("ipynbfile").onchange = async () => {
 
 // ---------------------------------------------------------------- start
 (async () => {
-  $("runtime").setAttribute("aria-pressed", String(runtime));
+  runtimeButton();
   const s = await api("GET", "/api/notebook");
   mainCells = cells = (s.cells || []).map(c => ({ id:c.id, code:c.code, type:c.type }));
   tabs = (s.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) }));

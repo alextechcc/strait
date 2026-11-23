@@ -12,13 +12,16 @@ answers with the compiler's own name resolution (`src/definition.rs`,
 
 ## The preview and Runtime
 
-Under each cell is its **preview**: every name the cell defines, with its set as the program
-works it out (`/api/tree`): `qty: in 1..=9;` shows `Int & >= 1 & <= 9`, a struct shows each
-field with its set, and a computed field the set it follows from (`cost: qty * price` shows
-`Int & >= 0 & <= …`). A struct's field nothing decides is not known, and shows its set, as in
-`:left`.
+Under each cell is its **preview** ("worked out"): each name the cell defines whose value
+the program works out to something other than what its statement writes, as `name → set`
+(`/api/tree`): `y: x + 1;` shows `y → 4`, `qty: in 1..=9;` shows `Int & >= 1 & <= 9`, a struct
+shows each field with its set. A name whose one statement already says all there is
+(`x: 3;`, `n: Int32;`) is not repeated (`as_written` in `/api/tree`), so a cell of plain
+definitions has no preview at all; in Runtime an input keeps its editor there. A struct's
+field nothing decides is not known, and shows its set, as in `:left`. A Markdown cell has
+no preview.
 
-**Runtime** (the toggle in the notebook's header) keeps the same cells and previews, and adds
+**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off") keeps the same cells and previews, and adds
 an editor for each **input**: a name the program writes as a set and nothing more, and takes
 as a value: read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as
 `age + 1`) or given whole to a field of a value of the program (`order: { qty, name }`).
@@ -75,10 +78,15 @@ a code cell again, ↑/↓ or K/J pick the cell above or below, Enter writes in 
 Shift+Enter runs and goes to the next (in a cell's text too; everything is checked again
 anyway). The **+** at a cell's top edge (on hover or focus) adds a cell above it; each
 cell's buttons move it, add cells above or below, switch md/code, and collapse its output
-(▾/▸; always shown on a phone). A **Markdown** cell shows its text rendered (headings,
-paragraphs, lists, quotes, code, emphasis, links; nothing in it is taken as HTML) and is
-written on double-click or Enter; the server keeps it with the session (`type:
-"markdown"`) and the program sees it as empty.
+(▾/▸; always shown on a phone). A **Markdown** cell shows its text rendered (headings, paragraphs, lists, quotes,
+tables, rules, inline code, emphasis, links to the web or this page; nothing in it is
+taken as HTML: every text is escaped first) and is written on double-click or Enter, and
+rendered again on Shift+Enter or when it loses focus. A fenced code block is an example in
+the language, highlighted as a cell is (unless its info string names another, as
+```` ```text ````), with a **try it** button that puts it into a new code cell below. The
+server keeps it with the session (`type: "markdown"`) and the program sees it as empty. A
+scripted browser check of cells, previews, Markdown and Runtime:
+`tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header).
 
 **Outputs.** Each answer comes with a Jupyter MIME bundle (`bundle`: `text/plain` always,
 `text/html` for a page). The output area shows the text, a page in a sandboxed frame, and
