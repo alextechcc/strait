@@ -1,0 +1,164 @@
+//! A program's values as data, for a host that walks them while the program runs (the
+//! state runtime of `graph-html`): evaluate an expression with some values bound to names,
+//! look at what a value is, read one field, write a value back as the language writes it.
+//!
+//! A [`Handle`] is a value of one program. It stays a value of that program for as long as
+//! the program lives (the evaluator only adds to what it has made), so a host may keep one
+//! between requests; each call below is one request of the program, with the whole budget.
+//! A handle given to another program means nothing there.
+
+use super::val::{Frame, V};
+use super::BookProgram;
+use crate::value::Value;
+use crate::Error;
+use proc_macro2::Span;
+use std::collections::HashMap;
+
+/// A value of a program (opaque: read it with [`BookProgram::look`]).
+#[derive(Clone)]
+pub struct Handle(pub(crate) V);
+
+/// What a value is, one level deep.
+#[derive(Clone)]
+pub enum Look {
+    /// A known text.
+    Text(String),
+    /// A known number, as `f"{x}"` writes it.
+    Number(String),
+    Bool(bool),
+    /// A tag (`Inc`), by its name.
+    Tag(String),
+    /// A value in the library's `Html`: its finished text.
+    Html(String),
+    /// A known list: its members.
+    List(Vec<Handle>),
+    /// A struct: the names of its fields (each read with [`BookProgram::field_of`]).
+    Struct(Vec<String>),
+    /// A value not known: it waits for something not given yet.
+    NotKnown,
+    /// A set of many values, or a value of another kind: the set, as text.
+    Other(String),
+}
+
+impl BookProgram {
+    /// The value of `expr`, read where the program's own names are, with `bound` names
+    /// standing for the values given (they hide names of the program of the same spelling).
+    pub fn eval_expr(&self, expr: &str, bound: &[(&str, &Handle)]) -> Result<Handle, Error> {
+        let e = self.parsed(expr)?;
+        let e = &*e;
+        self.request(|ev| {
+            let saved = ev.save();
+            let r = (|| {
+                let mut env = ev.file.clone();
+                if !bound.is_empty() {
+                    let m: HashMap<String, V> =
+                        bound.iter().map(|(n, h)| (n.to_string(), h.0.clone())).collect();
+                    env = super::val::push(&env, Frame::Local(m));
+                }
+                let v = ev.eval(&e, &env)?;
+                ev.need(v, e.span)
+            })();
+            ev.restore(saved);
+            if let Ok(V::Never) = &r {
+                return Err(Error::new("E-NEVER", e.span, format!("`{expr}` has no value")));
+            }
+            r.map(Handle)
+        })
+    }
+
+    /// What the value is, one level deep.
+    pub fn look(&self, h: &Handle) -> Result<Look, Error> {
+        let sp = Span::call_site();
+        let display = self.parsed("f\"{x}\"")?;
+        self.request(|ev| {
+            let saved = ev.save();
+            let r = (|| {
+                let v = ev.need(h.0.clone(), sp)?;
+                Ok(match &v {
+                    V::Val(x) => match x {
+                        Value::Str(s) => Look::Text(s.to_string()),
+                        Value::Num(_) | Value::F64(_) | Value::F32(_) => {
+                            let mut m = HashMap::new();
+                            m.insert("x".to_string(), v.clone());
+                            let env = super::val::push(&ev.file, Frame::Local(m));
+                            match ev.eval(&display, &env)? {
+                                V::Val(Value::Str(s)) => Look::Number(s.to_string()),
+                                _ => Look::Number(super::show::fmt_value(x)),
+                            }
+                        }
+                        Value::Tag(_, None) if v.bool_val().is_some() => {
+                            Look::Bool(v.bool_val().unwrap())
+                        }
+                        Value::Tag(t, None) => Look::Tag(t.name.clone()),
+                        _ => Look::Other(super::show::fmt_value(x)),
+                    },
+                    V::Struct(sv) => match ev.template_preview(&v, sp) {
+                        Some(p) if p.content_type == "text/html" => Look::Html(p.text),
+                        _ => Look::Struct(super::show::sorted_fields(sv.fields())),
+                    },
+                    V::List(_) | V::Gen(..) => {
+                        let len = ev.get_field(v.clone(), "len", sp)?;
+                        let V::Val(Value::Num(n)) = &len else {
+                            return Ok(Look::NotKnown);
+                        };
+                        let n: usize = n.to_integer().try_into().unwrap_or(0);
+                        let mut items = Vec::with_capacity(n);
+                        for i in 0..n {
+                            let at = V::Val(Value::Num(crate::value::Rat::from_integer(i.into())));
+                            items.push(Handle(ev.index(v.clone(), at, sp)?));
+                        }
+                        Look::List(items)
+                    }
+                    V::Res(..) | V::Choice(..) | V::Guarded(..) => Look::NotKnown,
+                    other => Look::Other(ev.set_text(other, 0)),
+                })
+            })();
+            ev.restore(saved);
+            r
+        })
+    }
+
+    /// The field `name` of a struct, or `None` when it has no such field.
+    pub fn field_of(&self, h: &Handle, name: &str) -> Result<Option<Handle>, Error> {
+        let sp = Span::call_site();
+        self.request(|ev| {
+            let saved = ev.save();
+            let r = (|| {
+                let v = ev.need(h.0.clone(), sp)?;
+                let V::Struct(sv) = &v else { return Ok(None) };
+                if !sv.has(name) {
+                    return Ok(None);
+                }
+                Ok(Some(Handle(ev.get_field(v.clone(), name, sp)?)))
+            })();
+            ev.restore(saved);
+            r
+        })
+    }
+
+    /// The value written as the language writes it: a text a program can read back.
+    pub fn literal(&self, h: &Handle) -> Result<String, Error> {
+        self.request(|ev| ev.show_value(&h.0, Span::call_site()))
+    }
+
+    /// The expression `expr`, parsed once and kept (see `BookProgram::asked`).
+    fn parsed(&self, expr: &str) -> Result<std::rc::Rc<graph_syntax::book::Expr>, Error> {
+        if let Some(e) = self.asked.borrow().get(expr) {
+            return Ok(e.clone());
+        }
+        let e = std::rc::Rc::new(graph_syntax::book::parse_expr_str(expr)?);
+        self.asked.borrow_mut().insert(expr.to_string(), e.clone());
+        Ok(e)
+    }
+
+    /// How many expressions a host has asked for (each is kept: see `terms_made`).
+    pub fn exprs_kept(&self) -> usize {
+        self.asked.borrow().len()
+    }
+
+    /// How many terms the evaluator has made: it only grows, so a host that runs a program
+    /// for long compiles it again when this is large.
+    pub fn terms_made(&self) -> usize {
+        self.ev.borrow().cx.terms.len()
+    }
+}

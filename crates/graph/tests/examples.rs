@@ -13,6 +13,10 @@ mod units_book;
 #[allow(dead_code)]
 mod sensor;
 
+#[path = "../examples/state.rs"]
+#[allow(dead_code)]
+mod state;
+
 #[path = "../examples/reactive_page.rs"]
 #[allow(dead_code)]
 mod reactive_page;
@@ -65,4 +69,9 @@ fn reactive_page_prints_its_out_file() {
         &reactive_page::run(),
         include_str!("../examples/reactive_page.out"),
     );
+}
+
+#[test]
+fn state_prints_its_out_file() {
+    same("state", &state::run(), include_str!("../examples/state.out"));
 }

@@ -14,11 +14,17 @@
 //! - [`assets`]: the files a page needs, vendored (no CDN): daisyUI's styles, Tailwind's
 //!   browser build, htmx, idiomorph, and `graph-patch.js`, which applies the ops in a
 //!   browser.
+//! - [`app`]: the runtime that keeps state. [`App`] mounts a page whose components narrow
+//!   with `html.graph`'s contracts (`Fields`, `Reducer`, `EventLog`), keeps each one's state
+//!   by its key, and answers an event with the ops that change the page.
 //! - The types at the top of this file ([`Node`], [`render`]) are an owned copy of the node
 //!   shapes without keys, kept for the web notebook.
 
+pub mod app;
 pub mod assets;
 pub mod patch;
+
+pub use app::{App, AppError, AppThread, Event as AppEvent, Render, State};
 
 use graph_runtime::Vector;
 

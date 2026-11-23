@@ -1,176 +1,129 @@
 //! A to-do list shared by everyone who has it open.
 //!
 //! The page is a program in the graph language (`board.graph`): HTML elements and daisyUI
-//! components written as structs. This file is the web server around it, and it has three
-//! jobs:
+//! components written as structs, and a list that keeps its items with the `Reducer`
+//! contract: each button holds a message, and the program's `update` says what a message does.
+//! This file is the web server around it, and it has three jobs:
 //!
-//! 1. keep the state (the items) and give it to the program;
-//! 2. turn requests into changes of the state (small axum handlers);
-//! 3. after each change, send every open browser what changed on the page, and no more.
+//! 1. hold the page in a `graph_html::App`, which keeps the list's model;
+//! 2. hand each event a browser sends (`/event`) to the app;
+//! 3. send every open browser the ops that change its page, and no more.
 //!
 //! Run it with `cargo run -p htmx-demo` and open <http://127.0.0.1:8123> in two windows.
 
 use axum::extract::{Path, State};
 use axum::http::{header, StatusCode};
-use axum::response::sse::{Event, KeepAlive, Sse};
+use axum::response::sse::{Event as SseEvent, KeepAlive, Sse};
 use axum::response::{Html, IntoResponse};
 use axum::routing::{get, post};
 use axum::{Form, Router};
-use graph::graph_std::VecList;
-use graph_html::patch::{Message, MessagesJson, Rendered};
+use graph_html::app::{App, AppError, AppThread, Event};
+use graph_html::patch::{Message, MessagesJson};
 use std::convert::Infallible;
-use std::sync::{Arc, Mutex};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::Arc;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 use tokio_stream::{Stream, StreamExt};
 
-// The page. `graph!` makes a Rust type `Board` that runs it: Rust gives `items` and
-// `watching`, calls `settle`, and reads the parts of the page and whether each changed.
-graph::graph! {
-    include "src/board.graph";
-}
-
-// The program's nodes are the HTML library's, so graph-html can compare two lists of them.
-graph_html::nodes!(Node, Attr);
-
 // ---------------------------------------------------------------- the state
 
-/// Everything the server remembers.
-struct App {
-    board: Board,
-    items: Vec<Todo>,
-    next_id: u32,
-    watching: i32,
+/// Everything the server remembers: the app (on a thread of its own, since the page is worked
+/// out by the language's evaluator, which is not `Send`), and where changes go.
+#[derive(Clone)]
+struct Server {
+    app: AppThread,
     /// What changed on the page, as JSON, to every open browser.
     changes: broadcast::Sender<String>,
+    /// The browsers listening now.
+    watching: Arc<AtomicI32>,
 }
 
-type Shared = Arc<Mutex<App>>;
+/// The program, mounted at its `page`, with nobody watching yet.
+fn mount() -> Result<App, AppError> {
+    let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/board.graph");
+    let source = std::fs::read_to_string(&file).map_err(|e| AppError::Program(e.to_string()))?;
+    App::with_inputs(&source, file.parent().map(PathBuf::from), "page", &[("watching", "0")])
+}
 
-impl App {
-    fn new() -> App {
-        let items = vec![todo(1, "Write the page as structs", true), todo(2, "Serve it with axum", true), todo(3, "Open it in two windows", false)];
-        let board = Board::new(BoardInputs { items: VecList::from(items.clone()), watching: 0 }).expect("no watchers yet");
-        App { board, items, next_id: 4, watching: 0, changes: broadcast::channel(64).0 }
+impl Server {
+    fn new() -> Server {
+        let app = AppThread::spawn(mount).unwrap_or_else(|e| panic!("{e}"));
+        Server { app, changes: broadcast::channel(64).0, watching: Arc::new(AtomicI32::new(0)) }
     }
 
-    /// Gives the program the state as it is now, and tells every browser what that changed.
-    ///
-    /// `settle` works out only what reads what changed, and says which outputs did. The
-    /// summary is three numbers in elements that never change, so its nodes before and after
-    /// give exact ops (one `text` op for each number that moved). The list is as long as
-    /// the items, so it is sent as HTML, and the browser morphs its list into it: a row
-    /// that changed places is moved, because every row has an `id`.
-    fn publish(&mut self) {
-        let before = self.board.settled().summary_nodes().clone();
-        self.board.set_items(VecList::from(self.items.clone()));
-        self.board.set_watching(self.watching).expect("never below zero");
-        let page = self.board.settle();
-        let mut messages = Vec::new();
-        if page.summary_nodes_changed() {
-            messages.push(Message::ops("#summary", before.as_slice(), page.summary_nodes().as_slice()));
-        }
-        if page.list_changed() {
-            messages.push(Message::html("#items", page.list()));
-        }
-        if !messages.is_empty() {
+    /// Runs `f` on the app, off the async threads.
+    async fn with_app<T: Send + 'static>(&self, f: impl FnOnce(&mut App) -> T + Send + 'static) -> T {
+        let app = self.app.clone();
+        tokio::task::spawn_blocking(move || app.call(f)).await.expect("the app answers")
+    }
+
+    /// Tells every browser what changed: the ops, from the page's root element.
+    fn publish(&self, ops: Vec<graph_html::patch::Op>) {
+        if !ops.is_empty() {
             // (no browser listening is not an error)
-            let _ = self.changes.send(MessagesJson(&messages).to_string());
+            let _ = self.changes.send(MessagesJson(&[Message { target: "html".into(), change: graph_html::patch::Change::Ops(ops) }]).to_string());
         }
     }
 
-    /// The whole of both parts, for a browser that has just connected: whatever it missed
-    /// between loading the page and listening, morphing into this brings it up to date.
-    fn snapshot(&self) -> String {
-        let page = self.board.settled();
-        let summary = Rendered(page.summary_nodes().as_slice()).to_string();
-        MessagesJson(&[Message::html("#summary", summary), Message::html("#items", page.list())]).to_string()
+    /// How many browsers are watching, given to the page.
+    async fn watching(&self, by: i32) {
+        let watching = self.watching.clone();
+        let ops = self
+            .with_app(move |app| {
+                // counted on the app's thread, so the counts arrive in order
+                let now = watching.fetch_add(by, Ordering::SeqCst) + by;
+                app.give("watching", &now.to_string())
+            })
+            .await;
+        match ops {
+            Ok(ops) => self.publish(ops),
+            Err(e) => eprintln!("{e}"),
+        }
     }
-
-    fn position(&self, id: &str) -> Option<usize> {
-        self.items.iter().position(|t| t.id == id)
-    }
-}
-
-fn todo(id: u32, words: &str, done: bool) -> Todo {
-    Todo { id: id.to_string().into(), words: words.to_string().into(), done }
 }
 
 // ---------------------------------------------------------------- the routes
 
-fn router(app: Shared) -> Router {
+fn router(server: Server) -> Router {
     Router::new()
         .route("/", get(page))
-        .route("/items", post(add))
-        .route("/items/:id/toggle", post(toggle))
-        .route("/items/:id/up", post(move_up))
-        .route("/items/:id/delete", post(delete))
+        .route("/event", post(event))
         .route("/changes", get(changes))
         .route("/assets/:name", get(asset))
-        .with_state(app)
+        .with_state(server)
 }
 
-/// The whole page, as the program wrote it.
-async fn page(State(app): State<Shared>) -> Html<String> {
-    Html(app.lock().unwrap().board.settled().page().to_owned())
+/// The whole page, as the program draws it with the model as it is.
+async fn page(State(server): State<Server>) -> Html<String> {
+    Html(format!("<!doctype html>{}", server.with_app(|app| app.html()).await))
 }
 
-#[derive(serde::Deserialize)]
-struct NewItem {
-    words: String,
-}
-
-/// htmx posts the form. Nothing is answered: the change reaches this browser the way it
-/// reaches every other one, over `/changes`.
-async fn add(State(app): State<Shared>, Form(new): Form<NewItem>) -> StatusCode {
-    let mut app = app.lock().unwrap();
-    let words = new.words.trim();
-    if !words.is_empty() {
-        let id = app.next_id;
-        app.next_id += 1;
-        app.items.push(todo(id, words, false));
-        app.publish();
+/// A click, a form sent, a box typed into: `graph-patch.js` posts the element's address,
+/// the event's name and the text it sends. Nothing is answered but whether it was taken: the
+/// change reaches this browser the way it reaches every other one, over `/changes`.
+async fn event(State(server): State<Server>, Form(event): Form<Event>) -> (StatusCode, String) {
+    match server.with_app(move |app| app.handle(&event)).await {
+        Ok(ops) => {
+            server.publish(ops);
+            (StatusCode::NO_CONTENT, String::new())
+        }
+        Err(e @ (AppError::NoTarget(_) | AppError::NoHandler { .. })) => (StatusCode::NOT_FOUND, e.to_string()),
+        Err(e) => (StatusCode::UNPROCESSABLE_ENTITY, e.to_string()),
     }
-    StatusCode::NO_CONTENT
 }
 
-async fn toggle(State(app): State<Shared>, Path(id): Path<String>) -> StatusCode {
-    let mut app = app.lock().unwrap();
-    let Some(i) = app.position(&id) else { return StatusCode::NOT_FOUND };
-    app.items[i].done = !app.items[i].done;
-    app.publish();
-    StatusCode::NO_CONTENT
-}
-
-async fn move_up(State(app): State<Shared>, Path(id): Path<String>) -> StatusCode {
-    let mut app = app.lock().unwrap();
-    let Some(i) = app.position(&id) else { return StatusCode::NOT_FOUND };
-    if i > 0 {
-        app.items.swap(i - 1, i);
-        app.publish();
-    }
-    StatusCode::NO_CONTENT
-}
-
-async fn delete(State(app): State<Shared>, Path(id): Path<String>) -> StatusCode {
-    let mut app = app.lock().unwrap();
-    let Some(i) = app.position(&id) else { return StatusCode::NOT_FOUND };
-    app.items.remove(i);
-    app.publish();
-    StatusCode::NO_CONTENT
-}
-
-/// The changes of the page, as server-sent events named `graph-patch`: first the page as
-/// it is, then each change as it happens. `graph-patch.js` (loaded by the page) applies them.
-async fn changes(State(app): State<Shared>) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
-    let (snapshot, later, watcher) = {
-        let mut state = app.lock().unwrap();
-        state.watching += 1;
-        state.publish();
-        // listening starts under the lock, so no change falls between the snapshot and it
-        (state.snapshot(), state.changes.subscribe(), Watcher(app.clone()))
-    };
-    let event = |json: String| Ok(Event::default().event("graph-patch").data(json));
+/// The changes of the page, as server-sent events named `graph-patch`: first the list as it
+/// is, then each change as it happens. `graph-patch.js` (loaded by the page) applies them.
+async fn changes(State(server): State<Server>) -> Sse<impl Stream<Item = Result<SseEvent, Infallible>>> {
+    // listening starts before the snapshot, so no change falls between the two
+    let later = server.changes.subscribe();
+    server.watching(1).await;
+    let snapshot = server.with_app(|app| app.html_of("board")).await.unwrap_or_default();
+    let snapshot = MessagesJson(&[Message::html("#board", snapshot)]).to_string();
+    let watcher = Watcher(server.clone());
+    let event = |json: String| Ok(SseEvent::default().event("graph-patch").data(json));
     let stream = tokio_stream::once(event(snapshot)).chain(BroadcastStream::new(later).filter_map(move |json| {
         let _held = &watcher; // counted for as long as the browser listens
         json.ok().map(event)
@@ -179,13 +132,14 @@ async fn changes(State(app): State<Shared>) -> Sse<impl Stream<Item = Result<Eve
 }
 
 /// One browser listening; when it goes away, the others are told.
-struct Watcher(Shared);
+struct Watcher(Server);
 
 impl Drop for Watcher {
     fn drop(&mut self) {
-        let mut app = self.0.lock().unwrap();
-        app.watching -= 1;
-        app.publish();
+        let server = self.0.clone();
+        if let Ok(rt) = tokio::runtime::Handle::try_current() {
+            rt.spawn(async move { server.watching(-1).await });
+        }
     }
 }
 
@@ -203,7 +157,7 @@ async fn main() -> std::io::Result<()> {
     let addr = std::env::args().nth(1).unwrap_or_else(|| "127.0.0.1:8123".into());
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     println!("To do: http://{}", listener.local_addr()?);
-    axum::serve(listener, router(Arc::new(Mutex::new(App::new())))).await
+    axum::serve(listener, router(Server::new())).await
 }
 
 #[cfg(test)]
