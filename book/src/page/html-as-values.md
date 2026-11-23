@@ -17,13 +17,15 @@ one of which holds another struct. Each element is one line of the library, and 
 fields is the `&` of [Combining](../names/combining.md):
 
 ```graph
-p:    { element: "p" };
-span: { element: "span" };
+p:    Element & { element: "p" };
+span: Element & { element: "span" };
+br:   VoidElement & { element: "br" };
 ```
 
-- **`body` is what is inside**: a text, a number, an element, an `Html` ([The library](../library/README.md)),
-  anything with a `view` (a component, [The component](the-component.md)), or a list of these. A list is written as any
+- **`body` is what is inside**: a text, a number, an `Html` (an element, a component
+  ([The component](the-component.md)), or a text of HTML), or a list of these. A list is written as any
   list is, so a list of rows is a walk: `ul & { body: [li & { body: w } for w in words] }`.
+  Anything else in a `body` (a `Bool`, a tag, a struct that is not `Html`) does not build.
 - **Every other field is an attribute.** Its name is the attribute's with `_` for `-`, so
   `hx_post` is `hx-post` and `data_id` is `data-id`. A `_` at the end is left out, for the
   names the language or the library keeps: `type_` (a struct's `type` is its check), `for_`, `min_`, `max_`. An attribute that is
@@ -31,55 +33,61 @@ span: { element: "span" };
   written as it is.
 - **Nobody escapes anything.** A text is escaped where it is written out, whether it is
   inside an element or the value of an attribute, so a name a user typed is safe wherever
-  it is put. An `Html` is finished text and is put in as it is.
+  it is put. An `Html` is put in as it is, so nothing is escaped twice.
 - **`key` says which element this is** among its neighbours when the page changes ([Changing the page in place](changing-the-page-in-place.md)).
   It is not written out.
 
-The element is the page as data. Two things are read from it, both through the library's
-`render`, an ordinary struct:
+## Every element is `Html`
+
+The library's `Html` ([Templates](../library/templates.md)) is the set of HTML values. A text of HTML with holes is
+one (`Html & t"<b>{name}</b>"`), and so is every element: `Element` narrows `Html`, so
+`greeting is Html` holds, and nothing says so again. Each has its text in the field `html`:
 
 ```graph
-render: { of: _,
-    nodes: (^nodes & { of }).list,
-    html:  (write & { nodes }).html,
+Html: { content_type: "text/html", text: Str, with: List,
+    html: (format & { text, with: [
+        match one { number & Numeric => number, _ => (html_part & { of: one }).html }
+        for one in ^with
+    ] }).value,
+    display: html };
+
+html_part: { of: _, html: Str & match of {
+    words & Str      => (esc & { of: words }).html,
+    number & Numeric => f"{number}",
+    many & List      => (join & { parts: [(html_part & { of: one }).html for one in many], by: "" }).text,
+    finished & Html  => finished.html,
+} };
+```
+
+A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
+`html`, a list each of its members side by side. An element is such a text with holes: its
+tags, with holes for its name, its attributes and what is inside it.
+
+```graph
+Element: Html & { element: Str,
+    text: "<{}{}>{}</{}>",
+    with: [
+        element,
+        (attrs_of & { of: ^fields }).attrs,
+        [inside for [field, inside] in fields, field == "body": true],
+        element,
+    ],
 };
 ```
 
-`(render & { of: page }).nodes` is the same page as a flat list of nodes in document order:
-an element is its opening node, the nodes of what is inside it, and a closing node. A node is
-one of four structs, told apart by its field `node` ([Compile time and run time](../compile-and-run-time/README.md)):
+(An element with nothing inside, such as `br`, is a `VoidElement`: `"<{}{}>"`, its name and its
+attributes.) So an element's `html` is made from what is inside it, each child written as its own
+`html`: `greeting.html` is the whole page, and no part of it is written out by hand. The
+attributes are read from the element's own `fields` ([The library](../library/README.md)): inside a struct's braces,
+`fields` is that struct's, as its other fields are (inside the braces of `{ of: … }`, it is
+that struct's, so the element's is `^fields`). The fields being worked out when the list is
+read, `with` and `html`, need the list themselves, so they are not in it. Each attribute is
+an `Html` too, ` name="value"`, its value escaped where it is put in its hole. `esc` is four
+`replace`s, written once in the library; it is the only place a text is escaped.
 
-```graph
-Attr:  { name: Str, value: Str };
-Open:  { node: "open", kind: Str, key: Str, attrs: [Attr; _] };
-Text:  { node: "text", words: Str };
-Raw:   { node: "raw", html: Str };
-Close: { node: "close", kind: Str };
-```
-
-`(render & { of: page }).html` is the nodes written out, an `Html`, so the notebook previews
-it as a page. Making the nodes is ordinary code: a `match` on what is inside (a text, a
-number, a list, an element), and the element's attributes read from its `fields` ([The library](../library/README.md)). Writing them out is a `match` on which of the four a node is:
-
-```graph
-node_html: { node: _,
-    html: match node {
-        opening & Open => (format & { text: "<{}{}>", with: [
-            opening.kind,
-            (join & {
-                parts: [(attr_html & { attr: one }).html for one in opening.attrs],
-                by:    "",
-            }).text,
-        ] }).value,
-        words & Text    => (esc & { of: words.words }).html,
-        finished & Raw  => finished.html,
-        closing & Close => f"</{closing.kind}>",
-    },
-};
-```
-
-`esc` is four `replace`s, written once in the library; it is the only place a text is
-escaped.
+The element is also what Rust reads: the same tree, kept by the runtime that changes a page
+in place ([Changing the page in place](changing-the-page-in-place.md)), or, from Rust that `graph!` generates, the element's `html`
+([What Rust runs](what-rust-runs.md)).
 
 In a pattern, a name defined at the top of a file means its set ([Data structures](../data/README.md)), and the
 elements are such names: with the library included, `for [a, b] in pairs` asks for pairs of

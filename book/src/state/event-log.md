@@ -71,7 +71,7 @@ out its own:
 Side:  "left" | "right";
 Event: { side: Side, did: Inc | Reset };
 
-tally: {
+tally: Component & {
     side:   Side,
     events: [Event; _],
     mine:   [did for { side: ^side, did } in events],   // only this side's events
@@ -94,7 +94,8 @@ page: EventLog & {
 
 `{ side: ^side, did }` fits an event whose `side` is this tally's `side` (`^side`, the one
 outside the pattern), and names its `did`. A tally's count is the counter's count, given only
-its own events. A tally is not an `EventLog`, so its clicks go up to the page,
+its own events. A tally is a `Component` (an `Html` written as its `view`) but not an
+`EventLog`, so its clicks go up to the page,
 which appends them; `{ events }` hands each tally the page's list.
 
 Take the clicks left +1, right +1, left +1, left reset, right +1:

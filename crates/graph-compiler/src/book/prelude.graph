@@ -314,8 +314,13 @@ html_part: { of: _, html: Str & match of {
     words & Str      => (esc & { of: words }).html,
     number & Numeric => f"{number}",
     many & List      => (join & { parts: [(html_part & { of: one }).html for one in many], by: "" }).text,
-    finished & Html  => finished.html,
+    other            => (html_text & { of: other }).html,
 } };
+
+/// What a hole or a `body` reads of an `Html`: that it is one (its `content_type`) and its
+/// text. (Not `Html` itself, whose `html` is worked out from `text` and `with`: a value is
+/// not asked to work it out again to be read.) Given anything else, it has no value.
+html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 
 /// A text as HTML writes it: `&`, `<`, `>` and `"` escaped. The one definition of escaping:
 /// `html_part` escapes every text that is put into HTML, so no program escapes a text

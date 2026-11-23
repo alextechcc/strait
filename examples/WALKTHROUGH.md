@@ -757,7 +757,8 @@ false
 ```
 
 `t"…"` has the same holes, but keeps the text and the values apart, for a struct that wants
-them so. The library's `Html` is one. Its `value` is the finished text, and the web REPL
+them so. The library's `Html` is one. Its `html` is the finished text (each text in a hole
+escaped), and the web REPL
 shows a value in `Html` as a page.
 
 ```
@@ -766,7 +767,7 @@ card: Html & t"<p>{n} of <b>{total}</b></p>";
 
 ```
 $ cargo graph repl examples/tour/09_texts.graph
-> card.value
+> card.html
 "<p>3 of <b>12</b></p>"
 ```
 
@@ -1125,14 +1126,15 @@ page: {
 };
 ```
 
-Each part is an `Html` (step 9), and a part in a hole of another is put in as it is. `name`
+Each part is an `Html` (step 9): a part in a hole of another is put in as it is, and a
+text in a hole (the name typed) is escaped. `name`
 and `count` are inputs. Change `count`, and `twice` and the parts that show it are worked
 out again; the heading is not.
 
 The larger page has one idea of its own: **give something once, and pass the result down.**
 
 ```
-UserProfile: { db: {}, user_id: Str,
+UserProfile: Component & { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     …
@@ -1161,7 +1163,7 @@ profile: UserProfile & { db: … },
 room that waited only for its `h`. It is an ordinary value, so it is handed down:
 
 ```
-banner: { show_user: UserProfile, current: Str,
+banner: Component & { show_user: UserProfile, current: Str,
     view: header & { body: [
         "Signed in as ",
         show_user & { user_id: current },
@@ -1169,7 +1171,9 @@ banner: { show_user: UserProfile, current: Str,
 };
 ```
 
-`header` is an element of the HTML library: a struct whose `body` is what is inside it. The
+`header` is an element of the HTML library: a struct whose `body` is what is inside it.
+Every element is an `Html`, and so is a `Component` (a struct written as its `view`): its
+`html` is its text, made from what is inside it. The
 banner, the sidebar and each comment are given `show_user`, and finish it with the one
 `user_id` they care about. None of them mentions the table. In other languages this takes a
 special feature (a context, an injected dependency). Here it is giving fields a few at a
@@ -1181,9 +1185,9 @@ the page:
 <main><header>Signed in as <span class="user">Ann</span></header><div class="body"><aside class="profile">Profile: <span class="user">Ann</span></aside><ul class="comments"><li><span class="user">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li><li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul></div></main>
 
 renamed u3 (no comments): changed nothing
-renamed u2 (wrote a comment): changed talk, html
+renamed u2 (wrote a comment): changed talk, view
 …
-selected u2: changed top, side, html
+selected u2: changed top, side, view
 …
 ```
 
@@ -1193,7 +1197,7 @@ selected u2: changed top, side, html
 The last lines are the reactive part. Rust made three changes and asked each time
 what changed on the page. Renaming a user who wrote no comment changed nothing that is shown.
 Renaming one who wrote a comment changed the comment list (`talk`) and so the whole page
-(`html`), but not the header. Selecting another user changed the header and the sidebar, not
+(`view`), but not the header. Selecting another user changed the header and the sidebar, not
 the comments. Nobody wrote those rules: `settle` knows which outputs read which inputs.
 
 `cargo run -p htmx-demo` is one more page: a unit converter you can click on, served to a

@@ -271,16 +271,12 @@ fn card_against_its_target() {
             // every element, attribute and class of the components is in the one text
             "<h2 class=\\\"card-title\\\">Profile</h2>",
             "<button class=\\\"btn btn-primary btn-sm\\\" hx-post=\\\"/message\\\" hx-swap=\\\"none\\\">Message</button>",
-            // the name escaped as it is written, in one pass
-            "CharMap(name, HTML_REPLACEMENTS)",
-            // a class that arrives is a choice of two known texts, and of two known nodes
-            "let class: &'static str = if",
+            // the name escaped as it is written, in one pass; a number written as it is
+            "CharMap(name, REPLACEMENTS), unread,",
+            // a class that arrives is a choice of two known texts
             "{ \"badge badge-success\" } else { \"badge badge-ghost\" }",
-            "from_static(CLASS_BADGE_BADGE_SUCCESS)",
-            // an element known by its `id`
-            "key: Cow::Borrowed(\"profile\")",
-            "Cow::Owned(name.clone())",
             "pub const UNREAD_NOT_UINT32: Mismatch",
+            "pub const fn view(self) -> &'a str",
         ],
     );
 }
@@ -292,28 +288,19 @@ fn page_against_its_target() {
         &example("reactive_page", "page.graph"),
         PAGE,
         &[
-            // every known node built when compiling, a choice of two known ones a choice of
-            // two constants
-            "const { Node::Close(Close {",
-            "} else { const { Node::Open(Open {",
-            "Cow::Owned(",
             "#[derive(Clone, Debug, PartialEq, Eq, Hash, Default)] pub struct PageInputs",
             // a borrowed output borrows from the struct, so it outlives the view
             "impl<'a> PageSettled<'a> {",
-            "pub const fn html(self) -> &'a str",
-            // a known list named by its texts
-            "const CLASS_USER_MISSING: &[Attr] = &[known_attr(\"class\", \"user missing\")];",
-            // a struct of known texts is made by one `const fn` of its type
-            "const fn known_attr(name: &'static str, value: &'static str) -> Attr {",
-            "graph_std::VecList::from_static(CLASS_USER)",
-            // `write!` into the buffer; the escape table named once, for what it makes
+            "pub const fn view(self) -> &'a str",
+            // `write!` into the buffer; the escape table written once
             "use ::core::fmt::Write as _;",
             "let _ = write!(out, \"<main>{top}<div class=\\\"body\\\">{side}{talk}</div></main>\");",
-            "const HTML_REPLACEMENTS: &[(char, &str)] = &[",
-            "CharMap(found_selected.unwrap_or(selected), HTML_REPLACEMENTS)",
-            // a loop's body named for the struct it makes, a choice for the field it is given as
-            "fn render_into(",
-            "let class: &'static str = if",
+            "const REPLACEMENTS: &[(char, &str)] = &[",
+            "CharMap(found_selected.unwrap_or(selected), REPLACEMENTS)",
+            // each comment written straight into the list's buffer, by a `fn` named for the
+            // component it shows
+            "fn comment_into(",
+            "comment_into(&mut text, x,",
             // a value that becomes a field named as the field; no type the call already says
             "let side = side(&self.selected, found_selected);",
             "self.side = side;",

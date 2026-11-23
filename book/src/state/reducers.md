@@ -75,7 +75,7 @@ step: { was: Count, message: Inc | Reset,
 };
 
 // a counter that only shows: its count is given, its buttons say which side they are
-tally: { side: Side, count: Count,
+tally: Component & { side: Side, count: Count,
     view: div & { key: side, class: "counter", body: [
         span   & { body: f"{count}" },
         button & { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
@@ -130,7 +130,7 @@ check: { a: 1, b: 1 };
 A list of rows is kept the same way: a message says which row, and an arm walks the rows and
 hands that one its message. A new row goes at the end: `Model & { todos: [..was.todos, new] }`.
 
-`tally` is not a `Reducer`, so its click goes up to `page`, the nearest component that is. Local or global is a choice of where the model sits, not a different idea: a local
+`tally` is a `Component` but not a `Reducer`, so its click goes up to `page`, the nearest component that is. Local or global is a choice of where the model sits, not a different idea: a local
 row is short, but its parent cannot read it (the page could not count the rows that are
 done); a global model can be read by everything, at the cost of the one passing arm.
 

@@ -22,6 +22,18 @@ use proc_macro2::Span;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// A walk of a list that arrives while the program runs, `[e for p in xs]`, whose members
+/// are structs with no run-time form: what is needed to work a member out where the list is
+/// walked again (`[g for q in that]` is one walk of `xs`, each member `g` of `e`).
+#[derive(Clone)]
+pub struct DeferredMap {
+    f: AstRef<ast::For>,
+    env: Env,
+    /// The list walked (its members kept by the walk's conditions), and the set of a member.
+    coll: TermId,
+    member: V,
+}
+
 impl Ev {
     /// The term a value is at run time. A value that may be empty, or a set of many values,
     /// has none.
@@ -242,6 +254,12 @@ impl Ev {
         match s {
             V::ListSet(ls) => Some(ls.member.clone()),
             V::Inter(ps) => ps.iter().find_map(|p| self.res_member_set(p)),
+            // a list narrowed by `List` (`many & List`): empty, or a first member and the rest,
+            // each the same list set
+            V::Union(ps) => {
+                let ms: Option<Vec<V>> = ps.iter().map(|p| self.res_member_set(p)).collect();
+                ms.map(V::union)
+            }
             _ => None,
         }
     }
@@ -281,6 +299,9 @@ impl Ev {
         member: V,
         span: Span,
     ) -> R<V> {
+        if let Some(d) = self.deferred_maps.get(&xs).cloned() {
+            return self.for_deferred(f, env, d, span);
+        }
         if f.clauses
             .iter()
             .skip(1)
@@ -326,7 +347,8 @@ impl Ev {
         // what each member kept writes: named after the struct it makes, if it makes one
         // (`[(comment & { … }).html for [a, w] in items]` is `comment`)
         let made = made_name(&f.body).unwrap_or("each");
-        let (mtpl, body) = self.build_template(
+        let mark = self.cx.templates.len();
+        let built = self.build_template(
             made,
             vec![ed.clone()],
             None,
@@ -385,12 +407,104 @@ impl Ev {
                 ev.eval(&f.body, &env2)
             },
             span,
-        )?;
+        );
+        let (mtpl, body) = match built {
+            Ok(b) => b,
+            // each member a struct with no run-time form (a component for each row): the walk
+            // is kept, and worked out where the list it makes is walked in its turn, each
+            // member then read for what that walk needs of it
+            Err(e) if e.code == "E-UNSUPPORTED" && e.message.contains("as a run-time step") => {
+                self.cx.templates.truncate(mark);
+                let d = Rc::new(Desc::VecT(vec![], None));
+                let t = self.fresh_sym(d);
+                let member = self.deferred_member(f, env, coll, &coll_member, span)?;
+                self.deferred_maps.insert(
+                    t,
+                    DeferredMap { f: AstRef(f as *const _), env: env.clone(), coll, member: coll_member.clone() },
+                );
+                let m = self.top_ref(member);
+                return self.res_list(t, m);
+            }
+            Err(e) => return Err(e),
+        };
         let rd = self.cx.templates[mtpl].result.clone();
         let mut args = vec![coll];
         args.extend(self.cx.templates[mtpl].captured.clone());
         let d = Rc::new(Desc::VecT(vec![], Some(rd)));
         let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), d);
+        let m = self.top_ref(body);
+        self.res_list(t, m)
+    }
+
+    /// What a kept walk (`DeferredMap`) makes of a member not known: its body, for a member
+    /// that is a parameter of no template (the set the list's members are in).
+    fn deferred_member(&mut self, f: &ast::For, env: &Env, coll: TermId, member: &V, span: Span) -> R<V> {
+        let ed = self.to_desc(member);
+        let mut out = V::Any;
+        // worked out inside a template that is dropped: only the value's shape is kept
+        let mark = self.cx.templates.len();
+        let r = self.build_template(
+            "member",
+            vec![ed],
+            Some(crate::types::any()),
+            |ev, _tpl, ps| {
+                let (_, names) = ev.for_member_test(f, env, ps[0], member, span)?;
+                let env2 = push(env, Frame::Local(names));
+                out = ev.eval(&f.body, &env2)?;
+                Ok(V::Val(Value::int(0)))
+            },
+            span,
+        );
+        self.cx.templates.truncate(mark);
+        let _ = coll;
+        Ok(out)
+    }
+
+    /// `[g for q in ys]` where `ys` is a kept walk `[e for p in xs]`: one walk of `xs`, each
+    /// member `g` with `q` taking apart that member's `e`. The outer walk keeps every member
+    /// (a condition on it is not built yet).
+    fn for_deferred(&mut self, f: &ast::For, env: &Env, d: DeferredMap, span: Span) -> R<V> {
+        if f.clauses.len() != 1 {
+            return unsupported(span, "a `for` with conditions over a walk whose members are structs");
+        }
+        let ast::Clause::Walk { pattern, .. } = &f.clauses[0] else {
+            return err("E-SYNTAX", span, "a `for` starts with an `in` part");
+        };
+        let inner = d.f.get();
+        let ed = self.to_desc(&d.member);
+        let made = made_name(&f.body).unwrap_or("each");
+        let (mtpl, body) = self.build_template(
+            made,
+            vec![ed],
+            None,
+            |ev, _tpl, ps| {
+                let (fit, names) = ev.for_member_test(inner, &d.env, ps[0], &d.member, span)?;
+                if let Some(t) = ev.fit_term(fit) {
+                    ev.cx.learn(t, true, false);
+                }
+                let made = ev.eval(&inner.body, &push(&d.env, Frame::Local(names)))?;
+                let mut binds = Vec::new();
+                let fit = ev.walk(&made, pattern, env, &mut binds, true)?;
+                if !matches!(fit, Fit::Yes) {
+                    return unsupported(span, "a pattern that may leave out a member of a walk whose members are structs");
+                }
+                let mut names: HashMap<String, V> = HashMap::new();
+                for (n, v) in binds {
+                    let v = match names.remove(&n) {
+                        Some(old) => ev.meet(old, v, span)?,
+                        None => v,
+                    };
+                    names.insert(n, v);
+                }
+                ev.eval(&f.body, &push(env, Frame::Local(names)))
+            },
+            span,
+        )?;
+        let rd = self.cx.templates[mtpl].result.clone();
+        let mut args = vec![d.coll];
+        args.extend(self.cx.templates[mtpl].captured.clone());
+        let desc = Rc::new(Desc::VecT(vec![], Some(rd)));
+        let t = self.cx.term(Term::Each(EachKind::Map, mtpl, args), desc);
         let m = self.top_ref(body);
         self.res_list(t, m)
     }
@@ -1415,7 +1529,7 @@ impl Ev {
                             let mut binds = Vec::new();
                             let env3 = push(env, Frame::Local(names.clone()));
                             let fit = ev.walk(&x, &pattern, &env3, &mut binds, true)?;
-                            if fit != Fit::Yes {
+                            if !matches!(fit, Fit::Yes) {
                                 return unsupported(span, "this `for` pattern as the program runs");
                             }
                             let mut n2 = names.clone();

@@ -17,8 +17,8 @@ about `Html`, and any struct with the two fields is shown the same way:
 
 A value is always shown as text too, so a notebook that cannot draw a type falls back to
 the view. A value that merely holds an `Html`, such as a struct with a field `html`, is
-shown as its view; ask for the field to see the page. An element of the HTML library is a
-struct like any other and is shown as one: `(render & { of: it }).html` is the page.
+shown as its view; ask for the field to see the page. An element or a component of the HTML
+library is an `Html` ([HTML as values](../page/html-as-values.md)), so it is shown as a page, its `html`.
 
 `Markdown`, `Svg` and the plots are in the notebook library
 (`crates/graph-html/notebook.graph`), written in the language. A plot draws nothing: it is

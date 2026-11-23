@@ -8,12 +8,13 @@ known twice over, and nothing new is needed to know it.
 First, `settle` works out only what reads what changed, and each output says whether its
 value changed ([Rust](../rust/README.md)). A part of the page nothing reached is not looked at.
 
-Second, the nodes of a part before a settle and after it are two lists of plain data, and
+Second, a part before a settle and after it are two trees of elements, plain data, and
 comparing them gives exactly what to change in the browser: this text, this attribute,
-this child moved, put in or taken out. The Rust side of the library does the comparing
-(`graph_html::patch::diff`) and a small script in the page does what it says
-(`graph-patch.js`). The nodes the compiler knows are constants, so what is compared is the
-few that arrived.
+this child moved, put in or taken out. The tree is the page itself, the elements the
+program wrote: the runtime that keeps state (`graph_html::App`, [State](../state/README.md)) keeps the tree it
+walked, and Rust that `graph!` generates reads a part's `html` back as its tree. The Rust
+side of the library does the comparing (`graph_html::patch::diff`) and a small script in
+the page does what it says (`graph-patch.js`).
 
 Two elements are **the same element** when they are of the same kind and known by the same
 thing:

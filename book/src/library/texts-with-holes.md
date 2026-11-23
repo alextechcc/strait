@@ -26,5 +26,6 @@ what is written, what is left for run time and what is refused are `format`'s.
 
 `t"…"` is for structs that keep the text and the values apart, as `Template` and `Html` do
 ([Templates](templates.md)). An `f"…"` gives a finished text, which such a struct would read as a format text
-again, so a `{` in a value would break it; with `t"…"` a value is only ever a value. Python's
+again, so a `{` in a value would break it; with `t"…"` a value is only ever a value, and `Html`
+escapes a text in a hole as HTML asks. Python's
 t-strings are the same idea.

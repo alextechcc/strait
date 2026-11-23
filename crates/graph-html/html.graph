@@ -50,19 +50,23 @@ Event: { name: Str, value: Str };
 //
 // An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
 // attributes and what is inside it. `fields` is its own fields: the attributes are read from
-// them, and so is its `body`, which an element may not have (`br`).
+// them, and so is its `body`, which an element may not have. An element of `Void`, with
+// nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag.
 
 Element: Html & { element: Str,
-    text: match element is Void { true => "<{}{}>", false => "<{}{}>{}</{}>" },
-    with: match element is Void {
-        true  => [element, (attrs_of & { of: ^fields }).attrs],
-        false => [
-            element,
-            (attrs_of & { of: ^fields }).attrs,
-            [inside for [field, inside] in fields, field == "body": true],
-            element,
-        ],
-    },
+    text: "<{}{}>{}</{}>",
+    with: [
+        element,
+        (attrs_of & { of: ^fields }).attrs,
+        [inside for [field, inside] in fields, field == "body": true],
+        element,
+    ],
+};
+
+/// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
+VoidElement: Html & { element: Str,
+    text: "<{}{}>",
+    with: [element, (attrs_of & { of: ^fields }).attrs],
 };
 
 // the document
@@ -70,8 +74,8 @@ html: Element & { element: "html" };
 head: Element & { element: "head" };
 body: Element & { element: "body" };
 title: Element & { element: "title" };
-meta: Element & { element: "meta" };
-link: Element & { element: "link" };
+meta: VoidElement & { element: "meta" };
+link: VoidElement & { element: "link" };
 style: Element & { element: "style" };
 script: Element & { element: "script" };
 template: Element & { element: "template" };
@@ -111,8 +115,8 @@ sup: Element & { element: "sup" };
 abbr: Element & { element: "abbr" };
 time: Element & { element: "time" };
 blockquote: Element & { element: "blockquote" };
-br: Element & { element: "br" };
-hr: Element & { element: "hr" };
+br: VoidElement & { element: "br" };
+hr: VoidElement & { element: "hr" };
 // lists
 ul: Element & { element: "ul" };
 ol: Element & { element: "ol" };
@@ -132,7 +136,7 @@ td: Element & { element: "td" };
 // forms
 form: Element & { element: "form" };
 label: Element & { element: "label" };
-input: Element & { element: "input" };
+input: VoidElement & { element: "input" };
 button: Element & { element: "button" };
 select: Element & { element: "select" };
 option: Element & { element: "option" };
@@ -150,9 +154,9 @@ summary: Element & { element: "summary" };
 dialog: Element & { element: "dialog" };
 figure: Element & { element: "figure" };
 figcaption: Element & { element: "figcaption" };
-img: Element & { element: "img" };
+img: VoidElement & { element: "img" };
 picture: Element & { element: "picture" };
-source: Element & { element: "source" };
+source: VoidElement & { element: "source" };
 video: Element & { element: "video" };
 audio: Element & { element: "audio" };
 iframe: Element & { element: "iframe" };
@@ -282,9 +286,10 @@ document: Html & { ..frame, text: "<!doctype html>{}", with: [view] };
 // ---- components ------------------------------------------------------------------------
 // A component is a struct that shows something: its `view`, an `Html` made from its other
 // fields. It is an `Html` itself, written as its `view`, so it goes wherever an element goes,
-// and a page holding it is written out with it.
+// and a page holding it is written out with it. (Its `view` is said to be what a `body`
+// reads of an `Html`, its `content_type` and its text, not all of `Html`.)
 
-Component: Html & { view: Html, text: "{}", with: [view] };
+Component: Html & { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
 
 // ---- state: what a component keeps between clicks --------------------------------------
 // The language keeps nothing between clicks: a value is what it was written as. The host

@@ -118,7 +118,11 @@ impl Ev {
                     self.walk(&V::Never, pattern, env, out, arm)?;
                     return Ok(Fit::No);
                 }
-                let nv = if arm {
+                // a value wholly in the set is already narrowed (a list that arrives keeps
+                // what is known of its members)
+                let nv = if f == Fit::Yes {
+                    v.clone()
+                } else if arm {
                     self.narrow(v, &s, set.span)?
                 } else {
                     self.meet(v.clone(), s, set.span)?

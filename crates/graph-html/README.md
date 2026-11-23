@@ -2,9 +2,11 @@
 
 The HTML library of the graph language and its Rust side.
 
-- `html.graph`: elements as structs (`p & { class: "lead", body: … }`), `render` (a page as
-  nodes and as HTML), `document`, the daisyUI components, and the three **state contracts**.
-- `src/patch.rs`: what changed between two node lists, as ops; `vendor/graph-patch.js` does
+- `html.graph`: elements as structs (`p & { class: "lead", body: … }`), each an `Html` whose
+  `html` is its text made from what is inside it; `Component`, `document`, the daisyUI
+  components, and the three **state contracts**.
+- `src/patch.rs`: the tree of elements in Rust: written out, read back from an element's
+  `html` (`parse`), and what changed between two trees, as ops; `vendor/graph-patch.js` does
   them in a browser.
 - `src/app.rs`: **`App`, the runtime that keeps state** (below).
 - `src/assets.rs`, `vendor/`: the files a page loads, vendored.
@@ -16,10 +18,10 @@ narrowing with a contract; the host keeps it. The contracts are ordinary structs
 `html.graph`, told apart by their field `state`:
 
 ```graph
-Fields:   { state: "fields", start: {}, view: _ };
-Reducer:  { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
+Fields:   Component & { state: "fields", start: {}, view: _ };
+Reducer:  Component & { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
             keep_messages: Bool, messages: List, view: _ };
-EventLog: { state: "log", events: List, view: _ };
+EventLog: Component & { state: "log", events: List, view: _ };
 ```
 
 Any of them may also have a `key`. An element's handler is a field `on` + the event's name.
@@ -57,7 +59,7 @@ holding anything else is data for the runtime and is not written out:
 use graph_html::app::{App, Event};
 
 let mut app = App::from_file("counter.graph", "page")?;
-let page = app.render();                            // { html, nodes }
+let page = app.render();                            // { html, nodes: the tree }
 let ops = app.handle(&Event::click("a/inc"))?;      // Vec<patch::Op>, for graph-patch.js
 app.give("watching", "2")?;                         // an input Rust gives the page
 app.undo("k")?; app.replay("k")?;                   // a Reducer that keeps its messages
@@ -96,17 +98,18 @@ What blocks the rest (book section 16, "Not built yet"):
    "a" }`, still waiting for its `model`), a handler that waits for `value`, and a view whose
    handlers hold messages are all outputs Rust cannot hold yet. The runtime needs, for each
    component, a Rust function from (inputs, state) to its view.
-2. **Lists of elements from Rust.** A `body` that is `[item & { todo: one } for one in
-   model.items]` with `model` given by Rust has no Rust form. The demo's list is this.
+2. **Lists of elements from Rust, kept as state.** A `body` that is `[item & { todo: one }
+   for one in model.items]` is written out by generated Rust (the reactive page's comments),
+   but its handlers are not (point 5).
 3. **`Bool` attributes given by Rust** (`checked: done`), and a part that is left out when a
    value from Rust says so (`card`'s `title`): a list part that may be there or not has no
    Rust form.
 4. **A choice of messages as a stored field**: a model or message that is `Inc | Str`, a
    choice of a struct and a value, has no Rust form. `Inc | Reset` and structs told apart by
    a known field (`Add | Toggle`) do.
-5. **Handlers as data in the nodes.** `render`'s nodes carry only attributes (texts). A
-   generated view would also need each element's handlers, keyed by address: a second
-   output next to the nodes.
+5. **Handlers as data in the tree.** Generated Rust gives an element as its `html`, which
+   carries only attributes (texts). A generated view would also need each element's
+   handlers, keyed by address: a second output next to the `html`.
 
 Until those are built, a page whose state matters for speed or binary size keeps its model
 in Rust and runs the exported `update` itself, and uses `App` where the evaluator is

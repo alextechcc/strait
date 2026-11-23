@@ -101,7 +101,7 @@ fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
 
 #[test]
 fn a_body_holding_what_is_not_html_does_not_build() {
-    for wrong in ["p & { body: true }", r#"p & { body: ["a", { x: 1 }] }"#, "div & { body: None }"] {
+    for wrong in ["p & { body: true }", r#"p & { body: ["a", Missing] }"#, "div & { body: None }"] {
         assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
     }
 }

@@ -280,6 +280,7 @@ pub(crate) fn compile_program(
         runner: String::new(),
         cur_field: String::new(),
         cur_list_set: None,
+        cur_struct: None,
     };
     let r = lw.run();
     // the lowering is part of the compile's request (`eval::Budget`)
@@ -373,6 +374,9 @@ struct Lower<'a> {
     cur_field: String,
     /// The set of lists, with a store of its own, the field being written is said to be in.
     cur_list_set: Option<String>,
+    /// The struct whose outputs are being made: its term, and its given fields (an `Html`
+    /// output that waits for a field of a part that is not one of these is not an output).
+    cur_struct: Option<(TermId, Vec<String>)>,
 }
 
 /// The store lines of the library (`export List = graph_std::VecList<_>;`).
@@ -1003,9 +1007,6 @@ impl Lower<'_> {
                 .cx
                 .term(Term::Field(inst, Value::kw(&f)), crate::types::any());
             let class = self.classify(&v, inst, &f, 0, span);
-            if std::env::var("GRAPH_DEBUG_LOWER").is_ok() {
-                eprintln!("DEBUG analyse {f}: {}", match &class { Class::Known => "known", Class::GivenScalar(_) => "given scalar", Class::GivenStruct(_) => "given struct", Class::GivenChoice(_) => "given choice", Class::Computed => "computed" });
-            }
             match class {
                 Class::Known => a.known.push(f),
                 Class::GivenScalar(_) if made_of_parts(&v) && super::listsets::layout_of(&v).is_none() && super::listsets::parts_of(&v).is_none() && list_set_of(&v).is_none() => {
@@ -1106,6 +1107,7 @@ impl Lower<'_> {
         }
         // outputs: the computed fields, a number, text or Bool each; a computed struct gives
         // one output for each of its fields not known, named by the path
+        self.cur_struct = Some((a.inst, a.given.iter().map(|(g, _)| g.clone()).collect()));
         for (f, v) in a.computed.clone() {
             if f == "next" {
                 continue;
@@ -2389,6 +2391,31 @@ impl Lower<'_> {
         (types, consts)
     }
 
+    /// Whether a value is a field of a computed part of the struct being made (`profile.user_id`,
+    /// `profile` computed): such a field is not given by Rust, the part still waits for it.
+    fn waits_on_a_part(&self, v: &V) -> bool {
+        let (V::Res(t, _), Some((inst, given))) = (v, &self.cur_struct) else { return false };
+        let mut t = *t;
+        let mut first: Option<String> = None;
+        loop {
+            match &self.ev.cx.terms[t as usize] {
+                Term::Field(b, Value::Kw(k)) => {
+                    first = Some(k.to_string());
+                    if *b == *inst {
+                        break;
+                    }
+                    t = *b;
+                }
+                Term::Cast(b) => t = *b,
+                _ => return false,
+            }
+        }
+        // a field of the struct itself is given; one under a computed part waits
+        let V::Res(t0, _) = v else { return false };
+        let under_a_part = matches!(&self.ev.cx.terms[*t0 as usize], Term::Field(b, _) if *b != *inst);
+        under_a_part && first.is_some_and(|k| !given.contains(&k))
+    }
+
     /// The outputs a computed value gives: itself when it is a number, text or Bool, or each
     /// of its fields not known when it is a struct.
     fn flatten(
@@ -2421,7 +2448,7 @@ impl Lower<'_> {
                         continue;
                     }
                     let fv = self.ev.field(&sv.clone(), &f, span)?;
-                    if matches!(fv, V::Ty(_) | V::Union(_) | V::Inter(_) | V::Cmp(..) | V::Rec(_) | V::Any | V::Num(_)) && !fv.is_value() {
+                    if matches!(fv, V::Ty(_) | V::Union(_) | V::Inter(_) | V::Cmp(..) | V::Rec(_) | V::Any | V::Num(_)) && !fv.is_value() || self.waits_on_a_part(&fv) {
                         return Err(Error::new(
                             "E-UNSUPPORTED",
                             span,

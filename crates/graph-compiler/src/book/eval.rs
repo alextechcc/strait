@@ -160,6 +160,10 @@ pub struct Ev {
     pub two_answers: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
+    /// Walks of a list that arrives while the program runs whose members are structs with no
+    /// run-time form (a component for each row): kept by the term that stands for the list,
+    /// and worked out where that list is walked in its turn (`residual.rs`, `for_residual`).
+    pub deferred_maps: HashMap<TermId, super::residual::DeferredMap>,
     /// The names of the program come first in `defs`; the library's follow.
     pub n_user: usize,
     /// Whether a list that ends fits a struct set, by (list, position, set): a list is asked
@@ -322,6 +326,7 @@ impl Ev {
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,
+            deferred_maps: HashMap::new(),
             n_user: 0,
             list_fits: HashMap::new(),
             lib_by_name: HashMap::new(),
@@ -1807,6 +1812,44 @@ impl Ev {
         }
     }
 
+    /// Whether every field given to a struct where it is made (the fields of its literals that
+    /// do not write `f`'s statements, `keys`) is known in kind: a known scalar, a struct, or a
+    /// list whose members are written out, or a text. Such a struct combining with itself is
+    /// worked out where it is (`html_part & { of: [x, y] }` inside a walk of a list that arrives: its
+    /// shape is known, so the combining ends); one given a value that arrives (`fact & { n:
+    /// m - 1 }`) is left for run time.
+    fn given_known_in_kind(&mut self, sv: &Rc<StructV>, keys: &[usize], span: Span) -> bool {
+        let names: Vec<String> = sv
+            .pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Lit { lit, .. } if !keys.contains(&lit.key) => Some(lit.written.iter().cloned().collect::<Vec<_>>()),
+                _ => None,
+            })
+            .flatten()
+            .collect();
+        if names.is_empty() {
+            return false;
+        }
+        for n in names {
+            let Ok(v) = self.field(sv, &n, span) else { return false };
+            let ok = match &v {
+                V::Val(_) => true,
+                V::Struct(_) => true,
+                V::List(l) => l.tail.is_none(),
+                // a text that arrives: nothing in it to combine on again (a struct that
+                // combines with itself on a text it makes shorter is still too deep, as it
+                // was not built before)
+                V::Res(_, set) => matches!(&**set, V::Ty(d) if matches!(**d, crate::value::Desc::Str)) || matches!(&**set, V::Regex(_)),
+                _ => false,
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+
     /// The field `f` of a struct value: the meet of every statement about `f` in every piece,
     /// each seen from its own scope, where field names mean what the fields hold in this
     /// same value (section 3).
@@ -1858,7 +1901,8 @@ impl Ev {
         let again = self.residual > 0
             && keys
                 .iter()
-                .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f));
+                .any(|k| self.active.iter().any(|(k2, f2)| k2 == k && f2 == f))
+            && !self.given_known_in_kind(sv, &keys, span);
         sv.memo.borrow_mut().insert(f.to_string(), Slot::Busy);
         self.lenient += 1;
         if again {

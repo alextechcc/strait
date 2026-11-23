@@ -45,11 +45,17 @@ comment: Component & { show_user: UserProfile, author: Str, words: Str,
     ] },
 };
 
+// (Each comment is written out where it is made, and the list holds the finished text: a
+// list of components as long as a list from Rust has no Rust form yet, book/src/limits/
+// not-built-yet.md. A struct with `content_type: "text/html"` and its `html` is what a
+// `body` reads of an `Html`, so the text is put in as it is.)
 comment_list: Component & { show_user: UserProfile, items: [[Str, Str]; _],
-    view: ul & { class: "comments", body: [
-        comment & { show_user, author: who, words: said }
+    each: [
+        (comment & { show_user, author: who, words: said }).html
         for [who, said] in items
-    ] },
+    ],
+    written: (join & { parts: each, by: "" }).text,
+    view: ul & { class: "comments", body: { content_type: "text/html", html: written } },
 };
 
 // ---- the page: a struct Rust runs -------------------------------------------------------

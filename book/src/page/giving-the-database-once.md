@@ -18,22 +18,13 @@ page: {
         },
     },
 
-    top:  (render & { of: banner & { show_user: profile, current: selected } }).html,
-    side: (render & { of: sidebar & { show_user: profile, current: selected } }).html,
-    talk: (render & { of: comment_list & { show_user: profile, items: comments } }).html,
-    html: (render & { of:
-        main & { body: [
-            top,
-            div & { class: "body", body: [side, talk] },
-        ] },
-    }).html,
-
-    top_nodes: (render & { of:
-        banner & { show_user: profile, current: selected },
-    }).nodes,
-    side_nodes: (render & { of:
-        sidebar & { show_user: profile, current: selected },
-    }).nodes,
+    top:  banner & { show_user: profile, current: selected },
+    side: sidebar & { show_user: profile, current: selected },
+    talk: comment_list & { show_user: profile, items: comments },
+    view: main & { body: [
+        top,
+        div & { class: "body", body: [side, talk] },
+    ] },
 };
 export page;
 ```
@@ -47,9 +38,7 @@ struct with a field to give, which is what `UserProfile` was, with one field few
 is worked out yet. Giving fields with `&` a few at a time is the `Room & { w: 10 }` of [Combining](../names/combining.md)
 again, here used to make a component that knows its database.
 
-Each part is a component with the page's `profile` given to it, and `render` is given it as
-it is: `top` is the banner written out, an `Html`. The whole page is one more element: a
-`main` with the banner in it and a `div` holding the other two parts, each as the `Html` it
-was written out as. An `Html` in a `body` is put in as it is ([The library](../library/README.md)), so no part is
-worked out twice. The `main` could as well hold the three components themselves; the page
-would be the same.
+Each part is a component with the page's `profile` given to it. The whole page is one more
+element: a `main` with the banner in it and a `div` holding the other two parts. Its `html`
+is the page written out, each part written once, as its own `html` ([HTML as values](html-as-values.md)): `page.view.html`
+is the whole page, and `page.top.html` the banner alone.

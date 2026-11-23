@@ -3,7 +3,7 @@
 The [reactive page case study](README.md) continued: a component that shows a user's name.
 
 ```graph
-UserProfile: { db: {}, user_id: Str,
+UserProfile: Component & { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     class: match user { Missing => "user missing", _ => "user" },
@@ -16,5 +16,13 @@ UserProfile: { db: {}, user_id: Str,
 `Missing` ([The library](../library/README.md)), and then the id is shown instead, marked so. `{ class }` gives the
 `span` the `class` worked out beside it ([Narrowing, combining and copying](../names/README.md)).
 
-A struct with a `view` is a **component**: it goes wherever an element goes, and what is
-written there is its `view`. Nothing declares it; having the field is enough ([A struct is an interface](../data/structs.md)).
+A **component** is a struct that shows something, its `view`. The library says what that
+means in one line:
+
+```graph
+Component: Html & { view: Html, text: "{}", with: [view] };
+```
+
+A `Component` is an `Html` ([HTML as values](html-as-values.md)) whose text is its `view`'s: it goes wherever an element
+goes, and a page holding it is written out with it. Its own fields cannot be named `text`,
+`with`, `html`, `content_type` or `display`: those are `Html`'s.

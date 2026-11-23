@@ -54,23 +54,21 @@ An element tree is laid out like the HTML it writes:
   `span & { class, body: shown }`.
 - A single element that is a `body` on its own (not a list) goes on the next line,
   one level in: `p & { class: "lead", body:` and then `h1 & { … },`.
-- `(render & { of: … }).html` with a large `of` breaks after `of:`, indents the tree one
-  level, and closes with `}).html`.
+- A field that holds a tree of elements starts it on its own line, the tree's lines one
+  level in.
 
 ```graph
-banner: { show_user: UserProfile, current: Str,
+banner: Component & { show_user: UserProfile, current: Str,
     view: header & { body: [
         "Signed in as ",
         show_user & { user_id: current },
     ] },
 };
 
-html: (render & { of:
-    main & { body: [
-        top,
-        div & { class: "body", body: [side, talk] },
-    ] },
-}).html,
+view: main & { body: [
+    top,
+    div & { class: "body", body: [side, talk] },
+] },
 ```
 
 ## Lists and walks
@@ -102,14 +100,14 @@ html: (render & { of:
    b & Quantity & { unit: { offset: 0 } }] => Quantity & {
   ```
 
-## Calls of library structs
+## Library structs given several fields
 
 A library struct given several long fields, such as `join` or `format`, puts each field on
 a line, and closes with `}).text` (or whichever field is read):
 
 ```graph
 written: (join & {
-    parts: [(node_html & { node: one }).html for one in nodes],
+    parts: [(html_part & { of: one }).html for one in many],
     by:    "",
 }).text,
 ```

@@ -2,8 +2,8 @@
 
 The [reactive page case study](README.md) continued: the library's daisyUI components.
 
-The same library has the components of [daisyUI](https://daisyui.com) as structs with a
-`view`, each made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card`,
+The same library has the components of [daisyUI](https://daisyui.com) as `Component`s ([The component](the-component.md)), each
+a `view` made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card`,
 `navbar`, `menu`, `tabs`, `data_table`, `text_input`, `select_input`, `toggle`, `checkbox`,
 `modal`, `stat` and `stats`, `progress_bar`, `loading`, `divider`.
 
@@ -32,7 +32,7 @@ Size:  in ["xs", "sm", "md", "lg", "xl"];
 is more attributes for the component's element, and `class` more classes. A component of
 yours is written the same way, as `UserProfile` was.
 
-`{ ..document, title: "Comments", body: page.html }.html` is a whole document a browser can
+`{ ..document, title: "Comments", body: page.view }.html` is a whole document a browser can
 be sent. It loads daisyUI's styles, Tailwind (which makes the utility classes a page uses,
 such as `mt-4`), htmx and the script that changes the page in place, each from the server's
 own `/assets`: the files are kept with the library (`crates/graph-html/vendor`), and nothing

@@ -21,10 +21,8 @@ is left out of the Rust items.
   `for` with two `in` parts over one. Walking, summing, counting, sorting at the top of a
   definition, and taking apart in a `match` are built.
 - **A list of elements as long as a list from Rust** (a `for` over a list from Rust whose
-  members are elements, as a `body`; in general, walking a run-time list of lists of
-  structs), so the comment list of the [reactive page](../page/passing-it-down.md) writes each comment out where it is made and holds
-  the finished `Html`, and a browser is sent that list as HTML to morph into, not as ops.
-  The page's other parts are elements whose nodes Rust compares.
+  members are elements or components, as a `body`), so the comment list of the [reactive page](../page/passing-it-down.md) writes each
+  comment out where it is made and holds the finished text.
 - **A part of a list that may be there or not, in a struct Rust runs**
   (`[..match shown { true => [x], false => [] }, y]` with `shown` given by Rust): the output
   has no Rust form. So in the HTML library an attribute that is a `Bool` given by Rust
@@ -32,9 +30,9 @@ is left out of the Rust items.
   by Rust, and a component's variant given by Rust (`color: match online { … }`) do not
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
-- **What changed on a page worked out by the compiler.** Rust compares the nodes of an
-  output before and after a settle ([Case study: a reactive page](../page/README.md)); a settle that yields the ops itself, with
-  nothing compared, waits for the point above (open question 66).
+- **What changed on a page worked out by the compiler.** Rust compares the tree of an
+  output before and after a settle ([Case study: a reactive page](../page/README.md)), read back from its `html`; the compiler
+  giving the ops itself is not wanted now (open question 66).
 - **A plot of data given by Rust** ([The library](../library/README.md)): it is written with `zip`, below.
 - **A store from another crate for a set of this program** (`export Node = graph_html::Node;`):
   Rust's rules on implementing traits stand in the way (open question 39).

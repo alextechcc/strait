@@ -1983,17 +1983,9 @@ notebook but a way to draw each type. Everything is also shown as text
 
 **The questions.**
 
-1. **An element is shown as a struct.** `p & { body: "hi" }` in a cell shows
-   `{ body: "hi", element: "p" }`; the page is `(render & { of: it }).html`. That follows
-   from the rule (an element has no `content_type`), and from the book ("a struct that
-   merely has a field named `html` has no preview"). But someone building a page in a
-   notebook wants to see the page. An element cannot give itself a `content_type` and a
-   `value`: they would be computed from its own fields by `render`, and a struct has no name
-   for itself (section 4, "there are no methods and no self"). Options: (a) keep, the user
-   writes `render`; (b) the notebook offers "show as a page" for a value that has `element`
-   or `view`, by working out `render` on it, which is the notebook knowing the library;
-   (c) with question 62's option (c) or any way for a struct to read its own fields, the
-   element gives the two fields itself.
+1. **An element is shown as a struct.** Decided 2026-11-23 (below, "HTML is one set"): every
+   element and component is an `Html`, with its text in `html`, so the notebook shows it as
+   a page by the one rule it already had.
 2. **One cell, one value.** Jupyter cells can show several things (`display(a); display(b)`).
    Here a cell has one value; a list of two plots is a list, shown as text. Options: (a)
    keep; (b) a list whose members each have a `content_type` is shown as each in turn; (c) a
@@ -2010,75 +2002,21 @@ which is the same rule applied to each member; 3: move `Markdown` and `Svg` into
 library beside `Html` (two lines), which I did not do because the web notebook lists the
 library's names and its tests were not mine to change.
 
-## 66. Who works out what changed on a page: Rust comparing nodes, or the compiler
+## 66. Who works out what changed on a page — decided 2026-11-23
 
-**The aim (yours, 2026-11-22).** "The dirty tracking and the struct representation of the
-HTML elements should be super efficiently rendered […] it should know exactly what elements
-to mutate. Especially if a user adds `id` to the HTML elements, that should let elements
-persist where order or element identity matters."
+**Decided (yours):** "Html and nodes are the same thing": the tree of elements the program
+writes is the data the patcher compares. There is no flat list of nodes and no `render`.
+Rust works out what changed: `graph_html::patch::diff` compares two trees of elements, by
+`key`, else `id`, else place. The runtime that keeps state (`graph_html::App`) keeps the tree
+it walked from the program's values; Rust that `graph!` generates gives an element (an
+`Html`) as its finished text, its `html`, and `graph_html::patch::parse` reads that text back
+as the same tree (an element known there by its `id`: `key` is not written out). The
+compiler knows nothing of HTML. What was option (b), the compiler giving the ops itself, is
+not wanted now; the two compiler pieces it needed stay as they were (book, "What is not
+built").
 
-**Built.** Half of it, with nothing added to the compiler:
-
-- The page as data: `(render & { of: page }).nodes`, a flat list in which every node the
-  compiler knows is a constant. `settle` says which outputs changed.
-- For an output that changed, `graph_html::patch::diff(before, after)` compares its two node
-  lists and gives exact ops (`text`, `set_attr`, `move`, `insert`, `remove`), by `key`, else
-  `id`, else place; `graph-patch.js` applies them. Measured on the reactive page (1000
-  users, 200 comments, release build): making the page again 80 µs and 21.6 kB sent;
-  settling and sending the two parts that changed as HTML 0.7 µs and 150 B; settling,
-  comparing and sending ops 1.7 µs and 102 B. Comparing the header's six nodes takes 0.2 µs.
-- Where only HTML text is known, the browser morphs into it (idiomorph, keyed by `id`).
-
-**Not built.** The comparing happens as the program runs, over the nodes of each output that
-changed, constants included (they are compared and found equal). What you describe is the
-compiler knowing, for each value that arrives, the one place on the page it lands, so that a
-settle yields `text [1, 0] "Bo"` without comparing anything. And a list of elements whose
-length arrives while the program runs has no Rust form at all yet, so the comment list and
-the demo's to-do list are sent as HTML and morphed, not as `move` ops.
-
-Both can be written in the language as it is, with no knowledge of HTML in the compiler,
-which is why I did not put any there:
-
-```
-page: { …, view: …,
-    next: { shown: view },                       // what the browser has (section 12)
-    ops: (patch & { before: shown, after: view }).ops,
-};
-```
-
-with `patch` an ordinary library struct that walks two elements side by side. Where both
-are the same known element, there is nothing to walk; where a text differs, it gives one op.
-What is known is worked out by the compiler (section 6), so what would be left is exactly
-one comparison for each value that arrives. Two things the compiler does not do yet stand
-in the way, and neither is about HTML:
-
-1. **A list made of parts that may be there or not, as an output**: `[..match changed {
-   true => [op], false => [] }, …]` "has no Rust form". The same gap is why a component's
-   optional part (`card`'s title) must be known when compiling, and why a `Bool` attribute
-   that arrives cannot be among an element's nodes.
-2. **A list of structs as long as a list from Rust, walked again** (book section 16): the
-   rows of a list as nodes.
-
-**Options.**
-
-- **(a) Keep comparing in Rust** (built). Simple, exact, and already cheap; costs time in
-  proportion to the nodes of what changed, and needs the list sent as HTML.
-- **(b) Build the two compiler pieces, then write `patch` in the library.** Nothing magic:
-  the compiler never learns what a node is. Order: 2 first (it also makes the comment list
-  what the book wants it to be, and gives keyed `move` ops), then 1.
-- **(c) The compiler gives `changes` of an output itself.** Fastest to the aim, and against
-  "nothing here is built into the compiler": the compiler would know nodes, keys and ops.
-
-**To confirm, built as decided here:** an element is known by its `key`, else its `id`,
-else its place. `key` is not written to the page; `id` is. Both, because an `id` must be
-the only one in the whole page and is visible to styles and scripts, and a key need only
-differ among neighbours: two lists of the same items on one page can share keys and could
-not share `id`s. If one name is enough for you, `key` is the one to drop: `id` is what the
-browser-side morph can see.
-
-**Recommended:** (b). (a) is what it falls back on and stays as the check on it.
-
-**On hold:** ops worked out by the compiler; the lists of the page and the demo as nodes.
+Measured on the reactive page in Rust (1000 users, 200 comments, release build): see
+IMPLEMENTATION_LOG, 2026-11-23.
 
 ## 67. Smaller points from the HTML library
 
@@ -2094,7 +2032,7 @@ browser-side morph can see.
    rare); question 57 (what a file shows to those who include it) is the general matter.
 3. **Attributes are written in the order of their names**, because that is the order of
    `fields` (section 10). HTML does not care, tests are stable, and it is one less thing to
-   decide. A `true` attribute is written `checked=""`, which is HTML for "there".
+   decide. A `true` attribute is written alone, `checked` (2026-11-23).
 4. **Only two attributes have a set**: `hx_swap` and `method`. Every other attribute takes
    any text, a number or a Bool. More can be added as lines of `attr_value`; each is a
    choice of how strict to be (`type_` differs for `input`, `button` and `script`).
@@ -2264,3 +2202,70 @@ small:  Deep & { a: 3 };
   kept or the rule gets a spelling of its own; how a file says of itself which set it is in
   (a module's own rule); `for` over sets that can be listed in brackets other than whole
   numbers (question 36).
+
+## Decided 2026-11-23: HTML is one set, `Html`
+
+Yours: "Why isn't it just Html & everything." Built so:
+
+- **`Html` (the prelude) is the set of HTML values**, told apart by `content_type: "text/html"`:
+  `Html: { content_type: "text/html", text: Str, with: List, html: …, display: html }`. A
+  text of HTML with holes is one (`Html & t"<b>{name}</b>"`), and so is every element and
+  component of the HTML library. `Html` is no longer a `Template` (an element's `value` is one
+  of its attributes, `input & { value: … }`); a `Template` keeps `value`, an `Html` has `html`.
+- **A hole of an `Html` is filled as HTML fills it** (`html_part`, the prelude): a text
+  escaped, a number written (with its format), an `Html` put in as its `html`, a list each of
+  its members side by side. Nothing else is HTML, so a `body` or a hole holding a `Bool`, a
+  tag or another struct does not build. `esc` is the one definition of escaping and no
+  program uses it; a `Template` that is not `Html`, and `f"…"`, escape nothing.
+- **An element is a text of HTML with holes**: `Element: Html & { element: Str, text:
+  "<{}{}>{}</{}>", with: [element, attributes, body, element] }` (two holes for the elements
+  with nothing inside). Its `html` is so made from its children, each its own `html`:
+  `page.html` on the top element is the whole page. Each attribute is an `Html` too,
+  ` name="{}"`, its value escaped in its hole.
+- **A component is an `Html` written as its `view`**: `Component: Html & { view: Html, text:
+  "{}", with: [view] }`. The daisyUI components and the three contracts (`Fields`, `Reducer`,
+  `EventLog`) narrow it; a component of a program says `Component & { … }`.
+- **Examples write `page: main & { … }`**, never `Html & main & …`: an element is already
+  `Html`. `Html` is written as a set where a field may hold any HTML (`content: Html`).
+
+## 70. A struct's own `fields`, inside its braces (built 2026-11-23, to confirm)
+
+**What it is.** An element's `html` needs its attributes, and they are whatever fields a
+program gave it (`p & { class: "lead", hx_post: "/x" }`): the element's definition cannot
+name them. The only thing that lists a struct's fields is `fields`, and before this a struct
+could not read its own (`x.fields` from outside only; "a struct has no name for itself").
+
+**Built.** Inside a struct's braces the bare name `fields` is that struct's `fields`, as its
+other fields are named there: every struct has the field `fields` (section 10), so this is
+the rule for names inside braces, not a new one. Inside the braces of a struct written
+within (`{ of: fields }`), `fields` is that inner struct's, so the element writes
+`(attrs_of & { of: ^fields })`. The fields being worked out when the list is read (here
+`with` and `html`, which read it) would need themselves ("a field whose value needs itself
+has none", section 3), so the list leaves them out, and so a field that reads one of them
+(`display`); asked for on its own, such a field is worked out as usual. A pattern that made
+the name `fields` (the notebook's `json` had one) is hidden inside braces by this.
+
+**What other languages do.** Python's `self.__dict__`, JavaScript's `Object.keys(this)`, a
+Rust derive: a value reads its own members by a name for itself. Here there is no such name,
+and `fields` is the one member that walks the others.
+
+**Options.** (a) Keep, as built. (b) A name for the struct itself (`self`), against the
+book's "no methods and no self". (c) Elements list their attributes in a field of their own
+(`p & { attrs: { class: "x" }, body }`): no change to the language, a heavier way to write
+every element.
+
+**Recommended:** (a).
+
+## 71. Smaller points from making `Html` one set (2026-11-23)
+
+1. **A component's own fields cannot be named `text`, `with`, `html`, `content_type` or
+   `display`**: those are `Html`'s. No component of the library or the examples uses them.
+   Recommended: keep; a component that wants one calls it something else.
+2. **Generated Rust gives an element as its text**, and `patch::parse` reads it back with each
+   element known by its `id`; a `key` that is not an `id` is not seen there (the runtime
+   `App` sees it). Recommended: keep: an element that must keep its place across changes in
+   generated Rust gives an `id`.
+3. **A struct exported to Rust that is itself a component** would give `text`, `with` and
+   `display` as outputs beside `html`. The examples keep the page a plain struct with a field
+   `view` (the top element), read as `view()`. Recommended: keep; or leave a struct's
+   `Html` fields out of its outputs, when one is wanted.
