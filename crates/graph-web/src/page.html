@@ -1668,8 +1668,8 @@ async function loadTree(focusPath) {
 // caret, a selection and a copy do not take it). While the cells are written a hint sits
 // after its line and is cut to the room left (click it for the whole value); in Runtime the
 // text is read-only and is shown as it is, each hint after its line (below it when there is
-// no room), each input's editor at the end of its line. What narrowed flashes, with what
-// it was struck through beside it for a moment.
+// no room), each input's editor at the end of its line. What narrowed flashes; what it was
+// is in its tooltip.
 function hintsOf(c) {
   const r = treeData; if (!r || c.type === "markdown") return [];
   const out = [];
