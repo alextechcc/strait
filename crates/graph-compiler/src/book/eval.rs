@@ -71,6 +71,12 @@ pub enum Meaning {
     /// A field of the struct whose braces it is written in (or of another piece of the same
     /// definition): the field of `this`, the value being worked out.
     Field(Rc<StructV>),
+    /// The name a definition gives the value being defined (`e` of `e & { … }`), read
+    /// inside its braces: `this`, the whole value.
+    This(Rc<StructV>),
+    /// The value of a member of a struct being walked (`v` of `for [k, v] in s`): a field,
+    /// worked out when read.
+    Member(Rc<StructV>, String),
     /// A name a pattern made: a `match` arm's or a `for`'s.
     Local(V),
     /// A name of a file or of the library (`defs[i]`), found from a file (`file`) or from the
@@ -79,6 +85,14 @@ pub enum Meaning {
     /// None of those: a set of the language, a Rust item, or nothing (or `^` naming further
     /// out than any).
     Outside,
+}
+
+/// The first operand of a run of `&`s.
+fn leftmost(e: &ast::Expr) -> &ast::Expr {
+    match &e.kind {
+        ast::ExprKind::Binary { op: ast::BinOp::Both, left, .. } => leftmost(left),
+        _ => e,
+    }
 }
 
 /// The parts of the evaluator's state that belong to the place being worked out, saved and
@@ -115,6 +129,9 @@ pub struct Ev {
     /// The scope of each condition written at the top of a file (`conds`).
     pub cond_scopes: Vec<usize>,
     pub lits: HashMap<usize, Rc<Lit>>,
+    /// For each run of `&`s looked at (by its place in the source): the name it gives the
+    /// value being defined, when it gives one (`value_name`).
+    pub value_names: HashMap<usize, Option<String>>,
     pub here: HashMap<(usize, usize), Value>,
     /// Above zero while a field is worked out: an empty set where a value is needed makes the
     /// field empty, and the error comes where the field's value is needed (section 3: "A
@@ -311,6 +328,7 @@ impl Ev {
             scope_envs: vec![],
             cond_scopes: vec![],
             lits: HashMap::new(),
+            value_names: HashMap::new(),
             here: HashMap::new(),
             lenient: 0,
             walk_in_braces: false,
@@ -939,10 +957,9 @@ impl Ev {
     /// whose name hides the library's has both, its own nearer.
     pub fn lookup_up(&mut self, name: &ast::Name, env: &Env, up: u32) -> R<V> {
         match self.meaning(name, env, up) {
-            Meaning::Field(this) if name.name == "fields" && !this.has("fields") => {
-                return self.fields_inside(&this, name.span)
-            }
             Meaning::Field(this) => return self.field(&this, &name.name, name.span),
+            Meaning::This(this) => return Ok(V::Struct(this)),
+            Meaning::Member(of, field) => return self.field(&of, &field, name.span),
             Meaning::Local(v) => return Ok(v),
             Meaning::Def { i, file } => {
                 if file {
@@ -986,6 +1003,17 @@ impl Ev {
         // a Rust function or a Rust type named with `extern` (section 12; `externs.rs`)
         if let Some(v) = self.extern_name(&name.name, name.span)? {
             return Ok(v);
+        }
+        // the name a definition gives its value, read outside the braces that follow it
+        if self.value_names.values().any(|n| n.as_deref() == Some(name.name.as_str())) {
+            return err(
+                "E-NAME",
+                name.span,
+                format!(
+                    "`{0}` names the value being defined (`{0} & {{ … }}`), and is read only inside the braces that follow it",
+                    name.name
+                ),
+            );
         }
         let hint = match self.name_hint(&name.name, env) {
             Some(h) => format!(": {h}"),
@@ -1052,6 +1080,7 @@ impl Ev {
             match &e.frame {
                 Frame::Struct { group, .. } => names.extend(group.names.borrow().iter().cloned()),
                 Frame::Local(m) => names.extend(m.keys().cloned()),
+                Frame::Member { name, .. } => names.push(name.clone()),
                 Frame::Scope(k) => names.extend(self.scope_seen[*k].keys().cloned()),
                 Frame::File => names.extend(self.by_name.keys().cloned()),
                 Frame::Library => {}
@@ -1081,11 +1110,21 @@ impl Ev {
         while let Some(e) = cur {
             match &e.frame {
                 Frame::Struct { group, this } => {
-                    // `fields` is a field every struct has (section 10), so inside a
-                    // struct's braces it is that struct's, as its other fields are
-                    if name.name == "fields" || group.names.borrow().contains(&name.name) {
+                    if group.names.borrow().contains(&name.name) {
                         if skip == 0 {
+                            // the name the definition gives its value is the whole value
+                            if group.value_name.borrow().as_deref() == Some(name.name.as_str()) {
+                                return Meaning::This(this.clone());
+                            }
                             return Meaning::Field(this.clone());
+                        }
+                        skip -= 1;
+                    }
+                }
+                Frame::Member { name: n, of, field } => {
+                    if *n == name.name {
+                        if skip == 0 {
+                            return Meaning::Member(of.clone(), field.clone());
                         }
                         skip -= 1;
                     }
@@ -1168,6 +1207,13 @@ impl Ev {
                 right,
                 ..
             } => {
+                // `e & { … }`: `e` names the value being defined (`value_name`)
+                if group.value_name.borrow().is_none() {
+                    if let Some(n) = self.value_name(e, env) {
+                        group.names.borrow_mut().insert(n.clone());
+                        *group.value_name.borrow_mut() = Some(n);
+                    }
+                }
                 let a = self.eval_def(left, env, group)?;
                 let b = self.eval_def(right, env, group)?;
                 self.meet(a, b, e.span)
@@ -1175,8 +1221,74 @@ impl Ev {
             ast::ExprKind::Struct { entries } => {
                 self.make_struct(e, entries, env, Some(group.clone()))
             }
+            // a rule written in the definition reads the value by its name too
+            ast::ExprKind::StructFor(_) if group.value_name.borrow().is_some() => {
+                let v = self.eval(e, env)?;
+                let rule = match &v {
+                    V::Struct(sv) => super::rules::rule_only(sv),
+                    _ => None,
+                };
+                let Some(r) = rule else { return Ok(v) };
+                let name = group.value_name.borrow().clone().expect("just seen");
+                let whole = Rc::new(Group::default());
+                whole.names.borrow_mut().insert(name.clone());
+                *whole.value_name.borrow_mut() = Some(name);
+                let rule = Rc::new(RuleV {
+                    names: r.names.clone(),
+                    name: r.name.clone(),
+                    value: r.value.clone(),
+                    env: r.env.clone(),
+                    span: r.span,
+                    owner: r.owner.clone(),
+                    whole: Some(whole),
+                });
+                Ok(V::Struct(StructV::new(vec![Piece::Rule(rule)], None, &self.made)))
+            }
+            // the name itself, where it is given: the value is whatever the rest says it is
+            ast::ExprKind::Name(n)
+                if group.value_name.borrow().as_deref() == Some(n.name.as_str())
+                    && matches!(self.meaning(n, env, 0), Meaning::Outside) =>
+            {
+                Ok(V::Any)
+            }
             _ => self.eval(e, env),
         }
+    }
+
+    /// The name a definition gives the value it describes: in `e & { … }` (the pattern that
+    /// names a value, `x & Set`, written where a value is defined), the first name of the
+    /// `&`s when nothing of that spelling is in scope and what follows reads it. Inside the
+    /// braces that follow, the name is the whole value: every field it has, those that
+    /// narrowing adds later included. `None` when the first operand is anything else: a name
+    /// in scope is that name's set, and a name nothing reads is a name that is nowhere.
+    pub fn value_name(&mut self, e: &ast::Expr, env: &Env) -> Option<String> {
+        let key = e as *const ast::Expr as usize;
+        if let Some(found) = self.value_names.get(&key) {
+            return found.clone();
+        }
+        let found = (|| {
+            let ast::ExprKind::Name(name) = &leftmost(e).kind else {
+                return None;
+            };
+            let mut read = false;
+            let mut cur = e;
+            while let ast::ExprKind::Binary { op: ast::BinOp::Both, left, right, .. } = &cur.kind {
+                read = read || super::strict::expr_uses(right, &name.name);
+                cur = left;
+            }
+            if !read || !matches!(self.meaning(name, env, 0), Meaning::Outside) {
+                return None;
+            }
+            if self.builtin(&name.name).is_some() {
+                return None;
+            }
+            if !matches!(self.extern_name(&name.name, name.span), Ok(None)) {
+                return None;
+            }
+            Some(name.name.clone())
+        })();
+        self.value_names.insert(key, found.clone());
+        found
     }
 
     pub fn eval(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
@@ -1268,6 +1380,11 @@ impl Ev {
                 };
                 self.lookup(&n, env)
             }
+            // `e & { … }` written where no statement is: one definition, whose value `e` names
+            K::Binary { op: ast::BinOp::Both, .. } if self.value_name(e, env).is_some() => {
+                let group = Rc::new(Group::default());
+                self.eval_def(e, env, &group)
+            }
             K::Binary {
                 op, left, right, ..
             } => {
@@ -1350,6 +1467,7 @@ impl Ev {
                         return false;
                     }
                     Frame::Local(m) if m.contains_key(n) => return false,
+                    Frame::Member { name, .. } if name == n => return false,
                     _ => {}
                 }
                 cur = e.parent.clone();
@@ -1488,6 +1606,15 @@ impl Ev {
                 e.span,
                 format!("`{r}` is a field every value already has (section 10), and no struct may have a field of that name"),
             );
+        }
+        if let Some(n) = group.value_name.borrow().as_ref() {
+            if lit.written.contains(n) {
+                return err(
+                    "E-NAME",
+                    e.span,
+                    format!("`{n}` names the value being defined (`{n} & …`), and is written as one of its fields too: one name means one thing in a scope"),
+                );
+            }
         }
         group.names.borrow_mut().extend(lit.written.iter().cloned());
         let mut pieces = Vec::new();
@@ -2080,7 +2207,7 @@ impl Ev {
         // the rules last: what was said of the field is then what a rule refuses
         for p in sv.pieces.clone() {
             if let Piece::Rule(r) = p {
-                if let Some(t) = self.rule_value(&r, f, span)? {
+                if let Some(t) = self.rule_value(&r, f, Some(sv), span)? {
                     let before = acc.clone();
                     acc = self.meet(acc, t, span)?;
                     if acc.is_never() && !before.is_never() {

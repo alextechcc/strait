@@ -658,7 +658,7 @@ impl Ev {
                 Piece::Rule(r) => {
                     let sp = proc_macro2::Span::call_site();
                     for f in ["first", "rest", "len"] {
-                        if self.rule_value(r, f, sp)?.is_some() {
+                        if self.rule_value(r, f, None, sp)?.is_some() {
                             return Ok(None);
                         }
                     }

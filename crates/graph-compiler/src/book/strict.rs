@@ -211,6 +211,13 @@ impl Ev {
             Some(Slot::Done(V::Guarded(c, _))) => return Ok(State::Maybe(*c)),
             _ => {}
         }
+        // a struct one of whose fields is being worked out, met again from inside that field
+        // (the field reads the whole value by the name its definition gives it, `e & { … }`):
+        // taken as not empty here, as one being checked is; whether it has a value is
+        // decided where the field's work began, once the field is worked out
+        if sv.memo.borrow().values().any(|s| matches!(s, Slot::Busy)) {
+            return Ok(State::Full);
+        }
         // a definition that is the same wherever it is made: once per definition
         let def_key = self.definition_key(sv);
         if let Some(k) = &def_key {
@@ -642,6 +649,9 @@ fn place_names(env: &Env) -> BTreeSet<String> {
         match &e.frame {
             Frame::Struct { group, .. } => out.extend(group.names.borrow().iter().cloned()),
             Frame::Local(m) => out.extend(m.keys().cloned()),
+            Frame::Member { name, .. } => {
+                out.insert(name.clone());
+            }
             _ => {}
         }
         cur = e.parent.clone();

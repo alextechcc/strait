@@ -13,6 +13,7 @@ mod s02_number_sets;
 mod s02_syntax;
 mod s03_every_name_has_a_value;
 mod s03_name_patterns;
+mod s03_naming_the_value;
 mod s03_names;
 mod s03_narrowing;
 mod s04_data;

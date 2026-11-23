@@ -24,6 +24,13 @@ use proc_macro2::Span;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+/// What a `for` takes next: a member of a list, or a field of a struct being walked, whose
+/// value is not worked out until it is read.
+pub enum Member {
+    One(V),
+    Field(Rc<StructV>, String),
+}
+
 impl Ev {
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
@@ -36,6 +43,18 @@ impl Ev {
             V::Lazy(i) => self.resolve_lazy(i)?.unwrap_or(V::Lazy(i)),
             other => other,
         };
+        // a struct walked as `[name, value]` pairs: each value is worked out when its name is
+        // read, so a walk that keeps some members by their names reads only their values
+        if let Some((sv, fields)) = self.struct_walk(&src, pattern, env, &HashMap::new(), list.span)? {
+            // (a value that needs the field being worked out is empty, as `a: a + 1` is,
+            // and the list that holds it has no value where it is needed)
+            let mut out = Vec::new();
+            for field in fields {
+                let m = Member::Field(sv.clone(), field);
+                self.for_clauses(f, 0, env, HashMap::new(), Some(m), &mut out)?;
+            }
+            return Ok(list_of(out));
+        }
         let src = self.walk_order(src, in_braces, list.span)?;
         match &src {
             V::Never => {
@@ -307,7 +326,51 @@ impl Ev {
     /// parts whose conditions hold, each written by the body.
     pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<V>) -> R<()> {
         let names = HashMap::new();
-        self.for_clauses(f, 0, env, names, Some(x), out)
+        self.for_clauses(f, 0, env, names, Some(Member::One(x)), out)
+    }
+
+    /// A struct walked by a pattern `[k, v]` whose second part is a new name or `_`: the
+    /// struct (as it is used where a struct is needed) and its field names in the walk's
+    /// order (numbers first, in order, then the others alphabetically). Each member's value
+    /// is then the field itself, worked out when `v` is read (`Frame::Member`). `None` for
+    /// anything else, which is walked as a list of pairs (`walk_order`).
+    fn struct_walk(
+        &mut self,
+        src: &V,
+        pattern: &ast::Pattern,
+        env: &Env,
+        names: &HashMap<String, V>,
+        _span: Span,
+    ) -> R<Option<(Rc<StructV>, Vec<String>)>> {
+        let V::Struct(sv) = src else {
+            return Ok(None);
+        };
+        if sv.has("len") || sv.has("first") {
+            return Ok(None);
+        }
+        let ast::PatternKind::List { items, rest: None } = &pattern.kind else {
+            return Ok(None);
+        };
+        if items.len() != 2 {
+            return Ok(None);
+        }
+        match &items[1].kind {
+            ast::PatternKind::Any => {}
+            ast::PatternKind::Name(n) => {
+                if names.contains_key(&n.name) || self.is_top_level_name(&n.name, env)? {
+                    return Ok(None);
+                }
+            }
+            _ => return Ok(None),
+        }
+        // (whether the struct has a value is asked where it is held, and of each value
+        // where the walk reads it: the names are known without working anything out)
+        let sv = sv.clone();
+        let fields = super::show::sorted_fields(sv.fields())
+            .into_iter()
+            .filter(|f| f != "graph")
+            .collect();
+        Ok(Some((sv, fields)))
     }
 
     fn for_clauses(
@@ -316,7 +379,7 @@ impl Ev {
         k: usize,
         env: &Env,
         names: HashMap<String, V>,
-        first: Option<V>,
+        first: Option<Member>,
         out: &mut Vec<V>,
     ) -> R<()> {
         if k == f.clauses.len() {
@@ -336,6 +399,13 @@ impl Ev {
                     None => {
                         let env2 = push(env, Frame::Local(names.clone()));
                         let l = self.eval(list, &env2)?;
+                        if let Some((sv, fields)) = self.struct_walk(&l, pattern, &env2, &names, *span)? {
+                            for field in fields {
+                                let m = Some(Member::Field(sv.clone(), field));
+                                self.for_clauses(f, k, env, names.clone(), m, out)?;
+                            }
+                            return Ok(());
+                        }
                         let l = self.walk_order(l, false, *span)?;
                         self.walks_a_list(&l, *span)?;
                         if !is_list_value(&l) {
@@ -346,7 +416,12 @@ impl Ev {
                             );
                         }
                         match self.list_ends(&l)? {
-                            Some(true) => self.list_items(&l, *span)?.unwrap_or_default(),
+                            Some(true) => self
+                                .list_items(&l, *span)?
+                                .unwrap_or_default()
+                                .into_iter()
+                                .map(Member::One)
+                                .collect(),
                             Some(false) => return super::lists::endless(*span),
                             None => {
                                 return unsupported(
@@ -360,7 +435,28 @@ impl Ev {
                 for x in members {
                     let env2 = push(env, Frame::Local(names.clone()));
                     let mut binds = Vec::new();
-                    let fit = self.walk(&x, pattern, &env2, &mut binds, true)?;
+                    // a struct's member: its name is taken apart now, and its value is the
+                    // field, read when the name the pattern gives it is
+                    let mut env_in = env.clone();
+                    let fit = match (&x, &pattern.kind) {
+                        (Member::Field(of, field), ast::PatternKind::List { items, .. }) => {
+                            if let ast::PatternKind::Name(n) = &items[1].kind {
+                                env_in = push(
+                                    env,
+                                    Frame::Member {
+                                        name: n.name.clone(),
+                                        of: of.clone(),
+                                        field: field.clone(),
+                                    },
+                                );
+                            }
+                            let name = field_name_value(field);
+                            self.walk(&name, &items[0], &env2, &mut binds, true)?
+                        }
+                        (Member::Field(..), _) => unreachable!("`struct_walk` gives these to a pattern of two parts"),
+                        (Member::One(x), _) => self.walk(x, pattern, &env2, &mut binds, true)?,
+                    };
+                    let env = &env_in;
                     match fit {
                         Fit::No => continue,
                         Fit::Yes => {}

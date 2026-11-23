@@ -80,6 +80,7 @@ impl Ev {
             env: env.clone(),
             span,
             owner,
+            whole: None,
         });
         Ok(Some(V::Struct(StructV::new(
             vec![Piece::Rule(rule)],
@@ -89,7 +90,15 @@ impl Ev {
     }
 
     /// What the rule says a field named `f` is, when `f` is one of its names.
-    pub(crate) fn rule_value(&mut self, r: &Rc<RuleV>, f: &str, span: Span) -> R<Option<V>> {
+    /// `this` is the struct the field is read from: the value the definition's name means
+    /// (`RuleV::whole`).
+    pub(crate) fn rule_value(
+        &mut self,
+        r: &Rc<RuleV>,
+        f: &str,
+        this: Option<&Rc<StructV>>,
+        span: Span,
+    ) -> R<Option<V>> {
         let name = super::forc::field_name_value(f);
         // a field name is a text; one written as a number is a position
         let as_text = V::Val(Value::Str(Rc::from(f)));
@@ -104,7 +113,17 @@ impl Ev {
         }
         let mut m = std::collections::HashMap::new();
         m.insert(r.name.clone(), as_text);
-        let env2 = push(&r.env, Frame::Local(m));
+        let env = match (&r.whole, this) {
+            (Some(group), Some(this)) => push(
+                &r.env,
+                Frame::Struct {
+                    group: group.clone(),
+                    this: this.clone(),
+                },
+            ),
+            _ => r.env.clone(),
+        };
+        let env2 = push(&env, Frame::Local(m));
         let v = self.eval(r.value.get(), &env2)?;
         Ok(Some(v))
     }
@@ -115,7 +134,7 @@ impl Ev {
         let mut acc: Option<V> = None;
         for p in sv.pieces.clone() {
             if let Piece::Rule(r) = p {
-                if let Some(t) = self.rule_value(&r, f, span)? {
+                if let Some(t) = self.rule_value(&r, f, Some(sv), span)? {
                     acc = Some(match acc {
                         None => t,
                         Some(a) => self.meet(a, t, span)?,

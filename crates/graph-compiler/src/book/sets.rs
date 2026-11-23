@@ -1350,7 +1350,7 @@ impl Ev {
                     }
                     Piece::Provided { .. } => {}
                     Piece::Rule(r) => {
-                        if let Some(t) = self.rule_value(&r, f, Span::call_site())? {
+                        if let Some(t) = self.rule_value(&r, f, Some(this), Span::call_site())? {
                             acc.push(t);
                         }
                     }
@@ -1417,7 +1417,7 @@ impl Ev {
                     continue;
                 }
                 for g in v.fields() {
-                    let Some(want) = self.rule_value(&r, &g, span)? else {
+                    let Some(want) = self.rule_value(&r, &g, Some(v), span)? else {
                         continue;
                     };
                     let have = self.field(v, &g, span)?;

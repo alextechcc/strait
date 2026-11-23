@@ -962,7 +962,7 @@ impl Ev {
                             ..definition(&name.name, Kind::Field, places)
                         }
                     }
-                    Meaning::Local(_) => {
+                    Meaning::This(_) | Meaning::Member(..) | Meaning::Local(_) => {
                         let places = nearest(frames, &name.name, *up)
                             .map(|(_, ps)| ps)
                             .unwrap_or_default();

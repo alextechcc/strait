@@ -714,6 +714,11 @@ impl Ev {
                         return Ok(false);
                     }
                 }
+                Frame::Member { name: n, .. } => {
+                    if n == name {
+                        return Ok(false);
+                    }
+                }
                 // the file's names, then the prelude's (the scope after a file's own)
                 Frame::File => {
                     if self.by_name.contains_key(name) || self.lib_by_name.contains_key(name) {
@@ -816,6 +821,7 @@ impl Ev {
             let found = match &e.frame {
                 Frame::Struct { group, .. } => group.names.borrow().contains(name),
                 Frame::Local(m) => m.contains_key(name),
+                Frame::Member { name: n, .. } => n == name,
                 Frame::File => self.by_name.contains_key(name),
                 Frame::Scope(k) => {
                     self.scope_seen[*k].contains_key(name) || self.lib_by_name.contains_key(name)

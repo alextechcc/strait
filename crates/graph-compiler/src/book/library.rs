@@ -488,7 +488,13 @@ impl Ev {
             })
             .cloned()
             .collect();
-        let own = StructV::new(own_pieces, sv.inst.get(), &self.made);
+        // (the struct itself when all its pieces are its own: what it has worked out is kept,
+        // and a walk of a struct from inside one of its own fields meets that field)
+        let own = if own_pieces.len() == sv.pieces.len() {
+            sv.clone()
+        } else {
+            StructV::new(own_pieces, sv.inst.get(), &self.made)
+        };
         // a struct with no value has no fields to list (a struct with an empty field is
         // empty, section 3)
         match self.need_struct(own.clone(), span)? {
@@ -512,36 +518,6 @@ impl Ev {
             let k = field_name_value(&f);
             let x = self.field(&own, &f, span)?;
             out.push(list_of(vec![k, x]));
-        }
-        Ok(list_of(out))
-    }
-
-    /// `fields` read inside the struct's own braces (section 10): every field of the struct,
-    /// as `fields_of` lists them, but those whose value needs the list itself. A field being
-    /// worked out while the list is read (the one that reads `fields`, and those it is read
-    /// from) would need itself, so it is left out, and so is a field that reads one of them;
-    /// what such a field was found to be on the way is not kept, so asked for itself it is
-    /// worked out as usual.
-    pub fn fields_inside(&mut self, sv: &Rc<StructV>, span: Span) -> R<V> {
-        let names: Vec<String> = super::show::sorted_fields(sv.fields())
-            .into_iter()
-            .filter(|f| !matches!(f.as_str(), "graph" | "fields"))
-            .collect();
-        let mut out = Vec::new();
-        for f in names {
-            if matches!(sv.memo.borrow().get(&f), Some(super::val::Slot::Busy)) {
-                continue;
-            }
-            let kept: std::collections::HashSet<String> = sv.memo.borrow().keys().cloned().collect();
-            let (before, busy) = (self.field_cycles, self.busy_seen);
-            let x = self.field(sv, &f, span);
-            if self.field_cycles != before {
-                // left out: nothing around waits on what it ran into
-                sv.memo.borrow_mut().retain(|k, _| kept.contains(k));
-                self.busy_seen = busy;
-                continue;
-            }
-            out.push(list_of(vec![field_name_value(&f), x?]));
         }
         Ok(list_of(out))
     }
