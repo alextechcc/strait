@@ -1,5 +1,9 @@
 //! The notebook assistant: a local model (llama.cpp's `llama-server`, OpenAI-style chat
-//! completions with tools) asked for changes to the notebook's cells.
+//! completions with tools), or Codex on the designer's ChatGPT subscription in a sandbox
+//! (`codex`: the same tools, served to it as an MCP server), asked for changes to the
+//! notebook's cells. The browser picks the provider, the model and the thinking level
+//! (`GET /api/assistant/options`; `assistant.toml`, see `settings`) and sends them with each
+//! message as `options: { provider, model, effort }`, and Codex's `thread` to continue.
 //!
 //! A turn is a job of the server, not of a connection. The browser posts
 //! `{ conversation, cells, message }` to `/api/assistant/chat` and gets back `{ turn }` (or
@@ -30,7 +34,9 @@
 //! The key to the model server is read from the file `NEWLANG_LLM_KEY_FILE` (or
 //! `--llm-key-file`) names; it is sent only to the model server, never logged or shown.
 
+pub mod codex;
 pub mod llm;
+pub mod settings;
 pub mod tools;
 
 use crate::{App, Request, Response};
@@ -85,6 +91,8 @@ pub struct Config {
     pub max_streams_per_turn: usize,
     /// The longest one stream stays open (the browser then asks again where it left off).
     pub stream_for: Duration,
+    /// The providers the picker offers (`assistant.toml`).
+    pub settings: settings::Settings,
 }
 
 impl Default for Config {
@@ -113,15 +121,19 @@ impl Default for Config {
             max_streams: 24,
             max_streams_per_turn: 4,
             stream_for: Duration::from_secs(5 * 60),
+            settings: settings::Settings::default(),
         }
     }
 }
 
 impl Config {
     /// The defaults, changed by `NEWLANG_LLM_URL`, `NEWLANG_LLM_KEY_FILE`,
-    /// `NEWLANG_LLM_MODEL` and `NEWLANG_LLM_EFFORT`, then by the flags `--llm-url`,
-    /// `--llm-key-file`, `--llm-model` and `--llm-effort` (each followed by its value),
-    /// which are taken out of `args`.
+    /// `NEWLANG_LLM_MODEL`, `NEWLANG_LLM_EFFORT` and `NEWLANG_ASSISTANT_CONFIG`, then by the
+    /// flags `--llm-url`, `--llm-key-file`, `--llm-model`, `--llm-effort` and
+    /// `--assistant-config` (each followed by its value), which are taken out of `args`.
+    /// The providers' file is `assistant.toml` in the working directory when none is named
+    /// and it is there; a file that cannot be read is said on standard error, and only the
+    /// local model is offered.
     pub fn from_env_and_args(args: &mut Vec<String>) -> Config {
         let mut c = Config::default();
         let env = |k: &str| std::env::var(k).ok().filter(|v| !v.trim().is_empty());
@@ -137,6 +149,7 @@ impl Config {
         if let Some(v) = env("NEWLANG_LLM_EFFORT") {
             c.reasoning_effort = v;
         }
+        let mut file: Option<PathBuf> = env("NEWLANG_ASSISTANT_CONFIG").map(PathBuf::from);
         let mut i = 0;
         while i < args.len() {
             let flag = args[i].clone();
@@ -144,8 +157,14 @@ impl Config {
                 Some((n, v)) => (n.to_string(), Some(v.to_string())),
                 None => (flag.clone(), None),
             };
-            if !["--llm-url", "--llm-key-file", "--llm-model", "--llm-effort"]
-                .contains(&name.as_str())
+            if ![
+                "--llm-url",
+                "--llm-key-file",
+                "--llm-model",
+                "--llm-effort",
+                "--assistant-config",
+            ]
+            .contains(&name.as_str())
             {
                 i += 1;
                 continue;
@@ -160,7 +179,18 @@ impl Config {
                 "--llm-url" => c.url = value,
                 "--llm-key-file" => c.key_file = Some(value.into()),
                 "--llm-model" => c.model = value,
+                "--assistant-config" => file = Some(value.into()),
                 _ => c.reasoning_effort = value,
+            }
+        }
+        let file = file.or_else(|| {
+            let f = PathBuf::from("assistant.toml");
+            f.is_file().then_some(f)
+        });
+        if let Some(f) = file {
+            match settings::Settings::read(&f) {
+                Ok(s) => c.settings = s,
+                Err(e) => eprintln!("graph-web: the assistant's providers: {e}"),
             }
         }
         c
@@ -412,6 +442,16 @@ pub struct Assistant {
     recent: Mutex<HashMap<Option<IpAddr>, VecDeque<Instant>>>,
     /// The last look at the model server, kept a few seconds.
     probe: Mutex<Option<(Instant, Value)>>,
+    /// Codex, when `assistant.toml` sets it up.
+    codex: Option<Arc<codex::Codex>>,
+}
+
+/// A text from the query (`provider=codex`).
+fn query_text(query: &str, name: &str) -> Option<String> {
+    query
+        .split('&')
+        .find_map(|p| p.strip_prefix(name)?.strip_prefix('='))
+        .map(String::from)
 }
 
 /// A number from the query (`turn=3&after=17`).
@@ -425,7 +465,6 @@ fn query_number(query: &str, name: &str) -> Option<u64> {
 impl Assistant {
     pub fn new(cfg: Config) -> Assistant {
         Assistant {
-            cfg,
             queue: Mutex::new(QueueState::default()),
             turn: Condvar::new(),
             jobs: Mutex::new(HashMap::new()),
@@ -439,11 +478,42 @@ impl Assistant {
             streams: AtomicUsize::new(0),
             recent: Mutex::new(HashMap::new()),
             probe: Mutex::new(None),
+            codex: cfg
+                .settings
+                .codex
+                .clone()
+                .map(|c| Arc::new(codex::Codex::new(c))),
+            cfg,
         }
     }
 
     pub fn config(&self) -> &Config {
         &self.cfg
+    }
+
+    /// Opens Codex's sandbox port (when Codex is set up): the notebook's tools for the
+    /// sandbox, and its way to OpenAI. Without it Codex says why in its status.
+    pub fn serve_sandbox(&self) -> Result<(), String> {
+        match &self.codex {
+            Some(c) => c.serve(),
+            None => Ok(()),
+        }
+    }
+
+    /// The providers, models and efforts the panel's picker offers.
+    pub fn options(&self) -> Value {
+        let local = json!({
+            "id": "local",
+            "label": self.cfg.settings.local.label,
+            "models": [{ "id": self.cfg.model, "label": self.cfg.model, "about": "", "efforts": self.cfg.settings.local.efforts, "default_effort": self.cfg.reasoning_effort }],
+            "default_model": self.cfg.model,
+            "catalog": "config",
+        });
+        let mut providers = vec![local];
+        if let Some(c) = &self.codex {
+            providers.push(c.options());
+        }
+        json!({ "default": self.cfg.settings.default_provider, "providers": providers })
     }
 
     /// Whether this request is the assistant's (`handle` answers it).
@@ -478,6 +548,7 @@ impl Assistant {
                 },
             ),
             ("GET", "/api/assistant/status") => send(out, Response::json(self.status(req))),
+            ("GET", "/api/assistant/options") => send(out, Response::json(self.options())),
             ("GET", "/api/assistant/turn") => {
                 let job = self.job_of(req);
                 send(
@@ -529,7 +600,16 @@ impl Assistant {
             (q.waiting.len(), q.active.is_some())
         };
         let job = self.job_of(req);
-        let mut v = {
+        let codex = self
+            .codex
+            .as_ref()
+            .filter(|_| query_text(&req.query, "provider").as_deref() == Some("codex"));
+        let mut v = if let Some(c) = codex {
+            let mut v = c.status();
+            v["busy"] = json!(c.running.load(Ordering::SeqCst) >= c.s.max_running);
+            v["queue"] = json!(0);
+            v
+        } else {
             let mut p = lock(&self.probe);
             match &*p {
                 Some((at, v)) if at.elapsed() < Duration::from_secs(3) => v.clone(),
@@ -540,12 +620,16 @@ impl Assistant {
                 }
             }
         };
-        v["queue"] = json!(queue);
-        v["busy"] = json!(active);
+        if codex.is_none() {
+            v["queue"] = json!(queue);
+            v["busy"] = json!(active);
+        }
         v["running_here"] = json!(job.as_ref().is_some_and(|j| j.running()));
         v["turn"] = json!(job.as_ref().map(|j| j.id));
         v["session"] = json!(session_tag(req));
-        v["model"] = json!(self.cfg.model);
+        if codex.is_none() {
+            v["model"] = json!(self.cfg.model);
+        }
         v
     }
 
@@ -591,8 +675,39 @@ impl Assistant {
     /// runs the turn on its own thread. Gives `{ turn }`, or the status and why not.
     fn start(self: &Arc<Self>, app: &Arc<App>, req: &Request) -> Result<Value, (u16, String)> {
         let ask = Ask::read(&req.body, app.limits.max_program).map_err(|e| (400, e))?;
-        let key = self.cfg.key().map_err(|e| (503, e))?;
-        let server = llm::Server::parse(&self.cfg.url).map_err(|e| (503, e))?;
+        // Codex, or the local model
+        let codex = match ask.provider.as_str() {
+            "codex" => Some(
+                self.codex
+                    .clone()
+                    .ok_or((400, "Codex is not set up on this server".to_string()))?,
+            ),
+            "" | "local" => None,
+            p => return Err((400, format!("there is no provider {p:?}"))),
+        };
+        let mut local = None;
+        let (model, effort) = match &codex {
+            Some(c) => {
+                let st = c.status();
+                if st["state"] != "ready" {
+                    return Err((503, st["text"].as_str().unwrap_or("Codex is not ready").to_string()));
+                }
+                c.choose(&ask.model, &ask.effort).map_err(|e| (400, e))?
+            }
+            None => {
+                let key = self.cfg.key().map_err(|e| (503, e))?;
+                let server = llm::Server::parse(&self.cfg.url).map_err(|e| (503, e))?;
+                local = Some((key, server));
+                let effort = if ask.effort.is_empty() {
+                    self.cfg.reasoning_effort.clone()
+                } else if self.cfg.settings.local.efforts.contains(&ask.effort) {
+                    ask.effort.clone()
+                } else {
+                    return Err((400, format!("the local model does not take the effort {:?}", ask.effort)));
+                };
+                (self.cfg.model.clone(), effort)
+            }
+        };
         let base = {
             let (_, s) = app
                 .session(req, false)
@@ -635,8 +750,20 @@ impl Assistant {
                 });
             }
         }
-        // the model answers one at a time; the rest wait in a queue of `max_queue`
-        let ticket = {
+        // Codex: a few turns at once
+        if let Some(c) = &codex {
+            if c.running.fetch_add(1, Ordering::SeqCst) >= c.s.max_running {
+                c.running.fetch_sub(1, Ordering::SeqCst);
+                return Err((
+                    429,
+                    "Codex is busy with other requests; try again in a little while".into(),
+                ));
+            }
+        }
+        // the local model answers one at a time; the rest wait in a queue of `max_queue`
+        let ticket = if codex.is_some() {
+            0
+        } else {
             let mut q = lock(&self.queue);
             if q.waiting.len() >= self.cfg.max_queue {
                 return Err((
@@ -652,6 +779,7 @@ impl Assistant {
             q.waiting.push_back(t);
             t
         };
+        let owner = session_tag(req);
         let job = Arc::new(Job {
             id: self.next_job.fetch_add(1, Ordering::SeqCst),
             message: ask.message.clone(),
@@ -664,18 +792,30 @@ impl Assistant {
         drop(jobs);
         let id = job.id;
         let (me, app, j) = (self.clone(), app.clone(), job.clone());
+        let cx = codex.clone();
         let spawned = std::thread::Builder::new()
             .name(format!("assistant-turn-{id}"))
             .spawn(move || {
                 let _ending = Ending(j.clone());
-                let _at_model = AtModel(&me, ticket);
                 let mut ev = Events::new(j.clone());
-                let r = me.run_job(&app, &j, ask, key, server, base, ticket, &mut ev);
+                let r = match (cx, local) {
+                    (Some(cx), _) => me.run_codex(&cx, &app, &j, ask, model, effort, owner, base, &mut ev),
+                    (None, Some((key, server))) => {
+                        let _at_model = AtModel(&me, ticket);
+                        me.run_job(&app, &j, ask, key, server, base, effort, ticket, &mut ev)
+                    }
+                    (None, None) => Err("no model".into()),
+                };
                 ev.flush();
                 j.end(r);
             });
         if spawned.is_err() {
-            drop(AtModel(self, ticket));
+            match &codex {
+                Some(c) => {
+                    c.running.fetch_sub(1, Ordering::SeqCst);
+                }
+                None => drop(AtModel(self, ticket)),
+            }
             job.end(Err(
                 "the server could not start the request; try again".into()
             ));
@@ -693,6 +833,7 @@ impl Assistant {
         key: String,
         server: llm::Server,
         base: String,
+        effort: String,
         ticket: u64,
         ev: &mut Events,
     ) -> Result<Value, String> {
@@ -733,6 +874,7 @@ impl Assistant {
             cfg: &self.cfg,
             server,
             key,
+            effort,
             base,
             cells: ask.cells,
             before: None,
@@ -866,10 +1008,17 @@ pub struct Cell {
     pub code: String,
 }
 
-struct Ask {
+pub(crate) struct Ask {
     conversation: Vec<(String, String)>,
     cells: Vec<Cell>,
     message: String,
+    /// `local` (or empty) or `codex`.
+    provider: String,
+    /// The model and effort picked (empty: the provider's defaults).
+    model: String,
+    effort: String,
+    /// The Codex thread this conversation is in, to resume.
+    thread: Option<String>,
 }
 
 const MAX_MESSAGE: usize = 8000;
@@ -920,10 +1069,21 @@ impl Ask {
             }
         }
         let skip = conversation.len().saturating_sub(MAX_HISTORY);
+        let opt = |k: &str| -> Result<String, String> {
+            let v = v["options"][k].as_str().unwrap_or("").trim().to_string();
+            if !v.is_empty() && !settings::safe_name(&v) {
+                return Err(format!("the {k} {v:?} is not a plain name"));
+            }
+            Ok(v)
+        };
         Ok(Ask {
             conversation: conversation.split_off(skip),
             cells,
             message,
+            provider: opt("provider")?,
+            model: opt("model")?,
+            effort: opt("effort")?,
+            thread: v["thread"].as_str().filter(|t| codex::is_thread_id(t)).map(String::from),
         })
     }
 }
@@ -949,6 +1109,8 @@ struct Turn<'a> {
     cfg: &'a Config,
     server: llm::Server,
     key: String,
+    /// The reasoning effort asked for.
+    effort: String,
     base: String,
     cells: Vec<Cell>,
     /// What each cell gives as the notebook is (worked out once).
@@ -1131,8 +1293,16 @@ impl Turn<'_> {
                 );
             }
         }
-        let history = if self.proposals.is_empty() {
-            final_text.clone()
+        let history = self.history(&final_text);
+        Ok(
+            json!({ "reason": reason, "text": final_text, "history": history, "proposals": self.proposals.len(), "steps": step }),
+        )
+    }
+
+    /// The answer as the conversation keeps it: its text, and the proposals made.
+    fn history(&self, final_text: &str) -> String {
+        if self.proposals.is_empty() {
+            final_text.to_string()
         } else {
             let list: Vec<String> = self
                 .proposals
@@ -1145,10 +1315,7 @@ impl Turn<'_> {
                 })
                 .collect();
             format!("{final_text}\n\n(proposed: {})", list.join("; "))
-        };
-        Ok(
-            json!({ "reason": reason, "text": final_text, "history": history, "proposals": self.proposals.len(), "steps": step }),
-        )
+        }
     }
 
     /// Keeps the prompt within the window: old tool results are cut short first, then
@@ -1212,7 +1379,7 @@ impl Turn<'_> {
             "top_k": 20,
             "min_p": 0.0,
             "repeat_penalty": 1.0,
-            "chat_template_kwargs": { "enable_thinking": true, "reasoning_effort": self.cfg.reasoning_effort },
+            "chat_template_kwargs": { "enable_thinking": true, "reasoning_effort": self.effort },
         });
         let wake_until = Instant::now() + self.cfg.wake_for;
         let mut tries = 0u32;
