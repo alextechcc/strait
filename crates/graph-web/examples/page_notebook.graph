@@ -1,24 +1,37 @@
-// A page built by a program (book section 15), written as a notebook: what the page is
-// given is in the first cell, as names that are sets and nothing more. Turn Runtime on and
-// give them (`users` and `comments` as rows, `selected` as a text): the page is worked out
-// again. The book's own version, which Rust runs, is crates/graph/examples/reactive_page.
+//! # A reactive page
+//!
+//! A page built by a program (book section 15): users, their comments, and the user being
+//! looked at go in; the page's HTML comes out. The page is made of small parts, each a
+//! struct with a `view`, and one of them, a user's name, needs the database of users,
+//! which is given once near the top and never passed down by hand. Turn **Runtime** on and
+//! give the inputs (`users` and `comments` as rows, `selected` as a text): the page is
+//! worked out again. The book's own version, which Rust runs, is
+//! `crates/graph/examples/reactive_page`.
+//!
+//! ## The inputs
 
-users:    [[Str, Str]; _];      // id and name
-comments: [[Str, Str]; _];      // the author's id and the words
-selected: Str;                  // the id of the user being looked at
+/// Each user: an id and a name.
+users: [[Str, Str]; _];
+/// Each comment: the author's id and the words.
+comments: [[Str, Str]; _];
+/// The id of the user being looked at.
+selected: Str;
 
-// ---- HTML values ---------------------------------------------------------------------
-// The HTML library, `crates/graph-html/html.graph`: an element is a struct (`span`, `li`,
-// `main`), its attributes are its fields and what is inside it is its `body`; `render`
-// gives its nodes and its HTML.
+//! ## HTML values
+//!
+//! The HTML library (`crates/graph-html/html.graph`, in a tab of its own): an element is a
+//! struct (`span`, `li`, `main`), its attributes are its fields and what is inside it is its
+//! `body`; `render` gives its nodes and its HTML.
 
 include "../../graph-html/html.graph";
 
-// ---- the component -----------------------------------------------------------------------
-// A user's name, looked up in the database by id. `db` is given once, near the top of the
-// page; `user_id` is given where the name is shown. A struct with a `view` goes wherever an
-// element goes.
+//! ## The component
+//!
+//! A user's name, looked up in the database by id. `db` is given once, near the top of the
+//! page; `user_id` is given where the name is shown. A struct with a `view` goes wherever an
+//! element goes. An id nobody has is shown as it is, marked missing.
 
+/// A user's name, by id, from `db`.
 UserProfile: { db: {}, user_id: Str,
     user:  (get & { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
@@ -26,30 +39,40 @@ UserProfile: { db: {}, user_id: Str,
     view:  span & { class, body: shown },
 };
 
-// ---- the layers ---------------------------------------------------------------------------
-// None of them mentions the database: each is given `show_user`, the component with its
-// database already given, and gives it only a `user_id`.
+//! ## The layers
+//!
+//! None of them mentions the database: each is given `show_user`, the component with its
+//! database already given, and gives it only a `user_id`.
 
+/// The top of the page: who is signed in.
 banner: { show_user: UserProfile, current: Str,
     view: header & { body: ["Signed in as ", show_user & { user_id: current }] } };
 
+/// The side of the page: whose profile this is.
 sidebar: { show_user: UserProfile, current: Str,
     view: aside & { class: "profile", body: ["Profile: ", show_user & { user_id: current }] } };
 
+/// One comment: its author's name and the words.
 comment: { show_user: UserProfile, author: Str, words: Str,
     view: li & { body: [show_user & { user_id: author }, words] } };
 
-// each comment is written out where it is made, and the list holds the finished `Html`
+//! Each comment is written out where it is made, and the list holds the finished `Html`:
+
+/// Every comment, in a list.
 comment_list: { show_user: UserProfile, items: [[Str, Str]; _],
     each: [(render & { of: comment & { show_user, author: who, words: said } }).html.value
            for [who, said] in items],
     written: (join & { parts: each, by: "" }).text,
     view: ul & { class: "comments", body: Html & t"{written}" } };
 
-// ---- the page: made from the names in the first cell --------------------------------------
+//! ## The page
+//!
+//! Made from the inputs. The database is given once, to `profile`, which then waits only
+//! for a `user_id`; each part is written out as an `Html`, and the whole page holds them.
+//! An id given twice makes the database empty: nobody is known.
 
 page: {
-    users, comments, selected,          // given: the names in the first cell
+    users, comments, selected,          // given: the inputs
 
     // the database, given once: `profile` now waits only for a `user_id`
     profile: UserProfile & { db: match ({ [id, name] for [id, name] in users }) {
@@ -72,4 +95,8 @@ page: {
 
 export page;
 
-page.html
+//! ## What it shows
+//!
+//! The finished page, once Runtime is given the inputs.
+
+view: page.html;

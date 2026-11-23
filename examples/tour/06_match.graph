@@ -1,13 +1,14 @@
-// Tour 6 of 11: `match`.                                      Book: section 5.
-//
-// `match` finds out which set a value is in. Each arm is a set and a result. The arms are
-// not tried in order: a value may fit only one, so their order never matters. An arm that
-// is only `_` is taken when no other fits.
-//
-// Try it:
-//     cargo graph repl examples/tour/06_match.graph
-// then ask for `(sign & { n: 7 }).word`.
+//! # Tour 6 of 11: `match`
+//!
+//! `match` finds out which set a value is in. Each arm is a set and a result. The arms are
+//! not tried in order: a value may fit only one, so their order never matters. An arm that
+//! is only `_` is taken when no other fits. (Book: section 5.)
+//!
+//! ## Choosing a result
+//!
+//! `sign` gives a word for a number: which arm `n` fits decides it.
 
+/// The sign of a number, as a word.
 sign: { n: Int32,
     word: match n {
         0   => "zero",
@@ -15,10 +16,23 @@ sign: { n: Int32,
         _   => "negative",
     },
 };
-minus: sign & { n: -5 };
 
-// An arm may name the value it fits: here `m` is `n`, known to be an `Int8`. This is how
-// something wide (any `Int32`) becomes something narrower (an `Int8`).
+//! Given an `n`, its `word` is known:
+
+minus: sign & { n: -5 };
+word:  minus.word;          // => "negative"
+
+//! ```
+//! (sign & { n: 7 }).word      // => "positive"
+//! (sign & { n: 0 }).word      // => "zero"
+//! ```
+//!
+//! ## Narrowing with an arm
+//!
+//! An arm may name the value it fits: here `m` is `n`, known to be an `Int8`. This is how
+//! something wide (any `Int32`) becomes something narrower (an `Int8`).
+
+/// A number pressed into an `Int8`: kept when it fits, else the nearest end.
 clamp: { n: Int32,
     value: Int8 & match n {
         m & Int8 => m,
@@ -26,11 +40,21 @@ clamp: { n: Int32,
         _        => -128,
     },
 };
-loud: clamp & { n: 300 };
 
-// There is no special way to fail. Something that can go wrong gives a value that says so,
-// usually a tag (a value equal only to itself), and whoever uses it matches.
+loud: (clamp & { n: 300 }).value;   // => 127
+
+//! ```
+//! (clamp & { n: 5 }).value    // => 5
+//! ```
+//!
+//! ## When something goes wrong
+//!
+//! There is no special way to fail. Something that can go wrong gives a value that says
+//! so, usually a tag (a value equal only to itself), and whoever uses it matches.
+
 tag Odd;
+
+/// Half of a number, or `Odd` when it has no whole half.
 half: { n: Int,
     value: match n % 2 {
         0 => n / 2,
@@ -38,11 +62,7 @@ half: { n: Int,
     },
 };
 
-// What the REPL answers:
-//   minus.word => "negative"
-//   (sign & { n: 7 }).word => "positive"
-//   (sign & { n: 0 }).word => "zero"
-//   loud.value => 127
-//   (clamp & { n: 5 }).value => 5
-//   (half & { n: 10 }).value => 5
-//   (half & { n: 7 }).value => Odd
+//! ```
+//! (half & { n: 10 }).value    // => 5
+//! (half & { n: 7 }).value     // => Odd
+//! ```

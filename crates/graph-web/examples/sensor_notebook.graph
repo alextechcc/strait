@@ -1,20 +1,29 @@
-// A sensor: raw counts in, a pressure out, smoothed, with an event when it crosses a limit
-// (book section 14), written as a notebook: what the monitor is given at each settle is in
-// the first cell, as names that are sets and nothing more. Turn Runtime on and give them.
-// The book's own version, which Rust runs, is crates/graph/examples/sensor.
+//! # A sensor
+//!
+//! Raw counts in, a pressure out, smoothed, with an event when it crosses a limit (book
+//! section 14). At each settle the monitor is given up to eight raw counts and what it kept
+//! from the settle before; it gives the pressure, the events, and what to keep for the
+//! next. Turn **Runtime** on and give the inputs. The book's own version, which Rust runs,
+//! is `crates/graph/examples/sensor`.
+//!
+//! ## The inputs
+//!
+//! What the monitor is given at each settle.
 
-samples: [UInt16; <= 8];  // up to eight raw counts (a `Window`)
-avg:     Float64;       // the smoothed pressure kept from the settle before, kPa
-last:    Float64;       // the pressure at the settle before
-alarm:   Bool;          // whether the pressure was above the limit
+samples: [UInt16; <= 8];    // up to eight raw counts
+avg:     Float64;           // the smoothed pressure kept from the settle before, kPa
+last:    Float64;           // the pressure at the settle before
+alarm:   Bool;              // whether the pressure was above the limit
 
-// Built on the units library:
+//! ## The units it needs
+//!
+//! Built on the units library (`units.graph`, in a tab of its own, tour step 11).
 
 include "../../graph/examples/units/units.graph";
 
-// ---------------------------------------------------------------- the units it needs
+//! Volts and pascals, made the way the units library makes the others: dimensions, then
+//! the quantities of those dimensions, then a unit of each.
 
-// volts and pascals, made the way section 11 made the others
 voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
 pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
 sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
@@ -30,21 +39,29 @@ volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: 
 Volts:       Voltage & { unit: volt };
 VoltPerKpa:  Sensitivity & { unit: volt_per_kpa };
 
-// ---------------------------------------------------------------- the hardware, known
+//! ## The hardware, known
+//!
+//! A 12-bit converter with a 3.3 V reference: one count is this many volts.
 
-// a 12-bit converter with a 3.3 V reference
 volts_per_count: 3.3 / 4096;
 
-// each channel's calibration: counts to take off, and a gain to correct by
+//! Each channel's calibration: counts to take off, and a gain to correct by.
+
+/// How one channel's counts are corrected.
 Calibration: { offset: Int, gain: Rational };
 calibration: [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];
 
-// the pressure sensor: 0.2 V at zero, then 0.03 V for each kPa
+//! The pressure sensor: 0.2 V at zero, then 0.03 V for each kPa.
+
 sensor_zero: Volts & { amount: 0.2 };
 sensitivity: VoltPerKpa & { amount: 0.03 };
 
-// ---------------------------------------------------------------- one channel
+//! ## One channel
+//!
+//! From a count to volts to a pressure, each step a quantity, so the units are checked
+//! along the way.
 
+/// One channel: a calibration and a count in, a pressure out.
 channel: {
     cal:      Calibration,
     count:    Float64,
@@ -52,22 +69,33 @@ channel: {
     pressure: Pressure & ((volts - sensor_zero) / sensitivity),
 };
 
-// ---------------------------------------------------------------- what is kept small
+//! For example, a count of 500 on the first channel is a pressure, whatever unit the
+//! division left it in:
+//!
+//! ```
+//! (channel & { cal: calibration[0], count: 500.float }).pressure is Pressure   // => true
+//! ```
+//!
+//! ## What is kept small
+//!
+//! Up to eight raw samples a settle, and up to two events. (The book's version also tells
+//! Rust to keep these in fixed pools, with no heap; a notebook needs no such thing.)
 
-// up to eight raw samples a settle, and up to two events, in fixed pools: no heap
-Window:  [UInt16; <= 8];
-export Window = graph_std::PoolVec<u16, 8>;
+Window: [UInt16; <= 8];
 
-Event:   { level: Str, message: Str };
-Events:  [Event; <= 2];
-export Events = graph_std::PoolVec<Event, 2>;
+/// Something worth telling: how serious, and what.
+Event:  { level: Str, message: Str };
+Events: [Event; <= 2];
 
 limit: 80.float;
 
-// ---------------------------------------------------------------- the monitor
+//! ## The monitor
+//!
+//! The pressure is the average of the samples, smoothed toward the one kept; an event is
+//! made once per crossing of the limit, only when `high` differs from what was kept.
 
 monitor: {
-    samples, avg, last, alarm,          // given: the names in the first cell
+    samples, avg, last, alarm,          // given: the inputs
     sensor:  channel & {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
@@ -95,4 +123,8 @@ monitor: {
     next:    { avg: smooth, last: p, alarm: high },
 };
 
-monitor.events
+//! ## What it shows
+//!
+//! The events of this settle, once Runtime is given the inputs.
+
+events: monitor.events;

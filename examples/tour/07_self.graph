@@ -1,49 +1,64 @@
-// Tour 7 of 11: names that mention themselves.                Book: section 8.
-//
-// A statement may mention the name it is about. This is the only way anything is repeated:
-// there are no loops. Such a name holds what can be built in finitely many steps, starting
-// from the part of its statement that does not mention it.
-//
-// Try it:
-//     cargo graph repl examples/tour/07_self.graph
-// then ask for `facts`, or `[1, 2] is Ints`.
+//! # Tour 7 of 11: names that mention themselves
+//!
+//! A statement may mention the name it is about. This is the only way anything is
+//! repeated: there are no loops. Such a name holds what can be built in finitely many
+//! steps, starting from the part of its statement that does not mention it. (Book:
+//! section 8.)
+//!
+//! ## A set that mentions itself
+//!
+//! The empty list, or an `Int32` followed by a list that is in the set again. That is every
+//! list of `Int32`s, which step 4 wrote `[Int32; _]`.
 
-// A set: the empty list, or an Int32 followed by a list that is in the set again. That is
-// every list of Int32s, which step 4 wrote `[Int32; _]`.
 Ints: [] | [Int32, ..Ints];
 
-// A set of trees: a leaf, or two trees side by side.
+//! ```
+//! [1, 2] is Ints          // => true
+//! [1, "two"] is Ints      // => false
+//! ```
+//!
+//! A set of trees: a leaf, or two trees side by side.
+
 tag Leaf;
 Tree:  Leaf | { left: Tree, right: Tree };
 small: { left: Leaf, right: { left: Leaf, right: Leaf } };
+fits:  small is Tree;       // => true
 
-// A list may read its own earlier members. `facts` starts with 1, and each member after
-// that is the one before it times its position: 1, 1, 2, 6, 24, …
-facts: [1, ..[facts[n - 1] * n for n in 1..=9]];
+//! ## A list that reads itself
+//!
+//! A list may read its own earlier members. `facts` starts with 1, and each member after
+//! that is the one before it times its position: 1, 1, 2, 6, 24, …
 
-// Carrying a value along a list is the same thing: a list of where you have got to, read
-// at its end. `sums[i]` is the sum of the first `i` members of `xs`.
+facts: [1, ..[facts[n - 1] * n for n in 1..=9]];    // => [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880]
+
+//! ```
+//! facts[5]        // => 120
+//! ```
+//!
+//! ## Carrying a value along a list
+//!
+//! Carrying a value along a list is the same thing: a list of where you have got to, read
+//! at its end. `sums[i]` is the sum of the first `i` members of `xs`.
+
 xs:    [3, 1, 2];
-sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];
-total: sums[xs.len];
+sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];     // => [0, 3, 4, 6]
+total: sums[xs.len];                                    // => 6
 
-// A struct may combine with itself, for a smaller `n` each time. Where what is repeated is
-// not a walk along a list (a tree, a search), this is the way.
+//! ## A struct that uses itself
+//!
+//! A struct may combine with itself, for a smaller `n` each time. Where what is repeated is
+//! not a walk along a list (a tree, a search), this is the way.
+
+/// `n` factorial: 1 × 2 × … × n.
 fact: { n: Nat,
     value: Int & match n {
         0 | 1   => 1,
         m & > 1 => m * (fact & { n: m - 1 }).value,
     },
 };
-f5: fact & { n: 5 };
 
-// What the REPL answers:
-//   [1, 2] is Ints => true
-//   [1, "two"] is Ints => false
-//   small is Tree => true
-//   facts => [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880]
-//   facts[5] => 120
-//   sums => [0, 3, 4, 6]
-//   total => 6
-//   f5.value => 120
-//   (fact & { n: 10 }).value => 3628800
+f5: (fact & { n: 5 }).value;    // => 120
+
+//! ```
+//! (fact & { n: 10 }).value    // => 3628800
+//! ```

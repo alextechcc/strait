@@ -1,45 +1,69 @@
-// Tour 2 of 11: sets, and narrowing.                          Book: sections 2 and 3.
-//
-// Every name stands for a set: the values it could be. `:` narrows the name to the set
-// written on its right. `3` is a set of one value, and `Int32` a set of many. A name
-// narrowed to one value is known. A type is a name nobody narrowed that far.
-//
-// Try it:
-//     cargo graph repl examples/tour/02_narrowing.graph
-// then ask the questions at the end of this file, such as `19 is Teen`.
+//! # Tour 2 of 11: sets, and narrowing
+//!
+//! Every name stands for a set: the values it could be. `:` narrows the name to the set
+//! written on its right. `3` is a set of one value, and `Int32` a set of many. A name
+//! narrowed to one value is known; a type is a name nobody narrowed that far. This step
+//! writes a few sets, asks what is in them, and narrows a name step by step. (Book:
+//! sections 2 and 3.)
+//!
+//! ## Writing a set
+//!
+//! `&` is "in both" and `|` is "in either". A set written with them is a value like any
+//! other, and a name may stand for it.
 
-Adult: Int & >= 18;         // `&` is "in both": a whole number, and 18 or more
-Teen:  in 13..=19;          // the whole numbers from 13 to 19
-Small: 1 | 2 | 3;           // `|` is "in either": one of these three
+/// The grown-ups: a whole number, and 18 or more.
+Adult: Int & >= 18;         // => Int & >= 18
 
-// `x is Set` asks whether `x` is in the set, and answers `true` or `false`.
-old_enough: 30 is Adult;
+/// The whole numbers from 13 to 19.
+Teen: in 13..=19;           // => in 13..=19
 
-// A name may have several statements. All of them hold, so each narrows it further.
-a: Int32;                   // somewhere in Int32
-a: > 0;                     // and above zero
-a: 3;                       // and 3. So `a` is 3
+/// One of these three.
+Small: 1 | 2 | 3;
 
-// A name in a set is not known yet: it is as wide as the set. `ann` is narrowed to one
-// value, and `Adult &` checks that the value is an adult.
-age: Adult;
-ann: Adult & 30;
+//! ## Asking about a set
+//!
+//! `x is Set` asks whether `x` is in the set, and answers `true` or `false`.
 
-// A set may be empty: no number is both an `Int8` (-128 to 127) and above 200. The empty
-// set is written `never`. Asking about it is fine, and the answer is `false`. But a name
-// must have a value, so `odd: Int8 & > 200;` does not build: see
-// examples/refused/empty_value.graph.
+old_enough: 30 is Adult;    // => true
 
-// What the REPL answers:
-//   Adult => Int & >= 18
-//   Teen => in 13..=19
-//   19 is Teen => true
-//   20 is Teen => false
-//   2 is Small => true
-//   old_enough => true
-//   a => 3
-//   age => Int & >= 18
-//   age + 1 => age + 1, where age: Int & >= 18
-//   ann => 30
-//   Int8 & > 200 => never
-//   5 is (Int8 & > 200) => false
+//! The same question may be asked in a cell of its own:
+//!
+//! ```
+//! 19 is Teen      // => true
+//! 20 is Teen      // => false
+//! 2 is Small      // => true
+//! ```
+//!
+//! ## Narrowing, one statement at a time
+//!
+//! A name may have several statements. All of them hold, so each narrows it further: here
+//! `a` is somewhere in `Int32`, then above zero, then 3. So `a` is 3.
+
+a: Int32;
+a: > 0;
+a: 3;                       // => 3
+
+//! ## A name that is not known yet
+//!
+//! A name in a set is as wide as the set until something narrows it. `age` is any adult;
+//! anything worked out from it waits for it.
+
+age:   Adult;               // => Int & >= 18
+older: age + 1;             // => age + 1
+
+//! `ann` is narrowed to one value, and `Adult &` checks that the value is an adult:
+
+ann: Adult & 30;            // => 30
+
+//! ## The empty set
+//!
+//! A set may be empty: no number is both an `Int8` (-128 to 127) and above 200. The empty
+//! set is written `never`. Asking about it is fine, and the answer is `false`:
+//!
+//! ```
+//! Int8 & > 200            // => never
+//! 5 is (Int8 & > 200)     // => false
+//! ```
+//!
+//! But a name must have a value, so `odd: Int8 & > 200;` does not build (see
+//! `examples/refused/empty_value.graph`).

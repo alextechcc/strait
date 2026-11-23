@@ -8,9 +8,10 @@
 //! - a file that ends with a question rather than a statement (a notebook's cells, as the
 //!   web REPL types them) is loaded into the REPL, and each question is answered without an
 //!   error;
-//! - a file with a comment `// What the REPL answers:` (the tour, `examples/tour/`) is loaded
-//!   into the REPL, and each comment line after it, `//   question => answer`, is answered
-//!   exactly so.
+//! - a statement that says what it shows, `name: …;   // => answer` (the literate examples,
+//!   the tour first), is loaded into the REPL, and `name` is answered exactly so; and the
+//!   examples of the prose (`//!` code blocks, `question // => answer`) hold, as `cargo graph
+//!   test` runs them.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -83,19 +84,18 @@ fn repl_of(file: &Path, text: &str) -> Result<graph_repl::repl::Repl, String> {
     )
 }
 
-/// The questions and answers written after `// What the REPL answers:`.
+/// The statements that say what they show: each line `name: …;   // => answer`, as (name,
+/// answer).
 fn answers(text: &str) -> Vec<(String, String)> {
-    let mut lines = text
-        .lines()
-        .skip_while(|l| l.trim() != "// What the REPL answers:");
-    lines.next();
-    lines
-        .map_while(|l| l.strip_prefix("//   "))
-        .map(|l| {
-            let (q, a) = l
-                .split_once(" => ")
-                .unwrap_or_else(|| panic!("`{l}`: `question => answer`"));
-            (q.trim().to_string(), a.trim().to_string())
+    text.lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .filter_map(|l| {
+            let (code, answer) = l.split_once("// =>")?;
+            let (name, _) = code.split_once(':')?;
+            let name = name.trim();
+            let plain = !name.is_empty() && name.chars().all(|c| c.is_alphanumeric() || c == '_');
+            (plain && code.trim_end().ends_with(';'))
+                .then(|| (name.to_string(), answer.trim().to_string()))
         })
         .collect()
 }
@@ -164,18 +164,26 @@ fn the_tour_answers_as_its_comments_say() {
     let mut wrong = Vec::new();
     for f in examples() {
         let text = std::fs::read_to_string(&f).unwrap();
+        let name = f.strip_prefix(root()).unwrap_or(&f).display().to_string();
         let qs = answers(&text);
+        // the prose's examples, as `cargo graph test` runs them
+        let outcomes = graph_repl::doctest::run_file(&f, false)
+            .unwrap_or_else(|e| panic!("{name}: its docs: {e}"));
+        for o in &outcomes {
+            if let Some(why) = &o.failure {
+                wrong.push(format!("{}: {why}", o.label(&name)));
+            }
+        }
         if f.starts_with(&dir) {
+            let checks: usize = outcomes.iter().map(|o| o.checks).sum();
             assert!(
-                !qs.is_empty(),
-                "{}: the tour writes what the REPL answers",
-                f.display()
+                qs.len() + checks >= 4,
+                "{name}: the tour says what its statements show, and asks questions in its prose"
             );
         }
         if qs.is_empty() {
             continue;
         }
-        let name = f.strip_prefix(root()).unwrap_or(&f).display().to_string();
         let mut r = repl_of(&f, &text).unwrap_or_else(|e| panic!("{name} loads: {e}"));
         for (q, want) in qs {
             let got = r.line(&q);

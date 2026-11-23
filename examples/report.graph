@@ -1,17 +1,21 @@
-// Rust's own work, arranged by a program.                     Book: section 12.
-//
-// `extern` names a Rust type or a Rust `fn` the program does not define. A Rust `fn` is used
-// like any struct with a computed field: give it `of`, the list of what it takes, and read
-// `value`. `report` says which work reads what; Rust does the work. Exported, `report` is a
-// Rust type `Report` that runs each of the three Rust `fn`s only when what it reads changed:
-// a new `style` runs `render_table` again, and neither of the other two.
-//
-// Try it:
-//     cargo graph expand examples/report.graph     the Rust the compiler writes: `Report`,
-//                                                  `ReportInputs` with `orders`, `rates` and
-//                                                  `style`, `set_orders`, …, `settle`
-//     cargo graph dot examples/report.graph        the same as a picture, for Graphviz
-// (This file is not run on its own: the six Rust items it names are not written anywhere.)
+//! # Rust's own work, arranged by a program
+//!
+//! `extern` names a Rust type or a Rust `fn` the program does not define. `report` says
+//! which work reads what; Rust does the work. Exported, `report` is a Rust type `Report`
+//! that runs each of its three Rust `fn`s only when what it reads changed: a new `style`
+//! runs `render_table` again, and neither of the other two. (Book: section 12.)
+//!
+//! From a terminal:
+//!
+//! - `cargo graph expand examples/report.graph`: the Rust the compiler writes (`Report`,
+//!   `ReportInputs` with `orders`, `rates` and `style`, `set_orders`, …, `settle`);
+//! - `cargo graph dot examples/report.graph`: the same as a picture, for Graphviz.
+//!
+//! This file is not run on its own: the six Rust items it names are not written anywhere.
+//!
+//! ## Rust's types
+//!
+//! Names the program uses but does not look inside.
 
 extern Order;
 extern Rates;
@@ -20,10 +24,21 @@ extern Totals;
 extern Table;
 extern Alerts;
 
+//! ## Rust's work
+//!
+//! A Rust `fn` is used like any struct with a computed field: give it `of`, the list of
+//! what it takes, and read `value`.
+
 extern summarize:    fn ([Order; _], Rates) => Totals;
 extern render_table: fn (Totals, Style) => Table;
 extern find_alerts:  fn (Totals) => Alerts;
 
+//! ## The arrangement
+//!
+//! Three inputs, and three pieces of work. `table` and `alerts` read `totals`, so a new
+//! `orders` runs all three; a new `style` runs only `render_table`.
+
+/// A report: orders, rates and a style in; totals, a table and alerts out.
 report: {
     orders: [Order; _],
     rates:  Rates,

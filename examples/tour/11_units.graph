@@ -1,37 +1,59 @@
-// Tour 11 of 11: a library, included.                         Book: sections 11 and 12.
-//
-// `include` makes another file's names usable here. The file included is a units library
-// written in the language (crates/graph/examples/units/units.graph), with nothing but what
-// steps 1 to 9 showed. A quantity is a struct with an `amount` and a `unit`, and it has the
-// operator fields of step 8, so quantities are added, divided and compared, and the
-// compiler works out the unit of the result.
-//
-// Try it:
-//     cargo graph repl examples/tour/11_units.graph
-// then ask for `speed.amount`, or `(trip * 2).amount`.
-// From here, examples/WALKTHROUGH.md goes on to the larger examples.
+//! # Tour 11 of 11: a library, included
+//!
+//! `include` makes another file's names usable here. The file included is a units library
+//! written in the language (`crates/graph/examples/units/units.graph`, in a tab of its own),
+//! with nothing but what steps 1 to 9 showed. A quantity is a struct with an `amount` and a
+//! `unit`, and it has the operator fields of step 8, so quantities are added, divided and
+//! compared, and the compiler works out the unit of the result. (Book: sections 11 and
+//! 12.)
+//!
+//! From here, `examples/WALKTHROUGH.md` goes on to the larger examples.
 
 include "../../crates/graph/examples/units/units.graph";
+
+//! ## Quantities
+//!
+//! A quantity of one unit is given its `amount`.
 
 trip: Kilometres & { amount: 12.5 };
 time: Hours & { amount: 1 / 4 };
 walk: Metres & { amount: 500 };
 
-speed: trip / time;         // a length by a time: km/h, worked out by the library's `div`
-whole: trip + walk;         // kilometres and metres add up, in the unit of the left side
+//! ## Dividing: a new unit
+//!
+//! A length by a time is a speed, in km/h, worked out by the library's `div`.
 
-// `convert` is a struct of the library: give it `from` and `to`, and read `value`.
-in_metres: convert & { from: trip, to: metre };
+speed: trip / time;
 
-// A length and a time do not add up: `trip + time` has no value, so a statement
-// `wrong: trip + time;` would not build.
+//! ```
+//! speed.amount            // => 50
+//! speed.unit.short_name   // => "km/h"
+//! (trip * 2).amount       // => 25
+//! ```
+//!
+//! ## Adding: the same dimension
+//!
+//! Kilometres and metres add up, in the unit of the left side, and compare:
 
-// What the REPL answers:
-//   speed.amount => 50
-//   speed.unit.short_name => "km/h"
-//   whole.amount => 13
-//   whole.unit.short_name => "km"
-//   in_metres.value.amount => 12500
-//   (trip * 2).amount => 25
-//   walk < trip => true
-//   trip + time => never
+whole: trip + walk;
+
+//! ```
+//! whole.amount            // => 13
+//! whole.unit.short_name   // => "km"
+//! walk < trip             // => true
+//! ```
+//!
+//! ## Converting
+//!
+//! `convert` is a struct of the library: give it `from` and `to`, and read `value`.
+
+in_metres: (convert & { from: trip, to: metre }).value.amount;  // => 12500
+
+//! ## What does not add
+//!
+//! A length and a time do not add up: `trip + time` has no value, so a statement
+//! `wrong: trip + time;` would not build.
+//!
+//! ```
+//! trip + time     // => never
+//! ```

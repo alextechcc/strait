@@ -1,21 +1,28 @@
-// A small page that reacts: type a name or a count into the page, and what follows from
-// them is worked out again.
-//
-// Try it: start the web REPL (`cargo run -p graph-web -- 0.0.0.0:8790`), open it in a
-// browser, and choose "Plain reactive HTML" in Examples. Turn Runtime on: the cell
-// `page.html` shows the page.
-//
-// `name` and `count` are sets and nothing more, and the page reads them, so they are its
-// inputs. A form control whose `name` is `name` or `count` edits that input. Each part of
-// the page is an `Html` (tour step 9), and a part in a hole of another is put in as it is.
-// The name is a text a visitor typed, so it is escaped first, with `esc` of the HTML
-// library (`crates/graph-html/html.graph`).
-//
-// The last line is a question for the notebook, not a statement, so `cargo graph lint`
-// refuses this file at that line.
+//! # Plain reactive HTML
+//!
+//! A small page that reacts: type a name or a count into the page, and what follows from
+//! them is worked out again. The page is a value like any other, an `Html` (tour step 9),
+//! made from two names the program is given. Turn **Runtime** on: each input gets an editor
+//! at the end of its line, and the last cell shows the page.
+//!
+//! ## The inputs
+//!
+//! `name` and `count` are sets and nothing more, and the page reads them, so they are its
+//! inputs.
 
-name:  Str;
+/// The visitor's name, as they typed it.
+name: Str;
+/// How many: zero or more.
 count: Int32 & >= 0;
+
+//! ## The page
+//!
+//! Each part of the page is an `Html`, and a part in a hole of another is put in as it is.
+//! A form control whose `name` is `name` or `count` edits that input.
+//!
+//! The name is a text a visitor typed, so it is escaped first, with `esc` of the HTML
+//! library (`crates/graph-html/html.graph`, in a tab of its own): `<b>` becomes `&lt;b&gt;`
+//! and shows as typed.
 
 include "../../graph-html/html.graph";
 page: {
@@ -32,4 +39,9 @@ page: {
     html: Html & t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
 };
 
-page.html
+//! ## What it shows
+//!
+//! The finished page. Until the inputs are given it waits for them; with Runtime on, give a
+//! name and a count and it is shown as a page.
+
+view: page.html;

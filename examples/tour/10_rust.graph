@@ -1,29 +1,38 @@
-// Tour 10 of 11: Rust.                                        Book: section 12.
-//
-// A program lives inside Rust's `graph! { … }`, and Rust sees only what the program
-// exports. An exported struct with fields still to give becomes a Rust type: Rust gives
-// the fields nothing decides (its inputs), and reads the computed ones (its outputs) after
-// `settle`, which works out again only what follows from what changed.
-//
-// Try it:
-//     cargo run -p graph --example tour_rust      Rust runs both structs (the Rust is
-//                                                  crates/graph/examples/tour_rust.rs)
-//     cargo graph expand examples/tour/10_rust.graph      the Rust the compiler writes
-//     cargo graph repl examples/tour/10_rust.graph        ask it questions, as before
+//! # Tour 10 of 11: Rust
+//!
+//! A program lives inside Rust's `graph! { … }`, and Rust sees only what the program
+//! exports. An exported struct with fields still to give becomes a Rust type: Rust gives the
+//! fields nothing decides (its inputs), and reads the computed ones (its outputs) after
+//! `settle`, which works out again only what follows from what changed. This step writes
+//! two such structs and tries them here first. (Book: section 12.)
+//!
+//! From a terminal:
+//!
+//! - `cargo run -p graph --example tour_rust`: Rust runs both structs (the Rust is
+//!   `crates/graph/examples/tour_rust.rs`);
+//! - `cargo graph expand examples/tour/10_rust.graph`: the Rust the compiler writes.
+//!
+//! ## Inputs and outputs
+//!
+//! `a` and `b` are inputs, `double` and `triple` outputs. In Rust this is a type `Scale`
+//! with `new`, `set_a`, `set_b` and `settle`.
 
-// `a` and `b` are inputs, `double` and `triple` outputs. In Rust this is a type `Scale`
-// with `new`, `set_a`, `set_b` and `settle`.
+/// Two numbers in, each scaled.
 scale: { a: Float64, b: Float64,
     double: a * 2.0,
     triple: b * 3.0,
 };
 export scale;
 
-// A struct that remembers. `next` says what `count` will be at the next settle, so `count`
-// is kept from one settle to the next, and Rust gives only its first value, tested like any
-// input (`Counter::new` refuses a first count of 500). Inside the braces of `next`, `count`
-// would mean the new count being written, so the kept one is written `^count`: "the `count`
-// outside these braces".
+//! ## A struct that remembers
+//!
+//! `next` says what `count` will be at the next settle, so `count` is kept from one settle
+//! to the next, and Rust gives only its first value, tested like any input
+//! (`Counter::new` refuses a first count of 500). Inside the braces of `next`, `count`
+//! would mean the new count being written, so the kept one is written `^count`: "the
+//! `count` outside these braces".
+
+/// A count of clicks, from 0 to 99 and round again.
 counter: {
     clicks: [Int32; _],     // given by Rust: what happened since the last settle
     count:  in 0..=99,      // kept
@@ -32,13 +41,23 @@ counter: {
 };
 export counter;
 
-// The same structs in the REPL, given their fields with `&`, like any struct of step 3.
-try_scale:   scale & { a: 1.5.float, b: 1.float };
+//! ## Trying them here
+//!
+//! The same structs are given their fields with `&`, like any struct of step 3.
+
+try_scale: scale & { a: 1.5.float, b: 1.float };
+
+//! ```
+//! try_scale.double    // => 3.float
+//! try_scale.triple    // => 3.float
+//! ```
+//!
+//! Two clicks on a count of 99 go round to 1:
+
 try_counter: counter & { clicks: [5, 6], count: 99 };
 
-// What the REPL answers:
-//   try_scale.double => 3.float
-//   try_scale.triple => 3.float
-//   try_counter.next.count => 1
-//   try_counter.big => false
-//   (counter & { clicks: [1], count: 50 }).big => true
+//! ```
+//! try_counter.next.count                      // => 1
+//! try_counter.big                             // => false
+//! (counter & { clicks: [1], count: 50 }).big  // => true
+//! ```
