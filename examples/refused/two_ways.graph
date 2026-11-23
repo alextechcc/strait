@@ -11,4 +11,4 @@
 //     names things must fit in one way only (section 4)
 
 [first, ..middle, last]: [1, 2, 3];   // builds: one way only
-[..a, ..b]: [1, 2, 3];                // refused: E-PATTERN
+[..a, ..b]: [1, 2, 3];                // does not build: four ways

@@ -143,8 +143,8 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   besides HTML (Markdown, SVG, plots as Vega-Lite specs). `docs/notes/NOTEBOOK_OUTPUTS.md`
   is the hand-off for the notebook.
 - `examples/refused/*.graph` (`cargo graph lint examples/refused/empty_value.graph`):
-  programs the compiler refuses, one mistake each; each file quotes the error it gets, at
-  the line marked `// refused:`. `examples/report.graph` (`cargo graph expand`): a struct
+  programs the compiler refuses, one mistake each; each file quotes the error it gets
+  (`crates/cargo-graph/tests/examples.rs` lists each one's code and line). `examples/report.graph` (`cargo graph expand`): a struct
   that arranges work done by Rust, exported.
 - What each Rust example prints is in its `.out` file beside it (`crates/graph/examples/`).
 

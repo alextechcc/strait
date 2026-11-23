@@ -2,8 +2,8 @@
 //! `examples/`) does what it is there to show, checked with `cargo graph lint` as a reader
 //! would run it:
 //!
-//! - a file with a line marked `// refused: E-…` does not build, with that code, at that line
-//!   (exactly one such line per file);
+//! - a refused example (`REFUSED`, below: a file, its error's code and the line) does not
+//!   build, with that code, at that line;
 //! - any other program builds, and `lint` says nothing;
 //! - a file that ends with a question rather than a statement (a notebook's cells, as the
 //!   web REPL types them) is loaded into the REPL, and each question is answered without an
@@ -30,6 +30,15 @@ fn graph_files(dir: &Path, out: &mut Vec<PathBuf>) {
         }
     }
 }
+
+/// The examples that must not build: each file (from the root), the code of its error, and
+/// the line the error is at. (A file says why in its own prose; no comment is read.)
+const REFUSED: &[(&str, &str, usize)] = &[
+    ("examples/refused/empty_value.graph", "E-NEVER", 14),
+    ("examples/refused/missing_field.graph", "E-NO-FIELD", 13),
+    ("examples/refused/two_ways.graph", "E-PATTERN", 14),
+    ("examples/refused/unknown_name.graph", "E-NAME", 12),
+];
 
 fn examples() -> Vec<PathBuf> {
     let r = root();
@@ -89,13 +98,9 @@ fn every_example_program_does_what_it_shows() {
     for f in &files {
         let name = f.strip_prefix(root()).unwrap_or(f).display().to_string();
         let text = std::fs::read_to_string(f).unwrap();
-        let refused: Vec<(usize, &str)> = text
-            .lines()
-            .enumerate()
-            .filter_map(|(i, l)| Some((i + 1, l.split("// refused: ").nth(1)?.trim())))
-            .collect();
+        let refused = REFUSED.iter().find(|(file, _, _)| *file == name);
         let last = code(&text).last().map(|(_, l)| *l).unwrap_or("");
-        if let [(line, want)] = refused[..] {
+        if let Some(&(_, want, line)) = refused {
             seen_refused += 1;
             let (ok, out) = lint(f);
             assert!(!ok, "{name} should be refused:\n{out}");
@@ -107,8 +112,6 @@ fn every_example_program_does_what_it_shows() {
                 out.contains(&format!("{}:{line}:", f.display())),
                 "{name}: refused at line {line}:\n{out}"
             );
-        } else if !refused.is_empty() {
-            panic!("{name}: one `// refused:` line per file, since a program stops at its first");
         } else if !last.ends_with(';') && !last.ends_with('}') {
             // cells and then questions: the statements load, the questions are answered
             let lines = code(&text);
@@ -132,7 +135,7 @@ fn every_example_program_does_what_it_shows() {
             );
         }
     }
-    assert!(seen_refused >= 3, "the refused examples were found");
+    assert_eq!(seen_refused, REFUSED.len(), "every refused example was found");
 }
 
 #[test]
