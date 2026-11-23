@@ -294,6 +294,9 @@ impl Cx {
                 .unwrap()
                 .1
                 .clone(),
+            // the numbers a `Ratio` or a `BigRational` holds: every exact number (a `Ratio`'s
+            // bound is what the compiler proved of the values it keeps there)
+            Repr::Ratio(_) | Repr::BigRatio => Rc::new(Desc::Rational),
             Repr::F64 => Rc::new(Desc::F64),
             Repr::F32 => Rc::new(Desc::F32),
             Repr::Bool => self.d_bool.clone(),

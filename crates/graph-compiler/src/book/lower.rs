@@ -1986,6 +1986,9 @@ impl Lower<'_> {
                     let iv = crate::facts::sized_iv(bits, signed);
                     V::Ty(crate::value::range(iv.lo, iv.hi, true))
                 }
+                // every exact number: a `BigRational` holds any, and a `Ratio` given by Rust
+                // is tested against the whole of the input's set
+                Repr::Ratio(_) | Repr::BigRatio => V::Ty(Rc::new(Desc::Rational)),
                 Repr::F64 => V::Ty(Rc::new(Desc::F64)),
                 Repr::F32 => V::Ty(Rc::new(Desc::F32)),
                 Repr::Str => V::Ty(Rc::new(Desc::Str)),

@@ -42,6 +42,23 @@ where
     num_traits::Signed::abs(r)
 }
 
+/// `a < b`, `a <= b` and `a == b` on [`BigRational`]s, each read where it is: a borrow of a
+/// borrow is taken as the borrow (Rust's own `<` does not see through one).
+#[cfg(feature = "alloc")]
+pub fn lt(a: &BigRational, b: &BigRational) -> bool {
+    a < b
+}
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub fn le(a: &BigRational, b: &BigRational) -> bool {
+    a <= b
+}
+#[cfg(feature = "alloc")]
+#[doc(hidden)]
+pub fn eq(a: &BigRational, b: &BigRational) -> bool {
+    a == b
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

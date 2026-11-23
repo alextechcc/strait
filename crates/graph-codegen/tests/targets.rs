@@ -33,3 +33,6 @@ mod lists;
 
 #[path = "targets/choices.rs"]
 mod choices;
+
+#[path = "targets/shares.rs"]
+mod shares;
