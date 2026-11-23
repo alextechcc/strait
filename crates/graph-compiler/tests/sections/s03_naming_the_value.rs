@@ -161,15 +161,3 @@ fn the_name_read_outside_its_braces_says_so() {
     let e = source("Up: n & Int & > n - 1;").evaluate().err().expect("refused").to_string();
     assert!(e.contains("names the value being defined"), "{e}");
 }
-
-#[test]
-#[ignore]
-fn scratch() {
-    let src = std::fs::read_to_string(std::env::var("SCRATCH").unwrap()).unwrap();
-    for path in std::env::var("ASK").unwrap().split(',') {
-        match source(&src).evaluate() {
-            Err(e) => println!("BUILD: {e}"),
-            Ok(p) => println!("{path} => {:?}", p.show(path).map_err(|e| e.to_string())),
-        }
-    }
-}

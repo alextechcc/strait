@@ -572,12 +572,33 @@ impl Ev {
                 self.narrowed_res(t, s, f)?
             }
             (Struct(a), Struct(b)) => {
+                // this side says nothing the other does not (`of: {}` given a struct): the
+                // other value itself, with what it has worked out
+                let nothing_new = a.pieces.iter().all(|p| match p {
+                    Piece::Lit { lit, .. } => {
+                        lit.stmts.is_empty() && lit.conds.is_empty() && lit.copies.is_empty()
+                    }
+                    Piece::Rule(r) => b
+                        .pieces
+                        .iter()
+                        .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r))),
+                    _ => false,
+                });
+                if nothing_new && (b.inst.get().is_some() || a.inst.get().is_none()) {
+                    return Ok(Struct(b));
+                }
                 let mut pieces = a.pieces.clone();
                 // a piece both sides have (`show_user: UserProfile` given a value of
                 // `UserProfile & { … }`) is one statement, said once: two things with the
                 // same definition are the same thing (section 1)
                 for p in b.pieces.iter() {
                     let dup = match p {
+                        // braces with nothing in them say nothing
+                        Piece::Lit { lit, .. }
+                            if lit.stmts.is_empty() && lit.conds.is_empty() && lit.copies.is_empty() =>
+                        {
+                            true
+                        }
                         Piece::Lit {
                             lit,
                             skip,
@@ -609,6 +630,11 @@ impl Ev {
                     if !dup {
                         pieces.push(p.clone());
                     }
+                }
+                // the other side says nothing this one does not (`{}`, any struct): the same
+                // value, with what it has worked out
+                if pieces.len() == a.pieces.len() && (a.inst.get().is_some() || b.inst.get().is_none()) {
+                    return Ok(Struct(a));
                 }
                 let inst = a.inst.get().or(b.inst.get());
                 Struct(StructV::new(pieces, inst, &self.made))

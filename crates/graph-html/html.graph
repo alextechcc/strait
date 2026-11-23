@@ -183,7 +183,7 @@ Void: in [
 
 /// The fields of an element that are not attributes: those `Element` itself is written with
 /// (its own and `Html`'s, read by walking it), what is inside it, and its `key`.
-NotAttr: in [..[name for [name, _] in Element], "body", "key"];
+NotAttr: in [..[field for [field, _] in Element], "body", "key"];
 
 /// How htmx puts what the server answers into the page (`hx_swap`). `morph` changes the
 /// element that is there into the new one, keeping what did not change (and so the caret, the
