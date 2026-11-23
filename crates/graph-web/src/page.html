@@ -172,6 +172,8 @@
   .rich img { max-width:100%; }
   /* Runtime: the big play/pause at the left of the tabs (the notebook's primary control) */
   .tabrow { display:flex; align-items:stretch; gap:0; padding:0; border-bottom:1px solid var(--line); flex:none; min-width:0; background:var(--bg); }
+  .tabrow .busy { align-self:center; margin-left:auto; padding:0 10px; }
+  .tabrow .busy:not([hidden]) ~ .inclib, .tabrow #inputsreset:not([hidden]) { margin-left:0; }
   .tabrow .inclib { flex:none; margin-left:auto; border:0; border-left:1px solid var(--line); border-radius:0; padding:0 14px; background:transparent; color:var(--muted); }
   .tabrow .inclib:hover { color:var(--fg); background:var(--sel); }
   .tabrow .rtbtn { border-radius:0; }
@@ -430,9 +432,8 @@
 <div id="work" aria-label="REPL panels"></div>
 <div id="parkedpanes" hidden></div>
 
-<template id="t-notebook"><div class="pane" data-id="notebook"><header>
-  <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="put every input back where it starts">reset inputs</button></header>
-  <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
+<template id="t-notebook"><div class="pane" data-id="notebook">
+  <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" class="inclib" hidden title="put every input back where it starts">reset inputs</button><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="runner" aria-label="the runner cell: the Rust that runs the notebook">
       <div class="rn-head"><button id="rnfold" class="tiny" aria-label="show or hide the runner's Rust" aria-expanded="true">▾</button><span class="rn-title">runner</span><span class="note" id="rnstate">…</span><span class="sp"></span><button id="rndefault" class="tiny" hidden title="forget this cell and take the one generated from the program's inputs again">generated cell</button><button id="rnreset" class="tiny" title="make the runner's state its Default again">reset state</button></div>
       <div class="pv tree rn-inputs" id="rninputs" aria-label="the inputs of run"></div>
@@ -440,8 +441,8 @@
       <pre class="mono rn-errors" id="rnerrors" hidden></pre>
       <div class="rn-out" id="rnout" aria-live="polite"></div>
     </div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
-    <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
+    <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. The runner cell at the top is the Rust that runs the program: its inputs are in the box under it.</p></div></div>
 </div></template>
 
 <template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
