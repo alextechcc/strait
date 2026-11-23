@@ -31,8 +31,13 @@ number written out, is short for `x * -1`.
   value, and that is the result. A type written later answers for a pair from its own side.
 - **If neither side has a value, the result is `never`,** the empty set. So wherever its value
   is needed, it does not build ([Narrowing, combining and copying](../names/README.md)).
-- **If both sides have a value and they differ, the result is either of them.** That can only
-  happen when two different types both answer for one pair. Give each pair to one of them.
+- **If both sides have a value, they must be one value.** When the program runs every value
+  that is used is one value ([Compile time and run time](../compile-and-run-time/README.md)),
+  so two different answers for one pair do not build, and the error names both: "both
+  sides' `add` have a value for [A, B], and they differ: A's gives 5, B's gives 6". That can
+  only happen when two different types both answer for one pair. Give each pair to one of
+  them. So `|` above is read as "exactly one answer": a side with none leaves nothing, and
+  two sides that agree are that one answer.
 
 A struct gets an operator as one more piece of its definition:
 
