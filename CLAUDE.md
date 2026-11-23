@@ -25,6 +25,14 @@ means. Read the pages you touch before changing anything.
 - Never describe the language with the words "function" or "call": computations are
   structs narrowed with `:`, whose fields are worked out (`&` and `->` are being removed: `:` is the only narrowing operator).
 
+## Inputs from Rust
+
+Do as much as possible in the language, including handling improper input. An exported struct
+takes wide Rust-friendly inputs (`Int32`, `Str`, a plain enum) and decides in the language what
+an out-of-range or malformed value means (a tag, an error message as data, a clamped value),
+rather than exporting a narrow set that makes Rust's door refuse the value. Narrow input sets
+(door checks) are for when refusing at the door is really what the program wants.
+
 ## Generated Rust
 
 Pay for what you use, and what you pay for is as good as a Rust programmer would write
