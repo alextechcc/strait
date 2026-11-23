@@ -1,0 +1,71 @@
+// The page of the demo: a list of things to do, shared by everyone who has it open.
+// Everything shown is worked out here, from three things Rust gives: the items, the words
+// being looked for, and how many browsers are watching.
+
+include "../../graph-html/html.graph";
+
+// ---- one item ------------------------------------------------------------------------
+// What Rust keeps for each thing to do. `id` is what its row is known by when the list
+// changes (book section 15): a row that moves is moved in the browser, with whatever was
+// typed into its box.
+
+Todo: { id: Str, words: Str, done: Bool };
+
+item: { todo: Todo,
+    view: li & { id: f"item-{todo.id}", class: "list-row items-center", body: [
+        { ..btn, size: "sm", look: "ghost", body: match todo.done { true => "☑", false => "☐" },
+          attrs: { hx_post: f"/items/{todo.id}/toggle", hx_swap: "none", title: "Done or not" } },
+        span & { class: match todo.done { true => "list-col-grow line-through opacity-50", false => "list-col-grow" },
+                 body: todo.words },
+        { ..text_input, size: "sm", placeholder: "a note (stays put when the row moves)" },
+        { ..btn, size: "sm", body: "↑", attrs: { hx_post: f"/items/{todo.id}/up", hx_swap: "none", title: "Move up" } },
+        { ..btn, size: "sm", color: "error", look: "soft", body: "✕",
+          attrs: { hx_post: f"/items/{todo.id}/delete", hx_swap: "none", title: "Delete" } },
+    ] },
+    html: (render & { of: view }).html.value,
+};
+
+// ---- the page ------------------------------------------------------------------------
+
+board: {
+    items:    [Todo; _],
+    watching: Int32 & >= 0,
+
+    left: [1 for one in items, one.done: false].len,
+    all:  items.len,
+
+    // the numbers at the top: three elements whose texts arrive. Rust compares their nodes
+    // before and after a settle and sends a browser only the texts that changed.
+    summary: { ..stats, class: "w-full", attrs: { id: "summary" }, body: [
+        { ..stat, title: "To do", value: f"{left} of {all}" },
+        { ..stat, title: "Done", value: all - left },
+        { ..stat, title: "Watching", value: watching, desc: "browsers with this page open" },
+    ] },
+    summary_nodes: (render & { of: summary }).nodes,
+
+    // the list: as long as the items Rust gives, so it is written out as `Html`, and a
+    // browser is sent the new text and morphs the list it has into it
+    rows: (join & { parts: [(item & { todo: one }).html for one in items], by: "" }).text,
+    list: (render & { of: ul & { id: "items", class: "list bg-base-100 rounded-box shadow-sm",
+                                 body: Html & t"{rows}" } }).html,
+
+    // the form that adds an item: htmx posts it and puts nothing back; the list arrives
+    // like every other change
+    add: form & { class: "join w-full", hx_post: "/items", hx_swap: "none",
+                  hx_on__after_request: "this.reset()", body: [
+        { ..text_input, name: "words", placeholder: "Something to do", class: "join-item grow",
+          attrs: { required: true, autofocus: true } },
+        { ..btn, color: "primary", class: "join-item", body: "Add" },
+    ] },
+
+    page: { ..document, title: "To do", body: main & { class: "max-w-2xl mx-auto p-6 flex flex-col gap-4", body: [
+        h1 & { class: "text-3xl font-bold", body: "To do" },
+        summary,
+        add,
+        list,
+        p & { class: "text-sm opacity-60", body: "Open this page twice: what one does, the other sees." },
+        script & { body: Html & t"GraphPatch.listen('/changes')" },
+    ] } }.html,
+};
+
+export board;

@@ -494,6 +494,61 @@ impl fmt::Display for OpsJson<'_> {
     }
 }
 
+/// What a browser is sent for one part of the page: the element `target` names (a CSS
+/// selector, usually `#id`), and how it changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Message {
+    pub target: String,
+    pub change: Change,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Change {
+    /// What changed, exactly: `graph-patch.js` does each op.
+    Ops(Vec<Op>),
+    /// Only the new HTML is known: `graph-patch.js` morphs the element into it (idiomorph),
+    /// keeping the elements whose `id`s are in both.
+    Html(String),
+}
+
+impl Message {
+    /// The ops that turn the element `old` into `new` (see [`diff`]).
+    pub fn ops<N: AsNode, M: AsNode>(target: impl Into<String>, old: &[N], new: &[M]) -> Message {
+        Message { target: target.into(), change: Change::Ops(diff(old, new)) }
+    }
+    /// The element as it is now, as HTML.
+    pub fn html(target: impl Into<String>, html: impl Into<String>) -> Message {
+        Message { target: target.into(), change: Change::Html(html.into()) }
+    }
+}
+
+impl fmt::Display for Message {
+    /// As JSON: `{"target":"#summary","ops":[…]}` or `{"target":"#items","html":"…"}`.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{{\"target\":{},", Json(&self.target))?;
+        match &self.change {
+            Change::Ops(ops) => write!(f, "\"ops\":{}}}", OpsJson(ops)),
+            Change::Html(html) => write!(f, "\"html\":{}}}", Json(html)),
+        }
+    }
+}
+
+/// Messages as one JSON list, as `graph-patch.js` reads a `graph-patch` event.
+pub struct MessagesJson<'a>(pub &'a [Message]);
+
+impl fmt::Display for MessagesJson<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_char('[')?;
+        for (i, m) in self.0.iter().enumerate() {
+            if i > 0 {
+                f.write_char(',')?;
+            }
+            m.fmt(f)?;
+        }
+        f.write_char(']')
+    }
+}
+
 // ---------------------------------------------------------------- a page to try ops on
 
 /// A page as a tree, as a browser holds it: what [`Op`]s are applied to here, so that a test
@@ -796,6 +851,18 @@ mod tests {
             "[{\"op\":\"text\",\"path\":[0,1],\"text\":\"a \\\"b\\\" \\u003cc>\\n\"},\
              {\"op\":\"move\",\"path\":[],\"from\":2,\"to\":0},\
              {\"op\":\"set_attr\",\"path\":[3],\"name\":\"class\",\"value\":\"x\"}]"
+        );
+    }
+
+    #[test]
+    fn messages_are_json() {
+        let before = nodes(&el("p", vec![text("a")]));
+        let after = nodes(&el("p", vec![text("b")]));
+        let ms = [Message::ops("#one", &before, &after), Message::html("#two", "<ul id=\"two\"></ul>")];
+        assert_eq!(
+            MessagesJson(&ms).to_string(),
+            "[{\"target\":\"#one\",\"ops\":[{\"op\":\"text\",\"path\":[0],\"text\":\"b\"}]},\
+             {\"target\":\"#two\",\"html\":\"\\u003cul id=\\\"two\\\">\\u003c/ul>\"}]"
         );
     }
 
