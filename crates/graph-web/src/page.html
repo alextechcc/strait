@@ -10,11 +10,14 @@
 <link rel="stylesheet" href="/vendor/golden-layout/dark.css" media="(prefers-color-scheme: dark)">
 <link rel="stylesheet" href="/assistant.css">
 <style>
-  :root { --bg:#f7f8fa; --fg:#1d2330; --muted:#6b7385; --card:#fff; --line:#e1e4ea; --accent:#3b5bdb; --sel:#e7ecff; --warn:#c92a2a; --chg:#fff3bf;
-          --kw:#8839ef; --def:#1e66f5; --fld:#04a5e5; --set:#d20f39; --tag:#df8e1d; --num:#fe640b; --str:#40a02b; --cmt:#9ca0b0; --op:#6c6f85;
+  :root { --bg:#eef1f5; --fg:#1d2330; --muted:#5f6779; --card:#fff; --line:#d5dae3; --accent:#3b5bdb; --sel:#e7ecff; --warn:#c92a2a; --chg:#fff3bf;
+          --edbg:#f6f8fb; --edfocus:#fbfcff; --outbg:#fff; --cellshadow:0 1px 2px rgb(20 30 60 / .07);
+          /* code on --edbg, each at least 4.5:1 */
+          --kw:#7a2fd6; --def:#1a56d6; --fld:#0b6f9a; --set:#c0112f; --tag:#965808; --num:#b8430a; --str:#2a7419; --cmt:#646a7d; --op:#585b70;
           --viz-in:#3b5bdb; --viz-in-bg:#e7ecff; --viz-out:#2b8a3e; --viz-out-bg:#ebfbee; --viz-calc:#868e96; --viz-known:#adb5bd; --viz-test:#e8590c; --viz-test-bg:#fff4e6; --chg-strong:#ffd43b; }
-  @media (prefers-color-scheme: dark) { :root { --bg:#14161b; --fg:#e6e8ee; --muted:#9aa2b2; --card:#1b1e25; --line:#2c313b; --accent:#7c94ff; --sel:#26304f; --warn:#ff8787; --chg:#4a3f12;
-          --kw:#cba6f7; --def:#89b4fa; --fld:#89dceb; --set:#f38ba8; --tag:#f9e2af; --num:#fab387; --str:#a6e3a1; --cmt:#6c7086; --op:#9399b2;
+  @media (prefers-color-scheme: dark) { :root { --bg:#101216; --fg:#e6e8ee; --muted:#9aa2b2; --card:#1a1d24; --line:#2f3440; --accent:#7c94ff; --sel:#26304f; --warn:#ff8787; --chg:#4a3f12;
+          --edbg:#13151b; --edfocus:#161922; --outbg:#1a1d24; --cellshadow:0 1px 2px rgb(0 0 0 / .4);
+          --kw:#cba6f7; --def:#89b4fa; --fld:#89dceb; --set:#f38ba8; --tag:#f9e2af; --num:#fab387; --str:#a6e3a1; --cmt:#8a90a8; --op:#a3a8c0;
           --viz-in:#7c94ff; --viz-in-bg:#26304f; --viz-out:#69db7c; --viz-out-bg:#1b3324; --viz-calc:#7d8597; --viz-known:#5c6370; --viz-test:#ffa94d; --viz-test-bg:#3a2a17; --chg-strong:#b08900; } }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui, -apple-system, Segoe UI, sans-serif; }
@@ -40,18 +43,28 @@
   .pane > header .hint { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; }
   .lm_content { background:var(--card); }
   .lm_header .lm_tab { font:13px system-ui, sans-serif; }
-  /* notebook */
-  .cell { position:relative; padding:4px 0 6px; border-bottom:1px solid var(--line); }
-  .cell:last-child { border-bottom:0; }
-  .ed { position:relative; }
-  .ed pre, .ed textarea { margin:0; padding:6px 8px; white-space:pre-wrap; word-break:break-word; line-height:1.45; border:0; }
-  .ed pre { pointer-events:none; min-height:1.45em; }
+  /* notebook: each cell a bounded box (its code on a tinted editor, its output under it),
+     a bar on its left that is the accent when it is picked (command mode, Esc) and the
+     accent with a lit editor while it is written (edit mode) */
+  #cellsview { background:var(--bg); }
+  #cells { display:flex; flex-direction:column; gap:12px; padding:6px 2px 2px; }
+  .cell { position:relative; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:var(--cellshadow); padding:0 0 0 6px; }
+  .cell::before { content:""; position:absolute; left:-1px; top:-1px; bottom:-1px; width:6px; border-radius:8px 0 0 8px; background:var(--line); }
+  .cell:focus { outline:none; border-color:var(--accent); }
+  .cell:focus::before { background:var(--accent); opacity:.55; }
+  .cell:focus-within:not(:focus)::before { background:var(--accent); opacity:1; }
+  .cell:focus-within:not(:focus) { border-color:var(--accent); box-shadow:0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent); }
+  .ed { position:relative; background:var(--edbg); border-radius:0 7px 0 0; border-bottom:1px solid var(--line); }
+  .cell:not(:has(.out > *)):not(:has(.pv:not([hidden]))) .ed { border-radius:0 7px 7px 0; border-bottom:0; }
+  .cell:focus-within:not(:focus) .ed { background:var(--edfocus); }
+  .ed pre, .ed textarea { margin:0; padding:8px 10px; white-space:pre-wrap; word-break:break-word; line-height:1.5; border:0; }
+  .ed pre { pointer-events:none; min-height:1.5em; }
   .ed textarea::placeholder { color:var(--muted); }
-  .ed { border-left:2px solid var(--line); }
-  .cell:focus-within .ed { border-left-color:var(--accent); }
   .ed textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; background:transparent; color:transparent; caret-color:var(--fg); outline:none; overflow:hidden; }
-  .cell:focus-within .ed { background:var(--bg); border-radius:6px; }
-  .res { padding:2px 8px 0 18px; color:var(--muted); white-space:pre-wrap; word-break:break-word; }
+  .out:empty { display:none; }
+  .out { padding:4px 0 6px; background:var(--outbg); border-radius:0 0 7px 0; }
+  .res { padding:2px 10px 0 12px; color:var(--fg); white-space:pre-wrap; word-break:break-word; }
+  .res::before { content:"→ "; color:var(--muted); }
   .res.err { color:var(--warn); }
   .withinputs { padding-left:18px; font-size:12px; }
   .res.changed { animation:flash 1.2s; }
@@ -80,7 +93,7 @@
   /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
   /* the preview: what each name of the cell was worked out to, set off from the code */
   .pv { margin:2px 8px 4px 14px; padding:2px 8px 3px 10px; border-left:2px solid var(--line); font-size:12.5px; color:var(--muted); }
-  .pv::before { content:"worked out"; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
+  .pv::before { content:"inputs"; display:block; font:600 10px/1.6 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); opacity:.8; }
   .pv .pvto { color:var(--muted); margin:0 .45em; }
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .pv .row { padding:1px 0; }
@@ -142,8 +155,12 @@
   .rtbtn[aria-pressed="true"] { background:var(--accent); color:var(--card); }
   .rtbtn:hover { filter:brightness(1.08); }
   .rtbtn:focus-visible { outline:3px solid var(--accent); outline-offset:2px; }
-  .cell:focus { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px; }
-  .cell .gap { position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:0 9px; font-size:12px; line-height:18px; border-radius:9px; opacity:0; z-index:3; }
+  /* a Markdown cell reads as the page's text until it is written */
+  .cell.mdcell:not(.editing) { background:transparent; border-color:transparent; box-shadow:none; }
+  .cell.mdcell:not(.editing)::before { background:transparent; }
+  .cell.mdcell:not(.editing):focus::before { background:var(--accent); opacity:.55; }
+  .cell.mdcell:not(.editing):hover { border-color:var(--line); }
+  .cell .gap { position:absolute; left:50%; top:-13px; transform:translateX(-50%); padding:0 9px; font-size:12px; line-height:18px; border-radius:9px; opacity:0; z-index:3; }
   .cell:hover > .gap, .cell .gap:focus-visible { opacity:.9; }
   .vbool { display:inline-flex; align-items:center; gap:6px; cursor:pointer; padding-top:2px; }
   .vbool input { width:18px; height:18px; margin:0; accent-color:var(--accent); }
@@ -736,13 +753,28 @@ function showResult(id, flash) {
 // Another part of the page (or a vendored library) adds a kind with
 // `window.graphOutputs.renderers[mime] = (box, data) => …` and puts it in `order`;
 // `htmlHead` is put in the head of every HTML output's frame (a vendored stylesheet, say).
+// The vendored files (docs/notes/NOTEBOOK_OUTPUTS.md) are served at /assets: an HTML output's
+// frame gets daisyUI's styles (its scripts do not run: the frame is sandboxed without
+// scripts, and is patched from here by morphing, never reloaded), and a plot loads Vega,
+// Vega-Lite and vega-embed the first time one is shown.
 const graphOutputs = window.graphOutputs = window.graphOutputs || { renderers:{}, order:[], htmlHead:"" };
+if (!graphOutputs.htmlHead) graphOutputs.htmlHead = '<link rel="stylesheet" href="/assets/daisyui.css">';
 const asText = d => Array.isArray(d) ? d.join("") : String(d);
+let vegaLoading = null;
+function loadVega() {
+  if (window.vegaEmbed) return Promise.resolve();
+  const one = src => new Promise((ok, no) => { const s = document.createElement("script"); s.src = src; s.onload = ok; s.onerror = () => no(new Error("could not load " + src)); document.head.append(s); });
+  return vegaLoading ||= one("/assets/vega.min.js").then(() => one("/assets/vega-lite.min.js")).then(() => one("/assets/vega-embed.min.js"));
+}
 Object.assign(graphOutputs.renderers, {
   "application/vnd.vegalite.v5+json": (box, spec) => {
-    // drawn by vega-embed when the page has it (window.vegaEmbed); else the spec is shown
-    if (window.vegaEmbed) window.vegaEmbed(box, spec, { actions:false }).catch(e => { box.textContent = "the chart could not be drawn: " + e.message; });
-    else box.innerHTML = `<div class="note">a Vega-Lite chart (vega-embed is not loaded here)</div><pre class="mono">${esc(JSON.stringify(spec, null, 2))}</pre>`;
+    // the spec has no $schema (the MIME type says the version), so the mode is given; a spec
+    // that names a URL to load is refused
+    const draw = () => window.vegaEmbed(box, typeof spec === "string" ? JSON.parse(spec) : spec, { mode:"vega-lite", actions:false, renderer:"svg", loader:{ load:() => Promise.reject(new Error("a plot here loads nothing")), sanitize:() => Promise.reject(new Error("a plot here loads nothing")) } })
+      .catch(e => { box.textContent = "the chart could not be drawn: " + e.message; });
+    box.innerHTML = '<div class="note">drawing the chart…</div>';
+    loadVega().then(() => { box.replaceChildren(); return draw(); })
+      .catch(() => { box.innerHTML = `<div class="note">a Vega-Lite chart (vega-embed could not be loaded)</div><pre class="mono">${esc(typeof spec === "string" ? spec : JSON.stringify(spec, null, 2))}</pre>`; });
   },
   // an SVG is shown as an image: nothing in it runs
   "image/svg+xml": (box, svg) => { const img = document.createElement("img"); img.alt = "an SVG output"; img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(asText(svg)); img.className = "svgout"; box.append(img); },
@@ -1360,9 +1392,9 @@ function drawPreviews(focusPath) {
     const pv = d.querySelector(".pv"), next = pv.cloneNode(false);
     // a Markdown cell defines nothing (the names of what it was before are not its own)
     if (c.type === "markdown") { pv.replaceChildren(); pv.hidden = true; continue; }
-    // a name whose value is just what its statement writes (`x: 3;`) is not repeated; an
-    // input keeps its editor in Runtime
-    next.innerHTML = (byCell[c.id] || []).filter(n => !n.as_written || (n.input && runtime)).map(n => node(n, 0, texts, true)).join("");
+    // what a cell shows is its output (IPython's rule: its last line without `;`); here, in
+    // Runtime, only the editors of the inputs it defines
+    next.innerHTML = (byCell[c.id] || []).filter(n => n.input && runtime).map(n => node(n, 0, texts, true)).join("");
     morph(pv, next, document);
     pv.hidden = !!c.fold || !next.innerHTML;
   }

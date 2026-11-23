@@ -196,13 +196,16 @@ pub fn uses_at(
     if d.kind == Kind::Nothing {
         return Ok(Some((d, vec![])));
     }
+    // two places are one when they are at one name (the statements around may be read
+    // wider or narrower, by the compile or by the syntax alone)
+    let at = |p: &Place| (p.file.clone(), p.line, p.col);
     let same = |o: &Definition| {
         o.kind == d.kind
             && o.name == d.name
             && if d.places.is_empty() {
                 o.places.is_empty() && o.provided == d.provided
             } else {
-                o.places == d.places
+                o.places.iter().any(|p| d.places.iter().any(|q| at(p) == at(q)))
             }
     };
     let mut uses = Vec::new();
@@ -214,7 +217,11 @@ pub fn uses_at(
         if name.name != d.name {
             continue;
         }
-        if same(&resolve(t, f)) {
+        // a place that defines it is one of its places
+        let (s0, here) = (name.span.start(), |p: &Place| p.file == File::Program);
+        let own = defines
+            && d.places.iter().any(|p| here(p) && p.line == s0.line && p.col == s0.column);
+        if own || same(&resolve(t, f)) {
             let (s, e) = (name.span.start(), name.span.end());
             let u = Use {
                 line: s.line,

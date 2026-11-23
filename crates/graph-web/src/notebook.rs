@@ -5,10 +5,13 @@
 //!
 //! A cell holds statements, and may end with a question (an expression, written without
 //! `;`), or hold REPL commands, one a line (`:left name`, `:steps name`, `:defs`, `:rust`,
-//! `:full name`). A statement that binds a name shows nothing (an error shows); each
-//! expression on its own and each command shows its answer, the value written with the
-//! library's view; an answer known to be in the library's `Html` comes with its page, for
-//! the page to show. `:undo` takes back the
+//! `:full name`). What a cell shows follows IPython's rule: only what its last line leaves
+//! without a `;`. A statement ending in `;` shows nothing (an error shows); a statement
+//! written last without its `;` (`x: 3`) is a statement all the same (the notebook puts the
+//! `;` in the program; the language is not changed) and shows the value of the names it
+//! defines; an expression without `;` shows its value, and with one (`x + 1;`) nothing; each
+//! command shows its answer. A value is written with the library's view; an answer known to
+//! be in the library's `Html` comes with its page, for the page to show. `:undo` takes back the
 //! cell above it and `:drop name` every statement about `name`, in any cell; both are
 //! carried out on the cells, and their own cells go.
 
@@ -64,8 +67,32 @@ pub struct Run {
 
 enum Piece {
     Statement(String),
+    /// A statement written without its `;` (the `;` is put back here), and the names it
+    /// defines, whose values the cell shows.
+    Shown(String, Vec<String>),
     Question(String),
+    /// An expression ended with `;`: nothing to show.
+    Quiet,
     Command(String),
+}
+
+/// The names a statement's left makes.
+fn names_of(stmt: &str) -> Vec<String> {
+    ast::parse_program_str(stmt)
+        .map(|p| {
+            p.items
+                .iter()
+                .flat_map(|i| match i {
+                    ast::Item::Statement(st) => match &st.left {
+                        ast::Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                        ast::Left::Condition(_) => vec![],
+                    },
+                    ast::Item::Tag(t) => vec![t.name.name.clone()],
+                    _ => vec![],
+                })
+                .collect()
+        })
+        .unwrap_or_default()
 }
 
 fn pieces(code: &str) -> Vec<Piece> {
@@ -80,11 +107,18 @@ fn pieces(code: &str) -> Vec<Piece> {
         }
     }
     for (_, s) in statements(&rest) {
-        match ast::parse_program_str(&s) {
-            Ok(p) if !p.items.is_empty() && s.trim_end().ends_with(';') => {
-                out.push(Piece::Statement(s));
-            }
-            _ => out.push(Piece::Question(s.trim_end_matches(';').trim().to_string())),
+        let ended = s.trim_end().ends_with(';');
+        let reads = |t: &str| ast::parse_program_str(t).is_ok_and(|p| !p.items.is_empty());
+        if ended && reads(&s) {
+            out.push(Piece::Statement(s));
+        } else if !ended && reads(&format!("{s};")) {
+            let st = format!("{};", s.trim_end());
+            let names = names_of(&st);
+            out.push(Piece::Shown(st, names));
+        } else if ended && ast::parse_expr_str(s.trim_end().trim_end_matches(';')).is_ok() {
+            out.push(Piece::Quiet);
+        } else {
+            out.push(Piece::Question(s.trim_end_matches(';').trim().to_string()));
         }
     }
     out
@@ -100,9 +134,15 @@ pub(crate) fn questions(cells: &[Cell]) -> Vec<(String, Vec<(String, String)>)> 
             let qs: Vec<_> = pieces(&c.code)
                 .into_iter()
                 .enumerate()
-                .filter_map(|(k, p)| match p {
-                    Piece::Question(expr) => Some((format!("__q{i}_{k}"), expr)),
-                    _ => None,
+                .flat_map(|(k, p)| match p {
+                    Piece::Question(expr) => vec![(format!("__q{i}_{k}"), expr)],
+                    // a statement shown: the value of each name it defines
+                    Piece::Shown(_, names) => names
+                        .into_iter()
+                        .enumerate()
+                        .map(|(j, n)| (format!("__q{i}_{k}_{j}"), n))
+                        .collect(),
+                    _ => vec![],
                 })
                 .collect();
             (!qs.is_empty()).then(|| (c.id.clone(), qs))
@@ -188,7 +228,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
         parts[i]
             .iter()
             .filter_map(|p| match p {
-                Piece::Statement(s) => Some(s.clone()),
+                Piece::Statement(s) | Piece::Shown(s, _) => Some(s.clone()),
                 _ => None,
             })
             .collect()
@@ -238,8 +278,14 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
             continue;
         }
         for (k, p) in ps.iter().enumerate() {
-            if let Piece::Question(q) = p {
-                asked.push_str(&format!("\n__q{i}_{k}: {q};"));
+            match p {
+                Piece::Question(q) => asked.push_str(&format!("\n__q{i}_{k}: {q};")),
+                Piece::Shown(_, names) => {
+                    for (j, n) in names.iter().enumerate() {
+                        asked.push_str(&format!("\n__q{i}_{k}_{j}: {n};"));
+                    }
+                }
+                _ => {}
             }
         }
     }
@@ -269,14 +315,22 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
         let mut html = None;
         let mut template = None;
         for (k, p) in parts[i].iter().enumerate() {
-            match p {
-                Piece::Statement(..) => {}
-                Piece::Question(q) => {
-                    let name = format!("__q{i}_{k}");
-                    let a = match program.as_ref().map(|p| p.view(&name)) {
+            let asked: Vec<(String, String)> = match p {
+                Piece::Question(q) => vec![(format!("__q{i}_{k}"), q.clone())],
+                Piece::Shown(_, names) => names
+                    .iter()
+                    .enumerate()
+                    .map(|(j, n)| (format!("__q{i}_{k}_{j}"), n.clone()))
+                    .collect(),
+                _ => vec![],
+            };
+            for (name, q) in &asked {
+                {
+                    let name = name.as_str();
+                    let a = match program.as_ref().map(|p| p.view(name)) {
                         Some(Ok(v)) => {
                             if let Some(p) = &program {
-                                if let Ok(Some(preview)) = p.preview(&name) {
+                                if let Ok(Some(preview)) = p.preview(name) {
                                     html = (preview.content_type == "text/html")
                                         .then(|| preview.text.clone());
                                     template = (preview.content_type != "text/html")
@@ -290,11 +344,11 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
                     error |= a.starts_with("error");
                     lines.push(a);
                 }
-                Piece::Command(q) => {
-                    let a = repl.line(q);
-                    error |= a.starts_with("error");
-                    lines.push(a);
-                }
+            }
+            if let Piece::Command(q) = p {
+                let a = repl.line(q);
+                error |= a.starts_with("error");
+                lines.push(a);
             }
         }
         results.push(CellResult {

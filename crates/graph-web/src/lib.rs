@@ -38,6 +38,7 @@
 
 pub mod assistant;
 pub mod definition;
+pub mod docs;
 pub mod examples;
 pub mod library;
 pub mod notebook;
@@ -84,6 +85,14 @@ pub const FILES: &[(&str, &str)] = &[
     (
         "crates/graph-html/html.graph",
         include_str!("../../graph-html/html.graph"),
+    ),
+    (
+        "crates/graph-html/notebook.graph",
+        include_str!("../../graph-html/notebook.graph"),
+    ),
+    (
+        "crates/graph/examples/components/card.graph",
+        include_str!("../../graph/examples/components/card.graph"),
     ),
 ];
 

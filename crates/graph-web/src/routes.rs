@@ -26,6 +26,39 @@ impl App {
                     None => Response::not_found(),
                 };
             }
+            // the vendored files a cell's page (in its sandboxed frame) and a plot load
+            // (docs/notes/NOTEBOOK_OUTPUTS.md): no credentials needed, cached
+            ("GET", path) if path.starts_with("/assets/") => {
+                return match graph_html::assets::get(&path["/assets/".len()..]) {
+                    Some(a) => Response {
+                        content_type: a.content_type,
+                        cache: true,
+                        ..Response::plain(200, &String::from_utf8_lossy(a.bytes))
+                    },
+                    None => Response::not_found(),
+                };
+            }
+            // the libraries a notebook can include, each with its one line
+            ("GET", "/api/libraries") => return Response::json(docs::libraries()),
+            // the book of a library, from its doc comments
+            ("GET", "/api/docs") => {
+                let q = form(&req.query);
+                let file = get(&q, "file").unwrap_or(docs::BUILT_IN);
+                return match docs::library_text(file) {
+                    Some(t) => Response::json(docs::book_json(file, t)),
+                    None => Response::json(json!({ "file": file, "error": "no such library" })),
+                };
+            }
+            // the book of a tab, from its text as the page has it
+            ("POST", "/api/docs") => {
+                let f = form(&req.body);
+                let file = get(&f, "file").unwrap_or("");
+                let text = get(&f, "text").unwrap_or("");
+                if text.len() > self.limits.max_program {
+                    return Response::json(json!({ "file": file, "error": "the file is too long" }));
+                }
+                return Response::json(docs::book_json(file, text));
+            }
             // the page before the notebook, kept while the new one settles
             ("GET", "/api/library") => {
                 let groups: Vec<Value> = library::GROUPS

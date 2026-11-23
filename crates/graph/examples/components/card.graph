@@ -1,8 +1,15 @@
-// A card made of the HTML library's elements and daisyUI components (book section 15,
-// "Components and styles"), run from Rust: `crates/graph/tests/components.rs`.
+//! A profile card made of the HTML library's elements and daisyUI components (book section
+//! 15, "Components and styles"), run from Rust: `crates/graph/tests/components.rs`.
+//!
+//! ```
+//! me: profile_card & { name: "Ada", unread: 2, online: true };
+//! me.view.title  // => "Profile"
+//! ```
 
 include "../../../graph-html/html.graph";
 
+/// A user's card: their name (escaped where it is written), how many messages are unread,
+/// and whether they are online.
 profile_card: {
     name:   Str,                  // what a user typed: escaped where it is written
     unread: Int32 & >= 0,

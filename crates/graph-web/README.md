@@ -12,14 +12,15 @@ answers with the compiler's own name resolution (`src/definition.rs`,
 
 ## The preview and Runtime
 
-Under each cell is its **preview** ("worked out"): each name the cell defines whose value
-the program works out to something other than what its statement writes, as `name → set`
-(`/api/tree`): `y: x + 1;` shows `y → 4`, `qty: in 1..=9;` shows `Int & >= 1 & <= 9`, a struct
-shows each field with its set. A name whose one statement already says all there is
-(`x: 3;`, `n: Int32;`) is not repeated (`as_written` in `/api/tree`), so a cell of plain
-definitions has no preview at all; in Runtime an input keeps its editor there. A struct's
-field nothing decides is not known, and shows its set, as in `:left`. A Markdown cell has
-no preview.
+**What a cell shows** follows IPython's rule: only what its last line leaves without a `;`.
+`x: 3;` shows nothing; `x: 3` (no `;`) defines `x` and shows its value, `3`; an expression
+`x + 1` shows its value, and `x + 1;` nothing; `n: Int32` shows `Int32`. A statement
+written without its `;` is still a statement: the notebook puts the `;` back when it makes
+the program (this is the notebook's way, not a change to the language; `.graph` files
+still end each statement with `;`). Tests: `tests/shown.rs`. A name's value or set is also
+in its hover card, whatever the cell shows. In Runtime, a value given narrows what a cell
+shows (it flashes when it changes), and each input has its editor under the cell that
+defines it, with or without a `;`. A Markdown cell shows nothing.
 
 **Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off") keeps the same cells and previews, and adds
 an editor for each **input**: a name the program writes as a set and nothing more, and takes
