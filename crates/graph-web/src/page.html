@@ -1021,7 +1021,9 @@ function drawTabs() {
     + (curTab >= 0 ? `<span class="tabtools">${tabs[curTab].readonly ? "" : `<button data-a="rename" title="rename this file (its includes follow)">rename</button>`}<button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
   bar.querySelectorAll("[data-t]").forEach(b => b.onclick = () => openTab(+b.dataset.t));
   bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => tabAction(b.dataset.a));
-  bar.querySelector('[aria-selected="true"]')?.scrollIntoView({ block:"nearest", inline:"nearest" });
+  // the tab picked is brought into the bar's view (the bar scrolls sideways; nothing else does)
+  const on = bar.querySelector('[aria-selected="true"]');
+  if (on) { const l = on.offsetLeft - bar.offsetLeft, r = l + on.offsetWidth; if (l < bar.scrollLeft) bar.scrollLeft = l; else if (r > bar.scrollLeft + bar.clientWidth) bar.scrollLeft = r - bar.clientWidth; }
 }
 function openTab(k) {
   curTab = k >= 0 && k < tabs.length ? k : -1;
@@ -1286,7 +1288,9 @@ function drawPeek() {
   });
   if (r.built === false && r.kind !== "keyword") html += `<div class="pk-note">The program does not build as it is, so this is read from what is written.</div>`;
   box.innerHTML = html; bindPeek(); placePeek();
-  box.querySelector(".pk-line")?.scrollIntoView?.({ block:"nearest" });
+  // the line in the library's source is brought into view inside its own box only
+  const pl = box.querySelector(".pk-line"), src = pl?.closest(".pk-src");
+  if (pl && src) src.scrollTop = Math.max(0, pl.offsetTop - src.offsetTop - src.clientHeight / 3);
 }
 function goTarget(r) { const p = r.places?.[0]; return p && p.where === "cell" ? p : p && p.where === "loaded" && tabs.some(t => t.name === p.file) ? p : r.entry ? { where:"entry" } : null; }
 function bindPeek() {

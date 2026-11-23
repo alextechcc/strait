@@ -32,10 +32,18 @@ compiler's reason it has no Rust form. A crumb goes to the whole expansion with 
 marked; **pin as tab** opens it as a read-only `name.rs` tab. Kept for the program it was
 made from. Tests: `tests/rust_for.rs`.
 
-**Hover cards.** Over a name, after a moment: its definition as written and where, what it
-is worked out to (in Runtime, with the values given; a struct's fields open and close), and
-the first paragraphs of its doc comment, with go to, uses, docs and Rust. It stays while the
-pointer is on it and never moves the caret; on a phone a tap on a word shows it.
+**Hover cards.** Over a word of the code, after a short rest (so passing over text opens
+nothing): its definition as written and where, what it is worked out to (in Runtime, with the
+values given; a struct's fields open and close), and the first paragraphs of its doc comment,
+with go to, uses, docs and Rust. Over a value after ⟶: the whole value. A card stays while
+the pointer rests on the word, the value or the card, and goes when the pointer has left them
+all for a moment, or on Esc or a click elsewhere; a click on a value pins its card. It never
+moves the caret, and the same holds in Runtime. On a phone a tap opens it.
+
+Nothing that happens because values changed scrolls the notebook or the page: a redraw
+keeps the selection without scrolling to it, and the Rust pane, the peek and the tab bar
+scroll only themselves. Only what you do (go to definition, find uses, a node picked in the
+graph, an example tried) scrolls to what it shows.
 
 **Right click** (a long press on a phone) on a name: Go to definition (F12), Find all uses
 (Shift+F12, with a count), Show docs, View Rust implementation (Alt+R), Show in graph, Peek
@@ -77,9 +85,11 @@ place (`lines`: its cell, and the first and last line of its statement); tests i
 `tests/inline.rs` and `tests/shown.rs`. A name's value is also in its hover card.
 
 **Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off")
-makes the cells' text read-only and shows it as it is, each hint in the flow after its line
-(below it when there is no room, as on a phone), and gives each **input** its editor at the
-end of its line: a name the program writes as a set and nothing more, and takes as a value:
+is the same editor with two differences: the text is read-only, and each **input** has its
+editor in its hint at the end of its line (above the text, so it takes clicks; on a long
+line the editor still shows and the value after it is what is cut). Everything else works
+as while writing: hover cards, the caret, the marked uses, the menu, F12, the Rust and the
+graph following the selection. An input is a name the program writes as a set and nothing more, and takes as a value:
 read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as `age + 1`)
 or given whole to a field of a value of the program (`order: { qty, name }`). Its hint shows
 its set until it is given, then its value; every other hint narrows in place, the old set
