@@ -544,8 +544,8 @@ pub(crate) struct Roles {
 /// The roles of the names of a program. A name is used as a set where a set stands: on the
 /// right of a statement (`age: Adult`), on either side of `&` or `|` (`Room & { w: 3 }`,
 /// `Circle | Square`), as the members of a list of sets (`[Item; <= 4]`), copied with `..`,
-/// or in a pattern (`x is Teen`); a question that only names it shows it as written
-/// (`Teen`). A name given to a field is taken, unless the struct is itself a definition
+/// or in a pattern (`x is Teen`). A question that only names something (`Teen`, `order`)
+/// shows it as written and is no use of it. A name given to a field is taken, unless the struct is itself a definition
 /// (a name the program uses only as a set, such as `Order: { mode: Mode }`): its fields
 /// are the sets its uses narrow. Everything else reads its value.
 pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
@@ -692,6 +692,12 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     for q in questions {
         if let Ok(p) = ast::parse_program_str(&format!("__question: {q};")) {
             if let Some(ast::Item::Statement(st)) = p.items.first() {
+                // a question that only names something shows it, and uses it neither as a
+                // set nor as a value: `order` shown (or `order: { qty }` written without
+                // its `;`) is the same `order`, and what it takes are inputs still
+                if matches!(st.right.kind, ExprKind::Name(_)) {
+                    continue;
+                }
                 let mut m = Marks::new();
                 m.insert(&st.right as *const _, Use::Set);
                 let mut uses = Vec::new();

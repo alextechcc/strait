@@ -417,3 +417,18 @@ fn a_refusal_is_about_the_value_given_also_when_a_struct_takes_the_input() {
         assert!(!why.contains("this struct"), "{path}: {why}");
     }
 }
+
+#[test]
+fn showing_a_value_does_not_take_its_inputs_away() {
+    // `order` takes `qty` and `label`: they are inputs whether `order` is kept quiet, shown
+    // by leaving its `;` off, or asked for in another cell
+    let program = "qty: in 1..=9;\nlabel: Str;\norder: { qty, label }";
+    let quiet = names_with_inputs(&[("1", &format!("{program};"))]);
+    assert_eq!(quiet, ["label", "qty"]);
+    assert_eq!(names_with_inputs(&[("1", program)]), quiet);
+    assert_eq!(names_with_inputs(&[("1", &format!("{program};")), ("2", "order")]), quiet);
+    // a definition shown is a definition still: its fields take nothing
+    let def = "Mode: \"fast\" | \"slow\";\nOrder: { mode: Mode, n: Int32 };\norder: Order & { n: 2 };";
+    assert!(names_with_inputs(&[("1", def), ("2", "Order")]).is_empty());
+    assert!(names_with_inputs(&[("1", def), ("2", "order")]).is_empty());
+}
