@@ -186,6 +186,13 @@ pub(crate) fn tree_job(
         }
     }
     raw.retain(|(_, v)| graph_syntax::book::parse_expr_str(v).is_ok());
+    // Only an input is given a value. A value for any other name (one given before the
+    // program changed and the name went, or is an input no more) would be a statement more
+    // in the program: a name nobody wrote, kept for as long as the page gives it again.
+    raw.retain(|(p, _)| {
+        let top = p.split('.').next().unwrap_or("");
+        inputs.iter().any(|(i, _, _)| i == top)
+    });
     let with = |values: &[(String, String)]| -> String {
         let mut out = src.to_string();
         if values.is_empty() {

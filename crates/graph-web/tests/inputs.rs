@@ -319,6 +319,12 @@ fn a_value_given_is_one_value_and_never_a_statement_more() {
         assert_eq!(t["given"], json!([["n", "4"]]), "{typed:?}: the value before it stands");
         assert_eq!(t["inputs"]["mode"]["given"], Value::Null, "{typed:?}");
     }
+    // a value for a name that is no input (gone since it was given, or computed) is not
+    // one more statement of the program
+    let t = tree(&app, &mut sid, json!([["gone", "1", "value"], ["p", "{ n: 1 }", "value"], ["n", "5", "value"]]));
+    assert!(t["refused"].is_null(), "{t}");
+    assert_eq!(t["given"], json!([["n", "5"]]));
+    assert!(t["names"].as_array().unwrap().iter().all(|n| n["label"] != "gone"), "{t}");
     // one that is not the last given is left out without a word (the last is the one edited)
     let t = tree(&app, &mut sid, json!([["n", "3; x: 1", "value"], ["ok", "true", "value"]]));
     assert!(t["refused"].is_null(), "{t}");
