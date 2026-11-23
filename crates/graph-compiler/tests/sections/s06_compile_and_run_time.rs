@@ -1,4 +1,4 @@
-//! Book section 6, "Compile time and run time": what is worked out when compiling, sets, one of several, `type` and `graph`, names in arms.
+//! Book section 6, "Compile time and run time": what is worked out when compiling, sets, one of several, `graph`, names in arms.
 //!
 //! One test per claim the book makes about what a program gives or that it does not build;
 //! a test of something not built yet is ignored with the feature it waits for, and one that
@@ -131,13 +131,17 @@ fn narrowing_never_throws_a_field_away() {
 }
 
 #[test]
-fn type_of_a_known_value_is_that_value() {
-    holds("a: 3;\nok: a.type == 3;", "ok");
+fn type_is_not_a_field_the_compiler_gives() {
+    // no field is magic but `fields` (OPEN_QUESTIONS 68): a number has no `type`
+    fails("a: 3;\nt: a.type;", "t");
 }
 
 #[test]
-fn type_is_the_set_known() {
-    holds("S: { n: Int32, ok: n.type == Int32 };\nv: S.ok;", "v");
+fn type_is_a_field_like_any_other() {
+    // a struct may have a field called `type`, worked out like any other
+    let src = "Whole: { value: Rational, type: value.floor == value };\nw: Whole & { value: 3 };\nh: Whole & { value: 3.5 };";
+    shows(src, "w.type", "true");
+    shows(src, "h.type", "false");
 }
 
 #[test]

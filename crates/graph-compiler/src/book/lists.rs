@@ -632,7 +632,7 @@ impl Ev {
             let list = V::Gen(new_gen(GenKind::Count { from: a.clone(), to: None }), 0);
             return Ok(V::Listed(Rc::new(ListedV {
                 list,
-                members: V::Ty(crate::value::range(Some(a.clone()), None, true)),
+                members: V::range(Some(a.clone()), None, true),
             })));
         };
         let to = self.need(to, span)?;
@@ -652,10 +652,8 @@ impl Ev {
         );
         let members = if &z <= a {
             V::Never
-        } else if z.clone() - a.clone() == rat(1) {
-            V::Val(Value::Num(a.clone()))
         } else {
-            V::Ty(crate::value::range(Some(a.clone()), Some(z - rat(1)), true))
+            V::range(Some(a.clone()), Some(z - rat(1)), true)
         };
         Ok(V::Listed(Rc::new(ListedV { list, members })))
     }

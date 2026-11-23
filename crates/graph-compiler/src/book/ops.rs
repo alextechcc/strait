@@ -6,7 +6,7 @@ use super::val::*;
 use crate::cx::{Op, Term};
 use crate::facts::V3;
 use crate::value::{
-    f64_to_rat, is_whole, range, rat, rat_to_f32, rat_to_f64, Desc, Rat, TermId, Value,
+    f64_to_rat, range, rat, rat_to_f32, rat_to_f64, Desc, Rat, TermId, Value,
 };
 use graph_syntax::book as ast;
 use num_traits::Zero;
@@ -50,6 +50,7 @@ fn value_nk(v: &Value) -> NK {
 pub fn set_nk(v: &V) -> NK {
     match v {
         V::Val(x) => value_nk(x),
+        V::Num(_) => NK::Exact,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => NK::Exact,
             Desc::F64 => NK::F64,
@@ -210,10 +211,12 @@ impl Ev {
                     }
                 }
                 Rem => {
-                    if b.is_zero() || !is_whole(a) || !is_whole(b) {
+                    if b.is_zero() {
                         V::Never
                     } else {
-                        // as Rust does: the sign of the dividend (OPEN_QUESTIONS 11)
+                        // what is left after taking whole `b`s away, toward zero, as Rust's
+                        // `%` does: the sign of the dividend (OPEN_QUESTIONS 11). Defined on
+                        // every exact number: `3.5 % 1` is `0.5`.
                         self.num(a - b * (a / b).trunc())
                     }
                 }
@@ -332,24 +335,6 @@ impl Ev {
                     V3::Yes => {}
                     V3::No => return Ok(V::Never),
                     V3::Unknown => cond = Some(ne),
-                }
-            }
-        }
-        if pop == Op::Rem {
-            for t in [ta, tb] {
-                if !self.cx.whole(t, true) {
-                    let bd = self.cx.d_bool.clone();
-                    let w = self.cx.term(Term::Prim(Op::IsWhole, vec![t]), bd);
-                    match self.cx.prove(w) {
-                        V3::Yes => {}
-                        V3::No => return Ok(V::Never),
-                        V3::Unknown => {
-                            cond = Some(match cond {
-                                Some(c) => self.cx.and_term(c, w),
-                                None => w,
-                            })
-                        }
-                    }
                 }
             }
         }
@@ -752,7 +737,7 @@ impl Ev {
 
     fn no_scalar_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
-            "type" | "graph" | "show" | "trim" | "upper" | "lower" | "chars" | "int" | "add"
+            "graph" | "show" | "trim" | "upper" | "lower" | "chars" | "int" | "add"
             | "sub" | "mul" | "div" | "rem" | "eq" | "cmp" => unsupported(
                 span,
                 &format!("the field `.{name}` of this value (sections 6, 9 and 10)"),

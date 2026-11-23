@@ -261,7 +261,7 @@ order: { a: _, b: _, value: match a < b {
 
 // What every struct has besides its own fields. `fields` is provided: the language has no
 // way to list the fields of a value. It lists every field, operators included, but not
-// `type`, `graph` and `fields` itself.
+// `graph` and `fields` itself.
 /// Every struct, with what it has besides its own fields: `fields`, each `[name, value]`.
 ///
 /// ```

@@ -11,6 +11,7 @@ Everything on the right of `:` is a pattern, and a pattern is a way of writing a
 | `a` (any name) | whatever `a` is known to be |
 | `_` | anything |
 | `> 0`, `<= hi`, `== a` | everything that compares so |
+| `% 2 == 0`, `.len <= 80` | everything the test holds for, with the value put at its start |
 | `a + 1`, `w * h` | the value worked out |
 | `p \| q` | what is in either |
 | `p & q` | what is in both |
@@ -29,7 +30,31 @@ Prime:  in primes;          // the same set as 2 | 3 | 5 | 7
 Digit:  0..=9;              // the whole numbers 0 to 9
 
 Word:   Str & r"[a-z]+";    // the texts made only of a to z
+
+Even:   Int & % 2 == 0;     // the whole numbers that leave 0 when divided by 2
+Short:  Str & .len <= 80;   // the texts of at most 80 characters
 ```
+
+**A test with its subject left out.** A bound (`> 0`) is a comparison whose left side is
+left out. More generally, a pattern may start with an operator of arithmetic (`%`, `*`,
+`/`, `+`, not `-`, which is a minus sign) or with a field read (`.len`), and end in a
+comparison or an `is`: `% 2 == 0`, `* 2 + 1 > 10`, `.len <= 80`, `.first is Str`. It is the
+set of values for which the test is `true` when the value is put at its start: `4` is in
+`% 2 == 0` because `4 % 2 == 0` is `true`. `.x` on its own, with nothing after it, is still
+a field name as a value ([Walking with for](../for/structs.md)).
+
+The compiler reasons about some of these exactly, as it does about bounds: on exact
+numbers, `% m == r` with `m` and `r` known, and comparisons with a known number; on texts,
+`.len` compared with a known whole number. So `(Int & % 2 == 0) & (Int & % 2 == 1)` is seen
+to be empty, `Rational & % 1 == 0` is the same set as `Int`, and arms `% 2 == 0` and
+`% 2 == 1 | % 2 == -1` cover an `Int32`. Any other test is worked out on a value that is
+known, and on a value that arrives while the program runs, but asked about every value of a
+set the compiler cannot tell ([What is not built](../limits/README.md)).
+
+**Sets of numbers have one form.** However a set of exact numbers is written, the compiler
+keeps it as the numbers it holds: `Int & >= 0 & <= 255`, `Int & in 0..=255`, `Int & > -1 &
+< 256` and `UInt8` are the same set, and `Int8 | Int16` is `Int16`. That is what it writes
+when it shows a set.
 
 `0..=9` is the set of the whole numbers from 0 to 9, a range ([Data structures](../data/README.md)). `in` of a
 set is the set, so `in 0..=9` is the same.
@@ -46,5 +71,5 @@ Parentheses only group: `(a + b) * c`. `.` binds most tightly, then `* / %`, the
 of the same rank group from the left: `a - b - c` is `(a - b) - c`.
 
 These words belong to the language and cannot be names: `match` `for` `in` `is` `and`
-`or` `not` `export` `include` `extern` `tag` `here` `as` `fn` `any` `never` `type` `if`
+`or` `not` `export` `include` `extern` `tag` `here` `as` `fn` `any` `never` `if`
 `then` `else` `where` `impl` `static`.

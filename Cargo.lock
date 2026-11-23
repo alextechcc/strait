@@ -270,6 +270,7 @@ dependencies = [
  "graph-std",
  "graph-syntax",
  "num-bigint",
+ "num-integer",
  "num-rational",
  "num-traits",
  "proc-macro2",

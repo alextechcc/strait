@@ -65,7 +65,7 @@ fn a_record_cannot_be_walked() {
 
 #[test]
 fn fields_lists_everything() {
-    // computed fields and operators too; not `type`, `graph` or `fields`
+    // computed fields and operators too; not `graph` or `fields`
     shows(
         "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r.fields];",
         "v",
@@ -155,7 +155,7 @@ fn map_key_add_is_not_an_operator() {
 
 #[test]
 fn map_key_fields_is_refused() {
-    for name in ["fields", "type", "graph"] {
+    for name in ["fields", "graph"] {
         does_not_build(&format!("m: {{ [k, v] for [k, v] in [[\"{name}\", 1]] }};"));
     }
 }

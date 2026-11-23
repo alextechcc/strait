@@ -325,7 +325,7 @@ impl Ev {
             }
         }
         for (a, b, sp) in self.struct_conditions(sv)? {
-            match self.fits(&a, &b, sp)? {
+            match self.condition_fit(&a, &b, sp)? {
                 Fit::No => return Ok(State::Empty("one of its conditions does not hold".into())),
                 Fit::Test(t) => {
                     cond = Some(self.and_cond(cond, t));
@@ -695,7 +695,9 @@ fn free_in(e: &ast::Expr, bound: &BTreeSet<String>, free: &mut BTreeSet<String>)
         | K::Any
         | K::Never
         | K::Here
+        | K::Subject
         | K::FieldName(_) => {}
+        K::Section(x) => f(x, free),
         // `^name`: a name around this place, past the nearest (always counted as mentioned)
         K::Outer { name, .. } => {
             free.insert(name.name.clone());

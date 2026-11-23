@@ -147,6 +147,15 @@ impl Ev {
                 }
                 _ => Ok(src),
             },
+            // whole numbers in several runs (`Int & % 2 == 0 & >= 0 & < 10`): from the least
+            // up, when they are not too many to lay out
+            V::Num(ns) if ns.is_whole() => match ns.members(100_000) {
+                Some(mut ms) => {
+                    ms.sort();
+                    Ok(list_of(ms.into_iter().map(|n| V::Val(Value::Num(n))).collect()))
+                }
+                None => Ok(src),
+            },
             _ => Ok(src),
         }
     }
@@ -511,8 +520,8 @@ impl Ev {
                     return unsupported(span, "a map whose names arrive while the program runs")
                 }
             };
-            // every struct has `fields`, `type` and `graph`: a pair cannot give one (section 10)
-            if matches!(key.as_str(), "fields" | "type" | "graph") {
+            // every struct has `fields` and `graph`: a pair cannot give one (section 10)
+            if matches!(key.as_str(), "fields" | "graph") {
                 return err(
                     "E-RESERVED",
                     span,

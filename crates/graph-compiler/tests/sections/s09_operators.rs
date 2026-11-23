@@ -1,6 +1,5 @@
 //! Conformance tests for the book's chapter Operators (`book/src/operators`, old section 9): operators and comparisons read from
-//! fields (`add` `sub` `mul` `div` `rem`, `eq`, `cmp`), the two sides put together (exactly one
-//! answer), and
+//! fields (`add` `sub` `mul` `div` `rem`, `eq`, `cmp`), the two sides put together with `|`, and
 //! `by_fields`.
 //!
 //! One test per claim the book makes about what a program gives or that it does not build.
@@ -109,42 +108,30 @@ w: -v;
 }
 
 #[test]
-fn two_different_answers_do_not_build() {
-    // two different types both answer for one pair, differently: when the program runs
-    // every value used is one value (section 6), so the program does not build, and the
-    // error names both answers (section 9)
+fn two_different_answers_give_either() {
+    // two different types both answer for one pair: the result is either answer (section 9)
     let src = "\
 C: { kind: \"c\", add: { left: _, right: _, value: { v: 1 } } };
 D: { kind: \"d\", add: { left: _, right: _, value: { v: 2 } } };
 r: C + D;
 ";
-    let e = source(src).evaluate().err().expect("does not build");
-    assert_eq!(e.code, "E-TWO-ANSWERS", "{e}");
-    assert!(e.message.contains("C's gives { v: 1 }") && e.message.contains("D's gives { v: 2 }"), "{e}");
+    assert_eq!(type_of(src, "r"), "{ v: 1 } | { v: 2 }");
+    // used as one value, it is an error that names both answers (section 6: every value
+    // used when the program runs is one value)
+    let e = program(src).show("r").err().expect("not one value");
+    assert!(
+        e.message.contains("both sides' `add` have a value")
+            && e.message.contains("gives { v: 1 }")
+            && e.message.contains("gives { v: 2 }"),
+        "{e}"
+    );
+    // a field only one of them has cannot be read
     let src = "\
-A: { v: Rational, add: { left: _, right: _, value: match [left, right] { [x & A, y & B] => x.v + y.w, _ => never } } };
-B: { w: Rational, add: { left: _, right: _, value: match [left, right] { [x & A, y & B] => x.v * y.w, _ => never } } };
-r: (A & { v: 2 }) + (B & { w: 3 });
+A: { kind: \"a\", add: { left: _, right: _, value: { from_a: 1 } } };
+B: { kind: \"b\", add: { left: _, right: _, value: { from_b: 2 } } };
+r: A + B;
 ";
-    let e = source(src).evaluate().err().expect("does not build");
-    assert!(e.message.contains("A's gives 5, B's gives 6"), "{e}");
-}
-
-#[test]
-fn two_answers_that_are_one_value_are_that_value() {
-    // both sides answer, and the answers are the same value: it is that value
-    let src = "\
-A: { v: Rational, add: { left: _, right: _, value: match [left, right] { [x & A, y & B] => x.v + y.w, _ => never } } };
-B: { w: Rational, add: { left: _, right: _, value: match [left, right] { [x & A, y & B] => x.v * y.w, _ => never } } };
-r: (A & { v: 2 }) + (B & { w: 2 });
-";
-    shows(src, "r", "4");
-    let src = "\
-C: { kind: \"c\", add: { left: _, right: _, value: { v: 1 } } };
-D: { kind: \"d\", add: { left: _, right: _, value: { v: 1 } } };
-r: C + D;
-";
-    shows(src, "r.v", "1");
+    fails(src, "r.from_a");
 }
 
 #[test]

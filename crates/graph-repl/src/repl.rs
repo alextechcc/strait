@@ -750,7 +750,6 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     (
         "fields of any value",
         &[
-            ("type", "the set the value is known to be in"),
             (
                 "graph",
                 "the steps the value follows from what is not known yet",

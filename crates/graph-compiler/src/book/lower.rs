@@ -1237,7 +1237,7 @@ impl Lower<'_> {
         }
         let conds = self.ev.struct_conditions(&a.this)?;
         for (ca, cb, csp) in conds {
-            match self.ev.fits(&ca, &cb, csp)? {
+            match self.ev.condition_fit(&ca, &cb, csp)? {
                 Fit::Yes => {}
                 Fit::Test(c) => {
                     let nt = self.subst(&mut sub, c, &[], csp)?;

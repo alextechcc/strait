@@ -8,8 +8,7 @@
 //! - one side has a value: that value;
 //! - both sides have the same operator (two numbers, two quantities): it is one thing
 //!   (section 1), worked out once;
-//! - two different operators both have a value: it must be one value, or the program does
-//!   not build (`E-TWO-ANSWERS`, naming both).
+//! - two different operators both have a value: either of them, `x | y`.
 //!
 //! Numbers, texts, Bools, lists and tags have some of these fields already (sections 9 and
 //! 10): the compiler provides them. A number's `mul` knows two numbers and has no value for
@@ -319,63 +318,31 @@ impl Ev {
 
     /// The two sides' answers put together: `((a.op | b.op) & { left: a, right: b }).value`,
     /// with each side's part already given the pair (section 9). A side with no value leaves
-    /// nothing. Both sides answering is one answer only when the two are the same value:
-    /// when the program runs every value used is one value (section 6), so two different
-    /// answers for one pair do not build, and the error names both.
+    /// nothing; two different answers are either of them.
+    ///
+    /// Two different answers are kept as they are, `x | y`: a value that is not one value
+    /// is an error where it is used (section 6). So that the error can say where the two
+    /// came from, which sides gave which answer is noted by the union (`two_answers`).
     #[allow(clippy::too_many_arguments)]
-    pub fn combine_answers(
-        &mut self,
-        x: V,
-        y: V,
-        name: &str,
-        a: &V,
-        b: &V,
-        span: Span,
-    ) -> R<V> {
-        Ok(match (x.is_never(), y.is_never()) {
+    pub fn combine_answers(&mut self, x: V, y: V, name: &str, a: &V, b: &V) -> V {
+        match (x.is_never(), y.is_never()) {
             (true, true) => V::Never,
             (true, false) => y,
             (false, true) => x,
-            (false, false) => self.one_answer(x, y, name, a, b, span)?,
-        })
-    }
-
-    /// Two answers for one pair, each perhaps there only where a test holds (a `match`
-    /// decided as the program runs): where only one is there, it is the answer; where both
-    /// are, they must be one value.
-    fn one_answer(&mut self, x: V, y: V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
-        match (x, y) {
-            (V::Guarded(c, x), y) => {
-                let both = self.one_answer((*x).clone(), y.clone(), name, a, b, span)?;
-                Ok(self.choice(c, both, y))
-            }
-            (x, V::Guarded(c, y)) => {
-                let both = self.one_answer(x.clone(), (*y).clone(), name, a, b, span)?;
-                Ok(self.choice(c, both, x))
-            }
-            (x, y) => {
-                let seen = self.same_answer(&x, &y, span)?;
-                if seen == Some(true) {
-                    return Ok(x);
+            (false, false) => {
+                let r = self.either(x.clone(), y.clone());
+                if let V::Union(alts) = &r {
+                    if self.lenient == 0 {
+                        let pair = self.pair_text(a, b);
+                        let (oa, ob) = (self.owner_name(a, name), self.owner_name(b, name));
+                        let (ta, tb) = (self.answer_text(&x), self.answer_text(&y));
+                        self.two_answers.insert(
+                            Rc::as_ptr(alts) as usize,
+                            format!("both sides' `{name}` have a value for {pair}: {oa}'s gives {ta}, and {ob}'s gives {tb} (section 9: give each pair to one of them)"),
+                        );
+                    }
                 }
-                if self.lenient > 0 {
-                    return Ok(V::Never);
-                }
-                let pair = self.pair_text(a, b);
-                let (oa, ob) = (self.owner_name(a, name), self.owner_name(b, name));
-                let (ta, tb) = (self.answer_text(&x), self.answer_text(&y));
-                let how = if seen == Some(false) {
-                    "they differ"
-                } else {
-                    "the compiler cannot see that they are one value"
-                };
-                Err(super::Error::new(
-                    "E-TWO-ANSWERS",
-                    span,
-                    format!(
-                        "both sides' `{name}` have a value for {pair}, and {how}: {oa}'s gives {ta}, {ob}'s gives {tb} (section 9: give each pair to one of them)"
-                    ),
-                ))
+                r
             }
         }
     }
@@ -391,23 +358,20 @@ impl Ev {
         }
     }
 
-    /// Whether two answers are seen to be one value (`Some(true)`), seen to differ
-    /// (`Some(false)`), or neither: equal known values, one value not known, or two structs
-    /// each in the other.
-    fn same_answer(&mut self, x: &V, y: &V, span: Span) -> R<Option<bool>> {
-        Ok(match (x, y) {
-            (V::Val(p), V::Val(q)) => Some(super::ops::same_value(p, q)),
-            (V::Res(t, _), V::Res(u, _)) if t == u => Some(true),
-            (V::Struct(p), V::Struct(q)) if Rc::ptr_eq(p, q) => Some(true),
-            (V::Struct(_), V::Struct(_)) | (V::List(_), V::List(_)) => {
-                match (self.fits(x, y, span)?, self.fits(y, x, span)?) {
-                    (Fit::Yes, Fit::Yes) => Some(true),
-                    (Fit::No, _) | (_, Fit::No) => Some(false),
-                    _ => None,
-                }
+    /// `x | y` for two answers, each of which may be there only where a test holds (a
+    /// `match` decided as the program runs): where only one is there, it is the answer.
+    fn either(&mut self, x: V, y: V) -> V {
+        match (x, y) {
+            (V::Guarded(c, x), y) => {
+                let both = self.either((*x).clone(), y.clone());
+                self.choice(c, both, y)
             }
-            _ => None,
-        })
+            (x, V::Guarded(c, y)) => {
+                let both = self.either(x.clone(), (*y).clone());
+                self.choice(c, both, x)
+            }
+            (x, y) => V::union(vec![x, y]),
+        }
     }
 
     /// The pair an operator was given, as its sides are known (`[DegreesC, Kilometres]`),
@@ -599,7 +563,7 @@ impl Ev {
         } else {
             let x = self.arith_answer(&a, sa, name, &a, &b, span)?;
             let y = self.arith_answer(&b, sb, name, &a, &b, span)?;
-            self.combine_answers(x, y, name, &a, &b, span)?
+            self.combine_answers(x, y, name, &a, &b)
         };
         if r.is_never() {
             return Ok(self.no_side_answers(name, &a, &b, reasons));
@@ -818,7 +782,7 @@ impl Ev {
         } else {
             let x = self.compare_answer(&a, sa, name, &a, &b, span)?;
             let y = self.compare_answer(&b, sb, name, &a, &b, span)?;
-            self.combine_answers(x, y, name, &a, &b, span)?
+            self.combine_answers(x, y, name, &a, &b)
         };
         if ans.is_never() {
             return Ok(self.no_side_answers(name, &a, &b, reasons));

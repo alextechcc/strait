@@ -72,7 +72,7 @@ pub enum Kind {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Provided {
     /// What kind of value has it: `number`, `text`, `list`, `bool`, `tag`, `struct`, `set`,
-    /// `map` (the keys of `library::KIND_FIELDS`), or `any` for `type` and `graph`.
+    /// `map` (the keys of `library::KIND_FIELDS`), or `any` for `graph`.
     pub on: String,
     /// The library struct whose field it is (`replace` for `text_after`), when it is one.
     pub of: Option<String>,
@@ -915,7 +915,7 @@ impl Ev {
         let of_kind = super::library::KIND_FIELDS
             .iter()
             .any(|(k, fs)| *k == kind && fs.contains(&f));
-        if places.is_empty() && (of_kind || matches!(f, "type" | "graph")) {
+        if places.is_empty() && (of_kind || matches!(f, "graph")) {
             provided = Some(Provided {
                 on: if of_kind {
                     kind.to_string()

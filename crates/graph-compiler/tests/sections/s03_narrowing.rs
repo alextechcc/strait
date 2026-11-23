@@ -522,3 +522,19 @@ fn field_set_may_mention_other_fields() {
         "w.from",
     );
 }
+
+#[test]
+fn a_whole_number_test_by_remainder_refuses_a_fraction() {
+    // `% 1 == 0` and `.floor == value` are one test (types as data, A3)
+    for test in ["value % 1 == 0", "value.floor == value"] {
+        let src = format!("W: {{ value: Rational, {test}: true }};\nw: W & {{ value: 3 }};");
+        shows(&src, "w.value", "3");
+        does_not_build(&format!("W: {{ value: Rational, {test}: true }};\nh: W & {{ value: 3.5 }};"));
+    }
+}
+
+#[test]
+fn a_condition_whose_left_has_no_value_does_not_hold() {
+    // `value / 0` has no value, so the struct has an empty value (section 3)
+    does_not_build("W: { value: Rational, (value / 0 == 1): true };\nh: W & { value: 3 };");
+}

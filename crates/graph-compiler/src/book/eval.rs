@@ -154,6 +154,10 @@ pub struct Ev {
     /// out; kept by name in `never_why_of` when the name is `never`.
     pub never_why: Option<String>,
     pub never_why_of: HashMap<usize, String>,
+    /// Unions made of two sides' different answers to one operator (by the address of the
+    /// union's alternatives), with which side gave which: said where such a value is used
+    /// as one value (`opfields.rs`, `combine_answers`).
+    pub two_answers: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
     /// The names of the program come first in `defs`; the library's follow.
@@ -356,6 +360,7 @@ impl Ev {
             why_none: Vec::new(),
             never_why: None,
             never_why_of: HashMap::new(),
+            two_answers: HashMap::new(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;
@@ -1250,6 +1255,14 @@ impl Ev {
                 let v = self.eval(xs, env)?;
                 self.members_in(v, e.span)
             }
+            K::Section(body) => self.section_value(body, env),
+            K::Subject => {
+                let n = ast::Name {
+                    name: super::sections::SUBJECT.to_string(),
+                    span: e.span,
+                };
+                self.lookup(&n, env)
+            }
             K::Binary {
                 op, left, right, ..
             } => {
@@ -2018,6 +2031,17 @@ impl Ev {
         Ok(acc)
     }
 
+    /// Whether a condition `a: b` holds: its left is a value like a field's, narrowed by its
+    /// right. A left with no value (`value / 0 == 1`) is an empty value, and a struct with
+    /// an empty value is empty (section 3), so the condition does not hold, whatever its
+    /// right says (`never` lies inside every set, but it is no value).
+    pub fn condition_fit(&mut self, a: &V, b: &V, span: Span) -> R<Fit> {
+        if a.is_never() {
+            return Ok(Fit::No);
+        }
+        self.fits(a, b, span)
+    }
+
     /// The conditions of a struct value, each worked out in its own piece's scope.
     pub fn struct_conditions(&mut self, sv: &Rc<StructV>) -> R<Vec<(V, V, Span)>> {
         let mut out = Vec::new();
@@ -2312,7 +2336,7 @@ impl Ev {
 
     fn library_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
-            "type" | "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
+            "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
             "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "trim"
             | "upper" | "lower" | "chars" | "int" => {
                 unsupported(span, &format!("the library's `.{name}` (section 10)"))
