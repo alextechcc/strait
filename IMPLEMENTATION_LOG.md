@@ -1798,3 +1798,9 @@ Decisions: `OPEN_QUESTIONS.md`, "Decided 2026-11-23: types as data, second part"
 - Tests: prelude number sets and their Rust forms (`s10_library`), the type rule (five in
   `s07_rules`, and the door check in `crates/graph/tests/library.rs`), walking structs and
   lists (`s07_members`, `s07_for`).
+- **Measurements** (release, `page_cost`): notebook page 0.42–0.44 s / 160 MiB / 48 669
+  structs / 2 777 terms; book's page 0.25 s / 83 MiB / 43 195 structs / 1 808 terms (before
+  this part: 0.41–0.43 s / 158 MiB / 48 822; 0.24–0.26 s / 82 MiB / 43 314). The rule on every
+  program struct costs nothing measurable, since it joins the twin keys.
+- Workspace: 1163 passed, 0 failed, 56 ignored (`many_expansions::an_error_leaves_nothing_behind`
+  passes).
