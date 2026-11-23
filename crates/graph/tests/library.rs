@@ -518,8 +518,7 @@ fn a_value_that_is_not_of_its_type_does_not_build() {
 
 // ---------------------------------------------------------------- everything has a type
 
-/// Was `(5).type` in arms. Rust's rule makes `Int8 =>` a test; `.type` is the set a value
-/// is known to be in (section 6).
+/// Rust's rule makes `Int8 =>` a test (section 5).
 #[test]
 fn types_are_sets_to_match_on() {
     shows(
@@ -530,16 +529,6 @@ fn types_are_sets_to_match_on() {
     shows(
         "too_big: match 500 { Int8 => true, _ => false };",
         "too_big",
-        "false",
-    );
-    shows(
-        "five: (5).type;\nown: match 5 { five => true, _ => false };",
-        "own",
-        "true",
-    );
-    shows(
-        "x: (\"x\").type;\nother: match 5 { x => true, _ => false };",
-        "other",
         "false",
     );
 }
@@ -681,4 +670,28 @@ fn structs_as_outputs_and_kept_state() {
     // Run: pick b true gives Inc, false Dbl; at i 2, n 5 gives 4, i 1 gives 10; in_metres
     // metric true, x 3.0 gives 3.0, metric false 1.5. `machine` kept the `Op` chosen last:
     // with `n` 7 after choosing Dbl, `out` is 14.
+}
+
+// ---------------------------------------------------------------- sets of numbers in Rust
+
+mod number_sets {
+    graph::graph! {
+        Gap:  Int & (>= 1 & <= 3 | >= 7 & <= 9);
+        Even: Int & % 2 == 0;
+        check: { d: Int32, gap: d is Gap, even: d is Even, not_three: d is (Int & != 3) };
+        export check;
+    }
+}
+
+/// A set of several ranges, a step of remainders and a gap are tested in Rust as the
+/// compiler reads them (`matches!(d, 1..=3 | 7..=9)`, `d % 2 == 0`).
+#[test]
+fn sets_of_numbers_are_tested_in_rust() {
+    for d in -12..=12 {
+        let mut g = number_sets::Check::new(number_sets::CheckInputs { d });
+        let s = g.settle();
+        assert_eq!(s.gap(), (1..=3).contains(&d) || (7..=9).contains(&d), "{d}");
+        assert_eq!(s.even(), d % 2 == 0, "{d}");
+        assert_eq!(s.not_three(), d != 3, "{d}");
+    }
 }

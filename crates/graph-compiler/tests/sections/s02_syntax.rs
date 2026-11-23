@@ -339,8 +339,19 @@ fn ampersand_binds_tighter_than_bar() {
 fn reserved_words_cannot_be_names() {
     for w in [
         "match", "for", "in", "and", "or", "not", "include", "extern", "tag", "here", "as", "fn",
-        "any", "never", "type", "if", "then", "else", "where", "impl", "static",
+        "any", "never", "if", "then", "else", "where", "impl", "static",
     ] {
         rejected(&format!("{w}: 3;"));
     }
+    // `type` is a name like any other
+    shows("type: 3;", "type", "3");
+}
+
+#[test]
+fn remainder_of_any_exact_numbers() {
+    // what is left after taking whole `b`s away, toward zero, as Rust's `%` (section 2)
+    shows("x: 3.5 % 1;", "x", "0.5");
+    shows("x: -3.5 % 1;", "x", "-0.5");
+    shows("x: 7 % 2.5;", "x", "2");
+    shows("x: 1 / 3 % (1 / 4);", "x", "1 / 12");
 }

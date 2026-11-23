@@ -33,11 +33,13 @@ pub(crate) mod lists;
 pub(crate) mod listsets;
 pub mod lower;
 pub(crate) mod maps;
+pub mod numset;
 pub(crate) mod matching;
 pub mod opfields;
 pub(crate) mod ops;
 pub(crate) mod regex;
 pub(crate) mod residual;
+pub(crate) mod sections;
 pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;
@@ -117,7 +119,7 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
             let a = ev.eval(l, &file)?;
             let a = ev.need(a, l.span)?;
             let b = ev.eval(&c.right, &file)?;
-            match ev.fits(&a, &b, c.span)? {
+            match ev.condition_fit(&a, &b, c.span)? {
                 val::Fit::Yes => {}
                 val::Fit::No => {
                     return eval::err("E-NEVER", c.span, "this condition does not hold")
@@ -298,7 +300,7 @@ impl Ev {
                 }
                 // a condition that does not hold leaves the struct with no value (section 3)
                 for (a, b, sp) in self.struct_conditions(&sv)? {
-                    if self.fits(&a, &b, sp)? == val::Fit::No {
+                    if self.condition_fit(&a, &b, sp)? == val::Fit::No {
                         return eval::err(
                             "E-NEVER",
                             sp,

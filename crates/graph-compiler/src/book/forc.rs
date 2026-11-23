@@ -433,8 +433,8 @@ impl Ev {
                     return unsupported(span, "a map whose names arrive while the program runs")
                 }
             };
-            // every struct has `fields`, `type` and `graph`: a pair cannot give one (section 10)
-            if matches!(key.as_str(), "fields" | "type" | "graph") {
+            // every struct has `fields` and `graph`: a pair cannot give one (section 10)
+            if matches!(key.as_str(), "fields" | "graph") {
                 return err(
                     "E-RESERVED",
                     span,

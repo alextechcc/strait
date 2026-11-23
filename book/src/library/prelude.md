@@ -1,0 +1,17 @@
+# The prelude
+
+Every program begins as if it included one file, the **prelude**
+(`crates/graph-compiler/src/book/prelude.graph`; the word is Rust's, for what every crate
+sees without naming it). Its names are seen everywhere, and a name a program defines hides
+the prelude's name of the same spelling in that program only
+([Where a name is looked for](../names/where-a-name-is-looked-for.md)).
+
+The prelude is written in the language. What the compiler provides beside it (`fields`, and
+the fields of numbers and texts listed in [What a value already has](what-a-value-already-has.md))
+is listed where it is used, with the reason the language cannot write it.
+
+This is the whole file, as the compiler reads it:
+
+```graph
+{{#include ../../../crates/graph-compiler/src/book/prelude.graph}}
+```

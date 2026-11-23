@@ -6,7 +6,7 @@ Something computed from one value alone is a field of that value:
 
 | On | Fields |
 | --- | --- |
-| any value | `type` `graph` |
+| any value | `graph` |
 | a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr` `display` |
 | a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
@@ -21,12 +21,17 @@ shout: line.trim.upper;         // "TWO WORDS"
 low:   [4, 9].min;              // 4
 ```
 
-These names are **reserved**: no struct of yours may have a field called `type`, `min`,
+These names are **reserved**: no struct of yours may have a field called `min`,
 `fields` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `eq`
 `cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
 them, which is what [Operators](../operators/README.md) is for.
 `first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
 ([Rust](../rust/README.md)).
+
+`type` is not among them: it is a field name like any other. A struct may have a `type`,
+and give it whatever it computes, usually a Bool that says whether the struct is what it
+should be: `Whole: { value: Rational, type: value.floor == value }`. The set a value is known
+to be in is not a field: the REPL says it when asked for the value ([A REPL](../left/a-repl.md)).
 
 Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit
 a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not everything.
@@ -34,7 +39,7 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 Where these come from: a list's fields are written in the library's file, as fields of the
 two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
 `format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: `fields`, because the language has no way to
-list the fields of a value; `type` and `graph`, which are what the compiler knows about a
+list the fields of a value; `graph`, which is what the compiler knows about a
 value; and the fields of numbers, texts, Bools and tags and `format`, because a number or a
 text is not a struct, so a written field would have no name for the value it belongs to
 (whether to give it one is an open question). A written definition is what its field means,
@@ -59,7 +64,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display: f"{amount} {unit.short_name}"`.
 - `fields` is a list of `[name, value]` pairs, one for every field the struct is known to
   have: given or computed, copied or from another piece, operators included. It does not list
-  `type`, `graph` and `fields`, which are about the value, not part of it. Names that are
+  `graph` and `fields`, which are about the value, not part of it. Names that are
   numbers come first, in order, then the others in alphabetical order. The names alone are
   `[k for [k, _] in s.fields]`.
 - **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr`

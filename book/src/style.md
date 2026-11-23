@@ -7,6 +7,7 @@ no rule from spacing, and a comma before a closing bracket is the same as none.
 ## Lines
 
 - A line of code is at most 90 characters, its comment included.
+- One statement to a line: never two statements side by side, even short ones.
 - Indentation is four spaces for each level of brackets that stays open at the end of a line.
 - A text is never broken to fit: a long `t"…"` or `f"…"` stays on its line.
 

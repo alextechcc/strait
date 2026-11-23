@@ -880,7 +880,7 @@ impl Ev {
                         let t = if want { *t } else { self.cx.not_term(*t) };
                         return Ok(Fit::Test(t));
                     }
-                    self.fits(&a, &b, c.span)
+                    self.condition_fit(&a, &b, c.span)
                 })();
                 self.lenient -= 1;
                 match r {

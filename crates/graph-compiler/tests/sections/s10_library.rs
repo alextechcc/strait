@@ -205,10 +205,12 @@ fn fields_of_a_struct_with_computed_fields() {
 #[test]
 fn library_field_names_are_reserved() {
     for f in [
-        "type", "round", "graph", "min", "fields", "abs", "sum", "trim", "float",
+        "round", "graph", "min", "fields", "abs", "sum", "trim", "float",
     ] {
         rejected(&format!("s: {{ {f}: 1 }};"));
     }
+    // `type` is not the library's: a struct may have one
+    shows("s: { type: 1 };", "s.type", "1");
 }
 
 #[test]

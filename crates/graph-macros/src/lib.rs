@@ -12,7 +12,7 @@ pub fn graph(input: TokenStream) -> TokenStream {
     graph_codegen::expand(source, graph_codegen::Tooling::With).into()
 }
 
-/// The library's definitions (`library.graph`, read by the compiler) as Rust items, one per
+/// The library's definitions (`prelude.graph`, read by the compiler) as Rust items, one per
 /// name, each documented with its statement: what go-to-definition on a library name in a
 /// program lands on (`graph::library`).
 #[proc_macro]

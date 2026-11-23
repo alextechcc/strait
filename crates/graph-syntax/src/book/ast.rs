@@ -352,6 +352,13 @@ pub enum ExprKind {
     },
     /// `in xs`: every member of the list `xs`.
     In(Box<Expr>),
+    /// A test with its subject left out, starting with an operator or a field read:
+    /// `% 2 == 0`, `.len <= 80`, `* 2 > 10`. It is the set of values for which the test,
+    /// with the value put where `Subject` is, is `true`. The test is a comparison or an
+    /// `is` at its top.
+    Section(Box<Expr>),
+    /// Where the value goes in a `Section`: its leftmost operand.
+    Subject,
     /// `x is P`: whether `x` fits the pattern `P`, a Bool (short for
     /// `match x { P => true, _ => false }`).
     Is {
@@ -498,7 +505,9 @@ impl Expr {
             | ExprKind::Any
             | ExprKind::Never
             | ExprKind::Here
+            | ExprKind::Subject
             | ExprKind::FieldName(_) => {}
+            ExprKind::Section(e) => e.each(f),
             ExprKind::Field { base, .. } => base.each(f),
             ExprKind::Index { base, index } => {
                 base.each(f);

@@ -511,7 +511,8 @@ fn items() {
     // is (section 12)
     assert!(parse_error("match: 1;").contains("word of the language"));
     assert!(parse_error("for: 1;").contains("word of the language"));
-    assert!(parse_error("x: type;").contains("word of the language"));
+    // `type` is a name like any other
+    assert_eq!(ex("type"), "type");
     assert_eq!(ex("v.type"), "v.type");
     assert!(prog("store: 1;").items.len() == 1);
     assert!(parse_error("export: 2;").contains("expected the name after `export`"));
@@ -795,4 +796,17 @@ fn doc_comments_change_no_meaning() {
 fn a_block_doc_comment_is_a_doc_too() {
     let s = stmt("/** Several\n lines. */\nx: 1;");
     assert_eq!(s.doc.as_deref(), Some("Several\nlines. "));
+}
+
+#[test]
+fn tests_with_their_subject_left_out() {
+    // an operator or a field read at the start: the subject is left out
+    for src in ["x: Int & % 2 == 0;", "x: Str & .len <= 80;", "x: Int & * 2 + 1 > 10;"] {
+        let p = prog(src);
+        assert_eq!(p.items.len(), 1, "{src}");
+    }
+    // it ends in a comparison
+    assert!(parse_error("x: Int & % 2;").contains("ends in a comparison"));
+    // `.x` alone is a field name
+    assert_eq!(ex(".x"), ".x");
 }

@@ -204,7 +204,7 @@ fn a_kept_field_proven_to_fit_runs() {
 }
 
 // `starts_with`, `ends_with` and `contains` of a text that arrives while the program runs
-// give what Rust's `str` methods give (the written definitions in `library.graph` say the
+// give what Rust's `str` methods give (the written definitions in `prelude.graph` say the
 // same for known texts: `s10_library::text_tests_agree_with_rust`)
 mod text_tests {
     graph::graph! {

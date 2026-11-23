@@ -359,10 +359,10 @@ impl Cx {
         match &self.terms[t as usize] {
             Term::Const(Value::Num(r)) => is_whole(r),
             Term::Prim(op, a) => match op {
-                Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Abs => {
+                Op::Add | Op::Sub | Op::Neg | Op::Mul | Op::Abs | Op::Rem => {
                     a.iter().all(|x| self.whole(*x, local))
                 }
-                Op::Quot | Op::Rem | Op::Len | Op::TextLen => true,
+                Op::Quot | Op::Len | Op::TextLen => true,
                 _ => false,
             },
             Term::Select(_, a, b) => self.whole(*a, local) && self.whole(*b, local),
@@ -432,8 +432,11 @@ impl Cx {
                 Op::Rem => {
                     let n = self.interval(a[0], local);
                     let d = self.interval(a[1], local);
-                    // |rem| < |divisor| and |rem| <= |dividend|, signed as the dividend
-                    let m = match (n.abs_max(), d.abs_max().map(|m| m - rat(1))) {
+                    // |rem| < |divisor| and |rem| <= |dividend|, signed as the dividend (for
+                    // whole numbers, |rem| <= |divisor| - 1)
+                    let whole = self.whole(a[0], local) && self.whole(a[1], local);
+                    let below = |m: Rat| if whole { m - rat(1) } else { m };
+                    let m = match (n.abs_max(), d.abs_max().map(below)) {
                         (Some(a), Some(b)) => Some(a.min(b)),
                         (a, b) => a.or(b),
                     };

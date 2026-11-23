@@ -20,7 +20,7 @@ b:    Bag & { items: [5, 6] };
 more: [x * 2 for x in b.items];          // [10, 12]
 ```
 
-A pair cannot give `fields`, `type` or `graph`, which every struct has ([The library](../library/README.md)). And the
+A pair cannot give `fields` or `graph`, which every struct has ([The library](../library/README.md)). And the
 names a `for` in braces gives are data: `+` does not read an `add` that came as a pair, since
 an operator is read only from a field written in braces ([Operators](../operators/README.md)).
 
