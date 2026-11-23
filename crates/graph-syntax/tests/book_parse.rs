@@ -85,6 +85,19 @@ fn blocks() -> Vec<(String, String, String)> {
                     out.push((at, info, text));
                 }
                 Some((_, _, _, text)) => {
+                    // mdBook's `{{#include path}}`: the file itself, as the book shows it
+                    let inc = line
+                        .trim()
+                        .strip_prefix("{{#include ")
+                        .and_then(|r| r.strip_suffix("}}"));
+                    if let Some(path) = inc {
+                        let dir = src.join(&page);
+                        let file = dir.parent().unwrap().join(path.trim());
+                        let body = std::fs::read_to_string(&file)
+                            .unwrap_or_else(|e| panic!("{page} includes {path}: {e}"));
+                        text.push_str(&body);
+                        continue;
+                    }
                     text.push_str(line);
                     text.push('\n');
                 }
