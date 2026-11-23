@@ -287,7 +287,7 @@ impl Ev {
                 Ok(Some(s))
             }
             V::Val(_) | V::Ty(_) | V::Num(_) | V::Regex(_) | V::Map(_) => self.dead(b),
-            V::Cmp(..) => Ok(None),
+            V::Cmp(..) | V::Sect(_) => Ok(None),
             V::Res(_, s) => {
                 let s = (**s).clone();
                 self.compile(b, &s, k, filt)
@@ -653,7 +653,7 @@ impl Ev {
                     }
                     others.push(p.clone());
                 }
-                Piece::Provided { .. } => return Ok(None),
+                Piece::Provided { .. } | Piece::Rule(_) => return Ok(None),
             }
         }
         if has_empty && has_cons {

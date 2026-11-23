@@ -41,6 +41,10 @@ pub struct MapV {
 }
 
 impl Ev {
+    pub(crate) fn map_desc_of(&mut self, key: &V, value: &V) -> Rc<Desc> {
+        self.map_desc(key, value)
+    }
+
     fn map_desc(&mut self, key: &V, value: &V) -> Rc<Desc> {
         let (kd, vd) = (self.to_desc(key), self.to_desc(value));
         Rc::new(Desc::MapT(MapTy {

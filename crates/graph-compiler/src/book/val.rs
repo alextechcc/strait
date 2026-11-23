@@ -31,6 +31,8 @@ pub enum V {
     Num(Rc<super::numset::NumSet>),
     /// `> x`, `== x`, …: everything that compares so with `x`.
     Cmp(ast::Compare, Rc<V>),
+    /// A test with its subject left out: `% 2 == 0`, `.len <= 80` (`sections.rs`).
+    Sect(Rc<super::sections::SectV>),
     /// A value not known when compiling: its residual term and the set it is known to be in.
     Res(TermId, Rc<V>),
     /// A struct: values by name.
@@ -217,6 +219,9 @@ pub enum GenKind {
     /// The members of a list kept side by side, seen from a position on without copying
     /// them (the `rest` of a long list).
     Of { list: Rc<ListV> },
+    /// The whole numbers from `from` up, one at a time, stopping before `to`, or never when
+    /// there is no `to` (a range walked in its order, section 4: `0..5`, `0..`).
+    Count { from: crate::value::Rat, to: Option<crate::value::Rat> },
     /// `[e for p in xs, …]` whose members are worked out as they are read.
     For {
         f: AstRef<ast::For>,
@@ -315,6 +320,24 @@ pub enum Piece {
         name: String,
         op: super::library::ProvidedOp,
     },
+    /// A rule: `{ [k, T] for k in S }` with `S` a set of names that cannot be listed (`Str`,
+    /// a regex). It writes no field; any field whose name is in `S` is also a `T`, read with
+    /// `k` the field's name (section 7, "Rules").
+    Rule(Rc<RuleV>),
+}
+
+pub struct RuleV {
+    /// The names it is about: a set of texts.
+    pub names: V,
+    /// The name the `for` gives each name (`k`).
+    pub name: String,
+    /// What any such field is (`T` of `[k, T]`), worked out where it is read.
+    pub value: AstRef<ast::Expr>,
+    /// The scope around the braces.
+    pub env: Env,
+    /// Where it is written, and the name of the definition that holds it, for errors.
+    pub span: proc_macro2::Span,
+    pub owner: Option<String>,
 }
 
 pub enum Slot {
@@ -419,6 +442,7 @@ impl StructV {
                 Piece::Given { name, .. } | Piece::Provided { name, .. } => {
                     out.insert(name.clone());
                 }
+                Piece::Rule(_) => {}
             }
         }
         out
@@ -427,6 +451,7 @@ impl StructV {
         self.pieces.iter().any(|p| match p {
             Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
             Piece::Given { name, .. } | Piece::Provided { name, .. } => name == f,
+            Piece::Rule(_) => false,
         })
     }
     /// The same definition, as a new value (nothing worked out yet).
@@ -456,7 +481,7 @@ pub enum Frame {
     /// The scope of an included file (section 3): its names are its own definitions and
     /// those of the files it includes, never those of the file that includes it.
     Scope(usize),
-    /// The library's own scope (`library.graph`): its names are the library's definitions,
+    /// The library's own scope (`prelude.graph`): its names are the library's definitions,
     /// and the program's names are not seen, so a program cannot change what the library
     /// means by defining a name of the same spelling.
     Library,

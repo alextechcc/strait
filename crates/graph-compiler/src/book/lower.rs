@@ -354,7 +354,7 @@ struct Lower<'a> {
     /// A symbol the evaluator made for a struct given whole (a field read before it was
     /// looked at here), and the field of the value it is: (value's term, field name).
     sym_paths: HashMap<TermId, (TermId, String)>,
-    /// The library's `extern` lines (`library.graph`): the default stores.
+    /// The library's `extern` lines (`prelude.graph`): the default stores.
     lib_ext: BTreeMap<String, ast::RustPath>,
     /// List stores made so far, by their Rust type.
     list_stores: HashMap<String, usize>,
@@ -677,6 +677,25 @@ impl Lower<'_> {
                 }
                 V::Union(_) => {}
                 // a set made with `in` from a known list: a constant of the set store
+                // a range (`0..=9`): its members laid out, when it ends and is not too long
+                V::Listed(l) if matches!(&l.list, V::Gen(..))
+                    && self.ev.list_ends(&l.list).ok() == Some(Some(true))
+                    && self.ev.list_count(&l.list, span).is_ok_and(|n| n <= 1 << 16) =>
+                {
+                    let items = self.ev.list_items(&l.list, span)?.unwrap_or_default();
+                    let members: Vec<Value> = items.iter().filter_map(|x| if let V::Val(v) = x { Some(v.clone()) } else { None }).collect();
+                    let elem = list_member_desc(self.ev, &V::union(items.clone()));
+                    self.known_sets.push(KnownSet { name, span, elem, members });
+                }
+                V::Listed(l) if matches!(&l.list, V::Gen(..)) => self.note(
+                    &name,
+                    span,
+                    "a range with no end, or a long one, has no Rust item of its own (it is used where it is named)",
+                ),
+                V::Gen(..) if self.ev.list_ends(&values[i]).ok() == Some(Some(false)) => {
+                    let msg = format!("`{name}` has no end, and Rust is handed only what ends: export a part, `{name}[..n]`");
+                    self.note(&name, span, &msg)
+                }
                 V::Listed(l) if matches!(&l.list, V::List(xs) if xs.tail.is_none() && xs.items.iter().all(|x| matches!(x, V::Val(Value::Num(_)) | V::Val(Value::Str(_))))) => {
                     let V::List(xs) = &l.list else { unreachable!() };
                     let mut members: Vec<Value> = xs.items.iter().map(|x| if let V::Val(v) = x { v.clone() } else { unreachable!() }).collect();
@@ -945,6 +964,40 @@ impl Lower<'_> {
         order.extend(later);
         for f in order {
             let v = self.ev.field(&fresh, &f, span)?;
+            // a map Rust gives under a rule (`rules.rs`): a `HashMap` of the Rust types; a
+            // rule that says more than the types say would be checked at the door, which
+            // is not built
+            if let V::Map(m) = &v {
+                if m.known.is_empty() && self.is_own(m.term, inst, &f) {
+                    let (key, value) = (m.key.clone(), m.value.clone());
+                    let names_ok = matches!(&key, V::Ty(d) if matches!(**d, Desc::Str));
+                    let vd = self.ev.to_desc(&value);
+                    let sym = self.ev.fresh_sym(vd.clone());
+                    let values_ok = matches!(self.test_on(&vd, &value, sym, span), Ok(None));
+                    if !names_ok || !values_ok {
+                        let what = if names_ok {
+                            format!("each member against `{}`", self.ev.set_text(&value, 0))
+                        } else {
+                            format!("each name against `{}`", self.ev.set_text(&key, 0))
+                        };
+                        return Err(Error::new(
+                            "E-UNSUPPORTED",
+                            span,
+                            format!("not built yet: `{f}`, a map Rust gives under a rule, checked at the door: testing {what} as the map arrives. A rule `{{ [k, T] for k in Str }}` with `T` a Rust type (`Int32`, `Str`, `Float64`) is a `HashMap<String, T>`"),
+                        ));
+                    }
+                }
+            }
+            // a struct whose names arrive under a rule that mentions itself: no map holds it
+            if let V::Struct(x) = &v {
+                if super::rules::rule_only(x).is_some() {
+                    return Err(Error::new(
+                        "E-UNSUPPORTED",
+                        span,
+                        format!("not built yet: `{f}`, a struct whose names arrive while the program runs under a rule that mentions itself (`{{ [k, Int | Deep] for k in Str }}`); a rule whose members are of a set that does not mention it is a `HashMap`"),
+                    ));
+                }
+            }
             let own = self
                 .ev
                 .cx
@@ -4458,6 +4511,8 @@ impl Lower<'_> {
         match v {
             V::Val(_) => Class::Known,
             V::Res(t, _) if self.is_own(*t, base, f) => Class::GivenScalar(*t),
+            // a map Rust gives (a struct that is only a rule, `rules.rs`): a `HashMap`
+            V::Map(m) if self.is_own(m.term, base, f) => Class::GivenScalar(m.term),
             // a list of known length given by Rust, each member read at its position: one
             // input, a Rust tuple (or array) of the members (section 12)
             V::List(l) if l.tail.is_none() && !l.items.is_empty() => {

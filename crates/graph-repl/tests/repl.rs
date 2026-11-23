@@ -411,3 +411,13 @@ fn a_set_taken_from_an_included_file_is_written_from_that_file() {
     assert!(out.contains("x: Rational") && out.contains("y: Rational"), "{out}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn sets_of_numbers_are_written_as_a_rust_programmer_would() {
+    let code = graph_repl::repl::rust_of(
+        "Gap: Int & (>= 1 & <= 3 | >= 7 & <= 9);\nEven: Int & % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\nexport check;",
+    );
+    let flat: String = code.split_whitespace().collect();
+    assert!(flat.contains("matches!(d,1..=3|7..=9)"), "{code}");
+    assert!(flat.contains("d%2==0"), "{code}");
+}

@@ -15,7 +15,7 @@ tag Reset;
 counter: EventLog & {
     events: [Inc | Reset; _],
     resets: [at for [at, Reset] in events.enumerated],    // where each reset is
-    since:  [0, ..[at + 1 for at in resets]].max,         // just after the last, or 0
+    since:  match resets { [] => 0, [.._, last] => last + 1 },   // just after the last, or 0
     count:  events.len - since,                           // how many came after
     view:   div & { class: "counter", body: [
         span   & { body: f"{count}" },
@@ -36,10 +36,11 @@ Read the three facts from the top:
 
 - `events.enumerated` is each event with its position: `[[0, Inc], [1, Inc], [2, Reset], …]`.
   `[at for [at, Reset] in …]` keeps the positions of those that are `Reset`.
-- `since` is the position just after the last reset, or 0 if there was none: the largest of
-  0 and each reset's position plus one. (Taking `resets` apart to name its last member,
-  `match resets { [] => 0, [.._, last] => last + 1 }`, says the same, but taking apart a list
-  not known when compiling is not built yet.)
+- `since` is the position just after the last reset, or 0 if there was none. The `match`
+  takes `resets` apart: no resets, or some, the last of which is named `last`. The two arms
+  cover every list, so the compiler takes the `match` as it is, for a list that arrives while
+  the program runs too. (`[0, ..[at + 1 for at in resets]].max`, the largest of 0 and each
+  reset's position plus one, says the same.)
 - Everything from `since` on is an `Inc`, so `count` is how many events there are from there.
 
 No largest value is needed: `count` is not kept, and it is never more than the length of the
@@ -92,9 +93,7 @@ page: EventLog & {
 ```
 
 `{ side: ^side, did }` fits an event whose `side` is this tally's `side` (`^side`, the one
-outside the pattern), and names its `did`. (Not built yet: a tally given a list of events
-not known when compiling, since the counter's `enumerated` would walk a list made by a walk;
-given a known list, as in a test, it builds.) A tally's count is the counter's count, given only
+outside the pattern), and names its `did`. A tally's count is the counter's count, given only
 its own events. A tally is not an `EventLog`, so its clicks go up to the page,
 which appends them; `{ events }` hands each tally the page's list.
 
@@ -128,7 +127,7 @@ todos: EventLog & {
 row: {
     id:     Nat,
     events: [Item; _],
-    flips:  [t for { toggle: t } in events, t == id: true].len,
+    flips:  [e for e & { toggle: id } in events].len,   // this row's toggles
     done:   flips % 2 == 1,               // odd: the remainder after halving is 1
     view:   li & { key: id, body: [
         f"task {id}",
@@ -140,7 +139,9 @@ row: {
 };
 ```
 
-A toggle for a row that is not there is simply never counted.
+`e & { toggle: id }` keeps an event that is a toggle of this row: what follows `&` in a
+pattern is a set, written as anywhere else, so `id` there is the row's own `id`. A toggle for
+a row that is not there is simply never counted.
 
 ## The cost
 
@@ -151,8 +152,6 @@ A toggle for a row that is not there is simply never counted.
   read it twice. A compiler could keep running results (the list only grows at its end, so
   `resets` only grows, and `count` moves by one), but the language does not promise it, and
   which facts it can keep cannot be told from reading them.
-- Not built yet (the book's "What is not built"): `enumerated` of a list that arrives while
-  the program runs.
 - It cannot run on a machine with no heap.
 
 ## For and against

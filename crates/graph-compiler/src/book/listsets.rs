@@ -191,9 +191,102 @@ impl Ev {
             }
         }
         if !a_set {
+            // a part that arrives while the program runs (`[..was.items, new]`): the members
+            // of each part in turn, as a run-time step; the same list the walk writes
+            if let Some(v) = self.concat_residual(&vs, span)? {
+                return Ok(v);
+            }
             return self.eval(walk, env);
         }
         self.seq(vs, span)
+    }
+
+    /// `[a, ..xs, b]` where some part is a list not known when compiling: the vectors of the
+    /// parts joined in turn (`Op::Concat`), a list whose members are in the union of the
+    /// parts' member sets. `None` when every part is known (the walk is worked out).
+    fn concat_residual(&mut self, parts: &[SeqPart], span: Span) -> R<Option<V>> {
+        let arrives = |ev: &Self, v: &V| match v {
+            V::Res(_, s) => ev.res_member_set(s).is_some(),
+            V::List(l) => {
+                matches!(&l.tail, Some(V::Res(_, s)) if ev.res_member_set(s).is_some())
+            }
+            _ => false,
+        };
+        if !parts
+            .iter()
+            .any(|p| matches!(p, SeqPart::Many(v) if arrives(self, v)))
+        {
+            return Ok(None);
+        }
+        let mut members: Vec<V> = Vec::new();
+        let mut run: Vec<V> = Vec::new();
+        let mut terms: Vec<crate::value::TermId> = Vec::new();
+        fn flush(
+            ev: &mut Ev,
+            run: &mut Vec<V>,
+            terms: &mut Vec<crate::value::TermId>,
+            span: Span,
+        ) -> R<()> {
+            if run.is_empty() {
+                return Ok(());
+            }
+            let mut ts = Vec::new();
+            for x in std::mem::take(run) {
+                ts.push(ev.materialize(&x, span)?);
+            }
+            terms.push(ev.vector_term(ts));
+            Ok(())
+        }
+        for p in parts {
+            match p {
+                SeqPart::One(x) => {
+                    members.push(super::forc::set_of_member(x));
+                    run.push(x.clone());
+                }
+                SeqPart::Many(V::List(l)) => {
+                    for x in l.items.iter() {
+                        members.push(super::forc::set_of_member(x));
+                        run.push(x.clone());
+                    }
+                    match &l.tail {
+                        None => {}
+                        Some(V::Res(t, s)) => {
+                            let Some(m) = self.res_member_set(s) else {
+                                return Ok(None);
+                            };
+                            flush(self, &mut run, &mut terms, span)?;
+                            members.push(m);
+                            terms.push(*t);
+                        }
+                        Some(_) => return Ok(None),
+                    }
+                }
+                SeqPart::Many(V::Res(t, s)) => {
+                    let Some(m) = self.res_member_set(s) else {
+                        return Ok(None);
+                    };
+                    flush(self, &mut run, &mut terms, span)?;
+                    members.push(m);
+                    terms.push(*t);
+                }
+                _ => return Ok(None),
+            }
+        }
+        flush(self, &mut run, &mut terms, span)?;
+        let member = V::union(members);
+        let ed = self.to_desc(&member);
+        let d = Rc::new(crate::value::Desc::VecT(vec![], Some(ed)));
+        let mut acc: Option<crate::value::TermId> = None;
+        for t in terms {
+            acc = Some(match acc {
+                None => t,
+                Some(a) => self
+                    .cx
+                    .term(crate::cx::Term::Prim(crate::cx::Op::Concat, vec![a, t]), d.clone()),
+            });
+        }
+        let t = acc.expect("a part arrives");
+        Ok(Some(self.res_list(t, member)?))
     }
 
     /// The parts as a set of lists, in the simplest form that says it: brackets when only the

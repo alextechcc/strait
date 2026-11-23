@@ -247,6 +247,7 @@ fn kmask(v: &V) -> u16 {
         V::Any | V::Lazy(_) => M_ALL,
         V::Val(x) => value_mask(x),
         V::Num(_) => M_EXACT,
+        V::Sect(_) => M_ALL,
         V::Ty(d) => match &**d {
             Desc::Range { .. } => M_EXACT,
             Desc::F64 => M_F64,
@@ -382,6 +383,14 @@ impl Ev {
                 let m = m.clone();
                 self.cx.term_desc[m.term as usize].clone()
             }
+            // a struct that is only a rule: its names arrive, a map (section 7, "Rules")
+            V::Struct(sv) if super::rules::rule_only(sv).is_some() => {
+                let sv = sv.clone();
+                match self.rule_map_sets(&sv) {
+                    Ok(Some((k, x))) => self.map_desc_of(&k, &x),
+                    _ => crate::types::any(),
+                }
+            }
             // a list of a fixed length: a tuple
             V::List(l) if l.tail.is_none() && !l.items.is_empty() && !v.is_value() => {
                 let l = l.clone();
@@ -488,10 +497,15 @@ impl Ev {
             return Ok(r);
         }
         // a list not known when compiling, kept by the list store, is in `List`: every list
-        // is (section 10)
+        // is (section 10). So is every list of a set of lists (`List & [Inc | Reset; _]` is
+        // `[Inc | Reset; _]`, whose members keep their set)
         for (x, y) in [(&a, &b), (&b, &a)] {
-            if matches!(x, Res(_, s) if matches!(&**s, ListSet(_))) && self.every_list(y)?.is_some()
-            {
+            let lists = match x {
+                Res(_, s) => matches!(&**s, ListSet(_)),
+                ListSet(_) | Seq(_) => true,
+                _ => false,
+            };
+            if lists && self.every_list(y)?.is_some() {
                 return Ok(x.clone());
             }
         }
@@ -742,6 +756,15 @@ impl Ev {
                 return Ok(V::nums(m));
             }
         }
+        // texts and a bound on `.len`: the texts' automaton for those lengths
+        for (x, y) in [(&a, &b), (&b, &a)] {
+            if let Sect(s) = y {
+                if let (Some(lens), M_STR) = (s.text_len, kmask(x)) {
+                    let r = self.len_regex(lens, span)?;
+                    return self.meet(x.clone(), r, span);
+                }
+            }
+        }
         if self.disjoint(&a, &b)? {
             return Ok(Never);
         }
@@ -922,6 +945,12 @@ impl Ev {
             let r = r.clone();
             return self.fits_regex(v, &r, span);
         }
+        if let Sect(sec) = s {
+            if !matches!(v, Res(..)) {
+                let sec = sec.clone();
+                return self.fits_section(v, &sec, span);
+            }
+        }
         if let Map(m) = v {
             let m = m.clone();
             if let Some(f) = self.fits_map(&m, s, span)? {
@@ -1041,6 +1070,10 @@ impl Ev {
                 Desc::Str => self.cx.term(Term::TagIs(t, TagKey::Str), b),
                 _ => return super::eval::unsupported(span, "this test as the program runs"),
             },
+            Sect(sec) => {
+                let sec = sec.clone();
+                return self.fits_section(&V::Res(t, Rc::new(vs.clone())), &sec, span);
+            }
             Num(ns) => {
                 let ns = ns.clone();
                 let r = self.numset_test(t, &ns);
@@ -1185,16 +1218,24 @@ impl Ev {
         }
         if let Step::Every { m, res } = &ns.step {
             if !whole {
-                // `(t - r) % m == 0` for one of the remainders
+                // `t % m` is `r` (from 0 up) or `r - m` (below 0), Rust's `%` being signed
+                // as `t`: for one of the remainders
                 let mc = self.cx.const_term(Value::Num(m.clone()));
-                let zero = self.cx.const_term(Value::Num(Rat::zero()));
+                let w = m.is_integer() && res.iter().all(|r| r.is_integer());
+                let below = m - Rat::from_integer(1.into());
+                let rd = range(Some(-below.clone()), Some(below), w);
+                let rem = self.cx.term(Term::Prim(Op::Rem, vec![t, mc]), rd);
                 let mut step = self.cx.const_bool(false);
                 for r in res {
-                    let rc = self.cx.const_term(Value::Num(r.clone()));
-                    let d = self.cx.term(Term::Prim(Op::Sub, vec![t, rc]), range(None, None, false));
-                    let rem = self.cx.term(Term::Prim(Op::Rem, vec![d, mc]), range(None, None, false));
-                    let eq = self.cx.term(Term::Prim(Op::Eq, vec![rem, zero]), b.clone());
-                    step = self.cx.or_term(step, eq);
+                    let mut alts = vec![r.clone()];
+                    if !r.is_zero() {
+                        alts.push(r - m);
+                    }
+                    for a in alts {
+                        let c = self.cx.const_term(Value::Num(a));
+                        let eq = self.cx.term(Term::Prim(Op::Eq, vec![rem, c]), b.clone());
+                        step = self.cx.or_term(step, eq);
+                    }
                 }
                 any = self.cx.and_term(any, step);
             }
@@ -1283,6 +1324,11 @@ impl Ev {
                         }
                     }
                     Piece::Provided { .. } => {}
+                    Piece::Rule(r) => {
+                        if let Some(t) = self.rule_value(&r, f, Span::call_site())? {
+                            acc.push(t);
+                        }
+                    }
                 }
             }
             Ok(acc)
@@ -1336,6 +1382,29 @@ impl Ev {
                 acc = self.fit_and(acc, r);
                 if acc == Fit::No {
                     return Ok(acc);
+                }
+            }
+            // the set's rules, about the fields the value has (section 7, "Rules"); a rule
+            // that is one of the value's own pieces holds for it
+            for p in set.pieces.clone() {
+                let Piece::Rule(r) = p else { continue };
+                if v.pieces.iter().any(|q| matches!(q, Piece::Rule(r2) if Rc::ptr_eq(&r, r2))) {
+                    continue;
+                }
+                for g in v.fields() {
+                    let Some(want) = self.rule_value(&r, &g, span)? else {
+                        continue;
+                    };
+                    let have = self.field(v, &g, span)?;
+                    let r = if have.is_never() {
+                        Fit::No
+                    } else {
+                        self.fits(&have, &want, span)?
+                    };
+                    acc = self.fit_and(acc, r);
+                    if acc == Fit::No {
+                        return Ok(acc);
+                    }
                 }
             }
             // the set's conditions, worked out with this value's fields
@@ -1818,6 +1887,8 @@ pub fn exact_part(v: &V) -> Option<NumSet> {
         V::Struct(_) | V::List(_) | V::Rec(_) | V::Regex(_) | V::Map(_) | V::Seq(_)
         | V::ListSet(_) | V::Gen(..) => Some(NumSet::empty()),
         V::Listed(l) => exact_part(&l.members),
+        // a test the compiler reasons about holds exactly these exact numbers
+        V::Sect(s) => s.num.clone(),
         _ => None,
     }
 }

@@ -6,8 +6,10 @@ means. Read the pages you touch before changing anything.
 ## Absolutely minimal magic
 
 - No field is magic. Every field of the library is written in the language itself
-  (`library.graph`, `html.graph`, …), with one exception: `fields`, the field that walks
-  over a struct's members, because the language cannot state it.
+  (`prelude.graph`, `html.graph`, …). There are no compiler-provided fields: a struct's
+  members are walked with `for [name, value] in s`, as anything iterable is.
+- Number types are patterns written in the prelude (`Int: Rational & % 1 == 0;`), not
+  structs with a `value` field.
 - Anything else the compiler would "just know" (text splitting and joining, `format`,
   `same`, `get`, list fields, …) is either written in the language or is an open question
   for the designer, never added quietly.

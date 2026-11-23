@@ -420,6 +420,9 @@ that asks something of it (`len: Nat`), but agrees with a statement that gives n
 
 ## 22. Reserved field names, and the book's own `{ abs: _ }`
 
+*(2026-11-22: `type` is no longer reserved; see "Decided 2026-11-22: types as data". The
+point about `{ abs: _ }` stays open.)*
+
 Section 10: "no struct of yours may have a field called `type`, `min`, `fields` or any other of
 them". The same section writes "`3` is not in `{ abs: _ }`". The build refuses a reserved name
 only when the field is narrowed to something (so `{ abs: _ }` is allowed). Options: keep that;
@@ -1362,6 +1365,65 @@ Quantity: { … };                       speed: trip / time;
 
 ---
 
+## Decided 2026-11-22: types as data, first part (T-types-as-data, Parts 1 to 3 and 5)
+
+What was decided and built on branch `book-implementation-wip`, with the reasons. What is
+held back waits for a decision still being made (end of this section).
+
+- **No compiler-provided `type` field** (question 68, point 4). `type` is a field name like
+  any other; a struct may write `type: value % 1 == 0`. The set a value is known to be in is
+  what the REPL answers, not a field. Reason: "no field is magic but `fields`" (`CLAUDE.md`);
+  nothing in the repository read `.type`; the designer's model makes `type` the ordinary Bool
+  field a type computes. `type` is no longer a reserved word or a reserved field name.
+  `html.graph` keeps `type_`, because the prelude's coming rule (below) gives every struct a
+  `type`. **`graph` is unchanged for now** (the designer's call; Part 1 recommended it become a
+  tool's view).
+- **Every set of exact numbers has one form** (question 10, for these sets; question 51, the
+  list of what is seen). A sorted list of intervals with `std::ops::Bound` ends and a step of
+  remainders (`numset.rs`), shared so that equal sets are one object. `&`, `|`, "inside" and
+  "apart" are worked out exactly on it. `Int & >= 0 & <= 255`, `Int & in 0..=255`,
+  `Int & > -1 & < 256` and `UInt8` are one set; `Int8 | Int16` is `Int16`;
+  `Rational & > 0 & < 1` keeps its open ends; `Int & != 3` is two intervals. Reason: the
+  designer asked for canonical sets with cheap equality, and an exact procedure is what
+  question 51 recommends. Floats keep their bounds as before (not yet in this form).
+- **A pattern may start with an operator or a field read** (Part 1, question A1, option a):
+  `% 2 == 0`, `* 2 + 1 > 10`, `.len <= 80`, `.first is Str`. It is the set of values for
+  which the test is `true` with the value put at its start, and must end in a comparison or
+  `is`. `-` is not allowed first (it is a minus sign); `.x` alone stays a field name. The
+  compiler reasons exactly about `% m == r` and comparisons with a known number on exact
+  numbers (also inside `and` and `or`), and about `.len` compared with a known whole number on
+  texts (an automaton); any other test is worked out on known values and at Rust's door, and
+  is "cannot tell" for sets. Reason: it widens the bound the book has instead of adding a
+  notation, and its shapes are ones the compiler can keep reasoning about. The same
+  recogniser is ready to read a predicate in `type` (`type: value % 1 == 0 and value >= 0`).
+- **`%` is defined on every exact number** (question 11, first point, extended; Part 1, A3):
+  what is left after taking whole `b`s away toward zero, as Rust's `%`: `3.5 % 1` is `0.5`,
+  `-3.5 % 1` is `-0.5`. Before, `%` of a fraction had no value, and **a condition whose left
+  side had no value passed silently**: `{ value: Rational, value % 1 == 0: true }` let 3.5
+  through while `value.floor == value: true` refused it. Both are fixed: a condition whose
+  left has no value does not hold (a struct with an empty value is empty, section 3).
+- **Two sides that answer an operator differently** (Part 1, C1): no special rule. The answers
+  combine as `a | b`, as the book says, and a value that is not one value is an error where it
+  is used; that error now names both answers ("this is not one value: both sides' `add` have a
+  value for [C, D]: C's gives { v: 1 }, and D's gives { v: 2 }"). Reason: the designer's
+  decision; the book's existing rule already refuses it.
+- **The library's file is the prelude**, `prelude.graph` (Rust's word): every program begins
+  as if it included it, and the book shows the file itself (The library, "The prelude").
+- **Generated Rust**: a test that one number is in several ranges is
+  `matches!(d, 1..=3 | 7..=9)`; a remainder by a known number other than -1 is Rust's `%`
+  (`d % 2 == 0`). Range tests were already `matches!(d, 1..=31)` in `const fn`s, which is
+  what a Rust programmer writes; `core::range::RangeInclusive::contains` is not `const`, so
+  it was not used.
+
+**Held back, waiting for the designer** (T-types-as-data, Part 5): `Int`, `Nat`, the sized
+integers and `Numeric` moving into the prelude as `Int: { value: Rational, type: value % 1 ==
+0 }` (needs `v.value` on a plain value, a second provided field the designer is asked about);
+the prelude's rule that every member has `type: true` (`Sound`, needs the `for` over a set of
+names being built on branch `lists-and-rules`); `Bool` as two tags. Until then `Int` and the
+others are still sets the compiler provides, now kept in the canonical form above.
+
+---
+
 ## Built 2026-11-22: ranges that include their end, and the set of a range (ergonomics round)
 
 Asked for: "ergonomics, like ranges of integer shorthand syntax, for infinite lists and such".
@@ -1394,7 +1456,47 @@ the smaller of two, and a default for a missing value with what the language alr
 row is a test in `tests/sections/s04_ranges.rs`). No library field was added; question 61,
 point 4, says why.
 
-## 58. May a list go on without end? (`1..`, endless ranges, lists made by repeating a step)
+## 58. May a list go on without end? (`1..`, endless ranges, lists made by repeating a step) — decided 2026-11-22
+
+**Decided (the designer, against the recommendation below):** "you describe it as if the data
+already exists using an infinite for loop; if you store the first five elements in another
+value and that value is at runtime, then it needs to store that, otherwise compile time." The
+rule is now **every read ends, and everything kept ends** (Part 4 of the types-as-data
+analysis):
+
+```
+naturals: [n for n in 0..];             // 0.. is the set of whole numbers from 0 up
+squares:  [n * n for n in naturals];
+first5:   squares[..5];                 // [0, 1, 4, 9, 16], kept
+ones:     [1, ..ones];                  // a list that mentions itself after a member written first
+```
+
+- A description is lazy: only the members read are worked out. `xs[i]`, `xs[..k]`, `xs[a..b]`,
+  `xs[a..]`, `first`, `rest`, a `for` that keeps every member, `[a, ..xs]`, and
+  `match xs { [h, ..t] => … }` work; a part (`xs[..k]`) is a `List`.
+- Reads that need the end are refused when compiling (`E-NO-END`, with "take a part first,
+  `xs[..n].len`"): `len`, `sum`, `min`, `max`, `sorted`, `reversed`, `enumerated`, `==`, `<`,
+  `is` any set of lists, `[.._, last]` (does not fit), a `for` with a filter or a pattern that
+  may not fit, a field (kept) and an export ("export a part, `xs[..n]`").
+- Still nothing: `xs: [..xs]`, `a: b; b: a;`, `{ n: n - 1 }`, and a set of lists that never
+  ends (`zs: [Int32, ..zs]`). `List` stays the lists that end.
+- Rust: a part known when compiling is a constant array; `squares[k]` with `k` from Rust is the
+  body at `k` (`k * k`, no list); `squares[..k]` is the range `0..k` mapped and collected where
+  it is kept. Nothing endless is stored.
+- With it the designer decided that **`a..b` is a set** of whole numbers, not a list (also
+  question 36): `Digit: 0..=9` is a pattern with no `in`; `in a..b` is the same set (`in` of a
+  set is the set; the book drops it); a list of a range is `[x for x in a..b]`; `xs[1..3]`
+  still cuts a list; `for i in 0..n` walks the set from its least member up, since whole
+  numbers have an order (any set of whole numbers with a least member is walked so: `Nat`,
+  `in [3, 1]`, `Int & % 2 == 0 & >= 0 & < 10`); `0..` is the set with no end.
+- Built; tests in `crates/graph-compiler/tests/sections/s08_lists_with_no_end.rs`,
+  `s04_ranges.rs`, `s04_data.rs` and `crates/graph/tests/lists_and_rules_rust.rs`.
+- Left open (Part 4's open points): a struct that combines with itself describing an endless
+  list (kept refused); `zip` rewritten on `first` and `rest` so a list with no end can be
+  zipped with one that ends (today `zip` reads `len`, so it is refused); an exported endless
+  field as a Rust iterator.
+
+The analysis as it was before the decision:
 
 **Where things stand.** Every list ends. This is rule 3 of the "total" design you accepted on
 2026-11-21: a name that mentions itself holds only what can be built in finitely many steps.
@@ -2012,7 +2114,7 @@ browser-side morph can see.
 
 **What this is about.** The rule is now: no field of the library is magic, except `fields`
 (the one that walks over a struct's members, which the language cannot state). Every other
-field is written in the language (`library.graph`, `html.graph`), and the compiler works it
+field is written in the language (`prelude.graph`, `html.graph`), and the compiler works it
 out from what is written. Where the program runs, the generated Rust may use Rust's own
 `str::split` or `Vec::len`, with a test that the two agree. This question lists every field
 the compiler still answers itself, for a value known when compiling, and asks what to do
@@ -2075,7 +2177,7 @@ Recommendation: (a). It is the rule the library already follows for lists, it sh
 compiler's part to what is really primitive, and it makes each primitive visible in one list.
 
 **2. A known list's `len`, `sum`, `min`, `max`, `reversed` and `sorted`.** These are written
-(`Cons` and `Empty` in `library.graph`), and the written ones are what they mean; for a list
+(`Cons` and `Empty` in `prelude.graph`), and the written ones are what they mean; for a list
 whose members arrive while the program runs, a run-time step answers, which is allowed. But
 for a *known* list the evaluator still answers them itself (`store_list_field`), because the
 written ones are too slow there: `sum: first + rest.sum` goes one field deeper for each
@@ -2089,7 +2191,7 @@ no decision of yours; it is evaluator work for the next round: work a field that
 with itself along `rest` out from the end of the list, one member at a time, instead of one
 level deeper per member, and write `sorted` as a merge sort. One point does need you: is a
 list's `len` its own field, as `first` and `rest` are (what the list is kept as answers it),
-or the computed `len: rest.len + 1` that `library.graph` writes? Recommended: computed, as
+or the computed `len: rest.len + 1` that `prelude.graph` writes? Recommended: computed, as
 written; the evaluator then keeps it per list as it keeps any field.
 
 **3. `format`.** It is Rust's `format!`: the holes, widths, alignment, fill, signs, bases,
@@ -2099,7 +2201,8 @@ What stays primitive is writing a number's digits (a float's especially). Recomm
 group 1 is settled, write `format` in the language over those primitives; until then it stays
 provided.
 
-**4. `type` and `graph`.** Every value has them: its set, and the drawing of what it is worked
+**4. `type` and `graph`.** *(Decided 2026-11-22 for `type`: it is not provided; it is an
+ordinary field. `graph` is unchanged for now.)* Every value has them: its set, and the drawing of what it is worked
 out from. They are what the compiler knows about a value, as `fields` is, and cannot be written
 in the language by their nature. Options: (a) they are reflection, like `fields`, and the rule
 names all three as its exceptions; (b) they leave the library and become things the REPL and
@@ -2110,3 +2213,54 @@ The rest is not magic: `fields` (the rule's one exception), a Rust function's `v
 Rust, section 12), and the run-time steps the generated Rust uses for values that arrive.
 A set made with `in` (its `members` and `len`) and a map's `len` and `fields` belong to group 1
 if (a) is chosen: `members` can be written from the list it was made from.
+
+## 69. Rules: a `for` in braces over a set of names (decided 2026-11-22)
+
+**What it is about.** A program often wants to say something about *every* member of a struct,
+whatever the members are called: "every member is a number above 5, at any depth", "every
+name ending in `_i` holds an `Int`", or (the library's coming rule) "every value has a `type`
+that is true". Until now a struct could only say things about members it names.
+
+**Decided (Part 3 of the types-as-data analysis, adopted):** a `for` in braces over a set of
+names that cannot be listed (`Str`, a regex `r"…"`) writes no field. It says what any field
+with such a name is:
+
+```
+Ints_i: { [k, Int] for k in r".*_i" };               // any name ending _i is an Int
+Deep:   { [k, (Int & > 5) | Deep] for k in Str };    // every member, at any depth
+bigger: Deep & { a: 6, b: { c: 7 } };                // fine
+small:  Deep & { a: 3 };
+// error: in `small`, the field `a` has no value: `a` is 3, but `Deep` (line 2) says
+// every member is `(Int & (> 5)) | Deep`
+```
+
+- Over a list (or a set that can be listed, such as `in ["a", "b"]`), a `for` in braces writes
+  a field for each member, as before. A list over `Str` is still refused: a list has an order.
+- `&` narrows the fields that are there; `is` and `match` test the fields that are there
+  (`({ a: 1 }) is Deep` is `false`, `({}) is Deep` is `true`). A name in two rules, or in a rule
+  and written, gets both.
+- A name nobody gave, read under a rule, is what the rule says such a field is: not known yet
+  (it waits, as `h` of `Room & { w: 10 }` does). A regex rule keeps the check for names outside
+  it.
+- The pair must be `[k, T]` with `k` the name walked, one `in` part, no conditions
+  (`E-RULE` otherwise). `T` may read `k`.
+- `fields` stays read-only: a rule writes no field, so `Deep.fields` is `[]`; narrowing
+  `fields` (Part 2) is withdrawn. Question 50 is untouched.
+- **Question 49 (recorded, not changed):** "and any others" could be *defined* as a copy of
+  `{ [k, _] for k in Str }` if braces came to say all their fields; `{ x: Int32, ..Ints_i }` is
+  "an `x`, and any names ending `_i`, which are `Int`s". Note that with open structs `&` adds
+  fields, so `Deep & { b: { c: 1 } }` with `Deep`'s `T` a union containing a struct can be
+  satisfied by adding fields; `is` is the strict test.
+- Rust: names known when compiling are a plain struct and the rule costs nothing. A struct
+  that is only a rule, given by Rust, is a `graph_runtime::Map<String, T>` when `T` is a Rust
+  type (`Int32`, `Str`, `Float64`). Not built, and refused with a message that says so: a map
+  whose members are a narrower set than their Rust type (`Int32 & >= 0`), or whose names are a
+  regex (both need a door check of each entry), and a rule that mentions itself (`Deep`) with
+  names that arrive.
+- Built in `crates/graph-compiler/src/book/rules.rs` (`Piece::Rule`); tests in
+  `crates/graph-compiler/tests/sections/s07_rules.rs` and
+  `crates/graph/tests/lists_and_rules_rust.rs`. Book: [Rules](book/src/for/rules.md).
+- Open points of Part 3 still for the designer: whether one notation with two outcomes is
+  kept or the rule gets a spelling of its own; how a file says of itself which set it is in
+  (a module's own rule); `for` over sets that can be listed in brackets other than whole
+  numbers (question 36).

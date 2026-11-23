@@ -39,6 +39,8 @@ pub mod opfields;
 pub(crate) mod ops;
 pub(crate) mod regex;
 pub(crate) mod residual;
+pub(crate) mod rules;
+pub(crate) mod sections;
 pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;
@@ -151,11 +153,15 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
                 format!("`{}` has no value: {why}", d.name),
             ));
         }
-        // every list ends (section 8): a list that comes back to itself has no value
-        if ev.list_ends(&v)? == Some(false) {
+        // a list described with no end is a value when each read of it ends: it has a first
+        // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
+        // with nothing written first (`xs: [..xs]`) has no value (section 8)
+        if ev.list_ends(&v)? == Some(false)
+            && !matches!(ev.list_at(&v, 0, ev.defs[i].span), Ok(Some(x)) if x.is_value())
+        {
             let d = &ev.defs[i];
             return Err(Error::new("E-NEVER", d.span, format!(
-                    "`{}` never reaches the empty list, so it has no value (section 8: a name that mentions itself holds only what is built in finitely many steps)",
+                    "`{}` has no value: asking for its first member never ends (section 8: every read ends)",
                     d.name
                 )));
         }
@@ -228,6 +234,13 @@ impl Ev {
             }
         }
         let sts = statements(&cur);
+        for p in &sv.pieces {
+            if let val::Piece::Rule(r) = p {
+                if let Some(m) = self.rule_refusals.get(&(Rc::as_ptr(r) as usize, cur.clone())) {
+                    return (cur, m.clone());
+                }
+            }
+        }
         let why = if sts.len() >= 2 {
             let parts: Vec<String> = sts
                 .iter()
@@ -285,7 +298,7 @@ impl Ev {
                         // the field to name is the one the emptiness starts at: `area: w * h`
                         // is empty because `w` is
                         let (f, why) = if endless && !x.is_never() {
-                            (f.clone(), "its set is empty (`never`)".to_string())
+                            (f.clone(), "it is a list with no end, and a field is kept: everything kept ends (take a part, `xs[..n]`)".to_string())
                         } else {
                             self.empty_field_cause(&sv, &f)
                         };

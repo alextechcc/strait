@@ -272,8 +272,8 @@ fn test(files: &[String]) -> bool {
         walk(Path::new("."), &mut paths);
     }
     for p in paths {
-        // `library.graph` is the library itself: its examples include nothing
-        let library = p.file_name().is_some_and(|n| n == "library.graph");
+        // `prelude.graph` is the library itself: its examples include nothing
+        let library = p.file_name().is_some_and(|n| n == "prelude.graph");
         runs.push((p.display().to_string(), doctest::run_file(&p, library)));
     }
     let (mut passed, mut failed) = (0, 0);

@@ -25,9 +25,14 @@ of `Int32`s whose length is a multiple of 3). A name that mentions itself betwee
 members, `S: [] | [0, ..S, 1];` (as many 0s as 1s), still means what this page says, and
 a known list is checked against it; but between it and another set the compiler may not be
 able to tell, and a question it cannot answer does not build ([What is not built](../limits/README.md)). `X: Int32 | X` is just `Int32`. A statement with nowhere to
-start builds nothing: `a: b; b: a;`, `xs: [1, ..xs]` and `{ n: n - 1 }` are `never`, so they
-do not build. So every value ends: every list reaches the empty list, and its `len` is a
-whole number.
+start builds nothing: `a: b; b: a;`, `xs: [..xs]` and `{ n: n - 1 }` are `never`, so they
+do not build. So every set holds only values that end: every list in a set of lists reaches
+the empty list, and its `len` is a whole number.
+
+One value is not built in finitely many steps and still has a value: a list that mentions
+itself after a member written first, `ones: [1, ..ones]`. It is a description with no end,
+read a member at a time; every read of it ends, and it is never kept
+([Lists](../data/lists.md#lists-with-no-end)).
 
 To check `[1, 2]` against `Ints`: it is not `[]`, so its first member must be an `Int32`
 (it is) and its rest must be in `Ints`. The rest is `[2]`: its first member is an
@@ -53,8 +58,10 @@ total: sums[xs.len];                             // 6
 ```
 
 `powers` is the one list its statement builds: its first member is 1, and each of the
-others is the one before it doubled. `zs: [Int32, ..zs]` builds no list in finitely many
-steps, so it is `never`, and does not build.
+others is the one before it doubled. Without the `for i in 0..63` it has no end, and is still
+read a member at a time: `[1, ..[p * 2 for p in powers]]`. `zs: [Int32, ..zs]` is a set of
+lists (its first member is the set `Int32`), and builds no list in finitely many steps, so it
+is `never`, and does not build.
 
 **A struct** may combine with itself. Each computed field must then say what set it is
 in:

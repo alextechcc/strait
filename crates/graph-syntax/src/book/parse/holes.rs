@@ -420,7 +420,9 @@ fn outward(e: &mut Expr, bound: &mut Vec<Vec<String>>) {
         | K::Any
         | K::Never
         | K::Here
+        | K::Subject
         | K::FieldName(_) => {}
+        K::Section(x) => outward(x, bound),
         K::Field { base, .. } => outward(base, bound),
         K::Index { base, index } => {
             outward(base, bound);

@@ -10,7 +10,7 @@ pub use graph_std;
 
 /// The library's definitions (book section 10), one Rust item for each name, documented with
 /// its statement. Go-to-definition on a library name in a program (`List`, `split`) lands
-/// here; the statements are those the compiler reads (`library.graph` in `graph-compiler`).
+/// here; the statements are those the compiler reads (`prelude.graph` in `graph-compiler`).
 pub mod library {
     graph_macros::library_anchors!();
 }

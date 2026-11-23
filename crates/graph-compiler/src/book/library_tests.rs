@@ -1,4 +1,4 @@
-//! The library's written definitions (`library.graph`) and the answers its stores give agree
+//! The library's written definitions (`prelude.graph`) and the answers its stores give agree
 //! (section 10: "A store may answer a field more quickly than its definition … the store must
 //! give the same answer").
 //!
@@ -39,7 +39,7 @@ fn written_len_agrees_with_the_store() {
         "xs: [7];",
         "xs: [1, 2, 3];",
         "xs: [\"a\", [1, 2], { x: 1 }, 4];",
-        "xs: 0..40;",
+        "xs: [n for n in 0..40];",
         "xs: [n * 2 for n in 0..25, n % 3: 0];",
     ] {
         let program = graph_syntax::book::parse_program_str(src).unwrap();
@@ -92,7 +92,7 @@ fn written_text_structs_agree_with_rust() {
         ("°C,K", ","),
     ];
     for (t, by) in cases {
-        // as written in `library.graph`: what Rust's functions give
+        // as written in `prelude.graph`: what Rust's functions give
         let src = format!(
             "ps: (split & {{ text: {t:?}, by: {by:?} }}).parts;\n\
              back: (join & {{ parts: ps, by: {by:?} }}).text;\n\

@@ -17,6 +17,21 @@ last arm, `value: NotMine`): read them with today's rule, `_ => never` and
 `((a.mul | b.mul) & { left: a, right: b }).value`; nothing in their recommendations depends on
 the tag.
 
+Decided on 2026-11-22 and taken out of the open list: question 58 (lists described with no
+end: every read ends, and everything kept ends), the rules design (question 69: a `for` in
+braces over a set of names that cannot be listed says what any such field is; narrowing
+`fields` is withdrawn), and part of question 36: `a..b` is a set of whole numbers, and a set
+of whole numbers is walked from its least member up. What remains of question 36 below is
+which other sets can be listed and walked, and in what order.
+
+Decided 2026-11-22 and taken out of what follows where it applied (recorded in
+`OPEN_QUESTIONS.md`, "Decided 2026-11-22: types as data"): question 68's point 4 for `type`
+(no provided `type` field; `graph` unchanged for now); question 10 for sets of exact numbers
+(one canonical form, equal when the members are); question 11's `%` (defined on every exact
+number); question 51's list gains the patterns that start with an operator (`% m == r`,
+`.len` bounds); and Part 1's C1 (two different answers stay `a | b`, and the error names
+both). In Q22 below, `type` is no longer among the reserved names.
+
 Each question has: the decision in one sentence; the background from zero; the problem with a
 worked example (with what the compiler does today); what other languages do and whether it
 fits; the options with all their consequences; a recommendation with the exact wording for the
@@ -32,11 +47,12 @@ book; and what it would take to build.
 - **Q10:** sets are equal when they have the same members; if the compiler cannot tell, it does
   not build (the rule `match` already uses).
 - **Q15:** sets have `eq`; "known" is what the compiler knows, not a kind of value.
-- **Q36:** your "property that makes it iterable": a set value has `len` when its members are
-  known to be finitely many, and `members` (a list in `cmp` order).
+- **Q36 (partly decided 2026-11-22: ranges are sets, whole numbers are walked in order):**
+  your "property that makes it iterable": a set value has `len` when its members are known to
+  be finitely many, and `members` (a list in `cmp` order).
 - **Q26:** your suggestion: a bound asks only about values known to have `cmp`; the hidden
   run-time exception goes.
-- **Q22:** reserve only `type`, `graph`, `fields`, `keys`. **Q8:** a field name is a text; drop
+- **Q22:** reserve only `graph`, `fields`, `keys` (`type` is decided: an ordinary field). **Q8:** a field name is a text; drop
   `.x`. **Q34 (first point):** a regex follows the bound's rule.
 
 ### Part D: the Rust boundary

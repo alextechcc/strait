@@ -262,18 +262,19 @@ fn s4_again_and_again() {
 // Section 4, "Ranges": the blocks as the book writes them.
 #[test]
 fn s4_ranges() {
-    let lists = "upto:  0..5;                 // [0, 1, 2, 3, 4]\n\
-                 days:  1..=7;                // [1, 2, 3, 4, 5, 6, 7]\n\
-                 none:  3..3;                 // []\n";
+    let lists = "upto:  [i for i in 0..5];             // [0, 1, 2, 3, 4]\n\
+                 days:  [d for d in 1..=7];            // [1, 2, 3, 4, 5, 6, 7]\n\
+                 none:  [i for i in 3..3];             // []: 3..3 has no members\n";
     shows(lists, "upto", "[0, 1, 2, 3, 4]");
     shows(lists, "days", "[1, 2, 3, 4, 5, 6, 7]");
     shows(lists, "none", "[]");
     shows("xs: [9, 8, 7, 6, 5]; p: xs[1..=3];", "p", "[8, 7, 6]");
-    let sets = "Digit: in 0..=9;                     // the whole numbers 0 to 9\n\
-                Month: in 1..=12;\n\
-                Port:  in 0..65536;\n\
-                Hand:  [Str; in 1..=5];              // one to five texts: the count `>= 1 & <= 5`\n\
-                date:  { month: Month, day: in 1..=31 };\n";
+    let sets = "Digit:   0..=9;              // the whole numbers 0 to 9\n\
+                Month:   1..=12;\n\
+                Port:    0..65536;\n\
+                Natural: 0..;                // 0, 1, 2, … with no end\n\
+                date:    { month: Month, day: 1..=31 };\n\
+                Hand:    [Str; 1..=5];       // one to five texts: the count is `>= 1 & <= 5`\n";
     holds(&format!("{sets}ok: 9 is Digit;"), "ok");
     shows(&format!("{sets}ok: 13 is Month;"), "ok", "false");
     holds(&format!("{sets}ok: 8080 is Port;"), "ok");
@@ -289,6 +290,10 @@ fn s4_ranges() {
     holds(&format!("{sets}ok: (1 / 2) is (>= 0 & <= 9);"), "ok");
     shows(&format!("{sets}ok: (1 / 2) is Digit;"), "ok", "false");
     shows("r: [i * 5 for i in 0..=4];", "r", "[0, 5, 10, 15, 20]");
+    // a range is a pattern as it stands, and `in` of it is the same set
+    shows("f: { n: Int, w: match n { 0..=9 => \"digit\", _ => \"more\" } };\nx: (f & { n: 12 }).w;", "x", "\"more\"");
+    holds(&format!("{sets}ok: 12345678 is Natural;"), "ok");
+    holds("Digit: in 0..=9;\nok: 9 is Digit;", "ok");
 }
 
 #[test]

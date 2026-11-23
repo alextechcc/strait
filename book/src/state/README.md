@@ -38,7 +38,7 @@ state; a click in it goes on to the component around it.
 They are the same counter each time. Each page of this chapter starts from these two lines:
 
 ```graph
-Count: in 0..=999;     // the number kept: 0 to 999
+Count: 0..=999;     // the number kept: 0 to 999
 tag Inc; tag Reset;    // the two things a button can ask for
 ```
 

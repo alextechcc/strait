@@ -314,6 +314,7 @@ impl Ev {
             V::Val(x) => fmt_value(x),
             V::Ty(d) => desc_text(d),
             V::Num(ns) => numset_text(ns),
+            V::Sect(s) => s.text.clone(),
             V::Cmp(op, x) => format!("{} {}", op.text(), self.set_text(x, depth + 1)),
             V::Res(_, s) => self.set_text(&s.clone(), depth),
             V::Lazy(i) => self.defs[*i].name.clone(),
