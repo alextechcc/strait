@@ -23,7 +23,7 @@ means. Read the pages you touch before changing anything.
   prelude name"). Rules over name patterns are for users to write (`for k in r"…"`), never
   built into the language or the prelude's default rule.
 - Never describe the language with the words "function" or "call": computations are
-  structs narrowed with `&`, whose fields are worked out.
+  structs narrowed with `:`, whose fields are worked out (`&` and `->` are being removed: `:` is the only narrowing operator).
 
 ## Generated Rust
 
