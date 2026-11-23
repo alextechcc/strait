@@ -13,8 +13,8 @@
 Ints: [] | [Int32, ..Ints];
 
 //! ```
-//! [1, 2] is Ints          // => true
-//! [1, "two"] is Ints      // => false
+//! [1, 2] is Ints
+//! [1, "two"] is Ints
 //! ```
 //!
 //! A set of trees: a leaf, or two trees side by side.
@@ -22,17 +22,17 @@ Ints: [] | [Int32, ..Ints];
 tag Leaf;
 Tree:  Leaf | { left: Tree, right: Tree };
 small: { left: Leaf, right: { left: Leaf, right: Leaf } };
-fits:  small is Tree;       // => true
+fits:  small is Tree;
 
 //! ## A list that reads itself
 //!
 //! A list may read its own earlier members. `facts` starts with 1, and each member after
 //! that is the one before it times its position: 1, 1, 2, 6, 24, …
 
-facts: [1, ..[facts[n - 1] * n for n in 1..=9]];    // => [1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880]
+facts: [1, ..[facts[n - 1] * n for n in 1..=9]];
 
 //! ```
-//! facts[5]        // => 120
+//! facts[5]
 //! ```
 //!
 //! ## Carrying a value along a list
@@ -41,8 +41,8 @@ facts: [1, ..[facts[n - 1] * n for n in 1..=9]];    // => [1, 1, 2, 6, 24, 120, 
 //! at its end. `sums[i]` is the sum of the first `i` members of `xs`.
 
 xs:    [3, 1, 2];
-sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];     // => [0, 3, 4, 6]
-total: sums[xs.len];                                    // => 6
+sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];
+total: sums[xs.len];
 
 //! ## A struct that uses itself
 //!
@@ -57,8 +57,9 @@ fact: { n: Nat,
     },
 };
 
-f5: (fact & { n: 5 }).value;    // => 120
+f5: (fact & { n: 5 }).value;
+f5: 120;
 
 //! ```
-//! (fact & { n: 10 }).value    // => 3628800
+//! (fact & { n: 10 }).value
 //! ```

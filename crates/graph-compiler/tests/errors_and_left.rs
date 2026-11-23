@@ -613,7 +613,7 @@ fn a_bound_asks_only_about_values_with_cmp_at_compile_time_and_run_time_alike() 
 
 #[test]
 fn the_library_tags_and_operator_fields_are_written_in_the_library() {
-    // `tag None;` … and `number_operators` in library.graph
+    // `tag None;` … and `number_operators` in prelude.graph
     assert_eq!(show("x: Missing;", "x"), "Missing");
     assert_eq!(show("x: (2.mul & { left: 2, right: 3 }).value;", "x"), "6");
     assert_eq!(

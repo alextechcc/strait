@@ -12,8 +12,9 @@ The values a [statement](basic-syntax.md) can name, and the sets that come with 
 - When an exact number and a float meet in arithmetic, the exact number becomes a float
   of that kind first. A `Float32` and a `Float64` do not meet: turn one into the other.
   Comparing an exact number with a float compares the two exactly.
-- `a / b` divides, and `a % b` is the remainder of two whole numbers. On exact numbers
-  both need `b` to be known not to be 0. On floats they do what they do in Rust.
+- `a / b` divides, and `a % b` is what is left of `a` after taking whole `b`s away, toward
+  zero, as Rust's `%` does: `7 % 3` is `1`, `-7 % 2` is `-1`, and `3.5 % 1` is `0.5`. On
+  exact numbers both need `b` to be known not to be 0. On floats they do what they do in Rust.
 - Text is in double quotes.
 - **A text with holes** is `f"…"`: `f"{n} of {total}"` is the text with the values of `n`
   and `total` written in their places. A hole holds any value of the language, `{c.kind}`

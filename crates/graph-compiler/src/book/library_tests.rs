@@ -1,4 +1,4 @@
-//! The library's written definitions (`library.graph`) and the answers its stores give agree
+//! The library's written definitions (`prelude.graph`) and the answers its stores give agree
 //! (section 10: "A store may answer a field more quickly than its definition … the store must
 //! give the same answer").
 //!
@@ -92,7 +92,7 @@ fn written_text_structs_agree_with_rust() {
         ("°C,K", ","),
     ];
     for (t, by) in cases {
-        // as written in `library.graph`: what Rust's functions give
+        // as written in `prelude.graph`: what Rust's functions give
         let src = format!(
             "ps: (split & {{ text: {t:?}, by: {by:?} }}).parts;\n\
              back: (join & {{ parts: ps, by: {by:?} }}).text;\n\

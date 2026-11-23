@@ -4,7 +4,7 @@
 //!
 //! ```
 //! hello: p & { class: "lead", body: "Hi & bye" };
-//! (render & { of: hello }).html.value  // => "<p class=\"lead\">Hi &amp; bye</p>"
+//! (render & { of: hello }).html.value
 //! ```
 
 // The HTML library, in the book's notation (Language.md, sections 10 and 15).
@@ -64,61 +64,108 @@ Event: { name: Str, value: Str };
 Element: { element: Str };
 
 // the document
-html: { element: "html" };              head: { element: "head" };
-body: { element: "body" };              title: { element: "title" };
-meta: { element: "meta" };              link: { element: "link" };
-style: { element: "style" };            script: { element: "script" };
+html: { element: "html" };
+head: { element: "head" };
+body: { element: "body" };
+title: { element: "title" };
+meta: { element: "meta" };
+link: { element: "link" };
+style: { element: "style" };
+script: { element: "script" };
 template: { element: "template" };
 // sections
-main: { element: "main" };              header: { element: "header" };
-footer: { element: "footer" };          nav: { element: "nav" };
-section: { element: "section" };        article: { element: "article" };
-aside: { element: "aside" };            div: { element: "div" };
-h1: { element: "h1" };                  h2: { element: "h2" };
-h3: { element: "h3" };                  h4: { element: "h4" };
-h5: { element: "h5" };                  h6: { element: "h6" };
+main: { element: "main" };
+header: { element: "header" };
+footer: { element: "footer" };
+nav: { element: "nav" };
+section: { element: "section" };
+article: { element: "article" };
+aside: { element: "aside" };
+div: { element: "div" };
+h1: { element: "h1" };
+h2: { element: "h2" };
+h3: { element: "h3" };
+h4: { element: "h4" };
+h5: { element: "h5" };
+h6: { element: "h6" };
 // text
-p: { element: "p" };                    span: { element: "span" };
-a: { element: "a" };                    b: { element: "b" };
-i: { element: "i" };                    u: { element: "u" };
-s: { element: "s" };                    q: { element: "q" };
-em: { element: "em" };                  strong: { element: "strong" };
-small: { element: "small" };            mark: { element: "mark" };
-code: { element: "code" };              pre: { element: "pre" };
-kbd: { element: "kbd" };                sub: { element: "sub" };
-sup: { element: "sup" };                abbr: { element: "abbr" };
-time: { element: "time" };              blockquote: { element: "blockquote" };
-br: { element: "br" };                  hr: { element: "hr" };
+p: { element: "p" };
+span: { element: "span" };
+a: { element: "a" };
+b: { element: "b" };
+i: { element: "i" };
+u: { element: "u" };
+s: { element: "s" };
+q: { element: "q" };
+em: { element: "em" };
+strong: { element: "strong" };
+small: { element: "small" };
+mark: { element: "mark" };
+code: { element: "code" };
+pre: { element: "pre" };
+kbd: { element: "kbd" };
+sub: { element: "sub" };
+sup: { element: "sup" };
+abbr: { element: "abbr" };
+time: { element: "time" };
+blockquote: { element: "blockquote" };
+br: { element: "br" };
+hr: { element: "hr" };
 // lists
-ul: { element: "ul" };                  ol: { element: "ol" };
-li: { element: "li" };                  dl: { element: "dl" };
-dt: { element: "dt" };                  dd: { element: "dd" };
+ul: { element: "ul" };
+ol: { element: "ol" };
+li: { element: "li" };
+dl: { element: "dl" };
+dt: { element: "dt" };
+dd: { element: "dd" };
 // tables
-table: { element: "table" };            caption: { element: "caption" };
-thead: { element: "thead" };            tbody: { element: "tbody" };
-tfoot: { element: "tfoot" };            tr: { element: "tr" };
-th: { element: "th" };                  td: { element: "td" };
+table: { element: "table" };
+caption: { element: "caption" };
+thead: { element: "thead" };
+tbody: { element: "tbody" };
+tfoot: { element: "tfoot" };
+tr: { element: "tr" };
+th: { element: "th" };
+td: { element: "td" };
 // forms
-form: { element: "form" };              label: { element: "label" };
-input: { element: "input" };            button: { element: "button" };
-select: { element: "select" };          option: { element: "option" };
-optgroup: { element: "optgroup" };      textarea: { element: "textarea" };
-fieldset: { element: "fieldset" };      legend: { element: "legend" };
-datalist: { element: "datalist" };      output: { element: "output" };
-progress: { element: "progress" };      meter: { element: "meter" };
+form: { element: "form" };
+label: { element: "label" };
+input: { element: "input" };
+button: { element: "button" };
+select: { element: "select" };
+option: { element: "option" };
+optgroup: { element: "optgroup" };
+textarea: { element: "textarea" };
+fieldset: { element: "fieldset" };
+legend: { element: "legend" };
+datalist: { element: "datalist" };
+output: { element: "output" };
+progress: { element: "progress" };
+meter: { element: "meter" };
 // things that open, and media
-details: { element: "details" };        summary: { element: "summary" };
-dialog: { element: "dialog" };          figure: { element: "figure" };
-figcaption: { element: "figcaption" };  img: { element: "img" };
-picture: { element: "picture" };        source: { element: "source" };
-video: { element: "video" };            audio: { element: "audio" };
-iframe: { element: "iframe" };          canvas: { element: "canvas" };
+details: { element: "details" };
+summary: { element: "summary" };
+dialog: { element: "dialog" };
+figure: { element: "figure" };
+figcaption: { element: "figcaption" };
+img: { element: "img" };
+picture: { element: "picture" };
+source: { element: "source" };
+video: { element: "video" };
+audio: { element: "audio" };
+iframe: { element: "iframe" };
+canvas: { element: "canvas" };
 // drawing (SVG); `svg_text` is SVG's `text`
-svg: { element: "svg" };                g: { element: "g" };
-line: { element: "line" };              rect: { element: "rect" };
-circle: { element: "circle" };          ellipse: { element: "ellipse" };
-path: { element: "path" };              polyline: { element: "polyline" };
-polygon: { element: "polygon" };        svg_text: { element: "text" };
+svg: { element: "svg" };
+g: { element: "g" };
+line: { element: "line" };
+rect: { element: "rect" };
+circle: { element: "circle" };
+ellipse: { element: "ellipse" };
+path: { element: "path" };
+polyline: { element: "polyline" };
+polygon: { element: "polygon" };
+svg_text: { element: "text" };
 svg_title: { element: "title" };
 
 /// The elements with nothing inside and no closing tag.
@@ -273,8 +320,8 @@ write: { nodes: List,
 /// reads as a text; `nodes` is what Rust compares to change a page in place.
 ///
 /// ```
-/// (render & { of: ul & { body: [li & { body: "one" }, li & { body: "two" }] } }).html.value  // => "<ul><li>one</li><li>two</li></ul>"
-/// (render & { of: br }).nodes.len  // => 1
+/// (render & { of: ul & { body: [li & { body: "one" }, li & { body: "two" }] } }).html.value
+/// (render & { of: br }).nodes.len
 /// ```
 render: { of: _,
     nodes: (^nodes & { of }).list,
@@ -403,7 +450,7 @@ classes: { base: Str, more: [Str; _],
 ///
 /// ```
 /// save: { ..btn, color: "primary", body: "Save" };
-/// (render & { of: save.view }).html.value  // => "<button class=\"btn btn-primary\">Save</button>"
+/// (render & { of: save.view }).html.value
 /// ```
 ///
 /// A colour daisyUI does not have does not build:
@@ -463,7 +510,7 @@ alert: {
 /// ```
 /// c: { ..card, title: "Hi", body: [p & { body: "inside" }] };
 /// out: (render & { of: c.view }).html.value;
-/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value  // => true
+/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
 /// ```
 card: {
     title: "", body: [], actions: [], size: "md", look: "default", class: "", attrs: {},

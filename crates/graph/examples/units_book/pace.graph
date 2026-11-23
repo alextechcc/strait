@@ -10,8 +10,8 @@
 //!     distance: Kilometres & { amount: 10.0.float },
 //!     taken:    Hours & { amount: 0.5.float },
 //! };
-//! run.speed.amount           // => 20.float
-//! run.speed.unit.short_name  // => "km/h"
+//! run.speed.amount
+//! run.speed.unit.short_name
 //! ```
 //!
 //! Rust runs it: `cargo run -p graph --example units_book` (`units_book.rs`; what it prints

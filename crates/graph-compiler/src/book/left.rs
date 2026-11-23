@@ -51,23 +51,17 @@ impl Ev {
         env: &Env,
     ) {
         if from < to {
-            let mut e = Some(env);
-            let mut file = InFile::Program;
-            while let Some(n) = e {
-                match n.frame {
-                    Frame::File => break,
-                    Frame::Scope(k) => {
-                        file = InFile::Scope(k);
-                        break;
-                    }
-                    Frame::Library => {
-                        file = InFile::Library;
-                        break;
-                    }
-                    _ => e = n.parent.as_ref(),
-                }
-            }
+            let file = file_of(env);
             self.origins.push((from, to, st.clone(), file));
+        }
+    }
+
+    /// The text of a file: the program's (`program`), an included file's, or the library's.
+    pub(crate) fn file_text(&self, file: InFile, program: &str) -> Rc<str> {
+        match file {
+            InFile::Program => program.into(),
+            InFile::Scope(k) => self.scope_texts.get(k).cloned().flatten().unwrap_or_default(),
+            InFile::Library => super::library::LIBRARY_SOURCE.into(),
         }
     }
 
@@ -125,6 +119,40 @@ fn span_text(src: &str, sp: Span) -> Option<String> {
         }
     }
     Some(out)
+}
+
+/// The file the scope `env` is in.
+pub(crate) fn file_of(env: &Env) -> InFile {
+    let mut e = Some(env);
+    while let Some(n) = e {
+        match n.frame {
+            Frame::File => break,
+            Frame::Scope(k) => return InFile::Scope(k),
+            Frame::Library => return InFile::Library,
+            _ => e = n.parent.as_ref(),
+        }
+    }
+    InFile::Program
+}
+
+/// The statements of a struct's pieces about `f`, each with the file it is written in.
+fn field_statements_in(sv: &StructV, f: &str) -> Vec<(Rc<ast::Statement>, InFile)> {
+    let mut out = Vec::new();
+    for p in sv.pieces.iter() {
+        if let Piece::Lit { lit, skip, env, .. } = p {
+            if skip.contains(f) {
+                continue;
+            }
+            for st in &lit.stmts {
+                if let ast::Left::Pattern(pt) = &st.left {
+                    if pt.names().iter().any(|n| n.name == f) {
+                        out.push((st.clone(), file_of(env)));
+                    }
+                }
+            }
+        }
+    }
+    out
 }
 
 /// Writes what is left of values of one program.
@@ -692,17 +720,7 @@ impl Writer<'_> {
             }
             let (line, statement) = match w.ev.origin_of(t) {
                 Some((st, file)) => {
-                    let text: Rc<str> = match file {
-                        InFile::Program => w.src.into(),
-                        InFile::Scope(k) => {
-                            w.ev.scope_texts
-                                .get(k)
-                                .cloned()
-                                .flatten()
-                                .unwrap_or_default()
-                        }
-                        InFile::Library => super::library::LIBRARY_SOURCE.into(),
-                    };
+                    let text = w.ev.file_text(file, w.src);
                     (
                         ast::line(st.span),
                         span_text(&text, st.span).unwrap_or_default(),
@@ -896,9 +914,13 @@ impl BookProgram {
                         _ => false,
                     });
                     let text = if given {
-                        field_statements_ast(&sv, &f)
+                        // written in the file of the piece that says it (an included
+                        // file's struct is cut from that file's text)
+                        field_statements_in(&sv, &f)
                             .first()
-                            .and_then(|st| span_text(&self.source, st.right.span))
+                            .and_then(|(st, file)| {
+                                span_text(&w.ev.file_text(*file, &self.source), st.right.span)
+                            })
                             .unwrap_or_else(|| "_".into())
                     } else {
                         w.left(&x, 1, Some(&format!("{name}_{f}")))?

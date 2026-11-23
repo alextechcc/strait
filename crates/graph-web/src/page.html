@@ -1239,7 +1239,7 @@ function drawPeek() {
     else if (p.where === "loaded") html += `<div class="pk-place">${tabs.some(t => t.name === p.file) ? `<button type="button" data-p="file" data-k="${k}" title="open its tab">${esc(p.file)}:${p.line}</button>` : `<span class="note">${esc(p.file)}:${p.line}</span>`}<code>${hl(p.text)}</code></div>`;
     else if (p.where === "library") {
       const src = p.source.split("\n").map((l, j) => j + p.source_line === p.line ? `<span class="pk-line">${hl(l)}</span>` : hl(l)).join("\n");
-      html += `<div class="pk-note">library.graph · <b>${esc(p.of || "")}</b> · line ${p.line}</div><pre class="mono pk-src">${src}</pre>`;
+      html += `<div class="pk-note">prelude.graph · <b>${esc(p.of || "")}</b> · line ${p.line}</div><pre class="mono pk-src">${src}</pre>`;
     } else html += `<div class="pk-note">in an included file${p.file ? " (" + esc(p.file) + ")" : ""}</div>`;
   });
   if (r.built === false && r.kind !== "keyword") html += `<div class="pk-note">The program does not build as it is, so this is read from what is written.</div>`;
@@ -2735,7 +2735,7 @@ function treeHtml(n, depth) {
 }
 function cardHtml(r) {
   const p = (r.places || [])[0];
-  const where = !p ? "" : p.where === "cell" ? `cell ${p.index + 1}, line ${p.line + 1}` : p.where === "library" ? `library.graph:${p.line}` : p.where === "loaded" ? `${p.file}:${p.line}` : "";
+  const where = !p ? "" : p.where === "cell" ? `cell ${p.index + 1}, line ${p.line + 1}` : p.where === "library" ? `prelude.graph:${p.line}` : p.where === "loaded" ? `${p.file}:${p.line}` : "";
   const written = !p ? "" : p.where === "library" ? (p.source || "").split("\n").slice(Math.max(0, p.line - p.source_line), Math.max(0, p.line - p.source_line) + 6).join("\n") : p.text || "";
   // the value: in Runtime the one with the values given (the cells' tree), else the program's
   const live = runtime && r.kind === "name" && treeData ? (treeData.names || []).find(n => n.label === r.name) : null;

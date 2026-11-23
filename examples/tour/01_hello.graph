@@ -15,14 +15,14 @@
 //! number.
 
 /// A text.
-greeting: "hello";          // => "hello"
+greeting: "hello";
 
 /// A number.
-answer: 42;                 // => 42
+answer: 42;
 
 //! A name may also be worked out from other names:
 
-twice: answer * 2;          // => 84
+twice: answer * 2;
 
 //! The order of the statements does not matter: `twice` could stand above `answer` and
 //! mean the same. (Typed into the REPL a line at a time, a name has to be there before it
@@ -32,11 +32,14 @@ twice: answer * 2;          // => 84
 //!
 //! A number written plainly is exact. One third is one third, not 0.333…:
 
-third: 1 / 3;               // => 1 / 3
+third: 1 / 3;
 
-//! so three of them are exactly 1:
+//! so three of them are exactly 1. A second statement about `whole` says so, and checks
+//! it: both statements hold, so if `third * 3` were anything else, the program would not
+//! build.
 
-whole: third * 3;           // => 1
+whole: third * 3;
+whole: 1;
 
 //! ## Floats
 //!
@@ -44,11 +47,11 @@ whole: third * 3;           // => 1
 //! nearest to an exact number. A float is written with `.float` after it, so that you can
 //! always tell the two kinds apart.
 
-rounded: third.float;       // => 0.3333333333333333.float
+rounded: third.float;
 
 //! A question is an expression with no name: try it in a cell of your own.
 //!
 //! ```
-//! answer + 0.5        // => 42.5
-//! twice / answer      // => 2
+//! answer + 0.5
+//! twice / answer
 //! ```

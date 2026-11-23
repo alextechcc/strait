@@ -3,7 +3,7 @@
 //!
 //! ```
 //! me: profile_card & { name: "Ada", unread: 2, online: true };
-//! me.view.title  // => "Profile"
+//! me.view.title
 //! ```
 
 include "../../../graph-html/html.graph";

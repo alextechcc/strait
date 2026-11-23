@@ -121,7 +121,7 @@ fn a_names_doc_and_what_it_is_worked_out_to() {
     let v = definition(&cells, 0, at + 1);
     assert_eq!(v["doc"], "What is counted.\nTwice, too.", "{v:#}");
     assert_eq!(v["uses"].as_array().unwrap().len(), 2, "{v:#}");
-    // a library name's doc comes from library.graph
+    // a library name's doc comes from prelude.graph
     let v = definition(&["[3, 1].sorted"], 0, 8);
     assert!(v["doc"].as_str().unwrap().starts_with("The members in the order"), "{v:#}");
 }

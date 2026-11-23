@@ -7,40 +7,40 @@
 //! ## Changing every member
 
 xs:      [3, 1, 2];
-doubled: [x * 2 for x in xs];           // => [6, 2, 4]
+doubled: [x * 2 for x in xs];
 
 //! Try a walk of your own:
 //!
 //! ```
-//! [x + 1 for x in xs]     // => [4, 2, 3]
+//! [x + 1 for x in xs]
 //! ```
 //!
 //! ## Choosing members
 //!
 //! A pattern that some members do not fit leaves them out: here, the members above 1.
 
-big: [x for x & > 1 in xs];             // => [3, 2]
+big: [x for x & > 1 in xs];
 
 //! A condition after a comma chooses too: the members for which `x % 2` is 0.
 
-evens: [x for x in xs, x % 2: 0];       // => [2]
+evens: [x for x in xs, x % 2: 0];
 
 //! ## Doing something a number of times
 //!
 //! A range is what is walked to do something a number of times.
 
-squares: [i * i for i in 1..=4];        // => [1, 4, 9, 16]
+squares: [i * i for i in 1..=4];
 
 //! ## Taking each member apart
 //!
 //! The pattern may take each member apart, and name the pieces it needs.
 
 pairs: [[1, "one"], [2, "two"]];
-words: [word for [_, word] in pairs];   // => ["one", "two"]
+words: [word for [_, word] in pairs];
 
 //! Two `in` parts give every combination.
 
-grid: [[x, y] for x in 0..2, y in 0..2];    // => [[0, 0], [0, 1], [1, 0], [1, 1]]
+grid: [[x, y] for x in 0..2, y in 0..2];
 
 //! ## A list's own fields
 //!
@@ -50,21 +50,22 @@ grid: [[x, y] for x in 0..2, y in 0..2];    // => [[0, 0], [0, 1], [1, 0], [1, 1
 names: ["cy", "ann", "bo"];
 
 //! ```
-//! names.sorted                // => ["ann", "bo", "cy"]
-//! names.sorted.enumerated     // => [[0, "ann"], [1, "bo"], [2, "cy"]]
+//! names.sorted
+//! names.sorted.enumerated
 //! ```
 //!
 //! Walked, they give places from 1, or the sum of the squares:
 
-ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];     // => [[1, "ann"], [2, "bo"], [3, "cy"]]
-total:  [x * x for x in xs].sum;                                // => 14
+ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];
+total:  [x * x for x in xs].sum;
+total:  14;
 
 //! ## A struct from a walk
 //!
 //! In braces, a `for` writes a struct: each `[name, value]` pair gives one field.
 
-place: { [n, i] for [i, n] in names.sorted.enumerated };    // => { ann: 0, bo: 1, cy: 2 }
+place: { [n, i] for [i, n] in names.sorted.enumerated };
 
 //! ```
-//! place.bo        // => 1
+//! place.bo
 //! ```

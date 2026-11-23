@@ -810,7 +810,7 @@ impl Ev {
             V::Struct(sv) => {
                 // the conditions first: a struct whose condition fails has no value at all
                 for (x, s, sp) in self.struct_conditions(sv)? {
-                    match self.fits(&x, &s, sp)? {
+                    match self.condition_fit(&x, &s, sp)? {
                         Fit::Yes => {}
                         Fit::No => {
                             return err(

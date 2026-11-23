@@ -10,4 +10,4 @@
 //     struct has a field `z`: did you mean `x`?
 
 point: { x: Int32, y: Int32 };
-depth: point.z;   // refused: E-NO-FIELD
+depth: point.z;   // does not build: no `z`

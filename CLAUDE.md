@@ -6,7 +6,7 @@ means. Read the pages you touch before changing anything.
 ## Absolutely minimal magic
 
 - No field is magic. Every field of the library is written in the language itself
-  (`library.graph`, `html.graph`, …), with one exception: `fields`, the field that walks
+  (`prelude.graph`, `html.graph`, …), with one exception: `fields`, the field that walks
   over a struct's members, because the language cannot state it.
 - Anything else the compiler would "just know" (text splitting and joining, `format`,
   `same`, `get`, list fields, …) is either written in the language or is an open question

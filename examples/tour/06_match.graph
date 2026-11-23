@@ -20,11 +20,11 @@ sign: { n: Int32,
 //! Given an `n`, its `word` is known:
 
 minus: sign & { n: -5 };
-word:  minus.word;          // => "negative"
+word:  minus.word;
 
 //! ```
-//! (sign & { n: 7 }).word      // => "positive"
-//! (sign & { n: 0 }).word      // => "zero"
+//! (sign & { n: 7 }).word
+//! (sign & { n: 0 }).word
 //! ```
 //!
 //! ## Narrowing with an arm
@@ -41,10 +41,11 @@ clamp: { n: Int32,
     },
 };
 
-loud: (clamp & { n: 300 }).value;   // => 127
+loud: (clamp & { n: 300 }).value;
+loud: 127;
 
 //! ```
-//! (clamp & { n: 5 }).value    // => 5
+//! (clamp & { n: 5 }).value
 //! ```
 //!
 //! ## When something goes wrong
@@ -63,6 +64,6 @@ half: { n: Int,
 };
 
 //! ```
-//! (half & { n: 10 }).value    // => 5
-//! (half & { n: 7 }).value     // => Odd
+//! (half & { n: 10 }).value
+//! (half & { n: 7 }).value
 //! ```

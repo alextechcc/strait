@@ -391,3 +391,33 @@ fn a_line_that_does_not_read_gets_the_error_about_what_was_meant() {
     let e = r.line("a: [1, 2");
     assert!(e.contains("this `[` is never closed"), "{e}");
 }
+
+#[test]
+fn a_set_taken_from_an_included_file_is_written_from_that_file() {
+    // the text of `Vec2`'s fields is in `vectors.graph`, not in the program
+    let dir = std::env::temp_dir().join(format!("graph-repl-vec-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("vectors.graph"),
+        "// a line that moves the text along, so a cut from the wrong file shows\nVec2: { x: Rational, y: Rational };\nhelper: 3;\n",
+    )
+    .unwrap();
+    let src = format!(
+        "include {:?} as vectors;\n{{ Vec2 }}: vectors;",
+        dir.join("vectors.graph").display().to_string()
+    );
+    let mut r = Repl::with_source_in(&src, graph_repl::repl::Files::Read).expect("loads");
+    let out = r.line("Vec2");
+    assert!(out.contains("x: Rational") && out.contains("y: Rational"), "{out}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sets_of_numbers_are_written_as_a_rust_programmer_would() {
+    let code = graph_repl::repl::rust_of(
+        "Gap: Int & (>= 1 & <= 3 | >= 7 & <= 9);\nEven: Int & % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\nexport check;",
+    );
+    let flat: String = code.split_whitespace().collect();
+    assert!(flat.contains("matches!(d,1..=3|7..=9)"), "{code}");
+    assert!(flat.contains("d%2==0"), "{code}");
+}

@@ -377,7 +377,7 @@ fn word_at(code: &str, offset: usize) -> Option<(String, usize)> {
     Some((cs[s..e].iter().collect(), s))
 }
 
-/// The library's source of the definition a line of `library.graph` is in (its top-level
+/// The library's source of the definition a line of `prelude.graph` is in (its top-level
 /// statement, at most 40 lines from the line asked for on), and the line it starts at.
 fn library_source(line: usize) -> (String, usize) {
     let src = graph_compiler::book::library::LIBRARY_SOURCE;
@@ -570,14 +570,14 @@ pub fn definition(base: &str, cells: &[Cell], cell: usize, offset: usize, bad: &
     };
     let about = match (&d.provided, d.kind) {
         (Some(p), _) if d.places.is_empty() => Some(format!(
-            "Provided by the compiler: {} has it (section 10, “What a value already has”). The language cannot write it, so library.graph does not.",
+            "Provided by the compiler: {} has it (section 10, “What a value already has”). The language cannot write it, so prelude.graph does not.",
             match p.on.as_str() {
                 "any" => "every value".to_string(),
                 "struct" => "the struct".to_string(),
                 k => format!("every {k}"),
             }
         )),
-        (Some(_), _) => Some("Written in library.graph; the compiler's provided part answers it where the language cannot, such as for values that arrive while the program runs (section 10).".to_string()),
+        (Some(_), _) => Some("Written in prelude.graph; the compiler's provided part answers it where the language cannot, such as for values that arrive while the program runs (section 10).".to_string()),
         (None, Kind::Set) => Some("A set that comes with the language (section 2).".to_string()),
         (None, Kind::Nothing) => Some("Nothing here defines it.".to_string()),
         _ => None,
@@ -729,7 +729,7 @@ mod tests {
         ]);
         // a statement written last without its `;`, with a comment after it or not
         assert_eq!(name_places("x: 3")[0].end, (0, 4));
-        assert_eq!(name_places("x: { a: 3 }   // => { a: 3 }")[0].end, (0, 11));
+        assert_eq!(name_places("x: { a: 3 }   // a comment")[0].end, (0, 11));
     }
 
     #[test]

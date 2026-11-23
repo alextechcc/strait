@@ -42,6 +42,7 @@
 - [Operators](operators/README.md)
     - [Comparisons](operators/comparisons.md)
 - [The library](library/README.md)
+    - [The prelude](library/prelude.md)
     - [What a value already has](library/what-a-value-already-has.md)
     - [What needs more than one value](library/what-needs-more-than-one-value.md)
     - [Said with what is there](library/said-with-what-is-there.md)

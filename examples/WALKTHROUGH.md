@@ -79,11 +79,10 @@ statement.
 
 **How to read a tour file.** Each file is written to be read from top to bottom, as a
 notebook: `//!` lines are its prose (Markdown: a title, an introduction, then a heading for
-each new thing), and between them come the statements, a few at a time. A statement that
-ends with `// => answer` says what it shows, and a code block in the prose lists questions
-the same way, `question // => answer`. Ask them yourself and compare. The tests
-(`crates/cargo-graph/tests/examples.rs`, and `cargo graph test`, which runs the prose's
-examples) ask every one of them, so the answers in the files are always true.
+each new thing), and between them come the statements, a few at a time; in the notebook
+each group shows the value of its last statement. A code block in the prose is an example
+to try. Where a result matters, a second statement about the same name pins it
+(`whole: 1;`): both hold, so if the first were anything else the file would not build.
 
 ## The tour
 

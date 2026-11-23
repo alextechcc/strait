@@ -8,7 +8,12 @@ What is not built because the book leaves a question open.
   `wrap` and `saturate` are not in the library, so the `counter` of [Structs Rust runs](../rust/structs-rust-runs.md) does not build.
 - **Kept fields whose sum is an `Int`, a list input reset at each settle, and sources**
   read with `get` ([Rust](../rust/README.md)): the mechanism of kept fields is built; sources are not.
-- **Equality of sets** other than named sets.
+- **Equality of sets** other than named sets and sets of exact numbers (those are equal when they hold the same numbers).
 - **The sum of an empty list** (`[].sum`): refused while compiling, 0 as the program runs, until
   this is decided.
 - **A pool of memory shared by several stores** ([The library](../library/README.md)).
+- **`Int`, `Nat`, the sized integers and `Numeric` written in the prelude**, as
+  `Int: { value: Rational, type: value % 1 == 0 }`, and the prelude's rule that every
+  member's `type` is `true`: waiting on how a plain value has a `value` (OPEN_QUESTIONS,
+  "Decided 2026-11-22: types as data") and on a `for` over a set of names. Until then these
+  sets are provided by the compiler, in the canonical form of [Patterns](../getting-started/patterns.md).
