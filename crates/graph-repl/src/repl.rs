@@ -1282,3 +1282,166 @@ fn written_names(inside: &str) -> Vec<String> {
     }
     out
 }
+
+// ---------------------------------------------------------------- the Rust of one name
+
+/// The Rust `graph!` writes for one name of a program, as if the program exported it
+/// (`export name;` is added and the expansion made the same way as `rust_of_in`): the
+/// whole expansion, and the items about the name (the struct or enum or constant it
+/// becomes, and its `impl`s) with every item of the expansion they name, followed in turn.
+pub struct RustOf {
+    pub whole: String,
+    pub focused: String,
+    /// The Rust names of the items about the name itself.
+    pub items: Vec<String>,
+}
+
+/// `RustOf` for `name`, or the compiler's error (why it has no Rust form).
+pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
+    let already = graph_syntax::book::parse_program_str(src)
+        .map(|p| {
+            p.items.iter().any(|i| {
+                matches!(i, graph_syntax::book::Item::Export(e) if e.name.name == name)
+            })
+        })
+        .unwrap_or(false);
+    let program = if already {
+        src.to_string()
+    } else {
+        format!("{src}\nexport {name};\n")
+    };
+    let ts: proc_macro2::TokenStream = program
+        .parse()
+        .map_err(|e| format!("the program is not Rust tokens: {e}"))?;
+    let out = graph_codegen::expand(
+        graph_compiler::Source::tokens(ts).files(files),
+        graph_codegen::Tooling::Without,
+    );
+    let file = syn::parse2::<syn::File>(out.clone()).map_err(|_| out.to_string())?;
+    // an error the expansion carries (`compile_error!`) is the answer
+    let text = out.to_string();
+    if let Some(at) = text.find("compile_error") {
+        let msg = text[at..]
+            .split('"')
+            .nth(1)
+            .unwrap_or("it has no Rust form")
+            .replace("\\\"", "\"");
+        return Err(msg);
+    }
+    let whole = prettyplease::unparse(&file);
+    let camel = graph_compiler::book::lower::upper_camel(name);
+    let (focused, items) = focused_items(&file, &[name.to_string(), camel]);
+    Ok(RustOf {
+        whole,
+        focused,
+        items,
+    })
+}
+
+/// The name an item defines, and for an `impl` the type it is for.
+fn item_name(it: &syn::Item) -> Option<String> {
+    Some(match it {
+        syn::Item::Struct(s) => s.ident.to_string(),
+        syn::Item::Enum(e) => e.ident.to_string(),
+        syn::Item::Const(c) => c.ident.to_string(),
+        syn::Item::Static(c) => c.ident.to_string(),
+        syn::Item::Fn(f) => f.sig.ident.to_string(),
+        syn::Item::Type(t) => t.ident.to_string(),
+        syn::Item::Trait(t) => t.ident.to_string(),
+        syn::Item::Mod(m) => m.ident.to_string(),
+        syn::Item::Impl(i) => match &*i.self_ty {
+            syn::Type::Path(p) => p.path.segments.last()?.ident.to_string(),
+            _ => return None,
+        },
+        syn::Item::Macro(m) => {
+            // `impl_graph!(Name, …)`: about its first argument
+            let t = m.mac.tokens.to_string();
+            t.split(|c: char| c == ',' || c.is_whitespace()).next()?.to_string()
+        }
+        _ => return None,
+    })
+}
+
+/// The items of an expansion about `names` (in any module), and those they name, in turn.
+fn focused_items(file: &syn::File, names: &[String]) -> (String, Vec<String>) {
+    use quote::ToTokens;
+    // every item, with the module it is in
+    fn flat<'a>(items: &'a [syn::Item], out: &mut Vec<&'a syn::Item>) {
+        for it in items {
+            match it {
+                syn::Item::Mod(m) if m.content.is_some() => flat(&m.content.as_ref().unwrap().1, out),
+                syn::Item::Const(c) if c.ident == "_" => {
+                    // `const _: () = { … };`: its items
+                    if let syn::Expr::Block(b) = &*c.expr {
+                        let inner: Vec<syn::Item> = b
+                            .block
+                            .stmts
+                            .iter()
+                            .filter_map(|s| match s {
+                                syn::Stmt::Item(i) => Some(i.clone()),
+                                _ => None,
+                            })
+                            .collect();
+                        let leaked: &'a [syn::Item] = Box::leak(inner.into_boxed_slice());
+                        flat(leaked, out);
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+    }
+    let mut all = Vec::new();
+    flat(&file.items, &mut all);
+    let named: Vec<Option<String>> = all.iter().map(|i| item_name(i)).collect();
+    let words = |it: &syn::Item| -> std::collections::BTreeSet<String> {
+        let mut out = std::collections::BTreeSet::new();
+        fn walk(ts: proc_macro2::TokenStream, out: &mut std::collections::BTreeSet<String>) {
+            for t in ts {
+                match t {
+                    proc_macro2::TokenTree::Ident(i) => {
+                        out.insert(i.to_string());
+                    }
+                    proc_macro2::TokenTree::Group(g) => walk(g.stream(), out),
+                    _ => {}
+                }
+            }
+        }
+        walk(it.to_token_stream(), &mut out);
+        out
+    };
+    let mut take = vec![false; all.len()];
+    let mut queue: Vec<String> = names.to_vec();
+    let mut seen: std::collections::BTreeSet<String> = Default::default();
+    let mut own = Vec::new();
+    while let Some(n) = queue.pop() {
+        if !seen.insert(n.clone()) {
+            continue;
+        }
+        for (k, it) in all.iter().enumerate() {
+            if take[k] || named[k].as_deref() != Some(n.as_str()) {
+                continue;
+            }
+            take[k] = true;
+            if names.contains(&n) && !own.contains(&n) {
+                own.push(n.clone());
+            }
+            for w in words(it) {
+                if named.iter().any(|x| x.as_deref() == Some(w.as_str())) {
+                    queue.push(w);
+                }
+            }
+        }
+    }
+    let items: Vec<syn::Item> = all
+        .iter()
+        .zip(&take)
+        .filter(|(_, t)| **t)
+        .map(|(i, _)| (*i).clone())
+        .collect();
+    let f = syn::File {
+        shebang: None,
+        attrs: vec![],
+        items,
+    };
+    (prettyplease::unparse(&f), own)
+}
