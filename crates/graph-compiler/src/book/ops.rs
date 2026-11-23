@@ -563,7 +563,7 @@ impl Ev {
             if let Some(k) = self.cx.term_const_bool(t) {
                 return Ok(V::Val(self.cx.bool_val(k)));
             }
-            let b = self.builtin("Bool").unwrap();
+            let b = self.bool_set();
             return Ok(V::Res(t, Rc::new(b)));
         }
         Ok(self.bool_res(t))
@@ -578,7 +578,7 @@ impl Ev {
             V3::Yes => V::Val(self.cx.bool_val(true)),
             V3::No => V::Val(self.cx.bool_val(false)),
             V3::Unknown => {
-                let b = self.builtin("Bool").unwrap();
+                let b = self.bool_set();
                 V::Res(t, Rc::new(b))
             }
         }

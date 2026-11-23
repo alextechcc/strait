@@ -8,8 +8,8 @@
 //! ```
 //! trip: Kilometres & { amount: 12.5 };
 //! time: Hours & { amount: 1 / 4 };
-//! (trip / time).amount               // => 50
-//! (trip / time).unit.short_name      // => "km/h"
+//! (trip / time).amount
+//! (trip / time).unit.short_name
 //! ```
 
 // A units-of-measure library written in the language (the book's units case study,
@@ -34,8 +34,8 @@ Unit:     { dims: Dims, scale: Rational & > 0, offset: Rational, short_name: Str
 /// dimensions are the same; they multiply and divide into a quantity of new dimensions.
 ///
 /// ```
-/// ((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount  // => 3.5
-/// (Kilometres & { amount: 1 }) > (Metres & { amount: 999 })            // => true
+/// ((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount
+/// (Kilometres & { amount: 1 }) > (Metres & { amount: 999 })
 /// ```
 ///
 /// A length and a time do not add:
@@ -66,7 +66,7 @@ celsius:   { dims: temperature_dims, scale: 1,    offset: 273.15, short_name: "Â
 /// The quantities in one unit: give an `amount`.
 ///
 /// ```
-/// (Metres & { amount: 5 }).unit.short_name  // => "m"
+/// (Metres & { amount: 5 }).unit.short_name
 /// ```
 Metres:     Length & { unit: metre };
 Kilometres: Length & { unit: kilometre };
@@ -107,7 +107,7 @@ Quantity: {
              b & Quantity & { unit: { offset: 0 } }] => Quantity & {
                 unit: {
                     dims: {
-                        [k, x + y] for [k, x] in a.dims.fields, [k, y] in b.dims.fields
+                        [k, x + y] for [k, x] in a.dims, [k, y] in b.dims
                     },
                     scale:      a.unit.scale * b.unit.scale,
                     offset:     0,
@@ -127,7 +127,7 @@ Quantity: {
              b & Quantity & { unit: { offset: 0 } }] => Quantity & {
                 unit: {
                     dims: {
-                        [k, x - y] for [k, x] in a.dims.fields, [k, y] in b.dims.fields
+                        [k, x - y] for [k, x] in a.dims, [k, y] in b.dims
                     },
                     scale:      a.unit.scale / b.unit.scale,
                     offset:     0,
@@ -156,8 +156,8 @@ Quantity: {
 /// `from` written in the unit `to`, which must have the same dimensions.
 ///
 /// ```
-/// (convert & { from: Kilometres & { amount: 2 }, to: metre }).value.amount  // => 2000
-/// (convert & { from: DegreesC & { amount: 100 }, to: kelvin }).value.amount // => 373.15
+/// (convert & { from: Kilometres & { amount: 2 }, to: metre }).value.amount
+/// (convert & { from: DegreesC & { amount: 100 }, to: kelvin }).value.amount
 /// ```
 convert: { from: Quantity, to: Unit,
     value: Quantity & {
@@ -177,7 +177,7 @@ convert: { from: Quantity, to: Unit,
 ///     b:      Metres & { amount: 999.5 },
 ///     within: Metres & { amount: 1 },
 /// };
-/// near.value  // => true
+/// near.value
 /// ```
 close: { a: Quantity, b: Quantity, within: Quantity,
     gap:   a - b,

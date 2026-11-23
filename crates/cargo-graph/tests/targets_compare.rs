@@ -393,6 +393,7 @@ const SCALE_COUNTER: f64 = 1.19;
 const CLAMP_CEILING: f64 = 1.136;
 const LISTS: f64 = 1.25;
 const CHOICES: f64 = 1.25;
+const SHARES: f64 = 1.12;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
@@ -453,6 +454,33 @@ fn choices_against_their_target() {
             "ColumnXs::Float64(items) => items.len() as i64,",
             // the door tests the variant given
             "OneX::Int32(i) => *i >= 1,",
+        ],
+    );
+}
+
+const SHARE_FORMS: &str = r#"
+THIRD:  1 / 3;
+split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people, over: each > 100 };
+scaled: { amount: Rational & >= 0, by: Int32 & >= 1 & <= 8, out: amount * by / 3 };
+export THIRD; export split; export scaled;
+"#;
+
+/// Exact numbers that are not whole: a known one a `const` `Ratio`, one the compiler can bound
+/// a `Ratio` of the narrowest integers, one nothing bounds a `BigRational`.
+#[test]
+fn shares_against_their_target() {
+    check_with(
+        "shares",
+        &expand(SHARE_FORMS, None),
+        SHARES,
+        &[
+            "pub const THIRD: ::graph_std::Ratio<i32> = ::graph_std::Ratio::<i32>::new_raw(1, 3);",
+            "each: ::graph_std::Ratio<i32>",
+            "::graph_std::Ratio::new(cents, people)",
+            "pub amount: ::graph_std::BigRational",
+            "pub const fn out(self) -> &'a ::graph_std::BigRational",
+            "pub const AMOUNT_NOT_IN_SET: Mismatch",
+            "(amount * ::graph_std::BigInt::from(by)) / ::graph_std::BigInt::from(3)",
         ],
     );
 }

@@ -61,6 +61,8 @@ enum Part {
     /// A field known by its value (the index of the value in `values`).
     Given(String, usize),
     Provided(String),
+    /// A rule, known by the rule itself (what it says of which names, written once).
+    Rule(usize),
 }
 
 /// A struct's key: its pieces, and the values its given fields hold.
@@ -141,8 +143,8 @@ impl Ev {
                 }
                 Piece::Given { name, .. } => given.push(name.clone()),
                 Piece::Provided { name, .. } => parts.push(Part::Provided(name.clone())),
-                // a rule is about names that may come: no key
-                Piece::Rule(_) => return None,
+                // a rule says the same of the same names in every struct that holds it
+                Piece::Rule(r) => parts.push(Part::Rule(Rc::as_ptr(r) as usize)),
             }
         }
         // a field a definition gives (`n: Int32`, `len: 0`, `add: { … }`: written without

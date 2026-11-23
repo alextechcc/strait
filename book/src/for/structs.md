@@ -2,17 +2,19 @@
 
 Walking the fields of a struct. The examples use `point` from [Structs say what is known](../names/structs-say-what-is-known.md), and `cost` is from [Walking with for](README.md).
 
-A struct that is not a list is not walked: `for p in point` does not build. Its `fields` is a
-list of `[name, value]` pairs, one for every field the struct is known to have, and that list
-is walked. `.x` on its own is a field name as a value. A `for` in braces makes a struct from
-such pairs:
+A struct is walked as its members: `for [k, v] in point` walks one `[name, value]` pair for
+every field the struct is known to have, given or computed, copied or from another piece,
+operators included. Names that are numbers come first, in order, then the others in
+alphabetical order. Nothing is provided for this: walking is what `for` does to a struct, as
+it walks a list's members. `.x` on its own is a field name as a value. A `for` in braces
+makes a struct from such pairs:
 
 ```graph
-twice: { [k, v * 2] for [k, v] in point.fields };     // { x: 6, y: 8 }
+twice: { [k, v * 2] for [k, v] in point };     // { x: 6, y: 8 }
 ```
 
-A container of yours keeps what it holds in a list, an ordinary field, and that list is
-walked:
+A container of yours keeps what it holds in a list, an ordinary field. Walking the container
+walks its fields (`items` among them); walking the list walks what it holds:
 
 ```graph
 Bag:  { items: [Int32; _] };
@@ -20,7 +22,7 @@ b:    Bag & { items: [5, 6] };
 more: [x * 2 for x in b.items];          // [10, 12]
 ```
 
-A pair cannot give `fields` or `graph`, which every struct has ([The library](../library/README.md)). And the
+A pair cannot give `graph`, which every value has ([The library](../library/README.md)). And the
 names a `for` in braces gives are data: `+` does not read an `add` that came as a pair, since
 an operator is read only from a field written in braces ([Operators](../operators/README.md)).
 

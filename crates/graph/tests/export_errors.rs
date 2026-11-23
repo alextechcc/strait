@@ -71,12 +71,14 @@ fn a_field_that_is_a_struct_or_a_value() {
 }
 
 #[test]
-fn an_exact_number_that_is_not_whole() {
+fn an_exact_number_beyond_128_bits_that_is_not_whole() {
+    // `1 / 3` is a `const` `Ratio<i32>` (`rationals_rust.rs`); a `BigRational` cannot be made
+    // in `const` code
     expect(
-        "r: 1 / 3;\nexport r;",
+        "r: 1 / 340282366920938463463374607431768211457;\nexport r;",
         "E-EXPORT",
         (1, 0),
-        &["`r` is exported", "not whole"],
+        &["more than 128 bits", "no `const` Rust form"],
     );
 }
 

@@ -257,6 +257,14 @@ pub struct Cx {
     /// `repr_of`, kept: the types with a Rust representation, and those without.
     pub repr_memo: std::collections::BTreeMap<Rc<Desc>, crate::graph::Repr>,
     pub repr_none: std::collections::BTreeSet<Rc<Desc>>,
+    /// For each exact term that may not be whole: how large the integers of its numerator,
+    /// its denominator and the work making it can be (`facts::RatBound`), or `None` when
+    /// nothing bounds them.
+    pub rat_bounds: std::collections::HashMap<TermId, Option<crate::facts::RatBound>>,
+    /// For each type of such terms, the largest integer any of them needs (`None`: one of them
+    /// is not bounded). Its Rust form is the narrowest `Ratio` that holds it, or a
+    /// `BigRational` (`graph::Cx::repr_of`).
+    pub rat_work: std::collections::BTreeMap<Rc<Desc>, Option<num_bigint::BigInt>>,
     pub lfacts: Vec<Fact>,
     /// The first truth fact on each term, kept beside the facts so `learn` need not scan them:
     /// global ones for good, local ones with the index of their fact, undone by `reset`.
@@ -328,8 +336,11 @@ impl Cx {
             std::collections::hash_map::Entry::Occupied(e) => *e.get(),
             std::collections::hash_map::Entry::Vacant(e) => {
                 self.terms.push(e.key().0.clone());
-                self.term_desc.push(d);
+                self.term_desc.push(d.clone());
                 e.insert(next);
+                if crate::facts::may_be_fraction(&d) {
+                    self.note_fraction(next);
+                }
                 next
             }
         }

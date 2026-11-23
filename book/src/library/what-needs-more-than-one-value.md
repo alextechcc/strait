@@ -18,8 +18,8 @@ second name.
 | `format` | `text`, `with` (a list) | `value` |
 | `same` | `a`, `b` | `value`: whether they are the same, data field by data field |
 | `zip` | `left`, `right` (lists) | `value`: `[[x, y], …]`, the members side by side, as long as the shorter |
-| `data` | `of` (a struct) | `value`: the pairs of `fields` that are data |
-| `by_fields` | (copied in with `..`) | `eq` and `cmp` that compare the data fields one by one, in the order of `fields` |
+| `data` | `of` (a struct) | `value`: the `[name, value]` pairs of `of` that are data |
+| `by_fields` | (copied in with `..`) | `eq` and `cmp` that compare the data fields one by one, in the order a `for` walks them |
 | `get` | `from` (a struct), `at` (a field name) | `value`: that field, or the tag `Missing` |
 
 ```graph

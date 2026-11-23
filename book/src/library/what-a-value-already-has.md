@@ -12,7 +12,7 @@ Something computed from one value alone is a field of that value:
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | a tag | `repr` |
-| a struct | `fields` |
+| a struct | nothing: `for [k, v] in s` walks its fields ([Walking with for](../for/structs.md)) |
 | a set made from a list | `members` `len` |
 
 ```graph
@@ -22,15 +22,17 @@ low:   [4, 9].min;              // 4
 ```
 
 These names are **reserved**: no struct of yours may have a field called `min`,
-`fields` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `eq`
+`abs` or any other of them. The operator fields `add` `sub` `mul` `div` `rem` `eq`
 `cmp`, and `repr` and `display`, are the exception that is not one: any struct may give
 them, which is what [Operators](../operators/README.md) is for.
 `first`, `rest` and `len` are what make a struct a list, and `next` belongs to Rust
 ([Rust](../rust/README.md)).
 
-`type` is not among them: it is a field name like any other. A struct may have a `type`,
-and give it whatever it computes, usually a Bool that says whether the struct is what it
-should be: `Whole: { value: Rational, type: value.floor == value }`. The set a value is known
+`type` is not among them: it is a field name like any other, and the prelude's rule
+([Rules](../for/rules.md), "The default module's rule") says it is `true`. A struct type
+computes in its `type` whether a struct is what it should be:
+`Span: { lo: Int32, hi: Int32, type: lo <= hi }` holds only the spans whose `lo` is at most
+their `hi`. The set a value is known
 to be in is not a field: the REPL says it when asked for the value ([A REPL](../left/a-repl.md)).
 
 Numbers, text, Bools and tags are not structs. They have the fields above, but do not fit
@@ -38,9 +40,8 @@ a struct pattern: `3` is not in `{ abs: _ }`, and `{}` is every struct, not ever
 
 Where these come from: a list's fields are written in the library's file, as fields of the
 two shapes of `List` (`Cons` and `Empty`), and so is every struct of the next part but
-`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: `fields`, because the language has no way to
-list the fields of a value; `graph`, which is what the compiler knows about a
-value; and the fields of numbers, texts, Bools and tags and `format`, because a number or a
+`format` (`wrap` and `saturate` are not built yet). The rest are provided by the compiler: `graph`, which is what the compiler knows about
+a value; and the fields of numbers, texts, Bools and tags and `format`, because a number or a
 text is not a struct, so a written field would have no name for the value it belongs to
 (whether to give it one is an open question). A written definition is what its field means,
 also when the program runs: the Rust made from a program may use Rust's own `str::split` or a
@@ -62,15 +63,15 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   only when it gives it, as a text computed from its fields, so `{}` of a struct without one
   does not build. A quantity ([Case study: units](../units/README.md)) could give
   `display: f"{amount} {unit.short_name}"`.
-- `fields` is a list of `[name, value]` pairs, one for every field the struct is known to
-  have: given or computed, copied or from another piece, operators included. It does not list
-  `graph` and `fields`, which are about the value, not part of it. Names that are
-  numbers come first, in order, then the others in alphabetical order. The names alone are
-  `[k for [k, _] in s.fields]`.
+- **No field lists a struct's fields.** `for [k, v] in s` walks them, one `[name, value]`
+  pair for every field the struct is known to have: given or computed, copied or from
+  another piece, operators included, but not `graph`, which is about the value, not part of
+  it. Names that are numbers come first, in order, then the others in alphabetical order.
+  The names alone are `[k for [k, _] in s]`.
 - **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `eq` `cmp` `repr`
   `display` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), and the
   holes of `format`. Every other field is data, `members` and `items` included. The library's
-  `data` gives the pairs of `fields` that are data:
+  `data` gives the pairs a `for` walks that are data:
   `(data & { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
 - `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
 - `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members

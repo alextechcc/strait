@@ -87,25 +87,26 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
     assert_eq!(g.settle().value(), -128);
 }
 
+// `Int64 & w / h` is empty when the quotient is not whole: the quotient is a `Ratio<i64>`
+// as the program runs, so the test is made at the door (it was an error before exact numbers
+// that are not whole had a Rust form)
+mod quotient {
+    graph::graph! {
+        r: { w: Int32, h: Int32, q: Int64 & w / h };
+        export r;
+    }
+}
+
 #[test]
-fn rule4_an_emptiness_rust_cannot_test_is_an_error_when_exported() {
-    let code = graph_codegen::expand(
-        graph_compiler::Source::tokens(
-            "r: { w: Int32, h: Int32, q: Int64 & w / h };\nexport r;"
-                .parse()
-                .unwrap(),
-        )
-        .relative_to(None),
-        graph_codegen::Tooling::With,
-    )
-    .to_string();
-    assert!(
-        code.contains("compile_error")
-            && code.contains("E-NEVER: `r` is exported, but has no Rust form:")
-            && code.contains("cannot be made while the program runs"),
-        "{code}"
-    );
-    assert!(!code.contains("pub struct R "), "{code}");
+fn rule4_an_emptiness_of_a_quotient_is_tested_at_the_door() {
+    use quotient::*;
+    let mut g = R::new(RInputs { w: 12, h: 4 }).unwrap();
+    assert_eq!(g.settle().q(), 3);
+    assert!(g.set_w(13).is_err());
+    assert!(g.set_h(0).is_err());
+    assert!(R::new(RInputs { w: 1, h: 2 }).is_err());
+    g.set_h(-6).unwrap();
+    assert_eq!(g.settle().q(), -2);
 }
 
 mod partial_match {

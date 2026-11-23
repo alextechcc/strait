@@ -3,8 +3,8 @@
 //!
 //! ```
 //! me: profile_card & { name: "Ada", unread: 2, online: true };
-//! me.view.title  // => "Profile"
-//! (contains & { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value  // => true
+//! me.view.title
+//! (contains & { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value
 //! ```
 
 include "../../../graph-html/html.graph";

@@ -8,7 +8,8 @@
 //! process each compile runs in (see `graph_web::worker_main`).
 //!
 //! The Assistant panel's model server is set by `NEWLANG_LLM_KEY_FILE` (or `--llm-key-file`),
-//! `--llm-url`, `--llm-model` and `--llm-effort` (see `graph_web::assistant::Config`); its
+//! `--llm-url`, `--llm-model` and `--llm-effort`, and Codex by `assistant.toml` (or
+//! `--assistant-config`; see `graph_web::assistant::Config` and `assistant::codex`); its
 //! requests are answered by `Assistant::handle`: a turn runs on its own thread, and its
 //! events stream on a connection of their own (`/api/assistant/events`).
 
@@ -40,6 +41,10 @@ fn main() -> std::io::Result<()> {
     // the assistant's flags (`--llm-key-file`, `--llm-url`, …) are taken out first
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let assistant = Arc::new(Assistant::new(AssistantConfig::from_env_and_args(&mut args)));
+    // Codex's sandbox port (when `assistant.toml` sets Codex up)
+    if let Err(e) = assistant.serve_sandbox() {
+        eprintln!("graph-web: Codex: {e}");
+    }
     let addr = args
         .first()
         .cloned()

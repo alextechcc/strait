@@ -151,22 +151,9 @@ impl Ev {
         }
     }
 
-    /// A field of a map: a known field, or `fields` and `len`. Its other fields are not
-    /// known: they are read with `get` (section 10).
-    pub fn map_field(&mut self, m: &Rc<MapV>, name: &str, span: Span) -> R<V> {
-        if let Some((_, v)) = m.known.iter().find(|(f, _)| f == name) {
-            return Ok(v.clone());
-        }
-        match name {
-            "len" => {
-                let Some(t) = self.map_term(m) else {
-                    return unsupported(span, "the len of this map");
-                };
-                let t1 = self.cx.len_term(t);
-                let d = self.cx.term_desc[t1 as usize].clone();
-                Ok(V::Res(t1, Rc::new(V::Ty(d))))
-            }
-            "fields" => {
+    /// The entries of a map whose names arrive while the program runs, as `[name, value]`
+    /// pairs: what `for` walks of it, a run-time walk of the keys.
+    pub fn map_pairs(&mut self, m: &Rc<MapV>, span: Span) -> R<V> {
                 // `[name, value]` for each name: a run-time walk of the keys
                 let keys = self.map_keys(m, span)?;
                 let V::Res(kt, _) = keys else {
@@ -216,6 +203,23 @@ impl Ev {
                         source_name: Some("List".into()),
                     }))),
                 ))
+            }
+
+
+    /// A field of a map: a known field, or `fields` and `len`. Its other fields are not
+    /// known: they are read with `get` (section 10).
+    pub fn map_field(&mut self, m: &Rc<MapV>, name: &str, span: Span) -> R<V> {
+        if let Some((_, v)) = m.known.iter().find(|(f, _)| f == name) {
+            return Ok(v.clone());
+        }
+        match name {
+            "len" => {
+                let Some(t) = self.map_term(m) else {
+                    return unsupported(span, "the len of this map");
+                };
+                let t1 = self.cx.len_term(t);
+                let d = self.cx.term_desc[t1 as usize].clone();
+                Ok(V::Res(t1, Rc::new(V::Ty(d))))
             }
             _ => err(
                 "E-NO-FIELD",

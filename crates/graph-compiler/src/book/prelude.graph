@@ -6,8 +6,8 @@
 //! it works out.
 //!
 //! ```
-//! (join & { parts: ["a", "b", "c"], by: "-" }).text  // => "a-b-c"
-//! [3, 1, 2].sorted                                    // => [1, 2, 3]
+//! (join & { parts: ["a", "b", "c"], by: "-" }).text
+//! [3, 1, 2].sorted
 //! ```
 
 // The library (book section 10), written in the book's own notation, as code a program could
@@ -27,25 +27,25 @@
 ///
 /// ```
 /// maybe: 3 | None;
-/// match None { None => 0, n => n + 1 }  // => 0
+/// match None { None => 0, n => n + 1 }
 /// ```
 tag None;
 /// What `get` gives for a field that is not there.
 ///
 /// ```
-/// (get & { from: { a: 1 }, at: "b" }).value  // => Missing
+/// (get & { from: { a: 1 }, at: "b" }).value
 /// ```
 tag Missing;
 /// What `.int` and `.float` of a text give when it does not spell a number.
 ///
 /// ```
-/// "x".int  // => NotANumber
+/// "x".int
 /// ```
 tag NotANumber;
 /// What `order` (and `cmp`) give when the first value is before the second.
 ///
 /// ```
-/// (order & { a: 1, b: 2 }).value  // => Less
+/// (order & { a: 1, b: 2 }).value
 /// ```
 tag Less;
 /// What `order` gives for two values neither before the other.
@@ -58,13 +58,106 @@ tag Unordered;
 /// What a map made with `{ [k, v] for … }` is when two pairs have the same name.
 ///
 /// ```
-/// { [k, v] for [k, v] in [["a", 1], ["a", 2]] }  // => NotUnique
+/// { [k, v] for [k, v] in [["a", 1], ["a", 2]] }
 /// ```
 tag NotUnique;
 //
 // A struct that combines with itself passes its own fields on with `^` and `{ name }`
 // (section 3): `insert & { x, into: ^into.rest }` gives the next `insert` this one's `x` and
 // the rest of its `into`. So no field here exists only to give a value a second name.
+
+// ------------------------------------------------------------------ numbers and Bools (section 2)
+
+// The sets of numbers, written as patterns over the language's own leaves: `Rational` (the
+// exact numbers), `Float32` and `Float64`. `% 1 == 0` is a test with its subject left out
+// ("Patterns"): the numbers that leave nothing when divided by 1. The compiler keeps each of
+// these in one canonical form, so `Int & >= 0 & <= 255` is `UInt8`.
+/// The whole numbers.
+///
+/// ```
+/// 3 is Int
+/// 3.5 is Int
+/// ```
+Int: Rational & % 1 == 0;
+/// The whole numbers from 0 up.
+///
+/// ```
+/// 0 is Nat
+/// -1 is Nat
+/// ```
+Nat: Int & >= 0;
+/// The whole numbers that fit 8 bits with a sign: -128 to 127.
+///
+/// ```
+/// 127 is Int8
+/// 128 is Int8
+/// ```
+Int8: Int & >= -128 & <= 127;
+/// The whole numbers that fit 16 bits with a sign.
+Int16: Int & >= -32768 & <= 32767;
+/// The whole numbers that fit 32 bits with a sign.
+Int32: Int & >= -2147483648 & <= 2147483647;
+/// The whole numbers that fit 64 bits with a sign.
+Int64: Int & >= -9223372036854775808 & <= 9223372036854775807;
+/// The whole numbers from 0 that fit 8 bits: 0 to 255.
+///
+/// ```
+/// 255 is UInt8
+/// -1 is UInt8
+/// ```
+UInt8: Int & >= 0 & <= 255;
+/// The whole numbers from 0 that fit 16 bits.
+UInt16: Int & >= 0 & <= 65535;
+/// The whole numbers from 0 that fit 32 bits.
+UInt32: Int & >= 0 & <= 4294967295;
+/// The whole numbers from 0 that fit 64 bits.
+UInt64: Int & >= 0 & <= 18446744073709551615;
+/// Any number: exact, or a float of either size.
+///
+/// ```
+/// 1.5 is Numeric
+/// 1.5.float is Numeric
+/// "1" is Numeric
+/// ```
+Numeric: Rational | Float32 | Float64;
+/// `true` and `false`.
+///
+/// ```
+/// true is Bool
+/// 1 is Bool
+/// ```
+Bool: true | false;
+
+// The Rust form of each sized set: what a value of it is kept as when it crosses to Rust
+// (section 12, "Choosing the Rust form"). The Rust boundary (`lower.rs`) reads these lines;
+// the evaluator does not.
+export Int8 = i8;
+export Int16 = i16;
+export Int32 = i32;
+export Int64 = i64;
+export UInt8 = u8;
+export UInt16 = u16;
+export UInt32 = u32;
+export UInt64 = u64;
+export Float32 = f32;
+export Float64 = f64;
+export Bool = bool;
+
+// ------------------------------------------------------------------ the default module's rule
+
+// Every struct written in a file of the program is in this rule, the default module's
+// (OPEN_QUESTIONS 70): any member of it named `type` is `true`. So a struct type written with
+// a `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`) holds only the structs whose
+// `type` works out to `true`, at whatever depth they are written. A plain value (a number,
+// a text, a Bool, a tag) is not a struct, and is not given the rule; a struct with no `type`
+// has nothing for it to say.
+/// The default module's rule: a struct's `type` is `true`.
+///
+/// ```
+/// ({ type: true }) is Sound
+/// ({ a: 1 }) is Sound
+/// ```
+Sound: { [k, true] for k in r"type" };
 
 // ------------------------------------------------------------------ lists (section 10)
 
@@ -82,23 +175,23 @@ tag NotUnique;
 /// The empty list, `[]`: its `len` is 0 and it has no `first`, `sum`, `min` or `max`.
 ///
 /// ```
-/// [] is Empty  // => true
-/// [].len       // => 0
+/// [] is Empty
+/// [].len
 /// ```
 Empty: { len: 0, reversed: [], sorted: [], repr: "[]", enumerated: [], pairs: [] };
 /// A list that is not empty: a `first` member and the `rest`. `xs: Cons` says a list is
 /// known not to be empty, which `first`, `sum`, `min` and `max` need.
 ///
 /// ```
-/// [4, 5, 6].first  // => 4
-/// [4, 5, 6].rest   // => [5, 6]
-/// [1] is Cons      // => true
+/// [4, 5, 6].first
+/// [4, 5, 6].rest
+/// [1] is Cons
 /// ```
 Cons:  { first: _, rest: List, len: rest.len + 1,
         /// The members added up.
         ///
         /// ```
-        /// [4, 9, 1].sum  // => 14
+        /// [4, 9, 1].sum
         /// ```
         sum: match len {
             1 => first,
@@ -107,7 +200,7 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// The least member, by `<=`.
         ///
         /// ```
-        /// [4, 9, 1].min  // => 1
+        /// [4, 9, 1].min
         /// ```
         min: match len {
             1 => first,
@@ -116,7 +209,7 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// The greatest member, by `>=`.
         ///
         /// ```
-        /// [4, 9, 1].max  // => 9
+        /// [4, 9, 1].max
         /// ```
         max: match len {
             1 => first,
@@ -126,7 +219,7 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// The members last to first.
         ///
         /// ```
-        /// [1, 2, 3].reversed  // => [3, 2, 1]
+        /// [1, 2, 3].reversed
         /// ```
         reversed: match len {
             _ => [match len - 1 - i { 0 => first, k => rest[k - 1] } for i in 0..len],
@@ -134,8 +227,8 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// The members in the order their `cmp` gives, least first.
         ///
         /// ```
-        /// [3, 1, 2].sorted        // => [1, 2, 3]
-        /// ["bo", "al"].sorted     // => ["al", "bo"]
+        /// [3, 1, 2].sorted
+        /// ["bo", "al"].sorted
         /// ```
         sorted: match len {
             _ => (insert & { x: first, into: rest.sorted }).value,
@@ -144,7 +237,7 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// Each member with its position, counting from 0.
         ///
         /// ```
-        /// ["cy", "ann"].enumerated  // => [[0, "cy"], [1, "ann"]]
+        /// ["cy", "ann"].enumerated
         /// ```
         enumerated: match len {
             _ => [[i, match i { 0 => first, k => rest[k - 1] }] for i in 0..len],
@@ -153,7 +246,7 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// Each member with the one after it: one pair fewer than there are members.
         ///
         /// ```
-        /// [b - a for [a, b] in [1, 4, 9].pairs]  // => [3, 5]
+        /// [b - a for [a, b] in [1, 4, 9].pairs]
         /// ```
         pairs: match len {
             _ => [[match i { 0 => first, k => rest[k - 1] }, rest[i]] for i in 0..len - 1],
@@ -169,8 +262,8 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
 /// any length.
 ///
 /// ```
-/// [1, 2] is List   // => true
-/// [1, 2, 3].len    // => 3
+/// [1, 2] is List
+/// [1, 2, 3].len
 /// ```
 List: Empty | Cons;
 
@@ -180,7 +273,7 @@ List: Empty | Cons;
 /// `sorted` is written.
 ///
 /// ```
-/// (insert & { x: 3, into: [1, 2, 4] }).value  // => [1, 2, 3, 4]
+/// (insert & { x: 3, into: [1, 2, 4] }).value
 /// ```
 insert: { x: _, into: _, value: match into.len {
     0 => [x],
@@ -249,8 +342,8 @@ list_operators: {
 /// Which of two values comes first: `Less`, `Same`, `Greater`, or `Unordered`.
 ///
 /// ```
-/// (order & { a: 1, b: 2 }).value      // => Less
-/// (order & { a: "b", b: "a" }).value  // => Greater
+/// (order & { a: 1, b: 2 }).value
+/// (order & { a: "b", b: "a" }).value
 /// ```
 order: { a: _, b: _, value: match a < b {
     true => Less,
@@ -259,15 +352,11 @@ order: { a: _, b: _, value: match a < b {
 
 // ------------------------------------------------------------------ structs (section 10)
 
-// What every struct has besides its own fields. `fields` is provided: the language has no
-// way to list the fields of a value. It lists every field, operators included, but not
-// `graph` and `fields` itself.
-/// Every struct, with what it has besides its own fields: `fields`, each `[name, value]`.
-///
-/// ```
-/// { a: 1, b: 2 }.fields  // => [["a", 1], ["b", 2]]
-/// ```
-Struct: { fields: List };
+// A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
+// pair, names that are numbers first, in order, then the others alphabetically, operators
+// included. Nothing is provided for it: `for [k, v] in s` is how a struct is read whole.
+//
+//     [k for [k, _] in { b: 2, a: 1 }]   gives ["a", "b"]
 
 // Renderable templates are ordinary values. A template's `display` is its finished text, so
 // `{}` writes it into another text as it is.
@@ -275,7 +364,7 @@ Struct: { fields: List };
 /// finished text, and a hole of another text writes it as it is.
 ///
 /// ```
-/// (Template & { text: "{} + {}", with: [1, 2] }).value  // => "1 + 2"
+/// (Template & { text: "{} + {}", with: [1, 2] }).value
 /// ```
 Template: { text: Str, with: List,
     value: (format & { text, with }).value,
@@ -294,9 +383,9 @@ Template: { text: Str, with: List,
 /// ```
 /// name: "Tom & Jerry";
 /// part: Html & t"<b>{name}</b>";
-/// part.html  // => "<b>Tom &amp; Jerry</b>"
+/// part.html
 /// x: 2.25;
-/// (Html & t"<p>{part} {x:.1}</p>").html  // => "<p><b>Tom &amp; Jerry</b> 2.2</p>"
+/// (Html & t"<p>{part} {x:.1}</p>").html
 /// ```
 Html: { content_type: "text/html", text: Str, with: List,
     html: (format & { text, with: [
@@ -344,26 +433,26 @@ esc: { of: Str,
 /// The names of fields that are behaviour, not data: the operators, `repr` and `display`.
 ///
 /// ```
-/// "add" is notation  // => true
+/// "add" is notation
 /// ```
 notation: in ["add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display"];
 
-// The data of a struct: the pairs of its `fields` whose names are not `notation`.
-/// The data of a struct: the `[name, value]` pairs of its `fields` that are not `notation`.
+// The data of a struct: its members whose names are not `notation`.
+/// The data of a struct: its `[name, value]` members that are not `notation`.
 ///
 /// ```
-/// (data & { of: { a: 1, repr: "x" } }).value  // => [["a", 1]]
+/// (data & { of: { a: 1, repr: "x" } }).value
 /// ```
-data: { of: {}, value: [[k, w] for [k, w] in of.fields, k is notation: false] };
+data: { of: {}, value: [[k, w] for [k, w] in of, k is notation: false] };
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
-// of `fields`.
+// a `for` walks them.
 /// Copied into a struct with `..by_fields`: `==` and `<` that compare its data fields one by
-/// one, in the order of `fields`.
+/// one, in the order a `for` walks them.
 ///
 /// ```
 /// P: { x: Int32, y: Int32, ..by_fields };
-/// (P & { x: 1, y: 2 }) < (P & { x: 1, y: 3 })  // => true
+/// (P & { x: 1, y: 2 }) < (P & { x: 1, y: 3 })
 /// ```
 by_fields: {
     eq:  { left: _, right: _, value: match [left, right] {
@@ -383,8 +472,8 @@ by_fields: {
 /// The texts `parts` one after another, with `by` between each two.
 ///
 /// ```
-/// (join & { parts: ["a", "b", "c"], by: ", " }).text  // => "a, b, c"
-/// (join & { parts: [], by: ", " }).text               // => ""
+/// (join & { parts: ["a", "b", "c"], by: ", " }).text
+/// (join & { parts: [], by: ", " }).text
 /// ```
 join: { parts: [Str; _], by: Str, text: match parts {
     []             => "",
@@ -396,7 +485,7 @@ join: { parts: [Str; _], by: Str, text: match parts {
 /// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
 ///
 /// ```
-/// (zip & { left: [1, 2, 3], right: ["a", "b"] }).value  // => [[1, "a"], [2, "b"]]
+/// (zip & { left: [1, 2, 3], right: ["a", "b"] }).value
 /// ```
 zip: { left: List, right: List,
     value: [[left[i], right[i]] for i in 0..[left.len, right.len].min] };
@@ -405,8 +494,8 @@ zip: { left: List, right: List,
 /// `text` cut at each `by`, from the left, as Rust's `split`. `by` may not be empty.
 ///
 /// ```
-/// (split & { text: "a b c", by: " " }).parts  // => ["a", "b", "c"]
-/// (split & { text: "abc", by: "-" }).parts    // => ["abc"]
+/// (split & { text: "a b c", by: " " }).parts
+/// (split & { text: "abc", by: "-" }).parts
 /// ```
 split: { text: Str, by: Str, parts: match by {
     "" => never,
@@ -432,7 +521,7 @@ split_from: { cs: _, bs: _, at: Nat, start: Nat,
 /// `text` with every `this` written as `with` (in `text_after`).
 ///
 /// ```
-/// (replace & { text: "a-b-c", this: "-", with: "+" }).text_after  // => "a+b+c"
+/// (replace & { text: "a-b-c", this: "-", with: "+" }).text_after
 /// ```
 replace: { text: Str, this: Str, with: Str,
     text_after: (join & { parts: (split & { text, by: this }).parts, by: with }).text };
@@ -444,7 +533,7 @@ replace: { text: Str, this: Str, with: Str,
 /// Whether `text` begins with `this`.
 ///
 /// ```
-/// (starts_with & { text: "graph", this: "gr" }).value  // => true
+/// (starts_with & { text: "graph", this: "gr" }).value
 /// ```
 starts_with: { text: Str, this: Str, value: match this.len <= text.len {
     true  => text.chars[..this.len] == this.chars,
@@ -453,7 +542,7 @@ starts_with: { text: Str, this: Str, value: match this.len <= text.len {
 /// Whether `text` ends with `this`.
 ///
 /// ```
-/// (ends_with & { text: "graph", this: "ph" }).value  // => true
+/// (ends_with & { text: "graph", this: "ph" }).value
 /// ```
 ends_with: { text: Str, this: Str, value: match this.len <= text.len {
     true  => text.chars[text.len - this.len..] == this.chars,
@@ -462,8 +551,8 @@ ends_with: { text: Str, this: Str, value: match this.len <= text.len {
 /// Whether `this` is anywhere in `text` (the empty text is in every text).
 ///
 /// ```
-/// (contains & { text: "graph", this: "ra" }).value  // => true
-/// (contains & { text: "graph", this: "x" }).value   // => false
+/// (contains & { text: "graph", this: "ra" }).value
+/// (contains & { text: "graph", this: "x" }).value
 /// ```
 contains: { text: Str, this: Str, value: match this {
     "" => true,
@@ -476,7 +565,7 @@ contains: { text: Str, this: Str, value: match this {
 /// value's `display`, `{:?}` its `repr`.
 ///
 /// ```
-/// (format & { text: "{} of {:?}", with: [2, "three"] }).value  // => "2 of \"three\""
+/// (format & { text: "{} of {:?}", with: [2, "three"] }).value
 /// ```
 format: { text: Str, with: List, value: Str };
 
@@ -485,8 +574,8 @@ format: { text: Str, with: List, value: Str };
 /// member, structs by their data fields, a tag only as itself.
 ///
 /// ```
-/// (same & { a: { x: 1 }, b: { x: 1 } }).value  // => true
-/// (same & { a: [1, 2], b: [1] }).value         // => false
+/// (same & { a: { x: 1 }, b: { x: 1 } }).value
+/// (same & { a: [1, 2], b: [1] }).value
 /// ```
 same: { a: _, b: _, value: match [a, b] {
     [_ & Numeric, _ & Numeric] => a == b,
@@ -514,10 +603,10 @@ same: { a: _, b: _, value: match [a, b] {
 /// The field of `from` named `at`, or `Missing`.
 ///
 /// ```
-/// (get & { from: { a: 1 }, at: "a" }).value  // => 1
-/// (get & { from: { a: 1 }, at: "b" }).value  // => Missing
+/// (get & { from: { a: 1 }, at: "a" }).value
+/// (get & { from: { a: 1 }, at: "b" }).value
 /// ```
-get: { from: {}, at: _, value: match [p for [k, p] in from.fields, k == at: true] {
+get: { from: {}, at: _, value: match [p for [k, p] in from, k == at: true] {
     []        => Missing,
     [v, .._]  => v,
 } };

@@ -1424,6 +1424,79 @@ others are still sets the compiler provides, now kept in the canonical form abov
 
 ---
 
+## Decided 2026-11-23: types as data, second part (designer's option 2)
+
+- **Number types are prelude patterns.** `prelude.graph` writes `Int: Rational & % 1 == 0;`,
+  `Nat: Int & >= 0;`, `Int8` … `UInt64` as `Int & >= … & <= …`, `Numeric: Rational | Float32
+  | Float64;` and `Bool: true | false;`, and states the Rust form of each sized set, of the
+  floats and of `Bool` the way a program does (`export Int32 = i32;`). The compiler's table
+  keeps only the leaves: `Rational`, `Float32`, `Float64`, `Str` (with tags and structs, the
+  other kinds of value). No `value` field on plain values. A test checks that each export
+  agrees with the set it names and with the residual layer's table of sized integers.
+- **A prelude set before `&` in a pattern stays a test.** The book's rule "the name before
+  `&` in a pattern is a new name" made `5 is (Int8 & > 200)` bind a name `Int8` once `Int8`
+  was the prelude's (before, the compiler's own names were not names a pattern could hide).
+  The name before `&` is now a test when it means a set of the prelude or of the language,
+  and a new name otherwise. Reason: those are the language's words for sets; a name of the
+  program before `&` stays a new name, so an arm such as `[a & Quantity, …]` in a library
+  does not change meaning when a program defines `a`. *For the designer:* the bare-name rule
+  (question 20) treats every top-level name as a test; the `&` rule now treats only the
+  prelude's. Whether the two should be one rule is open.
+- **No provided fields: `fields` is gone.** `for` walks a struct as its `[name, value]`
+  pairs (numbers first, then names alphabetically, operators included, `graph` not), and a
+  map whose names arrive as its entries: `{ [k, v * 2] for [k, v] in point }`. The prelude's
+  `Struct` (which only held `fields`) is gone; `data`, `get` and `html.graph`'s `attrs_of`
+  walk the struct. A list is walked as its members, so its fields are no longer listed.
+  `CLAUDE.md` says so.
+- **The default module's rule** (question 70 below): every struct written in a program holds
+  the prelude's `Sound: { [k, true] for k in r"type" };`, so a struct type written
+  `{ …, type: <predicate> }` holds only the structs whose `type` is `true`.
+- **Generated Rust:** a field named `type` is written `r#type`; a set of whole numbers with
+  one number left out is `d != 3`; a test of several ranges never starts `matches!` with
+  `..=` (`i32::MIN..=2 | 9..=12`).
+
+---
+
+## 70. The default module's rule: how it is attached (decided 2026-11-23)
+
+**What it is about.** Types are data: a struct type says what its values must be in a Bool
+field `type` (`Span: { lo: Int32, hi: Int32, type: lo <= hi }`), and one rule, written in the
+prelude, says that `type` is `true`. Something has to put the program under that rule:
+Part 5 of the analysis called it "the one hook".
+
+**Decided and built.**
+
+- The rule is `Sound: { [k, true] for k in r"type" };` in `prelude.graph`: a rule over the
+  one name `type` (question 69).
+- The hook: **every struct written in a file of the program holds the prelude's `Sound`**
+  (its rule pieces are added where the braces are worked out, `eval.rs`, `make_struct`).
+  Structs written in the prelude do not: it is where the rule is stated. Depth comes from
+  this: a struct inside a list or inside another struct was written in the program too.
+- What the coordinator first sketched, `Sound: { [k, { type: true } & Sound] for k in r".*" }`
+  applied to the program's top-level names, was built and measured first, and rejected for
+  three reasons: (1) a rule over every name makes every name readable (question 69: "a name
+  nobody gave, read under a rule, waits"), so a misspelt field would no longer be an error
+  anywhere in a program; (2) `{ type: true } & 3` is nothing, so every plain member would
+  need its own exception; (3) it reached the prelude's own lists and operators, and broke
+  the sharing of equal structs (`twins.rs`). The rule over the name `type` alone has none of
+  these: a misspelt field is still an error, plain values are untouched because they are not
+  structs, and a struct without a `type` has nothing for it to say.
+- A rule is now part of the key by which equal structs are shared (`twins.rs`) and of a
+  definition's key (`strict.rs`), so holding the rule costs no sharing. A rule about none of
+  a list's own fields does not stop a struct pattern from being read as a set of lists.
+- Consequences: `{ type: 1 }` and `{ type: false }` written in a program do not build; `({ lo:
+  1, hi: 2 }) is Span` is `false` (a struct pattern asks for the fields it names, `type`
+  among them); `(Span & { lo: 1, hi: 2 }) is Span` is `true`. In Rust a `type` that depends on
+  an input is a test at the door (`new` returns `Err`), and the `type` itself is a stored
+  `bool` output that is always `true` (left: a Rust programmer would not store it).
+
+**Open for the designer:** whether a file may state its own rule instead of `Sound` (Part 3,
+"how a file says of itself which set it is in"); whether the hook should be "every struct
+written in a file" (built) or "every top-level name of a file, deep" once a rule over every
+name no longer makes every name readable.
+
+---
+
 ## Built 2026-11-22: ranges that include their end, and the set of a range (ergonomics round)
 
 Asked for: "ergonomics, like ranges of integer shorthand syntax, for infinite lists and such".

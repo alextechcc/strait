@@ -66,7 +66,7 @@ fn two_in_parts_give_every_combination() {
 fn name_in_two_in_parts_joins_two_walks() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, pear: 5 };\n\
-         cost: { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };",
+         cost: { [k, p * c] for [k, p] in prices, [k, c] in counts };",
         "cost",
         "{ apple: 12, pear: 10 }",
     );
@@ -76,7 +76,7 @@ fn name_in_two_in_parts_joins_two_walks() {
 fn join_keeps_only_names_in_both() {
     shows(
         "prices: { apple: 3, pear: 2 };\ncounts: { apple: 4, kiwi: 5 };\n\
-         cost: { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };",
+         cost: { [k, p * c] for [k, p] in prices, [k, c] in counts };",
         "cost",
         "{ apple: 12 }",
     );
@@ -85,7 +85,7 @@ fn join_keeps_only_names_in_both() {
 #[test]
 fn for_in_braces_walks_fields() {
     shows(
-        "point: { x: 3, y: 4 };\ntwice: { [k, v * 2] for [k, v] in point.fields };",
+        "point: { x: 3, y: 4 };\ntwice: { [k, v * 2] for [k, v] in point };",
         "twice",
         "{ x: 6, y: 8 }",
     );
@@ -141,7 +141,8 @@ fn list_of_any_number_of_int32s() {
 }
 
 #[test]
-fn for_walks_only_lists() {
+fn for_walks_lists_and_structs() {
     does_not_build("xs: [x for x in 5];");
-    does_not_build("point: { x: 3, y: 4 };\nxs: [v for v in point];");
+    // a struct is walked as its `[name, value]` pairs
+    shows("point: { x: 3, y: 4 };\nxs: [v for [_, v] in point];", "xs", "[3, 4]");
 }

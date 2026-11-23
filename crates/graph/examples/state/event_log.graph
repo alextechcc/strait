@@ -1,8 +1,19 @@
-// A counter that keeps nothing but what happened (the `EventLog` contract): each button holds
-// an event, the host adds it to `events`, and the count is a fact about that list: how many
-// came after the last reset.
+//! # A counter that keeps only what happened
+//!
+//! A counter that keeps nothing but what happened (the `EventLog` contract): each button
+//! holds an event, the host adds it to `events`, and the count is a fact about that list:
+//! how many came after the last reset. (Book: State, "Event log".)
+//!
+//! ## The HTML library
+//!
+//! Elements as structs, buttons and the state contracts: `crates/graph-html/html.graph`.
 
 include "../../../graph-html/html.graph";
+
+//! ## The events, and the counter
+//!
+//! The count is worked out from the list each time: where the resets are, where the last
+//! one is, and how many events came after it.
 
 tag Inc;
 tag Reset;
@@ -19,10 +30,16 @@ counter: EventLog & {
     ] },
 };
 
+//! ## The page
+
 page: div & { id: "app", body: [
     counter & { key: "a" },
     counter & { key: "b" },
 ] };
+
+//! ## Events, worked out when compiling
+//!
+//! Two "+1", a reset, and two more "+1": the count is 2.
 
 check: (counter & { events: [Inc, Inc, Reset, Inc, Inc] }).count;
 check: 2;

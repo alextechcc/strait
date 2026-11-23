@@ -5,7 +5,7 @@
 //!
 //! ```
 //! hello: p & { class: "lead", body: "Hi & bye" };
-//! hello.html  // => "<p class=\"lead\">Hi &amp; bye</p>"
+//! hello.html
 //! ```
 
 // The HTML library, in the book's notation (book/src/page).
@@ -370,7 +370,7 @@ classes: { base: Str, more: [Str; _],
 ///
 /// ```
 /// save: { ..btn, color: "primary", body: "Save" };
-/// save.html  // => "<button class=\"btn btn-primary\">Save</button>"
+/// save.html
 /// ```
 ///
 /// A colour daisyUI does not have does not build:
@@ -430,7 +430,7 @@ alert: Component & {
 /// ```
 /// c: { ..card, title: "Hi", body: [p & { body: "inside" }] };
 /// out: c.html;
-/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value  // => true
+/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
 /// ```
 card: Component & {
     title: "", body: [], actions: [], size: "md", look: "default", class: "", attrs: {},

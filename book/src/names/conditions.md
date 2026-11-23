@@ -14,3 +14,7 @@ s:    Span & { lo: 2, hi: 9 };
 
 `Span & { lo: 9, hi: 2 }` is `never`. A field's own set may also mention the other
 fields: `Window: { from: Int32 & <= to, to: Int32 };`.
+
+The same check can be named: `Span: { lo: Int32, hi: Int32, type: lo <= hi };` computes it
+as the field `type`, which the prelude's rule says is `true` ([Rules](../for/rules.md), "The
+default module's rule"). Both refuse the same spans; the named one can also be read.

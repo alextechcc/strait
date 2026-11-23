@@ -599,6 +599,11 @@ impl Ev {
                             }
                             _ => false,
                         }),
+                        // one rule said twice is said once
+                        Piece::Rule(r) => a
+                            .pieces
+                            .iter()
+                            .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r))),
                         _ => false,
                     };
                     if !dup {
@@ -1197,6 +1202,26 @@ impl Ev {
         use std::ops::Bound::*;
         let b = self.cx.d_bool.clone();
         let whole = ns.step == Step::whole();
+        // every number but one: `t != p`, as a Rust programmer writes it
+        if let [(Unbounded, h), (l, Unbounded)] = ns.ivs.as_slice() {
+            let gap = match (h, l, whole) {
+                (Excluded(a), Excluded(b), false) if a == b => Some(a.clone()),
+                (Included(a), Included(b), true) if b - a == Rat::from_integer(2.into()) => {
+                    Some(a + Rat::from_integer(1.into()))
+                }
+                _ => None,
+            };
+            if let Some(p) = gap {
+                let c = self.cx.const_term(Value::Num(p));
+                let eq = self.cx.term(Term::Prim(Op::Eq, vec![t, c]), b.clone());
+                let ne = self.cx.not_term(eq);
+                if whole && !self.cx.whole(t, true) {
+                    let w = self.cx.range_test(t, &None, &None, true);
+                    return self.cx.and_term(w, ne);
+                }
+                return ne;
+            }
+        }
         let mut any = self.cx.const_bool(false);
         for (lo, hi) in &ns.ivs {
             let incl = |x: &std::ops::Bound<Rat>| match x {
@@ -1847,6 +1872,7 @@ impl Ev {
         }
     }
 }
+
 
 /// The exact numbers a set holds, in canonical form (`numset.rs`), when that can be said:
 /// all of them for a set of exact numbers, none for a set of texts or structs, the bound for

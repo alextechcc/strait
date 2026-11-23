@@ -21,7 +21,8 @@ fn for_walks_only_lists() {
         "v",
         "[10, 12]",
     );
-    does_not_build(&format!("{bag}v: [x for x in b];"));
+    // a struct is walked as its `[name, value]` pairs, not as the list it holds
+    shows(&format!("{bag}v: [k for [k, _] in b];"), "v", "[\"items\", \"members\"]");
     // a text walks its characters, said
     does_not_build("v: [c for c in \"ab\"];");
     shows("v: [c for c in \"ab\".chars];", "v", "[\"a\", \"b\"]");
@@ -52,12 +53,12 @@ fn a_set_is_walked_through_its_members_field() {
 }
 
 #[test]
-fn a_record_cannot_be_walked() {
+fn a_record_is_walked_as_its_pairs() {
     let point = "point: { x: 3, y: 4 };\n";
-    does_not_build(&format!("{point}v: [p for p in point];"));
-    // its fields are a list, and that is walked
+    shows(&format!("{point}v: [p for p in point];"), "v", "[[\"x\", 3], [\"y\", 4]]");
+    // and a struct can be made from what is walked
     shows(
-        &format!("{point}v: {{ [k, w * 2] for [k, w] in point.fields }};"),
+        &format!("{point}v: {{ [k, w * 2] for [k, w] in point }};"),
         "v",
         "{ x: 6, y: 8 }",
     );
@@ -67,12 +68,12 @@ fn a_record_cannot_be_walked() {
 fn fields_lists_everything() {
     // computed fields and operators too; not `graph` or `fields`
     shows(
-        "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r.fields];",
+        "r: { w: 3, h: 4, area: w * h };\nv: [k for [k, _] in r];",
         "v",
         "[\"area\", \"h\", \"w\"]",
     );
     shows(
-        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q.fields];",
+        "q: { x: 1, add: { left: _, right: _, value: 0 } };\nv: [k for [k, _] in q];",
         "v",
         "[\"add\", \"x\"]",
     );
@@ -155,48 +156,16 @@ fn map_key_add_is_not_an_operator() {
 
 #[test]
 fn map_key_fields_is_refused() {
-    for name in ["fields", "graph"] {
+    for name in ["graph"] {
         does_not_build(&format!("m: {{ [k, v] for [k, v] in [[\"{name}\", 1]] }};"));
     }
 }
 
 #[test]
-fn a_list_has_fields_and_data() {
-    // a list is a struct (section 4): its `fields` are those of its shape, `Cons` here
-    let src = "a: [1, 2];\n";
-    shows(
-        &format!("{src}v: [k for [k, _] in a.fields];"),
-        "v",
-        "[\"cmp\", \"enumerated\", \"eq\", \"first\", \"len\", \"max\", \"min\", \"pairs\", \"repr\", \"rest\", \"reversed\", \"sorted\", \"sum\"]",
-    );
-    holds(
-        &format!("{src}ok: (get & {{ from: a, at: \"sum\" }}).value == 3;"),
-        "ok",
-    );
-    // `data` leaves out the fields that back notation
-    shows(
-        &format!("{src}v: [k for [k, _] in (data & {{ of: a }}).value];"),
-        "v",
-        "[\"enumerated\", \"first\", \"len\", \"max\", \"min\", \"pairs\", \"rest\", \"reversed\", \"sorted\", \"sum\"]",
-    );
-    // a list from Rust: the fields it is known to have, worked out as the program runs
-    shows(
-        "s: { xs: [Int32; _], ks: [k for [k, _] in xs.fields] };\nv: s.ks;",
-        "v",
-        "[\"cmp\", \"enumerated\", \"eq\", \"len\", \"pairs\", \"sorted\", \"sum\"]",
-    );
-}
-
-#[test]
-fn an_empty_list_has_fields() {
-    shows(
-        "v: [k for [k, _] in [].fields];",
-        "v",
-        "[\"cmp\", \"enumerated\", \"eq\", \"len\", \"pairs\", \"repr\", \"reversed\", \"sorted\"]",
-    );
-    shows(
-        "v: [k for [k, _] in (data & { of: [] }).value];",
-        "v",
-        "[\"enumerated\", \"len\", \"pairs\", \"reversed\", \"sorted\"]",
-    );
+fn a_list_is_walked_as_its_members() {
+    // a list is walked member by member, not as its fields: there is no list of a value's
+    // fields to read
+    shows("v: [x for x in [1, 2]];", "v", "[1, 2]");
+    shows("v: [x for x in []];", "v", "[]");
+    shows("s: { xs: [Int32; _], twice: [x * 2 for x in xs] };\nv: (s & { xs: [3, 4] }).twice;", "v", "[6, 8]");
 }

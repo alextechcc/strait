@@ -143,6 +143,30 @@ pub(crate) fn replace_number(ts: TokenStream, lit: &str, name: &Ident) -> TokenS
     go(ts, lit, name, &mut false)
 }
 
+/// A program's name that is a Rust keyword (`type`, the field a type computes): written as a
+/// raw identifier, `r#type`. The generator's own `type Name = …;` (a name follows it) is left.
+pub(crate) fn raw_program_keywords(ts: TokenStream) -> TokenStream {
+    use proc_macro2::{Group, TokenTree};
+    let toks: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out = Vec::with_capacity(toks.len());
+    for (k, t) in toks.iter().enumerate() {
+        out.push(match t {
+            TokenTree::Ident(i)
+                if i == "type" && !matches!(toks.get(k + 1), Some(TokenTree::Ident(_))) =>
+            {
+                TokenTree::Ident(Ident::new_raw("type", i.span()))
+            }
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), raw_program_keywords(g.stream()));
+                ng.set_span(g.span());
+                TokenTree::Group(ng)
+            }
+            other => other.clone(),
+        });
+    }
+    out.into_iter().collect()
+}
+
 pub(crate) fn is_keyword_pub(n: &str) -> bool {
     is_keyword(n)
 }

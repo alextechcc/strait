@@ -144,3 +144,20 @@ fn a_library_opens_its_tabs() {
     assert!(v["tabs"][0]["cells"].as_array().unwrap().len() > 3);
     assert!(get(&app(), "/api/library_tabs", "name=nothing.graph")["error"].is_string());
 }
+
+#[test]
+fn a_cards_fields_each_with_where_it_comes_from() {
+    let cells = ["Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room & { w: 3, h: 4 };\nt: Template & { text: \"{}\", with: [1] };"];
+    let at = cells[0].find("kitchen").unwrap();
+    let v = definition(&cells, 0, at + 1);
+    let fields = v["fields"].as_array().unwrap_or_else(|| panic!("{v:#}"));
+    let origin = |n: &str| fields.iter().find(|f| f["name"] == n).map(|f| (f["origin"].clone(), f["at"]["of"].clone(), f["value"].clone()));
+    assert_eq!(origin("w").unwrap().0, "written");
+    assert_eq!(origin("area").unwrap(), (json!("program"), json!("Room"), json!("12")));
+    let at = cells[0].find("t: Template").unwrap();
+    let v = definition(&cells, 0, at);
+    let fields = v["fields"].as_array().unwrap();
+    let value = fields.iter().find(|f| f["name"] == "value").unwrap();
+    assert_eq!((value["origin"].clone(), value["at"]["of"].clone()), (json!("prelude"), json!("Template")), "{v:#}");
+    assert!(value["at"]["line"].as_u64().unwrap() > 1);
+}

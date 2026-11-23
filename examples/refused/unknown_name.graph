@@ -9,4 +9,4 @@
 //     here
 
 height: 3;
-area:   width * height;   // refused: E-NAME
+area:   width * height;   // does not build: no `width`

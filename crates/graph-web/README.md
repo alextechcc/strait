@@ -32,10 +32,31 @@ compiler's reason it has no Rust form. A crumb goes to the whole expansion with 
 marked; **pin as tab** opens it as a read-only `name.rs` tab. Kept for the program it was
 made from. Tests: `tests/rust_for.rs`.
 
-**Hover cards.** Over a name, after a moment: its definition as written and where, what it
-is worked out to (in Runtime, with the values given; a struct's fields open and close), and
-the first paragraphs of its doc comment, with go to, uses, docs and Rust. It stays while the
-pointer is on it and never moves the caret; on a phone a tap on a word shows it.
+**Hover cards.** Over a word of the code, after a short rest (so passing over text opens
+nothing): its definition as written and where, what it is worked out to (in Runtime, with the
+values given; a struct's fields open and close), and the first paragraphs of its doc comment,
+with go to, uses, docs and Rust. Over a value after ⟶: the whole value. A card stays while
+the pointer rests on the word, the value or the card, and goes when the pointer has left them
+all for a moment, or on Esc or a click elsewhere; a click on a value pins its card. It never
+moves the caret, and the same holds in Runtime. On a phone a tap opens it.
+
+Nothing that happens because values changed scrolls the notebook or the page: a redraw
+keeps the selection without scrolling to it, and the Rust pane, the peek and the tab bar
+scroll only themselves. `tests/browser/examples.mjs` loads every example in both modes, at
+desktop and phone width, and checks that no error reaches the page and that each input has
+its editor. Only what you do (go to definition, find uses, a node picked in the
+graph, an example tried) scrolls to what it shows.
+
+**A card's fields.** The card shows a value as the view does: its own data fields, those
+its definition writes and those of what it narrows (`kitchen: Room & { w: 3, h: 4 }` shows
+`w`, `h` and `area`). Left out are the fields that back the language's notation (`add`,
+`sub`, `mul`, `div`, `rem`, `eq`, `cmp`, `repr`, `display`), the fields every value of its
+kind has (a list's `len`, `sum`, …), and the ones the compiler works out (`fields`, `type`,
+`graph`). The card's **all fields** toggle (kept in the browser) lists every field the value
+has, each with its value and where it comes from: written by its definition, from another
+definition of the program (`from Room`), from the prelude (`prelude.graph:122 (Template)`:
+of the library's structs that write it, the one that writes most of the value's fields), or
+provided by the compiler. `/api/definition` gives them as `fields` (`origin`, `at`, `value`).
 
 **Right click** (a long press on a phone) on a name: Go to definition (F12), Find all uses
 (Shift+F12, with a count), Show docs, View Rust implementation (Alt+R), Show in graph, Peek
@@ -63,29 +84,49 @@ part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 
 ## The preview and Runtime
 
-**What a cell shows** follows IPython's rule: only what its last line leaves without a `;`.
-`x: 3;` shows nothing; `x: 3` (no `;`) defines `x` and shows its value, `3`; an expression
-`x + 1` shows its value, and `x + 1;` nothing; `n: Int32` shows `Int32`. A statement
-written without its `;` is still a statement: the notebook puts the `;` back when it makes
-the program (this is the notebook's way, not a change to the language; `.graph` files
-still end each statement with `;`). Tests: `tests/shown.rs`. A name's value or set is also
-in its hover card, whatever the cell shows. In Runtime, a value given narrows what a cell
-shows (it flashes when it changes), and each input has its editor under the cell that
-defines it, with or without a `;`. A Markdown cell shows nothing.
+**What a cell shows** follows IPython's rule: only what its last line leaves without a `;`
+(`x: 3` shows 3, `x: 3;` nothing, `x + 1` its value), under the cell. A cell that shows a set
+(a definition such as `Item: { name: Str }`, an input, a set nothing reads) shows it as
+written, in both modes; only what follows from the inputs (a question, or a name whose
+statements use an input or a name that follows from one) says "waiting for its inputs…"
+until they are given. A statement written
+last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
+end every statement with `;`). Tests: `tests/shown.rs`.
 
-**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off";
-the cells' text is read-only while it is on, and every name shows the value it holds under
-its cell, flashing when it changes) keeps the same cells and previews, and adds
-an editor for each **input**: a name the program writes as a set and nothing more, and takes
-as a value: read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as
-`age + 1`) or given whole to a field of a value of the program (`order: { qty, name }`).
-A name used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a
-field of a definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an
-input; a name computed from others is not an input either (`values::roles`). The
-program's inputs are plain names, so an example puts them in its first cells and gives
-them to its structs (`examples/inputs.graph`, `plain_page.graph`, and the notebook versions
-of the book's case studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's
-own files stay as they are).
+**Runtime state inline.** In Runtime, a value narrowed by the values given is written right
+where its set is, as one more `:` with the value faded: `n: Int32` given 7 reads
+`n: Int32: 7`, `total: price * qty` reads `total: price * qty: 15`, and a field of a struct
+written in braces gets it after its own set (`{ element: Str: "foo" }`). Only runtime state
+is shown: what the program decides by itself (`ann: Adult & 30`, `table: { element:
+"table" }`, `whole: third * 3`) never gets an inline value, in either mode, and while
+writing there are none at all. Which is which is the compiler's: with values given,
+`/api/tree` gives each node its `base`, its value without them; a node whose value differs
+from its `base` is runtime state. A value is a decoration of the highlighted copy of the
+text, never text (the caret, a selection and a copy do not take it); what follows it on its
+line (`,`, `;`, a comment) is drawn again after it. One longer than the room on its line is
+cut, and hovering shows it whole. `/api/tree` gives each name's place (`lines`: its cell,
+the lines of its statement, where its expression ends, and the same for each field written
+in braces). Tests: `tests/inline.rs`, the unit tests of `definition.rs`. A value that cannot
+be drawn is left out and never stops the notebook. Comments are only comments: nothing reads
+them.
+
+**Runtime** (the big ▶/⏸ button left of the file tabs; its name says "Runtime: on" or "off")
+is the same editor, with the text read-only. A cell that defines inputs of the program has
+an **Inputs** box on top of its code: each input by name with its editor (a list's rows
+added and taken away, a struct's fields, a choice's alternatives). Everything else works as
+while writing: hover cards, the caret, the marked uses, the menu, F12, the Rust and the
+graph following the selection. An input is a name the program writes as a set and nothing more, and takes as a value:
+read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as `age + 1`)
+or given whole to a field of a value of the program (`order: { qty, name }`). Once given, its
+value shows after its set; every value it narrows shows after its own, flashing when it
+changes (its old value is in its tooltip), on every line of every cell it reaches. A name
+used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a field of a
+definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an input; a
+name computed from others is not an input either (`values::roles`). The program's inputs
+are plain names, so an example puts them in its first cells and gives them to its structs
+(`examples/inputs.graph`, `plain_page.graph`, and the notebook versions of the book's case
+studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's own files stay as
+they are).
 
 An input not given is its set, and so is everything that follows from it; its editor says
 where it could start (the `Default` of its store when that is in the set, else the least
@@ -144,7 +185,10 @@ the language, highlighted as a cell is (unless its info string names another, as
 ```` ```text ````), with a **try it** button that puts it into a new code cell below. The
 server keeps it with the session (`type: "markdown"`) and the program sees it as empty. A
 scripted browser check of cells, previews, Markdown and Runtime:
-`tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header).
+`tests/browser/cells.mjs` (headless Chromium through playwright-core; see its header). The
+faults a bug hunt found (the Docs pane loading, Runtime and the read-only tabs changing
+nothing, a cell moved, .ipynb files that are not quite notebooks, completion, number boxes,
+list rows, the marks after a resize) are checked by `tests/browser/regressions.mjs`.
 
 **Outputs.** Each answer comes with a Jupyter MIME bundle (`bundle`: `text/plain` always,
 `text/html` for a page). The output area shows the text, a page in a sandboxed frame, and
@@ -160,9 +204,18 @@ and Markdown cells, each code cell's output (`execute_result` with its bundle, o
 collapsed outputs, and the file tabs in the notebook's metadata (`metadata.graph.tabs`);
 **open .ipynb** reads one back (raw cells as Markdown). Tests: `tests/jupyter.rs`.
 
-The **Examples** menu types an example into cells with its comments; the answers a tour lists
-at its end (`//   question => answer`) become question cells, each with the answer to expect
-(`tests/examples.rs` checks each answers so). Tests of the inputs: `tests/inputs.rs`.
+The **Examples** menu opens an example as a literate notebook (`examples::example_notebook`):
+a run of `//!` lines (the file's doc comment, which the program means the same without) is a
+Markdown cell, and runs parted only by empty lines are one cell; every other block is a code
+cell as written, its `///` doc comments on the statements they document (the Docs pane and
+hover show them) and its `//` comments kept. A code cell shows the value of its last
+statement: the loader writes that statement without its `;`, which the notebook reads as the
+same statement, shown (not after `tag`, `include`, `export` or `extern`). `/api/example`
+gives the cells as the file writes them (`cells`, the prose as `//!` lines) and as the
+notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
+checks that every comment is kept and every cell builds; a result an example pins is pinned
+by a second statement about the same name (`whole: 1;`), which does not build when wrong.
+Tests of the inputs: `tests/inputs.rs`.
 
 ## The Visualizer panel
 
@@ -185,6 +238,31 @@ steps whose value changed flash and take their new values without moving. When t
 changes, steps keep their identity (made from what they are and what they read): what
 stayed moves to its new place, what is new appears next to what it reads, and the zoom
 stays where you put it (until then the graph is kept fitted).
+
+**Panels.** [Dockview](https://dockview.dev) 8.8.3 (`dockview-core`, MIT, no dependencies;
+vendored in `src/vendor/dockview` with its checksums) docks the panels: Notebook, Rust:
+Types, Rust: Impls, Graph, Docs and the Assistant. Any tab can be dragged into another
+group's tabs, to a group's edge or the window's (a new split); the layout is kept in the
+browser and read back at the next visit (one that cannot be read gives the default:
+the notebook, and the others as tabs on its right, Rust: Types in front); Panels… →
+Reset the layout gives it again. A pane is kept whole while its tab is behind another or closed,
+and the page finds a pane's parts by id wherever the docking holds them, so the page starts
+whichever pane is in front (`tests/browser/startup.mjs`: each pane in front, desktop and
+phone, then every pane opened). On a phone the panels are tabs of one group and are not dragged. Rust: Types holds
+the data shapes of the expansion (structs, enums, type aliases, constants), Rust: Impls its
+logic (impls, functions, the macros that write impls); `/api/rust` and `/api/rust_for` give
+both (`graph_repl::repl::split_kinds`). A selection, or View Rust implementation, brings the
+pane that holds the name's own items to the front when a Rust pane is in front; a redraw
+because values changed never does. Tests: `tests/browser/dock.mjs` (a tab dragged to the
+bottom edge and onto another group's tabs, closed and opened again, the layout over a reload,
+a broken saved layout, a phone).
+
+**The prelude.** `prelude.graph` is a read-only tab, always first after the notebook: the
+source of the library every program has (`/api/prelude`), highlighted, with hover cards. Go
+to definition on a library name (`sorted`, `Html`) opens it at that name's line; the docs
+are a click away on the card.
+
+**Examples** open with their Markdown cells rendered (`notebook` from `/api/example`).
 
 **Libraries.** [Cytoscape.js](https://js.cytoscape.org/) 3.34.4 (MIT) draws the graph and
 [elkjs](https://github.com/kieler/elkjs) 0.12.0 (EPL-2.0) places it with ELK's `layered`

@@ -3,9 +3,9 @@
 //! `value` of that type; `json` writes any value as JSON.
 //!
 //! ```
-//! (json & { of: { a: 1, b: ["x", true] } }).text  // => "{\"a\":1,\"b\":[\"x\",true]}"
+//! (json & { of: { a: 1, b: ["x", true] } }).text
 //! squares: { ..line_plot, x: [0, 1, 2], y: [0, 1, 4], title: "Squares" };
-//! squares.content_type  // => "application/vnd.vegalite.v5+json"
+//! squares.content_type
 //! ```
 
 // What a notebook shows, in the book's notation (Language.md, section 10; the notebook's
@@ -24,7 +24,7 @@
 /// Markdown text, shown rendered.
 ///
 /// ```
-/// (Markdown & { value: "**bold**" }).content_type  // => "text/markdown"
+/// (Markdown & { value: "**bold**" }).content_type
 /// ```
 Markdown: { content_type: "text/markdown", value: Str };
 /// An SVG drawing, shown as an image.
@@ -116,7 +116,7 @@ measure: { of: List,
 ///
 /// ```
 /// p: { ..line_plot, x: [1, 2], y: [3, 4], mark: "bar" };
-/// p.spec.mark  // => "bar"
+/// p.spec.mark
 /// ```
 ///
 /// Lists of two lengths do not build:

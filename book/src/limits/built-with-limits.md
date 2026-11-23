@@ -26,6 +26,15 @@ What is built, and how far it goes.
   on it are exact, except that a step needing more than 4096 remainders (`% 99991 == 0` with
   `% 99989 == 1`) is kept as its two parts, which the compiler then sees no further into. A
   float set's bound (`Float64 & > 0`) is kept beside the set, as before.
+- **Exact numbers that are not whole, in Rust**, are a `Ratio` where the compiler can bound
+  their numerators and denominators through `+`, `-`, `*`, `/`, negation, `abs` and `match`,
+  and a `BigRational` elsewhere: a value read from a struct's field, kept across settles, or
+  given by Rust as `Rational` is not followed, so what is made from it is a `BigRational`
+  even when it is in fact small. The bound is the largest any term of the same set needs, so
+  one wide term widens the others of that set. A known one whose numerator or denominator
+  needs more than 128 bits is refused at `export` (a `BigRational` cannot be made in `const`
+  code). `.float`, `floor`, `ceil` and `%` of such a number as the program runs are not built
+  yet beyond a whole number over a whole number.
 - **A test with its subject left out** (`% 2 == 0`, `.len <= 80`) is reasoned about only in
   the shapes [Patterns](../getting-started/patterns.md) lists; `.len` bounds above 4096 are
   only worked out. Any other test is worked out on a value, and a `match` whose arms are

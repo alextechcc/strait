@@ -151,11 +151,14 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                 .collect();
             Ok(json!({ "steps": list, "left": left }))
         }
-        "rust" => Ok(json!(graph_repl::repl::rust_of_in(&src, crate::files()))),
+        "rust" => {
+            let (whole, types, impls) = graph_repl::repl::rust_split(&src, crate::files());
+            Ok(json!({ "rust": whole, "types": types, "impls": impls }))
+        }
         "rust_for" => {
             let name = text("name");
             Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {
-                Ok(r) => json!({ "name": name, "focused": r.focused, "whole": r.whole, "items": r.items }),
+                Ok(r) => json!({ "name": name, "focused": r.focused, "types": r.types, "impls": r.impls, "whole": r.whole, "whole_types": r.whole_types, "whole_impls": r.whole_impls, "items": r.items }),
                 Err(e) => json!({ "name": name, "error": e }),
             })
         }

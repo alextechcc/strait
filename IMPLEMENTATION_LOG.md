@@ -1772,6 +1772,83 @@ analysis is `T-types-as-data.md` (Parts 1 to 3 and 5).
   `s08_sets_and_self.rs`, `s10_library*.rs`; `crates/graph/tests/lists_and_rules_rust.rs` (5,
   run from Rust).
 
+### Types as data, second part: number types in the prelude, no provided fields, the type rule (2026-11-23)
+
+Decisions: `OPEN_QUESTIONS.md`, "Decided 2026-11-23: types as data, second part" and question
+70.
+
+- **Number types are prelude patterns.** `Int`, `Nat`, `Int8` … `UInt64`, `Numeric`, `Bool`
+  are written in `prelude.graph` with `export Int32 = i32;` lines; `Ev::builtin` keeps the
+  leaves `Rational`, `Float32`, `Float64`, `Str`; the compiler's own Bool set is `bool_set`.
+  Pattern names: the prelude's names are seen where top-level names are (`is_top_level_name`
+  checks the prelude), and a prelude set before `&` is a test (`is_prelude_name`). The
+  graph-web definition test now finds `Int32` in the prelude.
+- **`fields` removed.** `walk_order` walks a struct as `fields_of` (now internal) and a map as
+  `map_pairs`; the prelude's `Struct`, the provided op's entry, the list `fields`, the map
+  field and the REPL's entry are gone; prelude `data`/`get`, `html.graph`, `units.graph`,
+  generated "what is left" text, tests and book use `for [k, v] in s`.
+- **The default module's rule.** `Sound: { [k, true] for k in r"type" };` in the prelude;
+  `make_struct` adds its rule pieces to every struct written outside the prelude. Rules are
+  part of twin and definition keys; list automata skip a rule about none of `first`, `rest`,
+  `len`. A first build that applied a deep rule over every name to the program's names was
+  dropped (misspelt fields stopped being errors, lists recursed without end, structs lost
+  their twins: see question 70).
+- **Generated Rust:** `r#type` for a field named `type` (a pass over the generated tokens that
+  leaves the generator's own `type X = …;`); `d != 3`; `i32::MIN..=2 | 9..=12`.
+- Tests: prelude number sets and their Rust forms (`s10_library`), the type rule (five in
+  `s07_rules`, and the door check in `crates/graph/tests/library.rs`), walking structs and
+  lists (`s07_members`, `s07_for`).
+- **Measurements** (release, `page_cost`): notebook page 0.42–0.44 s / 160 MiB / 48 669
+  structs / 2 777 terms; book's page 0.25 s / 83 MiB / 43 195 structs / 1 808 terms (before
+  this part: 0.41–0.43 s / 158 MiB / 48 822; 0.24–0.26 s / 82 MiB / 43 314). The rule on every
+  program struct costs nothing measurable, since it joins the twin keys.
+- Workspace: 1163 passed, 0 failed, 56 ignored (`many_expansions::an_error_leaves_nothing_behind`
+  passes).
+
+### Exact numbers that are not whole reach Rust (2026-11-23)
+
+`third: 1 / 3; export third;` gave "E-EXPORT: an exact number that is not whole has no Rust
+type", although the compiler works with exact rationals and the same value must reach Rust.
+
+- **Forms** (`num-rational`'s types, named through `graph_std`, which now depends on
+  `num-rational` and, with `alloc`, `num-bigint`): a known one is
+  `pub const THIRD: Ratio<i32> = Ratio::new_raw(1, 3);` with the narrowest of
+  `i32`/`i64`/`i128` that holds its numerator and denominator (`new_raw` is a `const fn`;
+  `num-rational` fits, so no type of our own). One worked out as the program runs is a
+  `Ratio<T>` when the compiler can bound it, else a `BigRational`. Whole numbers and floats
+  are as before.
+- **The bound** (`facts::RatBound`, `Cx::rat_bound`): for each exact term that may not be
+  whole, the largest numerator, denominator and integer `Ratio`'s own work reaches
+  (`+`/`-` through the least common multiple of the denominators, at most their product
+  times the larger operand; `*` and `/` through the products of the parts; whole operands
+  from their interval; constants from their value; `match` the larger of its arms). Each
+  new such term adds its bound to its set's entry (`Cx::rat_work`), and `repr_of` takes the
+  narrowest `Ratio` that holds every entry, either sign. Since the type holds every step,
+  Rust's own operators cannot overflow and nothing is tested as the program runs: the
+  checked arithmetic first planned would never fail, so it is not written (a refusal stays
+  where the program narrows, `Int32 & n / 2`, which is refused when not whole or too large).
+  Anything not followed (an input in `Rational`, a field read, a kept value) is unbounded:
+  a `BigRational`.
+- **Generated Rust** (`ratio_prim`): a whole number over a whole number is
+  `Ratio::new(a, b)`; a whole operand is `Ratio`'s integer on the right (`flour / 3`); a
+  known operand is written in the operation's type; `BigRational`s are borrowed where they
+  are (`amount * BigInt::from(by) / BigInt::from(3)`), compared through
+  `graph_std::ratio::{lt, le, eq}` (which see through a borrow of a borrow); conversions
+  are `graph_std::ratio::{widen, narrow}`. Functions working with them are plain `fn`s
+  (`Ratio`'s arithmetic is not `const`). An input in `Rational & …` is a `BigRational`
+  tested at the door by reference. A known number beyond 128 bits is refused at `export`
+  (a `BigRational` cannot be made in `const` code). A constant whose name is in capitals
+  no longer gets `#[allow(non_upper_case_globals)]`.
+- **Target** `shares.rs` (`THIRD`, `split`, `scaled`): generated 246 lines against 222,
+  ratio 1.11 (ceiling 1.12 in `targets_compare.rs`).
+- **Tests**: `crates/graph/tests/rationals_rust.rs` (known `Ratio<i32>`/`<i64>`/`<i128>`
+  constants; bounded `Ratio`s for `servings * 3 / 4`, `cents / people`, `Int64 / (1..=1000)
+  + 1 / 7`; `BigRational` from `Rational & >= 0` with its door; `Int32 & n / 2` refused),
+  each Rust answer compared with the evaluator's; `export_errors.rs` now expects E-EXPORT
+  only past 128 bits; `book_rust.rs` exports `ratio: 1 / 3`.
+- **Not built yet** (Limits page): `.float`, `floor`, `ceil` and `%` of such a number at run
+  time beyond whole over whole; bounds through field reads and kept values.
+
 ## HTML is one set, `Html`: elements written out recursively (2026-11-23, branch `html-recursive`)
 
 Decided by the designer ("why isn't it just Html & everything"; "Html and nodes are the same

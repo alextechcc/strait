@@ -79,11 +79,11 @@ fn sorting_floats_that_arrive_needs_them_known_to_be_ordered() {
 #[test]
 fn fields_of_a_struct_with_no_value_do_not_build() {
     fails(
-        "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns: Span & { lo: 9, hi: 2 };\nk: s.fields;",
+        "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns: Span & { lo: 9, hi: 2 };\nk: [p for p in s];",
         "k",
     );
     shows(
-        "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p.fields];",
+        "p: { x: 1, y: 2 };\nnames: [k for [k, _] in p];",
         "names",
         "[\"x\", \"y\"]",
     );

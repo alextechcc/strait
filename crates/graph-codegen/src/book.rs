@@ -1948,7 +1948,7 @@ impl Gen<'_> {
     fn field_ty(&mut self, d: &Rc<Desc>, span: Span) -> G<TokenStream> {
         let r = diag(self.cx.repr_of(d, span))?;
         match r {
-            Repr::Int(_) | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Extern(_) => Ok(self.ty(&r)),
+            Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Extern(_) => Ok(self.ty(&r)),
             other => Err(Error { code: "E-UNSUPPORTED", message: format!("not built yet: a stored field kept as {other:?} (only numbers, Bools and values of a store are kept by stores so far)"), at: span }),
         }
     }

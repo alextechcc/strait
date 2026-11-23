@@ -1,8 +1,20 @@
-// A counter whose state is its own field `count` (the `Fields` contract): each button holds
-// the new value of the field it changes. The host (`graph_html::App`) keeps `count` for each
-// counter by its `key`.
+//! # A counter that keeps its own field
+//!
+//! A counter whose state is its own field `count` (the `Fields` contract): each button holds
+//! the new value of the field it changes. The host (`graph_html::App`) keeps `count` for
+//! each counter by its `key`, and draws the page again after each click. (Book: State,
+//! "Fields: the button names what it changes".)
+//!
+//! ## The HTML library
+//!
+//! Elements as structs, buttons and the state contracts: `crates/graph-html/html.graph`.
 
 include "../../../graph-html/html.graph";
+
+//! ## The counter
+//!
+//! A count from 0 to 999, starting at 0. The "+1" button holds the count after its click,
+//! never above 999; "reset" holds 0.
 
 Count: 0..=999;
 
@@ -21,12 +33,21 @@ counter: Fields & {
     ] },
 };
 
+//! ## The page
+//!
+//! Two counters, told apart by their `key`: each keeps a count of its own.
+
 page: div & { id: "app", body: [
     counter & { key: "a" },
     counter & { key: "b" },
 ] };
 
-// one click, worked out when compiling: the "+1" of a counter at 41 holds 42
+//! ## Clicks, worked out when compiling
+//!
+//! What a button holds is a value like any other, so a click can be checked before the
+//! program runs.
+
+// one click: the "+1" of a counter at 41 holds 42
 check: (counter & { count: 41 }).view.body[1].onclick.count;
 check: 42;
 

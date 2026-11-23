@@ -256,6 +256,7 @@ dependencies = [
  "graph-runtime",
  "graph-std",
  "graph-syntax",
+ "num-bigint",
  "num-traits",
  "proc-macro2",
  "quote",
@@ -320,6 +321,9 @@ version = "0.1.0"
 dependencies = [
  "allocator-api2",
  "hashbrown",
+ "num-bigint",
+ "num-rational",
+ "num-traits",
 ]
 
 [[package]]
@@ -341,6 +345,7 @@ dependencies = [
  "graph-repl",
  "graph-syntax",
  "libc",
+ "proc-macro2",
  "serde_json",
 ]
 

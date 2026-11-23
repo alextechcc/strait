@@ -802,6 +802,17 @@ impl Ev {
         Ok(acc)
     }
 
+    /// The default module's rule, the prelude's `Sound`, when the prelude says one.
+    pub fn module_rule(&mut self) -> R<Option<Rc<StructV>>> {
+        let Some(i) = self.lib_by_name.get("Sound").copied() else {
+            return Ok(None);
+        };
+        Ok(match self.name_value(i)? {
+            V::Struct(sv) => Some(sv),
+            _ => None,
+        })
+    }
+
     /// Why the set an expression writes is empty, when it is and the expression shows why:
     /// two sides of `&` that each have a value and share none, or a division by zero. The
     /// expression is worked out again piece by piece, without failing, to find the piece.
@@ -1049,10 +1060,7 @@ impl Ev {
         }
         names.extend(self.lib_by_name.keys().cloned());
         names.extend(
-            [
-                "Int8", "Int16", "Int32", "Int64", "UInt8", "UInt16", "UInt32", "UInt64", "Int",
-                "Nat", "Rational", "Float32", "Float64", "Numeric", "Str", "Bool",
-            ]
+            ["Rational", "Float32", "Float64", "Str"]
             .iter()
             .map(|n| n.to_string()),
         );
@@ -1126,39 +1134,26 @@ impl Ev {
         Meaning::Outside
     }
 
-    /// The sets that come with the language (section 2).
+    /// The sets that come with the language (section 2): the leaves no statement can write.
+    /// Every other named set (`Int`, `Nat`, `Int32`, `Numeric`, `Bool`) is written in the
+    /// prelude (`prelude.graph`).
     pub fn builtin(&mut self, name: &str) -> Option<V> {
-        let sized = |bits: u32, signed: bool| {
-            let iv = crate::facts::sized_iv(bits, signed);
-            V::Ty(range(iv.lo, iv.hi, true))
-        };
         Some(match name {
-            "Int8" => sized(8, true),
-            "Int16" => sized(16, true),
-            "Int32" => sized(32, true),
-            "Int64" => sized(64, true),
-            "UInt8" => sized(8, false),
-            "UInt16" => sized(16, false),
-            "UInt32" => sized(32, false),
-            "UInt64" => sized(64, false),
-            "Int" => V::Ty(range(None, None, true)),
-            "Nat" => V::Ty(range(Some(rat(0)), None, true)),
             "Rational" => V::Ty(range(None, None, false)),
             "Float64" => V::Ty(Rc::new(Desc::F64)),
             "Float32" => V::Ty(Rc::new(Desc::F32)),
-            "Numeric" => V::Union(Rc::new(vec![
-                V::Ty(range(None, None, false)),
-                V::Ty(Rc::new(Desc::F32)),
-                V::Ty(Rc::new(Desc::F64)),
-            ])),
             "Str" => V::Ty(Rc::new(Desc::Str)),
-            "Bool" => V::Union(Rc::new(vec![
-                V::Val(self.cx.bool_val(true)),
-                V::Val(self.cx.bool_val(false)),
-            ])),
             // the library's tags (section 10), kept in `opfields.rs`
             _ => return self.library_tag(name).map(V::Val),
         })
+    }
+
+    /// The two Bools, as the compiler keeps a Bool not known yet (the prelude's `Bool`).
+    pub fn bool_set(&mut self) -> V {
+        V::Union(Rc::new(vec![
+            V::Val(self.cx.bool_val(true)),
+            V::Val(self.cx.bool_val(false)),
+        ]))
     }
 
     // ------------------------------------------------------------------ expressions
@@ -1575,6 +1570,23 @@ impl Ev {
             group,
             copied: false,
         });
+        // the default module's rule (OPEN_QUESTIONS 70): every struct written in a file of
+        // the program (not in the prelude, which states the rule) is in the prelude's
+        // `Sound`, and so holds what it says of any member
+        if !in_library(env) {
+            if let Some(sound) = self.module_rule()? {
+                for p in &sound.pieces {
+                    if let Piece::Rule(r) = p {
+                        let had = pieces
+                            .iter()
+                            .any(|q| matches!(q, Piece::Rule(x) if Rc::ptr_eq(x, r)));
+                        if !had {
+                            pieces.push(Piece::Rule(r.clone()));
+                        }
+                    }
+                }
+            }
+        }
         Ok(V::Struct(StructV::new(pieces, None, &self.made)))
     }
 
@@ -2386,7 +2398,7 @@ impl Ev {
     fn library_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
             "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
-            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "trim"
+            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "trim"
             | "upper" | "lower" | "chars" | "int" => {
                 unsupported(span, &format!("the library's `.{name}` (section 10)"))
             }

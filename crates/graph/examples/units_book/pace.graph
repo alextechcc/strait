@@ -1,19 +1,31 @@
-//! `pace`: a distance and the time it took in, a speed out, on the units library (the book's
-//! units case study, book/src/units).
+//! # Pace: a speed from a distance and a time
+//!
+//! `pace` is given a distance and the time it took, and gives the speed, on the units
+//! library (the book's units case study, `book/src/units`). The compiler works out the
+//! speed's unit, km/h, from the units of the two amounts; Rust gives the amounts and reads
+//! the speed.
 //!
 //! ```
 //! run: pace & {
 //!     distance: Kilometres & { amount: 10.0.float },
 //!     taken:    Hours & { amount: 0.5.float },
 //! };
-//! run.speed.amount           // => 20.float
-//! run.speed.unit.short_name  // => "km/h"
+//! run.speed.amount
+//! run.speed.unit.short_name
 //! ```
-
-// Rust runs it: `cargo run -p graph --example units_book` (units_book.rs; what it prints is
-// units_book.out).
+//!
+//! Rust runs it: `cargo run -p graph --example units_book` (`units_book.rs`; what it prints
+//! is `units_book.out`).
+//!
+//! ## The units library
+//!
+//! Quantities, units and their operators, written in the language (in a tab of its own).
 
 include "../units/units.graph";
+
+//! ## The speed
+//!
+//! A distance divided by a time: the library's `div` makes the unit of the result.
 
 /// A speed from a distance in kilometres and a time in hours, each a `Float64` amount.
 pace: {
