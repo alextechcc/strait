@@ -63,11 +63,13 @@ impl Ev {
             // keeping only some members of a list with no end: the next member kept may
             // never come, so a read of it might not end (section 8: every read ends)
             if self.list_ends(&src)? == Some(false) && super::lists::for_chooses(f) {
-                return err(
+                return Err(super::Error::new(
                     "E-NO-END",
                     span,
-                    "this `for` keeps only some members of a list that has no end, so its next member may never come: take a part of the list first, `xs[..n]` (every read ends)",
-                );
+                    "this `for` keeps only some members of a list that has no end, so its next member may never come",
+                )
+                .with_because("every read ends (section 8)")
+                .with_help("take a part of the list first: `xs[..n]`"));
             }
             return Ok(self.lazy_for(f, env, src));
         }

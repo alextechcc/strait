@@ -94,7 +94,7 @@ fn arms_must_cover_everything_the_value_is_known_to_be() {
     assert!(msg.contains("no arm fits the value 0"), "{msg}");
     let (code, msg) = refusal("x: match 0 { > 0 => 1, < 0 => 2 };");
     assert_eq!(code, "E-MATCH");
-    assert!(msg.contains("fits the value 0"), "{msg}");
+    assert!(msg.contains("fits the value `0`"), "{msg}");
     does_not_build("f: { o: Int32 | None, value: match o { v & Int32 => v } };");
 }
 

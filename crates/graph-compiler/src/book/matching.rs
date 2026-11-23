@@ -466,14 +466,16 @@ impl Ev {
             return Ok(Fit::No);
         }
         if names && fitting.len() > 1 {
-            return err(
+            return Err(super::Error::new(
                 "E-PATTERN",
                 p.span,
                 format!(
-                    "this pattern fits the list in {} ways, and the names it makes would each hold more than one value: a pattern that names things must fit in one way only (section 4)",
+                    "this pattern fits the list in {} ways, so the names it makes would each hold more than one value",
                     fitting.len()
                 ),
-            );
+            )
+            .with_because("a pattern that names things must fit in one way only (section 4)")
+            .with_help("say where one of the parts ends, as in `[first, ..rest]` or `[..front, last]`"));
         }
         if !names {
             let mut acc = Fit::No;
@@ -528,11 +530,16 @@ impl Ev {
         }
         let defaults: Vec<usize> = (0..arms.len()).filter(|i| is_default[*i]).collect();
         if defaults.len() > 1 {
-            return err(
+            return Err(super::Error::new(
                 "E-MATCH",
                 arms[defaults[1]].span,
-                "a `match` has at most one arm that is only a name (it is taken when no other arm fits)",
-            );
+                format!(
+                    "this arm is never taken: the arm on line {} is only a name too, and takes every value no other arm fits",
+                    ast::line(arms[defaults[0]].span)
+                ),
+            )
+            .with_because("a `match` has at most one arm that is only a name (section 5)")
+            .with_help("remove one of the two arms"));
         }
         let default = defaults.first().copied();
         let others: Vec<usize> = (0..arms.len()).filter(|i| !is_default[*i]).collect();
@@ -555,15 +562,20 @@ impl Ev {
                 }
                 let (ia, ib) = (others[a], others[b]);
                 if fa == Fit::Yes && fb == Fit::Yes {
-                    return err(
+                    let what = match self.short_value(&sv) {
+                        Some(w) => format!("`{w}`"),
+                        None => "the value".to_string(),
+                    };
+                    return Err(super::Error::new(
                         "E-MATCH",
                         arms[ib].span,
                         format!(
-                            "the value fits two arms of this `match` (the arms on lines {} and {})",
-                            ast::line(arms[ia].span),
-                            ast::line(arms[ib].span)
+                            "{what} fits two arms of this `match`: this one and the arm on line {}",
+                            ast::line(arms[ia].span)
                         ),
-                    );
+                    )
+                    .with_because("a value must fit one arm only (section 5)")
+                    .with_help("narrow one of the two patterns so that they have nothing in common"));
                 }
                 let pa = self.pat_set(&arms[ia].pattern, env)?;
                 let pb = self.pat_set(&arms[ib].pattern, env)?;
@@ -579,10 +591,12 @@ impl Ev {
                         continue;
                     }
                 }
-                return err("E-MATCH", arms[ib].span, format!(
-                    "the compiler cannot see that no value fits both the arm on line {} and this one: a value must not fit two arms",
+                return Err(super::Error::new("E-MATCH", arms[ib].span, format!(
+                    "the compiler cannot see that no value fits both this arm and the arm on line {}",
                     ast::line(arms[ia].span)
-                ));
+                ))
+                .with_because("a value must fit one arm only (section 5)")
+                .with_help("narrow one of the two patterns so that they have nothing in common"));
             }
         }
         let yes: Vec<usize> = (0..others.len()).filter(|k| fits[*k] == Fit::Yes).collect();
@@ -601,20 +615,30 @@ impl Ev {
                 }
                 // the arms must cover everything the value is known to be (section 5)
                 None => {
-                    let what = match self.show_value(&sv, span) {
-                        Ok(w) => format!(" {w}"),
-                        Err(_) => format!(" (in `{}`)", self.set_text(&sv, 0)),
+                    let what = match self.short_value(&sv) {
+                        Some(w) => format!(" `{w}`"),
+                        None => {
+                            let t = self.set_text(&sv, 0);
+                            if t.len() <= 60 {
+                                format!(" (in `{t}`)")
+                            } else {
+                                String::new()
+                            }
+                        }
                     };
-                    let what = if what.len() <= 80 {
-                        what
-                    } else {
+                    let subject_text = super::eval::quoted(subject);
+                    let of = if what.contains(&subject_text.trim_matches('`').to_string()) {
                         String::new()
+                    } else {
+                        format!(" {subject_text} is")
                     };
-                    err(
+                    Err(super::Error::new(
                         "E-MATCH",
                         span,
-                        format!("no arm of this `match` fits the value{what}: the arms must cover everything the value is known to be (add an arm for it, or `_ => never` to give no value there)"),
+                        format!("no arm of this `match` fits the value{of}{what}"),
                     )
+                    .with_because("the arms must cover everything the value is known to be (section 5)")
+                    .with_help("add an arm for it, or `_ => never` to give no value there"))
                 }
             };
         }
@@ -640,13 +664,21 @@ impl Ev {
                 if !covered {
                     let ra: Vec<&ast::Arm> = others.iter().map(|i| &arms[*i]).collect();
                     let missing = self.not_covered(&sv, &left, &ra, env)?;
-                    return err(
+                    let set = self.set_text(&sv, 0);
+                    let mut e = super::Error::new(
                         "E-MATCH",
                         span,
                         format!(
-                            "the arms of this `match` do not cover everything the value could be{missing} (add an arm for it, an arm that is only a name such as `_`, or `_ => never` to give no value there)"
+                            "the arms of this `match` do not cover everything {} could be{missing}",
+                            super::eval::quoted(subject)
                         ),
                     );
+                    if set.len() <= 60 {
+                        e = e.with_because(format!("{} is in `{set}`", super::eval::quoted(subject)));
+                    }
+                    return Err(e.with_help(
+                        "add an arm for what is left, an arm that is only a name such as `_`, or `_ => never` to give no value there",
+                    ));
                 }
             }
         }

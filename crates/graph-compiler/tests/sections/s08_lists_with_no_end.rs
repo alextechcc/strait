@@ -46,7 +46,7 @@ fn reads_that_need_the_end_are_refused() {
     }
     let e = source(&format!("{NAT}x: naturals.len;")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-NO-END");
-    assert!(e.message.contains("take a part first, `xs[..n].len`"), "{}", e.message);
+    assert!(e.text().contains("take a part first: `xs[..n].len`"), "{}", e.text());
     let e = source(&format!("{NAT}x: [n for n in naturals, n < 5: true];"))
         .evaluate()
         .err()

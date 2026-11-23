@@ -280,7 +280,7 @@ fn pace_takes_only_float_amounts() {
 fn refused_with(src: &str) -> String {
     match source(src).evaluate() {
         Ok(_) => panic!("expected the program not to build"),
-        Err(e) => format!("{}: {}", e.code, e.message),
+        Err(e) => format!("{}: {}", e.code, e.one_line()),
     }
 }
 
@@ -289,7 +289,7 @@ fn a_pair_no_side_has_a_value_for_is_named_with_the_arm_each_side_reached() {
     // section 9: `a * b` is `((a.mul | b.mul) & { left: a, right: b }).value`
     let e = refused_with(&with("hot: DegreesC & { amount: 20 };\nr: hot * trip;"));
     assert!(
-        e.starts_with("E-NEVER: `r` has no value: neither side's `mul` has a value for [DegreesC, Kilometres] (Quantity's `mul` reaches `_ => never` on line"),
+        e.starts_with("E-NEVER: `r` has no value: neither side's `mul` has a value for [DegreesC, Kilometres]; because Quantity's `mul` reaches `_ => never` on line"),
         "{e}"
     );
     // a struct with no value as the answer: said by what the program wrote, not by the
@@ -311,7 +311,7 @@ fn a_type_written_later_multiplies_a_quantity_from_its_own_side() {
     // `Quantity` knows nothing of `Matrix`, and `Matrix` does not take `[Matrix, Quantity]`
     let e = refused_with(&with(&format!("{m}r: mx * trip;")));
     assert!(
-        e.contains("neither side's `mul` has a value for [Matrix, Kilometres] (Matrix's `mul` reaches `_ => never`"),
+        e.contains("neither side's `mul` has a value for [Matrix, Kilometres]; because Matrix's `mul` reaches `_ => never`"),
         "{e}"
     );
     // a struct of another type is not taken for a quantity: `mx` fits no arm of `Quantity`'s

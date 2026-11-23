@@ -10,7 +10,7 @@ use super::support::source;
 fn error(src: &str) -> String {
     match source(src).evaluate() {
         Ok(_) => panic!("expected the program not to build\n--- program ---\n{src}"),
-        Err(e) => format!("{}: {}", e.code, e.message),
+        Err(e) => format!("{}: {}", e.code, e.one_line()),
     }
 }
 
@@ -93,9 +93,9 @@ fn another_languages_word_for_it() {
 
 #[test]
 fn a_field_says_what_kind_of_value_lacks_it() {
-    says("xs: [1, 2]; a: xs.colour;", &["E-NO-FIELD", "this list"]);
-    says("s: \"abc\"; a: s.colour;", &["this text"]);
-    says("n: 3; a: n.colour;", &["this number"]);
+    says("xs: [1, 2]; a: xs.colour;", &["E-NO-FIELD", "`xs` (a list)"]);
+    says("s: \"abc\"; a: s.colour;", &["`s` (a text)"]);
+    says("n: 3; a: n.colour;", &["`n` (a number)"]);
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn another_languages_name_for_a_field() {
 #[test]
 fn a_missing_field_is_hinted_once() {
     let e = error("a: { x: 1 };\nb: { y: a.z };\nt: b.y;");
-    assert!(e.contains("field `z`: did you mean `x`?"), "{e}");
+    assert!(e.contains("field `z`") && e.contains("help: did you mean `x`?"), "{e}");
     assert_eq!(e.matches("did you mean").count(), 1, "{e}");
     let e = error("a: { xs: [1, 2] };\nb: { y: a.xs.colour };\nt: b.y;");
     assert!(!e.contains("did you mean `y`"), "{e}");
@@ -132,7 +132,7 @@ fn a_missing_field_is_hinted_once() {
 
 #[test]
 fn an_operator_a_kind_of_value_does_not_have() {
-    says("a: \"x\" + \"y\";", &["a text is not known to have the field `add`", "f\"{a}{b}\""]);
+    says("a: \"x\" + \"y\";", &["`+` cannot work on `\"x\"`, a text", "the field `add`", "f\"{a}{b}\""]);
     says("xs: [1]; a: xs + xs;", &["a list", "`[..xs, ..ys]`"]);
     says("p: { x: 1 }; a: p == p;", &["`eq`", "`..by_fields`"]);
 }
@@ -143,25 +143,25 @@ fn an_operator_a_kind_of_value_does_not_have() {
 fn statements_that_disagree_are_both_named() {
     says(
         "x: 3;\nx: 4;",
-        &["E-NEVER", "`x` has no value", "nothing in common", "`3` (line 1)", "`4` (line 2)"],
+        &["E-NEVER", "`x` has no value", "said to be `3` (line 1) and also `4` (line 2)"],
     );
     says(
         "a: Int32;\na: > 0;\na: -3;",
-        &["`Int32` (line 1)", "`> 0` (line 2)", "`-3` (line 3)"],
+        &["`-3` (line 3) is not in `> 0` (line 2)"],
     );
 }
 
 #[test]
 fn two_sides_of_and_with_nothing_in_common() {
-    says("a: Int8 & 300;", &["`a` has no value", "`Int8` and `300` have nothing in common"]);
+    says("a: Int8 & 300;", &["`a` has no value", "`300` is not in `Int8`", "`Int8` is `Int & >= -128 & <= 127` (prelude)"]);
     says("a: Int8 & > 200;", &["`Int8` and `> 200` have nothing in common"]);
-    says("a: (Int8 & 300) + 1;", &["`Int8 & 300` has no value for `+` to work on", "`Int8` and `300`"]);
+    says("a: (Int8 & 300) + 1;", &["`Int8 & 300` has no value for `+` to work on", "`300` is not in `Int8`"]);
 }
 
 #[test]
 fn dividing_by_zero_is_said() {
-    says("a: 5 / 0;", &["`a` has no value", "dividing by zero"]);
-    says("z: 0; a: 5 % z;", &["dividing by zero"]);
+    says("a: 5 / 0;", &["`a` has no value", "`5 / 0` divides by zero"]);
+    says("z: 0; a: 5 % z;", &["`5 % 0` divides by zero"]);
 }
 
 #[test]
@@ -176,16 +176,89 @@ fn the_field_named_is_the_one_the_emptiness_starts_at() {
     // `area` is empty only because `w` is: `w` is named, with both of its statements
     says(
         "Room: { w: Int32, h: Int32, area: w * h };\nk: Room & { w: \"wide\", h: 4 };",
-        &["in `k`, the field `w` has no value", "`Int32` (line 1)", "`\"wide\"` (line 2)"],
+        &["`k.w` has no value", "`\"wide\"` (line 2) is not in `Int32` (line 1)", "`k.area` has no value because `k.w` has none"],
     );
     says(
         "T: { a: Int8 & 300, b: a + 1, c: b * 2 };",
-        &["in `T`, the field `a` has no value"],
+        &["`T.a` has no value", "`300` is not in `Int8`"],
     );
-    says("p: { x: 1, x: 2 };", &["the field `x`", "`1` (line 1)", "`2` (line 1)"]);
+    says("p: { x: 1, x: 2 };", &["`p.x` has no value", "`1` (line 1)", "`2` (line 1)"]);
     // pieces of one definition
     says(
         "Room: { w: Int32, h: Int32 };\nRoom: { h: Str };",
-        &["the field `h`", "`Int32` (line 1)", "`Str` (line 2)"],
+        &["`Room.h` has no value", "`Int32` (line 1)", "`Str` (line 2)"],
+    );
+}
+
+// ---------------------------------------------------------------- the values that decided it
+
+#[test]
+fn a_type_that_is_false_names_the_rule_and_the_values() {
+    says(
+        "Positive: { value: Int32, type: value > 0 };\nmy_number: Positive & { value: -1 };",
+        &[
+            "`my_number` is not `Sound`",
+            "its `type`, `value > 0`, is `-1 > 0`, which is false",
+            "it needs to be in the set `true`",
+            "`Sound` (prelude) says every member named `type` is in the set `true`",
+        ],
+    );
+    // a rule of the program is named by its definition, at any depth of the value
+    says(
+        "Deep: { [k, (Int & > 5) | Deep] for k in Str };\nsmall: Deep & { a: 3 };",
+        &["`small` is not `Deep`", "its `a` is 3", "the set `(Int & > 5) | Deep`"],
+    );
+}
+
+#[test]
+fn a_condition_that_does_not_hold_is_said_with_its_values() {
+    says(
+        "limit: 10;\nused: 12;\nused <= limit: true;",
+        &["the condition `used <= limit: true` does not hold", "`used <= limit` is `12 <= 10`, which is false"],
+    );
+    says(
+        "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S & { lo: 9, hi: 2 };",
+        &["`s` has no value: its condition `lo <= hi: true` does not hold", "`9 <= 2`", "written on line 1"],
+    );
+}
+
+#[test]
+fn a_value_outside_a_set_names_the_set_and_what_it_is() {
+    says(
+        "a: Int8;\na: 300;",
+        &["`300` (line 2) is not in `Int8` (line 1)", "`Int8` is `Int & >= -128 & <= 127` (prelude)"],
+    );
+    says(
+        "a: Int32 & 2000000000;\nb: Int32 & a + a;",
+        &["`a + a` is `2000000000 + 2000000000`, that is 4000000000, which is not in `Int32`"],
+    );
+    says(
+        "limit: 10;\n[limit, x]: [11, 2];",
+        &["the pattern `[limit, x]` (line 2) gives it `11`, which is not `10` (line 1)"],
+    );
+}
+
+#[test]
+fn an_operator_names_the_values_it_cannot_work_on() {
+    says("v: 1 + \"a\";", &["`+` cannot work on `\"a\"`, a text", "help: texts are put together"]);
+    says("a: 3 == \"x\";", &["`3 == \"x\"` has none"]);
+}
+
+#[test]
+fn a_match_says_the_value_no_arm_fits() {
+    says("v: match 5 { 0 => 1, 1 => 2 };", &["no arm of this `match` fits the value `5`", "help: add an arm"]);
+    says(
+        "f: { x: Int32, value: match x { 0 => 1, 1 => 2 } };",
+        &["do not cover everything `x` could be", "`x` is in `Int32`"],
+    );
+}
+
+#[test]
+fn every_error_is_rendered_with_its_line_and_a_caret() {
+    let src = "total: 3;\nb: totl + 1;\n";
+    let e = source(src).evaluate().err().expect("does not build");
+    assert_eq!(
+        e.render(Some("p.graph"), Some(src)),
+        "error[E-NAME]: nothing called `totl` is here\n --> p.graph:2:4\n  |\n2 | b: totl + 1;\n  |    ^^^^\n  = help: did you mean `total`?\n"
     );
 }

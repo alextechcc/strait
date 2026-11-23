@@ -24,6 +24,7 @@ pub mod data;
 pub mod definition;
 pub mod docs;
 pub(crate) mod eval;
+pub(crate) mod explain;
 pub(crate) mod externs;
 pub(crate) mod forc;
 pub mod include;
@@ -123,13 +124,21 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
             match ev.condition_fit(&a, &b, c.span)? {
                 val::Fit::Yes => {}
                 val::Fit::No => {
-                    return eval::err("E-NEVER", c.span, "this condition does not hold")
+                    let why = ev.condition_why(l, &c.right, &file);
+                    return eval::err(
+                        "E-NEVER",
+                        c.span,
+                        format!("the condition `{}` does not hold{why}", condition_text(&c)),
+                    );
                 }
                 _ => {
                     return eval::err(
                         "E-NEVER",
                         c.span,
-                        "the compiler cannot see that this condition holds",
+                        format!(
+                            "the compiler cannot see that the condition `{}` holds",
+                            condition_text(&c)
+                        ),
                     )
                 }
             }
@@ -147,11 +156,11 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
                 Some(w) => w.clone(),
                 None => "its set is empty (`never`)".to_string(),
             };
-            return Err(Error::new(
+            return Err(because_lines(Error::new(
                 "E-NEVER",
                 d.span,
                 format!("`{}` has no value: {why}", d.name),
-            ));
+            )));
         }
         // a list described with no end is a value when each read of it ends: it has a first
         // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
@@ -161,19 +170,21 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
         {
             let d = &ev.defs[i];
             return Err(Error::new("E-NEVER", d.span, format!(
-                    "`{}` has no value: asking for its first member never ends (section 8: every read ends)",
+                    "`{}` has no value: asking for its first member never ends, since the list starts with itself",
                     d.name
-                )));
+                ))
+                .with_because("every read of a list ends (section 8)")
+                .with_help("write its first member before the rest: `ones: [1, ..ones]`"));
         }
         // what is not built yet for values not known is not a reason in the book: it is
         // reported where such a value is used, not for the definition itself
-        match ev.check(&v, 0, &mut seen) {
+        let name = ev.defs[i].name.clone();
+        match ev.check(&v, &name, &mut seen) {
             Err(e) if e.code == "E-UNSUPPORTED" => {}
-            // an empty field is reported at the statement of the name that holds it
-            Err(mut e) if e.code == "E-NEVER" && e.message.starts_with("the field `") => {
-                let d = &ev.defs[i];
-                e.message = format!("in `{}`, {}", d.name, e.message);
-                e.at = d.span;
+            // an empty field, or a struct whose condition does not hold, is reported at the
+            // statement of the name that holds it
+            Err(mut e) if e.code == "E-NEVER" && !e.has_place() => {
+                e.at = ev.defs[i].span;
                 return Err(e);
             }
             other => other?,
@@ -183,22 +194,31 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
 }
 
 impl Ev {
-    /// The field an empty field `f` of `sv` is empty because of, and why that one is empty.
+    /// Why the empty field `f` of `sv`, a struct the program names `path`, has no value: the
+    /// error to give, with no place yet (`check_names` puts it at the name's statement).
+    ///
     /// A field written from another field that is empty is empty too, so the statements are
-    /// followed back to a field none of whose own fields is the reason; when that field has
-    /// several statements (one in each side of `&`, or in each piece), they are what leave
-    /// nothing in common, and are named with their lines.
-    fn empty_field_cause(&mut self, sv: &Rc<val::StructV>, f: &str) -> (String, String) {
-        let statements = |name: &str| -> Vec<Rc<graph_syntax::book::Statement>> {
+    /// followed back to a field none of whose own fields is the reason, and that field is the
+    /// one named. When a rule (the prelude's `Sound`, or the program's own) left it empty, the
+    /// rule is named, with the field's expression and its values; when it has several
+    /// statements (one in each side of `&`, or in each piece), they are what leave nothing in
+    /// common, and are named with their lines.
+    fn empty_field_error(&mut self, sv: &Rc<val::StructV>, f: &str, path: &str) -> Error {
+        // the statements about a field, each with the scope it is seen from
+        let statements = |name: &str| -> Vec<(Rc<graph_syntax::book::Statement>, val::Env)> {
             let mut out = Vec::new();
             for p in &sv.pieces {
-                if let val::Piece::Lit { lit, skip, .. } = p {
+                if let val::Piece::Lit { lit, skip, env, group, .. } = p {
                     if skip.contains(name) {
                         continue;
                     }
                     for st in &lit.stmts {
                         if st.left.as_name().is_some_and(|n| n.name == name) {
-                            out.push(st.clone());
+                            let env2 = val::push(
+                                env,
+                                val::Frame::Struct { group: group.clone(), this: sv.clone() },
+                            );
+                            out.push((st.clone(), env2));
                         }
                     }
                 }
@@ -208,12 +228,16 @@ impl Ev {
         let fields = sv.fields();
         let mut cur = f.to_string();
         let mut seen = vec![cur.clone()];
+        let mut mentions_itself = false;
         loop {
             // the names the statements about `cur` mention that are fields of this struct
             let mut mentioned: Vec<String> = Vec::new();
-            for st in statements(&cur) {
+            for (st, _) in statements(&cur) {
                 let text = st.right.to_string();
                 for word in text.split(|c: char| !(c.is_alphanumeric() || c == '_')) {
+                    if word == cur {
+                        mentions_itself = true;
+                    }
                     if fields.contains(word) && !seen.iter().any(|s| s == word) && !mentioned.iter().any(|m| m == word) {
                         mentioned.push(word.to_string());
                     }
@@ -229,41 +253,128 @@ impl Ev {
                 Some(g) => {
                     seen.push(g.clone());
                     cur = g;
+                    mentions_itself = false;
                 }
                 None => break,
             }
         }
         let sts = statements(&cur);
+        let at = proc_macro2::Span::call_site();
+        // the fields that are empty because this one is, from the one first found
+        let chain = |e: Error| -> Error {
+            if seen.len() < 2 {
+                return e;
+            }
+            let names: Vec<String> = seen.iter().map(|s| format!("`{path}.{s}`")).collect();
+            let mut e = e;
+            e.because.insert(
+                0,
+                format!("{} has no value because {} has none", names[0], names[1..].join(", which needs ")),
+            );
+            e
+        };
+        // a rule that left it empty
         for p in &sv.pieces {
             if let val::Piece::Rule(r) = p {
-                if let Some(m) = self.rule_refusals.get(&(Rc::as_ptr(r) as usize, cur.clone())) {
-                    return (cur, m.clone());
+                if let Some(m) = self.rule_refusals.get(&(Rc::as_ptr(r) as usize, cur.clone())).cloned() {
+                    let parts = match sts.as_slice() {
+                        [(st, env)] => {
+                            let st = st.clone();
+                            self.explain_parts(&st.right, env)
+                        }
+                        _ => None,
+                    };
+                    let is = match (parts, &m.was) {
+                        (Some((w, Some(with), r)), _) => format!("its `{cur}`, `{w}`, is `{with}`, which is {r}"),
+                        (Some((w, None, r)), _) if w != r => format!("its `{cur}`, `{w}`, is {r}"),
+                        (Some((_, None, r)), _) => format!("its `{cur}` is {r}"),
+                        (None, Some(w)) => format!("its `{cur}` is {w}"),
+                        (None, None) => format!("its `{cur}` is not in it"),
+                    };
+                    let e = Error::new(
+                        "E-NEVER",
+                        at,
+                        format!("`{path}` is not {}: {is}, but it needs to be in the set {}", m.rule, m.what),
+                    )
+                    .with_because(m.says.clone());
+                    return chain(e);
                 }
             }
         }
-        let why = if sts.len() >= 2 {
-            let parts: Vec<String> = sts
-                .iter()
-                .map(|st| format!("{} (line {})", eval::quoted(&st.right), st.span.start().line))
-                .collect();
-            format!(
-                "its statements have nothing in common: {} and {}",
-                parts[..parts.len() - 1].join(", "),
-                parts[parts.len() - 1]
-            )
-        } else {
-            "its set is empty (`never`)".to_string()
+        let e = match sts.len() {
+            0 => Error::new("E-NEVER", at, format!("`{path}.{cur}` has no value: its set is empty (`never`)")),
+            1 => {
+                let (st, env) = sts[0].clone();
+                if mentions_itself {
+                    Error::new(
+                        "E-NEVER",
+                        at,
+                        format!(
+                            "`{path}.{cur}` has no value: it is worked out from itself, {}, with nothing to start from",
+                            eval::quoted(&st.right)
+                        ),
+                    )
+                    .with_help(format!("give `{cur}` a value that does not need `{cur}`, or a struct input it is worked out from"))
+                } else {
+                    match self.why_empty(&st.right, &env) {
+                        Some(why) => because_lines(Error::new("E-NEVER", at, format!("`{path}.{cur}` has no value: {why}"))),
+                        None => Error::new(
+                            "E-NEVER",
+                            at,
+                            format!("`{path}.{cur}` has no value: {} has none", eval::quoted(&st.right)),
+                        ),
+                    }
+                }
+            }
+            _ => {
+                let mut parts = Vec::new();
+                for (st, env) in &sts {
+                    let st = st.clone();
+                    let v = self.quiet_value(&st.right, env);
+                    parts.push((st, v));
+                }
+                self.disagreeing_statements(&format!("`{path}.{cur}`"), &parts, at)
+            }
         };
-        (cur, why)
+        chain(e)
+    }
+
+    /// A struct whose condition does not hold: the error, with the condition's values put in.
+    fn condition_error(&mut self, sv: &Rc<val::StructV>, sp: proc_macro2::Span, path: &str) -> Error {
+        for i in 0..sv.pieces.len() {
+            let val::Piece::Lit { lit, env, group, .. } = sv.pieces[i].clone() else {
+                continue;
+            };
+            for c in &lit.conds {
+                if c.span.start() != sp.start() {
+                    continue;
+                }
+                if let graph_syntax::book::Left::Condition(l) = &c.left {
+                    let env2 = val::push(&env, val::Frame::Struct { group: group.clone(), this: sv.clone() });
+                    let why = self.condition_why(l, &c.right, &env2);
+                    return Error::new(
+                        "E-NEVER",
+                        proc_macro2::Span::call_site(),
+                        format!("`{path}` has no value: its condition `{}` does not hold{why}", condition_text(c)),
+                    )
+                    .with_because(format!("the condition is written on line {}", sp.start().line));
+                }
+            }
+        }
+        Error::new(
+            "E-NEVER",
+            proc_macro2::Span::call_site(),
+            format!("`{path}` has no value: one of its conditions does not hold (line {})", sp.start().line),
+        )
     }
 
     /// Works out every field of a struct definition, for values not known yet, to find what
     /// cannot build whatever the struct is given (section 6: "Checks are made where values are
-    /// needed, not when they are reached").
-    fn check(&mut self, v: &V, depth: u32, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
+    /// needed, not when they are reached"). `path` is how the program names the value
+    /// (`k`, `w.inner.s`, `xs[1]`), for the error.
+    fn check(&mut self, v: &V, path: &str, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
         // each definition is checked once (`seen`, by its literals), so this ends without a
         // depth limit
-        let _ = depth;
         match v {
             V::Struct(sv) => {
                 if !seen.insert(sv.lit_keys()) {
@@ -295,50 +406,46 @@ impl Ev {
                     // empty
                     let endless = self.list_ends(&x)? == Some(false) || empty_rest(&x);
                     if (x.is_never() || endless) && !self.cannot_work_out(&sv, &f) {
+                        if endless && !x.is_never() {
+                            return Err(Error::new(
+                                "E-NEVER",
+                                proc_macro2::Span::call_site(),
+                                format!("`{path}.{f}` has no value: it is a list with no end, and a field is kept"),
+                            )
+                            .with_because("everything kept ends (section 8)")
+                            .with_help(format!("keep a part of it: `{f}[..n]`")));
+                        }
                         // the field to name is the one the emptiness starts at: `area: w * h`
                         // is empty because `w` is
-                        let (f, why) = if endless && !x.is_never() {
-                            (f.clone(), "it is a list with no end, and a field is kept: everything kept ends (take a part, `xs[..n]`)".to_string())
-                        } else {
-                            self.empty_field_cause(&sv, &f)
-                        };
-                        return eval::err(
-                            "E-NEVER",
-                            proc_macro2::Span::call_site(),
-                            format!("the field `{f}` has no value: {why}"),
-                        );
+                        return Err(self.empty_field_error(&sv, &f, path));
                     }
-                    self.check(&x, depth + 1, seen)?;
+                    self.check(&x, &format!("{path}.{f}"), seen)?;
                 }
                 // a condition that does not hold leaves the struct with no value (section 3)
                 for (a, b, sp) in self.struct_conditions(&sv)? {
                     if self.condition_fit(&a, &b, sp)? == val::Fit::No {
-                        return eval::err(
-                            "E-NEVER",
-                            sp,
-                            "this struct has no value: one of its conditions does not hold",
-                        );
+                        return Err(self.condition_error(&sv, sp, path));
                     }
                 }
                 Ok(())
             }
             V::Union(xs) => {
                 for x in xs.iter() {
-                    self.check(x, depth, seen)?;
+                    self.check(x, path, seen)?;
                 }
                 Ok(())
             }
             V::List(l) => {
-                for x in l.items.iter() {
-                    self.check(x, depth + 1, seen)?;
+                for (k, x) in l.items.iter().enumerate() {
+                    self.check(x, &format!("{path}[{k}]"), seen)?;
                 }
                 Ok(())
             }
             V::Choice(_, a, b) => {
-                self.check(a, depth, seen)?;
-                self.check(b, depth, seen)
+                self.check(a, path, seen)?;
+                self.check(b, path, seen)
             }
-            V::Guarded(_, x) => self.check(x, depth, seen),
+            V::Guarded(_, x) => self.check(x, path, seen),
             _ => Ok(()),
         }
     }
@@ -506,4 +613,32 @@ fn empty_rest(v: &V) -> bool {
         }
     }
     false
+}
+
+/// A condition as written: `lo <= hi: true`.
+fn condition_text(c: &graph_syntax::book::Statement) -> String {
+    let bare = |e: &graph_syntax::book::Expr| {
+        let q = eval::quoted(e);
+        q.trim_start_matches('`').trim_end_matches('`').to_string()
+    };
+    match &c.left {
+        graph_syntax::book::Left::Condition(l) => format!("{}: {}", bare(l), bare(&c.right)),
+        other => format!("{other}: {}", bare(&c.right)),
+    }
+}
+
+/// An error whose message holds its steps of why after its first line (the evaluator keeps
+/// why a name is empty as one text: `never_why`), with each step moved to `because`.
+pub(crate) fn because_lines(mut e: Error) -> Error {
+    if e.message.contains('\n') {
+        let mut lines: Vec<String> = e.message.lines().map(str::to_string).collect();
+        e.message = lines.remove(0);
+        for l in lines {
+            match l.strip_prefix("help: ") {
+                Some(h) => e.help = Some(h.to_string()),
+                None => e.because.push(l),
+            }
+        }
+    }
+    e
 }

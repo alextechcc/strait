@@ -87,5 +87,5 @@ fn a_caret_with_nothing_hidden_says_which_name_to_write() {
     .err()
     .expect("`^id` names nothing");
     assert_eq!(e.code, "E-NAME");
-    assert!(e.message.contains("`id` already names the one there is"), "{}", e.message);
+    assert!(e.text().contains("`id` already names the one there is"), "{}", e.text());
 }
