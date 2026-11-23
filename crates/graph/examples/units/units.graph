@@ -151,6 +151,13 @@ Quantity: {
             _ => never,
         },
     },
+
+    neg: { of: _,
+        value: match of {
+            a & Quantity => Quantity & { ..a, amount: -a.amount },
+            _            => never,
+        },
+    },
 };
 
 /// `from` written in the unit `to`, which must have the same dimensions.

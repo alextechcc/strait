@@ -32,8 +32,8 @@ pub const TEXT: usize = 60;
 pub const SMALL_CHOICE: usize = 16;
 
 /// The fields that back the language's notation (operators, `{:?}`, `{}`): not data.
-pub const NOTATION: [&str; 9] = [
-    "add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display",
+pub const NOTATION: [&str; 10] = [
+    "add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display",
 ];
 
 /// How a view is written.

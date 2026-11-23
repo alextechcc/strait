@@ -1,12 +1,12 @@
 //! Conformance tests for the book's page Operators and their families
 //! (`book/src/operators/families.md`; OPEN_QUESTIONS 73): the sets of everything that has an
-//! operator (`Add` … `PartialOrd`, Rust's names), the families of laws (`AddMonoid`, `Ring`,
+//! operator (`Add` … `Neg` … `PartialOrd`, Rust's names), the families of laws (`AddMonoid`, `Ring`,
 //! `Field`, … the names of mathematics), and `law` and `holds`, which try the laws on known
 //! values. All of it is written in `prelude.graph`; the compiler provides none of it.
 
 use crate::support::*;
 
-/// A vector with `+`, `-`, a number times it, and `==` from `by_fields`.
+/// A vector with `+`, `-`, a minus sign, a number times it, and `==` from `by_fields`.
 const VEC2: &str = "\
 Vec2: { x: Rational, y: Rational, ..by_fields };
 Vec2: {
@@ -20,6 +20,12 @@ Vec2: {
         value: match [left, right] {
             [a & Vec2, b & Vec2] => Vec2 & { x: a.x - b.x, y: a.y - b.y },
             _                    => never,
+        },
+    },
+    neg: { of: _,
+        value: match of {
+            v & Vec2 => Vec2 & { x: -v.x, y: -v.y },
+            _        => never,
         },
     },
     mul: { left: _, right: _,
@@ -50,7 +56,7 @@ fn vectors(family: &str) -> String {
 
 #[test]
 fn a_number_is_in_every_operator_set() {
-    let all = "Add & Sub & Mul & Div & Rem & PartialEq & PartialOrd";
+    let all = "Add & Sub & Mul & Div & Rem & Neg & PartialEq & PartialOrd";
     holds(&format!("ok: 3 is ({all});"), "ok");
     holds(&format!("ok: 2.5 is ({all});"), "ok");
     // a float has the operators too: it is the laws it does not keep
@@ -62,7 +68,7 @@ fn a_number_is_in_every_operator_set() {
 fn a_text_a_bool_and_a_list_compare_and_do_not_add() {
     for v in ["\"a\"", "true", "[1, 2]"] {
         holds(&format!("ok: {v} is (PartialEq & PartialOrd);"), "ok");
-        for set in ["Add", "Sub", "Mul", "Div", "Rem"] {
+        for set in ["Add", "Sub", "Mul", "Div", "Rem", "Neg"] {
             shows(&format!("ok: {v} is {set};"), "ok", "false");
         }
     }
@@ -70,7 +76,7 @@ fn a_text_a_bool_and_a_list_compare_and_do_not_add() {
 
 #[test]
 fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
-    holds(&format!("{VEC2}ok: p is (Add & Sub & Mul & PartialEq & PartialOrd);"), "ok");
+    holds(&format!("{VEC2}ok: p is (Add & Sub & Mul & Neg & PartialEq & PartialOrd);"), "ok");
     shows(&format!("{VEC2}ok: p is Div;"), "ok", "false");
     shows(&format!("{VEC2}ok: p is Rem;"), "ok", "false");
     // the set of all such vectors is in them too
@@ -84,7 +90,7 @@ fn a_struct_is_in_the_sets_of_the_operators_it_gives() {
 #[test]
 fn the_operator_structs_of_the_prelude_are_in_the_sets_of_their_fields() {
     holds(
-        "ok: number_operators is (Add & Sub & Mul & Div & Rem & PartialEq & PartialOrd);",
+        "ok: number_operators is (Add & Sub & Mul & Div & Rem & Neg & PartialEq & PartialOrd);",
         "ok",
     );
     for ops in ["text_operators", "bool_operators", "list_operators"] {
@@ -104,6 +110,26 @@ fn an_operator_set_lets_a_struct_use_the_operator_on_a_value_not_known_yet() {
     does_not_build("double: { x: _, value: x + x };");
     // what the operator gives is not known to have it (OPEN_QUESTIONS 73, point 5)
     does_not_build("triple: { x: Add, value: (x + x) + x };");
+}
+
+#[test]
+fn a_minus_sign_reads_neg() {
+    shows(&format!("{VEC2}r: (-p).x;"), "r", "-1");
+    shows(&format!("{VEC2}r: (p.neg & {{ of: p }}).value.y;"), "r", "-2");
+    // a number's `neg` is provided, as its other operators are
+    shows("x: 5;\nr: -x;", "r", "-5");
+    shows("r: (3.neg & { of: 3 }).value;", "r", "-3");
+    shows("r: -(2.5.float);", "r", "-2.5.float");
+    // a struct has none until it gives one, whatever its `mul` says
+    let scaled = "S: { n: Rational, mul: { left: _, right: _, value: match [left, right] {
+    [a & S, k & Rational] => S & { n: a.n * k },
+    _                     => never,
+} } };
+s: S & { n: 2 };
+";
+    shows(&format!("{scaled}r: (s * -1).n;"), "r", "-2");
+    fails(&format!("{scaled}r: -s;"), "r");
+    fails("r: -\"a\";", "r");
 }
 
 // ---------------------------------------------------------------- laws
@@ -142,7 +168,7 @@ fn a_family_is_the_laws_of_the_families_it_is_built_from() {
     assert_eq!(names("TotalOrder").matches("le_").count(), 4);
     // a ring is a semiring and an abelian group: it has every law of both
     let has = |s: &str, law: &str| value(&format!("r: [k for [k, _] in {s}.laws, k == \"{law}\": true].len;"), "r");
-    for law in ["sub_inverse", "add_commutative", "distributive", "mul_identity"] {
+    for law in ["neg_inverse", "add_commutative", "distributive", "mul_identity"] {
         assert_eq!(has("Ring", law), "1", "{law}");
     }
     assert_eq!(has("Ring", "mul_commutative"), "0");
@@ -160,8 +186,12 @@ fn what_a_set_is_not_is_the_laws_it_breaks() {
         "r",
         r#"["div_closed", -7, 2, -7]"#,
     );
-    // 2 - 7 is below 0
-    shows("r: (holds & { of: Ring & { ..naturals } }).broken;", "r", r#"["sub_closed"]"#);
+    // -2 and 2 - 7 are below 0
+    shows(
+        "r: (holds & { of: Ring & { ..naturals } }).broken;",
+        "r",
+        r#"["neg_closed", "sub_closed"]"#,
+    );
     // a text has no `add` at all: that is not a broken law, the program does not build
     fails("r: (holds & { of: AddMonoid & { ..texts, zero: \"\" } }).value;", "r");
 }
@@ -175,7 +205,7 @@ fn a_float_is_in_no_family() {
     shows(
         &format!("{floats}r: (holds & {{ of: floats }}).broken;"),
         "r",
-        r#"["add_associative", "distributive", "mul_associative", "sub_undoes_add"]"#,
+        r#"["add_associative", "distributive", "mul_associative"]"#,
     );
     // the float that is not a number is not equal to itself
     let nan = "nan: 0.float / 0.float;
@@ -220,7 +250,7 @@ fn a_broken_law_is_found_and_may_stop_the_program() {
     shows(
         &format!("{src}r: (holds & {{ of: vectors }}).broken;"),
         "r",
-        r#"["sub_inverse", "sub_undoes_add"]"#,
+        r#"["sub_adds_opposite"]"#,
     );
     does_not_build(&format!("{src}lawful: true & (holds & {{ of: vectors }}).value;"));
 }
@@ -242,7 +272,7 @@ exact: {
 #[test]
 fn a_quantity_is_in_the_sets_of_its_operators() {
     let u = units();
-    holds(&format!("{u}ok: (Metres & {{ amount: 3 }}) is (Add & Sub & Mul & Div & PartialOrd);"), "ok");
+    holds(&format!("{u}ok: (Metres & {{ amount: 3 }}) is (Add & Sub & Mul & Div & Neg & PartialOrd);"), "ok");
     shows(&format!("{u}ok: (Metres & {{ amount: 3 }}) is PartialEq;"), "ok", "false");
     shows(&format!("{u}ok: (Metres & {{ amount: 3 }}) is Rem;"), "ok", "false");
 }
@@ -281,6 +311,6 @@ fn temperatures_in_units_with_an_offset_are_not_a_group() {
     shows(
         &format!("{src}r: (holds & {{ of: temperatures }}).broken;"),
         "r",
-        r#"["add_associative", "add_commutative", "add_identity", "sub_inverse"]"#,
+        r#"["add_associative", "add_commutative", "add_identity", "neg_inverse", "sub_adds_opposite"]"#,
     );
 }

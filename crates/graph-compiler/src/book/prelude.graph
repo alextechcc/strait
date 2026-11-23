@@ -321,6 +321,8 @@ number_operators: {
     mul: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x * y, _ => never } },
     div: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x / y, _ => never } },
     rem: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x % y, _ => never } },
+    // `-x` reads `neg`, which is given the one value, `of`
+    neg: { of: _, value: match of { x & Numeric => -x, _ => never } },
     eq:  { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x == y, _ => never } },
     cmp: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => (order & { a: x, b: y }).value, _ => never } },
 };
@@ -359,7 +361,7 @@ order: { a: _, b: _, value: match a < b {
 // Two kinds of name:
 //
 // - One operator each, under Rust's name for it (`Add`, `Sub`, `Mul`, `Div`, `Rem`,
-//   `PartialEq`, `PartialOrd`): the set of every value that has the field. Whether a
+//   `Neg`, `PartialEq`, `PartialOrd`): the set of every value that has the field. Whether a
 //   value is in one is seen from the value alone: `p is Add`.
 // - What holds of the operators of a whole set of values, under the name mathematics
 //   gives it (`AddMonoid`, `Ring`, `Field`, `TotalOrder`, …): a struct that says which
@@ -399,6 +401,14 @@ Mul: Numeric | { mul: Operator };
 Div: Numeric | { div: Operator };
 /// Everything that has `rem`, so may be a side of `%`. As Rust's `Rem`.
 Rem: Numeric | { rem: Operator };
+/// Everything that has `neg`, so may stand after a minus sign: `-x`. As Rust's `Neg`. Its
+/// field is given one value, `of`, where the others are given `left` and `right`.
+///
+/// ```
+/// 3 is Neg
+/// (3.neg & { of: 3 }).value
+/// ```
+Neg: Numeric | { neg: { of: _, value: _ } };
 /// Everything that has `eq`, so may be a side of `==` and `!=`. As Rust's `PartialEq`:
 /// the name promises nothing about the answers (a float that is not a number is not equal
 /// to itself). What is promised is an `Equivalence`.
@@ -444,10 +454,12 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     "add_identity"         => a + over.zero == a and over.zero + a == a,
     "add_commutative"      => a + b == b + a,
 
-    // -: every value has an opposite, `zero - a`, and taking away undoes adding
+    // - before a value and between two: every value has an opposite, `-a`, and taking
+    // away is adding the opposite
+    "neg_closed"           => (over.has & { x: -a }).value,
+    "neg_inverse"          => a + -a == over.zero and -a + a == over.zero,
     "sub_closed"           => (over.has & { x: a - b }).value,
-    "sub_inverse"          => a - a == over.zero,
-    "sub_undoes_add"       => (a + b) - b == a,
+    "sub_adds_opposite"    => a - b == a + -b,
 
     // *
     "mul_closed"           => (over.has & { x: a * b }).value,
@@ -553,9 +565,10 @@ AddSemigroup: Equivalence & {
 };
 /// An `AddSemigroup` with a `zero`, which changes nothing when added.
 AddMonoid: AddSemigroup & { zero: _, laws: { add_identity: true } };
-/// An `AddMonoid` with `-`, which undoes `+`: every value has an opposite, `zero - a`.
+/// An `AddMonoid` in which every value has an opposite, `-a`, and `a - b` is `a + -b`.
 AddGroup: AddMonoid & {
-    laws: { sub_closed: true, sub_inverse: true, sub_undoes_add: true },
+    laws: { neg_closed: true, neg_inverse: true, sub_closed: true,
+            sub_adds_opposite: true },
 };
 /// An `AddGroup` whose `+` does not mind the order: `a + b == b + a`. Vectors, and
 /// amounts of one kind.
@@ -675,7 +688,7 @@ integers: OrderedRing & EuclideanDomain & {
     has: { x: _, value: x is Int }, zero: 0, one: 1,
     samples: [-7, -1, 0, 2, 5],
 };
-/// The whole numbers from 0 up: a `Semiring` in order. Not a `Ring`: `2 - 7` is below 0.
+/// The whole numbers from 0 up: a `Semiring` in order. Not a `Ring`: `-2` is below 0.
 naturals: Semiring & TotalOrder & {
     has: { x: _, value: x is Nat }, zero: 0, one: 1,
     samples: [0, 1, 2, 7],
@@ -728,7 +741,7 @@ Html: Template & { content_type: "text/html" };
 /// ```
 /// "add" is notation
 /// ```
-notation: in ["add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display"];
+notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "display"];
 
 // The data of a struct: its members whose names are not `notation`.
 /// The data of a struct: its `[name, value]` members that are not `notation`.

@@ -91,19 +91,20 @@ v: V & { x: 3 };
 }
 
 #[test]
-fn minus_before_a_name_is_times_minus_one() {
+fn minus_before_a_name_reads_neg() {
+    // (OPEN_QUESTIONS 73: `-x` was `x * -1`; it now reads the field `neg`, as Rust's `Neg`)
     shows("x: 5;\ny: -x;", "y", "-5");
     let src = "\
 V: { x: Rational };
-V: { mul: { left: _, right: _, value: match [left, right] {
-    [a & V, n & Numeric] => V & { x: a.x * n },
-    _                    => never,
+V: { neg: { of: _, value: match of {
+    a & V => V & { x: -a.x },
+    _     => never,
 } } };
 v: V & { x: 3 };
 w: -v;
 ";
     shows(src, "w.x", "-3");
-    // Vec2 has no mul, so it has no minus either.
+    // Vec2 has no neg, so it has no minus.
     does_not_build(&format!("{VEC2}r: -p;"));
 }
 
