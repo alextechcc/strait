@@ -13,7 +13,7 @@ counter's is `counter.update`.
 
 ```graph
 include "html.graph";
-Count: in 0..=999;
+Count: 0..=999;
 tag Inc;
 tag Reset;
 
@@ -59,7 +59,7 @@ Then a component sends a message that says which one it is, and the page's `upda
 it on:
 
 ```graph
-Count: in 0..=999;
+Count: 0..=999;
 tag Inc;
 tag Reset;
 Side:    in ["a", "b"];

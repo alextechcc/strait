@@ -71,6 +71,12 @@ impl Ev {
             }
             return Ok(self.lazy_for(f, env, src));
         }
+        // a long range is not laid out: its walk is worked out a member at a time, as read
+        if matches!(&src, V::Gen(g, _) if matches!(g.kind, GenKind::Count { .. }))
+            && self.list_count(&src, span)? > 100_000
+        {
+            return Ok(self.lazy_for(f, env, src));
+        }
         // Try to work every member out now. A member that reads a name being worked out (a
         // list that reads itself), or that cannot be worked out, waits until it is read.
         let before = self.busy_seen;
@@ -421,6 +427,10 @@ impl Ev {
 
     /// `{ e for p in xs, … }`: the struct the `[name, value]` pairs give, or `NotUnique`.
     pub fn eval_struct_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
+        // over a set of names that cannot be listed: a rule, not fields (`rules.rs`)
+        if let Some(r) = self.struct_rule(f, env, span)? {
+            return Ok(r);
+        }
         self.walk_in_braces = true;
         let pairs = self.eval_list_for(f, env, span);
         self.walk_in_braces = false;

@@ -38,6 +38,7 @@ pub mod opfields;
 pub(crate) mod ops;
 pub(crate) mod regex;
 pub(crate) mod residual;
+pub(crate) mod rules;
 pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;
@@ -231,6 +232,13 @@ impl Ev {
             }
         }
         let sts = statements(&cur);
+        for p in &sv.pieces {
+            if let val::Piece::Rule(r) = p {
+                if let Some(m) = self.rule_refusals.get(&(Rc::as_ptr(r) as usize, cur.clone())) {
+                    return (cur, m.clone());
+                }
+            }
+        }
         let why = if sts.len() >= 2 {
             let parts: Vec<String> = sts
                 .iter()
@@ -288,7 +296,7 @@ impl Ev {
                         // the field to name is the one the emptiness starts at: `area: w * h`
                         // is empty because `w` is
                         let (f, why) = if endless && !x.is_never() {
-                            (f.clone(), "its set is empty (`never`)".to_string())
+                            (f.clone(), "it is a list with no end, and a field is kept: everything kept ends (take a part, `xs[..n]`)".to_string())
                         } else {
                             self.empty_field_cause(&sv, &f)
                         };

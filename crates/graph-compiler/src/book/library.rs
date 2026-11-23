@@ -486,7 +486,7 @@ impl Ev {
             .filter(|p| match p {
                 Piece::Lit { lit, .. } => !lib.contains(&lit.key),
                 Piece::Provided { op, .. } => *op != ProvidedOp::Fields,
-                Piece::Given { .. } => true,
+                Piece::Given { .. } | Piece::Rule(_) => true,
             })
             .cloned()
             .collect();
@@ -970,7 +970,7 @@ impl Ev {
                         }
                     }
                 }
-                Piece::Given { .. } => {}
+                Piece::Given { .. } | Piece::Rule(_) => {}
                 Piece::Provided { name, .. } => {
                     if name == f {
                         return false;

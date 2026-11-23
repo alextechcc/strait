@@ -125,6 +125,8 @@ pub struct Ev {
     /// The next `for` walks for a struct (`{ e for p in s }`): a set that can be listed is
     /// walked in any order there, since a struct's fields have none.
     pub walk_in_braces: bool,
+    /// The fields a rule left empty, by rule and field, with what to say (`rules.rs`).
+    pub rule_refusals: HashMap<(usize, String), String>,
     /// Above zero while working out only the set a field says it is in (a struct that combines
     /// with itself, section 8): `match` gives `_`.
     pub declare: u32,
@@ -304,6 +306,7 @@ impl Ev {
             here: HashMap::new(),
             lenient: 0,
             walk_in_braces: false,
+            rule_refusals: HashMap::new(),
             residual: 0,
             declare: 0,
             active: vec![],
@@ -1537,6 +1540,7 @@ impl Ev {
                             });
                         }
                     }
+                    Piece::Rule(r) => pieces.push(Piece::Rule(r.clone())),
                 }
             }
             group.names.borrow_mut().extend(sv.fields());
@@ -1616,6 +1620,17 @@ impl Ev {
                     V::Res(t, Rc::new(V::Lazy(i)))
                 }
             },
+            // a struct that is only a rule, as a value not known: a map of the names that
+            // arrive (`rules.rs`); a rule that mentions itself stays a struct
+            V::Struct(sv)
+                if sv.inst.get().is_none()
+                    && super::rules::rule_only(&sv).is_some()
+                    && self.rule_map_sets(&sv)?.is_some() =>
+            {
+                let d = self.to_desc(&V::Struct(sv.clone()));
+                let t = self.origin_term(&o, d);
+                self.view(t, V::Struct(sv))?
+            }
             V::Struct(sv) => {
                 if sv.inst.get().is_some() {
                     V::Struct(sv)
@@ -1655,6 +1670,19 @@ impl Ev {
             }
             // a value of a set made with `in`: one of its members
             V::Listed(l) => return self.view(t, l.members.clone()),
+            // a struct that is only a rule, whose names arrive: a map whose names are the
+            // rule's and whose values are what it says (section 7, "Rules")
+            V::Struct(sv) if super::rules::rule_only(&sv).is_some() => {
+                let Some((key, value)) = self.rule_map_sets(&sv)? else {
+                    return Ok(V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made)));
+                };
+                V::Map(Rc::new(super::maps::MapV {
+                    term: t,
+                    key,
+                    value,
+                    known: vec![],
+                }))
+            }
             V::Struct(sv) => V::Struct(StructV::new(sv.pieces.clone(), Some(t), &self.made)),
             V::List(l) => {
                 let mut items = Vec::new();
@@ -1766,6 +1794,11 @@ impl Ev {
     /// same value (section 3).
     pub fn field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
         if !sv.has(f) {
+            // a name no one gave, under a rule: what the rule says such a field is, not
+            // known yet (section 7, "Rules")
+            if let Some(t) = self.rules_for(sv, f, span)? {
+                return Ok(t);
+            }
             return err(
                 "E-NO-FIELD",
                 span,
@@ -1850,7 +1883,7 @@ impl Ev {
                     self.view(t, v)?
                 }
             }
-        } else if v.is_value() {
+        } else if v.is_value() && !matches!(&v, V::Struct(x) if super::rules::rule_only(x).is_some()) {
             v
         } else {
             let base = self.inst(sv);
@@ -1967,7 +2000,19 @@ impl Ev {
                         acc = self.meet(acc, val, span)?;
                     }
                 }
-                Piece::Provided { .. } => {}
+                Piece::Provided { .. } | Piece::Rule(_) => {}
+            }
+        }
+        // the rules last: what was said of the field is then what a rule refuses
+        for p in sv.pieces.clone() {
+            if let Piece::Rule(r) = p {
+                if let Some(t) = self.rule_value(&r, f, span)? {
+                    let before = acc.clone();
+                    acc = self.meet(acc, t, span)?;
+                    if acc.is_never() && !before.is_never() {
+                        self.note_rule_refusal(sv, f, &before, &r);
+                    }
+                }
             }
         }
         Ok(acc)

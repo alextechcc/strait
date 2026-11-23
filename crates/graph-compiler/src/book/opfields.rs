@@ -1150,6 +1150,6 @@ fn written_field(sv: &StructV, f: &str) -> bool {
     sv.pieces.iter().any(|p| match p {
         Piece::Lit { lit, skip, .. } => lit.written.contains(f) && !skip.contains(f),
         Piece::Provided { name, .. } => name == f,
-        Piece::Given { .. } => false,
+        Piece::Given { .. } | Piece::Rule(_) => false,
     })
 }

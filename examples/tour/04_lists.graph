@@ -14,9 +14,16 @@ count:  xs.len;
 // `..` before a list puts its members there.
 longer: [0, ..xs, 9];
 
-// A range is a list of whole numbers. `0..3` stops before 3, and `1..=3` includes it.
-upto: 0..3;
-days: 1..=7;
+// A range is a set of whole numbers: `0..3` stops before 3, `1..=3` includes it, and
+// `0..` has no end. Whole numbers have an order, so a `for` walks a range from its least
+// member up, and that makes a list of them.
+upto: [i for i in 0..3];
+days: [d for d in 1..=7];
+
+// A list walked from `0..` has no end: it is worked out as it is read, and only a part of
+// it is kept.
+squares: [n * n for n in 0..];
+first4:  squares[..4];
 
 // `[items; n]` is the members before `;` written out `n` times.
 zeros: [0; 3];
@@ -30,7 +37,7 @@ beat:  ["tick", "tock"; 2];
 Pair:   [Str, Int32];               // a text, then a number
 Ints:   [Int32; _];                 // any number of Int32s
 Rows:   [Str, Int32; _];            // a text and a number, again and again
-Hand:   [Str; in 1..=5];            // one to five texts
+Hand:   [Str; 1..=5];               // one to five texts
 Framed: [Str, ..Ints, Bool];        // a text, then any Ints, then a Bool
 
 // `in` makes a set from a list: its members.
@@ -43,6 +50,8 @@ Prime:  in primes;                  // the same set as 2 | 3 | 5 | 7
 //   longer => [0, 3, 1, 2, 9]
 //   upto => [0, 1, 2]
 //   days => [1, 2, 3, 4, 5, 6, 7]
+//   first4 => [0, 1, 4, 9]
+//   squares[10] => 100
 //   zeros => [0, 0, 0]
 //   beat => ["tick", "tock", "tick", "tock"]
 //   head => 1

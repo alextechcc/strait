@@ -11,7 +11,7 @@ a key leaves the page, its fields are dropped.
 
 ```graph
 include "html.graph";
-Count: in 0..=999;
+Count: 0..=999;
 
 counter: Fields & {
     count: Count,
