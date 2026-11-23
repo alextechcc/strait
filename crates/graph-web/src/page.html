@@ -103,7 +103,6 @@
   .sr { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
   .pv .row { padding:1px 0; }
   .pv .row.inp { padding:2px 0; }
-  .pv .was { color:var(--muted); margin-left:8px; font-size:12px; text-decoration:line-through; animation:fadeout 2.6s forwards; }
   .inslot, .inbox { display:inline; }
   .inbox .inmeta { font:12px system-ui, sans-serif; color:var(--muted); overflow-wrap:anywhere; margin-left:8px; }
   .inbox > .vlist, .inbox > .vstruct, .inbox > .vchoice { margin:2px 0 2px 16px; }
@@ -370,7 +369,6 @@
   .ed .hint .hk { color:var(--def); opacity:.8; }
   .ed .hint .hn.bad .hv { color:var(--warn); }
   .ed .hint .hn.changed { animation:flash 1.2s; border-radius:4px; }
-  .ed .hint .was { color:var(--muted); margin-right:.5em; text-decoration:line-through; animation:fadeout 2.6s forwards; }
   .ed .hint:hover .hv { opacity:1; text-decoration:underline dotted; }
   /* Runtime: the text is read-only and shown as it is, with each hint in the flow (below its
      line when there is no room) and each input's editor at the end of its line */
@@ -1760,16 +1758,13 @@ function drawPreviews(focusPath) {
     d.querySelector(".ed").classList.toggle("inlay", runtime && c.type !== "markdown");
     paintHints(d, c, texts);
   }
-  // what narrowed (or changed) flashes, with what it was struck through beside it a moment
+  // what narrowed (or changed) flashes, like everything else that changes; what it was
+  // is kept in its tooltip
   const changed = Object.keys(texts).filter(p => lastTexts[p] !== undefined && lastTexts[p] !== texts[p]);
   for (const p of changed) {
     const hn = rowOf(p); if (!hn) continue;
     hn.classList.remove("changed"); void hn.offsetWidth; hn.classList.add("changed");
-    const was = lastTexts[p].length > 40 ? lastTexts[p].slice(0, 37) + "…" : lastTexts[p];
     hn.title = "was: " + lastTexts[p];
-    hn.querySelector(":scope > .was")?.remove();
-    const s = h("s", "was mono", esc(was)); s.setAttribute("aria-label", "was " + was); hn.querySelector(".hv")?.before(s);
-    setTimeout(() => s.remove(), 2600);
   }
   lastTexts = texts;
   flashViz(changed);
