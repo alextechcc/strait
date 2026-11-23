@@ -186,14 +186,15 @@ split: { text: Str, by: Str, parts: match by {
 } };
 
 // The parts of the characters `cs` cut at each `bs`, looking from position `at`, the part
-// being looked at starting at `start`.
+// being looked at starting at `start`. (Each part is joined in the arm that finds its end:
+// a field of its own would be worked out at every step, as every field of a struct is
+// where the struct is needed, section 3.)
 split_from: { cs: _, bs: _, at: Nat, start: Nat,
-    piece: (join & { parts: cs[start..at], by: "" }).text,
-    last:  (join & { parts: cs[start..], by: "" }).text,
     parts: match at + bs.len > cs.len {
-        true  => [last],
+        true  => [(join & { parts: cs[start..], by: "" }).text],
         false => match cs[at..at + bs.len] == bs {
-            true  => [piece, ..(split_from & { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
+            true  => [(join & { parts: cs[start..at], by: "" }).text,
+                      ..(split_from & { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
             false => (split_from & { cs, bs, at: ^at + 1, start }).parts,
         },
     },

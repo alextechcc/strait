@@ -72,6 +72,7 @@ const STRICT_DEPTH: u32 = 4000;
 impl Ev {
     /// A struct value where it is needed: known not to be empty (see the module comment).
     pub fn need_struct(&mut self, sv: Rc<StructV>, span: Span) -> R<V> {
+        let sv = self.twin(sv, span)?;
         match self.struct_state(&sv, span)? {
             State::Full => Ok(V::Struct(sv)),
             State::Empty(why) => {
@@ -644,6 +645,15 @@ fn place_names(env: &Env) -> BTreeSet<String> {
         cur = e.parent.clone();
     }
     out
+}
+
+impl Ev {
+    /// Whether a literal mentions a name of the place it is written: a field of a struct
+    /// around it, or a name an arm made.
+    pub(crate) fn mentions_place(&self, lit: &Lit, env: &Env) -> bool {
+        let outer = place_names(env);
+        !outer.is_empty() && lit_mentions(lit, &outer)
+    }
 }
 
 /// Whether a literal mentions any of `names` freely: not counting names made inside it (its

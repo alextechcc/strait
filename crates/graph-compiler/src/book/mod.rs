@@ -39,6 +39,7 @@ pub(crate) mod residual;
 pub(crate) mod sets;
 pub(crate) mod show;
 pub(crate) mod strict;
+pub(crate) mod twins;
 pub(crate) mod val;
 pub mod view;
 

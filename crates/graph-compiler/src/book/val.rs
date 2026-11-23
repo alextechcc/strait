@@ -279,6 +279,11 @@ pub struct StructV {
     pub memo: RefCell<HashMap<String, Slot>>,
     /// Whether the struct has a value (`strict.rs`): being worked out, or what was found.
     pub state: RefCell<Option<Slot>>,
+    /// The value with the same definition and the same given values that was needed before
+    /// this one, used in its place (`twins.rs`).
+    pub twin: RefCell<Option<Rc<StructV>>>,
+    /// Whether this value has been looked for among the values needed before (`twins.rs`).
+    pub keyed: Cell<bool>,
 }
 
 /// The struct values one evaluator made, so that their memos can be emptied when it is
@@ -318,6 +323,7 @@ impl Made {
             taken.push((
                 std::mem::take(&mut *sv.memo.borrow_mut()),
                 sv.state.borrow_mut().take(),
+                sv.twin.borrow_mut().take(),
             ));
         }
         drop(taken);
@@ -335,6 +341,8 @@ impl StructV {
             inst: Cell::new(inst),
             memo: RefCell::new(HashMap::new()),
             state: RefCell::new(None),
+            twin: RefCell::new(None),
+            keyed: Cell::new(false),
         });
         made.0.borrow_mut().push(Rc::downgrade(&sv));
         sv

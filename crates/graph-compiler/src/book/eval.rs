@@ -218,6 +218,11 @@ pub struct Ev {
     pub checking_structs: Vec<Rc<StructV>>,
     /// The struct values this evaluator made, whose memos are emptied when it is dropped.
     pub made: Made,
+    /// Each struct value needed so far that has a key, by its key, with the values the key
+    /// names kept alive (`twins.rs`).
+    pub twins: HashMap<super::twins::SKey, (Rc<StructV>, Vec<V>)>,
+    /// How deep `twins.rs` is in structs given to structs.
+    pub key_depth: u32,
 }
 
 /// The most work one request may take: compiling a program, or asking one value of it (the
@@ -337,6 +342,8 @@ impl Ev {
             checking: Vec::new(),
             checking_structs: Vec::new(),
             made: Made::default(),
+            twins: HashMap::new(),
+            key_depth: 0,
             budget: Budget::default(),
             reached_never: None,
             why_none: Vec::new(),

@@ -504,8 +504,22 @@ impl Ev {
             }
             None => 0,
         };
+        // a list kept as members is cut at position `a` at once, not by walking `rest` a step
+        // at a time (each step a lookup, and the first time a copy of the members after it)
+        let b = self.settle_list(&b)?;
+        let skipped = match &b {
+            _ if a == 0 => Some(b.clone()),
+            V::List(l) if l.tail.is_none() && a <= l.items.len() => Some(V::List(Rc::new(ListV {
+                items: l.items[a..].to_vec(),
+                tail: None,
+            }))),
+            V::Gen(g, off) if self.gen_member(g, off + a - 1, span)?.is_some() => {
+                Some(V::Gen(g.clone(), off + a))
+            }
+            _ => None,
+        };
         let mut cur = b;
-        for _ in 0..a {
+        for _ in 0..if skipped.is_some() { 0 } else { a } {
             cur = match self.get_field(cur, "rest", span) {
                 Err(e) if e.code == "E-NO-FIELD" => {
                     return err(
@@ -516,6 +530,9 @@ impl Ev {
                 }
                 other => other?,
             };
+        }
+        if let Some(s) = skipped {
+            cur = s;
         }
         let Some(to) = to else { return Ok(cur) };
         let to = self.need(to, span)?;
