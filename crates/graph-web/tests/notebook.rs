@@ -737,20 +737,17 @@ fn vendored_libraries_are_served_locally_without_a_session() {
     let app = app();
     // (path, type, smallest and largest sane size in bytes, a text the file must hold)
     let js = "text/javascript; charset=utf-8";
-    let css = "text/css; charset=utf-8";
+    let _css = "text/css; charset=utf-8";
     let text = "text/plain; charset=utf-8";
-    let files: [(&str, &str, usize, usize, &str); 10] = [
+    let files: [(&str, &str, usize, usize, &str); 7] = [
         (
-            "golden-layout/golden-layout.min.js",
+            "dockview/dockview-core.min.js",
             js,
-            50_000,
-            400_000,
-            "GoldenLayout",
+            300_000,
+            1_000_000,
+            "dockview-core",
         ),
-        ("golden-layout/base.css", css, 1_000, 50_000, ".lm_"),
-        ("golden-layout/light.css", css, 500, 50_000, ".lm_"),
-        ("golden-layout/dark.css", css, 500, 50_000, ".lm_"),
-        ("golden-layout/LICENSE", text, 500, 5_000, "MIT"),
+        ("dockview/LICENSE.md", text, 500, 5_000, "MIT"),
         (
             "cytoscape/cytoscape.min.js",
             js,
@@ -799,7 +796,7 @@ fn vendored_libraries_are_served_locally_without_a_session() {
     // everything the server serves under /vendor/ is in the list above
     assert_eq!(graph_web::VENDOR.len(), files.len());
     for path in [
-        "/vendor/golden-layout/missing",
+        "/vendor/dockview/missing",
         "/vendor/cytoscape/README.md",
         "/vendor/elkjs/../lib.rs",
         "/vendor/",

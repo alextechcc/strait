@@ -1295,6 +1295,9 @@ pub struct RustOf {
     /// `focused` parted (`split_kinds`): its types, and its impls and helpers.
     pub types: String,
     pub impls: String,
+    /// `whole` parted the same way.
+    pub whole_types: String,
+    pub whole_impls: String,
     /// The Rust names of the items about the name itself.
     pub items: Vec<String>,
 }
@@ -1338,11 +1341,14 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
         Ok(f) => split_kinds(&f),
         Err(_) => (focused.clone(), String::new()),
     };
+    let (whole_types, whole_impls) = split_kinds(&file);
     Ok(RustOf {
         whole,
         focused,
         types,
         impls,
+        whole_types,
+        whole_impls,
         items,
     })
 }

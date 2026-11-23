@@ -158,7 +158,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         "rust_for" => {
             let name = text("name");
             Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {
-                Ok(r) => json!({ "name": name, "focused": r.focused, "types": r.types, "impls": r.impls, "whole": r.whole, "items": r.items }),
+                Ok(r) => json!({ "name": name, "focused": r.focused, "types": r.types, "impls": r.impls, "whole": r.whole, "whole_types": r.whole_types, "whole_impls": r.whole_impls, "items": r.items }),
                 Err(e) => json!({ "name": name, "error": e }),
             })
         }

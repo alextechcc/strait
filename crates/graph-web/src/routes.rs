@@ -571,29 +571,14 @@ pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
 pub const VENDOR: &[(&str, &str, &str)] = &[
     // the docking panels
     (
-        "/vendor/golden-layout/golden-layout.min.js",
+        "/vendor/dockview/dockview-core.min.js",
         JS,
-        include_str!("vendor/golden-layout/golden-layout.min.js"),
+        include_str!("vendor/dockview/dockview-core.min.js"),
     ),
     (
-        "/vendor/golden-layout/base.css",
-        CSS,
-        include_str!("vendor/golden-layout/base.css"),
-    ),
-    (
-        "/vendor/golden-layout/light.css",
-        CSS,
-        include_str!("vendor/golden-layout/light.css"),
-    ),
-    (
-        "/vendor/golden-layout/dark.css",
-        CSS,
-        include_str!("vendor/golden-layout/dark.css"),
-    ),
-    (
-        "/vendor/golden-layout/LICENSE",
+        "/vendor/dockview/LICENSE.md",
         TEXT,
-        include_str!("vendor/golden-layout/LICENSE"),
+        include_str!("vendor/dockview/LICENSE.md"),
     ),
     // the Visualizer's graph: Cytoscape.js draws it, ELK's layered layout places it
     (
