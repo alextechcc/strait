@@ -100,6 +100,21 @@ pub fn name_places(code: &str) -> Vec<NamePlace> {
     // blanked out (spaces keep every place where it is)
     let tries = {
         let mut t = vec![code.to_string(), format!("{code};")];
+        // a last statement without its `;`, and a comment after it: the `;` goes where the
+        // statement ends, before the comment
+        if let Some(last) = chunks(code).last().filter(|c| c.statement && !code.trim_end().ends_with(';')) {
+            let text = last.text.trim_end_matches(';');
+            let tl: Vec<&str> = text.lines().collect();
+            let end_line = last.line + tl.len().saturating_sub(1);
+            let end_col = if tl.len() <= 1 { last.col + text.chars().count() } else { tl.last().map_or(0, |l| l.chars().count()) };
+            let mut lines: Vec<String> = code.lines().map(str::to_string).collect();
+            if let Some(l) = lines.get_mut(end_line) {
+                let mut cs: Vec<char> = l.chars().collect();
+                cs.insert(end_col.min(cs.len()), ';');
+                *l = cs.into_iter().collect();
+                t.insert(0, lines.join("\n"));
+            }
+        }
         if let Some(last) = chunks(code).last().filter(|c| !c.statement) {
             let mut lines: Vec<String> = code.lines().map(str::to_string).collect();
             for (k, l) in lines.iter_mut().enumerate() {
@@ -626,8 +641,9 @@ mod tests {
             ("Order.qty".to_string(), (2, 15), "in 1..=9".to_string()),
             ("Order.twice".to_string(), (3, 16), "qty * 2".to_string()),
         ]);
-        // a statement written last without its `;`
+        // a statement written last without its `;`, with a comment after it or not
         assert_eq!(name_places("x: 3")[0].end, (0, 4));
+        assert_eq!(name_places("x: { a: 3 }   // => { a: 3 }")[0].end, (0, 11));
     }
 
     #[test]

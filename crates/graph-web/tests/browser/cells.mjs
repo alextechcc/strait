@@ -132,6 +132,17 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   check(await page.locator(".cell").first().locator("textarea").isVisible(), `${label}: double-click edits it`);
   await page.locator(".cell").first().locator("textarea").press("Shift+Enter"); await settle(page);
 
+  // the prelude is a read-only tab after the notebook; a library name's definition is there
+  check(JSON.stringify((await page.locator("#tabbar .tab").allTextContents()).slice(0, 2)) === JSON.stringify(["notebook", "prelude.graph"]), `${label}: prelude.graph is the first tab after the notebook`);
+  const pta = page.locator(".cell textarea").last();
+  await pta.fill("[3, 1, 2].sorted"); await settle(page);
+  await pta.focus(); await page.evaluate(() => { const t = [...document.querySelectorAll(".cell textarea")].pop(); const i = t.value.indexOf("sorted") + 2; t.setSelectionRange(i, i); });
+  await pta.press("F12"); await page.waitForTimeout(2500);
+  check(await page.locator('#tabbar .tab[aria-selected="true"]').textContent() === "prelude.graph", `${label}: F12 on sorted opens prelude.graph`);
+  check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly && t.value.includes("sorted:")), `${label}: there, read-only, with its source`);
+  check((await page.locator("#tabbar .tabtools").count()) === 0, `${label}: it cannot be renamed or closed`);
+  await page.locator('#tabbar .tab[data-t="-1"]').click(); await page.waitForTimeout(300);
+
   // the page fits the width
   const over = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   check(over <= 1, `${label}: no sideways scroll (${over}px)`);

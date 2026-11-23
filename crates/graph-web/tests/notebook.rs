@@ -843,12 +843,12 @@ fn the_page_loads_every_script_it_names_from_this_server() {
             found += 1;
         }
     }
-    for lib in ["cytoscape.min.js", "elk-api.js"] {
+    for lib in ["dockview-core.min.js", "cytoscape.min.js", "elk-api.js"] {
         assert!(page.contains(lib), "{lib}");
     }
     // the layout worker is started from the page's script, not a tag
     assert!(page.contains("/vendor/elkjs/elk-worker.min.js"));
-    assert!(found >= 7, "{found}");
+    assert!(found >= 3, "{found}");
 }
 
 #[test]

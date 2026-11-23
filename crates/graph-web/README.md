@@ -215,6 +215,32 @@ changes, steps keep their identity (made from what they are and what they read):
 stayed moves to its new place, what is new appears next to what it reads, and the zoom
 stays where you put it (until then the graph is kept fitted).
 
+**Panels.** [Dockview](https://dockview.dev) 8.8.3 (`dockview-core`, MIT, no dependencies;
+vendored in `src/vendor/dockview` with its checksums) docks the panels: Notebook, Rust:
+Types, Rust: Impls, Graph, Docs and the Assistant. Any tab can be dragged into another
+group's tabs, to a group's edge or the window's (a new split); the layout is kept in the
+browser and read back at the next visit (one that cannot be read gives the default:
+the notebook, and the others as tabs on its right, Rust: Types in front); Panels… →
+Reset the layout gives it again. A pane's DOM stays in the page while its tab is behind
+another. On a phone the panels are tabs of one group and are not dragged. Rust: Types holds
+the data shapes of the expansion (structs, enums, type aliases, constants), Rust: Impls its
+logic (impls, functions, the macros that write impls); `/api/rust` and `/api/rust_for` give
+both (`graph_repl::repl::split_kinds`). A selection, or View Rust implementation, brings the
+pane that holds the name's own items to the front when a Rust pane is in front; a redraw
+because values changed never does. Tests: `tests/browser/dock.mjs` (a tab dragged to the
+bottom edge and onto another group's tabs, closed and opened again, the layout over a reload,
+a broken saved layout, a phone).
+
+**The prelude.** `prelude.graph` is a read-only tab, always first after the notebook: the
+source of the library every program has (`/api/prelude`), highlighted, with hover cards. Go
+to definition on a library name (`sorted`, `Html`) opens it at that name's line; the docs
+are a click away on the card.
+
+**Checked comments.** An example's line `name: …   // => answer` (or `question   // => answer`)
+shows a small ✓ in place of the comment when the value is the answer, and ✗ with the answer
+when it is not. An example opens with its Markdown cells rendered (`notebook` from
+`/api/example`).
+
 **Libraries.** [Cytoscape.js](https://js.cytoscape.org/) 3.34.4 (MIT) draws the graph and
 [elkjs](https://github.com/kieler/elkjs) 0.12.0 (EPL-2.0) places it with ELK's `layered`
 algorithm, in a Web Worker. Both are vendored in `src/vendor/` (with their licenses and a

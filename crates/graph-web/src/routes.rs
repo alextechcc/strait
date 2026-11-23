@@ -48,6 +48,13 @@ impl App {
                     None => Response::json(json!({ "error": "no such library" })),
                 };
             }
+            // the prelude: the library every program has, as its source (a read-only tab)
+            ("GET", "/api/prelude") => {
+                return Response::json(json!({
+                    "name": "prelude.graph",
+                    "text": graph_compiler::book::library::LIBRARY_SOURCE,
+                }))
+            }
             // the libraries a notebook can include, each with its one line
             ("GET", "/api/libraries") => return Response::json(docs::libraries()),
             // the book of a library, from its doc comments

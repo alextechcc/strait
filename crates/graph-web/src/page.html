@@ -65,7 +65,7 @@
   .ed pre { pointer-events:none; min-height:1.5em; }
   .ed textarea::placeholder { color:var(--muted); }
   .ed textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; background:transparent; color:transparent; caret-color:var(--fg); outline:none; overflow:hidden; }
-  .out:empty { display:none; }
+  .out:empty, .out:not(:has(.restext:not(:empty), .pagebox, .template-result, .rich)) { display:none; }
   .out { padding:4px 0 6px; background:var(--outbg); border-radius:0 0 7px 0; }
   .res { padding:2px 10px 0 12px; color:var(--fg); white-space:pre-wrap; word-break:break-word; }
   .res::before { content:"→ "; color:var(--muted); }
@@ -84,6 +84,7 @@
   .addcell { display:block; margin:10px auto 4px; padding:0 14px; font-size:15px; line-height:22px; border-radius:11px; color:var(--muted); border-style:dashed; }
   body.running .addcell, body.running .cell .gap, body.running .ctl [data-a="type"], body.running .ctl [data-a="del"] { display:none; }
   .ctl button { min-width:26px; }
+  .cell.prelude .ctl, .cell.prelude .gap { display:none; }
   #libpick[hidden], #hovercard[hidden], #ctxmenu[hidden] { display:none; }
   /* runtime tree */
   .tree { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; }
@@ -350,6 +351,9 @@
   /* inline values (inlay hints): after the line a statement ends on, dimmed; never text */
   .ed { --edcur:var(--edbg); }
   .cell:focus-within:not(:focus) .ed { --edcur:var(--edfocus); }
+  .ed .hint .hcheck { font:600 11px system-ui, sans-serif; padding:0 4px; border-radius:6px; margin-left:.3em; }
+  .ed .hint .hcheck.ok { color:var(--str); }
+  .ed .hint .hcheck.no { color:var(--warn); background:color-mix(in srgb, var(--warn) 12%, transparent); }
   .ed .hint .hcolon { color:var(--op); opacity:.55; }
   .ed .hint .hrest { color:var(--fg); }
   .ed .hint { background:var(--edcur); padding-right:2px; }
@@ -540,6 +544,9 @@ const darkScheme = matchMedia("(prefers-color-scheme: dark)");
 const dock = DV.createDockview($("work"), {
   theme: darkScheme.matches ? DV.themeDark : DV.themeLight,
   disableDnd: narrow,
+  // a pane's DOM stays in the page while its tab is behind another (its parts are looked
+  // up by id, and its editors and graph keep their state)
+  defaultRenderer: "always",
   createComponent: ({ id, name }) => {
     const el = document.createElement("div"); el.className = "dvpane";
     return {
@@ -608,7 +615,7 @@ function setRuntime(on) {
 // editors under the cells that define them.
 function runtimeCells() {
   document.body.classList.toggle("running", runtime);
-  document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = runtime; });
+  document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = runtime || t.closest(".cell")?.dataset.id === "prelude"; });
 }
 // the play/pause button says whether Runtime is on (its name, pressed state and tooltip)
 function runtimeButton() {
@@ -666,7 +673,8 @@ function cellEl(c) {
     else if (e.key === "ArrowDown" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
   });
   const ta = d.querySelector("textarea");
-  ta.value = c.code; paint(d); ta.readOnly = runtime;
+  ta.value = c.code; paint(d); ta.readOnly = runtime || c.id === "prelude";
+  if (c.id === "prelude") d.classList.add("prelude");
   // a Markdown cell shows its text rendered, and its editor while it is written
   if (md) {
     const view = d.querySelector(".mdview");
@@ -948,12 +956,24 @@ window.graphAssistant?.attach({
 // reads the tab units.graph). An example opens a tab for each file it includes; a file's
 // cells are edited like the notebook's, and the notebook is worked out again.
 let tabs = [], curTab = -1;
+// The prelude (the library every program has) is a read-only tab, always first after the
+// notebook: its source, highlighted, with hover cards and definitions as in any cell.
+let preludeTab = null;
+api("GET", "/api/prelude").then(r => { preludeTab = { name:r.name, readonly:true, prelude:true, cells:[{ id:"prelude", code:r.text }] }; drawTabs(); }).catch(() => {});
+function ensurePrelude() {
+  if (!preludeTab || tabs[0] === preludeTab) return;
+  const k = tabs.findIndex(t => t.prelude);
+  if (k >= 0) tabs.splice(k, 1);
+  if (curTab >= 0) curTab += k >= 0 && k <= curTab ? 0 : 1;
+  tabs.unshift(preludeTab);
+}
 function drawTabs() {
   const bar = $("tabbar"); if (!bar) return;
+  ensurePrelude();
   const t = (k, label) => `<button role="tab" class="tab" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name"}">${esc(label)}</button>`;
   bar.innerHTML = t(-1, "notebook") + tabs.map((x, k) => t(k, x.name)).join("")
     + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`
-    + (curTab >= 0 ? `<span class="tabtools">${tabs[curTab].readonly ? "" : `<button data-a="rename" title="rename this file (its includes follow)">rename</button>`}<button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
+    + (curTab >= 0 && !tabs[curTab].prelude ? `<span class="tabtools">${tabs[curTab].readonly ? "" : `<button data-a="rename" title="rename this file (its includes follow)">rename</button>`}<button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
   bar.querySelectorAll("[data-t]").forEach(b => b.onclick = () => openTab(+b.dataset.t));
   bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => tabAction(b.dataset.a));
   // the tab picked is brought into the bar's view (the bar scrolls sideways; nothing else does)
@@ -963,7 +983,7 @@ function drawTabs() {
 function openTab(k) {
   curTab = k >= 0 && k < tabs.length ? k : -1;
   // a pinned Rust tab is read-only text, not cells
-  if (curTab >= 0 && tabs[curTab].readonly) {
+  if (curTab >= 0 && tabs[curTab].readonly && !tabs[curTab].prelude) {
     closePeek(); cells = [];
     $("cells").innerHTML = `<div class="rotab"><div class="note">${esc(tabs[curTab].note || "")} (read-only; closing it changes nothing)</div><pre class="mono">${hlRust(tabs[curTab].text)}</pre></div>`;
     drawTabs(); return;
@@ -1227,7 +1247,10 @@ function drawPeek() {
   const pl = box.querySelector(".pk-line"), src = pl?.closest(".pk-src");
   if (pl && src) src.scrollTop = Math.max(0, pl.offsetTop - src.offsetTop - src.clientHeight / 3);
 }
-function goTarget(r) { const p = r.places?.[0]; return p && p.where === "cell" ? p : p && p.where === "loaded" && tabs.some(t => t.name === p.file) ? p : r.entry ? { where:"entry" } : null; }
+function goTarget(r) {
+  const lib = (r.places || []).find(p => p.where === "library");
+  if (lib && tabs.some(t => t.prelude)) return { where:"loaded", file:tabs.find(t => t.prelude).name, line:lib.line };
+  const p = r.places?.[0]; return p && p.where === "cell" ? p : p && p.where === "loaded" && tabs.some(t => t.name === p.file) ? p : r.entry ? { where:"entry" } : null; }
 function bindPeek() {
   $("peek").querySelectorAll("button[data-p]").forEach(b => b.onclick = () => {
     const a = b.dataset.p;
@@ -1294,7 +1317,7 @@ $("examples").onchange = async () => {
   openTab(-1);
   // an empty last cell is used first
   if (cells.length && !cells[cells.length - 1].code.trim()) cells.pop();
-  for (const code of r.cells) cells.push({ id:newId(), code });
+  for (const c of r.notebook || r.cells.map(code => ({ code }))) cells.push(c.type === "markdown" ? { id:newId(), code:c.code, type:"markdown" } : { id:newId(), code:c.code });
   renderCells();
   edited = false; showWelcome();
   await runAll();
@@ -1647,6 +1670,14 @@ function hintsOf(c) {
     if (col == null || !placeable(restAt(lines, line, col))) { line = at.line; col = endOf(line); }
     out.push({ n, line, col, top:n.label, input });
   }
+  // a statement's line that ends with `// => answer` (a checked example) and shows no value
+  // gets the check alone, drawn over the comment
+  for (const n of [...(r.names || []), ...(r.loaded || [])]) {
+    const at = r.lines?.[n.label]; if (!at || at.cell !== c.id) continue;
+    const l = lines[at.line] || "", k = l.indexOf("// =>"); if (k < 0) continue;
+    if (out.some(h => h.line === at.line)) continue;
+    out.push({ n, line:at.line, col:Array.from(l.slice(0, k)).length, check:true });
+  }
   // a bare expression's answer (IPython's rule) is shown the same way, after it, unless it
   // is a page or a plot (then it is the output under the cell)
   const res = results[c.id];
@@ -1669,12 +1700,21 @@ function lastIsQuestion(code) {
 }
 // the text of a hint: the value written on one line, or `{ … }` for one too long
 function hintText(n) { return n.kind === "answer" || n.kind === "wait" ? n.text : (inline(n, 400) ?? n.text ?? ""); }
+// a checked example's comment, `// => answer`, as ✓ when the value is the answer (✗ and the
+// answer when it is not)
+function checkHtml(want, text) {
+  const ok = squeeze(want) === squeeze(text);
+  return `<span class="hcheck ${ok ? "ok" : "no"}" title="${esc(ok ? "as the comment says: " + want : "the comment says " + want + "; it is " + text)}">${ok ? "✓" : "✗ " + esc(want)}</span>`;
+}
 function hintHtml(h, lines, texts) {
   const n = h.n, p = n.path, text = hintText(n);
   texts[p] = n.text;
   const rest = restAt(lines, h.line, h.col);
+  if (h.check) { const m = /\/\/\s*=>\s*(.*)$/.exec(rest); return `<span class="hn" data-p="${esc(p)}">${checkHtml(m ? m[1].trim() : "", text)}</span>`; }
+  const cm = /^(.*?)\/\/\s*=>\s*(.*)$/.exec(rest);
   const value = h.input ? "" : `<span class="hv">${n.kind === "error" || n.kind === "wait" ? esc(text) : hl(text)}</span>`;
-  return `<span class="hn${n.kind === "error" ? " bad" : n.kind === "wait" ? " wait" : ""}" data-p="${esc(p)}"><span class="hcolon">:</span><span class="sr"> is</span> ${h.input ? `<span class="inslot" data-in="${esc(p)}"></span>` : ""}${value}</span>${rest ? `<span class="hrest">${hl(rest)}</span>` : ""}`;
+  const restHtml = cm ? `${hl(cm[1].replace(/\s+$/, ""))} ${checkHtml(cm[2].trim(), text)}` : rest ? hl(rest) : "";
+  return `<span class="hn${n.kind === "error" ? " bad" : n.kind === "wait" ? " wait" : ""}" data-p="${esc(p)}"><span class="hcolon">:</span><span class="sr"> is</span> ${h.input ? `<span class="inslot" data-in="${esc(p)}"></span>` : ""}${value}</span>${restHtml ? `<span class="hrest">${restHtml}</span>` : ""}`;
 }
 // the hints of one cell put into its highlighted text, each at its place
 function paintHints(d, c, texts = {}) {
@@ -1732,6 +1772,8 @@ function fitHints(d) {
     const slot = el.querySelector(".inslot"), least = slot ? slot.offsetWidth + 36 : 28;
     const room = w - el.offsetLeft - 10;
     el.style.maxWidth = Math.max(least, room) + "px"; el.classList.toggle("tight", room < 60);
+    // one drawn over a checked comment covers the line to its end
+    el.style.width = el.querySelector(".hcheck") ? Math.max(least, room) + "px" : "";
   }
 }
 new ResizeObserver(() => document.querySelectorAll(".cell").forEach(fitHints)).observe($("cells"));
@@ -2434,7 +2476,7 @@ function clearSelection() {
   followSelection(null);
 }
 async function selectAt(d, i) {
-  if (!d || d.classList.contains("mdcell") || curTab >= 0 && tabs[curTab]?.readonly) return;
+  if (!d || d.classList.contains("mdcell")) return;
   const ta = d.querySelector("textarea"), wd = wordAround(ta.value, i);
   if (!wd) { if (selection) clearSelection(); return; }
   const asked = ++selAsked;
@@ -2617,7 +2659,7 @@ function goDefinition(r, d) {
   const t = goTarget(r);
   if (t?.where === "cell") { peek = { cell:r.cell, a:r.wa, b:r.wb, data:r, back:[] }; $("peek").hidden = false; goToPlace(t); }
   else if (t?.where === "loaded") goToFile(t.file, t.line);
-  else if ((r.places || []).some(p => p.where === "library") || r.kind === "set") showDocsFor(r);
+  else if (r.kind === "set" || r.provided) showDocsFor(r);
   else if (d) openPeek(d, r.wa);
 }
 function findUses(r) {
