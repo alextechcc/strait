@@ -139,9 +139,11 @@
   .tabbar button[aria-selected="true"], .viewtabs button[aria-selected="true"] { background:var(--card); color:var(--fg); font-weight:600; box-shadow:inset 0 2px 0 var(--accent); }
   .tabbar button:not([aria-selected="true"]):hover, .viewtabs button:not([aria-selected="true"]):hover { color:var(--fg); background:var(--sel); }
   .tabbar .tab { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .tabbar .tab { display:inline-flex; align-items:center; gap:6px; }
+  .tabbar .tclose { width:18px; height:18px; display:inline-grid; place-items:center; border-radius:4px; font-size:11px; color:var(--muted); visibility:hidden; }
+  .tabbar .tab[aria-selected="true"] .tclose, .tabbar .tab:hover .tclose { visibility:visible; }
+  .tabbar .tclose:hover { background:var(--line); color:var(--fg); }
   .tabbar .tabadd { color:var(--muted); }
-  .tabbar .tabtools { margin-left:auto; display:flex; gap:0; padding-left:0; }
-  .tabbar .tabtools button { border-right:0; border-left:1px solid var(--line); }
   /* Markdown: a Markdown cell, a text/markdown output, the Docs pane */
   .mdview { padding:4px 10px 6px; line-height:1.6; font-size:15px; max-width:78ch; overflow-wrap:anywhere; }
   .mdview > :first-child { margin-top:.2em; } .mdview > :last-child { margin-bottom:.2em; }
@@ -1011,10 +1013,14 @@ function drawTabs() {
   ensurePrelude();
   document.body.classList.toggle("fixedtab", fixedTab());
   document.body.classList.toggle("filetab", curTab >= 0);
-  const t = (k, label) => `<button role="tab" class="tab" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name"}">${esc(label)}</button>`;
+  // as Dockview's tabs: a file's tab carries its own ✕ (shown on the tab picked, or under the
+  // pointer); a double-click on a file's name renames it
+  const closable = k => k >= 0 && !tabs[k].prelude;
+  const t = (k, label) => `<button role="tab" class="tab${closable(k) ? " closable" : ""}" data-t="${k}" aria-selected="${k === curTab}" title="${k < 0 ? "the notebook" : "the file " + esc(label) + ", which a cell includes by its name" + (closable(k) && !tabs[k].readonly ? " (double-click to rename)" : "")}"><span class="tlabel">${esc(label)}</span>${closable(k) ? `<span class="tclose" data-close="${k}" role="button" aria-label="close ${esc(label)}" title="close this file">✕</span>` : ""}</button>`;
   bar.innerHTML = t(-1, "notebook") + tabs.map((x, k) => t(k, x.name)).join("")
-    + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`
-    + (curTab >= 0 && !tabs[curTab].prelude ? `<span class="tabtools">${tabs[curTab].readonly ? "" : `<button data-a="rename" title="rename this file (its includes follow)">rename</button>`}<button data-a="close" title="close this file" aria-label="close this file">✕</button></span>` : "");
+    + `<button class="tabadd" data-a="add" title="a new file, which a cell includes by its name" aria-label="add a file">+ file</button>`;
+  bar.querySelectorAll("[data-close]").forEach(x => x.onclick = e => { e.stopPropagation(); curTab = +x.dataset.close; tabAction("close"); });
+  bar.querySelectorAll(".tab.closable").forEach(b => b.ondblclick = () => { const k = +b.dataset.t; if (tabs[k] && !tabs[k].readonly) { curTab = k; tabAction("rename"); } });
   bar.querySelectorAll("[data-t]").forEach(b => b.onclick = () => openTab(+b.dataset.t));
   bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => tabAction(b.dataset.a));
   // the tab picked is brought into the bar's view (the bar scrolls sideways; nothing else does)

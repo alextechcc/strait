@@ -142,7 +142,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await pta.press("F12"); await page.waitForTimeout(2500);
   check(await page.locator('#tabbar .tab[aria-selected="true"]').textContent() === "prelude.graph", `${label}: F12 on sorted opens prelude.graph`);
   check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly && t.value.includes("sorted:")), `${label}: there, read-only, with its source`);
-  check((await page.locator("#tabbar .tabtools").count()) === 0, `${label}: it cannot be renamed or closed`);
+  check((await page.locator("#tabbar .tab[aria-selected=\"true\"] .tclose").count()) === 0, `${label}: it cannot be renamed or closed`);
   await page.locator('#tabbar .tab[data-t="-1"]').click(); await page.waitForTimeout(300);
 
   // the page fits the width

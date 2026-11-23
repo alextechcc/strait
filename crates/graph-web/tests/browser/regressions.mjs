@@ -102,7 +102,7 @@ await first().evaluate(t => { t.focus(); t.setSelectionRange(2, 2); });
 await page.keyboard.press("Alt+r"); await settle(page, 2500);
 await page.locator('.rustpane[data-kind="types"] [data-r="pin"]').click(); await settle(page, 600);
 check((await page.locator(".rotab").count()) === 1 && !(await page.locator("#addcell").isVisible()), `a pinned Rust tab has no + (${await tabNames(page)})`);
-await page.locator('#tabbar [data-a="close"]').click(); await settle(page, 500);
+await page.locator('#tabbar .tab[aria-selected="true"] .tclose').click(); await settle(page, 500);
 
 // ---- an example picked while an empty file tab is shown starts a notebook of its own
 await fresh();
