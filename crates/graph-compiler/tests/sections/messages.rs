@@ -118,6 +118,19 @@ fn another_languages_name_for_a_field() {
     says("n: 3.5.float; a: n.upper;", &["E-NO-FIELD"]);
 }
 
+// The hint is said once, by the read of the field the error names: the reads that reached it
+// through other fields (`b.y` reading `a.z`) added theirs, each about its own value (`did you
+// mean \`y\`?`), and a value that may have the field in another form was told to use the same
+// name (`len`: "did you mean \`len\`?").
+#[test]
+fn a_missing_field_is_hinted_once() {
+    let e = error("a: { x: 1 };\nb: { y: a.z };\nt: b.y;");
+    assert!(e.contains("field `z`: did you mean `x`?"), "{e}");
+    assert_eq!(e.matches("did you mean").count(), 1, "{e}");
+    let e = error("a: { xs: [1, 2] };\nb: { y: a.xs.colour };\nt: b.y;");
+    assert!(!e.contains("did you mean `y`"), "{e}");
+}
+
 #[test]
 fn an_operator_a_kind_of_value_does_not_have() {
     says("a: \"x\" + \"y\";", &["a text is not known to have the field `add`", "f\"{a}{b}\""]);

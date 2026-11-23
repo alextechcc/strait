@@ -392,7 +392,10 @@ impl Ev {
             return Some(h.to_string());
         }
         let names = self.known_field_names(v);
-        closest(name, &names).map(|c| format!("did you mean `{c}`?"))
+        // (the name itself is no suggestion: the value may have it in another of its forms)
+        closest(name, &names)
+            .filter(|c| *c != name)
+            .map(|c| format!("did you mean `{c}`?"))
     }
 
     /// The kind of value `v` is, as an error says it: "list", "text", "number", "struct", …,
@@ -795,10 +798,14 @@ impl Ev {
             _ => {
                 // a stable merge sort; two members that are `Unordered` leave nothing, as
                 // the written `insert` does
-                match self.merge_sort(items, span)? {
+                match self.merge_sort(items.clone(), span)? {
                     Some(Some(out)) => list_of(out),
                     Some(None) => V::Never,
-                    None => return Ok(None),
+                    // an order not known when compiling: sorted as the program runs
+                    None => match self.sorted_as_it_runs(&items, span)? {
+                        Some(v) => v,
+                        None => return Ok(None),
+                    },
                 }
             }
         }))

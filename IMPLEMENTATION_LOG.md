@@ -1498,3 +1498,30 @@ errors count the session's lines, not the user's.
   [UInt16, .._]`; the bound of `sum` of a list not known ignores its `len` set (`[UInt16; <= 8]`
   gives `<= 65535 * (2^63-1)`, not `<= 524280`); the `E-NO-FIELD` hint is appended once per
   nested `get_field`, so it can repeat. `cargo test --workspace`: 1015 pass, 0 fail.
+
+- The three things found with the last entry, fixed. (1) `sorted` of a list of a known length
+  whose members are not known (`[UInt16; 3]`, `{ w: [UInt16; 3], s: w.sorted }`) went to the
+  written `sorted`, whose `insert` builds a run-time choice of lists of different shapes and
+  then reads `len` of it: `E-NO-FIELD` for 3 members, and `[UInt16, UInt16] | [UInt16, .._]`
+  for 2. The store answers it now (`library.rs` `store_list_field`, `residual.rs`
+  `sorted_as_it_runs`): when the members' order is not known while compiling, the list is
+  sorted as the program runs (a `Sort` of the members' vector) and is as long as the list,
+  each position in the members' set; the `E-UNORDERED` check for floats is the one the list
+  that arrives already had (`check_ordered`). `sorted` of a list that arrives keeps what its
+  set says of `len` (`[UInt16; <= 8]` gives `[UInt16; _] & { len: <= 8 }`). (2) `sum` of a list
+  that arrives is bounded by its `len` set as well as its members' set (`res_len`, shared with
+  `len`, and `sum_bounds`): `k` members of `lo..=hi` sum to between `k * lo` and `k * hi`, so
+  `[UInt16; <= 8].sum` is `0..=524280` (was `<= 65535 * (2^63-1)`) and `[Int8; 3].sum` is
+  `-384..=381`. (3) The `E-NO-FIELD` hint is added by the read of the field the message names
+  only (`get_field`: the message must end with that field), not by every read that reached it,
+  which each added a hint about its own value (`b: { y: a.z }; t: b.y` said "did you mean `x`?:
+  did you mean `y`?"); and a name is never suggested for itself. Asked was "at the outermost
+  read", but the outermost read is about another field than the one the message names, so its
+  hint was the wrong one. Tests: `s04_lists.rs` `sorted_of_members_not_known_keeps_the_length`,
+  `sum_of_a_list_not_known_is_bounded_by_its_length` (top level and given to a struct agree),
+  `sorted` added to the `[UInt16; 3]` fields of the earlier test; `messages.rs`
+  `a_missing_field_is_hinted_once`; `crates/graph/tests/book_lists_rust.rs`
+  `sorted_of_members_that_arrive_runs` (the sort runs in Rust; `Int16 & [a, b, c].sum` of three
+  `Int8`s needs no `match`). Seen, not changed: a misspelt field of a set of lists given a
+  `len` bound (`w: [UInt16; <= 8]; w.lenght`) says "this struct", the `{ len: <= 8 }` part
+  being the one read. `cargo test --workspace`: 1019 pass, 0 fail.

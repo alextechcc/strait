@@ -230,7 +230,7 @@ fn a_set_of_lists_has_the_fields_of_a_list_not_known_yet_everywhere() {
         ("[UInt16; <= 8]", &["len", "sum", "sorted", "enumerated", "pairs"][..]),
         // `[UInt16; 3]` is `[UInt16, UInt16, UInt16]`, a set of lists too (its `min` was
         // E-NO-FIELD at the top level, its members being compared as sets)
-        ("[UInt16; 3]", &["len", "sum", "min", "max", "first", "enumerated", "pairs"][..]),
+        ("[UInt16; 3]", &["len", "sum", "sorted", "min", "max", "first", "enumerated", "pairs"][..]),
     ];
     for (set, fields) in cases {
         for field in fields {
@@ -250,7 +250,7 @@ fn a_set_of_lists_has_the_fields_of_a_list_not_known_yet_everywhere() {
     }
     let src = "w: [UInt16; <= 8];\n";
     assert_eq!(type_of(&format!("{src}t: w.len;"), "t"), "Int & >= 0 & <= 8");
-    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _]");
+    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _] & { len: <= 8 }");
     assert_eq!(type_of("w: [UInt16; 3];\nt: w.len;", "t"), "3");
     assert_eq!(type_of("w: [UInt16; 3];\nt: w.min;", "t"), "UInt16");
     assert_eq!(type_of("w: [UInt16; 3];\nt: w.sum;", "t"), "Int & >= 0 & <= 196605");
@@ -277,4 +277,49 @@ fn a_set_of_structs_or_texts_has_the_fields_of_its_members() {
         type_of("name: Str;\nn: name.len;", "n"),
         type_of("m: { name: Str, n: name.len };\nn: m.n;", "n"),
     );
+}
+
+// `sorted` of a list of a known length whose members are not known (`[UInt16; 3]`) was
+// E-NO-FIELD inside the library's `insert`, and of two members lost the length (`[UInt16,
+// UInt16] | [UInt16, .._]`). The list is sorted as the program runs: as long as the list,
+// and a set of lists keeps what it says of `len`.
+#[test]
+fn sorted_of_members_not_known_keeps_the_length() {
+    for n in [2, 3, 5] {
+        let want = format!("[{}]", vec!["UInt16"; n].join(", "));
+        assert_eq!(type_of(&format!("w: [UInt16; {n}];\nt: w.sorted;"), "t"), want);
+        assert_eq!(
+            type_of(&format!("m: {{ w: [UInt16; {n}], s: w.sorted }};\nt: m.s;"), "t"),
+            want
+        );
+        assert_eq!(
+            type_of(&format!("w: [UInt16; {n}];\nt: w.sorted.len;"), "t"),
+            n.to_string()
+        );
+    }
+    let src = "w: [UInt16; <= 8];\n";
+    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _] & { len: <= 8 }");
+    assert_eq!(type_of(&format!("{src}t: w.sorted.len;"), "t"), "Int & >= 0 & <= 8");
+    // known members are still sorted while compiling
+    shows("t: [3, 1, 2].sorted;", "t", "[1, 2, 3]");
+    // a float may not be a number: two members could be `Unordered`
+    fails("w: [Float64; 3];\nt: w.sorted;", "t");
+}
+
+// The bounds of `sum` of a list not known come from the members' set and the set of `len`:
+// `k` members of `lo..=hi` sum to between `k * lo` and `k * hi`.
+#[test]
+fn sum_of_a_list_not_known_is_bounded_by_its_length() {
+    for (set, want) in [
+        ("[UInt16; <= 8]", "Int & >= 0 & <= 524280"),
+        ("[Int8; 3]", "Int & >= -384 & <= 381"),
+        ("[Int8; >= 2 & <= 4]", "Int & >= -512 & <= 508"),
+    ] {
+        assert_eq!(type_of(&format!("w: {set};\nt: w.sum;"), "t"), want, "{set}");
+        assert_eq!(
+            type_of(&format!("m: {{ w: {set}, s: w.sum }};\nt: m.s;"), "t"),
+            want,
+            "{set}, given to a struct"
+        );
+    }
 }

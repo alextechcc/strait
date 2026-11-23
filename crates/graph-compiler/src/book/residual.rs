@@ -492,65 +492,27 @@ impl Ev {
             return Ok(Some(self.res_list(t1, pair_v)?));
         }
         Ok(Some(match name {
-            // a part of a list from Rust (`m` of `[a, ..m, b]`): as long as the positions it
-            // spans, read without making it
-            "len" if matches!(&self.cx.terms[t as usize], Term::Prim(Op::List(ListOp::Slice), _)) => {
-                let Term::Prim(_, a) = self.cx.terms[t as usize].clone() else { unreachable!() };
-                let lt = self.cx.len_term(a[0]);
-                let ld = self.cx.term_desc[lt as usize].clone();
-                let t1 = self.cx.term(Term::Prim(Op::Sub, vec![a[2], a[1]]), ld.clone());
-                V::Res(t1, Rc::new(V::Ty(ld)))
-            }
-            "len" => {
-                // a `Vec` holds fewer than 2^63 members
-                let t1 = self.cx.len_term(t);
-                let d = self.cx.term_desc[t1 as usize].clone();
-                // and what the set says of `len` (`[Int32; <= 4]`)
-                let mut set = V::Ty(d);
-                let parts: Vec<V> = match s {
-                    V::Inter(ps) => ps.iter().cloned().collect(),
-                    other => vec![other.clone()],
-                };
-                for p in parts {
-                    if let V::Struct(sv) = p {
-                        if sv.has("len") && self.field_is_given(&sv, "len") {
-                            let probe = sv.fresh(&self.made);
-                            let w = self.statements_for(&sv, &probe, "len")?;
-                            let w = self.top_ref(w);
-                            set = self.meet(set, w, span)?;
-                        }
-                    }
-                }
-                let sd = self.to_desc(&set);
-                let t2 = self.cx.term(Term::Cast(t1), sd);
-                if matches!(set, V::Ty(_)) {
-                    V::Res(t2, Rc::new(set))
-                } else {
-                    V::Res(t1, Rc::new(set))
-                }
-            }
+            "len" => self.res_len(t, s, span)?,
             "sum" => {
-                // the sum of exact numbers has no size; the members' set says what each is
-                // every sum of fewer than 2^63 members of the members' set
+                // the sum of exact numbers has no size; the members' set says what each is, and
+                // the set of `len` how many there are: `k` members sum to between `k * lo` and
+                // `k * hi`
                 let sum_set = match super::ops::set_nk(&member) {
                     super::ops::NK::Exact => {
                         let md = self.to_desc(&member);
-                        match &*md {
-                            Desc::Range {
-                                lo: Some(lo),
-                                hi: Some(hi),
-                                whole: true,
-                            } => {
-                                let n = crate::value::Rat::from_integer(num_bigint::BigInt::from(
-                                    i64::MAX,
-                                ));
-                                let z = rat(0);
-                                let a = (lo * &n).min(z.clone());
-                                let b = (hi * &n).max(z);
-                                V::Ty(range(Some(a), Some(b), true))
-                            }
-                            _ => V::Ty(range(None, None, true)),
-                        }
+                        let len = self.res_len(t, s, span)?;
+                        let ld = match &len {
+                            V::Res(_, x) => self.to_desc(x),
+                            other => self.to_desc(other),
+                        };
+                        let (kmin, kmax) = match &*ld {
+                            Desc::Range { lo, hi, .. } => (
+                                lo.clone().unwrap_or_else(|| rat(0)).max(rat(0)),
+                                hi.clone().unwrap_or_else(|| rat(i64::MAX)),
+                            ),
+                            _ => (rat(0), rat(i64::MAX)),
+                        };
+                        sum_bounds(&md, &kmin, &kmax)
                     }
                     _ => member.clone(),
                 };
@@ -559,28 +521,20 @@ impl Ev {
                 V::Res(t1, Rc::new(sum_set))
             }
             "sorted" => {
-                // no two members may be `Unordered` (section 10): a list of floats, which may
-                // hold one that is not a number, is matched first
-                if matches!(
-                    super::ops::set_nk(&member),
-                    super::ops::NK::F64 | super::ops::NK::F32 | super::ops::NK::Unknown
-                ) {
-                    let zero = V::Val(Value::int(0));
-                    let ordered = V::union(vec![
-                        V::Cmp(graph_syntax::book::Compare::Le, Rc::new(zero.clone())),
-                        V::Cmp(graph_syntax::book::Compare::Gt, Rc::new(zero)),
-                    ]);
-                    if !self.includes(&member, &ordered)? {
-                        return err(
-                            "E-UNORDERED",
-                            span,
-                            "`sorted` needs members no two of which may be `Unordered`: a float may not be a number, so narrow the members with a `match` first",
-                        );
-                    }
-                }
+                self.check_ordered(&member, span)?;
                 let d = Rc::new(Desc::VecT(vec![], Some(ed)));
                 let t1 = self.cx.term(Term::Prim(Op::List(ListOp::Sort), vec![t]), d);
-                self.res_list(t1, member)?
+                // as long as the list: what the set says of `len` (`[Int32; <= 8]`) holds of
+                // the sorted list too
+                let sorted = self.res_list(t1, member)?;
+                let V::Res(_, every) = &sorted else { unreachable!() };
+                let mut parts = vec![(**every).clone()];
+                parts.extend(self.len_parts(s));
+                if parts.len() == 1 {
+                    sorted
+                } else {
+                    V::Res(t1, Rc::new(V::Inter(Rc::new(parts))))
+                }
             }
             "min" | "max" | "first" => {
                 // a list known not to be empty (`Cons`, section 10) has them, but reading
@@ -604,6 +558,115 @@ impl Ev {
             }
             _ => return Ok(None),
         }))
+    }
+
+    /// `sorted` needs members no two of which may be `Unordered` (section 10): a list of
+    /// floats, which may hold one that is not a number, is matched first.
+    fn check_ordered(&mut self, member: &V, span: Span) -> R<()> {
+        if matches!(
+            super::ops::set_nk(member),
+            super::ops::NK::F64 | super::ops::NK::F32 | super::ops::NK::Unknown
+        ) {
+            let zero = V::Val(Value::int(0));
+            let ordered = V::union(vec![
+                V::Cmp(graph_syntax::book::Compare::Le, Rc::new(zero.clone())),
+                V::Cmp(graph_syntax::book::Compare::Gt, Rc::new(zero)),
+            ]);
+            if !self.includes(member, &ordered)? {
+                return err(
+                    "E-UNORDERED",
+                    span,
+                    "`sorted` needs members no two of which may be `Unordered`: a float may not be a number, so narrow the members with a `match` first",
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// `sorted` of a list of known length whose members' order is not known when compiling:
+    /// sorted as the program runs, as long as the list, each position in the members' set.
+    /// `None` for members that are not single values (a choice), left to the written `sorted`.
+    pub fn sorted_as_it_runs(&mut self, items: &[V], span: Span) -> R<Option<V>> {
+        let mut sets = Vec::new();
+        for x in items {
+            match x {
+                V::Res(_, s) => sets.push((**s).clone()),
+                V::Val(_) => sets.push(x.clone()),
+                _ => return Ok(None),
+            }
+        }
+        let member = V::union(sets);
+        self.check_ordered(&member, span)?;
+        let mut ts = Vec::new();
+        for x in items {
+            ts.push(self.materialize(x, span)?);
+        }
+        let v = self.vector_term(ts);
+        let ed = self.to_desc(&member);
+        let d = Rc::new(Desc::VecT(vec![], Some(ed.clone())));
+        let sorted = self.cx.term(Term::Prim(Op::List(ListOp::Sort), vec![v]), d);
+        let mut out = Vec::new();
+        for i in 0..items.len() {
+            let it = self.cx.const_term(Value::int(i as i64));
+            let ti = self.cx.term(Term::Prim(Op::Index, vec![sorted, it]), ed.clone());
+            out.push(self.view(ti, member.clone())?);
+        }
+        Ok(Some(super::lists::list_of(out)))
+    }
+
+    /// The parts of a set of lists that say what its `len` is (`{ len: <= 4 }` of
+    /// `[Int32; <= 4]`).
+    fn len_parts(&mut self, s: &V) -> Vec<V> {
+        let parts: Vec<V> = match s {
+            V::Inter(ps) => ps.iter().cloned().collect(),
+            other => vec![other.clone()],
+        };
+        parts
+            .into_iter()
+            .filter(|p| {
+                matches!(p, V::Struct(sv) if sv.has("len") && self.field_is_given(sv, "len")
+                    && sv.fields().iter().all(|f| f == "len"))
+            })
+            .collect()
+    }
+
+    /// `len` of a list not known when compiling: below 2^63 (a `Vec`), and in what the set
+    /// says of `len` (`[Int32; <= 4]`).
+    fn res_len(&mut self, t: TermId, s: &V, span: Span) -> R<V> {
+        // a part of a list from Rust (`m` of `[a, ..m, b]`): as long as the positions it
+        // spans, read without making it
+        if matches!(&self.cx.terms[t as usize], Term::Prim(Op::List(ListOp::Slice), _)) {
+            let Term::Prim(_, a) = self.cx.terms[t as usize].clone() else { unreachable!() };
+            let lt = self.cx.len_term(a[0]);
+            let ld = self.cx.term_desc[lt as usize].clone();
+            let t1 = self.cx.term(Term::Prim(Op::Sub, vec![a[2], a[1]]), ld.clone());
+            return Ok(V::Res(t1, Rc::new(V::Ty(ld))));
+        }
+        // a `Vec` holds fewer than 2^63 members
+        let t1 = self.cx.len_term(t);
+        let d = self.cx.term_desc[t1 as usize].clone();
+        let mut set = V::Ty(d);
+        let parts: Vec<V> = match s {
+            V::Inter(ps) => ps.iter().cloned().collect(),
+            other => vec![other.clone()],
+        };
+        for p in parts {
+            if let V::Struct(sv) = p {
+                if sv.has("len") && self.field_is_given(&sv, "len") {
+                    let probe = sv.fresh(&self.made);
+                    let w = self.statements_for(&sv, &probe, "len")?;
+                    let w = self.top_ref(w);
+                    set = self.meet(set, w, span)?;
+                }
+            }
+        }
+        let sd = self.to_desc(&set);
+        let t2 = self.cx.term(Term::Cast(t1), sd);
+        Ok(if matches!(set, V::Ty(_)) {
+            V::Res(t2, Rc::new(set))
+        } else {
+            V::Res(t1, Rc::new(set))
+        })
     }
 
     /// `xs[i]` on a list not known when compiling: the position must be known to be there.
@@ -1439,5 +1502,22 @@ fn made_name(e: &ast::Expr) -> Option<&str> {
             _ => made_name(left),
         },
         _ => None,
+    }
+}
+
+/// The sums of between `kmin` and `kmax` members of the whole numbers `md`: `k` members of
+/// `lo..=hi` sum to between `k * lo` and `k * hi`.
+pub fn sum_bounds(md: &Desc, kmin: &crate::value::Rat, kmax: &crate::value::Rat) -> V {
+    match md {
+        Desc::Range {
+            lo: Some(lo),
+            hi: Some(hi),
+            whole: true,
+        } => {
+            let a = if *lo < rat(0) { lo * kmax } else { lo * kmin };
+            let b = if *hi > rat(0) { hi * kmax } else { hi * kmin };
+            V::Ty(range(Some(a), Some(b), true))
+        }
+        _ => V::Ty(range(None, None, true)),
     }
 }

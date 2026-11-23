@@ -2042,7 +2042,13 @@ impl Ev {
                 .or_insert_with(|| name.to_string());
         }
         match r {
-            Err(mut e) if e.code == "E-NO-FIELD" && e.message.starts_with("nothing says this") => {
+            // said once, by the read of the field the message names: a read that reached it
+            // through other fields (the library's `sorted` reading `len`) adds nothing
+            Err(mut e)
+                if e.code == "E-NO-FIELD"
+                    && e.message.starts_with("nothing says this")
+                    && e.message.ends_with(&format!("a field `{name}`")) =>
+            {
                 // say what kind of value it is, when that is known: "this list", "this text"
                 let kind = self.kind_word(&keep);
                 if kind != "value" && kind != "struct" {

@@ -74,6 +74,32 @@ fn for_on_a_list_not_known_runs() {
     assert_eq!(s.total() as i64, 10);
 }
 
+// `sorted` of a list of a known length whose members arrive: sorted as the program runs, as
+// long as the list (the written `insert` was E-NO-FIELD on three members), and `sum` of three
+// `Int8`s in `-384..=381`
+mod three {
+    graph::graph! {
+        three: {
+            a: Int8, b: Int8, c: Int8,
+            order: [a, b, c].sorted,
+            low:   order[0],
+            high:  order[2],
+            total: Int16 & [a, b, c].sum,
+        };
+        export three;
+    }
+}
+
+#[test]
+fn sorted_of_members_that_arrive_runs() {
+    use three::*;
+    let mut g = Three::new(ThreeInputs { a: 5, b: -7, c: 2 });
+    let s = g.settle();
+    assert_eq!(s.low(), -7);
+    assert_eq!(s.high(), 5);
+    assert_eq!(s.total(), 0);
+}
+
 // ---------------------------------------------------------------- a struct that combines with itself
 
 mod tri {
