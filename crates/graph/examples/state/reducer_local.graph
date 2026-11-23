@@ -1,8 +1,19 @@
-// A counter that keeps its own model (the `Reducer` contract): each button holds a message,
-// and `update` says what a message does. The host keeps one model for each counter, by its
-// `key`, and works out `(update & { was: model, message }).now` on each click.
+//! # A counter that keeps its own model
+//!
+//! A counter that keeps its own model (the `Reducer` contract): each button holds a
+//! message, and `update` says what a message does. The host keeps one model for each
+//! counter, by its `key`, and works out `(update & { was: model, message }).now` on each
+//! click. (Book: State, "Reducers".)
+//!
+//! ## The HTML library
+//!
+//! Elements as structs, buttons and the state contracts: `crates/graph-html/html.graph`.
 
 include "../../../graph-html/html.graph";
+
+//! ## The messages, and the counter
+//!
+//! Two messages, `Inc` and `Reset`, each a tag. `update` says what each does to the count.
 
 Count: in 0..=999;
 tag Inc;
@@ -24,8 +35,13 @@ counter: Reducer & {
     ] },
 };
 
-// the same counter, keeping its messages: for undo and replay
+//! ## Keeping the messages
+//!
+//! The same counter, keeping every message it was given: for undo and replay.
+
 kept: { ..counter, keep_messages: true, messages: [Inc | Reset; _] };
+
+//! ## The page
 
 page: div & { id: "app", body: [
     counter & { key: "a" },
@@ -33,6 +49,10 @@ page: div & { id: "app", body: [
     kept & { key: "k" },
 ] };
 
-// a run of clicks, worked out when compiling
+//! ## Clicks, worked out when compiling
+//!
+//! `run` gives `update` each message in turn, starting from `start`: two "+1", a reset, and
+//! one more "+1" leave 1.
+
 check: (run & { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
 check: 1;

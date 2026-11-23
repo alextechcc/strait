@@ -165,9 +165,18 @@ and Markdown cells, each code cell's output (`execute_result` with its bundle, o
 collapsed outputs, and the file tabs in the notebook's metadata (`metadata.graph.tabs`);
 **open .ipynb** reads one back (raw cells as Markdown). Tests: `tests/jupyter.rs`.
 
-The **Examples** menu types an example into cells with its comments; the answers a tour lists
-at its end (`//   question => answer`) become question cells, each with the answer to expect
-(`tests/examples.rs` checks each answers so). Tests of the inputs: `tests/inputs.rs`.
+The **Examples** menu opens an example as a literate notebook (`examples::example_notebook`):
+a run of `//!` lines (the file's doc comment, which the program means the same without) is a
+Markdown cell, and runs parted only by empty lines are one cell; every other block is a code
+cell as written, its `///` doc comments on the statements they document (the Docs pane and
+hover show them) and its `//` comments kept. A code cell shows the value of its last
+statement: the loader writes that statement without its `;`, which the notebook reads as the
+same statement, shown (not after `tag`, `include`, `export` or `extern`). `/api/example`
+gives the cells as the file writes them (`cells`, the prose as `//!` lines) and as the
+notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
+checks that every cell builds, that a cell whose last line says `// => answer` shows that,
+and that each question of the prose's code blocks (`question // => answer`) is answered so.
+Tests of the inputs: `tests/inputs.rs`.
 
 ## The Visualizer panel
 

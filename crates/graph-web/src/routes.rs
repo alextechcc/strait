@@ -89,9 +89,17 @@ impl App {
             ("GET", "/api/example") => {
                 let q = form(&req.query);
                 let id = get(&q, "id").unwrap_or("");
-                return match examples::example_cells(id) {
+                return match examples::example_notebook(id) {
+                    // `cells`: each cell's text as the file has it (the prose as its `//!`
+                    // lines, which a code cell reads as comments); `notebook`: the cells as
+                    // the notebook writes them, `{ code }` or `{ code, type: "markdown" }`
                     Some(cells) => Response::json(json!({
-                        "cells": cells,
+                        "cells": cells.iter().map(|c| c.as_written()).collect::<Vec<_>>(),
+                        "notebook": cells.iter().map(|c| if c.markdown {
+                            json!({ "code": c.code, "type": "markdown" })
+                        } else {
+                            json!({ "code": c.code })
+                        }).collect::<Vec<_>>(),
                         "tabs": examples::example_tabs(id).unwrap_or_default().into_iter()
                             .map(|(name, cells)| json!({ "name": name, "cells": cells }))
                             .collect::<Vec<_>>(),

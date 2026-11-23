@@ -1,8 +1,18 @@
-// One model for the whole page (the `Reducer` contract, once): the counters are plain
-// components with no contract, so their clicks go out to the page, the nearest component that
-// has one. Each message says which counter it is for.
+//! # One model for the whole page
+//!
+//! One model for the whole page (the `Reducer` contract, once): the counters are plain
+//! components with no contract, so their clicks go out to the page, the nearest component
+//! that has one. Each message says which counter it is for. (Book: State, "Reducers".)
+//!
+//! ## The HTML library
+//!
+//! Elements as structs, buttons and the state contracts: `crates/graph-html/html.graph`.
 
 include "../../../graph-html/html.graph";
+
+//! ## The model and the messages
+//!
+//! A count for each side, `a` and `b`; a message says which side, and what to do.
 
 Count: in 0..=999;
 tag Inc;
@@ -11,7 +21,10 @@ Side:    in ["a", "b"];
 Message: { side: Side, says: Inc | Reset };
 Model:   { a: Count, b: Count };
 
-// what one message does to one count
+//! ## What one message does
+//!
+//! To one count: "+1" (never above 999), or back to 0.
+
 step: { was: Count, message: Inc | Reset,
     now: Count & match message {
         Inc   => [was + 1, 999].min,
@@ -19,7 +32,10 @@ step: { was: Count, message: Inc | Reset,
     },
 };
 
-// a counter that only shows: its count is given, its buttons say which side they are
+//! ## A counter that only shows
+//!
+//! Its count is given, and its buttons say which side they are.
+
 tally: { side: Side, count: Count,
     view: div & { key: side, class: "counter", body: [
         span   & { body: f"{count}" },
@@ -27,6 +43,10 @@ tally: { side: Side, count: Count,
         button & { key: "reset", body: "reset", onclick: { side, says: Reset } },
     ] },
 };
+
+//! ## The page, which keeps the model
+//!
+//! `update` reads which side a message is for, and works out that side with `step`.
 
 page: Reducer & {
     model:  Model,
@@ -49,6 +69,11 @@ page: Reducer & {
         tally & { side: "b", count: model.b },
     ] },
 };
+
+//! ## Clicks, worked out when compiling
+//!
+//! Two "+1" on `a`, one on `b`, a reset of `a`, and one more "+1" on `a`: each side ends
+//! at 1.
 
 check: (run & {
     update:   page.update,

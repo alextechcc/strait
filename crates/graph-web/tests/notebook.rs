@@ -202,10 +202,10 @@ fn every_example_types_into_cells_that_build() {
         let typed = req(&app, &mut sid, "GET", "/api/session", &[])["typed"].clone();
         let mut other = None;
         for c in &cells {
-            for (_, st) in graph_web::examples::statements(c)
-                .into_iter()
-                .filter(|(_, s)| s.trim_end().ends_with(';'))
-            {
+            // a cell's last statement is written without its `;`, to be shown: typed, it
+            // takes its `;` again
+            for (_, st) in graph_web::examples::statements(c) {
+                let st = if st.trim_end().ends_with(';') { st } else { format!("{st};") };
                 let o = req(&app, &mut other, "POST", "/api/line", &[("line", &st)]);
                 assert_eq!(o["output"], "", "example {id}: typing `{st}`");
             }
@@ -714,7 +714,13 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
         );
         assert!(t["error"].is_null(), "{t}");
         assert!(t["refused"].is_null(), "{t}");
-        let html = t["results"][0]["html"].as_str().unwrap();
+        let preview = t["results"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["id"] == "preview")
+            .unwrap();
+        let html = preview["html"].as_str().unwrap();
         assert!(
             html.contains("Ada &lt;b&gt;&amp; friends&lt;/b&gt;"),
             "{html}"

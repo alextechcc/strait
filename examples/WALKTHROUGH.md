@@ -70,17 +70,20 @@ without one is a question. These help:
 **The REPL in a browser.** `cargo run -p graph-web -- 0.0.0.0:8790` starts it. Open
 <http://localhost:8790> on the same machine, or <http://192.168.0.136:8790> from another
 machine on the home network. The **Examples** menu holds the tour ("Tour 1" to "Tour 11")
-and the larger examples. Choosing one types its statements into cells for you; the menu
-leaves out the comments, so keep the file open beside it.
+and the larger examples. Choosing one opens it as a notebook: its prose in Markdown cells,
+its statements in small code cells between them, each cell showing the value of its last
+statement.
 
 **From Rust.** Steps 10 and 11 and the larger examples are run by Rust:
 `cargo run -p graph --example tour_rust`, and so on. Each is explained where it comes up.
 
-**How to read a tour file.** Each file starts with a comment that says what it shows and how
-to run it. Then come the statements, with a comment on each new thing. It ends with
-`// What the REPL answers:` and a list of `question => answer` lines. Ask the questions
-yourself and compare. A test (`crates/cargo-graph/tests/examples.rs`) asks every one of them,
-so the answers in the files are always true.
+**How to read a tour file.** Each file is written to be read from top to bottom, as a
+notebook: `//!` lines are its prose (Markdown: a title, an introduction, then a heading for
+each new thing), and between them come the statements, a few at a time. A statement that
+ends with `// => answer` says what it shows, and a code block in the prose lists questions
+the same way, `question // => answer`. Ask them yourself and compare. The tests
+(`crates/cargo-graph/tests/examples.rs`, and `cargo graph test`, which runs the prose's
+examples) ask every one of them, so the answers in the files are always true.
 
 ## The tour
 
