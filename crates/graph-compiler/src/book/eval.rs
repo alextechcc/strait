@@ -1765,6 +1765,9 @@ impl Ev {
             // (those not being worked out) give it a known value, that is its value.
             Some(Slot::Busy) => {
                 self.field_cycles += 1;
+                // a `for` that reads it waits until it is read, as for a name being worked
+                // out (section 8: a list that reads itself by position, here a field's)
+                self.busy_seen += 1;
                 let v = self.field_statements(sv, f, span, true)?;
                 return Ok(match v {
                     V::Val(_) => v,

@@ -198,6 +198,22 @@ insert: { x: _, into: _, value: match into.len {
 // store.
 export List = graph_std::VecList<_>;
 
+// ------------------------------------------------------------------ runs (section 8)
+
+// A run of messages folded into a state: `update` says what one message does to the state
+// it `was` (its `now`), `start` is where the run starts, and `now` is the state after every
+// message of `messages`, in order. `states` is how it is worked out, a list that reads itself
+// by position (section 8), not a field to rely on: each member is the one before it with one
+// more message folded in.
+//
+//     (run & { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
+//
+// A host that keeps a state between clicks (the HTML library's `Reducer`) does the same,
+// one message at a time; `run` is how a run of clicks is tested, worked out when compiling.
+run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
+    states: [start, ..[(update & { was: states[at], message: messages[at] }).now for at in 0..messages.len]],
+    now: states[messages.len] };
+
 // ------------------------------------------------------------------ operator fields (section 9)
 
 // The operator fields of numbers, texts and Bools: each knows two values of its kind and

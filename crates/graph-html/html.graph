@@ -139,12 +139,15 @@ attr_value: { field: Str, of: _, value: match field {
 } };
 
 /// The attributes of an element: its fields, but for `NotAttr`, in the order of their names.
+/// A field holding something no attribute can be (a struct, a tag, a list: an `onclick` that
+/// holds a message, below) is not written out; the runtime that keeps state reads it.
 attrs_of: { of: {}, attrs: [attr for [field, given] in of.fields, field is NotAttr: false,
     attr in match (attr_value & { field, of: given }).value {
-        true        => [{ name: (attr_name & { of: field }).name, value: "" }],
-        false       => [],
-        words & Str => [{ name: (attr_name & { of: field }).name, value: words }],
-        number      => [{ name: (attr_name & { of: field }).name, value: f"{number}" }],
+        true             => [{ name: (attr_name & { of: field }).name, value: "" }],
+        false            => [],
+        words & Str      => [{ name: (attr_name & { of: field }).name, value: words }],
+        number & Numeric => [{ name: (attr_name & { of: field }).name, value: f"{number}" }],
+        _                => [],
     }] };
 
 /// What an element is known by: its `key`, else its `id`, else "".
@@ -227,7 +230,10 @@ render: { of: _,
 // is fetched from anywhere else). `{ ..x, … }` copies `document` and replaces the fields
 // written (section 3): that is how the fields that have a usual value are given.
 
-document: {
+// `frame` is the same document without its `html`: its elements, `view`, for a runtime that
+// draws the page itself (`graph_html::App`), so that nothing writes the whole page out as a
+// text too.
+frame: {
     title:  "",
     lang:   "en",
     theme:  "light",          // a daisyUI theme: "light", "dark", …
@@ -242,7 +248,7 @@ document: {
     },
     // (`^body` is the element: inside these braces `body` is this struct's field)
     shown: ^body & { hx_ext: "morph", body },
-    view: ^html & { lang, data_theme: theme, body: [
+    view: html & { lang, data_theme: theme, body: [
         head & { body: [
             meta & { charset: "utf-8" },
             meta & { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -253,8 +259,46 @@ document: {
         ] },
         shown,
     ] },
-    html: Html & t"<!doctype html>{(render & { of: view }).html}",
 };
+
+// (a copied statement's `html` is the element still: it is not a field of `frame`, section 3)
+document: { ..frame, html: Html & t"<!doctype html>{(render & { of: view }).html}" };
+
+// ---- state: what a component keeps between clicks --------------------------------------
+// The language keeps nothing between clicks: a value is what it was written as. The host
+// keeps it (`graph_html::App`, the crate's runtime). A component says how it wants its state
+// kept by narrowing with one of these three contracts, plain structs whose field `state`
+// tells them apart (section 6); the runtime reads that field and nothing else.
+//
+// An element's handler is a field `on` + the event's name (`onclick`, `oninput`, `onchange`,
+// `onsubmit`). One that holds a text is an attribute like any other (a script, for the
+// browser); one that holds anything else is data for the runtime: a struct of fields
+// (`Fields`), a message (`Reducer`) or an event (`EventLog`). A handler that waits for a
+// field `value` is given what the element sends (the text typed, for `oninput`) as `value`.
+// A click goes to the nearest component around the element that has a contract; a
+// component with none (a row that only shows) passes it out to the next. Each component
+// keeps its state by its `key` (one with no `key` by its place among the components around
+// it), and a component that leaves the page leaves its state with it.
+
+// The handler holds some of the component's fields with their new values; the runtime gives
+// them to the component (each replaces the field's value) and draws it again. `start` is the
+// fields the first time. Inside the handler's braces a field's name is the new value, and
+// `^count` the value now (section 3). A handler may also hold `was: { … }`, the values it was
+// worked out from: when those are no longer the component's, the click is refused
+// (compare-and-set).
+Fields: { state: "fields", start: {}, view: _ };
+
+// The handler holds a message; `update` says what a message does to the model it `was`, and
+// the runtime keeps `(update & { was: model, message }).now`, the new `model`. `start` is the
+// first model. With `keep_messages: true` the runtime also keeps each message, in order, and
+// gives them as `messages` (for a history, an undo or a replay: `run` folds them again); a
+// component that does not give `keep_messages` keeps none.
+Reducer: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
+           keep_messages: Bool, messages: List, view: _ };
+
+// The handler holds an event; the runtime adds it to the end of `events`, which starts empty,
+// and the component's facts are read from that list.
+EventLog: { state: "log", events: List, view: _ };
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is a struct with a `view`, an element made from its other fields. It goes

@@ -1,0 +1,41 @@
+// One model for the whole page (the `Reducer` contract, once): the counters are plain
+// components with no contract, so their clicks go out to the page, the nearest component that
+// has one. Each message says which counter it is for.
+
+include "../../../graph-html/html.graph";
+
+Count: in 0..=999;
+tag Inc;
+tag Reset;
+Side:    in ["a", "b"];
+Message: { side: Side, says: Inc | Reset };
+Model:   { a: Count, b: Count };
+
+// what one message does to one count
+step: { was: Count, message: Inc | Reset,
+        now: Count & match message { Inc => [was + 1, 999].min, Reset => 0 } };
+
+// a counter that only shows: its count is given, its buttons say which side they are
+tally: { side: Side, count: Count,
+    view: div & { key: side, class: "counter", body: [
+        span   & { body: f"{count}" },
+        button & { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
+        button & { key: "reset", body: "reset", onclick: { side, says: Reset } },
+    ] } };
+
+page: Reducer & {
+    model:  Model,
+    start:  { a: 0, b: 0 },
+    update: { was: Model, message: Message,
+              now: Model & match message.side {
+                  // (inside `step & { … }`, `was` is step's own: `^was` is the model's)
+                  "a" => { a: (step & { was: ^was.a, message: ^message.says }).now, b: was.b },
+                  "b" => { a: was.a, b: (step & { was: ^was.b, message: ^message.says }).now },
+              } },
+    view: div & { id: "app", body: [tally & { side: "a", count: model.a }, tally & { side: "b", count: model.b }] },
+};
+
+check: (run & { update: page.update, start: page.start,
+                messages: [{ side: "a", says: Inc }, { side: "a", says: Inc }, { side: "b", says: Inc },
+                           { side: "a", says: Reset }, { side: "a", says: Inc }] }).now;
+check: { a: 1, b: 1 };
