@@ -89,10 +89,10 @@ fn set_of_powers_from_a_list() {
 }
 
 #[test]
-fn naturals_do_not_build() {
-    // (was: `naturals` goes on, `naturals[5]` is 5) section 8 (total): every list ends, and
-    // `naturals` never reaches the empty list, so it does not build
-    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];\nx: naturals[5];");
+fn naturals_are_read_a_member_at_a_time() {
+    // every read ends: `naturals` has no end, and `naturals[5]` reads six members
+    shows("naturals: [0, ..[n + 1 for n in naturals]];\nx: naturals[5];", "x", "5");
+    shows("naturals: [n for n in 0..];\nx: naturals[5];", "x", "5");
     shows(
         "naturals: [n for n in 0..5];\nx: naturals[..5].len;",
         "x",

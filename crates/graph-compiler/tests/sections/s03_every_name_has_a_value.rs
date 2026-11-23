@@ -100,18 +100,26 @@ fn rule2_a_struct_with_an_empty_field_does_not_build_where_written() {
 // ---------------------------------------------------------------- rule 3
 
 #[test]
-fn rule3_lists_that_never_end_do_not_build() {
+fn rule3_a_list_described_with_no_end_is_read_a_member_at_a_time() {
+    // (was: every list ends, and these did not build) every read ends: a list that
+    // mentions itself after a member written first is a description (section 8)
+    shows("ones: [1, ..ones];\nx: ones[99];", "x", "1");
+    shows("naturals: [0, ..[n + 1 for n in naturals]];\nx: naturals[7];", "x", "7");
+    shows("powers: [1, ..[p * 2 for p in powers]];\nx: powers[10];", "x", "1024");
+    // with nothing written first, asking for its first member never ends
+    does_not_build("xs: [..xs];");
+    // a set that mentions itself still holds only lists that end
     does_not_build("zs: [Int32, ..zs];");
-    does_not_build("ones: [1, ..ones];");
-    does_not_build("naturals: [0, ..[n + 1 for n in naturals]];");
-    does_not_build("powers: [1, ..[p * 2 for p in powers]];");
+    // a field is kept, and everything kept ends
     does_not_build("s: { xs: [1, ..xs] };");
 }
 
 #[test]
-fn rule3_a_range_needs_an_end() {
-    does_not_build("r: 1..;");
-    does_not_build("r: [x for x in 1..][3];");
+fn rule3_a_range_with_no_end_is_a_set() {
+    // (was: a range needs an end) `1..` is the whole numbers from 1 up
+    builds("r: 1..;");
+    holds("r: 7 is 1..;", "r");
+    shows("r: [x for x in 1..][3];", "r", "4");
     shows("r: [x for x in 1..5][3];", "r", "4");
 }
 

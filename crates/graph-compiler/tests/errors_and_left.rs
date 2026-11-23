@@ -374,7 +374,7 @@ fn values_and_types() {
         good: match 7 { v & AboveTwo => v, _ => Missing };
         maybe: Int32 | None; maybe: 3;
         four: match maybe { None => 0, y => y + 1 };
-        ten: (0..5).sum;
+        ten: [i for i in 0..5].sum;
         doubled: [x * 2 for x in [1, 2, 3]];";
     let p = prog(src);
     let get = |n: &str| p.show(n).unwrap_or_else(|e| format!("ERR {e}"));

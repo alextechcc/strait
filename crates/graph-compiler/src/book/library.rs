@@ -485,7 +485,7 @@ impl Ev {
             .filter(|p| match p {
                 Piece::Lit { lit, .. } => !lib.contains(&lit.key),
                 Piece::Provided { op, .. } => *op != ProvidedOp::Fields,
-                Piece::Given { .. } => true,
+                Piece::Given { .. } | Piece::Rule(_) => true,
             })
             .cloned()
             .collect();
@@ -701,9 +701,10 @@ impl Ev {
         if matches!(name, "first" | "rest" | "len") {
             return Ok(None);
         }
-        // a list that never reaches the empty list has no value (section 8)
+        // a list described with no end has only `first` and `rest`: the library's fields
+        // read to the end (section 8: every read ends)
         if self.list_ends(v)? == Some(false) {
-            return super::lists::endless(span);
+            return super::lists::endless_field(name, span);
         }
         // the store's answer, for a list that ends whose members are kept: what the written
         // definition means, worked out without walking it step by step (`library_tests.rs`
@@ -961,7 +962,7 @@ impl Ev {
                         }
                     }
                 }
-                Piece::Given { .. } => {}
+                Piece::Given { .. } | Piece::Rule(_) => {}
                 Piece::Provided { name, .. } => {
                     if name == f {
                         return false;

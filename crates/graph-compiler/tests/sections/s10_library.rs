@@ -536,7 +536,9 @@ fn a_set_of_structs_made_from_a_list() {
 
 #[test]
 fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
-    does_not_build("xs: [v for v in Int32];");
+    // whole numbers have an order: a set of them is walked from its least member up, a
+    // member at a time when it is long
+    shows("xs: [v for v in Int32];\nx: xs[2];", "x", "-2147483646");
     does_not_build("Word: Str & r\"[a-z]+\";\nxs: [w for w in Word];");
     does_not_build("n: Int32.len;");
     does_not_build(

@@ -4,7 +4,7 @@
 
 include "../../../graph-html/html.graph";
 
-Count: in 0..=999;
+Count: 0..=999;
 tag Inc;
 tag Reset;
 

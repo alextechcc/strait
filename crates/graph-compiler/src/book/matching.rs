@@ -134,6 +134,26 @@ impl Ev {
                 Ok(self.fit_and(f, f2))
             }
             P::List { items, rest } => {
+                // a list with no end: members written first are read one by one; a pattern
+                // that asks for an end does not fit (section 8)
+                if matches!(v, V::Gen(..) | V::List(_)) && self.list_ends(v)? == Some(false) {
+                    let Some(r) = rest else {
+                        for it in items {
+                            self.walk(&V::Never, it, env, out, arm)?;
+                        }
+                        return Ok(Fit::No);
+                    };
+                    let mut acc = Fit::Yes;
+                    let mut cur = v.clone();
+                    for it in items {
+                        let first = self.get_field(cur.clone(), "first", it.span)?;
+                        let fi = self.walk(&first, it, env, out, arm)?;
+                        acc = self.fit_and(acc, fi);
+                        cur = self.get_field(cur, "rest", it.span)?;
+                    }
+                    let fr = self.walk(&cur, r, env, out, arm)?;
+                    return Ok(self.fit_and(acc, fr));
+                }
                 let mut shape = any_list(items.len(), rest.is_some());
                 let mut f = self.fits(v, &shape, p.span)?;
                 if f == Fit::No && !matches!(v, V::List(_) | V::Never) {
@@ -174,7 +194,17 @@ impl Ev {
                 }
                 Ok(acc)
             }
-            P::Seq { parts } => self.walk_seq(v, p, parts, env, out, arm),
+            P::Seq { parts } => {
+                // members after a `..` are counted from the end, and a list with no end has
+                // none (section 8)
+                if matches!(v, V::Gen(..) | V::List(_)) && self.list_ends(v)? == Some(false) {
+                    for q in parts {
+                        self.walk(&V::Never, q.inner(), env, out, arm)?;
+                    }
+                    return Ok(Fit::No);
+                }
+                self.walk_seq(v, p, parts, env, out, arm)
+            }
             P::Struct { fields } => {
                 let shape = V::Rec(Rc::new(
                     fields
@@ -994,6 +1024,15 @@ impl Ev {
         let span = Span::call_site();
         match v {
             V::Res(t, s) => {
+                // a set of lists: the arms together may cover it where no one arm takes a
+                // piece off it (`[]` and `[.._, last]` of `[Int; _]`), which the automata
+                // of `auto.rs` see by comparing it with the union of the arms
+                if super::listsets::is_set_of_lists(s) && !sets.is_empty() {
+                    let all = V::union(sets.to_vec());
+                    if let Some(true) = self.includes_list_sets(s, &all, span)? {
+                        return Ok(V::Never);
+                    }
+                }
                 let mut cur = (**s).clone();
                 for _ in 0..2 {
                     for x in sets {

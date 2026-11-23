@@ -36,6 +36,7 @@
 - [Walking with for](for/README.md)
     - [Structs](for/structs.md)
     - [Lists not known yet](for/lists-not-known-yet.md)
+    - [Rules](for/rules.md)
 - [Sets, and names that mention themselves](sets-and-self/README.md)
     - [A name that mentions itself](sets-and-self/a-name-that-mentions-itself.md)
     - [What can go wrong](sets-and-self/what-can-go-wrong.md)
