@@ -59,7 +59,7 @@ Close: { node: "close", kind: Str };
 
 `(render & { of: page }).html` is the nodes written out, an `Html`, so the notebook previews
 it as a page. Making the nodes is ordinary code: a `match` on what is inside (a text, a
-number, a list, an element), and the element's attributes read from its `fields` ([The library](../library/README.md)). Writing them out is a `match` on which of the four a node is:
+number, a list, an element), and the element's attributes read by walking it with `for` ([The library](../library/README.md)). Writing them out is a `match` on which of the four a node is:
 
 ```graph
 node_html: { node: _,

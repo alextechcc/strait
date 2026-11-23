@@ -17,8 +17,8 @@ In braces the order does not matter, so any set that can be listed is walked the
 `{ [k, 0] for k in in ["a", "b"] }` is `{ a: 0, b: 0 }`. In brackets a set of texts has no
 order: walk the list of its members, `s.members`.
 
-A struct is not walked: a list it holds is, or its `fields`, a list of `[name, value]`
-pairs ([The library](../library/README.md)). A text is not walked either: its `chars` are.
+A struct is walked as its `[name, value]` pairs ([Structs](structs.md)); a list it holds is
+walked as that list's members. A text is not walked: its `chars` are.
 
 ```graph
 xs:      [3, 1, 2];
@@ -54,6 +54,6 @@ the same in both. That joins two walks:
 ```graph
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };
+cost:   { [k, p * c] for [k, p] in prices, [k, c] in counts };
                                           // { apple: 12, pear: 10 }
 ```

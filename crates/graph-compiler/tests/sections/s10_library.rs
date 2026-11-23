@@ -176,19 +176,19 @@ fn struct_fields_and_keys() {
     let src = "point: { x: 3, y: 4 };\n";
     // (`keys` is gone, Q7)
     holds(
-        &format!("{src}ok: [k for [k, _] in point.fields] == [.x, .y];"),
+        &format!("{src}ok: [k for [k, _] in point] == [.x, .y];"),
         "ok",
     );
-    shows(&format!("{src}n: point.fields.len;"), "n", "2");
-    shows(&format!("{src}v: point.fields[1][1];"), "v", "4");
-    holds(&format!("{src}ok: point.fields[0][0] == .x;"), "ok");
+    shows(&format!("{src}n: [p for p in point].len;"), "n", "2");
+    shows(&format!("{src}v: [p for p in point][1][1];"), "v", "4");
+    holds(&format!("{src}ok: [p for p in point][0][0] == .x;"), "ok");
 }
 
 #[test]
 fn fields_put_number_names_first_then_alphabetical() {
     holds(
         "m: { [k, v] for [k, v] in [[.b, 1], [10, \"y\"], [.a, 3], [2, \"x\"]] };\n\
-         ok: [k for [k, _] in m.fields] == [2, 10, .a, .b];",
+         ok: [k for [k, _] in m] == [2, 10, .a, .b];",
         "ok",
     );
 }
@@ -197,7 +197,7 @@ fn fields_put_number_names_first_then_alphabetical() {
 fn fields_of_a_struct_with_computed_fields() {
     // OPEN_QUESTIONS 7, decided: `fields` lists every field, computed ones too
     holds(
-        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room.fields] == [.area, .h, .w];",
+        "room: { w: 3, h: 4, area: w * h };\nok: [k for [k, _] in room] == [.area, .h, .w];",
         "ok",
     );
 }
@@ -205,7 +205,7 @@ fn fields_of_a_struct_with_computed_fields() {
 #[test]
 fn library_field_names_are_reserved() {
     for f in [
-        "round", "graph", "min", "fields", "abs", "sum", "trim", "float",
+        "round", "graph", "min", "abs", "sum", "trim", "float",
     ] {
         rejected(&format!("s: {{ {f}: 1 }};"));
     }
@@ -551,7 +551,7 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
 fn in_keys_is_the_set_of_names() {
     // a map's keys, with `in`: a set of the names
     // (`keys` is gone, Q7: the names are the first of each pair of `fields`)
-    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in [k for [k, _] in m.fields];\n";
+    let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { [name, None] for name in names };\nSeen: in [k for [k, _] in m];\n";
     holds(&format!("{src}x: Seen & \"bo\";\nok: x == \"bo\";"), "ok");
     fails(&format!("{src}x: Seen & \"cy\";"), "x");
 }

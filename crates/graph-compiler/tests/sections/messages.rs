@@ -111,7 +111,7 @@ fn another_languages_name_for_a_field() {
     says("s: \"abc\"; a: s[0];", &["this text", "`chars`"]);
     says("s: \"abc\"; a: s.starts_with;", &["`(starts_with & { text: s, this: \"ab\" }).value`"]);
     says("n: 3.5; a: n.to_string;", &["`display`"]);
-    says("p: { x: 1 }; a: p.keys;", &["`[k for [k, _] in s.fields]`"]);
+    says("p: { x: 1 }; a: p.keys;", &["`[k for [k, _] in s]`"]);
     // a field of texts asked of a number is a field it does not have, not one still to build
     says("n: 3.5; a: n.int;", &["E-NO-FIELD", "`floor`, `ceil` or `round`"]);
     says("n: 3.5.float; a: n.upper;", &["E-NO-FIELD"]);

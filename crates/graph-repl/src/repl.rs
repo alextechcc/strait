@@ -825,13 +825,6 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     ),
     ("fields of a tag", &[("repr", "its name")]),
     (
-        "fields of a struct",
-        &[(
-            "fields",
-            "a [name, value] pair for every field it is known to have",
-        )],
-    ),
-    (
         "fields of a set made from a list",
         &[
             ("members", "its members, each once, as a list"),

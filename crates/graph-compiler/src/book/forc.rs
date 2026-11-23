@@ -105,6 +105,17 @@ impl Ev {
     /// is left for `walks_a_list` to refuse.
     pub(crate) fn walk_order(&mut self, src: V, in_braces: bool, span: Span) -> R<V> {
         match &src {
+            // a struct is walked as its members, each a `[name, value]` pair, names in order
+            // (numbers first, then the others alphabetically): what is walked of a record
+            V::Struct(sv) if !sv.has("len") && !sv.has("first") => {
+                let sv = sv.clone();
+                self.fields_of(&sv, span)
+            }
+            // a map whose names arrive while the program runs: its entries, as the program runs
+            V::Map(m) => {
+                let m = m.clone();
+                self.map_pairs(&m, span)
+            }
             V::Listed(l) => {
                 if super::lists::is_range_walk(self, &l.list) {
                     return Ok(l.list.clone());
@@ -160,17 +171,13 @@ impl Ev {
         }
     }
 
-    /// `for` walks lists, and nothing else: no field is read for it (section 7). A set made
-    /// from a list keeps its members in its field `members`, a record its fields in `fields`,
-    /// and a text its characters in `chars`; the program says which it walks.
+    /// `for` walks lists and structs (a struct as its `[name, value]` pairs), and nothing else
+    /// (section 7). A set made from a list keeps its members in its field `members`, and a
+    /// text its characters in `chars`; the program says which it walks.
     fn walks_a_list(&mut self, src: &V, span: Span) -> R<()> {
         let why = match src {
             V::Listed(_) => "a set whose members have no order: walk the list of its members, `s.members`, or walk it in braces, where order does not matter",
-            V::Map(_) => "a map: walk its entries, `m.fields`",
             V::Val(Value::Str(_)) => "a text: walk its characters, `t.chars`",
-            V::Struct(sv) if !sv.has("len") && !sv.has("first") => {
-                "a struct that is not a list: walk a list it holds (`bag.items`), or its fields, `s.fields`"
-            }
             _ => return Ok(()),
         };
         err(
@@ -520,8 +527,8 @@ impl Ev {
                     return unsupported(span, "a map whose names arrive while the program runs")
                 }
             };
-            // every struct has `fields` and `graph`: a pair cannot give one (section 10)
-            if matches!(key.as_str(), "fields" | "graph") {
+            // every value has `graph`: a pair cannot give one (section 10)
+            if matches!(key.as_str(), "graph") {
                 return err(
                     "E-RESERVED",
                     span,

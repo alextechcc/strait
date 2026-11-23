@@ -14,7 +14,7 @@ Comparisons are read from fields in the same way, and combined the same way.
 Numbers, text, Bools, lists, tags and sets have `eq` already. Numbers, text, Bools and
 lists have `cmp`. A struct has neither until it gives them, so two structs cannot be
 compared until one says how. The library's `by_fields` gives both, comparing the data
-fields one by one in the order of `fields` ([The library](../library/README.md)), for a struct that copies it in:
+fields one by one in the order a `for` walks them ([The library](../library/README.md)), for a struct that copies it in:
 
 ```graph
 Point: { ..by_fields, x: Int32, y: Int32 };

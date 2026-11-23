@@ -893,7 +893,6 @@ impl Ev {
             }
             ("text", "eq" | "cmp") => &["text_operators"],
             ("bool", "eq" | "cmp") => &["bool_operators"],
-            ("struct" | "map", "fields") => &["Struct"],
             _ => &[],
         };
         let items = library_program();

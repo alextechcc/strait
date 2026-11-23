@@ -18,8 +18,8 @@ fn and_narrows_the_fields_that_are_there() {
 
 #[test]
 fn a_rule_writes_no_field() {
-    shows(&format!("{RULES}n: Deep.fields.len;"), "n", "0");
-    shows(&format!("{RULES}n: (Deep & {{ a: 9 }}).fields.len;"), "n", "1");
+    shows(&format!("{RULES}n: [p for p in Deep].len;"), "n", "0");
+    shows(&format!("{RULES}n: [p for p in Deep & {{ a: 9 }}].len;"), "n", "1");
 }
 
 #[test]

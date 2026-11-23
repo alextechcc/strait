@@ -2321,7 +2321,7 @@ impl Ev {
     fn library_field(&mut self, name: &str, span: Span) -> R<V> {
         match name {
             "graph" => unsupported(span, &format!("`.{name}` (section 6)")),
-            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "fields" | "trim"
+            "show" | "sum" | "min" | "max" | "sorted" | "reversed" | "trim"
             | "upper" | "lower" | "chars" | "int" => {
                 unsupported(span, &format!("the library's `.{name}` (section 10)"))
             }

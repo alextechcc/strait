@@ -399,14 +399,14 @@ fn walks() {
             ..
         })
     ));
-    let e = parse_expr_str("{ [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields }")
+    let e = parse_expr_str("{ [k, p * c] for [k, p] in prices, [k, c] in counts }")
         .unwrap();
     let ExprKind::StructFor(f) = e.kind else {
         panic!()
     };
     assert_eq!(
         f.to_string(),
-        "[k, (p * c)] for [k, p] in prices.fields, [k, c] in counts.fields"
+        "[k, (p * c)] for [k, p] in prices, [k, c] in counts"
     );
     assert_eq!(ex("[Int32; _]"), "[Int32; _]");
 }

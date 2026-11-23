@@ -618,10 +618,10 @@ impl Writer<'_> {
             (Op::Push, [x, _]) => format!("[..{x}, {}]", a0[1]),
             (Op::Concat, [x, y]) => format!("[..{x}, ..{y}]"),
             (Op::Assoc, [m, _, _]) => format!(
-                "{{ [k, v] for [k, v] in [..{m}.fields, [{}, {}]] }}",
+                "{{ [k, v] for [k, v] in [..[p for p in {m}], [{}, {}]] }}",
                 a0[1], a0[2]
             ),
-            (Op::Keys, [m]) => format!("[k for [k, _] in {m}.fields]"),
+            (Op::Keys, [m]) => format!("[k for [k, _] in {m}]"),
             (Op::Text(TextOp::Split), [_, _]) => {
                 format!("(split & {{ text: {}, by: {} }}).parts", a0[0], a0[1])
             }

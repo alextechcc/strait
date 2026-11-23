@@ -40,7 +40,7 @@ rule names none.)
 yet: `bigger.zzz` waits, as `h` of `Room & { w: 10 }` does. A rule over `Str` therefore does not
 catch a misspelt name; a rule over a regex leaves names outside it alone.
 
-A rule writes no field, so `fields` does not list it: `Deep.fields` is `[]`.
+A rule writes no field, so `for` does not walk it: `[p for p in Deep]` is `[]`.
 
 The pair is written `[k, T]`, with `k` the name walked, one `in` part and no conditions;
 anything else is refused (`E-RULE`), since there is nothing to walk.

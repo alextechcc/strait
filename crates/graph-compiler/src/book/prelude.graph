@@ -336,15 +336,11 @@ order: { a: _, b: _, value: match a < b {
 
 // ------------------------------------------------------------------ structs (section 10)
 
-// What every struct has besides its own fields. `fields` is provided: the language has no
-// way to list the fields of a value. It lists every field, operators included, but not
-// `graph` and `fields` itself.
-/// Every struct, with what it has besides its own fields: `fields`, each `[name, value]`.
-///
-/// ```
-/// { a: 1, b: 2 }.fields  // => [["a", 1], ["b", 2]]
-/// ```
-Struct: { fields: List };
+// A struct's members are walked with `for`, as a list's are: each is a `[name, value]`
+// pair, names that are numbers first, in order, then the others alphabetically, operators
+// included. Nothing is provided for it: `for [k, v] in s` is how a struct is read whole.
+//
+//     [k for [k, _] in { b: 2, a: 1 }]   // ["a", "b"]
 
 // Renderable templates are ordinary values. Html extends Template with a media type;
 // merely having a field named `html` does not make its owner a page. A template's
@@ -376,18 +372,18 @@ Html: Template & { content_type: "text/html" };
 /// ```
 notation: in ["add", "sub", "mul", "div", "rem", "eq", "cmp", "repr", "display"];
 
-// The data of a struct: the pairs of its `fields` whose names are not `notation`.
-/// The data of a struct: the `[name, value]` pairs of its `fields` that are not `notation`.
+// The data of a struct: its members whose names are not `notation`.
+/// The data of a struct: its `[name, value]` members that are not `notation`.
 ///
 /// ```
 /// (data & { of: { a: 1, repr: "x" } }).value  // => [["a", 1]]
 /// ```
-data: { of: {}, value: [[k, w] for [k, w] in of.fields, k is notation: false] };
+data: { of: {}, value: [[k, w] for [k, w] in of, k is notation: false] };
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
-// of `fields`.
+// a `for` walks them.
 /// Copied into a struct with `..by_fields`: `==` and `<` that compare its data fields one by
-/// one, in the order of `fields`.
+/// one, in the order a `for` walks them.
 ///
 /// ```
 /// P: { x: Int32, y: Int32, ..by_fields };
@@ -545,7 +541,7 @@ same: { a: _, b: _, value: match [a, b] {
 /// (get & { from: { a: 1 }, at: "a" }).value  // => 1
 /// (get & { from: { a: 1 }, at: "b" }).value  // => Missing
 /// ```
-get: { from: {}, at: _, value: match [p for [k, p] in from.fields, k == at: true] {
+get: { from: {}, at: _, value: match [p for [k, p] in from, k == at: true] {
     []        => Missing,
     [v, .._]  => v,
 } };

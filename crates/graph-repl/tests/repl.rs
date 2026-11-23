@@ -227,10 +227,11 @@ fn defs_library_lists_the_library() {
         "fields of a number:\n  abs: ",
         "fields of a text:\n",
         "fields of a list:\n",
-        "fields of a struct:\n  fields: ",
     ] {
         assert!(text.contains(want), "{want:?} in\n{text}");
     }
+    // nothing is provided for a struct: `for` walks it
+    assert!(!text.contains("fields of a struct"), "{text}");
     assert!(text.lines().all(|l| l.chars().count() < 200));
     // a prefix after `library`
     let d = r.defs("library sp");

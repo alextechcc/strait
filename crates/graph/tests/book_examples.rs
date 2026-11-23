@@ -557,9 +557,9 @@ evens: [x for x in xs, x % 2: 0];         // [2]
 grid: [[x, y] for x in 0..3, y in 0..2];
 prices: { apple: 3, pear: 2 };
 counts: { apple: 4, pear: 5 };
-cost:   { [k, p * c] for [k, p] in prices.fields, [k, c] in counts.fields };
+cost:   { [k, p * c] for [k, p] in prices, [k, c] in counts };
 point:  { x: 3, y: 4 };
-twice: { [k, v * 2] for [k, v] in point.fields };     // { x: 6, y: 8 }
+twice: { [k, v * 2] for [k, v] in point };     // { x: 6, y: 8 }
 numbered: [[i, xs[i]] for i in 0..xs.len];   // [[0, 3], [1, 1], [2, 2]]
 ";
 

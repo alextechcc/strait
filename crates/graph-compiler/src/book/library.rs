@@ -55,7 +55,7 @@ pub const LIBRARY_SOURCE: &str = include_str!("prelude.graph");
 /// are not here.
 pub const RESERVED_FIELDS: &[&str] = &[
     "graph", "abs", "floor", "ceil", "round", "float", "float32", "sum", "min", "max",
-    "sorted", "reversed", "trim", "upper", "lower", "chars", "int", "fields",
+    "sorted", "reversed", "trim", "upper", "lower", "chars", "int",
 ];
 
 /// The names that back the language's notation: the operators and comparisons, and the
@@ -103,9 +103,9 @@ pub const KIND_FIELDS: &[(&str, &[&str])] = &[
     ),
     ("bool", &["repr", "display", "eq", "cmp"]),
     ("tag", &["repr", "eq"]),
-    ("struct", &["fields"]),
+    ("struct", &[]),
     ("set", &["members", "len"]),
-    ("map", &["fields", "len"]),
+    ("map", &["len"]),
 ];
 
 /// A field of a library struct that the provided part works out.
@@ -146,7 +146,6 @@ pub fn provided_fields(name: &str) -> &'static [(&'static str, ProvidedOp)] {
         "starts_with" => &[("value", ProvidedOp::TextTest(At::Start))],
         "ends_with" => &[("value", ProvidedOp::TextTest(At::End))],
         "contains" => &[("value", ProvidedOp::TextTest(At::Anywhere))],
-        "Struct" => &[("fields", ProvidedOp::Fields)],
         _ => &[],
     }
 }
@@ -601,8 +600,6 @@ impl Ev {
                 };
             }
             "graph" => return Ok(Some(self.graph_of(v, span)?)),
-            // a list is a struct (section 4): its `fields` are those of its shape
-            "fields" if self.is_a_list(v) => return self.list_fields(v, span).map(Some),
             _ => {}
         }
         match v {
@@ -623,52 +620,6 @@ impl Ev {
         }
     }
 
-    fn is_a_list(&self, v: &V) -> bool {
-        match v {
-            V::List(_) | V::Gen(..) => true,
-            V::Res(_, s) => self.res_member_set(s).is_some(),
-            _ => false,
-        }
-    }
-
-    /// `fields` of a list (section 10): a `[name, value]` pair for every field of its shape,
-    /// `Cons` or `Empty`: its own (`first`, `rest`, `len`) and those the library writes for
-    /// it, the ones that back notation included. A field that has no value for this list
-    /// (the `sum` of texts) is not one it has.
-    fn list_fields(&mut self, v: &V, span: Span) -> R<V> {
-        let empty = matches!(v, V::List(_) | V::Gen(..)) && self.list_at(v, 0, span)?.is_none();
-        let mut names: Vec<&str> = if empty {
-            vec!["len", "reversed", "sorted", "repr", "enumerated", "pairs"]
-        } else {
-            vec![
-                "first",
-                "rest",
-                "len",
-                "sum",
-                "min",
-                "max",
-                "reversed",
-                "sorted",
-                "repr",
-                "enumerated",
-                "pairs",
-            ]
-        };
-        names.extend(["eq", "cmp"]);
-        let mut sorted: Vec<String> = names.iter().map(|s| s.to_string()).collect();
-        sorted.sort();
-        let mut out = Vec::new();
-        for f in sorted {
-            self.lenient += 1;
-            let x = self.get_field(v.clone(), &f, span);
-            self.lenient -= 1;
-            match x {
-                Ok(x) if !x.is_never() => out.push(list_of(vec![field_name_value(&f), x])),
-                _ => {}
-            }
-        }
-        Ok(list_of(out))
-    }
 
     fn text_field(&mut self, s: &str, name: &str, _span: Span) -> R<Option<V>> {
         Ok(Some(match name {
@@ -1460,7 +1411,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
     Some(match (kind, n) {
         ("text", "length" | "size" | "count") => "the number of characters is the field `len`",
         ("list" | "set" | "map", "length" | "size" | "count") => "the number of members is the field `len`",
-        ("struct", "length" | "size" | "count" | "len") => "a struct has no `len`: its fields are the list `fields`, so `s.fields.len` counts them (section 10)",
+        ("struct", "length" | "size" | "count" | "len") => "a struct has no `len`: `for` walks its fields, so `[k for [k, _] in s].len` counts them (section 7)",
         ("list", "head") => "the first member of a list is its field `first`, and the others its `rest` (section 4)",
         ("list", "tail") => "the members after the first are the field `rest` (section 4)",
         ("list", "last") => "the last member is at position `len - 1`: `xs[xs.len - 1]`",
@@ -1498,8 +1449,8 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
             "the library has no such field: a number has `abs`, `floor`, `ceil`, `round`, `float` and `float32` (section 10). A Rust function can be named with `extern` (section 12)"
         }
         ("number", "neg" | "negate") => "the number with the other sign is `-x`",
-        ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for [k, _] in s.fields]` (section 10)",
-        ("struct" | "map", "values") => "the values of a struct's fields are `[v for [_, v] in s.fields]` (section 10)",
+        ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for [k, _] in s]` (section 10)",
+        ("struct" | "map", "values") => "the values of a struct's fields are `[v for [_, v] in s]` (section 10)",
         ("struct" | "map", "entries" | "items" | "pairs") => "a struct's `[name, value]` pairs are its field `fields` (section 10)",
         ("struct" | "map", "get") => "a field whose name is not known when compiling is read with the library's `get`: `(get & { from: s, at: name }).value` (section 10)",
         _ => return None,
