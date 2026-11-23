@@ -3,6 +3,9 @@
 //! library of the units case study (`units/units.graph`), which it includes.
 //!
 //!     cargo run -p graph --example sensor
+//!
+//! What it prints is in `sensor.out`; `examples/WALKTHROUGH.md` ("A sensor") explains it in
+//! plain words.
 
 use graph::graph_std::{ListStore, ListView, PoolVec};
 

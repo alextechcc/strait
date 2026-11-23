@@ -7,7 +7,8 @@
 //! of `speed`. Its unit (km/h) and its dimensions are known to the compiler, so nothing
 //! about them is stored or checked as the program runs: what runs is one division.
 //!
-//! Run it with `cargo run -p graph --example units_book`.
+//! Run it with `cargo run -p graph --example units_book`. What it prints is in
+//! `units_book.out`; `examples/WALKTHROUGH.md` ("Units") explains it in plain words.
 
 graph::graph! {
     include "examples/units_book/pace.graph";

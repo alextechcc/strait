@@ -1,0 +1,1251 @@
+# A walk through the examples
+
+This page takes you from nothing to the larger examples, one small step at a time. You need
+no knowledge of the language, and for the first nine steps no knowledge of Rust either.
+Every answer printed below is what the program really prints.
+
+The book, [`Language.md`](../Language.md), is the full and exact account. This page is the
+gentle way in: it shows each idea working before the book defines it.
+
+- [Setting up](#setting-up)
+- [The tour](#the-tour): eleven small programs, [`examples/tour/`](tour/)
+  1. [Names](#1-names)
+  2. [A name is a set](#2-a-name-is-a-set)
+  3. [Structs: how anything is worked out](#3-structs-how-anything-is-worked-out)
+  4. [Lists](#4-lists)
+  5. [Walking a list](#5-walking-a-list)
+  6. [Choosing with match](#6-choosing-with-match)
+  7. [Repeating](#7-repeating)
+  8. [Operators are fields](#8-operators-are-fields)
+  9. [Texts](#9-texts)
+  10. [Rust](#10-rust)
+  11. [A library](#11-a-library)
+- [The larger examples](#the-larger-examples)
+  - [Units](#units)
+  - [A sensor](#a-sensor)
+  - [A page](#a-page)
+  - [Rust's own work, arranged](#rusts-own-work-arranged)
+- [When a program does not build](#when-a-program-does-not-build)
+- [The ideas on one page](#the-ideas-on-one-page)
+
+## Setting up
+
+Everything is run from the root of the repository. There are three ways to try a program.
+
+**The REPL in a terminal.** It loads a file and then answers questions about it:
+
+```
+cargo run -q -p cargo-graph -- repl examples/tour/01_hello.graph
+```
+
+The first run builds the compiler, which takes a minute. Then you get a `>` prompt. Type a
+name and press Enter to see what it is. Ctrl-D leaves.
+
+That command is long. `cargo install --path crates/cargo-graph` installs the tool once, and
+after that the same thing is written the way the examples write it:
+
+```
+cargo graph repl examples/tour/01_hello.graph
+```
+
+The tool has four commands:
+
+| Command | What it does |
+| --- | --- |
+| `cargo graph repl file` | loads the file and answers questions about it |
+| `cargo graph lint file` | says nothing if the program builds, and prints the error if it does not |
+| `cargo graph expand file` | prints the Rust the compiler writes for what the program exports |
+| `cargo graph dot file` | prints a picture of each exported struct, for Graphviz |
+
+Inside the REPL, a line that ends in `;` is a statement added to the program, and a line
+without one is a question. These help:
+
+| Typed | Answer |
+| --- | --- |
+| `:defs` | every name defined, with what it is |
+| `:left name` | what is still waiting in `name`, written as a program |
+| `:undo` | takes back the last statement you typed |
+| `:help` | the whole list |
+
+**The REPL in a browser.** `cargo run -p graph-web -- 0.0.0.0:8790` starts it. Open
+<http://localhost:8790> on the same machine, or <http://192.168.0.136:8790> from another
+machine on the home network. The **Examples** menu holds the tour ("Tour 1" to "Tour 11")
+and the larger examples. Choosing one types its statements into cells for you; the menu
+leaves out the comments, so keep the file open beside it.
+
+**From Rust.** Steps 10 and 11 and the larger examples are run by Rust:
+`cargo run -p graph --example tour_rust`, and so on. Each is explained where it comes up.
+
+**How to read a tour file.** Each file starts with a comment that says what it shows and how
+to run it. Then come the statements, with a comment on each new thing. It ends with
+`// What the REPL answers:` and a list of `question => answer` lines. Ask the questions
+yourself and compare. A test (`crates/cargo-graph/tests/examples.rs`) asks every one of them,
+so the answers in the files are always true.
+
+## The tour
+
+### 1. Names
+
+[`tour/01_hello.graph`](tour/01_hello.graph)
+
+A program is a list of statements. Each is `name: something;` and says what the name is.
+
+```
+greeting: "hello";
+answer:   42;
+twice:    answer * 2;
+```
+
+```
+$ cargo graph repl examples/tour/01_hello.graph
+> greeting
+"hello"
+> twice
+84
+```
+
+`twice` could be written above `answer`, and the file would mean the same. **Statements are
+not steps to carry out from top to bottom.** They are facts, and all of them hold at once.
+The compiler works out a name when somebody asks for it. (Only when you type into the REPL
+a line at a time does a name have to be there before you use it.)
+
+Numbers written plainly are exact. A third is a third:
+
+```
+third: 1 / 3;
+whole: third * 3;
+```
+
+```
+$ cargo graph repl examples/tour/01_hello.graph
+> third
+1 / 3
+> whole
+1
+> third.float
+0.3333333333333333.float
+```
+
+The last answer is a float, the rounded kind of number, `f64` in Rust. An exact number
+becomes one only when you write `.float`, and the REPL marks a float with `.float` so that
+you can always tell the two kinds apart.
+
+### 2. A name is a set
+
+[`tour/02_narrowing.graph`](tour/02_narrowing.graph)
+
+This is the idea the whole language is made of.
+
+**Every name stands for a set: the values it could be.** `:` narrows the name to the set
+written on its right. `42` is a set with one value in it. `Int` is the set of all whole
+numbers. So `answer: 42` and `age: Int` are the same kind of statement. One of them happens
+to leave a single value.
+
+Sets are put together with two signs. `&` means "in both", and `|` means "in either":
+
+```
+Adult: Int & >= 18;         // a whole number, and 18 or more
+Teen:  in 13..=19;          // the whole numbers from 13 to 19
+Small: 1 | 2 | 3;           // one of these three
+```
+
+`x is Set` asks whether a value is in a set:
+
+```
+$ cargo graph repl examples/tour/02_narrowing.graph
+> 19 is Teen
+true
+> 20 is Teen
+false
+> 2 is Small
+true
+> Adult
+Int & >= 18
+```
+
+`Adult` is a name like `answer`. Nobody narrowed it down to one value, and that is all a
+type is. There is no separate world of types.
+
+A name may have several statements. Each narrows it further, and all of them hold:
+
+```
+a: Int32;                   // somewhere in Int32
+a: > 0;                     // and above zero
+a: 3;                       // and 3
+```
+
+```
+$ cargo graph repl examples/tour/02_narrowing.graph
+> a
+3
+```
+
+A name that is still wide is not an error. It is simply not known yet, and the REPL says what
+is known about it:
+
+```
+age: Adult;
+```
+
+```
+$ cargo graph repl examples/tour/02_narrowing.graph
+> age
+Int & >= 18
+> age + 1
+age + 1, where age: Int & >= 18
+```
+
+A set may be empty. No number is both an `Int8` (-128 to 127) and above 200. The empty set is
+written `never`. Asking about it is fine:
+
+```
+$ cargo graph repl examples/tour/02_narrowing.graph
+> Int8 & > 200
+never
+> 5 is (Int8 & > 200)
+false
+```
+
+But a name must have a value. A statement `odd: Int8 & > 200;` does not build
+([When a program does not build](#when-a-program-does-not-build)). This one rule is the
+language's whole error checking: a mistake is a name left with nothing it could be.
+
+### 3. Structs: how anything is worked out
+
+[`tour/03_structs.graph`](tour/03_structs.graph)
+
+A struct is values by name, in braces. `.` reads a field.
+
+```
+point: { x: 3, y: 4 };
+px:    point.x;             // 3
+```
+
+The fields of a struct are statements, like the statements of a program. So a field may be
+worked out from the fields beside it:
+
+```
+Room: { w: Int32, h: Int32, area: w * h };
+```
+
+`w` and `h` are **given**: somebody has to say what they are. `area` is **computed**: it
+follows from the other two. `Room` is a set, like `Adult`: the set of every room there could
+be.
+
+Now narrow it, with the same `&` as in step 2:
+
+```
+kitchen: Room & { w: 3, h: 4 };
+```
+
+"The rooms whose `w` is 3 and whose `h` is 4." There is only one such room, so everything
+about it is known, its area too:
+
+```
+$ cargo graph repl examples/tour/03_structs.graph
+> kitchen
+{ area: 12, h: 4, w: 3 }
+> kitchen.area
+12
+> (Room & { w: 2, h: 2 }).area
+4
+```
+
+**This is how everything is worked out in the language.** There is nothing else to learn for
+it: write a struct with a computed field, give it the other fields with `&`, and read the
+computed one. `Room` works out areas. Later steps have structs that work out a factorial, a
+sum of two vectors, a speed. They are all used this same way.
+
+(The REPL shows fields in alphabetical order. They have no order of their own.)
+
+Fields may be given a few at a time, and a struct that still waits for one is a perfectly
+good value:
+
+```
+wide: Room & { w: 10 };     // still waits for h
+hall: wide & { h: 2 };
+```
+
+```
+$ cargo graph repl examples/tour/03_structs.graph
+> hall.area
+20
+> :left wide
+wide: {
+    area: 10 * h,
+    h: Int32,
+    w: 10,
+};
+```
+
+`:left` shows what is left of `wide` once everything known has been worked out: the area is
+`10 * h`, and waits for an `h`.
+
+`..` copies the fields of a struct into new braces. A field written beside it replaces the
+copied one. What is copied is the statement `area: w * h`, not the number 12, so the area
+follows the new width:
+
+```
+bigger: { ..kitchen, w: 5 };
+```
+
+```
+$ cargo graph repl examples/tour/03_structs.graph
+> bigger
+{ area: 20, h: 4, w: 5 }
+```
+
+Last, a struct says only what is known about it, and nothing about any other field.
+`{ area: Int }` is therefore every struct that has an `area`, whatever else it has, and a
+room is one of them:
+
+```
+HasArea: { area: Int };
+paint:   { wall: HasArea, coats: 2, litres: wall.area * coats / 10 };
+job:     paint & { wall: kitchen };
+```
+
+```
+$ cargo graph repl examples/tour/03_structs.graph
+> kitchen is HasArea
+true
+> point is HasArea
+false
+> job.litres
+2.4
+```
+
+`paint` asks only for something with an area. Nothing had to declare that a `Room` is a
+`HasArea`: it has the field, so it is one.
+
+### 4. Lists
+
+[`tour/04_lists.graph`](tour/04_lists.graph)
+
+A list is values in order, in brackets.
+
+```
+xs:     [3, 1, 2];
+longer: [0, ..xs, 9];       // `..xs` puts the members of xs there
+upto:   0..3;               // a range: stops before 3
+days:   1..=7;              // a range that includes its end
+zeros:  [0; 3];             // `[items; n]`: the items written out n times
+```
+
+```
+$ cargo graph repl examples/tour/04_lists.graph
+> xs[1]
+1
+> xs.len
+3
+> longer
+[0, 3, 1, 2, 9]
+> upto
+[0, 1, 2]
+> days
+[1, 2, 3, 4, 5, 6, 7]
+> zeros
+[0, 0, 0]
+> xs[..2]
+[3, 1]
+> xs.sorted
+[1, 2, 3]
+> xs.sum
+6
+```
+
+Positions count from 0. `sorted`, `sum`, `max` and the like are fields every list has.
+
+The left of `:` may be shaped like the value on the right. Then it takes the value apart and
+names the pieces:
+
+```
+[head, ..middle, last]: [1, 2, 3, 4];
+```
+
+```
+$ cargo graph repl examples/tour/04_lists.graph
+> head
+1
+> middle
+[2, 3]
+> last
+4
+```
+
+**A set of lists is written like a list, with sets where the members go.** `_` means
+"anything", so as a count it means "any number of times":
+
+```
+Pair:   [Str, Int32];               // a text, then a number
+Ints:   [Int32; _];                 // any number of Int32s
+Rows:   [Str, Int32; _];            // a text and a number, again and again
+Hand:   [Str; in 1..=5];            // one to five texts
+Framed: [Str, ..Ints, Bool];        // a text, then any Ints, then a Bool
+```
+
+```
+$ cargo graph repl examples/tour/04_lists.graph
+> [1, 2] is Ints
+true
+> ["a", 1, "b", 2] is Rows
+true
+> ["a", 1, "b"] is Rows
+false
+> [] is Hand
+false
+> ["n", 1, 2, true] is Framed
+true
+```
+
+The same notation answers questions other languages have special words for. "Is every member
+above 0?" is "is the list in the set of lists whose members are all above 0?":
+
+```
+$ cargo graph repl examples/tour/04_lists.graph
+> xs is [> 0; _]
+true
+> xs is [.._, > 2, .._]
+true
+```
+
+The second reads: anything, then a member above 2, then anything. So: some member is above 2.
+
+And a list makes a set, with `in`: the set of its members. This is what `in 13..=19` was in
+step 2, since a range is a list.
+
+```
+primes: [2, 3, 5, 7];
+Prime:  in primes;
+```
+
+```
+$ cargo graph repl examples/tour/04_lists.graph
+> 7 is Prime
+true
+> 4 is Prime
+false
+```
+
+### 5. Walking a list
+
+[`tour/05_for.graph`](tour/05_for.graph)
+
+`[e for p in xs]` walks the list `xs` and writes `e` for each member. Read
+`[x * 2 for x in xs]` as "`x * 2`, for each `x` in `xs`".
+
+```
+xs:      [3, 1, 2];
+doubled: [x * 2 for x in xs];           // change every member
+big:     [x for x & > 1 in xs];         // keep the members above 1
+evens:   [x for x in xs, x % 2: 0];     // keep those for which x % 2 is 0
+squares: [i * i for i in 1..=4];        // walk a range to do something 4 times
+```
+
+```
+$ cargo graph repl examples/tour/05_for.graph
+> doubled
+[6, 2, 4]
+> big
+[3, 2]
+> evens
+[2]
+> squares
+[1, 4, 9, 16]
+```
+
+What stands between `for` and `in` is a pattern, like the left of `:` in step 4. A member
+that does not fit it is left out. That is why one form both changes and chooses: in `big`,
+the pattern `x & > 1` fits only the members above 1. A condition after a comma, as in
+`evens`, is written like a statement: "`x % 2` is 0".
+
+The pattern may take a member apart, and two `in` parts give every combination:
+
+```
+pairs: [[1, "one"], [2, "two"]];
+words: [word for [_, word] in pairs];
+grid:  [[x, y] for x in 0..2, y in 0..2];
+```
+
+```
+$ cargo graph repl examples/tour/05_for.graph
+> words
+["one", "two"]
+> grid
+[[0, 0], [0, 1], [1, 0], [1, 1]]
+```
+
+The fields of a list are lists too, so they can be walked. `enumerated` is each member with
+its position:
+
+```
+names:  ["cy", "ann", "bo"];
+ranked: [[i + 1, n] for [i, n] in names.sorted.enumerated];
+total:  [x * x for x in xs].sum;
+```
+
+```
+$ cargo graph repl examples/tour/05_for.graph
+> names.sorted.enumerated
+[[0, "ann"], [1, "bo"], [2, "cy"]]
+> ranked
+[[1, "ann"], [2, "bo"], [3, "cy"]]
+> total
+14
+```
+
+In braces, a `for` writes a struct instead of a list. Each `[name, value]` pair gives one
+field:
+
+```
+place: { [n, i] for [i, n] in names.sorted.enumerated };
+```
+
+```
+$ cargo graph repl examples/tour/05_for.graph
+> place
+{ ann: 0, bo: 1, cy: 2 }
+> place.bo
+1
+```
+
+### 6. Choosing with match
+
+[`tour/06_match.graph`](tour/06_match.graph)
+
+`match` finds out which set a value is in, and gives a result for each.
+
+```
+sign: { n: Int32, word: match n {
+    0   => "zero",
+    > 0 => "positive",
+    _   => "negative",
+} };
+```
+
+`sign` is a struct in the manner of step 3: give it `n`, read `word`.
+
+```
+$ cargo graph repl examples/tour/06_match.graph
+> (sign & { n: 7 }).word
+"positive"
+> (sign & { n: -5 }).word
+"negative"
+```
+
+Each arm is a set on the left and a result on the right. Two things differ from other
+languages:
+
+- **The arms are not tried in order.** A value may fit only one arm, and the compiler checks
+  that. So the order you write them in never matters. `_` alone is the arm for everything
+  the others leave.
+- **The arms must cover everything the value could be.** Nothing falls through.
+
+An arm can name the value it fits. In the arm, the new name is known to be in the arm's set.
+This is how something wide becomes something narrower:
+
+```
+clamp: { n: Int32, value: Int8 & match n {
+    m & Int8 => m,
+    > 127    => 127,
+    _        => -128,
+} };
+```
+
+```
+$ cargo graph repl examples/tour/06_match.graph
+> (clamp & { n: 5 }).value
+5
+> (clamp & { n: 300 }).value
+127
+```
+
+`m` is `n`, known to be an `Int8`, so `value` can be said to be an `Int8`.
+
+There is no special way to fail. Something that can go wrong gives a value that says so, and
+whoever uses it matches on it. Such a value is usually a tag: `tag Odd;` makes a value that
+is equal only to itself.
+
+```
+tag Odd;
+half: { n: Int, value: match n % 2 {
+    0 => n / 2,
+    _ => Odd,
+} };
+```
+
+```
+$ cargo graph repl examples/tour/06_match.graph
+> (half & { n: 10 }).value
+5
+> (half & { n: 7 }).value
+Odd
+```
+
+### 7. Repeating
+
+[`tour/07_self.graph`](tour/07_self.graph)
+
+There are no loops. A statement may mention the name it is about, and that is the one way
+anything is repeated. Such a name holds whatever can be built in finitely many steps,
+starting from the part of the statement that does not mention the name.
+
+A set that mentions itself:
+
+```
+Ints: [] | [Int32, ..Ints];
+```
+
+Read it as: a list in `Ints` is empty, or it is an `Int32` followed by a list that is in
+`Ints` again. Start from `[]`. Then every list of one number is in it, then every list of
+two, and so on: every list of numbers. It is the set step 4 wrote as `[Int32; _]`.
+
+```
+$ cargo graph repl examples/tour/07_self.graph
+> [1, 2] is Ints
+true
+> [1, "two"] is Ints
+false
+```
+
+A list that reads its own earlier members:
+
+```
+facts: [1, ..[facts[n - 1] * n for n in 1..=9]];
+```
+
+The first member is 1. Each one after it is the member before it, times its position.
+
+```
+$ cargo graph repl examples/tour/07_self.graph
+> facts
+[1, 1, 2, 6, 24, 120, 720, 5040, 40320, 362880]
+```
+
+Adding up a list is the same idea: keep a list of where you have got to, and read its end.
+
+```
+xs:    [3, 1, 2];
+sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];
+total: sums[xs.len];
+```
+
+```
+$ cargo graph repl examples/tour/07_self.graph
+> sums
+[0, 3, 4, 6]
+> total
+6
+```
+
+And a struct may combine with itself, with a smaller `n` each time:
+
+```
+fact: { n: Nat, value: Int & match n {
+    0 | 1   => 1,
+    m & > 1 => m * (fact & { n: m - 1 }).value,
+} };
+```
+
+```
+$ cargo graph repl examples/tour/07_self.graph
+> (fact & { n: 5 }).value
+120
+> (fact & { n: 10 }).value
+3628800
+```
+
+`(fact & { n: m - 1 }).value` is step 3 again: `fact` given an `n`, and its `value` read.
+Prefer the list where what you repeat is a walk along a list; use the struct for a tree or a
+search.
+
+### 8. Operators are fields
+
+[`tour/08_operators.graph`](tour/08_operators.graph)
+
+`a + b` reads a field named `add` from the two values. Numbers have that field already. A
+struct of yours gets `+` by having an `add` field, and nothing more is needed. (`-` reads
+`sub`, `*` reads `mul`, `/` reads `div`, `%` reads `rem`.)
+
+```
+Vec2: { x: Rational, y: Rational };
+
+Vec2: { add: { left: Vec2, right: Vec2,
+               value: Vec2 & { x: left.x + right.x, y: left.y + right.y } } };
+```
+
+`add` is a struct like `Room`: `left` and `right` are given, `value` is computed. `p + q`
+gives it `p` as `left` and `q` as `right`, and reads `value`. `Vec2` is written twice to
+keep the two parts apart; all statements about a name hold (step 2), so together they are
+one definition.
+
+```
+p: Vec2 & { x: 1, y: 2 };
+q: Vec2 & { x: 10, y: 20 };
+```
+
+```
+$ cargo graph repl examples/tour/08_operators.graph
+> p + q
+{ x: 11, y: 22 }
+> p + q + q
+{ x: 21, y: 42 }
+> p + 1
+never
+```
+
+`p + 1` leaves nothing: this `add` wants two `Vec2`s, and a number's `add` wants two
+numbers. Nobody has a value for the pair, so the answer is the empty set, and a statement
+`wrong: p + 1;` would not build.
+
+An operator that takes several kinds of pair (a quantity times a quantity, a quantity times
+a plain number) says what it gives for each with a `match` on `[left, right]`. The units
+library does that; see [Units](#units).
+
+### 9. Texts
+
+[`tour/09_texts.graph`](tour/09_texts.graph)
+
+`f"…"` is a text with holes. Each `{…}` is replaced by the value written in it. After a `:`
+in a hole comes how to write the value, as in Rust's `format!`.
+
+```
+n: 3; total: 12;
+label: f"{n} of {total}";
+share: f"{n * 100 / total:>5}%";    // `>5`: at least 5 characters wide, to the right
+
+Item: { name: Str, qty: Int32, line: f"{qty} x {name}" };
+tea:  Item & { name: "tea", qty: 2 };
+```
+
+```
+$ cargo graph repl examples/tour/09_texts.graph
+> label
+"3 of 12"
+> share
+"   25%"
+> tea.line
+"2 x tea"
+> f"{n} + 1 is {n + 1}"
+"3 + 1 is 4"
+```
+
+A regex is a set of texts: the texts it matches, from the first character to the last. It is
+used like any other set.
+
+```
+Word: Str & r"[a-z]+";
+```
+
+```
+$ cargo graph repl examples/tour/09_texts.graph
+> "ada" is Word
+true
+> "Ada" is Word
+false
+```
+
+`t"…"` has the same holes, but keeps the text and the values apart, for a struct that wants
+them so. The library's `Html` is one. Its `value` is the finished text, and the web REPL
+shows a value in `Html` as a page.
+
+```
+card: Html & t"<p>{n} of <b>{total}</b></p>";
+```
+
+```
+$ cargo graph repl examples/tour/09_texts.graph
+> card.value
+"<p>3 of <b>12</b></p>"
+```
+
+### 10. Rust
+
+[`tour/10_rust.graph`](tour/10_rust.graph), run by
+[`crates/graph/examples/tour_rust.rs`](../crates/graph/examples/tour_rust.rs)
+
+So far the REPL gave the fields. In a real program Rust does. A program is written inside
+Rust's `graph! { … }` (or in a file that it includes), and Rust sees only what the program
+exports.
+
+```
+scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
+export scale;
+```
+
+`scale` still waits for `a` and `b`. Exported, it becomes a Rust type `Scale`:
+
+- the fields nothing decides, `a` and `b`, are its **inputs**: Rust gives them to `new`, and
+  changes them with `set_a` and `set_b`;
+- the computed fields, `double` and `triple`, are its **outputs**: Rust reads them after
+  `settle`.
+
+```rust
+graph::graph! {
+    include "../../examples/tour/10_rust.graph";
+}
+
+let mut scale = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
+let s = scale.settle();          // s.double() is 2, s.triple() is 3
+scale.set_a(4.0);
+let s = scale.settle();          // only `double` is worked out again
+```
+
+`settle` brings the outputs up to date, and works out again only what follows from what
+changed. `triple` does not read `a`, so changing `a` leaves it alone. That is what
+"reactive" means here.
+
+The second struct remembers something from one settle to the next:
+
+```
+counter: {
+    clicks: [Int32; _],     // given by Rust: what happened since the last settle
+    count:  in 0..=99,      // kept
+    next:   { count: (^count + clicks.len) % 100 },    // after 99 it starts again at 0
+    big:    next.count > 50,
+};
+export counter;
+```
+
+`next` is a field with a special meaning to Rust: it says what `count` will be at the next
+settle. So `count` is **kept**: Rust gives only its first value. Nothing is changed in
+place. `count` is the old value, `next.count` is a new one.
+
+One sign is new. Inside the braces of `next`, the name `count` would mean the field being
+written there, the new count. `^count` means "the `count` outside these braces": the kept
+one.
+
+```
+$ cargo run -p graph --example tour_rust
+a = 1, b = 1: double = 2, triple = 3
+a = 4:        double = 8, triple = 3
+              worked out again: double true, triple false
+3 clicks: the count is now 98, big = true
+0 clicks: the count is now 98, big = true
+4 clicks: the count is now 2, big = false
+```
+
+The counter started at 95. Three clicks made it 98; four more took it past 99 and round to 2.
+
+The same file still loads in the REPL, where you give the fields with `&` as always. And
+`cargo graph expand examples/tour/10_rust.graph` prints the Rust that the compiler writes,
+if you want to see `Scale` and `Counter` themselves.
+
+```
+$ cargo graph repl examples/tour/10_rust.graph
+> (scale & { a: 1.5.float, b: 1.float }).double
+3.float
+> (counter & { clicks: [5, 6], count: 99 }).next.count
+1
+```
+
+### 11. A library
+
+[`tour/11_units.graph`](tour/11_units.graph)
+
+`include "file";` makes another file's names usable. The file included here is a library
+for units of measure, written in the language with nothing but what steps 1 to 9 showed.
+
+```
+include "../../crates/graph/examples/units/units.graph";
+
+trip: Kilometres & { amount: 12.5 };
+time: Hours & { amount: 1 / 4 };
+walk: Metres & { amount: 500 };
+
+speed: trip / time;
+whole: trip + walk;
+```
+
+```
+$ cargo graph repl examples/tour/11_units.graph
+> speed.amount
+50
+> speed.unit.short_name
+"km/h"
+> whole.amount
+13
+> whole.unit.short_name
+"km"
+> walk < trip
+true
+> trip + time
+never
+```
+
+Kilometres divided by hours came out as 50 km/h. Kilometres plus metres came out in
+kilometres. A length plus a time has no value at all, so a program that adds them does not
+build. Nobody wrote a rule for km/h: the library's `div` worked out the unit. The next
+section opens the library and shows how.
+
+## The larger examples
+
+### Units
+
+[`crates/graph/examples/units/units.graph`](../crates/graph/examples/units/units.graph)
+(book section 11)
+
+The library is about a hundred lines. Read it with the tour in mind; nothing in it is new.
+
+**What a quantity is.** Three structs:
+
+```
+Dims:     { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
+Unit:     { dims: Dims, scale: Rational & > 0, offset: Rational, short_name: Str };
+Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
+```
+
+`Dims` says what kind of thing is measured, as powers of the seven base units: a length is
+`m: 1` and the rest 0, a speed is `m: 1, s: -1`. A `Unit` has its dims, a `scale` (how many
+base units one of it is: a kilometre is 1000 metres) and a `short_name`. A `Quantity` is an
+`amount` in a `unit`.
+
+**The units themselves** are plain structs, and the types are narrowings (step 3):
+
+```
+kilometre:  { dims: length_dims, scale: 1000, offset: 0, short_name: "km" };
+Length:     Quantity & { dims: length_dims };
+Kilometres: Length & { unit: kilometre };
+```
+
+So `Kilometres & { amount: 12.5 }` is a quantity whose unit is known and whose amount is
+12.5.
+
+**The operators** are fields of `Quantity` (step 8). Here is `add`, with a `match` on the
+pair because the library's operators take more than one kind of pair:
+
+```
+add: { left: _, right: _, value: match [left, right] {
+    [a & Quantity, b & Quantity] => Quantity & {
+        ..a,
+        dims:   a.dims & b.dims,       // a length and a time leave nothing
+        amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
+                            / a.unit.scale,
+    },
+    _ => never,
+} },
+```
+
+Read the first arm slowly, and every piece is from the tour:
+
+- `[a & Quantity, b & Quantity]` fits a pair of quantities and names them `a` and `b`
+  (step 6).
+- `..a` copies the left side, so the result is in the left side's unit (step 3).
+- `dims: a.dims & b.dims` is the whole check that the two measure the same thing. `&` is
+  "in both" (step 2). If `a` is a length and `b` a time, nothing is in both, the field is
+  empty, and there is no result. That is why `trip + time` answered `never`.
+- `amount` brings `b` into `a`'s unit and adds.
+- `_ => never` says: for any other pair, this operator has no value.
+
+`div` works the same way, and builds the new unit as it goes: it subtracts the powers
+(`m: 1` minus `s: 1` gives `m: 1, s: -1`), divides the scales, and writes the name with a
+text with holes, `f"{a.unit.short_name}/{b.unit.short_name}"`. That is where "km/h" came
+from.
+
+Try it:
+
+```
+$ cargo graph repl crates/graph/examples/units/units.graph
+> ((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount
+3.5
+> (convert & { from: DegreesC & { amount: 20 }, to: kelvin }).value.amount
+293.15
+```
+
+**From Rust.** [`units_book/pace.graph`](../crates/graph/examples/units_book/pace.graph)
+includes the library and exports one struct:
+
+```
+pace: { distance: Kilometres & { amount: Float64 },
+        taken:    Hours & { amount: Float64 },
+        speed:    distance / taken };
+export pace;
+```
+
+The units are known. Only the two amounts are not, so they are the inputs Rust gives.
+
+```
+$ cargo run -p graph --example units_book
+12.5 km in 0.25 h: 50 km/h
+12.5 km in 0.5 h: 25 km/h
+a marathon in 2 h: 21.0975 km/h
+```
+
+Here is the point of the whole design. Everything about the units was known when the program
+was compiled, so the compiler did all of it then: it chose the arm of `div`, checked the
+dims, built km/h. Ask what is left for the running program:
+
+```
+$ cargo graph repl crates/graph/examples/units_book/pace.graph
+> :left pace
+pace_speed_unit: { dims: { A: 0, K: 0, cd: 0, kg: 0, m: 1, mol: 0, s: -1 }, offset: 0, scale: 5 / 18, short_name: "km/h" };
+
+pace: {
+    distance: Kilometres & { amount: Float64 },
+    speed: Quantity & { amount: distance.amount / taken.amount, unit: pace_speed_unit },
+    taken: Hours & { amount: Float64 },
+};
+```
+
+One division. The unit is a constant. **What is known is worked out by the compiler; what is
+not known is worked out when the program runs; and it is one language for both.**
+
+### A sensor
+
+[`crates/graph/examples/sensor/sensor.graph`](../crates/graph/examples/sensor/sensor.graph),
+run by [`sensor.rs`](../crates/graph/examples/sensor.rs) (book section 14)
+
+A small machine reads a pressure sensor. At each settle, Rust hands the program the raw
+numbers it read from the hardware. The program turns them into a pressure, smooths it, and
+writes a log line when the pressure crosses a limit.
+
+It has four parts.
+
+1. **The units it needs** (volts, kilopascals), made the way the units library made its own.
+2. **What is known about the hardware**: constants such as `volts_per_count: 3.3 / 4096`.
+3. **One channel**, a struct in the manner of step 3: given a raw `count`, it computes the
+   `volts` and from them the `pressure`.
+
+   ```
+   $ cargo graph repl crates/graph/examples/sensor/sensor.graph
+   > (channel & { cal: calibration[0], count: 2111.float }).pressure.amount
+   49.82133846028646.float
+   ```
+
+   A raw count of 2111 is about 49.8 kPa.
+
+4. **The monitor**, the struct Rust runs. It is `counter` of step 10 grown up:
+
+   ```
+   monitor: {
+       samples: Window,                  // given by Rust at each settle
+       sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+
+       avg:     Float64,                 // kept: the smoothed pressure
+       last:    Float64,                 // kept: the pressure at the settle before
+       alarm:   Bool,                    // kept: whether the pressure is above the limit
+
+       p:       sensor.pressure.amount,
+       smooth:  avg + (p - avg) * 0.25,
+       rate:    p - last,
+       high:    smooth > limit,
+
+       events:  Events & match [high, alarm] { … },
+
+       next:    { avg: smooth, last: p, alarm: high },
+   };
+   ```
+
+   `samples` is the input. `avg`, `last` and `alarm` are kept, because `next` names them.
+   `events` matches on the pair `[high, alarm]`: "high now, and not before" gives a warning,
+   "not high now, but before" gives the all-clear, and anything else gives an empty list. So
+   each crossing is reported once.
+
+```
+$ cargo run -p graph --example sensor
+settle  0:   3 samples  p =  49.82 kPa  smooth =  49.96 kPa  rate =   -0.18 kPa
+settle  1:   2 samples  p =  49.79 kPa  smooth =  49.92 kPa  rate =   -0.03 kPa
+settle  2:   4 samples  p =  98.03 kPa  smooth =  61.94 kPa  rate =  +48.24 kPa
+settle  3:   2 samples  p =  98.03 kPa  smooth =  70.97 kPa  rate =   +0.00 kPa
+settle  4:   1 samples  p =  98.24 kPa  smooth =  77.78 kPa  rate =   +0.20 kPa
+settle  5:   3 samples  p =  98.01 kPa  smooth =  82.84 kPa  rate =   -0.22 kPa
+          event [warn] pressure 82.8 kPa is above 80 kPa
+settle  6:   1 samples  p =  97.97 kPa  smooth =  86.62 kPa  rate =   -0.04 kPa
+settle  7:   2 samples  p =  33.24 kPa  smooth =  73.28 kPa  rate =  -64.72 kPa
+          event [info] pressure is back below the limit
+settle  8:   1 samples  p =  33.24 kPa  smooth =  63.27 kPa  rate =   +0.00 kPa
+settle  9:   3 samples  p =  33.41 kPa  smooth =  55.80 kPa  rate =   +0.16 kPa
+settle 10:   1 samples  p =  33.30 kPa  smooth =  50.18 kPa  rate =   -0.11 kPa
+settle 11:   1 samples  p =  33.43 kPa  smooth =  45.99 kPa  rate =   +0.13 kPa
+```
+
+At settle 2 the pressure jumps to 98 kPa. The smoothed value climbs after it, a quarter of
+the way each time, and passes the limit of 80 at settle 5: one warning. At settle 7 the
+pressure drops, the smoothed value falls below 80 again: one all-clear.
+
+The pressure went through volts, a sensitivity in volts per kilopascal, and a division of
+quantities, all with units checked. None of that runs on the machine. As with `pace`, the
+compiler worked out the units, and what is left is arithmetic on plain floats.
+
+Two lines deserve a word:
+
+```
+Window:  [UInt16; <= 8];
+export Window = graph_std::PoolVec<u16, 8>;
+```
+
+The first is a set of lists from step 4: at most eight numbers. The second says which Rust
+type keeps a `Window`: a fixed pool of eight, with no memory taken from the heap. The limit
+of the pool and the limit of the set are the same number, so a list that would not fit the
+pool is not in the set to begin with.
+
+### A page
+
+[`crates/graph/examples/reactive_page/page.graph`](../crates/graph/examples/reactive_page/page.graph),
+run by [`reactive_page.rs`](../crates/graph/examples/reactive_page.rs) (book section 15)
+
+A web page built by a program: a header, a sidebar and a list of comments, each showing user
+names looked up in a table of users.
+
+Start smaller. [`crates/graph-web/examples/plain_page.graph`](../crates/graph-web/examples/plain_page.graph)
+is a page with two inputs, and it is the best one to play with: in the web REPL, choose
+**Plain reactive HTML** in Examples, and type into the page.
+
+```
+page: {
+    name:  Str,
+    count: Int32 & >= 0,
+    …
+    twice:   count * 2,
+    heading: Html & t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
+    …
+    html: Html & t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
+};
+```
+
+Each part is an `Html` (step 9), and a part in a hole of another is put in as it is. `name`
+and `count` are inputs. Change `count`, and `twice` and the parts that show it are worked
+out again; the heading is not.
+
+The larger page has one idea of its own: **give something once, and pass the result down.**
+
+```
+UserProfile: { db: {}, user_id: Str,
+    user:  (get & { from: db, at: user_id }).value,
+    shown: match user { Missing => user_id, name => name },
+    …
+};
+```
+
+`UserProfile` shows a user's name. It needs two things: the table of users, `db`, and the
+`user_id` to look up. `get` is a struct of the library: given `from` and `at`, its `value`
+is the field of that name, or the tag `Missing`.
+
+```
+$ cargo graph repl crates/graph/examples/reactive_page/page.graph
+> (UserProfile & { db: { u1: "Ann" }, user_id: "u1" }).shown
+"Ann"
+> (UserProfile & { db: { u1: "Ann" }, user_id: "u7" }).shown
+"u7"
+```
+
+The page gives the table once, near the top:
+
+```
+profile: UserProfile & { db: … },
+```
+
+`profile` is a `UserProfile` that waits only for a `user_id`, just as `wide` in step 3 was a
+room that waited only for its `h`. It is an ordinary value, so it is handed down:
+
+```
+header: { show_user: UserProfile, current: Str,
+    tree: (el & { …, children: […, (show_user & { user_id: current }).view] }).nodes,
+    … };
+```
+
+The header, the sidebar and each comment are given `show_user`, and finish it with the one
+`user_id` they care about. None of them mentions the table. In other languages this takes a
+special feature (a context, an injected dependency). Here it is giving fields a few at a
+time.
+
+```
+$ cargo run -p graph --example reactive_page
+the page:
+<main><header>Signed in as <span class="user">Ann</span></header><div class="body"><aside class="profile">Profile: <span class="user">Ann</span></aside><ul class="comments"><li><span class="user">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li><li><span class="user">Ann</span>Thanks.</li><li><span class="user missing">u9</span>Who am I?</li></ul></div></main>
+
+renamed u3 (no comments): changed nothing
+renamed u2 (wrote a comment): changed talk, html
+…
+selected u2: changed top, side, html
+…
+```
+
+(The middle is shortened; all of it is in
+[`reactive_page.out`](../crates/graph/examples/reactive_page.out).)
+
+The last lines are the reactive part. Rust made three changes and asked each time
+what changed on the page. Renaming a user who wrote no comment changed nothing that is shown.
+Renaming one who wrote a comment changed the comment list (`talk`) and so the whole page
+(`html`), but not the header. Selecting another user changed the header and the sidebar, not
+the comments. Nobody wrote those rules: `settle` knows which outputs read which inputs.
+
+`cargo run -p htmx-demo` is one more page: a unit converter you can click on, served to a
+browser. There the page is built on the Rust side, and the program is only the units and the
+conversion ([`crates/htmx-demo/src/main.rs`](../crates/htmx-demo/src/main.rs)).
+
+### Rust's own work, arranged
+
+[`examples/report.graph`](report.graph) goes the other way round: the work is Rust's, and
+the program only says what reads what.
+
+```
+extern summarize:    fn ([Order; _], Rates) => Totals;
+extern render_table: fn (Totals, Style) => Table;
+
+report: {
+    orders: [Order; _],
+    rates:  Rates,
+    style:  Style,
+    totals: (summarize & { of: [orders, rates] }).value,
+    table:  (render_table & { of: [totals, style] }).value,
+    …
+};
+export report;
+```
+
+`extern` names something written in Rust. In the language a Rust `fn` is one more struct with
+a computed field: give it `of`, the list of what it takes, and read `value`. Exported,
+`report` runs `summarize` only when the orders or the rates changed, and `render_table` only
+when the totals or the style did. `cargo graph expand examples/report.graph` prints the Rust
+type `Report` that does so.
+
+## When a program does not build
+
+[`examples/refused/`](refused/) holds four programs that are wrong on purpose, one mistake
+each. `cargo graph lint` prints what the compiler says, with the file, the line and the
+column.
+
+```
+$ cargo graph lint examples/refused/empty_value.graph
+examples/refused/empty_value.graph:14:1: error E-NEVER: `odd` has no value: `Int8` and `> 200` have nothing in common
+```
+
+| File | The mistake | The error |
+| --- | --- | --- |
+| [`empty_value.graph`](refused/empty_value.graph) | `odd: Int8 & > 200;` leaves `odd` nothing to be | `E-NEVER` |
+| [`missing_field.graph`](refused/missing_field.graph) | `point.z`, and nothing says a point has a `z` | `E-NO-FIELD`, with "did you mean `x`?" |
+| [`unknown_name.graph`](refused/unknown_name.graph) | `width` is not defined anywhere | `E-NAME` |
+| [`two_ways.graph`](refused/two_ways.graph) | `[..a, ..b]: [1, 2, 3];` could cut the list in four places | `E-PATTERN` |
+
+`E-NEVER` is the one you will meet most. It is step 2's rule: a name must have a value. Two
+statements that disagree, a field given a value outside its set, kilometres added to hours:
+each leaves some name with nothing it could be, and the message says which two things had
+nothing in common.
+
+For a program that builds, `lint` prints nothing.
+
+## The ideas on one page
+
+| Idea | In one line | Step |
+| --- | --- | --- |
+| A name is a set | `age: Adult;` says `age` is somewhere in `Adult` | 2 |
+| `:` narrows | several statements about one name all hold | 2 |
+| `&` is "in both", `\|` is "in either" | `Int & >= 18`, `1 \| 2 \| 3` | 2 |
+| A type is a wide name | `Adult` is a name nobody narrowed to one value | 2 |
+| A value is a set of one | `3`, `"hello"` | 1, 2 |
+| A name must have a value | `Int8 & > 200` is `never`; a name narrowed to it does not build | 2 |
+| A struct works things out | `Room & { w: 3, h: 4 }`, then read `.area` | 3 |
+| Fields a few at a time | `wide: Room & { w: 10 };` waits for `h` | 3 |
+| `..` copies | `{ ..kitchen, w: 5 }` | 3 |
+| A set of lists looks like a list | `[Int32; _]`, `[Str, ..Ints, Bool]` | 4 |
+| `in` makes a set from a list | `in primes`, `in 0..=9` | 4 |
+| `for` changes and chooses | `[x * 2 for x & > 1 in xs]` | 5 |
+| `match` asks which set | arms in no order, covering everything | 6 |
+| Failing is a value | a tag such as `Odd`, matched by whoever uses it | 6 |
+| Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |
+| Operators are fields | `a + b` reads `add` | 8 |
+| Known now or known later, one language | the compiler works out what is known; Rust gives the rest | 10 |
+
+From here: read [`Language.md`](../Language.md) from the start. Its examples are these, and
+you have now seen each of them run.

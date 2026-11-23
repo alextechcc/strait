@@ -1,6 +1,10 @@
 //! The Rust examples print what their `.out` files say (`examples/*.out`): each example's
 //! `run` is what its `main` prints.
 
+#[path = "../examples/tour_rust.rs"]
+#[allow(dead_code)]
+mod tour_rust;
+
 #[path = "../examples/units_book.rs"]
 #[allow(dead_code)]
 mod units_book;
@@ -25,6 +29,15 @@ fn same(name: &str, got: &str, want: &str) {
             want.lines().count()
         );
     }
+}
+
+#[test]
+fn tour_rust_prints_its_out_file() {
+    same(
+        "tour_rust",
+        &tour_rust::run(),
+        include_str!("../examples/tour_rust.out"),
+    );
 }
 
 #[test]

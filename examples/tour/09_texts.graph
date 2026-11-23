@@ -1,0 +1,37 @@
+// Tour 9 of 11: texts.                                        Book: sections 2 and 10.
+//
+// `f"…"` is a text with holes: each `{…}` is replaced by the value written in it. After
+// a `:` in a hole comes how to write the value, as in Rust's `format!`.
+//
+// Try it:
+//     cargo graph repl examples/tour/09_texts.graph
+// then ask for `label`, or type a text of your own: `f"{n} + 1 is {n + 1}"`.
+
+n: 3; total: 12;
+label: f"{n} of {total}";
+share: f"{n * 100 / total:>5}%";    // `>5`: at least 5 characters wide, to the right
+
+// A text with holes may be a computed field, like any value.
+Item: { name: Str, qty: Int32, line: f"{qty} x {name}" };
+tea:  Item & { name: "tea", qty: 2 };
+
+// A text has fields of its own (the library, section 10).
+shout: "  two words ".trim.upper;
+
+// A regex is a set of texts: those it matches, from the first character to the last.
+Word: Str & r"[a-z]+";
+
+// `t"…"` has the same holes, but keeps the text and the values apart, for a struct that
+// wants them so. The library's `Html` is one: the web REPL shows a value in `Html` as a
+// page. Its `value` is the finished text.
+card: Html & t"<p>{n} of <b>{total}</b></p>";
+
+// What the REPL answers:
+//   label => "3 of 12"
+//   share => "   25%"
+//   tea.line => "2 x tea"
+//   shout => "TWO WORDS"
+//   "ada" is Word => true
+//   "Ada" is Word => false
+//   card.value => "<p>3 of <b>12</b></p>"
+//   f"{n} + 1 is {n + 1}" => "3 + 1 is 4"
