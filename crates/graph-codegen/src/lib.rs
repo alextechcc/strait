@@ -185,6 +185,9 @@ struct Maps {
     cleared_maps: BTreeSet<TermId>,
     /// The known lists written as constants, by their members.
     known_lists: Vec<(String, Ident)>,
+    /// The `const fn`s written for the module that make a struct of known texts
+    /// (`known_attr`), by name.
+    known_makers: Vec<String>,
     /// The replacement tables of the module being written (`replacements`).
     tables: Vec<(String, Ident)>,
     /// A map's lookups made once in the `fn` being written: by (map, key), the local holding
@@ -2650,6 +2653,7 @@ impl<'c> Gen<'c> {
         self.tpls.id_fns.clear();
         self.refuse.asserts.clear();
         self.maps.known_lists.clear();
+        self.maps.known_makers.clear();
         self.names.named_consts.clear();
     }
 

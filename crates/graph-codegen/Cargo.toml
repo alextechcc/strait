@@ -18,3 +18,5 @@ syn = { version = "2", features = ["full", "visit", "visit-mut"] }
 # does
 graph-std.workspace = true
 graph-runtime.workspace = true
+# the targets of pages compare their nodes as the library does
+graph-html.workspace = true

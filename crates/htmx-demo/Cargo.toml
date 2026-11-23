@@ -2,10 +2,19 @@
 name = "htmx-demo"
 version.workspace = true
 edition.workspace = true
-description = "A unit converter whose UI and state are a graph; rendered as HTML and driven by htmx"
+description = "A shared to-do list: the page is a graph program made of HTML elements and daisyUI components, served with axum and changed in place with htmx"
 
 [dependencies]
 graph.workspace = true
 graph-runtime.workspace = true
 graph-html.workspace = true
 graph-std.workspace = true
+# the web side, pinned
+axum = { version = "=0.7.9", default-features = false, features = ["http1", "tokio", "form"] }
+tokio = { version = "=1.48.0", features = ["macros", "rt-multi-thread", "net", "sync"] }
+tokio-stream = { version = "=0.1.18", features = ["sync"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+tower = { version = "=0.5.3", features = ["util"] }
+http-body-util = "=0.1.3"

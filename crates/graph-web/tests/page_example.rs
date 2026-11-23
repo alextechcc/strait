@@ -88,7 +88,7 @@ fn the_page_and_each_view_preview_as_html_with_names_escaped() {
         ("p.side", "<aside class=\"profile\">"),
         ("p.talk", "<ul class=\"comments\">"),
         (
-            "(header & { show_user: p.profile, current: \"u1\" }).html",
+            "(render & { of: banner & { show_user: p.profile, current: \"u1\" } }).html",
             "<header>",
         ),
     ] {

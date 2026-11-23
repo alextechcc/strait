@@ -1,0 +1,28 @@
+// A card made of the HTML library's elements and daisyUI components (book section 15,
+// "Components and styles"), run from Rust: `crates/graph/tests/components.rs`.
+
+include "../../../graph-html/html.graph";
+
+profile_card: {
+    name:   Str,                  // what a user typed: escaped where it is written
+    unread: Int32 & >= 0,
+    online: Bool,
+
+    view: { ..card, title: "Profile", attrs: { id: "profile" },
+        body: [
+            p & { class: "font-bold", body: name },
+            p & { body: ["Unread: ", { ..badge, color: "primary", body: unread }] },
+            // a class that arrives while the program runs is an attribute like any other
+            span & { class: match online { true => "badge badge-success", false => "badge badge-ghost" },
+                     body:  match online { true => "online", false => "away" } },
+        ],
+        actions: [{ ..btn, color: "primary", size: "sm", body: "Message",
+                    attrs: { hx_post: "/message", hx_swap: "none" } }],
+    },
+
+    // the card written out, and as nodes: what Rust compares to change a page in place
+    html:  (render & { of: view }).html,
+    nodes: (render & { of: view }).nodes,
+};
+
+export profile_card;

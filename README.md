@@ -115,12 +115,17 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 - `cargo run -p graph --example reactive_page` builds an HTML page from a program (section 15,
   `crates/graph/examples/reactive_page/page.graph`): a component given its database once
   with `&` and passed down a tree of views; `settle` works out only what reads what changed.
-- `cargo run -p htmx-demo`, then open the address it prints: a unit converter served with
-  [htmx](https://htmx.org). The units and the conversion are a program; the factor for
-  each pair of units is worked out by the compiler. The demo keeps its state and builds its
-  page on the Rust side with `graph-html`; `reactive_page` above is a page the program
-  builds itself. `crates/graph-html/html.graph` is the page library in the book's notation.
-  The page loads htmx from unpkg, so the browser needs network access.
+- `cargo run -p htmx-demo`, then open the address it prints in two windows: a shared to-do
+  list served with axum and [htmx](https://htmx.org). The page is a program made of the
+  HTML library's elements and daisyUI components (`crates/htmx-demo/src/board.graph`);
+  after each change every browser is sent what changed, as ops or as HTML to morph into.
+  Everything the page loads is vendored (`crates/graph-html/vendor`), so no network is
+  needed. See `crates/htmx-demo/README.md`.
+- `crates/graph-html/html.graph` is the HTML library in the book's notation: an element is
+  a struct (`p & { class: "lead", body: h1 & { body: "Hello" } }`), with daisyUI's
+  components beside them; `crates/graph-html/notebook.graph` has what a notebook shows
+  besides HTML (Markdown, SVG, plots as Vega-Lite specs). `docs/notes/NOTEBOOK_OUTPUTS.md`
+  is the hand-off for the notebook.
 - `examples/refused/*.graph` (`cargo graph lint examples/refused/empty_value.graph`):
   programs the compiler refuses, one mistake each; each file quotes the error it gets, at
   the line marked `// refused:`. `examples/report.graph` (`cargo graph expand`): a struct
