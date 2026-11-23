@@ -149,6 +149,10 @@ pub struct Ev {
     /// out; kept by name in `never_why_of` when the name is `never`.
     pub never_why: Option<String>,
     pub never_why_of: HashMap<usize, String>,
+    /// Unions made of two sides' different answers to one operator (by the address of the
+    /// union's alternatives), with which side gave which: said where such a value is used
+    /// as one value (`opfields.rs`, `combine_answers`).
+    pub two_answers: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
     /// The names of the program come first in `defs`; the library's follow.
@@ -349,6 +353,7 @@ impl Ev {
             why_none: Vec::new(),
             never_why: None,
             never_why_of: HashMap::new(),
+            two_answers: HashMap::new(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;

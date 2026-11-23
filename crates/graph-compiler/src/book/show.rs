@@ -212,6 +212,19 @@ impl Ev {
                 span,
                 "this is not known when compiling: it waits for a value that arrives while the program runs",
             ),
+            V::Union(alts) => {
+                // when the program runs every value used is one value (section 6)
+                if let Some(why) = self.two_answers.get(&(std::rc::Rc::as_ptr(alts) as usize)) {
+                    return err("E-NOT-ONE", span, format!("this is not one value: {why}"));
+                }
+                let alts = alts.clone();
+                let texts: Vec<String> = alts.iter().map(|a| self.set_text(a, 1)).collect();
+                err(
+                    "E-NOT-KNOWN",
+                    span,
+                    format!("this is a set of many values, not one value: it may be {}", texts.join(" or ")),
+                )
+            }
             _ => err("E-NOT-KNOWN", span, "this is a set of many values, not one value"),
         }
     }

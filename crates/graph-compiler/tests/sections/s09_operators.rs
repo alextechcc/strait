@@ -116,6 +116,15 @@ D: { kind: \"d\", add: { left: _, right: _, value: { v: 2 } } };
 r: C + D;
 ";
     assert_eq!(type_of(src, "r"), "{ v: 1 } | { v: 2 }");
+    // used as one value, it is an error that names both answers (section 6: every value
+    // used when the program runs is one value)
+    let e = program(src).show("r").err().expect("not one value");
+    assert!(
+        e.message.contains("both sides' `add` have a value")
+            && e.message.contains("gives { v: 1 }")
+            && e.message.contains("gives { v: 2 }"),
+        "{e}"
+    );
     // a field only one of them has cannot be read
     let src = "\
 A: { kind: \"a\", add: { left: _, right: _, value: { from_a: 1 } } };
