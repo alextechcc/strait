@@ -1631,3 +1631,54 @@ errors count the session's lines, not the user's.
   classes, wrong variants refused), `tests/notebook_graph.rs` (6), `crates/graph/tests/
   reactive_page.rs` (8, one new: the ops of a settle), `components.rs` (4),
   `crates/htmx-demo/src/tests.rs` (7), `targets_compare.rs` (9, one new).
+
+## No magic fields, first round: the evaluator's cost, not a shortcut (2026-11-22)
+
+- **The page notebook** (`crates/graph-web/examples/page_notebook.graph`) is on the element
+  model, as the book's reactive page is (`banner`, `sidebar`, `comment_list` with `view`s,
+  `render & { of: … }`); the five tests that failed on `el`/`txt` pass.
+- **Why the written `split`, `join` and `replace` were slow** (the page took 2.83 s and
+  733 MiB in the notebook with the store's shortcut off; `page_cost` example, release, one
+  comment of 166 characters). Three causes, all in the evaluator or in how a definition was
+  laid out, none in what the definitions mean:
+  1. *Narrowing made a new struct value, and a needed struct has every field worked out*
+     (section 3). `render & { of: banner & { … } }` written for `top` and again for
+     `top_nodes`, `esc & { of: words }` for the same words, `attr_name & { of: "class" }`
+     for every element, `replace & { text: "class", … }` under it: each worked out from
+     nothing again (`replace` of the text `class`: 131 times for one page). Now (`twins.rs`) a struct,
+     the first time it is needed, gets a key: the literals it is made of that do not depend
+     on where they are written, and the values of the fields it is given (scalars, lists
+     member by member, structs by their own twin). A struct needed before with the same key
+     is used in its place, with everything it has worked out. A struct whose given field is
+     still a set (a definition not yet given its inputs) has no key: it is a set, and two of
+     them are not one value. This is section 1's "two things with the same definition are
+     the same thing", which the book already says; one line added there. Side effect:
+     Fibonacci written as a struct that combines with itself is linear (`n: 60` in 7 ms; it
+     stopped with E-TOO-BIG at `n: 30`).
+  2. *`xs[a..b]` and `xs[i]` walked `rest` a step at a time* (and copied the members after
+     each step the first time). A list kept as members is now cut and read where it is.
+  3. *`split_from` had `piece` and `last` as fields*, so every step of a split joined the
+     whole rest of the text (a needed struct has every field worked out). Each part is now
+     joined in the arm that finds its end; same meaning.
+- **Numbers** (release, `cargo run --release -p graph-web --example page_cost -- notebook`
+  or `-- book`): the notebook's page 2.83 s / 733 MiB (no shortcut) -> 0.37 s / 158 MiB; the
+  book's page 1.88 s / 412 MiB -> 0.22 s / 81 MiB. With the shortcut and none of this they
+  were 0.20 s / 75 MiB and 0.12 s / 38 MiB. A line plot of 200 points: 0.12 s in a debug
+  build (was about 1 s). `page_speed.rs` passes within its limits.
+- **The shortcut is gone**: `split`, `join` and `replace` of known texts are worked out from
+  `library.graph`; texts that arrive are still a run-time step (Rust's own), checked against
+  the written definitions by `written_text_structs_agree_with_rust`.
+- **The magic inventory**: OPEN_QUESTIONS 68. Removed: the known-text shortcut. Already
+  written and worked out as written for known values: `same`, `get`, `starts_with`,
+  `ends_with`, `contains`, `zip`, `data`, `by_fields`, `Template`, `Html`. Left, with why:
+  fields of numbers, texts, Bools and tags and the operators (a scalar is not a struct, so a
+  written field has no name for its value: a language decision, recommended a kind struct
+  with `of`, as `number_operators` already is, and a short list of primitives); a known
+  list's `len`, `sum`, `min`, `max`, `reversed`, `sorted` (written, but the written ones go
+  one level deeper per member and `sorted` is an insertion sort: the long-list test does not
+  finish within 3 GB without the store; evaluator work for the next round, tried: a merge
+  sort is 20 times faster at 400 members but has a cliff at 2 000); `format` (writable once
+  the first is decided, but for a number's digits); `type` and `graph`.
+- Tests: `speed.rs` (a struct given the same values is worked out once; reading every member
+  of a 3 000-member list by position; the E-TOO-BIG test now uses a list that doubles, since
+  the Fibonacci it used is now quick). Workspace: 1060 passed, 0 failed, 55 ignored.

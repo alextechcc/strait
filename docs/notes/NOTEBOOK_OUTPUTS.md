@@ -212,10 +212,10 @@ vegaEmbed(container, spec, { mode: "vega-lite", actions: false, renderer: "svg" 
   `bar_plot` and `scatter_plot` differ in `mark` (`"bar"`, `"point"`); a list of texts
   along `x` is `"type":"nominal"`. `histogram` bins `x` (`"bin":{"maxbins":10}`) and counts
   (`"y":{"aggregate":"count"}`). Tests: `crates/graph-html/tests/notebook_graph.rs`.
-- Cost today: a plot of 200 points takes about 1 s to work out in a debug build. The JSON
-  is written by the library's `json`, a struct that combines with itself for every point;
-  `replace`, `split` and `join` of known texts are answered by the store (Rust's own), which
-  is what brought the reactive page from 5.8 s to 0.2 s in the notebook.
+- Cost today: a line plot of 200 points takes 0.12 s to work out in a debug build. The JSON
+  is written by the library's `json`, a struct that combines with itself for every point,
+  and its `replace`, `split` and `join` are worked out as written (the evaluator no longer
+  works out again a struct given the same values as one before; IMPLEMENTATION_LOG).
 
 ## 5. The ops (`graph-patch.js`)
 

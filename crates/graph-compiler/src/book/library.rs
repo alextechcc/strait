@@ -24,9 +24,14 @@
 //! A number's fields (`abs` `floor` `ceil` `round` `float` `float32` and the operator fields)
 //! are in `ops.rs` and `opfields.rs`.
 //!
-//! The store answers some written fields faster, and must agree (`library_tests.rs`): a
-//! list's `len` (the `Vec`'s length), and `split`, `join`, `replace`, `same`, `sum` and
-//! `sorted` of values that arrive while the program runs (run-time steps, `residual.rs`).
+//! Run-time steps answer written fields of values that arrive while the program runs, as
+//! the generated Rust does (`str::split`, an iterator's sum, a sort), and tests check that
+//! they agree with the written definitions (`library_tests.rs`): `split`, `join`, `replace`,
+//! `same`, `get`, `starts_with`, `ends_with`, `contains`, `sum`, `sorted`. Known values are
+//! worked out from the written definitions, with two exceptions still answered here, which
+//! OPEN_QUESTIONS 68 is about: a known list's `len` (the `Vec`'s length) and its `sum`,
+//! `min`, `max`, `reversed` and `sorted` (`store_list_field`: the written ones go one
+//! member deeper per member, and `sorted` is an insertion sort).
 
 use super::eval::{err, unsupported, Ev, R};
 use super::forc::field_name_value;
@@ -710,7 +715,10 @@ impl Ev {
         }
         // the store's answer, for a list that ends whose members are kept: what the written
         // definition means, worked out without walking it step by step (`library_tests.rs`
-        // checks that the two agree)
+        // checks that the two agree). For a known list this is the evaluator answering a
+        // written field natively, which OPEN_QUESTIONS 68 (point 2) keeps open: the written
+        // `sum` of 20 000 members goes 20 000 fields deep, and `sorted` is an insertion sort
+        // (`library_fields_of_long_lists_are_quick` does not finish within 3 GB without it).
         if let Some(x) = self.store_list_field(v, name, span)? {
             return Ok(Some(x));
         }
