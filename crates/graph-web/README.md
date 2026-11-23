@@ -10,41 +10,62 @@ the language) and its value. Plain clicks place the caret as before. `POST /api/
 answers with the compiler's own name resolution (`src/definition.rs`,
 `graph_compiler::book::definition`), in the sandboxed worker; tests in `tests/definition.rs`.
 
-## The Inputs panel
+## The preview and Runtime
 
-The notebook's **Values** view starts with **Inputs**: every input of the program in one
-list. An input is a value nothing decides that the program needs (book section 12): a field
-of a name the program is for, given a set and no value, or a name still a set that something
-computes with (`age` in `age + 1`). A name the program only uses as a set (on the right of a
-field, beside `&` or `|`, as a list's members, in a pattern) is a definition: each use is a
-value of its own, so it has no inputs (`values::definitions`); a name worked out from others
-is an output. The inputs are grouped by the struct each is a
-field of, each with its set, how it stands (given, started at its `Default` or first value,
-needs a value, or not taken and why) and an editor; beside it (below it on a phone) the tree
-of every value, where an input's **input** button goes to its editor. The editor is made
-from the compiler's description of the input's set (`graph_compiler::book::view::InputShape`,
-sent as `shape` by `/api/tree`), not guessed from how the set is written:
+Under each cell is its **preview**: every name the cell defines, with its set as the program
+works it out (`/api/tree`): `qty: in 1..=9;` shows `Int & >= 1 & <= 9`, a struct shows each
+field with its set, and a computed field the set it follows from (`cost: qty * price` shows
+`Int & >= 0 & <= …`). A struct's field nothing decides is not known, and shows its set, as in
+`:left`.
+
+**Runtime** (the toggle in the notebook's header) keeps the same cells and previews, and adds
+an editor for each **input**: a name the program writes as a set and nothing more, and takes
+as a value: read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as
+`age + 1`) or given whole to a field of a value of the program (`order: { qty, name }`).
+A name used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a
+field of a definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an
+input; a name computed from others is not an input either (`values::roles`). The
+program's inputs are plain names, so an example puts them in its first cells and gives
+them to its structs (`examples/inputs.graph`, `plain_page.graph`, and the notebook versions
+of the book's case studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's
+own files stay as they are).
+
+An input not given is its set, and so is everything that follows from it; its editor says
+where it could start (the `Default` of its store when that is in the set, else the least
+member that can be named; the language has no way to write a set with a starting value, so
+nothing is started). A value given narrows every set that follows from it, down to one
+value, in the same place: what narrowed flashes, with the set it was beside it for a
+moment (and in its tooltip). Runtime off: the values given are kept but not applied.
+
+Each editor is made from the compiler's description of the input's set
+(`graph_compiler::book::view::InputShape`, sent as `shape` by `/api/tree`), not guessed
+from how the set is written:
 
 - a choice of values (`"a" | "b"`, `Red | Green`, a whole number with fewer than 16
-  members such as `in 0..=9`): a list to pick from;
+  members such as `in 0..=9`) or `Bool`: a list to pick from (— leaves it not given);
 - a text (`Str`, a regex): a text box, typed as itself; the server writes it as a text
   (`kind` `Str` in `given`), so quotes and backslashes are part of the text;
 - a number: a number box within the set's bounds; a `Float64` typed `2.5` is given as
-  `(2.5).float`; `Bool`: a checkbox;
+  `(2.5).float`;
 - a choice that holds an open set (`Int32 | None`, `Int32 | "auto"`): the alternative, then
   its editor;
 - a list (`[T; <= n]`), map or set held as data: rows of the member's editor, no more than
   the set allows; a struct: its fields; a choice of structs: which one, then its fields;
 - anything else: a value written in the language.
 
-A value the program refuses is not taken: the last one taken stays, and the row says why in
-the compiler's words, with the lines of the values given called "the value given" (the
+A value the program refuses is not taken: the last one taken stays, and the editor says why
+in the compiler's words, with the lines of the values given called "the value given" (the
 program's lines are not the cells' lines, so they are left out), and a list refused for one
-of its members naming that member (`member 2 of `p.tags` (`p.tags[1]`)`).
+of its members naming that member (``member 2 of `tags` (`tags[1]`)``).
+
+**Cells.** Esc leaves a cell's text with the cell picked; then A adds a cell above it, B
+one below, ↑/↓ pick the cell above or below, Enter writes in it again. The **+** at a cell's
+top edge (on hover or focus) adds a cell above it; each cell's buttons move it up or down
+and add cells above or below (always shown on a phone).
 
 The **Examples** menu types an example into cells with its comments; the answers a tour lists
 at its end (`//   question => answer`) become question cells, each with the answer to expect
-(`tests/examples.rs` checks each answers so). Tests in `tests/inputs.rs`.
+(`tests/examples.rs` checks each answers so). Tests of the inputs: `tests/inputs.rs`.
 
 ## The Visualizer panel
 
@@ -61,7 +82,7 @@ closes it into one box, and tapping that opens it again.
 Inputs, outputs (the fields of the value asked for, and steps nothing reads), computed
 steps, known constants, tests (`<`, `==`, `is`, `has`, …) and choices are drawn each in
 their own shape and colour (the key is under the graph), in the page's light or dark
-colours. A step that is a field shows its value from the Values view; clicking a step opens
+colours. A step that is a field shows its value from the cells' previews; clicking a step opens
 it there, and clicking a row there selects its steps here. When an input is edited, the
 steps whose value changed flash and take their new values without moving. When the program
 changes, steps keep their identity (made from what they are and what they read): what

@@ -1,5 +1,5 @@
 //! The examples the page can type into the REPL: the tour (`examples/tour/`), the book's
-//! case studies and the Values view's inputs. They are part of the program, through
+//! case studies and an example of the inputs Runtime gives. They are part of the program, through
 //! `include_str!` (no file is read while it runs).
 //!
 //! Loading one types its statements, one line each, as if the visitor had typed them: each
@@ -17,9 +17,11 @@ pub struct Example {
     pub dir: &'static str,
 }
 
-const SENSOR: &str = include_str!("../../graph/examples/sensor/sensor.graph");
+// the book's case studies, written as notebooks: their inputs are names in the first cell
+// (the book's own files, which Rust runs, stay as they are)
+const SENSOR: &str = include_str!("../examples/sensor_notebook.graph");
 const PLAIN_PAGE: &str = include_str!("../examples/plain_page.graph");
-const PAGE: &str = include_str!("../../graph/examples/reactive_page/page.graph");
+const PAGE: &str = include_str!("../examples/page_notebook.graph");
 
 const INPUTS: &str = include_str!("../examples/inputs.graph");
 
@@ -117,7 +119,7 @@ pub const EXAMPLES: &[Example] = &[
         id: "sensor",
         title: "A sensor (section 14)",
         source: SENSOR,
-        dir: "crates/graph/examples/sensor",
+        dir: "crates/graph-web/examples",
     },
     Example {
         id: "plain-page",
@@ -129,11 +131,11 @@ pub const EXAMPLES: &[Example] = &[
         id: "page",
         title: "A reactive page (section 15)",
         source: PAGE,
-        dir: "crates/graph/examples/reactive_page",
+        dir: "crates/graph-web/examples",
     },
     Example {
         id: "inputs",
-        title: "Inputs of many shapes (the Values view)",
+        title: "Inputs of many shapes (Runtime)",
         source: INPUTS,
         dir: "crates/graph-web/examples",
     },

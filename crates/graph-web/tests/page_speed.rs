@@ -96,9 +96,9 @@ fn the_reactive_page_runs_in_the_web_repl_within_its_limits() {
     assert!(r.get("error").is_none(), "{r}");
     assert!(took < budget, "the Runtime pane took {took:?}");
     let given = json!([
-        ["page.users", users, "value"],
-        ["page.comments", comments, "value"],
-        ["page.selected", "u1", "Str"],
+        ["users", users, "value"],
+        ["comments", comments, "value"],
+        ["selected", "u1", "Str"],
     ]);
     let (r, took) = req(
         &app,

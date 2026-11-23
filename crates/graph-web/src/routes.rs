@@ -361,7 +361,7 @@ impl App {
         }
     }
 
-    /// The Values view's tree of every name, with the values given (`given`: JSON
+    /// The cells' previews: the tree of every name, with the values given (`given`: JSON
     /// `[[path, text, kind]]`).
     pub(crate) fn tree(&self, s: &Session, given: &str) -> Response {
         let given: Value = serde_json::from_str(given).unwrap_or(json!([]));
@@ -394,8 +394,18 @@ impl App {
             "given": given,
             "questions": questions,
         });
+        // the cell each name is defined in, for its preview there
+        let mut at: serde_json::Map<String, Value> = serde_json::Map::new();
+        for c in &s.cells {
+            for n in defined_names(&c.code) {
+                at.entry(n).or_insert_with(|| json!(c.id));
+            }
+        }
         match self.job(job) {
-            Ok(v) => Response::json(v),
+            Ok(mut v) => {
+                v["cells"] = Value::Object(at);
+                Response::json(v)
+            }
             Err(e) => Response::json(json!({ "error": e, "names": [], "loaded": [] })),
         }
     }

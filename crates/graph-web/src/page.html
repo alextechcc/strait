@@ -77,43 +77,26 @@
   .tree input.v.pick { border-style:dashed; }
   .tree input.v.bad { border-color:var(--warn); }
   .tree .ingo { padding:0 6px; font-size:11px; border-radius:9px; color:var(--accent); margin-left:4px; vertical-align:1px; font-family:system-ui, sans-serif; }
-  /* the Values view: the Inputs panel, then the tree; side by side when there is room */
-  #valuesview { container-type:inline-size; }
-  .sec { font:600 11.5px system-ui, sans-serif; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:2px 0 6px; }
-  .sec .note { text-transform:none; letter-spacing:0; font-weight:400; }
-  #inputs { margin-bottom:12px; padding-bottom:6px; border-bottom:1px solid var(--line); }
-  @container (min-width: 740px) {
-    #vgrid { display:grid; grid-template-columns:minmax(300px, 5fr) 6fr; gap:16px; height:100%; }
-    #vgrid > section { min-height:0; overflow:auto; }
-    #inputs { margin:0; padding:0 12px 0 0; border-bottom:0; border-right:1px solid var(--line); }
-    #vgrid:has(#inputs[hidden]) { display:block; }
-  }
-  .inhelp { font-size:12.5px; color:var(--muted); margin:0 0 8px; }
-  .inhelp summary { cursor:pointer; }
-  .inhelp p { margin:4px 0; max-width:62ch; }
-  .inhelp code { background:var(--bg); border-radius:4px; padding:0 3px; }
-  .ingroup { margin:0 0 10px; }
-  .ingroup > .gh { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13px; margin:2px 0 2px; }
-  details.ingroup > summary { cursor:pointer; }
-  .inrow { display:grid; grid-template-columns:minmax(5em, max-content) minmax(0, 1fr); gap:1px 10px; align-items:start; padding:5px 6px; border-radius:6px; border-left:3px solid transparent; }
-  .inrow:hover, .inrow:focus-within { background:var(--bg); }
-  .inrow .inname { grid-column:1; padding-top:3px; font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:13.5px; color:var(--fld); overflow-wrap:anywhere; }
-  .inrow .inedit { grid-column:2; min-width:0; }
-  .inrow .inmeta { grid-column:2; font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
-  .inrow .inset { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
-  .inrow .inwhy { color:var(--warn); margin-top:1px; }
-  .inrow.refused { border-left-color:var(--warn); }
-  .inrow.refused .instate { color:var(--warn); font-weight:600; }
-  .inrow.needs { border-left-color:var(--tag); }
-  .inrow.needs .instate { color:var(--tag); font-weight:600; }
-  .inrow.pending .instate::after { content:" …"; }
-  .inrow.hlrow { animation:flash 1.4s; }
-  @container (max-width: 420px) { .inrow { grid-template-columns:minmax(0, 1fr); } .inrow > * { grid-column:1 !important; } .inrow .inname { padding-top:0; } }
-  #inputlist input.v, #inputlist select.v { padding:3px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
-  #inputlist .inrow.refused .inedit > input.v, #inputlist .inrow.refused .inedit > .veither input.v { border-color:var(--warn); }
-  #inputlist input.vtext { width:min(100%, 26em); }
-  #inputlist input.vnum { width:min(100%, 14em); }
-  #inputlist input:focus-visible, #inputlist select:focus-visible, #inputlist button:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  /* each cell's preview: the names it defines with their sets; in Runtime, the editors */
+  .pv { padding:2px 8px 2px 18px; }
+  .pv .row { padding:1px 0; }
+  .pv .row.inp { padding:2px 0; }
+  .pv .was { color:var(--muted); margin-left:8px; font-size:12px; text-decoration:line-through; animation:fadeout 2.6s forwards; }
+  .inslot, .inbox { display:inline; }
+  .inbox .inmeta { font:12px system-ui, sans-serif; color:var(--muted); overflow-wrap:anywhere; margin-left:8px; }
+  .inbox > .vlist, .inbox > .vstruct, .inbox > .vchoice { margin:2px 0 2px 16px; }
+  .inbox .inset { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .inbox .inwhy { display:block; color:var(--warn); }
+  .inbox.refused input.v, .inbox.refused select.v { border-color:var(--warn); }
+  .inbox.pending .inmeta::after { content:" …"; }
+  .pv input.v, .pv select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
+  .pv input.vtext { width:min(100%, 22em); }
+  .pv input.vnum { width:min(100%, 12em); }
+  .pv input:focus-visible, .pv select:focus-visible, .pv button:focus-visible, .pv .tg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+  .rtbtn[aria-pressed="true"] { background:var(--sel); color:var(--accent); border-color:var(--accent); font-weight:600; }
+  .cell:focus { outline:2px solid var(--accent); outline-offset:-2px; border-radius:6px; }
+  .cell .gap { position:absolute; left:50%; top:-11px; transform:translateX(-50%); padding:0 9px; font-size:12px; line-height:18px; border-radius:9px; opacity:0; z-index:3; }
+  .cell:hover > .gap, .cell .gap:focus-visible { opacity:.9; }
   .vbool { display:inline-flex; align-items:center; gap:6px; cursor:pointer; padding-top:2px; }
   .vbool input { width:18px; height:18px; margin:0; accent-color:var(--accent); }
   .veither { display:inline-flex; flex-wrap:wrap; gap:6px; align-items:center; max-width:100%; }
@@ -128,7 +111,7 @@
   .vrow { display:flex; flex-wrap:wrap; gap:4px 6px; align-items:flex-start; padding:3px 0; border-bottom:1px dashed var(--line); }
   .vrow > .vnum-k { color:var(--muted); font-size:11px; min-width:1.4em; padding-top:5px; font-family:ui-monospace, monospace; }
   .vrow > .vstruct { flex:1 1 12em; }
-  #inputlist .vrow > input.v, #inputlist .vrow > select.v, #inputlist .vrow > .veither { flex:1 1 7em; min-width:5em; width:auto; }
+  .pv .vrow > input.v, .pv .vrow > select.v, .pv .vrow > .veither { flex:1 1 7em; min-width:5em; width:auto; }
   .vtools { display:inline-flex; gap:2px; margin-left:auto; }
   .vtools button.tiny { padding:0 7px; font-size:12px; min-width:28px; min-height:26px; }
   .vfoot { display:flex; gap:8px; align-items:center; }
@@ -235,22 +218,13 @@
 <div id="parkedpanes" hidden></div>
 
 <template id="t-notebook"><div class="pane" data-id="notebook"><header>
-  <div class="seg" role="tablist" aria-label="what the notebook shows"><button role="tab" id="vcells" aria-selected="true" title="the cells as written, with what each expression gives">Cells</button><button role="tab" id="vvalues" aria-selected="false" title="every name with its value: inputs you can edit, outputs worked out from them">Values</button></div>
-  <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes · <span class="modkey">Ctrl</span>+click: definition</span>
-  <span class="note hint" id="valueshint" hidden>give the inputs; every value that depends on them is worked out again</span>
-  <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="settle" hidden title="each kept field takes what its next value says">settle</button><button id="inputsreset" hidden title="give every input its starting value again">reset inputs</button></header>
+  <button id="runtime" class="rtbtn" aria-pressed="false" title="Runtime: give a value to each name that is a set and nothing more, and watch every set that follows from it narrow">Runtime</button>
+  <span class="note hint" id="cellshint">cells run as you type · Shift+Enter: next cell · Tab completes · <span class="modkey">Ctrl</span>+click: definition · Esc then A/B: a cell above/below</span>
+  <span class="sp"></span><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" hidden title="take back every value given, so each input is its set again">clear inputs</button></header>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell">+ cell</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. <b>Values</b> shows every name with its value; edit an input there.</p></div></div>
-  <div class="body" id="valuesview" hidden><div id="vgrid">
-    <section id="inputs" aria-labelledby="inputshead" hidden><h2 class="sec" id="inputshead">Inputs <span class="note" id="inputsnote"></span></h2>
-      <details class="inhelp"><summary>which values are inputs?</summary>
-      <p>An input is a value nothing in the program decides, that the program needs (book section 12): a field the program gives a set but no value (<code>name: Str</code>), or a name still a set that something computes with (<code>age</code> in <code>age + 1</code>).</p>
-      <p>A name the program only uses as a set is a definition, not a value of the program, and has no inputs: one on the right of a field (<code>mode: Mode</code>), beside <code>&amp;</code> or <code>|</code> (<code>Room &amp; { w: 3 }</code>, <code>Circle | Square</code>), as the members of a list (<code>[Item; &lt;= 4]</code>) or in a pattern (<code>x is Teen</code>). Each of those uses is a value of its own, with its own inputs. A question that only names it (<code>Teen</code>) shows it as written. A name worked out from others (<code>size: kitchen.area</code>) is an output, not an input.</p>
-      <p>A value the program refuses is not taken: the last one taken stays, and the row says why.</p></details>
-      <div id="inputlist"></div></section>
-    <section id="valuescol" aria-labelledby="valueshead"><h2 class="sec" id="valueshead">Values</h2><div id="tree" class="tree"></div><div id="treeerr" class="bad"></div></section>
-  </div></div></div></template>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Library</b> panel and press <b>try</b>. Under each cell is every name it defines, with its set. Turn on <b>Runtime</b> to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
+</div></template>
 <template id="t-library"><div class="pane" data-id="library"><div id="libtop"><input id="libfilter" type="search" placeholder="search the library: split, sorted, Html…" aria-label="search the library" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
   <div class="body" id="liblist"><p class="note">loading…</p></div></div></template>
 <template id="t-viz"><div class="pane" data-id="viz"><div id="viz">
@@ -501,32 +475,23 @@ $("panels").onchange = () => {
   if (p === "-reset") resetLayout(); else if (p) showTab(p);
 };
 
-// ---- the notebook's two views of one program: the cells as written, and every name with
-// its value (inputs edited in place, outputs worked out from them)
-let view = store.get("graph.view", "cells") === "values" ? "values" : "cells";
-function setView(v) {
-  view = v === "values" ? "values" : "cells"; store.set("graph.view", view);
-  $("vcells").setAttribute("aria-selected", String(view === "cells"));
-  $("vvalues").setAttribute("aria-selected", String(view === "values"));
-  $("cellsview").hidden = $("cellshint").hidden = view !== "cells";
-  $("valuesview").hidden = $("valueshint").hidden = view !== "values";
-  headerButtons();
-  if (view === "cells") hideChips();
+// ---- Runtime: the same cells and previews; the names that are sets and nothing more, that
+// the program takes, get editors in their previews, and the values given narrow every set
+// that follows from them
+let runtime = store.get("graph.runtime", false) === true;
+function setRuntime(on) {
+  runtime = !!on; store.set("graph.runtime", runtime);
+  $("runtime").setAttribute("aria-pressed", String(runtime));
+  headerButtons(); loadTree();
 }
 function headerButtons() {
-  const values = view === "values";
-  $("settle").hidden = !values || !Object.values(treeData?.inputs || {}).some(i => i.kept);
-  $("inputsreset").hidden = !values || !treeGiven.length;
+  $("inputsreset").hidden = !runtime || !treeGiven.length;
 }
-$("vcells").onclick = () => setView("cells");
-$("vvalues").onclick = () => setView("values");
-for (const b of [$("vcells"), $("vvalues")]) b.onkeydown = e => {
-  if (e.key === "ArrowLeft" || e.key === "ArrowRight") { e.preventDefault(); const to = view === "cells" ? "values" : "cells"; setView(to); $(to === "cells" ? "vcells" : "vvalues").focus(); }
-};
+$("runtime").onclick = () => setRuntime(!runtime);
 $("inputsreset").onclick = () => {
   treeGiven = []; lastEdited = null; lastRefused = null; givenVersion++;
-  // every editor is made again, at its start
-  inputEds = {}; inputSig = "";
+  // every editor is made again, empty
+  inputEds = {};
   loadTree();
 };
 
@@ -537,13 +502,26 @@ const newId = () => "c" + Date.now().toString(36) + (nextId++);
 function cellEl(c) {
   const d = document.createElement("div"); d.className = "cell"; d.dataset.id = c.id;
   d.innerHTML = `<div class="ctl"><button data-a="run" class="runbtn" title="run">▶</button><button data-a="up" title="move up">↑</button><button data-a="down" title="move down">↓</button><button data-a="above" title="add a cell above">+↑</button><button data-a="below" title="add a cell below">+↓</button><button data-a="fold" title="hide the result">▾</button><button data-a="def" class="defbtn" disabled title="show where the word at the caret is defined (Ctrl+click a word, or Alt+Enter)" aria-label="show definition">def</button><button data-a="del" title="delete">✕</button></div>
-    <div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="a statement, or an expression to see"></textarea></div><div class="out"></div>`;
+    <div class="ed"><pre class="mono"></pre><textarea spellcheck="false" autocapitalize="off" autocorrect="off" rows="1" placeholder="a statement, or an expression to see"></textarea></div><div class="out"></div><div class="pv tree" hidden></div>
+    <button class="gap" data-a="above" title="add a cell above this one" aria-label="add a cell above">+</button>`;
+  d.tabIndex = -1;
+  // with the cell picked and its text not being written (Esc), A adds a cell above it, B one
+  // below, Enter writes in it again (as in Jupyter)
+  d.addEventListener("keydown", e => {
+    if (e.target !== d || e.ctrlKey || e.metaKey || e.altKey) return;
+    const k = cells.indexOf(c), key = e.key.toLowerCase();
+    if (key === "a") { e.preventDefault(); addCell(k, ""); }
+    else if (key === "b") { e.preventDefault(); addCell(k + 1, ""); }
+    else if (e.key === "Enter") { e.preventDefault(); d.querySelector("textarea").focus(); }
+    else if (e.key === "ArrowUp" && k > 0) { e.preventDefault(); cellDiv(cells[k - 1].id)?.focus(); }
+    else if (e.key === "ArrowDown" && k < cells.length - 1) { e.preventDefault(); cellDiv(cells[k + 1].id)?.focus(); }
+  });
   const ta = d.querySelector("textarea");
   ta.value = c.code; paint(d);
   ta.oninput = () => { c.code = ta.value; edited = true; closePeek(); paint(d); showWelcome(); queueCompletion(ta); queueNotebook(); };
   ta.onkeydown = e => keys(e, c, ta);
   ta.addEventListener("mousedown", e => defClick(e, d, ta));
-  d.querySelectorAll(".ctl button").forEach(b => b.onclick = () => act(b.dataset.a, c));
+  d.querySelectorAll(".ctl button, .gap").forEach(b => b.onclick = () => act(b.dataset.a, c));
   // the def button keeps the caret (and a phone's keyboard) where they are
   d.querySelector(".defbtn").addEventListener("pointerdown", e => e.preventDefault());
   d.querySelector(".defbtn").addEventListener("mousedown", e => e.preventDefault());
@@ -554,6 +532,8 @@ function renderCells() {
   closePeek();
   const box = $("cells"); box.innerHTML = "";
   for (const c of cells) { const d = cellEl(c); box.appendChild(d); showResult(c.id, false); }
+  // the previews are written again in the new cells (what was shown flashes no more)
+  lastTexts = {}; drawPreviews();
   showWelcome();
 }
 // a word of help while the notebook is empty
@@ -569,11 +549,10 @@ function showResult(id, flash) {
   if (!tx) { tx = document.createElement("div"); tx.className = "restext"; out.prepend(tx); }
   // an answer that waits for inputs is worked out again with the inputs of the Values view
   // (that answer follows); one that differs from the program as written says so
-  const waits = r.error && /^error E-NOT-KNOWN/.test(r.output) && !r.fromInputs;
-  const withInputs = r.fromInputs && r.base !== undefined && r.output !== r.base && !r.error;
+  const waits = r.error && /^error E-NOT-KNOWN/.test(r.output);
+  const withInputs = runtime && r.fromInputs && r.base !== undefined && r.output !== r.base && !r.error;
   tx.innerHTML = r.output && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error && !waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${waits ? '<span class="note">waiting for its inputs…</span>' : r.error ? esc(r.output) : hl(r.output)}</div>` : "";
-  if (withInputs && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs"><a href="#" title="this answer uses the inputs given (or started) in the Values view">with the inputs in Values</a></div>`);
-  tx.querySelector(".withinputs a")?.addEventListener("click", e => { e.preventDefault(); setView("values"); });
+  if (withInputs && !(c && c.fold)) tx.insertAdjacentHTML("beforeend", `<div class="withinputs note">with the values given in Runtime</div>`);
   if (r.html != null && !(c && c.fold)) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
     showPage(box, r.html);
@@ -589,7 +568,11 @@ function keys(e, c, ta) {
   else if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); runAll(); }
   else if (e.key === "Tab" && !e.shiftKey) { e.preventDefault(); complete(ta, true); }
   else if (e.key === "Enter" && e.altKey) { e.preventDefault(); openPeek(cellDiv(c.id), ta.selectionStart); }
-  else if (e.key === "Escape") { if (peekOpen()) { e.preventDefault(); closePeek(); } hideChips(); }
+  else if (e.key === "Escape") {
+    if (peekOpen()) { e.preventDefault(); closePeek(); }
+    else if (!$("chips")?.children.length) cellDiv(c.id)?.focus();
+    hideChips();
+  }
 }
 function focusCell(c) { const d = cellDiv(c.id); if (d) d.querySelector("textarea").focus(); }
 function addCell(k, code) { const c = { id:newId(), code }; cells.splice(k, 0, c); renderCells(); focusCell(c); return c; }
@@ -600,7 +583,7 @@ function act(a, c) {
   if (a === "down" && k < cells.length - 1) { cells.splice(k, 1); cells.splice(k + 1, 0, c); renderCells(); }
   if (a === "above") addCell(k, "");
   if (a === "below") addCell(k + 1, "");
-  if (a === "fold") { c.fold = !c.fold; showResult(c.id, false); }
+  if (a === "fold") { c.fold = !c.fold; showResult(c.id, false); drawPreviews(); }
   if (a === "del") { cells.splice(k, 1); renderCells(); runAll(); }
   if (a === "def") { const d = cellDiv(c.id); openPeek(d, d.querySelector("textarea").selectionStart); }
 }
@@ -656,8 +639,8 @@ function newNotebook() {
   exampleRun++; skipping = true; $("skip").hidden = true;
   clearTimeout(notebookTimer); clearTimeout(treeTimer); running++; treeAsked++;
   cells = []; results = {}; treeGiven = []; givenVersion++; lastTexts = {}; lastEdited = lastRefused = null; edited = false;
-  inputEds = {}; inputSig = "";
-  $("tree").innerHTML = ""; $("treeerr").textContent = ""; $("status").textContent = "";
+  inputEds = {};
+  $("status").textContent = "";
   $("rustcode").textContent = ""; steps = []; vizShown = ""; drawViz(true); $("vizinfo").textContent = "";
   renderCells(); addCell(0, "");
   resetting = api("POST", "/api/reset", {}).catch(() => {}).then(() => { resetting = null; loadTree(); });
@@ -919,7 +902,7 @@ $("examples").onchange = async () => {
   const r = await api("GET", "/api/example?id=" + encodeURIComponent(id));
   if (mine !== exampleRun) return;
   if (r.error) { $("status").textContent = r.error; return; }
-  setView("cells"); if (innerWidth <= 900) showTab("notebook");
+  if (innerWidth <= 900) showTab("notebook");
   skipping = false; $("skip").hidden = false;
   // an empty last cell is used first
   if (cells.length && !cells[cells.length - 1].code.trim()) { cells.pop(); renderCells(); }
@@ -964,7 +947,6 @@ function drawLibrary() {
 }
 // the example goes into a new cell below the one last written in (or at the end), and runs
 function tryExample(code) {
-  setView("cells");
   const from = lastTa && lastTa.isConnected ? cells.find(c => c.id === lastTa.closest(".cell").dataset.id) : null;
   let k = from ? cells.indexOf(from) + 1 : cells.length;
   if (!from && cells.length && !cells[cells.length - 1].code.trim()) { cells[cells.length - 1].code = code; k = -1; renderCells(); focusCell(cells[cells.length - 1]); }
@@ -1044,6 +1026,8 @@ function bindPage(f) {
       else if (kind === "Str") text = el.value;
       else { text = el.value.trim(); if (!text) return; }
       give(path, text, el.type === "checkbox" ? "value" : kind);
+      // a value given in a page is given in Runtime
+      if (!runtime) { runtime = true; store.set("graph.runtime", true); $("runtime").setAttribute("aria-pressed", "true"); }
       clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
     };
     el.oninput = change; el.onchange = change;
@@ -1059,7 +1043,7 @@ function morph(from, to, doc, changed) {
   // a page shown in the tree keeps its frame: only its attributes change
   if (from.classList && from.classList.contains("pagebox") && from.querySelector("iframe")) return;
   // a structured editor keeps its rows and what is typed in them
-  if (from.classList && from.classList.contains("sed") && from.firstChild) return;
+  if (from.classList && from.classList.contains("inslot") && from.firstChild) return;
   const byId = {}; for (const c of Array.from(from.childNodes)) if (c.id) byId[c.id] = c;
   let cur = from.firstChild;
   for (const t of Array.from(to.childNodes)) {
@@ -1072,7 +1056,13 @@ function morph(from, to, doc, changed) {
   while (cur) { const n = cur.nextSibling; from.removeChild(cur); cur = n; }
 }
 
-// ---------------------------------------------------------------- Values: the tree of values
+// ---------------------------------------------------------------- the preview: each name's set
+// Under each cell, every name it defines is written with its set as the program works it out
+// (`/api/tree`): `Int32`, `in 1..=9`, a struct's fields each with its set, a computed field's
+// set from what it is computed from. In Runtime, a name that is a set and nothing more, that
+// the program takes (an input: `qty: in 1..=9;` read by `total: qty * price`), gets an
+// editor there; a value given narrows every set that follows from it, down to one value, in
+// the same place, and what narrowed flashes, with the set it was beside it for a moment.
 let givenVersion = 0, lastEdited = null, lastRefused = null, treeGiven = [], lastTexts = {}, treeData = null, treeOpen = store.get("graph.open", {}), treeTimer = null, treeAsked = 0;
 // what is being worked out on the server, shown in the notebook's header
 let busy = 0;
@@ -1081,78 +1071,83 @@ async function loadTree(focusPath) {
   const asked = ++treeAsked, version = givenVersion;
   let r;
   setBusy(1);
-  try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(treeGiven))); }
+  // the values given count only in Runtime
+  const given = runtime ? treeGiven : [];
+  try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(given))); }
   catch (e) { r = { error:"the server could not be reached: " + e.message, names:[] }; }
   finally { setBusy(-1); }
   if (asked !== treeAsked) return;
-  // a refusal is shown at the input it is about; here only when there is none
-  $("treeerr").textContent = r.error || (r.refused && !lastEdited ? "not taken: " + r.refused : "");
-  // a value the program refuses is not taken: the editor shows the refusal, the tree what was
-  // (the compiler's words, without their code, which stays in the title)
+  if (r.error) $("status").textContent = r.error;
+  // a value the program refuses is not taken: the editor shows the refusal, the preview what
+  // was (the compiler's words, without their code, which stays in the title)
   lastRefused = r.refused ? { path:lastEdited, why:r.refused.replace(/^E-[A-Z-]+: /, ""), full:r.refused } : null;
   // what was taken, each path once, written in the language (unless more was given since)
-  if (r.given && version === givenVersion) treeGiven = r.given.map(([p, v]) => [p, v, "value"]);
-  treeData = r; drawTree(focusPath); drawInputs();
+  if (runtime && r.given && version === givenVersion) treeGiven = r.given.map(([p, v]) => [p, v, "value"]);
+  treeData = r; drawPreviews(focusPath);
   $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
     const old = results[result.id];
-    results[result.id] = { ...result, base:old?.base, fromInputs:true, changed:!!old?.fromInputs && old.output !== result.output };
+    results[result.id] = { ...result, base:old?.base, fromInputs:runtime, changed:old?.output !== result.output };
     showResult(result.id, true);
   }
 }
-function drawTree(focusPath) {
+// Writes each cell's preview: the names it defines (patched, not written again, so what is
+// open, typed or shown stays), each input's editor put in its place.
+function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
-  const texts = {}; let html = "";
-  for (const n of r.names || []) html += node(n, 0, texts, true);
-  if ((r.loaded || []).length) html += `<details class="loaded"><summary>loaded files</summary>${r.loaded.map(n => node(n, 0, texts, true)).join("")}</details>`;
-  if (!html) html = '<span class="note">nothing defined yet: write a statement in a cell, such as <code>age: 30;</code></span>';
-  // the tree is patched, not written again: what is open, typed or shown stays (a page's
-  // frame keeps its scroll and nodes, and is patched below)
-  const next = $("tree").cloneNode(false); next.innerHTML = html;
-  morph($("tree"), next, document);
-  const changedPaths = Object.keys(texts).filter(p => lastTexts[p] !== undefined && lastTexts[p] !== texts[p]);
-  if (view === "values") for (const p of changedPaths) { const row = rowOf(p); if (row) row.classList.add("changed"); }
+  const byCell = {};
+  for (const n of r.names || []) { const id = r.cells?.[n.label]; if (id) (byCell[id] ||= []).push(n); }
+  const texts = {};
+  for (const c of cells) {
+    const d = cellDiv(c.id); if (!d) continue;
+    const pv = d.querySelector(".pv"), next = pv.cloneNode(false);
+    next.innerHTML = (byCell[c.id] || []).map(n => node(n, 0, texts, true)).join("");
+    morph(pv, next, document);
+    pv.hidden = !!c.fold || !next.innerHTML;
+  }
+  // what narrowed (or changed) flashes, with what it was beside it for a moment
+  const changed = Object.keys(texts).filter(p => lastTexts[p] !== undefined && lastTexts[p] !== texts[p]);
+  for (const p of changed) {
+    const row = rowOf(p); if (!row) continue;
+    // an input's own editor shows what it was given
+    if (row.classList.contains("inp")) continue;
+    row.classList.remove("changed"); void row.offsetWidth; row.classList.add("changed");
+    const was = lastTexts[p].length > 60 ? lastTexts[p].slice(0, 57) + "…" : lastTexts[p];
+    row.title = "was: " + lastTexts[p];
+    row.querySelector(":scope > .was")?.remove();
+    const s = h("s", "was mono", esc(was)); s.setAttribute("aria-label", "was " + was); row.append(s);
+    setTimeout(() => s.remove(), 2600);
+  }
   lastTexts = texts;
-  flashViz(changedPaths);
-  $("tree").querySelectorAll(".tg").forEach(t => t.onclick = () => { const p = t.dataset.p; treeOpen[p] = !isOpen(p, t.dataset.o === "1"); store.set("graph.open", treeOpen); drawTree(); });
-  $("tree").querySelectorAll("[data-go]").forEach(b => b.onclick = () => focusInput(b.dataset.go));
+  flashViz(changed);
+  document.querySelectorAll(".pv .tg[data-p]").forEach(t => t.onclick = () => { const p = t.dataset.p; treeOpen[p] = !isOpen(p, t.dataset.o === "1"); store.set("graph.open", treeOpen); drawPreviews(); });
+  mountInputs();
   headerButtons();
   if (focusPath) reveal(focusPath);
 }
 function isOpen(p, dflt) { return p in treeOpen ? treeOpen[p] : dflt; }
-function rowOf(p) { return $("tree").querySelector(`.row[data-p="${CSS.escape(p)}"]`); }
+function rowOf(p) { return document.querySelector(`.pv .row[data-p="${CSS.escape(p)}"]`); }
 function node(n, depth, texts, top) {
   const label = n.label ?? "", p = n.path;
-  const isTop = top;
-  const head = isTop ? `<span class="k-def">${esc(label)}</span>: ` : (/^[0-9]+$/.test(label) ? "" : `<span class="k-fld">${esc(label)}</span>: `);
-  const end = isTop ? ";" : ",";
+  const head = top ? `<span class="k-def">${esc(label)}</span>: ` : (/^[0-9]+$/.test(label) ? "" : `<span class="k-fld">${esc(label)}</span>: `);
+  const end = top ? ";" : ",";
   texts[p] = n.text;
-  if (n.input) {
-    // an input is edited in the Inputs panel; here it is its value, and a way there
-    const i = n.input, waits = i.given == null && i.pick;
-    const v = waits ? `<span class="note">needs a value · ${esc(i.set || "")}</span>` : hl(n.text) + end;
-    return `<div class="row inp" data-p="${esc(p)}"><span class="tg"></span>${head}${v} <button class="ingo" data-go="${esc(p)}" title="edit this input in the Inputs panel" aria-label="edit the input ${esc(p)}">input</button></div>`;
-  }
+  // an input, in Runtime: its editor (put in by `mountInputs`), then its set
+  if (n.input && runtime) return `<div class="row inp" data-p="${esc(p)}"><span class="tg"></span>${head}<span class="inslot" data-in="${esc(p)}"></span></div>`;
   const many = (n.kind === "struct" || n.kind === "list") && n.children.length;
   if (!many) return `<div class="row" data-p="${esc(p)}"><span class="tg"></span>${head}${n.kind === "error" ? `<span class="bad">${esc(n.text)}</span>` : hl(n.text)}${end}</div>`;
   // a list or struct short enough to write on one line stays on one line unless it is opened
   const line = inline(n, 72);
-  // what holds an input is open, so every input can be reached
-  // a struct the program gives fields to where it uses it is folded, with where: it is
-  // opened like any other, and then its inputs can be given
-  const dflt = !n.folded && (n.open || hasInput(n)) && line == null, open = isOpen(p, dflt);
-  const fold = n.folded ? ` <span class="note">${esc(n.folded)}</span>` : "";
+  const dflt = n.open && line == null, open = isOpen(p, dflt);
   const [o, c] = n.kind === "list" ? ["[", "]"] : ["{", "}"];
-  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▸</span>${head}${hl(line ?? n.text)}${end}${fold}</div>`;
+  if (!open) return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}" role="button" tabindex="0" aria-label="open ${esc(label)}">▸</span>${head}${hl(line ?? n.text)}${end}</div>`;
   let inner = n.children.map(ch => `<div class="n">${node(ch, depth + 1, texts, false)}</div>`).join("");
   if (n.more) inner += `<div class="n"><span class="note">… ${n.more} more</span></div>`;
-  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}">▾</span>${head}<span class="k-op">${o}</span>${fold}</div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
+  return `<div class="row" data-p="${esc(p)}"><span class="tg" data-p="${esc(p)}" data-o="${dflt ? 1 : 0}" role="button" tabindex="0" aria-label="close ${esc(label)}">▾</span>${head}<span class="k-op">${o}</span></div>${inner}<div class="row"><span class="tg"></span><span class="k-op">${c}</span>${end}</div>`;
 }
-const hasInput = n => !!n.input || (n.children || []).some(hasInput);
-// A value written on one line from its entries, or null when it holds an input or is longer
-// than `room` characters.
+// A value written on one line from its entries, or null when it is longer than `room`.
 function inline(n, room) {
-  if (n.input || n.kind === "error") return null;
+  if (n.kind === "error") return null;
   if (!(n.kind === "struct" || n.kind === "list") || !(n.children || []).length) return n.text.length <= room ? n.text : null;
   if (n.more) return null;
   const parts = [];
@@ -1166,21 +1161,18 @@ function inline(n, room) {
   }
   return n.kind === "list" ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
 }
-// ---------------------------------------------------------------- Inputs: every input in one place
-// Every input of the program (a field nothing decides, or a name that is still a set) is
-// listed in the Inputs panel, grouped by the struct it is a field of, with its set, how it
-// stands, and an editor made from the compiler's description of its set (`shape`):
+// ---- the editors of the inputs
+// Each is made from the compiler's description of the input's set (`shape`):
 //   values  — one of a few values (tags, texts, numbers, a small range): a list to pick from
 //   str     — a text, typed as itself (no quotes); the server writes it as a text
 //   number  — a number box within the set's bounds; a Float64 is written `(x).float`
-//   bool    — a checkbox
+//   bool    — true or false
 //   either  — a choice of kinds (`Int32 | "auto"`, `T | None`): the kind, then its editor
 //   list, set, map — rows, each the member's editor, at most as many as the set allows
 //   struct  — its fields; choice — one of several structs, then its fields
 //   text    — anything else, written in the language
-// A value the program refuses is not taken (the last one taken stays): the row says why, in
-// the compiler's words.
-
+// Left empty (or at —), an input is not given: it stays its set. A value the program refuses
+// is not taken (the last one taken stays): the editor says why, in the compiler's words.
 // a text written as the language writes it (Rust's escapes), and read back
 const quote = s => '"' + Array.from(s).map(c => {
   const n = c.codePointAt(0);
@@ -1209,6 +1201,8 @@ function make(sh, changed) {
 function makeOf(sh, changed) {
   switch (sh.kind) {
     case "bool": {
+      // an input not given yet: false, true, or not given
+      if (sh.empty) return makeOf({ kind:"values", values:["false", "true"], empty:true }, changed);
       const lab = h("label", "vbool"), box = h("input"), word = h("span", "mono", "false");
       box.type = "checkbox"; lab.append(box, word);
       const show = () => { word.textContent = String(box.checked); };
@@ -1218,19 +1212,24 @@ function makeOf(sh, changed) {
     case "values": {
       // one value: nothing to pick
       if (sh.values.length === 1) return { el:h("span", "mono fixed", hl(sh.values[0])), text:() => sh.values[0], fixed:true };
-      const sel = h("select", "v"); sh.values.forEach(t => sel.add(new Option(t, t)));
+      const sel = h("select", "v");
+      if (sh.empty) sel.add(new Option("—", ""));
+      sh.values.forEach(t => sel.add(new Option(t, t)));
       sel.onchange = changed;
-      return { el:sel, input:sel, text:() => sel.value, set:v => { if (sh.values.includes(v)) sel.value = v; } };
+      return { el:sel, input:sel, text:() => sel.value, empty:() => sel.value === "",
+               set:v => { if (sh.values.includes(v) || (sh.empty && v === "")) sel.value = v; } };
     }
     case "str": {
       const inp = plainBox("v vtext"); inp.type = "text"; inp.placeholder = "type a text"; typed(inp, changed);
-      return { el:inp, input:inp, text:() => quote(inp.value), give:() => [inp.value, "Str"], set:v => { inp.value = unquote(v); } };
+      // an input left empty is not given (a text of its own is typed as it is)
+      return { el:inp, input:inp, text:() => quote(inp.value), give:() => [inp.value, "Str"], set:v => { inp.value = unquote(v); },
+               empty:sh.empty ? () => inp.value === "" : undefined };
     }
     case "number": {
       const inp = plainBox("v vnum"); inp.type = "number"; inp.step = sh.whole ? "1" : "any";
       if (sh.min != null) inp.min = sh.min; if (sh.max != null) inp.max = sh.max;
       if (sh.whole && sh.min != null && +sh.min >= 0) inp.inputMode = "numeric";
-      inp.placeholder = sh.whole ? "a whole number" : "a number";
+      inp.placeholder = sh.suggest != null ? "e.g. " + numberOf(sh.suggest) : sh.whole ? "a whole number" : "a number";
       typed(inp, changed);
       const t = () => inp.value.trim();
       return { el:inp, input:inp,
@@ -1239,13 +1238,15 @@ function makeOf(sh, changed) {
         empty:() => !t() && !inp.validity.badInput, check:() => inp.validity.badInput ? "that is not a number" : null };
     }
     case "optional":
-      return makeOf({ kind:"either", alts:[{ label:"None", shape:{ kind:"values", values:["None"] } }, { label:sh.inner.set || "a value", shape:sh.inner }] }, changed);
+      return makeOf({ kind:"either", empty:sh.empty, alts:[{ label:"None", shape:{ kind:"values", values:["None"] } }, { label:sh.inner.set || "a value", shape:sh.inner }] }, changed);
     case "either": {
       const wrap = h("span", "veither"), sel = h("select", "v"), slot = h("span", "vslot");
+      if (sh.empty) sel.add(new Option("—", ""));
       sh.alts.forEach((a, k) => sel.add(new Option(a.label, k)));
       // each alternative's editor is made once: what was typed in one stays when another is picked
       const eds = sh.alts.map(a => make(a.shape, changed));
-      const cur = () => eds[+sel.value];
+      const none = { el:h("span"), text:() => "", fixed:true, empty:() => true };
+      const cur = () => sel.value === "" ? none : eds[+sel.value];
       // an alternative that is one value is all said by its name
       const show = () => slot.replaceChildren(...(cur().fixed ? [] : [cur().el]));
       sel.onchange = () => { show(); changed(); };
@@ -1255,6 +1256,7 @@ function makeOf(sh, changed) {
       return { el:wrap, input:sel, text:() => cur().text(), give:() => cur().give ? cur().give() : [cur().text(), "value"],
         empty:() => cur().empty?.() ?? false, check:() => cur().check?.() ?? null,
         set:v => {
+          if (sh.empty && v === "") { sel.value = ""; show(); return; }
           let k = sh.alts.findIndex(a => a.shape.kind === "values" && a.shape.values.includes(v));
           if (k < 0) k = sh.alts.findIndex(a => a.shape.kind === formOf(v));
           if (k < 0) k = sh.alts.findIndex(a => a.shape.kind !== "values");
@@ -1336,19 +1338,24 @@ function makeOf(sh, changed) {
     }
   }
 }
-// The editors of the Inputs panel, by path: each kept while its shape stays, so what is typed
-// in it (rows of a list, say) stays when the program is worked out again.
-let inputEds = {}, inputIds = 0, inputSig = "";
+// The editors, by path: each kept while its shape stays, so what is typed in it (rows of a
+// list, say) stays when the program is worked out again.
+let inputEds = {}, inputIds = 0;
 function inputChanged(p) {
   const e = inputEds[p]; if (!e) return;
   const bad = e.ed.check?.();
-  if (bad) { setRowState(p, { why:bad }); return; }
-  if (e.ed.empty?.()) return;
-  const [text, kind] = e.ed.give ? e.ed.give() : [e.ed.text(), "value"];
-  const old = treeGiven.filter(g => g[0] === p).pop();
-  if (old && old[1] === text && old[2] === kind) return;
-  give(p, text, kind);
-  e.row.classList.add("pending");
+  if (bad) { inputState(p, { why:bad }); return; }
+  // emptied: the input is not given, and is its set again
+  if (e.ed.empty?.()) {
+    if (!treeGiven.some(g => g[0] === p)) return;
+    treeGiven = treeGiven.filter(g => g[0] !== p); lastEdited = p; givenVersion++;
+  } else {
+    const [text, kind] = e.ed.give ? e.ed.give() : [e.ed.text(), "value"];
+    const old = treeGiven.filter(g => g[0] === p).pop();
+    if (old && old[1] === text && old[2] === kind) return;
+    give(p, text, kind);
+  }
+  e.box.classList.add("pending");
   clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
 }
 // Gives an input a value. The value it has now is sent before it: should the new one be
@@ -1360,96 +1367,46 @@ function give(p, text, kind) {
   treeGiven.push([p, text, kind]);
   lastEdited = p; givenVersion++;
 }
-// every input, in the order of the program, with the name at the top it is part of
-function inputList(r) {
-  const out = [], seen = new Set();
-  const walk = (n, top) => { if (n.input && !seen.has(n.path)) { seen.add(n.path); out.push({ path:n.path, top }); } (n.children || []).forEach(c => walk(c, top)); };
-  for (const n of r.names || []) walk(n, n);
-  for (const p of Object.keys(r.inputs || {})) if (!seen.has(p)) out.push({ path:p, top:(r.names || []).find(n => n.path === p.split(".")[0]) });
-  return out;
-}
-const parentOf = p => p.includes(".") ? p.slice(0, p.lastIndexOf(".")) : "";
-const fieldOf = p => p.includes(".") ? p.slice(p.lastIndexOf(".") + 1) : p;
-// Writes the Inputs panel: its rows made again only when the inputs or their shapes change;
-// otherwise each row's value (unless it is being edited) and state are brought up to date.
-function drawInputs() {
-  const r = treeData, list = inputList(r || {});
-  $("inputs").hidden = !list.length;
-  $("inputsnote").textContent = list.length ? `${list.length} · edit one and what depends on it is worked out again` : "";
-  const sig = JSON.stringify(list.map(x => [x.path, r.inputs[x.path]?.shape ?? null, x.top?.folded ?? null]));
-  if (sig !== inputSig) {
-    inputSig = sig;
-    const box = $("inputlist"), keep = {}, groups = new Map();
-    for (const x of list) {
-      const i = r.inputs[x.path] || {};
-      const key = JSON.stringify(i.shape ?? i.set ?? null);
-      let e = inputEds[x.path];
-      if (!e || e.key !== key) {
-        const row = h("div", "inrow"); row.dataset.path = x.path;
-        const ed = make(i.shape || { kind:"text", set:i.set, start:i.start }, () => inputChanged(x.path));
-        const lab = h("label", "inname", esc(fieldOf(x.path)));
-        if (ed.input) { ed.input.id = "in-" + (++inputIds); lab.htmlFor = ed.input.id; ed.input.setAttribute("aria-describedby", "in-" + inputIds + "-m"); }
-        const edit = h("div", "inedit"); edit.append(ed.el);
-        const meta = h("div", "inmeta"); meta.id = "in-" + inputIds + "-m"; meta.setAttribute("aria-live", "polite");
-        row.append(lab, edit, meta);
-        e = { ed, row, meta, key };
-      }
-      keep[x.path] = e;
-      const g = x.top?.folded ? "\u0000" + x.top.path : parentOf(x.path);
-      if (!groups.has(g)) groups.set(g, { title:parentOf(x.path) || (x.top?.folded ? x.top.path : ""), folded:x.top?.folded, rows:[] });
-      groups.get(g).rows.push(e.row);
+// Puts each input's editor in its place in the preview (made again only when its shape
+// changes), and brings its state up to date.
+function mountInputs() {
+  for (const slot of document.querySelectorAll(".pv .inslot")) {
+    const p = slot.dataset.in, i = treeData?.inputs?.[p]; if (!i) continue;
+    const key = JSON.stringify(i.shape ?? i.set ?? null);
+    let e = inputEds[p];
+    if (!e || e.key !== key) {
+      const ed = make({ ...(i.shape || { kind:"text", set:i.set }), start:null, empty:true, suggest:i.start }, () => inputChanged(p));
+      const box = h("span", "inbox"), meta = h("span", "inmeta");
+      meta.id = "in-" + (++inputIds) + "-m"; meta.setAttribute("aria-live", "polite");
+      if (ed.input) { ed.input.setAttribute("aria-label", p); ed.input.setAttribute("aria-describedby", meta.id); }
+      box.append(ed.el, meta);
+      e = inputEds[p] = { ed, box, meta, key };
     }
-    inputEds = keep;
-    const parts = [];
-    for (const [, g] of groups) {
-      const sec = h(g.folded ? "details" : "section", "ingroup");
-      const head = h(g.folded ? "summary" : "div", "gh", g.title ? `<span class="k-def">${esc(g.title)}</span>` : '<span class="note">names still sets</span>');
-      if (g.folded) head.insertAdjacentHTML("beforeend", ` <span class="note">${esc(g.folded)}: its inputs are given there</span>`);
-      sec.append(head, ...g.rows); parts.push(sec);
-    }
-    box.replaceChildren(...parts);
+    if (e.box.parentNode !== slot) slot.replaceChildren(e.box);
+    inputState(p);
   }
-  for (const x of list) setRowState(x.path);
 }
-// A row's state: given, started, waiting for a value, or not taken (and why).
-function setRowState(p, extra) {
+// An input's state: given, or not (and then it is its set), or not taken (and why).
+function inputState(p, extra) {
   const e = inputEds[p], i = treeData?.inputs?.[p]; if (!e || !i) return;
-  e.row.classList.remove("pending");
+  e.box.classList.remove("pending");
   const refused = extra?.why ? { why:extra.why } : lastRefused && lastRefused.path === p ? lastRefused : null;
-  const now = i.given ?? i.start;
   // the value shown is the one in use, unless it is being edited or was just refused
-  if (!refused && e.ed.set && now != null && !e.row.contains(document.activeElement)) e.ed.set(now);
-  const state = refused ? "not taken" : i.given != null ? "given" : i.pick ? "needs a value" : i.rust_default ? "starts at its Default" : "starts at its first value";
-  e.row.classList.toggle("refused", !!refused);
-  e.row.classList.toggle("needs", !refused && i.given == null && !!i.pick);
+  if (!refused && e.ed.set && !e.box.contains(document.activeElement)) e.ed.set(i.given ?? "");
+  e.box.classList.toggle("refused", !!refused);
   if (e.ed.input) e.ed.input.setAttribute("aria-invalid", String(!!refused));
-  // the value in use is written out where the editor does not show it plainly
-  const plain = ["str", "number", "values", "bool", "either", "optional"].includes(i.shape?.kind);
-  const shown = now != null && (refused || !plain) ? ` · <span class="innow">now ${hl(now.length > 120 ? now.slice(0, 117) + "…" : now)}</span>` : "";
-  let html = `<span class="inset" title="the set it is in">${hl(i.set || "")}</span> · <span class="instate">${state}</span>${shown}`;
-  if (refused) html += `<div class="inwhy" title="${esc(refused.full || refused.why)}">${esc(refused.why)}</div>`;
+  let html = `<span class="inset" title="its set">${hl(i.set || "")}</span>`;
+  if (i.given == null && i.start != null) html += ` <span class="note">· not given${i.start ? ` (it could start at ${esc(i.start)})` : ""}</span>`;
+  if (refused) html += `<span class="inwhy" title="${esc(refused.full || refused.why)}">not taken: ${esc(refused.why)}${i.given != null ? ` · still ${esc(i.given)}` : ""}</span>`;
   e.meta.innerHTML = html;
 }
-// the editor of an input, shown and focused (from its row in the Values tree)
-function focusInput(p) {
-  const e = inputEds[p]; if (!e) return;
-  const d = e.row.closest("details"); if (d) d.open = true;
-  e.row.scrollIntoView({ block:"nearest", behavior:"smooth" });
-  e.row.classList.remove("hlrow"); void e.row.offsetWidth; e.row.classList.add("hlrow");
-  (e.ed.input || e.row.querySelector("input, select, button"))?.focus({ preventScroll:true });
-}
-$("settle").onclick = () => {
-  // each kept field takes what `next` said at this settle
-  for (const [p, i] of Object.entries(treeData.inputs || {})) if (i.kept && i.next != null) give(p, i.next, "value");
-  loadTree();
-};
 function reveal(path) {
-  // open every entry on the way, then show the row in the notebook's Values view
-  setView("values"); showTab("notebook");
+  // open every entry on the way, then show the row in the preview of its cell
+  showTab("notebook");
   const parts = path.split("."); for (let k = 1; k < parts.length; k++) treeOpen[parts.slice(0, k).join(".")] = true;
   store.set("graph.open", treeOpen);
   let row = rowOf(path);
-  if (!row) { drawTree(); row = rowOf(path); }
+  if (!row) { drawPreviews(); row = rowOf(path); }
   if (!row) { const ps = path.split("."); while (ps.length > 1 && !row) { ps.pop(); row = rowOf(ps.join(".")); } }
   if (!row) return;
   document.querySelectorAll(".row.hl").forEach(x => x.classList.remove("hl"));
@@ -1767,10 +1724,10 @@ $("vizfind").onkeydown = e => {
 };
 // for a look from the browser's console (and the headless checks): the graph, read only
 window.graphViz = { get cy() { return cy; }, get steps() { return steps; } };
-// a row of the Values view picked there is shown here too
-$("tree").addEventListener("click", e => {
-  if (e.target.closest("input, select, textarea, button, .tg")) return;
-  const row = e.target.closest(".row[data-p]"); if (row) vizPick(row.dataset.p);
+// a row of a cell's preview picked there is shown here too
+$("cells").addEventListener("click", e => {
+  if (e.target.closest("input, select, textarea, button, .tg, .inslot")) return;
+  const row = e.target.closest(".pv .row[data-p]"); if (row) vizPick(row.dataset.p);
 });
 function vizPick(path) {
   if (!cy || !path) return;
@@ -1803,7 +1760,7 @@ dock.on("activeContentItemChanged", item => {
 
 // ---------------------------------------------------------------- start
 (async () => {
-  setView(view);
+  $("runtime").setAttribute("aria-pressed", String(runtime));
   const s = await api("GET", "/api/notebook");
   cells = (s.cells || []).map(c => ({ id:c.id, code:c.code }));
   for (const r of s.results || []) results[r.id] = r;

@@ -242,46 +242,49 @@ fn root<'a>(t: &'a Value, name: &str) -> &'a Value {
 }
 
 #[test]
-fn the_runtime_tree_gives_inputs_defaults_and_recomputes() {
+fn the_runtime_tree_gives_inputs_and_recomputes() {
     let app = app();
     let mut sid = None;
-    run(&app, &mut sid, &[("1", "scale: { a: Float64, n: Int32 & > 2, on: Bool, label: Str, double: a * 2.0, more: n + 1 };\nk: 5;")]);
+    run(&app, &mut sid, &[
+        ("1", "a: Float64;\nn: Int32 & > 2;\non: Bool;\nlabel: Str;"),
+        ("2", "scale: { a, n, on, label, double: a * 2.0, more: n + 1 };\nk: 5;"),
+    ]);
     let t = tree(&app, &mut sid, json!([]));
     let s = root(&t, "scale");
     // every value written as the language writes it, with its path
     assert_eq!(find(root(&t, "k"), "k").unwrap()["text"], "5");
-    // the inputs start at Rust's Default when it is in their set, else the least member
-    let a = find(s, "scale.a").unwrap();
-    assert_eq!(a["input"]["start"], "0.float", "{a}");
-    assert_eq!(a["input"]["rust_default"], true);
-    let n = find(s, "scale.n").unwrap();
-    assert_eq!(n["input"]["start"], "3", "{n}");
-    assert_eq!(n["input"]["rust_default"], false);
-    assert_eq!(find(s, "scale.on").unwrap()["input"]["start"], "false");
-    assert_eq!(find(s, "scale.label").unwrap()["input"]["start"], "\"\"");
-    // what depends on them is worked out from the defaults
-    assert_eq!(find(s, "scale.more").unwrap()["text"], "4");
-    // an edit is given, and everything that depends on it changes
+    // the inputs are the names that are sets and that `scale` takes; each says where it
+    // could start (Rust's Default when it is in the set, else the least member), but none
+    // is started: what follows from them is a set too
+    let input = |t: &Value, p: &str| root(t, p)["input"].clone();
+    assert_eq!(input(&t, "a")["start"], "0.float");
+    assert_eq!(input(&t, "a")["rust_default"], true);
+    assert_eq!(input(&t, "n")["start"], "3");
+    assert_eq!(input(&t, "n")["rust_default"], false);
+    assert_eq!(input(&t, "on")["start"], "false");
+    assert_eq!(input(&t, "label")["start"], "\"\"");
+    assert_eq!(input(&t, "n")["given"], Value::Null);
+    assert!(t["inputs"].get("scale.n").is_none(), "a field is not an input: {t}");
+    let more = find(s, "scale.more").unwrap()["text"].as_str().unwrap().to_string();
+    assert!(more.starts_with("Int"), "a set: {more}");
+    // a value given narrows what follows from it, down to one value
     let t = tree(
         &app,
         &mut sid,
-        json!([["scale.a", "2.5", "Float64"], ["scale.n", "10", "Int32"]]),
+        json!([["a", "2.5", "Float64"], ["n", "10", "Int32"]]),
     );
     let s = root(&t, "scale");
     assert_eq!(find(s, "scale.double").unwrap()["text"], "5.float");
     assert_eq!(find(s, "scale.more").unwrap()["text"], "11");
-    assert_eq!(find(s, "scale.n").unwrap()["input"]["given"], "10");
+    assert_eq!(input(&t, "n")["given"], "10");
     // a value outside the set is not taken
-    let t = tree(&app, &mut sid, json!([["scale.n", "1", "Int32"]]));
+    let t = tree(&app, &mut sid, json!([["n", "1", "Int32"]]));
     assert!(t["refused"].is_string(), "{t}");
-    assert_eq!(find(root(&t, "scale"), "scale.more").unwrap()["text"], "4");
+    assert_eq!(find(root(&t, "scale"), "scale.more").unwrap()["text"], more);
 }
 
-#[test]
-fn input_shapes_start_at_their_defaults_and_can_be_edited() {
-    let app = app();
-    let mut sid = None;
-    let r = req(&app, &mut sid, "GET", "/api/example?id=inputs", &[]);
+fn example(app: &App, sid: &mut Option<String>, id: &str) {
+    let r = req(app, sid, "GET", &format!("/api/example?id={id}"), &[]);
     let cells: Vec<String> = r["cells"]
         .as_array()
         .unwrap()
@@ -294,33 +297,31 @@ fn input_shapes_start_at_their_defaults_and_can_be_edited() {
         .map(String::as_str)
         .zip(cells.iter().map(String::as_str))
         .collect();
-    run(&app, &mut sid, &pairs);
+    run(app, sid, &pairs);
+}
+
+#[test]
+fn the_inputs_example_takes_values_of_every_shape() {
+    let app = app();
+    let mut sid = None;
+    example(&app, &mut sid, "inputs");
     let t = tree(&app, &mut sid, json!([]));
-    let o = root(&t, "order");
-    let start = |p: &str| find(o, p).unwrap_or_else(|| panic!("{p} in {o}"))["input"].clone();
-    assert_eq!(start("order.id")["start"], "1");
-    assert_eq!(start("order.note")["start"], "None");
-    assert_eq!(start("order.rush")["start"], "false");
-    assert_eq!(start("order.items")["start"], "[]");
-    assert_eq!(start("order.size")["start"], "Small");
-    assert_eq!(
-        start("order.code")["pick"],
-        true,
-        "a regex text: pick a value"
-    );
+    let input = |p: &str| t["inputs"][p].clone();
+    assert_eq!(input("id")["start"], "1");
+    assert_eq!(input("note")["start"], "None");
+    assert_eq!(input("rush")["start"], "false");
+    assert_eq!(input("items")["start"], "[]");
+    assert_eq!(input("size")["start"], "Small");
+    assert_eq!(input("code")["start"], Value::Null, "a regex text: pick a value");
     // edits of each shape, written as the language writes values
     let t = tree(
         &app,
         &mut sid,
         json!([
-            ["order.code", "\"ABC\"", "value"],
-            ["order.note", "\"fragile\"", "value"],
-            ["order.size", "Large", "value"],
-            [
-                "order.items",
-                "[{ name: \"tea\", qty: 2 }, { name: \"jam\", qty: 1 }]",
-                "value"
-            ],
+            ["code", "\"ABC\"", "value"],
+            ["note", "\"fragile\"", "value"],
+            ["size", "Large", "value"],
+            ["items", "[{ name: \"tea\", qty: 2 }, { name: \"jam\", qty: 1 }]", "value"],
         ]),
     );
     assert!(t["refused"].is_null(), "{t}");
@@ -329,8 +330,8 @@ fn input_shapes_start_at_their_defaults_and_can_be_edited() {
     assert_eq!(find(o, "order.label").unwrap()["text"], "\"ABC x2\"");
     // refused: a text the regex does not match, a list member outside its set
     for bad in [
-        json!([["order.code", "\"abc\"", "value"]]),
-        json!([["order.items", "[{ name: \"tea\", qty: 0 }]", "value"]]),
+        json!([["code", "\"abc\"", "value"]]),
+        json!([["items", "[{ name: \"tea\", qty: 0 }]", "value"]]),
     ] {
         let t = tree(&app, &mut sid, bad.clone());
         assert!(t["refused"].is_string(), "{bad}: {t}");
@@ -418,23 +419,26 @@ fn steps_carry_the_path_of_what_they_compute() {
     // each path is a node of the Runtime tree
     run(&app, &mut sid, &[("1", "pace: { km: Float64, minutes: Float64, per_km: minutes / km, nested: { twice: per_km * 2.0 } };")]);
     let t = tree(&app, &mut sid, json!([]));
-    // a field computed from others, even inside a struct of its own, is not an input
-    let inputs: Vec<&String> = t["inputs"].as_object().unwrap().keys().collect();
-    assert_eq!(inputs, vec!["pace.km", "pace.minutes"], "{t}");
+    // a field of a struct is not an input: one nothing decides is not known
+    assert!(t["inputs"].as_object().unwrap().is_empty(), "{t}");
     for p in paths.iter().filter(|p| !p.is_empty()) {
         assert!(find(root(&t, "pace"), p).is_some(), "{p}");
     }
 }
 
-const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32 & >= 1 };\nform: {\n    items:  [Item; <= 3],\n    shape:  Circle | Square,\n    spot:   { x: Int32, y: Int32 },\n    note:   Str | None,\n    n:      items.len,\n};";
+const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32 & >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {
     let maps = "Prices: { [k, v] for [k, v] in [[Str, Int32]; _] };\n";
     maps.to_string()
         + &FORM.replace(
-            "    n:      items.len,",
-            "    prices: Prices & {},\n    n:      items.len,",
+            "note:  Str | None;",
+            "note:  Str | None;\nprices: Prices & {};",
+        )
+        .replace(
+            "items, shape, spot, note,",
+            "items, shape, spot, note, prices,",
         )
 }
 
@@ -453,23 +457,23 @@ fn a_list_input_has_rows_capped_by_its_bound() {
     let mut sid = None;
     form(&app, &mut sid);
     let t = tree(&app, &mut sid, json!([]));
-    let s = shape(&t, "form.items");
+    let s = shape(&t, "items");
     assert_eq!(s["kind"], "list");
     assert_eq!(s["max"], 3, "`len: <= 3`");
     // each row is the member's editor: a struct of its own fields
     assert_eq!(s["member"]["kind"], "struct");
     assert_eq!(s["member"]["name"], "Item");
     assert_eq!(s["member"]["fields"][1][0], "qty");
-    assert_eq!(t["inputs"]["form.items"]["start"], "[]");
+    assert_eq!(t["inputs"]["items"]["start"], "[]");
     // rows as the editor writes them: `[Item & { name: …, qty: … }, …]`
     let rows = "[Item & { name: \"tea\", qty: 2 }, Item & { name: \"jam\", qty: 1 }]";
-    let t = tree(&app, &mut sid, json!([["form.items", rows, "value"]]));
+    let t = tree(&app, &mut sid, json!([["items", rows, "value"]]));
     assert!(t["refused"].is_null(), "{t}");
     assert_eq!(find(root(&t, "form"), "form.n").unwrap()["text"], "2");
     // more rows than the bound, or a member outside its set: not taken
     let four = "[Item & { name: \"a\", qty: 1 }, Item & { name: \"b\", qty: 1 }, Item & { name: \"c\", qty: 1 }, Item & { name: \"d\", qty: 1 }]";
     for bad in [four, "[Item & { name: \"a\", qty: 0 }]"] {
-        let t = tree(&app, &mut sid, json!([["form.items", bad, "value"]]));
+        let t = tree(&app, &mut sid, json!([["items", bad, "value"]]));
         assert!(t["refused"].is_string(), "{bad}: {t}");
     }
 }
@@ -481,7 +485,7 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
     // `Circle | Square` with nothing that differs: the editor says so
     form(&app, &mut sid);
     let t = tree(&app, &mut sid, json!([]));
-    let s = shape(&t, "form.shape");
+    let s = shape(&t, "shape");
     assert_eq!(s["kind"], "choice");
     let names: Vec<&str> = s["alts"]
         .as_array()
@@ -510,7 +514,7 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
         .collect();
     run(&app, &mut sid, &pairs);
     let t = tree(&app, &mut sid, json!([]));
-    let s = shape(&t, "order.shape");
+    let s = shape(&t, "shape");
     assert_eq!(
         s["tell"],
         json!({ "field": "kind", "values": ["\"circle\"", "\"square\""] }),
@@ -522,20 +526,15 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
         "the telling field is not edited"
     );
     assert_eq!(
-        t["inputs"]["order.shape"]["start"],
+        t["inputs"]["shape"]["start"],
         "Circle & { kind: \"circle\", r: 0.float }"
-    );
-    let picked = find(root(&t, "order"), "order.shape").unwrap();
-    assert!(
-        !picked["text"].as_str().unwrap().contains('|'),
-        "one alternative: {picked}"
     );
     // the choice editor writes the field with the one picked
     let t = tree(
         &app,
         &mut sid,
         json!([[
-            "order.shape",
+            "shape",
             "Square & { kind: \"square\", side: 2.0.float }",
             "value"
         ]]),
@@ -559,26 +558,21 @@ fn nested_struct_and_optional_inputs() {
     let mut sid = None;
     form(&app, &mut sid);
     let t = tree(&app, &mut sid, json!([]));
-    // a struct given as an input: each of its fields is an editor of its own
-    assert_eq!(t["inputs"]["form.spot.x"]["start"], "0");
-    assert_eq!(t["inputs"]["form.spot.y"]["start"], "0");
+    // a struct with fields nothing decides is not an input, nor are its fields: they are
+    // not known, and show their sets
+    assert!(t["inputs"].get("spot").is_none() && t["inputs"].get("spot.x").is_none(), "{t}");
+    assert_eq!(find(root(&t, "form"), "form.spot.x").unwrap()["text"], "Int32");
     // `T | None`: a toggle, and the value's editor
-    let s = shape(&t, "form.note");
+    let s = shape(&t, "note");
     assert_eq!(s["kind"], "optional");
     assert_eq!(s["inner"]["set"], "Str");
     let t = tree(
         &app,
         &mut sid,
-        json!([
-            ["form.spot.x", "4", "value"],
-            ["form.note", "\"hi\"", "value"]
-        ]),
+        json!([["note", "\"hi\"", "value"]]),
     );
     assert!(t["refused"].is_null(), "{t}");
-    assert_eq!(
-        find(root(&t, "form"), "form.spot.x").unwrap()["input"]["given"],
-        "4"
-    );
+    assert_eq!(find(root(&t, "form"), "form.note").unwrap()["text"], "\"hi\"");
 }
 
 #[test]
@@ -590,12 +584,12 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
     // a map: name and value rows, each its own editor; it starts with no names
-    let s = shape(&t, "form.prices");
+    let s = shape(&t, "prices");
     assert_eq!(s["kind"], "map", "{s}");
     assert_eq!(s["key"]["set"], "Str");
     assert_eq!(s["value"]["set"], "Int32");
     assert_eq!(
-        t["inputs"]["form.prices"]["start"],
+        t["inputs"]["prices"]["start"],
         "{ [k, v] for [k, v] in [] }"
     );
     // as the editor writes it
@@ -603,7 +597,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
         &app,
         &mut sid,
         json!([[
-            "form.prices",
+            "prices",
             "{ [k, v] for [k, v] in [[\"tea\", 3], [\"jam\", 4]] }",
             "value"
         ]]),
@@ -614,7 +608,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
         &app,
         &mut sid,
         json!([[
-            "form.prices",
+            "prices",
             "{ [k, v] for [k, v] in [[\"tea\", 2.5.float]] }",
             "value"
         ]]),
@@ -622,18 +616,18 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
     assert!(t["refused"].is_string(), "{t}");
     // a set held as data: member rows (the page refuses a member twice before sending)
     let mut sid = None;
-    let src = "Seen: { [m, None] for [m] in [[Str]; _] };\nvisits: { seen: Seen & {}, count: 1 };";
+    let src = "Seen: { [m, None] for [m] in [[Str]; _] };\nseen: Seen & {};\nvisits: { seen, count: 1 };";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
-    let s = shape(&t, "visits.seen");
+    let s = shape(&t, "seen");
     assert_eq!(s["kind"], "set", "{s}");
     assert_eq!(s["member"]["set"], "Str");
     let t = tree(
         &app,
         &mut sid,
         json!([[
-            "visits.seen",
+            "seen",
             "{ [m, None] for m in [\"ann\", \"bo\"] }",
             "value"
         ]]),
@@ -653,7 +647,7 @@ fn a_map_given_a_name_twice_is_not_taken() {
         &app,
         &mut sid,
         json!([[
-            "form.prices",
+            "prices",
             "{ [k, v] for [k, v] in [[\"tea\", 3], [\"tea\", 4]] }",
             "value"
         ]]),
@@ -690,8 +684,9 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
     let mut sid = None;
     let cells = graph_web::examples::example_cells("plain-page").unwrap();
     let pairs = [
-        ("definition", cells[0].as_str()),
-        ("preview", cells[1].as_str()),
+        ("inputs", cells[0].as_str()),
+        ("definition", cells[1].as_str()),
+        ("preview", cells[2].as_str()),
     ];
     let r = run(&app, &mut sid, &pairs);
     assert!(r["error"].is_null(), "{r}");
@@ -700,12 +695,8 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
     }
     let initial = tree(&app, &mut sid, json!([]));
     assert!(initial["error"].is_null(), "{initial}");
-    assert!(initial["results"][0]["html"]
-        .as_str()
-        .unwrap()
-        .contains("Hello, <span id=\"name\">World</span>!"));
-    assert!(initial["inputs"]["page.name"].is_object());
-    assert!(initial["inputs"]["page.count"].is_object());
+    assert!(initial["inputs"]["name"].is_object());
+    assert!(initial["inputs"]["count"].is_object());
     assert_eq!(
         initial["inputs"].as_object().unwrap().len(),
         2,
@@ -717,8 +708,8 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
             &app,
             &mut sid,
             json!([
-                ["page.name", "\"Ada <b>& friends</b>\"", "value"],
-                ["page.count", count.to_string(), "value"],
+                ["name", "\"Ada <b>& friends</b>\"", "value"],
+                ["count", count.to_string(), "value"],
             ]),
         );
         assert!(t["error"].is_null(), "{t}");
@@ -737,7 +728,7 @@ fn plain_html_page_updates_within_a_small_worker_memory_limit() {
             "{html}"
         );
     }
-    let refused = tree(&app, &mut sid, json!([["page.count", "-1", "value"]]));
+    let refused = tree(&app, &mut sid, json!([["count", "-1", "value"]]));
     assert!(refused["refused"].is_string(), "{refused}");
 }
 
@@ -866,12 +857,13 @@ fn an_impossible_question_does_not_break_runtime_or_other_previews() {
         &app,
         &mut sid,
         &[
-            ("definition", &cells[0]),
+            ("inputs", &cells[0]),
+            ("definition", &cells[1]),
             ("preview", "page.html"),
             ("bad", "never"),
         ],
     );
-    let t = tree(&app, &mut sid, json!([["page.count", "3", "value"]]));
+    let t = tree(&app, &mut sid, json!([["name", "Ann", "Str"], ["count", "3", "value"]]));
     assert!(t["error"].is_null(), "{t}");
     assert_eq!(find(root(&t, "page"), "page.twice").unwrap()["text"], "6");
     let preview = t["results"]
@@ -899,7 +891,7 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
             ("3", "kind: \"x\";"),
         ],
     );
-    // `age` starts at the least value it can be, and the question follows it
+    // `age` could start at the least value it can be; until it is given, the question waits
     let t = tree(&app, &mut sid, json!([]));
     let age = root(&t, "age");
     assert_eq!(age["input"]["start"], "18", "{age}");
@@ -916,7 +908,7 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
             .unwrap()["output"]
             .clone()
     };
-    assert_eq!(answer(&t), "19");
+    assert!(answer(&t).as_str().unwrap().contains("E-NOT-KNOWN"), "{t}");
     // given whole, with a statement of its own
     let t = tree(&app, &mut sid, json!([["age", "40", "Int32"]]));
     assert_eq!(answer(&t), "41");
@@ -924,5 +916,5 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
     // a value outside its set is not taken
     let t = tree(&app, &mut sid, json!([["age", "3", "Int32"]]));
     assert!(t["refused"].is_string(), "{t}");
-    assert_eq!(answer(&t), "19");
+    assert!(answer(&t).as_str().unwrap().contains("E-NOT-KNOWN"), "{t}");
 }

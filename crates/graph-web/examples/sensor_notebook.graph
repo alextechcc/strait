@@ -1,0 +1,90 @@
+// A sensor: raw counts in, a pressure out, smoothed, with an event when it crosses a limit
+// (book section 14), written as a notebook: what the monitor is given at each settle is in
+// the first cell, as names that are sets and nothing more. Turn Runtime on and give them.
+// The book's own version, which Rust runs, is crates/graph/examples/sensor.
+
+samples: [UInt16; <= 8];  // up to eight raw counts (a `Window`)
+avg:     Float64;       // the smoothed pressure kept from the settle before, kPa
+last:    Float64;       // the pressure at the settle before
+alarm:   Bool;          // whether the pressure was above the limit
+
+// Built on the units library:
+
+include "../../graph/examples/units/units.graph";
+
+// ---------------------------------------------------------------- the units it needs
+
+// volts and pascals, made the way section 11 made the others
+voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
+pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
+sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
+
+Voltage:     Quantity & { dims: voltage_dims };
+Pressure:    Quantity & { dims: pressure_dims };
+Sensitivity: Quantity & { dims: sensitivity_dims };
+
+volt:         { dims: voltage_dims,     scale: 1,        offset: 0, short_name: "V" };
+kilopascal:   { dims: pressure_dims,    scale: 1000,     offset: 0, short_name: "kPa" };
+volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
+
+Volts:       Voltage & { unit: volt };
+VoltPerKpa:  Sensitivity & { unit: volt_per_kpa };
+
+// ---------------------------------------------------------------- the hardware, known
+
+// a 12-bit converter with a 3.3 V reference
+volts_per_count: 3.3 / 4096;
+
+// each channel's calibration: counts to take off, and a gain to correct by
+Calibration: { offset: Int, gain: Rational };
+calibration: [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];
+
+// the pressure sensor: 0.2 V at zero, then 0.03 V for each kPa
+sensor_zero: Volts & { amount: 0.2 };
+sensitivity: VoltPerKpa & { amount: 0.03 };
+
+// ---------------------------------------------------------------- one channel
+
+channel: {
+    cal:      Calibration,
+    count:    Float64,
+    volts:    Volts & { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
+    pressure: Pressure & ((volts - sensor_zero) / sensitivity),
+};
+
+// ---------------------------------------------------------------- what is kept small
+
+// up to eight raw samples a settle, and up to two events, in fixed pools: no heap
+Window:  [UInt16; <= 8];
+export Window = graph_std::PoolVec<u16, 8>;
+
+Event:   { level: Str, message: Str };
+Events:  [Event; <= 2];
+export Events = graph_std::PoolVec<Event, 2>;
+
+limit: 80.float;
+
+// ---------------------------------------------------------------- the monitor
+
+monitor: {
+    samples, avg, last, alarm,          // given: the names in the first cell
+    sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+
+    p:       sensor.pressure.amount,
+    smooth:  avg + (p - avg) * 0.25,
+    rate:    p - last,
+    high:    smooth > limit,
+
+    // once per crossing: only when `high` differs from what was kept
+    events:  Events & match [high, alarm] {
+        [true, false] => [Event & { level: "warn",
+                                    message: f"pressure {smooth:.1} kPa is above {limit} kPa" }],
+        [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
+        _             => [],
+    },
+
+    // what the settle after keeps (`avg`, `last` and `alarm` above, given again)
+    next:    { avg: smooth, last: p, alarm: high },
+};
+
+monitor.events

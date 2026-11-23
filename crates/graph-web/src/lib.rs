@@ -6,15 +6,14 @@
 //!   again (`notebook.rs`). The session is the statements of every cell; an expression on its
 //!   own shows its value, a value in the library's `Html` as its page. The Examples menu types
 //!   the book's examples into cells (`examples.rs`).
-//!   Its **Values** view shows the same program resolved: every name as a tree of values
-//!   written in the language; a field nothing decides (or a name that is still a set) is an
-//!   input. Every input is listed in its Inputs panel, each with an editor made from the
-//!   compiler's description of its set (`InputShape`), and everything that depends on an
-//!   input is worked out again when it is given (`/api/tree`).
+//!   Under each cell is its preview: every name it defines with its set. **Runtime** adds
+//!   an editor for each input (a name written as a set and nothing more that the program
+//!   takes as a value), made from the compiler's description of its set (`InputShape`); a
+//!   value given narrows every set that follows from it (`/api/tree`).
 //! - **Library**: what the library gives, by group, each with an example to try
 //!   (`library.rs`, `/api/library`).
 //! - **Visualizer**: the steps left for a name (section 13); a step opens the value it
-//!   computes in the Values view.
+//!   computes in its cell's preview.
 //! - **Rust**: what `graph!` would write for the session's program.
 //! - **Show definition** (Ctrl/Cmd+click, Alt+Enter, or a cell's `def` button): where the
 //!   word at a place of a cell is defined, found by the compiler (`definition.rs`,

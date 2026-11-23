@@ -2,29 +2,31 @@
 // them is worked out again.
 //
 // Try it: start the web REPL (`cargo run -p graph-web -- 0.0.0.0:8790`), open it in a
-// browser, and choose "Plain reactive HTML" in Examples. The cell `page.html` shows the page.
+// browser, and choose "Plain reactive HTML" in Examples. Turn Runtime on: the cell
+// `page.html` shows the page.
 //
-// `name` and `count` are the fields nothing decides, so they are the page's inputs. A form
-// control whose `name` is `page.name` or `page.count` edits that input. Each part of the
-// page is an `Html` (tour step 9), and a part in a hole of another is put in as it is.
+// `name` and `count` are sets and nothing more, and the page reads them, so they are its
+// inputs. A form control whose `name` is `name` or `count` edits that input. Each part of
+// the page is an `Html` (tour step 9), and a part in a hole of another is put in as it is.
 // The name is a text a visitor typed, so it is escaped first, with `esc` of the HTML
 // library (`crates/graph-html/html.graph`).
 //
 // The last line is a question for the notebook, not a statement, so `cargo graph lint`
 // refuses this file at that line.
 
+name:  Str;
+count: Int32 & >= 0;
+
 include "../../graph-html/html.graph";
 page: {
-    name:  Str,
-    count: Int32 & >= 0,
-
+    name, count,                        // given: the names above
     safe_name:  (esc & { of: name }).html,
     shown_name: match name { "" => "World", _ => safe_name },
     twice:      count * 2,
 
     heading:   Html & t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
-    name_box:  Html & t"<label>Name <input name=\"page.name\" value=\"{safe_name}\" placeholder=\"World\"></label>",
-    count_box: Html & t"<label>Count <input name=\"page.count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label>",
+    name_box:  Html & t"<label>Name <input name=\"name\" value=\"{safe_name}\" placeholder=\"World\"></label>",
+    count_box: Html & t"<label>Count <input name=\"count\" type=\"number\" min=\"0\" step=\"1\" value=\"{count}\"></label>",
     results:   Html & t"<p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p>",
 
     html: Html & t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",

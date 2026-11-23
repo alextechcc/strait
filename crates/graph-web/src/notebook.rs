@@ -70,7 +70,7 @@ fn pieces(code: &str) -> Vec<Piece> {
     out
 }
 
-/// The expressions to re-evaluate with the Values view's current inputs. Their synthetic
+/// The expressions to re-evaluate with the inputs given in Runtime. Their synthetic
 /// bindings are private to the worker and never become statements of the session.
 pub(crate) fn questions(cells: &[Cell]) -> Vec<(String, Vec<(String, String)>)> {
     cells
