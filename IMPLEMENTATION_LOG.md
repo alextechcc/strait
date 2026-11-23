@@ -1771,3 +1771,46 @@ analysis is `T-types-as-data.md` (Parts 1 to 3 and 5).
   (7), new cases in `s04_ranges.rs`, `s04_data.rs`, `s03_every_name_has_a_value.rs`,
   `s08_sets_and_self.rs`, `s10_library*.rs`; `crates/graph/tests/lists_and_rules_rust.rs` (5,
   run from Rust).
+
+## HTML is one set, `Html`: elements written out recursively (2026-11-23, branch `html-recursive`)
+
+Decided by the designer ("why isn't it just Html & everything"; "Html and nodes are the same
+thing"; "no user ever calls `esc`"). OPEN_QUESTIONS: "Decided 2026-11-23: HTML is one set",
+66 (decided), 70 and 71 (new).
+
+- **The prelude's `Html`** is now the set of HTML values, `{ content_type: "text/html",
+  text: Str, with: List, html: …, display: html }`, and no longer a `Template`. Its `html`
+  fills `text`'s holes as HTML fills them (`html_part`): a text escaped (`esc`, moved from
+  `html.graph` into the prelude, the one definition of escaping), a number written (with
+  its format), an `Html` put in as its `html` (`html_text` reads it by shape), a list each
+  member side by side. Anything else in a hole or a `body` does not build.
+- **`html.graph`**: `Element: Html & { element: Str, text: "<{}{}>{}</{}>", with: [element,
+  attributes, body, element] }` and `VoidElement` (`"<{}{}>"`, no body). The attributes are
+  read from the element's own `fields` (each an `Html`, ` name="{}"`). `Component: Html &
+  { view: …, text: "{}", with: [view] }`; the daisyUI components and the contracts narrow
+  it. `document: Html & { ..frame, text: "<!doctype html>{}", with: [view] }`. Removed:
+  `Attr`, `Open`, `Text`, `Raw`, `Close`, `Node`, `nodes`, `node_html`, `write`, `render`,
+  `key_of`, `attr_html`, `attr_value`'s old callers kept.
+- **Evaluator**: inside a struct's braces `fields` is that struct's (`eval.rs`, `meaning`),
+  listed by `library.rs`'s `fields_inside`, which leaves out the fields that need the list
+  itself (Q70). `view.rs`: a value is previewed as HTML when it is in `Html` (its `html`), as
+  text when it is a `Template` (its `value`); the notebook's preview of a list of nodes is
+  gone. `data.rs`: `Look::Html` is gone; the runtime reads `content_type` itself.
+  `lower.rs`: an `Html` output is given to Rust as its `html`; a component still waiting for
+  a field of a computed part (`profile`) is not an output. `matching.rs`: `n & Set` keeps a
+  value wholly in the set as it is (a list that arrives keeps its member set).
+  `residual.rs`: a walk of a list from Rust whose members are structs with no run-time form
+  is kept and worked out where the list it makes is walked (`DeferredMap`); `res_member_set`
+  reads a list narrowed by `List`. `eval.rs` (`given_known_in_kind`): a struct that combines
+  with itself given a text, a struct or a written-out list is worked out where it is.
+- **graph-html**: `patch.rs` works on the tree of elements (`Node::El { kind, key, attrs,
+  children } | Text | Raw`, `Attr` with a value or none for one written alone); `diff`,
+  `Rendered` and the ops as before; `parse` reads an element's `html` back as its tree (an
+  element known by its `id`). `App` keeps the tree it walks (`Drawn`, with the places of the
+  components that keep state) and diffs trees. `lib.rs`: the old flat `Node`/`render` copy for
+  the notebook removed. `graph-web`: `render_nodes` removed.
+- **Examples**: `reactive_page/page.graph` (components, `view: main & { … }`, no `render`, no
+  `top_nodes`), `components/card.graph` (output `view`), the state examples, `htmx-demo`'s
+  `board.graph`, `graph-web/examples/*.graph` (`plain_page` with no `esc`), the tour, the
+  walkthrough, the book's page, State, templates and style pages. The codegen targets `page.rs`
+  and `card.rs` rewritten for the new outputs.

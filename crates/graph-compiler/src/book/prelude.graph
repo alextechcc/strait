@@ -292,9 +292,11 @@ Template: { text: Str, with: List,
 /// hole with a format (`{:.1}`) a number is formatted as `format` formats it.
 ///
 /// ```
-/// (Html & t"<b>{"Tom & Jerry"}</b>").html  // => "<b>Tom &amp; Jerry</b>"
-/// bold: Html & t"<b>{1}</b>";
-/// (Html & t"<p>{bold} {2.5:.1}</p>").html  // => "<p><b>1</b> 2.5</p>"
+/// name: "Tom & Jerry";
+/// part: Html & t"<b>{name}</b>";
+/// part.html  // => "<b>Tom &amp; Jerry</b>"
+/// x: 2.25;
+/// (Html & t"<p>{part} {x:.1}</p>").html  // => "<p><b>Tom &amp; Jerry</b> 2.2</p>"
 /// ```
 Html: { content_type: "text/html", text: Str, with: List,
     html: (format & { text, with: [

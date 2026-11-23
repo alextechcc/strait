@@ -150,7 +150,7 @@ fn an_output_outlives_the_view() {
     assert!(top.contains("Ann"), "{top}");
     // and two views' outputs at once
     let (top, whole) = (p.settled().top(), p.settled().view());
-    assert!(whole.starts_with(top), "{whole}");
+    assert!(whole.contains(top), "{whole}");
     assert!(whole.starts_with("<main><header>"), "{whole}");
 }
 

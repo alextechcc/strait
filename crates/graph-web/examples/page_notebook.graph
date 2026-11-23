@@ -39,10 +39,12 @@ sidebar: Component & { show_user: UserProfile, current: Str,
 comment: Component & { show_user: UserProfile, author: Str, words: Str,
     view: li & { body: [show_user & { user_id: author }, words] } };
 
+// each comment is written out where it is made, and the list holds the finished text (a
+// list of components as long as a list not known yet is not built: book/src/limits)
 comment_list: Component & { show_user: UserProfile, items: [[Str, Str]; _],
-    view: ul & { class: "comments", body: [
-        comment & { show_user, author: who, words: said } for [who, said] in items
-    ] } };
+    each: [(comment & { show_user, author: who, words: said }).html for [who, said] in items],
+    written: (join & { parts: each, by: "" }).text,
+    view: ul & { class: "comments", body: { content_type: "text/html", html: written } } };
 
 // ---- the page: made from the names in the first cell --------------------------------------
 

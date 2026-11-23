@@ -716,23 +716,28 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
     // the template example
     let page = "page: { name: \"hello\", html: Html & t\"<p>{name}</p>\" };";
     shows(
-        &format!("{page}r: page.html.value;"),
+        &format!("{page}r: page.html.html;"),
         "r",
         "\"<p>hello</p>\"",
     );
-    // an `Html` in a hole of another is written as its `display`, its finished text
+    // an `Html` in a hole of another is put in as its `html`, its finished text
     let parts =
         "name: \"hello\";\npart: Html & t\"<b>{name}</b>\";\nwhole: Html & t\"<p>{part}</p>\";";
     shows(
-        &format!("{parts}r: whole.value;"),
+        &format!("{parts}r: whole.html;"),
         "r",
         "\"<p><b>hello</b></p>\"",
     );
     shows(&format!("{parts}r: part.display;"), "r", "\"<b>hello</b>\"");
     shows(&format!("{parts}r: whole is Html;"), "r", "true");
-    // nothing is escaped on the way: a text in a hole is written as it is
+    // a text in a hole of an `Html` is escaped; in a `Template` it is written as it is
     shows(
-        "w: \"<i>\";\nr: (Html & t\"<p>{w}</p>\").value;",
+        "w: \"<i>\";\nr: (Html & t\"<p>{w}</p>\").html;",
+        "r",
+        "\"<p>&lt;i&gt;</p>\"",
+    );
+    shows(
+        "w: \"<i>\";\nr: (Template & t\"<p>{w}</p>\").value;",
         "r",
         "\"<p><i></p>\"",
     );
@@ -1203,6 +1208,7 @@ fn s15_the_reactive_page_is_the_example_and_builds() {
         &[
             include_str!("../examples/reactive_page/page.graph"),
             include_str!("../../graph-html/html.graph"),
+            include_str!("../../graph-compiler/src/book/prelude.graph"),
         ],
     );
     // through the Rust boundary, which reads its `export` lines as `graph!` does

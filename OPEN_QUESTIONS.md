@@ -2269,3 +2269,24 @@ every element.
    `display` as outputs beside `html`. The examples keep the page a plain struct with a field
    `view` (the top element), read as `view()`. Recommended: keep; or leave a struct's
    `Html` fields out of its outputs, when one is wanted.
+4. **What a `body` accepts is read by shape** (`html_text`: `{ content_type: "text/html", html:
+   Str }`), not by `Html` itself: asking whether a value is in `Html` works its `html` out
+   again from `text` and `with`, which the compiler could not see through for a component
+   whose parts arrive while the program runs. A tag, a `Bool` or a struct with another
+   `content_type` does not build. But `&` gives a struct the fields of both sides, so a struct
+   with neither field (`{ x: 1 }`) is given them, and its text is "not known" rather than
+   refused; and a struct a program writes as `{ content_type: "text/html", html: written }`
+   is put in as finished HTML (the reactive page does this for Rust, below). Recommended: a
+   way to ask whether a field is there (open question 49) would let `html_text` refuse a
+   struct without `content_type`.
+5. **A list of components as long as a list from Rust** has no Rust form yet (the comments of
+   the reactive page): for Rust the page writes each comment's `html` where it is made and
+   puts the joined text in as `{ content_type: "text/html", html: written }`. The notebook
+   writes it as a list of components. Built on the way: a walk of a list from Rust whose
+   members are structs is kept, and worked out where that list is walked in its turn (one
+   loop, each member written straight into the buffer); a struct that combines with itself
+   given a text, a struct or a written-out list is worked out where it is.
+6. **The table of the four escapes is named `REPLACEMENTS`**, not `HTML_REPLACEMENTS`: `esc`
+   moved to the prelude, and a field of the prelude's definitions does not name a value of
+   the program. Recommended: let the prelude's `esc.html` name it, as a program's field does.
+

@@ -68,7 +68,7 @@ banner: Component & { show_user: UserProfile, current: Str,
 view: main & { body: [
     top,
     div & { class: "body", body: [side, talk] },
-] },
+] };
 ```
 
 ## Lists and walks

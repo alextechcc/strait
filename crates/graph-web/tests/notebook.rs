@@ -364,7 +364,7 @@ fn only_template_values_get_notebook_previews() {
         res[6]["html"], res[2]["html"],
         "recognition follows the type, not the name"
     );
-    assert_eq!(res[7]["output"], "true", "Html extends Template");
+    assert_eq!(res[7]["output"], "false", "Html is not a Template: its text is `html`, not `value`");
     let t = tree(&app, &mut sid, json!([]));
     assert!(root(&t, "sam")["html"].is_null());
     let page = call(&app, &mut None, "GET", "/", &[]).body;

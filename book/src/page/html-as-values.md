@@ -55,12 +55,16 @@ html_part: { of: _, html: Str & match of {
     words & Str      => (esc & { of: words }).html,
     number & Numeric => f"{number}",
     many & List      => (join & { parts: [(html_part & { of: one }).html for one in many], by: "" }).text,
-    finished & Html  => finished.html,
+    other            => (html_text & { of: other }).html,
 } };
+
+html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 ```
 
 A hole is filled as HTML fills it: a text escaped, a number written, an `Html` put in as its
-`html`, a list each of its members side by side. An element is such a text with holes: its
+`html` (read by `html_text`, which a `Bool`, a tag or a struct of another `content_type`
+does not fit, so such a value in a hole or a `body` does not build), a list each of its
+members side by side. An element is such a text with holes: its
 tags, with holes for its name, its attributes and what is inside it.
 
 ```graph
