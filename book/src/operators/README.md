@@ -57,3 +57,7 @@ q: p + p;                                // { x: 2, y: 4 }
 
 `left` repeats the value whose field this is. That is on purpose: a struct has no name
 for itself, and with both sides in the pattern one `match` covers either order.
+
+The prelude names the set of everything that has each of these fields (`Add` is
+everything with `add`), and what holds of the operators of a set of values (the whole
+numbers are a `Ring`): [Operators and their families](families.md).

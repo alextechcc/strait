@@ -2337,3 +2337,154 @@ small:  Deep & { a: 3 };
   kept or the rule gets a spelling of its own; how a file says of itself which set it is in
   (a module's own rule); `for` over sets that can be listed in brackets other than whole
   numbers (question 36).
+
+## 73. Operator families: names for the operators a value has, and for the laws they keep (built 2026-11-23, to confirm)
+
+**What this is about.** `a + b` reads the field `add` of the two values (question 47). Until
+now nothing named "everything that can be added", and nothing said what `+` promises: that
+`(a + b) + c` is `a + (b + c)` for exact numbers and is not for floats, that the whole numbers
+are closed under `-` and the numbers from 0 up are not. A struct that adds two values it does
+not know yet (`double: { x: _, value: x + x }`) does not build, because "both sides must be
+known to have the field", and there was no set to narrow `x` with. The request was: copy
+Rust's hierarchy of operator traits, then build a richer one, perhaps with the names
+mathematics uses. (The number 73 leaves 71 and 72 to the questions written on the branches
+`html-recursive` and `self-binding`.)
+
+**What other languages do.**
+
+- **Rust** has one trait for each operator (`std::ops::Add`, `Sub`, `Mul`, `Div`, `Rem`,
+  `Neg`), and four for comparing (`PartialEq`, `Eq`, `PartialOrd`, `Ord`). `Add<Rhs>` has the
+  right side as a parameter and the answer as `Output`, so `impl Mul<f64> for Vec2` and
+  `impl Mul<Vec2> for f64` are two impls, the second written on a type the crate does not
+  own. `Eq` and `Ord` have no method of their own: they are promises (`a == a`; every two
+  values are in order) that the compiler does not check. `f64` is `PartialEq` and
+  `PartialOrd` only, because of the float that is not a number. The crate `num-traits` adds
+  `Zero`, `One`, `Num`, `Signed`, `Bounded`, `CheckedAdd`, `Float`: names for constants and
+  for groups of operators, again with no laws.
+- **Haskell** has `Num` (`+ - * negate abs signum fromInteger`), `Fractional` (`/`),
+  `Integral` (`div mod`), `Eq`, `Ord`, and separately `Semigroup` and `Monoid` (one operation
+  `<>` and `mempty`). `Num` is widely regretted: it ties `+` to `*` and `abs`, so a vector
+  cannot be a `Num`; the proposals to replace it (the "numeric prelude", `algebra`) split it
+  into `Additive`, `Ring`, `Field` and so on. Laws are comments.
+- **Lean's Mathlib** has the full tree: `AddSemigroup`, `AddMonoid`, `AddGroup`,
+  `AddCommGroup`, `Monoid` (for `*`), `Semiring`, `Ring`, `CommRing`, `Field`,
+  `LinearOrder`, `Lattice`, `LinearOrderedField`, `Module`. Each structure holds its
+  operations *and proofs of its laws*; an instance does not build without them.
+- **Scala's cats-kernel and Spire** have `Eq`, `PartialOrder`, `Order`, `Semigroup`,
+  `Monoid`, `Group`, and in Spire `AdditiveMonoid`, `MultiplicativeMonoid`, `Ring`,
+  `EuclideanRing`, `Field`, `VectorSpace`. An instance is a value (`Monoid[Int]`), and the
+  laws are a library of tests (`cats-laws`, `discipline`) run on generated samples.
+
+**What is built** (all in `prelude.graph`; nothing in the compiler changed, and no program
+or generated Rust changes).
+
+1. *One operator each, under Rust's name:* `Add`, `Sub`, `Mul`, `Div`, `Rem`, `PartialEq`,
+   `PartialOrd`. Each is the set of every value with that field:
+   `Add: Numeric | { add: Operator };` with `Operator: { left: _, right: _, value: _ };`.
+   `3 is Add` and `(Vec2 & { x: 1, y: 2 }) is Add` are `true`; `"a" is Add` is `false`.
+   `double: { x: Add, value: x + x }` builds, for a number and for a struct with `add`.
+2. *What holds of the operators of a set, under the name mathematics gives it:*
+   `Equivalence`, `PartialOrder`, `TotalOrder`, `AddSemigroup`, `AddMonoid`, `AddGroup`,
+   `AbelianGroup`, `MulSemigroup`, `MulMonoid`, `Semiring`, `Ring`, `CommutativeRing`,
+   `IntegralDomain`, `EuclideanDomain`, `Field`, `OrderedRing`, `OrderedField`, `Module`,
+   `VectorSpace`, `Lattice`, `BooleanAlgebra`. Each is a struct: `has` (whether a value is
+   one of the set), `zero` and `one`, `samples` (known values to try), and `laws` (the names
+   of the laws promised). Each family is another with `&` and more laws:
+   `AddMonoid: AddSemigroup & { zero: _, laws: { add_identity: true } };`.
+3. *Laws are data and are tried.* `law` is given a law's name, a structure and three values,
+   and says whether it holds of them; `holds` tries every law of a structure on every three
+   samples, and lists `failures` and `broken`. `lawful: true & (holds & { of: vectors
+   }).value;` makes a broken law a program that does not build.
+4. *The prelude's own sets:* `rationals` (`OrderedField`, `EuclideanDomain`), `integers`
+   (`OrderedRing`, `EuclideanDomain`), `naturals` (`Semiring`, `TotalOrder`), `bools`
+   (`BooleanAlgebra`, `TotalOrder`), `texts` (`TotalOrder`). Floats and the sized sets are
+   in no family, and the tests show which laws they break.
+
+**The naming choice, and why.** Rust's name where the name says only "the field is there",
+which is exactly what a Rust trait says and what can be seen from one value. A name of
+mathematics where the name promises a law, which is about a whole set and has to be tried.
+So Rust's `Eq` and `Ord`, which are promises with no method, are `Equivalence` and
+`TotalOrder` here, and `PartialEq` and `PartialOrd` keep their names. The families for `+`
+say `Add` and those for `*` say `Mul` (as Lean's `AddMonoid` does), because they are
+different fields and a set may keep the laws of one only. `AbelianGroup` has no prefix:
+mathematics writes it with `+`. Other choices: all Rust and `num-traits` names (`Zero`,
+`One`, `Num`: short, but `Num` is Haskell's mistake again, and none carries a law); all
+names of mathematics (`Magma` for `Add`: no programmer looks for that); Lean's short forms
+(`AddCommGroup`, `CommRing`: shorter, less readable aloud).
+
+**Open points, each with a recommendation.**
+
+1. **Confirm the two layers and the naming.** Recommended: as built.
+2. **Numbers are named beside structs** (`Add: Numeric | { add: Operator }`), because a
+   number does not fit a struct pattern today. If everything becomes a struct (analysis
+   T-types-as-data, Part 6), `Numeric |` goes and nothing else changes; the structures do
+   not change at all. Recommended: keep until then.
+3. **A minus sign of its own (Rust's `Neg`).** `-x` is `x * -1`, so a struct with `add` and
+   `sub` and no `mul` has no `-v`, and "the opposite of `a`" is written `zero - a` in the
+   laws. Options: (a) keep; (b) `-x` reads a field `neg` (`{ of: _, value: _ }`), numbers
+   have it, and `AddGroup` asks for it; (c) `-x` is `x.sub`'s zero less `x`, which needs a
+   zero the value does not carry. Recommended: (b); it is one more operator field read the
+   same way as the seven, and it removes the one place an operator is defined by another.
+4. **`and`, `or` and `not` read no field**, so `bools` is the only `Lattice` there can be,
+   and sets of flags or a three-valued logic cannot join. Options: (a) keep; (b) they read
+   `and`, `or`, `not` fields as `+` reads `add` (Rust's `BitAnd`, `BitOr`, `Not`).
+   Recommended: (a) until a program wants it; the `Lattice` laws are written and would not
+   change.
+5. **What an operator gives (Rust's `Output`).** `x: Add` says `x + x` builds and nothing
+   about its answer, so `(x + x) + x` does not build: the answer is not known to have `add`.
+   Saying "the answer is in the same set again" needs a name for the value's own set, which
+   the self-binding work gives a way to write. Until then a struct over values not known yet
+   can use each operator once. This is also why the prelude's `law` could not be written in
+   a program today: it relies on the prelude being worked out only where it is given values.
+   Recommended: decide together with self-binding.
+6. **Texts and lists put one after another keep the laws of a monoid, and are not written
+   with `+`** (`f"{a}{b}"`, `[..xs, ..ys]`). So they are in no additive family. Options: (a)
+   keep; (b) give `Str` and `List` an `add` (Python, Rust's `String + &str`); it reads well
+   and makes `"a" + 1` one more pair to refuse; (c) a family whose operation is a field of
+   the structure (`Monoid: { op: { a: _, b: _, value: _ }, identity: _ }`, as Haskell's and
+   cats' are), beside the families read from `+`. Recommended: (a) now; (c) if folds over
+   "any monoid" are wanted, since it needs no change to what `+` means.
+7. **Quantities.** A quantity has no `eq` (decided: converted amounts are rarely equal), so
+   no law about quantities can be stated with `==`. With an exact `eq` added
+   (`Metres & exact & { amount: 3 }`, in the tests), lengths in metres and kilometres keep
+   every law of a `VectorSpace` over the exact numbers. Temperatures do not: with a unit
+   that has an offset, `+` breaks `add_associative`, `add_commutative`, `add_identity` and
+   `sub_inverse` (`20 °C + 5 K` is not `5 K + 20 °C`). That is not a slip of the laws:
+   temperatures on a scale with an offset are points, and only their differences add.
+   Options: (a) keep; (b) `add` takes a unit with an offset only on the left, and the right
+   side as a difference; (c) refuse `+` of two quantities whose units have offsets, as `mul`
+   already does. Also: should a quantity whose amount is exact have `eq`? Recommended: (c),
+   and `eq` for exact amounts; both are changes to `units.graph` that programs can see, so
+   they wait for you.
+8. **Asking for an operator is not requiring it.** `&` gives a struct the fields of both
+   sides, so `{ x: 1 } & Add` is a struct with an `add` nobody wrote, whose answer is not
+   known. `is Add` is the strict test. This is question 49 again (open or closed structs);
+   with its option (c), `Add` would be `{ add: Operator, .._ }` and narrowing would only
+   narrow.
+9. **Laws in a structure's own `type`.** `type: (holds & { of: ‹this structure› }).value`
+   would make every structure check itself where it is written, by the prelude's rule that
+   `type` is `true`. It needs the name self-binding gives (`s & { … holds & { of: s } }`).
+   Until then a program writes `lawful: true & (holds & { of: vectors }).value;`.
+   Recommended: add it when self-binding is merged, and measure: every structure a program
+   writes would then cost its laws at compile time.
+10. **Exact meets float (question 53).** The operators of numbers are still one arm
+    (`[x & Numeric, y & Numeric] => x + y`), answered by the compiler. The families say
+    plainly that an exact number and a float live under different laws; splitting the arm by
+    kind (so that the rounding in `Int64 + Float64` is a line of the prelude) is Part 6's
+    last open point and is not done here.
+11. **Rust.** No Rust is made for any of this. A struct exported with a field in `Add`
+    would, as a Rust programmer writes it, be generic: `fn double<T: Add<Output = T> +
+    Copy>(x: T) -> T`. The seven sets map one to one onto `std::ops` and `std::cmp`; the
+    families map onto nothing in `std` (onto `num-traits` at most). Not built; today such a
+    field is a union of a number and a struct, which has no Rust form. Recommended: build
+    the mapping for the seven sets only when a case study wants it, and after point 5.
+12. **Two limits of the compiler found on the way** (Limits page): a field narrowed to
+    `PartialEq` or `PartialOrd` that is compared before its value is known does not build
+    (a value that may be a number, a text, a Bool, a list or a struct is not compared yet);
+    and a struct held in a field is worked out with the sides it was written with, so a law
+    cannot be a struct kept in `laws` (arithmetic on a side not known does not build). That
+    is why a structure lists its laws by name and `law` chooses by name.
+13. **Thirty-six more names in the prelude.** A program's own name hides the prelude's, so
+    nothing breaks, but every program sees them. Options: (a) keep; (b) the seven operator
+    sets stay in the prelude and the families move to a file to include (`algebra.graph`,
+    beside `units.graph`). Recommended: (b) if the list in the notebook gets in the way.
