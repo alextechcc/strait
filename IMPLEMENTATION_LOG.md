@@ -1972,3 +1972,77 @@ program or generated Rust changes (the codegen targets' ratios are as they were)
   `sub_undoes_add` did not); temperatures in °C and K break five.
 - **Laws as a family's `type`**: written as the target in question 73 point 9 and on the
   families page ("To come"); not built, it waits for self-binding.
+
+## A definition names the value it describes: `e & { … }` (2026-11-23, branch `self-binding`)
+
+Decision record: OPEN_QUESTIONS 72 (it replaces the second question numbered 70, "a struct's
+own `fields`"). Book: `book/src/names/naming-the-value.md`, `page/html-as-values.md`.
+
+- **The name.** `eval.rs`, `value_name`: in a run of `&`s whose first operand is a name that
+  nothing in scope has (not a set of the language, not an `extern`) and that an operand after
+  it reads, that name is the value being defined. It is kept on the scope of the braces
+  (`Group::value_name`, and among `Group::names`, so every test of "is this a name of the
+  place" sees it); `meaning` answers `Meaning::This(this)` for it, the struct whose field is
+  being worked out, so it is the value after all narrowing with no further rule. The first
+  operand itself is `_`. Written where no statement is (`(m & { … }).x`), the run of `&`s is
+  one definition. Only `value_name` knows the spelling (`C-colon.md` may change it to
+  `Name: e: …`).
+- **The bare `fields` is gone**: `meaning`'s case for it, and `library.rs`'s `fields_inside`.
+- **A struct is walked by its names** (`forc.rs`, `struct_walk`, `Member`, `Frame::Member`):
+  for a pattern `[k, v]` whose second part is a new name or `_`, the name is taken apart at
+  once and `v` is the field, worked out when read. Any other pattern walks the pairs as
+  before (`fields_of`, which now walks the struct itself, not a copy of it: a copy worked
+  every field out again, and from inside the struct went on without end). The walk no longer
+  asks first that the whole struct has a value (question 72, e).
+- **A struct one of whose fields is being worked out** is taken as not empty where it is met
+  again from inside that field (`strict.rs`, `struct_state`), without keeping the answer.
+  Before, `e.x` from inside a field marked the struct empty for good.
+- **Rules** (`rules.rs`, `RuleV::whole`): a rule written in the same run of `&`s is worked out
+  with the name meaning the struct the field is read from.
+- **Combining with braces that say nothing** (`sets.rs`): `x & {}` and `{} & x` are `x`
+  itself, not a new struct with the same pieces. Found through `attrs_of: { of: {}, … }`
+  given an element: each read made a copy of the element, each copy worked its fields out
+  again, and the htmx demo's page ran out of the 20 000 000 step budget (on a cut-down
+  board, elements made 338 times against 42 after).
+- **html.graph**: `Element: e & Html & { … with: [element, (attrs_of & { of: e }).attrs,
+  [inside for [field, inside] in e, field == "body": true], element] }`, `VoidElement` the
+  same; `NotAttr: in [..[field for [field, _] in Element], "body", "key"];` in place of the
+  list of eight names; `attrs_of` takes the element (`of: {}`).
+- **Not built / limits**: the name outside braces (`Up: n & Int & > n - 1`, refused with a
+  message that says so); a walk that names the whole pair is not lazy; a top-level name of
+  the same spelling in the same file takes the name's place (question 72, a).
+- **Tests**: `crates/graph-compiler/tests/sections/s03_naming_the_value.rs` (fields added
+  later, lazy walk, cycles, a name in scope, a misspelt set, copies, a struct inside, a
+  rule, a piece combined in, `Money` with a field that is the value itself, the endless
+  `doubled` refused); `crates/graph-html/tests/html_graph.rs` unchanged in what it expects.
+
+Measured (release, each run under the resource caps; `page_cost` runs the notebook's whole
+`run`, which works the program out several times and views each cell):
+
+| | before (merged, bare `fields`) | after | after merging the newer main |
+| --- | --- | --- | --- |
+| `page_cost notebook` | 3.18 s, 377 MiB | 3.11 s, 335 MiB | 3.47 s, 374 MiB |
+| `page_cost book` | 0.58 s, 167 MiB | 0.57 s, 157 MiB | 0.68 s, 174 MiB |
+| generated Rust, page / card against their targets | 255 / 238 = 1.07, 122 / 111 = 1.10 | the same | the same (ceilings 1.08 and 1.11) |
+
+**The slowdown of the HTML branch is not recovered.** (The notebook figure, 1.05 s on
+`html-recursive`, was already 3.18 s after merging main's literate notebooks, before any of
+this work: every cell now shows a value.) The lazy walk saves about a tenth of the memory
+and almost no time, because the time is not in reading attributes. Counting what the
+evaluator does on the book's page (about a dozen elements, 4 uses of `UserProfile`) found where it is:
+
+1. **Structs are made again and again**: `UserProfile`'s `span` 94 times, an element's
+   `attrs_of` about 400 times. The page is worked out for its definition (inputs not known),
+   again for the value given, and again by each part of the compiler that tries another way;
+   equal structs made in two places are shared only when their key can be made (`twins.rs`),
+   and an element given a value that arrives has none.
+2. **`esc` is four `replace`s, each a `split` a character at a time** (`split_from`: 5 553
+   structs on that page). This is the written definition's cost, to be fixed in the
+   evaluator and not by answering it natively (`CLAUDE.md`).
+3. The notebook's `run` checks, builds and views: several whole evaluations a run.
+
+Next step for whoever takes it: (1), a key for a struct given values not known when
+compiling (its terms), so that the same component with the same inputs is one struct.
+
+Tests: the workspace, 1227 passed, 0 failed, 56 ignored (run in three batches: the whole
+workspace in one command does not finish inside the 2400 s cap on this machine).

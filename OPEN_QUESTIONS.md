@@ -2422,6 +2422,12 @@ reported at the struct that has it.
   the left, `Element as e: Html & { … }`) so that it can never be an existing name; or refuse
   a top-level name that collides with a value name of the same file. Recommended: the last,
   as a cheap guard, unless you prefer a notation that cannot collide.
+  **The spelling is not settled** (analysis `C-colon.md`, undecided: the left of a `:` is
+  always a name being made, so this would be written `Element: e: Html & { … }`, with no
+  scope test at all). What is built does not depend on the spelling: one function
+  (`eval.rs`, `value_name`) decides whether a definition gives its value a name and which;
+  everything else (the name in scope, the lazy walk, rules, copies, cycles, sharing) works
+  from the name it returns. Changing the spelling changes that function and the parser.
 - (b) **Only in front of braces.** `Up: n & Int & > n - 1` (a set of numbers written from
   its own member) is refused with a message that says so. Recommended: leave until wanted.
 - (c) **A walk that takes the whole pair** (`for pair in e`) reads every value, so inside
