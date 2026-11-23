@@ -1,0 +1,5 @@
+{"type":"thread.started","thread_id":"01a207fd-3617-75b2-adf3-e64e1bfa1761"}
+{"type":"turn.started"}
+CALL {"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"propose_edit","arguments":{"cell_id":"c1","new_text":"point: { x: 3, y: 6 };","why":"y becomes 6"}}}
+{"type":"item.completed","item":{"id":"item_1","type":"agent_message","text":"y is 6 now."}}
+{"type":"turn.completed","usage":{"input_tokens":13000,"cached_input_tokens":12000,"output_tokens":100}}

@@ -1,4 +1,6 @@
-// The Assistant panel: a chat with the local model about the notebook's cells. Its answers
+// The Assistant panel: a chat with a model (the local one, or Codex on the server's ChatGPT
+// subscription, picked with the provider, model and thinking level above the chat) about the
+// notebook's cells. Its answers
 // stream in (thinking and tool steps folded away); a change it proposes shows as a diff
 // against the cell, with Accept (applied as a user edit would be, so the notebook runs
 // again) and Reject. Nothing changes without Accept.
@@ -12,6 +14,7 @@
 const tpl = document.createElement("template");
 tpl.id = "t-assistant";
 tpl.innerHTML = `<div class="pane asst" data-id="assistant"><header><span class="asst-dot" id="asstdot"></span><span class="note" id="asststate" title="">looking for the model…</span><button id="asstall" hidden title="accept every pending proposal">accept all</button><button id="asstclear" title="forget this conversation">clear</button></header>
+<div class="asst-pick" id="asstpick"><select id="asstprov" aria-label="the assistant's provider" title="who answers"></select><select id="asstmodel" aria-label="model" title="model"></select><select id="asstfx" aria-label="thinking level" title="thinking level"></select></div>
 <div class="body" id="asstlog" aria-live="polite"></div>
 <form id="asstform" autocomplete="off"><textarea id="asstin" rows="2" placeholder="ask for a change, e.g. add a field doubling x" aria-label="ask the assistant"></textarea><div class="asst-btns"><button id="asstsend" type="submit">send</button><button id="asststop" type="button" hidden>stop</button></div></form></div>`;
 (document.body || document.documentElement).appendChild(tpl);
@@ -29,6 +32,9 @@ let tag = null;                 // the session's tag (the conversation is kept u
 let state = { conversation: [], log: [] };
 let running = null;             // the turn being read: { turn, ctrl, wake, last, … }
 let lastStatus = null;
+// the picker: what the server offers (/api/assistant/options), and what this browser picked
+let offered = null;
+let pick = store.get("graph.assistant.pick", {}) || {};
 
 const key = () => "graph.assistant.v1." + (tag || "none");
 function save() {
@@ -96,6 +102,7 @@ function turnEl(t) {
   for (const p of t.proposals || []) d.appendChild(propEl(t, p));
   if (t.error) { const x = document.createElement("div"); x.className = "asst-err"; x.textContent = t.error; d.appendChild(x); }
   if (t.live) { const x = document.createElement("div"); x.className = "asst-live"; x.textContent = t.live; d.appendChild(x); }
+  else if (t.by && t.finished) { const x = document.createElement("div"); x.className = "asst-by"; x.textContent = t.by; d.appendChild(x); }
   return d;
 }
 function argsText(a) { if (!a || typeof a !== "object") return ""; const s = JSON.stringify(a); return s === "{}" ? "" : s; }
@@ -167,6 +174,57 @@ function accept(t, p) {
 function pending() { const out = []; for (const e of state.log) if (e.t === "turn") for (const p of e.proposals || []) if (!p.state || p.state === "pending") out.push([e, p]); return out; }
 function pendingButtons() { const b = $("asstall"); if (b) b.hidden = !!running || pending().length < 2; }
 
+// ---- the picker: provider, model, thinking level (remembered by this browser)
+function provider() {
+  const ps = offered ? offered.providers : [];
+  return ps.find(p => p.id === pick.provider) || ps.find(p => offered && p.id === offered.default) || ps[0] || null;
+}
+function model(p) {
+  if (!p) return null;
+  const want = (pick.model || {})[p.id];
+  return p.models.find(m => m.id === want) || p.models.find(m => m.id === p.default_model) || p.models[0] || null;
+}
+function effort(p, m) {
+  if (!m) return "";
+  const want = (pick.effort || {})[p.id + "/" + m.id] || (pick.effort || {})[p.id];
+  return m.efforts.includes(want) ? want : m.default_effort || m.efforts[0] || "";
+}
+function choice() {
+  const p = provider(), m = model(p);
+  return p ? { provider: p.id, model: m ? m.id : "", effort: effort(p, m) } : {};
+}
+function fillPicker() {
+  const pv = $("asstprov"), mo = $("asstmodel"), fx = $("asstfx"); if (!pv || !offered) return;
+  const p = provider(), m = model(p), e = effort(p, m);
+  const opt = (v, label, sel, title) => `<option value="${esc(v)}"${sel ? " selected" : ""}${title ? ` title="${esc(title)}"` : ""}>${esc(label)}</option>`;
+  pv.innerHTML = offered.providers.map(x => opt(x.id, x.label, p && x.id === p.id)).join("");
+  pv.hidden = offered.providers.length < 2;
+  mo.innerHTML = p ? p.models.map(x => opt(x.id, x.label, m && x.id === m.id, x.about)).join("") : "";
+  mo.hidden = !p || p.models.length < 2;
+  fx.innerHTML = m ? m.efforts.map(x => opt(x, "thinking: " + x, x === e)).join("") : "";
+  fx.hidden = !m || !m.efforts.length;
+  pv.disabled = mo.disabled = fx.disabled = !!running;
+}
+async function options() {
+  try { offered = await (await fetch("/api/assistant/options", { credentials: "same-origin" })).json(); } catch (e) {}
+  fillPicker();
+}
+function picked() {
+  const p = offered && offered.providers.find(x => x.id === $("asstprov").value);
+  if (!p) return;
+  const changed = pick.provider !== p.id;
+  pick.provider = p.id;
+  if (!changed) {
+    const before = model(p);
+    pick.model = { ...(pick.model || {}), [p.id]: $("asstmodel").value };
+    const m = model(p);
+    if (m && m === before && $("asstfx").value) pick.effort = { ...(pick.effort || {}), [p.id + "/" + m.id]: $("asstfx").value };
+  }
+  store.set("graph.assistant.pick", pick);
+  fillPicker();
+  if (changed) status();
+}
+
 // ---- status
 function showStatus(st, text) {
   const dot = $("asstdot"), s = $("asststate"); if (!dot) return;
@@ -175,7 +233,8 @@ function showStatus(st, text) {
 }
 async function status() {
   try {
-    const r = await (await fetch("/api/assistant/status", { credentials: "same-origin" })).json();
+    const c = choice();
+    const r = await (await fetch("/api/assistant/status" + (c.provider ? "?provider=" + encodeURIComponent(c.provider) : ""), { credentials: "same-origin" })).json();
     lastStatus = r;
     // the session's tag changes when the notebook first gets its session: a conversation
     // begun before then is carried over to it
@@ -229,13 +288,13 @@ function apply(turn, ev, d) {
   }
   else if (ev === "proposal_withdrawn") { const p = turn.proposals.find(p => p.pid === d.pid); if (p) p.state = "withdrawn"; }
   else if (ev === "error") { if (!(turn.error || "").split("\n").includes(d.message)) turn.error = (turn.error ? turn.error + "\n" : "") + d.message; }
-  else if (ev === "done") { if (d.text) turn.text = d.text; turn.history = d.history || ""; turn.finished = true; }
+  else if (ev === "done") { if (d.text) turn.text = d.text; turn.history = d.history || ""; if (d.thread) turn.thread = d.thread; turn.finished = true; }
 }
 function blank(turn) { Object.assign(turn, { thinking: "", text: "", steps: [], proposals: [], error: "", history: "", seq: 0, finished: false }); }
 function know(id) { state.turns = [...(state.turns || []).filter(x => x !== id), id].slice(-30); }
 const NOT_KEPT = "this answer is no longer kept on the server (it restarted, or the answer ended more than half an hour ago)";
 
-function busyButtons(on) { const a = $("asstsend"), b = $("asststop"); if (a) a.hidden = on; if (b) b.hidden = !on; }
+function busyButtons(on) { const a = $("asstsend"), b = $("asststop"); if (a) a.hidden = on; if (b) b.hidden = !on; for (const id of ["asstprov", "asstmodel", "asstfx"]) { const x = $(id); if (x) x.disabled = on; } }
 function paintSoon() { // repaint the live turn at most a few times a second
   if (!running || running.repaint) return;
   running.repaint = setTimeout(() => {
@@ -303,6 +362,8 @@ async function follow(turn) {
   }
   turn.live = "";
   if (turn.history && state.log.includes(turn)) state.conversation.push({ role: "user", content: turn.message || "" }, { role: "assistant", content: turn.history });
+  // Codex keeps the conversation as a thread: the next message continues it
+  if (turn.thread && state.log.includes(turn)) state.thread = turn.thread;
   if (running) clearTimeout(running.repaint);
   running = null;
   busyButtons(false);
@@ -322,7 +383,8 @@ async function send(message) {
   message = message.trim(); if (!message) return;
   const cells = nb.cells().map(c => ({ id: c.id, code: c.code }));
   const user = { t: "user", text: message };
-  const turn = { t: "turn", message, thinking: "", text: "", steps: [], proposals: [], error: "", live: "sending…", seq: 0 };
+  const opts = choice();
+  const turn = { t: "turn", message, thinking: "", text: "", steps: [], proposals: [], error: "", live: "sending…", seq: 0, by: [opts.provider, opts.model, opts.effort].filter(Boolean).join(" · ") };
   state.log.push(user, turn);
   running = { turn, starting: true };
   busyButtons(true); $("asstin").value = "";
@@ -332,7 +394,7 @@ async function send(message) {
     const res = await fetch("/api/assistant/chat", {
       method: "POST", credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ conversation: state.conversation, cells, message }),
+      body: JSON.stringify({ conversation: state.conversation, cells, message, options: opts, thread: opts.provider === "codex" ? state.thread || null : null }),
     });
     r = await res.json().catch(() => ({ error: "the server answered " + res.status }));
   } catch (e) {
@@ -392,12 +454,23 @@ async function resume() {
   } finally { resuming = false; }
 }
 
+let wired = null;
+function ensureWired() {
+  const form = $("asstform");
+  if (!form || form === wired) return;
+  wired = form;
+  wire(); renderAll(); fillPicker(); busyButtons(!!running);
+  if (lastStatus && !running) status();
+}
 function wire() {
   $("asstform").onsubmit = e => { e.preventDefault(); send($("asstin").value); };
   $("asstin").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("asstin").value); } };
   $("asststop").onclick = stop;
   $("asstclear").onclick = () => { if (running) return; state = { conversation: [], log: [], turns: state.turns || [] }; save(); renderAll(); };
   $("asstall").onclick = () => { for (const [t, p] of pending()) accept(t, p); renderAll(); save(); };
+  for (const id of ["asstprov", "asstmodel", "asstfx"]) $(id).onchange = picked;
+  // Codex's list of models may come in after the page opened
+  $("asstmodel").addEventListener("focus", () => { if (offered && !running && offered.providers.some(p => p.catalog === "config" && p.id === "codex")) options(); });
   // a new notebook (once it is empty) starts a new conversation
   const reset = $("reset");
   if (reset) reset.addEventListener("click", () => setTimeout(() => {
@@ -410,7 +483,10 @@ function wire() {
 window.graphAssistant = {
   attach(bridge) {
     nb = bridge;
-    wire(); load(); renderAll(); status().then(resume);
+    // the panel is wired when its elements are in the page: the layout keeps a tab that is
+    // not shown out of the document, so at first it may not be there
+    load(); ensureWired(); options().then(status).then(resume);
+    new MutationObserver(ensureWired).observe(document.body, { childList: true, subtree: true });
     setInterval(() => { if (!running && document.visibilityState === "visible" && $("asstlog") && $("asstlog").offsetParent) status(); }, 15000);
     // a phone that sleeps, a tab put away, a network that goes: read again on the way back
     setInterval(watchdog, 2000);
@@ -419,6 +495,7 @@ window.graphAssistant = {
   },
   // what the page's tests read
   get state() { return state; },
+  get choice() { return choice(); },
   send, stop,
   get running() { return !!running; },
 };
