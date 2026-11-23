@@ -1,4 +1,4 @@
-//! The notebook page: cells run together, the examples typed into cells, the Runtime tree
+//! The notebook page: cells run together, the examples loaded into cells, the Runtime tree
 //! with its inputs, and the Visualizer's steps carrying the path of what they compute.
 
 use graph_web::{App, Limits, Request};

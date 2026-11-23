@@ -224,7 +224,6 @@
 <div id="top">
   <b>graph</b>
   <select id="examples"><option value="">Examples…</option></select>
-  <button id="skip" hidden>skip</button>
   <button id="runall" title="run every cell (Shift+Enter in a cell)">run all</button>
   <button id="reset" title="clear every cell and start again">new notebook</button>
   <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="library">Library</option><option value="viz">Visualizer</option><option value="rust">Rust</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
@@ -801,7 +800,7 @@ function refreshPanes() { treeGiven = treeGiven || []; loadTree(); if ($("rustco
 // the old one are not shown (a run or tree asked before is counted out).
 let resetting = null, edited = false, exampleRun = 0;
 function newNotebook() {
-  exampleRun++; skipping = true; $("skip").hidden = true;
+  exampleRun++;
   clearTimeout(notebookTimer); clearTimeout(treeTimer); running++; treeAsked++;
   mainCells = cells = []; tabs = []; curTab = -1; drawTabs(); results = {}; treeGiven = []; givenVersion++; lastTexts = {}; lastEdited = lastRefused = null; edited = false;
   inputEds = {};
@@ -1053,8 +1052,7 @@ document.addEventListener("pointerdown", e => {
 }, true);
 window.addEventListener("resize", () => placePeek());
 
-// ---- examples: typed into cells, as if written by hand
-let skipping = false;
+// ---- examples: loaded into cells at once
 (async () => {
   const r = await api("GET", "/api/examples");
   $("examples").innerHTML += (r.examples || []).map(e => `<option value="${esc(e.id)}">${esc(e.title)}</option>`).join("");
@@ -1072,20 +1070,13 @@ $("examples").onchange = async () => {
   // each file it includes opens in a tab of its own, as it is written
   tabs = (r.tabs || []).map(t => ({ name:t.name, cells:t.cells.map(code => ({ id:newId(), code })) }));
   openTab(-1);
-  skipping = false; $("skip").hidden = false;
   // an empty last cell is used first
-  if (cells.length && !cells[cells.length - 1].code.trim()) { cells.pop(); renderCells(); }
-  for (const code of r.cells) {
-    const c = addCell(cells.length, ""); const d = cellDiv(c.id), ta = d.querySelector("textarea");
-    for (let k = 0; k < code.length && !skipping; k += 12) { ta.value = code.slice(0, k + 12); c.code = ta.value; paint(d); await new Promise(f => setTimeout(f, 6)); }
-    if (mine !== exampleRun) return;
-    ta.value = c.code = code; paint(d);
-  }
-  $("skip").hidden = true;
+  if (cells.length && !cells[cells.length - 1].code.trim()) cells.pop();
+  for (const code of r.cells) cells.push({ id:newId(), code });
+  renderCells();
   edited = false; showWelcome();
   await runAll();
 };
-$("skip").onclick = () => { skipping = true; };
 
 // ---- the Library pane: what the library gives, by group; an example goes into a new cell
 let lastTa = null, library = null;
