@@ -19,6 +19,9 @@ means. Read the pages you touch before changing anything.
 - Generated Rust may use the idiomatic Rust equivalent (`str::split`, `format!`, a `Vec`)
   where it does exactly what the written definition says; tests must check the two agree.
 - No special-case rules: fix the core definition instead of adding an exception.
+- No rule of the core may depend on how a name is spelt (capitals, prefixes, suffixes, "a
+  prelude name"). Rules over name patterns are for users to write (`for k in r"…"`), never
+  built into the language or the prelude's default rule.
 - Never describe the language with the words "function" or "call": computations are
   structs narrowed with `&`, whose fields are worked out.
 
