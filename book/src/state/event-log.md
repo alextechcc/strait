@@ -11,7 +11,7 @@ is not kept anywhere; it is read off the history each time.
 include "html.graph";
 tag Inc; tag Reset;
 
-counter: {
+counter: EventLog & {
     events: [Inc | Reset; _],
     resets: [n for [n, Reset] in events.enumerated],             // where each Reset is
     since:  match resets { [] => 0, [.._, last] => last + 1 },   // just after the last
@@ -61,30 +61,30 @@ Side:  "left" | "right";
 Event: { side: Side, did: Inc | Reset };
 
 tally: {
-    side:  Side,
-    log:   [Event; _],
-    mine:  [did for { side: ^side, did } in log],      // only this side's events
-    count: (counter & { events: mine }).count,
-    view:  div & { key: side, body: [
+    side:   Side,
+    events: [Event; _],
+    mine:   [did for { side: ^side, did } in events],   // only this side's events
+    count:  (counter & { events: mine }).count,
+    view:   div & { key: side, body: [
         p      & { body: f"{side}: {count}" },
         button & { body: "+1",    onclick: { side, did: Inc } },
         button & { body: "reset", onclick: { side, did: Reset } },
     ] },
 };
 
-page: {
+page: EventLog & {
     events: [Event; _],
     view:   div & { body: [
-        tally & { side: "left",  log: events },
-        tally & { side: "right", log: events },
+        tally & { side: "left",  events },
+        tally & { side: "right", events },
     ] },
 };
 ```
 
 `{ side: ^side, did }` fits an event whose `side` is this tally's `side` (`^side`, the one
 outside the pattern), and names its `did`. A tally's count is the counter's count, given only
-its own events. The tally's list is called `log`, not `events`: a component with `events` and
-a `view` is what the host appends to, and the page is the one that should.
+its own events. A tally is not an `EventLog`, so its clicks go up to the page,
+which appends them; `{ events }` hands each tally the page's list.
 
 Take the clicks left +1, right +1, left +1, left reset, right +1:
 
@@ -104,21 +104,21 @@ Rows are made by `Add` events, and a row is done when it was toggled an odd numb
 tag Add;
 Item: Add | { toggle: Nat };
 
-todos: {
+todos: EventLog & {
     events: [Item; _],
     rows:   [n for [n, Add] in events.enumerated],   // a row is known by its Add
     view:   div & { body: [
         button & { body: "add", onclick: Add },
-        ul & { body: [row & { id: n, log: events } for n in rows] },
+        ul & { body: [row & { id: n, events } for n in rows] },
     ] },
 };
 
 row: {
-    id:    Nat,
-    log:   [Item; _],
-    flips: [e for e & { toggle: ^id } in log].len,
-    done:  flips % 2 == 1,               // odd: the remainder after halving is 1
-    view:  li & { key: id, body: [
+    id:     Nat,
+    events: [Item; _],
+    flips:  [e for e & { toggle: ^id } in events].len,
+    done:   flips % 2 == 1,               // odd: the remainder after halving is 1
+    view:   li & { key: id, body: [
         f"task {id}",
         button & {
             body:    match done { true => "undo", false => "done" },

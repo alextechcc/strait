@@ -16,7 +16,8 @@ keeps, and what is easy to say.
 | A page served over a network, where clicks can arrive late | [Reducer](reducers.md) | A message stays right however late it arrives; a field answer does not. |
 
 The ways mix on one page. The host gives a click to the nearest component around the button
-whose shape it knows, so a page with one reducer can hold a component that keeps a panel open
+that is a `Fields`, `Reducer` or `EventLog`; if that one refuses it (no `now` for the
+message, an event not in its `events`' set), it goes on outward. So a page with one reducer can hold a component that keeps a panel open
 with its own fields.
 
 Start with the counter's own reducer when unsure: it is a few lines more than fields, and it
@@ -26,12 +27,13 @@ does not need rewriting when the state grows.
 
 | The language says | The host does |
 | --- | --- |
-| what the state can be (`Count`, `Model`) | keeps the state between clicks, one per component `key` |
+| which way a component keeps state (`Reducer & { … }`) | reads the field `state`, and nothing else |
+| what the state can be (`Count`, `Model`) | keeps it between clicks, per component (by `key`, or by place); drops it when the key leaves |
 | how the page looks for a state (`view`) | draws the page, and redraws only what changed |
 | what a button holds (`onclick`) | reads it when the button is clicked, and finds its component |
 | what a click does (the fields given, `update`, or the facts) | applies it: gives the fields, keeps `now`, or appends the event |
 | where to start (`start`) | gives `start` the first time a component appears |
-| whether to keep the messages (`keep_messages`) | keeps them, or drops each once it is folded in |
+| whether to keep the messages (`keep_messages`) | keeps them, or drops each once it is folded in; `undo`, `replay` |
 | tests of whole runs (`check`, `run`) | nothing: tests are worked out when compiling |
 
 The language never remembers anything: each part above is a value that follows from its

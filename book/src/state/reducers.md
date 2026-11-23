@@ -16,7 +16,7 @@ include "html.graph";
 Count: in 0..=999;
 tag Inc; tag Reset;
 
-counter: {
+counter: Reducer & {
     model:  Count,
     start:  0,
     update: {
@@ -35,8 +35,8 @@ counter: {
 };
 ```
 
-`model`, `start`, `update` and `view` are the shape the host looks for. `view` reads `model`,
-and the host gives it.
+`Reducer &` says this component keeps a model. `view` reads `model`, and the host gives it.
+A message the `update` has no `now` for is not this component's: it goes on outward.
 
 ## What a click does
 
@@ -76,7 +76,7 @@ todo: {
     ] },
 };
 
-page: {
+page: Reducer & {
     model:  Model,
     start:  { count: 0, todos: [] },
     update: {
@@ -105,29 +105,29 @@ page: {
 };
 ```
 
-`todo` has no model of its own, so its click goes up to `page`, the nearest component that
-has one. Local or global is a choice of where the model sits, not a different idea: a local
+`todo` is not a `Reducer`, so its click goes up to `page`, the nearest component that is. Local or global is a choice of where the model sits, not a different idea: a local
 row is short, but its parent cannot read it (the page could not count the rows that are
 done); a global model can be read by everything, at the cost of the one passing arm.
 
 ## Keeping the messages
 
-Write `keep_messages: true` and the host also keeps every message, in order, in the field
-`messages`:
+Give `keep_messages: true` (it is `false` unless given) and the host also keeps every
+message, in order, in the field `messages`:
 
 ```graph
-counter_kept: { ..counter, keep_messages: true, messages: [Inc | Reset; _] };
+counter_kept: counter & { keep_messages: true };
 ```
 
 The model is worked out exactly as before. The list is what the user did, so it can be shown,
 saved, sent, or replayed: folding it again with the same `update` from `start` gives the same
-model. An undo is the host dropping the last message and folding again. (An undo the page
+model. `app.undo(path)` drops the last message and folds again; `app.replay(path)` folds
+them all again from `start`. (An undo the page
 itself offers can also be written without this: keep the past counts in the model, and let
 an `Undo` message drop the last.)
 
-The library's `run` does the folding. There is nothing special in it: in outline, it is a
-list that reads itself (each member worked out from the one before it), and `now` is its
-last member:
+The library's `run` does the folding, in tests. There is nothing special in it: it is a list
+that reads itself (each member worked out from the one before it), and `now` is its last
+member. You give `update`, `start` and `messages`, and read `now`; `states` is its own:
 
 ```graph
 run: {

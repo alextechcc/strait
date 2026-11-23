@@ -19,13 +19,23 @@ and redraws what changed. The program only says what a click means. The host doe
 remembering.
 
 ```rust
-let app = graph_html::App::mount(page);   // the host takes over from here
+let mut app = graph_html::App::new(source, "page");  // the program, and what to show
+let first = app.render();                           // the page's html and nodes
+let ops = app.handle(&event);                       // a click: what changes on the page
 ```
+
+The browser sends each click back with the element's key, and the host finds what that
+element holds in the page as it is now.
 
 ## Four ways to say what a click means
 
-People like different ways of doing this, so `graph-html` knows four. They are the same
-counter each time. Each page of this chapter starts from these two lines:
+People like different ways of doing this, so `graph-html` knows four. A component says which
+it uses by narrowing itself with one of three structs from `html.graph`:
+`counter: Reducer & { … }`. Each of them has a field `state` (`"fields"`, `"reducer"` or
+`"log"`), and that field is all the host looks at. A component with none of them keeps no
+state; a click in it goes on to the component around it.
+
+They are the same counter each time. Each page of this chapter starts from these two lines:
 
 ```graph
 Count: in 0..=999;     // the number kept: 0 to 999
@@ -38,10 +48,10 @@ Rust keeps the number in a fixed size, so it needs a largest value; this counter
 Here is what the "+1" button holds in each way, and where the number shown comes from:
 
 ```graph
-// 1. Fields: the button holds the new value of the field it changes
+// 1. Fields & { … }: the button holds the new value of the field it changes
 button & { body: "+1", onclick: { count: [^count + 1, 999].min } }
 
-// 2. Reducer: the button holds a message; `update` says what it does
+// 2. Reducer & { … }: the button holds a message; `update` says what it does
 button & { body: "+1", onclick: Inc }
 update: {
     was:     Count,
@@ -55,7 +65,7 @@ update: {
 // 3. Reducer, keeping the messages: the same, and the host keeps every message
 keep_messages: true
 
-// 4. Event log: the button holds an event; the count is a fact about all of them
+// 4. EventLog & { … }: the button holds an event; the count is a fact about all of them
 button & { body: "+1", onclick: Inc }
 count: events.len - since    // how many came after the last reset
 ```
@@ -68,6 +78,10 @@ count: events.len - since    // how many came after the last reset
 
 [Choosing](choosing.md) says when to use which, and what lives in the language and what in
 the host.
+
+A handler that holds a text, `onclick: "dialog.showModal()"`, is still a plain HTML attribute
+run by the browser. Only a handler that holds data (a struct, a tag or a list) goes to the
+host.
 
 ## Testing a run
 

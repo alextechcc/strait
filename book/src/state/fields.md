@@ -1,10 +1,11 @@
 # Fields: the button names what it changes
 
-The state is the component's own fields. A button holds, as its `onclick`, a struct with some
+A component that is `Fields & { … }` keeps its own fields as its state. A button holds, as its `onclick`, a struct with some
 of those fields and their new values. When it is clicked, the host gives those fields to the
 component the button is in, keeps them, and redraws. Fields the button does not name stay as
 they were. A component says how it starts with `start`, and the host keeps each component's
-fields apart by its `key` (a component with no `key` is known by its place on the page).
+fields apart by its `key` (a component with no `key` is known by its place on the page). When
+a key leaves the page, its fields are dropped.
 
 ## The counter
 
@@ -12,7 +13,7 @@ fields apart by its `key` (a component with no `key` is known by its place on th
 include "html.graph";
 Count: in 0..=999;
 
-counter: {
+counter: Fields & {
     count: Count,
     start: { count: 0 },
     view:  div & { body: [
@@ -41,13 +42,20 @@ drawn from:
 | +1 | `{ count: 2 }` | 2 | `{ count: 3 }` |
 | reset | `{ count: 0 }` | 0 | `{ count: 1 }` |
 
-**Stale answers.** A button holds an answer, worked out when the page was drawn, not a
-request. If a click arrives before the page is redrawn, it carries an old answer. Over a
-server this happens: at 2, click "+1" twice quickly, and both clicks may carry
-`{ count: 3 }`, so the count goes to 3, not 4. The usual cure is **compare-and-set**: the button also carries
-the value it was drawn from, and the host refuses a click whose value is no longer the
-current one. The runtime this chapter describes does not do that yet. Where it matters, use
-a [reducer](reducers.md): a message says "add one", which is right however late it arrives.
+**Late clicks.** `graph-html` does not trust what the browser drew. The browser sends only
+which element was clicked, and the host reads that element's `onclick` from the page as it is
+*now*. So two quick clicks on "+1" at 2 give 3, then 4. An answer goes stale only when a host
+sends the answer itself back, worked out when the page was drawn (a page that puts
+`{ count: 3 }` into the HTML and posts it back). Then both clicks say 3, and the count
+stops at 3. The cure is **compare-and-set**: the button also says what it was drawn from,
+and the host refuses the click unless every field there is still the same:
+
+```graph
+button & { body: "+1", onclick: { count: [^count + 1, 999].min, was: { count: ^count } } }
+```
+
+`was` is not given to the component; it is only compared. A [reducer](reducers.md) needs
+none of this: a message says "add one", which is right however late it arrives.
 
 ## A todo list
 
@@ -55,7 +63,7 @@ Each row keeps its own `done`. The list keeps only its texts, and its "add" butt
 new list:
 
 ```graph
-todos: {
+todos: Fields & {
     items: [Str; _],
     start: { items: [] },
     view:  div & { body: [
@@ -67,7 +75,7 @@ todos: {
     ] },
 };
 
-todo_row: {
+todo_row: Fields & {
     key:   Str,
     text:  Str,
     done:  Bool,
@@ -88,7 +96,7 @@ A click on a row's button goes to that row, found by its `key`. The list never h
 
 - The least to write: no messages, no `update`. The button says what happens where it stands.
 - State is local. A row has its own fields; the parent only places it.
-- A button holds an answer, so a late click overwrites newer state (above).
+- A button holds an answer, not a request: a host that sends answers back needs `was` (above).
 - A list change is a whole new list in the button, once per button that changes the list.
 - Forgetting `^` on the field being set does not build. But reading *another* field the same
   button sets gives its new value, silently: in `{ items: [..^items, draft], draft: "" }`,
