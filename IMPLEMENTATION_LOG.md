@@ -1684,6 +1684,55 @@ errors count the session's lines, not the user's.
   of a 3 000-member list by position; the E-TOO-BIG test now uses a list that doubles, since
   the Fibonacci it used is now quick). Workspace: 1060 passed, 0 failed, 55 ignored.
 
+### Types as data, first part: canonical number sets, tests with the subject left out (2026-11-22)
+
+Decisions are in `OPEN_QUESTIONS.md`, "Decided 2026-11-22: types as data, first part"; the
+analysis is `T-types-as-data.md` (Parts 1 to 3 and 5).
+
+- **Display of a set from an included file** (`{ Vec2 }: vectors;` showed
+  `{ x: ctors.gr, y: as vecto }`): the text of a field was cut from the program's source with
+  a span from the included file. Each piece now knows its file (`left.rs`, `file_of`).
+- **Two sides answering an operator differently**: kept as `a | b` (designer); where such a
+  value is used as one value, the error names both answers (`two_answers`, noted when the two
+  are put together; `show.rs`). A first version that refused the program at the operator is
+  kept on branch `held/two-answers-check`, not merged.
+- **No provided `type` field**: removed from the provided fields, the reserved field names,
+  the reserved words, the REPL's list and the book; `type` is an ordinary name. `html.graph`
+  keeps `type_` (the prelude's coming rule gives every struct a `type`).
+- **`%` on every exact number, and empty conditions**: `3.5 % 1` is `0.5` (the residual
+  layer's facts now say a remainder is whole only when both sides are); `condition_fit`
+  makes a condition whose left has no value not hold, at every place conditions are checked.
+- **`numset.rs`**: a set of exact numbers is a sorted list of `(Bound, Bound)` intervals and
+  a step of remainders, in one canonical form (ends are members, intervals with no member
+  between are merged, the step has its smallest period, a set of at most 64 members is
+  written by its points), interned so equal sets are one `Rc`. `meet`, `join`, `subset`,
+  `disjoint` are exact or say they cannot keep the answer. Tests: every pair of 40 sample sets
+  checked against brute-force membership on a grid of quarters (meet, join, subset, apartness,
+  and that meeting is canonical), plus the identities the book states.
+- **In the evaluator**: `V::Num` holds the sets `Desc::Range` cannot (open ends, several
+  intervals, a step); `V::nums` gives each set its one form (`Never`, a value, a `Range`,
+  or `Num`). `sets.rs` answers `&`, inside and apart through `exact_part` whenever one side is
+  only exact numbers; `V::union` joins number sets; a run-time test is generated for each
+  form (`numset_test`). Shown by `show.rs::numset_text` (`Int & (<= 2 | >= 4)`,
+  `% 2 == 0 & >= 0 & <= 6`).
+- **Patterns that start with an operator or a field read** (`% 2 == 0`, `.len <= 80`): new
+  syntax nodes `Section` and `Subject`; `sections.rs` recognises `% m == r`, comparisons with
+  a known number, `and`/`or` of these (also usable for a predicate over a named field, for
+  `type` later) and `.len` bounds on texts (a regex automaton); other tests are worked out.
+- **Generated Rust**: several ranges of one number are `matches!(d, 1..=3 | 7..=9)`; a
+  remainder by a known number other than -1 is `%`. Scanned every example and the book's
+  page for structurally identical generated structs or consts: none found, so nothing to
+  merge.
+- **`library.graph` is `prelude.graph`**; the book's new page "The prelude" includes the file.
+- **Measurements** (release, `page_cost`): notebook page 0.37 s / 159 MiB / 48 822 structs /
+  2 777 terms before, 0.41 to 0.43 s / 158 MiB / 48 822 / 2 777 after; the book's page
+  0.22 s / 82 MiB / 43 314 / 1 808 before, 0.24 to 0.26 s / 82 MiB / 43 314 / 1 808 after.
+  The pages use few number sets, so the canonical form changes nothing in their counts; the
+  small slowdown is the canonical form's work on the sets they do make.
+- **Held back** (waiting for the designer, Part 5): `Int` and the other number sets written
+  in the prelude, `v.value` on plain values, the prelude's `type` rule, `Bool` as tags;
+  structs shared by value beyond what `twins.rs` already does.
+
 ## Lists, ranges as sets, lists with no end, and rules (2026-11-22, branch `lists-and-rules`)
 
 - **Bugs in lists not known when compiling** (the State chapter's natural forms):

@@ -481,7 +481,7 @@ pub enum Frame {
     /// The scope of an included file (section 3): its names are its own definitions and
     /// those of the files it includes, never those of the file that includes it.
     Scope(usize),
-    /// The library's own scope (`library.graph`): its names are the library's definitions,
+    /// The library's own scope (`prelude.graph`): its names are the library's definitions,
     /// and the program's names are not seen, so a program cannot change what the library
     /// means by defining a name of the same spelling.
     Library,

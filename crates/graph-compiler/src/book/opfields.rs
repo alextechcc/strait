@@ -24,7 +24,7 @@ use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::rc::Rc;
 
-/// Whether a name is one of the library's tags (`tag None;` … in `library.graph`).
+/// Whether a name is one of the library's tags (`tag None;` … in `prelude.graph`).
 pub fn is_library_tag(name: &str) -> bool {
     thread_local! {
         static NAMES: Vec<String> = match graph_syntax::book::parse_program_str(super::library::LIBRARY_SOURCE) {
@@ -77,7 +77,7 @@ fn arith_field(op: ast::BinOp) -> &'static str {
 impl Ev {
     // ------------------------------------------------------------------ library tags
 
-    /// One of the library's tags (`tag None;` … in `library.graph`), by name.
+    /// One of the library's tags (`tag None;` … in `prelude.graph`), by name.
     pub fn library_tag(&mut self, name: &str) -> Option<Value> {
         let i = *self.lib_by_name.get(name)?;
         match self.name_value(i) {
@@ -865,7 +865,7 @@ impl Ev {
     /// struct `{ left: _, right: _, value: … }` that answers as the operator does.
     pub fn provided_op_field(&mut self, v: &V, name: &str, span: Span) -> R<V> {
         let side = self.side(v);
-        // the library's struct of the operator fields of this kind (`library.graph`)
+        // the library's struct of the operator fields of this kind (`prelude.graph`)
         let set = match side {
             Side::Number => "number_operators",
             Side::Text => "text_operators",

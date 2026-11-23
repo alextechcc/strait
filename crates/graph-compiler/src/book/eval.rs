@@ -48,7 +48,7 @@ pub struct NameDef {
     pub sources: Vec<Source>,
     pub state: RefCell<DefState>,
     pub used: Cell<bool>,
-    /// A name of the library (`library.graph`), not of the program.
+    /// A name of the library (`prelude.graph`), not of the program.
     pub lib: bool,
     pub span: Span,
     /// The file it is written in: 0 for the program's own, else an included file's scope
@@ -493,7 +493,7 @@ impl Ev {
         }
     }
 
-    /// Reads the library's statements (`library.graph`). A name the program defines hides
+    /// Reads the library's statements (`prelude.graph`). A name the program defines hides
     /// the library's name of the same spelling (section 3: a name made in a scope hides one
     /// outside it).
     fn load_library(&mut self) -> R<()> {
@@ -1475,7 +1475,7 @@ impl Ev {
                 && !matches!(st.right.kind, ast::ExprKind::Any))
             .then(|| n.name.clone())
         });
-        // the library writes the fields every value has (`library.graph`)
+        // the library writes the fields every value has (`prelude.graph`)
         let reserved = reserved.filter(|_| !in_library(env));
         if let Some(r) = reserved {
             return err(
@@ -2555,7 +2555,7 @@ impl Default for V {
     }
 }
 
-/// Whether a scope is inside the library's own (`library.graph`).
+/// Whether a scope is inside the library's own (`prelude.graph`).
 /// Whether a struct value is made of one of the library's definitions (`replace & { … }`):
 /// its field names are the library's, not the program's.
 fn of_library(sv: &StructV) -> bool {

@@ -420,6 +420,9 @@ that asks something of it (`len: Nat`), but agrees with a statement that gives n
 
 ## 22. Reserved field names, and the book's own `{ abs: _ }`
 
+*(2026-11-22: `type` is no longer reserved; see "Decided 2026-11-22: types as data". The
+point about `{ abs: _ }` stays open.)*
+
 Section 10: "no struct of yours may have a field called `type`, `min`, `fields` or any other of
 them". The same section writes "`3` is not in `{ abs: _ }`". The build refuses a reserved name
 only when the field is narrowed to something (so `{ abs: _ }` is allowed). Options: keep that;
@@ -1362,6 +1365,65 @@ Quantity: { … };                       speed: trip / time;
 
 ---
 
+## Decided 2026-11-22: types as data, first part (T-types-as-data, Parts 1 to 3 and 5)
+
+What was decided and built on branch `book-implementation-wip`, with the reasons. What is
+held back waits for a decision still being made (end of this section).
+
+- **No compiler-provided `type` field** (question 68, point 4). `type` is a field name like
+  any other; a struct may write `type: value % 1 == 0`. The set a value is known to be in is
+  what the REPL answers, not a field. Reason: "no field is magic but `fields`" (`CLAUDE.md`);
+  nothing in the repository read `.type`; the designer's model makes `type` the ordinary Bool
+  field a type computes. `type` is no longer a reserved word or a reserved field name.
+  `html.graph` keeps `type_`, because the prelude's coming rule (below) gives every struct a
+  `type`. **`graph` is unchanged for now** (the designer's call; Part 1 recommended it become a
+  tool's view).
+- **Every set of exact numbers has one form** (question 10, for these sets; question 51, the
+  list of what is seen). A sorted list of intervals with `std::ops::Bound` ends and a step of
+  remainders (`numset.rs`), shared so that equal sets are one object. `&`, `|`, "inside" and
+  "apart" are worked out exactly on it. `Int & >= 0 & <= 255`, `Int & in 0..=255`,
+  `Int & > -1 & < 256` and `UInt8` are one set; `Int8 | Int16` is `Int16`;
+  `Rational & > 0 & < 1` keeps its open ends; `Int & != 3` is two intervals. Reason: the
+  designer asked for canonical sets with cheap equality, and an exact procedure is what
+  question 51 recommends. Floats keep their bounds as before (not yet in this form).
+- **A pattern may start with an operator or a field read** (Part 1, question A1, option a):
+  `% 2 == 0`, `* 2 + 1 > 10`, `.len <= 80`, `.first is Str`. It is the set of values for
+  which the test is `true` with the value put at its start, and must end in a comparison or
+  `is`. `-` is not allowed first (it is a minus sign); `.x` alone stays a field name. The
+  compiler reasons exactly about `% m == r` and comparisons with a known number on exact
+  numbers (also inside `and` and `or`), and about `.len` compared with a known whole number on
+  texts (an automaton); any other test is worked out on known values and at Rust's door, and
+  is "cannot tell" for sets. Reason: it widens the bound the book has instead of adding a
+  notation, and its shapes are ones the compiler can keep reasoning about. The same
+  recogniser is ready to read a predicate in `type` (`type: value % 1 == 0 and value >= 0`).
+- **`%` is defined on every exact number** (question 11, first point, extended; Part 1, A3):
+  what is left after taking whole `b`s away toward zero, as Rust's `%`: `3.5 % 1` is `0.5`,
+  `-3.5 % 1` is `-0.5`. Before, `%` of a fraction had no value, and **a condition whose left
+  side had no value passed silently**: `{ value: Rational, value % 1 == 0: true }` let 3.5
+  through while `value.floor == value: true` refused it. Both are fixed: a condition whose
+  left has no value does not hold (a struct with an empty value is empty, section 3).
+- **Two sides that answer an operator differently** (Part 1, C1): no special rule. The answers
+  combine as `a | b`, as the book says, and a value that is not one value is an error where it
+  is used; that error now names both answers ("this is not one value: both sides' `add` have a
+  value for [C, D]: C's gives { v: 1 }, and D's gives { v: 2 }"). Reason: the designer's
+  decision; the book's existing rule already refuses it.
+- **The library's file is the prelude**, `prelude.graph` (Rust's word): every program begins
+  as if it included it, and the book shows the file itself (The library, "The prelude").
+- **Generated Rust**: a test that one number is in several ranges is
+  `matches!(d, 1..=3 | 7..=9)`; a remainder by a known number other than -1 is Rust's `%`
+  (`d % 2 == 0`). Range tests were already `matches!(d, 1..=31)` in `const fn`s, which is
+  what a Rust programmer writes; `core::range::RangeInclusive::contains` is not `const`, so
+  it was not used.
+
+**Held back, waiting for the designer** (T-types-as-data, Part 5): `Int`, `Nat`, the sized
+integers and `Numeric` moving into the prelude as `Int: { value: Rational, type: value % 1 ==
+0 }` (needs `v.value` on a plain value, a second provided field the designer is asked about);
+the prelude's rule that every member has `type: true` (`Sound`, needs the `for` over a set of
+names being built on branch `lists-and-rules`); `Bool` as two tags. Until then `Int` and the
+others are still sets the compiler provides, now kept in the canonical form above.
+
+---
+
 ## Built 2026-11-22: ranges that include their end, and the set of a range (ergonomics round)
 
 Asked for: "ergonomics, like ranges of integer shorthand syntax, for infinite lists and such".
@@ -2052,7 +2114,7 @@ browser-side morph can see.
 
 **What this is about.** The rule is now: no field of the library is magic, except `fields`
 (the one that walks over a struct's members, which the language cannot state). Every other
-field is written in the language (`library.graph`, `html.graph`), and the compiler works it
+field is written in the language (`prelude.graph`, `html.graph`), and the compiler works it
 out from what is written. Where the program runs, the generated Rust may use Rust's own
 `str::split` or `Vec::len`, with a test that the two agree. This question lists every field
 the compiler still answers itself, for a value known when compiling, and asks what to do
@@ -2115,7 +2177,7 @@ Recommendation: (a). It is the rule the library already follows for lists, it sh
 compiler's part to what is really primitive, and it makes each primitive visible in one list.
 
 **2. A known list's `len`, `sum`, `min`, `max`, `reversed` and `sorted`.** These are written
-(`Cons` and `Empty` in `library.graph`), and the written ones are what they mean; for a list
+(`Cons` and `Empty` in `prelude.graph`), and the written ones are what they mean; for a list
 whose members arrive while the program runs, a run-time step answers, which is allowed. But
 for a *known* list the evaluator still answers them itself (`store_list_field`), because the
 written ones are too slow there: `sum: first + rest.sum` goes one field deeper for each
@@ -2129,7 +2191,7 @@ no decision of yours; it is evaluator work for the next round: work a field that
 with itself along `rest` out from the end of the list, one member at a time, instead of one
 level deeper per member, and write `sorted` as a merge sort. One point does need you: is a
 list's `len` its own field, as `first` and `rest` are (what the list is kept as answers it),
-or the computed `len: rest.len + 1` that `library.graph` writes? Recommended: computed, as
+or the computed `len: rest.len + 1` that `prelude.graph` writes? Recommended: computed, as
 written; the evaluator then keeps it per list as it keeps any field.
 
 **3. `format`.** It is Rust's `format!`: the holes, widths, alignment, fill, signs, bases,
@@ -2139,7 +2201,8 @@ What stays primitive is writing a number's digits (a float's especially). Recomm
 group 1 is settled, write `format` in the language over those primitives; until then it stays
 provided.
 
-**4. `type` and `graph`.** Every value has them: its set, and the drawing of what it is worked
+**4. `type` and `graph`.** *(Decided 2026-11-22 for `type`: it is not provided; it is an
+ordinary field. `graph` is unchanged for now.)* Every value has them: its set, and the drawing of what it is worked
 out from. They are what the compiler knows about a value, as `fields` is, and cannot be written
 in the language by their nature. Options: (a) they are reflection, like `fields`, and the rule
 names all three as its exceptions; (b) they leave the library and become things the REPL and

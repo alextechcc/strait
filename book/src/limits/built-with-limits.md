@@ -21,6 +21,15 @@ What is built, and how far it goes.
   lies inside another is seen when each member set of one is inside or apart from each of
   the other's (`Int32` and `_`, `Int32` and `Str`); a member set that overlaps another only
   in part (`> 0` and `< 10`) leaves it unseen.
+- **Sets of exact numbers are exact; sets of floats are not yet.** A set of exact numbers is
+  kept in one form (intervals and a step of remainders), and `&`, `|`, "inside" and "apart"
+  on it are exact, except that a step needing more than 4096 remainders (`% 99991 == 0` with
+  `% 99989 == 1`) is kept as its two parts, which the compiler then sees no further into. A
+  float set's bound (`Float64 & > 0`) is kept beside the set, as before.
+- **A test with its subject left out** (`% 2 == 0`, `.len <= 80`) is reasoned about only in
+  the shapes [Patterns](../getting-started/patterns.md) lists; `.len` bounds above 4096 are
+  only worked out. Any other test is worked out on a value, and a `match` whose arms are
+  such tests needs a `_` arm.
 - **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
 - **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)
