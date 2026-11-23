@@ -145,14 +145,12 @@
   .mdview hr { border:0; border-top:1px solid var(--line); margin:1em 0; }
   .mdview .mdcode { position:relative; }
   .mdview .mdcode pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 12px; margin:0; overflow:auto; line-height:1.45; white-space:pre; }
-  .mdview .mdcopy { position:absolute; top:5px; right:5px; font-size:11.5px; padding:1px 8px; border-radius:10px; color:var(--accent); border-color:var(--accent); background:var(--card); opacity:.85; }
-  .mdview .mdcopy:hover, .mdview .mdcopy:focus-visible { opacity:1; }
   .mdview .mdtable { overflow-x:auto; }
   .mdview table { border-collapse:collapse; font-size:.94em; }
   .mdview th, .mdview td { border:1px solid var(--line); padding:4px 10px; text-align:left; vertical-align:top; }
   .mdview th { background:var(--bg); font-weight:600; }
   .mdview tbody tr:nth-child(even) td { background:color-mix(in srgb, var(--bg) 50%, transparent); }
-  @media (max-width: 600px) { .mdview { font-size:15.5px; padding:4px 6px; } .mdview h1 { font-size:1.4em; } .mdview .mdcopy { position:static; display:block; margin:4px 0 0 auto; } }
+  @media (max-width: 600px) { .mdview { font-size:15.5px; padding:4px 6px; } .mdview h1 { font-size:1.4em; } }
   .cell:not(.mdcell) > .mdview, .cell.mdcell:not(.editing) > .ed { display:none; }
   .cell.mdcell.editing > .mdview { display:none; }
   .rich { padding:4px 8px 0 18px; overflow:auto; }
@@ -400,7 +398,7 @@
   <div class="tabrow"><button id="runtime" class="rtbtn" aria-pressed="false" aria-label="Runtime: off" title="Runtime (off): press to give a value to each name that is a set and nothing more, and watch every set that follows from it narrow"><svg class="rtplay" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z"/></svg><svg class="rtpause" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h3.6v14H7zM13.4 5H17v14h-3.6z"/></svg></button><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div></div>
   <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32 &amp; >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel and press <b>try it</b>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. Press <b>▶</b> (Runtime, left of the tabs) to give a value to each name that is a set and nothing more: every set that follows from it narrows.</p></div></div>
 </div></template>
 
 <template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
@@ -741,7 +739,7 @@ function markdown(src) {
       const code = body.join("\n");
       const ours = !info || info === "graph" || info === "newlang" || info === "refused" || info === "ignore";
       out.push(ours
-        ? `<div class="mdcode"><pre class="mono">${hl(code)}</pre><button class="mdcopy" type="button" title="put this example into a new code cell">try it</button></div>`
+        ? `<div class="mdcode"><pre class="mono">${hl(code)}</pre></div>`
         : `<div class="mdcode"><pre class="mono">${esc(code)}</pre></div>`);
       continue;
     }
@@ -773,21 +771,6 @@ function markdown(src) {
     k--; out.push(`<p>${p.map(inline).join(" ")}</p>`);
   }
   return out.join("");
-}
-// "try it": a code block of Markdown (a cell's, an output's or the Docs pane's) goes into a
-// new code cell of the notebook, after the cell it is in (or at the end)
-document.addEventListener("click", e => {
-  const b = e.target.closest(".mdcopy"); if (!b) return;
-  const code = b.closest(".mdcode").querySelector("pre").textContent;
-  tryInCell(code, b.closest(".cell")?.dataset.id);
-});
-function tryInCell(code, afterId) {
-  if (curTab >= 0 && !cells.some(c => c.id === afterId)) openTab(-1);
-  const k = afterId ? cells.findIndex(c => c.id === afterId) : -1;
-  const c = addCell(k >= 0 ? k + 1 : cells.length, code);
-  edited = true; queueNotebook();
-  cellDiv(c.id)?.scrollIntoView({ block:"nearest", behavior:"smooth" });
-  return c;
 }
 function renderCells() {
   closePeek();
@@ -1394,11 +1377,6 @@ async function loadDocs() {
 }
 // an example of a library's docs, put into a cell: with the library's include when the
 // notebook does not include it yet
-function tryDoc(code, file) {
-  let pre = "";
-  if (file && file !== "library" && file !== "notebook" && !tabs.some(t => t.name === file && !t.readonly) && !includedNow(file) && (docsLibs || []).some(l => l.name === file)) pre = `include "${file}";\n`;
-  tryExample(pre + code);
-}
 function docEntryHtml(e, file, full) {
   const id = "doc-" + e.name;
   const fields = (e.fields || []).filter(f => full || f.doc);
@@ -1470,8 +1448,6 @@ function bindDocs() {
     if ($("docsq").value) $("docsq").value = "";
     docsGo({ file:a.dataset.file || docsAt.file, item:a.dataset.item || null });
   });
-  // "try it" in the Docs pane: the example, with its library's include when needed
-  body.querySelectorAll(".mdcopy").forEach(b => b.onclick = e => { e.stopPropagation(); tryDoc(b.closest(".mdcode").querySelector("pre").textContent, b.closest(".mdview")?.dataset.file); });
 }
 function showDocs(file, item) { showTab("docs"); loadDocs().then(() => docsGo({ file, item:item || null })); }
 // the docs of what a definition answer points at: a library's item, an included file's, a
@@ -1503,16 +1479,6 @@ function defined(code) { return [...code.matchAll(/^\s*(?:tag\s+)?([A-Za-z_][A-Z
 // the notebook's own docs follow its cells as they are written
 function docsFollow() { if (paneContainers.docs?.visible && docsAt && (docsAt.file === "notebook" || tabs.some(t => t.name === docsAt.file))) { clearTimeout(docsTimer); docsTimer = setTimeout(drawDocs, 300); } }
 // the example goes into a new cell below the one last written in (or at the end), and runs
-function tryExample(code) {
-  if (curTab >= 0) openTab(-1);
-  const from = lastTa && lastTa.isConnected ? cells.find(c => c.id === lastTa.closest(".cell").dataset.id) : null;
-  let k = from ? cells.indexOf(from) + 1 : cells.length;
-  if (!from && cells.length && !cells[cells.length - 1].code.trim()) { cells[cells.length - 1].code = code; k = -1; renderCells(); focusCell(cells[cells.length - 1]); }
-  if (k >= 0) addCell(k, code);
-  const d = document.activeElement?.closest?.(".cell"); if (d) d.scrollIntoView({ block:"nearest" });
-  if (innerWidth <= 900) showTab("notebook");
-  runAll();
-}
 
 // ---------------------------------------------------------------- HTML pages
 // A page is shown in a frame that runs no script (`sandbox` allows only same-origin); a new
@@ -2515,10 +2481,11 @@ function followSelection(r) {
   const name = r && (r.kind === "name" || r.kind === "field" || r.kind === "local") ? r.name : null;
   // a name of the program has Rust of its own; a field shows the Rust of what it is a field
   // of when the graph shows that (else the whole expansion)
-  const own = r && r.kind === "name" && (r.places || []).some(p => p.where === "cell") ? r.name : null;
-  if (rustShown()) {
-    if (own) focusRust(own, true); else if (!r) { rustFocus = null; loadRust(); }
-  }
+  // a field (or a name of a struct's own) shows the Rust of the statement it is written in
+  const place = r && (r.places || []).find(p => p.where === "cell");
+  const owner = place && /^\s*([A-Za-z_][\w]*)\s*:/.exec(place.text || "")?.[1];
+  const own = r && r.kind === "name" && place ? r.name : r && place && owner ? owner : null;
+  if (own) focusRust(own, true); else if (!r) { rustFocus = null; loadRust(); }
   if (paneContainers.graph && name) vizFocus(r);
   else if (cy && !r) { cy.elements().removeClass("faded near"); cy.elements().unselect(); }
 }
