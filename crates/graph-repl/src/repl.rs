@@ -840,7 +840,7 @@ const VALUE_FIELDS: &[(&str, &[(&str, &str)])] = &[
     ),
 ];
 
-/// The library's names (`library.graph`, then the fields every value of a kind has).
+/// The library's names (`prelude.graph`, then the fields every value of a kind has).
 fn library_defs() -> Vec<Def> {
     let src = graph_compiler::book::library::LIBRARY_SOURCE;
     let lines: Vec<&str> = src.lines().collect();

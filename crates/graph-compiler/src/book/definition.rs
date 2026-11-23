@@ -7,7 +7,7 @@
 //! it is in, a name a pattern made, a name of a file or of the library, `^name` counted out),
 //! a field with the value it is read from. A field's definition is then found in that value:
 //! the statements of its struct that write it (the program's, or the library's in
-//! `library.graph`), the provided part (section 10) for what the language cannot state, or
+//! `prelude.graph`), the provided part (section 10) for what the language cannot state, or
 //! the library's definition of the value's kind (`Cons` for a list's `sum`).
 //!
 //! A place the compile did not reach (the program does not build, or an arm never worked
@@ -33,7 +33,7 @@ pub enum Noted {
 pub enum File {
     /// The program compiled.
     Program,
-    /// `library.graph`.
+    /// `prelude.graph`.
     Library,
     /// A file the program includes (its module's name, when it has one).
     Included(Option<String>),
@@ -756,7 +756,7 @@ impl Ev {
         cut(&s, 300)
     }
 
-    /// The library's definition a line of `library.graph` is in.
+    /// The library's definition a line of `prelude.graph` is in.
     fn library_def_at(&self, line: usize) -> Option<String> {
         self.defs[self.n_user..].iter().find_map(|d| {
             d.sources.iter().find_map(|s| match s {

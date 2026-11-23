@@ -41,7 +41,7 @@ impl Outcome {
     }
 }
 
-/// Runs the examples of a file on disk. The library (`library.graph`, which every program
+/// Runs the examples of a file on disk. The library (`prelude.graph`, which every program
 /// has without including it) is run with `library: true`.
 pub fn run_file(path: &Path, library: bool) -> Result<Vec<Outcome>, String> {
     let src = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;

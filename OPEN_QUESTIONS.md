@@ -2012,7 +2012,7 @@ browser-side morph can see.
 
 **What this is about.** The rule is now: no field of the library is magic, except `fields`
 (the one that walks over a struct's members, which the language cannot state). Every other
-field is written in the language (`library.graph`, `html.graph`), and the compiler works it
+field is written in the language (`prelude.graph`, `html.graph`), and the compiler works it
 out from what is written. Where the program runs, the generated Rust may use Rust's own
 `str::split` or `Vec::len`, with a test that the two agree. This question lists every field
 the compiler still answers itself, for a value known when compiling, and asks what to do
@@ -2075,7 +2075,7 @@ Recommendation: (a). It is the rule the library already follows for lists, it sh
 compiler's part to what is really primitive, and it makes each primitive visible in one list.
 
 **2. A known list's `len`, `sum`, `min`, `max`, `reversed` and `sorted`.** These are written
-(`Cons` and `Empty` in `library.graph`), and the written ones are what they mean; for a list
+(`Cons` and `Empty` in `prelude.graph`), and the written ones are what they mean; for a list
 whose members arrive while the program runs, a run-time step answers, which is allowed. But
 for a *known* list the evaluator still answers them itself (`store_list_field`), because the
 written ones are too slow there: `sum: first + rest.sum` goes one field deeper for each
@@ -2089,7 +2089,7 @@ no decision of yours; it is evaluator work for the next round: work a field that
 with itself along `rest` out from the end of the list, one member at a time, instead of one
 level deeper per member, and write `sorted` as a merge sort. One point does need you: is a
 list's `len` its own field, as `first` and `rest` are (what the list is kept as answers it),
-or the computed `len: rest.len + 1` that `library.graph` writes? Recommended: computed, as
+or the computed `len: rest.len + 1` that `prelude.graph` writes? Recommended: computed, as
 written; the evaluator then keeps it per list as it keeps any field.
 
 **3. `format`.** It is Rust's `format!`: the holes, widths, alignment, fill, signs, bases,

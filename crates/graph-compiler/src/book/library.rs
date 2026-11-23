@@ -1,7 +1,7 @@
 //! The library (book section 10).
 //!
 //! The library is fields and structs. Everything the language can state is written in
-//! `library.graph`, as code a program could have written: the fields every list has (`sum`,
+//! `prelude.graph`, as code a program could have written: the fields every list has (`sum`,
 //! `min`, `max`, `reversed`, `sorted`, `repr`), `keys`, and the structs `split`, `join`,
 //! `replace`, `same` and `get`. A field of a list value other than its own is read from the
 //! library's `List`; `keys` from the library's `Struct` (`library_list_field`,
@@ -47,7 +47,7 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 /// The library's statements, in the book's notation.
-pub const LIBRARY_SOURCE: &str = include_str!("library.graph");
+pub const LIBRARY_SOURCE: &str = include_str!("prelude.graph");
 
 /// Field names no struct of a program may have (section 10: "These names are reserved").
 /// `first`, `rest` and `len` make a struct a list, `next` belongs to Rust, and the operator
@@ -59,7 +59,7 @@ pub const RESERVED_FIELDS: &[&str] = &[
 ];
 
 /// The names that back the language's notation: the operators and comparisons, and the
-/// holes of `format`. The same list as the library's `notation` (`library.graph`; a test
+/// holes of `format`. The same list as the library's `notation` (`prelude.graph`; a test
 /// checks they agree). A field of one of these names is behaviour; every other field is data
 /// (section 10).
 pub const NOTATION: &[&str] = &[
@@ -164,12 +164,12 @@ fn known_text(v: &V) -> Option<String> {
 
 impl Ev {
     /// The answer of a provided field of a library struct, or `None` when the field's
-    /// written definition in `library.graph` is to be worked out instead.
+    /// written definition in `prelude.graph` is to be worked out instead.
     ///
     /// - `format`, `fields` and a Rust function's `value` have no written definition: the
     ///   language cannot state them, so they are always answered here.
     /// - `split`, `join`, `replace`, `same`, `get`, `starts_with`, `ends_with` and
-    ///   `contains` are written in `library.graph`, and that definition is what they mean:
+    ///   `contains` are written in `prelude.graph`, and that definition is what they mean:
     ///   when what they are worked out from is known when compiling, the written definition
     ///   is worked out (`None` here). When it arrives while the program runs, a run-time
     ///   step answers (Rust's `str::split` and the like), which must agree with the written
@@ -690,7 +690,7 @@ impl Ev {
     }
 
     /// A field of a list value other than its own (`first`, `rest`, `len`): read from the
-    /// library's `List` definition (`library.graph`), as the field of this list seen as the
+    /// library's `List` definition (`prelude.graph`), as the field of this list seen as the
     /// alternative of `List` it is in, with field names meaning this list's fields.
     ///
     /// This is how a written field attaches to a list without deciding OPEN_QUESTIONS 6: the

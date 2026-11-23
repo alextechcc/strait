@@ -354,7 +354,7 @@ struct Lower<'a> {
     /// A symbol the evaluator made for a struct given whole (a field read before it was
     /// looked at here), and the field of the value it is: (value's term, field name).
     sym_paths: HashMap<TermId, (TermId, String)>,
-    /// The library's `extern` lines (`library.graph`): the default stores.
+    /// The library's `extern` lines (`prelude.graph`): the default stores.
     lib_ext: BTreeMap<String, ast::RustPath>,
     /// List stores made so far, by their Rust type.
     list_stores: HashMap<String, usize>,
