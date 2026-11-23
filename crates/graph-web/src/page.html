@@ -120,6 +120,16 @@
   .inbox.pending .inmeta::after { content:" …"; }
   .pv input.v, .pv select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
   .pv input.vtext { width:min(100%, 22em); }
+  /* a box with its marks: a text's double quotes, a character's single ones, a number's type */
+  .vwrap { display:inline-flex; align-items:baseline; gap:1px; max-width:100%; }
+  .vwrap > .vq { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:var(--muted); font-weight:600; user-select:none; }
+  .vwrap > .vty { font:11px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; color:var(--muted); margin-left:5px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:16em; }
+  .vwrap > input.v { min-width:0; }
+  .pv input.vchar { width:3.2em; text-align:center; }
+  .vname { color:var(--muted); font-size:12px; }
+  /* an input not given: its editor shows where it would start, faded */
+  .inbox.unset input.v, .inbox.unset select.v, .inbox.unset .vbool, .inbox.unset .fixed { opacity:.55; }
+  .inbox .ingive, .inbox .intake { margin-left:6px; padding:0 7px; font-size:12px; min-height:24px; }
   .pv input.vnum { width:min(100%, 12em); }
   .pv input:focus-visible, .pv select:focus-visible, .pv button:focus-visible, .pv .tg:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
   .tabbar { display:flex; gap:3px; align-items:flex-end; padding:6px 8px 0; border-bottom:1px solid var(--line); overflow-x:auto; white-space:nowrap; scrollbar-width:thin; flex:none; }
@@ -927,14 +937,15 @@ async function runNotebook() {
   for (const x of r.results) showResult(x.id, true);
   refreshPanes();
 }
-// The Assistant panel (assistant.js) reads the cells, and applies a proposal the person
-// accepts as their own edit would be: the cell changes and the notebook runs again.
+// The Assistant panel (assistant.js) reads the cells, and makes each change of the
+// assistant's as the person's own edit would be made: the cell changes and the notebook
+// runs again (`first`: a cell put back at the top, by the undo of a deletion).
 window.graphAssistant?.attach({
   // (the notebook's own cells: the Assistant works on those, and shows that tab)
   cells: () => mainCells.map(c => ({ id:c.id, code:c.code })),
   edit(id, code) { const c = mainCells.find(x => x.id === id); if (!c) return false; c.code = code; edited = true; openTab(-1); runAll(); return true; },
-  insert(afterId, code) {
-    const k = afterId ? mainCells.findIndex(x => x.id === afterId) : mainCells.length - 1;
+  insert(afterId, code, first) {
+    const k = first ? -1 : afterId ? mainCells.findIndex(x => x.id === afterId) : mainCells.length - 1;
     if (afterId && k < 0) return null;
     const c = { id:newId(), code }; mainCells.splice(k + 1, 0, c); edited = true; openTab(-1); runAll(); return c.id;
   },
@@ -1599,7 +1610,8 @@ async function loadTree(focusPath) {
   // was (the compiler's words, without their code, which stays in the title)
   lastRefused = r.refused ? { path:lastEdited, why:r.refused.replace(/^E-[A-Z-]+: /, ""), full:r.refused } : null;
   // what was taken, each path once, written in the language (unless more was given since)
-  if (runtime && r.given && version === givenVersion) treeGiven = r.given.map(([p, v]) => [p, v, "value"]);
+  // (a value from an editor is given again as the editor sent it)
+  if (runtime && r.given && version === givenVersion) treeGiven = r.given.map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
   treeData = r; drawPreviews(focusPath);
   $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
@@ -1814,30 +1826,34 @@ function inline(n, room) {
   return n.kind === "list" ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
 }
 // ---- the editors of the inputs
-// Each is made from the compiler's description of the input's set (`shape`):
-//   values  — one of a few values (tags, texts, numbers, a small range): a list to pick from
-//   str     — a text, typed as itself (no quotes); the server writes it as a text
-//   number  — a number box within the set's bounds; a Float64 is written `(x).float`
+// One renderer, by recursion, over the Ui schema of the crate graph-ui: what a Rust type
+// gives with `Interface::interface()`, and what the server makes from the compiler's
+// description of an input's set (`ui` of each input). Each kind is drawn one way wherever
+// it is, at the top or inside a list, a struct or a choice:
+//   unit    — one value: nothing to edit
 //   bool    — true or false
-//   either  — a choice of kinds (`Int32 | "auto"`, `T | None`): the kind, then its editor
-//   list, set, map — rows, each the member's editor, at most as many as the set allows
-//   struct  — its fields; choice — one of several structs, then its fields
-//   text    — anything else, written in the language
-// Left empty (or at —), an input is not given: it stays its set. A value the program refuses
-// is not taken (the last one taken stays): the editor says why, in the compiler's words.
-// a text written as the language writes it (Rust's escapes), and read back
+//   int     — a whole number of its type, within its bounds (a few members: a list to pick from)
+//   float   — a number, or NaN, inf, -inf
+//   ratio   — an exact number: 3, -7/2, 2.5
+//   char    — one character, in single quotes
+//   str     — a text, always in double quotes; what is typed between them is the text itself
+//   option  — None, or Some and its value
+//   list, set, map — rows, each the member's editor, as many as the type allows
+//   tuple   — one editor for each part
+//   struct  — its fields
+//   enum    — a variant to pick, then its body
+//   oneof   — one of a few values of a type, each shown as that type shows values
+//   expr    — a value written in the language (a set with no editor of its own)
+// A value travels in the schema's JSON form (graph-ui's `Ui`): the server writes it in the
+// language for the program. An input not given stays its set: the editor is faded and says
+// so; editing it, or "give", gives what it holds, and × takes it back. A value the program
+// refuses is not taken (the last one taken stays): the editor says why.
+// a text written as the language writes it (Rust's escapes)
 const quote = s => '"' + Array.from(s).map(c => {
   const n = c.codePointAt(0);
   return c === "\\" ? "\\\\" : c === '"' ? '\\"' : c === "\n" ? "\\n" : c === "\t" ? "\\t" : c === "\r" ? "\\r"
     : n < 32 || n === 127 ? "\\u{" + n.toString(16) + "}" : c;
 }).join("") + '"';
-function unquote(v) {
-  const m = /^"([\s\S]*)"$/.exec(v ?? ""); if (!m) return v ?? "";
-  return m[1].replace(/\\(?:u\{([0-9a-fA-F_]+)\}|x([0-9a-fA-F]{2})|([\s\S]))/g, (all, u, x, e) =>
-    u ? String.fromCodePoint(parseInt(u.replace(/_/g, ""), 16)) : x ? String.fromCharCode(parseInt(x, 16)) : ({ n:"\n", t:"\t", r:"\r", "0":"\0" })[e] ?? e);
-}
-// a number as typed, from how the language writes it (`2.5.float`, `(-1).float32`, `3`)
-const numberOf = v => { const m = /^\(?(.*?)\)?\.float(?:32)?$/.exec(v ?? ""); return m ? m[1] : v ?? ""; };
 // a number typed in a number box, written as the language writes numbers: digits, with a
 // decimal point if needed (the box also takes `1e5`, `.5` and `-.5`, which the language does not)
 function plainNumber(t) {
@@ -1854,179 +1870,251 @@ function plainNumber(t) {
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const plainBox = (cls) => { const i = h("input", cls || "v"); i.spellcheck = false; i.autocapitalize = "off"; i.setAttribute("autocorrect", "off"); i.setAttribute("autocomplete", "off"); return i; };
 const typed = (inp, changed) => { inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 150); }; inp.onchange = () => { clearTimeout(inp.t); changed(); }; };
-// An editor of a value in the set `sh` describes: { el, input (what a label focuses), text()
-// (the value written in the language), give() ([text, kind] as sent: a text raw, a float as
-// typed), set(v) (show the value v, written in the language), check() (why it can't be sent),
-// empty() (nothing typed yet) }. `changed` is called when what it holds changes.
-function make(sh, changed) {
-  const e = makeOf(sh || { kind:"text", set:"" }, changed);
-  if (sh && sh.start != null && e.set) e.set(sh.start);
-  return e;
+// a whole number in JSON: a number when a browser keeps it exactly, else its digits as a text
+const SAFE = 2 ** 53;
+const wholeJson = t => Math.abs(Number(t)) < SAFE ? Number(t) : String(t);
+const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// a value of a leaf type as it is shown: a text in double quotes, a character in single ones
+const shown = (ui, v) => ui.kind === "str" ? quote(String(v)) : ui.kind === "char" ? `'${v}'` : typeof v === "string" ? v : JSON.stringify(v);
+// where an editor starts: the first value of its type
+function startOf(ui) {
+  switch (ui.kind) {
+    case "unit": case "option": return null;
+    case "bool": return false;
+    case "int": {
+      let b = 0n;
+      try { if (ui.min != null && BigInt(ui.min) > b) b = BigInt(ui.min); if (ui.max != null && BigInt(ui.max) < b) b = BigInt(ui.max); } catch (e) {}
+      return wholeJson(String(b));
+    }
+    case "float": return 0;
+    case "ratio": return "0";
+    case "char": return "a";
+    case "list": return Array.from({ length:Math.min(ui.min ?? 0, 64) }, () => startOf(ui.item));
+    case "set": case "map": return [];
+    case "tuple": return ui.items.map(startOf);
+    case "struct": return Object.fromEntries(ui.fields.map(([f, u]) => [f, startOf(u)]));
+    case "enum": { const [n, u] = ui.variants[0] || ["", { kind:"unit" }]; return u.kind === "unit" ? n : { [n]: startOf(u) }; }
+    case "oneof": return ui.values[0] ?? null;
+    default: return "";
+  }
 }
-function makeOf(sh, changed) {
-  switch (sh.kind) {
+// one of a few, by its place: a list to pick from (one alone is only shown)
+function pick(labels, changed) {
+  if (labels.length === 1) return { el:h("span", "mono fixed", hl(labels[0])), index:() => 0, setIndex() {} };
+  const sel = h("select", "v");
+  labels.forEach((t, k) => sel.add(new Option(t, k)));
+  sel.onchange = changed;
+  return { el:sel, input:sel, index:() => +sel.value, setIndex:k => { if (k >= 0 && k < labels.length) sel.value = String(k); } };
+}
+// a box with marks around it (a text's double quotes, a character's single ones) or a
+// type's name after it
+function boxed(inp, before, after, cls) {
+  const wrap = h("span", "vwrap " + (cls || ""));
+  if (before) wrap.append(h("span", "vq", esc(before)));
+  wrap.append(inp);
+  if (after) wrap.append(h("span", cls === "vquoted" ? "vq" : "vty", esc(after)));
+  return wrap;
+}
+const blockKinds = new Set(["struct", "list", "set", "map", "tuple"]);
+// An editor of a value of the type `ui` describes: { el, input (what a label focuses),
+// get() (the value it holds, in the schema's JSON form), set(v) (show the value v),
+// check() (why what it holds is no value yet, else null) }. `changed` is called when what
+// it holds changes. Every editor starts at `startOf(ui)`.
+function make(ui, changed) {
+  ui = ui || { kind:"expr", set:"" };
+  switch (ui.kind) {
+    case "unit":
+      return { el:h("span", "mono fixed vunit", "()"), get:() => null, set() {} };
     case "bool": {
-      // an input not given yet: false, true, or not given
-      if (sh.empty) return makeOf({ kind:"values", values:["false", "true"], empty:true }, changed);
       const lab = h("label", "vbool"), box = h("input"), word = h("span", "mono", "false");
       box.type = "checkbox"; lab.append(box, word);
       const show = () => { word.textContent = String(box.checked); };
       box.onchange = () => { show(); changed(); };
-      return { el:lab, input:box, text:() => String(box.checked), set:v => { box.checked = v === "true"; show(); } };
+      return { el:lab, input:box, get:() => box.checked, set:v => { box.checked = v === true; show(); } };
     }
-    case "values": {
-      // one value: nothing to pick
-      if (sh.values.length === 1) return { el:h("span", "mono fixed", hl(sh.values[0])), text:() => sh.values[0], fixed:true };
-      const sel = h("select", "v");
-      if (sh.empty) sel.add(new Option("—", ""));
-      sh.values.forEach(t => sel.add(new Option(t, t)));
-      sel.onchange = changed;
-      return { el:sel, input:sel, text:() => sel.value, empty:() => sel.value === "",
-               set:v => { if (sh.values.includes(v) || (sh.empty && v === "")) sel.value = v; } };
-    }
-    case "str": {
-      const inp = plainBox("v vtext"); inp.type = "text"; inp.placeholder = "type a text"; typed(inp, changed);
-      // an input left empty is not given (a text of its own is typed as it is)
-      return { el:inp, input:inp, text:() => quote(inp.value), give:() => [inp.value, "Str"], set:v => { inp.value = unquote(v); },
-               empty:sh.empty ? () => inp.value === "" : undefined };
-    }
-    case "number": {
-      const inp = plainBox("v vnum"); inp.type = "number"; inp.step = sh.whole ? "1" : "any";
-      if (sh.min != null) inp.min = sh.min; if (sh.max != null) inp.max = sh.max;
-      if (sh.whole && sh.min != null && +sh.min >= 0) inp.inputMode = "numeric";
-      inp.placeholder = sh.suggest != null ? "e.g. " + numberOf(sh.suggest) : sh.whole ? "a whole number" : "a number";
+    case "int": {
+      let lo = null, hi = null;
+      try { if (ui.min != null) lo = BigInt(ui.min); if (ui.max != null) hi = BigInt(ui.max); } catch (e) {}
+      // a few members: one of them
+      if (lo != null && hi != null && hi >= lo && hi - lo < 16n) {
+        const vals = []; for (let x = lo; x <= hi; x++) vals.push(String(x));
+        const p = pick(vals, changed);
+        return { el:p.el, input:p.input, get:() => wholeJson(vals[p.index()]), set:v => p.setIndex(vals.indexOf(String(v))) };
+      }
+      // the browser's own number box where it keeps the type's numbers exactly
+      const small = lo != null && hi != null && lo > -BigInt(SAFE) && hi < BigInt(SAFE);
+      const inp = plainBox("v vnum");
+      inp.type = small ? "number" : "text";
+      if (small) { inp.step = "1"; inp.min = ui.min; inp.max = ui.max; }
+      if (lo != null && lo >= 0n) inp.inputMode = "numeric";
+      inp.placeholder = "a whole number"; inp.value = String(startOf(ui));
       typed(inp, changed);
       const t = () => plainNumber(inp.value.trim());
-      return { el:inp, input:inp,
-        text:() => !t() ? sh.start ?? "0" : sh.float ? `(${t()}).${sh.float === "Float32" ? "float32" : "float"}` : t(),
-        give:() => [t(), sh.float || "value"], set:v => { inp.value = numberOf(v); },
-        empty:() => !t() && !inp.validity.badInput, check:() => inp.validity.badInput ? "that is not a number" : null };
+      const wrap = boxed(inp, "", ui.type || "");
+      wrap.title = `${ui.type ? ui.type + ": " : ""}${ui.min ?? "…"} ..= ${ui.max ?? "…"}`;
+      return { el:wrap, input:inp, get:() => wholeJson(t()), set:v => { inp.value = String(v); },
+        check:() => inp.validity.badInput ? "that is not a number" : !t() ? "give a whole number" : /^-?[0-9]+$/.test(t()) ? null : `${t()} is not a whole number` };
     }
-    case "optional":
-      return makeOf({ kind:"either", empty:sh.empty, alts:[{ label:"None", shape:{ kind:"values", values:["None"] } }, { label:sh.inner.set || "a value", shape:sh.inner }] }, changed);
-    case "either": {
-      const wrap = h("span", "veither"), sel = h("select", "v"), slot = h("span", "vslot");
-      if (sh.empty) sel.add(new Option("—", ""));
-      sh.alts.forEach((a, k) => sel.add(new Option(a.label, k)));
-      // each alternative's editor is made once: what was typed in one stays when another is picked
-      const eds = sh.alts.map(a => make(a.shape, changed));
-      const none = { el:h("span"), text:() => "", fixed:true, empty:() => true };
-      const cur = () => sel.value === "" ? none : eds[+sel.value];
-      // an alternative that is one value is all said by its name
-      const show = () => slot.replaceChildren(...(cur().fixed ? [] : [cur().el]));
-      sel.onchange = () => { show(); changed(); };
-      show(); wrap.append(sel, slot);
-      // a value written in the language is shown in the alternative of its form
-      const formOf = v => /^"/.test(v) ? "str" : /^\(?-?[0-9]/.test(v) ? "number" : null;
-      return { el:wrap, input:sel, text:() => cur().text(), give:() => cur().give ? cur().give() : [cur().text(), "value"],
-        empty:() => cur().empty?.() ?? false, check:() => cur().check?.() ?? null,
-        set:v => {
-          if (sh.empty && v === "") { sel.value = ""; show(); return; }
-          let k = sh.alts.findIndex(a => a.shape.kind === "values" && a.shape.values.includes(v));
-          if (k < 0) k = sh.alts.findIndex(a => a.shape.kind === formOf(v));
-          if (k < 0) k = sh.alts.findIndex(a => a.shape.kind !== "values");
-          if (k >= 0) { sel.value = String(k); show(); eds[k].set?.(v); }
+    case "float": {
+      // a text box, so that NaN and the infinities can be written
+      const inp = plainBox("v vnum"); inp.type = "text"; inp.inputMode = "decimal"; inp.placeholder = "a number, NaN, inf"; inp.value = "0";
+      typed(inp, changed);
+      const named = { nan:"NaN", inf:"inf", "+inf":"inf", infinity:"inf", "-inf":"-inf", "-infinity":"-inf" };
+      const t = () => inp.value.trim();
+      const wrap = boxed(inp, "", ui.type || ""); wrap.title = `${ui.type || "a number"}: a number, NaN, inf or -inf`;
+      return { el:wrap, input:inp, get:() => named[t().toLowerCase()] ?? Number(t()), set:v => { inp.value = String(v); },
+        check:() => {
+          const x = t(); if (!x) return "give a number";
+          if (named[x.toLowerCase()]) return null;
+          if (!/^[-+]?([0-9]+\.?[0-9]*|\.[0-9]+)([eE][-+]?[0-9]+)?$/.test(x)) return `${x} is not a number`;
+          return isFinite(Number(x)) ? null : `${x} is too large (infinity is written inf)`;
         } };
     }
-    case "struct": {
-      const wrap = h("div", "vstruct"), fs = sh.fields.map(([f, s]) => [f, make(s, changed)]);
+    case "ratio": {
+      const inp = plainBox("v vnum"); inp.type = "text"; inp.placeholder = "3, -7/2 or 2.5"; inp.value = "0"; typed(inp, changed);
+      const t = () => inp.value.trim();
+      return { el:boxed(inp, "", ui.type || ""), input:inp, get:t, set:v => { inp.value = String(v); },
+        check:() => /^-?[0-9]+(\/[0-9]+|\.[0-9]+)?$/.test(t()) ? null : t() ? `${t()} is not an exact number (3, -7/2 or 2.5)` : "give a number" };
+    }
+    case "char": {
+      const inp = plainBox("v vchar"); inp.type = "text"; inp.value = "a"; typed(inp, changed);
+      return { el:boxed(inp, "'", "'", "vquoted"), input:inp, get:() => inp.value, set:v => { inp.value = String(v); },
+        check:() => Array.from(inp.value).length === 1 ? null : `one character, not ${Array.from(inp.value).length}` };
+    }
+    case "str": {
+      // the quotes are drawn, not typed: every character typed is part of the text
+      const inp = plainBox("v vtext"); inp.type = "text"; typed(inp, changed);
+      const wrap = boxed(inp, '"', '"', "vquoted");
+      if (ui.pattern) { wrap.title = `a text that matches r"${ui.pattern}"`; inp.placeholder = ui.pattern; }
+      return { el:wrap, input:inp, get:() => inp.value, set:v => { inp.value = String(v ?? ""); } };
+    }
+    case "option": {
+      const wrap = h("span", "veither"), slot = h("span", "vslot"), inner = make(ui.some, changed);
+      const show = () => slot.replaceChildren(...(p.index() === 1 ? [inner.el] : []));
+      const p = pick(["None", "Some"], () => { show(); changed(); });
+      wrap.append(p.el, slot);
+      return { el:wrap, input:p.input, get:() => p.index() === 1 ? { some:inner.get() } : null,
+        set:v => { if (v == null) p.setIndex(0); else { p.setIndex(1); inner.set(v.some); } show(); },
+        check:() => p.index() === 1 ? inner.check?.() ?? null : null };
+    }
+    case "enum": {
+      const names = ui.variants.map(v => v[0]);
+      // each variant's editor is made once: what was typed in one stays when another is picked
+      const eds = ui.variants.map(([, u]) => u.kind === "unit" ? null : make(u, changed));
+      const block = ui.variants.some(([, u]) => blockKinds.has(u.kind));
+      const wrap = h(block ? "div" : "span", block ? "vchoice" : "veither"), slot = h(block ? "div" : "span", "vslot");
+      const show = () => slot.replaceChildren(...(eds[p.index()] ? [eds[p.index()].el] : []));
+      const p = pick(names, () => { show(); changed(); });
+      if (!names.length) return { el:h("span", "note", "no variants: it has no value"), get:() => null, set() {}, check:() => "this type has no value" };
+      show(); wrap.append(p.el, slot);
+      return { el:wrap, input:p.input,
+        get:() => { const k = p.index(); return eds[k] ? { [names[k]]: eds[k].get() } : names[k]; },
+        set:v => {
+          const name = typeof v === "string" ? v : Object.keys(v ?? {})[0], k = names.indexOf(name);
+          if (k < 0) return;
+          p.setIndex(k); if (eds[k] && typeof v !== "string") eds[k].set(v[name]);
+          show();
+        },
+        check:() => eds[p.index()]?.check?.() ?? null };
+    }
+    case "oneof": {
+      const p = pick(ui.values.map(v => shown(ui.of, v)), changed);
+      return { el:p.el, input:p.input, get:() => ui.values[p.index()], set:v => p.setIndex(ui.values.findIndex(x => same(x, v))) };
+    }
+    case "struct": case "tuple": {
+      const parts = ui.kind === "struct" ? ui.fields : ui.items.map((u, k) => [String(k), u]);
+      const wrap = h("div", ui.kind === "struct" ? "vstruct" : "vstruct vtuple"), fs = parts.map(([f, u]) => [f, make(u, changed)]);
+      if (ui.name) wrap.append(h("div", "vname mono", esc(ui.name)));
       for (const [f, e] of fs) {
         const row = h("div", "vfield"), lab = h("label", "k-fld", esc(f));
         if (e.input) { e.input.id = "in-" + (++inputIds); lab.htmlFor = e.input.id; }
         row.append(lab, e.el); wrap.append(row);
       }
-      if (!fs.length) wrap.append(h("span", "note", "no fields to give"));
-      return { el:wrap, text:() => (sh.name ? sh.name + " & " : "") + (fs.length ? "{ " + fs.map(([f, e]) => `${f}: ${e.text()}`).join(", ") + " }" : "{}"),
-               check:() => fs.map(([f, e]) => e.check?.() && `${f}: ${e.check()}`).find(x => x) || null };
-    }
-    case "choice": {
-      const wrap = h("div", "vchoice"), sel = h("select", "v"), slot = h("div");
-      sh.alts.forEach((a, k) => sel.add(new Option(a.name || "alternative " + (k + 1), k)));
-      const eds = sh.alts.map(a => make(a, changed));
-      const show = () => slot.replaceChildren(eds[+sel.value].el);
-      sel.onchange = () => { show(); changed(); }; show();
-      wrap.append(sel, slot);
-      // the field that tells the alternatives apart is written with the one picked, so the
-      // value is only that one (book section 5)
-      if (!sh.tell) wrap.append(h("div", "note", "these shapes can't be told apart — give each a field that differs"));
-      const text = () => {
-        const t = eds[+sel.value].text();
-        if (!sh.tell) return t;
-        const f = `${sh.tell.field}: ${sh.tell.values[+sel.value]}`;
-        return t.endsWith("{}") ? t.slice(0, -2) + `{ ${f} }` : t.replace(/\{ /, `{ ${f}, `);
-      };
-      return { el:wrap, input:sel, text, check:() => eds[+sel.value].check?.() ?? null };
+      if (!fs.length) wrap.append(h("span", "note", ui.kind === "struct" ? "no fields to give" : "()"));
+      return { el:wrap, input:fs[0]?.[1].input,
+        get:() => ui.kind === "struct" ? Object.fromEntries(fs.map(([f, e]) => [f, e.get()])) : fs.map(([, e]) => e.get()),
+        set:v => { if (v && typeof v === "object") fs.forEach(([f, e], k) => { const x = ui.kind === "struct" ? v[f] : v[k]; if (x !== undefined) e.set(x); }); },
+        check:() => fs.map(([f, e]) => e.check?.() && `${f}: ${e.check()}`).find(x => x) || null };
     }
     case "list": case "set": case "map": {
-      const wrap = h("div", "vlist"), rows = [], body = h("div", "vrows"), add = h("button", "vadd", "+ " + (sh.kind === "map" ? "pair" : "member"));
-      const what = sh.kind === "map" ? "pair" : "member";
+      const isMap = ui.kind === "map", what = isMap ? "pair" : "member";
+      const wrap = h("div", "vlist"), body = h("div", "vrows"), add = h("button", "vadd", "+ " + what), count = h("span", "note");
+      const min = ui.kind === "list" ? ui.min ?? 0 : 0, max = ui.kind === "list" ? ui.max : null, fixedLen = max != null && min === max;
+      const row = () => isMap ? { k:make(ui.key, changed), v:make(ui.value, changed) } : { v:make(ui.item, changed) };
+      let rows = Array.from({ length:Math.min(min, 64) }, row);
       const redraw = () => {
         body.replaceChildren(...rows.map((r, k) => {
-          const row = h("div", "vrow"), n = h("span", "vnum-k", String(k));
-          row.append(n);
-          if (sh.kind === "map") row.append(r.k.el, h("span", "k-op", "→"), r.v.el); else row.append(r.v.el);
+          const line = h("div", "vrow"), n = h("span", "vnum-k", String(k));
+          line.append(n);
+          if (isMap) line.append(r.k.el, h("span", "k-op", "→"), r.v.el); else line.append(r.v.el);
           const b = (t, label, f, dis) => { const x = h("button", "tiny", t); x.type = "button"; x.disabled = dis; x.setAttribute("aria-label", label); x.title = label;
             x.onclick = () => { f(); redraw(); changed(); }; return x; };
           const tools = h("span", "vtools");
-          tools.append(b("↑", `move ${what} ${k} up`, () => rows.splice(k - 1, 0, ...rows.splice(k, 1)), k === 0),
-                       b("↓", `move ${what} ${k} down`, () => rows.splice(k + 1, 0, ...rows.splice(k, 1)), k === rows.length - 1),
-                       b("✕", `remove ${what} ${k}`, () => rows.splice(k, 1), false));
-          row.append(tools);
-          return row;
+          if (ui.kind !== "set") tools.append(b("↑", `move ${what} ${k} up`, () => rows.splice(k - 1, 0, ...rows.splice(k, 1)), k === 0),
+                       b("↓", `move ${what} ${k} down`, () => rows.splice(k + 1, 0, ...rows.splice(k, 1)), k === rows.length - 1));
+          if (!fixedLen) tools.append(b("✕", `remove ${what} ${k}`, () => rows.splice(k, 1), rows.length <= min));
+          line.append(tools);
+          return line;
         }));
-        if (!rows.length) body.append(h("span", "note", sh.kind === "list" ? "no members: []" : "none yet"));
-        add.disabled = sh.max != null && rows.length >= sh.max;
-        add.title = sh.max != null ? `at most ${sh.max}` : "";
-        count.textContent = sh.max != null ? `${rows.length} of at most ${sh.max}` : "";
+        if (!rows.length) body.append(h("span", "note", ui.kind === "list" ? "no members: []" : "none yet"));
+        add.disabled = max != null && rows.length >= max;
+        add.title = max != null ? `at most ${max}` : "";
+        count.textContent = fixedLen ? `${max} members` : max != null ? `${rows.length} of at most ${max}` : min ? `at least ${min}` : "";
       };
-      const count = h("span", "note");
       add.type = "button";
-      add.onclick = () => { rows.push(sh.kind === "map" ? { k:make(sh.key, changed), v:make(sh.value, changed) } : { v:make(sh.member, changed) }); redraw(); changed();
+      add.onclick = () => { rows.push(row()); redraw(); changed();
         // the new row is written in at once: what it starts at (a number's `0`) is selected,
         // so that what is typed takes its place (typed after it, `12` read `012` and `-5` nothing)
         const last = rows[rows.length - 1], first = (last.k || last.v).input; first?.focus(); first?.select?.(); };
-      const foot = h("div", "vfoot"); foot.append(add, count);
+      const foot = h("div", "vfoot"); if (!fixedLen) foot.append(add); foot.append(count);
       wrap.append(body, foot);
       redraw();
-      const items = () => rows.map(r => r.v.text());
-      return { el:wrap, input:add,
-        text:() => sh.kind === "list" ? "[" + items().join(", ") + "]"
-          : sh.kind === "set" ? "{ [m, None] for m in [" + items().join(", ") + "] }"
-          : "{ [k, v] for [k, v] in [" + rows.map(r => `[${r.k.text()}, ${r.v.text()}]`).join(", ") + "] }",
+      const get = () => rows.map(r => isMap ? [r.k.get(), r.v.get()] : r.v.get());
+      return { el:wrap, input:fixedLen ? rows[0]?.v.input : add, get,
+        set:v => {
+          if (!Array.isArray(v)) return;
+          rows = v.map(x => { const r = row(); if (isMap) { r.k.set(x?.[0]); r.v.set(x?.[1]); } else r.v.set(x); return r; });
+          redraw();
+        },
         check:() => {
-          if (sh.kind === "set") { const t = items(); if (new Set(t).size !== t.length) return "a member is there twice: a set holds each once"; }
-          return rows.map(r => r.v.check?.() || r.k?.check?.()).find(x => x) || null;
+          const keys = get().map(x => JSON.stringify(isMap ? x[0] : x));
+          if (ui.kind !== "list" && new Set(keys).size !== keys.length) return isMap ? "a name is there twice" : "a member is there twice: a set holds each once";
+          if (rows.length < min) return `at least ${min} members`;
+          return rows.map((r, k) => { const w = r.k?.check?.() || r.v.check?.(); return w && `${what} ${k + 1}: ${w}`; }).find(x => x) || null;
         } };
     }
     default: {
       // written in the language
-      const inp = plainBox("v vtext"); inp.placeholder = sh.set || "a value"; typed(inp, changed);
-      return { el:inp, input:inp, text:() => inp.value.trim() || (sh.start ?? ""), set:v => { inp.value = v; }, empty:() => !inp.value.trim() };
+      const inp = plainBox("v vtext vexpr"); inp.type = "text"; inp.placeholder = ui.set || "a value"; typed(inp, changed);
+      const wrap = boxed(inp, "", ""); wrap.title = "a value written in the language" + (ui.set ? `, in ${ui.set}` : "");
+      return { el:wrap, input:inp, get:() => inp.value.trim(), set:v => { inp.value = String(v ?? ""); }, check:() => inp.value.trim() ? null : "write a value" };
     }
   }
 }
-// The editors, by path: each kept while its shape stays, so what is typed in it (rows of a
+// The editors, by path: each kept while its schema stays, so what is typed in it (rows of a
 // list, say) stays when the program is worked out again.
 let inputEds = {}, inputIds = 0;
 function inputChanged(p) {
   const e = inputEds[p]; if (!e) return;
   const bad = e.ed.check?.();
   if (bad) { inputState(p, { why:bad }); return; }
-  // emptied: the input is not given, and is its set again
-  if (e.ed.empty?.()) {
-    if (!treeGiven.some(g => g[0] === p)) return;
-    treeGiven = treeGiven.filter(g => g[0] !== p); lastEdited = p; givenVersion++;
-  } else {
-    const [text, kind] = e.ed.give ? e.ed.give() : [e.ed.text(), "value"];
-    const old = treeGiven.filter(g => g[0] === p).pop();
-    if (old && old[1] === text && old[2] === kind) return;
-    give(p, text, kind);
-  }
+  const v = e.ed.get(), old = treeGiven.filter(g => g[0] === p).pop();
+  if (old && old[2] === "ui" && same(old[1], v)) { inputState(p); return; }
+  give(p, v, "ui");
   e.box.classList.add("pending");
   clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
 }
-// Gives an input a value. The value it has now is sent before it: should the new one be
-// refused, that one stands (the server takes the last value of a path that it can).
+// Takes back the value given: the input is its set again.
+function ungive(p) {
+  if (!treeGiven.some(g => g[0] === p)) return;
+  treeGiven = treeGiven.filter(g => g[0] !== p); lastEdited = p; givenVersion++;
+  inputEds[p]?.box.classList.add("pending");
+  clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
+}
+// Gives an input a value: from its editor (`kind` "ui": the schema's JSON form), or
+// written some other way ("Str": a text as typed; "value": written in the language). The
+// value it has now is sent before it: should the new one be refused, that one stands (the
+// server takes the last value of a path that it can).
 function give(p, text, kind) {
   const now = treeGiven.filter(g => g[0] === p).pop();
   treeGiven = treeGiven.filter(g => g[0] !== p);
@@ -2034,20 +2122,28 @@ function give(p, text, kind) {
   treeGiven.push([p, text, kind]);
   lastEdited = p; givenVersion++;
 }
-// Puts each input's editor in its place in the preview (made again only when its shape
+// Puts each input's editor in its place in the preview (made again only when its schema
 // changes), and brings its state up to date.
 function mountInputs() {
   for (const slot of document.querySelectorAll(".pv .inslot")) try {
     const p = slot.dataset.in, i = treeData?.inputs?.[p]; if (!i) continue;
-    const key = JSON.stringify(i.shape ?? i.set ?? null);
+    const ui = i.ui || { kind:"expr", set:i.set || "" };
+    const key = JSON.stringify(ui);
     let e = inputEds[p];
     if (!e || e.key !== key) {
-      const ed = make({ ...(i.shape || { kind:"text", set:i.set }), start:null, empty:true, suggest:i.start }, () => inputChanged(p));
+      const ed = make(ui, () => inputChanged(p));
+      // where it could start, when the server knows it in the editor's form
+      if (i.given == null && i.start_value) ed.set(i.start_value[0]);
       const box = h("span", "inbox"), meta = h("span", "inmeta");
+      const giveB = h("button", "tiny ingive", "give"), takeB = h("button", "tiny intake", "✕");
+      giveB.type = takeB.type = "button";
+      giveB.title = "give the value shown"; giveB.setAttribute("aria-label", `give ${p} the value shown`);
+      takeB.title = "take it back: it is its set again"; takeB.setAttribute("aria-label", `take back the value of ${p}`);
+      giveB.onclick = () => inputChanged(p); takeB.onclick = () => ungive(p);
       meta.id = "in-" + (++inputIds) + "-m"; meta.setAttribute("aria-live", "polite");
       if (ed.input) { ed.input.setAttribute("aria-label", p); ed.input.setAttribute("aria-describedby", meta.id); }
-      box.append(ed.el, meta);
-      e = inputEds[p] = { ed, box, meta, key };
+      box.append(ed.el, giveB, takeB, meta);
+      e = inputEds[p] = { ed, box, meta, key, giveB, takeB, leaf:!blockKinds.has(ui.kind) && ["int", "float", "ratio"].includes(ui.kind) };
     }
     if (e.box.parentNode !== slot) slot.replaceChildren(e.box);
     inputState(p);
@@ -2062,13 +2158,17 @@ function inputState(p, extra) {
   const e = inputEds[p], i = treeData?.inputs?.[p]; if (!e || !i) return;
   e.box.classList.remove("pending");
   const refused = extra?.why ? { why:extra.why } : lastRefused && lastRefused.path === p ? lastRefused : null;
+  const given = i.given != null;
   // the value shown is the one in use, unless it is being edited or was just refused
-  if (!refused && e.ed.set && !e.box.contains(document.activeElement)) e.ed.set(i.given ?? "");
+  if (!refused && given && i.value && !e.box.contains(document.activeElement)) e.ed.set(i.value[0]);
   e.box.classList.toggle("refused", !!refused);
+  e.box.classList.toggle("unset", !given);
+  e.giveB.hidden = given; e.takeB.hidden = !given;
   if (e.ed.input) e.ed.input.setAttribute("aria-invalid", String(!!refused));
-  let html = `<span class="inset" title="its set">${hl(i.set || "")}</span>`;
-  if (i.given == null && i.start != null) html += ` <span class="note">· not given${i.start ? ` (it could start at ${esc(i.start)})` : ""}</span>`;
-  if (refused) html += `<span class="inwhy" title="${esc(refused.full || refused.why)}">not taken: ${esc(refused.why)}${i.given != null ? ` · still ${esc(i.given)}` : ""}</span>`;
+  // (a number's box already names its set)
+  let html = e.leaf ? "" : `<span class="inset" title="its set">${hl(i.set || "")}</span>`;
+  if (!given) html += ` <span class="note">${e.leaf ? "" : "· "}not given${i.start ? ` (it could start at ${esc(i.start)})` : ""}</span>`;
+  if (refused) html += `<span class="inwhy" title="${esc(refused.full || refused.why)}">not taken: ${esc(refused.why)}${given ? ` · still ${esc(i.given)}` : ""}</span>`;
   e.meta.innerHTML = html;
 }
 function reveal(path, scroll = true) {

@@ -1,19 +1,20 @@
 // The Assistant panel: a chat with a model (the local one, or Codex on the server's ChatGPT
 // subscription, picked with the provider, model and thinking level above the chat) about the
 // notebook's cells. Its answers
-// stream in (thinking and tool steps folded away); a change it proposes shows as a diff
-// against the cell, with Accept (applied as a user edit would be, so the notebook runs
-// again) and Reject. Nothing changes without Accept.
+// stream in (thinking and tool steps folded away). A change it makes is made at once, as
+// an edit of your own would be (so the notebook runs again): there is no approval. Each
+// shows in the conversation folded to one line ("edited cell 3 (+4 −1)"); opened, it is
+// the diff, with "undo this change".
 //
 // Loaded as a plain script before the page's module: it adds the panel's template
 // (`t-assistant`) and `window.graphAssistant`, whose `attach(bridge)` the module calls with
-// what the notebook lets it do: cells(), edit(id, code), insert(afterId, code) -> new id,
-// remove(id), highlight(src).
+// what the notebook lets it do: cells(), edit(id, code), insert(afterId, code, first) ->
+// new id, remove(id), highlight(src).
 (() => {
 "use strict";
 const tpl = document.createElement("template");
 tpl.id = "t-assistant";
-tpl.innerHTML = `<div class="pane asst" data-id="assistant"><header><span class="asst-dot" id="asstdot"></span><span class="note" id="asststate" title="">looking for the model…</span><button id="asstall" hidden title="accept every pending proposal">accept all</button><button id="asstclear" title="forget this conversation">clear</button></header>
+tpl.innerHTML = `<div class="pane asst" data-id="assistant"><header><span class="asst-dot" id="asstdot"></span><span class="note" id="asststate" title="">looking for the model…</span><button id="asstclear" title="forget this conversation">clear</button></header>
 <div class="asst-pick" id="asstpick"><select id="asstprov" aria-label="the assistant's provider" title="who answers"></select><select id="asstmodel" aria-label="model" title="model"></select><select id="asstfx" aria-label="thinking level" title="thinking level"></select></div>
 <div class="body" id="asstlog" aria-live="polite"></div>
 <form id="asstform" autocomplete="off"><textarea id="asstin" rows="2" placeholder="ask for a change, e.g. add a field doubling x" aria-label="ask the assistant"></textarea><div class="asst-btns"><button id="asstsend" type="submit">send</button><button id="asststop" type="button" hidden>stop</button></div></form></div>`;
@@ -81,13 +82,12 @@ function diffHtml(a, b) { return diff(a, b).map(([k, l]) => `<div class="${k}">$
 
 function empty() {
   return `<div class="asst-empty"><p>Ask for a change to the notebook, e.g. <i>add a field doubling x</i>, or a question about the language.</p>
-  <p>The assistant reads the cells and the book, tries its change in a sandbox, and proposes it: nothing changes until you press Accept. It cannot touch files or run commands.</p></div>`;
+  <p>The assistant reads the cells and the book, tries its change in a sandbox, and makes it in the notebook at once. Each change is listed here, folded; open one to see what changed, or to undo it. It cannot touch files or run commands.</p></div>`;
 }
 function renderAll() {
   const log = $("asstlog"); if (!log) return;
   log.innerHTML = state.log.length ? "" : empty();
   for (const e of state.log) log.appendChild(e.t === "user" ? userEl(e) : turnEl(e));
-  pendingButtons();
   log.scrollTop = log.scrollHeight;
 }
 function userEl(e) { const d = document.createElement("div"); d.className = "asst-user"; d.textContent = e.text; return d; }
@@ -115,65 +115,87 @@ function stepEl(s) {
   d.querySelector("pre").textContent = (a ? "arguments: " + JSON.stringify(s.args, null, 1) + "\n\n" : "") + (s.text || "(running)");
   return d;
 }
+// A change, folded to one line: what was done to which cell and how many lines came and
+// went. Opened: why, whether the notebook runs with it, the diff, and its undo.
 function propEl(t, p) {
-  const d = document.createElement("div"); d.className = "asst-prop " + (p.state || "pending");
-  const cur = nb ? nb.cells().find(c => c.id === p.cell_id) : null;
-  let title, body, warn = "";
-  if (p.kind === "edit") {
-    title = "Edit " + cellLabel(p.cell_id);
-    // pending: against the cell as it is now; decided: as it was when proposed
-    const live = !p.state || p.state === "pending";
-    const now = live && cur ? cur.code : p.old_text || "";
-    if (!cur && p.state === "pending") warn = "this cell is no longer in the notebook";
-    else if (cur && p.old_text != null && cur.code !== p.old_text && p.state === "pending") warn = "the cell has changed since this was proposed: the diff is against it as it is now";
-    body = diffHtml(now, p.text);
-  } else if (p.kind === "new") {
-    title = "New cell " + (p.after_id ? "after " + cellLabel(mapId(t, p.after_id)) : "at the end");
-    body = diffHtml("", p.text);
-  } else {
-    title = "Delete " + cellLabel(p.cell_id);
-    if (!cur && p.state === "pending") warn = "this cell is no longer in the notebook";
-    body = diffHtml((!p.state || p.state === "pending") && cur ? cur.code : p.old_text || "", "");
-  }
+  const d = document.createElement("details"); d.className = "asst-prop " + (p.state || "made");
+  const before = p.kind === "new" ? "" : p.before ?? p.old_text ?? "", after = p.kind === "delete" ? "" : p.text || "";
+  const ds = diff(before, after), plus = ds.filter(x => x[0] === "add").length, minus = ds.filter(x => x[0] === "del").length;
+  const where = p.label || (p.kind === "new" ? "a cell" : cellLabel(p.cell_id));
+  const count = [plus ? "+" + plus : "", minus ? "−" + minus : ""].filter(x => x).join(" ");
+  let line = (p.kind === "edit" ? "edited " : p.kind === "new" ? "added " : "deleted ") + where + (count ? ` (${count})` : "");
+  if (p.state === "undone") line += " · undone";
+  else if (p.state === "withdrawn") line += " · taken out again by the assistant";
+  else if (p.state === "failed") line += " · could not be made: " + (p.failed || "");
   const chk = p.check || {};
   const errs = (chk.errors || []).map(e => (e.cell ? cellLabel(e.cell) + ": " : "") + e.error).join("\n");
-  d.innerHTML = `<div class="ttl"></div><div class="why"></div><div class="chk ${chk.ok ? "good" : "bad"}"></div>${warn ? '<div class="warn"></div>' : ""}<pre class="asst-diff mono">${body}</pre><div class="btns"></div>`;
-  d.querySelector(".ttl").textContent = title;
+  if (p.state === "made" && chk.ok === false) line += " · gives errors";
+  d.innerHTML = `<summary></summary><div class="why"></div><div class="chk ${chk.ok ? "good" : "bad"}"></div><pre class="asst-diff mono">${ds.map(([k, l]) => `<div class="${k}">${hl(l) || " "}</div>`).join("")}</pre><div class="btns"></div>`;
+  d.querySelector("summary").textContent = line;
   d.querySelector(".why").textContent = p.why || "";
   d.querySelector(".chk").textContent = chk.ok ? "✓ the notebook runs with this, with no new errors" : "✗ with this, the notebook gives errors:\n" + (errs || "it could not be checked");
-  if (warn) d.querySelector(".warn").textContent = warn;
-  const btns = d.querySelector(".btns");
-  if (p.state === "pending" || !p.state) {
-    const yes = document.createElement("button"); yes.className = "yes"; yes.textContent = "Accept";
-    const no = document.createElement("button"); no.textContent = "Reject";
-    yes.onclick = () => { accept(t, p); renderAll(); save(); };
-    no.onclick = () => { p.state = "rejected"; renderAll(); save(); };
-    if ((running && running.turn === t) || (t.id && !t.finished)) { yes.disabled = no.disabled = true; yes.title = "wait for the answer to finish"; }
-    btns.append(yes, no);
-  } else {
-    const s = document.createElement("span"); s.className = "done";
-    s.textContent = p.state === "accepted" ? "accepted" : p.state === "withdrawn" ? "withdrawn by the assistant" : p.state === "failed" ? "could not be applied: " + (p.failed || "") : "rejected";
-    btns.appendChild(s);
+  if (p.state === "made") {
+    const u = document.createElement("button"); u.className = "undo"; u.textContent = "undo this change";
+    u.title = p.kind === "edit" ? "put the cell back as it was before this change" : p.kind === "new" ? "take the cell out again" : "put the cell back";
+    u.onclick = () => { undo(t, p); renderAll(); save(); };
+    d.querySelector(".btns").appendChild(u);
   }
   return d;
 }
 function mapId(t, id) { return (t.newIds && t.newIds[id]) || id; }
-function accept(t, p) {
-  if (!nb) return;
-  t.newIds = t.newIds || {};
+// Makes a change in the notebook, as an edit of the person's own would be made. What is
+// needed to show it and to undo it is kept with the turn by the change's id (`made`), so
+// a change read again (the stream opened again, the page loaded again) is not made twice.
+function make(t, p) {
+  if (!nb) { p.state = "failed"; p.failed = "the notebook is not here"; return; }
+  t.made = t.made || {}; t.newIds = t.newIds || {};
+  const sig = JSON.stringify([p.kind, p.cell_id, p.after_id, p.text]), m = t.made[p.pid];
+  if (m && m.sig === sig) { Object.assign(p, m.keep); return; }
+  const cs = nb.cells(), keep = {};
   let done = false;
-  if (p.kind === "edit") done = nb.edit(p.cell_id, p.text);
-  else if (p.kind === "delete") done = nb.remove(p.cell_id);
-  else {
-    const after = p.after_id ? mapId(t, p.after_id) : "";
-    if (after && /^new\d+$/.test(after)) { p.state = "failed"; p.failed = "accept the cell it goes after first"; return; }
-    const id = nb.insert(after, p.text);
-    if (id) { t.newIds[p.cell_id] = id; done = true; }
+  if (p.kind === "edit") {
+    const c = cs.find(c => c.id === p.cell_id);
+    // changed again in the same answer: what it was before the first change
+    keep.before = m ? m.keep.before : c ? c.code : p.old_text ?? "";
+    keep.label = cellLabel(p.cell_id);
+    done = nb.edit(p.cell_id, p.text);
+  } else if (p.kind === "delete") {
+    const k = cs.findIndex(c => c.id === p.cell_id);
+    keep.before = m ? m.keep.before : k >= 0 ? cs[k].code : p.old_text ?? "";
+    keep.label = cellLabel(p.cell_id);
+    keep.prev = k > 0 ? cs[k - 1].id : ""; keep.first = k === 0;
+    done = nb.remove(p.cell_id);
+  } else {
+    const had = t.newIds[p.cell_id];
+    if (had && cs.some(c => c.id === had)) done = nb.edit(had, p.text);   // the new cell, written again
+    else {
+      const after = p.after_id ? mapId(t, p.after_id) : "", at = cs.findIndex(c => c.id === after);
+      // a turn first read by this browser after another made its changes (the session's
+      // notebook is one): the cell is there already
+      const there = at >= 0 ? cs[at + 1] : cs[cs.length - 1];
+      const id = !m && there && there.code === p.text && t.adopt ? there.id : nb.insert(at >= 0 ? after : "", p.text);
+      if (id) { t.newIds[p.cell_id] = id; done = true; }
+    }
+    keep.label = "a cell " + (p.after_id ? "after " + cellLabel(mapId(t, p.after_id)) : "at the end");
   }
-  if (done) p.state = "accepted"; else { p.state = "failed"; p.failed = "the cell is no longer in the notebook"; }
+  keep.state = done ? "made" : "failed";
+  if (!done) keep.failed = "the cell is no longer in the notebook";
+  Object.assign(p, keep);
+  t.made[p.pid] = { sig, keep };
 }
-function pending() { const out = []; for (const e of state.log) if (e.t === "turn") for (const p of e.proposals || []) if (!p.state || p.state === "pending") out.push([e, p]); return out; }
-function pendingButtons() { const b = $("asstall"); if (b) b.hidden = !!running || pending().length < 2; }
+// Takes one change back: the cell as it was before it, a new cell out again, a deleted
+// one back where it was.
+function undo(t, p, state) {
+  if (!nb) return;
+  let done = false;
+  if (p.kind === "edit") done = nb.edit(p.cell_id, p.before ?? p.old_text ?? "");
+  else if (p.kind === "new") done = nb.remove(mapId(t, p.cell_id));
+  else done = !!nb.insert(p.prev && nb.cells().some(c => c.id === p.prev) ? p.prev : "", p.before ?? "", !!p.first);
+  p.state = done ? state || "undone" : "failed";
+  if (!done) p.failed = "the cell is no longer in the notebook";
+  const m = t.made && t.made[p.pid];
+  if (m) Object.assign(m.keep, { state: p.state, failed: p.failed });
+}
 
 // ---- the picker: provider, model, thinking level (remembered by this browser)
 function provider() {
@@ -284,10 +306,16 @@ function apply(turn, ev, d) {
   else if (ev === "tool_result") { const s = turn.steps.find(x => x.id === d.id && x.ok === undefined) || turn.steps[turn.steps.length - 1]; if (s) { s.ok = d.ok; s.text = d.text; } }
   else if (ev === "proposal") {
     const old = turn.proposals.findIndex(p => p.pid === d.pid);
-    const p = { ...d, state: "pending" };
+    const p = { ...d };
     if (old >= 0) turn.proposals[old] = p; else turn.proposals.push(p);
+    make(turn, p);   // at once: there is no approval
   }
-  else if (ev === "proposal_withdrawn") { const p = turn.proposals.find(p => p.pid === d.pid); if (p) p.state = "withdrawn"; }
+  else if (ev === "proposal_withdrawn") {
+    // the assistant took a cell it added out again
+    const p = turn.proposals.find(p => p.pid === d.pid), m = turn.made && turn.made[d.pid];
+    if (p && p.state === "made") undo(turn, p, "withdrawn");
+    else if (p && m) Object.assign(p, m.keep);
+  }
   else if (ev === "error") { if (!(turn.error || "").split("\n").includes(d.message)) turn.error = (turn.error ? turn.error + "\n" : "") + d.message; }
   else if (ev === "done") { if (d.text) turn.text = d.text; turn.history = d.history || ""; if (d.thread) turn.thread = d.thread; turn.finished = true; }
 }
@@ -444,7 +472,7 @@ async function resume() {
       if (e.t === "turn" && !e.finished && (e.id !== j.turn || e !== last)) { e.finished = true; e.live = ""; e.error = e.error || NOT_KEPT; }
     let t = j.turn ? state.log.find(e => e.t === "turn" && e.id === j.turn) : null;
     if (j.turn && !t && !(state.turns || []).includes(j.turn)) {
-      t = { t: "turn", id: j.turn, message: j.message || "", seq: 0 };
+      t = { t: "turn", id: j.turn, message: j.message || "", seq: 0, adopt: true };
       blank(t);
       state.log.push({ t: "user", text: j.message || "" }, t);
       know(j.turn);
@@ -468,7 +496,6 @@ function wire() {
   $("asstin").onkeydown = e => { if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send($("asstin").value); } };
   $("asststop").onclick = stop;
   $("asstclear").onclick = () => { if (running) return; state = { conversation: [], log: [], turns: state.turns || [] }; save(); renderAll(); };
-  $("asstall").onclick = () => { for (const [t, p] of pending()) accept(t, p); renderAll(); save(); };
   for (const id of ["asstprov", "asstmodel", "asstfx"]) $(id).onchange = picked;
   // Codex's list of models may come in after the page opened
   $("asstmodel").addEventListener("focus", () => { if (offered && !running && offered.providers.some(p => p.catalog === "config" && p.id === "codex")) options(); });
@@ -482,6 +509,8 @@ function wire() {
 }
 
 window.graphAssistant = {
+  // the notebook's cells as the panel reads them (for scripted checks)
+  cells() { return nb ? nb.cells() : []; },
   attach(bridge) {
     nb = bridge;
     // the panel is wired when its elements are in the page: the layout keeps a tab that is

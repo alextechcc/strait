@@ -803,7 +803,7 @@ pub fn mcp_reply(body: &str, call: &mut dyn FnMut(&str, &Value) -> ToolAnswer) -
             "protocolVersion": v["params"]["protocolVersion"].as_str().unwrap_or("2025-06-18"),
             "capabilities": { "tools": { "listChanged": false } },
             "serverInfo": { "name": "newlang-notebook", "version": env!("CARGO_PKG_VERSION") },
-            "instructions": "The notebook's tools: read its cells, the book and the library, run the cells in a sandbox, and propose changes the person accepts or rejects."
+            "instructions": "The notebook's tools: read its cells, the book and the library, run the cells in a sandbox, and change its cells (a change is made at once; the person sees it and can undo it)."
         })),
         "ping" => ok(json!({})),
         "tools/list" => ok(
@@ -913,7 +913,7 @@ fn tail(s: &str, n: usize) -> String {
 /// What the model is told beyond `system_prompt`, for Codex.
 fn instructions() -> String {
     format!(
-        "{}\n\nHere your tools are the notebook's, from the MCP server `{SERVER}`: {names}. Call them from `exec` as `await tools.mcp__{SERVER}__<name>(<arguments object>)`, e.g. `text(await tools.mcp__{SERVER}__read_cells({{}}))` or `text(await tools.mcp__{SERVER}__run_cells({{ edits: [{{ cell_id: \"c1\", new_text: \"…\" }}] }}))` (they may be left out of the list in `exec`'s description; they are in `ALL_TOOLS`). There is no workspace: no files, no shell, no network. Do not try commands, patches or sub-agents. Your last message is what the person reads, next to your proposals.",
+        "{}\n\nHere your tools are the notebook's, from the MCP server `{SERVER}`: {names}. Call them from `exec` as `await tools.mcp__{SERVER}__<name>(<arguments object>)`, e.g. `text(await tools.mcp__{SERVER}__read_cells({{}}))` or `text(await tools.mcp__{SERVER}__run_cells({{ edits: [{{ cell_id: \"c1\", new_text: \"…\" }}] }}))` (they may be left out of the list in `exec`'s description; they are in `ALL_TOOLS`). There is no workspace: no files, no shell, no network. Do not try commands, patches or sub-agents. Your last message is what the person reads, next to the changes you made.",
         system_prompt(),
         names = tools::names().join(", ")
     )
@@ -1173,7 +1173,7 @@ impl Assistant {
 pub(crate) fn codex_prompt(ask: &Ask, resumed: bool, notebook: &str) -> String {
     let mut p = String::new();
     if resumed {
-        p.push_str("(The notebook may have changed since your last answer: the person may have edited cells, or accepted or rejected your proposals. Its cells as they are now are below; read_cells gives them again. Proposals of earlier answers no longer count: propose again what is still needed.)\n\n");
+        p.push_str("(The notebook may have changed since your last answer: the person may have edited cells, or undone changes you made. Its cells as they are now are below; read_cells gives them again. Go by them, not by what you remember changing.)\n\n");
     } else if !ask.conversation.is_empty() {
         p.push_str("The conversation so far (from another session):\n");
         for (role, content) in &ask.conversation {

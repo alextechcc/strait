@@ -18,9 +18,13 @@
 //! `tool_result`, `proposal`, `proposal_withdrawn`, `error` and, last, `done`.
 //!
 //! The model's tools only read (the cells, the book, the library), run the notebook in the
-//! same sandboxed child process as every compile (`App::job`, include refused), or propose:
-//! a proposal changes nothing here, it goes to the browser, where the person accepts or
-//! rejects it. Nothing the model says reaches a file, a shell or the network.
+//! same sandboxed child process as every compile (`App::job`, include refused), or change a
+//! cell (`propose_edit`, `propose_new_cell`, `propose_delete`: the names are from when a
+//! change waited for the person's Accept). A change is checked here and sent to the browser
+//! as a `proposal` event; the browser makes it at once, as an edit of the person's own
+//! would be made, and shows it folded in the conversation, with an undo. For the rest of
+//! the turn the tools read the notebook with the turn's changes. Nothing the model says
+//! reaches a file, a shell or the network.
 //!
 //! What it may cost is bounded: one turn of a session at a time, one at the model at a time
 //! (the server answers one; the rest wait in a queue and are told their place), a queue of
@@ -1090,13 +1094,14 @@ impl Ask {
 
 // ---------------------------------------------------------------- one turn
 
-/// A change proposed, not made: the browser shows it and the person accepts it or not.
+/// A change to a cell: the browser makes it when it gets it (there is no approval), and
+/// the turn's tools read the notebook with it from then on.
 #[derive(Clone, Debug)]
 struct Proposal {
     pid: String,
     /// `edit`, `new` or `delete`.
     kind: &'static str,
-    /// The cell changed or taken out; for a new cell, the id it has until accepted.
+    /// The cell changed or taken out; for a new cell, the id it has for the rest of the turn.
     cell_id: String,
     /// Where a new cell goes (empty: at the end).
     after_id: String,
@@ -1143,18 +1148,18 @@ fn bad(text: impl Into<String>) -> Outcome {
 
 pub fn system_prompt() -> String {
     format!(
-        r#"You are the assistant of a notebook for a new programming language. It is not Rust, Python or any language you know: never guess its syntax from them; check it in the book. The person asks for changes to the notebook's cells (or asks questions). You read the cells, look things up, try your change with run_cells, and propose it. A proposal changes nothing until the person accepts it.
+        r#"You are the assistant of a notebook for a new programming language. It is not Rust, Python or any language you know: never guess its syntax from them; check it in the book. The person asks for changes to the notebook's cells (or asks questions). You read the cells, look things up, try your change with run_cells, and make it. A change you make is made in the person's notebook at once: there is no approval step. The person sees each change in the conversation and can undo it.
 
 How to work:
 1. The notebook is in the person's message. Look up what you are unsure of: search_book and read_book for the language, list_library and read_library_entry for what the library gives.
 2. Write the smallest change that does what was asked: keep the person's names, layout and comments, and change only the cells that must change.
-3. Check it with run_cells before proposing. If a cell gives an error, fix it and run again. Never propose a change that gives an error the notebook did not have.
-4. Propose it with propose_edit, propose_new_cell or propose_delete (the whole new text of a cell). Then say in two or three plain sentences what you changed and why, in the book's terms (name, set, pattern, narrow, struct, field, given, computed, match, arm, list).
-5. If the request is unclear or the language cannot do it, say so instead of guessing. If it is a question, answer it from the book without proposing.
+3. Check it with run_cells before making it. If a cell gives an error, fix it and run again. Never make a change that gives an error the notebook did not have.
+4. Make it with propose_edit, propose_new_cell or propose_delete (the whole new text of a cell; despite their names these change the notebook at once). After that, read_cells and run_cells see the notebook with your changes. If a change you made turns out wrong, make another that puts it right. Then say in two or three plain sentences what you changed and why, in the book's terms (name, set, pattern, narrow, struct, field, given, computed, match, arm, list).
+5. If the request is unclear or the language cannot do it, say so instead of guessing. If it is a question, answer it from the book without changing anything.
 
 The notebook: all cells together are one program; a cell holds statements (`name: pattern;`, each ending with `;`) and may end with one expression without `;`, whose value the cell shows. Cells may come in any order and read names other cells define. A line starting with `:` is a REPL command (`:left name`).
 
-You can only read the notebook, the book and the library, run the notebook in a sandbox, and propose changes to cells. You cannot read files, run commands or reach the network.
+You can only read the notebook, the book and the library, run the notebook in a sandbox, and change its cells. You cannot read files, run commands or reach the network.
 
 The language, from the book:
 
@@ -1197,11 +1202,11 @@ impl Turn<'_> {
         loop {
             if step >= self.cfg.max_steps {
                 reason = "step limit";
-                ev.send("error", json!({ "message": format!("stopped after {} steps without a final answer; the proposals made so far are below", self.cfg.max_steps) }));
+                ev.send("error", json!({ "message": format!("stopped after {} steps without a final answer; the changes made so far are below", self.cfg.max_steps) }));
                 break;
             }
             if step + 2 == self.cfg.max_steps {
-                messages.push(json!({ "role": "user", "content": "(You have one step left: propose your change now if it is ready, then answer.)" }));
+                messages.push(json!({ "role": "user", "content": "(You have one step left: make your change now if it is ready, then answer.)" }));
             }
             step += 1;
             let max_tokens = self.fit(&mut messages, first)?;
@@ -1299,7 +1304,7 @@ impl Turn<'_> {
         )
     }
 
-    /// The answer as the conversation keeps it: its text, and the proposals made.
+    /// The answer as the conversation keeps it: its text, and the changes made.
     fn history(&self, final_text: &str) -> String {
         if self.proposals.is_empty() {
             final_text.to_string()
@@ -1314,7 +1319,7 @@ impl Turn<'_> {
                     _ => format!("delete {}: {}", p.cell_id, p.why),
                 })
                 .collect();
-            format!("{final_text}\n\n(proposed: {})", list.join("; "))
+            format!("{final_text}\n\n(changed: {})", list.join("; "))
         }
     }
 
@@ -1501,24 +1506,29 @@ impl Turn<'_> {
         let s = |k: &str| a[k].as_str().unwrap_or("").to_string();
         match name {
             "read_cells" => ok(self.notebook_text(false)),
-            "read_cell" => match self.find(&s("cell_id")) {
-                Some(k) => {
-                    let gives = self
-                        .run_cells(&self.cells.clone())
-                        .map(|r| r.get(&self.cells[k].id).cloned().unwrap_or_default())
-                        .unwrap_or_default();
-                    ok(format!(
-                        "cell {} (id {}):\n{}\n{}",
-                        k + 1,
-                        self.cells[k].id,
-                        self.cells[k].code,
-                        gives_line(&gives)
-                    ))
+            "read_cell" => {
+                // (the notebook with this turn's changes)
+                let cells = self.with_proposals();
+                match find_in(&cells, &s("cell_id")) {
+                    Some(k) => {
+                        let gives = self
+                            .run_cells(&cells)
+                            .map(|r| r.get(&cells[k].id).cloned().unwrap_or_default())
+                            .unwrap_or_default();
+                        ok(format!(
+                            "cell {} (id {}):\n{}\n{}",
+                            k + 1,
+                            cells[k].id,
+                            cells[k].code,
+                            gives_line(&gives)
+                        ))
+                    }
+                    None => bad(self.no_such_cell(&s("cell_id"))),
                 }
-                None => bad(self.no_such_cell(&s("cell_id"))),
-            },
+            }
             "run_cells" => {
-                let mut cells = self.cells.clone();
+                // on top of the changes this turn has made
+                let mut cells = self.with_proposals();
                 let mut fresh = 0;
                 for e in a["edits"].as_array().into_iter().flatten() {
                     let id = e["cell_id"].as_str().unwrap_or("");
@@ -1561,7 +1571,7 @@ impl Turn<'_> {
                         });
                         let mut text = results_text(&cells, &r);
                         if new_errors {
-                            text.push_str("\nSome cells give errors they did not give before: fix their text (check it against the book) and run again before proposing.");
+                            text.push_str("\nSome cells give errors they did not give before: fix their text (check it against the book) and run again before making the change.");
                             if text.contains("unexpected `:` after the expression") {
                                 // a statement that does not parse is read as an expression
                                 text.push_str(" (\"unexpected `:` after the expression\" on a `name: …;` statement means the statement itself does not parse: the mistake is inside it, e.g. `=` where `:` belongs, or a missing `,`.)");
@@ -1589,7 +1599,7 @@ impl Turn<'_> {
                 } else {
                     "delete"
                 };
-                // an edit of a cell proposed in this turn changes that proposal
+                // an edit of a cell added in this turn changes that cell
                 if let Some(p) = self
                     .proposals
                     .iter_mut()
@@ -1602,7 +1612,7 @@ impl Turn<'_> {
                         let pid = p.pid.clone();
                         self.proposals.retain(|p| p.pid != pid);
                         ev.send("proposal_withdrawn", json!({ "pid": pid }));
-                        return ok(format!("the new cell {id} is no longer proposed"));
+                        return ok(format!("the new cell {id} is taken out again"));
                     }
                     let p = p.clone();
                     return self.proposed(p, ev);
@@ -1611,7 +1621,8 @@ impl Turn<'_> {
                     return bad(self.no_such_cell(&id));
                 };
                 let real = self.cells[k].id.clone();
-                if kind == "edit" && s("new_text") == self.cells[k].code {
+                let now = self.with_proposals();
+                if kind == "edit" && now.iter().any(|c| c.id == real && c.code == s("new_text")) {
                     return bad("that is the cell's text as it is: nothing would change");
                 }
                 let pid = self
@@ -1662,8 +1673,9 @@ impl Turn<'_> {
         }
     }
 
-    /// Records a proposal (in place of an earlier one with its id), runs the notebook with
-    /// every proposal applied, and sends it to the browser with what that run gave.
+    /// Records a change (in place of an earlier one with its id), runs the notebook with
+    /// every change of the turn, and sends it to the browser, which makes it, with what
+    /// that run gave.
     fn proposed(&mut self, p: Proposal, ev: &mut Events) -> Outcome {
         match self.proposals.iter_mut().find(|x| x.pid == p.pid) {
             Some(x) => *x = p.clone(),
@@ -1683,9 +1695,9 @@ impl Turn<'_> {
                     })
                     .collect();
                 let note = if new_errors.is_empty() {
-                    "with your proposals the notebook runs, with no new errors".to_string()
+                    "the notebook runs with it, with no new errors".to_string()
                 } else {
-                    format!("with your proposals some cells give errors they did not before; fix them and propose again:\n{}", results_text(&after, &r))
+                    format!("with it some cells give errors they did not before; the change is made all the same, so fix them with another change now:\n{}", results_text(&after, &r))
                 };
                 (
                     json!({ "ok": new_errors.is_empty(), "errors": new_errors, "results": after.iter().filter_map(|c| r.get(&c.id).map(|x| json!({ "cell": c.id, "output": tools::cap(&x.output, 600), "error": x.error }))).collect::<Vec<_>>() }),
@@ -1707,13 +1719,13 @@ impl Turn<'_> {
             json!({ "pid": p.pid, "kind": p.kind, "cell_id": p.cell_id, "after_id": p.after_id, "text": p.text, "why": p.why, "old_text": old, "check": check }),
         );
         let what = if p.kind == "new" {
-            format!(" (the new cell is {} until it is accepted)", p.cell_id)
+            format!(" (the new cell's id is {} for the rest of this answer)", p.cell_id)
         } else {
             String::new()
         };
         let good = check["ok"] == true;
         Outcome {
-            text: format!("proposal {} recorded{what}; {note}", p.pid),
+            text: format!("change {} made{what}; {note}", p.pid),
             ok: good,
         }
     }
@@ -1726,7 +1738,7 @@ impl Turn<'_> {
         self.before.clone().unwrap_or_default()
     }
 
-    /// The cells with every proposal of this turn applied.
+    /// The cells with every change of this turn: the notebook as the browser now has it.
     fn with_proposals(&self) -> Vec<Cell> {
         let mut cells = self.cells.clone();
         for p in &self.proposals {
@@ -1807,14 +1819,15 @@ impl Turn<'_> {
     /// The notebook for the model: every cell with what it gives (only the first lines of
     /// each when `short` and the notebook is long).
     fn notebook_text(&self, short: bool) -> String {
-        if self.cells.is_empty() {
+        let cells = self.with_proposals();
+        if cells.is_empty() {
             return "The notebook is empty (no cells yet): add cells with propose_new_cell.".into();
         }
-        let gives = self.run_cells(&self.cells).unwrap_or_default();
-        let total: usize = self.cells.iter().map(|c| c.code.len()).sum();
+        let gives = self.run_cells(&cells).unwrap_or_default();
+        let total: usize = cells.iter().map(|c| c.code.len()).sum();
         let long = short && total > 12000;
-        let mut out = format!("The notebook now ({} cells):\n", self.cells.len());
-        for (k, c) in self.cells.iter().enumerate() {
+        let mut out = format!("The notebook now ({} cells):\n", cells.len());
+        for (k, c) in cells.iter().enumerate() {
             let code = if long {
                 format!("{} …", c.code.lines().next().unwrap_or(""))
             } else {

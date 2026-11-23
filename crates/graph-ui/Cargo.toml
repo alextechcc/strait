@@ -1,0 +1,15 @@
+[package]
+name = "graph-ui"
+version.workspace = true
+edition.workspace = true
+description = "Interface: what a Rust type looks like as an editor (a Ui schema), and its values as JSON. The notebook's Inputs pane is drawn from it."
+
+[dependencies]
+graph-ui-derive = { path = "../graph-ui-derive" }
+# Exact numbers: `Ratio<i32>` … and `BigRational`, as generated code names them through graph-std.
+num-rational = { workspace = true, optional = true }
+num-bigint = { workspace = true, optional = true }
+
+[features]
+default = []
+num = ["dep:num-rational", "dep:num-bigint"]

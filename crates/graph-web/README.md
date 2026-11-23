@@ -128,28 +128,39 @@ are plain names, so an example puts them in its first cells and gives them to it
 studies, `page_notebook.graph` and `sensor_notebook.graph`; the book's own files stay as
 they are).
 
-An input not given is its set, and so is everything that follows from it; its editor says
-where it could start (the `Default` of its store when that is in the set, else the least
-member that can be named; the language has no way to write a set with a starting value, so
-nothing is started). A value given narrows every set that follows from it, down to one
-value, in the same place: what narrowed flashes, with the set it was beside it for a
-moment (and in its tooltip). Runtime off: the values given are kept but not applied.
+An input not given is its set, and so is everything that follows from it. Its editor is
+shown faded, at where it could start (the `Default` of its store when that is in the set,
+else the least member that can be named; the language has no way to write a set with a
+starting value, so nothing is started), with **give**; editing it, or **give**, gives what
+it holds, and ✕ takes it back. An empty text is a value like any other. A value given
+narrows every set that follows from it, down to one value, in the same place: what narrowed
+flashes, with the set it was beside it for a moment (and in its tooltip). Runtime off: the
+values given are kept but not applied.
 
-Each editor is made from the compiler's description of the input's set
-(`graph_compiler::book::view::InputShape`, sent as `shape` by `/api/tree`), not guessed
-from how the set is written:
+Every editor is drawn by one renderer (`make` in `page.html`), by recursion, over a `Ui`
+schema of the crate `graph-ui`: the schema a Rust type gives with `Interface::interface()`.
+For an input of the program the server makes it from the compiler's description of the
+input's set (`graph_compiler::book::view::InputShape`; `src/ui.rs`, sent as `ui` by
+`/api/tree`, beside the older `shape`), not from how the set is written. Each kind is drawn
+the same wherever it is, at the top or inside a list, a struct or a choice:
 
-- a choice of values (`"a" | "b"`, `Red | Green`, a whole number with fewer than 16
-  members such as `in 0..=9`) or `Bool`: a list to pick from (— leaves it not given);
-- a text (`Str`, a regex): a text box, typed as itself; the server writes it as a text
-  (`kind` `Str` in `given`), so quotes and backslashes are part of the text;
-- a number: a number box within the set's bounds; a `Float64` typed `2.5` is given as
-  `(2.5).float`;
-- a choice that holds an open set (`Int32 | None`, `Int32 | "auto"`): the alternative, then
-  its editor;
-- a list (`[T; <= n]`), map or set held as data: rows of the member's editor, no more than
-  the set allows; a struct: its fields; a choice of structs: which one, then its fields;
-- anything else: a value written in the language.
+- `str` (`Str`, a regex): a box between double quotes, always; what is typed is the text
+  itself, so quotes and backslashes typed are part of it;
+- `int`: a number box with its set after it, within the set's bounds; fewer than 16 members
+  (`in 0..=9`) is a list to pick from; `float`: a box that takes a number (`NaN` and `inf`
+  can be typed, and are refused: the language does not write them); `bool`: a checkbox;
+- `oneof` (a choice of texts or numbers, `"a" | "b"`) and `enum` with nothing more to give
+  (tags, `Red | Green`): a list to pick from, a text shown quoted;
+- `option` (`T | None`): None or Some, then the editor; `enum` (`Int32 | "auto"`, a choice
+  of structs): the alternative, then its editor or its fields;
+- `list` (`[T; <= n]`), `map`, `set`: rows of the member's editor, no more than the set
+  allows; `struct`: its fields;
+- `expr`, anything else: a value written in the language.
+
+What an editor holds travels as JSON in the schema's form (a given value of kind `"ui"`),
+and the server writes it in the language for the program (`ui::shape_text`); `/api/tree`
+gives back what each editor holds (`value`). A value given another way (a form of a page,
+kind `"Str"`, `"Float64"` or `"value"`) is taken as before.
 
 A value the program refuses is not taken: the last one taken stays, and the editor says why
 in the compiler's words, with the lines of the values given called "the value given" (the
@@ -215,7 +226,7 @@ gives the cells as the file writes them (`cells`, the prose as `//!` lines) and 
 notebook does (`notebook`, `{ code }` or `{ code, type: "markdown" }`). `tests/examples.rs`
 checks that every comment is kept and every cell builds; a result an example pins is pinned
 by a second statement about the same name (`whole: 1;`), which does not build when wrong.
-Tests of the inputs: `tests/inputs.rs`.
+Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/inputs.mjs`.
 
 ## The Visualizer panel
 
@@ -294,17 +305,21 @@ are the way around it.
 The **Assistant** panel (Panels… → Assistant) is a chat with a local model about the
 notebook. Ask it for a change ("add a field doubling x") or a question about the language.
 It reads the cells, the book and the library, tries its change in the same sandbox every
-compile runs in, and proposes it. A proposal shows as a diff against the cell, with
-whether the notebook still runs with it. Nothing changes until you press **Accept**, and
-an accepted change is applied as your own edit would be, so the notebook runs again.
-**Accept all** takes every pending proposal. **Stop** ends an answer. The conversation is
+compile runs in, and makes it: there is no Accept. A change is made in the notebook at
+once, as your own edit would be, so the notebook runs again. Each one is a line in the
+conversation, folded ("edited cell 3 (+4 −1)", "added a cell after cell 2 (+5)", "deleted
+cell 4 (−3)"); opened, it shows why, whether the notebook still runs with it, the diff, and
+**undo this change** (the cell as it was before, a new cell out again, a deleted one back
+in its place). Checked in a browser, with the chat answered by the test, by
+`tests/browser/assistant_changes.mjs`. The undo is not an approval: nothing waits for it. A change read again (the
+stream opened again, the page loaded again) is not made twice. **Stop** ends an answer. The conversation is
 kept in the browser for the notebook's session; **clear** forgets it.
 
 What it can do: read the cells, run a changed copy of the notebook in the sandbox (same
 limits as any compile, `include` refused), search and read the book (the pages of `book/`,
-built into the program, by chapter and page), read the library's entries, and propose edits, new cells and deletions.
+built into the program, by chapter and page), read the library's entries, and edit, add and delete cells (the tools are still named `propose_edit`, `propose_new_cell` and `propose_delete`; for the rest of an answer they read the notebook with the changes made).
 What it cannot do: change anything without you, read or write files, run commands, or
-reach the network. Its only way out is the proposals you see.
+reach the network. Its only way out is the changes to cells, each of which you see and can undo.
 
 ### Starting the model
 
@@ -351,7 +366,7 @@ lost connection does not.
 The conversation stays in the browser's storage. The server keeps each session's last turn
 for 30 minutes after it ends, so a page that is reloaded, during the turn or after it, asks
 `GET /api/assistant/turn` for the session's turn and reads it again from the start, with
-its proposals. A turn whose log is gone (it ended over half an hour ago, or the server
+its changes (those made already are not made again). A turn whose log is gone (it ended over half an hour ago, or the server
 restarted) is marked as no longer kept. Turn numbers start from the server's start time,
 so a restarted server does not reuse them.
 

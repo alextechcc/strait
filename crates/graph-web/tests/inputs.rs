@@ -438,3 +438,166 @@ fn showing_a_value_does_not_take_its_inputs_away() {
     assert!(names_with_inputs(&[("1", def), ("2", "Order")]).is_empty());
     assert!(names_with_inputs(&[("1", def), ("2", "order")]).is_empty());
 }
+
+// ---- the editors as graph-ui schemas (`ui`), and values given in their JSON form
+
+#[test]
+fn each_input_has_its_editor_as_a_ui_schema() {
+    let app = app();
+    let mut sid = session(&app);
+    let t = tree(&app, &mut sid, json!([]));
+    let ui = |p: &str| t["inputs"][p]["ui"].clone();
+    // a text is a text wherever it is: at the top, in a list, as one of a few values
+    assert_eq!(ui("name"), json!({ "kind": "str", "pattern": null }));
+    assert_eq!(ui("code"), json!({ "kind": "str", "pattern": "[A-Z]{3}" }));
+    assert_eq!(ui("tags"), json!({ "kind": "list", "item": { "kind": "str", "pattern": null }, "min": null, "max": 3 }));
+    assert_eq!(
+        ui("mode"),
+        json!({ "kind": "oneof", "of": { "kind": "str", "pattern": null }, "values": ["fast", "slow", "off"] })
+    );
+    // tags are an enum's variants
+    assert_eq!(
+        ui("color"),
+        json!({ "kind": "enum", "name": "", "variants": [["Red", { "kind": "unit" }], ["Green", { "kind": "unit" }], ["Blue", { "kind": "unit" }]] })
+    );
+    // numbers with their bounds
+    assert_eq!(ui("n"), json!({ "kind": "int", "type": "", "min": "0", "max": "9" }));
+    assert_eq!(ui("big")["kind"], "int");
+    assert_eq!(ui("big")["min"], "1");
+    assert_eq!(ui("big")["max"], "2147483647");
+    assert_eq!(ui("scale"), json!({ "kind": "float", "type": "Float64" }));
+    assert_eq!(ui("ok"), json!({ "kind": "bool" }));
+    assert_eq!(ui("maybe")["kind"], "option");
+    assert_eq!(ui("maybe")["some"]["kind"], "int");
+    let auto = ui("auto");
+    assert_eq!(auto["kind"], "enum");
+    assert_eq!(auto["variants"][0][0], "Int32");
+    assert_eq!(auto["variants"][0][1]["kind"], "int");
+    assert_eq!(auto["variants"][1], json!(["\"auto\"", { "kind": "unit" }]));
+    // where an editor could start, in its own form
+    assert_eq!(t["inputs"]["name"]["start_value"], json!([""]));
+}
+
+#[test]
+fn a_value_from_an_editor_is_written_in_the_language() {
+    let app = app();
+    let mut sid = session(&app);
+    let given = json!([
+        ["name", "say \"hi\"\\", "ui"],
+        ["mode", "slow", "ui"],
+        ["color", "Green", "ui"],
+        ["n", 4, "ui"],
+        ["ok", true, "ui"],
+        ["scale", 2.5, "ui"],
+        ["big", "12", "ui"],
+        ["tags", ["a", "b \"c\""], "ui"],
+        ["maybe", { "some": 7 }, "ui"],
+        ["auto", "\"auto\"", "ui"],
+        ["code", "ABC", "ui"],
+    ]);
+    let t = tree(&app, &mut sid, given);
+    assert_eq!(t["refused"], Value::Null, "{}", t["refused"]);
+    let g = |p: &str| t["inputs"][p]["given"].clone();
+    assert_eq!(g("name"), "\"say \\\"hi\\\"\\\\\"");
+    assert_eq!(g("mode"), "\"slow\"");
+    assert_eq!(g("color"), "Green");
+    assert_eq!(g("n"), "4");
+    assert_eq!(g("ok"), "true");
+    assert_eq!(g("scale"), "(2.5).float");
+    assert_eq!(g("big"), "12");
+    assert_eq!(g("tags"), "[\"a\", \"b \\\"c\\\"\"]");
+    assert_eq!(g("maybe"), "7");
+    assert_eq!(g("auto"), "\"auto\"");
+    assert_eq!(value_of(&t, "p.greeting"), "\"hi say \\\"hi\\\"\\\\\"");
+    // the page gets back what its editors hold, and gives that again
+    assert_eq!(t["inputs"]["tags"]["value"], json!([["a", "b \"c\""]]));
+    assert_eq!(t["inputs"]["maybe"]["value"], json!([{ "some": 7 }]));
+    let again: Vec<Value> = t["given"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|g| json!([g[0], g[2]["ui"], "ui"]))
+        .collect();
+    let t2 = tree(&app, &mut sid, Value::Array(again));
+    assert_eq!(t2["inputs"], t["inputs"]);
+    // the other alternatives
+    let t = tree(&app, &mut sid, json!([["maybe", null, "ui"], ["auto", { "Int32": 3 }, "ui"]]));
+    assert_eq!(t["inputs"]["maybe"]["given"], "None");
+    assert_eq!(t["inputs"]["maybe"]["value"], json!([null]));
+    assert_eq!(t["inputs"]["auto"]["given"], "3");
+}
+
+#[test]
+fn a_value_an_editor_cannot_write_or_the_program_refuses_is_not_taken() {
+    let app = app();
+    let mut sid = session(&app);
+    // the language writes no infinity: the value before it stands
+    let t = tree(&app, &mut sid, json!([["scale", 1.5, "ui"], ["scale", "inf", "ui"]]));
+    assert_eq!(t["inputs"]["scale"]["given"], "(1.5).float");
+    assert!(t["refused"].as_str().unwrap().contains("no NaN and no infinity"), "{}", t["refused"]);
+    // not one of the values
+    let t = tree(&app, &mut sid, json!([["mode", "warp", "ui"]]));
+    assert_eq!(t["inputs"]["mode"]["given"], Value::Null);
+    assert!(t["refused"].as_str().unwrap().contains("is not one of \"fast\", \"slow\", \"off\""), "{}", t["refused"]);
+    // in the editor's form, but not in the set: the compiler says why
+    let t = tree(&app, &mut sid, json!([["big", 0, "ui"]]));
+    assert_eq!(t["inputs"]["big"]["given"], Value::Null);
+    assert!(t["refused"].is_string(), "{t}");
+    let t = tree(&app, &mut sid, json!([["code", "abc", "ui"]]));
+    assert_eq!(t["inputs"]["code"]["given"], Value::Null);
+    assert!(t["refused"].is_string());
+    // a value given another way (a page's form, written in the language) is shown by the editor
+    let t = tree(&app, &mut sid, json!([["name", "a\"b", "Str"], ["scale", "2.5", "Float64"], ["n", "3", "value"], ["mode", "\"off\"", "value"]]));
+    assert_eq!(t["inputs"]["name"]["value"], json!(["a\"b"]));
+    assert_eq!(t["inputs"]["scale"]["value"], json!([2.5]));
+    assert_eq!(t["inputs"]["n"]["value"], json!([3]));
+    assert_eq!(t["inputs"]["mode"]["value"], json!(["off"]));
+}
+
+#[test]
+fn structs_choices_maps_and_lists_of_structs_from_their_editors() {
+    let app = app();
+    let mut sid = None;
+    let src = include_str!("../examples/inputs.graph");
+    let cells = json!([{ "id": "a", "code": src }]).to_string();
+    let r = req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    let t = tree(&app, &mut sid, json!([]));
+    let ui = |p: &str| t["inputs"][p]["ui"].clone();
+    // a choice of structs: an enum whose variants are the structs
+    assert_eq!(ui("shape")["kind"], "enum");
+    assert_eq!(ui("shape")["variants"][0][0], "Circle");
+    assert_eq!(ui("shape")["variants"][0][1]["kind"], "struct");
+    assert_eq!(ui("items")["item"]["kind"], "struct");
+    assert_eq!(ui("items")["item"]["fields"][0], json!(["name", { "kind": "str", "pattern": null }]));
+    assert_eq!(ui("prices")["kind"], "map");
+    assert_eq!(ui("note")["kind"], "option");
+    let t = tree(
+        &app,
+        &mut sid,
+        json!([
+            ["id", 7, "ui"],
+            ["code", "ABC", "ui"],
+            ["note", { "some": "fragile" }, "ui"],
+            ["size", "Large", "ui"],
+            ["shape", { "Square": { "side": 2 } }, "ui"],
+            ["prices", [["pen", 3], ["ink", 12]], "ui"],
+            ["rush", false, "ui"],
+            ["items", [{ "name": "pen", "qty": 2 }, { "name": "ink", "qty": 1 }], "ui"],
+        ]),
+    );
+    assert_eq!(t["refused"], Value::Null, "{}", t["refused"]);
+    assert_eq!(t["inputs"]["shape"]["given"], "Square & { kind: \"square\", side: (2).float }");
+    assert_eq!(t["inputs"]["note"]["given"], "\"fragile\"");
+    assert_eq!(
+        t["inputs"]["items"]["given"],
+        "[Item & { name: \"pen\", qty: 2 }, Item & { name: \"ink\", qty: 1 }]"
+    );
+    assert_eq!(value_of(&t, "label"), "\"ABC x2\"");
+    // a member that is not in its set is named
+    let t = tree(&app, &mut sid, json!([["items", [{ "name": "pen", "qty": 0 }], "ui"]]));
+    assert!(t["refused"].as_str().unwrap().contains("member 1 of `items`"), "{}", t["refused"]);
+    // a name twice in a map is refused before the program is asked
+    let t = tree(&app, &mut sid, json!([["prices", [["pen", 3], ["pen", 4]], "ui"]]));
+    assert!(t["refused"].as_str().unwrap().contains("there twice"), "{}", t["refused"]);
+}

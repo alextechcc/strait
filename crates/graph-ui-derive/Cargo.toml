@@ -1,0 +1,13 @@
+[package]
+name = "graph-ui-derive"
+version.workspace = true
+edition.workspace = true
+description = "#[derive(Interface)] and #[runner] for graph-ui"
+
+[lib]
+proc-macro = true
+
+[dependencies]
+proc-macro2.workspace = true
+quote.workspace = true
+syn = { version = "2", features = ["full"] }
