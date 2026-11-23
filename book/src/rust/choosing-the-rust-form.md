@@ -17,6 +17,11 @@ built with the store's `const` code in a `const {}` block. So a store must be ab
 make its values in `const` code. A list known in a program for a small machine then
 lands in fixed memory, with nothing done as the program runs.
 
+A known exact number that is not whole needs no store: it is a `const` `Ratio`, made with
+`Ratio::new_raw` (a `const fn`), as [What the compiler makes](what-the-compiler-makes.md)
+says. Choose a type for such numbers when Rust code must rely on one (a `Ratio<i64>` for
+every share, say).
+
 An exported name whose Rust form is not chosen belongs to the compiler, and its Rust form
 may change. For a Rust type that other Rust code relies on, write the type yourself and
 export the name with it.
