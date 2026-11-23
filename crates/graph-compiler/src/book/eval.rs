@@ -2058,6 +2058,19 @@ impl Ev {
     }
 
     fn get_field_inner(&mut self, v: V, name: &str, span: Span) -> R<V> {
+        // a list with a member that is a set (`[UInt16; 3]`) is a set of lists: its field is
+        // that of a list of it not known yet, as for any other set (below)
+        if matches!(v, V::List(_)) && !super::lists::is_list_value(&v) {
+            let m = self.need(v, span)?;
+            if super::lists::is_list_value(&m) || matches!(m, V::Res(..)) {
+                return self.get_field(m, name, span);
+            }
+            return self.get_field_of(m, name, span);
+        }
+        self.get_field_of(v, name, span)
+    }
+
+    fn get_field_of(&mut self, v: V, name: &str, span: Span) -> R<V> {
         // every list ends (section 8), so the `len` of a list in `List` is a whole number:
         // the set of the `len`s of every list is `Nat`
         if name == "len" && self.every_list(&v)?.is_some() {
@@ -2175,7 +2188,13 @@ impl Ev {
                     format!("nothing says this value has a field `{name}`"),
                 ),
             },
-            other => self.scalar_field(other, name, span),
+            // a set (`Str`, `[UInt16; <= 8]`, `[Int32, Str; _]`): its field is that of some
+            // member not known yet, read as any value's field is (section 6, "What is looked
+            // at is what is known"); the member is a list, a struct or a scalar as the set says
+            other => match self.need(other, span)? {
+                m @ V::Res(..) => self.get_field(m, name, span),
+                m => self.scalar_field(m, name, span),
+            },
         }
     }
 

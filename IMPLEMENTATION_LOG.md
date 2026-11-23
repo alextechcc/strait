@@ -1472,3 +1472,29 @@ errors count the session's lines, not the user's.
   no `Default` for `in 1..=99`). Found while there, not changed: a refusal's site for a struct
   in an included file is the `include` line in the Rust file, not the field in the included
   file. `cargo test --workspace`: 1003 pass, 0 fail.
+
+- A name that is still a set has the fields of its members everywhere (asked: `w: [UInt16; <=
+  8]` in the web notebook, `t: w.sum;` was `E-NO-FIELD`). Reading a field of a set means reading
+  it of a member not known yet (sections 6, 7 "Lists not known yet", 10). A field given a set
+  (`{ w: [UInt16; <= 8], total: w.sum }`) was already made a member (a residual term), and its
+  `len`, `sum`, `sorted`, … were read as a list's. A top-level name, read directly or from a
+  struct (`m: { total: w.sum }`), reached `get_field` as the set itself; a set of lists kept as
+  an automaton (`[T; _]`, `[T; <= n]`, `[A, B; _]`) matched no arm and fell to `scalar_field`,
+  which made the member but then read only a number's or a text's fields. Now
+  `get_field_inner`'s last arm makes the member with `need` and reads the field of it with
+  `get_field`, as for any value, so whatever kind the member is (list, struct, scalar) its
+  fields are found. A list written out with members that are sets (`[UInt16; 3]` is `[UInt16,
+  UInt16, UInt16]`) is a set of lists too: its `min`/`max` compared two sets and was `E-NO-FIELD`
+  (`cmp`) at the top level while a struct given it read them; `get_field_inner` now makes a
+  member of such a list (`is_list_value` false) before reading, as `need` does. `name: Str;
+  name.len` now reads through the same path as `{ name: Str, n: name.len }` (both `Int & >= 0 &
+  <= 2^63-1`, where the top level said `Nat`). Tests: `s04_lists.rs`
+  `a_set_of_lists_has_the_fields_of_a_list_not_known_yet_everywhere` (`[UInt16; _]`, `[UInt16;
+  <= 8]`, `[UInt16; 3]`; `len`, `sum`, `sorted`, `min`, `max`, `first`, `enumerated`, `pairs`;
+  the name, a struct reading it and a struct given it agree) and
+  `a_set_of_structs_or_texts_has_the_fields_of_its_members`. Found, not changed: `sorted` of a
+  list of 3 or more members not known (`{ w: [UInt16; 3], s: w.sorted }`) is `E-NO-FIELD`
+  ("`len` … did you mean `len`?") in the written `insert`, and of 2 gives `[UInt16, UInt16] |
+  [UInt16, .._]`; the bound of `sum` of a list not known ignores its `len` set (`[UInt16; <= 8]`
+  gives `<= 65535 * (2^63-1)`, not `<= 524280`); the `E-NO-FIELD` hint is appended once per
+  nested `get_field`, so it can repeat. `cargo test --workspace`: 1015 pass, 0 fail.

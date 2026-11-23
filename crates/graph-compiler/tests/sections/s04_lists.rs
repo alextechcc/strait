@@ -216,3 +216,65 @@ fn a_large_count_is_not_written_out_between_sets() {
     let src = "Big: [Int32; <= 1000000] & [_, _, ..List];\n";
     builds(src);
 }
+
+// ---------------------------------------------------------------- fields of a list not known yet
+
+// `w: [UInt16; <= 8]; t: w.sum;` was E-NO-FIELD: a name that is still a set of lists (an input
+// of the web notebook) did not have the fields of a list (sections 6, 7 "Lists not known yet",
+// 10), while the same set given as a struct's field did. Reading a field of a set reads it of a
+// member not known yet, whatever kind of value the set holds.
+#[test]
+fn a_set_of_lists_has_the_fields_of_a_list_not_known_yet_everywhere() {
+    let cases = [
+        ("[UInt16; _]", &["len", "sum", "sorted", "enumerated", "pairs"][..]),
+        ("[UInt16; <= 8]", &["len", "sum", "sorted", "enumerated", "pairs"][..]),
+        // `[UInt16; 3]` is `[UInt16, UInt16, UInt16]`, a set of lists too (its `min` was
+        // E-NO-FIELD at the top level, its members being compared as sets)
+        ("[UInt16; 3]", &["len", "sum", "min", "max", "first", "enumerated", "pairs"][..]),
+    ];
+    for (set, fields) in cases {
+        for field in fields {
+            // the name itself, a struct reading the name, and a struct given the list
+            let top = type_of(&format!("w: {set};\nt: w.{field};"), "t");
+            let read = type_of(
+                &format!("w: {set};\nm: {{ total: w.{field} }};\nt: m.total;"),
+                "t",
+            );
+            let given = type_of(
+                &format!("m: {{ w: {set}, total: w.{field} }};\nt: m.total;"),
+                "t",
+            );
+            assert_eq!(top, read, "`{field}` of `{set}`, read in a struct");
+            assert_eq!(top, given, "`{field}` of `{set}`, given to a struct");
+        }
+    }
+    let src = "w: [UInt16; <= 8];\n";
+    assert_eq!(type_of(&format!("{src}t: w.len;"), "t"), "Int & >= 0 & <= 8");
+    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _]");
+    assert_eq!(type_of("w: [UInt16; 3];\nt: w.len;", "t"), "3");
+    assert_eq!(type_of("w: [UInt16; 3];\nt: w.min;", "t"), "UInt16");
+    assert_eq!(type_of("w: [UInt16; 3];\nt: w.sum;", "t"), "Int & >= 0 & <= 196605");
+    // a list that may be empty has no `max` (section 10), here as in a struct
+    fails(&format!("{src}t: w.max;"), "t");
+    fails("m: { w: [UInt16; <= 8], top: w.max };\nt: m.top;", "t");
+    // a set of lists written with a group (`[A, B; _]`): its `len` too
+    let src = "w: [Int32, Str; _];\n";
+    assert_eq!(
+        type_of(&format!("{src}t: w.len;"), "t"),
+        type_of("m: { w: [Int32, Str; _], n: w.len };\nt: m.n;", "t"),
+    );
+}
+
+// The same for a name that is a set of structs or of texts.
+#[test]
+fn a_set_of_structs_or_texts_has_the_fields_of_its_members() {
+    let src = "spot: { x: Int32, y: Int32 };\n";
+    assert_eq!(
+        type_of(&format!("{src}d: spot.x + 1;"), "d"),
+        type_of("m: { spot: { x: Int32, y: Int32 }, d: spot.x + 1 };\nd: m.d;", "d"),
+    );
+    assert_eq!(
+        type_of("name: Str;\nn: name.len;", "n"),
+        type_of("m: { name: Str, n: name.len };\nn: m.n;", "n"),
+    );
+}
