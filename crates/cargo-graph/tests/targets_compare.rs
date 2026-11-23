@@ -262,6 +262,30 @@ fn monitor_against_its_target() {
 }
 
 #[test]
+fn card_against_its_target() {
+    check_with(
+        "card",
+        &example("components", "card.graph"),
+        CARD,
+        &[
+            // every element, attribute and class of the components is in the one text
+            "<h2 class=\\\"card-title\\\">Profile</h2>",
+            "<button class=\\\"btn btn-primary btn-sm\\\" hx-post=\\\"/message\\\" hx-swap=\\\"none\\\">Message</button>",
+            // the name escaped as it is written, in one pass
+            "CharMap(name, HTML_REPLACEMENTS)",
+            // a class that arrives is a choice of two known texts, and of two known nodes
+            "let class: &'static str = if",
+            "{ \"badge badge-success\" } else { \"badge badge-ghost\" }",
+            "from_static(CLASS_BADGE_BADGE_SUCCESS)",
+            // an element known by its `id`
+            "key: Cow::Borrowed(\"profile\")",
+            "Cow::Owned(name.clone())",
+            "pub const UNREAD_NOT_UINT32: Mismatch",
+        ],
+    );
+}
+
+#[test]
 fn page_against_its_target() {
     check_with(
         "page",
@@ -278,7 +302,9 @@ fn page_against_its_target() {
             "impl<'a> PageSettled<'a> {",
             "pub const fn html(self) -> &'a str",
             // a known list named by its texts
-            "const CLASS_USER_MISSING: &[Attr] = &[",
+            "const CLASS_USER_MISSING: &[Attr] = &[known_attr(\"class\", \"user missing\")];",
+            // a struct of known texts is made by one `const fn` of its type
+            "const fn known_attr(name: &'static str, value: &'static str) -> Attr {",
             "graph_std::VecList::from_static(CLASS_USER)",
             // `write!` into the buffer; the escape table named once, for what it makes
             "use ::core::fmt::Write as _;",
@@ -286,7 +312,7 @@ fn page_against_its_target() {
             "const HTML_REPLACEMENTS: &[(char, &str)] = &[",
             "CharMap(found_selected.unwrap_or(selected), HTML_REPLACEMENTS)",
             // a loop's body named for the struct it makes, a choice for the field it is given as
-            "fn comment_into(",
+            "fn render_into(",
             "let class: &'static str = if",
             // a value that becomes a field named as the field; no type the call already says
             "let side = side(&self.selected, found_selected);",
@@ -374,7 +400,8 @@ fn clamp_against_its_target() {
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
 const MONITOR: f64 = 1.13;
-const PAGE: f64 = 1.31;
+const PAGE: f64 = 1.30;
+const CARD: f64 = 1.25;
 const SCALE_COUNTER: f64 = 1.19;
 const CLAMP_CEILING: f64 = 1.136;
 const LISTS: f64 = 1.25;

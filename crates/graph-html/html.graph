@@ -260,16 +260,19 @@ Look:  in ["default", "outline", "soft", "dash", "ghost", "link"];
 // One class of a component: nothing for the usual value, else `name-value` ("btn-primary").
 variant: { name: Str, of: Str, class: match of { "default" => "", "md" => "", other => f"{name}-{other}" } };
 
-// Classes side by side, the empty ones left out.
-classes: { of: [Str; _], text: (join & { parts: [one for one in of, one == "": false], by: " " }).text };
+// Classes side by side: the first, then each of the others that is not empty after a space.
+// (Each is a text with or without its space, so nothing is left out of a list: a class that
+// arrives while the program runs is written the same way.)
+spaced:  { of: Str, text: match of { "" => "", _ => f" {of}" } };
+classes: { base: Str, more: [Str; _],
+    others: (join & { parts: [(spaced & { of: one }).text for one in more], by: "" }).text,
+    text: f"{base}{others}" };
 
 // A button. `look`: "outline", "soft", "dash", "ghost", "link".
 btn: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true, size is Size: true, look is Look: true,
-    view: button & attrs & { body, class: (classes & { of: [
-        "btn",
-        (variant & { name: "btn", of: color }).class,
+    view: button & attrs & { body, class: (classes & { base: "btn", more: [(variant & { name: "btn", of: color }).class,
         (variant & { name: "btn", of: size }).class,
         (variant & { name: "btn", of: look }).class,
         ^class,
@@ -280,9 +283,7 @@ btn: {
 badge: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true, size is Size: true, look is in ["default", "outline", "soft", "dash", "ghost"]: true,
-    view: span & attrs & { body, class: (classes & { of: [
-        "badge",
-        (variant & { name: "badge", of: color }).class,
+    view: span & attrs & { body, class: (classes & { base: "badge", more: [(variant & { name: "badge", of: color }).class,
         (variant & { name: "badge", of: size }).class,
         (variant & { name: "badge", of: look }).class,
         ^class,
@@ -293,9 +294,7 @@ badge: {
 alert: {
     color: "default", look: "default", class: "", attrs: {}, body: "",
     color is State: true, look is in ["default", "outline", "soft", "dash"]: true,
-    view: div & attrs & { role: "alert", body, class: (classes & { of: [
-        "alert",
-        (variant & { name: "alert", of: color }).class,
+    view: div & attrs & { role: "alert", body, class: (classes & { base: "alert", more: [(variant & { name: "alert", of: color }).class,
         (variant & { name: "alert", of: look }).class,
         ^class,
     ] }).text },
@@ -313,9 +312,7 @@ card: {
         ^body,
         ..match actions { [] => [], _ => [div & { class: "card-actions justify-end", body: actions }] },
     ] },
-    view: div & attrs & { body: inside, class: (classes & { of: [
-        "card bg-base-100 shadow-sm",
-        (variant & { name: "card", of: size }).class,
+    view: div & attrs & { body: inside, class: (classes & { base: "card bg-base-100 shadow-sm", more: [(variant & { name: "card", of: size }).class,
         (variant & { name: "card", of: look }).class,
         ^class,
     ] }).text },
@@ -325,7 +322,7 @@ card: {
 navbar: {
     start: [], center: [], end: [], class: "", attrs: {},
     view: div & attrs & {
-        class: (classes & { of: ["navbar bg-base-100 shadow-sm", ^class] }).text,
+        class: (classes & { base: "navbar bg-base-100 shadow-sm", more: [^class] }).text,
         body: [
             div & { class: "navbar-start", body: start },
             div & { class: "navbar-center", body: center },
@@ -339,9 +336,7 @@ menu: {
     items: [], active: "", direction: "vertical", size: "md", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true, size is Size: true,
     view: ul & attrs & {
-        class: (classes & { of: [
-            "menu",
-            match direction { "vertical" => "", _ => "menu-horizontal" },
+        class: (classes & { base: "menu", more: [match direction { "vertical" => "", _ => "menu-horizontal" },
             (variant & { name: "menu", of: size }).class,
             ^class,
         ] }).text,
@@ -358,9 +353,7 @@ tabs: {
     look is in ["default", "border", "lift", "box"]: true, size is Size: true,
     view: div & attrs & {
         role: "tablist",
-        class: (classes & { of: [
-            "tabs",
-            (variant & { name: "tabs", of: look }).class,
+        class: (classes & { base: "tabs", more: [(variant & { name: "tabs", of: look }).class,
             (variant & { name: "tabs", of: size }).class,
             ^class,
         ] }).text,
@@ -376,9 +369,7 @@ data_table: {
     head: [], rows: [], zebra: false, size: "md", class: "", attrs: {},
     zebra is Bool: true, size is Size: true,
     grid: table & attrs & {
-        class: (classes & { of: [
-            "table",
-            match zebra { true => "table-zebra", false => "" },
+        class: (classes & { base: "table", more: [match zebra { true => "table-zebra", false => "" },
             (variant & { name: "table", of: size }).class,
             ^class,
         ] }).text,
@@ -398,9 +389,7 @@ text_input: {
     color is Color: true, size is Size: true,
     box: input & attrs & { type_: kind, name, value, placeholder },
     view: ^label & {
-        class: (classes & { of: [
-            "input",
-            (variant & { name: "input", of: color }).class,
+        class: (classes & { base: "input", more: [(variant & { name: "input", of: color }).class,
             (variant & { name: "input", of: size }).class,
             ^class,
         ] }).text,
@@ -414,9 +403,7 @@ select_input: {
     color is Color: true, size is Size: true,
     view: select & attrs & {
         name,
-        class: (classes & { of: [
-            "select",
-            (variant & { name: "select", of: color }).class,
+        class: (classes & { base: "select", more: [(variant & { name: "select", of: color }).class,
             (variant & { name: "select", of: size }).class,
             ^class,
         ] }).text,
@@ -428,9 +415,7 @@ select_input: {
 toggle: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
-    view: input & attrs & { type_: "checkbox", name, checked, class: (classes & { of: [
-        "toggle",
-        (variant & { name: "toggle", of: color }).class,
+    view: input & attrs & { type_: "checkbox", name, checked, class: (classes & { base: "toggle", more: [(variant & { name: "toggle", of: color }).class,
         (variant & { name: "toggle", of: size }).class,
         ^class,
     ] }).text },
@@ -438,9 +423,7 @@ toggle: {
 checkbox: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
-    view: input & attrs & { type_: "checkbox", name, checked, class: (classes & { of: [
-        "checkbox",
-        (variant & { name: "checkbox", of: color }).class,
+    view: input & attrs & { type_: "checkbox", name, checked, class: (classes & { base: "checkbox", more: [(variant & { name: "checkbox", of: color }).class,
         (variant & { name: "checkbox", of: size }).class,
         ^class,
     ] }).text },
@@ -450,7 +433,7 @@ checkbox: {
 // button; its own "Close" button closes it.
 modal: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
-    inside: div & { class: (classes & { of: ["modal-box", ^class] }).text, body: [
+    inside: div & { class: (classes & { base: "modal-box", more: [^class] }).text, body: [
         ..match title { "" => [], _ => [h3 & { class: "text-lg font-bold", body: title }] },
         ^body,
         div & { class: "modal-action", body: [
@@ -464,7 +447,7 @@ modal: {
 // One number with what it is and a note under it; `stats` is several side by side.
 stat: {
     title: "", value: "", desc: "", class: "", attrs: {},
-    view: div & attrs & { class: (classes & { of: ["stat", ^class] }).text, body: [
+    view: div & attrs & { class: (classes & { base: "stat", more: [^class] }).text, body: [
         div & { class: "stat-title", body: title },
         div & { class: "stat-value", body: value },
         ..match desc { "" => [], _ => [div & { class: "stat-desc", body: desc }] },
@@ -473,9 +456,7 @@ stat: {
 stats: {
     body: [], direction: "horizontal", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true,
-    view: div & attrs & { body, class: (classes & { of: [
-        "stats shadow",
-        match direction { "vertical" => "stats-vertical", _ => "" },
+    view: div & attrs & { body, class: (classes & { base: "stats shadow", more: [match direction { "vertical" => "stats-vertical", _ => "" },
         ^class,
     ] }).text },
 };
@@ -484,9 +465,7 @@ stats: {
 progress_bar: {
     value: 0, out_of: 100, color: "default", class: "", attrs: {},
     color is Color: true,
-    view: progress & attrs & { value, max_: out_of, class: (classes & { of: [
-        "progress",
-        (variant & { name: "progress", of: color }).class,
+    view: progress & attrs & { value, max_: out_of, class: (classes & { base: "progress", more: [(variant & { name: "progress", of: color }).class,
         ^class,
     ] }).text },
 };
@@ -495,9 +474,7 @@ progress_bar: {
 loading: {
     look: "spinner", size: "md", class: "", attrs: {},
     look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true, size is Size: true,
-    view: span & attrs & { class: (classes & { of: [
-        "loading",
-        f"loading-{look}",
+    view: span & attrs & { class: (classes & { base: "loading", more: [f"loading-{look}",
         (variant & { name: "loading", of: size }).class,
         ^class,
     ] }).text },
@@ -506,7 +483,7 @@ loading: {
 // A line across, with words in it or none.
 divider: {
     body: "", class: "", attrs: {},
-    view: div & attrs & { body, class: (classes & { of: ["divider", ^class] }).text },
+    view: div & attrs & { body, class: (classes & { base: "divider", more: [^class] }).text },
 };
 
 // The names patterns make here (`words`, `number`, `one`, …) are this file's own: a file is

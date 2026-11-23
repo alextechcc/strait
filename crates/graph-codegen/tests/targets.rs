@@ -19,6 +19,9 @@ mod monitor;
 #[path = "targets/page.rs"]
 mod page;
 
+#[path = "targets/card.rs"]
+mod card;
+
 #[path = "targets/scale_counter.rs"]
 mod scale_counter;
 

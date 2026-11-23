@@ -139,6 +139,7 @@ name = "graph-codegen"
 version = "0.1.0"
 dependencies = [
  "graph-compiler",
+ "graph-html",
  "graph-runtime",
  "graph-std",
  "graph-syntax",
