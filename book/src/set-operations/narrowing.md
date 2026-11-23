@@ -45,4 +45,4 @@ A name is always a set, and using it in a pattern means that set. `x: y` says `x
 inside whatever `y` is. When `y` has been narrowed to one value, that is a set of one, so
 `x` is that value. When `y` is still wide, `x` is as wide, and can be narrowed on its
 own. Inside a struct, a name that is one of its fields works differently ([Given and
-computed fields](given-and-computed-fields.md)).
+computed fields](../structs/given-and-computed-fields.md)).

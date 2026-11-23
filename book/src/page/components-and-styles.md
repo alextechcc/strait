@@ -21,7 +21,7 @@ The same library has the components of [daisyUI](https://daisyui.com) as structs
 ```
 
 A component has a usual value for every field, so it is copied with `..` and the fields that
-differ are written ([Copying](../names/copying.md)). A field with a few values is a set of them, and a
+differ are written ([Copying](../set-operations/copying.md)). A field with a few values is a set of them, and a
 condition of the component says so:
 
 ```graph

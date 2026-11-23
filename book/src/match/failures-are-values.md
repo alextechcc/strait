@@ -1,6 +1,6 @@
 # Failures are values
 
-How a program says that something went wrong, with a tag ([Sameness and brands](../data/sameness-and-brands.md)) and a `match`.
+How a program says that something went wrong, with a tag ([Sameness and brands](../structs/sameness-and-brands.md)) and a `match`.
 
 There is no special way to fail. Something that can go wrong gives a value that says so,
 and whoever uses it matches. Such a value is usually a tag ([Data structures](../data/README.md)):

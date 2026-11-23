@@ -2,7 +2,7 @@
 
 What is not built because the book leaves a question open.
 
-- **Fields that hold a set** (`number_type` of [Copying](../names/copying.md):, `NumberKind`, `Rectangle`,
+- **Fields that hold a set** (`number_type` of [Copying](../set-operations/copying.md):, `NumberKind`, `Rectangle`,
   `FloatRect`, `box_area`; `scaled` of [Compile time and run time](../compile-and-run-time/README.md)), and the `into` of `wrap` and `saturate`
   ([The library](../library/README.md)): whether `[Rational, Float32, Float64]` holds three sets or three numbers.
   `wrap` and `saturate` are not in the library, so the `counter` of [Structs Rust runs](../rust/structs-rust-runs.md) does not build.

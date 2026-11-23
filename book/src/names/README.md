@@ -1,3 +1,3 @@
-# Narrowing, combining and copying
+# Names and scope
 
-`:` narrows a name to a set. This chapter works that out for names, for structs, for definitions written in several pieces, and for where a name is looked for.
+Several statements about one name are one definition, and the same spelling may name different things in different places. This chapter says how the pieces of a definition fit together, and which statement a name means where it is written: scopes, `^` and `{ name }`.
