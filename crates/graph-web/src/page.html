@@ -397,6 +397,47 @@
   .doc-entry.hl { background:var(--sel); border-radius:6px; }
   .doc-undoc { color:var(--muted); font-size:13px; margin-top:8px; }
   .doc-undoc code { margin-right:6px; }
+  /* the Book pane: the contents beside the page (over it when the pane is narrow) */
+  .bookpane { container-type:inline-size; }
+  .booktop button { padding:4px 9px; }
+  .bookwrap { flex:1; min-height:0; display:grid; grid-template-columns:minmax(150px, 230px) minmax(0, 1fr); grid-template-rows:minmax(0, 1fr); position:relative; }
+  .bookpane.notoc .bookwrap { grid-template-columns:minmax(0, 1fr); } .bookpane.notoc .booknav { display:none; }
+  .booknav { overflow:auto; border-right:1px solid var(--line); padding:6px 4px 12px 6px; font-size:13.5px; background:var(--card); }
+  .booknav a { display:block; padding:2px 6px; border-radius:5px; text-decoration:none; color:var(--fg); line-height:1.35; }
+  .booknav a:hover { background:var(--sel); }
+  .booknav a[aria-current] { background:var(--sel); color:var(--accent); font-weight:600; }
+  .booknav .bk-row { display:flex; align-items:flex-start; gap:2px; }
+  .booknav .bk-row a { flex:1; min-width:0; }
+  .booknav .bk-fold { border:0; background:none; padding:2px 3px; width:1.4em; flex:none; color:var(--muted); font-size:11px; line-height:1.6; }
+  .booknav .bk-nofold { width:1.4em; flex:none; }
+  .booknav .bk-kids { margin-left:1.2em; border-left:1px solid var(--line); padding-left:2px; }
+  .booknav .bk-ch:not(.open) > .bk-kids { display:none; }
+  .booknav .bk-part { font-weight:650; margin:10px 6px 2px; color:var(--muted); font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .booknav hr { border:0; border-top:1px solid var(--line); margin:8px 4px; }
+  #bookbody { padding:8px 14px 24px; overflow:auto; min-height:0; }
+  #bookbody .mdview { padding:0; max-width:80ch; }
+  #bookbody .mdcode { position:relative; }
+  #bookbody .bk-copy { position:absolute; top:4px; right:4px; font-size:12px; padding:1px 8px; opacity:.85; }
+  #bookbody .mdcode:has(.bk-copy) pre { padding-right:9em; }
+  #bookbody .bk-found { animation:flash 1.6s; border-radius:4px; }
+  .bk-head { display:flex; justify-content:space-between; align-items:baseline; gap:8px; max-width:80ch; }
+  .bk-head .bk-link { font-size:12px; color:var(--muted); }
+  .bk-pn { display:flex; justify-content:space-between; gap:10px; margin-top:22px; padding-top:10px; border-top:1px solid var(--line); max-width:80ch; }
+  .bk-pn a { text-decoration:none; padding:6px 10px; border:1px solid var(--line); border-radius:7px; max-width:48%; }
+  .bk-pn a:hover { border-color:var(--accent); }
+  .bk-pn .bk-next { margin-left:auto; text-align:right; }
+  .bk-hits { list-style:none; padding:0; margin:0; max-width:80ch; }
+  .bk-hits li { border-bottom:1px solid var(--line); padding:8px 2px; }
+  .bk-hits .bk-where { color:var(--muted); font-size:12.5px; margin-left:6px; }
+  .bk-hits .bk-snip { white-space:pre-wrap; font-size:13px; color:var(--muted); margin-top:3px; max-height:5.2em; overflow:hidden; }
+  .bk-hits mark { background:var(--chg); color:inherit; }
+  @container (max-width: 620px) {
+    .bookwrap { grid-template-columns:minmax(0, 1fr); }
+    .booknav { display:none; position:absolute; inset:0 0 auto 0; max-height:75%; z-index:5; border-right:0; border-bottom:1px solid var(--line); box-shadow:0 6px 16px rgb(0 0 0 / .18); }
+    .bookpane.toc .booknav { display:block; }
+    #bookbody { padding:8px 8px 24px; }
+    #bookbody .mdcode:has(.bk-copy) pre { padding-right:12px; padding-top:30px; }
+  }
   /* the Rust panes (Types, Impls) and the Graph */
   .rustpane > header { display:flex; align-items:center; gap:6px; padding:3px 8px; border-bottom:1px solid var(--line); font-size:13px; }
   .rustpane > header .sp { flex:1; } .rustpane > header button { padding:1px 7px; font-size:12px; }
@@ -437,7 +478,7 @@
   <b>graph</b>
   <select id="examples"><option value="">Examples…</option></select>
   <button id="reset" title="clear every cell and start again">new notebook</button>
-  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="rusttypes">Rust: Types</option><option value="rustimpls">Rust: Impls</option><option value="graph">Graph</option><option value="docs">Docs</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
+  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="rusttypes">Rust: Types</option><option value="rustimpls">Rust: Impls</option><option value="graph">Graph</option><option value="docs">Docs</option><option value="book">Book</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
   <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
   <button id="saveipynb" title="save the notebook (its cells, Markdown, outputs and file tabs) as a Jupyter .ipynb file">save .ipynb</button>
   <button id="openipynb" title="open a Jupyter .ipynb notebook">open .ipynb</button><input type="file" id="ipynbfile" accept=".ipynb,application/x-ipynb+json,application/json" hidden>
@@ -456,11 +497,13 @@
       <div class="rn-out" id="rnout" aria-live="polite"></div>
     </div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. The runner cell at the top is the Rust that runs the program: its inputs are in the box under it.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. The runner cell at the top is the Rust that runs the program: its inputs are in the box under it.</p></div></div>
 </div></template>
 
-<template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+<template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="docsbook" title="the book of the language (the Book panel)">Book</button></div>
   <div class="body" id="docsbody"><p class="note">loading…</p></div></div></template>
+<template id="t-book"><div class="pane bookpane" data-id="book"><div class="docstop booktop"><button id="booktoc" aria-controls="booknav" aria-expanded="true" title="show or hide the contents" aria-label="contents">☰</button><button id="bookprev" title="back (Alt+←)" aria-label="back">←</button><button id="booknext" title="forward (Alt+→)" aria-label="forward">→</button><input id="bookq" type="search" placeholder="search the book…" aria-label="search the book" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
+  <div class="bookwrap"><nav id="booknav" class="booknav" aria-label="the book's contents"></nav><div class="body" id="bookbody"><p class="note">loading…</p></div></div></div></template>
 <template id="t-rusttypes"><div class="pane rustpane" data-id="rusttypes" data-kind="types"><header><nav class="crumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button data-r="whole" title="the whole expansion of what the program exports">whole</button><button data-r="pin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button data-r="copy">copy</button></header>
   <div class="body"><div class="note rhint" hidden></div><pre class="mono rcode" aria-label="the Rust types"></pre></div></div></template>
 <template id="t-rustimpls"><div class="pane rustpane" data-id="rustimpls" data-kind="impls"><header><nav class="crumbs" aria-label="what the Rust shows"></nav><span class="sp"></span><button data-r="whole" title="the whole expansion of what the program exports">whole</button><button data-r="pin" hidden title="open this Rust as a read-only tab, to keep it beside others">pin as tab</button><button data-r="copy">copy</button></header>
@@ -611,8 +654,8 @@ function hlRust(src) {
 // cannot be read gives the default: the notebook, and beside it Rust: Types, Rust: Impls,
 // Graph, Docs and the Assistant as tabs. On a phone the panes are tabs of one group, and are
 // not dragged.
-const PANES = ["notebook", "rusttypes", "rustimpls", "graph", "docs", "assistant"];
-const TITLES = { notebook:"Notebook", rusttypes:"Rust: Types", rustimpls:"Rust: Impls", graph:"Graph", docs:"Docs", assistant:"Assistant" };
+const PANES = ["notebook", "rusttypes", "rustimpls", "graph", "docs", "book", "assistant"];
+const TITLES = { notebook:"Notebook", rusttypes:"Rust: Types", rustimpls:"Rust: Impls", graph:"Graph", docs:"Docs", book:"Book", assistant:"Assistant" };
 const paneEl = {}, paneContainers = {};
 window.graphPaneEl = paneEl;
 for (const p of PANES) {
@@ -774,7 +817,8 @@ function paint(d) {
 // this page only). Nothing in it is taken as HTML: every text is escaped before it is
 // marked up. A fenced code block is an example in the language (highlighted as a cell is,
 // unless its info string names another, like ```text or ```rust) with a button that puts
-// it into a new code cell.
+// it into a new code cell. A ```rust block is highlighted as Rust. Each block says what it
+// is written in (`data-lang`: graph, rust, text, …).
 function markdown(src) {
   const inline = t => {
     // code spans first, so that what is in them is not emphasis or a link
@@ -800,9 +844,8 @@ function markdown(src) {
       for (k++; k < lines.length && !lines[k].trim().startsWith(fence); k++) body.push(lines[k]);
       const code = body.join("\n");
       const ours = !info || info === "graph" || info === "newlang" || info === "refused" || info === "ignore";
-      out.push(ours
-        ? `<div class="mdcode"><pre class="mono">${hl(code)}</pre></div>`
-        : `<div class="mdcode"><pre class="mono">${esc(code)}</pre></div>`);
+      const lang = ours ? "graph" : info === "rs" ? "rust" : info;
+      out.push(`<div class="mdcode" data-lang="${esc(lang)}"><pre class="mono">${ours ? hl(code) : lang === "rust" ? hlRust(code) : esc(code)}</pre></div>`);
       continue;
     }
     if ((m = /^(#{1,6})\s+(.*?)\s*#*\s*$/.exec(l))) { out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); continue; }
@@ -3432,6 +3475,215 @@ dock.onDidActivePanelChange(e => {
   if (item.componentType === "graph") setTimeout(() => cy?.resize(), 0);
   if (item?.componentType === "docs") loadDocs();
 });
+
+// ---------------------------------------------------------------- the book
+// The Book pane: the book of the language (`book/src`, as the server was built with it),
+// its contents from SUMMARY.md beside a page (chapters fold; the page shown is marked), the
+// page drawn as the notebook draws Markdown, links between pages followed in the pane,
+// prev/next, back and forward (Alt+←/→), a search over the book (the assistant's
+// search_book), and a button on each example that copies it into a new cell. The page last
+// read is kept in this browser; `#book-<path>` (and `#book-<path>@<heading>`) in the page's
+// address, or a link to it (a page's "link", a Markdown cell's), opens the pane on it. `/api/book/summary`, `/api/book/page`, `/api/book/search`.
+const BOOK_KEY = "graph.book.page";
+let bookSummary = null, bookWant = null, bookAt = null, bookBack = [], bookFwd = [], bookAsked = 0, bookFind = null;
+const bookOpen = new Set(store.get("graph.book.open", []));
+const bookEl = id => paneEl.book.querySelector("#" + id);
+const bookNarrow = () => paneEl.book.clientWidth > 0 && paneEl.book.clientWidth <= 620;
+// a link's target, relative to the page it is written in, as a path under book/src
+function bookResolve(from, url) {
+  const [file, frag] = url.split("#");
+  if (!file) return { path:from, frag:frag || null };
+  const parts = from.split("/").slice(0, -1);
+  for (const x of file.split("/")) { if (x === "..") parts.pop(); else if (x && x !== ".") parts.push(x); }
+  return { path:parts.join("/"), frag:frag || null };
+}
+const bookHash = at => "#book-" + at.path + (at.frag ? "@" + at.frag : "");
+function bookParse(hash) {
+  const m = /^#book-([^@]*)(?:@(.*))?$/.exec(decodeURIComponent(hash || ""));
+  return m ? { path:m[1] || "README.md", frag:m[2] || null } : null;
+}
+// mdBook's id of a heading: lower case, spaces as `-`, only letters, digits, `-` and `_`
+const bookSlug = t => t.trim().toLowerCase().replace(/\s+/g, "-").replace(/[^\p{L}\p{N}_-]/gu, "");
+// the page's links to other pages (and to its own headings) made `#book-…` links, outside
+// code
+function bookLinks(text, from) {
+  let fence = null;
+  return text.split("\n").map(l => {
+    const f = /^\s*(```|~~~)/.exec(l);
+    if (f) { if (!fence) fence = f[1]; else if (l.trim().startsWith(fence)) fence = null; return l; }
+    if (fence) return l;
+    return l.split(/(`[^`]*`)/).map((part, k) => k % 2 ? part : part.replace(/\]\(([^)\s]+)\)/g, (m, url) => {
+      if (/^[a-z][\w+.-]*:/i.test(url) || url.startsWith("/")) return m;
+      if (!/^#|\.md(#|$)/.test(url)) return m;
+      return "](" + bookHash(bookResolve(from, url)) + ")";
+    })).join("");
+  }).join("\n");
+}
+let bookReady = null;
+async function loadBook() {
+  bookSummary = await (bookReady ||= api("GET", "/api/book/summary").catch(() => null));
+  if (!bookSummary) { bookReady = null; bookEl("bookbody").innerHTML = '<p class="bad">the book could not be loaded</p>'; return; }
+  const want = bookWant; bookWant = null;
+  if (want) { bookEl("bookq").value = ""; bookGo(want); }
+  else if (!bookAt) bookGo({ path:store.get(BOOK_KEY, "README.md"), frag:null }, false);
+  else drawBookNav();
+}
+// the pane in front, on a page (or on the one it shows, or the one last read)
+function showBook(at) { if (at) bookWant = at; showTab("book"); loadBook(); }
+function bookGo(at, push = true) {
+  if (push && bookAt && (bookAt.path !== at.path || bookAt.frag !== at.frag)) { bookBack.push(bookAt); bookFwd = []; }
+  bookAt = at; drawBook();
+}
+function drawBookNav() {
+  const nav = bookEl("booknav"); if (!nav || !bookSummary) return;
+  const items = bookSummary.items || [];
+  const cur = bookAt?.path;
+  // the chapters of the page shown are open
+  const chain = []; let html = "";
+  items.forEach((it, k) => {
+    if (it.kind !== "page") return;
+    while (chain.length && chain[chain.length - 1].depth >= it.depth) chain.pop();
+    if (it.path === cur) chain.forEach(c => bookOpen.add(c.key));
+    const kids = items[k + 1]?.kind === "page" && items[k + 1].depth > it.depth;
+    if (kids) chain.push({ depth:it.depth, key:it.path || it.title });
+    if (it.path === cur && kids) bookOpen.add(it.path);
+  });
+  const link = it => it.path ? `<a href="${esc(bookHash({ path:it.path }))}" data-path="${esc(it.path)}"${it.path === cur ? ' aria-current="page"' : ""}>${esc(it.title)}</a>` : `<span class="note">${esc(it.title)}</span>`;
+  const walk = (k, depth) => {
+    let out = "";
+    while (k < items.length) {
+      const it = items[k];
+      if (it.kind === "separator") { if (depth > 0) break; out += "<hr>"; k++; continue; }
+      if (it.kind === "part") { if (depth > 0) break; out += `<div class="bk-part">${esc(it.title)}</div>`; k++; continue; }
+      if (it.depth < depth) break;
+      const kids = items[k + 1]?.kind === "page" && items[k + 1].depth > it.depth;
+      if (!kids) { out += `<div class="bk-row"><span class="bk-nofold"></span>${link(it)}</div>`; k++; continue; }
+      const key = it.path || it.title, open = bookOpen.has(key);
+      const [inner, next] = walk(k + 1, it.depth + 1);
+      out += `<div class="bk-ch${open ? " open" : ""}" data-key="${esc(key)}"><div class="bk-row"><button type="button" class="bk-fold" aria-expanded="${open}" aria-label="${open ? "fold" : "open"} ${esc(it.title)}">${open ? "▾" : "▸"}</button>${link(it)}</div><div class="bk-kids">${inner}</div></div>`;
+      k = next;
+    }
+    return [out, k];
+  };
+  html = walk(0, 0)[0];
+  nav.innerHTML = html;
+  nav.querySelectorAll(".bk-fold").forEach(b => b.onclick = () => {
+    const ch = b.closest(".bk-ch"), key = ch.dataset.key, open = !ch.classList.contains("open");
+    ch.classList.toggle("open", open); b.textContent = open ? "▾" : "▸"; b.setAttribute("aria-expanded", open);
+    if (open) bookOpen.add(key); else bookOpen.delete(key);
+    store.set("graph.book.open", [...bookOpen]);
+  });
+  nav.querySelector("[aria-current]")?.scrollIntoView?.({ block:"nearest" });
+}
+async function drawBook() {
+  const body = bookEl("bookbody"); if (!body || !bookAt) return;
+  const at = bookAt, q = (bookEl("bookq")?.value || "").trim();
+  bookEl("bookprev").disabled = !bookBack.length; bookEl("booknext").disabled = !bookFwd.length;
+  const asked = ++bookAsked;
+  if (q) {
+    const r = await api("GET", "/api/book/search?q=" + encodeURIComponent(q)).catch(() => ({ hits:[] }));
+    if (asked !== bookAsked) return;
+    const words = q.toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(w => w.length >= 2);
+    const re = words.length ? new RegExp("(" + words.map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|") + ")", "gi") : null;
+    const mark = t => re ? esc(t).replace(re, "<mark>$1</mark>") : esc(t);
+    const where = p => { const ch = (bookSummary?.items || []).find(i => i.path === p.split("/")[0] + "/README.md"); return ch && ch.path !== p ? ch.title : ""; };
+    body.innerHTML = `<h2>Results for “${esc(q)}”</h2>` + ((r.hits || []).length
+      ? `<ul class="bk-hits">${r.hits.map(h => `<li><a href="${esc(bookHash({ path:h.path }))}" data-path="${esc(h.path)}" data-find="1">${esc(h.title)}</a><span class="bk-where">${esc(where(h.path))}</span>${h.snippet ? `<div class="bk-snip">${mark(h.snippet)}</div>` : ""}</li>`).join("")}</ul>`
+      : '<p class="note">nothing in the book mentions that</p>');
+    body.scrollTop = 0;
+    return;
+  }
+  const p = await api("GET", "/api/book/page?path=" + encodeURIComponent(at.path)).catch(() => ({ error:"the page could not be loaded" }));
+  if (asked !== bookAsked) return;
+  if (p.error) {
+    body.innerHTML = `<p class="bad">${esc(p.error)}: ${esc(at.path)}</p><p><a href="#book-README.md" data-path="README.md">the book's first page</a></p>`;
+    drawBookNav(); return;
+  }
+  // a chapter asked for by its directory is its README
+  if (p.path !== at.path) at.path = p.path;
+  store.set(BOOK_KEY, p.path);
+  const crumbs = p.chapter && p.chapter !== p.title ? `<nav class="doccrumbs" aria-label="where this is"><a href="${esc(bookHash({ path:p.path.split("/")[0] + "/README.md" }))}" data-path="${esc(p.path.split("/")[0] + "/README.md")}">${esc(p.chapter)}</a> › ${esc(p.title)}</nav>` : "";
+  const link = `<a class="bk-link" href="${esc(bookHash({ path:p.path }))}" data-path="${esc(p.path)}" title="a link to this page (copy it to open the page here again)">link</a>`;
+  const pn = (x, cls, label) => x ? `<a class="${cls}" href="${esc(bookHash({ path:x.path }))}" data-path="${esc(x.path)}" title="${label}"><span class="note">${label}</span><br>${esc(x.title)}</a>` : "";
+  body.innerHTML = `<div class="bk-head">${crumbs || "<span></span>"}${link}</div><div class="mdview bookpage">${markdown(bookLinks(p.text, p.path))}</div>`
+    + `<nav class="bk-pn" aria-label="the pages before and after">${pn(p.prev, "bk-prev", "← previous")}${pn(p.next, "bk-next", "next →")}</nav>`;
+  const page = body.querySelector(".bookpage");
+  page.querySelectorAll("h1, h2, h3, h4, h5, h6").forEach(h => { h.id = "bk-" + bookSlug(h.textContent); });
+  // the book's links open in the pane, the web's in a new tab
+  page.querySelectorAll('a[href^="#book-"]').forEach(a => { a.removeAttribute("target"); a.removeAttribute("rel"); });
+  page.querySelectorAll('.mdcode[data-lang="graph"]').forEach(box => {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "bk-copy"; b.textContent = "copy to a new cell";
+    b.title = "put this example into a new cell of the notebook";
+    b.onclick = () => { bookToCell(box.querySelector("pre").textContent); b.textContent = "copied ✓"; setTimeout(() => b.textContent = "copy to a new cell", 1500); };
+    box.appendChild(b);
+  });
+  drawBookNav();
+  const target = at.frag ? page.querySelector("#" + CSS.escape("bk-" + at.frag)) : null;
+  const words = bookFind;
+  bookFind = null;
+  const found = !target && words ? [...page.querySelectorAll("h1, h2, h3, h4, p, li, pre, td")].find(el => words.some(w => el.textContent.toLowerCase().includes(w))) : null;
+  const to = target || found;
+  body.scrollTop = to ? to.getBoundingClientRect().top - body.getBoundingClientRect().top + body.scrollTop - 6 : 0;
+  if (found) { found.classList.add("bk-found"); setTimeout(() => found.classList.remove("bk-found"), 1700); }
+}
+// an example of the book, in a new cell at the end of the notebook (or in its last cell,
+// when that is empty), run as a cell written there is
+function bookToCell(code) {
+  showTab("notebook");
+  if (curTab !== -1) openTab(-1);
+  const last = cells[cells.length - 1];
+  let c;
+  if (last && !last.code.trim() && last.type !== "markdown") { last.code = code; c = last; renderCells(); focusCell(c); }
+  else c = addCell(cells.length, code);
+  edited = true; showWelcome(); queueNotebook();
+  cellDiv(c.id)?.scrollIntoView?.({ block:"nearest" });
+  return c;
+}
+paneEl.book.addEventListener("click", e => {
+  const a = e.target.closest?.("a[data-path], a[href^='#book-']");
+  if (!a || !paneEl.book.contains(a) || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+  e.preventDefault();
+  const at = a.dataset.path ? { path:a.dataset.path, frag:null } : bookParse(a.getAttribute("href"));
+  if (!at) return;
+  if (a.dataset.find) bookFind = (bookEl("bookq").value || "").toLowerCase().split(/[^\p{L}\p{N}_]+/u).filter(w => w.length >= 2);
+  bookEl("bookq").value = "";
+  if (bookNarrow() && a.closest("#booknav")) paneEl.book.classList.remove("toc");
+  bookGo(at);
+});
+// a `#book-…` link anywhere else on the page (a Markdown cell, the welcome) opens the pane
+document.addEventListener("click", e => {
+  const a = e.target.closest?.("a[href^='#book-']");
+  if (!a || paneEl.book.contains(a) || e.ctrlKey || e.metaKey || e.shiftKey || e.button) return;
+  const at = bookParse(a.getAttribute("href")); if (!at) return;
+  e.preventDefault(); showBook(at);
+}, true);
+// the address's `#book-…` is read once: the pane then keeps the page it shows (a reload shows
+// the page last read, not the address's)
+function bookFromAddress() {
+  const at = bookParse(location.hash); if (!at) return;
+  try { history.replaceState(null, "", location.pathname + location.search); } catch (e) {}
+  showBook(at);
+}
+addEventListener("hashchange", bookFromAddress);
+bookEl("booktoc").onclick = () => {
+  const pane = paneEl.book, narrowNow = bookNarrow();
+  if (narrowNow) pane.classList.toggle("toc"); else { pane.classList.toggle("notoc"); store.set("graph.book.toc", !pane.classList.contains("notoc")); }
+  bookEl("booktoc").setAttribute("aria-expanded", narrowNow ? pane.classList.contains("toc") : !pane.classList.contains("notoc"));
+};
+if (store.get("graph.book.toc", true) === false) paneEl.book.classList.add("notoc");
+let bookTimer = null;
+bookEl("bookq").oninput = () => { clearTimeout(bookTimer); bookTimer = setTimeout(() => { if (bookAt) drawBook(); else loadBook(); }, 200); };
+bookEl("bookq").onkeydown = e => { if (e.key === "Escape" && bookEl("bookq").value) { e.preventDefault(); bookEl("bookq").value = ""; drawBook(); } };
+// (back and forward go to a page: a search shown over it is left)
+bookEl("bookprev").onclick = () => { if (!bookBack.length) return; bookEl("bookq").value = ""; bookFwd.push(bookAt); bookAt = bookBack.pop(); drawBook(); };
+bookEl("booknext").onclick = () => { if (!bookFwd.length) return; bookEl("bookq").value = ""; bookBack.push(bookAt); bookAt = bookFwd.pop(); drawBook(); };
+paneEl.book.addEventListener("keydown", e => { if (e.altKey && e.key === "ArrowLeft") bookEl("bookprev").click(); if (e.altKey && e.key === "ArrowRight") bookEl("booknext").click(); });
+$("docsbook").onclick = () => showBook();
+dock.onDidActivePanelChange(e => { if ((e?.panel ?? e)?.id === "book") loadBook(); });
+// opened on a page by the address, or shown in front by the layout kept
+if (bookParse(location.hash)) bookFromAddress();
+else if (dock.getPanel("book")?.api.isVisible) loadBook();
 
 // ---- Jupyter's .ipynb: the notebook saved (its cells, Markdown, outputs, and its file tabs
 // in the notebook's metadata) and opened again

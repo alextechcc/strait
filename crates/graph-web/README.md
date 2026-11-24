@@ -82,6 +82,33 @@ cell last written in (or a new first cell) and opens it as a tab, with the files
 (`/api/library_tabs`); the library every program has opens its docs. A file that is only a
 part of an example (`pace.graph`) is put into the notebook as cells, not a tab.
 
+## The Book
+
+The **Book** panel is the book of the language (`book/src`, the mdBook), in the page: from
+the Panels menu, the Docs pane's **Book** button, or the welcome text's link. It is not open
+by default (the side group has enough tabs); it opens beside the other side panels, or with
+the notebook on a phone. The contents (`SUMMARY.md`) sit beside the page, each chapter
+folding, the page shown marked and its chapter open; where the pane is narrow (under 620px:
+a phone, a narrow side group) they open over the page from ☰ and close when a page is
+picked. A page is drawn with the notebook's Markdown renderer and theme: ```` ```graph ````
+blocks highlighted as cells are, each with **copy to a new cell** (into the notebook's last
+cell when that is empty, else a new one at the end, and run); ```` ```rust ```` blocks
+highlighted as Rust; `{{#include …}}` replaced by the file it names (whole, by lines, or by
+anchor, as mdBook does). Links between pages (and to a page's headings) stay in the pane;
+links to the web open a new tab. Previous/next pages, back and forward (Alt+←/→), and a search
+over the book (the assistant's `search_book` scoring, `book::search`) with its words marked;
+a result opens its page at the first place that has them. The page last read is kept in the
+browser; `#book-<path>` or `#book-<path>@<heading>` in the address (or in a Markdown cell's
+link) opens the pane there, and each page's **link** is that address.
+
+The pages are built into the program (`build.rs`: every page `SUMMARY.md` lists,
+`SUMMARY.md` itself, and every file an include names, built again when one changes;
+`book::tests::the_pages_are_the_books_files` checks they are the files on disk). Endpoints:
+`GET /api/book/summary`, `GET /api/book/page?path=…` (a page, or a chapter by its
+directory; its text with the includes resolved, its chapter and the pages before and after;
+404 for a page the book does not have), `GET /api/book/search?q=…`. Tests:
+`tests/book.rs`, and in a browser `tests/browser/book.mjs` (desktop and phone).
+
 ## The preview
 
 **What a cell shows** follows IPython's rule: only what its last line leaves without a `;`

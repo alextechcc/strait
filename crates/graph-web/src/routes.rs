@@ -57,6 +57,24 @@ impl App {
             }
             // the libraries a notebook can include, each with its one line
             ("GET", "/api/libraries") => return Response::json(docs::libraries()),
+            // the book of the language (the Book panel): its contents, a page with its
+            // includes resolved, a search (`book.rs`)
+            ("GET", "/api/book/summary") => return Response::json(crate::book::summary()),
+            ("GET", "/api/book/page") => {
+                let q = form(&req.query);
+                let path = get(&q, "path").unwrap_or("");
+                return match crate::book::page_json(path) {
+                    Some(v) => Response::json(v),
+                    None => Response {
+                        status: 404,
+                        ..Response::json(json!({ "path": path, "error": "the book has no such page" }))
+                    },
+                };
+            }
+            ("GET", "/api/book/search") => {
+                let q = form(&req.query);
+                return Response::json(crate::book::search_json(get(&q, "q").unwrap_or("")));
+            }
             // the book of a library, from its doc comments
             ("GET", "/api/docs") => {
                 let q = form(&req.query);
