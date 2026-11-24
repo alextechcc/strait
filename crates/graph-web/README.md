@@ -154,13 +154,18 @@ takes the generated one back.
 
 **The program is given the same values.** A parameter of `run` named as an input of the
 program gives that input its value too, so the cells show their runtime state inline, by
-the evaluator, beside what the Rust gave. Its editor is then drawn from the program's
-description of the input's set (the bounds of `Int32 & > 0`, the three values of
-`"fast" | "slow" | "off"`, a regex), when what that editor writes fits the parameter's Rust
-type (`fits` in `page.html`), and it starts where the program says the set could. A value
-the program does not take says so beside its input, in the compiler's words; the other
-inputs stand (`/api/tree` takes each value given on top of those it took, and names the
-one refused, `refused_path`).
+the evaluator, beside what the Rust gave. Its editor is still drawn from the parameter's
+Rust type and nothing narrower: an `i32` takes any `i32`, a `String` any text, an enum its
+variants, as Rust would pass them, so a value the program's set refuses can be given on
+purpose. The generated cell gives the values straight to the structs' doors
+(`Thermo::eval`, no test of its own before), and `run` returns the door's `Mismatch` as its
+error (`thermo: the input is not in the set said at line 5, column 3`). The server reads it
+back (`runner::refusal`): the refusal's constant in the notebook's Rust and what its doc says
+fails, the struct, and the parameter of `run` it is about (the name written at the site the
+`Mismatch` names); the page shows "refused at the door" under the cell and marks that input.
+A value the evaluator does not take says so beside its input too, in the compiler's words,
+unless the door said so already; the other inputs stand (`/api/tree` takes each value given
+on top of those it took, and names the one refused, `refused_path`).
 
 **How it is built and run** (`src/runner.rs`, `POST /api/runner`). For a session the server
 writes a crate: `notebook.rs` (the program's Rust), `cell.rs` (the cell as written) and a

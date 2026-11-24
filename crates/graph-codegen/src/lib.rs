@@ -2938,6 +2938,72 @@ impl<'c> Gen<'c> {
 
     /// Forget what the module being written holds (its helpers are written again in the
     /// next).
+    /// An exported set of many values (`Count: in 0..=99`): the Rust type its members have,
+    /// named for the set (`pub type Count = u8;`), as `Window` names its pool; and, when the
+    /// set is narrower than that type, its test, a `const fn` where it can be
+    /// (`pub const fn is_count(x: u8) -> bool`). A value of the type is what a struct's door
+    /// takes, so the set is no newtype: Rust code tests a value with the `fn` before it gives
+    /// it, or gives it and reads the struct's refusal.
+    fn set_item(&mut self, st: &graph_compiler::book::lower::SetItem) -> G<TokenStream> {
+        let r = diag(self.cx.repr_of(&st.desc, st.span))?;
+        let ty = self.ty(&r);
+        let camel = graph_compiler::book::lower::upper_camel(&st.name);
+        let alias = Ident::new(&camel, st.span);
+        let name = &st.name;
+        let doc = format!(" `{name}`: {}.", st.text);
+        let Some(tpl) = st.test else {
+            let all = " Every value of the type is in the set.";
+            return Ok(quote! {
+                #[doc = #doc]
+                #[doc = #all]
+                pub type #alias = #ty;
+            });
+        };
+        let outer = std::mem::take(&mut self.out.helpers);
+        self.module_reset();
+        let span = self.span;
+        self.span = st.span;
+        self.tpls.plain_tpls.insert(tpl);
+        if !self.is_copy(&r) {
+            self.tpls.ref_tpls.insert(tpl);
+        }
+        let made = self.template(tpl);
+        self.span = span;
+        let inner = std::mem::replace(&mut self.out.helpers, outer);
+        self.module_reset();
+        made?;
+        // the test's `fn`, public, its parameter `x` (a text borrowed as a `&str`)
+        let mut f: syn::ItemFn = match inner.iter().find_map(|t| syn::parse2::<syn::ItemFn>(t.clone()).ok()) {
+            Some(f) => f,
+            None => return bug("a set's test with no `fn`"),
+        };
+        let body = f.block.to_token_stream().to_string();
+        let x = if body.split(|c: char| !(c.is_alphanumeric() || c == '_')).any(|w| w == "x") {
+            None
+        } else {
+            Some(format_ident!("x"))
+        };
+        let rename = |ts: TokenStream| -> TokenStream { rename_ident(ts, "p0", x.as_ref()) };
+        f.vis = syn::parse_quote!(pub);
+        let sig = &f.sig;
+        let (constness, fname, output) = (&sig.constness, &sig.ident, &sig.output);
+        let param = match &r {
+            Repr::Str => quote!(p0: &str),
+            _ if self.is_copy(&r) => quote!(p0: #ty),
+            _ => quote!(p0: &#ty),
+        };
+        let block = &f.block;
+        let fdoc = format!(" Whether a value of [`{camel}`] is in `{name}`.");
+        let item = quote! {
+            #[doc = #doc]
+            pub type #alias = #ty;
+            #[doc = #fdoc]
+            #[must_use]
+            pub #constness fn #fname(#param) #output #block
+        };
+        Ok(rename(item))
+    }
+
     fn module_reset(&mut self) {
         self.tpls.tpl_done.clear();
         self.names.tpl_idents.borrow_mut().clear();
@@ -7873,6 +7939,10 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
             Export::Graph(_) => {}
         }
     }
+    // an exported set of many values: its Rust type, named, and its test
+    for st in &c.items.sets {
+        keyed.push((book::ItemKey::Value(st.name.clone()), g.set_item(st)?));
+    }
     // a name the program exports by its own `export` line asks for its Rust item: when it got
     // none, the reason it got none is an error (section 12), at the field or statement that is
     // the reason. What only something exported needs, and is left out, stays a note.
@@ -8470,4 +8540,22 @@ mod literal_regex_tests {
             assert_eq!(literal_regex(re), None, "{re}");
         }
     }
+}
+
+/// `ts` with every identifier `from` named `to` (or kept, with no `to`).
+fn rename_ident(ts: TokenStream, from: &str, to: Option<&Ident>) -> TokenStream {
+    let Some(to) = to else { return ts };
+    ts.into_iter()
+        .map(|t| match t {
+            proc_macro2::TokenTree::Ident(i) if i == from => {
+                proc_macro2::TokenTree::Ident(Ident::new(&to.to_string(), i.span()))
+            }
+            proc_macro2::TokenTree::Group(g) => {
+                let mut n = proc_macro2::Group::new(g.delimiter(), rename_ident(g.stream(), from, Some(to)));
+                n.set_span(g.span());
+                proc_macro2::TokenTree::Group(n)
+            }
+            other => other,
+        })
+        .collect()
 }

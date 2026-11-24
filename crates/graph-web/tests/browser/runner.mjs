@@ -8,8 +8,11 @@
 // It checks that
 // - the runner cell is first, always there, with its Rust (highlighted) and no Runtime button;
 // - a program whose struct has a Rust form: the generated cell takes its inputs, the pane
-//   has an editor for each (drawn from the program's sets: a bound, a choice), the run's
-//   output is under the cell, and the cells show their runtime state inline;
+//   has an editor for each drawn from run's Rust type only (an `i32` takes any i32, an enum
+//   its variants), the run's output is under the cell, and the cells show their runtime
+//   state inline;
+// - a value the program's set refuses can be given on purpose: the struct's door refuses it,
+//   said under the cell (what refused it and why) and beside the input it is about;
 // - an input changed runs it again at once, and the output and the inline values follow;
 // - a graph cell edited while live is checked and run again, the caret where it was;
 // - a text is between double quotes at the top, in an option, in a list of structs, in a map;
@@ -48,20 +51,28 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 1000 }], ["p
   // ---- a struct with a Rust form: the generated cell takes its inputs
   const ta = page.locator(".cell textarea").first();
   await ta.fill('tag Heat; tag Cool; tag Off;\nMode: Heat | Cool | Off;\ncelsius: Float64;\nmode: Mode;\nlevel: in 1..=5;\nthermo: { celsius, mode, level,\n    fahrenheit: celsius * 1.8 + 32.0,\n    on: match mode { Heat => celsius < 20.0, Cool => celsius > 25.0, Off => false },\n    boost: level * 10 };');
-  check(await outHas(/thermo: ThermoOutputs/, 240000), `${label}: the generated cell is built and run (${await out()}; ${await state()})`);
+  // (`level` starts at the `i32`'s Default, 0, which is not in `in 1..=5`: the door refuses it)
+  check(await outHas(/thermo: ThermoOutputs|refused at the door of thermo for level/, 240000), `${label}: the generated cell is built and run (${await out()}; ${await state()})`);
   check(/generated/.test(await state()) && /export thermo;/.test(await state()), `${label}: it says it is generated, and what was exported for it (${await state()})`);
   check((await page.inputValue("#rnta")).includes("pub fn run(&mut self") && await page.locator("#rnpre span").count() > 5, `${label}: its Rust is there, highlighted`);
   const names = await page.locator("#rninputs .row.inp").evaluateAll(rs => rs.map(r => r.dataset.p).sort());
   check(JSON.stringify(names) === JSON.stringify(["celsius", "level", "mode"]), `${label}: the Inputs pane shows run's parameters (${names})`);
   check(await row("mode").locator("select option").allInnerTexts().then(o => o.join()) === "Heat,Cool,Off", `${label}: tags are a choice of the enum's variants`);
-  check(await row("level").locator("select option").count() === 5, `${label}: a number with a few members is drawn from the program's set (1 to 5)`);
+  check(await row("level").locator("select").count() === 0 && await row("level").locator("input.vnum").count() === 1, `${label}: a number is its Rust type's editor, not the program's set (1 to 5)`);
+  await row("level").locator("input.vnum").fill("1"); await page.waitForTimeout(200);
   await row("celsius").locator("input.vnum").fill("10"); await page.waitForTimeout(200);
   await row("mode").locator("select").selectOption({ label: "Heat" });
   check(await outHas(/fahrenheit: 50\b.*on: true/), `${label}: an input changed runs it again (${await out()})`);
   await page.waitForTimeout(900);
   check(await hintIs("thermo.fahrenheit", v => (v || "").startsWith("50")), `${label}: and the cells show their runtime state inline (${await hint("thermo.fahrenheit")})`);
-  await row("level").locator("select").selectOption({ label: "3" });
+  await row("level").locator("input.vnum").fill("3");
   check(await outHas(/boost: 30\b/), `${label}: each change runs it (${await out()})`);
+  // a value the set refuses, given on purpose: the door refuses it where it happens
+  await row("level").locator("input.vnum").fill("9");
+  check(await outHas(/refused at the door of thermo for level: .*level/), `${label}: a value the program's set refuses is given, and the door's refusal is under the cell (${await out()})`);
+  check(await row("level").locator(".inbox.doorrefused").count() === 1 && /door refuses it/.test(await row("level").locator(".rnwhy").innerText().catch(() => "")), `${label}: and the input it is about is marked`);
+  await row("level").locator("input.vnum").fill("3");
+  check(await outHas(/boost: 30\b/) && await row("level").locator(".inbox.doorrefused").count() === 0, `${label}: put right, it runs again and the mark goes (${await out()})`);
   check(!(await ta.evaluate(t => t.readOnly)), `${label}: the cells are written in while it is live`);
 
   // ---- a graph cell edited: checked and run again, the caret where it was
@@ -80,6 +91,8 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 1000 }], ["p
   check(await page.locator("#rninputs .row.inp").count() === 8, `${label}: the example's eight inputs are run's parameters (${await state()})`);
   check(await quotes(row("code")) === '""', `${label}: a text at the top is between double quotes`);
   check(await row("code").locator(".inwhy").count() === 1, `${label}: a value the program does not take says so beside its input`);
+  // (`id` starts at the `i32`'s Default, 0, which `Int32 & > 0` refuses: given 1)
+  await row("id").locator("input.vnum").fill("1"); await page.waitForTimeout(800);
   check(await hintIs("id", "1"), `${label}: and the other inputs stand (id is ${await hint("id")})`);
   await row("code").locator("input.vtext").fill("ABC"); await page.waitForTimeout(1500);
   check(await hintIs("code", '"ABC"') && await row("code").locator(".inwhy").count() === 0, `${label}: typed, it is taken (${await hint("code")})`);
@@ -89,7 +102,9 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 1000 }], ["p
   check(await hintIs("note", '"say \\"hi\\""'), `${label}: a quote typed is part of the text (${await hint("note")})`);
   await row("items").locator(".vadd").click(); await page.waitForTimeout(400);
   check(await quotes(row("items")) === '""', `${label}: a text in a list's struct is between double quotes`);
-  await row("items").locator("input.vtext").first().fill("pen"); await page.waitForTimeout(1500);
+  await row("items").locator("input.vtext").first().fill("pen"); await page.waitForTimeout(300);
+  // (a new line's `qty` is the `i32`'s Default, 0, which `Item` refuses: given 1)
+  await row("items").locator("input.vnum").first().fill("1"); await page.waitForTimeout(1500);
   check(await hintIs("items", '[{ name: "pen", qty: 1 }]'), `${label}: a list of structs is given (${await hint("items")})`);
   await row("prices").locator(".vadd").click(); await page.waitForTimeout(400);
   check(await quotes(row("prices")) === '""', `${label}: a map's name is between double quotes`);
