@@ -71,7 +71,7 @@ check((await texts(page))[0] === "price: Int32;\ntotal: price", `Tab completes a
 await page.keyboard.type(" + 1;"); await settle(page, 1200);
 
 // a number as a number box takes it
-await page.locator('.row.inp[data-p="price"] input').fill("1e3"); await settle(page, 1500);
+await page.locator('#cells .row.inp[data-p="price"] input').fill("1e3"); await settle(page, 1500);
 const hints = await page.locator(".hint .hn").evaluateAll(hs => hs.map(h => h.dataset.p + "=" + h.querySelector(".hv")?.textContent));
 check(hints.includes("price=1000") && hints.includes("total=1001"), `a number typed as 1e3 is given as 1000 (${JSON.stringify(hints)}, ${JSON.stringify(await page.locator(".inwhy").allInnerTexts())})`);
 
@@ -146,9 +146,9 @@ const shows = (list, last, re) => list.some(([l, o]) => l.startsWith(last) && re
 await fresh();
 await first().fill("nums: [Int32; _];\nall: { nums, s: nums.sum };"); await settle(page, 1200);
 await settle(page, 2500);
-await page.locator('.row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
+await page.locator('#cells .row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
 await page.keyboard.type("12", { delay: 40 }); await settle(page, 900);
-await page.locator('.row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
+await page.locator('#cells .row.inp[data-p="nums"] .vadd').click(); await settle(page, 700);
 await page.keyboard.type("-5", { delay: 40 }); await settle(page, 1200);
 const sum = await page.locator(".hint .hn").evaluateAll(hs => hs.map(h => h.dataset.p + "=" + h.querySelector(".hv")?.textContent));
 check(sum.includes("nums=[12, -5]") && sum.includes("all.s=7"), `what is typed into a new row of a list takes the place of what the row starts at (${JSON.stringify(sum)})`);

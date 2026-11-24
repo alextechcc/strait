@@ -36,10 +36,10 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
     await page.waitForTimeout(600); await idle(page);
     const cells = await page.locator(".cell").count();
     check(cells > 0 && errors.length === 0, `${label} ${id}: loads (${cells} cells) ${errors.length ? JSON.stringify(errors) : ""}`);
-    // always live: the runner cell is there, built or saying why not, with an editor for
-    // each of run's parameters
+    // always live: the runner is there (its strip, and the Runner tab), built or saying why
+    // not, with an editor for each input of the program
     await idle(page);
-    const boxes = await page.locator("#rninputs .row.inp").count(), editors = await page.locator("#rninputs .inslot .inbox").count();
+    const boxes = await page.locator("#rpins .row.inp").count(), editors = await page.locator("#rpins .inslot .inbox").count();
     const state = (await page.textContent("#rnstate")) || "";
     check(errors.length === 0 && boxes === editors && /built|not running/.test(state), `${label} ${id}: the runner (${boxes} inputs, ${editors} editors; ${state.slice(0, 60)}) ${errors.length ? JSON.stringify(errors) : ""}`);
     if (id === "inputs" || id === "page") check(boxes > 0, `${label} ${id}: has inputs`);

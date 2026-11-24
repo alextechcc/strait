@@ -39,6 +39,13 @@ fn statement_of(src: &str, name: &str) -> Option<ast::Expr> {
     })
 }
 
+/// Whether a name is said as a set whose members another input decides
+/// (`comments: [{ author: in users }; _]`): an input all the same, given a value written in
+/// the language (`/api/tree` takes it so, its editor being made with the others given).
+pub(crate) fn said_as_a_set(src: &str, name: &str) -> bool {
+    statement_of(src, name).is_some_and(|e| set_form(&e))
+}
+
 /// Whether an expression says a set at its top (a list of members of a set, a struct of
 /// sets, `in xs`, a bound, a regex, `a: b`, `a | b`), rather than working a value out of
 /// others (a field read, arithmetic, a `match`).
@@ -670,6 +677,8 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             "ui": crate::ui::json_of(&ui),
             "start": start,
             "value": given_value.map(|v| json!([v])),
+            // (the value taken, as the language writes it)
+            "text": taken.iter().find(|(p, ..)| p == name).map(|(_, t, _)| t.clone()),
             "kept": !kept_by.is_empty(),
             "kept_by": kept_by,
             "cell": cell,

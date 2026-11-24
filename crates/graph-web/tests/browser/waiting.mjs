@@ -7,19 +7,18 @@
 //     node crates/graph-web/tests/browser/waiting.mjs http://127.0.0.1:8799
 //
 // For each example it checks that
-// - every input of the program has an editor in the Inputs pane (also when the runner
-//   does not build: then the pane shows the program's own inputs), and only this
-//   notebook's inputs are there (not those of the example before);
+// - every input of the program has an editor in the Runner tab (also when the runner does
+//   not build), and only this notebook's inputs are there (not those of the example before);
 // - a cell that waits says which inputs it waits for, each one in the pane, and a
 //   definition (a struct with fields not known) never waits;
 // - every input the program does not take says so beside its editor, not only one of them;
 // - with every input given by typing and tapping (numbers, texts, choices, rows of lists,
 //   of pairs and of structs, a Bool), no cell waits, nothing is refused, and the values
 //   are shown.
-// Then, in a notebook of its own: a name a cell waits for is a button that goes to the
-// input's editor; one input put right leaves the other said to be refused; typing as a
-// phone's keyboard does (a composition) gives the value; the page opened again has its
-// Inputs pane and what was typed into it.
+// Then, in a notebook of its own: an input whose set's start is outside it is not given
+// until a value of it is typed; a name a cell waits for is a button that goes to the
+// input's control; typing as a phone's keyboard does (a composition) gives the value; the
+// page opened again has its controls and what was typed into them.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -73,15 +72,25 @@ for (const [label, options] of kinds) {
     }
     return false;
   };
-  const row = p => page.locator(`#rninputs .row.inp[data-p="${p}"]`);
+  // an input's control: at the cell that declares it, else in the Runner tab (opened)
+  const row = p => page.locator(`#cells .row.inp[data-p="${p}"]`);
+  const control = async p => {
+    if (await row(p).count()) {
+      // (on a phone the notebook is a tab of its own)
+      if (!(await row(p).first().isVisible())) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
+      return row(p);
+    }
+    await page.evaluate(() => document.getElementById("rnopen").click()); await page.waitForTimeout(300);
+    return page.locator(`#rpins .row.inp[data-p="${p}"]`);
+  };
   const press = async l => { await l.scrollIntoViewIfNeeded(); if (phone) await l.tap(); else await l.click(); };
   const state = () => page.evaluate(() => ({
-    rows: [...document.querySelectorAll("#rninputs .row.inp")].map(r => r.dataset.p),
+    rows: [...document.querySelectorAll("#rpins .row.inp")].map(r => r.dataset.p),
     // each cell that waits: the inputs it names
     waits: [...document.querySelectorAll(".cell .res .note")].filter(n => /waiting for its inputs/.test(n.textContent)).map(n => ({
       cell: n.closest(".cell").querySelector("textarea").value.split("\n").find(l => l.trim() && !l.trim().startsWith("//")) || "",
       names: [...n.querySelectorAll(".waitin")].map(b => b.dataset.in), text: n.textContent })),
-    refused: [...document.querySelectorAll("#rninputs .row.inp")].filter(r => r.querySelector(".inwhy")).map(r => r.dataset.p + ": " + r.querySelector(".inwhy").textContent),
+    refused: [...document.querySelectorAll("#rpins .row.inp")].filter(r => r.querySelector(".inbox.refused")).map(r => r.dataset.p + ": " + r.querySelector(".inwhy")?.textContent),
     state: document.querySelector("#rnstate").textContent,
   }));
   const hint = p => page.evaluate(p => document.querySelector(`.hint .hn[data-p="${p}"] .hv`)?.textContent ?? null, p);
@@ -93,18 +102,18 @@ for (const [label, options] of kinds) {
     await page.selectOption("#examples", id);
     await page.waitForTimeout(600);
     check(await idle(), `${label} ${id}: loads`);
-    const inputs = await page.evaluate(async () => Object.keys((await (await fetch("/api/tree?given=[]")).json()).inputs || {}).sort());
+    const inputs = await page.evaluate(async () => ((await (await fetch("/api/flow?given=[]")).json()).inputs || []).map(i => i.path).sort());
     let s = await state();
     // (the pane may have more: what an exported struct takes, which `run` gives it)
     check(inputs.every(n => s.rows.includes(n)), `${label} ${id}: the Inputs pane has an editor for each input of the program (${s.rows}; the program's: ${inputs})`);
     const runs = await page.evaluate(async () => { const r = await (await fetch("/api/runner", { method:"POST", body:"" })).json(); return r.describe ? r.describe.inputs.map(i => i[0]) : null; });
     check(s.rows.every(n => inputs.includes(n) || runs?.includes(n)), `${label} ${id}: and only this notebook's inputs (${s.rows}; run's: ${runs})`);
-    check(s.waits.every(w => w.names.length && w.names.every(n => s.rows.includes(n))), `${label} ${id}: a cell that waits says which inputs it waits for ${JSON.stringify(s.waits.filter(w => !w.names.length).map(w => w.cell))}`);
+    check(s.waits.every(w => w.names.length && w.names.every(n => s.rows.includes(n))), `${label} ${id}: a cell that waits says which inputs it waits for, each with its control ${JSON.stringify(s.waits.filter(w => !w.names.length || !w.names.every(n => s.rows.includes(n))).map(w => w.cell + " → " + w.names))}`);
     // a waiting cell names an input not taken; each of those says so beside its editor
     const named = [...new Set(s.waits.flatMap(w => [...w.text.matchAll(/(\w+) \([^)]*is not taken\)/g)].map(m => m[1])))];
     check(named.every(n => s.refused.some(r => r.startsWith(n + ": "))), `${label} ${id}: every input not taken says so beside its editor (${named}; ${s.refused.map(r => r.split(":")[0])})`);
     for (const [what, name, k, value] of fills[id] || []) {
-      const r = row(name);
+      const r = await control(name);
       if (what === "add") await press(r.locator(".vadd").first());
       else if (what === "tick") await press(r.locator("input[type=checkbox]").first());
       else if (what === "pick") await r.locator("select").nth(k).selectOption({ label: value });
@@ -127,8 +136,11 @@ for (const [label, options] of kinds) {
     if (process.env.SHOTS) await page.screenshot({ path: `${process.env.SHOTS}/waiting-${id}-${label}.png` });
   }
   if (!only || only === "-") {
-    // ---- a notebook of its own: two inputs whose Rust `Default` the program refuses
+    // ---- a notebook of its own: an input whose set's start is a value of it (`> 0`
+    // starts at 1, taken), and one whose is not (a text matching a pattern: none is
+    // given until one is typed)
     await page.click("#reset"); await page.waitForTimeout(500); await idle();
+    if (phone) { await page.locator("#work .dv-tab", { hasText: "Notebook" }).first().click(); await page.waitForTimeout(300); }
     const ta = page.locator(".cell textarea").first();
     await ta.fill("low: Int32: > 0;\ncode: Str: r\"[A-Z]{3}\";\nShape: { w: Int32, h: Int32, area: w * h }");
     await page.waitForTimeout(900); await idle();
@@ -137,13 +149,13 @@ for (const [label, options] of kinds) {
     await page.waitForTimeout(900); await idle();
     let s = await state();
     const w = s.waits.find(w => w.cell.startsWith("pair"));
-    check(!!w && w.names.includes("low") && w.names.includes("code"), `${label}: a cell waits for both inputs the program does not take (${JSON.stringify(s.waits)})`);
-    check(s.refused.some(r => r.startsWith("low: ")) && s.refused.some(r => r.startsWith("code: ")), `${label}: both say so beside their editors (${JSON.stringify(s.refused)})`);
+    check(!!w && w.names.join() === "code", `${label}: a cell waits for the input not given a value of its set (${JSON.stringify(s.waits)})`);
+    check(s.refused.some(r => r.startsWith("code: ")) && !s.refused.some(r => r.startsWith("low: ")), `${label}: it says why beside its editor (${JSON.stringify(s.refused)})`);
     check(s.waits.length === 1, `${label}: an input and a definition do not wait (${JSON.stringify(s.waits)})`);
-    // the name in the waiting cell goes to the input's editor
+    // the name in the waiting cell goes to the input's control
     await press(page.locator(".cell .waitin[data-in=code]").first());
     await page.waitForTimeout(700);
-    check(await page.evaluate(() => { const r = document.querySelector('#rninputs .row.inp[data-p="code"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.activeElement?.closest(".row.inp")?.dataset.p === "code"; }), `${label}: the input named in a waiting cell is a button that goes to its editor`);
+    check(await page.evaluate(() => { const r = document.querySelector('#cells .row.inp[data-p="code"]').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.activeElement?.closest(".row.inp")?.dataset.p === "code"; }), `${label}: the input named in a waiting cell is a button that goes to its control`);
     // typed as a phone's keyboard types: a composition, then its text
     const cdp = await ctx.newCDPSession(page);
     await cdp.send("Input.imeSetComposition", { text: "AB", selectionStart: 2, selectionEnd: 2 });
@@ -151,26 +163,24 @@ for (const [label, options] of kinds) {
     await cdp.send("Input.insertText", { text: "ABC" });
     await page.waitForTimeout(700); await idle();
     s = await state();
-    check(!s.refused.some(r => r.startsWith("code: ")) && s.refused.some(r => r.startsWith("low: ")), `${label}: one input put right (typed as a composition), the other is still said to be refused (${JSON.stringify(s.refused)})`);
-    const still = s.waits.find(w => w.cell.startsWith("pair"));
-    check(!!still && still.names.join() === "low", `${label}: and the cell waits for that one only (${JSON.stringify(s.waits)})`);
+    check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "2", `${label}: typed as a composition, it is taken and nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)} ${await hint("pair.twice")})`);
     const box = row("low").locator("input.v").first();
     await press(box); await box.fill(""); await page.keyboard.type("7", { delay: 15 });
     await page.waitForTimeout(700); await idle();
     s = await state();
-    check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: both given, nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)} ${await hint("pair.twice")})`);
-    // the page opened again (a phone does it often): the Inputs pane is there, with what
-    // was typed into it, and nothing waits
+    check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: the other given, it follows (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)} ${await hint("pair.twice")})`);
+    // the page opened again (a phone does it often): the controls are there, with what was
+    // typed into them, and nothing waits
     await page.reload(); await page.waitForSelector(".cell"); await page.waitForTimeout(800); await idle();
     s = await state();
-    const typedBack = await page.evaluate(() => [...document.querySelectorAll("#rninputs .row.inp")].map(r => r.dataset.p + "=" + r.querySelector("input.v").value).join());
+    const typedBack = await page.evaluate(() => [...document.querySelectorAll("#cells .row.inp")].map(r => r.dataset.p + "=" + r.querySelector("input.v").value).join());
     check(typedBack === "low=7,code=ABC", `${label}: the page opened again has its inputs and what was typed (${typedBack})`);
     check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: and nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)})`);
     // a new notebook starts without them
     await page.click("#reset"); await page.waitForTimeout(500); await idle();
     await page.locator(".cell textarea").first().fill("low: Int32: > 0;\npair: { low }");
     await page.waitForTimeout(900); await idle();
-    check(await row("low").locator("input.v").inputValue() === "0", `${label}: a new notebook's inputs start where they start`);
+    check(await row("low").locator("input.v").inputValue() === "1", `${label}: a new notebook's inputs start where their sets start`);
     check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);
   }
   await ctx.close();

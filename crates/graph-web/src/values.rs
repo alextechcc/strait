@@ -153,7 +153,17 @@ pub(crate) fn tree_job(
     let mut shape_of: HashMap<String, graph_compiler::book::view::InputShape> = HashMap::new();
     if let Ok(p0) = compile(src) {
         for r in names {
-            if !roles.taken.contains(r) || roles.computed.contains(r) {
+            if !roles.taken.contains(r) {
+                continue;
+            }
+            // a set said with another input (`[{ author: in users }; _]`) is an input too: it
+            // is given a value written in the language (`/api/flow` makes its editor)
+            // (one the program works out to a value, a struct of values, is no input)
+            if roles.computed.contains(r) {
+                let a_set = p0.tree(r, 1, 50).map_or(true, |t| t.kind == "set");
+                if a_set && crate::flow::said_as_a_set(src, r) {
+                    inputs.push((r.clone(), "value".into(), false));
+                }
                 continue;
             }
             let Ok(t) = p0.tree(r, 1, 50) else { continue };
