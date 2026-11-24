@@ -869,11 +869,16 @@ impl App {
         // with the change; the Custom text is never touched
         if let (Some(_), Some((k, base))) = (&s.runner, &s.runner_base) {
             let now = generated_of(*k);
-            let changed = !now.is_empty() && now != *base;
+            let changed = now != *base;
             answer["base_changed"] = json!(changed);
             answer["base_kind"] = json!(k.map(|k| k.name()));
             if changed {
                 answer["diff"] = json!(line_diff(base, &now));
+            }
+            // the kind it was made from fits no more: why
+            if let (Some(k), true) = (k, now.is_empty()) {
+                let why = rust["kinds"].as_array().into_iter().flatten().find(|x| x["kind"] == k.name()).and_then(|x| x["why"].as_str()).unwrap_or("");
+                answer["base_gone"] = json!(format!("{} does not fit any more: {why}", k.name()));
             }
         } else {
             answer["base_changed"] = json!(false);

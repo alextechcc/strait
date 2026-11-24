@@ -172,6 +172,30 @@ fn syntax_marks(e: &ast::Expr, at: &str, inputs: &[String], me: &str, fields: &[
     }
 }
 
+/// The expression a statement writes for a part of its value (`[].author` of
+/// `[{ author: in users }; _]` is `in users`).
+fn expr_at<'a>(e: &'a ast::Expr, path: &str) -> Option<&'a ast::Expr> {
+    if path.is_empty() {
+        return Some(e);
+    }
+    match &e.kind {
+        ExprKind::Binary { op: BinOp::Both, left, right, .. } => expr_at(left, path).or_else(|| expr_at(right, path)),
+        ExprKind::Repeat { group, .. } => match (&group.kind, path.strip_prefix("[]")) {
+            (ExprKind::List { items, rest: None }, Some(rest)) if items.len() == 1 => expr_at(&items[0], rest.trim_start_matches('.')),
+            _ => None,
+        },
+        ExprKind::Struct { entries } => {
+            let cut = path.find(['.', '[']).unwrap_or(path.len());
+            let (head, rest) = (&path[..cut], path[cut..].trim_start_matches('.'));
+            entries.iter().find_map(|en| match en {
+                Entry::Statement(st) if st.left.as_name().is_some_and(|n| n.name == head) => expr_at(&st.right, rest),
+                _ => None,
+            })
+        }
+        _ => None,
+    }
+}
+
 /// Each part of a shape that has a set of its own as the language writes it (a number, a
 /// text, a value typed in the language), by path.
 fn leaf_sets(s: &S, at: &str, out: &mut Vec<(String, S)>) {
@@ -368,6 +392,15 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         .collect();
     let cand_names: Vec<String> = candidates.iter().map(|n| n.to_string()).collect();
     for r in &candidates {
+        // a set said with another input is looked at with that one given
+        let mut m = Marks::default();
+        if let Some(e) = statement_of(src, r) {
+            syntax_marks(&e, "", &cand_names, r, &[], &mut m);
+        }
+        if !m.from.is_empty() {
+            later.push((*r).clone());
+            continue;
+        }
         match p0.tree(r, 1, 50) {
             Ok(t) if t.kind == "set" => match t.shape {
                 Some(sh) => inputs.push(((*r).clone(), sh, t.text.clone(), t.default.clone())),
@@ -379,6 +412,8 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     }
     let mut values: Vec<(String, String, Value)> = Vec::new();
     let mut refusals: HashMap<String, (String, String)> = HashMap::new();
+    // what the page sent for each input, written or not
+    let mut sent: HashMap<String, Value> = HashMap::new();
     let mut taken: Vec<(String, String, Value)> = Vec::new();
     let pairs = |vs: &[(String, String, Value)]| -> Vec<(String, String)> { vs.iter().map(|(p, t, _)| (p.clone(), t.clone())).collect() };
     for round in 0..2 {
@@ -420,6 +455,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             };
             these.retain(|(p, ..)| *p != path);
             refusals.remove(&path);
+            sent.insert(path.clone(), g[1].clone());
             match text {
                 Ok(t) => these.push((path, t, g[1].clone())),
                 Err(why) => {
@@ -438,7 +474,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
                 trial.push(v.clone());
                 match compile(&with(src, &pairs(&trial))) {
                     Ok(_) => taken = trial,
-                    Err(e) => {
+                    Err(e) => { 
                         refusals.insert(v.0.clone(), (v.0.clone(), plain_lines(&why_of(&e), src.lines().count())));
                     }
                 }
@@ -523,6 +559,15 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         // a part another value decides that is one value now (`user: author`, `author`
         // given) is not in the shape (nothing to give it): it is shown all the same, with the
         // editor it had before, marked as decided; what the page sends for it is not used
+        // a part whose set is said with inputs not given yet has no editor of its own: it
+        // is typed in the language, and checked live, until they are given
+        for (at, from) in &marks.from {
+            if at_path(&shape, at).is_none() {
+                let said = stmt.as_ref().and_then(|e| expr_at(e, at)).and_then(|x| span_text(src, x.span)).unwrap_or_default();
+                let typed = graph_ui::Ui::Checked { of: Box::new(graph_ui::Ui::Expr { set: said.clone() }), set: said };
+                add_field(&mut ui, at, graph_ui::Ui::From { of: Box::new(typed), from: from.clone() });
+            }
+        }
         for (at, by) in &marks.decided {
             if at_path(&shape, at).is_none() {
                 let before = at_path(s0, at).map(|x| editor_with(x, &Marks::default())).unwrap_or(graph_ui::Ui::Expr { set: by.clone() });
@@ -600,8 +645,7 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         // the value given: taken, or refused (where, and why); the last one taken stays
         let given_value = taken.iter().find(|(p, ..)| p == name).map(|(_, _, v)| v.clone());
         let refusal = refusals.get(name).map(|(_, why)| {
-            let sent = values.iter().find(|(p, ..)| p == name).map(|(_, _, v)| v.clone());
-            let at = sent.as_ref().and_then(|v| refused_part(&base, name, &shape, v));
+            let at = sent.get(name).and_then(|v| refused_part(&base, name, &shape, v));
             match at {
                 Some((path, w)) => json!({ "path": path, "why": w, "whole": why }),
                 None => json!({ "path": name, "why": why }),

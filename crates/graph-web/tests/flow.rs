@@ -66,6 +66,10 @@ fn a_choice_said_with_another_input_lists_its_members_now() {
     let app = app();
     let program = "users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);
+    // before the users are given, the author is typed in the language and checked live
+    let f = flow(&app, &mut sid, json!([]));
+    let author = field(&input(&f, "comments")["ui"]["item"], "author").clone();
+    assert_eq!((author["from"].clone(), author["kind"].as_str(), author["checked"].as_str()), (json!(["users"]), Some("expr"), Some("in users")), "{author}");
     let f = flow(&app, &mut sid, json!([["users", ["ann", "bo"], "ui"], ["comments", [{ "author": "ann", "words": "hi" }, { "author": "cy", "words": "yo" }], "ui"]]));
     let c = input(&f, "comments");
     assert_eq!(c["set"], "[{ author: in users, words: Str }; _]", "the set as written: {c}");
@@ -187,15 +191,15 @@ fn a_custom_cell_says_when_its_generated_base_changed() {
     let mine = format!("{}\n// mine\n", r["cell"].as_str().unwrap());
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("cell", &mine)]);
     assert_eq!((r["kind"].as_str(), r["default"].as_bool(), r["base_changed"].as_bool()), (Some("custom"), Some(false), Some(false)));
-    // the program gets one more input to `step`
-    let more = COUNTER.replace("step: { was: Count,", "step: { was: Count, by: Int32,").replace("[was + 1, 999]", "[was + by, 999]");
+    // the program exports one more struct, which the generated cell runs too
+    let more = format!("{COUNTER}twice: {{ n: Int32, m: n * 2 }};\nexport twice;\n");
     let cells = json!([{ "id": "a", "code": more }]).to_string();
     req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
     assert_eq!(r["cell"], mine.as_str(), "the Custom text is kept");
     assert_eq!(r["base_changed"], true, "{r}");
     let diff: Vec<&str> = r["diff"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
-    assert!(diff.iter().any(|l| l.starts_with('+') && l.contains("by: i32")), "{diff:?}");
+    assert!(diff.iter().any(|l| l.starts_with('+') && l.contains("n: i32")), "{diff:?}");
     // picking a kind puts the Custom cell aside; `custom` brings it back
     let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "auto")]);
     assert_eq!((r["default"].as_bool(), r["custom_saved"].as_bool()), (Some(true), Some(true)));
