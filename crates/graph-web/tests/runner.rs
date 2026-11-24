@@ -97,10 +97,8 @@ fn the_generated_cell_takes_the_programs_inputs_and_runs() {
     assert_eq!(p["greeting"], "hi Ada");
     assert_eq!(p["count"], 2);
     assert_eq!(p["warm"], true);
-    assert_eq!(out["output"]["Ok"]["runs"], 1);
-    // the struct keeps its state from run to run
+    // the plain cell keeps nothing: each run is its inputs' alone
     let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
-    assert_eq!(out["output"]["Ok"]["runs"], 2);
     assert_eq!(out["output"]["Ok"]["p"]["warm"], false);
     // the door of the generated struct: `n` is `Int32: > 0`
     // (the Inputs pane is `run`'s Rust types: an `i32` that is not in `n`'s set is given to
@@ -125,7 +123,7 @@ fn the_generated_cell_takes_the_programs_inputs_and_runs() {
     let r = runner(&app, &mut sid, &[("reset", "1")]);
     assert_eq!(r["run"]["ok"], true, "{r}");
     let out = run(&mut sid, json!({ "n": 1, "name": "", "color": "Green", "tags": [] }));
-    assert_eq!(out["output"]["Ok"]["runs"], 1);
+    assert_eq!(out["ok"], true, "{out}");
     // the program changes: the cell follows it (it is still the generated one)
     let cells = json!([{ "id": "a", "code": format!("{PROGRAM}\nlimit: Int32;\nq: {{ n, limit, over: n > limit }};") }]).to_string();
     req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
@@ -278,7 +276,7 @@ fn a_program_with_nothing_to_run_still_has_a_cell() {
     assert_eq!(r["exports"], json!([]));
     assert_eq!(r["build"]["ok"], true, "{}", r["build"]["errors"]);
     assert_eq!(r["describe"]["inputs"], json!([]));
-    assert_eq!(r["run"]["output"]["Ok"]["runs"], 1);
+    assert_eq!(r["run"]["ok"], true, "{r}");
 }
 
 /// A runner lives from request to request although each request is a thread of its own
@@ -291,6 +289,9 @@ fn a_runner_outlives_the_thread_of_the_request_that_started_it() {
     }
     let app = std::sync::Arc::new(app());
     let mut sid = notebook(&app, "a: 1;");
+    // a cell of one's own that counts its runs
+    let counting = "use graph_ui::runner;\n\n#[derive(Default)]\npub struct App {\n    runs: u32,\n}\n\n#[runner]\nimpl App {\n    pub fn run(&mut self) -> u32 {\n        self.runs += 1;\n        self.runs\n    }\n}\n";
+    runner(&app, &mut sid, &[("cell", counting)]);
     let mut runs = Vec::new();
     for _ in 0..3 {
         let (app, s) = (app.clone(), sid.clone());
@@ -303,7 +304,7 @@ fn a_runner_outlives_the_thread_of_the_request_that_started_it() {
         .unwrap();
         sid = s;
         assert_eq!(r["run"]["restarted"], Value::Null, "{}", r["run"]);
-        runs.push(r["run"]["output"]["Ok"]["runs"].as_u64().unwrap());
+        runs.push(r["run"]["output"].as_u64().unwrap_or_else(|| panic!("{r}")));
         std::thread::sleep(Duration::from_millis(50));
     }
     assert_eq!(runs, [1, 2, 3]);

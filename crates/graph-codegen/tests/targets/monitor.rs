@@ -11,6 +11,10 @@
 //!
 //! `Event`, `Window` and `Events` are the program's data, at the top; what belongs to
 //! `monitor` is in a private module of that name, re-exported (README, "Where the items go").
+//!
+//! What crosses the door (`Event`, `MonitorInputs`, `MonitorOutputs`) also derives
+//! `::graph_ui::Interface`, as a runner's crate has it (`thermostat_ui.rs`), so that the Steps
+//! runner cell (`runners/steps.rs`) runs over this.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -20,7 +24,7 @@ use std::borrow::Cow;
 
 /// `Event: { level: Str, message: Str }`. The texts are `Cow`: the known ones are borrowed
 /// from the program, with no allocation.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash, ::graph_ui::Interface)]
 pub struct Event {
     pub level: Cow<'static, str>,
     pub message: Cow<'static, str>,
@@ -89,7 +93,7 @@ mod monitor {
     /// `limit`
     const LIMIT: f64 = 80.0;
 
-    #[derive(Clone, Debug, Default, PartialEq)]
+    #[derive(Clone, Debug, Default, PartialEq, ::graph_ui::Interface)]
     pub struct MonitorInputs {
         pub alarm: bool,
         pub avg: f64,
@@ -97,7 +101,7 @@ mod monitor {
         pub samples: Window,
     }
 
-    #[derive(Clone, Debug, PartialEq)]
+    #[derive(Clone, Debug, PartialEq, ::graph_ui::Interface)]
     pub struct MonitorOutputs {
         pub alarm: bool,
         pub avg: f64,

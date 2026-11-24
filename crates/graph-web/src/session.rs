@@ -56,8 +56,19 @@ pub(crate) struct Session {
     /// The Rust of one name (`/api/rust_for`), for the program it was made from: kept
     /// while the program stays the same.
     pub(crate) rust_for: Option<(String, HashMap<String, Value>)>,
-    /// The runner cell as written; `None`: the one generated from the program's inputs.
+    /// The runner cell as written (Custom); `None`: the one generated for the kind chosen.
     pub(crate) runner: Option<String>,
+    /// The kind of runner chosen (`/api/runner` `kind=`): automatic (the first that fits),
+    /// the plain cell, or a kind.
+    pub(crate) runner_kind: RunnerChoice,
+    /// For a Custom cell: the generated cell it was made from, and that cell's kind
+    /// (`None`: the plain cell), so that a change of the generated one can be said.
+    pub(crate) runner_base: Option<(Option<graph_repl::runner::Kind>, String)>,
+    /// A Custom cell put aside when a kind was picked: one slot, to go back to.
+    pub(crate) runner_custom_saved: Option<String>,
+    /// The Runner panel's view of the program (`flow`), for the program and values it was
+    /// worked out for (a hash of them).
+    pub(crate) flow: Option<(u64, Value)>,
     /// The Rust a runner is built on (`graph_repl::runner`), for the program it was made
     /// from (a hash of its text and tabs).
     pub(crate) runner_rust: Option<(u64, Value)>,
@@ -79,10 +90,24 @@ impl Session {
             docs_shown: Default::default(),
             rust_for: None,
             runner: None,
+            runner_kind: RunnerChoice::Auto,
+            runner_base: None,
+            runner_custom_saved: None,
+            flow: None,
             runner_rust: None,
             live: Default::default(),
         }
     }
+}
+
+/// Which runner cell a session's notebook runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum RunnerChoice {
+    /// The first kind that fits (Page, Messages, Steps), else the plain cell.
+    Auto,
+    /// The plain cell: nothing kept.
+    Plain,
+    Kind(graph_repl::runner::Kind),
 }
 
 /// A session kept: its lock answers its requests one at a time.

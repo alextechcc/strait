@@ -156,28 +156,40 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
             Ok(json!({ "rust": whole, "types": types, "impls": impls }))
         }
         "runner_rust" => {
-            Ok(match graph_repl::runner::runner_rust(&src, crate::files()).map(|mut r| {
-                // the program's inputs that no struct Rust runs takes are parameters of the
-                // generated cell all the same, each with a Rust type its editor's values fit
-                let mut decls = Vec::new();
-                let extras: Vec<graph_repl::runner::Extra> = program_inputs(&src, &strs(&job["names"]), &job["questions"])
-                    .iter()
-                    .filter(|(n, _)| n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && n.starts_with(|c: char| c.is_ascii_lowercase() || c == '_'))
-                    .filter(|(n, _)| !r.runs.iter().any(|x| x.inputs.iter().any(|(f, _)| f == n)))
-                    .map(|(n, sh)| graph_repl::runner::Extra { name: n.clone(), ty: crate::ui::rust_type(sh, n, &mut decls).0 })
-                    .collect();
-                let decls: String = decls.iter().map(|(_, t)| format!("{t}\n")).collect();
-                r.default_cell = graph_repl::runner::default_cell_with(&r.runs, &extras, &decls);
-                r
-            }) {
-            Ok(r) => json!({
-                "rust": r.rust, "exports": r.exports, "interfaces": r.interfaces, "default_cell": r.default_cell,
-                "skipped": r.skipped.iter().map(|(n, w)| json!([n, w])).collect::<Vec<_>>(),
-                "runs": r.runs.iter().map(|x| json!({ "name": x.name, "type": x.ty, "inputs_type": x.inputs_ty, "outputs_type": x.outputs_ty, "inputs": x.inputs })).collect::<Vec<_>>(),
-            }),
-            Err(e) => json!({ "error": e }),
+            Ok(match graph_repl::runner::runner_rust(&src, crate::files()) {
+                Ok(r) => {
+                    // the program's inputs that no struct Rust runs takes are parameters of the
+                    // generated cells all the same, each with a Rust type its editor's values fit
+                    let mut decls = Vec::new();
+                    let extras: Vec<graph_repl::runner::Extra> = program_inputs(&src, &strs(&job["names"]), &job["questions"])
+                        .iter()
+                        .filter(|(n, _)| n.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && n.starts_with(|c: char| c.is_ascii_lowercase() || c == '_'))
+                        .filter(|(n, _)| !r.runs.iter().any(|x| x.inputs.iter().any(|(f, _)| f == n)))
+                        .map(|(n, sh)| graph_repl::runner::Extra { name: n.clone(), ty: crate::ui::rust_type(sh, n, &mut decls).0 })
+                        .collect();
+                    let decls: String = decls.iter().map(|(_, t)| format!("{t}\n")).collect();
+                    let plain = r.cell(None, &extras, &decls).unwrap_or_else(|e| format!("// {e}\n"));
+                    // each kind that fits, its cell
+                    let mut cells = serde_json::Map::new();
+                    for (k, fit) in &r.kinds {
+                        if *fit == graph_repl::runner::Fit::Fits {
+                            if let Ok(c) = r.cell(Some(*k), &extras, &decls) {
+                                cells.insert(k.name().to_string(), json!(c));
+                            }
+                        }
+                    }
+                    json!({
+                        "rust": r.rust, "exports": r.exports, "interfaces": r.interfaces, "default_cell": plain,
+                        "program": r.program, "cells": cells, "kinds": kinds_json(&r.kinds),
+                        "auto": graph_codegen::runner::auto(&r.kinds).map(|k| k.name()),
+                        "skipped": r.skipped.iter().map(|(n, w)| json!([n, w])).collect::<Vec<_>>(),
+                        "runs": r.runs.iter().map(|x| json!({ "name": x.name, "type": x.ty, "inputs_type": x.inputs_ty, "outputs_type": x.outputs_ty, "inputs": x.inputs, "outputs": x.outputs })).collect::<Vec<_>>(),
+                    })
+                }
+                Err(e) => json!({ "error": e, "kinds": kinds_json(&graph_codegen::runner::kinds(&[], &Default::default())) }),
             })
         }
+        "flow" => crate::flow::flow_job(&src, &text("exported"), &strs(&job["names"]), &job["questions"], &job["given"], &cells_of(&job["cells"])),
         "rust_for" => {
             let name = text("name");
             Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {
@@ -216,6 +228,19 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         ),
         _ => Err("no such job".into()),
     }
+}
+
+/// The kinds of runner, each with whether it fits: `[{ "kind", "fits", "why" }]`.
+pub(crate) fn kinds_json(kinds: &[(graph_repl::runner::Kind, graph_repl::runner::Fit)]) -> Value {
+    Value::Array(
+        kinds
+            .iter()
+            .map(|(k, f)| match f {
+                graph_repl::runner::Fit::Fits => json!({ "kind": k.name(), "fits": true, "why": null }),
+                graph_repl::runner::Fit::No(why) => json!({ "kind": k.name(), "fits": false, "why": why }),
+            })
+            .collect(),
+    )
 }
 
 /// The cells of a job (`[{ id, code }]`).

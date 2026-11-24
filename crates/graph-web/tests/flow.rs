@@ -1,0 +1,230 @@
+//! The Runner panel's back end: `/api/flow` (each input with its whole set, the editor that
+//! set gives, its current choices and the refusal of a value at its exact place; each struct
+//! Rust runs with what it takes, gives and reads) and `/api/runner`'s kinds (`kind=`,
+//! `cells`, a Custom cell whose generated base changed).
+
+use graph_web::{App, Limits, Request, RunnerLimits};
+use serde_json::{json, Value};
+use std::time::Duration;
+
+fn app() -> App {
+    App::with_worker(Limits { timeout: Duration::from_secs(60), ..Limits::default() }, env!("CARGO_BIN_EXE_graph-web")).with_runner_dir(
+        concat!(env!("CARGO_TARGET_TMPDIR"), "/runner"),
+        RunnerLimits { run: Duration::from_secs(2), ..Default::default() },
+    )
+}
+
+fn has_bwrap() -> bool {
+    std::env::var("PATH").unwrap_or_default().split(':').any(|d| std::path::Path::new(d).join("bwrap").is_file())
+}
+
+fn enc(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+fn req(app: &App, sid: &mut Option<String>, method: &str, path: &str, body: &str) -> Value {
+    let r = app.handle(&Request { method: method.into(), path: path.into(), query: String::new(), body: body.into(), session: sid.clone(), client: None });
+    if let Some(s) = &r.set_session {
+        *sid = Some(s.clone());
+    }
+    assert_eq!(r.status, 200, "{}", r.body);
+    serde_json::from_str(&r.body).expect("json")
+}
+
+fn notebook(app: &App, program: &str) -> Option<String> {
+    let mut sid = None;
+    let cells = json!([{ "id": "a", "code": program }]).to_string();
+    let r = req(app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    assert_eq!(r["results"][0]["error"], false, "{r}");
+    sid
+}
+
+fn post(app: &App, sid: &mut Option<String>, path: &str, fields: &[(&str, &str)]) -> Value {
+    let body: Vec<String> = fields.iter().map(|(k, v)| format!("{k}={}", enc(v))).collect();
+    req(app, sid, "POST", path, &body.join("&"))
+}
+
+fn flow(app: &App, sid: &mut Option<String>, given: Value) -> Value {
+    let f = post(app, sid, "/api/flow", &[("given", &given.to_string())]);
+    assert!(f["error"].is_null(), "{f}");
+    f
+}
+
+fn input<'a>(f: &'a Value, name: &str) -> &'a Value {
+    f["inputs"].as_array().unwrap().iter().find(|i| i["path"] == name).unwrap_or_else(|| panic!("no input {name}: {f}"))
+}
+
+/// The field of a struct editor by name.
+fn field<'a>(ui: &'a Value, name: &str) -> &'a Value {
+    &ui["fields"].as_array().unwrap().iter().find(|f| f[0] == name).unwrap_or_else(|| panic!("no field {name}: {ui}"))[1]
+}
+
+/// A choice said with another input (`author: in users`) is a pick of that input's members
+/// as they are now; a value not among them is refused at its place, `comments[1].author`.
+#[test]
+fn a_choice_said_with_another_input_lists_its_members_now() {
+    let app = app();
+    let program = "users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\ncount: comments.len;\n";
+    let mut sid = notebook(&app, program);
+    // before the users are given, the author is typed in the language and checked live
+    let f = flow(&app, &mut sid, json!([]));
+    let author = field(&input(&f, "comments")["ui"]["item"], "author").clone();
+    assert_eq!((author["from"].clone(), author["kind"].as_str(), author["checked"].as_str()), (json!(["users"]), Some("expr"), Some("in users")), "{author}");
+    let f = flow(&app, &mut sid, json!([["users", ["ann", "bo"], "ui"], ["comments", [{ "author": "ann", "words": "hi" }, { "author": "cy", "words": "yo" }], "ui"]]));
+    let c = input(&f, "comments");
+    assert_eq!(c["set"], "[{ author: in users, words: Str }; _]", "the set as written: {c}");
+    assert_eq!(c["from"], json!(["users"]));
+    assert_eq!(c["options"]["[].author"], json!(["ann", "bo"]));
+    let author = field(&c["ui"]["item"], "author");
+    assert_eq!(author["kind"], "oneof", "{author}");
+    assert_eq!(author["values"], json!(["ann", "bo"]));
+    assert_eq!(author["from"], json!(["users"]));
+    assert!(c["ui"]["checked"].is_null(), "a list of plain structs is all shown: {c}");
+    assert_eq!(c["refusal"]["path"], "comments[1].author", "{c}");
+    assert!(c["refusal"]["why"].as_str().unwrap().contains("\"cy\""), "{c}");
+    // the value taken stays the last one in the set (none yet)
+    assert!(c["value"].is_null(), "{c}");
+    // with the users changed, the choices follow
+    let f = flow(&app, &mut sid, json!([["users", ["ann", "bo", "cy"], "ui"], ["comments", [{ "author": "cy", "words": "yo" }], "ui"]]));
+    let c = input(&f, "comments");
+    assert_eq!(c["options"]["[].author"], json!(["ann", "bo", "cy"]));
+    assert!(c["refusal"].is_null(), "{c}");
+    assert_eq!(c["value"], json!([[{ "author": "cy", "words": "yo" }]]));
+}
+
+/// "Every comment has the same user", said with another input: each row's user is decided
+/// by `author`, shown and not edited, and what the page sends for it is not used.
+#[test]
+fn a_part_another_input_decides_is_shown_not_edited() {
+    let app = app();
+    let program = "author: Int;\ncomments: [{ user: author, text: Str }; _];\ncount: comments.len;\n";
+    let mut sid = notebook(&app, program);
+    for given in [json!([]), json!([["author", 3, "ui"], ["comments", [{ "user": 3, "text": "a" }, { "user": 4, "text": "b" }], "ui"]])] {
+        let f = flow(&app, &mut sid, given.clone());
+        assert_eq!(input(&f, "author")["ui"]["kind"], "int");
+        let c = input(&f, "comments");
+        let user = field(&c["ui"]["item"], "user");
+        assert_eq!(user["decided_by"], "author", "{given}: {c}");
+        assert!(c["refusal"].is_null(), "{given}: {c}");
+    }
+}
+
+/// A condition no widget shows (`% 2 == 0`) is kept: the editor is marked `checked` with the
+/// set, and a value outside it is refused with the language's reason. A set the widget shows
+/// all of (`> 0`, a regex, a list of at most four of a struct) is not marked.
+#[test]
+fn what_a_widget_cannot_show_is_checked_live() {
+    let app = app();
+    let program = "even: Int32: % 2 == 0;\nid: Int32: > 0;\ncode: Str: r\"[A-Z]{3}\";\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 4];\nhalf: even / 2;\nwho: { id, code, items, n: items.len };\n";
+    let mut sid = notebook(&app, program);
+    let f = flow(&app, &mut sid, json!([["even", 3, "ui"]]));
+    let even = input(&f, "even");
+    assert!(even["ui"]["checked"].as_str().unwrap().contains("% 2 == 0"), "{even}");
+    assert_eq!(even["refusal"]["path"], "even", "{even}");
+    assert!(even["value"].is_null());
+    let id = input(&f, "id");
+    assert!(id["ui"]["checked"].is_null(), "{id}");
+    assert_eq!(id["ui"]["min"], "1");
+    let code = input(&f, "code");
+    assert!(code["ui"]["checked"].is_null(), "{code}");
+    assert_eq!(code["ui"]["pattern"], "[A-Z]{3}");
+    let items = input(&f, "items");
+    assert_eq!(items["ui"]["max"], 4);
+    assert!(items["ui"]["checked"].is_null() && items["ui"]["item"]["checked"].is_null(), "{items}");
+    // an item with no `qty` of at least one is refused at that place
+    let f = flow(&app, &mut sid, json!([["items", [{ "name": "a", "qty": 2 }, { "name": "b", "qty": 0 }], "ui"]]));
+    let items = input(&f, "items");
+    assert_eq!(items["refusal"]["path"], "items[1].qty", "{items}");
+}
+
+/// The sensor's monitor: its kept inputs say so, and each output says which inputs it reads.
+#[test]
+fn the_monitors_kept_inputs_and_what_each_output_reads() {
+    let app = app();
+    let program = include_str!("../examples/sensor_notebook.graph").replace("include \"../../graph/examples/units/units.graph\";", "include \"units.graph\";");
+    let mut sid = notebook(&app, &program);
+    let f = flow(&app, &mut sid, json!([]));
+    for kept in ["avg", "last", "alarm"] {
+        assert_eq!(input(&f, kept)["kept_by"], json!(["monitor"]), "{kept}");
+    }
+    assert_eq!(input(&f, "samples")["kept"], false);
+    assert_eq!(input(&f, "samples")["ui"]["max"], 8);
+    let m = f["structs"].as_array().unwrap().iter().find(|s| s["name"] == "monitor").expect("monitor");
+    let reads = &m["reads"];
+    let smooth: Vec<&str> = reads["smooth"].as_array().unwrap_or_else(|| panic!("{m}")).iter().filter_map(Value::as_str).collect();
+    assert!(smooth.contains(&"samples") && smooth.contains(&"avg"), "{reads}");
+    let rate: Vec<&str> = reads["rate"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(rate.contains(&"last") && !rate.contains(&"alarm"), "{reads}");
+}
+
+const COUNTER: &str = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+
+/// `/api/runner` names every kind with whether it fits, picks the first that fits, and
+/// gives the plain cell and each fitting kind's; a kind that does not fit says why.
+#[test]
+fn the_runner_says_which_kinds_fit() {
+    let app = app();
+    let mut sid = notebook(&app, COUNTER);
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
+    assert_eq!(r["choice"], "auto");
+    assert_eq!(r["kind"], "Messages", "{r}");
+    let fits: Vec<(&str, bool)> = r["kinds"].as_array().unwrap().iter().map(|k| (k["kind"].as_str().unwrap(), k["fits"] == true)).collect();
+    assert_eq!(fits, [("Page", false), ("Messages", true), ("Steps", false), ("Sources", false)]);
+    assert!(r["cell"].as_str().unwrap().contains("#[runner(state)]"), "{r}");
+    assert!(r["plain"].as_str().unwrap().contains("pub struct App;"), "{r}");
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "plain")]);
+    assert_eq!((r["choice"].as_str(), r["kind"].as_str()), (Some("plain"), None));
+    assert_eq!(r["cell"], r["plain"]);
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "Steps")]);
+    assert!(r["note"].as_str().unwrap().contains("Steps does not fit"), "{r}");
+    assert!(r["kind"].is_null(), "a kind that does not fit runs the plain cell: {r}");
+}
+
+/// A Custom cell is never touched when the program changes; the answer says the generated
+/// cell it was made from changed, with the change. Picking a kind puts it aside, and
+/// `kind=custom` brings it back.
+#[test]
+fn a_custom_cell_says_when_its_generated_base_changed() {
+    let app = app();
+    let mut sid = notebook(&app, COUNTER);
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
+    let mine = format!("{}\n// mine\n", r["cell"].as_str().unwrap());
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("cell", &mine)]);
+    assert_eq!((r["kind"].as_str(), r["default"].as_bool(), r["base_changed"].as_bool()), (Some("custom"), Some(false), Some(false)));
+    // the program exports one more struct, which the generated cell runs too
+    let more = format!("{COUNTER}twice: {{ n: Int32, m: n * 2 }};\nexport twice;\n");
+    let cells = json!([{ "id": "a", "code": more }]).to_string();
+    req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&cells)));
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0")]);
+    assert_eq!(r["cell"], mine.as_str(), "the Custom text is kept");
+    assert_eq!(r["base_changed"], true, "{r}");
+    let diff: Vec<&str> = r["diff"].as_array().unwrap().iter().filter_map(Value::as_str).collect();
+    assert!(diff.iter().any(|l| l.starts_with('+') && l.contains("n: i32")), "{diff:?}");
+    // picking a kind puts the Custom cell aside; `custom` brings it back
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "auto")]);
+    assert_eq!((r["default"].as_bool(), r["custom_saved"].as_bool()), (Some(true), Some(true)));
+    let r = post(&app, &mut sid, "/api/runner", &[("build", "0"), ("kind", "custom")]);
+    assert_eq!(r["cell"], mine.as_str());
+}
+
+/// End to end: the Messages runner keeps the model from one message to the next, shows it
+/// as its state, and takes it back after a rebuild (`restore`).
+#[test]
+fn the_messages_runner_keeps_its_model() {
+    if !has_bwrap() {
+        return;
+    }
+    let app = app();
+    let mut sid = notebook(&app, COUNTER);
+    let run = |sid: &mut Option<String>, msg: &str| post(&app, sid, "/api/runner", &[("run", &json!({ "message": msg, "was": 5 }).to_string())]);
+    let r = run(&mut sid, "Inc");
+    assert_eq!(r["build"]["ok"], true, "{}", r["build"]);
+    assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 6 } } }), "{r}");
+    let r = run(&mut sid, "Inc");
+    assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 7 } } }), "{r}");
+    assert_eq!(r["run"]["state"], json!({ "model": { "some": 7 } }));
+    let r = post(&app, &mut sid, "/api/runner", &[("restore", r#"{"model":{"some":41}}"#)]);
+    assert_eq!(r["run"]["state"], json!({ "model": { "some": 41 } }), "{r}");
+    let r = run(&mut sid, "Inc");
+    assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 42 } } }), "{r}");
+}

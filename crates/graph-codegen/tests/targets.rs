@@ -79,3 +79,142 @@ fn derives_match_the_generator() {
     assert!(by_hand.contains(&"ThermostatInputs".to_string()) && by_hand.contains(&"Mode".to_string()));
     assert!(!by_hand.contains(&"Thermostat".to_string()), "the struct that runs keeps its own fields");
 }
+
+#[path = "targets/counter.rs"]
+mod counter;
+
+// ---- the runner cells (`graph_codegen::runner`), each over its target's API
+
+mod runners {
+    pub mod plain {
+        use crate::thermostat_ui as notebook;
+        include!("targets/runners/plain.rs");
+    }
+    pub mod steps {
+        use crate::monitor as notebook;
+        include!("targets/runners/steps.rs");
+    }
+    pub mod messages {
+        use crate::counter as notebook;
+        include!("targets/runners/messages.rs");
+    }
+}
+
+mod runner_cells {
+    use graph_codegen::runner::{self, Facts, Fit, Kind};
+    use graph_ui::{Interface, Json, Runner};
+
+    fn runs(target: &str) -> Vec<runner::Runs> {
+        runner::runs_of(&syn::parse_file(target).unwrap())
+    }
+
+    fn same(generated: Result<String, String>, target: &str) {
+        let generated = generated.unwrap();
+        let target = runner::laid_out(target).unwrap();
+        assert!(generated == target, "generated:\n{generated}\ntarget:\n{target}");
+    }
+
+    #[test]
+    fn the_plain_cell_matches_its_target() {
+        let r = runs(include_str!("targets/thermostat_ui.rs"));
+        same(runner::cell(None, &r, &Facts::default(), &[], ""), include_str!("targets/runners/plain.rs"));
+    }
+
+    #[test]
+    fn the_steps_cell_matches_its_target() {
+        let r = runs(include_str!("targets/monitor.rs"));
+        let facts = Facts { kept: vec![("monitor".into(), vec!["alarm".into(), "avg".into(), "last".into()])], updates: vec![] };
+        same(runner::cell(Some(Kind::Steps), &r, &facts, &[], ""), include_str!("targets/runners/steps.rs"));
+        assert_eq!(runner::auto(&runner::kinds(&r, &facts)), Some(Kind::Steps));
+    }
+
+    #[test]
+    fn the_messages_cell_matches_its_target() {
+        let r = runs(include_str!("targets/counter.rs"));
+        let facts = Facts { kept: vec![], updates: vec!["step".into()] };
+        same(runner::cell(Some(Kind::Messages), &r, &facts, &[], ""), include_str!("targets/runners/messages.rs"));
+        assert_eq!(runner::auto(&runner::kinds(&r, &facts)), Some(Kind::Messages));
+    }
+
+    /// The kinds are read from what the compiler says: `acc` keeps `total` (its `next`
+    /// names it), and the counter's `step` is in the prelude's `run.update`; `thermostat` is
+    /// neither.
+    #[test]
+    fn the_facts_come_from_the_compiler() {
+        let files = graph_compiler::book::include::Files::Refused;
+        let r = runs(include_str!("targets/thermostat_ui.rs"));
+        let f = runner::facts(crate::thermostat_ui::PROGRAM, files, &r);
+        assert_eq!(f.kept, vec![("acc".to_string(), vec!["total".to_string()])]);
+        assert!(f.updates.is_empty(), "{f:?}");
+        let k = runner::kinds(&r, &f);
+        assert_eq!(runner::auto(&k), Some(Kind::Steps));
+        assert!(matches!(&k.iter().find(|(k, _)| *k == Kind::Messages).unwrap().1, Fit::No(_)));
+        let r = runs(include_str!("targets/counter.rs"));
+        let f = runner::facts(crate::counter::PROGRAM, files, &r);
+        assert_eq!(f.updates, vec!["step".to_string()]);
+        assert!(f.kept.is_empty());
+    }
+
+    /// The runners built over the targets run: a step keeps the monitor, a message keeps the
+    /// model, and the plain cell keeps nothing.
+    #[test]
+    fn the_runner_cells_run() {
+        use crate::runners::{messages, plain, steps};
+        let mut app = messages::App::default();
+        let m = |msg: &str| Json::parse(&format!(r#"{{"message":"{msg}","was":5}}"#)).unwrap();
+        assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":6}}}"#);
+        assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":7}}}"#);
+        assert_eq!(app.state_json().unwrap().to_string(), r#"{"model":{"some":7}}"#);
+        app.restore_json(&Json::parse(r#"{"model":{"some":998}}"#).unwrap()).unwrap();
+        assert_eq!(app.run_json(&m("Inc")).unwrap().to_string(), r#"{"Ok":{"step":{"now":999}}}"#);
+        assert_eq!(app.run_json(&m("Reset")).unwrap().to_string(), r#"{"Ok":{"step":{"now":0}}}"#);
+
+        let mut app = steps::App::default();
+        let s = Json::parse(r#"{"alarm":false,"avg":0,"last":0,"samples":[3000]}"#).unwrap();
+        let first = app.run_json(&s).unwrap();
+        let second = app.run_json(&s).unwrap();
+        let rate = |o: &Json| o.get("Ok").and_then(|o| o.get("monitor")).and_then(|o| o.get("rate")).cloned().unwrap();
+        assert_ne!(rate(&first), Json::Num("0".into()));
+        assert_eq!(rate(&second), Json::Num("0".into()), "the kept `last` carried over: {second}");
+
+        let mut app = plain::App;
+        let i = Json::parse(r#"{"target":21,"celsius":20,"mode":"Heat","total":1,"clicks":[1,2],"step":3}"#).unwrap();
+        let a = app.run_json(&i).unwrap();
+        assert_eq!(app.run_json(&i).unwrap(), a);
+    }
+
+    /// The editor made from each input's set writes values the input's Rust type reads: its
+    /// start, and each of its choices.
+    #[test]
+    fn the_editors_values_are_read_by_the_rust_types() {
+        fn check<T: Interface>(program: &str, name: &str) {
+            let p = graph_codegen::Source::text(program).evaluate().unwrap();
+            let fields = p.fields_to_give(name).unwrap();
+            assert!(!fields.is_empty(), "{name}");
+            let mut start: Vec<(String, Json)> = Vec::new();
+            let mut options: Vec<(usize, Vec<Json>)> = Vec::new();
+            for f in &fields {
+                let t = p.tree(&format!("{name}.{f}"), 1, 50).unwrap();
+                let ui = runner::editor(t.shape.as_ref().unwrap_or_else(|| panic!("{name}.{f} has no editor")));
+                start.push((f.clone(), runner::start_of(&ui)));
+                let all = match &ui {
+                    graph_ui::Ui::Enum { variants, .. } => variants.iter().map(|(l, _)| Json::Str(l.clone())).collect(),
+                    graph_ui::Ui::OneOf { values, .. } => values.clone(),
+                    _ => vec![],
+                };
+                options.push((start.len() - 1, all));
+            }
+            T::from_json(&Json::Obj(start.clone())).unwrap_or_else(|e| panic!("{name}: {e} in {}", Json::Obj(start.clone())));
+            for (k, all) in options {
+                for v in all {
+                    let mut one = start.clone();
+                    one[k].1 = v;
+                    T::from_json(&Json::Obj(one.clone())).unwrap_or_else(|e| panic!("{name}: {e} in {}", Json::Obj(one)));
+                }
+            }
+        }
+        check::<crate::thermostat_ui::ThermostatInputs>(crate::thermostat_ui::PROGRAM, "thermostat");
+        check::<crate::thermostat_ui::AccInputs>(crate::thermostat_ui::PROGRAM, "acc");
+        check::<crate::counter::StepInputs>(crate::counter::PROGRAM, "step");
+    }
+}

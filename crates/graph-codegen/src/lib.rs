@@ -13,6 +13,7 @@ mod book;
 pub mod interface;
 mod nav;
 mod post;
+pub mod runner;
 mod tidy;
 use post::*;
 

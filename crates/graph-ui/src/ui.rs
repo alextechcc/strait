@@ -46,6 +46,30 @@ pub enum Ui {
     /// A value written in the language, in the set `set`: for a set of the language that has
     /// no editor of its own. JSON: the text written.
     Expr { set: String },
+    /// The editor `of`, for a set narrower than `of` can show (a condition, a pattern beside
+    /// another, a list's least length): the value is also checked against `set`, written as
+    /// the language writes it, while it is edited, and is not taken until it is in it.
+    /// JSON: as `of`'s; the schema is `of`'s with `"checked": set`.
+    Checked { of: Box<Ui>, set: String },
+    /// The editor `of`, whose set depends on the values of other inputs (`from`, their
+    /// paths): `author: in users` is one of the users given now, and `of` holds the choices
+    /// as they are now. JSON: as `of`'s; the schema is `of`'s with `"from": [paths]`.
+    From { of: Box<Ui>, from: Vec<String> },
+    /// A value decided by another value (`user: author`; `by` is how the program writes
+    /// it): shown, not edited. JSON: as `of`'s; the schema is `of`'s with `"decided_by": by`.
+    Decided { of: Box<Ui>, by: String },
+}
+
+/// A schema with one more key: what a wrapper adds to the editor it wraps.
+fn with(inner: Json, key: &str, v: Json) -> Json {
+    match inner {
+        Json::Obj(mut fields) => {
+            fields.retain(|(k, _)| k != key);
+            fields.push((key.to_string(), v));
+            Json::Obj(fields)
+        }
+        other => other,
+    }
 }
 
 impl Ui {
@@ -94,6 +118,11 @@ impl Ui {
             Ui::OneOf { of, values } => kind("oneof", vec![("of", of.to_json()), ("values", Json::Arr(values.clone()))]),
             Ui::Ref(name) => kind("ref", vec![("name", Json::str(name.as_str()))]),
             Ui::Expr { set } => kind("expr", vec![("set", Json::str(set.as_str()))]),
+            Ui::Checked { of, set } => with(of.to_json(), "checked", Json::str(set.as_str())),
+            Ui::From { of, from } => {
+                with(of.to_json(), "from", Json::Arr(from.iter().map(|f| Json::str(f.as_str())).collect()))
+            }
+            Ui::Decided { of, by } => with(of.to_json(), "decided_by", Json::str(by.as_str())),
         }
     }
 }

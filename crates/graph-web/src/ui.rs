@@ -4,126 +4,25 @@
 //! JSON form) is written in the language here, to be given to the program.
 
 use graph_compiler::book::view::InputShape as S;
-use graph_ui::{Json, Ui};
+use graph_ui::Ui;
 use serde_json::Value;
 
-/// What a choice of values (`InputShape::Values`) is to the page.
-enum Vals {
-    /// Whole numbers, each once, `min ..= max` with none left out: a number in bounds.
-    Range(i128, i128),
-    /// Whole numbers.
-    Ints,
-    /// Texts: each as the text itself (the page shows it quoted).
-    Strs(Vec<String>),
-    /// Anything else (tags, a mix): each by how the language writes it.
-    Labels,
-}
+use graph_codegen::runner::{choice_labels, one_value, text_of, vals, Vals};
 
-/// The text a text literal of the language writes (`"a\"b"` is `a"b`).
-fn text_of(literal: &str) -> Option<String> {
-    use graph_syntax::book::ExprKind;
-    match graph_syntax::book::parse_expr_str(literal).ok()?.kind {
-        ExprKind::Text(t) => Some(t),
-        _ => None,
-    }
-}
-
-fn vals(values: &[String]) -> Vals {
-    let ints: Option<Vec<i128>> = values.iter().map(|v| v.parse().ok()).collect();
-    if let Some(ints) = ints.filter(|i| !i.is_empty()) {
-        let (min, max) = (*ints.iter().min().unwrap(), *ints.iter().max().unwrap());
-        let mut sorted = ints.clone();
-        sorted.sort();
-        sorted.dedup();
-        return if sorted.len() == ints.len() && max - min + 1 == ints.len() as i128 {
-            Vals::Range(min, max)
-        } else {
-            Vals::Ints
-        };
-    }
-    let strs: Option<Vec<String>> = values.iter().map(|v| text_of(v)).collect();
-    match strs.filter(|s| !s.is_empty()) {
-        Some(s) => Vals::Strs(s),
-        None => Vals::Labels,
-    }
-}
-
-/// The names the alternatives of a choice of structs are picked by: each struct's name, or
-/// `alternative k`; a name used twice gets its place too.
-fn choice_labels(alts: &[S]) -> Vec<String> {
-    let mut out: Vec<String> = Vec::new();
-    for (k, a) in alts.iter().enumerate() {
-        let name = match a {
-            S::Struct { name: Some(n), .. } => n.clone(),
-            _ => format!("alternative {}", k + 1),
-        };
-        out.push(if out.contains(&name) { format!("{name} ({})", k + 1) } else { name });
-    }
-    out
-}
-
-/// An alternative that is one value is all said by its name: nothing more to give.
-fn one_value(s: &S) -> Option<&String> {
-    match s {
-        S::Values(v) if v.len() == 1 => v.first(),
-        _ => None,
-    }
-}
-
-/// The editor of an input, as a graph-ui schema.
+/// The editor of an input, as a graph-ui schema (`graph_codegen::runner::editor`).
+#[allow(dead_code)]
 pub(crate) fn shape_ui(s: &S) -> Ui {
-    let b = |s: &S| Box::new(shape_ui(s));
-    match s {
-        S::Text { set, .. } => Ui::Expr { set: set.clone() },
-        S::Bool => Ui::Bool,
-        S::Str { set, .. } => Ui::Str {
-            // a set that is one regex and nothing more is the pattern
-            pattern: set.strip_prefix("r\"").and_then(|r| r.strip_suffix('"')).filter(|r| !r.contains('"')).map(str::to_string),
-        },
-        S::Number { set, float: Some(_), .. } => Ui::Float { ty: set.clone() },
-        S::Number { set, whole: true, min, max, .. } => Ui::Int { ty: set.clone(), min: min.clone(), max: max.clone() },
-        S::Number { set, .. } => Ui::Ratio { ty: set.clone() },
-        S::Values(values) => match vals(values) {
-            Vals::Range(min, max) => Ui::int("", min, max),
-            Vals::Ints => Ui::OneOf {
-                of: Box::new(Ui::Int { ty: String::new(), min: None, max: None }),
-                values: values.iter().map(|v| Json::Num(v.clone())).collect(),
-            },
-            Vals::Strs(texts) => Ui::OneOf {
-                of: Box::new(Ui::Str { pattern: None }),
-                values: texts.into_iter().map(Json::Str).collect(),
-            },
-            Vals::Labels => Ui::Enum {
-                name: String::new(),
-                variants: values.iter().map(|v| (v.clone(), Ui::Unit)).collect(),
-            },
-        },
-        S::Either(alts) => Ui::Enum {
-            name: String::new(),
-            variants: alts
-                .iter()
-                .map(|(label, a)| (label.clone(), if one_value(a).is_some() { Ui::Unit } else { shape_ui(a) }))
-                .collect(),
-        },
-        S::Optional(x) => Ui::Option(b(x)),
-        S::List { member, max } => Ui::List { item: b(member), min: None, max: max.map(|m| m as u64) },
-        S::Tuple(items) => Ui::Tuple(items.iter().map(shape_ui).collect()),
-        S::Struct { name, fields } => Ui::Struct {
-            name: name.clone().unwrap_or_default(),
-            fields: fields.iter().map(|(f, x)| (f.clone(), shape_ui(x))).collect(),
-        },
-        S::Choice { alts, .. } => Ui::Enum {
-            name: String::new(),
-            variants: choice_labels(alts).into_iter().zip(alts.iter().map(shape_ui)).collect(),
-        },
-        S::Map { key, value } => Ui::Map { key: b(key), value: b(value) },
-        S::SetData { member } => Ui::Set { item: b(member) },
-    }
+    graph_codegen::runner::editor(s)
 }
 
 /// The schema as the page reads it.
 pub(crate) fn ui_json(s: &S) -> Value {
-    serde_json::from_str(&shape_ui(s).to_json().to_string()).unwrap_or(Value::Null)
+    json_of(&shape_ui(s))
+}
+
+/// A schema as the page reads it.
+pub(crate) fn json_of(ui: &Ui) -> Value {
+    serde_json::from_str(&ui.to_json().to_string()).unwrap_or(Value::Null)
 }
 
 fn kind(v: &Value) -> &'static str {
@@ -318,119 +217,8 @@ pub(crate) fn shape_value(s: &S, text: &str) -> Option<Value> {
     }
 }
 
-/// A Rust type for an input of the program that no exported struct takes, so that the
-/// generated runner cell can have it as a parameter: `(type, whether it has a Default)`.
-/// Its JSON form (graph-ui) is the form `shape_ui`'s editor writes, so the value the page
-/// holds is given both to the runner and to the program. Enums and structs it needs are
-/// added to `decls`, named after `hint`. A set with no such type is `Written`: the value
-/// as text in the language.
+/// A Rust type for an input of the program that no exported struct takes
+/// (`graph_codegen::runner::rust_type`).
 pub(crate) fn rust_type(s: &S, hint: &str, decls: &mut Vec<(String, String)>) -> (String, bool) {
-    const WRITTEN: &str = "graph_ui::Written";
-    let ident = |t: &str| !t.is_empty() && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') && !t.starts_with(|c: char| c.is_ascii_digit());
-    let field = |f: &str| match f {
-        "type" | "match" | "struct" | "enum" | "fn" | "impl" | "mod" | "use" | "let" | "loop" | "move" | "ref" | "trait" | "where" | "while" | "for" | "in" | "if" | "else" | "const" | "static" | "pub" | "as" | "dyn" | "async" | "await" | "break" | "continue" | "return" | "true" | "false" | "unsafe" | "extern" | "box" | "do" | "try" | "yield" | "macro" | "final" | "override" | "priv" | "typeof" | "unsized" | "virtual" | "become" | "abstract" => format!("r#{f}"),
-        _ => f.to_string(),
-    };
-    let camel = |t: &str| -> String {
-        let mut out = String::new();
-        for part in t.split(|c: char| !c.is_ascii_alphanumeric()).filter(|p| !p.is_empty()) {
-            let mut cs = part.chars();
-            out.extend(cs.next().map(|c| c.to_ascii_uppercase()));
-            out.push_str(cs.as_str());
-        }
-        if out.is_empty() || out.starts_with(|c: char| c.is_ascii_digit()) {
-            out.insert(0, 'T');
-        }
-        out
-    };
-    // a declaration under a name no other one has (the same one twice is one)
-    fn declare(decls: &mut Vec<(String, String)>, want: String, body: impl Fn(&str) -> String) -> String {
-        let mut name = want.clone();
-        let mut k = 1;
-        loop {
-            let text = body(&name);
-            match decls.iter().find(|(n, _)| *n == name) {
-                Some((_, t)) if *t == text => return name,
-                Some(_) => {
-                    k += 1;
-                    name = format!("{want}{k}");
-                }
-                None => {
-                    decls.push((name.clone(), text));
-                    return name;
-                }
-            }
-        }
-    }
-    match s {
-        S::Bool => ("bool".into(), true),
-        S::Str { .. } => ("String".into(), true),
-        S::Number { float: Some(k), .. } => (if *k == "Float32" { "f32" } else { "f64" }.into(), true),
-        S::Number { whole: true, min, max, .. } => {
-            let fits = |x: &Option<String>| x.as_ref().is_none_or(|x| x.parse::<i64>().is_ok());
-            (if fits(min) && fits(max) && (min.is_some() || max.is_some()) { "i64" } else { "i128" }.into(), true)
-        }
-        S::Values(values) => match vals(values) {
-            Vals::Range(..) | Vals::Ints => ("i64".into(), true),
-            Vals::Strs(_) => ("String".into(), true),
-            Vals::Labels if values.iter().all(|v| ident(v)) && values.len() > 1 => {
-                let name = declare(decls, camel(hint), |n| {
-                    let vs: Vec<String> = values.iter().enumerate().map(|(k, v)| format!("    {}{v},\n", if k == 0 { "#[default]\n    " } else { "" })).collect();
-                    format!("#[derive(Interface, Clone, Debug, Default, PartialEq)]\npub enum {n} {{\n{}}}\n", vs.concat())
-                });
-                (name, true)
-            }
-            // (a mix of values: each is picked by how the language writes it)
-            Vals::Labels => ("String".into(), true),
-        },
-        S::Optional(x) => (format!("Option<{}>", rust_type(x, hint, decls).0), true),
-        S::List { member, .. } | S::SetData { member } => (format!("Vec<{}>", rust_type(member, hint, decls).0), true),
-        S::Map { key, value } => (
-            format!("Vec<({}, {})>", rust_type(key, &format!("{hint}_key"), decls).0, rust_type(value, &format!("{hint}_value"), decls).0),
-            true,
-        ),
-        S::Tuple(items) if (1..=8).contains(&items.len()) => {
-            let mut all_default = true;
-            let parts: Vec<String> = items
-                .iter()
-                .enumerate()
-                .map(|(k, x)| {
-                    let (t, d) = rust_type(x, &format!("{hint}_{}", k + 1), decls);
-                    all_default &= d;
-                    format!("{t},")
-                })
-                .collect();
-            (format!("({})", parts.join(" ")), all_default)
-        }
-        S::Struct { name, fields } if fields.iter().all(|(f, _)| ident(f)) => {
-            let mut all_default = true;
-            let parts: Vec<String> = fields
-                .iter()
-                .map(|(f, x)| {
-                    let (t, d) = rust_type(x, &format!("{hint}_{f}"), decls);
-                    all_default &= d;
-                    format!("    pub {}: {t},\n", field(f))
-                })
-                .collect();
-            let derive = if all_default { "Interface, Clone, Debug, Default" } else { "Interface, Clone, Debug" };
-            let want = name.clone().filter(|n| ident(n)).map(|n| camel(&n)).unwrap_or_else(|| camel(hint));
-            let name = declare(decls, want, |n| format!("#[derive({derive})]\npub struct {n} {{\n{}}}\n", parts.concat()));
-            (name, all_default)
-        }
-        S::Choice { alts, .. } if choice_labels(alts).iter().all(|l| ident(l)) && alts.iter().all(|a| matches!(a, S::Struct { fields, .. } if fields.iter().all(|(f, _)| ident(f)))) => {
-            let labels = choice_labels(alts);
-            let variants: Vec<String> = alts
-                .iter()
-                .zip(&labels)
-                .map(|(a, l)| {
-                    let S::Struct { fields, .. } = a else { return String::new() };
-                    let fs: Vec<String> = fields.iter().map(|(f, x)| format!("{}: {}", field(f), rust_type(x, &format!("{hint}_{l}_{f}"), decls).0)).collect();
-                    format!("    {l} {{ {} }},\n", fs.join(", "))
-                })
-                .collect();
-            let name = declare(decls, camel(hint), |n| format!("#[derive(Interface, Clone, Debug)]\npub enum {n} {{\n{}}}\n", variants.concat()));
-            (name, false)
-        }
-        _ => (WRITTEN.into(), true),
-    }
+    graph_codegen::runner::rust_type(s, hint, decls)
 }
