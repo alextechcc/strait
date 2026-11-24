@@ -33,7 +33,8 @@ let failed = 0;
 const check = (ok, what) => { console.log((ok ? "ok   " : "FAIL ") + what); if (!ok) failed++; };
 const settle = (page, ms = 900) => page.waitForTimeout(ms);
 const texts = page => page.locator(".cell textarea").evaluateAll(ts => ts.map(t => t.value));
-const tabNames = page => page.locator("#tabbar [role=tab]").allInnerTexts();
+// (a tab's name: its label, without the ✕ a file's tab has)
+const tabNames = page => page.locator("#tabbar [role=tab] .tlabel").allInnerTexts();
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), "graph-web-"));
 
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM || "/usr/bin/chromium" });

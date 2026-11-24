@@ -434,6 +434,16 @@ impl Ev {
                 InputShape::Either(either)
             }
             V::Val(x) => InputShape::Values(vec![fmt_value(x)]),
+            // a list written a place at a time (`[Str, Int32]`): each place its own editor
+            V::List(l) if l.tail.is_none() && !l.items.is_empty() => {
+                let items = l.items.clone();
+                InputShape::Tuple(
+                    items
+                        .iter()
+                        .map(|x| self.input_shape(x, depth + 1, span))
+                        .collect(),
+                )
+            }
             V::ListSet(_) | V::Inter(_) if self.res_member_set(s).is_some() => {
                 let member = self.res_member_set(s).unwrap_or(V::Any);
                 // the longest list the set holds (`len: <= N`, a pool's capacity), up to 64
@@ -985,6 +995,8 @@ pub enum InputShape {
         member: Box<InputShape>,
         max: Option<usize>,
     },
+    /// A list of so many places, each with its own editor (`[Str, Int32]`).
+    Tuple(Vec<InputShape>),
     /// Each field its own editor; `name` is the struct's name in the program, if it has one.
     Struct {
         name: Option<String>,
@@ -1019,6 +1031,10 @@ impl InputShape {
             InputShape::Either(alts) => alts.iter().find_map(|(_, s)| s.start()),
             InputShape::Optional(_) => Some("None".into()),
             InputShape::List { .. } => Some("[]".into()),
+            InputShape::Tuple(items) => {
+                let parts: Option<Vec<String>> = items.iter().map(|s| s.start()).collect();
+                Some(format!("[{}]", parts?.join(", ")))
+            }
             InputShape::Struct { name, fields } => {
                 let mut parts = Vec::new();
                 for (f, s) in fields {

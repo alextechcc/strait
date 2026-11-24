@@ -283,6 +283,20 @@ impl Interface for Box<str> {
     }
 }
 
+/// A text that is borrowed when the program knows it and owned when it was worked out
+/// (what generated code keeps a text output as): a text like any other.
+impl Interface for std::borrow::Cow<'static, str> {
+    fn interface() -> Ui {
+        String::interface()
+    }
+    fn to_json(&self) -> Json {
+        Json::Str(self.to_string())
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        String::from_json(v).map(std::borrow::Cow::Owned)
+    }
+}
+
 impl<T: Interface> Interface for Box<T> {
     fn interface() -> Ui {
         T::interface()
