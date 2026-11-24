@@ -11,7 +11,7 @@ cargo test -p htmx-demo
 
 What to click:
 
-- **Add** something to do. The new row arrives in every window, at the top.
+- **Add** something to do. The new row arrives in every window, at the bottom.
 - **☐ / ☑** ticks an item. The numbers at the top change: each number that moved is one
   `text` op, and the row's box and line-through one op each.
 - Type a note into a row's box, then press **↑** on it or on the row below. The row moves
@@ -64,5 +64,3 @@ fetched from a CDN. Versions and checksums are in `crates/graph-html/vendor/VEND
 ## Limits
 
 - The model is in memory: it is a demo.
-- A new item goes first: appending it, `[..was.items, new]`, inside `Model: …` does not build
-  yet (`crates/graph-html/README.md`, "What is not built").

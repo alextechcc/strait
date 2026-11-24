@@ -39,9 +39,8 @@ moved: { items: [Todo; _], id: Str, list: [Todo; _]: match items {
 step: { was: Model, message: Message, now: Model: match message {
     add: Add => match add.value.trim {
         ""    => was,
-        // a new item goes first (`[..was.items, new]` is not yet seen to be in `Model`:
-        // README, "What is not built")
-        typed => { items: [{ id: f"{was.made}", words: typed, done: false }, ..was.items], made: was.made + 1 },
+        // a new item goes last
+        typed => { items: [..was.items, { id: f"{was.made}", words: typed, done: false }], made: was.made + 1 },
     },
     tick: Toggle => { made: was.made, items: [match one.id == tick.id {
         true  => { id: one.id, words: one.words, done: not one.done },
@@ -118,7 +117,7 @@ check: (run: { update: board.update, start: board.start, messages: [
     Add: { value: "  Buy milk " }, Toggle: { id: "3" }, Up: { id: "3" }, Delete: { id: "1" }, Add: { value: "  " },
 ] }).now;
 check: { made: 5, items: [
-    { id: "4", words: "Buy milk", done: false },
     { id: "3", words: "Open it in two windows", done: true },
     { id: "2", words: "Keep its state with a reducer", done: true },
+    { id: "4", words: "Buy milk", done: false },
 ] };
