@@ -23,15 +23,15 @@ fn s2_statements() {
     shows(src, "greeting", "\"hello\"");
     shows(&format!("{src}three: ratio * 3;"), "three", "1");
     // value first
-    shows(&format!("{src}answer + 1 -> after;"), "after", "43");
+    shows(&format!("{src}after: answer + 1;"), "after", "43");
 }
 
 #[test]
 fn s2_patterns() {
-    let src = "Small: 1 | 2 | 3;\nAdult: Int & >= 18;\nTeen:  Int & >= 13 & < 20;\n\n\
-               primes: [2, 3, 5, 7];\nPrime:  in primes;          // the same set as 2 | 3 | 5 | 7\n\
-               Digit:  in 0..=9;           // the whole numbers 0 to 9\n\n\
-               Word:   Str & r\"[a-z]+\";    // the texts made only of a to z\n";
+    let src = "Small: 1 | 2 | 3;\nAdult: Int: >= 18;\nTeen:  Int: >= 13: < 20;\n\n\
+               primes: [2, 3, 5, 7];\nPrime: in primes;          // the same set as 2 | 3 | 5 | 7\n\
+               Digit: in 0..=9;           // the whole numbers 0 to 9\n\n\
+               Word:   Str: r\"[a-z]+\";    // the texts made only of a to z\n";
     builds(src);
     // Rust's rule: a bare name of the top level in an arm is a test
     let m = |e: &str| format!("{src}r: match {e};");
@@ -53,12 +53,12 @@ fn s3_narrowing() {
     let src =
         "a: Int32;\na: > 0;\na: 3;              // a is 3: it is an Int32, above zero, and 3\n";
     shows(src, "a", "3");
-    shows(&format!("{src}b: a & Int8;"), "b", "3");
+    shows(&format!("{src}b: a: Int8;"), "b", "3");
 }
 
 #[test]
 fn s3_a_set_may_be_empty_a_value_may_not() {
-    does_not_build("odd: Int8 & > 200;      // does not build: odd has no value\n");
+    does_not_build("odd: Int8: > 200;      // does not build: odd has no value\n");
 }
 
 #[test]
@@ -69,19 +69,19 @@ fn s3_structs() {
                T: { a: Int32, b: a, c: a - b };         // b is what a holds, so c is always 0\n";
     shows(src, "px", "3");
     shows(src, "room_area", "12");
-    shows(&format!("{src}c: (T & {{ a: 7 }}).c;"), "c", "0");
+    shows(&format!("{src}c: (T: {{ a: 7 }}).c;"), "c", "0");
     does_not_build(&format!("{src}bad: point.colour;"));
 }
 
 const ROOM: &str = "\
 Point: { x: Int32, y: Int32 };
-origin_x: Point & { x: 0 };              // the Points whose x is 0
-named:    Point & { name: Str };         // the Points that also have a name
+origin_x: Point: { x: 0 };              // the Points whose x is 0
+named:    Point: { name: Str };         // the Points that also have a name
 Room:    { w: Int32, h: Int32, area: w * h };
-kitchen: Room & { w: 3, h: 4 };
+kitchen: Room: { w: 3, h: 4 };
 size:    kitchen.area;                   // 12
-wide: Room & { w: 10 };                  // still waits for h
-hall: wide & { h: 2 };                   // area 20
+wide: Room: { w: 10 };                  // still waits for h
+hall: wide: { h: 2 };                   // area 20
 origin: { x: 0, y: 0 };
 above:  { ..origin, y: 5 };              // { x: 0, y: 5 }
 room2:  { ..kitchen, w: 5 };             // area 20: the copied area is w * h, with the new w
@@ -96,14 +96,14 @@ fn s3_combining_and_copying() {
     shows(ROOM, "above", "{ x: 0, y: 5 }");
     shows(ROOM, "room2.area", "20");
     shows(
-        &format!("{ROOM}v: (Room3 & {{ w: 2, h: 3, d: 4 }}).volume;"),
+        &format!("{ROOM}v: (Room3: {{ w: 2, h: 3, d: 4 }}).volume;"),
         "v",
         "24",
     );
     // a struct with an empty field is empty: every field of it fails
-    fails(&format!("{ROOM}bad: Room & {{ w: \"wide\" }};"), "bad.w");
+    fails(&format!("{ROOM}bad: Room: {{ w: \"wide\" }};"), "bad.w");
     fails(
-        &format!("{ROOM}bad: Room & {{ w: \"wide\", h: 2 }};"),
+        &format!("{ROOM}bad: Room: {{ w: \"wide\", h: 2 }};"),
         "bad.h",
     );
     // `..` checks nothing: the copy need not be a Room
@@ -116,15 +116,15 @@ NumberKind:   in number_kinds;             // one of the three sets
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
 
-Rectangle: Shape & {
+Rectangle: Shape: {
     ..Shape,
     width:     number_type,
     height:    number_type,
     area:      width * height,
     perimeter: width * 2 + height * 2,
 };
-FloatRect: Rectangle & { number_type: == Float64 };
-my_box:    FloatRect & { width: 1.float, height: 3.float };
+FloatRect: Rectangle: { number_type: == Float64 };
+my_box:    FloatRect: { width: 1.float, height: 3.float };
 box_area:  my_box.area;                  // 3.0
 ";
 
@@ -139,21 +139,21 @@ fn s3_shape_and_rectangle() {
 fn s3_rectangle_in_pieces() {
     let src = "number_kinds: [Rational, Float32, Float64];\nNumberKind: in number_kinds;\n\
                Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };\n\
-               Rectangle: Shape & { ..Shape, width: number_type, height: number_type };\n\
+               Rectangle: Shape: { ..Shape, width: number_type, height: number_type };\n\
                Rectangle: { area: width * height };\n\
                Rectangle: { perimeter: width * 2 + height * 2 };\n\
-               r: Rectangle & { number_type: == Float64, width: 1.float, height: 3.float };\n";
+               r: Rectangle: { number_type: == Float64, width: 1.float, height: 3.float };\n";
     shows(src, "r.area", "3.float");
 }
 
 #[test]
 fn s3_conditions() {
-    let src = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns:    Span & { lo: 2, hi: 9 };\n\
-               Window: { from: Int32 & <= to, to: Int32 };\n";
+    let src = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns:    Span: { lo: 2, hi: 9 };\n\
+               Window: { from: Int32: <= to, to: Int32 };\n";
     shows(src, "s.hi", "9");
-    fails(&format!("{src}t: Span & {{ lo: 9, hi: 2 }};"), "t");
+    fails(&format!("{src}t: Span: {{ lo: 9, hi: 2 }};"), "t");
     shows(
-        &format!("{src}w: (Window & {{ from: 1, to: 5 }}).to;"),
+        &format!("{src}w: (Window: {{ from: 1, to: 5 }}).to;"),
         "w",
         "5",
     );
@@ -162,9 +162,9 @@ fn s3_conditions() {
 #[test]
 fn s3_a_struct_with_an_empty_field_is_empty() {
     // section 3: given 300, nothing is both an `Int8` and 300, so the whole struct is `never`
-    let src = "S: { n: Int32, small: Int8 & n };\n";
-    shows(&format!("{src}x: (S & {{ n: 5 }}).small;"), "x", "5");
-    fails(&format!("{src}x: (S & {{ n: 300 }}).n;"), "x");
+    let src = "S: { n: Int32, small: Int8: n };\n";
+    shows(&format!("{src}x: (S: {{ n: 5 }}).small;"), "x", "5");
+    fails(&format!("{src}x: (S: {{ n: 300 }}).n;"), "x");
 }
 
 // ---------------------------------------------------------------- 4. Data structures
@@ -210,7 +210,7 @@ fn s4_again_and_again() {
     let counts = "Reading: { x: Int32 };\n\
                   Ints:     [Int32; _];                     // any number of Int32s\n\
                   Few:      [Reading; <= 64];               // at most 64\n\
-                  Some:     [Str; >= 1 & <= 16];            // 1 to 16\n\
+                  Some:     [Str; >= 1: <= 16];            // 1 to 16\n\
                   Sizes:    [UInt8; in [2, 4, 8]];          // 2, 4 or 8 of them\n\
                   Packet:   { count: UInt8, body: [UInt8; count] };   // as many as `count` says\n\
                   Threes:   [_, _, _; _];                   // a length that is a multiple of 3\n\
@@ -222,22 +222,22 @@ fn s4_again_and_again() {
     holds(&format!("{counts}ok: [1, 2, 3, 4, 5, 6] is Threes;"), "ok");
     holds(&format!("{counts}ok: [1, 2, 3, 4, 5, 6] is Rgb;"), "ok");
     shows(
-        &format!("{counts}b: (Packet & {{ count: 2, body: [7, 8] }}).body;"),
+        &format!("{counts}b: (Packet: {{ count: 2, body: [7, 8] }}).body;"),
         "b",
         "[7, 8]",
     );
     holds(
-        &format!("{counts}ok: [1, 2, 3] is ([Int32, Int64, Int8; _] & {{ len: <= 30 }});"),
+        &format!("{counts}ok: [1, 2, 3] is ([Int32, Int64, Int8; _]: {{ len: <= 30 }});"),
         "ok",
     );
-    does_not_build(&format!("{counts}R7: Rgb & {{ len: 7 }};"));
+    does_not_build(&format!("{counts}R7: Rgb: {{ len: 7 }};"));
     let vary = "Mixed:   [Int32 | Str; _];          // each member a number or a text: [1, \"a\", 2]\n\
                 OneKind: [Int32; _] | [Str; _];     // all numbers, or all texts: not [1, \"a\"]\n\
                 Same:    { k: Int32, xs: [k; _] };  // all the one value k: [7, 7, 7]\n";
     holds(&format!("{vary}ok: [1, \"a\", 2] is Mixed;"), "ok");
     shows(&format!("{vary}ok: [1, \"a\"] is OneKind;"), "ok", "false");
     shows(
-        &format!("{vary}x: (Same & {{ k: 7, xs: [7, 7, 7] }}).xs;"),
+        &format!("{vary}x: (Same: {{ k: 7, xs: [7, 7, 7] }}).xs;"),
         "x",
         "[7, 7, 7]",
     );
@@ -246,9 +246,9 @@ fn s4_again_and_again() {
                  HasZero: [..List, 0, ..List];       // some member is 0\n";
     holds(&format!("{parts}ok: [\"h\", 1, 2, 3, 9] is Frame;"), "ok");
     holds(&format!("{parts}ok: [4, 0, 5] is HasZero;"), "ok");
-    let both = "InThrees: [Int32; _] & [_, _, _; _];         // Int32s, in threes\n\
-                Labelled: [Str, ..List] & [..List, Int32];   // starts with a text, ends with a number\n\
-                Three:    List & { len: 3 };                 // [_, _, _]\n";
+    let both = "InThrees: [Int32; _]: [_, _, _; _];         // Int32s, in threes\n\
+                Labelled: [Str, ..List]: [..List, Int32];   // starts with a text, ends with a number\n\
+                Three:    List: { len: 3 };                 // [_, _, _]\n";
     holds(&format!("{both}ok: [1, 2, 3] is InThrees;"), "ok");
     holds(&format!("{both}ok: [\"n\", 2] is Labelled;"), "ok");
     assert_eq!(type_of(both, "Three"), "[_, _, _]");
@@ -274,24 +274,24 @@ fn s4_ranges() {
                 Port:    0..65536;\n\
                 Natural: 0..;                // 0, 1, 2, … with no end\n\
                 date:    { month: Month, day: 1..=31 };\n\
-                Hand:    [Str; 1..=5];       // one to five texts: the count is `>= 1 & <= 5`\n";
+                Hand:    [Str; 1..=5];       // one to five texts: the count is `>= 1: <= 5`\n";
     holds(&format!("{sets}ok: 9 is Digit;"), "ok");
     shows(&format!("{sets}ok: 13 is Month;"), "ok", "false");
     holds(&format!("{sets}ok: 8080 is Port;"), "ok");
     holds(&format!("{sets}ok: [\"a\", \"b\"] is Hand;"), "ok");
     shows(&format!("{sets}ok: [] is Hand;"), "ok", "false");
     shows(
-        &format!("{sets}d: (date & {{ month: 2, day: 29 }}).day;"),
+        &format!("{sets}d: (date: {{ month: 2, day: 29 }}).day;"),
         "d",
         "29",
     );
-    fails(&format!("{sets}d: (date & {{ month: 2, day: 32 }}).day;"), "d");
+    fails(&format!("{sets}d: (date: {{ month: 2, day: 32 }}).day;"), "d");
     shows(&format!("{sets}n: Digit.len;"), "n", "10");
-    holds(&format!("{sets}ok: (1 / 2) is (>= 0 & <= 9);"), "ok");
+    holds(&format!("{sets}ok: (1 / 2) is (>= 0: <= 9);"), "ok");
     shows(&format!("{sets}ok: (1 / 2) is Digit;"), "ok", "false");
     shows("r: [i * 5 for i in 0..=4];", "r", "[0, 5, 10, 15, 20]");
     // a range is a pattern as it stands, and `in` of it is the same set
-    shows("f: { n: Int, w: match n { 0..=9 => \"digit\", _ => \"more\" } };\nx: (f & { n: 12 }).w;", "x", "\"more\"");
+    shows("f: { n: Int, w: match n { 0..=9 => \"digit\", _ => \"more\" } };\nx: (f: { n: 12 }).w;", "x", "\"more\"");
     holds(&format!("{sets}ok: 12345678 is Natural;"), "ok");
     holds("Digit: in 0..=9;\nok: 9 is Digit;", "ok");
 }
@@ -299,13 +299,13 @@ fn s4_ranges() {
 #[test]
 fn s4_structs_are_types_and_interfaces() {
     let src = "Point: { x: Int32, y: Int32 };\n\
-               mirror: { p: Point, flipped: Point & { x: p.y, y: p.x } };\n\
-               there:  (mirror & { p: { x: 1, y: 2 } }).flipped;     // { x: 2, y: 1 }\n\
+               mirror: { p: Point, flipped: Point: { x: p.y, y: p.x } };\n\
+               there:  (mirror: { p: { x: 1, y: 2 } }).flipped;     // { x: 2, y: 1 }\n\
                HasArea: { area: Float64 };\n\
                Circle:  { r: Float64, area: r * r * 3.0 };\n\
                Square:  { side: Float64, area: side * side };\n\
                measure: { shape: HasArea, twice: shape.area * 2.0 };\n\
-               m1: (measure & { shape: Circle & { r: 1.float } }).twice;   // 6.0\n";
+               m1: (measure: { shape: Circle: { r: 1.float } }).twice;   // 6.0\n";
     shows(src, "there", "{ x: 2, y: 1 }");
     holds(&format!("{src}ok: m1 == 6.float;"), "ok");
 }
@@ -319,7 +319,7 @@ fn s4_brands() {
     holds(&format!("{src}ok: metres != feet;"), "ok");
     holds(
         &format!(
-            "{src}m: Metres & {{ value: 1.float }};\nok: match m {{ Feet => false, _ => true }};"
+            "{src}m: Metres: {{ value: 1.float }};\nok: match m {{ Feet => false, _ => true }};"
         ),
         "ok",
     );
@@ -345,16 +345,16 @@ describe: { v: _, word: match v {
 #[test]
 fn s5_match() {
     let w = |e: &str, word: &str| shows(&format!("{MATCH}r: {e};"), "r", &format!("\"{word}\""));
-    w("(sign & { n: -4 }).word", "negative");
-    w("(sign & { n: 0 }).word", "zero");
-    w("(describe & { v: [1, 2] }).word", "a pair");
-    w("(describe & { v: \"s\" }).word", "text");
-    w("(describe & { v: 2.5 }).word", "something else");
+    w("(sign: { n: -4 }).word", "negative");
+    w("(sign: { n: 0 }).word", "zero");
+    w("(describe: { v: [1, 2] }).word", "a pair");
+    w("(describe: { v: \"s\" }).word", "text");
+    w("(describe: { v: 2.5 }).word", "something else");
 }
 
 #[test]
 fn s5_is() {
-    let src = "Adult: Int & >= 18;\nage: 30;\nname: \"bob\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"red\";\n\
+    let src = "Adult: Int: >= 18;\nage: 30;\nname: \"bob\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"red\";\n\
                adult: age is Adult;\nok:    name is r\"[a-z]+\";\nsmall: n is < 4;                   // the same as n < 4\nknown: c is in colours;\ndigit: n is in 0..=9;\n";
     for n in ["adult", "ok", "small", "known", "digit"] {
         shows(src, n, "true");
@@ -385,7 +385,7 @@ const ARMS: &str = "\
 HasArea: { area: Float64 };
 Circle:  { r: Float64, area: r * r * 3.0 };
 Square:  { side: Float64, area: side * side };
-c: Circle & { r: 1.float };
+c: Circle: { r: 1.float };
 kind: match c {
     Circle => \"circle\",
     Square => \"square\",
@@ -395,13 +395,13 @@ half: { n: Int, value: match n % 2 {
     0 => (n / 2).floor,
     _ => Odd,
 } };
-quarter: { of: Int, value: match (half & { n: of }).value {
+quarter: { of: Int, value: match (half: { n: of }).value {
     Odd => Odd,
-    h   => (half & { n: h }).value,
+    h   => (half: { n: h }).value,
 } };
 tag NoArea;
 area_of: { thing: _, area: match thing {
-    s & HasArea => s.area,
+    s: HasArea => s.area,
     _           => NoArea,
 } };
 ";
@@ -410,22 +410,22 @@ area_of: { thing: _, area: match thing {
 fn s5_arms_over_structs_failures_and_interfaces() {
     shows(ARMS, "kind", "\"circle\"");
     shows(
-        &format!("{ARMS}r: (quarter & {{ of: 12 }}).value;"),
+        &format!("{ARMS}r: (quarter: {{ of: 12 }}).value;"),
         "r",
         "3",
     );
     shows(
-        &format!("{ARMS}r: (quarter & {{ of: 6 }}).value;"),
+        &format!("{ARMS}r: (quarter: {{ of: 6 }}).value;"),
         "r",
         "Odd",
     );
     shows(
-        &format!("{ARMS}r: (area_of & {{ thing: 5 }}).area;"),
+        &format!("{ARMS}r: (area_of: {{ thing: 5 }}).area;"),
         "r",
         "NoArea",
     );
     holds(
-        &format!("{ARMS}ok: (area_of & {{ thing: c }}).area == 3.float;"),
+        &format!("{ARMS}ok: (area_of: {{ thing: c }}).area == 3.float;"),
         "ok",
     );
 }
@@ -436,16 +436,16 @@ fn s5_arms_over_structs_failures_and_interfaces() {
 fn s6_clamp_needs_a_match() {
     // `value` may be never for an `n` from Rust, so where it is needed it does not build
     fails(
-        "clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).value;",
+        "clamp: { n: Int32, value: Int8: n };\nv: (clamp: { n: 300 }).value;",
         "v",
     );
     // and then the whole struct is `never` (section 3): its `n` cannot be read either
     fails(
-        "clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 300 }).n;",
+        "clamp: { n: Int32, value: Int8: n };\nv: (clamp: { n: 300 }).n;",
         "v",
     );
     shows(
-        "clamp: { n: Int32, value: Int8 & n };\nv: (clamp & { n: 5 }).value;",
+        "clamp: { n: Int32, value: Int8: n };\nv: (clamp: { n: 5 }).value;",
         "v",
         "5",
     );
@@ -453,8 +453,8 @@ fn s6_clamp_needs_a_match() {
 
 mod run_time {
     graph::graph! {
-        clamp: { n: Int32, value: Int8 & match n {
-            m & Int8 => m,
+        clamp: { n: Int32, value: Int8: match n {
+            m: Int8 => m,
             > 127    => 127,
             _        => -128,
         } };
@@ -488,9 +488,9 @@ fn s6_what_arrives_while_the_program_runs() {
 
 mod warmer {
     graph::graph! {
-        Celsius: Float64 & >= -273.15;
-        warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
-            fine & Celsius => fine,
+        Celsius: Float64: >= -273.15;
+        warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
+            fine: Celsius => fine,
             _            => t,
         } };
         export warmer;
@@ -513,18 +513,18 @@ fn s6_warmer_runs() {
 
 #[test]
 fn s6_warmer_while_compiling() {
-    let src = "Celsius: Float64 & >= -273.15;
-               warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
-                   fine & Celsius => fine,
+    let src = "Celsius: Float64: >= -273.15;
+               warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
+                   fine: Celsius => fine,
     _            => t,
 } };
 ";
     holds(
-        &format!("{src}ok: (warmer & {{ t: 20.float, by: 1.5.float }}).value == 21.5.float;"),
+        &format!("{src}ok: (warmer: {{ t: 20.float, by: 1.5.float }}).value == 21.5.float;"),
         "ok",
     );
     holds(
-        &format!("{src}ok: (warmer & {{ t: 20.float, by: -400.float }}).value == 20.float;"),
+        &format!("{src}ok: (warmer: {{ t: 20.float, by: -400.float }}).value == 20.float;"),
         "ok",
     );
 }
@@ -550,16 +550,16 @@ fn s6_graph_is_a_list_of_steps() {
 const FOR: &str = "\
 xs:      [3, 1, 2];
 doubled: [x * 2 for x in xs];             // [6, 2, 4]
-big:    [x for x & > 1 in xs];            // [3, 2]
+big:    [x for x: > 1 in xs];            // [3, 2]
 pairs:  [[1, \"one\"], [2, \"two\"]];
 firsts: [a for [a, b] in pairs];          // [1, 2]
-evens: [x for x & % 2 == 0 in xs];        // [2]
-small: [x for x & .len < 3 in [[1], [1, 2, 3]]];
+evens: [x for x: % 2 == 0 in xs];        // [2]
+small: [x for x: .len < 3 in [[1], [1, 2, 3]]];
 rows:  [{ id: 1, done: true }, { id: 2, done: false }];
-todo:  [r.id for r & { done: false } in rows];   // [2]
+todo:  [r.id for r: { done: false } in rows];   // [2]
 gone:  1;
-kept:  [r for r & .id != gone in rows];
-ascending: [[a, b] for a in xs, b & > a in xs];
+kept:  [r for r: .id != gone in rows];
+ascending: [[a, b] for a in xs, b: > a in xs];
 fours: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in xs, b in xs]];
 grid: [[x, y] for x in 0..3, y in 0..2];
 prices: { apple: 3, pear: 2 };
@@ -612,7 +612,7 @@ fn s8_sets_written_as_lists() {
 
 #[test]
 fn s8_sets_that_can_be_listed() {
-    let src = "seen:  in [\"ann\", \"bo\", \"ann\"];     // \"ann\" | \"bo\"\ncount: seen.len;                    // 2\n";
+    let src = "seen: in [\"ann\", \"bo\", \"ann\"];     // \"ann\" | \"bo\"\ncount: seen.len;                    // 2\n";
     shows(src, "count", "2");
     // (was: `for` walks the set) Q7: `for` walks lists only; a set keeps its members in
     // `members`
@@ -634,8 +634,8 @@ fn s8_names_that_mention_themselves() {
                xs:    [3, 1, 2];\n\
                sums:  [0, ..[sums[i] + xs[i] for i in 0..xs.len]];\n\
                total: sums[xs.len];                             // 6\n\
-               fact: { n: Nat, value: Int & match n {\n    0 | 1   => 1,\n    m & > 1 => m * (fact & { n: m - 1 }).value,\n} };\n\
-               f5b: (fact & { n: 5 }).value;                     // 120\n";
+               fact: { n: Nat, value: Int: match n {\n    0 | 1   => 1,\n    m: > 1 => m * (fact: { n: m - 1 }).value,\n} };\n\
+               f5b: (fact: { n: 5 }).value;                     // 120\n";
     shows(src, "tenth", "1024");
     shows(src, "f5", "120");
     shows(src, "total", "6");
@@ -665,9 +665,9 @@ fn s8_names_that_mention_themselves() {
 fn s9_vec2() {
     let src = "Vec2: { x: Rational, y: Rational };\n\
                Vec2: { add: { left: _, right: _, value: match [left, right] {\n\
-                   [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },\n\
+                   [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },\n\
                    _                    => never,\n} } };\n\
-               p: Vec2 & { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
+               p: Vec2: { x: 1, y: 2 };\nq: p + p;                                // { x: 2, y: 4 }\n";
     shows(src, "q.x", "2");
     shows(src, "q.y", "4");
 }
@@ -678,11 +678,11 @@ fn s9_by_fields() {
     let src = "Point: { ..by_fields, x: Int32, y: Int32 };\n";
     builds(src);
     holds(
-        &format!("{src}ok: (Point & {{ x: 1, y: 2 }}) == (Point & {{ x: 1, y: 2 }});"),
+        &format!("{src}ok: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
         "ok",
     );
     holds(
-        &format!("{src}ok: (Point & {{ x: 1, y: 2 }}) < (Point & {{ x: 2, y: 0 }});"),
+        &format!("{src}ok: (Point: {{ x: 1, y: 2 }}) < (Point: {{ x: 2, y: 0 }});"),
         "ok",
     );
 }
@@ -692,8 +692,8 @@ fn s9_by_fields() {
 #[test]
 fn s10_fields_a_value_has() {
     let src = "line:  \"  two words \";\nshout: line.trim.upper;         // \"TWO WORDS\"\nlow:   [4, 9].min;              // 4\n\
-               words: (split & { text: line.trim, by: \" \" }).parts;            // [\"two\", \"words\"]\n\
-               label: (format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
+               words: (split: { text: line.trim, by: \" \" }).parts;            // [\"two\", \"words\"]\n\
+               label: (format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\n\
                maybe: Int32 | None;\n\
                names: [\"ann\", \"bo\", \"ann\"];\n\
                seen:  { name: None for name in names };    // { ann: None, bo: None }\n";
@@ -714,7 +714,7 @@ fn s10_fields_a_value_has() {
 fn s10_texts_with_holes() {
     let src = r#"n: 3; total: 12; w: 6;
 label: f"{n} of {total}";                                          // "3 of 12"
-same:  (format & { text: "{} of {}", with: [n, total] }).value;    // the same text
+same:  (format: { text: "{} of {}", with: [n, total] }).value;    // the same text
 cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]"
 "#;
     shows(src, "label", "\"3 of 12\"");
@@ -726,7 +726,7 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
         "{ text: \"{} of {}\", with: [3, 12] }",
     );
     // the template example
-    let page = "page: { name: \"hello\", html: Html & t\"<p>{name}</p>\" };";
+    let page = "page: { name: \"hello\", html: Html: t\"<p>{name}</p>\" };";
     shows(
         &format!("{page}r: page.html.html;"),
         "r",
@@ -734,7 +734,7 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
     );
     // an `Html` in a hole of another is put in as its `html`, its finished text
     let parts =
-        "name: \"hello\";\npart: Html & t\"<b>{name}</b>\";\nwhole: Html & t\"<p>{part}</p>\";";
+        "name: \"hello\";\npart: Html: t\"<b>{name}</b>\";\nwhole: Html: t\"<p>{part}</p>\";";
     shows(
         &format!("{parts}r: whole.html;"),
         "r",
@@ -744,12 +744,12 @@ cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]
     shows(&format!("{parts}r: whole is Html;"), "r", "true");
     // a text in a hole of an `Html` is escaped; in a `Template` it is written as it is
     shows(
-        "w: \"<i>\";\nr: (Html & t\"<p>{w}</p>\").html;",
+        "w: \"<i>\";\nr: (Html: t\"<p>{w}</p>\").html;",
         "r",
         "\"<p>&lt;i&gt;</p>\"",
     );
     shows(
-        "w: \"<i>\";\nr: (Template & t\"<p>{w}</p>\").value;",
+        "w: \"<i>\";\nr: (Template: t\"<p>{w}</p>\").value;",
         "r",
         "\"<p><i></p>\"",
     );
@@ -771,14 +771,14 @@ fn s10_sets_held_as_data() {
 
 #[test]
 fn s10_a_map_with_known_fields() {
-    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { k: v for [k, v] in pairs };\nm: { unit: \"km\" } & rates;\n";
+    let src = "pairs: [[\"a\", \"1\"], [\"b\", \"2\"]];\nrates: { k: v for [k, v] in pairs };\nm: { unit: \"km\" }: rates;\n";
     shows(
-        &format!("{src}r: (get & {{ from: m, at: \"unit\" }}).value;"),
+        &format!("{src}r: (get: {{ from: m, at: \"unit\" }}).value;"),
         "r",
         "\"km\"",
     );
     shows(
-        &format!("{src}r: (get & {{ from: m, at: \"b\" }}).value;"),
+        &format!("{src}r: (get: {{ from: m, at: \"b\" }}).value;"),
         "r",
         "\"2\"",
     );
@@ -788,7 +788,7 @@ fn s10_a_map_with_known_fields() {
 #[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
 fn s10_wrap() {
     shows(
-        "sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;",
+        "sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;",
         "sum32",
         "-294967296",
     );
@@ -797,7 +797,7 @@ fn s10_wrap() {
 #[test]
 fn s10_written_out_is_a_list() {
     shows(
-        "written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };   // [10, 20]\n",
+        "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };   // [10, 20]\n",
         "written_out.len",
         "2",
     );
@@ -824,11 +824,11 @@ const UNITS: &str = include_str!("../examples/units/units.graph");
 #[test]
 fn s11_units_examples() {
     let src = format!(
-        "{UNITS}\ntrip:  Kilometres & {{ amount: 12.5 }};\ntime:  Hours & {{ amount: 1 / 4 }};\n\
-         extra: Metres & {{ amount: 500 }};\n\
+        "{UNITS}\ntrip:  Kilometres: {{ amount: 12.5 }};\ntime:  Hours: {{ amount: 1 / 4 }};\n\
+         extra: Metres: {{ amount: 500 }};\n\
          speed:  trip / time;\nlonger: trip + extra;\narea:   trip * trip;\ndouble: 2 * trip;\n\
-         metres: (convert & {{ from: trip, to: metre }}).value;\nfurther: trip > extra;\n\
-         near:   (close & {{ a: trip, b: metres,\n                   within: Metres & {{ amount: 1 }} }}).value;\n"
+         metres: (convert: {{ from: trip, to: metre }}).value;\nfurther: trip > extra;\n\
+         near:   (close: {{ a: trip, b: metres,\n                   within: Metres: {{ amount: 1 }} }}).value;\n"
     );
     shows(&src, "speed.amount", "50");
     shows(&src, "speed.unit.short_name", "\"km/h\"");
@@ -868,7 +868,7 @@ fn s12_counter() {
             step:   Int32,
             count:  Int64,
             total:  count + clicks.len * step,
-            next:   { count: (wrap & { n: total, into: Int64 }).value },
+            next:   { count: (wrap: { n: total, into: Int64 }).value },
             big:    next.count > 5,
         };",
     );
@@ -880,14 +880,14 @@ fn s12_counter() {
 #[test]
 fn s13_repl_answers() {
     // the questions of the REPL example, asked of the program
-    let src = "Adult: Int & >= 18;\nage: Adult;\nage: 30;\nr: age + 1;\n";
+    let src = "Adult: Int: >= 18;\nage: Adult;\nage: 30;\nr: age + 1;\n";
     shows(src, "r", "31");
     let src = format!(
-        "{UNITS}\ntrip:  Kilometres & {{ amount: 12.5 }};\ntime:  Hours & {{ amount: 1 / 4 }};\n\
+        "{UNITS}\ntrip:  Kilometres: {{ amount: 12.5 }};\ntime:  Hours: {{ amount: 1 / 4 }};\n\
          amt: (trip / time).amount;\nshort: (trip / time).unit.short_name;\n"
     );
     // (the library is pasted into the program, so its patterns see the program's names:
-    // a top-level `a` would be read by the library's `[a & Quantity, …]`)
+    // a top-level `a` would be read by the library's `[a: Quantity, …]`)
     shows(&src, "amt", "50");
     shows(&src, "short", "\"km/h\"");
 }
@@ -898,9 +898,9 @@ fn s13_what_is_left_of_pace() {
     let src = format!(
         "{UNITS}\nkm_per_h: {{ dims: {{ m: 1, kg: 0, s: -1, A: 0, K: 0, mol: 0, cd: 0 }},\n\
          scale: 5 / 18, offset: 0, short_name: \"km/h\" }};\n\
-         left: {{ distance: Kilometres & {{ amount: Float64 }}, taken: Hours & {{ amount: Float64 }},\n\
-         speed: Quantity & {{ unit: km_per_h, amount: distance.amount / taken.amount }} }};\n\
-         ok: (left & {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }}).speed.amount == 50;\n"
+         left: {{ distance: Kilometres: {{ amount: Float64 }}, taken: Hours: {{ amount: Float64 }},\n\
+         speed: Quantity: {{ unit: km_per_h, amount: distance.amount / taken.amount }} }};\n\
+         ok: (left: {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }}).speed.amount == 50;\n"
     );
     holds(&src, "ok");
 }
@@ -908,10 +908,10 @@ fn s13_what_is_left_of_pace() {
 /// Section 10's `rust:` example and what it says about the three tests of a text.
 #[test]
 fn s10_starts_with_ends_with_contains() {
-    let src = "rust:  (ends_with & { text: \"main.rs\", this: \".rs\" }).value;    // true\n\
+    let src = "rust:  (ends_with: { text: \"main.rs\", this: \".rs\" }).value;    // true\n\
                same:  \"main.rs\" is r\".*\\.rs\";\n\
-               start: (starts_with & { text: \"main.rs\", this: \"\" }).value;\n\
-               has:   (contains & { text: \"main.rs\", this: \"n.r\" }).value;\n";
+               start: (starts_with: { text: \"main.rs\", this: \"\" }).value;\n\
+               has:   (contains: { text: \"main.rs\", this: \"n.r\" }).value;\n";
     holds(src, "rust");
     holds(src, "same");
     holds(src, "start");
@@ -1038,7 +1038,10 @@ fn program_blocks(pages: &[&str]) -> Vec<String> {
                 .chars()
                 .take_while(|c| c.is_alphanumeric() || *c == '_')
                 .collect();
-            !name.is_empty() && first[name.len()..].starts_with(':')
+            // (a block that says it is not in the example is an illustration of the page)
+            !name.is_empty()
+                && first[name.len()..].starts_with(':')
+                && !b.trim_start().starts_with("// not in the example")
         })
         .collect()
 }
@@ -1172,12 +1175,12 @@ fn the_state_chapter_is_the_examples() {
     let cases: [(&str, &[&str], &str); 4] = [
         (
             "state/fields.md",
-            &["counter: Fields &", "// one click"],
+            &["counter: Fields:", "// one click"],
             include_str!("../examples/state/fields.graph"),
         ),
         (
             "state/reducers.md",
-            &["counter: Reducer &", "kept: { ..counter", "update: counter.update"],
+            &["counter: Reducer:", "kept: { ..counter", "update: counter.update"],
             include_str!("../examples/state/reducer_local.graph"),
         ),
         (
@@ -1187,7 +1190,7 @@ fn the_state_chapter_is_the_examples() {
         ),
         (
             "state/event-log.md",
-            &["counter: EventLog &", "check: (counter & { events"],
+            &["counter: EventLog:", "check: (counter: { events"],
             include_str!("../examples/state/event_log.graph"),
         ),
     ];

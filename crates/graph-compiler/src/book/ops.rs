@@ -319,7 +319,7 @@ impl Ev {
         }
         // exact: `/` and `%` need the divisor known not to be 0 (section 2)
         let mut cond: Option<TermId> = None;
-        // the set the divisor is known to be in may already leave 0 out (`Rational & > 0`)
+        // the set the divisor is known to be in may already leave 0 out (`Rational: > 0`)
         let zero_apart = match &b {
             V::Res(_, s) => self.disjoint(s, &V::Val(Value::Num(rat(0))))?,
             _ => false,

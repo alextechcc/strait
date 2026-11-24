@@ -303,7 +303,7 @@ impl Ev {
             _ => err(
                 "E-NEVER",
                 span,
-                format!("`{what}` needs a `{field}` known not to be empty (narrow it with a `match`, for example `b & r\"(?s).+\"`)"),
+                format!("`{what}` needs a `{field}` known not to be empty (narrow it with a `match`, for example `b: r\"(?s).+\"`)"),
             ),
         }
     }
@@ -931,8 +931,8 @@ impl Ev {
     }
 
     /// Whether a field has somewhere to start (section 8) that is a set, not one value: a
-    /// statement about it with a part, among those joined with `&`, that mentions no field of
-    /// the struct (`lo: Int32 & <= hi` starts from `Int32`; `n: n - 1` has nowhere to start),
+    /// statement about it with a part, among those joined with `:`, that mentions no field of
+    /// the struct (`lo: Int32: <= hi` starts from `Int32`; `n: n - 1` has nowhere to start),
     /// and no part that is a value written out (`lo: 2`) or given.
     pub fn field_starts_from_a_set(&self, sv: &StructV, f: &str) -> bool {
         fn written_value(e: &ast::Expr) -> bool {
@@ -1420,7 +1420,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("list", "sort") => "did you mean `sorted`?",
         ("list", "enumerate") => "did you mean `enumerated`?",
         ("list", "map" | "filter" | "each" | "foreach" | "flatmap" | "collect") => {
-            "changing and choosing members is `for`: `[x * 2 for x in xs]`, `[x for x & > 1 in xs]` (section 7)"
+            "changing and choosing members is `for`: `[x * 2 for x in xs]`, `[x for x: > 1 in xs]` (section 7)"
         }
         ("list", "fold" | "reduce" | "foldl" | "foldr" | "scan") => {
             "carrying a value along a list is a list that mentions itself: `sums: [0, ..[sums[i] + xs[i] for i in 0..xs.len]];` (section 8)"
@@ -1428,17 +1428,17 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("list", "contains" | "includes" | "has" | "member") => "whether a value is a member is `x is in xs` (section 5)",
         ("list", "isempty" | "empty") => "whether a list is empty is `xs is []`, or `xs.len == 0`",
         ("list", "unique" | "distinct" | "dedup" | "toset") => "the members of a list, each once, are `(in xs).members` (section 8)",
-        ("list", "join") => "texts are joined by the library's `join`: `(join & { parts: xs, by: \", \" }).text` (section 10)",
-        ("list", "zip") => "two lists side by side are the library's `zip`: `(zip & { left: xs, right: ys }).value` (section 10)",
+        ("list", "join") => "texts are joined by the library's `join`: `(join: { parts: xs, by: \", \" }).text` (section 10)",
+        ("list", "zip") => "two lists side by side are the library's `zip`: `(zip: { left: xs, right: ys }).value` (section 10)",
         ("list", "product") => "a list has `sum`, `min` and `max`; a product is carried along the list: `ps: [1, ..[ps[i] * xs[i] for i in 0..xs.len]];` and `ps[xs.len]` (section 8)",
         ("text", "uppercase" | "toupper" | "touppercase" | "upcase") => "did you mean `upper`?",
         ("text", "lowercase" | "tolower" | "tolowercase" | "downcase") => "did you mean `lower`?",
         ("text", "strip" | "trimmed") => "did you mean `trim`?",
-        ("text", "split") => "a text is cut by the library's `split`: `(split & { text: s, by: \",\" }).parts` (section 10)",
-        ("text", "replace") => "the library's `replace` does this: `(replace & { text: s, this: \"a\", with: \"b\" }).text_after` (section 10)",
-        ("text", "startswith" | "hasprefix") => "the library's `starts_with` asks this: `(starts_with & { text: s, this: \"ab\" }).value` (section 10)",
-        ("text", "endswith" | "hassuffix") => "the library's `ends_with` asks this: `(ends_with & { text: s, this: \"ab\" }).value` (section 10)",
-        ("text", "contains" | "includes" | "has") => "the library's `contains` asks this: `(contains & { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "split") => "a text is cut by the library's `split`: `(split: { text: s, by: \",\" }).parts` (section 10)",
+        ("text", "replace") => "the library's `replace` does this: `(replace: { text: s, this: \"a\", with: \"b\" }).text_after` (section 10)",
+        ("text", "startswith" | "hasprefix") => "the library's `starts_with` asks this: `(starts_with: { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "endswith" | "hassuffix") => "the library's `ends_with` asks this: `(ends_with: { text: s, this: \"ab\" }).value` (section 10)",
+        ("text", "contains" | "includes" | "has") => "the library's `contains` asks this: `(contains: { text: s, this: \"ab\" }).value` (section 10)",
         ("text", "first" | "rest" | "head" | "tail" | "last" | "reversed" | "sorted" | "characters" | "bytes" | "codepoints") => {
             "a text is not a list: its characters are the list `chars`, as in `s.chars[0]` (section 7)"
         }
@@ -1453,7 +1453,7 @@ fn other_name_for_field(kind: &str, name: &str) -> Option<&'static str> {
         ("struct" | "map", "keys" | "names") => "the names of a struct's fields are `[k for k: _ in s]` (section 10)",
         ("struct" | "map", "values") => "the values of a struct's fields are `[v for _: v in s]` (section 10)",
         ("struct" | "map", "entries" | "items" | "pairs") => "a struct's `[name, value]` pairs are its field `fields` (section 10)",
-        ("struct" | "map", "get") => "a field whose name is not known when compiling is read with the library's `get`: `(get & { from: s, at: name }).value` (section 10)",
+        ("struct" | "map", "get") => "a field whose name is not known when compiling is read with the library's `get`: `(get: { from: s, at: name }).value` (section 10)",
         _ => return None,
     })
 }

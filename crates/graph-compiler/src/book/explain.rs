@@ -1,6 +1,6 @@
 //! What an error says about the values that decided it: an expression written again with the
 //! values of its names put in their place (`lo <= hi` is `9 <= 2`, which is false), a value
-//! written short, and what a set of the library is (`Int8` is `Int & >= -128 & <= 127`).
+//! written short, and what a set of the library is (`Int8` is `Int: >= -128: <= 127`).
 //!
 //! Nothing here decides anything: each piece is worked out again, without failing, the way
 //! the program works it out, and only written down.
@@ -138,7 +138,7 @@ impl Ev {
         }
     }
 
-    /// Why two sides of `&` have nothing in common, with what each is: a value and a set it
+    /// Why two sides of `:` have nothing in common, with what each is: a value and a set it
     /// is not in ("`a + a` is `2000000000 + 2000000000`, which is 4000000000, and that is
     /// not in `Int32`"), or two sets; each set of the library the program names is said with
     /// its statement on a line of its own (a step of why).
@@ -295,7 +295,7 @@ impl Ev {
     }
 
     /// What a set the library names is, for a name written in the program that means it
-    /// (`Int8` is `Int & >= -128 & <= 127`): its statement in the prelude. `None` for any
+    /// (`Int8` is `Int: >= -128: <= 127`): its statement in the prelude. `None` for any
     /// other expression, or a name the program defines itself.
     pub(crate) fn library_gloss(&self, e: &ast::Expr) -> Option<String> {
         let ast::ExprKind::Name(n) = &e.kind else {
@@ -325,7 +325,7 @@ fn pattern_text(p: &ast::Pattern) -> String {
 }
 
 /// A set the compiler keeps as a description, written as the language writes it
-/// (`Int & >= 0`, `Int`), for a message.
+/// (`Int: >= 0`, `Int`), for a message.
 pub(crate) fn desc_text(d: &crate::value::Desc) -> String {
     use crate::value::{Desc, Value};
     match d {
@@ -337,7 +337,7 @@ pub(crate) fn desc_text(d: &crate::value::Desc) -> String {
             if let Some(h) = hi {
                 parts.push(format!("<= {}", Value::Num(h.clone())));
             }
-            parts.join(" & ")
+            parts.join(": ")
         }
         other => other.to_string(),
     }

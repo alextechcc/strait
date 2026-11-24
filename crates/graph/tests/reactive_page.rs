@@ -1,5 +1,5 @@
 //! The reactive page (`examples/reactive_page/page.graph`): a component given its database
-//! once, with `&`, passed down a tree of views; run from Rust, it recomputes only what reads
+//! once, with `:`, passed down a tree of views; run from Rust, it recomputes only what reads
 //! what changed, and nothing it leaves for run time could have been worked out while
 //! compiling.
 

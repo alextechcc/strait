@@ -243,7 +243,7 @@ impl App {
     }
 
     /// Runs a struct with the inputs given: the program compiled again with
-    /// `__run: name & { inputs }` (section 13: running is giving more), each output read.
+    /// `__run: name: { inputs }` (section 13: running is giving more), each output read.
     pub(crate) fn run(&self, s: &mut Session, f: &[(String, String)]) -> Response {
         let name = get(f, "name").unwrap_or("").to_string();
         if !name.chars().all(|c| c.is_alphanumeric() || c == '_') || name.is_empty() {
@@ -272,7 +272,7 @@ impl App {
         let given = if values.is_empty() {
             name.clone()
         } else {
-            format!("{name} & {}", nested(&values))
+            format!("{name}: {}", nested(&values))
         };
         let src = format!("{}\n__run: {given};\n", s.repl.program_text());
         if src.len() > self.limits.max_program {

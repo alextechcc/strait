@@ -17,7 +17,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         .collect();
     cells.push(Cell {
         id: "ask".into(),
-        code: "p: page & { users: [[\"u1\", \"Ann\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u9\", \"Who?\"]], selected: \"u1\" };\np.view"
+        code: "p: page: { users: [[\"u1\", \"Ann\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u9\", \"Who?\"]], selected: \"u1\" };\np.view"
             .into(),
     });
     let r = run("", cells);
@@ -48,7 +48,7 @@ fn ask(question: &str) -> graph_web::notebook::CellResult {
     cells.push(Cell {
         id: "ask".into(),
         code: format!(
-            "p: page & {{ users: [[\"u1\", \"<script>alert(1)</script>\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u1\", \"Hi\"]], selected: \"u1\" }};\n{question}"
+            "p: page: {{ users: [[\"u1\", \"<script>alert(1)</script>\"], [\"u2\", \"Bo\"]], comments: [[\"u2\", \"Nice <b>page</b>!\"], [\"u1\", \"Hi\"]], selected: \"u1\" }};\n{question}"
         ),
     });
     let r = run("", cells);
@@ -88,7 +88,7 @@ fn the_page_and_each_view_preview_as_html_with_names_escaped() {
         ("p.side", "<aside class=\"profile\">"),
         ("p.talk", "<ul class=\"comments\">"),
         (
-            "banner & { show_user: p.profile, current: \"u1\" }",
+            "(banner: { show_user: p.profile, current: \"u1\" })",
             "<header>",
         ),
     ] {

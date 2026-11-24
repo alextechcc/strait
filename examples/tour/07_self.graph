@@ -51,15 +51,15 @@ total: sums[xs.len];
 
 /// `n` factorial: 1 × 2 × … × n.
 fact: { n: Nat,
-    value: Int & match n {
+    value: Int: match n {
         0 | 1   => 1,
-        m & > 1 => m * (fact & { n: m - 1 }).value,
+        m: > 1 => m * (fact: { n: m - 1 }).value,
     },
 };
 
-f5: (fact & { n: 5 }).value;
+f5: (fact: { n: 5 }).value;
 f5: 120;
 
 //! ```
-//! (fact & { n: 10 }).value
+//! (fact: { n: 10 }).value
 //! ```

@@ -11,15 +11,15 @@ Month:   1..=12;
 Port:    0..65536;
 Natural: 0..;                // 0, 1, 2, … with no end
 date:    { month: Month, day: 1..=31 };
-Hand:    [Str; 1..=5];       // one to five texts: the count is `>= 1 & <= 5`
+Hand:    [Str; 1..=5];       // one to five texts: the count is `>= 1: <= 5`
 ```
 
 A range is a set like any other, so it is a pattern as it stands: `n is 0..=9`,
 `match n { 0..=9 => "digit", _ => "more" }`, `day: 1..=31`. `0..=9` is the same set as
-`Int & >= 0 & <= 9`. The compiler keeps it as its two ends, so asking whether a value is in
+`Int: >= 0: <= 9`. The compiler keeps it as its two ends, so asking whether a value is in
 a long range costs no more than in a short one, and a value that arrives while the program
 runs is tested against the two ends, not looked for in a list. It holds whole numbers only,
-where the bounds `>= 0 & <= 9` alone also hold a half.
+where the bounds `>= 0: <= 9` alone also hold a half.
 
 `in` of a set is the set, so `in 0..=9`, as programs wrote it when a range was a list, is
 still `0..=9`; the book writes the range alone.

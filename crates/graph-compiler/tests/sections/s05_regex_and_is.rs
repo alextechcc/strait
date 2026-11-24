@@ -10,14 +10,14 @@ use crate::support::*;
 // Regexes (section 2) and `is` (section 5)
 // ---------------------------------------------------------------------------------------
 
-const WORD: &str = "Word: Str & r\"[a-z]+\";\n";
+const WORD: &str = "Word: Str: r\"[a-z]+\";\n";
 
 #[test]
 fn regex_is_the_set_of_texts_it_matches() {
-    shows(&format!("{WORD}w: Word & \"abc\";"), "w", "\"abc\"");
-    fails(&format!("{WORD}w: Word & \"Abc\";"), "w");
+    shows(&format!("{WORD}w: Word: \"abc\";"), "w", "\"abc\"");
+    fails(&format!("{WORD}w: Word: \"Abc\";"), "w");
     // the whole text, not a part of it
-    fails(&format!("{WORD}w: Word & \"abc1\";"), "w");
+    fails(&format!("{WORD}w: Word: \"abc1\";"), "w");
 }
 
 #[test]
@@ -32,7 +32,7 @@ fn regex_as_match_arms_on_a_known_text() {
 #[test]
 fn regex_asks_only_about_something_known_to_be_a_text() {
     does_not_build("S: { t: Int32 | Str, ok: t is r\"a\" };");
-    builds("S: { t: Int32 | Str, ok: match t { s & Str => s is r\"a\", _ => false } };");
+    builds("S: { t: Int32 | Str, ok: match t { s: Str => s is r\"a\", _ => false } };");
 }
 
 #[test]
@@ -61,18 +61,18 @@ fn regex_arms_must_cover_every_text() {
     builds("S: { t: Str, k: match t { r\"(?s)a.*\" => 1, r\"(?s)[^a].*\" => 2, \"\" => 3 } };");
     // a gap said so
     let src = "S: { t: Str, k: match t { r\".*\" => 1, _ => never } };";
-    fails(&format!("{src} x: (S & {{ t: \"\\n\" }}).k;"), "x");
-    shows(&format!("{src} x: (S & {{ t: \"ab\" }}).k;"), "x", "1");
+    fails(&format!("{src} x: (S: {{ t: \"\\n\" }}).k;"), "x");
+    shows(&format!("{src} x: (S: {{ t: \"ab\" }}).k;"), "x", "1");
 }
 
 #[test]
 fn a_text_value_narrowed_by_a_regex_arm() {
-    builds("S: { t: Str, w: Word & match t { x & Word => x, _ => \"none\" } };\nWord: Str & r\"[a-z]+\";");
+    builds("S: { t: Str, w: Word: match t { x: Word => x, _ => \"none\" } };\nWord: Str: r\"[a-z]+\";");
 }
 
 #[test]
 fn is_asks_whether_a_value_fits_a_pattern() {
-    let src = "Adult: Int & >= 18;\nage: 30;\nname: \"ann\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"blue\";\n";
+    let src = "Adult: Int: >= 18;\nage: 30;\nname: \"ann\";\nn: 3;\ncolours: [\"red\", \"green\"];\nc: \"blue\";\n";
     holds(&format!("{src}ok: age is Adult;"), "ok");
     holds(&format!("{src}ok: name is r\"[a-z]+\";"), "ok");
     holds(&format!("{src}ok: n is < 4;"), "ok");

@@ -8,7 +8,7 @@ its first member; `rest`, the list of the others; and `len`, which is `rest.len 
 Brackets are the short way to write one:
 
 ```graph
-pair:   [10, 20];         // Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } }
+pair:   [10, 20];         // Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } }
 empty:  [];               // Empty
 longer: [1, 2, ..pair];   // 1, 2, 10, 20
 ```
@@ -26,9 +26,9 @@ reading position 5 of such a list is one step, not five.
 Everything said about structs in [Structs](../structs/README.md) and [Operations on sets](../set-operations/README.md) holds for lists, since a list is one:
 
 - **Each position has its own set.** `[Str, Int32]` is a text followed by a number.
-- **`&` works position by position**, because it works field by field.
-  `[10, _] & [_, 20]` is `[10, 20]`.
-- **Length is ordinary narrowing.** `[10, 20] & [10, 20, 30]` leaves nothing: one says
+- **`:` works position by position**, because it works field by field.
+  `[10, _]: [_, 20]` is `[10, 20]`.
+- **Length is ordinary narrowing.** `[10, 20]: [10, 20, 30]` leaves nothing: one says
   `len` is 2 and the other 3.
 - **A position can be read only when the list is known to have it.**
 
@@ -40,7 +40,7 @@ The rest of the list notation is short for something about `first` and `rest`:
 | `xs.len` | how many members there are: a whole number |
 | `[1, 2, ..pair]` | `pair` is the rest after 2: `[1, 2, 10, 20]` |
 | `[0, ..xs, 9, ..ys]` | the members of each in turn ([Walking with for](../for/README.md)) |
-| `[p, ..more]` as a pattern | `Cons & { first: p, rest: more }` |
+| `[p, ..more]` as a pattern | `Cons: { first: p, rest: more }` |
 | `[0; 4]` | `0` written out 4 times: `[0, 0, 0, 0]` |
 | `[p, q; n]` | `p, q` written out `n` times over; `[p, q; 0]` is `[]` |
 | `[p, q; _]` | the set `R` of `R: [] \| [p, q, ..R];` ([Sets, and names that mention themselves](../sets-and-self/README.md)), without a name |
@@ -86,7 +86,7 @@ with no end has no answer, so it does not build.
 | `xs.len`, `sum`, `min`, `max`, `sorted`, `reversed`, `enumerated` | refused | they read to the end |
 | `xs == ys`, `xs < ys` | refused | "equal" is never reached |
 | `xs is [T; _]`, `xs is List`, any set of lists | refused | every set of lists holds lists that end |
-| `[x for x & < 5 in xs]`, a pattern that may not fit | refused | the next member kept may never come |
+| `[x for x: < 5 in xs]`, a pattern that may not fit | refused | the next member kept may never come |
 | a kept field, or handed to Rust | refused | everything kept ends |
 
 The refusal says what to do instead:
@@ -97,7 +97,7 @@ error[E-NO-END]: `len` reads to the end of a list, and this list has no end
   = help: take a part first: `xs[..n].len`
 ```
 
-`[n for n & < 5 in naturals[..100]]` builds: the part ends, so the filter does too.
+`[n for n: < 5 in naturals[..100]]` builds: the part ends, so the filter does too.
 A set that mentions itself still holds only lists that end ([Sets, and names that mention
 themselves](../sets-and-self/README.md)), and a list that mentions itself with no member
 written first (`xs: [..xs]`) has no value: asking for its first member never ends.

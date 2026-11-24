@@ -400,7 +400,7 @@ pub(crate) fn tree_job(
             // Whether what the cell shows follows from the inputs: a question does, and so
             // does a name whose statements use an input, or a name that follows from one
             // (`total: qty * price`, `label: order.label`). An input itself shows its set,
-            // and a set that uses no input (`Item: { name: Str }`, `n: Int32 & >= 0`) shows
+            // and a set that uses no input (`Item: { name: Str }`, `n: Int32: >= 0`) shows
             // what is written: neither waits for a value.
             let follows = q[1].as_array().into_iter().flatten().any(|x| {
                 let asked = x[1].as_str().unwrap_or("");
@@ -461,7 +461,7 @@ fn input_refused(src: &str, program: &str, path: &str, text: &str, why: &str) ->
         return None;
     }
     let written = written_once(src).remove(path)?;
-    let e = compile(&format!("{program}\n__given: ({written}) & ({text});")).err()?;
+    let e = compile(&format!("{program}\n__given: ({written}): ({text});")).err()?;
     let msg = e.one_line();
     let msg = msg.strip_prefix("`__given` has no value: ")?;
     Some(format!("{}: `{path}` has no value: {msg}", e.code))
@@ -498,7 +498,7 @@ fn member_refused(program: &str, path: &str, text: &str, shape: Option<&Value>) 
         return None;
     };
     for (k, item) in items.iter().enumerate() {
-        let probe = format!("{program}\n__member: ({set}) & ({item});");
+        let probe = format!("{program}\n__member: ({set}): ({item});");
         if let Err(e) = compile(&probe) {
             let msg = e
                 .one_line()
@@ -567,7 +567,7 @@ pub(crate) struct Roles {
 }
 
 /// The roles of the names of a program. A name is used as a set where a set stands: on the
-/// right of a statement (`age: Adult`), on either side of `&` or `|` (`Room & { w: 3 }`,
+/// right of a statement (`age: Adult`), on either side of `:` or `|` (`Room: { w: 3 }`,
 /// `Circle | Square`), as the members of a list of sets (`[Item; <= 4]`), copied with `..`,
 /// or in a pattern (`x is Teen`). A question that only names something (`Teen`, `order`)
 /// shows it as written and is no use of it. A name given to a field is taken, unless the struct is itself a definition

@@ -40,7 +40,7 @@ pub struct GraphExport {
     /// body is the test, the ports it reads in the order of its parameters, the statement).
     pub checks: Vec<(usize, Vec<usize>, Span)>,
     /// For each of `checks`, the field (its path joined by `_`) that has no value unless the
-    /// test holds (`value: Int8 & n`), or `None` for a condition the program states.
+    /// test holds (`value: Int8: n`), or `None` for a condition the program states.
     pub check_fields: Vec<Option<String>>,
     pub span: Span,
 }

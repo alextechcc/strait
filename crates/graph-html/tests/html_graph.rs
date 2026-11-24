@@ -26,7 +26,7 @@ fn html(src: &str, expr: &str) -> String {
 #[test]
 fn an_element_is_a_struct_shaped_like_its_html() {
     assert_eq!(
-        html("name: \"Ann\";", "p & { class: \"lead\", body: h1 & { body: f\"Hello {name}\" } }"),
+        html("name: \"Ann\";", "p: { class: \"lead\", body: h1: { body: f\"Hello {name}\" } }"),
         "<p class=\"lead\"><h1>Hello Ann</h1></p>"
     );
 }
@@ -35,12 +35,12 @@ fn an_element_is_a_struct_shaped_like_its_html() {
 fn a_text_is_escaped_where_it_is_written_and_an_html_is_not() {
     // nobody who writes the page escapes anything
     assert_eq!(
-        html("typed: \"<b>Tom & \\\"Jerry\\\"</b>\";", "p & { title: typed, body: typed }"),
+        html("typed: \"<b>Tom & \\\"Jerry\\\"</b>\";", "p: { title: typed, body: typed }"),
         "<p title=\"&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;\">&lt;b&gt;Tom &amp; &quot;Jerry&quot;&lt;/b&gt;</p>"
     );
     // an `Html` is finished text (book section 10)
     assert_eq!(
-        html("part: Html & t\"<b>{1 + 1}</b>\";", "p & { body: [\"a < b \", part] }"),
+        html("part: Html: t\"<b>{1 + 1}</b>\";", "p: { body: [\"a < b \", part] }"),
         "<p>a &lt; b <b>2</b></p>"
     );
 }
@@ -48,51 +48,51 @@ fn a_text_is_escaped_where_it_is_written_and_an_html_is_not() {
 #[test]
 fn what_is_inside_is_a_text_a_number_an_element_or_a_list_of_them() {
     assert_eq!(
-        html("", "ul & { body: [li & { body: w } for w in [\"a\", \"b\"]] }"),
+        html("", "ul: { body: [li: { body: w } for w in [\"a\", \"b\"]] }"),
         "<ul><li>a</li><li>b</li></ul>"
     );
     assert_eq!(
-        html("", "p & { body: [\"n = \", 42, br, [\"nested \", b & { body: \"list\" }]] }"),
+        html("", "p: { body: [\"n = \", 42, br, [\"nested \", b: { body: \"list\" }]] }"),
         "<p>n = 42<br>nested <b>list</b></p>"
     );
     // nothing inside, and the elements that never have anything inside
-    assert_eq!(html("", "div & { id: \"empty\" }"), "<div id=\"empty\"></div>");
-    assert_eq!(html("", "img & { src: \"/cat.png\", alt: \"A cat\" }"), "<img alt=\"A cat\" src=\"/cat.png\">");
+    assert_eq!(html("", "div: { id: \"empty\" }"), "<div id=\"empty\"></div>");
+    assert_eq!(html("", "img: { src: \"/cat.png\", alt: \"A cat\" }"), "<img alt=\"A cat\" src=\"/cat.png\">");
 }
 
 #[test]
 fn a_field_is_an_attribute_named_with_dashes() {
     // `_` is `-`; a `_` at the end is left out (for `type`, `for`, `min`, `max`)
     assert_eq!(
-        html("", "input & { type_: \"number\", min_: 0, max_: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
+        html("", "input: { type_: \"number\", min_: 0, max_: 10, data_user_id: \"u1\", hx_post: \"/save\" }"),
         "<input data-user-id=\"u1\" hx-post=\"/save\" max=\"10\" min=\"0\" type=\"number\">"
     );
-    assert_eq!(html("", "label & { for_: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
+    assert_eq!(html("", "label: { for_: \"q\", body: \"Find\" }"), "<label for=\"q\">Find</label>");
     // `true` is written alone, `false` is left out
     assert_eq!(
-        html("", "input & { type_: \"checkbox\", checked: true, disabled: false }"),
+        html("", "input: { type_: \"checkbox\", checked: true, disabled: false }"),
         "<input checked type=\"checkbox\">"
     );
-    assert_eq!(show("", "(attr_name & { of: \"aria_label\" }).name"), "\"aria-label\"");
+    assert_eq!(show("", "(attr_name: { of: \"aria_label\" }).name"), "\"aria-label\"");
 }
 
 #[test]
 fn an_attribute_with_a_set_refuses_what_is_outside_it() {
     assert_eq!(
-        html("", "button & { hx_post: \"/x\", hx_swap: \"morph\", body: \"Go\" }"),
+        html("", "button: { hx_post: \"/x\", hx_swap: \"morph\", body: \"Go\" }"),
         "<button hx-post=\"/x\" hx-swap=\"morph\">Go</button>"
     );
-    let wrong = program("asked: (button & { hx_swap: \"morf\", body: \"Go\" }).html;");
+    let wrong = program("asked: (button: { hx_swap: \"morf\", body: \"Go\" }).html;");
     assert!(wrong.is_err(), "`hx_swap: \"morf\"` builds");
-    let wrong = program("asked: (form & { method: \"push\" }).html;");
+    let wrong = program("asked: (form: { method: \"push\" }).html;");
     assert!(wrong.is_err(), "`method: \"push\"` builds");
 }
 
 #[test]
 fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
     // every element is in `Html`, and so is a text of HTML; a struct with a field `html` is not
-    let src = r#"list: ul & { id: "list", body: [li & { key: "k7", body: "x" }, li & { body: "y" }] };"#;
-    assert_eq!(show(src, r#"[list is Html, (Html & t"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
+    let src = r#"list: ul: { id: "list", body: [li: { key: "k7", body: "x" }, li: { body: "y" }] };"#;
+    assert_eq!(show(src, r#"[list is Html, (Html: t"<br>") is Html, { html: "<br>" } is Html]"#), "[true, true, false]");
     // the top element's `html` is the whole tree, each child written as its own `html`;
     // `key` is not written out
     assert_eq!(html(src, "list"), r#"<ul id="list"><li>x</li><li>y</li></ul>"#);
@@ -101,7 +101,7 @@ fn an_element_is_html_and_its_html_is_made_from_what_is_inside_it() {
 
 #[test]
 fn a_body_holding_what_is_not_html_does_not_build() {
-    for wrong in ["p & { body: true }", r#"p & { body: ["a", Missing] }"#, "div & { body: None }"] {
+    for wrong in ["p: { body: true }", r#"p: { body: ["a", Missing] }"#, "div: { body: None }"] {
         assert!(program(&format!("asked: ({wrong}).html;")).is_err(), "`{wrong}` builds");
     }
 }
@@ -109,22 +109,22 @@ fn a_body_holding_what_is_not_html_does_not_build() {
 #[test]
 fn a_text_is_escaped_in_a_body_and_in_a_hole_and_html_is_not_escaped_twice() {
     let src = r#"evil: "<script>alert(1)</script>";"#;
-    assert_eq!(html(src, "p & { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
-    assert_eq!(html(src, r#"Html & t"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
+    assert_eq!(html(src, "p: { body: evil }"), "<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>");
+    assert_eq!(html(src, r#"Html: t"<b>{evil}</b>""#), "<b>&lt;script&gt;alert(1)&lt;/script&gt;</b>");
     // an `Html` in a hole, or in a body, is put in as it is
-    let src = r#"amp: "&"; bold: Html & t"<b>{amp}</b>"; item: li & { body: "<i>" };"#;
-    assert_eq!(html(src, r#"Html & t"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
-    assert_eq!(html(src, r#"Html & t"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
-    assert_eq!(html(src, "p & { body: bold }"), "<p><b>&amp;</b></p>");
+    let src = r#"amp: "&"; bold: Html: t"<b>{amp}</b>"; item: li: { body: "<i>" };"#;
+    assert_eq!(html(src, r#"Html: t"<p>{bold}</p>""#), "<p><b>&amp;</b></p>");
+    assert_eq!(html(src, r#"Html: t"<ul>{item}</ul>""#), "<ul><li>&lt;i&gt;</li></ul>");
+    assert_eq!(html(src, "p: { body: bold }"), "<p><b>&amp;</b></p>");
     // a number in a hole keeps its format
-    assert_eq!(html("x: 2.25;", r#"Html & t"<i>{x:.1}</i>""#), "<i>2.2</i>");
+    assert_eq!(html("x: 2.25;", r#"Html: t"<i>{x:.1}</i>""#), "<i>2.2</i>");
 }
 
 #[test]
 fn anything_with_a_view_goes_where_an_element_goes() {
-    let src = "Shout: Component & { words: Str, view: strong & { body: words.upper } };";
-    assert_eq!(html(src, r#"p & { body: ["He said ", Shout & { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
-    assert_eq!(html(src, r#"Shout & { words: "hi" }"#), "<strong>HI</strong>");
+    let src = "Shout: Component: { words: Str, view: strong: { body: words.upper } };";
+    assert_eq!(html(src, r#"p: { body: ["He said ", Shout: { words: "hi" }] }"#), "<p>He said <strong>HI</strong></p>");
+    assert_eq!(html(src, r#"Shout: { words: "hi" }"#), "<strong>HI</strong>");
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn components_write_daisyui_classes() {
         "<div class=\"alert alert-warning alert-soft\" role=\"alert\">Careful</div>"
     );
     assert_eq!(
-        html("", "{ ..card, title: \"Hi\", body: p & { body: \"there\" }, actions: [{ ..btn, body: \"OK\" }] }"),
+        html("", "{ ..card, title: \"Hi\", body: p: { body: \"there\" }, actions: [{ ..btn, body: \"OK\" }] }"),
         "<div class=\"card bg-base-100 shadow-sm\"><div class=\"card-body\"><h2 class=\"card-title\">Hi</h2><p>there</p>\
          <div class=\"card-actions justify-end\"><button class=\"btn\">OK</button></div></div></div>"
     );
@@ -195,7 +195,7 @@ fn components_write_daisyui_classes() {
     assert_eq!(html("", "{ ..loading, look: \"dots\", size: \"lg\" }"), "<span class=\"loading loading-dots loading-lg\"></span>");
     assert_eq!(html("", "{ ..divider, body: \"or\" }"), "<div class=\"divider\">or</div>");
     assert_eq!(
-        html("", "{ ..navbar, start: a & { href: \"/\", body: \"Home\" } }"),
+        html("", "{ ..navbar, start: a: { href: \"/\", body: \"Home\" } }"),
         "<div class=\"navbar bg-base-100 shadow-sm\"><div class=\"navbar-start\"><a href=\"/\">Home</a></div>\
          <div class=\"navbar-center\"></div><div class=\"navbar-end\"></div></div>"
     );
@@ -220,7 +220,7 @@ fn a_wrong_variant_does_not_build() {
 
 #[test]
 fn a_document_loads_the_vendored_styles_and_nothing_from_elsewhere() {
-    let page = html_of_document("{ ..document, title: \"Tom & Jerry\", body: h1 & { body: \"Hi\" } }");
+    let page = html_of_document("{ ..document, title: \"Tom & Jerry\", body: h1: { body: \"Hi\" } }");
     assert!(page.starts_with("<!doctype html><html data-theme=\"light\" lang=\"en\"><head><meta charset=\"utf-8\">"), "{page}");
     assert!(page.contains("<title>Tom &amp; Jerry</title>"), "{page}");
     assert!(page.contains("<link href=\"/assets/daisyui.css\" rel=\"stylesheet\">"), "{page}");
@@ -261,8 +261,8 @@ fn the_drawing_of_a_graph_builds() {
 /// escape).
 #[test]
 fn esc_writes_what_the_rust_side_writes() {
-    for text in ["plain", "a & b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
-        let out = show("", &format!("(esc & {{ of: {text:?} }}).html"));
+    for text in ["plain", "a: b", "<b>bold</b>", "say \"hi\"", "&amp;", "1 < 2 > 0"] {
+        let out = show("", &format!("(esc: {{ of: {text:?} }}).html"));
         let mut rust = String::new();
         graph_html::escape(text, &mut rust);
         assert_eq!(out, format!("{rust:?}"), "{text}");

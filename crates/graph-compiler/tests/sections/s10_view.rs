@@ -18,7 +18,7 @@ fn full(src: &str, path: &str) -> String {
 fn quantities() -> String {
     let units = crate::support::units();
     format!(
-        "{units}\ntrip: Kilometres & {{ amount: 12.5 }};\ntime: Hours & {{ amount: 1 / 4 }};\nspeed: trip / time;\n"
+        "{units}\ntrip: Kilometres: {{ amount: 12.5 }};\ntime: Hours: {{ amount: 1 / 4 }};\nspeed: trip / time;\n"
     )
 }
 
@@ -37,7 +37,7 @@ fn a_quantity_prints_without_its_operators() {
         assert!(!t.contains(op), "{t}");
     }
     // `{:?}` of a quantity, which gives no `repr`, is the same view
-    let src = format!("{src}s: (format & {{ text: \"{{:?}}\", with: [speed] }}).value;\n");
+    let src = format!("{src}s: (format: {{ text: \"{{:?}}\", with: [speed] }}).value;\n");
     assert_eq!(value(&src, "s"), format!("{:?}", t));
 }
 
@@ -96,9 +96,9 @@ fn short_entries_are_written_out() {
 #[test]
 fn a_struct_repr_wins() {
     let src = "p: { x: 1, y: 2, repr: \"P(1, 2)\" };\n\
-               s: (format & { text: \"{:?}\", with: [p] }).value;\n\
+               s: (format: { text: \"{:?}\", with: [p] }).value;\n\
                q: { x: 1, y: 2 };\n\
-               t: (format & { text: \"{:?}\", with: [q] }).value;\n";
+               t: (format: { text: \"{:?}\", with: [q] }).value;\n";
     shows(src, "s", "\"P(1, 2)\"");
     shows(src, "t", "\"{ x: 1, y: 2 }\"");
     // the view itself writes data fields, not the struct's own `repr`
@@ -108,21 +108,21 @@ fn a_struct_repr_wins() {
 #[test]
 fn display_is_opt_in() {
     shows(
-        "s: (format & { text: \"{} {}\", with: [3, \"km\"] }).value;",
+        "s: (format: { text: \"{} {}\", with: [3, \"km\"] }).value;",
         "s",
         "\"3 km\"",
     );
     // a struct has `display` only when it gives one
     fails(
-        "p: { x: 1 };\ns: (format & { text: \"{}\", with: [p] }).value;",
+        "p: { x: 1 };\ns: (format: { text: \"{}\", with: [p] }).value;",
         "s",
     );
     shows(
-        "p: { x: 1, display: \"one\" };\ns: (format & { text: \"{}\", with: [p] }).value;",
+        "p: { x: 1, display: \"one\" };\ns: (format: { text: \"{}\", with: [p] }).value;",
         "s",
         "\"one\"",
     );
-    fails("s: (format & { text: \"{}\", with: [[1, 2]] }).value;", "s");
+    fails("s: (format: { text: \"{}\", with: [[1, 2]] }).value;", "s");
 }
 
 #[test]
@@ -137,14 +137,14 @@ fn full_view_writes_everything() {
     let long = "y".repeat(80);
     assert_eq!(full(&format!("t: \"{long}\";"), "t"), format!("\"{long}\""));
     // `{:#?}`
-    let src = "xs: [x for x in 0..12];\ns: (format & { text: \"{:#?}\", with: [xs] }).value;\n";
+    let src = "xs: [x for x in 0..12];\ns: (format: { text: \"{:#?}\", with: [xs] }).value;\n";
     shows(src, "s", "\"[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]\"");
 }
 
 #[test]
 fn a_list_shows_as_a_list() {
     assert_eq!(view("xs: [1, 2];", "xs"), "[1, 2]");
-    let w = "w: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };";
+    let w = "w: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };";
     assert_eq!(view(w, "w"), "[10, 20]");
     // `members` is a field like any other
     assert_eq!(

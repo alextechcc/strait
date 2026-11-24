@@ -2,7 +2,7 @@
 //! short for:
 //!
 //! - `t"{a} of {b:?}"` is `{ text: "{} of {:?}", with: [a, b] }`;
-//! - `f"{a} of {b:?}"` is `(format & t"{a} of {b:?}").value`.
+//! - `f"{a} of {b:?}"` is `(format: t"{a} of {b:?}").value`.
 //!
 //! A hole is `{expr}` or `{expr:spec}`, the spec Rust's (`crate::fmtspec`); a width or
 //! precision `name$` becomes a position `N$` of a value put after the holes' values in `with`,
@@ -205,7 +205,6 @@ pub(super) fn template(format: bool, prefix: Span, lit: &Literal) -> R<Expr> {
                 span: whole,
             }),
             right,
-            arrow: false,
             span: whole,
             doc: None,
         })

@@ -31,7 +31,7 @@ element holds in the page as it is now.
 
 People like different ways of doing this, so `graph-html` knows four. A component says which
 it uses by narrowing itself with one of three structs from `html.graph`:
-`counter: Reducer & { … }`. Each of them has a field `state` (`"fields"`, `"reducer"` or
+`counter: Reducer: { … }`. Each of them has a field `state` (`"fields"`, `"reducer"` or
 `"log"`), and that field is all the host looks at. A component with none of them keeps no
 state; a click in it goes on to the component around it.
 
@@ -48,26 +48,26 @@ Rust keeps the number in a fixed size, so it needs a largest value; this counter
 Here is what the "+1" button holds in each way, and where the number shown comes from:
 
 ```graph
-// 1. Fields & { … }: the button holds the new value of the field it changes
-button & { body: "+1", onclick: { count: [^count + 1, 999].min } }
+// 1. Fields: { … }: the button holds the new value of the field it changes
+plus_1: button: { body: "+1", onclick: { count: [^count + 1, 999].min } };
 
-// 2. Reducer & { … }: the button holds a message; `update` says what it does
-button & { body: "+1", onclick: Inc }
+// 2. Reducer: { … }: the button holds a message; `update` says what it does
+plus_2: button: { body: "+1", onclick: Inc };
 update: {
     was:     Count,
     message: Inc | Reset,
-    now:     Count & match message {
+    now:     Count: match message {
         Inc   => [was + 1, 999].min,
         Reset => 0,
     },
-}
+};
 
 // 3. Reducer, keeping the messages: the same, and the host keeps every message
-keep_messages: true
+keep_messages: true;
 
-// 4. EventLog & { … }: the button holds an event; the count is a fact about all of them
-button & { body: "+1", onclick: Inc }
-count: events.len - since    // how many came after the last reset
+// 4. EventLog: { … }: the button holds an event; the count is a fact about all of them
+plus_4: button: { body: "+1", onclick: Inc };
+count: events.len - since;    // how many came after the last reset
 ```
 
 | | The button holds | The host keeps | Read it for |
@@ -89,7 +89,7 @@ Every page ends with a test of a run of clicks, worked out by the compiler. It i
 the same way each time:
 
 ```graph
-check: (run & { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
+check: (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
 check: 1;
 ```
 

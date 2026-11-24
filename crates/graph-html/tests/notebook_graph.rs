@@ -33,16 +33,16 @@ fn text(src: &str, expr: &str) -> String {
 #[test]
 fn json_writes_data() {
     assert_eq!(
-        text("", "(json & { of: { name: \"Ann\", ages: [3, 4.5, 1 / 4], ok: true, inner: { type_: \"t\" } } }).text"),
+        text("", "(json: { of: { name: \"Ann\", ages: [3, 4.5, 1 / 4], ok: true, inner: { type_: \"t\" } } }).text"),
         r#"{"ages":[3,4.5,0.25],"inner":{"type":"t"},"name":"Ann","ok":true}"#
     );
     // a text is escaped as JSON asks, and `<` so that it can stand in a `<script>`
     assert_eq!(
-        text("", "(json & { of: [\"say \\\"hi\\\"\", \"a\\\\b\", \"two\\nlines\", \"</script>\"] }).text"),
+        text("", "(json: { of: [\"say \\\"hi\\\"\", \"a\\\\b\", \"two\\nlines\", \"</script>\"] }).text"),
         r#"["say \"hi\"","a\\b","two\nlines","LT/script>"]"#.replace("LT", &format!("{}u003c", '\\'))
     );
-    assert_eq!(text("", "(json & { of: [] }).text"), "[]");
-    assert_eq!(text("", "(json & { of: [Missing, 1.5.float] }).text"), "[null,1.5]");
+    assert_eq!(text("", "(json: { of: [] }).text"), "[]");
+    assert_eq!(text("", "(json: { of: [Missing, 1.5.float] }).text"), "[null,1.5]");
 }
 
 #[test]
@@ -89,17 +89,17 @@ fn a_plot_that_makes_no_sense_does_not_build() {
 
 #[test]
 fn markdown_and_svg_say_their_type() {
-    let src = "count: 3;\nnote: Markdown & { value: f\"**{count}** readings\" };";
+    let src = "count: 3;\nnote: Markdown: { value: f\"**{count}** readings\" };";
     assert_eq!(show_in(NOTEBOOK, src, "[note.content_type, note.value]"), "[\"text/markdown\", \"**3** readings\"]");
     // a drawing made of the HTML library's elements
     let both = format!("{HTML}\n{NOTEBOOK}");
-    let src = "dot: Svg & { value: (svg & { viewBox: \"0 0 10 10\", body: circle & { cx: 5, cy: 5, r: 4 } }).html };";
+    let src = "dot: Svg: { value: (svg: { viewBox: \"0 0 10 10\", body: circle: { cx: 5, cy: 5, r: 4 } }).html };";
     assert_eq!(
         show_in(&both, src, "[dot.content_type, dot.value]"),
         "[\"image/svg+xml\", \"<svg viewBox=\\\"0 0 10 10\\\"><circle cx=\\\"5\\\" cy=\\\"5\\\" r=\\\"4\\\"></circle></svg>\"]"
     );
     // the library's `Html` says its type the same way
-    assert_eq!(show_in(NOTEBOOK, "page: Html & t\"<p>{1 + 1}</p>\";", "[page.content_type, page.html]"), "[\"text/html\", \"<p>2</p>\"]");
+    assert_eq!(show_in(NOTEBOOK, "page: Html: t\"<p>{1 + 1}</p>\";", "[page.content_type, page.html]"), "[\"text/html\", \"<p>2</p>\"]");
 }
 
 /// The book's component example (section 15) builds, and is a page.

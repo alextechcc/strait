@@ -67,17 +67,17 @@ export Step;
 const SCALE_ACC: &str = r#"
 scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };
 acc:   { step: Int32, total: Int64, grown: total + step,
-         next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } },
+         next: { total: Int64: match grown { t: Int64 => t, _ => 0 } },
          big: next.total > 5 };
 export scale;
 export acc;
 "#;
 
 const CLAMP: &str = r#"
-clamp: { n: Int32, value: Int8 & n };
+clamp: { n: Int32, value: Int8: n };
 room:  { w: Int32, h: Int32, left: w % h };
-s:     { n: Int32, n > 0: true, small: Int8 & n };
-clamped: { n: Int32, value: Int8 & match n { m & Int8 => m, > 127 => 127, _ => -128 } };
+s:     { n: Int32, n > 0: true, small: Int8: n };
+clamped: { n: Int32, value: Int8: match n { m: Int8 => m, > 127 => 127, _ => -128 } };
 export clamp; export room; export s; export clamped;
 "#;
 
@@ -396,9 +396,9 @@ const CHOICES: f64 = 1.25;
 const SHARES: f64 = 1.12;
 
 const LIST_FORMS: &str = r#"
-tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
-pairs:  { xs: [Int32 & > 0, Str; <= 3], n: xs.len };
-shapes: { xs: [Int32; _], alternating: xs is [Int32 & > 0, Int32 & < 0; _],
+tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
+pairs:  { xs: [Int32: > 0, Str; <= 3], n: xs.len };
+shapes: { xs: [Int32; _], alternating: xs is [Int32: > 0, Int32: < 0; _],
           has_zero: xs is [.._, 0, .._] };
 ends:   { xs: [Int32; _], both: match xs { [a, ..m, b] => a + b + m.len, _ => 0 } };
 export tagged; export pairs; export shapes; export ends;
@@ -426,8 +426,8 @@ fn lists_against_their_target() {
 }
 
 const CHOICE_FORMS: &str = r#"
-one:    { x: Int32 & > 0 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
-maybe:  { x: Int32 | Str | None, n: match x { i & Int32 => i, s & Str => s.len, None => -1 } };
+one:    { x: (Int32: > 0) | Str, n: match x { i: Int32 => i + 1, s: Str => s.len } };
+maybe:  { x: Int32 | Str | None, n: match x { i: Int32 => i, s: Str => s.len, None => -1 } };
 Flag:   Int32 | Bool;
 flags:  { xs: [Flag; _], n: xs.len, first: match xs { [x, .._] => x, _ => false } };
 column: { xs: [Float64; <= 3] | [Str; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
@@ -460,8 +460,8 @@ fn choices_against_their_target() {
 
 const SHARE_FORMS: &str = r#"
 THIRD:  1 / 3;
-split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people, over: each > 100 };
-scaled: { amount: Rational & >= 0, by: Int32 & >= 1 & <= 8, out: amount * by / 3 };
+split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people, over: each > 100 };
+scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3 };
 export THIRD; export split; export scaled;
 "#;
 

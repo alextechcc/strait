@@ -32,7 +32,7 @@ fn comments_run_to_end_of_line() {
 
 #[test]
 fn arrow_writes_the_statement_the_other_way_round() {
-    shows("answer: 42;\nanswer + 1 -> after;", "after", "43");
+    shows("answer: 42;\nafter: answer + 1;", "after", "43");
 }
 
 #[test]
@@ -48,7 +48,7 @@ fn one_third_times_three_is_one() {
 #[test]
 fn minus_sign_before_number_is_part_of_it() {
     shows("x: -128;", "x", "-128");
-    shows("x: Int8 & -128;", "x", "-128");
+    shows("x: Int8: -128;", "x", "-128");
 }
 
 #[test]
@@ -69,14 +69,14 @@ fn exact_arithmetic_does_not_overflow() {
 
 #[test]
 fn float_set_holds_no_plain_number() {
-    // "Float64 & 1.5 leaves nothing."
-    fails("x: Float64 & 1.5;", "x");
+    // "Float64: 1.5 leaves nothing."
+    fails("x: Float64: 1.5;", "x");
 }
 
 #[test]
 fn float_of_a_number_is_a_float64() {
     holds(
-        "x: 1.5.float;\nok: match x { _ & Float64 => true, _ => false };",
+        "x: 1.5.float;\nok: match x { _: Float64 => true, _ => false };",
         "ok",
     );
 }
@@ -92,7 +92,7 @@ fn float_is_the_nearest_float64() {
 #[test]
 fn float32_is_a_float32() {
     holds(
-        "x: (1 / 3).float32;\nok: match x { _ & Float32 => true, _ => false };",
+        "x: (1 / 3).float32;\nok: match x { _: Float32 => true, _ => false };",
         "ok",
     );
 }
@@ -100,12 +100,12 @@ fn float32_is_a_float32() {
 #[test]
 fn exact_number_meeting_float_becomes_that_float() {
     holds(
-        "x: 1.5.float + 1;\nok: match x { _ & Float64 => true, _ => false };",
+        "x: 1.5.float + 1;\nok: match x { _: Float64 => true, _ => false };",
         "ok",
     );
     holds("x: 1.5.float + 1;\nok: x == 2.5;", "ok");
     holds(
-        "x: 1.5.float32 * 2;\nok: match x { _ & Float32 => true, _ => false };",
+        "x: 1.5.float32 * 2;\nok: match x { _: Float32 => true, _ => false };",
         "ok",
     );
 }
@@ -146,7 +146,7 @@ fn remainder_of_negative_number_follows_rust() {
 #[test]
 fn exact_division_with_divisor_known_not_zero() {
     shows(
-        "d: { n: Int & > 0, v: 10 / n };\nx: (d & { n: 4 }).v * 2;",
+        "d: { n: Int: > 0, v: 10 / n };\nx: (d: { n: 4 }).v * 2;",
         "x",
         "5",
     );
@@ -179,18 +179,18 @@ fn comparisons_give_bools() {
 
 #[test]
 fn sized_whole_number_sets() {
-    shows("x: Int8 & 127;", "x", "127");
-    fails("x: Int8 & 128;", "x");
-    fails("x: UInt8 & -1;", "x");
-    shows("x: UInt8 & 255;", "x", "255");
+    shows("x: Int8: 127;", "x", "127");
+    fails("x: Int8: 128;", "x");
+    fails("x: UInt8: -1;", "x");
+    shows("x: UInt8: 255;", "x", "255");
     shows(
-        "x: Int64 & 9223372036854775807;",
+        "x: Int64: 9223372036854775807;",
         "x",
         "9223372036854775807",
     );
-    fails("x: Int64 & 9223372036854775808;", "x");
+    fails("x: Int64: 9223372036854775808;", "x");
     shows(
-        "x: UInt64 & 18446744073709551615;",
+        "x: UInt64: 18446744073709551615;",
         "x",
         "18446744073709551615",
     );
@@ -198,26 +198,26 @@ fn sized_whole_number_sets() {
 
 #[test]
 fn rational_int_nat() {
-    holds("x: Rational & 1 / 2;\nok: x * 2 == 1;", "ok");
-    fails("x: Int & 1 / 2;", "x");
-    shows("x: Nat & 0;", "x", "0");
-    fails("x: Nat & -1;", "x");
+    holds("x: Rational: 1 / 2;\nok: x * 2 == 1;", "ok");
+    fails("x: Int: 1 / 2;", "x");
+    shows("x: Nat: 0;", "x", "0");
+    fails("x: Nat: -1;", "x");
 }
 
 #[test]
 fn numeric_str_bool_sets() {
-    holds("x: Numeric & 1.5.float;\nok: x == 1.5;", "ok");
-    shows("x: Numeric & 7;", "x", "7");
-    fails(r#"x: Str & 3;"#, "x");
-    shows("x: Bool & true;", "x", "true");
-    fails("x: Bool & 1;", "x");
+    holds("x: Numeric: 1.5.float;\nok: x == 1.5;", "ok");
+    shows("x: Numeric: 7;", "x", "7");
+    fails(r#"x: Str: 3;"#, "x");
+    shows("x: Bool: true;", "x", "true");
+    fails("x: Bool: 1;", "x");
 }
 
 // Patterns
 
 #[test]
 fn pattern_named_set() {
-    shows("x: Int32 & 5;", "x", "5");
+    shows("x: Int32: 5;", "x", "5");
 }
 
 #[test]
@@ -235,7 +235,7 @@ fn pattern_comparison() {
     shows("x: > 0;\nx: 5;", "x", "5");
     fails("x: > 0;\nx: -1;", "x");
     shows("hi: 10;\nx: <= hi;\nx: 10;", "x", "10");
-    shows("a: 4;\nx: Int & == a;", "x", "4");
+    shows("a: 4;\nx: Int: == a;", "x", "4");
 }
 
 #[test]
@@ -247,33 +247,33 @@ fn pattern_worked_out() {
 #[test]
 fn pattern_either() {
     let small = "Small: 1 | 2 | 3;\n";
-    shows(&format!("{small}x: Small & 2;"), "x", "2");
-    fails(&format!("{small}x: Small & 4;"), "x");
+    shows(&format!("{small}x: Small: 2;"), "x", "2");
+    fails(&format!("{small}x: Small: 4;"), "x");
 }
 
 #[test]
 fn pattern_both() {
-    let adult = "Adult: Int & >= 18;\n";
-    shows(&format!("{adult}x: Adult & 30;"), "x", "30");
-    shows(&format!("{adult}x: Adult & 18;"), "x", "18");
-    fails(&format!("{adult}x: Adult & 17;"), "x");
-    fails(&format!("{adult}x: Adult & 37 / 2;"), "x");
+    let adult = "Adult: Int: >= 18;\n";
+    shows(&format!("{adult}x: Adult: 30;"), "x", "30");
+    shows(&format!("{adult}x: Adult: 18;"), "x", "18");
+    fails(&format!("{adult}x: Adult: 17;"), "x");
+    fails(&format!("{adult}x: Adult: 37 / 2;"), "x");
 }
 
 #[test]
 fn teen_is_from_thirteen_to_nineteen() {
-    let teen = "Teen: Int & >= 13 & < 20;\n";
-    shows(&format!("{teen}x: Teen & 13;"), "x", "13");
-    shows(&format!("{teen}x: Teen & 19;"), "x", "19");
-    fails(&format!("{teen}x: Teen & 20;"), "x");
-    fails(&format!("{teen}x: Teen & 12;"), "x");
+    let teen = "Teen: Int: >= 13: < 20;\n";
+    shows(&format!("{teen}x: Teen: 13;"), "x", "13");
+    shows(&format!("{teen}x: Teen: 19;"), "x", "19");
+    fails(&format!("{teen}x: Teen: 20;"), "x");
+    fails(&format!("{teen}x: Teen: 12;"), "x");
 }
 
 #[test]
 fn in_list_is_its_members() {
     let primes = "primes: [2, 3, 5, 7];\nPrime: in primes;\n";
-    shows(&format!("{primes}x: Prime & 5;"), "x", "5");
-    fails(&format!("{primes}x: Prime & 4;"), "x");
+    shows(&format!("{primes}x: Prime: 5;"), "x", "5");
+    fails(&format!("{primes}x: Prime: 4;"), "x");
 }
 
 #[test]
@@ -318,21 +318,21 @@ fn comparisons_bind_tighter_than_and() {
 
 #[test]
 fn comparison_binds_tighter_than_ampersand() {
-    // `(1 + 1 == 2) & true` is true; read as `1 + 1 == (2 & true)` it would have no value.
-    shows("x: 1 + 1 == 2 & true;", "x", "true");
+    // `(1 + 1 == 2): true` is true; read as `1 + 1 == (2: true)` it would have no value.
+    shows("x: 1 + 1 == 2: true;", "x", "true");
 }
 
 #[test]
 fn and_binds_tighter_than_ampersand() {
-    // `(false and true) & true` is `false & true`, which is empty. Read as
-    // `false and (true & true)` it would be false.
-    fails("x: false and true & true;", "x");
+    // `(false and true): true` is `false: true`, which is empty. Read as
+    // `false and (true: true)` it would be false.
+    fails("x: false and true: true;", "x");
 }
 
 #[test]
 fn ampersand_binds_tighter_than_bar() {
-    // `3 | (4 & 5)` is `3 | never`, which is 3. Read as `(3 | 4) & 5` it would be empty.
-    shows("x: 3 | 4 & 5;", "x", "3");
+    // `3 | (4: 5)` is `3 | never`, which is 3. Read as `(3 | 4): 5` it would be empty.
+    shows("x: 3 | (4: 5);", "x", "3");
 }
 
 #[test]

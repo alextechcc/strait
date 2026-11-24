@@ -34,7 +34,7 @@ fn empty_list_has_len_zero() {
 #[test]
 fn list_is_the_struct_it_is_short_for() {
     holds(
-        &format!("{PAIR}ok: pair == (Cons & {{ first: 10, rest: Cons & {{ first: 20, rest: Empty }} }});"),
+        &format!("{PAIR}ok: pair == (Cons: {{ first: 10, rest: Cons: {{ first: 20, rest: Empty }} }});"),
         "ok",
     );
 }
@@ -54,26 +54,26 @@ fn list_with_a_rest() {
 #[test]
 fn each_position_has_its_own_set() {
     holds(
-        "x: [Str, Int32] & [\"a\", 5];\nok: x[0] == \"a\" and x[1] == 5;",
+        "x: [Str, Int32]: [\"a\", 5];\nok: x[0] == \"a\" and x[1] == 5;",
         "ok",
     );
-    fails("x: [Str, Int32] & [5, \"a\"];", "x");
+    fails("x: [Str, Int32]: [5, \"a\"];", "x");
 }
 
 #[test]
 fn ampersand_works_position_by_position() {
-    shows("x: [10, _] & [_, 20];", "x", "[10, 20]");
+    shows("x: [10, _]: [_, 20];", "x", "[10, 20]");
 }
 
 #[test]
 fn length_is_ordinary_narrowing() {
-    fails("x: [10, 20] & [10, 20, 30];", "x");
+    fails("x: [10, 20]: [10, 20, 30];", "x");
 }
 
 #[test]
 fn lists_of_different_lengths_leave_nothing_at_all() {
     // "leaves nothing": not even the first member.
-    fails("x: [10, 20] & [10, 20, 30];", "x.first");
+    fails("x: [10, 20]: [10, 20, 30];", "x.first");
 }
 
 #[test]
@@ -124,7 +124,7 @@ fn part_of_a_list() {
 #[test]
 fn list_rest_may_be_any_list_in_a_set() {
     holds(
-        "Ints: [] | [Int32, ..Ints];\nok: match [1, 2] { _ & Ints => true, _ => false };",
+        "Ints: [] | [Int32, ..Ints];\nok: match [1, 2] { _: Ints => true, _ => false };",
         "ok",
     );
 }
@@ -144,8 +144,8 @@ fn new_struct_copies_and_replaces() {
 fn named_struct_is_a_type() {
     shows(
         &format!(
-            "{POINT}mirror: {{ p: Point, flipped: Point & {{ x: p.y, y: p.x }} }};\n\
-             there: (mirror & {{ p: {{ x: 1, y: 2 }} }}).flipped;"
+            "{POINT}mirror: {{ p: Point, flipped: Point: {{ x: p.y, y: p.x }} }};\n\
+             there: (mirror: {{ p: {{ x: 1, y: 2 }} }}).flipped;"
         ),
         "there",
         "{ x: 2, y: 1 }",
@@ -163,7 +163,7 @@ measure: { shape: HasArea, twice: shape.area * 2.0 };
 fn struct_is_an_interface() {
     holds(
         &format!(
-            "{INTERFACE}m1: (measure & {{ shape: Circle & {{ r: 1.float }} }}).twice;\n\
+            "{INTERFACE}m1: (measure: {{ shape: Circle: {{ r: 1.float }} }}).twice;\n\
              ok: m1 == 6;"
         ),
         "ok",
@@ -174,7 +174,7 @@ fn struct_is_an_interface() {
 fn any_struct_with_an_area_meets_the_interface() {
     holds(
         &format!(
-            "{INTERFACE}m2: (measure & {{ shape: Square & {{ side: 2.float }} }}).twice;\n\
+            "{INTERFACE}m2: (measure: {{ shape: Square: {{ side: 2.float }} }}).twice;\n\
              ok: m2 == 8;"
         ),
         "ok",
@@ -234,13 +234,13 @@ fn name_in_a_pattern_narrows_the_name_beside_it() {
 
 #[test]
 fn name_and_set_in_a_pattern() {
-    shows(&format!("{TAKE}[n & > 5, m]: pair;"), "n", "10");
+    shows(&format!("{TAKE}[n: > 5, m]: pair;"), "n", "10");
 }
 
 #[test]
 fn set_after_underscore_names_nothing() {
-    shows("[_ & Str, k]: [\"a\", 1];", "k", "1");
-    fails("[_ & Str, j]: [1, 1];", "j");
+    shows("[_: Str, k]: [\"a\", 1];", "k", "1");
+    fails("[_: Str, j]: [1, 1];", "j");
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn comparing_in_a_pattern() {
 fn value_that_does_not_fit_leaves_names_empty() {
     fails(&format!("{TAKE}[one]: pair;"), "one");
     // Every name in the pattern is left empty, not only the one whose piece failed.
-    let src = format!("{TAKE}[n & > 50, m]: pair;");
+    let src = format!("{TAKE}[n: > 50, m]: pair;");
     fails(&src, "n");
     fails(&src, "m");
 }
@@ -304,20 +304,20 @@ metres: here;
 feet:   here;
 Metres: { brand: metres, value: Float64 };
 Feet:   { brand: feet,   value: Float64 };
-m: Metres & { value: 1.float };
+m: Metres: { value: 1.float };
 ";
     shows(
-        &format!("{src}ok: match m {{ _ & Feet => true, _ => false }};"),
+        &format!("{src}ok: match m {{ _: Feet => true, _ => false }};"),
         "ok",
         "false",
     );
     shows(
-        &format!("{src}ok: match m {{ _ & Metres => true, _ => false }};"),
+        &format!("{src}ok: match m {{ _: Metres => true, _ => false }};"),
         "ok",
         "true",
     );
     fails(
-        &format!("{src}both: Metres & Feet & {{ value: 1.float }};"),
+        &format!("{src}both: Metres: Feet: {{ value: 1.float }};"),
         "both.brand",
     );
 }

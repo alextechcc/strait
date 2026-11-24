@@ -36,7 +36,7 @@ sets it keeps stores that allocate from fixed pools, sized for each type.
 - **A field is kept by the store of the set it is said to be in.** A value moved from a
   field of one set to a field of another is copied from one store to the other.
 - **A store is closed.** It holds exactly the fields of its definition. A value with an
-  extra field, such as `[1, 2] & { colour: "red" }`, does not fit it. Peel the extra off
+  extra field, such as `[1, 2]: { colour: "red" }`, does not fit it. Peel the extra off
   first, by making a new list: `[x for x in xs]`.
 
 The library's stores:

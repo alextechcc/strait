@@ -89,6 +89,12 @@ impl Display for Expr {
             }
             ExprKind::Is { value, pattern } => write!(f, "({value} is {pattern})"),
             ExprKind::Binary {
+                op: BinOp::Both,
+                left,
+                right,
+                ..
+            } => write!(f, "({left}: {right})"),
+            ExprKind::Binary {
                 op, left, right, ..
             } => write!(f, "({left} {} {right})", op.text()),
             ExprKind::List { items, rest } => {
@@ -170,7 +176,7 @@ impl Display for Pattern {
         match &self.kind {
             PatternKind::Name(n) => f.write_str(&n.name),
             PatternKind::Any => f.write_str("_"),
-            PatternKind::Within { pattern, set } => write!(f, "({pattern} & {set})"),
+            PatternKind::Within { pattern, set } => write!(f, "({pattern}: {set})"),
             PatternKind::List { items, rest } => {
                 let mut parts: Vec<String> = items.iter().map(|p| p.to_string()).collect();
                 if let Some(r) = rest {
@@ -214,11 +220,7 @@ impl Display for Left {
 
 impl Display for Statement {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        if self.arrow {
-            write!(f, "{} -> {}", self.right, self.left)
-        } else {
-            write!(f, "{}: {}", self.left, self.right)
-        }
+        write!(f, "{}: {}", self.left, self.right)
     }
 }
 

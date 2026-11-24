@@ -59,7 +59,7 @@ mod clamp {
         g: &'a Clamp,
     }
 
-    /// `Int8 & n` for an `Int32` `n`: the value, or `None` when there is none. `Int8` is the
+    /// `Int8: n` for an `Int32` `n`: the value, or `None` when there is none. `Int8` is the
     /// range pattern, so the cast cannot truncate.
     const fn int8(n: i32) -> Option<i8> {
         match n {
@@ -69,7 +69,7 @@ mod clamp {
     }
 
     impl Clamp {
-        /// `value: Int8 & n` is empty.
+        /// `value: Int8: n` is empty.
         pub const VALUE_NOT_INT8: Mismatch = Mismatch::at(1, 0);
 
         /// # Errors
@@ -284,7 +284,7 @@ mod s {
     }
 
     impl S {
-        /// `small: Int8 & n` is empty.
+        /// `small: Int8: n` is empty.
         pub const SMALL_NOT_INT8: Mismatch = Mismatch::at(1, 0);
         /// `n > 0: true` does not hold.
         pub const N_NOT_POSITIVE: Mismatch = Mismatch::at(1, 15);
@@ -380,7 +380,7 @@ mod clamped {
         g: &'a Clamped,
     }
 
-    /// The `match`, arm for arm: `m & Int8 => m`, `> 127 => 127`, `_ => -128`.
+    /// The `match`, arm for arm: `m: Int8 => m`, `> 127 => 127`, `_ => -128`.
     const fn value(n: i32) -> i8 {
         match n {
             -128..=127 => n as i8,

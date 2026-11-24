@@ -15,9 +15,9 @@ include "../../crates/graph/examples/units/units.graph";
 //!
 //! A quantity of one unit is given its `amount`.
 
-trip: Kilometres & { amount: 12.5 };
-time: Hours & { amount: 1 / 4 };
-walk: Metres & { amount: 500 };
+trip: Kilometres: { amount: 12.5 };
+time: Hours: { amount: 1 / 4 };
+walk: Metres: { amount: 500 };
 
 //! ## Dividing: a new unit
 //!
@@ -47,7 +47,7 @@ whole: trip + walk;
 //!
 //! `convert` is a struct of the library: give it `from` and `to`, and read `value`.
 
-in_metres: (convert & { from: trip, to: metre }).value.amount;
+in_metres: (convert: { from: trip, to: metre }).value.amount;
 in_metres: 12500;
 
 //! ## What does not add

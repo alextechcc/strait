@@ -19,8 +19,8 @@ in it is a statement about that name, in the scope the pattern is written in. Th
 | --- | --- | --- |
 | `n`, a name nothing in scope says anything about | anything | the part |
 | `n`, a name something in scope says something about (`Str`, `None`, `limit`, a field, a name an outer pattern made) | what is in that name's value | nothing |
-| `n & > 5` | what is in the set, and in `n` if `n` is read | the part, if `n` is new |
-| `0`, `> 0`, `== a`, `_ & Str`, `^b` | what is in the set | nothing |
+| `n: > 5` | what is in the set, and in `n` if `n` is read | the part, if `n` is new |
+| `0`, `> 0`, `== a`, `_: Str`, `^b` | what is in the set | nothing |
 | `_` | anything | nothing |
 | `[p, q]` | a list of exactly two | what `p` and `q` name |
 | `[p, ..more]` | a list of one or more | what `p` names, and the rest |
@@ -34,7 +34,7 @@ or of the language (`Str`, `Int`, `None`, `Missing`), a field of the braces arou
 outer arm or `for` made. Then the pattern means that name's value, as a set, and the part
 looked at must be in it: the pattern `Str` fits a text, `Odd` fits the tag `Odd`, and with
 `limit: 10;` in the file, `match n { limit => … }` asks whether `n` is 10. Otherwise the
-name is *new*: it is the part, narrowed by whatever else the pattern says about it. `n &
+name is *new*: it is the part, narrowed by whatever else the pattern says about it. `n:
 Int` is a new `n` that is in `Int`; it says of the part what the statement `n: Int` says of
 a name. A name said twice in one pattern is one name, so the parts must be equal: `[a, a]`
 fits `[1, 1]` and not `[1, 2]`.
@@ -53,7 +53,7 @@ same, since `b` is a field of the braces around).
 **Choosing a name.** Since what is in scope decides, a name that is meant to be new must be
 one nothing else has. The compiler says so when it may not be:
 
-- a new name one slip from a tag or a set in scope is most likely that name misspelt:
+- an arm that is only a new name, which the arm never reads, one slip from a tag or a set in scope, is most likely that name misspelt:
 
   ```text
   warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anything: nothing in scope is called `Missign`

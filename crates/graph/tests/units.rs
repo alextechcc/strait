@@ -6,12 +6,12 @@
 //! compiling.
 //!
 //! Changes of meaning, against the earlier notation:
-//! - `{ … , ..Unit }` filled in fields; now `Unit & { … }` (`&` narrows, `..` copies).
+//! - `{ … , ..Unit }` filled in fields; now `Unit: { … }` (`:` narrows, `..` copies).
 //! - `{ of: [m, km], ..one_of }.is` is now `in [m, km]`.
 //! - `{ of: here, ..Mismatch }.is` (a failure tag carrying a value) is now a plain tag
 //!   `Mismatch`; reading `.value` of a conversion that is `Mismatch` reads a field a tag does
 //!   not have, so it does not build (was E-NOT-APPLICABLE).
-//! - `{ of: [a, b], ..same }.is` is now `(same & { a: a, b: b }).value`.
+//! - `{ of: [a, b], ..same }.is` is now `(same: { a: a, b: b }).value`.
 
 fn expand(src: &str) -> String {
     graph_codegen::expand(
@@ -63,22 +63,22 @@ fn pace_is_one_division() {
 /// The same library as the earlier test, cut down: dimensions, three units, two sets of
 /// units, quantities, and `to`, whose dimension check is one `match`.
 const LIB: &str = "Dim: { length: Int8, time: Int8 };
-Unit: { scale: Rational & > 0, dim: Dim };
-km: Unit & { scale: 1000, dim: { length: 1, time: 0 } };
-m:  Unit & { scale: 1, dim: { length: 1, time: 0 } };
-s:  Unit & { scale: 1, dim: { length: 0, time: 1 } };
+Unit: { scale: Rational: > 0, dim: Dim };
+km: Unit: { scale: 1000, dim: { length: 1, time: 0 } };
+m:  Unit: { scale: 1, dim: { length: 1, time: 0 } };
+s:  Unit: { scale: 1, dim: { length: 0, time: 1 } };
 Len: in [m, km];
 AnyUnit: in [m, km, s];
 Quantity: { value: Float64, unit: AnyUnit };
 tag Mismatch;
-to: { q: Quantity, u: Unit, value: match (same & { a: q.unit.dim, b: u.dim }).value {
-    true => Quantity & { value: q.value * (q.unit.scale / u.scale), unit: u },
+to: { q: Quantity, u: Unit, value: match (same: { a: q.unit.dim, b: u.dim }).value {
+    true => Quantity: { value: q.value * (q.unit.scale / u.scale), unit: u },
     _    => Mismatch,
 } };";
 
 #[test]
 fn a_static_conversion_is_one_multiplication() {
-    let src = format!("{LIB}\nf: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: m }}).value.value }};\nexport f;");
+    let src = format!("{LIB}\nf: {{ d: Float64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};\nexport f;");
     let out = expand(&src);
     let start = out.find("pub struct F ").expect(&out);
     let f = &out[start..];
@@ -107,7 +107,7 @@ fn a_static_conversion_is_one_multiplication() {
 
 #[test]
 fn a_wrong_static_conversion_does_not_build() {
-    let src = format!("{LIB}\nf: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: s }}).value.value }};");
+    let src = format!("{LIB}\nf: {{ d: Float64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: s }}).value.value }};");
     let out = expand(&src);
     assert!(
         out.contains("compile_error") && out.contains("E-NO-FIELD"),
@@ -118,26 +118,26 @@ fn a_wrong_static_conversion_does_not_build() {
 #[test]
 #[ignore = "not built: an input that is one of some known structs (`u: Len`, `in [m, km]`) as a Rust `enum`"]
 fn a_run_time_unit_from_a_set_of_one_dimension_needs_no_check() {
-    let src = format!("{LIB}\nf: {{ v: Float64, u: Len, value: (to & {{ q: Quantity & {{ value: v, unit: u }}, u: m }}).value.value }};");
+    let src = format!("{LIB}\nf: {{ v: Float64, u: Len, value: (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value.value }};");
     let out = expand(&src);
     assert!(
         !out.contains("compile_error") && !out.contains("`f`: E-"),
         "{out}"
     );
-    assert!(out.contains("pub fn value (& self) -> & f64"), "{out}");
+    assert!(out.contains("pub fn value (& self) -> : f64"), "{out}");
     assert!(!out.contains("Mismatch"), "no failure exists: {out}");
 }
 
 #[test]
 #[ignore = "not built: an input that is one of some known structs (`u: AnyUnit`), and an output that is a value or a tag"]
 fn a_set_of_mixed_dimensions_requires_the_failure_to_be_handled() {
-    let handled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: match (to & {{ q: Quantity & {{ value: v, unit: u }}, u: m }}).value {{ Mismatch => Mismatch, p => p.value }} }};");
+    let handled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: match (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value {{ Mismatch => Mismatch, p => p.value }} }};");
     let out = expand(&handled);
     assert!(
         !out.contains("compile_error") && !out.contains("`f`: E-"),
         "{out}"
     );
-    let unhandled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: (to & {{ q: Quantity & {{ value: v, unit: u }}, u: m }}).value.value }};");
+    let unhandled = format!("{LIB}\nf: {{ v: Float64, u: AnyUnit, value: (to: {{ q: Quantity: {{ value: v, unit: u }}, u: m }}).value.value }};");
     let out = expand(&unhandled);
     assert!(out.contains("E-NO-FIELD"), "{out}");
 }

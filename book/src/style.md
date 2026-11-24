@@ -11,6 +11,21 @@ no rule from spacing, and a comma before a closing bracket is the same as none.
 - Indentation is four spaces for each level of brackets that stays open at the end of a line.
 - A text is never broken to fit: a long `t"…"` or `f"…"` stays on its line.
 
+## Narrowing
+
+- `:` has no space before it and one after, wherever it stands: in a statement, in a chain,
+  in a pattern, in braces. `x: Int32: >= 0;`, `kitchen: Room: { w: 3, h: 4 };`,
+  `(join: { parts: xs, by: ", " }).text`, `n: Int: > 5 => n`.
+- A chain broken over lines ends each line with its `:`, the next narrower one level in:
+
+  ```graph
+  long_name: Quantity:
+      { unit: kilometre, amount: 12.5 };
+  ```
+
+- A narrowed alternative of `|` is in parentheses, since `:` is looser than `|`:
+  `(Int: >= 0) | Str`.
+
 ## Structs
 
 - A struct that fits on one line, and has only given fields (a type, or a row of data),
@@ -51,23 +66,23 @@ An element tree is laid out like the HTML it writes:
   each line, one level in, and closes with `]` at the indentation of the line that opened
   it, then the element's ` }`.
 - A short element with no children, or with one short child, stays on one line:
-  `span & { class, body: shown }`.
+  `span: { class, body: shown }`.
 - A single element that is a `body` on its own (not a list) goes on the next line,
-  one level in: `p & { class: "lead", body:` and then `h1 & { … },`.
+  one level in: `p: { class: "lead", body:` and then `h1: { … },`.
 - A field that holds a tree of elements starts it on its own line, the tree's lines one
   level in.
 
 ```graph
-banner: Component & { show_user: UserProfile, current: Str,
-    view: header & { body: [
+banner: Component: { show_user: UserProfile, current: Str,
+    view: header: { body: [
         "Signed in as ",
-        show_user & { user_id: current },
+        show_user: { user_id: current },
     ] },
 };
 
-view: main & { body: [
+view: main: { body: [
     top,
-    div & { class: "body", body: [side, talk] },
+    div: { class: "body", body: [side, talk] },
 ] };
 ```
 
@@ -96,8 +111,8 @@ view: main & { body: [
 - A long pattern of a list is broken after a comma, the next member under the first:
 
   ```graph
-  [a & Quantity & { unit: { offset: 0 } },
-   b & Quantity & { unit: { offset: 0 } }] => Quantity & {
+  [a: Quantity: { unit: { offset: 0 } },
+   b: Quantity: { unit: { offset: 0 } }] => Quantity: {
   ```
 
 ## Library structs given several fields
@@ -106,8 +121,8 @@ A library struct given several long fields, such as `join` or `format`, puts eac
 a line, and closes with `}).text` (or whichever field is read):
 
 ```graph
-written: (join & {
-    parts: [(html_part & { of: one }).html for one in many],
+written: (join: {
+    parts: [(html_part: { of: one }).html for one in many],
     by:    "",
 }).text,
 ```

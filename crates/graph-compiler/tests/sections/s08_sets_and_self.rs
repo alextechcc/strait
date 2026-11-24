@@ -14,8 +14,8 @@ use crate::support::*;
 #[test]
 fn set_written_as_a_list() {
     let v = "Vowel: in [\"a\", \"e\", \"i\", \"o\", \"u\"];\n";
-    holds(&format!("{v}x: Vowel & \"e\";\nok: x == \"e\";"), "ok");
-    fails(&format!("{v}x: Vowel & \"b\";"), "x");
+    holds(&format!("{v}x: Vowel: \"e\";\nok: x == \"e\";"), "ok");
+    fails(&format!("{v}x: Vowel: \"b\";"), "x");
 }
 
 #[test]
@@ -23,20 +23,20 @@ fn set_from_a_list_made_by_for() {
     // The top-level name is `y`, not `x`: with Rust's rule (section 4) a top-level `x`
     // would make the pattern `x` of the `for` a test instead of a new name.
     let sq = "Squares: in [x * x for x in 1..10];\n";
-    shows(&format!("{sq}y: Squares & 49;"), "y", "49");
-    fails(&format!("{sq}y: Squares & 50;"), "y");
+    shows(&format!("{sq}y: Squares: 49;"), "y", "49");
+    fails(&format!("{sq}y: Squares: 50;"), "y");
     // 1..10 stops before 10.
-    fails(&format!("{sq}y: Squares & 100;"), "y");
+    fails(&format!("{sq}y: Squares: 100;"), "y");
 }
 
 const INTS: &str = "Ints: [] | [Int32, ..Ints];\n";
 
 #[test]
 fn ints_holds_lists_of_int32s() {
-    shows(&format!("{INTS}x: Ints & [1, 2];"), "x", "[1, 2]");
-    shows(&format!("{INTS}x: Ints & [];"), "x", "[]");
-    fails(&format!("{INTS}x: Ints & [1, \"a\"];"), "x");
-    fails(&format!("{INTS}x: Ints & [1, 3000000000];"), "x");
+    shows(&format!("{INTS}x: Ints: [1, 2];"), "x", "[1, 2]");
+    shows(&format!("{INTS}x: Ints: [];"), "x", "[]");
+    fails(&format!("{INTS}x: Ints: [1, \"a\"];"), "x");
+    fails(&format!("{INTS}x: Ints: [1, 3000000000];"), "x");
 }
 
 #[test]
@@ -45,7 +45,7 @@ fn endless_list_of_int32s_is_in_ints() {
     holds(
         &format!(
             "{INTS}zeros: [0, ..[z for z in zeros]];\n\
-             ok: match zeros {{ _ & Ints => true, _ => false }};"
+             ok: match zeros {{ _: Ints => true, _ => false }};"
         ),
         "ok",
     );
@@ -58,17 +58,17 @@ Tree: Leaf | { left: Tree, right: Tree };
 
 #[test]
 fn tree_of_any_depth() {
-    let src = format!("{TREE}t: Tree & {{ left: Leaf, right: {{ left: Leaf, right: Leaf }} }};\n");
+    let src = format!("{TREE}t: Tree: {{ left: Leaf, right: {{ left: Leaf, right: Leaf }} }};\n");
     holds(&format!("{src}ok: t.right.left == Leaf;"), "ok");
     holds(
-        &format!("{TREE}ok: match Leaf {{ _ & Tree => true, _ => false }};"),
+        &format!("{TREE}ok: match Leaf {{ _: Tree => true, _ => false }};"),
         "ok",
     );
 }
 
 #[test]
 fn tree_refuses_what_is_not_a_tree() {
-    fails(&format!("{TREE}t: Tree & {{ left: 1, right: Leaf }};"), "t");
+    fails(&format!("{TREE}t: Tree: {{ left: 1, right: Leaf }};"), "t");
 }
 
 #[test]
@@ -76,7 +76,7 @@ fn tree_refuses_what_is_not_a_tree() {
 fn set_built_from_itself_by_arithmetic_holds_every_number() {
     // The book's warning: checking 3 asks whether 1.5 is in it, then 0.75, and no step
     // ever goes wrong, so 3 is in it too.
-    shows("Pow2: 1 | Pow2 * 2;\nx: Pow2 & 3;", "x", "3");
+    shows("Pow2: 1 | Pow2 * 2;\nx: Pow2: 3;", "x", "3");
 }
 
 const POWERS: &str = "powers: [1, ..[powers[i] * 2 for i in 0..63]];\n";
@@ -84,8 +84,8 @@ const POWERS: &str = "powers: [1, ..[powers[i] * 2 for i in 0..63]];\n";
 #[test]
 fn set_of_powers_from_a_list() {
     let src = format!("{POWERS}Pow2: in powers;\n");
-    shows(&format!("{src}x: Pow2 & 1024;"), "x", "1024");
-    fails(&format!("{src}x: Pow2 & 3;"), "x");
+    shows(&format!("{src}x: Pow2: 1024;"), "x", "1024");
+    fails(&format!("{src}x: Pow2: 3;"), "x");
 }
 
 #[test]
@@ -116,7 +116,7 @@ fn every_list_is_finite() {
     // (was: an endless list is a `List` but not `Finite`) every list ends (section 8), and
     // `List` is every list (section 10)
     holds(
-        &format!("{POWERS}ok: match powers {{ _ & List => true, _ => false }};"),
+        &format!("{POWERS}ok: match powers {{ _: List => true, _ => false }};"),
         "ok",
     );
 }
@@ -145,16 +145,16 @@ fn carrying_a_value_along_a_list() {
 }
 
 const FACT: &str = "\
-fact: { n: Nat, value: Int & match n {
+fact: { n: Nat, value: Int: match n {
     0 | 1   => 1,
-    m & > 1 => m * (fact & { n: m - 1 }).value,
+    m: > 1 => m * (fact: { n: m - 1 }).value,
 } };
 ";
 
 #[test]
 fn fact_of_five() {
     shows(
-        &format!("{FACT}f5: (fact & {{ n: 5 }}).value;"),
+        &format!("{FACT}f5: (fact: {{ n: 5 }}).value;"),
         "f5",
         "120",
     );
@@ -162,13 +162,13 @@ fn fact_of_five() {
 
 #[test]
 fn fact_of_zero_and_one() {
-    shows(&format!("{FACT}x: (fact & {{ n: 0 }}).value;"), "x", "1");
-    shows(&format!("{FACT}x: (fact & {{ n: 1 }}).value;"), "x", "1");
+    shows(&format!("{FACT}x: (fact: {{ n: 0 }}).value;"), "x", "1");
+    shows(&format!("{FACT}x: (fact: {{ n: 1 }}).value;"), "x", "1");
 }
 
 #[test]
 fn fact_of_a_negative_number_is_never() {
-    fails(&format!("{FACT}x: (fact & {{ n: -1 }}).value;"), "x");
+    fails(&format!("{FACT}x: (fact: {{ n: -1 }}).value;"), "x");
 }
 
 #[test]
@@ -176,6 +176,6 @@ fn computed_field_of_a_struct_combining_with_itself_must_say_its_set() {
     // "Each computed field must then say what set it is in."
     does_not_build(
         "fact: { n: Nat, value: match n {\n    0 | 1   => 1,\n    \
-         m & > 1 => m * (fact & { n: m - 1 }).value,\n} };\nf3: (fact & { n: 3 }).value;",
+         m: > 1 => m * (fact: { n: m - 1 }).value,\n} };\nf3: (fact: { n: 3 }).value;",
     );
 }

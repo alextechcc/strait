@@ -1,4 +1,4 @@
-//! Sets: what is in both (`&`), whether a value fits a set, and what the compiler can see
+//! Sets: what is in both (`:`), whether a value fits a set, and what the compiler can see
 //! about two sets (one inside the other, or nothing in both).
 
 use super::eval::{guard, structural, Ev, R};
@@ -484,7 +484,7 @@ impl Ev {
 
     // ------------------------------------------------------------------ meet
 
-    /// `a & b`: what is in both (section 3).
+    /// `a: b`: what is in both (section 3).
     pub fn meet(&mut self, a: V, b: V, span: Span) -> R<V> {
         self.deep(span, |ev| ev.meet_inner(a, b, span))
     }
@@ -497,7 +497,7 @@ impl Ev {
             return Ok(r);
         }
         // a list not known when compiling, kept by the list store, is in `List`: every list
-        // is (section 10). So is every list of a set of lists (`List & [Inc | Reset; _]` is
+        // is (section 10). So is every list of a set of lists (`List: [Inc | Reset; _]` is
         // `[Inc | Reset; _]`, whose members keep their set)
         for (x, y) in [(&a, &b), (&b, &a)] {
             let lists = match x {
@@ -589,7 +589,7 @@ impl Ev {
                 }
                 let mut pieces = a.pieces.clone();
                 // a piece both sides have (`show_user: UserProfile` given a value of
-                // `UserProfile & { … }`) is one statement, said once: two things with the
+                // `UserProfile: { … }`) is one statement, said once: two things with the
                 // same definition are the same thing (section 1)
                 for p in b.pieces.iter() {
                     let dup = match p {
@@ -750,7 +750,7 @@ impl Ev {
         Ok(self.make_list(items, tail))
     }
 
-    /// `&` of two sets with no one value.
+    /// `:` of two sets with no one value.
     pub fn meet_sets(&mut self, a: V, b: V, span: Span) -> R<V> {
         use V::*;
         if let Some(r) = self.meet_listed(&a, &b, span)? {
@@ -770,7 +770,7 @@ impl Ev {
                     }
                     let m = self.meet(x.clone(), b.clone(), span)?;
                     // an alternative that is a struct with an empty field is empty (section
-                    // 3): `(Empty | Cons) & Empty` is `Empty` (`strict.rs`)
+                    // 3): `(Empty | Cons): Empty` is `Empty` (`strict.rs`)
                     if self.known_empty(&m) {
                         continue;
                     }
@@ -2014,7 +2014,7 @@ pub fn value_in_desc(x: &Value, d: &Desc) -> bool {
 }
 
 impl Ev {
-    /// `&` with a set made with `in` from a list (`V::Listed`) on one side.
+    /// `:` with a set made with `in` from a list (`V::Listed`) on one side.
     fn meet_listed(&mut self, a: &V, b: &V, span: Span) -> R<Option<V>> {
         let (l, other) = match (a, b) {
             (V::Listed(l), o) | (o, V::Listed(l)) => (l.clone(), o.clone()),

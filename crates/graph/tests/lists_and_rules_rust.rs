@@ -43,7 +43,7 @@ mod endless {
         squares: [n * n for n in 0..];
         first5: squares[..5];
         export first5;
-        pick: { k: Int32 & >= 0 & < 1000, one: squares[k], some: squares[..k], total: squares[..k].sum };
+        pick: { k: Int32: >= 0: < 1000, one: squares[k], some: squares[..k], total: squares[..k].sum };
         export pick;
     }
 }
@@ -68,10 +68,10 @@ fn parts_of_a_list_with_no_end() {
 mod rules {
     graph::graph! {
         Prices: { k: Int32 for k in Str };
-        inv: { prices: Prices, at: Str, found: match (get & { from: prices, at }).value { Missing => -1, v => v } };
+        inv: { prices: Prices, at: Str, found: match (get: { from: prices, at }).value { Missing => -1, v => v } };
         export inv;
-        Deep: { k: (Int & > 5) | Deep for k in Str };
-        bigger: Deep & { a: 6, b: 7 };
+        Deep: { k: (Int: > 5) | Deep for k in Str };
+        bigger: Deep: { a: 6, b: 7 };
         export bigger;
     }
 }

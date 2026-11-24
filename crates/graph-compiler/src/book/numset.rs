@@ -6,7 +6,7 @@
 //! `Every { m: 1, res: [0] }`; the even ones `Every { m: 2, res: [0] }`.
 //!
 //! Every set has exactly one form, so two sets are the same set when their forms are equal
-//! (`==` on the data), and the forms are shared (`intern`): `Int & >= 0 & <= 255`,
+//! (`==` on the data), and the forms are shared (`intern`): `Int: >= 0: <= 255`,
 //! `in 0..=255` and `UInt8` are one object. The form is canonical by these rules:
 //!
 //! - intervals are not empty, sorted, and apart: two intervals whose gap holds no member
@@ -18,7 +18,7 @@
 //!   all the differences between them are whole multiples of;
 //! - the empty set is no intervals with the step `All`.
 //!
-//! `&` is `meet`, `|` is `join`. Each answers exactly, or says it cannot keep the answer in
+//! `:` is `meet`, `|` is `join`. Each answers exactly, or says it cannot keep the answer in
 //! this form (`None`: a step with too many remainders, or a union of two different steps);
 //! the caller then keeps the two sets side by side as before.
 
@@ -524,7 +524,7 @@ impl NumSet {
         }
     }
 
-    /// `self & o`: what is in both, or `None` when the step it needs has too many
+    /// `self: o`: what is in both, or `None` when the step it needs has too many
     /// remainders.
     pub fn meet(&self, o: &NumSet) -> Option<NumSet> {
         if self.is_empty() || o.is_empty() {

@@ -12,9 +12,9 @@ use crate::support::*;
 
 /// The quantities the section's examples use.
 const TRIP: &str = "
-trip:  Kilometres & { amount: 12.5 };
-time:  Hours & { amount: 1 / 4 };
-extra: Metres & { amount: 500 };
+trip:  Kilometres: { amount: 12.5 };
+time:  Hours: { amount: 1 / 4 };
+extra: Metres: { amount: 500 };
 ";
 
 fn with(extra: &str) -> String {
@@ -66,7 +66,7 @@ fn speed_dims_are_the_same_as_written_out() {
     holds(
         &with(
             "speed: trip / time;\n\
-             ok: (same & { a: speed.dims, b: { ..no_dims, m: 1, s: -1 } }).value;",
+             ok: (same: { a: speed.dims, b: { ..no_dims, m: 1, s: -1 } }).value;",
         ),
         "ok",
     );
@@ -75,7 +75,7 @@ fn speed_dims_are_the_same_as_written_out() {
 #[test]
 fn speed_is_a_quantity() {
     holds(
-        &with("speed: trip / time;\nok: match speed { _ & Quantity => true, _ => false };"),
+        &with("speed: trip / time;\nok: match speed { _: Quantity => true, _ => false };"),
         "ok",
     );
 }
@@ -135,13 +135,13 @@ fn number_on_the_right_scales_too() {
     );
 }
 
-// metres: (convert & { from: trip, to: metre }).value;   // 12500 m
+// metres: (convert: { from: trip, to: metre }).value;   // 12500 m
 
 #[test]
 fn metres_is_twelve_thousand_five_hundred_m() {
     holds(
         &with(
-            "metres: (convert & { from: trip, to: metre }).value;\n\
+            "metres: (convert: { from: trip, to: metre }).value;\n\
              ok: metres.amount == 12500 and metres.unit.short_name == \"m\" and metres.dims.m == 1;",
         ),
         "ok",
@@ -153,7 +153,7 @@ fn convert_temperature_uses_the_offset() {
     // Not one of the section's results, but what `convert` says: 20 °C is 293.15 K.
     holds(
         &with(
-            "k: (convert & { from: DegreesC & { amount: 20 }, to: kelvin }).value;\n\
+            "k: (convert: { from: DegreesC: { amount: 20 }, to: kelvin }).value;\n\
              ok: k.amount == 293.15;",
         ),
         "ok",
@@ -174,14 +174,14 @@ fn comparing_quantities_in_other_orders() {
     shows(&with("r: trip <= trip;"), "r", "true");
 }
 
-// near: (close & { a: trip, b: metres, within: Metres & { amount: 1 } }).value;   // true
+// near: (close: { a: trip, b: metres, within: Metres: { amount: 1 } }).value;   // true
 
 #[test]
 fn near_is_true() {
     shows(
         &with(
-            "metres: (convert & { from: trip, to: metre }).value;\n\
-             near:   (close & { a: trip, b: metres,\n                   within: Metres & { amount: 1 } }).value;",
+            "metres: (convert: { from: trip, to: metre }).value;\n\
+             near:   (close: { a: trip, b: metres,\n                   within: Metres: { amount: 1 } }).value;",
         ),
         "near",
         "true",
@@ -207,14 +207,14 @@ fn length_plus_number_is_never() {
 
 #[test]
 fn temperature_times_length_is_never() {
-    fails(&with("bad: (DegreesC & { amount: 20 }) * trip;"), "bad");
+    fails(&with("bad: (DegreesC: { amount: 20 }) * trip;"), "bad");
 }
 
 #[test]
 fn length_in_hours_is_never() {
-    fails(&with("bad: Length & { unit: hour, amount: 1 };"), "bad");
+    fails(&with("bad: Length: { unit: hour, amount: 1 };"), "bad");
     fails(
-        &with("bad: Length & { unit: hour, amount: 1 };"),
+        &with("bad: Length: { unit: hour, amount: 1 };"),
         "bad.dims.m",
     );
 }
@@ -222,7 +222,7 @@ fn length_in_hours_is_never() {
 #[test]
 fn convert_length_to_hours_is_never() {
     fails(
-        &with("bad: (convert & { from: trip, to: hour }).value;"),
+        &with("bad: (convert: { from: trip, to: hour }).value;"),
         "bad",
     );
 }
@@ -231,7 +231,7 @@ fn convert_length_to_hours_is_never() {
 fn quantities_have_no_eq() {
     // "trip == metres does not build at all: a quantity has no eq."
     does_not_build(&with(
-        "metres: (convert & { from: trip, to: metre }).value;\nbad: trip == metres;",
+        "metres: (convert: { from: trip, to: metre }).value;\nbad: trip == metres;",
     ));
 }
 
@@ -257,13 +257,13 @@ fn pace_speed_amount_waits_for_the_amounts() {
 #[test]
 fn giving_pace_its_inputs_leaves_its_value() {
     let src = with(
-        "given: pace & { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };\n\
+        "given: pace: { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };\n\
          ok: given.speed.amount == 50 and given.speed.unit.short_name == \"km/h\";",
     );
     holds(&src, "ok");
     let src = with(
-        "given: pace & { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };\n\
-         ok: match given.speed.amount { _ & Float64 => true, _ => false };",
+        "given: pace: { distance: { amount: 12.5.float }, taken: { amount: 0.25.float } };\n\
+         ok: match given.speed.amount { _: Float64 => true, _ => false };",
     );
     holds(&src, "ok");
 }
@@ -271,7 +271,7 @@ fn giving_pace_its_inputs_leaves_its_value() {
 #[test]
 fn pace_takes_only_float_amounts() {
     fails(
-        &with("given: pace & { distance: { amount: 12.5 }, taken: { amount: 0.25.float } };"),
+        &with("given: pace: { distance: { amount: 12.5 }, taken: { amount: 0.25.float } };"),
         "given.distance.amount",
     );
 }
@@ -286,8 +286,8 @@ fn refused_with(src: &str) -> String {
 
 #[test]
 fn a_pair_no_side_has_a_value_for_is_named_with_the_arm_each_side_reached() {
-    // section 9: `a * b` is `((a.mul | b.mul) & { left: a, right: b }).value`
-    let e = refused_with(&with("hot: DegreesC & { amount: 20 };\nr: hot * trip;"));
+    // section 9: `a * b` is `((a.mul | b.mul): { left: a, right: b }).value`
+    let e = refused_with(&with("hot: DegreesC: { amount: 20 };\nr: hot * trip;"));
     assert!(
         e.starts_with("E-NEVER: `r` has no value: neither side's `mul` has a value for [DegreesC, Kilometres]; because Quantity's `mul` reaches `_ => never` on line"),
         "{e}"
@@ -304,9 +304,9 @@ fn a_pair_no_side_has_a_value_for_is_named_with_the_arm_each_side_reached() {
 #[test]
 fn a_type_written_later_multiplies_a_quantity_from_its_own_side() {
     let m = "Matrix: { a: Rational, mul: { left: _, right: _, value: match [left, right] {\n\
-                 [q & Quantity, m & Matrix] => 42,\n\
+                 [q: Quantity, m: Matrix] => 42,\n\
                  _                          => never,\n\
-             } } };\nmx: Matrix & { a: 1 };\n";
+             } } };\nmx: Matrix: { a: 1 };\n";
     shows(&with(&format!("{m}r: trip * mx;")), "r", "42");
     // `Quantity` knows nothing of `Matrix`, and `Matrix` does not take `[Matrix, Quantity]`
     let e = refused_with(&with(&format!("{m}r: mx * trip;")));

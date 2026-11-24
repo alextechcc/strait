@@ -132,7 +132,7 @@ fn volts_and_kelvins_do_not_add() {
     // neither side's `add` gives a value: the dims do not agree, so the sum is `never`, and
     // reading it does not build
     let code = expand(&with_sensor(
-        "bad: { v: Volts & { amount: Float64 }, t: Quantity & { unit: kelvin, amount: Float64 }, total: (v + t).amount };\nexport bad;",
+        "bad: { v: Volts: { amount: Float64 }, t: Quantity: { unit: kelvin, amount: Float64 }, total: (v + t).amount };\nexport bad;",
     ));
     // either the program does not build, or `bad` gets no Rust item (and a note says why)
     let refused = code.contains("compile_error")
@@ -143,7 +143,7 @@ fn volts_and_kelvins_do_not_add() {
 #[test]
 fn a_pressure_that_is_volts_does_not_build() {
     let code = expand(&with_sensor(
-        "wrong: Pressure & sensor_zero;\nw: wrong.amount;",
+        "wrong: Pressure: sensor_zero;\nw: wrong.amount;",
     ));
     assert!(code.contains("compile_error"), "{code}");
 }

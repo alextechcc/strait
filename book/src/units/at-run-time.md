@@ -7,8 +7,8 @@ nothing else does:
 
 ```graph
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    taken:    Hours & { amount: Float64 },
+    distance: Kilometres: { amount: Float64 },
+    taken:    Hours: { amount: Float64 },
     speed:    distance / taken,
 };
 export pace;

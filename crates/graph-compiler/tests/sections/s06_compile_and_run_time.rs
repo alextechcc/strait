@@ -18,7 +18,7 @@ fn scaled_waits_for_r_and_k() {
     holds(
         &format!(
             "{SHAPE}scaled: {{ r: FloatRect, k: Float64, area: r.area * k }};\n\
-             ok: (scaled & {{ r: my_box, k: 2.float }}).area == 6;"
+             ok: (scaled: {{ r: my_box, k: 2.float }}).area == 6;"
         ),
         "ok",
     );
@@ -30,10 +30,10 @@ fn name_nobody_reads_may_not_describe_no_value() {
     does_not_build("stuck: { n: n - 1 };\nv: 1;");
 }
 
-const CLAMP_WIDE: &str = "clamp: { n: Int32, value: Int8 & n };\n";
+const CLAMP_WIDE: &str = "clamp: { n: Int32, value: Int8: n };\n";
 const CLAMP: &str = "\
-clamp: { n: Int32, value: Int8 & match n {
-    m & Int8 => m,
+clamp: { n: Int32, value: Int8: match n {
+    m: Int8 => m,
     > 127    => 127,
     _        => -128,
 } };
@@ -42,26 +42,26 @@ clamp: { n: Int32, value: Int8 & match n {
 #[test]
 fn wide_value_does_not_fit_narrower_set() {
     shows(
-        &format!("{CLAMP_WIDE}x: (clamp & {{ n: 5 }}).value;"),
+        &format!("{CLAMP_WIDE}x: (clamp: {{ n: 5 }}).value;"),
         "x",
         "5",
     );
     fails(
-        &format!("{CLAMP_WIDE}x: (clamp & {{ n: 300 }}).value;"),
+        &format!("{CLAMP_WIDE}x: (clamp: {{ n: 300 }}).value;"),
         "x",
     );
 }
 
 #[test]
 fn clamp_with_match() {
-    shows(&format!("{CLAMP}x: (clamp & {{ n: 5 }}).value;"), "x", "5");
+    shows(&format!("{CLAMP}x: (clamp: {{ n: 5 }}).value;"), "x", "5");
     shows(
-        &format!("{CLAMP}x: (clamp & {{ n: 300 }}).value;"),
+        &format!("{CLAMP}x: (clamp: {{ n: 300 }}).value;"),
         "x",
         "127",
     );
     shows(
-        &format!("{CLAMP}x: (clamp & {{ n: -1000 }}).value;"),
+        &format!("{CLAMP}x: (clamp: {{ n: -1000 }}).value;"),
         "x",
         "-128",
     );
@@ -69,15 +69,15 @@ fn clamp_with_match() {
 
 #[test]
 fn sum_of_two_int32s_is_an_int() {
-    let src = "s: { a: Int32, b: Int32, c: a + b };\nx: (s & { a: 2147483647, b: 1 }).c;\n";
+    let src = "s: { a: Int32, b: Int32, c: a + b };\nx: (s: { a: 2147483647, b: 1 }).c;\n";
     shows(src, "x", "2147483648");
-    fails(&format!("{src}y: Int32 & x;"), "y");
+    fails(&format!("{src}y: Int32: x;"), "y");
 }
 
 const CELSIUS: &str = "\
-Celsius: Float64 & >= -273.15;
-warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total {
-    fine & Celsius => fine,
+Celsius: Float64: >= -273.15;
+warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius: match total {
+    fine: Celsius => fine,
     _            => t,
 } };
 ";
@@ -85,14 +85,14 @@ warmer:  { t: Celsius, by: Float64, total: t + by, value: Celsius & match total 
 #[test]
 fn set_with_a_bound() {
     holds(
-        &format!("{CELSIUS}ok: (warmer & {{ t: 20.float, by: 5.float }}).value == 25;"),
+        &format!("{CELSIUS}ok: (warmer: {{ t: 20.float, by: 5.float }}).value == 25;"),
         "ok",
     );
     holds(
-        &format!("{CELSIUS}ok: (warmer & {{ t: -270.float, by: -10.float }}).value == -270;"),
+        &format!("{CELSIUS}ok: (warmer: {{ t: -270.float, by: -10.float }}).value == -270;"),
         "ok",
     );
-    fails(&format!("{CELSIUS}x: Celsius & -300.float;"), "x");
+    fails(&format!("{CELSIUS}x: Celsius: -300.float;"), "x");
 }
 
 const STEP: &str = "\
@@ -105,12 +105,12 @@ run:  { step: Step, out: step.result };
 #[test]
 fn one_of_several_structs() {
     shows(
-        &format!("{STEP}x: (run & {{ step: Inc & {{ x: 3 }} }}).out;"),
+        &format!("{STEP}x: (run: {{ step: Inc: {{ x: 3 }} }}).out;"),
         "x",
         "4",
     );
     shows(
-        &format!("{STEP}x: (run & {{ step: Dbl & {{ x: 3 }} }}).out;"),
+        &format!("{STEP}x: (run: {{ step: Dbl: {{ x: 3 }} }}).out;"),
         "x",
         "6",
     );
@@ -118,13 +118,13 @@ fn one_of_several_structs() {
 
 #[test]
 fn alternatives_with_a_differing_field_are_never_both() {
-    fails(&format!("{STEP}x: Inc & Dbl & {{ x: 3 }};"), "x");
+    fails(&format!("{STEP}x: Inc: Dbl: {{ x: 3 }};"), "x");
 }
 
 #[test]
 fn narrowing_never_throws_a_field_away() {
     shows(
-        &format!("{POINT}t: {{ x: 1, y: 2, z: 3 }};\nu: Point & t;"),
+        &format!("{POINT}t: {{ x: 1, y: 2, z: 3 }};\nu: Point: t;"),
         "u.z",
         "3",
     );
@@ -140,10 +140,10 @@ fn type_is_not_a_field_the_compiler_gives() {
 fn type_is_a_field_like_any_other() {
     // a struct may have a field called `type`, worked out like any other; the default
     // module's rule (`Sound`, OPEN_QUESTIONS 70) says it is `true`
-    let src = "Whole: { value: Rational, type: value.floor == value };\nw: Whole & { value: 3 };";
+    let src = "Whole: { value: Rational, type: value.floor == value };\nw: Whole: { value: 3 };";
     shows(src, "w.type", "true");
     shows(src, "w.value", "3");
-    does_not_build("Whole: { value: Rational, type: value.floor == value };\nh: Whole & { value: 3.5 };");
+    does_not_build("Whole: { value: Rational, type: value.floor == value };\nh: Whole: { value: 3.5 };");
 }
 
 #[test]
@@ -166,7 +166,7 @@ ok: r.len >= 0;
 fn bare_struct_name_in_an_arm_is_a_test() {
     holds(
         &format!(
-            "{SHAPES}c: Circle & {{ r: 1.float }};\n\
+            "{SHAPES}c: Circle: {{ r: 1.float }};\n\
              kind: match c {{ Circle => \"circle\", Square => \"square\" }};\n\
              ok: kind == \"circle\";"
         ),
@@ -177,12 +177,12 @@ fn bare_struct_name_in_an_arm_is_a_test() {
 #[test]
 fn bare_tag_name_in_an_arm_is_a_test() {
     shows(
-        &format!("{HALF}x: match (half & {{ n: 7 }}).value {{ Odd => 0, h => h }};"),
+        &format!("{HALF}x: match (half: {{ n: 7 }}).value {{ Odd => 0, h => h }};"),
         "x",
         "0",
     );
     shows(
-        &format!("{HALF}x: match (half & {{ n: 8 }}).value {{ Odd => 0, h => h }};"),
+        &format!("{HALF}x: match (half: {{ n: 8 }}).value {{ Odd => 0, h => h }};"),
         "x",
         "4",
     );
@@ -206,8 +206,8 @@ fn bare_name_of_a_known_value_tests_equality() {
 #[test]
 fn bare_set_name_of_the_language_is_a_test() {
     let src = "s: { n: Int32, v: match n { Int8 => 1, _ => 0 } };\n";
-    shows(&format!("{src}x: (s & {{ n: 5 }}).v;"), "x", "1");
-    shows(&format!("{src}x: (s & {{ n: 500 }}).v;"), "x", "0");
+    shows(&format!("{src}x: (s: {{ n: 5 }}).v;"), "x", "1");
+    shows(&format!("{src}x: (s: {{ n: 500 }}).v;"), "x", "0");
 }
 
 #[test]
@@ -223,15 +223,15 @@ fn bare_name_of_a_field_around_the_arm_is_read() {
     // `n` is a field of the struct around the arm: something says something about it, so the
     // arm tests against it (section 4, "Taking apart")
     shows(
-        "n: 99;\ns: { n: Int32, v: match 5 { n => 1, _ => 0 } };\nx: (s & { n: 5 }).v;",
+        "n: 99;\ns: { n: Int32, v: match 5 { n => 1, _ => 0 } };\nx: (s: { n: 5 }).v;",
         "x",
         "1",
     );
     shows(
-        "n: 99;\ns: { n: Int32, v: match 5 { n => 1, _ => 0 } };\nx: (s & { n: 1 }).v;",
+        "n: 99;\ns: { n: Int32, v: match 5 { n => 1, _ => 0 } };\nx: (s: { n: 1 }).v;",
         "x",
         "0",
     );
     // a name nothing says anything about is new, and names the part
-    shows("s: { n: Int32, v: match 5 { m => m } };\nx: (s & { n: 1 }).v;", "x", "5");
+    shows("s: { n: Int32, v: match 5 { m => m } };\nx: (s: { n: 1 }).v;", "x", "5");
 }

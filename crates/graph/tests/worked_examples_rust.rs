@@ -2,12 +2,12 @@
 //! section 18, run from Rust through `graph!`.
 //!
 //! Changes of meaning, against the earlier notation:
-//! - `{ n: n - 1, ..fib }.is` is now `(fib & { n: m - 1 }).value`: inside braces `n` is the
+//! - `{ n: n - 1, ..fib }.is` is now `(fib: { n: m - 1 }).value`: inside braces `n` is the
 //!   field being written, so `{ n: n - 1 }` would be a field one less than itself (section 3);
-//!   `..` copies and `&` narrows.
+//!   `..` copies and `:` narrows.
 //! - `extern type T;` is `extern T = path;` (section 12), and a Rust function is a struct
-//!   with `of` and `value`: `(summarize & { of: [orders, rates] }).value`.
-//! - `NonZero` and `Keyword` are gone: `Rational & > 0` and a tag.
+//!   with `of` and `value`: `(summarize: { of: [orders, rates] }).value`.
+//! - `NonZero` and `Keyword` are gone: `Rational: > 0` and a tag.
 //! - `check` and `quot` are gone from the library; `wrap` waits for OPEN_QUESTIONS #1.
 //! - `export` is gone: every name is a Rust item, and a struct Rust runs is named in upper
 //!   camel case after it.
@@ -24,11 +24,11 @@ fn expand(src: &str) -> String {
 
 mod fib {
     graph::graph! {
-        fib: { n: Int32, value: Int & match n {
-            m & < 2 => m,
-            m       => (fib & { n: m - 1 }).value + (fib & { n: m - 2 }).value,
+        fib: { n: Int32, value: Int: match n {
+            m: < 2 => m,
+            m       => (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value,
         } };
-        k: (fib & { n: 20 }).value;
+        k: (fib: { n: 20 }).value;
         export k;
     }
 }
@@ -95,9 +95,9 @@ mod report_graph {
         extern find_alerts: fn (Totals) => Alerts = crate::report::find_alerts;
         report: {
             orders: [Order; _], rates: Rates, style: Style,
-            totals: (summarize & { of: [orders, rates] }).value,
-            table:  (render_table & { of: [totals, style] }).value,
-            alerts: (find_alerts & { of: [totals] }).value,
+            totals: (summarize: { of: [orders, rates] }).value,
+            table:  (render_table: { of: [totals, style] }).value,
+            alerts: (find_alerts: { of: [totals] }).value,
         };
         export report;
     }
@@ -169,16 +169,16 @@ fn s18_2() {
 mod units {
     graph::graph! {
         tag Length;
-        Unit: { scale: Rational & > 0, dim: Length };
+        Unit: { scale: Rational: > 0, dim: Length };
         Quantity: { value: Float64, unit: Unit };
-        km: Unit & { scale: 1000, dim: Length };
-        m:  Unit & { scale: 1, dim: Length };
+        km: Unit: { scale: 1000, dim: Length };
+        m:  Unit: { scale: 1, dim: Length };
         to: { q: Quantity, u: Unit,
               from: q.unit,
               from.dim == u.dim: true,
               factor: from.scale / u.scale,
-              value: Quantity & { value: q.value * factor, unit: u } };
-        km_to_m: { d: Float64, value: (to & { q: Quantity & { value: d, unit: km }, u: m }).value.value };
+              value: Quantity: { value: q.value * factor, unit: u } };
+        km_to_m: { d: Float64, value: (to: { q: Quantity: { value: d, unit: km }, u: m }).value.value };
         export km_to_m;
     }
 }
@@ -216,8 +216,8 @@ mod numbers {
     }
     pub mod narrowed {
         graph::graph! {
-                f: { a: Int32, b: Int32, value: Int32 & match a + b {
-                    s & Int32 => s,
+                f: { a: Int32, b: Int32, value: Int32: match a + b {
+                    s: Int32 => s,
                     _         => 0,
                 } };
             export f;
@@ -248,9 +248,9 @@ fn s18_5() {
 #[ignore = "OPEN_QUESTIONS #1 (`wrap`'s `into`), and `floor` of an exact number not known when compiling"]
 fn s18_5_wrap_and_division() {
     for src in [
-        "f: { a: Int32, b: Int32, value: (wrap & { n: a + b, into: Int32 }).value };",
-        "f: { a: Int32, b: Int32, value: Int64 & match b { 0 => 0, d => (a / d).floor } };",
-        "f: { a: Int32, b: Int32, value: Int32 & match b { d & > 0 => (a / d).floor, _ => 0 } };",
+        "f: { a: Int32, b: Int32, value: (wrap: { n: a + b, into: Int32 }).value };",
+        "f: { a: Int32, b: Int32, value: Int64: match b { 0 => 0, d => (a / d).floor } };",
+        "f: { a: Int32, b: Int32, value: Int32: match b { d: > 0 => (a / d).floor, _ => 0 } };",
     ] {
         let code = expand(src);
         assert!(
@@ -266,10 +266,10 @@ mod grader {
     // (the struct is `grader`, as the earlier `export grade as Grader`: a struct `grade`
     // would be the Rust type `Grade`, the name of the set of tags)
     graph::graph! {
-        Percent: Int32 & >= 0 & <= 100;
+        Percent: Int32: >= 0: <= 100;
         tag High; tag Low;
         Grade: High | Low;
-        grader: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };
+        grader: { p: Percent, value: Grade: match p >= 50 { true => High, _ => Low } };
         export Grade;
         export grader;
     }

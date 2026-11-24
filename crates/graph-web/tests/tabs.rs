@@ -69,7 +69,7 @@ fn an_include_reads_the_tab_of_its_name() {
     ]);
     let cells = json!([
         { "id": "a", "code": "include \"shapes.graph\";" },
-        { "id": "b", "code": "(Square & { side: 3 }).area" },
+        { "id": "b", "code": "(Square: { side: 3 }).area" },
     ]);
     let r = notebook(&app, &mut sid, cells.clone(), tabs);
     assert_eq!(out(&r, "b"), "9", "{r}");

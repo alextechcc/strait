@@ -79,7 +79,7 @@ impl<K: Known<Data = PointParts>> FromKnown<K> for PackedPoint {
     const VALUE: Self = PackedPoint::pack(K::DATA.x, K::DATA.y);
 }
 
-/// Generated for `origin: Point & { x: 0, y: -5 };`.
+/// Generated for `origin: Point: { x: 0, y: -5 };`.
 #[allow(non_camel_case_types)]
 struct __known_origin;
 impl Known for __known_origin {

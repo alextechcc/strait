@@ -10,8 +10,8 @@ about `Html`, and any struct with the two fields is shown the same way:
 | Value | `content_type` | Shown as |
 | --- | --- | --- |
 | `Html` | `text/html` | a page |
-| `Markdown & { value: f"**{n}** readings" }` | `text/markdown` | formatted text |
-| `Svg & { value: … }` | `image/svg+xml` | a drawing |
+| `Markdown: { value: f"**{n}** readings" }` | `text/markdown` | formatted text |
+| `Svg: { value: … }` | `image/svg+xml` | a drawing |
 | `{ ..line_plot, x: hours, y: km }` | `application/vnd.vegalite.v5+json` | a chart |
 | anything else | | text: the view ([What a value already has](what-a-value-already-has.md)) |
 

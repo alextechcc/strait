@@ -2,7 +2,7 @@
 //!
 //! A counter that keeps its own model (the `Reducer` contract): each button holds a
 //! message, and `update` says what a message does. The host keeps one model for each
-//! counter, by its `key`, and works out `(update & { was: model, message }).now` on each
+//! counter, by its `key`, and works out `(update: { was: model, message }).now` on each
 //! click. (Book: State, "Reducers".)
 //!
 //! ## The HTML library
@@ -19,19 +19,19 @@ Count: 0..=999;
 tag Inc;
 tag Reset;
 
-counter: Reducer & {
+counter: Reducer: {
     model:  Count,
     start:  0,
     update: { was: Count, message: Inc | Reset,
-        now: Count & match message {
+        now: Count: match message {
             Inc   => [was + 1, 999].min,
             Reset => 0,
         },
     },
-    view:   div & { class: "counter", body: [
-        span   & { body: f"{model}" },
-        button & { key: "inc",   body: "+1",    onclick: Inc },
-        button & { key: "reset", body: "reset", onclick: Reset },
+    view:   div: { class: "counter", body: [
+        span: { body: f"{model}" },
+        button: { key: "inc",   body: "+1",    onclick: Inc },
+        button: { key: "reset", body: "reset", onclick: Reset },
     ] },
 };
 
@@ -43,10 +43,10 @@ kept: { ..counter, keep_messages: true, messages: [Inc | Reset; _] };
 
 //! ## The page
 
-page: div & { id: "app", body: [
-    counter & { key: "a" },
-    counter & { key: "b" },
-    kept & { key: "k" },
+page: div: { id: "app", body: [
+    counter: { key: "a" },
+    counter: { key: "b" },
+    kept: { key: "k" },
 ] };
 
 //! ## Clicks, worked out when compiling
@@ -54,5 +54,5 @@ page: div & { id: "app", body: [
 //! `run` gives `update` each message in turn, starting from `start`: two "+1", a reset, and
 //! one more "+1" leave 1.
 
-check: (run & { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
+check: (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
 check: 1;

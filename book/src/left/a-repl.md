@@ -7,12 +7,12 @@ same compiler can be used a line at a time: a REPL, where you type statements an
 about names.
 
 ```graph
-> Adult: Int & >= 18;
+> Adult: Int: >= 18;
 > Adult                       // a set is shown as what it is
-Int & >= 18
+Int: >= 18
 > age: Adult;
 > age + 1                     // not known yet: what is left is shown
-age + 1, where age: Int & >= 18
+age + 1, where age: Int: >= 18
 > age: 30;
 > age + 1
 31
@@ -27,7 +27,9 @@ age + 1, where age: Int & >= 18
   it needs is known, and otherwise the part still waiting, with what is known about it.
   It is the value itself, written in the language with the view of [The library](../library/README.md) (the data
   fields, one depth at a time within a size), not its `display` or `repr`: those are
-  fields like any other, and you see them by asking for them.
+  fields like any other, and you see them by asking for them. A question that narrows is
+  written in parentheses, `(Int8: > 200)`: a line that starts `name: …` is a statement
+  about `name`, as in a file.
 - **A statement about a name already given narrows it, as anywhere else.** `age: 30`
   after `age: Adult` says more about `age`. It does not replace it. To change your mind,
   the REPL takes a statement back, which a program never does.

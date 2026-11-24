@@ -93,15 +93,15 @@ fn is_port_times(c: &Compiled, t: u32, port: u32, k: f64) -> bool {
 }
 
 // Section 8: a struct that combines with itself. `{ n: n - 1 }` would be a field one less
-// than itself, so the smaller value is made with `&` from a name an arm gives.
-const FIB: &str = "fib: { n: Int32, value: Int & match n {
-    m & < 2 => m,
-    m       => (fib & { n: m - 1 }).value + (fib & { n: m - 2 }).value,
+// than itself, so the smaller value is made with `:` from a name an arm gives.
+const FIB: &str = "fib: { n: Int32, value: Int: match n {
+    m: < 2 => m,
+    m       => (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value,
 } };";
 
 #[test]
 fn s18_1_fib_is_known() {
-    let c = ok(&format!("{FIB} k: (fib & {{ n: 20 }}).value;"));
+    let c = ok(&format!("{FIB} k: (fib: {{ n: 20 }}).value;"));
     let k = c
         .exports
         .iter()
@@ -120,7 +120,7 @@ fn s18_1_fib_of_a_value_from_rust_has_no_rust_form() {
     // the result is an `Int`, which has no default Rust form (section 12)
     assert_eq!(
         refused(
-            &format!("{FIB} f: {{ x: Int32, value: (fib & {{ n: x }}).value }};"),
+            &format!("{FIB} f: {{ x: Int32, value: (fib: {{ n: x }}).value }};"),
             "f"
         )
         .as_deref(),
@@ -131,11 +131,11 @@ fn s18_1_fib_of_a_value_from_rust_has_no_rust_form() {
 #[test]
 #[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set (the library's `wrap` is on hold), and a struct that combines with itself on values from Rust is not built"]
 fn s18_1_fib_in_a_sized_set_runs() {
-    ok("fib: { n: Int32, value: Int64 & match n {
-        m & < 2 => m,
-        m => (wrap & { n: (fib & { n: m - 1 }).value + (fib & { n: m - 2 }).value, into: Int64 }).value,
+    ok("fib: { n: Int32, value: Int64: match n {
+        m: < 2 => m,
+        m => (wrap: { n: (fib: { n: m - 1 }).value + (fib: { n: m - 2 }).value, into: Int64 }).value,
     } };
-    f: { x: Int32 & >= 0 & <= 40, value: (fib & { n: x }).value };");
+    f: { x: Int32: >= 0: <= 40, value: (fib: { n: x }).value };");
 }
 
 /// Section 18.3 of the earlier specification, as the book writes it: units with a
@@ -143,23 +143,23 @@ fn s18_1_fib_in_a_sized_set_runs() {
 fn units(dim: &str) -> String {
     format!(
         "tag Length; tag Time;
-         Unit:     {{ scale: Rational & > 0, dim: Length | Time }};
+         Unit:     {{ scale: Rational: > 0, dim: Length | Time }};
          Quantity: {{ value: Float64, unit: Unit }};
-         km: Unit & {{ scale: 1000, dim: Length }};
-         m:  Unit & {{ scale: 1, dim: {dim} }};
+         km: Unit: {{ scale: 1000, dim: Length }};
+         m:  Unit: {{ scale: 1, dim: {dim} }};
          to: {{ q: Quantity, u: Unit,
                from: q.unit,
                from.dim == u.dim: true,
                factor: from.scale / u.scale,
-               value: Quantity & {{ value: q.value * factor, unit: u }} }};
-         km_to_m: {{ d: Float64, value: (to & {{ q: Quantity & {{ value: d, unit: km }}, u: m }}).value.value }};"
+               value: Quantity: {{ value: q.value * factor, unit: u }} }};
+         km_to_m: {{ d: Float64, value: (to: {{ q: Quantity: {{ value: d, unit: km }}, u: m }}).value.value }};"
     )
 }
 
 #[test]
 fn s18_3_units_converts_while_compiling() {
     let src = format!(
-        "{} two: (km_to_m & {{ d: 2.5.float }}).value;",
+        "{} two: (km_to_m: {{ d: 2.5.float }}).value;",
         units("Length")
     );
     assert_eq!(show(&src, "two"), "2500.float");
@@ -175,10 +175,10 @@ fn s18_3_units_is_one_multiplication() {
 
 #[test]
 fn s18_3_units_of_other_dimensions_do_not_build() {
-    // the condition of `to` does not hold, so `to & { … }` is empty (OPEN_QUESTIONS #2,
+    // the condition of `to` does not hold, so `to: { … }` is empty (OPEN_QUESTIONS #2,
     // decided), and so is `km_to_m` given a `d`: `two` does not build
     let src = format!(
-        "{} two: (km_to_m & {{ d: 2.5.float }}).value;",
+        "{} two: (km_to_m: {{ d: 2.5.float }}).value;",
         units("Time")
     );
     assert_eq!(code(&src), "E-NEVER");
@@ -206,16 +206,16 @@ fn s18_5_numbers() {
     // An output is where Rust needs a value (section 12), so each of these is lowered.
     // A wide value does not fit a narrower set: `value` may be empty, so Rust's inputs are
     // tested where they are given (rule 4).
-    assert!(door_tested(&f("value: Int32 & a + b"), "f"));
+    assert!(door_tested(&f("value: Int32: a + b"), "f"));
     // `/` needs the divisor known not to be 0 (section 2)
     // (it may have no value for `b` = 0, and the compiler does not build the test for it yet)
-    assert!(refused(&f("value: Int32 & (a / b).floor"), "f").is_some());
+    assert!(refused(&f("value: Int32: (a / b).floor"), "f").is_some());
     // what arrives wide does not fit a narrower set until a match has narrowed it: Rust's
     // `a` is tested where it is given (rule 4)
-    assert!(door_tested(&f("value: Int8 & a"), "f"));
+    assert!(door_tested(&f("value: Int8: a"), "f"));
     assert_eq!(
         refused(
-            &f("value: Int8 & match a { m & Int8 => m, > 127 => 127, _ => -128 }"),
+            &f("value: Int8: match a { m: Int8 => m, > 127 => 127, _ => -128 }"),
             "f"
         ),
         None
@@ -227,7 +227,7 @@ fn s18_5_numbers() {
 fn s18_5_division_after_a_match_on_the_divisor() {
     assert_eq!(
         refused(
-            &f("value: Int32 & match b { 0 => 0, d => (a / d).floor }"),
+            &f("value: Int32: match b { 0 => 0, d => (a / d).floor }"),
             "f"
         ),
         None
@@ -243,15 +243,15 @@ fn s18_5_sum_of_two_int32s_has_no_rust_form() {
 #[test]
 #[ignore = "OPEN_QUESTIONS #1: `wrap`'s `into` holds a set"]
 fn s18_5_wrap_into_a_sized_set() {
-    ok(&f("value: (wrap & { n: a + b, into: Int32 }).value"));
+    ok(&f("value: (wrap: { n: a + b, into: Int32 }).value"));
 }
 
 #[test]
 fn s18_6_an_input_with_a_condition_is_tested_at_the_door() {
-    let c = ok("Percent: Int32 & >= 0 & <= 100;
+    let c = ok("Percent: Int32: >= 0: <= 100;
         tag High; tag Low;
         Grade: High | Low;
-        grader: { p: Percent, value: Grade & match p >= 50 { true => High, _ => Low } };");
+        grader: { p: Percent, value: Grade: match p >= 50 { true => High, _ => Low } };");
     // (the struct is `grader`: a struct `grade` would be the Rust type `Grade`, the name of
     // the set of tags)
     let g = graph(&c, "Grader");
@@ -271,7 +271,7 @@ fn errors() {
     assert_eq!(code("m: { a: 1, a: 2 };"), "E-NEVER");
     assert_eq!(code("x: 3; y: x.value;"), "E-NO-FIELD");
     // a struct says only what is known, so giving a field it does not use is fine
-    assert_eq!(show("add2: { a: Rational, b: Rational, value: a + b }; x: (add2 & { a: 1, b: 2, c: 3 }).value;", "x"), "3");
+    assert_eq!(show("add2: { a: Rational, b: Rational, value: a + b }; x: (add2: { a: 1, b: 2, c: 3 }).value;", "x"), "3");
     assert_eq!(code("v: { x: 1 }.y;"), "E-NO-FIELD");
     assert_eq!(show("v: [10, 20][1];", "v"), "20");
     assert_eq!(code("v: [10, 20][5];"), "E-NO-FIELD");
@@ -290,7 +290,7 @@ fn errors() {
     // a plain number is never a float: `x` is empty where `value` needs it
     assert_eq!(
         refused(
-            "f: { x: Float64, value: x + 1 }; g: { n: Int32, value: (f & { x: 2.5 }).value + n };",
+            "f: { x: Float64, value: x + 1 }; g: { n: Int32, value: (f: { x: 2.5 }).value + n };",
             "g"
         )
         .as_deref(),
@@ -334,14 +334,14 @@ fn errors_of_the_notation() {
     assert_eq!(code("v: match 3 { 0 => 1, _ => 2, _ => 3 };"), "E-MATCH");
     // statements about one name all hold; what leaves nothing is never
     assert_eq!(code("a: Int8; a: > 200;"), "E-NEVER");
-    assert_eq!(show("a: Int16 & > 100; a: 120;", "a"), "120");
+    assert_eq!(show("a: Int16: > 100; a: 120;", "a"), "120");
     assert_eq!(show("a: Int32; a: 3; b: 7; b: Int8; c: a + b;", "c"), "10");
     // a field written beside `..` replaces the copied one (section 3)
     assert_eq!(show("p: { x: 3, y: 4 }; q: { ..p, x: 4 };", "q.x"), "4");
     // a field nothing uses may be given; what is not given is not known
     assert_eq!(
         show(
-            "f: { x: Int32, value: x + 1 }; y: (f & { z: 3 }).value;",
+            "f: { x: Int32, value: x + 1 }; y: (f: { z: 3 }).value;",
             "y"
         ),
         "ERR E-NOT-KNOWN"
@@ -349,29 +349,29 @@ fn errors_of_the_notation() {
     // a condition among the fields holds for every value
     assert_eq!(
         show(
-            "S: { lo: Int32, hi: Int32, lo <= hi: true }; s: S & { lo: 2, hi: 9 };",
+            "S: { lo: Int32, hi: Int32, lo <= hi: true }; s: S: { lo: 2, hi: 9 };",
             "s.hi"
         ),
         "9"
     );
     assert_eq!(
-        code("S: { lo: Int32, hi: Int32, lo <= hi: true }; s: S & { lo: 9, hi: 2 };"),
+        code("S: { lo: Int32, hi: Int32, lo <= hi: true }; s: S: { lo: 9, hi: 2 };"),
         "E-NEVER"
     );
 }
 
 #[test]
 fn values_and_types() {
-    let src = "AboveTwo: Int & > 2; c: AboveTwo; c: 3; d: Int; d: c;
+    let src = "AboveTwo: Int: > 2; c: AboveTwo; c: 3; d: Int; d: c;
         p: { x: 1, y: 2 }; q: { ..p, z: 5 }; qy: q.y;
         t: [10, 20, 30]; second: t[1];
         m31: { m: 30, value: m + 1 }.value;
         Box: { w: Int32, h: Int32, depth: Int32, volume: w * h * depth };
-        flat: Box & { depth: 1 }; six: (flat & { w: 2, h: 3 }).volume;
-        Percent: Int & >= 0 & <= 100; fifty: Percent; fifty: 50;
+        flat: Box: { depth: 1 }; six: (flat: { w: 2, h: 3 }).volume;
+        Percent: Int: >= 0: <= 100; fifty: Percent; fifty: 50;
         ratio: 1000 / 3600;
-        bad:  match 2 { v & AboveTwo => v, _ => Missing };
-        good: match 7 { v & AboveTwo => v, _ => Missing };
+        bad: match 2 { v: AboveTwo => v, _ => Missing };
+        good: match 7 { v: AboveTwo => v, _ => Missing };
         maybe: Int32 | None; maybe: 3;
         four: match maybe { None => 0, y => y + 1 };
         ten: [i for i in 0..5].sum;
@@ -455,25 +455,25 @@ fn type_of(src: &str, path: &str) -> String {
 
 #[test]
 fn a_value_not_known_is_one_value_not_its_set() {
-    // `x & b` asks whether `a` is the value `b` holds, as the program runs
-    let src = "k: { a: Int8, b: Int32, v: match a { x & b => 1, _ => 2 } };\n";
+    // `x: b` asks whether `a` is the value `b` holds, as the program runs
+    let src = "k: { a: Int8, b: Int32, v: match a { x: b => 1, _ => 2 } };\n";
     assert_eq!(type_of(src, "k.v"), "1 | 2");
     assert_eq!(
-        show(&format!("{src}r: (k & {{ a: 1, b: 2 }}).v;"), "r"),
+        show(&format!("{src}r: (k: {{ a: 1, b: 2 }}).v;"), "r"),
         "2"
     );
     assert_eq!(
-        show(&format!("{src}r: (k & {{ a: 2, b: 2 }}).v;"), "r"),
+        show(&format!("{src}r: (k: {{ a: 2, b: 2 }}).v;"), "r"),
         "1"
     );
     // two statements about a field must both hold: not a sum alone
-    let src = "t: { a: Int32, b: Int32, s: Int64 & a + b, s: a * b };\n";
+    let src = "t: { a: Int32, b: Int32, s: Int64: a + b, s: a * b };\n";
     assert_eq!(
-        show(&format!("{src}r: (t & {{ a: 2, b: 2 }}).s;"), "r"),
+        show(&format!("{src}r: (t: {{ a: 2, b: 2 }}).s;"), "r"),
         "4"
     );
     assert_eq!(
-        code(&format!("{src}r: (t & {{ a: 1, b: 2 }}).s;")),
+        code(&format!("{src}r: (t: {{ a: 1, b: 2 }}).s;")),
         "E-NEVER"
     );
     // Rust's inputs are tested where they are given (rule 4): `a + b` must be `a * b`
@@ -483,18 +483,18 @@ fn a_value_not_known_is_one_value_not_its_set() {
 #[test]
 fn two_operator_answers_from_two_types_are_either() {
     // section 9: "If both sides have a value and they differ, the result is either of them."
-    let src = "A: { kind: \"a\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x + q.x }, _ => never } } };
-B: { kind: \"b\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p & A, q & B] => { v: p.x * q.x }, _ => never } } };
-a: A & { x: 2.float };\nb: B & { x: 3.float };\nr: a + b;";
+    let src = "A: { kind: \"a\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x + q.x }, _ => never } } };
+B: { kind: \"b\", x: Float64, add: { left: _, right: _, value: match [left, right] { [p: A, q: B] => { v: p.x * q.x }, _ => never } } };
+a: A: { x: 2.float };\nb: B: { x: 3.float };\nr: a + b;";
     assert_eq!(prog(src).type_of("r").unwrap(), "{ v: 5.float } | { v: 6.float }");
 }
 
 #[test]
 fn the_default_arm_of_a_whole_number_after_a_fractional_bound() {
     // `m` is an Int32 above 5/2: 3 is one of them
-    let src = "Small: Rational & <= 5/2;\nf: { n: Int32, w: match n { Small => 0, m => match m { 3 => 1, _ => 2 } } };\n";
+    let src = "Small: Rational: <= 5/2;\nf: { n: Int32, w: match n { Small => 0, m => match m { 3 => 1, _ => 2 } } };\n";
     assert_eq!(type_of(src, "f.w"), "0 | 1 | 2");
-    let src = "Big: Rational & >= 5/2;\nf: { n: Int32, w: match n { Big => 0, m => match m { 2 => 1, _ => 2 } } };\n";
+    let src = "Big: Rational: >= 5/2;\nf: { n: Int32, w: match n { Big => 0, m => match m { 2 => 1, _ => 2 } } };\n";
     assert_eq!(type_of(src, "f.w"), "0 | 1 | 2");
 }
 
@@ -503,7 +503,7 @@ fn an_exact_number_and_a_float_not_known_are_compared_as_the_program_runs() {
     let src = "g: { a: Int64, f: Float64, e: a == f };\n";
     assert_eq!(type_of(src, "g.e"), "true | false");
     assert_eq!(
-        show(&format!("{src}r: (g & {{ a: 2, f: 2.float }}).e;"), "r"),
+        show(&format!("{src}r: (g: {{ a: 2, f: 2.float }}).e;"), "r"),
         "true"
     );
 }
@@ -536,34 +536,34 @@ fn arms_that_cover_every_case_are_enough() {
     let src = "f: { b: Bool, w: match b { true => 1, false => 2 } };\n\
                tag Fast; tag Slow; Mode: Fast | Slow; g: { m: Mode, w: match m { Fast => 1, Slow => 2 } };\n\
                h: { v: Int32 | Str, w: match v { Int32 => 1, Str => 2 } };\n";
-    assert_eq!(show(&format!("{src}r: (f & {{ b: false }}).w;"), "r"), "2");
-    assert_eq!(show(&format!("{src}r: (g & {{ m: Slow }}).w;"), "r"), "2");
-    assert_eq!(show(&format!("{src}r: (h & {{ v: \"x\" }}).w;"), "r"), "2");
+    assert_eq!(show(&format!("{src}r: (f: {{ b: false }}).w;"), "r"), "2");
+    assert_eq!(show(&format!("{src}r: (g: {{ m: Slow }}).w;"), "r"), "2");
+    assert_eq!(show(&format!("{src}r: (h: {{ v: \"x\" }}).w;"), "r"), "2");
 }
 
 #[test]
 fn a_lists_eq_and_cmp_read_by_name() {
     assert_eq!(
         show(
-            "a: ([1, 2].eq & { left: [1, 2], right: [1, 2] }).value;",
+            "a: ([1, 2].eq: { left: [1, 2], right: [1, 2] }).value;",
             "a"
         ),
         "true"
     );
     assert_eq!(
         show(
-            "b: ([1, 2].cmp & { left: [1, 2], right: [1, 3] }).value;",
+            "b: ([1, 2].cmp: { left: [1, 2], right: [1, 3] }).value;",
             "b"
         ),
         "Less"
     );
     assert_eq!(
-        code("c: ([1].eq & { left: [1], right: 3 }).value;"),
+        code("c: ([1].eq: { left: [1], right: 3 }).value;"),
         "E-NEVER"
     );
     // a provided field is not caught by a top-level name of the program
     assert_eq!(
-        show("x: 7;\nd: (2.mul & { left: 2, right: 3 }).value;", "d"),
+        show("x: 7;\nd: (2.mul: { left: 2, right: 3 }).value;", "d"),
         "6"
     );
 }
@@ -576,37 +576,37 @@ fn equality_on_a_value_of_several_kinds_is_split_by_kind() {
     let src = "o: { a: Int32 | None, b: Int32 | None, e: a == b };\n";
     assert_eq!(type_of(src, "o.e"), "true | false");
     assert_eq!(
-        show(&format!("{src}r: (o & {{ a: 3, b: 3 }}).e;"), "r"),
+        show(&format!("{src}r: (o: {{ a: 3, b: 3 }}).e;"), "r"),
         "true"
     );
     assert_eq!(
-        show(&format!("{src}r: (o & {{ a: 3, b: None }}).e;"), "r"),
+        show(&format!("{src}r: (o: {{ a: 3, b: None }}).e;"), "r"),
         "false"
     );
     assert_eq!(
-        show(&format!("{src}r: (o & {{ a: None, b: None }}).e;"), "r"),
+        show(&format!("{src}r: (o: {{ a: None, b: None }}).e;"), "r"),
         "true"
     );
     assert_eq!(refused(src, "o"), None);
     let src = "tag A; o: { a: Int32 | A, e: a == A };\n";
-    assert_eq!(show(&format!("{src}r: (o & {{ a: A }}).e;"), "r"), "true");
-    assert_eq!(show(&format!("{src}r: (o & {{ a: 4 }}).e;"), "r"), "false");
+    assert_eq!(show(&format!("{src}r: (o: {{ a: A }}).e;"), "r"), "true");
+    assert_eq!(show(&format!("{src}r: (o: {{ a: 4 }}).e;"), "r"), "false");
 }
 
 #[test]
 fn a_bound_asks_only_about_values_with_cmp_at_compile_time_and_run_time_alike() {
     // a bound reads `cmp` (section 9); a tag has none. Arms are not tried in order, so the
-    // `k & > 5` arm is asked of a value that may be `None`: it does not build, whether `o` is
+    // `k: > 5` arm is asked of a value that may be `None`: it does not build, whether `o` is
     // known or arrives from Rust
-    let src = "m: { o: Int32 | None, d: Int32 & match o { None => 0, k & > 5 => 1, _ => 2 } };\n";
+    let src = "m: { o: Int32 | None, d: Int32: match o { None => 0, k: > 5 => 1, _ => 2 } };\n";
     assert_eq!(code(src), "E-NO-FIELD");
     assert_eq!(lowered(src).err().map(|d| d.code), Some("E-NO-FIELD"));
     assert_eq!(code("x: None is > 5;"), "E-NO-FIELD");
     // narrowed first, it builds
     let src =
-        "m: { o: Int32 | None, d: Int32 & match o { None => 0, k & Int32 & > 5 => 1, _ => 2 } };\n";
-    assert_eq!(show(&format!("{src}r: (m & {{ o: 9 }}).d;"), "r"), "1");
-    assert_eq!(show(&format!("{src}r: (m & {{ o: None }}).d;"), "r"), "0");
+        "m: { o: Int32 | None, d: Int32: match o { None => 0, k: Int32: > 5 => 1, _ => 2 } };\n";
+    assert_eq!(show(&format!("{src}r: (m: {{ o: 9 }}).d;"), "r"), "1");
+    assert_eq!(show(&format!("{src}r: (m: {{ o: None }}).d;"), "r"), "0");
     // a regex likewise asks only about a text (section 2)
     assert_eq!(code("x: None is r\"a\";"), "E-NOT-TEXT");
 }
@@ -615,18 +615,18 @@ fn a_bound_asks_only_about_values_with_cmp_at_compile_time_and_run_time_alike() 
 fn the_library_tags_and_operator_fields_are_written_in_the_library() {
     // `tag None;` … and `number_operators` in prelude.graph
     assert_eq!(show("x: Missing;", "x"), "Missing");
-    assert_eq!(show("x: (2.mul & { left: 2, right: 3 }).value;", "x"), "6");
+    assert_eq!(show("x: (2.mul: { left: 2, right: 3 }).value;", "x"), "6");
     assert_eq!(
-        show("x: (2.cmp & { left: 2, right: 3 }).value;", "x"),
+        show("x: (2.cmp: { left: 2, right: 3 }).value;", "x"),
         "Less"
     );
     assert_eq!(
-        code("x: (\"a\".eq & { left: \"a\", right: 3 }).value;"),
+        code("x: (\"a\".eq: { left: \"a\", right: 3 }).value;"),
         "E-NEVER"
     );
     // the program's own names do not reach the library's: a top-level `x` is not a test there
     assert_eq!(
-        show("x: 7;\ny: (2.add & { left: 2, right: 3 }).value;", "y"),
+        show("x: 7;\ny: (2.add: { left: 2, right: 3 }).value;", "y"),
         "5"
     );
 }
@@ -638,24 +638,24 @@ fn a_struct_inside_a_struct_with_an_empty_computed_field_makes_both_empty() {
     // the inner struct's computed `b` is `never` given 300, so `inner` is empty, and so is `u`:
     // its `x` cannot be read either
     let src =
-        "t: { inner: { a: Int32, b: Int8 & a }, x: 1 };\nu: t & { inner: { a: 300 } };\nr: u.x;\n";
+        "t: { inner: { a: Int32, b: Int8: a }, x: 1 };\nu: t: { inner: { a: 300 } };\nr: u.x;\n";
     assert_eq!(code(src), "E-NEVER");
     let src =
-        "t: { inner: { a: Int32, b: Int8 & a }, x: 1 };\nu: t & { inner: { a: 5 } };\nr: u.x;\n";
+        "t: { inner: { a: Int32, b: Int8: a }, x: 1 };\nu: t: { inner: { a: 5 } };\nr: u.x;\n";
     assert_eq!(show(src, "r"), "1");
 }
 
 #[test]
 fn a_list_with_an_empty_struct_member_is_empty() {
-    let s = "S: { n: Int32, small: Int8 & n };\n";
+    let s = "S: { n: Int32, small: Int8: n };\n";
     assert_eq!(
         code(&format!(
-            "{s}xs: [S & {{ n: 300 }}, S & {{ n: 5 }}];\nr: xs.len;"
+            "{s}xs: [S: {{ n: 300 }}, S: {{ n: 5 }}];\nr: xs.len;"
         )),
         "E-NEVER"
     );
     assert_eq!(
-        show(&format!("{s}xs: [S & {{ n: 5 }}];\nr: xs.len;"), "r"),
+        show(&format!("{s}xs: [S: {{ n: 5 }}];\nr: xs.len;"), "r"),
         "1"
     );
 }

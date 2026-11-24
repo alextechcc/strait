@@ -39,7 +39,7 @@ impl Program {
 
 #[derive(Debug, Clone)]
 pub enum Item {
-    /// `left: right;` or `right -> left;`
+    /// `left: right;`
     Statement(Statement),
     /// `tag Name;` (section 4: short for `Name: here;`).
     Tag(Tag),
@@ -152,25 +152,24 @@ pub struct ExternRustFn {
     pub span: Span,
 }
 
-/// A statement `left: right`, or `right -> left` (then `arrow` is true). Several statements
+/// A statement `left: right`. Several statements
 /// about one name stay separate.
 #[derive(Debug, Clone)]
 pub struct Statement {
     pub left: Left,
     pub right: Expr,
     /// Written the other way round, as `right -> left`.
-    pub arrow: bool,
     pub span: Span,
     /// The `///` lines just before it (section 2, "Doc comments"), Markdown: what it is
     /// for. A comment: it changes nothing the statement means.
     pub doc: Option<String>,
 }
 
-/// What stands on the left of `:` (or after `->`).
+/// What stands on the left of `:`.
 #[derive(Debug, Clone)]
 pub enum Left {
     /// A pattern that takes the value on the right apart (section 4, "Taking apart"):
-    /// a name, `_`, `p & set`, or a list or struct of patterns. `name: …` is the simplest
+    /// a name, `_`, `p: set`, or a list or struct of patterns. `name: …` is the simplest
     /// case.
     Pattern(Pattern),
     /// Any other expression: a condition the value meets (section 3, "Conditions"), such as
@@ -211,7 +210,7 @@ pub enum PatternKind {
     Name(Name),
     /// `_`: fits anything, names nothing.
     Any,
-    /// `p & set`: fits what `p` fits and what is in `set`; names what `p` names.
+    /// `p: set`: fits what `p` fits and what is in `set`; names what `p` names.
     /// `set` is an ordinary expression: names in it are looked up, not made.
     Within {
         pattern: Box<Pattern>,
@@ -430,7 +429,7 @@ pub enum BinOp {
     Compare(Compare),
     And,
     Or,
-    /// `&`: what is in both.
+    /// `:`: what is in both.
     Both,
     /// `|`: what is in either.
     Either,
@@ -447,7 +446,7 @@ impl BinOp {
             BinOp::Compare(c) => c.text(),
             BinOp::And => "and",
             BinOp::Or => "or",
-            BinOp::Both => "&",
+            BinOp::Both => ":",
             BinOp::Either => "|",
         }
     }

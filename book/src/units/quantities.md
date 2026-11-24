@@ -9,9 +9,9 @@ number ([Compile time and run time](../compile-and-run-time/README.md)).
 
 ```graph
 Dims:    { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
-no_dims: Dims & { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
+no_dims: Dims: { m: 0, kg: 0, s: 0, A: 0, K: 0, mol: 0, cd: 0 };
 
-Unit:     { dims: Dims, scale: Rational & > 0, offset: Rational, short_name: Str };
+Unit:     { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
 Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
 ```
 
@@ -26,9 +26,9 @@ length_dims:      { ..no_dims, m: 1 };
 time_dims:        { ..no_dims, s: 1 };
 temperature_dims: { ..no_dims, K: 1 };
 
-Length:      Quantity & { dims: length_dims };
-Time:        Quantity & { dims: time_dims };
-Temperature: Quantity & { dims: temperature_dims };
+Length:      Quantity: { dims: length_dims };
+Time:        Quantity: { dims: time_dims };
+Temperature: Quantity: { dims: temperature_dims };
 
 metre:     { dims: length_dims,      scale: 1,    offset: 0,      short_name: "m" };
 kilometre: { dims: length_dims,      scale: 1000, offset: 0,      short_name: "km" };
@@ -37,9 +37,9 @@ hour:      { dims: time_dims,        scale: 3600, offset: 0,      short_name: "h
 kelvin:    { dims: temperature_dims, scale: 1,    offset: 0,      short_name: "K" };
 celsius:   { dims: temperature_dims, scale: 1,    offset: 273.15, short_name: "°C" };
 
-Metres:     Length & { unit: metre };
-Kilometres: Length & { unit: kilometre };
-Seconds:    Time & { unit: second };
-Hours:      Time & { unit: hour };
-DegreesC:   Temperature & { unit: celsius };
+Metres:     Length: { unit: metre };
+Kilometres: Length: { unit: kilometre };
+Seconds:    Time: { unit: second };
+Hours:      Time: { unit: hour };
+DegreesC:   Temperature: { unit: celsius };
 ```

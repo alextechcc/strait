@@ -4,7 +4,7 @@
 //! `{ k: v for [k, v] in incoming }` with `incoming` from Rust is a map or the tag
 //! `NotUnique`, decided as the program runs. The map is kept as a run-time term of the
 //! runtime's `Map` (`Desc::MapT`): only the names that arrive are in it. Fields known when
-//! compiling (`{ unit: "km" } & rates`) are not stored; they are kept beside the term.
+//! compiling (`{ unit: "km" }: rates`) are not stored; they are kept beside the term.
 //!
 //! The run-time steps (terms of the residual layer) this module leaves:
 //!
@@ -14,7 +14,7 @@
 //! - `Prim(Has, [map, name])`, `Prim(MapAt, [map, name])` (read only where `Has` holds),
 //!   `Prim(Keys, [map])`, `Prim(Len, [map])`, `Prim(Assoc, [map, name, value])` (the known
 //!   fields put into the map where the whole map is needed);
-//! - for a map matched against a struct set (`r & Rates`): `Has` of each name, and the test
+//! - for a map matched against a struct set (`r: Rates`): `Has` of each name, and the test
 //!   of each value read with `MapAt`; inside the arm, `r`'s fields are those `MapAt` terms
 //!   (one per name, shared).
 //!
@@ -321,9 +321,9 @@ impl Ev {
         Ok(acc)
     }
 
-    /// `&` of a map whose names arrive and a struct.
+    /// `:` of a map whose names arrive and a struct.
     ///
-    /// - A struct whose fields are all known values (`{ unit: "km" } & rates`): those are
+    /// - A struct whose fields are all known values (`{ unit: "km" }: rates`): those are
     ///   fields of the map, not stored; a name that arrives and is one of them must give the
     ///   same value, or the result is `NotUnique` (section 10).
     /// - A struct set (`Rates`, `{ usd: Float64 }`): the map has each of its names, with a

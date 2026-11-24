@@ -6,7 +6,7 @@ Everything that looks at a value sees what the value is known to be, and no more
 reading a field, taking it apart, walking its fields ([Walking with for](../for/README.md)), and the fields below.
 To look at more, first narrow it with a `match`.
 
-Narrowing never throws a field away: `Point & t` is `t`, with every field `t` has. And a
+Narrowing never throws a field away: `Point: t` is `t`, with every field `t` has. And a
 value that arrives from Rust is of the Rust type of an input, with exactly that type's
 fields ([Rust](../rust/README.md)), so the compiler always knows which fields a value has, even when
 it does not know what is in them. What is seen is therefore the same at compile time and

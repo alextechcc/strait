@@ -5,7 +5,7 @@ The library's structs. `line` is from [What a value already has](what-a-value-al
 These are structs with computed fields, combined with what you give like any struct of
 yours. What you give and what you read are all of their fields: a library struct that
 combines with itself passes its own fields on with `^` and `{ name }` ([Where a name is looked for](../names/where-a-name-is-looked-for.md)), as
-`join & { parts: [q, ..more], by }` does, so it has no field that only gives a value a
+`join: { parts: [q, ..more], by }` does, so it has no field that only gives a value a
 second name.
 
 | Struct | You give | You read |
@@ -23,10 +23,10 @@ second name.
 | `get` | `from` (a struct), `at` (a field name) | `value`: that field, or the tag `Missing` |
 
 ```graph
-sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;
-words: (split & { text: line.trim, by: " " }).parts;            // ["two", "words"]
-label: (format & { text: "{} of {:?}", with: [2, "three"] }).value;
-rust:  (ends_with & { text: "main.rs", this: ".rs" }).value;    // true
+sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;
+words: (split: { text: line.trim, by: " " }).parts;            // ["two", "words"]
+label: (format: { text: "{} of {:?}", with: [2, "three"] }).value;
+rust:  (ends_with: { text: "main.rs", this: ".rs" }).value;    // true
 ```
 
 `starts_with`, `ends_with` and `contains` follow Rust's methods of those names: the empty text

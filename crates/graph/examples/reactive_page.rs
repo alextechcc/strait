@@ -1,4 +1,4 @@
-//! A reactive page: a component given its database once, with `&`, and passed down a tree of
+//! A reactive page: a component given its database once, with `:`, and passed down a tree of
 //! views as an ordinary value (the program is `reactive_page/page.graph`, in the book's
 //! notation).
 //!

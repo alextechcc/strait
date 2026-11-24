@@ -1112,7 +1112,7 @@ async function complete(ta, tab) {
 }
 function queueCompletion(ta) {
   clearTimeout(compTimer);
-  compTimer = setTimeout(() => { const v = ta.value.slice(0, ta.selectionStart); if (/[\w.{,&]\s*$/.test(v)) complete(ta, false); else hideChips(); }, 220);
+  compTimer = setTimeout(() => { const v = ta.value.slice(0, ta.selectionStart); if (/[\w.{,:]\s*$/.test(v)) complete(ta, false); else hideChips(); }, 220);
 }
 
 // ---- show definition: Ctrl+click (Cmd+click on a Mac) or Alt+Enter on a word, or a cell's
@@ -1645,7 +1645,7 @@ async function loadTree(focusPath) {
 // In Runtime, writes the runtime state inline, as one more `:` right where the set is written,
 // faded: `n: Int32: 7`, `total: price * qty: 15`, a field of a struct after that field's set
 // (`{ element: Str: "foo" }`). Runtime state is a value narrowed by the values given: one
-// the program decides alone (`ann: Adult & 30`, `table: { element: "table" }`) is never
+// the program decides alone (`ann: Adult: 30`, `table: { element: "table" }`) is never
 // shown inline, in either mode; the compiler says which (each node's `base`, its value
 // without the values given). A hint is a decoration of the highlighted copy of the text,
 // never part of the text (the caret, a selection and a copy do not take it); what follows it

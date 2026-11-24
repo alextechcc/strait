@@ -137,14 +137,36 @@ pub fn numset_text(ns: &super::numset::NumSet) -> String {
                     let t = iv_text(l, h);
                     match (l, h) {
                         (Included(a), Included(b)) if a == b => format!("== {}", fmt_rat(a)),
-                        _ => t.join(" & "),
+                        _ => alt_text(t.join(": ")),
                     }
                 })
                 .collect();
             parts.push(format!("({})", alts.join(" | ")));
         }
     }
-    parts.join(" & ")
+    parts.join(": ")
+}
+
+/// A set written as one alternative of `|`: in parentheses when it is a chain, since `:` is
+/// looser than `|` (`(Int: > 5) | Deep`).
+pub(crate) fn alt_text(t: String) -> String {
+    let (mut depth, mut quoted, mut chain) = (0i32, false, false);
+    let b = t.as_bytes();
+    for (i, &c) in b.iter().enumerate() {
+        match c {
+            b'"' if i == 0 || b[i - 1] != b'\\' => quoted = !quoted,
+            _ if quoted => {}
+            b'(' | b'[' | b'{' => depth += 1,
+            b')' | b']' | b'}' => depth -= 1,
+            b':' if depth == 0 => chain = true,
+            _ => {}
+        }
+    }
+    if chain {
+        format!("({t})")
+    } else {
+        t
+    }
 }
 
 /// The name a range of exact numbers has, or how it is written.
@@ -181,10 +203,10 @@ fn range_text(lo: &Option<Rat>, hi: &Option<Rat>, whole: bool) -> String {
     }
     let mut s = String::from(if whole { "Int" } else { "Rational" });
     if let Some(l) = lo {
-        s.push_str(&format!(" & >= {}", fmt_rat(l)));
+        s.push_str(&format!(": >= {}", fmt_rat(l)));
     }
     if let Some(h) = hi {
-        s.push_str(&format!(" & <= {}", fmt_rat(h)));
+        s.push_str(&format!(": <= {}", fmt_rat(h)));
     }
     s
 }
@@ -399,7 +421,7 @@ impl Ev {
             }
             V::Inter(ps) => {
                 let parts: Vec<String> = ps.iter().map(|p| self.set_text(p, depth + 1)).collect();
-                parts.join(" & ")
+                parts.join(": ")
             }
             V::Struct(sv) => {
                 let mut parts = Vec::new();
@@ -476,7 +498,7 @@ impl Ev {
                 let mut seen = BTreeSet::new();
                 let mut parts = Vec::new();
                 for l in &leaves {
-                    let t = self.set_text(l, depth + 1);
+                    let t = alt_text(self.set_text(l, depth + 1));
                     if seen.insert(t.clone()) {
                         parts.push(t);
                     }

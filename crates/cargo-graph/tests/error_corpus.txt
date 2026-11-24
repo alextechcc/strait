@@ -2,7 +2,7 @@
 
 a = 3;
 
-error[E-SYNTAX]: expected `:` or `->` in the statement, found `=`
+error[E-SYNTAX]: expected `:` in the statement, found `=`
  --> program.graph:1:3
   |
 1 | a = 3;
@@ -83,7 +83,7 @@ error[E-SYNTAX]: expected `,` between the fields of a struct, found `;`
 
 a: true && false;
 
-error[E-SYNTAX]: `&&` is not part of the language: `&` is what is in both, `and` combines Bools
+error[E-SYNTAX]: `&&` is not part of the language: `:` narrows, `and` combines Bools
  --> program.graph:1:9
   |
 1 | a: true && false;
@@ -271,19 +271,19 @@ error[E-NEVER]: `a` has no value: `300` (line 2) is not in `Int8` (line 1)
   |
 1 | a: Int8;
   | ^
-  = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
+  = because: `Int8` is `Int: >= -128: <= 127` (prelude)
 
 
 ## narrowing with nothing in common
 
-a: Int8 & > 200;
+a: Int8: > 200;
 
 error[E-NEVER]: `a` has no value: `Int8` and `> 200` have nothing in common
  --> program.graph:1:1
   |
-1 | a: Int8 & > 200;
+1 | a: Int8: > 200;
   | ^
-  = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
+  = because: `Int8` is `Int: >= -128: <= 127` (prelude)
 
 
 ## three statements
@@ -302,26 +302,26 @@ error[E-NEVER]: `a` has no value: `-3` (line 3) is not in `> 0` (line 2)
 ## text where a number goes
 
 Room: { w: Int32, h: Int32, area: w * h };
-k: Room & { w: "wide", h: 4 };
+k: Room: { w: "wide", h: 4 };
 
 error[E-NEVER]: `k.w` has no value: `"wide"` (line 2) is not in `Int32` (line 1)
  --> program.graph:2:1
   |
-2 | k: Room & { w: "wide", h: 4 };
+2 | k: Room: { w: "wide", h: 4 };
   | ^
   = because: `k.area` has no value because `k.w` has none
-  = because: `Int32` is `Int & >= -2147483648 & <= 2147483647` (prelude)
+  = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
 
 
 ## type rule false (Sound)
 
 Span: { lo: Int32, hi: Int32, type: lo <= hi };
-t: Span & { lo: 9, hi: 2 };
+t: Span: { lo: 9, hi: 2 };
 
 error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
  --> program.graph:2:1
   |
-2 | t: Span & { lo: 9, hi: 2 };
+2 | t: Span: { lo: 9, hi: 2 };
   | ^
   = because: `Sound` (prelude) says every member named `type` is in the set `true`
 
@@ -329,12 +329,12 @@ error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which i
 ## type rule false, number
 
 Positive: { value: Int32, type: value > 0 };
-my_number: Positive & { value: -1 };
+my_number: Positive: { value: -1 };
 
 error[E-NEVER]: `my_number` is not `Sound`: its `type`, `value > 0`, is `-1 > 0`, which is false, but it needs to be in the set `true`
  --> program.graph:2:1
   |
-2 | my_number: Positive & { value: -1 };
+2 | my_number: Positive: { value: -1 };
   | ^^^^^^^^^
   = because: `Sound` (prelude) says every member named `type` is in the set `true`
 
@@ -342,12 +342,12 @@ error[E-NEVER]: `my_number` is not `Sound`: its `type`, `value > 0`, is `-1 > 0`
 ## struct condition false
 
 S: { lo: Int32, hi: Int32, lo <= hi: true };
-s: S & { lo: 9, hi: 2 };
+s: S: { lo: 9, hi: 2 };
 
 error[E-NEVER]: `s` has no value: its condition `lo <= hi: true` does not hold: `lo <= hi` is `9 <= 2`, which is false, but it needs to be in the set `true`
  --> program.graph:2:1
   |
-2 | s: S & { lo: 9, hi: 2 };
+2 | s: S: { lo: 9, hi: 2 };
   | ^
   = because: the condition is written on line 1
 
@@ -367,15 +367,15 @@ error[E-NEVER]: the condition `used <= limit: true` does not hold: `used <= limi
 
 ## a rule refuses a field
 
-Deep: { k: (Int & > 5) | Deep for k in Str };
-small: Deep & { a: 3 };
+Deep: { k: (Int: > 5) | Deep for k in Str };
+small: Deep: { a: 3 };
 
-error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int & > 5) | Deep`
+error[E-NEVER]: `small` is not `Deep`: its `a` is 3, but it needs to be in the set `(Int: > 5) | Deep`
  --> program.graph:2:1
   |
-2 | small: Deep & { a: 3 };
+2 | small: Deep: { a: 3 };
   | ^^^^^
-  = because: `Deep` (line 1) says every member is in the set `(Int & > 5) | Deep`
+  = because: `Deep` (line 1) says every member is in the set `(Int: > 5) | Deep`
 
 
 ## division by zero
@@ -392,15 +392,15 @@ error[E-NEVER]: `a` has no value: `5 / 0` divides by zero, which has no value
 
 ## result outside Int32
 
-a: Int32 & 2000000000;
-b: Int32 & a + a;
+a: Int32: 2000000000;
+b: Int32: a + a;
 
 error[E-NEVER]: `b` has no value: `a + a` is `2000000000 + 2000000000`, that is 4000000000, which is not in `Int32`
  --> program.graph:2:1
   |
-2 | b: Int32 & a + a;
+2 | b: Int32: a + a;
   | ^
-  = because: `Int32` is `Int & >= -2147483648 & <= 2147483647` (prelude)
+  = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
 
 
 ## pattern that does not fit
@@ -474,7 +474,7 @@ error[E-NO-FIELD]: `==` cannot work on `{ x: 1 }`, a struct, since it is not kno
 2 | a: p == p;
   |    ^^^^^^
   = because: `==` reads the field `eq` of its sides, and both must be known to have it (section 9)
-  = help: a struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)
+  = help: a struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same: { a, b }).value` (sections 9 and 10)
 
 
 ## match with no arm for a value
@@ -546,13 +546,13 @@ error[E-NO-END]: `len` reads to the end of a list, and this list has no end
 ## filter of an endless list
 
 naturals: 0..;
-small: [n for n & < 5 in naturals];
+small: [n for n: < 5 in naturals];
 
 error[E-NO-END]: this `for` keeps only some members of a list that has no end, so its next member may never come
  --> program.graph:2:8
   |
-2 | small: [n for n & < 5 in naturals];
-  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^^
+2 | small: [n for n: < 5 in naturals];
+  |        ^^^^^^^^^^^^^^^^^^^^^^^^^^
   = because: every read ends (section 8)
   = help: take a part of the list first: `xs[..n]`
 
@@ -608,12 +608,12 @@ error[E-SYNTAX]: a `for` in braces writes a field for each member, `name: value`
 
 tag Missing;
 found: Int32 | Missing;
-x: { f: found, v: match f { Missign => 0, n & Int32 => n } };
+x: { f: found, v: match f { Missign => 0, n: Int32 => n } };
 
 warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anything: nothing in scope is called `Missign`
  --> program.graph:3:29
   |
-3 | x: { f: found, v: match f { Missign => 0, n & Int32 => n } };
+3 | x: { f: found, v: match f { Missign => 0, n: Int32 => n } };
   |                             ^^^^^^^
   = help: did you mean `Missing`? To name the part, choose a name further from it
 
@@ -622,19 +622,38 @@ warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anythin
 
 s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
 
-warning[W-PATTERN-NEW-NAME]: this makes a new name `other`, which fits anything: nothing in scope is called `other`
- --> program.graph:1:41
-  |
-1 | s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
-  |                                         ^^^^^
-  = help: did you mean `order`? To name the part, choose a name further from it
-
 warning[W-ARM-NEVER]: this arm is never taken: the arm on line 1 fits every value this `match` is given
  --> program.graph:1:41
   |
 1 | s: { n: Int32, v: match n { Int32 => 1, other => 2 } };
   |                                         ^^^^^^^^^^
   = help: remove the arm, or narrow the other one
+
+
+## narrowing written with &
+
+Room: { w: Int32, h: Int32 };
+k: Room & { w: 3, h: 4 };
+
+error[E-SYNTAX]: `&` is not part of the language: `:` narrows, `Room: { w: 3 }`
+ --> program.graph:2:9
+  |
+2 | k: Room & { w: 3, h: 4 };
+  |         ^
+  = help: write `Room: { w: 3, h: 4 }` (in parentheses beside a `|`: `:` is looser than `|`)
+
+
+## statement written with ->
+
+xs: [1, 2];
+xs.len + 1 -> n;
+
+error[E-SYNTAX]: `->` is not part of the language: a statement is written name first, `name: value`
+ --> program.graph:2:12
+  |
+2 | xs.len + 1 -> n;
+  |            ^^^^
+  = help: write `n: xs.len + 1`
 
 
 ## condition after a for
@@ -647,18 +666,18 @@ error[E-SYNTAX]: a `for` keeps the members its pattern fits, and takes no condit
   |
 2 | evens: [x for x in xs, x % 2: 0];
   |                        ^^^^^^^^
-  = help: write the test as the pattern of what is walked: `for x & % 2 == 0 in xs`
+  = help: write the test as the pattern of what is walked: `for x: % 2 == 0 in xs`
 
 
 ## rule written wrongly
 
-R: { k: Int for k & != "a" in Str };
+R: { k: Int for k: != "a" in Str };
 
 error[E-RULE]: a `for` in braces over a set that cannot be listed writes no field: it says what any field with such a name is, written `{ k: T for k in S }`: `k` is a name
  --> program.graph:1:17
   |
-1 | R: { k: Int for k & != "a" in Str };
-  |                 ^^^^^^^^^^
+1 | R: { k: Int for k: != "a" in Str };
+  |                 ^^^^^^^^^
 
 
 ## field every value has
@@ -714,13 +733,13 @@ error[E-EXPORT]: `export nothing`, but the program does not define `nothing` (a 
 
 ## export of a set of many values
 
-Small: Int32 & > 0;
+Small: Int32: > 0;
 export Small;
 
 error[E-UNSUPPORTED]: `Small` is exported, but has no Rust form yet: a set of many values has no Rust item of its own (it is used where it is named)
  --> program.graph:1:1
   |
-1 | Small: Int32 & > 0;
+1 | Small: Int32: > 0;
   | ^^^^^
 
 

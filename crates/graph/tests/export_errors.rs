@@ -115,7 +115,7 @@ fn a_set_of_numbers_that_are_not_whole() {
 #[test]
 fn a_set_of_many_values() {
     expect(
-        "Small: Int32 & > 0;\nexport Small;",
+        "Small: Int32: > 0;\nexport Small;",
         "E-UNSUPPORTED",
         (1, 0),
         &["`Small` is exported", "a set of many values has no Rust item of its own"],
@@ -131,7 +131,7 @@ fn what_is_not_exported_is_left_out_and_the_rest_builds() {
         u: { b: Int32, c: b + 1, a: Inc | Str };
         s: { x: Int, y: x + 1 };
         r: 1 / 3;
-        Small: Int32 & > 0;
+        Small: Int32: > 0;
         k: 3;
         export k;";
     assert_eq!(refused(src), None);
@@ -162,7 +162,7 @@ fn what_is_not_exported_builds_in_rust() {
 fn a_known_struct_whose_type_name_is_taken() {
     // `b` is a `P` by its fields, and `P` is the store of the struct `P`
     expect(
-        "P: { x: Int32 };\na: P & { x: 1 };\nb: { x: 2, y: 3 };\nexport b;",
+        "P: { x: Int32 };\na: P: { x: 1 };\nb: { x: 2, y: 3 };\nexport b;",
         "E-UNSUPPORTED",
         (3, 0),
         &["`b` is exported, but has no Rust form yet: ", "`P`, which is another item's name"],

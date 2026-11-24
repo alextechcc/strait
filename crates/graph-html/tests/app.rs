@@ -93,13 +93,13 @@ fn a_component_whose_key_leaves_the_page_leaves_its_state() {
     let src = r#"
 Count: in 0..=999;
 tag Inc;
-counter: Fields & { count: Count, start: { count: 0 }, view: div & { body: [
-    span & { body: f"{count}" },
-    button & { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } } ] } };
-page: Fields & { shown: [Str; _], start: { shown: ["x", "y"] }, view: div & { body: [
-    button & { key: "drop-x", body: "drop x", onclick: { shown: [one for one & != "x" in ^shown] } },
-    button & { key: "add-x",  body: "add x",  onclick: { shown: [..^shown, "x"] } },
-    ..[counter & { key: one } for one in shown] ] } };
+counter: Fields: { count: Count, start: { count: 0 }, view: div: { body: [
+    span: { body: f"{count}" },
+    button: { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } } ] } };
+page: Fields: { shown: [Str; _], start: { shown: ["x", "y"] }, view: div: { body: [
+    button: { key: "drop-x", body: "drop x", onclick: { shown: [one for one: != "x" in ^shown] } },
+    button: { key: "add-x",  body: "add x",  onclick: { shown: [..^shown, "x"] } },
+    ..[counter: { key: one } for one in shown] ] } };
 "#;
     let mut app = program(src, "page");
     clicks(&mut app, "x", &["inc", "inc"]);
@@ -126,11 +126,11 @@ fn a_fields_click_is_read_from_the_page_as_it_is_and_was_is_compare_and_set() {
     // a handler that says what it was worked out from is refused when that is not so now
     let src = r#"
 Count: in 0..=999;
-counter: Fields & { count: Count, start: { count: 0 }, view: div & { body: [
-    span & { body: f"{count}" },
-    button & { key: "inc", body: "+1", onclick: { was: { count: ^^count }, count: [^count + 1, 999].min } },
-    button & { key: "five", body: "from 5 to 0", onclick: { was: { count: 5 }, count: 0 } } ] } };
-page: div & { body: counter & { key: "c" } };
+counter: Fields: { count: Count, start: { count: 0 }, view: div: { body: [
+    span: { body: f"{count}" },
+    button: { key: "inc", body: "+1", onclick: { was: { count: ^^count }, count: [^count + 1, 999].min } },
+    button: { key: "five", body: "from 5 to 0", onclick: { was: { count: 5 }, count: 0 } } ] } };
+page: div: { body: counter: { key: "c" } };
 "#;
     let mut app = program(src, "page");
     clicks(&mut app, "c", &["inc", "inc"]);
@@ -147,16 +147,16 @@ page: div & { body: counter & { key: "c" } };
 #[test]
 fn a_click_nobody_takes_is_an_error_that_names_each_refusal() {
     // no contract anywhere around the element
-    let mut app = program("tag Inc;\npage: div & { body: button & { key: \"go\", onclick: Inc } };", "page");
+    let mut app = program("tag Inc;\npage: div: { body: button: { key: \"go\", onclick: Inc } };", "page");
     let e = app.handle(&Event::click("go")).unwrap_err();
     assert!(matches!(&e, AppError::Refused { refusals, .. } if refusals.is_empty()), "{e}");
     // a message the counter's update does not take, and a page that keeps none either
     let src = r#"
 tag Inc; tag Other;
-counter: Reducer & { model: Int32, start: 0,
+counter: Reducer: { model: Int32, start: 0,
     update: { was: Int32, message: Inc, now: match message { Inc => was + 1 } },
-    view: div & { body: [span & { body: f"{model}" }, button & { key: "inc", onclick: Inc }, button & { key: "bad", onclick: Other }] } };
-page: div & { body: counter & { key: "c" } };
+    view: div: { body: [span: { body: f"{model}" }, button: { key: "inc", onclick: Inc }, button: { key: "bad", onclick: Other }] } };
+page: div: { body: counter: { key: "c" } };
 "#;
     let mut app = program(src, "page");
     let e = app.handle(&Event::click("c/bad")).unwrap_err();
@@ -171,12 +171,12 @@ page: div & { body: counter & { key: "c" } };
     // a refused message goes out to the next component that takes it
     let src = r#"
 tag Inc; tag Shout;
-inner: Reducer & { model: Int32, start: 0,
+inner: Reducer: { model: Int32, start: 0,
     update: { was: Int32, message: Inc, now: match message { Inc => was + 1 } },
-    view: div & { body: [button & { key: "inc", onclick: Inc }, button & { key: "shout", onclick: Shout }] } };
-page: Reducer & { model: Int32, start: 0,
+    view: div: { body: [button: { key: "inc", onclick: Inc }, button: { key: "shout", onclick: Shout }] } };
+page: Reducer: { model: Int32, start: 0,
     update: { was: Int32, message: Shout, now: match message { Shout => was + 10 } },
-    view: div & { body: [span & { body: f"{model}" }, inner & { key: "in" }] } };
+    view: div: { body: [span: { body: f"{model}" }, inner: { key: "in" }] } };
 "#;
     let mut app = program(src, "page");
     click(&mut app, "in/shout");
@@ -190,17 +190,17 @@ fn a_handler_that_waits_for_value_is_given_the_text_typed() {
     let src = r#"
 Typed: { kind: "typed", value: Str };
 tag Clear;
-box: Fields & { draft: Str, start: { draft: "" }, view: div & { body: [
-    input & { key: "in", value: draft, oninput: { value: Str, draft: value } },
-    span & { body: draft.upper } ] } };
-notes: Reducer & { model: [Str; _], start: [],
+box: Fields: { draft: Str, start: { draft: "" }, view: div: { body: [
+    input: { key: "in", value: draft, oninput: { value: Str, draft: value } },
+    span: { body: draft.upper } ] } };
+notes: Reducer: { model: [Str; _], start: [],
     update: { was: [Str; _], message: Typed | Clear,
-              now: match message { typed & Typed => [..was, typed.value], Clear => [] } },
-    view: div & { body: [
-        input & { key: "in", onchange: Typed },
-        button & { key: "clear", onclick: Clear },
-        ul & { body: [li & { body: one } for one in model] } ] } };
-page: div & { body: [box & { key: "box" }, notes & { key: "notes" }] };
+              now: match message { typed: Typed => [..was, typed.value], Clear => [] } },
+    view: div: { body: [
+        input: { key: "in", onchange: Typed },
+        button: { key: "clear", onclick: Clear },
+        ul: { body: [li: { body: one } for one in model] } ] } };
+page: div: { body: [box: { key: "box" }, notes: { key: "notes" }] };
 "#;
     let mut app = program(src, "page");
     app.handle(&Event::input("box/in", "hi <b>")).unwrap();
@@ -237,10 +237,10 @@ fn kept_messages_can_be_undone_and_replayed() {
 fn rust_gives_the_page_its_inputs_and_each_component_keeps_its_state() {
     let src = r#"
 Count: in 0..=999;
-counter: Fields & { count: Count, start: { count: 0 }, view: div & { body: [
-    span & { body: f"{count}" },
-    button & { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } } ] } };
-page: { title: Str, view: div & { body: [h1 & { body: title }, counter & { key: "c" }] } };
+counter: Fields: { count: Count, start: { count: 0 }, view: div: { body: [
+    span: { body: f"{count}" },
+    button: { key: "inc", body: "+1", onclick: { count: [^count + 1, 999].min } } ] } };
+page: { title: Str, view: div: { body: [h1: { body: title }, counter: { key: "c" }] } };
 "#;
     let lib = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("html.graph");
     let src = format!("include \"{}\";\n{src}", lib.display());

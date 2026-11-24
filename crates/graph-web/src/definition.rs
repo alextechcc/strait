@@ -158,7 +158,7 @@ pub fn name_places(code: &str) -> Vec<NamePlace> {
                 for en in entries {
                     let ast::Entry::Statement(st) = en else { continue };
                     let Some(n) = st.left.as_name() else { continue };
-                    if st.arrow || matches!(st.right.kind, ast::ExprKind::Outer { .. }) {
+                    if matches!(st.right.kind, ast::ExprKind::Outer { .. }) {
                         continue;
                     }
                     let path = format!("{prefix}.{}", n.name);
@@ -178,9 +178,6 @@ pub fn name_places(code: &str) -> Vec<NamePlace> {
     for it in &program.items {
         let ast::Item::Statement(st) = it else { continue };
         let Some(n) = st.left.as_name() else { continue };
-        if st.arrow {
-            continue;
-        }
         let (a, b) = (at(st.right.span.start()), at(st.right.span.end()));
         let mut fs = Vec::new();
         fields(&st.right, &n.name, &mut fs, &at, &slice);

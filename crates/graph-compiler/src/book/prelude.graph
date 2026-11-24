@@ -2,11 +2,11 @@
 //!
 //! Lists (`sum`, `sorted`, `zip`, …), texts (`split`, `join`, `replace`, …), comparing
 //! (`same`, `order`, `by_fields`), `format`, `Template` and `Html`, and the tags `None`,
-//! `Missing` and the others. Each is a struct: give it its fields with `&` and read the one
+//! `Missing` and the others. Each is a struct: give it its fields with `:` and read the one
 //! it works out.
 //!
 //! ```
-//! (join & { parts: ["a", "b", "c"], by: "-" }).text
+//! (join: { parts: ["a", "b", "c"], by: "-" }).text
 //! [3, 1, 2].sorted
 //! ```
 
@@ -33,7 +33,7 @@ tag None;
 /// What `get` gives for a field that is not there.
 ///
 /// ```
-/// (get & { from: { a: 1 }, at: "b" }).value
+/// (get: { from: { a: 1 }, at: "b" }).value
 /// ```
 tag Missing;
 /// What `.int` and `.float` of a text give when it does not spell a number.
@@ -45,7 +45,7 @@ tag NotANumber;
 /// What `order` (and `cmp`) give when the first value is before the second.
 ///
 /// ```
-/// (order & { a: 1, b: 2 }).value
+/// (order: { a: 1, b: 2 }).value
 /// ```
 tag Less;
 /// What `order` gives for two values neither before the other.
@@ -63,7 +63,7 @@ tag Unordered;
 tag NotUnique;
 //
 // A struct that combines with itself passes its own fields on with `^` and `{ name }`
-// (section 3): `insert & { x, into: ^into.rest }` gives the next `insert` this one's `x` and
+// (section 3): `insert: { x, into: ^into.rest }` gives the next `insert` this one's `x` and
 // the rest of its `into`. So no field here exists only to give a value a second name.
 
 // ------------------------------------------------------------------ numbers and Bools (section 2)
@@ -71,47 +71,47 @@ tag NotUnique;
 // The sets of numbers, written as patterns over the language's own leaves: `Rational` (the
 // exact numbers), `Float32` and `Float64`. `% 1 == 0` is a test with its subject left out
 // ("Patterns"): the numbers that leave nothing when divided by 1. The compiler keeps each of
-// these in one canonical form, so `Int & >= 0 & <= 255` is `UInt8`.
+// these in one canonical form, so `Int: >= 0: <= 255` is `UInt8`.
 /// The whole numbers.
 ///
 /// ```
 /// 3 is Int
 /// 3.5 is Int
 /// ```
-Int: Rational & % 1 == 0;
+Int: Rational: % 1 == 0;
 /// The whole numbers from 0 up.
 ///
 /// ```
 /// 0 is Nat
 /// -1 is Nat
 /// ```
-Nat: Int & >= 0;
+Nat: Int: >= 0;
 /// The whole numbers that fit 8 bits with a sign: -128 to 127.
 ///
 /// ```
 /// 127 is Int8
 /// 128 is Int8
 /// ```
-Int8: Int & >= -128 & <= 127;
+Int8: Int: >= -128: <= 127;
 /// The whole numbers that fit 16 bits with a sign.
-Int16: Int & >= -32768 & <= 32767;
+Int16: Int: >= -32768: <= 32767;
 /// The whole numbers that fit 32 bits with a sign.
-Int32: Int & >= -2147483648 & <= 2147483647;
+Int32: Int: >= -2147483648: <= 2147483647;
 /// The whole numbers that fit 64 bits with a sign.
-Int64: Int & >= -9223372036854775808 & <= 9223372036854775807;
+Int64: Int: >= -9223372036854775808: <= 9223372036854775807;
 /// The whole numbers from 0 that fit 8 bits: 0 to 255.
 ///
 /// ```
 /// 255 is UInt8
 /// -1 is UInt8
 /// ```
-UInt8: Int & >= 0 & <= 255;
+UInt8: Int: >= 0: <= 255;
 /// The whole numbers from 0 that fit 16 bits.
-UInt16: Int & >= 0 & <= 65535;
+UInt16: Int: >= 0: <= 65535;
 /// The whole numbers from 0 that fit 32 bits.
-UInt32: Int & >= 0 & <= 4294967295;
+UInt32: Int: >= 0: <= 4294967295;
 /// The whole numbers from 0 that fit 64 bits.
-UInt64: Int & >= 0 & <= 18446744073709551615;
+UInt64: Int: >= 0: <= 18446744073709551615;
 /// Any number: exact, or a float of either size.
 ///
 /// ```
@@ -170,7 +170,7 @@ Sound: { k: true for k in r"type" };
 // `max` (OPEN_QUESTIONS 17 asks about `[].sum`).
 //
 // A list is one of two shapes, each named (OPEN_QUESTIONS 6): `Empty` and `Cons`. `[]` is
-// short for `Empty`, and `[a, ..r]` for `Cons & { first: a, rest: r }`. `xs: Cons` says a list
+// short for `Empty`, and `[a, ..r]` for `Cons: { first: a, rest: r }`. `xs: Cons` says a list
 // is known not to be empty (what `first`, `min` and `max` need).
 /// The empty list, `[]`: its `len` is 0 and it has no `first`, `sum`, `min` or `max`.
 ///
@@ -231,7 +231,7 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         /// ["bo", "al"].sorted
         /// ```
         sorted: match len {
-            _ => (insert & { x: first, into: rest.sorted }).value,
+            _ => (insert: { x: first, into: rest.sorted }).value,
         },
         // each member with its position: `[[0, a], [1, b], …]`
         /// Each member with its position, counting from 0.
@@ -253,8 +253,8 @@ Cons:  { first: _, rest: List, len: rest.len + 1,
         },
         /// The list written as the language writes it.
         repr: match len {
-            _ => (format & { text: "[{}]", with: [
-                    (join & { parts: [m.repr for m in [first, ..rest]], by: ", " }).text,
+            _ => (format: { text: "[{}]", with: [
+                    (join: { parts: [m.repr for m in [first, ..rest]], by: ", " }).text,
                  ] }).value,
         },
       };
@@ -273,14 +273,14 @@ List: Empty | Cons;
 /// `sorted` is written.
 ///
 /// ```
-/// (insert & { x: 3, into: [1, 2, 4] }).value
+/// (insert: { x: 3, into: [1, 2, 4] }).value
 /// ```
 insert: { x: _, into: _, value: match into.len {
     0 => [x],
     _ => match x <= into.first {
         true  => [x, ..into],
         false => match into.first < x {
-            true  => [into.first, ..(insert & { x, into: ^into.rest }).value],
+            true  => [into.first, ..(insert: { x, into: ^into.rest }).value],
             false => never,
         },
     },
@@ -299,12 +299,12 @@ export List = graph_std::VecList<_>;
 // by position (section 8), not a field to rely on: each member is the one before it with one
 // more message folded in.
 //
-//     (run & { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
+//     (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now   // 1
 //
 // A host that keeps a state between clicks (the HTML library's `Reducer`) does the same,
 // one message at a time; `run` is how a run of clicks is tested, worked out when compiling.
 run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
-    states: [start, ..[(update & { was: states[at], message: messages[at] }).now for at in 0..messages.len]],
+    states: [start, ..[(update: { was: states[at], message: messages[at] }).now for at in 0..messages.len]],
     now: states[messages.len] };
 
 // ------------------------------------------------------------------ operator fields (section 9)
@@ -316,27 +316,27 @@ run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
 // worked out by the compiler. `2.mul` is
 // `number_operators.mul`. (A list's `eq` and `cmp` are `list_operators`.)
 number_operators: {
-    add: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x + y, _ => never } },
-    sub: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x - y, _ => never } },
-    mul: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x * y, _ => never } },
-    div: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x / y, _ => never } },
-    rem: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x % y, _ => never } },
+    add: { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => x + y, _ => never } },
+    sub: { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => x - y, _ => never } },
+    mul: { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => x * y, _ => never } },
+    div: { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => x / y, _ => never } },
+    rem: { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => x % y, _ => never } },
     // `-x` reads `neg`, which is given the one value, `of`
-    neg: { of: _, value: match of { x & Numeric => -x, _ => never } },
-    eq:  { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & Numeric, y & Numeric] => (order & { a: x, b: y }).value, _ => never } },
+    neg: { of: _, value: match of { x: Numeric => -x, _ => never } },
+    eq:  { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x: Numeric, y: Numeric] => (order: { a: x, b: y }).value, _ => never } },
 };
 text_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & Str, y & Str] => (order & { a: x, b: y }).value, _ => never } },
+    eq:  { left: _, right: _, value: match [left, right] { [x: Str, y: Str] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x: Str, y: Str] => (order: { a: x, b: y }).value, _ => never } },
 };
 bool_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & Bool, y & Bool] => (order & { a: x, b: y }).value, _ => never } },
+    eq:  { left: _, right: _, value: match [left, right] { [x: Bool, y: Bool] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x: Bool, y: Bool] => (order: { a: x, b: y }).value, _ => never } },
 };
 list_operators: {
-    eq:  { left: _, right: _, value: match [left, right] { [x & List, y & List] => x == y, _ => never } },
-    cmp: { left: _, right: _, value: match [left, right] { [x & List, y & List] => (order & { a: x, b: y }).value, _ => never } },
+    eq:  { left: _, right: _, value: match [left, right] { [x: List, y: List] => x == y, _ => never } },
+    cmp: { left: _, right: _, value: match [left, right] { [x: List, y: List] => (order: { a: x, b: y }).value, _ => never } },
 };
 
 // The tag `cmp` answers, from `<`, `>` and `==` (a float that is not a number is none of
@@ -344,8 +344,8 @@ list_operators: {
 /// Which of two values comes first: `Less`, `Same`, `Greater`, or `Unordered`.
 ///
 /// ```
-/// (order & { a: 1, b: 2 }).value
-/// (order & { a: "b", b: "a" }).value
+/// (order: { a: 1, b: 2 }).value
+/// (order: { a: "b", b: "a" }).value
 /// ```
 order: { a: _, b: _, value: match a < b {
     true => Less,
@@ -374,7 +374,7 @@ order: { a: _, b: _, value: match a < b {
 ///
 /// ```
 /// 2.mul is Operator
-/// (2.mul & { left: 2, right: 3 }).value
+/// (2.mul: { left: 2, right: 3 }).value
 /// ```
 Operator: { left: _, right: _, value: _ };
 
@@ -390,7 +390,7 @@ Operator: { left: _, right: _, value: _ };
 /// 3 is Add
 /// "a" is Add
 /// double: { x: Add, value: x + x };
-/// (double & { x: 4 }).value
+/// (double: { x: 4 }).value
 /// ```
 Add: Numeric | { add: Operator };
 /// Everything that has `sub`, so may be a side of `-`. As Rust's `Sub`.
@@ -406,7 +406,7 @@ Rem: Numeric | { rem: Operator };
 ///
 /// ```
 /// 3 is Neg
-/// (3.neg & { of: 3 }).value
+/// (3.neg: { of: 3 }).value
 /// ```
 Neg: Numeric | { neg: { of: _, value: _ } };
 /// Everything that has `eq`, so may be a side of `==` and `!=`. As Rust's `PartialEq`:
@@ -430,8 +430,8 @@ PartialOrd: Numeric | Str | Bool | List | { cmp: Operator };
 /// `over`. A structure lists the laws it promises by these names.
 ///
 /// ```
-/// (law & { name: "add_commutative", over: rationals, a: 1, b: 2, c: 0 }).value
-/// (law & { name: "add_associative", over: rationals,
+/// (law: { name: "add_commutative", over: rationals, a: 1, b: 2, c: 0 }).value
+/// (law: { name: "add_associative", over: rationals,
 ///     a: 0.1.float, b: 0.2.float, c: 0.3.float }).value
 /// ```
 law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
@@ -449,20 +449,20 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     "le_total"             => a <= b or b <= a,
 
     // +: `closed` is that the answer is one of the values again
-    "add_closed"           => (over.has & { x: a + b }).value,
+    "add_closed"           => (over.has: { x: a + b }).value,
     "add_associative"      => (a + b) + c == a + (b + c),
     "add_identity"         => a + over.zero == a and over.zero + a == a,
     "add_commutative"      => a + b == b + a,
 
     // - before a value and between two: every value has an opposite, `-a`, and taking
     // away is adding the opposite
-    "neg_closed"           => (over.has & { x: -a }).value,
+    "neg_closed"           => (over.has: { x: -a }).value,
     "neg_inverse"          => a + -a == over.zero and -a + a == over.zero,
-    "sub_closed"           => (over.has & { x: a - b }).value,
+    "sub_closed"           => (over.has: { x: a - b }).value,
     "sub_adds_opposite"    => a - b == a + -b,
 
     // *
-    "mul_closed"           => (over.has & { x: a * b }).value,
+    "mul_closed"           => (over.has: { x: a * b }).value,
     "mul_associative"      => (a * b) * c == a * (b * c),
     "mul_identity"         => a * over.one == a and over.one * a == a,
     "mul_commutative"      => a * b == b * a,
@@ -477,7 +477,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     // / and %: asked only where the right side is not `zero`
     "div_closed"           => match b == over.zero {
         true  => true,
-        false => (over.has & { x: a / b }).value,
+        false => (over.has: { x: a / b }).value,
     },
     // dividing undoes multiplying
     "div_inverse"          => match b == over.zero {
@@ -486,7 +486,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
     },
     "rem_closed"           => match b == over.zero {
         true  => true,
-        false => (over.has & { x: a % b }).value,
+        false => (over.has: { x: a % b }).value,
     },
     // `a` less `a % b` is whole `b`s
     "rem_divides"          => match b == over.zero {
@@ -501,7 +501,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 
     // a scalar times a value: asked for every sample `k` and `l` of the scalars
     "scale_closed"         => [
-        (over.has & { x: k * a }).value for k in over.scalars.samples
+        (over.has: { x: k * a }).value for k in over.scalars.samples
     ] is [true; _],
     "scale_distributes"    => [
         k * (a + b) == k * a + k * b for k in over.scalars.samples
@@ -530,7 +530,7 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 // The structures. Each is a struct: `has` asks whether a value is one of those it is
 // about (`{ x: _, value: Bool }`; a set cannot be held in a field, since a field narrowed
 // to a set is a value of it not known yet), `samples` are known values to try, and `laws`
-// says which laws it promises, each by its name in `law`. `&` of two structures has the
+// says which laws it promises, each by its name in `law`. `:` of two structures has the
 // laws of both, which is how each line below builds on the ones before it.
 
 // == and <
@@ -538,31 +538,31 @@ law: { name: Str, over: _, a: _, b: _, c: _, value: match name {
 /// ways and through a third. As Rust's `Eq`.
 ///
 /// ```
-/// (holds & { of: texts }).value
+/// (holds: { of: texts }).value
 /// ```
 Equivalence: { has: { x: _, value: _ }, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
 };
 /// An `Equivalence` whose `<=` is an order, though two values may be neither before nor
 /// after one another.
-PartialOrder: Equivalence & {
+PartialOrder: Equivalence: {
     laws: { le_reflexive: true, le_antisymmetric: true, le_transitive: true,
             lt_strict: true },
 };
 /// A `PartialOrder` in which every two values are in order: `cmp` never answers
 /// `Unordered`. As Rust's `Ord`; what `sorted` needs.
-TotalOrder: PartialOrder & { laws: { le_total: true } };
+TotalOrder: PartialOrder: { laws: { le_total: true } };
 
 // +
 /// Values that `+` keeps among themselves and groups freely:
 /// `(a + b) + c == a + (b + c)`.
-AddSemigroup: Equivalence & {
+AddSemigroup: Equivalence: {
     laws: { add_closed: true, add_associative: true },
 };
 /// An `AddSemigroup` with a `zero`, which changes nothing when added.
-AddMonoid: AddSemigroup & { zero: _, laws: { add_identity: true } };
+AddMonoid: AddSemigroup: { zero: _, laws: { add_identity: true } };
 /// An `AddMonoid` in which every value has an opposite, `-a`, and `a - b` is `a + -b`.
-AddGroup: AddMonoid & {
+AddGroup: AddMonoid: {
     laws: { neg_closed: true, neg_inverse: true, sub_closed: true,
             sub_adds_opposite: true },
 };
@@ -570,75 +570,75 @@ AddGroup: AddMonoid & {
 /// amounts of one kind.
 ///
 /// ```
-/// (holds & { of: AbelianGroup & { ..integers } }).value
+/// (holds: { of: AbelianGroup: { ..integers } }).value
 /// ```
-AbelianGroup: AddGroup & { laws: { add_commutative: true } };
+AbelianGroup: AddGroup: { laws: { add_commutative: true } };
 
 // *
 /// Values that `*` keeps among themselves and groups freely.
-MulSemigroup: Equivalence & {
+MulSemigroup: Equivalence: {
     laws: { mul_closed: true, mul_associative: true },
 };
 /// A `MulSemigroup` with a `one`, which changes nothing when multiplied by.
-MulMonoid: MulSemigroup & { one: _, laws: { mul_identity: true } };
+MulMonoid: MulSemigroup: { one: _, laws: { mul_identity: true } };
 
 // + and *
 /// `+` with `zero` and `*` with `one`, where `+` does not mind the order, `*` goes
 /// through `+`, and `zero` times anything is `zero`. The whole numbers from 0 up.
-Semiring: AddMonoid & MulMonoid & {
+Semiring: AddMonoid: MulMonoid: {
     laws: { add_commutative: true, distributive: true, zero_annihilates: true },
 };
 /// A `Semiring` with `-`: square matrices, the whole numbers.
-Ring: Semiring & AbelianGroup;
+Ring: Semiring: AbelianGroup;
 /// A `Ring` whose `*` does not mind the order.
-CommutativeRing: Ring & { laws: { mul_commutative: true } };
+CommutativeRing: Ring: { laws: { mul_commutative: true } };
 /// A `CommutativeRing` in which a product is `zero` only when one of its sides is.
-IntegralDomain: CommutativeRing & { laws: { no_zero_divisors: true } };
+IntegralDomain: CommutativeRing: { laws: { no_zero_divisors: true } };
 /// An `IntegralDomain` with `%`: `a` less `a % b` is whole `b`s. (Mathematics also asks
 /// that the rest be smaller than `b` by some measure; that is not among the laws tried
 /// here.)
-EuclideanDomain: IntegralDomain & {
+EuclideanDomain: IntegralDomain: {
     laws: { rem_closed: true, rem_divides: true },
 };
 /// An `IntegralDomain` with `/`, which undoes `*` for every value but `zero`. The exact
 /// numbers.
 ///
 /// ```
-/// (holds & { of: rationals }).value
-/// (holds & { of: Field & { ..integers } }).broken
+/// (holds: { of: rationals }).value
+/// (holds: { of: Field: { ..integers } }).broken
 /// ```
-Field: IntegralDomain & { laws: { div_closed: true, div_inverse: true } };
+Field: IntegralDomain: { laws: { div_closed: true, div_inverse: true } };
 /// A `Ring` in order, where adding the same to both sides keeps the order and the product
 /// of two values not below `zero` is not below `zero`.
-OrderedRing: Ring & TotalOrder & {
+OrderedRing: Ring: TotalOrder: {
     laws: { add_monotone: true, mul_positive: true },
 };
 /// A `Field` that is an `OrderedRing`.
-OrderedField: Field & OrderedRing;
+OrderedField: Field: OrderedRing;
 
 // a number times a value
 /// An `AbelianGroup` whose values a number of the ring `scalars` multiplies:
 /// `k * (a + b)` is `k * a + k * b`, and so on.
-Module: AbelianGroup & { scalars: Ring,
+Module: AbelianGroup: { scalars: Ring,
     laws: { scale_closed: true, scale_distributes: true, scalars_distribute: true,
             scale_associative: true, scale_identity: true },
 };
 /// A `Module` whose `scalars` are a `Field`: vectors, and amounts of one kind.
-VectorSpace: Module & { scalars: Field };
+VectorSpace: Module: { scalars: Field };
 
 // and, or, not
 /// A `PartialOrder` with `and` and `or`: the greatest value below two, and the least
 /// above.
-Lattice: PartialOrder & {
+Lattice: PartialOrder: {
     laws: { lattice_commutative: true, lattice_associative: true,
             lattice_absorption: true, lattice_order: true },
 };
 /// A `Lattice` with a least value `bottom`, a greatest `top`, and `not`.
 ///
 /// ```
-/// (holds & { of: bools }).value
+/// (holds: { of: bools }).value
 /// ```
-BooleanAlgebra: Lattice & { bottom: _, top: _,
+BooleanAlgebra: Lattice: { bottom: _, top: _,
     laws: { lattice_distributive: true, complement: true },
 };
 
@@ -648,17 +648,17 @@ BooleanAlgebra: Lattice & { bottom: _, top: _,
 /// laws, each once. It is a test on known values, not a proof.
 ///
 /// ```
-/// (holds & { of: integers }).value
-/// (holds & { of: Field & { ..integers } }).broken
+/// (holds: { of: integers }).value
+/// (holds: { of: Field: { ..integers } }).broken
 /// ```
 holds: { of: _,
     // each try with whether the law held, and the tries where it did not
     tries: [
-        [name, a, b, c, (law & { name, over: of, a, b, c }).value]
+        [name, a, b, c, (law: { name, over: of, a, b, c }).value]
         for name: _ in of.laws, a in of.samples, b in of.samples, c in of.samples
     ],
     failures: [[name, a, b, c] for [name, a, b, c, false] in tries],
-    broken: [name for name & in [n for [n, _, _, _] in failures]: _ in of.laws],
+    broken: [name for (name: in [n for [n, _, _, _] in failures]): _ in of.laws],
     value: failures.len == 0,
 };
 
@@ -670,31 +670,31 @@ holds: { of: _,
 /// The exact numbers: an `OrderedField`, and a `EuclideanDomain` by `%`.
 ///
 /// ```
-/// (holds & { of: rationals }).value
+/// (holds: { of: rationals }).value
 /// ```
-rationals: OrderedField & EuclideanDomain & {
+rationals: OrderedField: EuclideanDomain: {
     has: { x: _, value: x is Rational }, zero: 0, one: 1,
     samples: [-3, -0.5, 0, 1, 2.5],
 };
 /// The whole numbers: an `OrderedRing` and a `EuclideanDomain`. Not a `Field`: `1 / 2` is
 /// not whole.
-integers: OrderedRing & EuclideanDomain & {
+integers: OrderedRing: EuclideanDomain: {
     has: { x: _, value: x is Int }, zero: 0, one: 1,
     samples: [-7, -1, 0, 2, 5],
 };
 /// The whole numbers from 0 up: a `Semiring` in order. Not a `Ring`: `-2` is below 0.
-naturals: Semiring & TotalOrder & {
+naturals: Semiring: TotalOrder: {
     has: { x: _, value: x is Nat }, zero: 0, one: 1,
     samples: [0, 1, 2, 7],
 };
 /// `true` and `false`: a `BooleanAlgebra`, in order (`false` before `true`).
-bools: BooleanAlgebra & TotalOrder & {
+bools: BooleanAlgebra: TotalOrder: {
     has: { x: _, value: x is Bool }, bottom: false, top: true,
     samples: [false, true],
 };
 /// Texts: in order, and no more. A text has no `add`: texts are put together with
 /// `f"{a}{b}"`.
-texts: TotalOrder & {
+texts: TotalOrder: {
     has: { x: _, value: x is Str },
     samples: ["", "a", "ab", "b"],
 };
@@ -713,14 +713,14 @@ texts: TotalOrder & {
 /// finished text, and a hole of another text writes it as it is.
 ///
 /// ```
-/// (Template & { text: "{} + {}", with: [1, 2] }).value
+/// (Template: { text: "{} + {}", with: [1, 2] }).value
 /// ```
 Template: { text: Str, with: List,
-    value: (format & { text, with }).value,
+    value: (format: { text, with }).value,
     display: value };
 
 // HTML is one set, `Html`, told apart by its `content_type`. A text of HTML with holes is
-// one (`Html & t"<b>{name}</b>"`), and so is every element and component of the HTML
+// one (`Html: t"<b>{name}</b>"`), and so is every element and component of the HTML
 // library (`crates/graph-html/html.graph`): an element is a text of HTML too, its tags with
 // holes for its attributes and for what is inside it. Merely having a field named `html`
 // does not make a struct HTML.
@@ -731,14 +731,14 @@ Template: { text: Str, with: List,
 ///
 /// ```
 /// name: "Tom & Jerry";
-/// part: Html & t"<b>{name}</b>";
+/// part: Html: t"<b>{name}</b>";
 /// part.html
 /// x: 2.25;
-/// (Html & t"<p>{part} {x:.1}</p>").html
+/// (Html: t"<p>{part} {x:.1}</p>").html
 /// ```
 Html: { content_type: "text/html", text: Str, with: List,
-    html: (format & { text, with: [
-        match one { number & Numeric => number, _ => (html_part & { of: one }).html }
+    html: (format: { text, with: [
+        match one { number: Numeric => number, _ => (html_part: { of: one }).html }
         for one in ^with
     ] }).value,
     display: html };
@@ -748,13 +748,13 @@ Html: { content_type: "text/html", text: Str, with: List,
 /// or a `body` holding a `Bool`, a tag or a struct that is not `Html` does not build.
 ///
 /// ```
-/// (html_part & { of: ["a<b", 3, Html & t"<br>"] }).html  // => "a&lt;b3<br>"
+/// (html_part: { of: ["a<b", 3, Html: t"<br>"] }).html  // => "a&lt;b3<br>"
 /// ```
-html_part: { of: _, html: Str & match of {
-    words & Str      => (esc & { of: words }).html,
-    number & Numeric => f"{number}",
-    many & List      => (join & { parts: [(html_part & { of: one }).html for one in many], by: "" }).text,
-    other            => (html_text & { of: other }).html,
+html_part: { of: _, html: Str: match of {
+    words: Str      => (esc: { of: words }).html,
+    number: Numeric => f"{number}",
+    many: List      => (join: { parts: [(html_part: { of: one }).html for one in many], by: "" }).text,
+    other            => (html_text: { of: other }).html,
 } };
 
 /// What a hole or a `body` reads of an `Html`: that it is one (its `content_type`) and its
@@ -767,13 +767,13 @@ html_text: { of: { content_type: "text/html", html: Str }, html: of.html };
 /// itself. (Rust writes the four in one pass over the text, `graph_std::text::CharMap`.)
 ///
 /// ```
-/// (esc & { of: "<script>" }).html  // => "&lt;script&gt;"
+/// (esc: { of: "<script>" }).html  // => "&lt;script&gt;"
 /// ```
 esc: { of: Str,
-    amp:  (replace & { text: of,   this: "&", with: "&amp;" }).text_after,
-    lt:   (replace & { text: amp,  this: "<", with: "&lt;" }).text_after,
-    gt:   (replace & { text: lt,   this: ">", with: "&gt;" }).text_after,
-    html: (replace & { text: gt,   this: "\"", with: "&quot;" }).text_after,
+    amp:  (replace: { text: of,   this: "&", with: "&amp;" }).text_after,
+    lt:   (replace: { text: amp,  this: "<", with: "&lt;" }).text_after,
+    gt:   (replace: { text: lt,   this: ">", with: "&gt;" }).text_after,
+    html: (replace: { text: gt,   this: "\"", with: "&quot;" }).text_after,
 };
 
 // The names that back the language's notation (sections 9 and 10): the operators and
@@ -791,11 +791,11 @@ notation: in ["add", "sub", "mul", "div", "rem", "neg", "eq", "cmp", "repr", "di
 /// are their names).
 ///
 /// ```
-/// (data & { of: { a: 1, repr: "x" } }).value
+/// (data: { of: { a: 1, repr: "x" } }).value
 /// ```
 data: { of: {},
     names: [k for [k, false] in [[k, k is notation] for k: _ in of]],
-    value: [[k, w] for k & in names: w in of],
+    value: [[k, w] for (k: in names): w in of],
 };
 
 // Copied in with `..`: `eq` and `cmp` that compare the data fields one by one, in the order
@@ -805,16 +805,16 @@ data: { of: {},
 ///
 /// ```
 /// P: { x: Int32, y: Int32, ..by_fields };
-/// (P & { x: 1, y: 2 }) < (P & { x: 1, y: 3 })
+/// (P: { x: 1, y: 2 }) < (P: { x: 1, y: 3 })
 /// ```
 by_fields: {
     eq:  { left: _, right: _, value: match [left, right] {
-        [a & {}, b & {}] => (data & { of: a }).value == (data & { of: b }).value,
+        [a: {}, b: {}] => (data: { of: a }).value == (data: { of: b }).value,
         _                => never,
     } },
     cmp: { left: _, right: _, value: match [left, right] {
         // inside `order`'s braces `a` is its own field, so the arm's `a` is `^a`
-        [a & {}, b & {}] => (order & { a: (data & { of: ^a }).value, b: (data & { of: ^b }).value }).value,
+        [a: {}, b: {}] => (order: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,
         _                => never,
     } },
 };
@@ -825,20 +825,20 @@ by_fields: {
 /// The texts `parts` one after another, with `by` between each two.
 ///
 /// ```
-/// (join & { parts: ["a", "b", "c"], by: ", " }).text
-/// (join & { parts: [], by: ", " }).text
+/// (join: { parts: ["a", "b", "c"], by: ", " }).text
+/// (join: { parts: [], by: ", " }).text
 /// ```
 join: { parts: [Str; _], by: Str, text: match parts {
     []             => "",
     [only]         => only,
-    [p, q, ..more] => f"{p}{by}{(join & { parts: [q, ..more], by }).text}",
+    [p, q, ..more] => f"{p}{by}{(join: { parts: [q, ..more], by }).text}",
 } };
 
 // The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
 /// The members of two lists side by side, `[[x, y], …]`, as long as the shorter.
 ///
 /// ```
-/// (zip & { left: [1, 2, 3], right: ["a", "b"] }).value
+/// (zip: { left: [1, 2, 3], right: ["a", "b"] }).value
 /// ```
 zip: { left: List, right: List,
     value: [[left[i], right[i]] for i in 0..[left.len, right.len].min] };
@@ -847,12 +847,12 @@ zip: { left: List, right: List,
 /// `text` cut at each `by`, from the left, as Rust's `split`. `by` may not be empty.
 ///
 /// ```
-/// (split & { text: "a b c", by: " " }).parts
-/// (split & { text: "abc", by: "-" }).parts
+/// (split: { text: "a b c", by: " " }).parts
+/// (split: { text: "abc", by: "-" }).parts
 /// ```
 split: { text: Str, by: Str, parts: match by {
     "" => never,
-    _  => (split_from & { cs: text.chars, bs: by.chars, at: 0, start: 0 }).parts,
+    _  => (split_from: { cs: text.chars, bs: by.chars, at: 0, start: 0 }).parts,
 } };
 
 // The parts of the characters `cs` cut at each `bs`, looking from position `at`, the part
@@ -861,11 +861,11 @@ split: { text: Str, by: Str, parts: match by {
 // where the struct is needed, section 3.)
 split_from: { cs: _, bs: _, at: Nat, start: Nat,
     parts: match at + bs.len > cs.len {
-        true  => [(join & { parts: cs[start..], by: "" }).text],
+        true  => [(join: { parts: cs[start..], by: "" }).text],
         false => match cs[at..at + bs.len] == bs {
-            true  => [(join & { parts: cs[start..at], by: "" }).text,
-                      ..(split_from & { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
-            false => (split_from & { cs, bs, at: ^at + 1, start }).parts,
+            true  => [(join: { parts: cs[start..at], by: "" }).text,
+                      ..(split_from: { cs, bs, at: ^at + bs.len, start: ^at + bs.len }).parts],
+            false => (split_from: { cs, bs, at: ^at + 1, start }).parts,
         },
     },
 };
@@ -874,10 +874,10 @@ split_from: { cs: _, bs: _, at: Nat, start: Nat,
 /// `text` with every `this` written as `with` (in `text_after`).
 ///
 /// ```
-/// (replace & { text: "a-b-c", this: "-", with: "+" }).text_after
+/// (replace: { text: "a-b-c", this: "-", with: "+" }).text_after
 /// ```
 replace: { text: Str, this: Str, with: Str,
-    text_after: (join & { parts: (split & { text, by: this }).parts, by: with }).text };
+    text_after: (join: { parts: (split: { text, by: this }).parts, by: with }).text };
 
 // Whether `text` begins with `this`, ends with it, or has it anywhere in it, as Rust's
 // `starts_with`, `ends_with` and `contains`. The empty text is at the start, at the end and
@@ -886,7 +886,7 @@ replace: { text: Str, this: Str, with: Str,
 /// Whether `text` begins with `this`.
 ///
 /// ```
-/// (starts_with & { text: "graph", this: "gr" }).value
+/// (starts_with: { text: "graph", this: "gr" }).value
 /// ```
 starts_with: { text: Str, this: Str, value: match this.len <= text.len {
     true  => text.chars[..this.len] == this.chars,
@@ -895,7 +895,7 @@ starts_with: { text: Str, this: Str, value: match this.len <= text.len {
 /// Whether `text` ends with `this`.
 ///
 /// ```
-/// (ends_with & { text: "graph", this: "ph" }).value
+/// (ends_with: { text: "graph", this: "ph" }).value
 /// ```
 ends_with: { text: Str, this: Str, value: match this.len <= text.len {
     true  => text.chars[text.len - this.len..] == this.chars,
@@ -904,12 +904,12 @@ ends_with: { text: Str, this: Str, value: match this.len <= text.len {
 /// Whether `this` is anywhere in `text` (the empty text is in every text).
 ///
 /// ```
-/// (contains & { text: "graph", this: "ra" }).value
-/// (contains & { text: "graph", this: "x" }).value
+/// (contains: { text: "graph", this: "ra" }).value
+/// (contains: { text: "graph", this: "x" }).value
 /// ```
 contains: { text: Str, this: Str, value: match this {
     "" => true,
-    _  => (split & { text, by: this }).parts.len > 1,
+    _  => (split: { text, by: this }).parts.len > 1,
 } };
 
 // `format` is provided: it is Rust's `format!`, and writing text from numbers is not
@@ -918,7 +918,7 @@ contains: { text: Str, this: Str, value: match this {
 /// value's `display`, `{:?}` its `repr`.
 ///
 /// ```
-/// (format & { text: "{} of {:?}", with: [2, "three"] }).value
+/// (format: { text: "{} of {:?}", with: [2, "three"] }).value
 /// ```
 format: { text: Str, with: List, value: Str };
 
@@ -927,26 +927,26 @@ format: { text: Str, with: List, value: Str };
 /// member, structs by their data fields, a tag only as itself.
 ///
 /// ```
-/// (same & { a: { x: 1 }, b: { x: 1 } }).value
-/// (same & { a: [1, 2], b: [1] }).value
+/// (same: { a: { x: 1 }, b: { x: 1 } }).value
+/// (same: { a: [1, 2], b: [1] }).value
 /// ```
 same: { a: _, b: _, value: match [a, b] {
-    [_ & Numeric, _ & Numeric] => a == b,
-    [_ & Str, _ & Str]         => a == b,
-    [_ & Bool, _ & Bool]       => a == b,
-    [_ & List, _ & List]       => match a.len == b.len {
+    [_: Numeric, _: Numeric] => a == b,
+    [_: Str, _: Str]         => a == b,
+    [_: Bool, _: Bool]       => a == b,
+    [_: List, _: List]       => match a.len == b.len {
         false => false,
         true  => match a.len {
             0 => true,
-            _ => (same & { a: ^a.first, b: ^b.first }).value
-                 and (same & { a: ^a.rest, b: ^b.rest }).value,
+            _ => (same: { a: ^a.first, b: ^b.first }).value
+                 and (same: { a: ^a.rest, b: ^b.rest }).value,
         },
     },
     other => match [a, b] {
-        [_ & {}, _ & {}] => (same & { a: (data & { of: ^a }).value, b: (data & { of: ^b }).value }).value,
+        [_: {}, _: {}] => (same: { a: (data: { of: ^a }).value, b: (data: { of: ^b }).value }).value,
         // a tag is the same only as itself; two values of different kinds are not the same
         pair => match a {
-            _ & (Numeric | Str | Bool | {}) => false,
+            _: (Numeric | Str | Bool | {}) => false,
             one => a == b,
         },
     },
@@ -956,8 +956,8 @@ same: { a: _, b: _, value: match [a, b] {
 /// The field of `from` named `at`, or `Missing`.
 ///
 /// ```
-/// (get & { from: { a: 1 }, at: "a" }).value
-/// (get & { from: { a: 1 }, at: "b" }).value
+/// (get: { from: { a: 1 }, at: "a" }).value
+/// (get: { from: { a: 1 }, at: "b" }).value
 /// ```
 get: { from: {}, at: _, value: match [p for == at: p in from] {
     []        => Missing,

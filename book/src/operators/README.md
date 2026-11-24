@@ -7,7 +7,7 @@ read, `value`. Both sides are given the pair:
 ```graph
 a * b    is short for
 
-((a.mul | b.mul) & { left: a, right: b }).value
+((a.mul | b.mul): { left: a, right: b }).value
 ```
 
 `a.mul | b.mul` is the two sides' operators together. When both sides have the same one, as
@@ -25,11 +25,11 @@ cannot be written in terms of anything simpler.
 A minus sign before a value reads a field too, `neg`, which is given the one value as `of`:
 
 ```graph
-minus_x: (x.neg & { of: x }).value;     // what -x is short for
+minus_x: (x.neg: { of: x }).value;     // what -x is short for
 ```
 
 A number's `neg` is the number times -1. A struct has no `neg` until it gives one, whatever
-its `mul` says: `neg: { of: _, value: match of { v & Vec2 => …, _ => never } }`. (A minus
+its `mul` says: `neg: { of: _, value: match of { v: Vec2 => …, _ => never } }`. (A minus
 sign written straight before a number is part of the number.)
 
 - **Both sides must be known to have the field.** A struct with no `mul` cannot be
@@ -54,13 +54,13 @@ Vec2: { x: Rational, y: Rational };
 Vec2: {
     add: { left: _, right: _,
         value: match [left, right] {
-            [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+            [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
             _                    => never,
         },
     },
 };
 
-p: Vec2 & { x: 1, y: 2 };
+p: Vec2: { x: 1, y: 2 };
 q: p + p;                                // { x: 2, y: 4 }
 ```
 

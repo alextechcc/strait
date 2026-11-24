@@ -71,7 +71,7 @@ pub enum Meaning {
     /// A field of the struct whose braces it is written in (or of another piece of the same
     /// definition): the field of `this`, the value being worked out.
     Field(Rc<StructV>),
-    /// The name a definition gives the value being defined (`e` of `e & { … }`), read
+    /// The name a definition gives the value being defined (`e` of `e: { … }`), read
     /// inside its braces: `this`, the whole value.
     This(Rc<StructV>),
     /// The value of a member of a struct being walked (`v` of `for k: v in s`): a field,
@@ -87,7 +87,7 @@ pub enum Meaning {
     Outside,
 }
 
-/// The first operand of a run of `&`s.
+/// The first operand of a chain of `:`s.
 fn leftmost(e: &ast::Expr) -> &ast::Expr {
     match &e.kind {
         ast::ExprKind::Binary { op: ast::BinOp::Both, left, .. } => leftmost(left),
@@ -129,7 +129,7 @@ pub struct Ev {
     /// The scope of each condition written at the top of a file (`conds`).
     pub cond_scopes: Vec<usize>,
     pub lits: HashMap<usize, Rc<Lit>>,
-    /// For each run of `&`s looked at (by its place in the source): the name it gives the
+    /// For each chain looked at (by its place in the source): the name it gives the
     /// value being defined, when it gives one (`value_name`).
     pub value_names: HashMap<usize, Option<String>>,
     pub here: HashMap<(usize, usize), Value>,
@@ -165,6 +165,8 @@ pub struct Ev {
     /// struct (then `k: v` is a field, its name and its value) or not (then it is a member
     /// `k` narrowed by `v`). Set where the walked value is first looked at (`walk_kind`).
     pub walks_struct: HashMap<usize, bool>,
+    /// The names of patterns already asked whether they are a slip (`W-PATTERN-NEW-NAME`).
+    pub slips_checked: std::collections::HashSet<(usize, usize, String)>,
     /// Membership questions being answered (a set that mentions itself, section 8).
     pub assuming: Assuming,
     /// Statements of fields being worked out: (struct value, statement).
@@ -352,6 +354,7 @@ impl Ev {
             warnings: vec![],
             rest_arms: HashMap::new(),
             walks_struct: HashMap::new(),
+            slips_checked: std::collections::HashSet::new(),
             assuming: Assuming::default(),
             working: vec![],
             busy_seen: 0,
@@ -840,7 +843,7 @@ impl Ev {
     }
 
     /// Why the set an expression writes is empty, when it is and the expression shows why:
-    /// two sides of `&` that each have a value and share none, or a division by zero. The
+    /// two sides of `:` that each have a value and share none, or a division by zero. The
     /// expression is worked out again piece by piece, without failing, to find the piece.
     pub fn why_empty(&mut self, e: &ast::Expr, env: &Env) -> Option<String> {
         use ast::BinOp as B;
@@ -1015,7 +1018,7 @@ impl Ev {
                 "E-NAME",
                 name.span,
                 format!(
-                    "`{0}` names the value being defined (`{0} & {{ … }}`), and is read only inside the braces that follow it",
+                    "`{0}` names the value being defined (`{0}: {{ … }}`), and is read only inside the braces that follow it",
                     name.name
                 ),
             );
@@ -1202,7 +1205,7 @@ impl Ev {
 
     // ------------------------------------------------------------------ expressions
 
-    /// The right of a statement: struct literals that are operands of `&` at its top are
+    /// The right of a statement: struct literals that are operands of `:` at its top are
     /// pieces of the one definition, and share its scope (section 3, "Saying it in pieces").
     pub fn eval_def(&mut self, e: &ast::Expr, env: &Env, group: &Rc<Group>) -> R<V> {
         match &e.kind {
@@ -1212,7 +1215,7 @@ impl Ev {
                 right,
                 ..
             } => {
-                // `e & { … }`: `e` names the value being defined (`value_name`)
+                // `e: { … }`: `e` names the value being defined (`value_name`)
                 if group.value_name.borrow().is_none() {
                     if let Some(n) = self.value_name(e, env) {
                         group.names.borrow_mut().insert(n.clone());
@@ -1260,9 +1263,9 @@ impl Ev {
         }
     }
 
-    /// The name a definition gives the value it describes: in `e & { … }` (the pattern that
-    /// names a value, `x & Set`, written where a value is defined), the first name of the
-    /// `&`s when nothing of that spelling is in scope and what follows reads it. Inside the
+    /// The name a definition gives the value it describes: in `e: { … }` (the pattern that
+    /// names a value, `x: Set`, written where a value is defined), the first name of the
+    /// `:`s when nothing of that spelling is in scope and what follows reads it. Inside the
     /// braces that follow, the name is the whole value: every field it has, those that
     /// narrowing adds later included. `None` when the first operand is anything else: a name
     /// in scope is that name's set, and a name nothing reads is a name that is nowhere.
@@ -1398,7 +1401,7 @@ impl Ev {
                 };
                 self.lookup(&n, env)
             }
-            // `e & { … }` written where no statement is: one definition, whose value `e` names
+            // `e: { … }` written where no statement is: one definition, whose value `e` names
             K::Binary { op: ast::BinOp::Both, .. } if self.value_name(e, env).is_some() => {
                 let group = Rc::new(Group::default());
                 self.eval_def(e, env, &group)
@@ -1632,7 +1635,7 @@ impl Ev {
                 return err(
                     "E-NAME",
                     e.span,
-                    format!("`{n}` names the value being defined (`{n} & …`), and is written as one of its fields too: one name means one thing in a scope"),
+                    format!("`{n}` names the value being defined (`{n}: …`), and is written as one of its fields too: one name means one thing in a scope"),
                 );
             }
         }
@@ -1974,7 +1977,7 @@ impl Ev {
     /// Whether every field given to a struct where it is made (the fields of its literals that
     /// do not write `f`'s statements, `keys`) is known in kind: a known scalar, a struct, or a
     /// list whose members are written out, or a text. Such a struct combining with itself is
-    /// worked out where it is (`html_part & { of: [x, y] }` inside a walk of a list that arrives: its
+    /// worked out where it is (`html_part: { of: [x, y] }` inside a walk of a list that arrives: its
     /// shape is known, so the combining ends); one given a value that arrives (`fact & { n:
     /// m - 1 }`) is left for run time.
     fn given_known_in_kind(&mut self, sv: &Rc<StructV>, keys: &[usize], span: Span) -> bool {
@@ -2110,7 +2113,7 @@ impl Ev {
             let base = self.inst(sv);
             self.make_member(v, Origin::Field(base, Value::kw(f)))?
         };
-        // the field a value is given as names it too (`db` of `UserProfile & { db: … }`),
+        // the field a value is given as names it too (`db` of `UserProfile: { db: … }`),
         // where no field it is read through named it first
         if let (V::Res(t, _), false) = (&v, of_library(sv)) {
             self.cx
@@ -2727,7 +2730,7 @@ pub fn structural(v: &V) -> bool {
 /// An expression as written, in backticks, cut short when it is long.
 pub fn quoted(e: &ast::Expr) -> String {
     // as written, when the place's text is the expression (the writer puts parentheses
-    // around every operator group: `(Int & (>= -128)) & (<= 127)`)
+    // around every operator group: `(Int: (>= -128)): (<= 127)`)
     let tree = e.to_string();
     let bare = |t: &str| -> String { t.chars().filter(|c| !c.is_whitespace() && *c != '(' && *c != ')').collect() };
     let text = match e.span.source_text() {
@@ -2781,7 +2784,7 @@ impl Default for V {
 }
 
 /// Whether a scope is inside the library's own (`prelude.graph`).
-/// Whether a struct value is made of one of the library's definitions (`replace & { … }`):
+/// Whether a struct value is made of one of the library's definitions (`replace: { … }`):
 /// its field names are the library's, not the program's.
 fn of_library(sv: &StructV) -> bool {
     sv.pieces.iter().any(|p| {

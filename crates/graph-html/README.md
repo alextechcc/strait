@@ -2,7 +2,7 @@
 
 The HTML library of the graph language and its Rust side.
 
-- `html.graph`: elements as structs (`p & { class: "lead", body: … }`), each an `Html` whose
+- `html.graph`: elements as structs (`p: { class: "lead", body: … }`), each an `Html` whose
   `html` is its text made from what is inside it; `Component`, `document`, the daisyUI
   components, and the three **state contracts**.
 - `src/patch.rs`: the tree of elements in Rust: written out, read back from an element's
@@ -18,10 +18,10 @@ narrowing with a contract; the host keeps it. The contracts are ordinary structs
 `html.graph`, told apart by their field `state`:
 
 ```graph
-Fields:   Component & { state: "fields", start: {}, view: _ };
-Reducer:  Component & { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
+Fields:   Component: { state: "fields", start: {}, view: _ };
+Reducer:  Component: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
             keep_messages: Bool, messages: List, view: _ };
-EventLog: Component & { state: "log", events: List, view: _ };
+EventLog: Component: { state: "log", events: List, view: _ };
 ```
 
 Any of them may also have a `key`. An element's handler is a field `on` + the event's name.
@@ -31,7 +31,7 @@ holding anything else is data for the runtime and is not written out:
 | Contract | The handler holds | The runtime keeps | On the event |
 | --- | --- | --- | --- |
 | `Fields` | a struct of some of the component's fields | the fields in `start`, then those given | gives them (each replaces its field); `was: { … }` in the handler is compare-and-set |
-| `Reducer` | a message | `model` (and `messages`, with `keep_messages: true`) | `model` becomes `(update & { was: model, message }).now` |
+| `Reducer` | a message | `model` (and `messages`, with `keep_messages: true`) | `model` becomes `(update: { was: model, message }).now` |
 | `EventLog` | an event | `events` | the event is added at the end |
 
 - **Routing.** An event goes to the nearest component around the element that has a
@@ -94,11 +94,11 @@ generated backend can be put behind it unchanged. What already goes through gene
 
 What blocks the rest (book section 16, "Not built yet"):
 
-1. **A struct waiting for a field inside an output.** A placed component (`counter & { key:
+1. **A struct waiting for a field inside an output.** A placed component (`counter: { key:
    "a" }`, still waiting for its `model`), a handler that waits for `value`, and a view whose
    handlers hold messages are all outputs Rust cannot hold yet. The runtime needs, for each
    component, a Rust function from (inputs, state) to its view.
-2. **Lists of elements from Rust, kept as state.** A `body` that is `[item & { todo: one }
+2. **Lists of elements from Rust, kept as state.** A `body` that is `[item: { todo: one }
    for one in model.items]` is written out by generated Rust (the reactive page's comments),
    but its handlers are not (point 5).
 3. **`Bool` attributes given by Rust** (`checked: done`), and a part that is left out when a
@@ -117,7 +117,7 @@ acceptable (the notebook, tools, demos).
 
 ## What is not built
 
-- `[..xs, new]` where `xs` is a list not known yet, narrowed to a set of lists (`Model & { items:
+- `[..xs, new]` where `xs` is a list not known yet, narrowed to a set of lists (`Model: { items:
   [..was.items, new] }`), does not build (`E-NOT-LIST`). Putting it first, `[new, ..xs]`, does.
 - A `match` over a list not known yet with an arm `[.._, last]` is not seen to cover every
   list (`E-MATCH`); `[0, ..[at + 1 for at in resets]].max` says the same as the event log's

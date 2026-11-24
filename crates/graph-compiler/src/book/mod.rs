@@ -10,7 +10,7 @@
 //! - `val`: what is known about a name (a set: one value, a value not known with its residual
 //!   term, or a set of many values), structs kept as their pieces, lists kept as vectors.
 //! - `eval`: names, statements, struct literals, copies, fields, scopes.
-//! - `sets`: `&`, whether a value fits a set, and what the compiler can see about two sets.
+//! - `sets`: `:`, whether a value fits a set, and what the compiler can see about two sets.
 //! - `ops`: arithmetic, comparisons and Bools; the fields numbers and texts already have.
 //! - `matching`: patterns that take values apart, and `match`.
 //! - `show`: writing values and sets.
@@ -201,7 +201,7 @@ impl Ev {
     /// followed back to a field none of whose own fields is the reason, and that field is the
     /// one named. When a rule (the prelude's `Sound`, or the program's own) left it empty, the
     /// rule is named, with the field's expression and its values; when it has several
-    /// statements (one in each side of `&`, or in each piece), they are what leave nothing in
+    /// statements (one in each side of `:`, or in each piece), they are what leave nothing in
     /// common, and are named with their lines.
     fn empty_field_error(&mut self, sv: &Rc<val::StructV>, f: &str, path: &str) -> Error {
         // the statements about a field, each with the scope it is seen from
@@ -390,7 +390,7 @@ impl Ev {
                     return Ok(());
                 }
                 let sv = sv.clone();
-                // a list written as a struct (`Cons & { … }`) is checked on its own fields;
+                // a list written as a struct (`Cons: { … }`) is checked on its own fields;
                 // the others are the library's, read only where needed
                 let derived = self.list_derived_fields(&sv)?;
                 for f in sv.fields() {
@@ -400,7 +400,7 @@ impl Ev {
                     let x = self.field(&sv, &f, proc_macro2::Span::call_site())?;
                     // a field holds a value, so it may not be empty (section 3). A field
                     // found empty only because it needs itself, and that has somewhere to
-                    // start (`lo: Int32 & <= hi`), is one the compiler cannot work out for a
+                    // start (`lo: Int32: <= hi`), is one the compiler cannot work out for a
                     // value not known yet, not one that is empty
                     // a list with no value: one that comes back to itself, or whose rest is
                     // empty
@@ -567,7 +567,7 @@ impl BookProgram {
         })
     }
     /// The given fields of the struct at `path` whose values are not known yet: what is still
-    /// to give it with `&`.
+    /// to give it with `:`.
     pub fn fields_to_give(&self, path: &str) -> Result<Vec<String>, Error> {
         self.request(|ev| {
             let v = ev.read_path(path)?;

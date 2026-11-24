@@ -39,15 +39,15 @@ fn reads_that_need_the_end_are_refused() {
         "squares is [Int; _]",
         "ones is List",
         "match naturals { [.._, l] => l }",
-        "[n for n & < 5 in naturals][0]",
-        "[n for n & > 3 in naturals][0]",
+        "[n for n: < 5 in naturals][0]",
+        "[n for n: > 3 in naturals][0]",
     ] {
         fails(&format!("{NAT}x: {read};"), "x");
     }
     let e = source(&format!("{NAT}x: naturals.len;")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-NO-END");
     assert!(e.text().contains("take a part first: `xs[..n].len`"), "{}", e.text());
-    let e = source(&format!("{NAT}x: [n for n & < 5 in naturals];"))
+    let e = source(&format!("{NAT}x: [n for n: < 5 in naturals];"))
         .evaluate()
         .err()
         .expect("refused");
@@ -56,7 +56,7 @@ fn reads_that_need_the_end_are_refused() {
 
 #[test]
 fn a_filter_over_a_part_builds() {
-    shows(&format!("{NAT}x: [n for n & < 5 in naturals[..100]];"), "x", "[0, 1, 2, 3, 4]");
+    shows(&format!("{NAT}x: [n for n: < 5 in naturals[..100]];"), "x", "[0, 1, 2, 3, 4]");
 }
 
 #[test]
@@ -84,7 +84,7 @@ fn lists_that_end_keep_their_len() {
 fn a_member_at_a_position_that_arrives() {
     // `squares[k]` is worked out from the description at `k`; a part of a length that
     // arrives is the range walked
-    let src = format!("{NAT}pick: {{ k: Int32 & >= 0 & < 1000, one: squares[k], some: squares[..k] }};\n");
-    shows(&format!("{src}x: (pick & {{ k: 12 }}).one;"), "x", "144");
-    shows(&format!("{src}x: (pick & {{ k: 3 }}).some;"), "x", "[0, 1, 4]");
+    let src = format!("{NAT}pick: {{ k: Int32: >= 0: < 1000, one: squares[k], some: squares[..k] }};\n");
+    shows(&format!("{src}x: (pick: {{ k: 12 }}).one;"), "x", "144");
+    shows(&format!("{src}x: (pick: {{ k: 3 }}).some;"), "x", "[0, 1, 4]");
 }

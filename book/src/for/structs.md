@@ -8,14 +8,15 @@ operators included. Names that are numbers come first, in order, then the others
 alphabetical order. Nothing is provided for this: walking is what `for` does to a struct, as
 it walks a list's members. The names are known without working anything out, and a
 member's value is worked out when the walk reads it: `[k for k: _ in point]` reads no
-value, and `[v for k & != "x": v in point]` does not read `x`. A field is chosen by its
+value, and `[v for (k: != "x"): v in point]` does not read `x`. A field is chosen by its
 name with a text in the pattern: `[v for "x": v in point]` is `[3]`. `k` and `v` are patterns like any other ([Taking apart](../data/taking-apart.md)): a name
 nothing around says anything about is new, and one something says something about is read,
 so `[k for k: Int in point]` is the names of the fields whose value is an `Int`. `.x` on its
 own is a field name as a value.
 
-A struct is walked only this way, and a list only as its members: `for p in point` and
-`for a: b in pairs` do not build (`E-WALK`). A `for` in braces writes a field for each
+A struct is walked only this way: `for p in point` does not build (`E-WALK`). Over a list
+the same text `x: P` is the member `x` narrowed by `P`; a list of pairs is taken apart with
+`[a, b]`. A `for` in braces writes a field for each
 member, written as a field is, `name: value`; the name before `:` is read, not written
 (without `for`, `{ k: … }` is the field called `k`):
 
@@ -28,7 +29,7 @@ walks its fields (`items` among them); walking the list walks what it holds:
 
 ```graph
 Bag:  { items: [Int32; _] };
-b:    Bag & { items: [5, 6] };
+b:    Bag: { items: [5, 6] };
 more: [x * 2 for x in b.items];          // [10, 12]
 ```
 

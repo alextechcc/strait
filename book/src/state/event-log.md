@@ -12,21 +12,21 @@ include "html.graph";
 tag Inc;
 tag Reset;
 
-counter: EventLog & {
+counter: EventLog: {
     events: [Inc | Reset; _],
     resets: [at for [at, Reset] in events.enumerated],    // where each reset is
-    since:  match resets { [] => 0, [.._, last] => last + 1 },   // just after the last, or 0
+    since: match resets { [] => 0, [.._, last] => last + 1 },   // just after the last, or 0
     count:  events.len - since,                           // how many came after
-    view:   div & { class: "counter", body: [
-        span   & { body: f"{count}" },
-        button & { key: "inc",   body: "+1",    onclick: Inc },
-        button & { key: "reset", body: "reset", onclick: Reset },
+    view:   div: { class: "counter", body: [
+        span: { body: f"{count}" },
+        button: { key: "inc",   body: "+1",    onclick: Inc },
+        button: { key: "reset", body: "reset", onclick: Reset },
     ] },
 };
 
-page: div & { id: "app", body: [
-    counter & { key: "a" },
-    counter & { key: "b" },
+page: div: { id: "app", body: [
+    counter: { key: "a" },
+    counter: { key: "b" },
 ] };
 ```
 
@@ -60,7 +60,7 @@ each click the facts are:
 | +1 | `[Inc, Inc, Reset, Inc, Inc]` | `[2]` | 3 | 5 − 3 = 2 |
 
 The page shows 2. Another fact costs one line, with nothing to update:
-`total: [e for e & Inc in events].len;` is every "+1" ever pressed, resets or not (4 here).
+`total: [e for e: Inc in events].len;` is every "+1" ever pressed, resets or not (4 here).
 
 ## Two counters, one list
 
@@ -71,23 +71,23 @@ out its own:
 Side:  "left" | "right";
 Event: { side: Side, did: Inc | Reset };
 
-tally: Component & {
+tally: Component: {
     side:   Side,
     events: [Event; _],
     mine:   [did for { side: ^side, did } in events],   // only this side's events
-    count:  (counter & { events: mine }).count,
-    view:   div & { key: side, body: [
-        p      & { body: f"{side}: {count}" },
-        button & { body: "+1",    onclick: { side, did: Inc } },
-        button & { body: "reset", onclick: { side, did: Reset } },
+    count:  (counter: { events: mine }).count,
+    view:   div: { key: side, body: [
+        p: { body: f"{side}: {count}" },
+        button: { body: "+1",    onclick: { side, did: Inc } },
+        button: { body: "reset", onclick: { side, did: Reset } },
     ] },
 };
 
-page: EventLog & {
+page: EventLog: {
     events: [Event; _],
-    view:   div & { body: [
-        tally & { side: "left",  events },
-        tally & { side: "right", events },
+    view:   div: { body: [
+        tally: { side: "left",  events },
+        tally: { side: "right", events },
     ] },
 };
 ```
@@ -116,23 +116,23 @@ Rows are made by `Add` events, and a row is done when it was toggled an odd numb
 tag Add;
 Item: Add | { toggle: Nat };
 
-todos: EventLog & {
+todos: EventLog: {
     events: [Item; _],
     rows:   [n for [n, Add] in events.enumerated],   // a row is known by its Add
-    view:   div & { body: [
-        button & { body: "add", onclick: Add },
-        ul & { body: [row & { id: n, events } for n in rows] },
+    view:   div: { body: [
+        button: { body: "add", onclick: Add },
+        ul: { body: [row: { id: n, events } for n in rows] },
     ] },
 };
 
 row: {
     id:     Nat,
     events: [Item; _],
-    flips:  [e for e & { toggle: id } in events].len,   // this row's toggles
+    flips:  [e for e: { toggle: id } in events].len,   // this row's toggles
     done:   flips % 2 == 1,               // odd: the remainder after halving is 1
-    view:   li & { key: id, body: [
+    view:   li: { key: id, body: [
         f"task {id}",
-        button & {
+        button: {
             body:    match done { true => "undo", false => "done" },
             onclick: { toggle: id },
         },
@@ -140,7 +140,7 @@ row: {
 };
 ```
 
-`e & { toggle: id }` keeps an event that is a toggle of this row: what follows `&` in a
+`e: { toggle: id }` keeps an event that is a toggle of this row: what follows `:` in a
 pattern is a set, written as anywhere else, so `id` there is the row's own `id`. A toggle for
 a row that is not there is simply never counted.
 
@@ -168,7 +168,7 @@ a row that is not there is simply never counted.
 ## Testing a run
 
 ```graph
-check: (counter & { events: [Inc, Inc, Reset, Inc, Inc] }).count;
+check: (counter: { events: [Inc, Inc, Reset, Inc, Inc] }).count;
 check: 2;
 ```
 

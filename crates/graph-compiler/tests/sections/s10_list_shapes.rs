@@ -3,7 +3,7 @@
 use crate::support::*;
 
 const WRITTEN: &str =
-    "written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };   // [10, 20]\n";
+    "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };   // [10, 20]\n";
 
 #[test]
 fn a_list_written_out_names_its_shapes() {
@@ -35,15 +35,15 @@ fn a_list_written_out_names_its_shapes() {
 
 #[test]
 fn list_and_only_first_rest_is_ambiguous_or_not_a_list() {
-    // structs are open: `{ len: 0 }` does not rule out a `first`, so `List & { first, rest }`
+    // structs are open: `{ len: 0 }` does not rule out a `first`, so `List: { first, rest }`
     // could be either shape
     assert_eq!(
-        type_of("n: (List & { first: 10, rest: [20] }).len;", "n"),
+        type_of("n: (List: { first: 10, rest: [20] }).len;", "n"),
         "0 | 2"
     );
     // saying the length picks the shape
     shows(
-        "n: (List & { first: 10, rest: [20], len: 2 }).len;",
+        "n: (List: { first: 10, rest: [20], len: 2 }).len;",
         "n",
         "2",
     );
@@ -60,12 +60,12 @@ fn list_and_only_first_rest_is_ambiguous_or_not_a_list() {
 #[test]
 fn cons_is_a_list_known_not_empty() {
     let f =
-        "f: { xs: Cons & [Int32; _], top: xs.first, low: xs.min, high: xs.max };\n";
-    shows(&format!("{f}r: (f & {{ xs: [3, 1, 7] }}).top;"), "r", "3");
-    shows(&format!("{f}r: (f & {{ xs: [3, 1, 7] }}).low;"), "r", "1");
-    shows(&format!("{f}r: (f & {{ xs: [3, 1, 7] }}).high;"), "r", "7");
+        "f: { xs: Cons: [Int32; _], top: xs.first, low: xs.min, high: xs.max };\n";
+    shows(&format!("{f}r: (f: {{ xs: [3, 1, 7] }}).top;"), "r", "3");
+    shows(&format!("{f}r: (f: {{ xs: [3, 1, 7] }}).low;"), "r", "1");
+    shows(&format!("{f}r: (f: {{ xs: [3, 1, 7] }}).high;"), "r", "7");
     // the empty list is not in `Cons`
-    fails(&format!("{f}r: (f & {{ xs: [] }}).top;"), "r");
+    fails(&format!("{f}r: (f: {{ xs: [] }}).top;"), "r");
     // without `Cons`, the list may be empty: `min` is refused
     does_not_build("g: { xs: [Int32; _], low: xs.min };");
     holds("ok: [1, 2] is Cons;", "ok");
@@ -77,16 +77,16 @@ fn cons_is_a_list_known_not_empty() {
 
 #[test]
 fn brackets_are_empty_and_cons() {
-    // `[]` is short for `Empty`, `[a, ..r]` for `Cons & { first: a, rest: r }`
+    // `[]` is short for `Empty`, `[a, ..r]` for `Cons: { first: a, rest: r }`
     holds("ok: [] is Empty;", "ok");
     holds("ok: [1, 2] is Cons;", "ok");
     holds("ok: [] == Empty;", "ok");
-    holds("ok: [5] == (Cons & { first: 5, rest: Empty });", "ok");
+    holds("ok: [5] == (Cons: { first: 5, rest: Empty });", "ok");
     holds(
-        "r: [1, 2];\nok: [0, ..r] == (Cons & { first: 0, rest: r });",
+        "r: [1, 2];\nok: [0, ..r] == (Cons: { first: 0, rest: r });",
         "ok",
     );
-    shows("e: List & Empty;\nn: e.len;", "n", "0");
+    shows("e: List: Empty;\nn: e.len;", "n", "0");
     // `List` is the two shapes
     holds("ok: [1] is List;", "ok");
     holds("ok: [] is List;", "ok");

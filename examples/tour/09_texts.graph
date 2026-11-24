@@ -27,7 +27,7 @@ share: f"{n * 100 / total:>5}%";
 /// A line of an order: how many of what.
 Item: { name: Str, qty: Int32, line: f"{qty} x {name}" };
 
-tea:  Item & { name: "tea", qty: 2 };
+tea:  Item: { name: "tea", qty: 2 };
 
 //! ## A text's own fields
 //!
@@ -41,7 +41,7 @@ shout: "TWO WORDS";
 //! A regex is a set of texts: those it matches, from the first character to the last.
 
 /// A word of small letters.
-Word: Str & r"[a-z]+";
+Word: Str: r"[a-z]+";
 
 //! ```
 //! "ada" is Word
@@ -54,7 +54,7 @@ Word: Str & r"[a-z]+";
 //! wants them so. The library's `Html` is one: the notebook shows a value in `Html` as a
 //! page. Its `html` is the finished text, each text in a hole escaped.
 
-card: Html & t"<p>{n} of <b>{total}</b></p>";
+card: Html: t"<p>{n} of <b>{total}</b></p>";
 
 //! ```
 //! card.html

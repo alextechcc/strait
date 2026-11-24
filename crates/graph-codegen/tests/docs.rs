@@ -18,7 +18,7 @@ fn a_names_doc_is_its_items_doc() {
          /// Twice the input.\n\
          ///\n\
          /// ```\n\
-         /// (double & { n: 2 }).value\n\
+         /// (double: { n: 2 }).value\n\
          /// ```\n\
          double: { n: Int32, value: n * 2 };\n\
          /// The answer.\n\

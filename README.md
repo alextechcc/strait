@@ -2,7 +2,7 @@
 
 A pure, lazy, reactive language embedded in Rust through the `graph!` macro. It is made of
 one thing: saying what set a name lies in. Nothing is called; a struct with computed fields
-is used by giving it its fields with `&`.
+is used by giving it its fields with `:`.
 
 ```rust
 graph::graph! {
@@ -18,11 +18,11 @@ assert!(s.double_changed() && !s.triple_changed());
 ```
 
 `a` and `b` are given by Rust; `double` and `triple` follow from them. Inside the language
-the same struct is used by giving its fields: `(scale & { a: 1.float, b: 2.float }).double`.
+the same struct is used by giving its fields: `(scale: { a: 1.float, b: 2.float }).double`.
 
 **[The book](book/src/SUMMARY.md) (`book/`) is the book of the language**, an
 [mdBook](https://rust-lang.github.io/mdBook/) of chapters and pages like the Rust book:
-statements, narrowing and combining with `&`, copying with `..`, lists and structs, `match`,
+statements, narrowing and combining with `:`, copying with `..`, lists and structs, `match`,
 compile time and run time, `for`, names that mention themselves, operators read from fields,
 the library, a units case study, how a program meets Rust, and state. Its last chapter says
 what the compiler does not build yet. `OPEN_QUESTIONS.md` lists the places where the book is
@@ -90,8 +90,8 @@ each, each building on the one before.
 | File | The idea | Book |
 | --- | --- | --- |
 | [`01_hello.graph`](examples/tour/01_hello.graph) | names; statements have no order; exact numbers | 1, 2 |
-| [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | a name is a set; `:` narrows; `&`, `\|`, `is`, `never` | 2, 3 |
-| [`03_structs.graph`](examples/tour/03_structs.graph) | structs; a computed field; giving fields with `&`; `..` | 3, 4 |
+| [`02_narrowing.graph`](examples/tour/02_narrowing.graph) | a name is a set; `:` narrows; `:`, `\|`, `is`, `never` | 2, 3 |
+| [`03_structs.graph`](examples/tour/03_structs.graph) | structs; a computed field; giving fields with `:`; `..` | 3, 4 |
 | [`04_lists.graph`](examples/tour/04_lists.graph) | lists, ranges, `[items; n]`, taking apart, sets of lists, `in` | 4 |
 | [`05_for.graph`](examples/tour/05_for.graph) | walking a list with `for`; `sorted`, `enumerated`, `sum` | 7, 10 |
 | [`06_match.graph`](examples/tour/06_match.graph) | `match`; narrowing with an arm; a tag for what went wrong | 5 |
@@ -130,7 +130,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   model server's key file. See `crates/graph-web/README.md`.
 - `cargo run -p graph --example reactive_page` builds an HTML page from a program ([book](book/src/page/README.md),
   `crates/graph/examples/reactive_page/page.graph`): a component given its database once
-  with `&` and passed down a tree of views; `settle` works out only what reads what changed.
+  with `:` and passed down a tree of views; `settle` works out only what reads what changed.
 - `cargo run -p htmx-demo`, then open the address it prints in two windows: a shared to-do
   list served with axum and [htmx](https://htmx.org). The page is a program made of the
   HTML library's elements and daisyUI components (`crates/htmx-demo/src/board.graph`);
@@ -138,7 +138,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   Everything the page loads is vendored (`crates/graph-html/vendor`), so no network is
   needed. See `crates/htmx-demo/README.md`.
 - `crates/graph-html/html.graph` is the HTML library in the book's notation: an element is
-  a struct (`p & { class: "lead", body: h1 & { body: "Hello" } }`), with daisyUI's
+  a struct (`p: { class: "lead", body: h1: { body: "Hello" } }`), with daisyUI's
   components beside them; `crates/graph-html/notebook.graph` has what a notebook shows
   besides HTML (Markdown, SVG, plots as Vega-Lite specs). `docs/notes/NOTEBOOK_OUTPUTS.md`
   is the hand-off for the notebook.

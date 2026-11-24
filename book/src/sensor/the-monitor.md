@@ -7,7 +7,7 @@ limit: 80.float;
 
 monitor: {
     samples: Window,
-    sensor:  channel & {
+    sensor:  channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
     },
@@ -21,12 +21,12 @@ monitor: {
     rate:    p - last,
     high:    smooth > limit,
 
-    events:  Events & match [high, alarm] {
-        [true, false] => [Event & {
+    events:  Events: match [high, alarm] {
+        [true, false] => [Event: {
             level:   "warn",
             message: f"pressure {smooth:.1} kPa is above {limit} kPa",
         }],
-        [false, true] => [Event & {
+        [false, true] => [Event: {
             level:   "info",
             message: "pressure is back below the limit",
         }],

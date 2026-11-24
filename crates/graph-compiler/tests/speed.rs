@@ -41,7 +41,7 @@ fn a_quantity_divided_by_another_is_checked_once() {
     // make (`a * n` inside `mul` makes one, whose `mul` makes another, …), this took more
     // than 20 GB before it was stopped.
     let src = format!(
-        "{UNITS}\ntrip: Kilometres & {{ amount: 12.5 }};\ntime: Hours & {{ amount: 1 / 4 }};\n\
+        "{UNITS}\ntrip: Kilometres: {{ amount: 12.5 }};\ntime: Hours: {{ amount: 1 / 4 }};\n\
          sp: trip / time;\nr1: (sp + sp).amount;\n"
     );
     let t = Instant::now();
@@ -56,8 +56,8 @@ fn work_without_end_stops_with_e_too_big() {
     // (Each step makes a list twice as long as the one before: a struct given the same
     // values is worked out once, `twins.rs`, but the list it makes is 2^60 long.)
     let src = "f: { n: Int32, value: match n { 0 => [1], \
-               m & > 0 => [..(f & { n: m - 1 }).value, ..(f & { n: m - 1 }).value], _ => never } };\n\
-               x: (f & { n: 60 }).value.len;\n"
+               m: > 0 => [..(f: { n: m - 1 }).value, ..(f: { n: m - 1 }).value], _ => never } };\n\
+               x: (f: { n: 60 }).value.len;\n"
         .to_string();
     let r = code_within(src, 300);
     assert!(r.starts_with("E-TOO-BIG: "), "{r}");
@@ -67,11 +67,11 @@ fn work_without_end_stops_with_e_too_big() {
 #[test]
 fn a_struct_given_the_same_values_is_worked_out_once() {
     // the same definition given the same values is the same value (book section 1): each
-    // `f & { n: k }` is worked out once, so this takes 60 steps, not 2^60 (it stopped with
+    // `f: { n: k }` is worked out once, so this takes 60 steps, not 2^60 (it stopped with
     // E-TOO-BIG for `n: 30`)
-    let src = "f: { n: Int32, value: Int64 & match n { 0 => 1, 1 => 1, \
-               m & > 1 => (f & { n: m - 1 }).value + (f & { n: m - 2 }).value, _ => never } };\n\
-               x: (f & { n: 60 }).value;\n"
+    let src = "f: { n: Int32, value: Int64: match n { 0 => 1, 1 => 1, \
+               m: > 1 => (f: { n: m - 1 }).value + (f: { n: m - 2 }).value, _ => never } };\n\
+               x: (f: { n: 60 }).value;\n"
         .to_string();
     let t = Instant::now();
     assert_eq!(code_within(src.clone(), 120), "ok");

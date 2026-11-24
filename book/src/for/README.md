@@ -29,7 +29,7 @@ What stands between `for` and `in` is a pattern, as in [Taking apart](../data/ta
 Members that do not fit it are left out, so the same form chooses as well as changes:
 
 ```graph
-big:    [x for x & > 1 in xs];            // [3, 2]
+big:    [x for x: > 1 in xs];            // [3, 2]
 
 pairs:  [[1, "one"], [2, "two"]];
 firsts: [a for [a, b] in pairs];          // [1, 2]
@@ -41,17 +41,21 @@ in a list or a struct pattern is that part of it, and a pattern may read a name 
 outside the `for`:
 
 ```graph
-evens: [x for x & % 2 == 0 in xs];        // [2]
-small: [x for x & .len < 3 in [[1], [1, 2, 3]]];
+evens: [x for x: % 2 == 0 in xs];        // [2]
+small: [x for x: .len < 3 in [[1], [1, 2, 3]]];
                                           // [[1]]
 rows:  [{ id: 1, done: true }, { id: 2, done: false }];
-todo:  [r.id for r & { done: false } in rows];   // [2]
+todo:  [r.id for r: { done: false } in rows];   // [2]
 gone:  1;
-kept:  [r for r & .id != gone in rows];   // the row whose id is 2
+kept:  [r for r: .id != gone in rows];   // the row whose id is 2
 ```
 
+`x: P` here is the member `x` narrowed by `P`, as a `:` narrows anywhere. Over a struct the
+same text walks its fields, `k` the name and `P` the value ([Structs](structs.md)): what is
+walked says which, since a list's members have no names and a struct's fields do.
+
 There is no condition after the `in` parts: `[x for x in xs, x % 2: 0]` does not build, and
-its help is `for x & % 2 == 0 in xs`. One way to choose means a reader looks in one place to
+its help is `for x: % 2 == 0 in xs`. One way to choose means a reader looks in one place to
 see which members are kept, and a filter is read the same in a `for` and in a `match` arm.
 
 Two `in` parts give every combination, the second inside the first:
@@ -64,7 +68,7 @@ A later `in` part's pattern may read a name an earlier one made, so a test that 
 two walked members is a pattern on the second:
 
 ```graph
-ascending: [[a, b] for a in xs, b & > a in xs];   // [[1, 3], [1, 2], [2, 3]]
+ascending: [[a, b] for a in xs, b: > a in xs];   // [[1, 3], [1, 2], [2, 3]]
 ```
 
 A test that needs several walked names and is not a comparison with one of them is a

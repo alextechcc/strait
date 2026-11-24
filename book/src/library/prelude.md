@@ -15,7 +15,7 @@ It names the operators a value has (`Add`, `PartialOrd`, …) and the laws they 
 (`Ring`, `Field`, `TotalOrder`, …), with `holds` to try the laws on known values
 ([Operators and their families](../operators/families.md)).
 
-It states the sets of numbers as patterns (`Int: Rational & % 1 == 0;`, with the Rust form of
+It states the sets of numbers as patterns (`Int: Rational: % 1 == 0;`, with the Rust form of
 each sized one), and the default module's rule, `Sound`: every struct written in a program
 has a `type` that is `true` when it has one ([Rules](../for/rules.md)).
 

@@ -26,7 +26,7 @@ Model:   { a: Count, b: Count };
 //! To one count: "+1" (never above 999), or back to 0.
 
 step: { was: Count, message: Inc | Reset,
-    now: Count & match message {
+    now: Count: match message {
         Inc   => [was + 1, 999].min,
         Reset => 0,
     },
@@ -36,11 +36,11 @@ step: { was: Count, message: Inc | Reset,
 //!
 //! A `Component`: an `Html` written as its `view`. Its count is given, and its buttons say which side they are.
 
-tally: Component & { side: Side, count: Count,
-    view: div & { key: side, class: "counter", body: [
-        span   & { body: f"{count}" },
-        button & { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
-        button & { key: "reset", body: "reset", onclick: { side, says: Reset } },
+tally: Component: { side: Side, count: Count,
+    view: div: { key: side, class: "counter", body: [
+        span: { body: f"{count}" },
+        button: { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
+        button: { key: "reset", body: "reset", onclick: { side, says: Reset } },
     ] },
 };
 
@@ -48,25 +48,25 @@ tally: Component & { side: Side, count: Count,
 //!
 //! `update` reads which side a message is for, and works out that side with `step`.
 
-page: Reducer & {
+page: Reducer: {
     model:  Model,
     start:  { a: 0, b: 0 },
     update: { was: Model, message: Message,
-        now: Model & match message.side {
-            // (inside `step & { … }`, `was` is step's own: `^was` is the model's)
+        now: Model: match message.side {
+            // (inside `step: { … }`, `was` is step's own: `^was` is the model's)
             "a" => {
-                a: (step & { was: ^was.a, message: ^message.says }).now,
+                a: (step: { was: ^was.a, message: ^message.says }).now,
                 b: was.b,
             },
             "b" => {
                 a: was.a,
-                b: (step & { was: ^was.b, message: ^message.says }).now,
+                b: (step: { was: ^was.b, message: ^message.says }).now,
             },
         },
     },
-    view: div & { id: "app", body: [
-        tally & { side: "a", count: model.a },
-        tally & { side: "b", count: model.b },
+    view: div: { id: "app", body: [
+        tally: { side: "a", count: model.a },
+        tally: { side: "b", count: model.b },
     ] },
 };
 
@@ -75,7 +75,7 @@ page: Reducer & {
 //! Two "+1" on `a`, one on `b`, a reset of `a`, and one more "+1" on `a`: each side ends
 //! at 1.
 
-check: (run & {
+check: (run: {
     update:   page.update,
     start:    page.start,
     messages: [

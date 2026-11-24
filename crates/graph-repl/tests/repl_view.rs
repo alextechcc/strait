@@ -29,7 +29,7 @@ fn repl(src: &str) -> Repl {
 fn quantities() -> String {
     let units = units();
     format!(
-        "{units}\ntrip: Kilometres & {{ amount: 12.5 }};\ntime: Hours & {{ amount: 1 / 4 }};\nspeed: trip / time;\n"
+        "{units}\ntrip: Kilometres: {{ amount: 12.5 }};\ntime: Hours: {{ amount: 1 / 4 }};\nspeed: trip / time;\n"
     )
 }
 

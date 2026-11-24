@@ -19,11 +19,11 @@ doubled: [x * 2 for x in xs];
 //!
 //! A pattern that some members do not fit leaves them out: here, the members above 1.
 
-big: [x for x & > 1 in xs];
+big: [x for x: > 1 in xs];
 
 //! Any test is a pattern: here, the members for which `x % 2` is 0.
 
-evens: [x for x & % 2 == 0 in xs];
+evens: [x for x: % 2 == 0 in xs];
 
 //! ## Doing something a number of times
 //!

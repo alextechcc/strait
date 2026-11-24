@@ -15,7 +15,7 @@
 //! A field may hold a struct whose own fields are still open, like an operator's `left` and
 //! `right` (section 3). Such a field holds a set of structs, and it is empty only when no
 //! choice of those fields leaves a value: what it says about its own open fields narrows it,
-//! not the struct that holds it. So `{ v: Int32, scale_by: { k: Int32, value: Int8 & k } }`
+//! not the struct that holds it. So `{ v: Int32, scale_by: { k: Int32, value: Int8: k } }`
 //! has a value (`k: 1` gives one), and an operator whose last arm is `_ => never` does not
 //! make its owner empty. What the inner struct says about the owner's fields (`match x`
 //! with `x` the owner's) narrows the owner, as any field does. A condition that mixes both
@@ -212,7 +212,7 @@ impl Ev {
             _ => {}
         }
         // a struct one of whose fields is being worked out, met again from inside that field
-        // (the field reads the whole value by the name its definition gives it, `e & { … }`):
+        // (the field reads the whole value by the name its definition gives it, `e: { … }`):
         // taken as not empty here, as one being checked is; whether it has a value is
         // decided where the field's work began, once the field is worked out
         if sv.memo.borrow().values().any(|s| matches!(s, Slot::Busy)) {

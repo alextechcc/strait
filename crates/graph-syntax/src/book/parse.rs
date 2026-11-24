@@ -10,7 +10,7 @@
 //! | rank | written | groups |
 //! | --- | --- | --- |
 //! | `\|` | `a \| b` | from the left |
-//! | `&` | `a & b` | from the left |
+//! | `:` | `a: b` | from the left |
 //! | `or` | `a or b` | from the left |
 //! | `and` | `a and b` | from the left |
 //! | `not` | `not a` | prefix |
@@ -49,7 +49,7 @@ fn reserved_hint(word: &str) -> Option<&'static str> {
             "There is no `if`: choose with a `match`, as in `match n > 0 { true => a, false => b }` (section 5)"
         }
         "fn" => {
-            "There is no `fn`: write a struct whose field is computed from the others, `double: { n: Int, value: n * 2 }`, and give its fields with `&`: `(double & { n: 4 }).value` (section 3)"
+            "There is no `fn`: write a struct whose field is computed from the others, `double: { n: Int, value: n * 2 }`, and give its fields with `:`: `(double: { n: 4 }).value` (section 3)"
         }
         "where" => "A condition is one more statement in the braces: `{ lo: Int, hi: Int, lo <= hi: true }` (section 3)",
         "any" => "Anything is written `_`",
@@ -651,27 +651,26 @@ impl Parser {
             return Ok(Statement {
                 left: left_of(first),
                 right,
-                arrow: false,
                 span,
                 doc: None,
             });
         }
         if self.arrow() {
+            // `value -> name` is gone: a statement is written name first
+            let at = self.span();
             self.pos += 2;
             let target = self.expr()?;
-            let span = join(first.span, target.span);
-            return Ok(Statement {
-                left: left_of(target),
-                right: first,
-                arrow: true,
-                span,
-                doc: None,
-            });
+            return Err(Error::new(
+                "E-SYNTAX",
+                join(at, target.span),
+                "`->` is not part of the language: a statement is written name first, `name: value`",
+            )
+            .with_help(format!("write `{}: {}`", plain(&target), plain(&first))));
         }
         err(
             self.span(),
             format!(
-                "expected `:` or `->` in the statement, found {}{}",
+                "expected `:` in the statement, found {}{}",
                 self.describe(),
                 self.habit()
             ),
@@ -728,19 +727,28 @@ impl Parser {
         }
     }
 
+    /// The rank `&` had. `&` is gone (`:` is the one narrowing operator): it is refused with
+    /// the `:` form as help.
     fn both(&mut self) -> R<Expr> {
-        let mut e = self.or()?;
-        loop {
-            if self.op2('&', '&') {
-                return err(self.span(), "`&&` is not part of the language: `&` is what is in both, `and` combines Bools");
-            }
-            let s = self.span();
-            if !self.eat_op1('&', &[]) {
-                return Ok(e);
-            }
-            let r = self.or()?;
-            e = Self::binary(BinOp::Both, s, e, r);
+        let e = self.or()?;
+        if self.op2('&', '&') {
+            return err(self.span(), "`&&` is not part of the language: `:` narrows, `and` combines Bools");
         }
+        let s = self.span();
+        if !self.eat_op1('&', &[]) {
+            return Ok(e);
+        }
+        let r = self.or()?;
+        Err(Error::new(
+            "E-SYNTAX",
+            s,
+            "`&` is not part of the language: `:` narrows, `Room: { w: 3 }`",
+        )
+        .with_help(format!(
+            "write `{}: {}` (in parentheses beside a `|`: `:` is looser than `|`)",
+            plain(&e),
+            plain(&r)
+        )))
     }
 
     fn or(&mut self) -> R<Expr> {
@@ -1393,7 +1401,6 @@ impl Parser {
                                 span,
                             }),
                             right: mk(ExprKind::Outer { name: n, up: 1 }, span),
-                            arrow: false,
                             span,
                             doc,
                         }));
@@ -1420,7 +1427,7 @@ impl Parser {
                 let written = e.clone();
                 let mut st = self.statement_after(e)?;
                 // `{ k: v for … }`: a field for each member, the name `k` read, not written
-                if entries.is_empty() && !st.arrow && self.is_word("for") {
+                if entries.is_empty() && self.is_word("for") {
                     let span = join(written.span, st.right.span);
                     let body = mk(
                         ExprKind::List {
@@ -1503,7 +1510,6 @@ impl Parser {
                 condition = Some(Statement {
                     left: left_of(e.clone()),
                     right: v,
-                    arrow: false,
                     span,
                     doc: None,
                 });
@@ -1636,7 +1642,7 @@ impl Parser {
 // ---- patterns ----
 
 /// Whether an expression has the shape of a pattern that takes a value apart (section 4):
-/// a name, `_`, `p & set` with `p` of that shape, a list, or a struct of `field: pattern`.
+/// a name, `_`, `p: set` with `p` of that shape, a list, or a struct of `field: pattern`.
 fn takes_apart(e: &Expr) -> bool {
     match &e.kind {
         ExprKind::Name(_) | ExprKind::Any | ExprKind::List { .. } | ExprKind::Concat { .. } => {
@@ -1655,7 +1661,6 @@ fn takes_apart(e: &Expr) -> bool {
                         kind: PatternKind::Name(_),
                         ..
                     }),
-                    arrow: false,
                     ..
                 })
             )
@@ -1917,12 +1922,12 @@ fn text_literal(s: &str, span: Span) -> R<Option<String>> {
 }
 
 /// What to write for a condition after the `in` parts of a `for` (`x % 2: 0`): the same test
-/// as a pattern on the member walked (`x & % 2 == 0 in xs`), when the condition tests the
+/// as a pattern on the member walked (`x: % 2 == 0 in xs`), when the condition tests the
 /// name the last walk makes; otherwise the two ways a pattern says it.
 fn filter_help(clauses: &[Clause], st: &Statement) -> String {
-    let general = "write the test as the pattern of what is walked: `[x for x & % 2 == 0 in xs]`, \
-`[v for \"body\": v in s]`, `[e for e & { done: false } in items]`; a later pattern \
-may read an earlier walked name: `for a in xs, b & > a in ys`; any other test is a pattern \
+    let general = "write the test as the pattern of what is walked: `[x for x: % 2 == 0 in xs]`, \
+`[v for \"body\": v in s]`, `[e for e: { done: false } in items]`; a later pattern \
+may read an earlier walked name: `for a in xs, b: > a in ys`; any other test is a pattern \
 on a list that holds its result: `[x for [x, true] in [[x, test] for x in xs]]`";
     let Some(Clause { pattern, list, .. }) = clauses.last() else {
         return general.to_string();
@@ -1961,7 +1966,7 @@ on a list that holds its result: `[x for [x, true] in [[x, test] for x in xs]]`"
         _ => return general.to_string(),
     };
     format!(
-        "write the test as the pattern of what is walked: `for {} & {test} in {}`",
+        "write the test as the pattern of what is walked: `for {}: {test} in {}`",
         x.name,
         plain(list)
     )
@@ -1983,6 +1988,7 @@ fn without_subject(e: &Expr, x: &str) -> Option<String> {
 /// An expression as text, without the parentheses `Display` puts around every group.
 fn plain(e: &Expr) -> String {
     match &e.kind {
+        ExprKind::Binary { op: BinOp::Both, left, right, .. } => format!("{}: {}", plain(left), plain(right)),
         ExprKind::Binary { op, left, right, .. } => format!("{} {} {}", plain(left), op.text(), plain(right)),
         ExprKind::Field { base, name } => format!("{}.{}", plain(base), name.name),
         _ => e.to_string(),

@@ -43,9 +43,9 @@ report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
-    totals: (summarize & { of: [orders, rates] }).value,
-    table:  (render_table & { of: [totals, style] }).value,
-    alerts: (find_alerts & { of: [totals] }).value,
+    totals: (summarize: { of: [orders, rates] }).value,
+    table:  (render_table: { of: [totals, style] }).value,
+    alerts: (find_alerts: { of: [totals] }).value,
 };
 
 export report;

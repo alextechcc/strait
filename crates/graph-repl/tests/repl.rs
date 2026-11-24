@@ -30,14 +30,14 @@ fn the_books_session() {
     let units = units();
     let mut r = repl(&units);
     let session = [
-        ("Adult: Int & >= 18;", ""),
-        ("Adult", "Int & >= 18"),
+        ("Adult: Int: >= 18;", ""),
+        ("Adult", "Int: >= 18"),
         ("age: Adult;", ""),
-        ("age + 1", "age + 1, where age: Int & >= 18"),
+        ("age + 1", "age + 1, where age: Int: >= 18"),
         ("age: 30;", ""),
         ("age + 1", "31"),
-        ("trip:  Kilometres & { amount: 12.5 };", ""),
-        ("time:  Hours & { amount: 1 / 4 };", ""),
+        ("trip:  Kilometres: { amount: 12.5 };", ""),
+        ("time:  Hours: { amount: 1 / 4 };", ""),
         ("(trip / time).amount", "50"),
         ("(trip / time).unit.short_name", "\"km/h\""),
     ];
@@ -75,17 +75,17 @@ fn rust_is_the_edge() {
         ""
     );
     assert_eq!(
-        r.line("(hypot & { of: [3.float, 4.float] }).value"),
-        "(hypot & { of: [3.float, 4.float] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
+        r.line("(hypot: { of: [3.float, 4.float] }).value"),
+        "(hypot: { of: [3.float, 4.float] }).value, where hypot: a Rust function (crate::hypot), waiting for its Rust"
     );
     // a value of a set whose store is your own Rust type waits for that Rust too
     assert_eq!(r.line("Reading: { x: Int32, y: Int32 };"), "");
     assert_eq!(r.line("export Reading = crate::Reading;"), "");
-    assert_eq!(r.line("level: Reading & { x: 0, y: 7 };"), "");
+    assert_eq!(r.line("level: Reading: { x: 0, y: 7 };"), "");
     assert_eq!(r.line("level.y"), "7");
     assert_eq!(
-        r.line("Reading & { x: 1, y: 2 }"),
-        "Reading & { x: 1, y: 2 }, where Reading: kept by a Rust type (crate::Reading), waiting for its Rust"
+        r.line("(Reading: { x: 1, y: 2 })"),
+        "(Reading: { x: 1, y: 2 }), where Reading: kept by a Rust type (crate::Reading), waiting for its Rust"
     );
 }
 
@@ -101,13 +101,14 @@ fn a_struct_with_fields_to_give_shows_what_is_left() {
 #[test]
 fn an_empty_set_is_shown_as_never() {
     let mut r = Repl::new();
-    assert_eq!(r.line("lo: Int32 & > 3;"), "");
-    assert_eq!(r.line("lo & < 4"), "never");
+    assert_eq!(r.line("lo: Int32: > 3;"), "");
+    // a question that narrows is in parentheses: `lo: < 4` alone is a statement about `lo`
+    assert_eq!(r.line("(lo: < 4)"), "never");
     // its value is needed here, so this is an error
     assert!(
-        r.line("(lo & < 4) + 1").starts_with("error E-NEVER"),
+        r.line("(lo: < 4) + 1").starts_with("error E-NEVER"),
         "{}",
-        r.line("(lo & < 4) + 1")
+        r.line("(lo: < 4) + 1")
     );
 }
 
@@ -117,9 +118,9 @@ fn a_struct_with_an_empty_field_is_never() {
     // a field holds a value, so the statement does not build (section 3), and the struct
     // asked for is shown as what it is
     assert!(r
-        .line("s: { a: Int8 & > 100 & < 50, b: 1 };")
+        .line("s: { a: Int8: > 100: < 50, b: 1 };")
         .starts_with("error E-NEVER"));
-    assert_eq!(r.line("{ a: Int8 & > 100 & < 50, b: 1 }"), "never");
+    assert_eq!(r.line("{ a: Int8: > 100: < 50, b: 1 }"), "never");
 }
 
 #[test]
@@ -158,7 +159,7 @@ fn defs_lists_the_names_defined() {
     let mut r = Repl::new();
     assert_eq!(r.line(":defs"), "nothing is defined yet");
     for l in [
-        "Adult: Int & >= 18;",
+        "Adult: Int: >= 18;",
         "age: Adult;",
         "scale: { a: Float64, double: a * 2.0 };",
         "n: 3;",
@@ -171,7 +172,7 @@ fn defs_lists_the_names_defined() {
     // Rust runs marked
     assert_eq!(
         r.line(":defs"),
-        "typed:\n  Adult: Int & >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: a tag"
+        "typed:\n  Adult: Int: >= 18\n  age: 30\n  scale: { a: Float64, double: a * 2.float }   (Rust runs it)\n  n: 3\n  Red: a tag"
     );
     // by prefix
     assert_eq!(r.line(":defs a"), "typed:\n  age: 30");
@@ -191,7 +192,7 @@ fn defs_groups_the_names_of_files_loaded() {
         ),
     ];
     let mut r = Repl::with_files_in(&files, graph_repl::repl::Files::Refused).expect("loads");
-    assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
+    assert_eq!(r.line("trip: Kilometres: { amount: 12.5 };"), "");
     let d = r.defs("");
     assert_eq!(d[0].name, "trip");
     assert_eq!(d[0].group, "typed");
@@ -317,7 +318,7 @@ fn completes_the_fields_of_a_list() {
 fn completes_the_fields_of_a_unit() {
     let units = units();
     let mut r = repl(&units);
-    assert_eq!(r.line("trip: Kilometres & { amount: 12.5 };"), "");
+    assert_eq!(r.line("trip: Kilometres: { amount: 12.5 };"), "");
     let line = "trip.unit.";
     let (start, cs) = r.complete(line, line.len());
     assert_eq!(start, line.len());
@@ -331,11 +332,14 @@ fn completes_the_fields_of_a_unit() {
 fn completes_the_fields_still_to_give() {
     let mut r = Repl::new();
     assert_eq!(r.line("Room: { w: Int32, h: Int32, area: w * h };"), "");
-    let line = "Room & { w: 1, ";
+    let line = "(Room: { w: 1, ";
     let (start, cs) = r.complete(line, line.len());
     assert_eq!(start, line.len());
     assert_eq!(cs, ["h"]);
-    assert_eq!(r.complete("Room & { ", 9).1, ["h", "w"]);
+    assert_eq!(r.complete("(Room: { ", 10).1, ["h", "w"]);
+    assert_eq!(r.complete("k: Room: { ", 11).1, ["h", "w"]);
+    // a statement's own braces are not `Room`'s
+    assert!(r.complete("Room: { ", 8).1.is_empty());
 }
 
 #[test]
@@ -356,7 +360,7 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     for line in [
         "x: f\"{p.wi",
         "x: t\"<b>{p.wi",
-        "x: f\"{(p & { height: 2 }).wi",
+        "x: f\"{(p: { height: 2 }).wi",
     ] {
         assert_eq!(r.complete(line, line.len()).1, ["width"], "{line}");
     }
@@ -368,7 +372,7 @@ fn completes_and_answers_in_the_holes_of_a_text() {
     // a question written with `f"…"` is answered as its `format`
     assert_eq!(r.line("f\"{p.width}x{p.height:>3}\""), "\"1x  2\"");
     assert_eq!(
-        r.line("(Template & t\"<p>{p.width}</p>\").value"),
+        r.line("(Template: t\"<p>{p.width}</p>\").value"),
         "\"<p>1</p>\""
     );
 }
@@ -416,7 +420,7 @@ fn a_set_taken_from_an_included_file_is_written_from_that_file() {
 #[test]
 fn sets_of_numbers_are_written_as_a_rust_programmer_would() {
     let code = graph_repl::repl::rust_of(
-        "Gap: Int & (>= 1 & <= 3 | >= 7 & <= 9);\nEven: Int & % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\nexport check;",
+        "Gap: Int: ((>= 1: <= 3) | (>= 7: <= 9));\nEven: Int: % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\nexport check;",
     );
     let flat: String = code.split_whitespace().collect();
     assert!(flat.contains("matches!(d,1..=3|7..=9)"), "{code}");

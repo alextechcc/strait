@@ -1334,7 +1334,7 @@ impl<'c> Gen<'c> {
             Term::Select(c, a, b) if self.choice_test(c).is_some() => {
                 self.choice_match(c, a, b, &r, cx)
             }
-            // `x & T` of a sum, difference or product of two `T`s, else another value: Rust's
+            // `x: T` of a sum, difference or product of two `T`s, else another value: Rust's
             // checked operation (`None` exactly when the answer is not a `T`)
             Term::Select(c, a, b) if self.checked_op(c, a).is_some() => {
                 let (op, p, q, ty, cast) = self.checked_op(c, a).unwrap();

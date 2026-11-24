@@ -10,9 +10,9 @@
 //     error[E-NEVER]: `odd` has no value: `Int8` and `> 200` have nothing in common
 //       --> examples/refused/empty_value.graph:18:1
 //        |
-//     18 | odd: Int8 & > 200;                                          // does not build: no value
+//     18 | odd: Int8: > 200;                                          // does not build: no value
 //        | ^^^
-//        = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
+//        = because: `Int8` is `Int: >= -128: <= 127` (prelude)
 
 f:   { x: Int32, small: match x { Int8 => x, _ => 0 } };   // builds
-odd: Int8 & > 200;                                          // does not build: no value
+odd: Int8: > 200;                                          // does not build: no value

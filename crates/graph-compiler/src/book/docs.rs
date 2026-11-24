@@ -86,7 +86,7 @@ pub fn file_docs(src: &str) -> Result<FileDocs, String> {
     })
 }
 
-/// The fields of a struct written on the right of a statement (also beside `&` or `|`) that
+/// The fields of a struct written on the right of a statement (also beside `:` or `|`) that
 /// have a doc comment; every field when `all`.
 fn field_docs(e: &ast::Expr, text: &dyn Fn(usize, usize) -> String, all: bool) -> Vec<DocEntry> {
     let mut out = Vec::new();
@@ -150,7 +150,7 @@ mod tests {
     #[test]
     fn a_file_and_its_names() {
         let d = file_docs(
-            "//! Shapes.\n//!\n//! ```\n//! sq.area\n//! ```\n\n/// A square.\nSq: { side: Int32,\n  /// side times side\n  area: side * side };\nsq: Sq & { side: 2 };\n/// once more\nsq: Sq;\ntag Unit;\n",
+            "//! Shapes.\n//!\n//! ```\n//! sq.area\n//! ```\n\n/// A square.\nSq: { side: Int32,\n  /// side times side\n  area: side * side };\nsq: Sq: { side: 2 };\n/// once more\nsq: Sq;\ntag Unit;\n",
         )
         .unwrap();
         assert_eq!(d.overview.as_deref(), Some("Shapes.\n\n```\nsq.area\n```"));
@@ -161,7 +161,7 @@ mod tests {
         assert_eq!(sq.fields[0].definition, "side: Int32");
         assert_eq!(sq.fields[1].doc.as_deref(), Some("side times side"));
         assert_eq!(d.entries[1].doc.as_deref(), Some("once more"));
-        assert_eq!(d.entries[1].definition, "sq: Sq & { side: 2 };\nsq: Sq;");
+        assert_eq!(d.entries[1].definition, "sq: Sq: { side: 2 };\nsq: Sq;");
         assert_eq!(d.entries[2].kind, "tag");
         assert_eq!(summary("Line one\nline two.\n\nMore."), "Line one line two.");
     }

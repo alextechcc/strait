@@ -136,7 +136,7 @@ fn a_field_of_the_programs_struct() {
     let cells = [
         "Room: { w: Int32, h: Int32, area: w * h };",
         "other: { area: 0 };",
-        "room: Room & { w: 3, h: 4 };",
+        "room: Room: { w: 3, h: 4 };",
         "room.area",
     ];
     let v = at(&cells, 3, "area", 0);
@@ -153,7 +153,7 @@ fn a_field_of_the_programs_struct() {
 
 #[test]
 fn a_library_struct_and_its_field() {
-    let q = "(replace & { text: \"a-b\", this: \"-\", with: \"+\" }).text_after";
+    let q = "(replace: { text: \"a-b\", this: \"-\", with: \"+\" }).text_after";
     let v = at(&[q], 0, "text_after", 0);
     assert_eq!(v["kind"], "field");
     assert_eq!(v["value"], "\"a+b\"");
@@ -196,7 +196,7 @@ fn a_provided_field() {
     assert_eq!(v["kind"], "set");
     assert_eq!(v["entry"]["name"], "Str");
     // `Int32` is written in the prelude, as a pattern
-    let v = at(&["age: Int32 & >= 18;"], 0, "Int32", 0);
+    let v = at(&["age: Int32: >= 18;"], 0, "Int32", 0);
     assert_eq!(v["kind"], "name", "{v}");
 }
 

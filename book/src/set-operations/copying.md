@@ -4,7 +4,7 @@ The examples use `Room` and `kitchen` from [Combining](combining.md).
 
 `..name` inside braces copies every field of that struct into them. A field written in
 the same braces replaces the copied one. Anything said about the field elsewhere, in
-another piece of the definition or on the other side of `&`, narrows it as usual:
+another piece of the definition or on the other side of `:`, narrows it as usual:
 
 ```graph
 origin: { x: 0, y: 0 };
@@ -24,7 +24,7 @@ on [Conditions](conditions.md)).
 
 `..` does not check that the copy is what the original was: a field written beside it
 replaces the copied one, and is not checked against it. `{ ..kitchen, area: "big" }`
-builds, and is not a `Room`. To say that a struct meets another, use `&`, which narrows.
+builds, and is not a `Room`. To say that a struct meets another, use `:`, which narrows.
 Here `Shape` is anything with an area and a perimeter that are the same kind of number,
 and `Rectangle` is a `Shape`:
 
@@ -34,7 +34,7 @@ NumberKind:   in number_kinds;             // one of the three sets
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
 
-Rectangle: Shape & {
+Rectangle: Shape: {
     ..Shape,
     width:     number_type,
     height:    number_type,
@@ -44,13 +44,13 @@ Rectangle: Shape & {
 ```
 
 `..Shape` brings `Shape`'s fields, `number_type` among them, into the braces, and the
-`area` and `perimeter` written there replace the copied ones. `Shape &` then checks that
+`area` and `perimeter` written there replace the copied ones. `Shape:` then checks that
 the result is still a `Shape`: its `area` must still be of the type.
 
-To use a field the other side of `&` brings without copying anything, say it in the braces:
+To use a field the other side of `:` brings without copying anything, say it in the braces:
 
 ```graph
-Rectangle: Shape & {
+Rectangle: Shape: {
     number_type: _,
     width:       number_type,
     height:      number_type,
@@ -75,7 +75,7 @@ kind of number, since there is one `number_type`. To choose the kind, say which 
 holds with `==`; `number_type: Float64` would say it holds a float.
 
 ```graph
-FloatRect: Rectangle & { number_type: == Float64 };
-my_box:    FloatRect & { width: 1.float, height: 3.float };
+FloatRect: Rectangle: { number_type: == Float64 };
+my_box:    FloatRect: { width: 1.float, height: 3.float };
 box_area:  my_box.area;                  // 3.0
 ```

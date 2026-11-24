@@ -7,7 +7,7 @@ use graph_std::VecList;
 
 mod tuple {
     graph::graph! {
-        tagged: { p: [Str, Int32 & > 0], label: p[0], after: p[1] + 1 };
+        tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
         export tagged;
     }
 }
@@ -26,7 +26,7 @@ fn a_list_of_fixed_positions_is_a_tuple() {
 
 mod array {
     graph::graph! {
-        corners: { xs: [Int32 & >= 0; 3], first: xs[0], total: xs[0] + xs[1] + xs[2] };
+        corners: { xs: [Int32: >= 0; 3], first: xs[0], total: xs[0] + xs[1] + xs[2] };
         export corners;
     }
 }
@@ -46,7 +46,7 @@ fn a_counted_list_is_an_array() {
 
 mod groups {
     graph::graph! {
-        pairs: { xs: [Int32 & > 0, Str; <= 3], n: xs.len };
+        pairs: { xs: [Int32: > 0, Str; <= 3], n: xs.len };
         export pairs;
     }
 }
@@ -96,11 +96,11 @@ mod shapes {
     graph::graph! {
         shapes: {
             xs: [Int32; _],
-            alternating: xs is [Int32 & > 0, Int32 & < 0; _],
+            alternating: xs is [Int32: > 0, Int32: < 0; _],
             has_zero: xs is [.._, 0, .._],
         };
         export shapes;
-        threes: { ys: [Int32; _] & [_, _, _; _], n: ys.len };
+        threes: { ys: [Int32; _]: [_, _, _; _], n: ys.len };
         export threes;
     }
 }
@@ -168,7 +168,7 @@ fn a_list_from_rust_is_taken_apart_from_both_ends() {
 
 mod two {
     graph::graph! {
-        two: { xs: [..[Int32 & > 0; _], Str, ..[Str, Bool; <= 2]], [..a, s, ..b]: xs,
+        two: { xs: [..[Int32: > 0; _], Str, ..[Str, Bool; <= 2]], [..a, s, ..b]: xs,
                n: xs.len, name: s };
         export two;
     }
@@ -194,9 +194,9 @@ fn several_parts_of_any_length_are_a_tuple_of_the_parts() {
 
 mod one_of {
     graph::graph! {
-        one: { x: Int32 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
+        one: { x: Int32 | Str, n: match x { i: Int32 => i + 1, s: Str => s.len } };
         export one;
-        maybe: { x: Int32 | Str | None, n: match x { i & Int32 => i, s & Str => s.len, None => -1 } };
+        maybe: { x: Int32 | Str | None, n: match x { i: Int32 => i, s: Str => s.len, None => -1 } };
         export maybe;
     }
 }
@@ -233,7 +233,7 @@ fn a_choice_of_several_values_is_an_enum_of_them() {
 
 mod mixed {
     graph::graph! {
-        Cell: Int32 & > 0 | Str;
+        Cell: (Int32: > 0) | Str;
         mixed: { xs: [Cell; _], n: xs.len, first: match xs { [x, .._] => x, _ => "none" } };
         export mixed;
     }
@@ -258,10 +258,10 @@ fn a_list_whose_members_vary_is_a_vec_of_an_enum() {
 mod one_kind {
     graph::graph! {
         one_kind: {
-            xs: [Int32 & > 0; <= 3] | [Str; _],
+            xs: [Int32: > 0; <= 3] | [Str; _],
             n: xs.len,
             first: match xs { [x, .._] => x, _ => 0 },
-            total: match xs { [a & Int32, b & Int32, c & Int32] => a + b + c, _ => 0 },
+            total: match xs { [a: Int32, b: Int32, c: Int32] => a + b + c, _ => 0 },
         };
         export one_kind;
     }
@@ -296,7 +296,7 @@ mod flags {
         flags: {
             xs: [Flag; _],
             first: match xs { [x, .._] => x, _ => false },
-            on: [match x { true => 1, i & Int32 => i, _ => 0 } for x in xs],
+            on: [match x { true => 1, i: Int32 => i, _ => 0 } for x in xs],
         };
         export flags;
     }

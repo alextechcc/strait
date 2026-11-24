@@ -19,14 +19,14 @@ in, and the values that made it false:
 
 ```graph
 Span: { lo: Int32, hi: Int32, type: lo <= hi };
-t:    Span & { lo: 9, hi: 2 };
+t:    Span: { lo: 9, hi: 2 };
 ```
 
 ```text
 error[E-NEVER]: `t` is not `Sound`: its `type`, `lo <= hi`, is `9 <= 2`, which is false, but it needs to be in the set `true`
  --> shapes.graph:2:1
   |
-2 | t:    Span & { lo: 9, hi: 2 };
+2 | t:    Span: { lo: 9, hi: 2 };
   | ^
   = because: `Sound` (prelude) says every member named `type` is in the set `true`
 ```
@@ -36,7 +36,7 @@ A condition is told the same way: `used <= limit: true`, with `used` 12 and `lim
 false, but it needs to be in the set `true` ``.
 
 An empty value names what left it empty: the statements about a name that have nothing in
-common, each with its line, or a value and the set it is not in; the two sides of an `&`; the
+common, each with its line, or a value and the set it is not in; the two sides of a `:`; the
 pair no side's operator has a value for ([Operators](../operators/README.md)); a division by
 zero. A set of the library is said with its statement, since that is where its bounds are
 written:
@@ -52,7 +52,7 @@ error[E-NEVER]: `a` has no value: `300` (line 2) is not in `Int8` (line 1)
   |
 1 | a: Int8;
   | ^
-  = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
+  = because: `Int8` is `Int: >= -128: <= 127` (prelude)
 ```
 
 In a struct, the field named is the one the emptiness starts at, not a field computed from
@@ -60,17 +60,17 @@ it; the fields it emptied on the way are a step of why:
 
 ```graph
 Room: { w: Int32, h: Int32, area: w * h };
-k:    Room & { w: "wide", h: 4 };
+k:    Room: { w: "wide", h: 4 };
 ```
 
 ```text
 error[E-NEVER]: `k.w` has no value: `"wide"` (line 2) is not in `Int32` (line 1)
  --> rooms.graph:2:1
   |
-2 | k:    Room & { w: "wide", h: 4 };
+2 | k:    Room: { w: "wide", h: 4 };
   | ^
   = because: `k.area` has no value because `k.w` has none
-  = because: `Int32` is `Int & >= -2147483648 & <= 2147483647` (prelude)
+  = because: `Int32` is `Int: >= -2147483648: <= 2147483647` (prelude)
 ```
 
 An operator a value has no field for names the operator and the value, and says how the same

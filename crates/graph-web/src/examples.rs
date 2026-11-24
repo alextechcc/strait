@@ -52,7 +52,7 @@ pub const EXAMPLES: &[Example] = &[
     },
     Example {
         id: "narrowing",
-        title: "Tour 2: sets and narrowing, `&`, `|`, `is` (sections 2 and 3)",
+        title: "Tour 2: sets and narrowing, `:`, `|`, `is` (sections 2 and 3)",
         source: NARROWING,
         dir: TOUR,
     },
@@ -643,7 +643,7 @@ mod tests {
 Room: { w: Int32, h: Int32, area: w * h };   // a struct
 
 // the kitchen
-kitchen: Room & { w: 3, h: 4 };
+kitchen: Room: { w: 3, h: 4 };
 //! ## Kinds
 //! - a tag shows nothing
 tag Odd;
@@ -656,7 +656,7 @@ tag Odd;
                 // `///` stays on its statement; the last statement shows its value
                 code("/// A room: its width and height.\nRoom: { w: Int32, h: Int32, area: w * h }   // a struct"),
                 // a note of `//` comments stays with the code after it
-                code("// the kitchen\nkitchen: Room & { w: 3, h: 4 }"),
+                code("// the kitchen\nkitchen: Room: { w: 3, h: 4 }"),
                 // `//!` lines inside a block part it
                 md("## Kinds\n- a tag shows nothing"),
                 code("tag Odd;"),

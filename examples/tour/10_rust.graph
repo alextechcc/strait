@@ -35,7 +35,7 @@ export scale;
 /// A count of clicks, from 0 to 99 and round again.
 counter: {
     clicks: [Int32; _],     // given by Rust: what happened since the last settle
-    count:  in 0..=99,      // kept
+    count: in 0..=99,      // kept
     next:   { count: (^count + clicks.len) % 100 },    // after 99 it starts again at 0
     big:    next.count > 50,
 };
@@ -43,9 +43,9 @@ export counter;
 
 //! ## Trying them here
 //!
-//! The same structs are given their fields with `&`, like any struct of step 3.
+//! The same structs are given their fields with `:`, like any struct of step 3.
 
-try_scale: scale & { a: 1.5.float, b: 1.float };
+try_scale: scale: { a: 1.5.float, b: 1.float };
 
 //! ```
 //! try_scale.double
@@ -54,10 +54,10 @@ try_scale: scale & { a: 1.5.float, b: 1.float };
 //!
 //! Two clicks on a count of 99 go round to 1:
 
-try_counter: counter & { clicks: [5, 6], count: 99 };
+try_counter: counter: { clicks: [5, 6], count: 99 };
 
 //! ```
 //! try_counter.next.count
 //! try_counter.big
-//! (counter & { clicks: [1], count: 50 }).big
+//! (counter: { clicks: [1], count: 50 }).big
 //! ```

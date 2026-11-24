@@ -2819,7 +2819,7 @@ name one scope out.
 **Lints** (warnings, not meaning; shown by `cargo graph lint`, the REPL, the notebook and
 `graph!`):
 
-1. `W-PATTERN-NEW-NAME`: a new name one slip from a tag or a set in scope ("this makes a new name
+1. `W-PATTERN-NEW-NAME`: an arm that is only a new name the arm never reads, one slip from a tag or a set in scope ("this makes a new name
    `Missign`, which fits anything: nothing in scope is called `Missign`", help "did you
    mean `Missing`?"). Told by the names around, not by capitals: no rule, not even a
    lint, looks at how a name is spelt (`CLAUDE.md`); names of three letters or fewer are
@@ -2866,3 +2866,60 @@ of fields), `parse.rs` (`for_rest`, `struct_body`), `ast.rs` (`Clause::fields`,
 `crates/cargo-graph/tests/error_corpus.rs`. Book: [Taking apart](book/src/data/taking-apart.md),
 [Match](book/src/match/README.md), [Structs](book/src/for/structs.md),
 [Rules](book/src/for/rules.md).
+
+## 76. `:` is the only narrowing operator (decided 2026-11-23; `&` and `->` removed)
+
+**What it was about.** Narrowing had three spellings: `x: Int32` in a statement, `Room & { w:
+3 }` in an expression, and `answer + 1 -> after` for a statement written the other way
+round. Analysis `S-self.md`, Part I, showed one operator suffices if a chain is read left to
+right and where it stands says whose thing it narrows.
+
+**Decided (the designer).** `:` is the only narrowing operator, read left to right:
+
+```graph
+x: Int32: >= 0;                                  // a statement: narrows `x`, twice
+kitchen: Room: { w: 3, h: 4 };
+total: (join: { parts: xs, by: ", " }).text;     // elsewhere: narrows only its own value
+small: [Int32: >= 0; _];
+word: match v { n: Int: > 5 => "big", _ => "small" };   // a pattern: narrows the part
+Shape: Circle | (Square: { side: > 0 });         // `:` is looser than `|`
+```
+
+- **Where a chain stands says whose thing it is.** As a statement of a file or a field in
+  braces it narrows the name it starts with; in a pattern, the part looked at; anywhere else
+  (parentheses, a list's member, an arm's result) only its own value.
+- **Precedence.** `:` is the loosest operator, looser than `|`, so a narrowed alternative is
+  in parentheses: `(Int: >= 0) | Str`.
+- **`for x: P in xs`** narrows each member by `P`; over a struct the same text is a field,
+  `k` its name and `P` its value (question 75). What is walked says which: a list's members
+  have no names. (A list of pairs is taken apart with `[a, b]`, as before.)
+- **Style** (the style page): no space before `:`, one after: `x: Int32: >= 0`.
+- **Refused, with the `:` form as help**: `&` ("`&` is not part of the language: `:` narrows",
+  help "write `Room: { w: 3 }`"), `->` (help "write `after: answer + 1`"), `&&`.
+
+**How it was built**, staged: (1) the parser read `:` chains wherever `&` was allowed (the
+syntax tree is unchanged: a chain is the same node `&` made, so the evaluator, the rules and
+the code generator did not change); (2) `tools/colon_migration.py` rewrote the corpus;
+(3) the parser refuses `&` and `->`. The set printer writes `:` and puts a chain in
+parentheses where it is an alternative of `|` (`(Int: > 5) | Deep`).
+
+**The rewrite.** 3,477 `&` across the prelude, `html.graph`, `units.graph`, the examples, the
+book, the READMEs and the Rust tests' programs (whole string literals in tests and examples,
+the code in backticks elsewhere, `graph!` bodies), and 43 more in the Rust sources that build
+the language's text (`left.rs`, `view.rs`, the notebook's library and `app.rs`); 22 groups
+put in parentheses beside a `|` or before a separating `:`. By hand: three `&` inside holes
+of `f"…"`, a `for` whose name pattern held an `&` beside `in`, two statements written with
+`->` in the book and two in tests, and the prose that spoke of `&` as an operator.
+
+**What other languages do.** CUE writes unification with `&` and declarations with `:`
+(`x: int & >=0`), as this language did. TypeScript and Python annotate with `:` and
+intersect with `&`. Here they are one operation, so one sign.
+
+**Open, for you.** (a) The `e: Html: { … }` naming of question 72 reads the same as before:
+the first name of a chain that nothing in scope has. Self-reference is not decided (Part III
+of `S-self.md`); nothing here changes it. (b) A narrowing inside a hole of `f"…"` takes
+parentheses, since `:` there starts Rust's format spec: `f"{(x: Int).abs}"`.
+
+Built: `crates/graph-syntax/src/book/parse.rs` (`expr`, `head`, `both`, `statement_after`),
+`show.rs` (both crates), `tools/colon_migration.py`. Tests: `book_parse.rs` (chains,
+precedence, the refusals), the error corpus.

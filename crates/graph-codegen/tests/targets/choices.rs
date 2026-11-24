@@ -24,7 +24,7 @@ pub use flags::{Flag, Flags, FlagsInputs, FlagsOutputs, FlagsSettled};
 pub use maybe::{Maybe, MaybeInputs, MaybeOutputs, MaybeSettled, MaybeX};
 pub use one::{One, OneInputs, OneOutputs, OneSettled, OneX};
 
-// ================================================================ one: `Int32 & > 0 | Str`
+// ================================================================ one: `(Int32: > 0) | Str`
 
 mod one {
     use super::Mismatch;

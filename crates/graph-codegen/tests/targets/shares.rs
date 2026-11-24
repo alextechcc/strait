@@ -13,7 +13,7 @@
 //! numerator at most `cents` (an `i32` from 0 up) and a denominator at most 12, and `Ratio`'s
 //! work on it (a greatest common divisor, a change of sign) stays within those, so it is a
 //! `Ratio<i32>` made by `Ratio::new`, and `+`, `*` and `<` are `Ratio`'s own, which cannot
-//! overflow here. An input whose set says nothing of its denominator (`Rational & >= 0`) is a
+//! overflow here. An input whose set says nothing of its denominator (`Rational: >= 0`) is a
 //! `BigRational`, tested at the door, and what is made from it is one too.
 //!
 //! `Ratio`'s arithmetic and comparisons are not `const`, so the structs' functions that work

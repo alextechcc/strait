@@ -2098,7 +2098,7 @@ Decided by the designer: one rule for every name of every pattern.
   `E-WALK` (`forc.rs`, `walk_kind`). **A `for` in braces is `{ k: v for … }`** (`struct_body`;
   `For::fields`, the body kept as the pair `[k, v]`, so the evaluator, the rules and the
   code generator are unchanged); `{ [k, v] for … }` is refused with that help.
-- **Lints**: `W-PATTERN-NEW-NAME` (a new name one slip from a tag or a set in scope; first built on
+- **Lints**: `W-PATTERN-NEW-NAME` (an arm that is only a new name it never reads, one slip from a tag or a set in scope; first built on
   capitals, changed the same day since no rule may look at spelling), `W-PATTERN-READS` (a
   name read only because an included file has it), `W-ARM-NEVER` (the arm that names the rest, never taken in any place the `match`
   of the program's own file was worked out: `Ev::rest_arms`, gathered by `warnings`).
@@ -2117,3 +2117,44 @@ Decided by the designer: one rule for every name of every pattern.
 - Tests: `s03_name_patterns.rs` (bind, read, `&`, repeated names, nested scopes, struct walks,
   an include changing a pattern, each lint), `s07_members.rs` (`E-WALK`), the error corpus
   (six new entries).
+
+## `:` is the only narrowing operator (2026-11-23, branch `self-binding`, OPEN_QUESTIONS 76)
+
+Decided by the designer: `&` and `->` go; `:` narrows, read left to right. Built in three
+stages, each with the workspace's tests.
+
+1. **The parser reads chains** (`parse.rs`): `expr` is a chain, `a: b: c`, of `either`s
+   (`:` is looser than `|`); a statement, a field in braces and a `for`'s `in` part read
+   their head with `head` (what stands before the first `:`), so `x: Int32: >= 0` is the
+   statement `x: (Int32: >= 0)`. A chain is the node `&` made (`BinOp::Both`): the evaluator,
+   the rules and the code generator did not change. `for x: P in xs` keeps both readings in
+   the syntax tree (`Clause::pattern`, the field's `[k, v]`; `Clause::member`, `x` narrowed
+   by `P`), and the evaluator takes one by what is walked (`forc.rs`, `walk_kind`,
+   `clause_pattern`): a struct's fields or a list's members.
+2. **`tools/colon_migration.py`** rewrote the corpus: 3,477 `&` (and 43 in the Rust sources
+   that write the language's text: `left.rs`, `view.rs`, `app.rs`, the notebook's library),
+   22 groups put in parentheses (an `&` beside `|`, or before a `:` that separates). It reads
+   the language's text where it is written: `.graph` files and the code of their comments,
+   Markdown's code blocks and backticks, `graph!` bodies and string literals of Rust (whole
+   in tests and examples; the code in backticks elsewhere; Rust's format strings with
+   `{{ }}`). By hand: three `&` in holes of `f"…"`, two `for` names narrowed beside `in`
+   (`for (k: in names): w in of`), two REPL transcripts and a block of fragments in the book
+   the tool read as one statement, the four `->` statements, and the prose about `&`.
+3. **The parser refuses `&`, `&&` and `->`**, each with the `:` form as help; the `arrow`
+   field of `Statement` is gone. The printer of sets writes `:` and puts a chain that is an
+   alternative of `|` in parentheses (`show.rs`, `alt_text`); the syntax tree's `Display`
+   writes `(a: b)`.
+- **The notebook**: completion after `:` (as after `&`); the field completion of `X: { …`
+  when `X` does not start a statement (`repl.rs`); the highlighter colours a word before `:`
+  as a field only where an entry of braces starts.
+- **Book**: the style page (no space before `:`, one after, a chain over lines ends each line
+  with `:`), basic syntax (where a chain stands says whose it is; `->` gone), patterns
+  (precedence), combining and narrowing, `for` (`x: P` over a list).
+- **Tests**: the workspace, 1251 passed, 0 failed, 56 ignored (three batches). Generated Rust
+  of the 28 example programs is the same as before the three changes (temporary names
+  aside); only `examples/refused/empty_value.graph`'s error text differs (`Int: >= -128: <= 127`).
+- **Found on the way**: the slip lint asked for the nearest name at every evaluation of every
+  pattern, the library's included, and made `work_without_end_stops_with_e_too_big` take
+  over 300 s (6 s before); it now asks once per place, and only for the program's own file.
+  A question that narrows is written in parentheses at the REPL and in a notebook cell
+  (`(Room: { w: 3 })`): `Room: { w: 3 }` alone is a statement about `Room`.

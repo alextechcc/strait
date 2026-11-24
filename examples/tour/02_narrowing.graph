@@ -8,11 +8,11 @@
 //!
 //! ## Writing a set
 //!
-//! `&` is "in both" and `|` is "in either". A set written with them is a value like any
+//! `:` is "in both" and `|` is "in either". A set written with them is a value like any
 //! other, and a name may stand for it.
 
 /// The grown-ups: a whole number, and 18 or more.
-Adult: Int & >= 18;
+Adult: Int: >= 18;
 
 /// The whole numbers from 13 to 19.
 Teen: in 13..=19;
@@ -53,7 +53,7 @@ older: age + 1;
 
 //! `ann` is narrowed to one value, and `Adult &` checks that the value is an adult:
 
-ann: Adult & 30;
+ann: Adult: 30;
 
 //! ## The empty set
 //!
@@ -61,9 +61,9 @@ ann: Adult & 30;
 //! set is written `never`. Asking about it is fine, and the answer is `false`:
 //!
 //! ```
-//! Int8 & > 200
-//! 5 is (Int8 & > 200)
+//! Int8: > 200
+//! 5 is (Int8: > 200)
 //! ```
 //!
-//! But a name must have a value, so `odd: Int8 & > 200;` does not build (see
+//! But a name must have a value, so `odd: Int8: > 200;` does not build (see
 //! `examples/refused/empty_value.graph`).

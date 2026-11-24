@@ -11,11 +11,11 @@ use crate::support::*;
 const VEC2: &str = "\
 Vec2: { x: Rational, y: Rational };
 Vec2: { add: { left: _, right: _, value: match [left, right] {
-    [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+    [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
     _                    => never,
 } } };
 
-p: Vec2 & { x: 1, y: 2 };
+p: Vec2: { x: 1, y: 2 };
 q: p + p;
 ";
 
@@ -28,7 +28,7 @@ fn struct_gives_its_own_plus() {
 #[test]
 fn sum_of_two_vec2s_is_a_vec2() {
     holds(
-        &format!("{VEC2}ok: match q {{ _ & Vec2 => true, _ => false }};"),
+        &format!("{VEC2}ok: match q {{ _: Vec2 => true, _ => false }};"),
         "ok",
     );
     shows(&format!("{VEC2}r: q + p;"), "r.x", "3");
@@ -37,7 +37,7 @@ fn sum_of_two_vec2s_is_a_vec2() {
 #[test]
 fn operator_is_the_field_read_with_left_and_right() {
     shows(
-        &format!("{VEC2}r: (p.add & {{ left: p, right: p }}).value;"),
+        &format!("{VEC2}r: (p.add: {{ left: p, right: p }}).value;"),
         "r.y",
         "4",
     );
@@ -53,11 +53,11 @@ fn neither_side_answering_gives_never() {
 #[test]
 fn a_side_has_no_value_for_the_pairs_it_does_not_know() {
     // its operator given the pair is an empty struct, so reading its `value` does not build
-    fails(&format!("{VEC2}r: (p.add & {{ left: p, right: 1 }}).value;"), "r");
-    fails(&format!("{VEC2}r: (2.mul & {{ left: 2, right: p }}).value;"), "r");
+    fails(&format!("{VEC2}r: (p.add: {{ left: p, right: 1 }}).value;"), "r");
+    fails(&format!("{VEC2}r: (2.mul: {{ left: 2, right: p }}).value;"), "r");
     // and as a part of `|`, it leaves nothing
     shows(
-        &format!("{VEC2}r: ((p.add | q.add) & {{ left: p, right: p }}).value;"),
+        &format!("{VEC2}r: ((p.add | q.add): {{ left: p, right: p }}).value;"),
         "r.x",
         "2",
     );
@@ -80,11 +80,11 @@ fn a_number_has_no_value_for_a_struct_and_the_other_side_gives_the_result() {
     let src = "\
 V: { x: Rational };
 V: { mul: { left: _, right: _, value: match [left, right] {
-    [a & V, n & Numeric] => V & { x: a.x * n },
-    [n & Numeric, a & V] => V & { x: a.x * n },
+    [a: V, n: Numeric] => V: { x: a.x * n },
+    [n: Numeric, a: V] => V: { x: a.x * n },
     _                    => never,
 } } };
-v: V & { x: 3 };
+v: V: { x: 3 };
 ";
     shows(&format!("{src}r: v * 2;"), "r.x", "6");
     shows(&format!("{src}r: 2 * v;"), "r.x", "6");
@@ -97,10 +97,10 @@ fn minus_before_a_name_reads_neg() {
     let src = "\
 V: { x: Rational };
 V: { neg: { of: _, value: match of {
-    a & V => V & { x: -a.x },
+    a: V => V: { x: -a.x },
     _     => never,
 } } };
-v: V & { x: 3 };
+v: V: { x: 3 };
 w: -v;
 ";
     shows(src, "w.x", "-3");
@@ -154,20 +154,20 @@ fn sides_are_values_worked_out_where_the_operator_is_written() {
 const VEQ: &str = "\
 V: { x: Rational };
 V: { eq: { left: _, right: _, value: match [left, right] {
-    [a & V, b & V] => a.x == b.x,
+    [a: V, b: V] => a.x == b.x,
     _              => never,
 } } };
 V: { cmp: { left: _, right: _, value: match [left, right] {
-    [a & V, b & V] => match a.x - b.x {
+    [a: V, b: V] => match a.x - b.x {
         < 0  => Less,
         > 0  => Greater,
         _    => Same,
     },
     _ => never,
 } } };
-one: V & { x: 1 };
-one_again: V & { x: 1 };
-two: V & { x: 2 };
+one: V: { x: 1 };
+one_again: V: { x: 1 };
+two: V: { x: 2 };
 ";
 
 #[test]
@@ -264,7 +264,7 @@ fn structs_cannot_be_compared_until_one_says_how() {
 #[test]
 fn by_fields_compares_field_by_field() {
     let p = "Point: { ..by_fields, x: Int32, y: Int32 };\n\
-             a: Point & { x: 1, y: 5 };\nb: Point & { x: 2, y: 0 };\nc: Point & { x: 1, y: 5 };\n";
+             a: Point: { x: 1, y: 5 };\nb: Point: { x: 2, y: 0 };\nc: Point: { x: 1, y: 5 };\n";
     shows(&format!("{p}r: a == c;"), "r", "true");
     shows(&format!("{p}r: a == b;"), "r", "false");
     shows(&format!("{p}r: a < b;"), "r", "true");
@@ -322,9 +322,9 @@ fn a_side_with_no_value_leaves_the_answer_to_the_other_side() {
 fn a_type_written_later_answers_from_its_own_side() {
     // `Vec2` knows nothing of `Scale`; `Scale` gives `p * s` from its side
     let src = format!(
-        "{VEC2}Vec2: {{ mul: {{ left: _, right: _, value: match [left, right] {{ [a & Vec2, b & Vec2] => a.x * b.x + a.y * b.y, _ => never }} }} }};
-Scale: {{ k: Rational, mul: {{ left: _, right: _, value: match [left, right] {{ [v & Vec2, s & Scale] => Vec2 & {{ x: v.x * s.k, y: v.y * s.k }}, _ => never }} }} }};
-s: Scale & {{ k: 3 }};
+        "{VEC2}Vec2: {{ mul: {{ left: _, right: _, value: match [left, right] {{ [a: Vec2, b: Vec2] => a.x * b.x + a.y * b.y, _ => never }} }} }};
+Scale: {{ k: Rational, mul: {{ left: _, right: _, value: match [left, right] {{ [v: Vec2, s: Scale] => Vec2: {{ x: v.x * s.k, y: v.y * s.k }}, _ => never }} }} }};
+s: Scale: {{ k: 3 }};
 r: p * s;"
     );
     shows(&src, "r.y", "6");
@@ -345,17 +345,17 @@ r: p * s;"
 fn a_field_holding_a_struct_with_open_fields_is_empty_only_when_no_choice_gives_a_value() {
     // what an inner struct says about its own open fields narrows it, not its owner
     shows(
-        "W: { v: Int32, scale_by: { k: Int32, value: Int8 & k } }; r: (W & { v: 1 }).v;",
+        "W: { v: Int32, scale_by: { k: Int32, value: Int8: k } }; r: (W: { v: 1 }).v;",
         "r",
         "1",
     );
     shows(
-        "X: { v: Int32, scale_by: { k: Int32, k > 0: true, value: k } }; r: (X & { v: 1 }).v;",
+        "X: { v: Int32, scale_by: { k: Int32, k > 0: true, value: k } }; r: (X: { v: 1 }).v;",
         "r",
         "1",
     );
     shows(
-        "Y: { v: Int32, mul: { left: _, right: Int32, value: Int8 & right } }; r: (Y & { v: 1 }).v;",
+        "Y: { v: Int32, mul: { left: _, right: Int32, value: Int8: right } }; r: (Y: { v: 1 }).v;",
         "r",
         "1",
     );
@@ -364,7 +364,7 @@ fn a_field_holding_a_struct_with_open_fields_is_empty_only_when_no_choice_gives_
         let src = format!(
             "P: {{ x: Int32, {name}: {{ left: _, right: _, value: match x {{ > 0 => 42, _ => never }} }} }};"
         );
-        fails(&format!("{src} r: (P & {{ x: -5 }}).x;"), "r");
-        shows(&format!("{src} r: (P & {{ x: 5 }}).x;"), "r", "5");
+        fails(&format!("{src} r: (P: {{ x: -5 }}).x;"), "r");
+        shows(&format!("{src} r: (P: {{ x: 5 }}).x;"), "r", "5");
     }
 }

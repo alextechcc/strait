@@ -11,19 +11,19 @@ page: {
     comments: [[Str, Str]; _],
     selected: Str,
 
-    profile: UserProfile & {
+    profile: UserProfile: {
         db: match ({ id: name for [id, name] in users }) {
             NotUnique => {},
             found     => found,
         },
     },
 
-    top:  banner & { show_user: profile, current: selected },
-    side: sidebar & { show_user: profile, current: selected },
-    talk: comment_list & { show_user: profile, items: comments },
-    view: main & { body: [
+    top:  banner: { show_user: profile, current: selected },
+    side: sidebar: { show_user: profile, current: selected },
+    talk: comment_list: { show_user: profile, items: comments },
+    view: main: { body: [
         top,
-        div & { class: "body", body: [side, talk] },
+        div: { class: "body", body: [side, talk] },
     ] },
 };
 export page;
@@ -35,7 +35,7 @@ and the page treats nobody as known (`{}` has no fields, so `get` gives `Missing
 
 `profile` is `UserProfile` with its `db` given. It is still waiting for a `user_id`: it is a
 struct with a field to give, which is what `UserProfile` was, with one field fewer. Nothing
-is worked out yet. Giving fields with `&` a few at a time is the `Room & { w: 10 }` of [Combining](../set-operations/combining.md)
+is worked out yet. Giving fields with `:` a few at a time is the `Room: { w: 10 }` of [Combining](../set-operations/combining.md)
 again, here used to make a component that knows its database.
 
 Each part is a component with the page's `profile` given to it. The whole page is one more

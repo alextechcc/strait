@@ -196,8 +196,8 @@ mod tests {
     fn colours_change_no_character() {
         for s in [
             "x: f\"{a} of {b:?}\"; // note",
-            "page: Html & t\"<p>{c.kind}</p>{{x}}\";",
-            "f\"{(join & { parts: xs, by: \\\", \\\" }).text:>w$}\"",
+            "page: Html: t\"<p>{c.kind}</p>{{x}}\";",
+            "f\"{(join: { parts: xs, by: \\\", \\\" }).text:>w$}\"",
             "f\"{a",
             "r\"[a-z]+\" 12.5 match",
         ] {

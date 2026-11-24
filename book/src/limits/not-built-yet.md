@@ -10,7 +10,7 @@ is left out of the Rust items.
   one of some sets of lists (`match n { 0 => [], _ => xs }` with `xs: [Int32; _] | [Str; _]`);
   walking such a value with `for`; a choice of sets of lists made of parts
   (`[A, B; _] | [C; _]`), or of two sets whose members Rust keeps alike
-  (`[Int32 & > 0; _] | [Int32 & < 0; _]`), which would have to keep which set beside the list;
+  (`[Int32: > 0; _] | [Int32: < 0; _]`), which would have to keep which set beside the list;
   a stored field of a struct's store that is a choice of values; and a choice of a struct and
   a value (`Inc | Str`). Each has no Rust form and is refused. A list made of several parts of
   any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
@@ -54,7 +54,7 @@ is left out of the Rust items.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
 - **An input whose set depends on another input** (`{ n: UInt8, i: in 0..n }`, the
-  `Window` of [Conditions](../set-operations/conditions.md) with `from: Int32 & <= to`), given by Rust: Rust's door tests each input against
+  `Window` of [Conditions](../set-operations/conditions.md) with `from: Int32: <= to`), given by Rust: Rust's door tests each input against
   its own set, not against another input. Such a struct is refused. Known to the compiler,
   both are checked; and `i is in 0..n` in a `match` or as a Bool is built.
 - **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**
@@ -78,7 +78,7 @@ is left out of the Rust items.
   is refused as possibly empty; a struct that holds the `Bool` is passed instead (the demo
   `htmx-demo` does so).
 - **A map Rust gives under a rule that says more than the Rust types** ([Rules](../for/rules.md)):
-  `{ k: Int32 & >= 0 for k in Str }` or names in a regex would check each entry at the door,
+  `{ k: Int32: >= 0 for k in Str }` or names in a regex would check each entry at the door,
   and a rule that mentions itself (`Deep`) has no map form. A rule `{ k: T for k in Str }`
   with `T` a Rust type is built (a `Map<String, T>`).
 - **Lists with no end** ([Lists](../data/lists.md#lists-with-no-end)): `zip` of one with a list
@@ -87,5 +87,5 @@ is left out of the Rust items.
   iterator. A part whose length arrives (`squares[..k]`) is worked out only for a `for` that
   keeps every member, over a range.
 - **Walking a set of whole numbers in several runs that is too long to lay out**
-  (`[n for n in Int & % 2 == 0 & >= 0]`): a range, and one run with a least member, are
+  (`[n for n in Int: % 2 == 0: >= 0]`): a range, and one run with a least member, are
   walked a member at a time; several runs only when they have at most 100 000 members.

@@ -6,9 +6,9 @@
 //! the speed.
 //!
 //! ```
-//! run: pace & {
-//!     distance: Kilometres & { amount: 10.0.float },
-//!     taken:    Hours & { amount: 0.5.float },
+//! run: pace: {
+//!     distance: Kilometres: { amount: 10.0.float },
+//!     taken:    Hours: { amount: 0.5.float },
 //! };
 //! run.speed.amount
 //! run.speed.unit.short_name
@@ -29,8 +29,8 @@ include "../units/units.graph";
 
 /// A speed from a distance in kilometres and a time in hours, each a `Float64` amount.
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    taken:    Hours & { amount: Float64 },
+    distance: Kilometres: { amount: Float64 },
+    taken:    Hours: { amount: Float64 },
     speed:    distance / taken,
 };
 export pace;

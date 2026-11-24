@@ -94,7 +94,6 @@ pub fn register(ev: &mut Ev, fns: &[ast::ExternRustFn], tys: &[ast::ExternType])
                     span: sp,
                 }),
                 right,
-                arrow: false,
                 span: sp,
                 doc: None,
             })

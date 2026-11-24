@@ -6,7 +6,7 @@
 //! - a known value is written as itself;
 //! - a struct with fields still to give is written as a struct: each given field as its
 //!   statement is written in the program, each computed field as what is left of it. A struct
-//!   value made from a definition is written `Definition & { … }` with the fields that
+//!   value made from a definition is written `Definition: { … }` with the fields that
 //!   definition leaves to give; a number, text or Bool not known as the expression of the steps
 //!   left (`distance.amount / taken.amount`);
 //! - a known struct that is the value of a name of the program is written as that name; any
@@ -333,10 +333,10 @@ impl Writer<'_> {
         }
     }
 
-    /// `Definition & { fields it leaves to give }`, or `{ every field }`.
+    /// `Definition: { fields it leaves to give }`, or `{ every field }`.
     fn struct_text(&mut self, sv: &Rc<StructV>, depth: u32, at: Option<&str>) -> R<String> {
         let (prefix, fields) = match self.made_from(sv) {
-            Some((n, d)) => (format!("{n} & "), self.left_to_give(&d)),
+            Some((n, d)) => (format!("{n}: "), self.left_to_give(&d)),
             None => (
                 String::new(),
                 sorted_fields(sv.fields())
@@ -354,7 +354,7 @@ impl Writer<'_> {
         }
         Ok(if parts.is_empty() {
             format!("{prefix}{{}}")
-                .trim_end_matches(" & {}")
+                .trim_end_matches(": {}")
                 .to_string()
         } else {
             format!("{prefix}{{ {} }}", parts.join(", "))
@@ -484,7 +484,7 @@ impl Writer<'_> {
             Term::Extern(i, args) => {
                 let a: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
                 format!(
-                    "({} & {{ of: [{}] }}).value",
+                    "({}: {{ of: [{}] }}).value",
                     self.ev.cx.extern_fns[i].name,
                     a.join(", ")
                 )
@@ -502,7 +502,7 @@ impl Writer<'_> {
                 format!("({} is {{ {k}: _ }})", self.term(x, 9))
             }
             Term::Same(a, b) => format!(
-                "(same & {{ a: {}, b: {} }}).value",
+                "(same: {{ a: {}, b: {} }}).value",
                 self.term(a, 0),
                 self.term(b, 0)
             ),
@@ -584,8 +584,8 @@ impl Writer<'_> {
             .map(|(g, a)| format!("{g}: {}", self.term(*a, 0)))
             .collect();
         match name {
-            Some(n) => format!("({n} & {{ {} }}).{field}", parts.join(", ")),
-            None => format!("(… & {{ {} }}).{field}", parts.join(", ")),
+            Some(n) => format!("({n}: {{ {} }}).{field}", parts.join(", ")),
+            None => format!("(…: {{ {} }}).{field}", parts.join(", ")),
         }
     }
 
@@ -606,7 +606,7 @@ impl Writer<'_> {
         use crate::value::{ListOp, TextOp};
         let a: Vec<String> = args.iter().map(|x| self.term(*x, 9)).collect();
         let a0: Vec<String> = args.iter().map(|x| self.term(*x, 0)).collect();
-        let get = |m: &str, k: &str| format!("(get & {{ from: {m}, at: {k} }}).value");
+        let get = |m: &str, k: &str| format!("(get: {{ from: {m}, at: {k} }}).value");
         let paren = |s: String| if prec > 0 { format!("({s})") } else { s };
         match (op, a.as_slice()) {
             (Op::Quot, [x, y]) => format!("({x} / {y}).floor"),
@@ -623,17 +623,17 @@ impl Writer<'_> {
             ),
             (Op::Keys, [m]) => format!("[k for k: _ in {m}]"),
             (Op::Text(TextOp::Split), [_, _]) => {
-                format!("(split & {{ text: {}, by: {} }}).parts", a0[0], a0[1])
+                format!("(split: {{ text: {}, by: {} }}).parts", a0[0], a0[1])
             }
             (Op::Text(TextOp::Join), [_, _]) => {
-                format!("(join & {{ parts: {}, by: {} }}).text", a0[0], a0[1])
+                format!("(join: {{ parts: {}, by: {} }}).text", a0[0], a0[1])
             }
             (Op::Text(TextOp::Trim), [x]) => format!("{x}.trim"),
             (Op::Text(TextOp::Upper), [x]) => format!("{x}.upper"),
             (Op::Text(TextOp::Lower), [x]) => format!("{x}.lower"),
             (Op::Text(TextOp::Chars), [x]) => format!("{x}.chars"),
             (Op::Text(TextOp::Replace), [_, _, _]) => format!(
-                "(replace & {{ text: {}, this: {}, with: {} }}).text_after",
+                "(replace: {{ text: {}, this: {}, with: {} }}).text_after",
                 a0[0], a0[1], a0[2]
             ),
             (Op::Text(TextOp::Matches), [x, _]) => {
@@ -656,7 +656,7 @@ impl Writer<'_> {
             (Op::List(ListOp::Range), [_, _]) => format!("({}..{})", a0[0], a0[1]),
             (Op::List(ListOp::Slice), [x, _, _]) => format!("{x}[{}..{}]", a0[1], a0[2]),
             (Op::Format, [_, ..]) => format!(
-                "(format & {{ text: {}, with: [{}] }}).value",
+                "(format: {{ text: {}, with: [{}] }}).value",
                 a0[0],
                 a0[1..].join(", ")
             ),

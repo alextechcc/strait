@@ -31,7 +31,7 @@ fn main() {
     let users = r#"[["u1", "Ann"], ["u2", "Bo"], ["u3", "Cy"]]"#;
     let comments = format!(r#"[["u2", "{LONG}"], ["u9", "Who? <b>bold</b> & more"]]"#);
     code.push(format!(
-        "p: page & {{ users: {users}, comments: {comments}, selected: \"u1\" }};\np.view.html"
+        "p: page: {{ users: {users}, comments: {comments}, selected: \"u1\" }};\np.view.html"
     ));
     let cells = code
         .into_iter()

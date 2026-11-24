@@ -57,7 +57,7 @@ fn residual(src: &str, path: &str) -> String {
 fn statements_in_pieces_and_any_order() {
     assert_eq!(show("b: a * 2;\na: Int32;\na: > 0;\na: 3;", "b"), "6");
     assert_eq!(build_error("a: Int8;\na: > 200;\nb: 1;"), "E-NEVER");
-    assert_eq!(build_error("a: Int8 & > 200;\nb: a + 1;"), "E-NEVER");
+    assert_eq!(build_error("a: Int8: > 200;\nb: a + 1;"), "E-NEVER");
 }
 
 #[test]
@@ -67,7 +67,7 @@ fn numbers_are_exact_and_floats_apart() {
     assert_eq!(show("x: -1 / 8;", "x"), "-0.125");
     assert_eq!(show("x: 2.5.float;", "x"), "2.5.float");
     assert_eq!(show("x: 1.float32 + 1;", "x"), "2.float32");
-    assert_eq!(build_error("x: Float64 & 1.5;"), "E-NEVER");
+    assert_eq!(build_error("x: Float64: 1.5;"), "E-NEVER");
     assert_eq!(build_error("x: 1.float + 1.float32;"), "E-NEVER");
     assert_eq!(show("x: 0.1.float == 0.1;", "x"), "false");
     assert_eq!(build_error("x: 1 / 0;"), "E-NEVER");
@@ -76,10 +76,10 @@ fn numbers_are_exact_and_floats_apart() {
 #[test]
 fn sets_print_as_written() {
     assert_eq!(ty("x: Int32;", "x"), "Int32");
-    assert_eq!(ty("x: Int & >= 0;", "x"), "Nat");
-    assert_eq!(ty("x: Int & > 2 & < 10;", "x"), "Int & >= 3 & <= 9");
+    assert_eq!(ty("x: Int: >= 0;", "x"), "Nat");
+    assert_eq!(ty("x: Int: > 2: < 10;", "x"), "Int: >= 3: <= 9");
     assert_eq!(ty("x: 1 | 2;", "x"), "1 | 2");
-    assert_eq!(ty("x: Float64 & >= 0;", "x"), "Float64 & >= 0");
+    assert_eq!(ty("x: Float64: >= 0;", "x"), "Float64: >= 0");
 }
 
 #[test]
@@ -88,25 +88,25 @@ fn a_field_means_what_it_holds_in_the_same_value() {
     assert_eq!(show("T: { a: Int32, b: a, c: a - b };\nz: T.c;", "z"), "0");
     assert_eq!(
         ty("w: Int32;\nd: w - w;", "d"),
-        "Int & >= -4294967295 & <= 4294967295"
+        "Int: >= -4294967295: <= 4294967295"
     );
     assert_eq!(build_error("x: { n: n - 1 };"), "E-NEVER");
 }
 
 #[test]
 fn structs_pieces_copies_and_ampersand() {
-    let room = "Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room & { w: 3, h: 4 };\n";
+    let room = "Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\n";
     assert_eq!(
         show(&format!("{room}r: {{ ..kitchen, w: 5 }};"), "r.area"),
         "20"
     );
     assert_eq!(
-        build_error(&format!("{room}r: Room & {{ w: \"wide\" }};")),
+        build_error(&format!("{room}r: Room: {{ w: \"wide\" }};")),
         "E-NEVER"
     );
     assert_eq!(
-        ty(&format!("{room}r: Room & {{ w: 10 }};"), "r.area"),
-        "Int & >= -21474836480 & <= 21474836470"
+        ty(&format!("{room}r: Room: {{ w: 10 }};"), "r.area"),
+        "Int: >= -21474836480: <= 21474836470"
     );
     assert_eq!(
         build_error("A: { x: 1 };\nB: { ..A };\nB: { x: 2 };"),
@@ -114,18 +114,18 @@ fn structs_pieces_copies_and_ampersand() {
     );
     // `..` copies conditions too (OPEN_QUESTIONS 5, decided)
     assert_eq!(
-        build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T & { lo: 1 };\nv: t.lo;"),
+        build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T: { lo: 1 };\nv: t.lo;"),
         "builds"
     );
     assert_eq!(
-        build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T & { lo: 5 };\nv: t.lo;"),
+        build_error("S: { lo: Int32, lo < 3: true };\nT: { ..S };\nt: T: { lo: 5 };\nv: t.lo;"),
         "E-NEVER"
     );
 }
 
 #[test]
 fn match_on_a_value_not_known_leaves_a_choice() {
-    let clamp = "clamp: { n: Int32, value: Int8 & match n {\n m & Int8 => m,\n > 127 => 127,\n _ => -128,\n} };";
+    let clamp = "clamp: { n: Int32, value: Int8: match n {\n m: Int8 => m,\n > 127 => 127,\n _ => -128,\n} };";
     assert_eq!(ty(clamp, "clamp.value"), "Int8");
     assert_eq!(
         residual(clamp, "clamp.value"),
@@ -135,7 +135,7 @@ fn match_on_a_value_not_known_leaves_a_choice() {
     // without the match, `value` may be empty
     // (the definition builds: it is the structs whose `n` is an `Int8`, section 3)
     assert_eq!(
-        show("clamp: { n: Int32, value: Int8 & n };", "clamp.value"),
+        show("clamp: { n: Int32, value: Int8: n };", "clamp.value"),
         "ERR E-NEVER"
     );
 }
@@ -144,14 +144,14 @@ fn match_on_a_value_not_known_leaves_a_choice() {
 fn one_of_several_is_a_choice_of_which() {
     let step = "Inc: { kind: \"inc\", x: Int32, result: x + 1 };\nDbl: { kind: \"dbl\", x: Int32, result: x * 2 };\n\
                 Step: Inc | Dbl;\nrun: { step: Step, out: step.result };\n";
-    assert_eq!(ty(step, "run.out"), "Int & >= -4294967296 & <= 4294967294");
+    assert_eq!(ty(step, "run.out"), "Int: >= -4294967296: <= 4294967294");
     assert_eq!(
         residual(step, "run.out"),
         "select(is(x..step, Alt(0)), Add(x..step..x, 1), Mul(x..step..x, 2))"
     );
     assert_eq!(
         show(
-            &format!("{step}v: (run & {{ step: Dbl & {{ x: 4 }} }}).out;"),
+            &format!("{step}v: (run: {{ step: Dbl: {{ x: 4 }} }}).out;"),
             "v"
         ),
         "8"
@@ -160,13 +160,13 @@ fn one_of_several_is_a_choice_of_which() {
 
 #[test]
 fn a_struct_that_combines_with_itself() {
-    let fact = "fact: { n: Nat, value: Int & match n {\n 0 | 1 => 1,\n m & > 1 => m * (fact & { n: m - 1 }).value,\n} };\n";
+    let fact = "fact: { n: Nat, value: Int: match n {\n 0 | 1 => 1,\n m: > 1 => m * (fact: { n: m - 1 }).value,\n} };\n";
     assert_eq!(
-        show(&format!("{fact}f: (fact & {{ n: 5 }}).value;"), "f"),
+        show(&format!("{fact}f: (fact: {{ n: 5 }}).value;"), "f"),
         "120"
     );
     assert_eq!(
-        show(&format!("{fact}f: (fact & {{ n: 30 }}).value;"), "f"),
+        show(&format!("{fact}f: (fact: {{ n: 30 }}).value;"), "f"),
         "265252859812191058636308480000000"
     );
     assert_eq!(ty(fact, "fact.value"), "Int");
@@ -201,7 +201,7 @@ fn match_rules() {
     // an arm does not narrow the value matched
     assert_eq!(
         build_error(
-            "s: { n: Int32, v: match n { m & Int8 => Int8 & n, _ => 0 } };\nx: (s & { n: 3 }).v;"
+            "s: { n: Int32, v: match n { m: Int8 => Int8: n, _ => 0 } };\nx: (s: { n: 3 }).v;"
         ),
         "builds"
     );
@@ -225,7 +225,7 @@ fn here_and_tags() {
 #[test]
 fn unused_empty_set_does_not_build() {
     // section 3 (total): an empty name does not build, used or not (it was a warning)
-    assert_eq!(build_error("odd: Int8 & > 200;\nc: 1;"), "E-NEVER");
+    assert_eq!(build_error("odd: Int8: > 200;\nc: 1;"), "E-NEVER");
 }
 
 #[test]
@@ -246,7 +246,7 @@ fn sets_that_mention_themselves() {
     let ints = "Ints: [] | [Int32, ..Ints];\n";
     assert_eq!(
         show(
-            &format!("{ints}ok: match [1, \"a\"] {{ _ & Ints => true, _ => false }};"),
+            &format!("{ints}ok: match [1, \"a\"] {{ _: Ints => true, _ => false }};"),
             "ok"
         ),
         "false"
@@ -254,7 +254,7 @@ fn sets_that_mention_themselves() {
     let tree = "tag Leaf;\nTree: Leaf | { left: Tree, right: Tree };\n";
     let t = |v: &str| {
         show(
-            &format!("{tree}t: {v};\nok: match t {{ _ & Tree => true, _ => false }};"),
+            &format!("{tree}t: {v};\nok: match t {{ _: Tree => true, _ => false }};"),
             "ok",
         )
     };
@@ -267,13 +267,13 @@ fn sets_that_mention_themselves() {
 
 #[test]
 fn fields_whose_sets_mention_each_other() {
-    let s = "S: { lo: Int32 & <= hi, hi: Int32 & >= lo };\n";
+    let s = "S: { lo: Int32: <= hi, hi: Int32: >= lo };\n";
     assert_eq!(
-        show(&format!("{s}s: S & {{ lo: 1, hi: 2 }};"), "s"),
+        show(&format!("{s}s: S: {{ lo: 1, hi: 2 }};"), "s"),
         "{ hi: 2, lo: 1 }"
     );
     assert_eq!(
-        build_error(&format!("{s}s: S & {{ lo: 2, hi: 1 }};")),
+        build_error(&format!("{s}s: S: {{ lo: 2, hi: 1 }};")),
         "E-NEVER"
     );
 }
@@ -293,14 +293,14 @@ fn values_of_kinds_that_do_not_compare() {
 fn copies_and_arms_inside_structs() {
     assert_eq!(
         show(
-            "P: { x: Int32 };\nm: { p: P, q: { ..p, x: 10 } };\nv: (m & { p: { x: 1 } }).q.x;",
+            "P: { x: Int32 };\nm: { p: P, q: { ..p, x: 10 } };\nv: (m: { p: { x: 1 } }).q.x;",
             "v"
         ),
         "10"
     );
     assert_eq!(
         show(
-            "v: (match 3 { n & > 2 => { k: n }, _ => { k: 0 } }).k;",
+            "v: (match 3 { n: > 2 => { k: n }, _ => { k: 0 } }).k;",
             "v"
         ),
         "3"
@@ -315,10 +315,10 @@ fn copies_and_arms_inside_structs() {
 fn an_f_text_leaves_what_its_format_leaves() {
     let s = |e: &str| format!("s: {{ k: Int32, x: Float64, r: {e} }};");
     for (short, long) in [
-        ("f\"k is {k:>5}!\"", "(format & { text: \"k is {:>5}!\", with: [k] }).value"),
+        ("f\"k is {k:>5}!\"", "(format: { text: \"k is {:>5}!\", with: [k] }).value"),
         (
             "f\"k={k:?} {k:x} {k * 2:+e} {(2):>3} {x:.2e}\"",
-            "(format & { text: \"k={:?} {:x} {:+e} {:>3} {:.2e}\", with: [k, k, k * 2, 2, x] }).value",
+            "(format: { text: \"k={:?} {:x} {:+e} {:>3} {:.2e}\", with: [k, k, k * 2, 2, x] }).value",
         ),
     ] {
         assert_eq!(residual(&s(short), "s.r"), residual(&s(long), "s.r"), "{short}");

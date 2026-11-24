@@ -26,7 +26,7 @@ pub fn token_id(t: &Token) -> i32 {
 mod one {
     graph::graph! {
         extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
-        tri: { a: Float64, b: Float64, c: (hypot & { of: [a, b] }).value };
+        tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
         export tri;
     }
 }
@@ -35,7 +35,7 @@ mod two {
     graph::graph! {
         extern Token = crate::Token;
         extern token_id: fn (Token) => Int32 = crate::token_id;
-        held: { t: Token, id: (token_id & { of: [t] }).value };
+        held: { t: Token, id: (token_id: { of: [t] }).value };
         export held;
     }
 }
@@ -45,7 +45,7 @@ mod three {
     graph::graph! {
         extern length: fn (Float64, Float64) => Float64 = crate::hypot;
         extern twice: fn (Int32) => Int32 = crate::twice;
-        both: { x: Int32, f: Float64, y: (twice & { of: [x] }).value, d: (length & { of: [f, f] }).value };
+        both: { x: Int32, f: Float64, y: (twice: { of: [x] }).value, d: (length: { of: [f, f] }).value };
         export both;
     }
 }
@@ -55,7 +55,7 @@ mod four {
         extern Token = crate::Token;
         extern twice: fn (Int32) => Int32 = crate::twice;
         extern token_id: fn (Token) => Int32 = crate::token_id;
-        pair: { t: Token, n: (twice & { of: [(token_id & { of: [t] }).value] }).value };
+        pair: { t: Token, n: (twice: { of: [(token_id: { of: [t] }).value] }).value };
         export pair;
     }
 }
@@ -72,7 +72,7 @@ mod six {
     graph::graph! {
         extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
         extern Token = crate::Token;
-        tri: { a: Float64, b: Float64, c: (hypot & { of: [a, b] }).value };
+        tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
         kept: { t: Token, same: t };
         export tri;
         export kept;
@@ -143,8 +143,8 @@ fn an_error_leaves_nothing_behind() {
          #[derive(Clone, Debug, PartialEq)]\n\
          pub struct Token;\n\
          mod a {{ {} }}\nmod b {{ {} }}\nmod c {{ {} }}\nmod d {{ {} }}\nmod e {{ {} }}\n",
-        program("odd: Int8 & > 200; export odd;"),
-        program("tri: { a: Float64, b: Float64, c: (hypot & { of: [a, b] }).value }; export tri;"),
+        program("odd: Int8: > 200; export odd;"),
+        program("tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value }; export tri;"),
         program("kept: { t: Token, same: t }; export kept;"),
         // an error of another code, at a token inside a statement
         program("box: { w: 1, reversed: 2 }; export box;"),
@@ -154,7 +154,7 @@ fn an_error_leaves_nothing_behind() {
     std::fs::write(krate.join("src/lib.rs"), &src).unwrap();
     std::fs::write(
         krate.join("bad.graph"),
-        "// nothing is in it\nnone: Int8 & > 200;\n",
+        "// nothing is in it\nnone: Int8: > 200;\n",
     )
     .unwrap();
     // the line of `src/lib.rs` (1-based) that starts with `text`, and the column after the

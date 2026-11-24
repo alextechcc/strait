@@ -8,8 +8,8 @@
 //!   library's view (section 10): its data fields, breadth first within about 160
 //!   characters; `:full name` writes it with no bounds. When it is not
 //!   known, the answer is the expression and what is known of each name it waits for:
-//!   `age + 1, where age: Int & >= 18`. A name of the program that is a set is shown as what
-//!   it is (`Int & >= 18`), a struct with fields still to give as what is left of it.
+//!   `age + 1, where age: Int: >= 18`. A name of the program that is a set is shown as what
+//!   it is (`Int: >= 18`), a struct with fields still to give as what is left of it.
 //! - Taking a statement back, which a program never does: `:undo` takes back the last
 //!   statement typed; `:drop name` takes back every statement typed about `name`.
 //! - `:left name` writes what is left of a name as source; `:steps name` its steps, each with
@@ -377,7 +377,7 @@ impl Repl {
         if parts.is_empty() {
             None
         } else {
-            Some(parts.join(" & "))
+            Some(parts.join(": "))
         }
     }
 
@@ -438,7 +438,7 @@ impl Repl {
         if parts.is_empty() {
             "_".into()
         } else {
-            parts.join(" & ")
+            parts.join(": ")
         }
     }
 
@@ -465,7 +465,7 @@ impl Repl {
         match p.view(ANSWER) {
             Ok(v) if !rust => return v,
             // a set may be empty (section 3): asked for, it is shown as what it is. Only where
-            // its value is needed (`(lo & < 4) + 1`) is it an error, and then the program does
+            // its value is needed (`(lo: < 4) + 1`) is it an error, and then the program does
             // not build
             Err(e) if e.code == "E-NEVER" && p.type_of(ANSWER).is_ok_and(|t| t == "never") => {
                 return "never".into()
@@ -484,7 +484,7 @@ impl Repl {
             Err(_) => {}
         }
         // a name alone: a struct with fields still to give is what is left of it; any other
-        // name not known is a set, shown as what it is (`Adult` -> `Int & >= 18`)
+        // name not known is a set, shown as what it is (`Adult` -> `Int: >= 18`)
         if let ast::ExprKind::Name(n) = &parsed.kind {
             if let Some((left, _)) = struct_left(&p, &n.name) {
                 return left;
@@ -1058,7 +1058,7 @@ fn is_word_char(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
 
-/// Where the expression that ends at `end` (just before a `.` or a `&`) starts: back over
+/// Where the expression that ends at `end` (just before a `.` or a `:`) starts: back over
 /// names, paths, positions and anything in brackets, to the first thing at the same depth
 /// that is not part of it.
 fn expr_start(s: &str, end: usize) -> usize {
@@ -1096,7 +1096,7 @@ impl Repl {
     ///
     /// - After `x.`: the fields `x` is known to have, worked out in the session (its own,
     ///   then those its kind has, section 10; the operators last).
-    /// - In the braces of `X & { … }`, where a field is named: the given fields of `X` still
+    /// - In the braces of `X: { … }`, where a field is named: the given fields of `X` still
     ///   to give.
     /// - Otherwise: the names of the session and of the files loaded, the library's, the
     ///   sets of the language, its words, and the REPL's commands at the start of a line.
@@ -1146,16 +1146,20 @@ impl Repl {
             let names = self.fields_of_expr(&base.replace("\\\"", "\""), false);
             return (start, keep(names));
         }
-        // a field still to give, in the braces of `X & { … }`
+        // a field still to give, in the braces of `X: { … }`
         if let Some(open) = open_brace(head) {
             let inside = &head[open + 1..];
             let at_name = inside.trim_end().is_empty() || inside.trim_end().ends_with(',');
             let left = head[..open].trim_end();
-            if at_name && left.ends_with('&') {
+            if at_name && left.ends_with(':') {
                 let before_amp = left[..left.len() - 1].trim_end();
                 let s = expr_start(before_amp, before_amp.len());
                 let base = before_amp[s..].trim();
-                if !base.is_empty() {
+                // `X: {` narrows `X` unless `X` starts a statement or a field (`x: {` writes
+                // the braces of `x`)
+                let prev = before_amp[..s].trim_end();
+                let starts = prev.is_empty() || prev.ends_with([';', ',', '{']);
+                if !base.is_empty() && !starts {
                     let written = written_names(inside);
                     let names: Vec<String> = self
                         .fields_of_expr(base, true)

@@ -10,7 +10,7 @@ fn for_walks_only_lists() {
     shows("xs: [3, 1, 2];\nv: [x * 2 for x in xs];", "v", "[6, 2, 4]");
     // a container says which list it walks: `for` reads no field for it
     let bag =
-        "Bag: { items: [Int32; _], members: items };\nb: Bag & { items: [5, 6] };\n";
+        "Bag: { items: [Int32; _], members: items };\nb: Bag: { items: [5, 6] };\n";
     shows(
         &format!("{bag}v: [x * 2 for x in b.items];"),
         "v",
@@ -89,32 +89,32 @@ fn fields_lists_everything() {
 
 #[test]
 fn data_leaves_out_notation_fields() {
-    let q = "Q: { x: Int32, y: Int32, add: { left: _, right: _, value: 0 }, repr: \"q\" };\nq: Q & { x: 1, y: 2 };\n";
+    let q = "Q: { x: Int32, y: Int32, add: { left: _, right: _, value: 0 }, repr: \"q\" };\nq: Q: { x: 1, y: 2 };\n";
     shows(
-        &format!("{q}v: (data & {{ of: q }}).value;"),
+        &format!("{q}v: (data: {{ of: q }}).value;"),
         "v",
         "[[\"x\", 1], [\"y\", 2]]",
     );
     // `members` and `items` are ordinary data
     shows(
-        "b: { items: [1], members: [1] };\nv: [k for [k, _] in (data & { of: b }).value];",
+        "b: { items: [1], members: [1] };\nv: [k for [k, _] in (data: { of: b }).value];",
         "v",
         "[\"items\", \"members\"]",
     );
     // `same` and `by_fields` compare the data
     shows(
-        &format!("{q}v: (same & {{ a: q, b: {{ x: 1, y: 2 }} }}).value;"),
+        &format!("{q}v: (same: {{ a: q, b: {{ x: 1, y: 2 }} }}).value;"),
         "v",
         "true",
     );
     let p = "P: { ..by_fields, x: Int32, y: Int32 };\n";
     shows(
-        &format!("{p}v: (P & {{ x: 1, y: 2 }}) == (P & {{ x: 1, y: 2 }});"),
+        &format!("{p}v: (P: {{ x: 1, y: 2 }}) == (P: {{ x: 1, y: 2 }});"),
         "v",
         "true",
     );
     shows(
-        &format!("{p}v: (P & {{ x: 1, y: 2 }}) < (P & {{ x: 1, y: 3 }});"),
+        &format!("{p}v: (P: {{ x: 1, y: 2 }}) < (P: {{ x: 1, y: 3 }});"),
         "v",
         "true",
     );
@@ -154,7 +154,7 @@ fn map_key_add_is_not_an_operator() {
     does_not_build(&format!("{m}r: m + m;"));
     shows(&format!("{m}r: m.add;"), "r", "1");
     shows(
-        &format!("{m}r: (get & {{ from: m, at: \"add\" }}).value;"),
+        &format!("{m}r: (get: {{ from: m, at: \"add\" }}).value;"),
         "r",
         "1",
     );
@@ -173,5 +173,5 @@ fn a_list_is_walked_as_its_members() {
     // fields to read
     shows("v: [x for x in [1, 2]];", "v", "[1, 2]");
     shows("v: [x for x in []];", "v", "[]");
-    shows("s: { xs: [Int32; _], twice: [x * 2 for x in xs] };\nv: (s & { xs: [3, 4] }).twice;", "v", "[6, 8]");
+    shows("s: { xs: [Int32; _], twice: [x * 2 for x in xs] };\nv: (s: { xs: [3, 4] }).twice;", "v", "[6, 8]");
 }

@@ -14,9 +14,9 @@ half: { n: Int,
     },
 };
 quarter: { of: Int,
-    value: match (half & { n: of }).value {
+    value: match (half: { n: of }).value {
         Odd => Odd,
-        h   => (half & { n: h }).value,
+        h   => (half: { n: h }).value,
     },
 };
 ```

@@ -25,8 +25,8 @@ fn each_name_has_its_line_and_narrows_with_the_values_given() {
     let app = App::with_worker(Limits::default(), env!("CARGO_BIN_EXE_graph-web"));
     let mut sid = None;
     let cells = json!([
-        { "id": "a", "code": "// the inputs\nprice: Int32 & >= 0 & <= 100;\nqty: in 1..=9" },
-        { "id": "b", "code": "total: price * qty;\nOrder: {\n  n: Int32,\n  twice: n * 2,\n};\nbig: Order & { n: total };\nknown: 3 * 2;" },
+        { "id": "a", "code": "// the inputs\nprice: Int32: >= 0: <= 100;\nqty: in 1..=9" },
+        { "id": "b", "code": "total: price * qty;\nOrder: {\n  n: Int32,\n  twice: n * 2,\n};\nbig: Order: { n: total };\nknown: 3 * 2;" },
     ]);
     call(&app, &mut sid, "POST", "/api/notebook", "", format!("cells={}", enc(&cells.to_string())));
     let v = call(&app, &mut sid, "GET", "/api/tree", "given=%5B%5D", String::new());
@@ -42,7 +42,7 @@ fn each_name_has_its_line_and_narrows_with_the_values_given() {
     let text = |v: &Value, n: &str| {
         v["names"].as_array().unwrap().iter().find(|x| x["label"] == n).map(|x| x["text"].clone()).unwrap_or_default()
     };
-    assert_eq!(text(&v, "total"), "Int & >= 0 & <= 900");
+    assert_eq!(text(&v, "total"), "Int: >= 0: <= 900");
     assert!(v["inputs"]["price"].is_object() && v["inputs"]["qty"].is_object(), "{v:#}");
     // given values: every name narrows
     let given = json!([["price", "5", "value"], ["qty", "3", "value"]]).to_string();
@@ -50,7 +50,7 @@ fn each_name_has_its_line_and_narrows_with_the_values_given() {
     assert_eq!(text(&v, "total"), "15");
     // runtime state: what was narrowed by the values given says what it was before them
     let node = |v: &Value, n: &str| v["names"].as_array().unwrap().iter().find(|x| x["label"] == n).cloned().unwrap();
-    assert_eq!(node(&v, "total")["base"], "Int & >= 0 & <= 900");
+    assert_eq!(node(&v, "total")["base"], "Int: >= 0: <= 900");
     // what the program decides alone is the same either way: no runtime state, no hint
     assert_eq!(node(&v, "known")["base"], node(&v, "known")["text"]);
     // a struct's fields are its children

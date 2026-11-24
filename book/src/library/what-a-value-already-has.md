@@ -72,7 +72,7 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   `display` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), and the
   holes of `format`. Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:
-  `(data & { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
+  `(data: { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
 - `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.
 - `sorted` puts the members in the order their `cmp` gives ([Operators](../operators/README.md)). No two members
   may be `Unordered`, so a list of floats, which may hold a value that is not a number,

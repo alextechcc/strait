@@ -44,7 +44,7 @@ fn a_range_is_a_pattern_with_no_in() {
     shows(&format!("{src}ok: 10 is Digit;"), "ok", "false");
     shows(&format!("{src}n: Digit.len;"), "n", "10");
     shows(
-        "f: { n: Int, w: match n { 0..=9 => \"digit\", _ => \"more\" } };\nx: (f & { n: 4 }).w;",
+        "f: { n: Int, w: match n { 0..=9 => \"digit\", _ => \"more\" } };\nx: (f: { n: 4 }).w;",
         "x",
         "\"digit\"",
     );
@@ -55,7 +55,7 @@ fn a_range_is_a_pattern_with_no_in() {
 fn whole_numbers_are_walked_in_their_order() {
     // a set of whole numbers has an order: from its least member up
     shows("r: [x for x in in [3, 1, 2]];", "r", "[1, 2, 3]");
-    shows("Small: Int & >= 2 & <= 4;\nr: [x * 10 for x in Small];", "r", "[20, 30, 40]");
+    shows("Small: Int: >= 2: <= 4;\nr: [x * 10 for x in Small];", "r", "[20, 30, 40]");
     shows("r: [n for n in Nat][..3];", "r", "[0, 1, 2]");
     // other sets have none: walk a list of their members
     does_not_build("r: [s for s in in [\"b\", \"a\"]];");
@@ -74,9 +74,9 @@ fn the_set_of_a_range() {
     holds(&format!("{src}ok: 9 is Digit;"), "ok");
     shows(&format!("{src}ok: 10 is Digit;"), "ok", "false");
     shows(&format!("{src}ok: -1 is Digit;"), "ok", "false");
-    // whole numbers only, unlike the bounds `>= 0 & <= 9`
+    // whole numbers only, unlike the bounds `>= 0: <= 9`
     shows(&format!("{src}ok: (1 / 2) is Digit;"), "ok", "false");
-    holds("ok: (1 / 2) is (>= 0 & <= 9);", "ok");
+    holds("ok: (1 / 2) is (>= 0: <= 9);", "ok");
     shows(&format!("{src}ok: \"7\" is Digit;"), "ok", "false");
     // made from a list, so it can be listed (section 8)
     shows(&format!("{src}n: Digit.len;"), "n", "10");
@@ -86,23 +86,23 @@ fn the_set_of_a_range() {
         "[0, 1, 2, 3, 4, 5, 6, 7, 8, 9]",
     );
     // a name narrowed to it
-    shows(&format!("{src}d: Digit & 4; e: d + 1;"), "e", "5");
-    fails(&format!("{src}d: Digit & 12;"), "d");
+    shows(&format!("{src}d: Digit: 4; e: d + 1;"), "e", "5");
+    fails(&format!("{src}d: Digit: 12;"), "d");
 }
 
 #[test]
 fn the_set_of_a_range_is_the_whole_numbers_between_its_ends() {
     // the same members as the bounds give
-    let src = "Teen: in 13..20; T2: Int & >= 13 & < 20;\n";
+    let src = "Teen: in 13..20; T2: Int: >= 13: < 20;\n";
     holds(
         &format!("{src}ok: [x is Teen for x in 0..40] == [x is T2 for x in 0..40];"),
         "ok",
     );
     // two ranges together and apart
     // two ranges with nothing in common leave the empty set, which no name may be
-    fails("A: in 0..=9; B: in 13..=19; AB: A & B;", "AB");
-    holds("A: in 0..=20; B: in 13..=19; AB: A & B; ok: 15 is AB;", "ok");
-    shows("A: in 0..=20; B: in 13..=19; AB: A & B; ok: 5 is AB;", "ok", "false");
+    fails("A: in 0..=9; B: in 13..=19; AB: A: B;", "AB");
+    holds("A: in 0..=20; B: in 13..=19; AB: A: B; ok: 15 is AB;", "ok");
+    shows("A: in 0..=20; B: in 13..=19; AB: A: B; ok: 5 is AB;", "ok", "false");
     holds("A: in 0..=9; B: in 13..=19; AB: A | B; ok: 14 is AB;", "ok");
     shows("A: in 0..=9; B: in 13..=19; AB: A | B; ok: 11 is AB;", "ok", "false");
 }
@@ -129,7 +129,7 @@ fn a_range_as_a_count() {
     );
     // the same set as the count written with bounds
     holds(
-        "A: [Int32; in 1..=3]; B: [Int32; >= 1 & <= 3];
+        "A: [Int32; in 1..=3]; B: [Int32; >= 1: <= 3];
          ok: [xs is A for xs in [[], [1], [1, 2, 3], [1, 2, 3, 4]]]
              == [xs is B for xs in [[], [1], [1, 2, 3], [1, 2, 3, 4]]];",
         "ok",
@@ -144,10 +144,10 @@ fn a_range_in_a_match() {
         in 50..90   => \"B\",
         in 0..50    => \"C\",
     } };\n";
-    shows(&format!("{src}g: (grade & {{ score: 77 }}).letter;"), "g", "\"B\"");
-    shows(&format!("{src}g: (grade & {{ score: 100 }}).letter;"), "g", "\"A\"");
-    shows(&format!("{src}g: (grade & {{ score: 0 }}).letter;"), "g", "\"C\"");
-    fails(&format!("{src}g: (grade & {{ score: 101 }}).letter;"), "g");
+    shows(&format!("{src}g: (grade: {{ score: 77 }}).letter;"), "g", "\"B\"");
+    shows(&format!("{src}g: (grade: {{ score: 100 }}).letter;"), "g", "\"A\"");
+    shows(&format!("{src}g: (grade: {{ score: 0 }}).letter;"), "g", "\"C\"");
+    fails(&format!("{src}g: (grade: {{ score: 101 }}).letter;"), "g");
     // a score the arms leave out is refused
     does_not_build(
         "grade: { score: in 0..=100, letter: match score {
@@ -157,7 +157,7 @@ fn a_range_in_a_match() {
     );
     // `is` with a range
     holds("x: 4; ok: x is in 0..=9;", "ok");
-    shows("xs: [3, 1, 2, 5]; r: [x for x & in 2..=3 in xs];", "r", "[3, 2]");
+    shows("xs: [3, 1, 2, 5]; r: [x for x: in 2..=3 in xs];", "r", "[3, 2]");
 }
 
 // ---------------------------------------------------------------- said with what is there
@@ -179,7 +179,7 @@ fn every_member_and_some_member() {
 #[test]
 fn counting_parts_and_ends() {
     let src = "xs: [3, 1, 2, 5];\n";
-    shows(&format!("{src}n: [x for x & > 1 in xs].len;"), "n", "3");
+    shows(&format!("{src}n: [x for x: > 1 in xs].len;"), "n", "3");
     shows(&format!("{src}p: xs[..2];"), "p", "[3, 1]");
     shows(&format!("{src}p: xs[2..];"), "p", "[2, 5]");
     shows(&format!("{src}l: xs[xs.len - 1];"), "l", "5");
@@ -199,7 +199,7 @@ fn two_values_and_several_lists() {
         "[1, 2, 3]",
     );
     shows(
-        "s: \"ab\"; t: (join & { parts: [s; 3], by: \"\" }).text;",
+        "s: \"ab\"; t: (join: { parts: [s; 3], by: \"\" }).text;",
         "t",
         "\"ababab\"",
     );
@@ -219,8 +219,8 @@ fn two_values_and_several_lists() {
 fn an_input_in_a_range_whose_end_arrives_is_refused_not_let_through() {
     // known when compiling, the field is tested against both ends
     let src = "w: { n: UInt8, i: in 0..n, twice: i * 2 };\n";
-    shows(&format!("{src}t: (w & {{ n: 4, i: 3 }}).twice;"), "t", "6");
-    fails(&format!("{src}t: (w & {{ n: 4, i: 4 }}).twice;"), "t");
+    shows(&format!("{src}t: (w: {{ n: 4, i: 3 }}).twice;"), "t", "6");
+    fails(&format!("{src}t: (w: {{ n: 4, i: 4 }}).twice;"), "t");
     // asked with `is`, it is built: two comparisons
     crate::support::source("w: { n: UInt8, i: Int32, ok: i is in 0..n }; export w;")
         .lower()

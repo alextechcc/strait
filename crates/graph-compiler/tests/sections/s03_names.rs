@@ -1,5 +1,5 @@
 //! Names, scopes and self-reference (design analysis, Part B; decided): `^name`, the `{ name }`
-//! shorthand, `name: _` for a field the other side of `&` brings, pieces, files as scopes of
+//! shorthand, `name: _` for a field the other side of `:` brings, pieces, files as scopes of
 //! their own, and a library with no helper fields (book sections 3, 4, 10 and 12).
 
 use crate::support::*;
@@ -26,7 +26,7 @@ fn caret_names_the_hidden_outer_name() {
     shows("n: 3;\nd: { n: ^n - 1 };\nv: d.n;", "v", "2");
     // through several braces: the one the nearest hides, not "one pair of braces out"
     shows(
-        "s: { k: Int32, inner: { k: { deeper: ^k + 1 } } };\nv: (s & { k: 4 }).inner.k.deeper;",
+        "s: { k: Int32, inner: { k: { deeper: ^k + 1 } } };\nv: (s: { k: 4 }).inner.k.deeper;",
         "v",
         "5",
     );
@@ -43,7 +43,7 @@ fn caret_names_the_hidden_outer_name() {
     );
     // a library name the program hides is still there, one out
     shows(
-        "join: 5;\nv: (^join & { parts: [\"a\", \"b\"], by: \"-\" }).text;",
+        "join: 5;\nv: (^join: { parts: [\"a\", \"b\"], by: \"-\" }).text;",
         "v",
         "\"a-b\"",
     );
@@ -59,25 +59,25 @@ fn caret_with_nothing_hidden_does_not_build() {
 fn caret_in_a_pattern_tests_against_the_name() {
     // `a is ^b` asks whether `a` is `b`'s value; `a is b` would make a new name
     let f = "F: { a: Int8, b: Int32, w: a is ^b };\n";
-    shows(&format!("{f}v: (F & {{ a: 1, b: 2 }}).w;"), "v", "false");
-    shows(&format!("{f}v: (F & {{ a: 2, b: 2 }}).w;"), "v", "true");
+    shows(&format!("{f}v: (F: {{ a: 1, b: 2 }}).w;"), "v", "false");
+    shows(&format!("{f}v: (F: {{ a: 2, b: 2 }}).w;"), "v", "true");
 }
 
 // ---------------------------------------------------------------- `{ name }`
 
 #[test]
 fn shorthand_field_takes_the_outer_name() {
-    let src = "box: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box & { v }).r };\n";
-    shows(&format!("{src}a: (outer & {{ v: 4 }}).out;"), "a", "5");
+    let src = "box: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box: { v }).r };\n";
+    shows(&format!("{src}a: (outer: {{ v: 4 }}).out;"), "a", "5");
     // the same as `v: ^v`
     shows(
-        "box: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box & { v: ^v }).r };\na: (outer & { v: 4 }).out;",
+        "box: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box: { v: ^v }).r };\na: (outer: { v: 4 }).out;",
         "a",
         "5",
     );
     // `v: v` would be the field mentioning itself, which gives `box` nothing
     does_not_build(
-        "box: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box & { v: v }).r };\na: (outer & { v: 4 }).out;",
+        "box: { v: Int32, r: v + 1 };\nouter: { v: Int32, out: (box: { v: v }).r };\na: (outer: { v: 4 }).out;",
     );
 }
 
@@ -95,15 +95,15 @@ fn shorthand_in_a_pattern_names_the_field() {
 fn counter_with_caret_count() {
     // section 12: inside `next`, `count` is `next.count`; `^count` is the kept `count`
     let counter = "counter: { count: Int32, step: Int8,
-    next: { count: Int32 & match ^count + step { s & Int32 => s, _ => 0 } },
+    next: { count: Int32: match ^count + step { s: Int32 => s, _ => 0 } },
     big:  next.count > 5 };\n";
     shows(
-        &format!("{counter}v: (counter & {{ count: 3, step: 2 }}).next.count;"),
+        &format!("{counter}v: (counter: {{ count: 3, step: 2 }}).next.count;"),
         "v",
         "5",
     );
     shows(
-        &format!("{counter}v: (counter & {{ count: 3, step: 4 }}).big;"),
+        &format!("{counter}v: (counter: {{ count: 3, step: 4 }}).big;"),
         "v",
         "true",
     );
@@ -115,16 +115,16 @@ fn counter_with_caret_count() {
 fn a_field_from_the_other_side_of_and_is_mentioned_with_underscore() {
     let s = "S: { k: Int32, a: k };\n";
     // not mentioned: not a name of these braces
-    does_not_build(&format!("{s}R: S & {{ b: k }};"));
+    does_not_build(&format!("{s}R: S: {{ b: k }};"));
     // mentioned with `_`: this value's `k`
     shows(
-        &format!("{s}R: S & {{ k: _, b: k }};\nv: (R & {{ k: 3 }}).b;"),
+        &format!("{s}R: S: {{ k: _, b: k }};\nv: (R: {{ k: 3 }}).b;"),
         "v",
         "3",
     );
     // a path is the set of every S's `k`, not this value's
     shows(
-        &format!("{s}R: S & {{ b: S.k }};\nv: (R & {{ k: 3 }}).b is Int32;"),
+        &format!("{s}R: S: {{ b: S.k }};\nv: (R: {{ k: 3 }}).b is Int32;"),
         "v",
         "true",
     );
@@ -160,13 +160,13 @@ fn an_included_file_is_its_own_scope() {
     );
     // the program's `n: 5` does not capture the file's pattern name `n`
     shows(
-        &format!("include {lib};\nn: 5;\na: (keep & {{ xs: [1, 5, 7] }}).out;"),
+        &format!("include {lib};\nn: 5;\na: (keep: {{ xs: [1, 5, 7] }}).out;"),
         "a",
         "[1, 5, 7]",
     );
     // the program's `limit` hides the file's here only: the file keeps its own
     let src = format!("include {lib};\nlimit: 20;\n");
-    shows(&format!("{src}b: (ok & {{ v: 15 }}).fine;"), "b", "false");
+    shows(&format!("{src}b: (ok: {{ v: 15 }}).fine;"), "b", "false");
     shows(&format!("{src}c: limit;"), "c", "20");
     // without its own, the program sees the file's
     shows(&format!("include {lib};\nc: limit;"), "c", "10");
@@ -226,27 +226,27 @@ fn library_has_no_helper_fields() {
     }
     // what you give and what you read are all of a library struct's fields: a helper field
     // is not there to read
-    does_not_build("v: (join & { parts: [\"a\", \"b\"], by: \",\" }).sep;");
-    does_not_build("v: (replace & { text: \"a-b\", this: \"-\", with: \"+\" }).original;");
-    does_not_build("v: (same & { a: 1, b: 1 }).left;");
+    does_not_build("v: (join: { parts: [\"a\", \"b\"], by: \",\" }).sep;");
+    does_not_build("v: (replace: { text: \"a-b\", this: \"-\", with: \"+\" }).original;");
+    does_not_build("v: (same: { a: 1, b: 1 }).left;");
     // and they still work
     shows(
-        "v: (join & { parts: [\"a\", \"b\", \"c\"], by: \", \" }).text;",
+        "v: (join: { parts: [\"a\", \"b\", \"c\"], by: \", \" }).text;",
         "v",
         "\"a, b, c\"",
     );
     shows(
-        "v: (split & { text: \"a,b,,c\", by: \",\" }).parts;",
+        "v: (split: { text: \"a,b,,c\", by: \",\" }).parts;",
         "v",
         "[\"a\", \"b\", \"\", \"c\"]",
     );
     shows(
-        "v: (replace & { text: \"a-b-c\", this: \"-\", with: \"+\" }).text_after;",
+        "v: (replace: { text: \"a-b-c\", this: \"-\", with: \"+\" }).text_after;",
         "v",
         "\"a+b+c\"",
     );
     shows(
-        "v: (same & { a: [1, { x: 2 }], b: [1, { x: 2 }] }).value;",
+        "v: (same: { a: [1, { x: 2 }], b: [1, { x: 2 }] }).value;",
         "v",
         "true",
     );

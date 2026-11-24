@@ -7,7 +7,7 @@ mod order {
     graph::graph! {
         t: { a: Str, b: Str, lt: a < b, le: a <= b };
         b: { x: Bool, y: Bool, lt: x < y, le: x <= y, lt_true: x < true };
-        m: { s: Str, early: Bool & match s { < "m" => true, _ => false } };
+        m: { s: Str, early: Bool: match s { < "m" => true, _ => false } };
         export b;
         export m;
         export t;
@@ -78,8 +78,8 @@ fn conditions_are_tested_at_the_door() {
 // #7: what a list input's set says of its length is tested at the door
 mod lens {
     graph::graph! {
-        s: { xs: [Int32; <= 2], out: UInt8 & xs.len };
-        m: { xs: [Int32 & > 0; >= 1], n: xs.len };
+        s: { xs: [Int32; <= 2], out: UInt8: xs.len };
+        m: { xs: [Int32: > 0; >= 1], n: xs.len };
         export m;
         export s;
     }
@@ -117,8 +117,8 @@ fn a_lists_length_is_tested_at_the_door() {
 mod filt {
     graph::graph! {
         Item: { x: Int32, w: Int32 };
-        a: { items: [Item; _], big: [i.x for i & .x > 2 in items] };
-        b: { items: [Item; _], heavy: [i.x for i & { w: > 2 } in items] };
+        a: { items: [Item; _], big: [i.x for i: .x > 2 in items] };
+        b: { items: [Item; _], heavy: [i.x for i: { w: > 2 } in items] };
         export a;
         export b;
         export Item;
@@ -176,7 +176,7 @@ fn a_kept_field_that_may_leave_its_set_does_not_build() {
     );
     assert!(!code.contains("pub struct Counter "), "{code}");
     // proven to fit: it builds
-    let code = graph_codegen::expand(graph_compiler::Source::tokens("counter: { count: Int32, step: Int8 & >= 0, total: Int64 & match count + step { n & Int32 => n, _ => 0 }, next: { count: total } };\nexport counter;"
+    let code = graph_codegen::expand(graph_compiler::Source::tokens("counter: { count: Int32, step: Int8: >= 0, total: Int64: match count + step { n: Int32 => n, _ => 0 }, next: { count: total } };\nexport counter;"
             .parse()
             .unwrap()).relative_to(None), graph_codegen::Tooling::With)
     .to_string();
@@ -185,8 +185,8 @@ fn a_kept_field_that_may_leave_its_set_does_not_build() {
 
 mod counter {
     graph::graph! {
-        counter: { count: Int32, step: Int8 & >= 0,
-                   total: match count + step { n & Int32 => n, _ => 0 },
+        counter: { count: Int32, step: Int8: >= 0,
+                   total: match count + step { n: Int32 => n, _ => 0 },
                    next: { count: total } };
         export counter;
     }
@@ -209,11 +209,11 @@ fn a_kept_field_proven_to_fit_runs() {
 mod text_tests {
     graph::graph! {
         file: { name: Str,
-            hidden: (starts_with & { text: name, this: "." }).value,
-            rust:   (ends_with & { text: name, this: ".rs" }).value,
-            test:   (contains & { text: name, this: "_test" }).value,
-            plus:   (contains & { text: name, this: "a+b" }).value,
-            kind:   match (ends_with & { text: name, this: ".graph" }).value {
+            hidden: (starts_with: { text: name, this: "." }).value,
+            rust:   (ends_with: { text: name, this: ".rs" }).value,
+            test:   (contains: { text: name, this: "_test" }).value,
+            plus:   (contains: { text: name, this: "a+b" }).value,
+            kind:   match (ends_with: { text: name, this: ".graph" }).value {
                 true  => "program",
                 false => "other",
             },

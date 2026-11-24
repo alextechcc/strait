@@ -11,16 +11,16 @@ voltage_dims:     { ..no_dims, m: 2, kg: 1, s: -3, A: -1 };
 pressure_dims:    { ..no_dims, m: -1, kg: 1, s: -2 };
 sensitivity_dims: { ..no_dims, m: 3, s: -1, A: -1 };      // volts per unit of pressure
 
-Voltage:     Quantity & { dims: voltage_dims };
-Pressure:    Quantity & { dims: pressure_dims };
-Sensitivity: Quantity & { dims: sensitivity_dims };
+Voltage:     Quantity: { dims: voltage_dims };
+Pressure:    Quantity: { dims: pressure_dims };
+Sensitivity: Quantity: { dims: sensitivity_dims };
 
 volt:         { dims: voltage_dims,     scale: 1,        offset: 0, short_name: "V" };
 kilopascal:   { dims: pressure_dims,    scale: 1000,     offset: 0, short_name: "kPa" };
 volt_per_kpa: { dims: sensitivity_dims, scale: 1 / 1000, offset: 0, short_name: "V/kPa" };
 
-Volts:       Voltage & { unit: volt };
-VoltPerKpa:  Sensitivity & { unit: volt_per_kpa };
+Volts:       Voltage: { unit: volt };
+VoltPerKpa:  Sensitivity: { unit: volt_per_kpa };
 
 // ---------------------------------------------------------------- the hardware, known
 
@@ -32,16 +32,16 @@ Calibration: { offset: Int, gain: Rational };
 calibration: [{ offset: 12, gain: 1.0021 }, { offset: -7, gain: 0.9987 }];
 
 // the pressure sensor: 0.2 V at zero, then 0.03 V for each kPa
-sensor_zero: Volts & { amount: 0.2 };
-sensitivity: VoltPerKpa & { amount: 0.03 };
+sensor_zero: Volts: { amount: 0.2 };
+sensitivity: VoltPerKpa: { amount: 0.03 };
 
 // ---------------------------------------------------------------- one channel
 
 channel: {
     cal:      Calibration,
     count:    Float64,
-    volts:    Volts & { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
-    pressure: Pressure & ((volts - sensor_zero) / sensitivity),
+    volts:    Volts: { amount: (count - cal.offset) * (cal.gain * volts_per_count) },
+    pressure: Pressure: ((volts - sensor_zero) / sensitivity),
 };
 
 // ---------------------------------------------------------------- what is kept small
@@ -60,7 +60,7 @@ limit: 80.float;
 
 monitor: {
     samples: Window,
-    sensor:  channel & {
+    sensor:  channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
     },
@@ -75,12 +75,12 @@ monitor: {
     high:    smooth > limit,
 
     // once per crossing: only when `high` differs from what was kept
-    events:  Events & match [high, alarm] {
-        [true, false] => [Event & {
+    events:  Events: match [high, alarm] {
+        [true, false] => [Event: {
             level:   "warn",
             message: f"pressure {smooth:.1} kPa is above {limit} kPa",
         }],
-        [false, true] => [Event & {
+        [false, true] => [Event: {
             level:   "info",
             message: "pressure is back below the limit",
         }],

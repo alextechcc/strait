@@ -48,11 +48,11 @@ color: Red | Green | Blue;
 n:     in 0..=9;
 ok:    Bool;
 scale: Float64;
-big:   Int32 & > 0;
+big:   Int32: > 0;
 tags:  [Str; <= 3];
 maybe: Int32 | None;
 auto:  Int32 | "auto";
-code:  Str & r"[A-Z]{3}";
+code:  Str: r"[A-Z]{3}";
 p: {
     name, mode, color, n, ok, scale, big, tags, maybe, auto, code,
     greeting: f"hi {name}",
@@ -188,18 +188,18 @@ fn names_with_inputs(cells: &[(&str, &str)]) -> Vec<String> {
 #[test]
 fn an_input_is_a_name_that_is_a_set_and_that_the_program_takes() {
     let names = names_with_inputs(&[
-        // used only as sets: as a field's set, with `&`, in `|`, as a list's members, in a
+        // used only as sets: as a field's set, with `:`, in `|`, as a list's members, in a
         // pattern; these are definitions
         ("1", "Mode: \"fast\" | \"slow\";\nItem: { name: Str };\nRoom: { w: Int32, h: Int32, area: w * h };"),
         ("2", "Circle: { r: Float64 };\nSquare: { side: Float64 };\nTeen: in 13..=19;"),
         // taken: given whole to a field of a value of the program, or read by a computation
         ("3", "qty: in 1..=9;\nlabel: Str;\nunused: Str;"),
         ("4", "p: { items: [Item; <= 3], shape: Circle | Square, kid: 15 is Teen, qty, label, twice: qty * 2 };"),
-        // a field of a definition (`Order`, used with `&`) does not take what it is given
-        ("4b", "Order: { mode: Mode, n: Int32 };\norder: Order & { n: 2 };"),
-        ("5", "kitchen: Room & { w: 3 };\nsize: kitchen.area;"),
+        // a field of a definition (`Order`, used with `:`) does not take what it is given
+        ("4b", "Order: { mode: Mode, n: Int32 };\norder: Order: { n: 2 };"),
+        ("5", "kitchen: Room: { w: 3 };\nsize: kitchen.area;"),
         // read by a question; a question that only names a set shows it as written
-        ("6", "age: Int32 & >= 18;"),
+        ("6", "age: Int32: >= 18;"),
         ("7", "age + 1"),
         ("8", "Teen"),
     ]);
@@ -362,8 +362,8 @@ fn a_cell_that_shows_a_set_does_not_wait_for_inputs() {
     let cells = json!([
         { "id": "item", "code": "Item: { name: Str, qty: Int32 }" },
         { "id": "items", "code": "items: [Item; <= 4];\nitems.len;" },
-        { "id": "n", "code": "n: Int32 & >= 0" },
-        { "id": "age", "code": "age: Int32 & >= 18" },
+        { "id": "n", "code": "n: Int32: >= 0" },
+        { "id": "age", "code": "age: Int32: >= 18" },
         { "id": "next", "code": "next: age + 1" },
         { "id": "question", "code": "age + 1" },
     ])
@@ -373,7 +373,7 @@ fn a_cell_that_shows_a_set_does_not_wait_for_inputs() {
         t["results"].as_array().unwrap().iter().find(|x| x["id"] == id).cloned().unwrap_or(Value::Null)
     };
     assert!(result(&r, "item")["output"].as_str().unwrap().contains("name: Str"), "{r}");
-    assert_eq!(result(&r, "n")["output"], "Int32 & >= 0", "{r}");
+    assert_eq!(result(&r, "n")["output"], "Int32: >= 0", "{r}");
     // the tree's answers (which the page shows over the notebook's): the sets stay, and
     // only what follows from a value waits for it
     for given in [json!([]), json!([["age", "40", "value"]])] {
@@ -413,7 +413,7 @@ fn a_refusal_is_about_the_value_given_also_when_a_struct_takes_the_input() {
     req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&json!(cells).to_string())));
     for (path, text, kind, set, value) in [
         ("code", "abc", "Str", "r\"[A-Z]{3}\"", "\"abc\""),
-        ("id", "0", "value", "Int32 & (> 0)", "`0`"),
+        ("id", "0", "value", "Int32: (> 0)", "`0`"),
         ("size", "\"big\"", "value", "Small | Large", "\"big\""),
     ] {
         let t = tree(&app, &mut sid, json!([[path, text, kind]]));
@@ -434,7 +434,7 @@ fn showing_a_value_does_not_take_its_inputs_away() {
     assert_eq!(names_with_inputs(&[("1", program)]), quiet);
     assert_eq!(names_with_inputs(&[("1", &format!("{program};")), ("2", "order")]), quiet);
     // a definition shown is a definition still: its fields take nothing
-    let def = "Mode: \"fast\" | \"slow\";\nOrder: { mode: Mode, n: Int32 };\norder: Order & { n: 2 };";
+    let def = "Mode: \"fast\" | \"slow\";\nOrder: { mode: Mode, n: Int32 };\norder: Order: { n: 2 };";
     assert!(names_with_inputs(&[("1", def), ("2", "Order")]).is_empty());
     assert!(names_with_inputs(&[("1", def), ("2", "order")]).is_empty());
 }
@@ -587,11 +587,11 @@ fn structs_choices_maps_and_lists_of_structs_from_their_editors() {
         ]),
     );
     assert_eq!(t["refused"], Value::Null, "{}", t["refused"]);
-    assert_eq!(t["inputs"]["shape"]["given"], "Square & { kind: \"square\", side: (2).float }");
+    assert_eq!(t["inputs"]["shape"]["given"], "Square: { kind: \"square\", side: (2).float }");
     assert_eq!(t["inputs"]["note"]["given"], "\"fragile\"");
     assert_eq!(
         t["inputs"]["items"]["given"],
-        "[Item & { name: \"pen\", qty: 2 }, Item & { name: \"ink\", qty: 1 }]"
+        "[Item: { name: \"pen\", qty: 2 }, Item: { name: \"ink\", qty: 1 }]"
     );
     assert_eq!(value_of(&t, "label"), "\"ABC x2\"");
     // a member that is not in its set is named

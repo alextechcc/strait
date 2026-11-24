@@ -941,7 +941,7 @@ impl Lower<'_> {
             computed: vec![],
         };
         // fields whose statements name no other field first: a given struct gets its term
-        // before a computed field copies it into a new value (`a & Quantity` in an arm)
+        // before a computed field copies it into a new value (`a: Quantity` in an arm)
         let all = fresh.fields();
         let mut order: Vec<String> = Vec::new();
         let mut later: Vec<String> = Vec::new();
@@ -1114,7 +1114,7 @@ impl Lower<'_> {
                 }
             }
             // a field that holds a struct with no Rust form (a component still waiting for
-            // some of its fields, such as `UserProfile & { db: … }`) is used by the other
+            // some of its fields, such as `UserProfile: { db: … }`) is used by the other
             // fields and is not an output of its own: noted, and left out
             let is_struct = matches!(v, V::Struct(_));
             let before = outs.len();
@@ -1126,7 +1126,7 @@ impl Lower<'_> {
                         .iter()
                         .map(|st| st.right.to_string())
                         .collect();
-                    let message = format!("the field `{f}: {}`: {}", written.join(" & "), d.message);
+                    let message = format!("the field `{f}: {}`: {}", written.join(": "), d.message);
                     return Err(Error::new(d.code, d.at, message));
                 }
                 outs.truncate(before);
@@ -1397,7 +1397,7 @@ impl Lower<'_> {
     }
 
     /// A known list: a constant built by its store in `const` code. The store is that of a
-    /// set the definition narrows (`table: Readings & [1, 2, 3]`), or the store of `List`.
+    /// set the definition narrows (`table: Readings: [1, 2, 3]`), or the store of `List`.
     fn known_list(&mut self, i: usize, l: &Rc<ListV>, span: Span) -> Result<(), Error> {
         let name = self.ev.defs[i].name.clone();
         let vals: Vec<Value> = l
@@ -1770,7 +1770,7 @@ impl Lower<'_> {
     }
 
     /// What a list input's set says of the order of its members beyond each member's set
-    /// (`[Int32; _] & [_, _, _; _]`): its automaton, run over the members (section 4).
+    /// (`[Int32; _]: [_, _, _; _]`): its automaton, run over the members (section 4).
     fn list_shape_test(
         &mut self,
         path: &[String],
@@ -2443,7 +2443,7 @@ impl Lower<'_> {
                 None
             };
             if let Some(field) = field {
-                // a component still waiting for a field of its own (`UserProfile & { db: … }`,
+                // a component still waiting for a field of its own (`UserProfile: { db: … }`,
                 // its `user_id` a set): what it would show is not an output; it is used where
                 // the program gives it the rest
                 for f in sv.fields() {
@@ -3623,7 +3623,7 @@ impl Lower<'_> {
         let mut forms: Vec<(String, crate::graph::Repr)> = Vec::new();
         for (n, v) in &values {
             let r = self.ev.cx.repr_of(v, span).ok()?;
-            // two kinds of value Rust keeps alike (`[Int32 & > 0; _] | [Int32 & < 0; _]`):
+            // two kinds of value Rust keeps alike (`[Int32: > 0; _] | [Int32: < 0; _]`):
             // which one a value is would have to be kept beside it; no Rust form yet
             if forms.iter().any(|f| f.1 == r) {
                 return None;
@@ -4787,7 +4787,7 @@ fn with_member(path: TokenStream, member: TokenStream) -> TokenStream {
     out
 }
 
-/// The names that are operands of `&` at the top of an expression.
+/// The names that are operands of `:` at the top of an expression.
 fn top_names(e: &ast::Expr) -> Vec<String> {
     match &e.kind {
         ast::ExprKind::Name(n) => vec![n.name.clone()],

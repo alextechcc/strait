@@ -53,11 +53,11 @@ fn struct_has_no_repr_or_display_until_it_gives_them() {
 
 #[test]
 fn struct_giving_display() {
-    let p = "P: { x: Int32, display: (format & { text: \"P{}\", with: [x] }).value };\n";
-    holds(&format!("{p}ok: (P & {{ x: 3 }}).display == \"P3\";"), "ok");
+    let p = "P: { x: Int32, display: (format: { text: \"P{}\", with: [x] }).value };\n";
+    holds(&format!("{p}ok: (P: {{ x: 3 }}).display == \"P3\";"), "ok");
     holds(
         &format!(
-            "{p}ok: (format & {{ text: \"<{{}}>\", with: [P & {{ x: 3 }}] }}).value == \"<P3>\";"
+            "{p}ok: (format: {{ text: \"<{{}}>\", with: [P: {{ x: 3 }}] }}).value == \"<P3>\";"
         ),
         "ok",
     );
@@ -66,12 +66,12 @@ fn struct_giving_display() {
 #[test]
 fn format_of_a_struct_without_display_does_not_build() {
     fails(
-        "p: { x: 1 };\ns: (format & { text: \"{}\", with: [p] }).value;",
+        "p: { x: 1 };\ns: (format: { text: \"{}\", with: [p] }).value;",
         "s",
     );
     // `{:?}` of a struct without its own `repr` writes the library's view (section 10)
     shows(
-        "p: { x: 1 };\ns: (format & { text: \"{:?}\", with: [p] }).value;",
+        "p: { x: 1 };\ns: (format: { text: \"{:?}\", with: [p] }).value;",
         "s",
         "\"{ x: 1 }\"",
     );
@@ -94,13 +94,13 @@ fn number_floor_ceil_round() {
 
 #[test]
 fn number_has_operator_fields() {
-    shows("x: (3.add & { left: 3, right: 4 }).value;", "x", "7");
-    shows("x: (3.sub & { left: 3, right: 4 }).value;", "x", "-1");
-    shows("x: (3.mul & { left: 3, right: 4 }).value;", "x", "12");
-    holds("ok: (3.div & { left: 3, right: 4 }).value == 3 / 4;", "ok");
-    shows("x: (3.rem & { left: 3, right: 2 }).value;", "x", "1");
-    shows("x: (3.eq & { left: 3, right: 3 }).value;", "x", "true");
-    holds("ok: (3.cmp & { left: 3, right: 4 }).value == Less;", "ok");
+    shows("x: (3.add: { left: 3, right: 4 }).value;", "x", "7");
+    shows("x: (3.sub: { left: 3, right: 4 }).value;", "x", "-1");
+    shows("x: (3.mul: { left: 3, right: 4 }).value;", "x", "12");
+    holds("ok: (3.div: { left: 3, right: 4 }).value == 3 / 4;", "ok");
+    shows("x: (3.rem: { left: 3, right: 2 }).value;", "x", "1");
+    shows("x: (3.eq: { left: 3, right: 3 }).value;", "x", "true");
+    holds("ok: (3.cmp: { left: 3, right: 4 }).value == Less;", "ok");
 }
 
 #[test]
@@ -165,7 +165,7 @@ fn text_int_and_float() {
     holds("ok: \"x\".int == NotANumber;", "ok");
     holds("ok: \"1.5\".float == 1.5;", "ok");
     holds(
-        "ok: match \"1.5\".float { _ & Float64 => true, _ => false };",
+        "ok: match \"1.5\".float { _: Float64 => true, _ => false };",
         "ok",
     );
     holds("ok: \"x\".float == NotANumber;", "ok");
@@ -223,13 +223,13 @@ fn any_struct_may_give_an_operator_field() {
 #[test]
 fn numbers_are_not_structs() {
     shows(
-        "ok: match 3 { _ & { abs: _ } => true, _ => false };",
+        "ok: match 3 { _: { abs: _ } => true, _ => false };",
         "ok",
         "false",
     );
-    shows("ok: match 3 { _ & {} => true, _ => false };", "ok", "false");
+    shows("ok: match 3 { _: {} => true, _ => false };", "ok", "false");
     shows(
-        "ok: match ({ a: 1 }) { _ & {} => true, _ => false };",
+        "ok: match ({ a: 1 }) { _: {} => true, _ => false };",
         "ok",
         "true",
     );
@@ -241,7 +241,7 @@ fn numbers_are_not_structs() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn wrap_brings_a_number_into_a_size() {
     shows(
-        "sum32: (wrap & { n: 2000000000 + 2000000000, into: Int32 }).value;",
+        "sum32: (wrap: { n: 2000000000 + 2000000000, into: Int32 }).value;",
         "sum32",
         "-294967296",
     );
@@ -251,17 +251,17 @@ fn wrap_brings_a_number_into_a_size() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn saturate_brings_a_number_into_a_size() {
     shows(
-        "x: (saturate & { n: 2000000000 + 2000000000, into: Int32 }).value;",
+        "x: (saturate: { n: 2000000000 + 2000000000, into: Int32 }).value;",
         "x",
         "2147483647",
     );
-    shows("x: (saturate & { n: -1, into: UInt8 }).value;", "x", "0");
+    shows("x: (saturate: { n: -1, into: UInt8 }).value;", "x", "0");
 }
 
 #[test]
 fn split_text() {
     shows(
-        "line: \"  two words \";\nwords: (split & { text: line.trim, by: \" \" }).parts;",
+        "line: \"  two words \";\nwords: (split: { text: line.trim, by: \" \" }).parts;",
         "words",
         "[\"two\", \"words\"]",
     );
@@ -271,7 +271,7 @@ fn split_text() {
 fn starts_with_ends_with_and_contains() {
     let v = |what: &str, text: &str, this: &str| {
         value(
-            &format!("x: ({what} & {{ text: {text:?}, this: {this:?} }}).value;"),
+            &format!("x: ({what}: {{ text: {text:?}, this: {this:?} }}).value;"),
             "x",
         )
     };
@@ -299,9 +299,9 @@ fn text_tests_agree_with_rust() {
         for this in texts {
             let src = format!(
                 "t: {text:?}; p: {this:?};\n\
-                 s: (starts_with & {{ text: t, this: p }}).value;\n\
-                 e: (ends_with & {{ text: t, this: p }}).value;\n\
-                 c: (contains & {{ text: t, this: p }}).value;"
+                 s: (starts_with: {{ text: t, this: p }}).value;\n\
+                 e: (ends_with: {{ text: t, this: p }}).value;\n\
+                 c: (contains: {{ text: t, this: p }}).value;"
             );
             let p = program(&src);
             let got = [p.show("s").unwrap(), p.show("e").unwrap(), p.show("c").unwrap()];
@@ -320,11 +320,11 @@ fn text_tests_agree_with_rust() {
 #[test]
 fn text_tests_of_a_text_not_known() {
     let src = "q: { name: Str,\n\
-               dot: (starts_with & { text: name, this: \".\" }).value,\n\
-               rs: (ends_with & { text: name, this: \".rs\" }).value,\n\
-               x: (contains & { text: name, this: \"x\" }).value };\n\
-               r: q & { name: \".x.rs\" };\n\
-               s: q & { name: \"main.c\" };";
+               dot: (starts_with: { text: name, this: \".\" }).value,\n\
+               rs: (ends_with: { text: name, this: \".rs\" }).value,\n\
+               x: (contains: { text: name, this: \"x\" }).value };\n\
+               r: q: { name: \".x.rs\" };\n\
+               s: q: { name: \"main.c\" };";
     builds(src);
     shows(src, "r.dot", "true");
     shows(src, "r.rs", "true");
@@ -337,7 +337,7 @@ fn text_tests_of_a_text_not_known() {
 #[test]
 fn join_texts() {
     holds(
-        "ok: (join & { parts: [\"a\", \"b\", \"c\"], by: \"-\" }).text == \"a-b-c\";",
+        "ok: (join: { parts: [\"a\", \"b\", \"c\"], by: \"-\" }).text == \"a-b-c\";",
         "ok",
     );
 }
@@ -345,7 +345,7 @@ fn join_texts() {
 #[test]
 fn replace_in_text() {
     holds(
-        "ok: (replace & { text: \"a-b-c\", this: \"-\", with: \"+\" }).text_after == \"a+b+c\";",
+        "ok: (replace: { text: \"a-b-c\", this: \"-\", with: \"+\" }).text_after == \"a+b+c\";",
         "ok",
     );
 }
@@ -354,20 +354,20 @@ fn replace_in_text() {
 fn format_follows_rust() {
     // `2 of "three"`: `{}` writes 2's display, `{:?}` the text's repr: 12 characters.
     shows(
-        "label: (format & { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\nn: label.len;",
+        "label: (format: { text: \"{} of {:?}\", with: [2, \"three\"] }).value;\nn: label.len;",
         "n",
         "12",
     );
     holds(
-        "ok: (format & { text: \"{} and {}\", with: [1, true] }).value == \"1 and true\";",
+        "ok: (format: { text: \"{} and {}\", with: [1, true] }).value == \"1 and true\";",
         "ok",
     );
     holds(
-        "ok: (format & { text: \"{:>4}\", with: [7] }).value == \"   7\";",
+        "ok: (format: { text: \"{:>4}\", with: [7] }).value == \"   7\";",
         "ok",
     );
     holds(
-        "ok: (format & { text: \"{}\", with: [\"hi\"] }).value == \"hi\";",
+        "ok: (format: { text: \"{}\", with: [\"hi\"] }).value == \"hi\";",
         "ok",
     );
 }
@@ -375,12 +375,12 @@ fn format_follows_rust() {
 #[test]
 fn same_compares_field_by_field() {
     shows(
-        "x: (same & { a: { x: 1, y: 2 }, b: { x: 1, y: 2 } }).value;",
+        "x: (same: { a: { x: 1, y: 2 }, b: { x: 1, y: 2 } }).value;",
         "x",
         "true",
     );
     shows(
-        "x: (same & { a: { x: 1, y: 2 }, b: { x: 1, y: 3 } }).value;",
+        "x: (same: { a: { x: 1, y: 2 }, b: { x: 1, y: 3 } }).value;",
         "x",
         "false",
     );
@@ -390,17 +390,17 @@ fn same_compares_field_by_field() {
 fn by_fields_gives_eq_and_cmp() {
     let p = "Point: { ..by_fields, x: Int32, y: Int32 };\n";
     shows(
-        &format!("{p}x: (Point & {{ x: 1, y: 2 }}) == (Point & {{ x: 1, y: 2 }});"),
+        &format!("{p}x: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 2 }});"),
         "x",
         "true",
     );
     shows(
-        &format!("{p}x: (Point & {{ x: 1, y: 2 }}) == (Point & {{ x: 1, y: 3 }});"),
+        &format!("{p}x: (Point: {{ x: 1, y: 2 }}) == (Point: {{ x: 1, y: 3 }});"),
         "x",
         "false",
     );
     shows(
-        &format!("{p}x: (Point & {{ x: 1, y: 5 }}) < (Point & {{ x: 2, y: 0 }});"),
+        &format!("{p}x: (Point: {{ x: 1, y: 5 }}) < (Point: {{ x: 2, y: 0 }});"),
         "x",
         "true",
     );
@@ -411,7 +411,7 @@ const PRICES: &str = "prices: { apple: 3, pear: 2 };\n";
 #[test]
 fn get_reads_a_field_by_name() {
     shows(
-        &format!("{PRICES}x: (get & {{ from: prices, at: .apple }}).value;"),
+        &format!("{PRICES}x: (get: {{ from: prices, at: .apple }}).value;"),
         "x",
         "3",
     );
@@ -420,7 +420,7 @@ fn get_reads_a_field_by_name() {
 #[test]
 fn get_of_a_missing_name_is_missing() {
     holds(
-        &format!("{PRICES}ok: (get & {{ from: prices, at: .kiwi }}).value == Missing;"),
+        &format!("{PRICES}ok: (get: {{ from: prices, at: .kiwi }}).value == Missing;"),
         "ok",
     );
 }
@@ -429,21 +429,21 @@ fn get_of_a_missing_name_is_missing() {
 
 #[test]
 fn list_in_brackets_is_finite() {
-    holds("ok: match [1, 2] { _ & List => true, _ => false };", "ok");
-    holds("ok: match [] { _ & List => true, _ => false };", "ok");
+    holds("ok: match [1, 2] { _: List => true, _ => false };", "ok");
+    holds("ok: match [] { _: List => true, _ => false };", "ok");
 }
 
 #[test]
 fn list_made_by_for_from_finite_lists_is_finite() {
     holds(
-        "ok: match [x for x in [1, 2]] { _ & List => true, _ => false };",
+        "ok: match [x for x in [1, 2]] { _: List => true, _ => false };",
         "ok",
     );
 }
 
 #[test]
 fn struct_written_out_with_first_and_rest_is_a_list() {
-    let src = "written_out: Cons & { first: 10, rest: Cons & { first: 20, rest: Empty } };\n";
+    let src = "written_out: Cons: { first: 10, rest: Cons: { first: 20, rest: Empty } };\n";
     shows(&format!("{src}n: written_out.len;"), "n", "2");
     holds(&format!("{src}ok: written_out == [10, 20];"), "ok");
 }
@@ -453,9 +453,9 @@ fn struct_written_out_with_first_and_rest_is_a_list() {
 #[test]
 fn value_that_may_be_missing() {
     let m = "maybe: Int32 | None;\n";
-    shows(&format!("{m}x: maybe & 5;"), "x", "5");
-    holds(&format!("{m}x: maybe & None;\nok: x == None;"), "ok");
-    fails(&format!("{m}x: maybe & \"a\";"), "x");
+    shows(&format!("{m}x: maybe: 5;"), "x", "5");
+    holds(&format!("{m}x: maybe: None;\nok: x == None;"), "ok");
+    fails(&format!("{m}x: maybe: \"a\";"), "x");
 }
 
 #[test]
@@ -487,7 +487,7 @@ fn library_tags_are_distinct() {
 #[test]
 fn map_from_pairs_the_compiler_can_see() {
     shows(
-        "m: { k: v for [k, v] in [[.a, 1], [.b, 2]] };\nx: (get & { from: m, at: .b }).value;",
+        "m: { k: v for [k, v] in [[.a, 1], [.b, 2]] };\nx: (get: { from: m, at: .b }).value;",
         "x",
         "2",
     );
@@ -518,7 +518,7 @@ fn a_set_made_from_a_list_that_ends_can_be_walked() {
     );
     shows(&format!("{src}n: seen.len;"), "n", "3");
     shows(
-        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members, s & \"bo\" in seen.members];"),
+        &format!("{src}w: [[n, s] for n in (in [1, 1, 2]).members, s: \"bo\" in seen.members];"),
         "w",
         "[[1, \"bo\"], [2, \"bo\"]]",
     );
@@ -541,7 +541,7 @@ fn sets_not_made_from_a_list_that_ends_cannot_be_walked_or_counted() {
     // whole numbers have an order: a set of them is walked from its least member up, a
     // member at a time when it is long
     shows("xs: [v for v in Int32];\nx: xs[2];", "x", "-2147483646");
-    does_not_build("Word: Str & r\"[a-z]+\";\nxs: [w for w in Word];");
+    does_not_build("Word: Str: r\"[a-z]+\";\nxs: [w for w in Word];");
     does_not_build("n: Int32.len;");
     does_not_build(
         "naturals: [0, ..[n + 1 for n in naturals]];\nN: in naturals;\nxs: [v for v in N];",
@@ -554,13 +554,13 @@ fn in_keys_is_the_set_of_names() {
     // a map's keys, with `in`: a set of the names
     // (`keys` is gone, Q7: the names are the first of each pair of `fields`)
     let src = "names: [\"ann\", \"bo\", \"ann\"];\nm: { name: None for name in names };\nSeen: in [k for k: _ in m];\n";
-    holds(&format!("{src}x: Seen & \"bo\";\nok: x == \"bo\";"), "ok");
-    fails(&format!("{src}x: Seen & \"cy\";"), "x");
+    holds(&format!("{src}x: Seen: \"bo\";\nok: x == \"bo\";"), "ok");
+    fails(&format!("{src}x: Seen: \"cy\";"), "x");
 }
 
 #[test]
 fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
-    let src = "s: { incoming: [[Str, Float64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get & { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
+    let src = "s: { incoming: [[Str, Float64]; _],\n     rates: { k: v for [k, v] in incoming },\n     use: match rates { NotUnique => 0.0.float, m => match (get: { from: m, at: \"usd\" }).value { Missing => 0.0.float, x => x } } };\n";
     let t = type_of(src, "s.rates");
     assert!(t.contains("NotUnique") && t.contains("map"), "{t}");
     assert_eq!(type_of(src, "s.use"), "0.float | Float64");
@@ -568,7 +568,7 @@ fn a_map_from_pairs_that_arrive_is_a_map_or_not_unique() {
 
 #[test]
 fn get_with_a_name_not_known_on_a_known_struct() {
-    let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get & { from: prices, at: k }).value };\n";
+    let src = "prices: { apple: 3, pear: 2 };\ns: { k: Str, p: (get: { from: prices, at: k }).value };\n";
     assert_eq!(type_of(src, "s.p"), "3 | 2 | Missing");
 }
 
@@ -596,13 +596,13 @@ fn the_number_sets_are_written_in_the_prelude_with_their_rust_forms() {
         } else {
             (0, (1i128 << bits) - 1)
         };
-        let src = format!("x: {name};\nlo: (Int & >= {lo} & <= {hi}) == {name};");
+        let src = format!("x: {name};\nlo: (Int: >= {lo}: <= {hi}) == {name};");
         holds(&src, "lo");
         assert_eq!(type_of(&src, "x"), name);
     }
     // the leaves are the language's; the rest are prelude patterns
-    holds("ok: (Rational & % 1 == 0) == Int;", "ok");
-    holds("ok: (Int & >= 0) == Nat;", "ok");
+    holds("ok: (Rational: % 1 == 0) == Int;", "ok");
+    holds("ok: (Int: >= 0) == Nat;", "ok");
     shows("x: 1.5 is Numeric;", "x", "true");
     shows("x: true is Bool;", "x", "true");
     // a program may name its own `Int`, which hides the prelude's in that program only

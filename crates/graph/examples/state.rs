@@ -21,7 +21,7 @@ graph::graph! {
     tag Inc;
     tag Reset;
     step: { was: Count, message: Inc | Reset,
-            now: Count & match message { Inc => [was + 1, 999].min, Reset => 0 } };
+            now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };
     export step;
 }
 

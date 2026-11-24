@@ -27,7 +27,7 @@ does not need rewriting when the state grows.
 
 | The language says | The host does |
 | --- | --- |
-| which way a component keeps state (`Reducer & { … }`) | reads the field `state`, and nothing else |
+| which way a component keeps state (`Reducer: { … }`) | reads the field `state`, and nothing else |
 | what the state can be (`Count`, `Model`) | keeps it between clicks, per component (by `key`, or by place); drops it when the key leaves |
 | how the page looks for a state (`view`) | draws the page, and redraws only what changed |
 | what a button holds (`onclick`) | reads it when the button is clicked, and finds its component |

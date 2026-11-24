@@ -28,10 +28,10 @@ What to click:
 | `src/main.rs` | The server: a `graph_html::App` holding the page, a route for events, a stream of changes, the assets. |
 | `src/tests.rs` | The routes asked as a browser asks them. |
 
-The page is not a template with holes and nobody escapes anything: `span & { body:
+The page is not a template with holes and nobody escapes anything: `span: { body:
 todo.words }` is an element with a text inside, and a text is escaped where it is written.
 
-Each button holds a message as plain data, `onclick: Toggle & { id: todo.id }`; it is not
+Each button holds a message as plain data, `onclick: Toggle: { id: todo.id }`; it is not
 written into the HTML. The button is drawn with its address (`data-graph-key="board/3/toggle"`)
 and `graph-patch.js` (`GraphPatch.events('/event')`) posts the address and the event's name.
 The server hands it to the app:
@@ -44,7 +44,7 @@ async fn event(State(server): State<Server>, Form(event): Form<Event>) -> (Statu
 ```
 
 The app finds the button's message in the page as it last drew it, gives it to the list (the
-nearest component with a contract: a row has none), keeps `(step & { was: model, message
+nearest component with a contract: a row has none), keeps `(step: { was: model, message
 }).now` as the new model, draws the list again and answers the ops that change the page.
 Every open browser is sent them over one server-sent event stream (`/changes`); the first
 thing a browser is sent there is the list as it is, to morph into.
@@ -64,5 +64,5 @@ fetched from a CDN. Versions and checksums are in `crates/graph-html/vendor/VEND
 ## Limits
 
 - The model is in memory: it is a demo.
-- A new item goes first: appending it, `[..was.items, new]`, inside `Model & …` does not build
+- A new item goes first: appending it, `[..was.items, new]`, inside `Model: …` does not build
   yet (`crates/graph-html/README.md`, "What is not built").

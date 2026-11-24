@@ -1,5 +1,5 @@
 //! `[items; n]` and `..s` anywhere in brackets (book section 4): making these sets of lists,
-//! and where `&`, `fits`, `disjoint` and `includes` hand a question about sets of lists to
+//! and where `:`, `fits`, `disjoint` and `includes` hand a question about sets of lists to
 //! the automata of `auto.rs`.
 
 use super::auto::{Mode, Seen};
@@ -345,11 +345,11 @@ impl Ev {
 
     // ------------------------------------------------------------------ questions handed over
 
-    /// `a & b` of two sets of lists where the automaton is needed: a form written with `;` or
+    /// `a: b` of two sets of lists where the automaton is needed: a form written with `;` or
     /// `..` before the end, two names that mention themselves, or a set narrowed by `len`
-    /// (`List & { len: 3 }`, `Ints & { len: <= 2 }`). `None` when the question is not one of
+    /// (`List: { len: 3 }`, `Ints: { len: <= 2 }`). `None` when the question is not one of
     /// these. The answer is `never` when no list is in both, the lists written out when they
-    /// are a few (`[_, _, _]`), and otherwise both sets, kept as `a & b`.
+    /// are a few (`[_, _, _]`), and otherwise both sets, kept as `a: b`.
     pub fn meet_list_sets(&mut self, a: &V, b: &V, span: Span) -> R<Option<V>> {
         if is_list_value(a) || is_list_value(b) {
             return Ok(None);

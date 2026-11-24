@@ -1,6 +1,6 @@
 # Fields: the button names what it changes
 
-A component that is `Fields & { … }` keeps its own fields as its state. A button holds, as its `onclick`, a struct with some
+A component that is `Fields: { … }` keeps its own fields as its state. A button holds, as its `onclick`, a struct with some
 of those fields and their new values. When it is clicked, the host gives those fields to the
 component the button is in, keeps them, and redraws. Fields the button does not name stay as
 they were. A component says how it starts with `start`, and the host keeps each component's
@@ -13,24 +13,24 @@ a key leaves the page, its fields are dropped.
 include "html.graph";
 Count: 0..=999;
 
-counter: Fields & {
+counter: Fields: {
     count: Count,
     start: { count: 0 },
-    view:  div & { class: "counter", body: [
-        span   & { body: f"{count}" },
+    view:  div: { class: "counter", body: [
+        span: { body: f"{count}" },
         // inside these braces `count` is the new count; `^count` is the count now
-        button & {
+        button: {
             key:     "inc",
             body:    "+1",
             onclick: { count: [^count + 1, 999].min },
         },
-        button & { key: "reset", body: "reset", onclick: { count: 0 } },
+        button: { key: "reset", body: "reset", onclick: { count: 0 } },
     ] },
 };
 
-page: div & { id: "app", body: [
-    counter & { key: "a" },
-    counter & { key: "b" },
+page: div: { id: "app", body: [
+    counter: { key: "a" },
+    counter: { key: "b" },
 ] };
 ```
 
@@ -64,7 +64,7 @@ stops at 3. The cure is **compare-and-set**: the button also says what it was dr
 and the host refuses the click unless every field there is still the same:
 
 ```graph
-button & {
+button: {
     body:    "+1",
     onclick: { count: [^count + 1, 999].min, was: { count: ^^count } },
 }
@@ -81,26 +81,26 @@ Each row keeps its own `done`. The list keeps only its texts, and its "add" butt
 new list:
 
 ```graph
-todos: Fields & {
+todos: Fields: {
     items: [Str; _],
     start: { items: [] },
-    view:  div & { body: [
-        button & {
+    view:  div: { body: [
+        button: {
             body:    "add",
             onclick: { items: [..^items, f"task {^items.len + 1}"] },
         },
-        ul & { body: [todo_row & { key: t, text: t } for t in items] },
+        ul: { body: [todo_row: { key: t, text: t } for t in items] },
     ] },
 };
 
-todo_row: Fields & {
+todo_row: Fields: {
     key:   Str,
     text:  Str,
     done:  Bool,
     start: { done: false },
-    view:  li & { body: [
+    view:  li: { body: [
         text,
-        button & {
+        button: {
             body:    match done { true => "undo", false => "done" },
             onclick: { done: not ^done },
         },
@@ -128,13 +128,13 @@ of three clicks feeds each answer into the next:
 
 ```graph
 // one click, worked out when compiling: the "+1" of a counter at 41 holds 42
-check: (counter & { count: 41 }).view.body[1].onclick.count;
+check: (counter: { count: 41 }).view.body[1].onclick.count;
 check: 42;
 
 // a run of three clicks, each answer given to the next: +1, +1, reset
-one:    (counter & { count: 0 }).view.body[1].onclick.count;     // +1
-two:    (counter & { count: one }).view.body[1].onclick.count;   // +1
-three:  (counter & { count: two }).view.body[2].onclick.count;   // reset
+one:    (counter: { count: 0 }).view.body[1].onclick.count;     // +1
+two:    (counter: { count: one }).view.body[1].onclick.count;   // +1
+three:  (counter: { count: two }).view.body[2].onclick.count;   // reset
 clicks: [one, two, three];
 clicks: [1, 2, 0];
 ```

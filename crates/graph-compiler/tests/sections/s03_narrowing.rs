@@ -1,4 +1,4 @@
-//! Book section 3, "Narrowing, combining and copying": narrowing, structs, given and computed fields, `&`, `..`, pieces, scopes and conditions.
+//! Book section 3, "Narrowing, combining and copying": narrowing, structs, given and computed fields, `:`, `..`, pieces, scopes and conditions.
 //!
 //! One test per claim the book makes about what a program gives or that it does not build;
 //! a test of something not built yet is ignored with the feature it waits for, and one that
@@ -17,7 +17,7 @@ fn several_statements_each_narrow() {
 
 #[test]
 fn several_statements_are_the_same_as_ampersand() {
-    shows("a: Int32 & > 0 & 3;", "a", "3");
+    shows("a: Int32: > 0: 3;", "a", "3");
 }
 
 #[test]
@@ -33,33 +33,33 @@ fn empty_name_does_not_build_even_unread() {
 
 #[test]
 fn empty_set_does_not_build_while_nothing_reads_it() {
-    // section 3 (total): "odd: Int8 & > 200; // does not build: odd has no value"
-    does_not_build("odd: Int8 & > 200;\nc: 7;");
+    // section 3 (total): "odd: Int8: > 200; // does not build: odd has no value"
+    does_not_build("odd: Int8: > 200;\nc: 7;");
     // as a pattern, an empty set fits nothing
-    shows("v: 5 is (Int8 & > 200);", "v", "false");
-    shows("P: Int32 | (Int8 & > 200);\nv: 5 is P;", "v", "true");
+    shows("v: 5 is (Int8: > 200);", "v", "false");
+    shows("P: Int32 | (Int8: > 200);\nv: 5 is P;", "v", "true");
 }
 
 #[test]
 fn working_out_from_an_empty_name_does_not_build() {
     // "b: a + 1; // does not build: a has no value to add 1 to"
-    does_not_build("odd: Int8 & > 200;\na: odd;\nb: a + 1;");
+    does_not_build("odd: Int8: > 200;\na: odd;\nb: a + 1;");
 }
 
 #[test]
 fn using_a_name_in_a_pattern_does_not_narrow_it() {
-    let src = "a: Int32;\na: > 0;\na: 3;\nb: a & Int8;";
+    let src = "a: Int32;\na: > 0;\na: 3;\nb: a: Int8;";
     shows(src, "b", "3");
     shows(src, "a", "3");
-    // `w & 5` makes a new value; `w` is still every Int32, so `w & 6` is 6.
-    let src = "w: Int32;\nx: w & 5;\ny: w & 6;";
+    // `w: 5` makes a new value; `w` is still every Int32, so `w: 6` is 6.
+    let src = "w: Int32;\nx: w: 5;\ny: w: 6;";
     shows(src, "x", "5");
     shows(src, "y", "6");
 }
 
 #[test]
 fn name_of_a_wide_set_can_be_narrowed_on_its_own() {
-    let src = "y: Int32;\nx: y;\nx: 7;\nz: y & 8;";
+    let src = "y: Int32;\nx: y;\nx: 7;\nz: y: 8;";
     shows(src, "x", "7");
     shows(src, "z", "8");
 }
@@ -80,11 +80,11 @@ fn struct_is_shown_as_written() {
 fn struct_says_nothing_about_other_fields() {
     // `{ x: 3, y: 4 }` is every struct whose x is 3 and y is 4, whatever else it has.
     holds(
-        "p: { x: 3, y: 4, z: 5 };\nok: match p { _ & { x: 3, y: 4 } => true, _ => false };",
+        "p: { x: 3, y: 4, z: 5 };\nok: match p { _: { x: 3, y: 4 } => true, _ => false };",
         "ok",
     );
     shows(
-        "p: { x: 3, y: 4, z: 5 };\nq: p & { x: 3, y: 4 };\nv: q.z;",
+        "p: { x: 3, y: 4, z: 5 };\nq: p: { x: 3, y: 4 };\nv: q.z;",
         "v",
         "5",
     );
@@ -94,7 +94,7 @@ fn struct_says_nothing_about_other_fields() {
 fn point_is_inside_point_type() {
     holds(
         "Point: { x: Int32, y: Int32 };\npoint: { x: 3, y: 4 };\n\
-         ok: match point { _ & Point => true, _ => false };",
+         ok: match point { _: Point => true, _ => false };",
         "ok",
     );
 }
@@ -117,7 +117,7 @@ fn computed_field_from_given_fields() {
 
 #[test]
 fn field_name_means_what_that_field_holds() {
-    let src = "T: { a: Int32, b: a, c: a - b };\nt: T & { a: 7 };";
+    let src = "T: { a: Int32, b: a, c: a - b };\nt: T: { a: 7 };";
     shows(src, "t.b", "7");
     shows(src, "t.c", "0");
 }
@@ -131,7 +131,7 @@ fn c_is_always_zero_even_before_a_is_given() {
 #[test]
 fn computed_field_is_worked_out_from_inputs_as_they_are() {
     shows(
-        "R: { w: Int32, h: Int32, area: w * h };\nx: (R & { w: 3, h: 4 }).area;",
+        "R: { w: Int32, h: Int32, area: w * h };\nx: (R: { w: 3, h: 4 }).area;",
         "x",
         "12",
     );
@@ -139,9 +139,9 @@ fn computed_field_is_worked_out_from_inputs_as_they_are() {
 
 #[test]
 fn computed_field_may_be_empty_for_some_inputs() {
-    let s = "S: { n: Int32, small: Int8 & n };\n";
-    shows(&format!("{s}x: (S & {{ n: 5 }}).small;"), "x", "5");
-    fails(&format!("{s}x: (S & {{ n: 300 }}).small;"), "x");
+    let s = "S: { n: Int32, small: Int8: n };\n";
+    shows(&format!("{s}x: (S: {{ n: 5 }}).small;"), "x", "5");
+    fails(&format!("{s}x: (S: {{ n: 300 }}).small;"), "x");
 }
 
 #[test]
@@ -151,12 +151,12 @@ fn a_struct_with_an_empty_computed_field_is_never() {
     // either. (This test was `empty_computed_field_leaves_the_given_ones_readable`, which
     // expected 300.)
     fails(
-        "S: { n: Int32, small: Int8 & n };\nx: (S & { n: 300 }).n;",
+        "S: { n: Int32, small: Int8: n };\nx: (S: { n: 300 }).n;",
         "x",
     );
     // "Nothing is wrong with the definition itself": given 5, both fields are there
     shows(
-        "S: { n: Int32, small: Int8 & n };\nx: (S & { n: 5 }).n;",
+        "S: { n: Int32, small: Int8: n };\nx: (S: { n: 5 }).n;",
         "x",
         "5",
     );
@@ -170,7 +170,7 @@ const ROOM: &str = "Room: { w: Int32, h: Int32, area: w * h };\n";
 #[test]
 fn ampersand_of_structs_has_the_fields_of_both() {
     let src = format!(
-        "{POINT}named: Point & {{ name: Str }};\nn: named & {{ x: 1, y: 2, name: \"a\" }};\n\
+        "{POINT}named: Point: {{ name: Str }};\nn: named: {{ x: 1, y: 2, name: \"a\" }};\n\
          ok: n.name == \"a\";"
     );
     holds(&src, "ok");
@@ -179,11 +179,11 @@ fn ampersand_of_structs_has_the_fields_of_both() {
 
 #[test]
 fn ampersand_narrows_a_field() {
-    let src = format!("{POINT}origin_x: Point & {{ x: 0 }};\no: origin_x & {{ y: 5 }};");
+    let src = format!("{POINT}origin_x: Point: {{ x: 0 }};\no: origin_x: {{ y: 5 }};");
     shows(&src, "o.x", "0");
     shows(&src, "o.y", "5");
     fails(
-        &format!("{POINT}o: Point & {{ x: 0 }} & {{ x: 1, y: 1 }};"),
+        &format!("{POINT}o: Point: {{ x: 0 }}: {{ x: 1, y: 1 }};"),
         "o.x",
     );
 }
@@ -191,7 +191,7 @@ fn ampersand_narrows_a_field() {
 #[test]
 fn giving_fields_with_ampersand() {
     shows(
-        &format!("{ROOM}kitchen: Room & {{ w: 3, h: 4 }};\nsize: kitchen.area;"),
+        &format!("{ROOM}kitchen: Room: {{ w: 3, h: 4 }};\nsize: kitchen.area;"),
         "size",
         "12",
     );
@@ -200,7 +200,7 @@ fn giving_fields_with_ampersand() {
 #[test]
 fn fields_may_be_given_a_few_at_a_time() {
     shows(
-        &format!("{ROOM}wide: Room & {{ w: 10 }};\nhall: wide & {{ h: 2 }};"),
+        &format!("{ROOM}wide: Room: {{ w: 10 }};\nhall: wide: {{ h: 2 }};"),
         "hall.area",
         "20",
     );
@@ -209,42 +209,42 @@ fn fields_may_be_given_a_few_at_a_time() {
 #[test]
 fn wide_still_waits_for_h() {
     // Its area cannot be worked out yet: asking for it gives an error.
-    fails(&format!("{ROOM}wide: Room & {{ w: 10 }};"), "wide.area");
+    fails(&format!("{ROOM}wide: Room: {{ w: 10 }};"), "wide.area");
 }
 
 #[test]
 fn value_that_does_not_fit_leaves_nothing() {
-    let src = format!("{ROOM}bad: Room & {{ w: \"wide\" }};");
+    let src = format!("{ROOM}bad: Room: {{ w: \"wide\" }};");
     fails(&src, "bad");
     fails(&src, "bad.w");
 }
 
 #[test]
 fn struct_with_a_field_that_does_not_fit_is_never() {
-    // "Room & { w: "wide" } is never": the whole struct, so not even h can be read.
+    // "Room: { w: "wide" } is never": the whole struct, so not even h can be read.
     fails(
-        &format!("{ROOM}bad: Room & {{ w: \"wide\", h: 4 }};"),
+        &format!("{ROOM}bad: Room: {{ w: \"wide\", h: 4 }};"),
         "bad.h",
     );
 }
 
 #[test]
 fn sides_of_ampersand_do_not_see_each_other() {
-    // In `A & { y: x + 1 }` the braces do not see A's x, so `x` is the outer one.
+    // In `A: { y: x + 1 }` the braces do not see A's x, so `x` is the outer one.
     shows(
-        "x: 10;\nA: { x: 1 };\nB: A & { y: x + 1 };\nv: B.y;",
+        "x: 10;\nA: { x: 1 };\nB: A: { y: x + 1 };\nv: B.y;",
         "v",
         "11",
     );
-    does_not_build("A: { x: 1 };\nB: A & { y: x + 1 };\nv: B.y;");
+    does_not_build("A: { x: 1 };\nB: A: { y: x + 1 };\nv: B.y;");
 }
 
 #[test]
 fn path_names_a_field_of_another_struct() {
     shows(
         &format!(
-            "{ROOM}kitchen: Room & {{ w: 3, h: 4 }};\n\
-             B: kitchen & {{ twice: kitchen.area * 2 }};\nv: B.twice;"
+            "{ROOM}kitchen: Room: {{ w: 3, h: 4 }};\n\
+             B: kitchen: {{ twice: kitchen.area * 2 }};\nv: B.twice;"
         ),
         "v",
         "24",
@@ -254,12 +254,12 @@ fn path_names_a_field_of_another_struct() {
 #[test]
 fn reading_a_field_of_a_combination_takes_parentheses() {
     shows(
-        &format!("{ROOM}x: (Room & {{ w: 3, h: 4 }}).area;"),
+        &format!("{ROOM}x: (Room: {{ w: 3, h: 4 }}).area;"),
         "x",
         "12",
     );
     // Without them, `.area` is read from `{ w: 3, h: 4 }`, which has none.
-    does_not_build(&format!("{ROOM}x: Room & {{ w: 3, h: 4 }}.area;"));
+    does_not_build(&format!("{ROOM}x: Room: {{ w: 3, h: 4 }}.area;"));
 }
 
 // Copying
@@ -277,7 +277,7 @@ fn copy_replaces_a_field() {
 fn copy_replaces_field_and_computed_follows() {
     shows(
         &format!(
-            "{ROOM}kitchen: Room & {{ w: 3, h: 4 }};\nroom2: {{ ..kitchen, w: 5 }};\n\
+            "{ROOM}kitchen: Room: {{ w: 3, h: 4 }};\nroom2: {{ ..kitchen, w: 5 }};\n\
              v: room2.area;"
         ),
         "v",
@@ -290,7 +290,7 @@ fn copy_adds_a_computed_field_to_a_struct_still_waiting() {
     shows(
         &format!(
             "{ROOM}Room3: {{ ..Room, d: Int32, volume: area * d }};\n\
-             v: (Room3 & {{ w: 2, h: 3, d: 4 }}).volume;"
+             v: (Room3: {{ w: 2, h: 3, d: 4 }}).volume;"
         ),
         "v",
         "24",
@@ -300,8 +300,8 @@ fn copy_adds_a_computed_field_to_a_struct_still_waiting() {
 #[test]
 fn copy_checks_nothing() {
     let src = format!(
-        "{ROOM}kitchen: Room & {{ w: 3, h: 4 }};\nbig: {{ ..kitchen, area: \"big\" }};\n\
-         ok: big.area == \"big\";\nis_room: match big {{ _ & Room => true, _ => false }};"
+        "{ROOM}kitchen: Room: {{ w: 3, h: 4 }};\nbig: {{ ..kitchen, area: \"big\" }};\n\
+         ok: big.area == \"big\";\nis_room: match big {{ _: Room => true, _ => false }};"
     );
     holds(&src, "ok");
     shows(&src, "is_room", "false");
@@ -319,12 +319,12 @@ fn copy_is_how_a_default_is_written() {
 fn what_is_said_on_the_other_side_of_ampersand_narrows_a_copied_field() {
     let origin = "origin: { x: 0, y: 0 };\n";
     shows(
-        &format!("{origin}z: {{ ..origin, y: 5 }} & {{ y: Int32 }};"),
+        &format!("{origin}z: {{ ..origin, y: 5 }}: {{ y: Int32 }};"),
         "z.y",
         "5",
     );
     fails(
-        &format!("{origin}z: {{ ..origin, y: 5 }} & {{ y: 6 }};"),
+        &format!("{origin}z: {{ ..origin, y: 5 }}: {{ y: 6 }};"),
         "z.y",
     );
 }
@@ -335,7 +335,7 @@ NumberKind:   in number_kinds;
 
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
 
-Rectangle: Shape & {
+Rectangle: Shape: {
     ..Shape,
     width:     number_type,
     height:    number_type,
@@ -343,8 +343,8 @@ Rectangle: Shape & {
     perimeter: width * 2 + height * 2,
 };
 
-FloatRect: Rectangle & { number_type: == Float64 };
-my_box:    FloatRect & { width: 1.float, height: 3.float };
+FloatRect: Rectangle: { number_type: == Float64 };
+my_box:    FloatRect: { width: 1.float, height: 3.float };
 box_area:  my_box.area;
 ";
 
@@ -358,7 +358,7 @@ fn float_rect_box_area_is_three() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn float_rect_area_is_a_float64() {
     holds(
-        &format!("{SHAPE}ok: match box_area {{ _ & Float64 => true, _ => false }};"),
+        &format!("{SHAPE}ok: match box_area {{ _: Float64 => true, _ => false }};"),
         "ok",
     );
 }
@@ -373,7 +373,7 @@ fn float_rect_perimeter() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn float_rect_takes_no_plain_number() {
     fails(
-        &format!("{SHAPE}b: FloatRect & {{ width: 1, height: 3.float }};"),
+        &format!("{SHAPE}b: FloatRect: {{ width: 1, height: 3.float }};"),
         "b.width",
     );
 }
@@ -383,7 +383,7 @@ fn float_rect_takes_no_plain_number() {
 fn rectangle_of_exact_numbers() {
     shows(
         &format!(
-            "{SHAPE}r: Rectangle & {{ number_type: == Rational, width: 2, height: 3 }};\n\
+            "{SHAPE}r: Rectangle: {{ number_type: == Rational, width: 2, height: 3 }};\n\
              v: r.area;"
         ),
         "v",
@@ -395,7 +395,7 @@ fn rectangle_of_exact_numbers() {
 #[ignore = "OPEN_QUESTIONS #1"]
 fn rectangle_is_a_shape() {
     holds(
-        &format!("{SHAPE}ok: match my_box {{ _ & Shape => true, _ => false }};"),
+        &format!("{SHAPE}ok: match my_box {{ _: Shape => true, _ => false }};"),
         "ok",
     );
 }
@@ -405,7 +405,7 @@ fn rectangle_is_a_shape() {
 fn width_and_height_are_one_kind_of_number() {
     // One number_type, so a float width and an exact height leave nothing.
     fails(
-        &format!("{SHAPE}r: Rectangle & {{ width: 1.float, height: 3 }};\nv: r.area;"),
+        &format!("{SHAPE}r: Rectangle: {{ width: 1.float, height: 3 }};\nv: r.area;"),
         "v",
     );
 }
@@ -416,7 +416,7 @@ fn width_and_height_are_one_kind_of_number() {
 fn struct_definition_in_pieces_shares_a_scope() {
     shows(
         "R: { w: Int32, h: Int32 };\nR: { area: w * h };\nR: { perimeter: w * 2 + h * 2 };\n\
-         r: R & { w: 2, h: 5 };",
+         r: R: { w: 2, h: 5 };",
         "r.area",
         "10",
     );
@@ -429,10 +429,10 @@ fn rectangle_in_pieces() {
 number_kinds: [Rational, Float32, Float64];
 NumberKind:   in number_kinds;
 Shape: { number_type: NumberKind, area: number_type, perimeter: number_type };
-Rectangle: Shape & { ..Shape, width: number_type, height: number_type };
+Rectangle: Shape: { ..Shape, width: number_type, height: number_type };
 Rectangle: { area: width * height };
 Rectangle: { perimeter: width * 2 + height * 2 };
-r: Rectangle & { number_type: == Rational, width: 2, height: 3 };
+r: Rectangle: { number_type: == Rational, width: 2, height: 3 };
 ";
     shows(src, "r.area", "6");
     shows(src, "r.perimeter", "10");
@@ -494,31 +494,31 @@ const SPAN: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true };\n";
 
 #[test]
 fn condition_that_holds() {
-    let src = format!("{SPAN}s: Span & {{ lo: 2, hi: 9 }};");
+    let src = format!("{SPAN}s: Span: {{ lo: 2, hi: 9 }};");
     shows(&src, "s.lo", "2");
     shows(&src, "s.hi", "9");
 }
 
 #[test]
 fn condition_that_fails_is_never() {
-    fails(&format!("{SPAN}s: Span & {{ lo: 9, hi: 2 }};"), "s");
+    fails(&format!("{SPAN}s: Span: {{ lo: 9, hi: 2 }};"), "s");
 }
 
 #[test]
 fn struct_whose_condition_fails_has_no_fields_to_read() {
-    fails(&format!("{SPAN}s: Span & {{ lo: 9, hi: 2 }};"), "s.lo");
+    fails(&format!("{SPAN}s: Span: {{ lo: 9, hi: 2 }};"), "s.lo");
 }
 
 #[test]
 fn field_set_may_mention_other_fields() {
-    let window = "Window: { from: Int32 & <= to, to: Int32 };\n";
+    let window = "Window: { from: Int32: <= to, to: Int32 };\n";
     shows(
-        &format!("{window}w: Window & {{ from: 3, to: 5 }};"),
+        &format!("{window}w: Window: {{ from: 3, to: 5 }};"),
         "w.from",
         "3",
     );
     fails(
-        &format!("{window}w: Window & {{ from: 6, to: 5 }};"),
+        &format!("{window}w: Window: {{ from: 6, to: 5 }};"),
         "w.from",
     );
 }
@@ -527,14 +527,14 @@ fn field_set_may_mention_other_fields() {
 fn a_whole_number_test_by_remainder_refuses_a_fraction() {
     // `% 1 == 0` and `.floor == value` are one test (types as data, A3)
     for test in ["value % 1 == 0", "value.floor == value"] {
-        let src = format!("W: {{ value: Rational, {test}: true }};\nw: W & {{ value: 3 }};");
+        let src = format!("W: {{ value: Rational, {test}: true }};\nw: W: {{ value: 3 }};");
         shows(&src, "w.value", "3");
-        does_not_build(&format!("W: {{ value: Rational, {test}: true }};\nh: W & {{ value: 3.5 }};"));
+        does_not_build(&format!("W: {{ value: Rational, {test}: true }};\nh: W: {{ value: 3.5 }};"));
     }
 }
 
 #[test]
 fn a_condition_whose_left_has_no_value_does_not_hold() {
     // `value / 0` has no value, so the struct has an empty value (section 3)
-    does_not_build("W: { value: Rational, (value / 0 == 1): true };\nh: W & { value: 3 };");
+    does_not_build("W: { value: Rational, (value / 0 == 1): true };\nh: W: { value: 3 };");
 }

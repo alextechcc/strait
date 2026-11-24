@@ -7,11 +7,11 @@ A format text with its values written in the holes reads better, as `f"…"` ([B
 ```graph
 n: 3; total: 12; w: 6;
 label: f"{n} of {total}";                                          // "3 of 12"
-same:  (format & { text: "{} of {}", with: [n, total] }).value;    // the same text
+same:  (format: { text: "{} of {}", with: [n, total] }).value;    // the same text
 cell:  f"[{n * 100 / total:>w$}%]";                                // "[    25%]"
 ```
 
-`f"…"` is short for `(format & t"…").value`, and `t"…"` for the struct `format` is given:
+`f"…"` is short for `(format: t"…").value`, and `t"…"` for the struct `format` is given:
 `t"{n} of {total}"` is `{ text: "{} of {}", with: [n, total] }`. Nothing else is new, so
 what is written, what is left for run time and what is refused are `format`'s.
 
@@ -22,7 +22,7 @@ what is written, what is left for run time and what is refused are `format`'s.
 - The names in a hole are those of the place the text is written: `f"{text}"` writes the
   `text` around it, not the field of the struct it is short for.
 - Escapes are those of any text, and are read first. A text inside a hole has its quotes
-  escaped: `f"{(join & { parts: xs, by: \", \" }).text}"`.
+  escaped: `f"{(join: { parts: xs, by: \", \" }).text}"`.
 
 `t"…"` is for structs that keep the text and the values apart, as `Template` and `Html` do
 ([Templates](templates.md)). An `f"…"` gives a finished text, which such a struct would read as a format text

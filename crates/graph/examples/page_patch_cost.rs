@@ -19,7 +19,7 @@ graph::graph! {
 fn inputs(selected: &str) -> PageInputs {
     let users: Vec<(String, String)> = (0..1000).map(|i| (format!("u{i}"), format!("User <{i}>"))).collect();
     let comments: Vec<(String, String)> =
-        (0..200).map(|i| (format!("u{}", i * 7 % 1100), format!("Comment {i} says a < b & c > d, at some length."))).collect();
+        (0..200).map(|i| (format!("u{}", i * 7 % 1100), format!("Comment {i} says a < b: c > d, at some length."))).collect();
     PageInputs { users: VecList::from(users), comments: VecList::from(comments), selected: selected.into() }
 }
 

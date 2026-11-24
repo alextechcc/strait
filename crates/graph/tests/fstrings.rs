@@ -21,26 +21,26 @@ fn an_f_text_is_its_format() {
     same(
         VALUES,
         "f\"{a} of {b:?}\"",
-        "(format & { text: \"{} of {:?}\", with: [a, b] }).value",
+        "(format: { text: \"{} of {:?}\", with: [a, b] }).value",
         "\"2 of \\\"three\\\"\"",
     );
     same(
         VALUES,
         "f\"<{c.kind}>{{x}}</{c.kind}>\"",
-        "(format & { text: \"<{}>{{x}}</{}>\", with: [c.kind, c.kind] }).value",
+        "(format: { text: \"<{}>{{x}}</{}>\", with: [c.kind, c.kind] }).value",
         "\"<div>{x}</div>\"",
     );
     same(
         VALUES,
-        "f\"{a * 10 + 1} {xs.len} {xs:?} {(join & { parts: [b, b], by: \\\"-\\\" }).text}\"",
-        "(format & { text: \"{} {} {:?} {}\", with: [a * 10 + 1, xs.len, xs, (join & { parts: [b, b], by: \"-\" }).text] }).value",
+        "f\"{a * 10 + 1} {xs.len} {xs:?} {(join: { parts: [b, b], by: \\\"-\\\" }).text}\"",
+        "(format: { text: \"{} {} {:?} {}\", with: [a * 10 + 1, xs.len, xs, (join: { parts: [b, b], by: \"-\" }).text] }).value",
         "\"21 2 [1, 2] three-three\"",
     );
     // escapes are those of any text
     same(
         VALUES,
         "f\"\\t{a}\\n\"",
-        "(format & { text: \"\\t{}\\n\", with: [a] }).value",
+        "(format: { text: \"\\t{}\\n\", with: [a] }).value",
         "\"\\t2\\n\"",
     );
 }
@@ -49,7 +49,7 @@ fn an_f_text_is_its_format() {
 fn a_t_text_is_the_struct_format_is_given() {
     same(
         VALUES,
-        "(format & t\"{a}-{b}\").value",
+        "(format: t\"{a}-{b}\").value",
         "f\"{a}-{b}\"",
         "\"2-three\"",
     );
@@ -65,7 +65,7 @@ fn a_t_text_is_the_struct_format_is_given() {
     );
     // the library's `Template` keeps the text and the values apart
     shows(
-        &format!("{VALUES}r: (Template & t\"<p>{{b}}</p>\").value;"),
+        &format!("{VALUES}r: (Template: t\"<p>{{b}}</p>\").value;"),
         "r",
         "\"<p>three</p>\"",
     );
@@ -76,7 +76,7 @@ fn widths_and_precisions_named_with_dollar() {
     same(
         VALUES,
         "f\"[{a:>w$}] [{1.5:<w$.p$}] [{b:^w$}]\"",
-        "(format & { text: \"[{:>3$}] [{:<3$.4$}] [{:^3$}]\", with: [a, 1.5, b, w, p] }).value",
+        "(format: { text: \"[{:>3$}] [{:<3$.4$}] [{:^3$}]\", with: [a, 1.5, b, w, p] }).value",
         "\"[      2] [1.50   ] [ three ]\"",
     );
 }
@@ -105,7 +105,7 @@ fn rusts_whole_spec() {
     );
     // the same through `format` itself, with positions
     assert_eq!(
-        f("(format & { text: \"{:.*} {2:>0$}\", with: [2, 1.5, 7] }).value"),
+        f("(format: { text: \"{:.*} {2:>0$}\", with: [2, 1.5, 7] }).value"),
         "\"1.50  7\""
     );
 }
@@ -115,7 +115,7 @@ fn texts_and_withs_in_a_hole_are_those_around_it() {
     // a hole's `text` is the one where the text is written, not the field of the struct
     // `f"…"` is short for
     // A pattern in a hole is the exception (OPEN_QUESTIONS 75, open): `f"…"` is short for
-    // `format & { text: …, with: [ … ] }`, and a name of a pattern is read when something in
+    // `format: { text: …, with: [ … ] }`, and a name of a pattern is read when something in
     // scope has it, so `text` there reads that struct's own `text`, the template, and the
     // walk keeps nothing. An expression in a hole is moved out (`^text`); a pattern's name
     // has no such form.
@@ -131,8 +131,8 @@ fn what_format_refuses() {
     for e in [
         "f\"{1.5:x}\"",
         "f\"{b:e}\"",
-        "(format & { text: \"{:1$}\", with: [1, -2] }).value",
-        "(format & { text: \"{:w$}\", with: [1] }).value",
+        "(format: { text: \"{:1$}\", with: [1, -2] }).value",
+        "(format: { text: \"{:w$}\", with: [1] }).value",
     ] {
         rejected(&format!("{VALUES}r: {e};"));
     }
@@ -144,11 +144,11 @@ fn values_from_rust_make_the_same_rust() {
     for (short, long) in [
         (
             "f\"{name}: {n:>4} ({x:.2})\"",
-            "(format & { text: \"{}: {:>4} ({:.2})\", with: [name, n, x] }).value",
+            "(format: { text: \"{}: {:>4} ({:.2})\", with: [name, n, x] }).value",
         ),
         (
             "f\"{n:+05} {n:x} {x:e} {name:?} {n * 2:>w$}\"",
-            "(format & { text: \"{:+05} {:x} {:e} {:?} {:>5$}\", with: [n, n, x, name, n * 2, w] }).value",
+            "(format: { text: \"{:+05} {:x} {:e} {:?} {:>5$}\", with: [n, n, x, name, n * 2, w] }).value",
         ),
     ] {
         let prog = |e: &str| {
@@ -167,7 +167,7 @@ mod label {
     graph::graph! {
         label: { n: Int32, name: Str,
                  short: f "{name}: {n:>4}|{n:+05}|{n:x}",
-                 long:  (format & { text: "{}: {:>4}|{:+05}|{:x}", with: [name, n, n, n] }).value };
+                 long:  (format: { text: "{}: {:>4}|{:+05}|{:x}", with: [name, n, n, n] }).value };
         export label;
     }
 }

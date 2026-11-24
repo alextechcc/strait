@@ -11,58 +11,58 @@ use crate::support::*;
 
 fn units(rest: &str) -> String {
     let units = crate::support::units();
-    format!("{units}\ntrip: Kilometres & {{ amount: 12.5 }};\n{rest}")
+    format!("{units}\ntrip: Kilometres: {{ amount: 12.5 }};\n{rest}")
 }
 
 // ---------------------------------------------------------------- rule 1
 
 #[test]
 fn rule1_an_empty_name_does_not_build_even_unread() {
-    does_not_build("odd: Int8 & > 200;\nc: 7;");
+    does_not_build("odd: Int8: > 200;\nc: 7;");
     does_not_build("n: 30;\nn: 31;");
-    does_not_build("odd: Int8 & > 200;\na: odd;\nb: a + 1;");
+    does_not_build("odd: Int8: > 200;\na: odd;\nb: a + 1;");
 }
 
 #[test]
 fn rule1_a_field_worked_out_from_an_empty_value_does_not_build_unread() {
-    does_not_build("odd: Int8 & > 200;\nu: { k: Int32, m: odd + k };");
-    does_not_build("u: { k: Int32, m: (Int8 & > 200) + k };");
+    does_not_build("odd: Int8: > 200;\nu: { k: Int32, m: odd + k };");
+    does_not_build("u: { k: Int32, m: (Int8: > 200) + k };");
     does_not_build("s: { n: n - 1 };");
     does_not_build("m: { a: 1, a: 2 };");
 }
 
 #[test]
 fn rule1_an_empty_set_as_a_pattern_fits_nothing() {
-    shows("v: 5 is (Int8 & > 200);", "v", "false");
+    shows("v: 5 is (Int8: > 200);", "v", "false");
     shows(
-        "P: Int32 | (Int8 & > 200);\nv: 5 is P;\nw: \"a\" is P;",
+        "P: Int32 | (Int8: > 200);\nv: 5 is P;\nw: \"a\" is P;",
         "v",
         "true",
     );
-    shows("P: Int32 | (Int8 & > 200);\nw: \"a\" is P;", "w", "false");
+    shows("P: Int32 | (Int8: > 200);\nw: \"a\" is P;", "w", "false");
 }
 
 #[test]
 fn rule1_an_operator_with_no_answer_does_not_build_where_written() {
     // neither side's `mul` knows a temperature and a length (section 11)
-    does_not_build(&units("bad: (DegreesC & { amount: 20 }) * trip;"));
+    does_not_build(&units("bad: (DegreesC: { amount: 20 }) * trip;"));
     does_not_build(&units(
-        "s: { k: Float64, bad: (DegreesC & { amount: 20 }) * trip };",
+        "s: { k: Float64, bad: (DegreesC: { amount: 20 }) * trip };",
     ));
     builds(&units("ok: trip * 2;"));
 }
 
 #[test]
 fn rule1_a_match_never_sees_an_empty_value() {
-    does_not_build("m: match (Int8 & > 200) { _ => 1 };");
-    does_not_build("s: { k: Int8, m: match (k & > 200) { _ => 1 } };");
+    does_not_build("m: match (Int8: > 200) { _ => 1 };");
+    does_not_build("s: { k: Int8, m: match (k: > 200) { _ => 1 } };");
 }
 
 #[test]
 fn rule1_an_arm_that_cannot_be_taken_may_give_never() {
     builds("sel: { k: Int8, r: match k { > 200 => never, _ => 0 } };");
     shows(
-        "sel: { k: Int8, r: match k { > 200 => never, _ => 0 } };\nv: (sel & { k: 3 }).r;",
+        "sel: { k: Int8, r: match k { > 200 => never, _ => 0 } };\nv: (sel: { k: 3 }).r;",
         "v",
         "0",
     );
@@ -71,13 +71,13 @@ fn rule1_an_arm_that_cannot_be_taken_may_give_never() {
 #[test]
 fn rule1_definitions_that_narrow_still_build() {
     // the structs whose `n` is an `Int8` (section 3)
-    builds("small: { n: Int32, small: Int8 & n };");
-    does_not_build("small: { n: Int32, small: Int8 & n };\nc: small & { n: 300 };");
+    builds("small: { n: Int32, small: Int8: n };");
+    does_not_build("small: { n: Int32, small: Int8: n };\nc: small: { n: 300 };");
     // fields whose sets mention each other start from a set: not empty
-    builds("S: { lo: Int32 & <= hi, hi: Int32 & >= lo };\ns: S & { lo: 1, hi: 2 };");
-    does_not_build("S: { lo: Int32 & <= hi, hi: Int32 & >= lo };\ns: S & { lo: 2, hi: 1 };");
+    builds("S: { lo: Int32: <= hi, hi: Int32: >= lo };\ns: S: { lo: 1, hi: 2 };");
+    does_not_build("S: { lo: Int32: <= hi, hi: Int32: >= lo };\ns: S: { lo: 2, hi: 1 };");
     // a condition that does not hold
-    does_not_build("S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S & { lo: 9, hi: 2 };");
+    does_not_build("S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S: { lo: 9, hi: 2 };");
 }
 
 // ---------------------------------------------------------------- rule 2
@@ -90,11 +90,11 @@ fn rule1_definitions_that_narrow_still_build() {
 // `a_struct_with_an_empty_field_is_never`. Here, its consequences under rule 1.
 #[test]
 fn rule2_a_struct_with_an_empty_field_does_not_build_where_written() {
-    does_not_build("s: { a: Int8 & > 100 & < 50, b: 1 };");
-    does_not_build("Room: { w: Int32, h: Int32, area: w * h };\nr: Room & { w: \"wide\" };");
+    does_not_build("s: { a: Int8: > 100: < 50, b: 1 };");
+    does_not_build("Room: { w: Int32, h: Int32, area: w * h };\nr: Room: { w: \"wide\" };");
     // held in a list, or in a field
-    does_not_build("xs: [{ a: Int8 & > 100 & < 50 }];");
-    does_not_build("o: { inner: { a: Int8 & > 100 & < 50 } };");
+    does_not_build("xs: [{ a: Int8: > 100: < 50 }];");
+    does_not_build("o: { inner: { a: Int8: > 100: < 50 } };");
 }
 
 // ---------------------------------------------------------------- rule 3
@@ -157,11 +157,11 @@ fn rule3_sets_that_mention_themselves_hold_finite_values() {
 
 #[test]
 fn rule3_a_struct_that_combines_with_itself_has_a_value_when_it_ends() {
-    let fact = "fact: { n: Nat, value: Int & match n {\n    0 | 1   => 1,\n    m & > 1 => m * (fact & { n: m - 1 }).value,\n} };\n";
-    shows(&format!("{fact}f: (fact & {{ n: 5 }}).value;"), "f", "120");
+    let fact = "fact: { n: Nat, value: Int: match n {\n    0 | 1   => 1,\n    m: > 1 => m * (fact: { n: m - 1 }).value,\n} };\n";
+    shows(&format!("{fact}f: (fact: {{ n: 5 }}).value;"), "f", "120");
     // combining that does not end has no value
     does_not_build(
-        "up: { n: Int, value: Int & (up & { n: n + 1 }).value };\nv: (up & { n: 1 }).value;",
+        "up: { n: Int, value: Int: (up: { n: n + 1 }).value };\nv: (up: { n: 1 }).value;",
     );
 }
 
@@ -198,6 +198,6 @@ fn rule3_the_len_of_a_list_not_known_is_a_whole_number() {
     shows("xs: List;\nv: xs.len is Nat;", "v", "true");
     let s = "s: { xs: List, n: xs.len };\n";
     builds(s);
-    shows(&format!("{s}v: (s & {{ xs: [4, 5] }}).n;"), "v", "2");
-    shows(&format!("{s}v: (s & {{ xs: [] }}).n;"), "v", "0");
+    shows(&format!("{s}v: (s: {{ xs: [4, 5] }}).n;"), "v", "2");
+    shows(&format!("{s}v: (s: {{ xs: [] }}).n;"), "v", "0");
 }

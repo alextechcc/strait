@@ -19,7 +19,7 @@ the page does what it says (`graph-patch.js`).
 Two elements are **the same element** when they are of the same kind and known by the same
 thing:
 
-- An element with a `key` is known by it among its neighbours: `li & { key: item.id, … }`.
+- An element with a `key` is known by it among its neighbours: `li: { key: item.id, … }`.
 - An element with no `key` and an `id` is known by its `id`.
 - An element with neither is known by its place: the third child is the third child.
 

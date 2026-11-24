@@ -59,14 +59,14 @@ fn the_books_repl_session_through_the_web() {
     let r = req(&app, &mut sid, "POST", "/api/units", &[("on", "1")]);
     assert_eq!(r["ok"], true, "{r}");
     for (line, want) in [
-        ("Adult: Int & >= 18;", ""),
-        ("Adult", "Int & >= 18"),
+        ("Adult: Int: >= 18;", ""),
+        ("Adult", "Int: >= 18"),
         ("age: Adult;", ""),
-        ("age + 1", "age + 1, where age: Int & >= 18"),
+        ("age + 1", "age + 1, where age: Int: >= 18"),
         ("age: 30;", ""),
         ("age + 1", "31"),
-        ("trip:  Kilometres & { amount: 12.5 };", ""),
-        ("time:  Hours & { amount: 1 / 4 };", ""),
+        ("trip:  Kilometres: { amount: 12.5 };", ""),
+        ("time:  Hours: { amount: 1 / 4 };", ""),
         ("(trip / time).amount", "50"),
         ("(trip / time).unit.short_name", "\"km/h\""),
     ] {
@@ -144,7 +144,7 @@ fn the_runtime_runs_a_struct_and_says_what_changed() {
 fn kept_fields_report_what_next_says() {
     let app = app(Limits::default());
     let mut sid = None;
-    req(&app, &mut sid, "POST", "/api/line", &[("line", "acc: { step: Int32, total: Int64, grown: total + step, next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } } };")]);
+    req(&app, &mut sid, "POST", "/api/line", &[("line", "acc: { step: Int32, total: Int64, grown: total + step, next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };")]);
     let r = req(&app, &mut sid, "GET", "/api/runners", &[]);
     let inputs = r["runners"][0]["inputs"].as_array().unwrap().clone();
     assert!(inputs
@@ -299,7 +299,7 @@ fn a_compile_that_aborts_kills_only_its_process() {
         let out = line(
             &app,
             &mut sid,
-            "(format & { text: \"{:3000000000}\", with: [1] }).value",
+            "(format: { text: \"{:3000000000}\", with: [1] }).value",
         );
         assert!(out.starts_with("error"), "{out}");
     }

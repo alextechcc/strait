@@ -8,7 +8,7 @@
 //!   worked out once for a member not known (`Term::Param`);
 //! - `len`, `sum`, `min`, `max`, `sorted` and positions of such a list are `Op::Len`,
 //!   `Op::List(Sum)`, a `Fold`, `Op::List(Sort)` and `Op::Index`;
-//! - a struct that combines with itself on values not known (`(fact & { n: k }).value`) is a
+//! - a struct that combines with itself on values not known (`(fact: { n: k }).value`) is a
 //!   `Template` whose parameters are the struct's given fields, used with `Term::Call`;
 //! - the library's provided fields of values not known are `Op::Text(…)`, `Op::Format`,
 //!   `Op::Quot` and the like.
@@ -254,7 +254,7 @@ impl Ev {
         match s {
             V::ListSet(ls) => Some(ls.member.clone()),
             V::Inter(ps) => ps.iter().find_map(|p| self.res_member_set(p)),
-            // a list narrowed by `List` (`many & List`): empty, or a first member and the rest,
+            // a list narrowed by `List` (`many: List`): empty, or a first member and the rest,
             // each the same list set
             V::Union(ps) => {
                 let ms: Option<Vec<V>> = ps.iter().map(|p| self.res_member_set(p)).collect();
@@ -341,7 +341,7 @@ impl Ev {
             }
         };
         // what each member kept writes: named after the struct it makes, if it makes one
-        // (`[(comment & { … }).html for [a, w] in items]` is `comment`)
+        // (`[(comment: { … }).html for [a, w] in items]` is `comment`)
         let made = made_name(&f.body).unwrap_or("each");
         let mark = self.cx.templates.len();
         let built = self.build_template(
@@ -787,7 +787,7 @@ impl Ev {
     /// other readers.
     pub fn res_scalar_field(&mut self, t: TermId, s: &V, name: &str, _span: Span) -> R<Option<V>> {
         // a value whose set lies inside `Str` is a text, however the set is written
-        // (`Str & r"[a-z]+"`, a union of texts)
+        // (`Str: r"[a-z]+"`, a union of texts)
         let is_text = matches!(s, V::Ty(d) if matches!(**d, Desc::Str))
             || (!matches!(s, V::Any) && self.includes(s, &V::Ty(Rc::new(Desc::Str)))?);
         if is_text {
@@ -1554,8 +1554,8 @@ impl Ev {
     }
 }
 
-/// The definition an expression makes a value of: `name & { … }`, read through a field or
-/// not (`(name & { … }).field`).
+/// The definition an expression makes a value of: `name: { … }`, read through a field or
+/// not (`(name: { … }).field`).
 fn made_name(e: &ast::Expr) -> Option<&str> {
     match &e.kind {
         ast::ExprKind::Field { base, .. } => made_name(base),

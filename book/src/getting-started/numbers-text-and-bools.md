@@ -7,7 +7,7 @@ The values a [statement](basic-syntax.md) can name, and the sets that come with 
   `1609.344` is the exact fraction it looks like. Arithmetic on exact numbers never
   overflows or rounds.
 - A **float** is a separate kind of number: a `Float32` or a `Float64`. A plain number is
-  never a float, so a float set holds no plain numbers: `Float64 & 1.5` leaves nothing.
+  never a float, so a float set holds no plain numbers: `Float64: 1.5` leaves nothing.
   `x.float` is the `Float64` nearest to `x`, and `x.float32` the nearest `Float32`.
 - When an exact number and a float meet in arithmetic, the exact number becomes a float
   of that kind first. A `Float32` and a `Float64` do not meet: turn one into the other.
@@ -20,7 +20,7 @@ The values a [statement](basic-syntax.md) can name, and the sets that come with 
   and `total` written in their places. A hole holds any value of the language, `{c.kind}`
   or `{xs.len + 1}`, and after a `:` how it is written, as in Rust's `format!`:
   `f"{price:>8.2}"`. `{{` and `}}` are braces. `t"…"` has the same holes but keeps the text
-  and the values apart, for the structs that want them so (`Html & t"<p>{name}</p>"`).
+  and the values apart, for the structs that want them so (`Html: t"<p>{name}</p>"`).
   Both are short for `format` ([The library](../library/README.md)).
 - `true` and `false` are the two Bools. `and`, `or` and `not` combine them, and the
   comparisons `== != < <= > >=` produce them.
@@ -39,10 +39,10 @@ is written in the [prelude](../library/prelude.md) as a [pattern](patterns.md):
 
 | Set | Written as | Rust form |
 | --- | --- | --- |
-| `Int` | `Rational & % 1 == 0`: the whole numbers | |
-| `Nat` | `Int & >= 0` | |
-| `Int8` … `Int64` | `Int & >= -128 & <= 127`, … | `i8` … `i64` |
-| `UInt8` … `UInt64` | `Int & >= 0 & <= 255`, … | `u8` … `u64` |
+| `Int` | `Rational: % 1 == 0`: the whole numbers | |
+| `Nat` | `Int: >= 0` | |
+| `Int8` … `Int64` | `Int: >= -128: <= 127`, … | `i8` … `i64` |
+| `UInt8` … `UInt64` | `Int: >= 0: <= 255`, … | `u8` … `u64` |
 | `Numeric` | `Rational \| Float32 \| Float64`: any number | |
 | `Bool` | `true \| false` | `bool` |
 

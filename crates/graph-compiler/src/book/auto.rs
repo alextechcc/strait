@@ -8,14 +8,14 @@
 //!
 //! - whether a known list is in a set: the automaton run over its members, in one pass
 //!   (`fits_by_automaton`); a member not known gives a test for run time, as everywhere;
-//! - `&` of two sets: the two automata run side by side, a step possible where both can take
-//!   it, labelled with the `&` of the two labels (`product`);
+//! - `:` of two sets: the two automata run side by side, a step possible where both can take
+//!   it, labelled with the `:` of the two labels (`product`);
 //! - whether a set is empty, whether two sets share a list: whether an end can be reached
 //!   (`empty_by_automaton`);
 //! - whether one set lies inside another (`includes_by_automaton`).
 //!
 //! The automaton is built from what the program wrote: brackets (`[a, b]`, `[a, ..r]`),
-//! `[group; count]`, `..s` anywhere, `|`, `&`, the library's `Empty`, `Cons` and `List`
+//! `[group; count]`, `..s` anywhere, `|`, `:`, the library's `Empty`, `Cons` and `List`
 //! narrowed by `len`, sets made by walking a set of lists, and names that mention themselves
 //! last in their brackets (`Ints: [] | [Int32, ..Ints];`), which are a loop. A name that
 //! mentions itself elsewhere (`S: [] | [A, ..S, B];`) is not regular: no automaton is built,
@@ -23,7 +23,7 @@
 //! by the definition).
 //!
 //! A count is a set of whole numbers. Between two sets, a count that is eventually periodic
-//! (a number, a range, a finite set, and `&` and `|` of these) is worked through one copy at a
+//! (a number, a range, a finite set, and `:` and `|` of these) is worked through one copy at a
 //! time up to where it repeats, so the answers are exact; other counts (`in powers`) answer
 //! "cannot tell". Against a known list, any count is asked of each number of copies that fits
 //! the list.
@@ -40,7 +40,7 @@ use std::rc::Rc;
 const MAX_STATES: usize = 60_000;
 /// The most copies of a group a count is worked through, between two sets.
 const MAX_COPIES: usize = 4_096;
-/// The most lists a finite set of lists is written out as (`List & { len: 3 }` is
+/// The most lists a finite set of lists is written out as (`List: { len: 3 }` is
 /// `[_, _, _]`); past it the set keeps the form it was written in.
 const MAX_SHAPES: usize = 8;
 
@@ -834,14 +834,14 @@ impl Ev {
 
     // ------------------------------------------------------------------ questions
 
-    /// `a & b` as automata: a step where both can take one, labelled with the `&` of the two.
+    /// `a: b` as automata: a step where both can take one, labelled with the `:` of the two.
     pub fn product(&mut self, a: &Nfa, b: &Nfa, span: Span) -> R<Option<Nfa>> {
         let mut out = Nfa::default();
         let mut ids: HashMap<(usize, usize), usize> = HashMap::new();
         let mut todo: VecDeque<(usize, usize)> = VecDeque::new();
         ids.insert((a.start, b.start), out.add());
         todo.push_back((a.start, b.start));
-        // the `&` of two labels, worked out once per pair of labels
+        // the `:` of two labels, worked out once per pair of labels
         let mut labels: HashMap<(usize, usize, usize, usize), V> = HashMap::new();
         while let Some((p, q)) = todo.pop_front() {
             self.spend_step(span)?;

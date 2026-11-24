@@ -246,7 +246,7 @@ fn the_runtime_tree_gives_inputs_and_recomputes() {
     let app = app();
     let mut sid = None;
     run(&app, &mut sid, &[
-        ("1", "a: Float64;\nn: Int32 & > 2;\non: Bool;\nlabel: Str;"),
+        ("1", "a: Float64;\nn: Int32: > 2;\non: Bool;\nlabel: Str;"),
         ("2", "scale: { a, n, on, label, double: a * 2.0, more: n + 1 };\nk: 5;"),
     ]);
     let t = tree(&app, &mut sid, json!([]));
@@ -343,12 +343,12 @@ fn only_template_values_get_notebook_previews() {
     let app = app();
     let mut sid = None;
     let r = run(&app, &mut sid, &[
-        ("1", "card: { who: Str, html: Html & { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] } }; sam: card & { who: \"Sam\" };"),
+        ("1", "card: { who: Str, html: Html: { text: \"<p id=\\\"w\\\">{}</p>\", with: [who] } }; sam: card: { who: \"Sam\" };"),
         ("2", "sam"),
         ("3", "sam.html"),
         ("4", "plain: { html: \"<p>ordinary text</p>\" }; plain"),
         ("5", "plain.html"),
-        ("6", "message: Template & { text: \"Hello, {}!\", with: [\"Sam\"] }; message"),
+        ("6", "message: Template: { text: \"Hello, {}!\", with: [\"Sam\"] }; message"),
         ("7", "another_name: sam.html; another_name"),
         ("8", "sam.html is Template"),
     ]);
@@ -381,10 +381,10 @@ fn a_t_text_previews_as_html() {
     let app = app();
     let mut sid = None;
     let r = run(&app, &mut sid, &[
-        ("1", "card: { who: Str, html: Html & t\"<p id=\\\"w\\\">{who}</p>\" }; sam: card & { who: \"S{a}m\" };"),
+        ("1", "card: { who: Str, html: Html: t\"<p id=\\\"w\\\">{who}</p>\" }; sam: card: { who: \"S{a}m\" };"),
         ("2", "sam.html"),
         ("3", "f\"<b>{sam.who}</b>\""),
-        ("4", "(Template & t\"Hello, {sam.who:>6}!\")"),
+        ("4", "(Template: t\"Hello, {sam.who:>6}!\")"),
     ]);
     assert!(r["error"].is_null(), "{r}");
     let res = &r["results"];
@@ -426,7 +426,7 @@ fn steps_carry_the_path_of_what_they_compute() {
     }
 }
 
-const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32 & >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
+const FORM: &str = "tag Small;\ntag Large;\nCircle: { r: Float64 };\nSquare: { side: Float64 };\nItem: { name: Str, qty: Int32: >= 1 };\nitems: [Item; <= 3];\nshape: Circle | Square;\nspot:  { x: Int32, y: Int32 };\nnote:  Str | None;\nform: {\n    items, shape, spot, note,\n    n:      items.len,\n};";
 
 /// `FORM` with a map and a set held as data among its fields.
 fn form_with_maps() -> String {
@@ -434,7 +434,7 @@ fn form_with_maps() -> String {
     maps.to_string()
         + &FORM.replace(
             "note:  Str | None;",
-            "note:  Str | None;\nprices: Prices & {};",
+            "note:  Str | None;\nprices: Prices: {};",
         )
         .replace(
             "items, shape, spot, note,",
@@ -465,14 +465,14 @@ fn a_list_input_has_rows_capped_by_its_bound() {
     assert_eq!(s["member"]["name"], "Item");
     assert_eq!(s["member"]["fields"][1][0], "qty");
     assert_eq!(t["inputs"]["items"]["start"], "[]");
-    // rows as the editor writes them: `[Item & { name: …, qty: … }, …]`
-    let rows = "[Item & { name: \"tea\", qty: 2 }, Item & { name: \"jam\", qty: 1 }]";
+    // rows as the editor writes them: `[Item: { name: …, qty: … }, …]`
+    let rows = "[Item: { name: \"tea\", qty: 2 }, Item: { name: \"jam\", qty: 1 }]";
     let t = tree(&app, &mut sid, json!([["items", rows, "value"]]));
     assert!(t["refused"].is_null(), "{t}");
     assert_eq!(find(root(&t, "form"), "form.n").unwrap()["text"], "2");
     // more rows than the bound, or a member outside its set: not taken
-    let four = "[Item & { name: \"a\", qty: 1 }, Item & { name: \"b\", qty: 1 }, Item & { name: \"c\", qty: 1 }, Item & { name: \"d\", qty: 1 }]";
-    for bad in [four, "[Item & { name: \"a\", qty: 0 }]"] {
+    let four = "[Item: { name: \"a\", qty: 1 }, Item: { name: \"b\", qty: 1 }, Item: { name: \"c\", qty: 1 }, Item: { name: \"d\", qty: 1 }]";
+    for bad in [four, "[Item: { name: \"a\", qty: 0 }]"] {
         let t = tree(&app, &mut sid, json!([["items", bad, "value"]]));
         assert!(t["refused"].is_string(), "{bad}: {t}");
     }
@@ -527,7 +527,7 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
     );
     assert_eq!(
         t["inputs"]["shape"]["start"],
-        "Circle & { kind: \"circle\", r: 0.float }"
+        "Circle: { kind: \"circle\", r: 0.float }"
     );
     // the choice editor writes the field with the one picked
     let t = tree(
@@ -535,7 +535,7 @@ fn a_choice_of_structs_picks_one_and_gives_its_fields() {
         &mut sid,
         json!([[
             "shape",
-            "Square & { kind: \"square\", side: 2.0.float }",
+            "Square: { kind: \"square\", side: 2.0.float }",
             "value"
         ]]),
     );
@@ -616,7 +616,7 @@ fn maps_and_sets_held_as_data_are_given_as_pairs_and_members() {
     assert!(t["refused"].is_string(), "{t}");
     // a set held as data: member rows (the page refuses a member twice before sending)
     let mut sid = None;
-    let src = "Seen: { m: None for [m] in [[Str]; _] };\nseen: Seen & {};\nvisits: { seen, count: 1 };";
+    let src = "Seen: { m: None for [m] in [[Str]; _] };\nseen: Seen: {};\nvisits: { seen, count: 1 };";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
@@ -659,7 +659,7 @@ fn a_map_given_a_name_twice_is_not_taken() {
 fn html_values_show_their_page_in_the_runtime_tree() {
     let app = app();
     let mut sid = None;
-    let src = "w: \"a < b\";\nview: Html & t\"<p id=\\\"x\\\">{w}</p>\";";
+    let src = "w: \"a < b\";\nview: Html: t\"<p id=\\\"x\\\">{w}</p>\";";
     let r = run(&app, &mut sid, &[("1", src)]);
     assert_eq!(r["results"][0]["error"], false, "{r}");
     let t = tree(&app, &mut sid, json!([]));
@@ -888,7 +888,7 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
         &app,
         &mut sid,
         &[
-            ("1", "age: Int32 & >= 18;"),
+            ("1", "age: Int32: >= 18;"),
             ("2", "age + 1"),
             ("3", "kind: \"x\";"),
         ],

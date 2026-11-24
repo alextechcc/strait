@@ -6,12 +6,12 @@
   ([Where a name is looked for](../names/where-a-name-is-looked-for.md)): its names are looked for in itself, in the files it includes and in the
   library, never in the file that includes it. A statement here about one of its names
   makes a new name, which hides the included one here only, so a program cannot add a piece
-  to an included definition; to extend one, make a new name: `MyQuantity: Quantity & { … }`.
+  to an included definition; to extend one, make a new name: `MyQuantity: Quantity: { … }`.
 - `include "file" as geo;` makes the file's statements one struct named `geo`, so
   `geo.area` is its `area`. Its braces do not see the including file's names either.
 - `extern name: fn (A, B) => C = rust::path;` names a Rust function. In the language it
   is a struct with one field to give, `of`, and one to read, `value`:
-  `(name & { of: [a, b] }).value`.
+  `(name: { of: [a, b] }).value`.
 - `extern Name = rust::Path;` names a Rust type that the program does not define. Its
   values can be carried and given to Rust, but not looked inside.
 - `export name;` and `export Name = rust::Path;` make a name of the program visible to Rust

@@ -12,7 +12,7 @@ include "../../graph-html/html.graph";
 // moved in the browser, with whatever was typed into its box.
 
 Todo:  { id: Str, words: Str, done: Bool };
-Model: { items: [Todo; _], made: Int32 & >= 1 };
+Model: { items: [Todo; _], made: Int32: >= 1 };
 
 // ---- the messages ----------------------------------------------------------------------
 // Plain data, told apart by `kind` (section 6). `Add` waits for `value`: the form sends the
@@ -27,52 +27,52 @@ Message: Add | Toggle | Up | Delete;
 // The items with the one whose id is `id` swapped with the one before it; the same items
 // when it is first, or not there. A struct that combines with itself (section 8), each time
 // with a shorter list.
-moved: { items: [Todo; _], id: Str, list: [Todo; _] & match items {
+moved: { items: [Todo; _], id: Str, list: [Todo; _]: match items {
     [first, second, ..later] => match second.id == id {
         true  => [second, first, ..later],
-        false => [first, ..(moved & { items: [second, ..later], id }).list],
+        false => [first, ..(moved: { items: [second, ..later], id }).list],
     },
     short => short,
 } };
 
 // What each message does to the model.
-step: { was: Model, message: Message, now: Model & match message {
-    add & Add => match add.value.trim {
+step: { was: Model, message: Message, now: Model: match message {
+    add: Add => match add.value.trim {
         ""    => was,
         // a new item goes first (`[..was.items, new]` is not yet seen to be in `Model`:
         // README, "What is not built")
         typed => { items: [{ id: f"{was.made}", words: typed, done: false }, ..was.items], made: was.made + 1 },
     },
-    tick & Toggle => { made: was.made, items: [match one.id == tick.id {
+    tick: Toggle => { made: was.made, items: [match one.id == tick.id {
         true  => { id: one.id, words: one.words, done: not one.done },
         false => one,
     } for one in was.items] },
-    up & Up => { made: was.made, items: (moved & { items: was.items, id: up.id }).list },
-    gone & Delete => { made: was.made, items: [one for one & .id != gone.id in was.items] },
+    up: Up => { made: was.made, items: (moved: { items: was.items, id: up.id }).list },
+    gone: Delete => { made: was.made, items: [one for one: .id != gone.id in was.items] },
 } };
 
 // ---- one item --------------------------------------------------------------------------
 // A row is a `Component` (an `Html` written as its `view`), with no contract: its clicks go
 // out to the list.
 
-item: Component & { todo: Todo,
-    view: li & { id: f"item-{todo.id}", key: todo.id, class: "list-row items-center", body: [
-        button & { key: "toggle", class: "btn btn-sm btn-ghost", title: "Done or not",
+item: Component: { todo: Todo,
+    view: li: { id: f"item-{todo.id}", key: todo.id, class: "list-row items-center", body: [
+        button: { key: "toggle", class: "btn btn-sm btn-ghost", title: "Done or not",
                    body: match todo.done { true => "☑", false => "☐" },
-                   onclick: Toggle & { id: todo.id } },
-        span & { class: match todo.done { true => "list-col-grow line-through opacity-50", false => "list-col-grow" },
+                   onclick: Toggle: { id: todo.id } },
+        span: { class: match todo.done { true => "list-col-grow line-through opacity-50", false => "list-col-grow" },
                  body: todo.words },
         { ..text_input, size: "sm", placeholder: "a note (stays put when the row moves)" },
-        button & { key: "up", class: "btn btn-sm", title: "Move up", body: "↑", onclick: Up & { id: todo.id } },
-        button & { key: "delete", class: "btn btn-sm btn-error btn-soft", title: "Delete", body: "✕",
-                   onclick: Delete & { id: todo.id } },
+        button: { key: "up", class: "btn btn-sm", title: "Move up", body: "↑", onclick: Up: { id: todo.id } },
+        button: { key: "delete", class: "btn btn-sm btn-error btn-soft", title: "Delete", body: "✕",
+                   onclick: Delete: { id: todo.id } },
     ] } };
 
 // ---- the list --------------------------------------------------------------------------
 
-board: Reducer & {
+board: Reducer: {
     key:      "board",
-    watching: Int32 & >= 0,
+    watching: Int32: >= 0,
     model:    Model,
     start:    { made: 4, items: [
         { id: "1", words: "Write the page as structs", done: true },
@@ -84,7 +84,7 @@ board: Reducer & {
     left: [1 for { done: false } in model.items].len,
     all:  model.items.len,
 
-    view: div & { id: "board", class: "flex flex-col gap-4", body: [
+    view: div: { id: "board", class: "flex flex-col gap-4", body: [
         // the numbers at the top
         { ..stats, class: "w-full", attrs: { id: "summary" }, body: [
             { ..stat, title: "To do", value: f"{left} of {all}" },
@@ -92,30 +92,30 @@ board: Reducer & {
             { ..stat, title: "Watching", value: watching, desc: "browsers with this page open" },
         ] },
         // the form that adds an item: it sends the words typed, as `Add`'s `value`
-        form & { key: "add", class: "join w-full", onsubmit: Add, body: [
+        form: { key: "add", class: "join w-full", onsubmit: Add, body: [
             { ..text_input, name: "words", placeholder: "Something to do", class: "join-item grow",
               attrs: { required: true, autofocus: true } },
             { ..btn, color: "primary", class: "join-item", body: "Add" },
         ] },
-        ul & { id: "items", class: "list bg-base-100 rounded-box shadow-sm",
-               body: [item & { todo: one } for one in model.items] },
+        ul: { id: "items", class: "list bg-base-100 rounded-box shadow-sm",
+               body: [item: { todo: one } for one in model.items] },
     ] },
 };
 
 // ---- the page ----------------------------------------------------------------------------
 // The whole document is what the runtime draws, so a change anywhere in it is sent as ops.
 
-page: { watching: Int32 & >= 0,
-    view: { ..frame, title: "To do", body: main & { class: "max-w-2xl mx-auto p-6 flex flex-col gap-4", body: [
-        h1 & { class: "text-3xl font-bold", body: "To do" },
-        board & { watching },
-        p & { class: "text-sm opacity-60", body: "Open this page twice: what one does, the other sees." },
-        script & { body: Html & t"GraphPatch.listen('/changes'); GraphPatch.events('/event');" },
+page: { watching: Int32: >= 0,
+    view: { ..frame, title: "To do", body: main: { class: "max-w-2xl mx-auto p-6 flex flex-col gap-4", body: [
+        h1: { class: "text-3xl font-bold", body: "To do" },
+        board: { watching },
+        p: { class: "text-sm opacity-60", body: "Open this page twice: what one does, the other sees." },
+        script: { body: Html: t"GraphPatch.listen('/changes'); GraphPatch.events('/event');" },
     ] } }.view };
 
 // a run of messages, worked out when compiling
-check: (run & { update: board.update, start: board.start, messages: [
-    Add & { value: "  Buy milk " }, Toggle & { id: "3" }, Up & { id: "3" }, Delete & { id: "1" }, Add & { value: "  " },
+check: (run: { update: board.update, start: board.start, messages: [
+    Add: { value: "  Buy milk " }, Toggle: { id: "3" }, Up: { id: "3" }, Delete: { id: "1" }, Add: { value: "  " },
 ] }).now;
 check: { made: 5, items: [
     { id: "4", words: "Buy milk", done: false },

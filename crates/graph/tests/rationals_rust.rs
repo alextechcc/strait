@@ -58,20 +58,20 @@ fn a_known_number_is_a_const_ratio_of_the_narrowest_integers() {
 
 mod bounded {
     graph::graph! {
-        recipe: { servings: Int32 & >= 1 & <= 100, flour: servings * 3 / 4, sugar: flour / 3,
+        recipe: { servings: Int32: >= 1: <= 100, flour: servings * 3 / 4, sugar: flour / 3,
                   big: flour > 10, both: flour + sugar, less: flour - 1 / 3, opposite: -flour };
-        split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people,
+        split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people,
                   over: each > 100, whole: each * people == cents };
-        wide:   { a: Int64, b: Int64 & >= 1 & <= 1000, q: a / b, r: q + 1 / 7 };
+        wide:   { a: Int64, b: Int64: >= 1: <= 1000, q: a / b, r: q + 1 / 7 };
         export recipe; export split; export wide;
     }
 }
 
-const RECIPE: &str = "recipe: { servings: Int32 & >= 1 & <= 100, flour: servings * 3 / 4, sugar: flour / 3,
+const RECIPE: &str = "recipe: { servings: Int32: >= 1: <= 100, flour: servings * 3 / 4, sugar: flour / 3,
                   big: flour > 10, both: flour + sugar, less: flour - 1 / 3, opposite: -flour };";
-const SPLIT: &str = "split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people,
+const SPLIT: &str = "split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people,
                   over: each > 100, whole: each * people == cents };";
-const WIDE: &str = "wide: { a: Int64, b: Int64 & >= 1 & <= 1000, q: a / b, r: q + 1 / 7 };";
+const WIDE: &str = "wide: { a: Int64, b: Int64: >= 1: <= 1000, q: a / b, r: q + 1 / 7 };";
 
 #[test]
 fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
@@ -80,7 +80,7 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
         let mut g = Recipe::new(RecipeInputs { servings }).unwrap();
         let s = g.settle();
         let flour: Ratio<i32> = s.flour();
-        let src = format!("{RECIPE}\nr: recipe & {{ servings: {servings} }};");
+        let src = format!("{RECIPE}\nr: recipe: {{ servings: {servings} }};");
         assert_eq!(flour.to_string(), evaluated(&src, "r.flour"), "{servings}");
         assert_eq!(s.sugar().to_string(), evaluated(&src, "r.sugar"));
         assert_eq!(s.both().to_string(), evaluated(&src, "r.both"));
@@ -92,7 +92,7 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
     for (cents, people) in [(0, 1), (100, 3), (1000, 7), (i32::MAX, 12), (i32::MAX, 1), (3600, 12)] {
         let mut g = Split::new(SplitInputs { cents, people }).unwrap();
         let s = g.settle();
-        let src = format!("{SPLIT}\nr: split & {{ cents: {cents}, people: {people} }};");
+        let src = format!("{SPLIT}\nr: split: {{ cents: {cents}, people: {people} }};");
         let each: Ratio<i32> = s.each();
         assert_eq!(each.to_string(), evaluated(&src, "r.each"), "{cents} {people}");
         assert_eq!(s.over().to_string(), evaluated(&src, "r.over"));
@@ -101,7 +101,7 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
     for (a, b) in [(i64::MAX, 1000), (i64::MIN, 999), (-7, 3), (0, 5)] {
         let mut g = Wide::new(WideInputs { a, b }).unwrap();
         let s = g.settle();
-        let src = format!("{WIDE}\nr: wide & {{ a: {a}, b: {b} }};");
+        let src = format!("{WIDE}\nr: wide: {{ a: {a}, b: {b} }};");
         assert_eq!(s.q().to_string(), evaluated(&src, "r.q"), "{a} {b}");
         assert_eq!(s.r().to_string(), evaluated(&src, "r.r"), "{a} {b}");
     }
@@ -111,13 +111,13 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
 
 mod unbounded {
     graph::graph! {
-        scaled: { amount: Rational & >= 0, by: Int32 & >= 1 & <= 8, out: amount * by / 3,
+        scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3,
                   two: out == 2, more: out > amount };
         export scaled;
     }
 }
 
-const SCALED: &str = "scaled: { amount: Rational & >= 0, by: Int32 & >= 1 & <= 8, out: amount * by / 3,
+const SCALED: &str = "scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3,
                   two: out == 2, more: out > amount };";
 
 #[test]
@@ -127,7 +127,7 @@ fn an_unbounded_number_is_a_big_rational_tested_at_the_door() {
     for ((n, d), by) in [((3, 2), 4), ((1, 3), 1), ((0, 1), 8), ((i64::MAX, 7), 8)] {
         let mut g = Scaled::new(ScaledInputs { amount: big(n, d), by }).unwrap();
         let s = g.settle();
-        let src = format!("{SCALED}\nr: scaled & {{ amount: {n} / {d}, by: {by} }};");
+        let src = format!("{SCALED}\nr: scaled: {{ amount: {n} / {d}, by: {by} }};");
         assert_eq!(s.out().to_string(), evaluated(&src, "r.out"), "{n}/{d} {by}");
         assert_eq!(s.two().to_string(), evaluated(&src, "r.two"));
         assert_eq!(s.more().to_string(), evaluated(&src, "r.more"));
@@ -143,7 +143,7 @@ fn an_unbounded_number_is_a_big_rational_tested_at_the_door() {
 
 mod refused {
     graph::graph! {
-        half: { n: Int64, h: Int32 & n / 2 };
+        half: { n: Int64, h: Int32: n / 2 };
         export half;
     }
 }

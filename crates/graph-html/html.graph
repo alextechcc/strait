@@ -4,7 +4,7 @@
 //! text is its field `html`.
 //!
 //! ```
-//! hello: p & { class: "lead", body: "Hi & bye" };
+//! hello: p: { class: "lead", body: "Hi & bye" };
 //! hello.html
 //! ```
 
@@ -13,10 +13,10 @@
 // A page is written as it is in HTML: an element is a struct, its attributes are its fields,
 // and what is inside it is its `body`.
 //
-//     greeting: p & { class: "lead", body: h1 & { body: f"Hello {name}" } };
+//     greeting: p: { class: "lead", body: h1: { body: f"Hello {name}" } };
 //
 // That struct is the page: pure data, and it is `Html`, the library's set of HTML values,
-// as a text of HTML with holes (`Html & t"…"`) is. Its field `html` is the page written out:
+// as a text of HTML with holes (`Html: t"…"`) is. Its field `html` is the page written out:
 // each element's `html` is made from what is inside it (an element its own `html`, a text
 // escaped, a number written, an `Html` text as it is), so `greeting.html` is the whole page
 // and no part is written out by hand.
@@ -31,11 +31,11 @@
 Event: { name: Str, value: Str };
 
 // ---- elements --------------------------------------------------------------------------
-// One struct for each element of HTML. Give it fields with `&`:
+// One struct for each element of HTML. Give it fields with `:`:
 //
-//     a & { href: "/home", class: "link", body: "Home" }
-//     img & { src: "/cat.png", alt: "A cat" }
-//     ul & { body: [li & { body: w } for w in words] }
+//     a: { href: "/home", class: "link", body: "Home" }
+//     img: { src: "/cat.png", alt: "A cat" }
+//     ul: { body: [li: { body: w } for w in words] }
 //
 // - `body` is what is inside: a text, a number, an `Html` (an element, a component, below,
 //   or a text of HTML), or a list of these. A text is escaped when it is written out; an
@@ -50,130 +50,130 @@ Event: { name: Str, value: Str };
 //
 // An element is a text of HTML with holes (an `Html`): its tags, with holes for its name, its
 // attributes and what is inside it. `e` names the element being defined, with every field it is
-// given later (`e & { … }`, book/src/names/naming-the-value.md): the attributes are read by
+// given later (`e: { … }`, book/src/names/naming-the-value.md): the attributes are read by
 // walking it, and so is its `body`, which an element may not have. An element of `Void`, with
 // nothing inside and no closing tag, is a `VoidElement`: its text has no closing tag.
 
-Element: e & Html & { element: Str,
+Element: e: Html: { element: Str,
     text: "<{}{}>{}</{}>",
     with: [
         element,
-        (attrs_of & { of: e }).attrs,
+        (attrs_of: { of: e }).attrs,
         [inside for "body": inside in e],
         element,
     ],
 };
 
 /// An element with nothing inside and no closing tag (`Void`): `br`, `img`, `input`, …
-VoidElement: e & Html & { element: Str,
+VoidElement: e: Html: { element: Str,
     text: "<{}{}>",
-    with: [element, (attrs_of & { of: e }).attrs],
+    with: [element, (attrs_of: { of: e }).attrs],
 };
 
 // the document
-html: Element & { element: "html" };
-head: Element & { element: "head" };
-body: Element & { element: "body" };
-title: Element & { element: "title" };
-meta: VoidElement & { element: "meta" };
-link: VoidElement & { element: "link" };
-style: Element & { element: "style" };
-script: Element & { element: "script" };
-template: Element & { element: "template" };
+html: Element: { element: "html" };
+head: Element: { element: "head" };
+body: Element: { element: "body" };
+title: Element: { element: "title" };
+meta: VoidElement: { element: "meta" };
+link: VoidElement: { element: "link" };
+style: Element: { element: "style" };
+script: Element: { element: "script" };
+template: Element: { element: "template" };
 // sections
-main: Element & { element: "main" };
-header: Element & { element: "header" };
-footer: Element & { element: "footer" };
-nav: Element & { element: "nav" };
-section: Element & { element: "section" };
-article: Element & { element: "article" };
-aside: Element & { element: "aside" };
-div: Element & { element: "div" };
-h1: Element & { element: "h1" };
-h2: Element & { element: "h2" };
-h3: Element & { element: "h3" };
-h4: Element & { element: "h4" };
-h5: Element & { element: "h5" };
-h6: Element & { element: "h6" };
+main: Element: { element: "main" };
+header: Element: { element: "header" };
+footer: Element: { element: "footer" };
+nav: Element: { element: "nav" };
+section: Element: { element: "section" };
+article: Element: { element: "article" };
+aside: Element: { element: "aside" };
+div: Element: { element: "div" };
+h1: Element: { element: "h1" };
+h2: Element: { element: "h2" };
+h3: Element: { element: "h3" };
+h4: Element: { element: "h4" };
+h5: Element: { element: "h5" };
+h6: Element: { element: "h6" };
 // text
-p: Element & { element: "p" };
-span: Element & { element: "span" };
-a: Element & { element: "a" };
-b: Element & { element: "b" };
-i: Element & { element: "i" };
-u: Element & { element: "u" };
-s: Element & { element: "s" };
-q: Element & { element: "q" };
-em: Element & { element: "em" };
-strong: Element & { element: "strong" };
-small: Element & { element: "small" };
-mark: Element & { element: "mark" };
-code: Element & { element: "code" };
-pre: Element & { element: "pre" };
-kbd: Element & { element: "kbd" };
-sub: Element & { element: "sub" };
-sup: Element & { element: "sup" };
-abbr: Element & { element: "abbr" };
-time: Element & { element: "time" };
-blockquote: Element & { element: "blockquote" };
-br: VoidElement & { element: "br" };
-hr: VoidElement & { element: "hr" };
+p: Element: { element: "p" };
+span: Element: { element: "span" };
+a: Element: { element: "a" };
+b: Element: { element: "b" };
+i: Element: { element: "i" };
+u: Element: { element: "u" };
+s: Element: { element: "s" };
+q: Element: { element: "q" };
+em: Element: { element: "em" };
+strong: Element: { element: "strong" };
+small: Element: { element: "small" };
+mark: Element: { element: "mark" };
+code: Element: { element: "code" };
+pre: Element: { element: "pre" };
+kbd: Element: { element: "kbd" };
+sub: Element: { element: "sub" };
+sup: Element: { element: "sup" };
+abbr: Element: { element: "abbr" };
+time: Element: { element: "time" };
+blockquote: Element: { element: "blockquote" };
+br: VoidElement: { element: "br" };
+hr: VoidElement: { element: "hr" };
 // lists
-ul: Element & { element: "ul" };
-ol: Element & { element: "ol" };
-li: Element & { element: "li" };
-dl: Element & { element: "dl" };
-dt: Element & { element: "dt" };
-dd: Element & { element: "dd" };
+ul: Element: { element: "ul" };
+ol: Element: { element: "ol" };
+li: Element: { element: "li" };
+dl: Element: { element: "dl" };
+dt: Element: { element: "dt" };
+dd: Element: { element: "dd" };
 // tables
-table: Element & { element: "table" };
-caption: Element & { element: "caption" };
-thead: Element & { element: "thead" };
-tbody: Element & { element: "tbody" };
-tfoot: Element & { element: "tfoot" };
-tr: Element & { element: "tr" };
-th: Element & { element: "th" };
-td: Element & { element: "td" };
+table: Element: { element: "table" };
+caption: Element: { element: "caption" };
+thead: Element: { element: "thead" };
+tbody: Element: { element: "tbody" };
+tfoot: Element: { element: "tfoot" };
+tr: Element: { element: "tr" };
+th: Element: { element: "th" };
+td: Element: { element: "td" };
 // forms
-form: Element & { element: "form" };
-label: Element & { element: "label" };
-input: VoidElement & { element: "input" };
-button: Element & { element: "button" };
-select: Element & { element: "select" };
-option: Element & { element: "option" };
-optgroup: Element & { element: "optgroup" };
-textarea: Element & { element: "textarea" };
-fieldset: Element & { element: "fieldset" };
-legend: Element & { element: "legend" };
-datalist: Element & { element: "datalist" };
-output: Element & { element: "output" };
-progress: Element & { element: "progress" };
-meter: Element & { element: "meter" };
+form: Element: { element: "form" };
+label: Element: { element: "label" };
+input: VoidElement: { element: "input" };
+button: Element: { element: "button" };
+select: Element: { element: "select" };
+option: Element: { element: "option" };
+optgroup: Element: { element: "optgroup" };
+textarea: Element: { element: "textarea" };
+fieldset: Element: { element: "fieldset" };
+legend: Element: { element: "legend" };
+datalist: Element: { element: "datalist" };
+output: Element: { element: "output" };
+progress: Element: { element: "progress" };
+meter: Element: { element: "meter" };
 // things that open, and media
-details: Element & { element: "details" };
-summary: Element & { element: "summary" };
-dialog: Element & { element: "dialog" };
-figure: Element & { element: "figure" };
-figcaption: Element & { element: "figcaption" };
-img: VoidElement & { element: "img" };
-picture: Element & { element: "picture" };
-source: VoidElement & { element: "source" };
-video: Element & { element: "video" };
-audio: Element & { element: "audio" };
-iframe: Element & { element: "iframe" };
-canvas: Element & { element: "canvas" };
+details: Element: { element: "details" };
+summary: Element: { element: "summary" };
+dialog: Element: { element: "dialog" };
+figure: Element: { element: "figure" };
+figcaption: Element: { element: "figcaption" };
+img: VoidElement: { element: "img" };
+picture: Element: { element: "picture" };
+source: VoidElement: { element: "source" };
+video: Element: { element: "video" };
+audio: Element: { element: "audio" };
+iframe: Element: { element: "iframe" };
+canvas: Element: { element: "canvas" };
 // drawing (SVG); `svg_text` is SVG's `text`
-svg: Element & { element: "svg" };
-g: Element & { element: "g" };
-line: Element & { element: "line" };
-rect: Element & { element: "rect" };
-circle: Element & { element: "circle" };
-ellipse: Element & { element: "ellipse" };
-path: Element & { element: "path" };
-polyline: Element & { element: "polyline" };
-polygon: Element & { element: "polygon" };
-svg_text: Element & { element: "text" };
-svg_title: Element & { element: "title" };
+svg: Element: { element: "svg" };
+g: Element: { element: "g" };
+line: Element: { element: "line" };
+rect: Element: { element: "rect" };
+circle: Element: { element: "circle" };
+ellipse: Element: { element: "ellipse" };
+path: Element: { element: "path" };
+polyline: Element: { element: "polyline" };
+polygon: Element: { element: "polygon" };
+svg_text: Element: { element: "text" };
+svg_title: Element: { element: "title" };
 
 /// The elements with nothing inside and no closing tag.
 Void: in [
@@ -199,9 +199,9 @@ Method: in ["get", "post", "dialog"];
 
 /// A field's name as an attribute's: `_` is `-`, and a `_` at the end is left out.
 attr_name: { of: Str,
-    dashed: (replace & { text: of, this: "_", with: "-" }).text_after,
-    name: match (ends_with & { text: of, this: "_" }).value {
-        true  => (join & { parts: dashed.chars[..dashed.len - 1], by: "" }).text,
+    dashed: (replace: { text: of, this: "_", with: "-" }).text_after,
+    name: match (ends_with: { text: of, this: "_" }).value {
+        true  => (join: { parts: dashed.chars[..dashed.len - 1], by: "" }).text,
         false => dashed,
     },
 };
@@ -227,16 +227,16 @@ attrs_of: { of: {},
         // a name that is not an attribute gives nothing, and its value is not read
         attr in match field is NotAttr {
             true  => [],
-            false => match (attr_value & { field, of: given }).value {
-                true             => [Html & { text: " {}", with: [(attr_name & { of: field }).name] }],
+            false => match (attr_value: { field, of: given }).value {
+                true             => [Html: { text: " {}", with: [(attr_name: { of: field }).name] }],
                 false            => [],
-                words & Str      => [Html & {
+                words: Str      => [Html: {
                     text: " {}=\"{}\"",
-                    with: [(attr_name & { of: field }).name, words],
+                    with: [(attr_name: { of: field }).name, words],
                 }],
-                number & Numeric => [Html & {
+                number: Numeric => [Html: {
                     text: " {}=\"{}\"",
-                    with: [(attr_name & { of: field }).name, number],
+                    with: [(attr_name: { of: field }).name, number],
                 }],
                 _ => [],
             },
@@ -262,21 +262,21 @@ frame: {
     body:   [],
     scripts: match htmx {
         true  => [
-            script & { src: f"{assets}/htmx.min.js", body: "" },
-            script & { src: f"{assets}/idiomorph-ext.min.js", body: "" },
-            script & { src: f"{assets}/graph-patch.js", body: "" },
+            script: { src: f"{assets}/htmx.min.js", body: "" },
+            script: { src: f"{assets}/idiomorph-ext.min.js", body: "" },
+            script: { src: f"{assets}/graph-patch.js", body: "" },
         ],
         false => [],
     },
     // (`^body` is the element: inside these braces `body` is this struct's field)
-    shown: ^body & { hx_ext: "morph", body },
-    view: html & { lang, data_theme: theme, body: [
-        head & { body: [
-            meta & { charset: "utf-8" },
-            meta & { name: "viewport", content: "width=device-width, initial-scale=1" },
-            ^title & { body: title },
-            link & { rel: "stylesheet", href: f"{assets}/daisyui.css" },
-            script & { src: f"{assets}/tailwind-browser.js", body: "" },
+    shown: ^body: { hx_ext: "morph", body },
+    view: html: { lang, data_theme: theme, body: [
+        head: { body: [
+            meta: { charset: "utf-8" },
+            meta: { name: "viewport", content: "width=device-width, initial-scale=1" },
+            ^title: { body: title },
+            link: { rel: "stylesheet", href: f"{assets}/daisyui.css" },
+            script: { src: f"{assets}/tailwind-browser.js", body: "" },
             ..scripts,
         ] },
         shown,
@@ -284,7 +284,7 @@ frame: {
 };
 
 // `document` is an `Html` too: the doctype, then its `view`.
-document: Html & { ..frame, text: "<!doctype html>{}", with: [view] };
+document: Html: { ..frame, text: "<!doctype html>{}", with: [view] };
 
 // ---- components ------------------------------------------------------------------------
 // A component is a struct that shows something: its `view`, an `Html` made from its other
@@ -292,7 +292,7 @@ document: Html & { ..frame, text: "<!doctype html>{}", with: [view] };
 // and a page holding it is written out with it. (Its `view` is said to be what a `body`
 // reads of an `Html`, its `content_type` and its text, not all of `Html`.)
 
-Component: Html & { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
+Component: Html: { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
 
 // ---- state: what a component keeps between clicks --------------------------------------
 // The language keeps nothing between clicks: a value is what it was written as. The host
@@ -316,19 +316,19 @@ Component: Html & { view: { content_type: "text/html", html: Str }, text: "{}", 
 // `^count` the value now (section 3). A handler may also hold `was: { … }`, the values it was
 // worked out from: when those are no longer the component's, the click is refused
 // (compare-and-set).
-Fields: Component & { state: "fields", start: {}, view: _ };
+Fields: Component: { state: "fields", start: {}, view: _ };
 
 // The handler holds a message; `update` says what a message does to the model it `was`, and
-// the runtime keeps `(update & { was: model, message }).now`, the new `model`. `start` is the
+// the runtime keeps `(update: { was: model, message }).now`, the new `model`. `start` is the
 // first model. With `keep_messages: true` the runtime also keeps each message, in order, and
 // gives them as `messages` (for a history, an undo or a replay: `run` folds them again); a
 // component that does not give `keep_messages` keeps none.
-Reducer: Component & { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
+Reducer: Component: { state: "reducer", model: _, start: _, update: { was: _, message: _, now: _ },
            keep_messages: Bool, messages: List, view: _ };
 
 // The handler holds an event; the runtime adds it to the end of `events`, which starts empty,
 // and the component's facts are read from that list.
-EventLog: Component & { state: "log", events: List, view: _ };
+EventLog: Component: { state: "log", events: List, view: _ };
 
 // ---- components: daisyUI ---------------------------------------------------------------
 // A component is a struct with a `view`, an element made from its other fields. It goes
@@ -345,8 +345,8 @@ Color: in [
     "error",
 ];
 State: in ["default", "info", "success", "warning", "error"];
-Size:  in ["xs", "sm", "md", "lg", "xl"];
-Look:  in ["default", "outline", "soft", "dash", "ghost", "link"];
+Size: in ["xs", "sm", "md", "lg", "xl"];
+Look: in ["default", "outline", "soft", "dash", "ghost", "link"];
 
 /// One class of a component: nothing for the usual value, else `name-value` ("btn-primary").
 variant: { name: Str, of: Str,
@@ -362,8 +362,8 @@ variant: { name: Str, of: Str,
 /// arrives while the program runs is written the same way.)
 spaced:  { of: Str, text: match of { "" => "", _ => f" {of}" } };
 classes: { base: Str, more: [Str; _],
-    others: (join & {
-        parts: [(spaced & { of: one }).text for one in more],
+    others: (join: {
+        parts: [(spaced: { of: one }).text for one in more],
         by:    "",
     }).text,
     text: f"{base}{others}",
@@ -381,47 +381,47 @@ classes: { base: Str, more: [Str; _],
 /// ```refused
 /// oops: { ..btn, color: "prinary" }.view;
 /// ```
-btn: Component & {
+btn: Component: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true, size is Size: true, look is Look: true,
-    view: button & attrs & {
+    view: button: attrs: {
         body,
-        class: (classes & { base: "btn", more: [
-            (variant & { name: "btn", of: color }).class,
-            (variant & { name: "btn", of: size }).class,
-            (variant & { name: "btn", of: look }).class,
+        class: (classes: { base: "btn", more: [
+            (variant: { name: "btn", of: color }).class,
+            (variant: { name: "btn", of: size }).class,
+            (variant: { name: "btn", of: look }).class,
             ^class,
         ] }).text,
     },
 };
 
 /// A small label beside something.
-badge: Component & {
+badge: Component: {
     color: "default", size: "md", look: "default", class: "", attrs: {}, body: "",
     color is Color: true,
     size is Size: true,
     look is in ["default", "outline", "soft", "dash", "ghost"]: true,
-    view: span & attrs & {
+    view: span: attrs: {
         body,
-        class: (classes & { base: "badge", more: [
-            (variant & { name: "badge", of: color }).class,
-            (variant & { name: "badge", of: size }).class,
-            (variant & { name: "badge", of: look }).class,
+        class: (classes: { base: "badge", more: [
+            (variant: { name: "badge", of: color }).class,
+            (variant: { name: "badge", of: size }).class,
+            (variant: { name: "badge", of: look }).class,
             ^class,
         ] }).text,
     },
 };
 
 /// A message that stands out.
-alert: Component & {
+alert: Component: {
     color: "default", look: "default", class: "", attrs: {}, body: "",
     color is State: true, look is in ["default", "outline", "soft", "dash"]: true,
-    view: div & attrs & {
+    view: div: attrs: {
         role: "alert",
         body,
-        class: (classes & { base: "alert", more: [
-            (variant & { name: "alert", of: color }).class,
-            (variant & { name: "alert", of: look }).class,
+        class: (classes: { base: "alert", more: [
+            (variant: { name: "alert", of: color }).class,
+            (variant: { name: "alert", of: look }).class,
             ^class,
         ] }).text,
     },
@@ -431,60 +431,60 @@ alert: Component & {
 /// not written.
 ///
 /// ```
-/// c: { ..card, title: "Hi", body: [p & { body: "inside" }] };
+/// c: { ..card, title: "Hi", body: [p: { body: "inside" }] };
 /// out: c.html;
-/// (contains & { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
+/// (contains: { text: out, this: "<h2 class=\"card-title\">Hi</h2><p>inside</p>" }).value
 /// ```
-card: Component & {
+card: Component: {
     title: "", body: [], actions: [], size: "md", look: "default", class: "", attrs: {},
     size is Size: true, look is in ["default", "border", "dash"]: true,
     // (inside an element's braces `body` and `class` are the element's own fields, so what
     // goes inside is written here, where they are the component's)
-    inside: div & { class: "card-body", body: [
-        ..match title { "" => [], _ => [h2 & { class: "card-title", body: title }] },
+    inside: div: { class: "card-body", body: [
+        ..match title { "" => [], _ => [h2: { class: "card-title", body: title }] },
         ^body,
         ..match actions {
             [] => [],
-            _  => [div & { class: "card-actions justify-end", body: actions }],
+            _  => [div: { class: "card-actions justify-end", body: actions }],
         },
     ] },
-    view: div & attrs & {
+    view: div: attrs: {
         body: inside,
-        class: (classes & { base: "card bg-base-100 shadow-sm", more: [
-            (variant & { name: "card", of: size }).class,
-            (variant & { name: "card", of: look }).class,
+        class: (classes: { base: "card bg-base-100 shadow-sm", more: [
+            (variant: { name: "card", of: size }).class,
+            (variant: { name: "card", of: look }).class,
             ^class,
         ] }).text,
     },
 };
 
 /// The bar at the top of a page: what is at its start, its middle and its end.
-navbar: Component & {
+navbar: Component: {
     start: [], center: [], end: [], class: "", attrs: {},
-    view: div & attrs & {
-        class: (classes & { base: "navbar bg-base-100 shadow-sm", more: [^class] }).text,
+    view: div: attrs: {
+        class: (classes: { base: "navbar bg-base-100 shadow-sm", more: [^class] }).text,
         body: [
-            div & { class: "navbar-start", body: start },
-            div & { class: "navbar-center", body: center },
-            div & { class: "navbar-end", body: end },
+            div: { class: "navbar-start", body: start },
+            div: { class: "navbar-center", body: center },
+            div: { class: "navbar-end", body: end },
         ],
     },
 };
 
 /// A list of links, each `[words, href]`; the one whose href is `active` is marked.
-menu: Component & {
+menu: Component: {
     items: [], active: "", direction: "vertical", size: "md", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true, size is Size: true,
-    view: ul & attrs & {
-        class: (classes & { base: "menu", more: [
+    view: ul: attrs: {
+        class: (classes: { base: "menu", more: [
             match direction { "vertical" => "", _ => "menu-horizontal" },
-            (variant & { name: "menu", of: size }).class,
+            (variant: { name: "menu", of: size }).class,
             ^class,
         ] }).text,
         body: [
-            li & { body: match href == active {
-                true  => a & { href, body: words, class: "menu-active" },
-                false => a & { href, body: words },
+            li: { body: match href == active {
+                true  => a: { href, body: words, class: "menu-active" },
+                false => a: { href, body: words },
             } }
             for [words, href] in items
         ],
@@ -492,18 +492,18 @@ menu: Component & {
 };
 
 /// Tabs, each `[words, href]`; the one whose href is `active` is the open one.
-tabs: Component & {
+tabs: Component: {
     items: [], active: "", look: "default", size: "md", class: "", attrs: {},
     look is in ["default", "border", "lift", "box"]: true, size is Size: true,
-    view: div & attrs & {
+    view: div: attrs: {
         role: "tablist",
-        class: (classes & { base: "tabs", more: [
-            (variant & { name: "tabs", of: look }).class,
-            (variant & { name: "tabs", of: size }).class,
+        class: (classes: { base: "tabs", more: [
+            (variant: { name: "tabs", of: look }).class,
+            (variant: { name: "tabs", of: size }).class,
             ^class,
         ] }).text,
         body: [
-            a & {
+            a: {
                 role:  "tab",
                 href,
                 body:  words,
@@ -516,94 +516,94 @@ tabs: Component & {
 
 /// A table of rows under headings: `head` is the headings, `rows` a list of rows, each a
 /// list of what is in its cells.
-data_table: Component & {
+data_table: Component: {
     head: [], rows: [], zebra: false, size: "md", class: "", attrs: {},
     zebra is Bool: true, size is Size: true,
-    grid: table & attrs & {
-        class: (classes & { base: "table", more: [
+    grid: table: attrs: {
+        class: (classes: { base: "table", more: [
             match zebra { true => "table-zebra", false => "" },
-            (variant & { name: "table", of: size }).class,
+            (variant: { name: "table", of: size }).class,
             ^class,
         ] }).text,
         body: [
-            thead & { body:
-                tr & { body: [th & { body: heading } for heading in head] },
+            thead: { body:
+                tr: { body: [th: { body: heading } for heading in head] },
             },
-            tbody & { body: [
-                tr & { body: [td & { body: cell } for cell in row] }
+            tbody: { body: [
+                tr: { body: [td: { body: cell } for cell in row] }
                 for row in rows
             ] },
         ],
     },
-    view: div & { class: "overflow-x-auto", body: grid },
+    view: div: { class: "overflow-x-auto", body: grid },
 };
 
 /// A box to type in. `kind` is the `type` of the `input`; `label` is written before it.
-text_input: Component & {
+text_input: Component: {
     name: "", value: "", placeholder: "", kind: "text", label: "",
     color: "default", size: "md", class: "", attrs: {},
     kind is in [
         "text", "number", "email", "password", "search", "tel", "url", "date", "time",
     ]: true,
     color is Color: true, size is Size: true,
-    box: input & attrs & { type_: kind, name, value, placeholder },
-    view: ^label & {
-        class: (classes & { base: "input", more: [
-            (variant & { name: "input", of: color }).class,
-            (variant & { name: "input", of: size }).class,
+    box: input: attrs: { type_: kind, name, value, placeholder },
+    view: ^label: {
+        class: (classes: { base: "input", more: [
+            (variant: { name: "input", of: color }).class,
+            (variant: { name: "input", of: size }).class,
             ^class,
         ] }).text,
         body: [
-            ..match label { "" => [], _ => [span & { class: "label", body: label }] },
+            ..match label { "" => [], _ => [span: { class: "label", body: label }] },
             box,
         ],
     },
 };
 
 /// A choice of one of `options`, each `[value, words]`; `selected` is the value chosen.
-select_input: Component & {
+select_input: Component: {
     name: "", options: [], selected: "",
     color: "default", size: "md", class: "", attrs: {},
     color is Color: true, size is Size: true,
-    view: select & attrs & {
+    view: select: attrs: {
         name,
-        class: (classes & { base: "select", more: [
-            (variant & { name: "select", of: color }).class,
-            (variant & { name: "select", of: size }).class,
+        class: (classes: { base: "select", more: [
+            (variant: { name: "select", of: color }).class,
+            (variant: { name: "select", of: size }).class,
             ^class,
         ] }).text,
         body: [
-            option & { value, body: words, selected: value == ^selected }
+            option: { value, body: words, selected: value == ^selected }
             for [value, words] in options
         ],
     },
 };
 
 /// A switch, and a box to tick.
-toggle: Component & {
+toggle: Component: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
-    view: input & attrs & {
+    view: input: attrs: {
         type_: "checkbox",
         name,
         checked,
-        class: (classes & { base: "toggle", more: [
-            (variant & { name: "toggle", of: color }).class,
-            (variant & { name: "toggle", of: size }).class,
+        class: (classes: { base: "toggle", more: [
+            (variant: { name: "toggle", of: color }).class,
+            (variant: { name: "toggle", of: size }).class,
             ^class,
         ] }).text,
     },
 };
-checkbox: Component & {
+checkbox: Component: {
     name: "", checked: false, color: "default", size: "md", class: "", attrs: {},
     checked is Bool: true, color is Color: true, size is Size: true,
-    view: input & attrs & {
+    view: input: attrs: {
         type_: "checkbox",
         name,
         checked,
-        class: (classes & { base: "checkbox", more: [
-            (variant & { name: "checkbox", of: color }).class,
-            (variant & { name: "checkbox", of: size }).class,
+        class: (classes: { base: "checkbox", more: [
+            (variant: { name: "checkbox", of: color }).class,
+            (variant: { name: "checkbox", of: size }).class,
             ^class,
         ] }).text,
     },
@@ -611,40 +611,40 @@ checkbox: Component & {
 
 /// A window over the page. It is opened by `id`: `onclick: "the_id.showModal()"` on a
 /// button; its own "Close" button closes it.
-modal: Component & {
+modal: Component: {
     id: "modal", title: "", body: [], actions: [], class: "", attrs: {},
-    inside: div & { class: (classes & { base: "modal-box", more: [^class] }).text, body: [
+    inside: div: { class: (classes: { base: "modal-box", more: [^class] }).text, body: [
         ..match title {
             "" => [],
-            _  => [h3 & { class: "text-lg font-bold", body: title }],
+            _  => [h3: { class: "text-lg font-bold", body: title }],
         },
         ^body,
-        div & { class: "modal-action", body: [
+        div: { class: "modal-action", body: [
             ..actions,
-            form & { method: "dialog", body: button & { class: "btn", body: "Close" } },
+            form: { method: "dialog", body: button: { class: "btn", body: "Close" } },
         ] },
     ] },
-    view: dialog & attrs & { id, class: "modal", body: inside },
+    view: dialog: attrs: { id, class: "modal", body: inside },
 };
 
 /// One number with what it is and a note under it; `stats` is several side by side.
-stat: Component & {
+stat: Component: {
     title: "", value: "", desc: "", class: "", attrs: {},
-    view: div & attrs & {
-        class: (classes & { base: "stat", more: [^class] }).text,
+    view: div: attrs: {
+        class: (classes: { base: "stat", more: [^class] }).text,
         body: [
-            div & { class: "stat-title", body: title },
-            div & { class: "stat-value", body: value },
-            ..match desc { "" => [], _ => [div & { class: "stat-desc", body: desc }] },
+            div: { class: "stat-title", body: title },
+            div: { class: "stat-value", body: value },
+            ..match desc { "" => [], _ => [div: { class: "stat-desc", body: desc }] },
         ],
     },
 };
-stats: Component & {
+stats: Component: {
     body: [], direction: "horizontal", class: "", attrs: {},
     direction is in ["vertical", "horizontal"]: true,
-    view: div & attrs & {
+    view: div: attrs: {
         body,
-        class: (classes & { base: "stats shadow", more: [
+        class: (classes: { base: "stats shadow", more: [
             match direction { "vertical" => "stats-vertical", _ => "" },
             ^class,
         ] }).text,
@@ -652,39 +652,39 @@ stats: Component & {
 };
 
 /// How far along something is: `value` out of `out_of`.
-progress_bar: Component & {
+progress_bar: Component: {
     value: 0, out_of: 100, color: "default", class: "", attrs: {},
     color is Color: true,
-    view: progress & attrs & {
+    view: progress: attrs: {
         value,
         max_: out_of,
-        class: (classes & { base: "progress", more: [
-            (variant & { name: "progress", of: color }).class,
+        class: (classes: { base: "progress", more: [
+            (variant: { name: "progress", of: color }).class,
             ^class,
         ] }).text,
     },
 };
 
 /// Something is being worked out.
-loading: Component & {
+loading: Component: {
     look: "spinner", size: "md", class: "", attrs: {},
     look is in ["spinner", "dots", "ring", "ball", "bars", "infinity"]: true,
     size is Size: true,
-    view: span & attrs & {
-        class: (classes & { base: "loading", more: [
+    view: span: attrs: {
+        class: (classes: { base: "loading", more: [
             f"loading-{look}",
-            (variant & { name: "loading", of: size }).class,
+            (variant: { name: "loading", of: size }).class,
             ^class,
         ] }).text,
     },
 };
 
 /// A line across, with words in it or none.
-divider: Component & {
+divider: Component: {
     body: "", class: "", attrs: {},
-    view: div & attrs & {
+    view: div: attrs: {
         body,
-        class: (classes & { base: "divider", more: [^class] }).text,
+        class: (classes: { base: "divider", more: [^class] }).text,
     },
 };
 
@@ -706,7 +706,7 @@ Steps: [Step; _];
 
 /// The values a graph starts from: what it depends on that is not known yet.
 graph_inputs: { steps: Steps,
-    names: [step.text for step & { op: "input" } in steps],
+    names: [step.text for step: { op: "input" } in steps],
 };
 
 /// How far each step is from the inputs: one more than the furthest thing it reads. A list
@@ -734,14 +734,14 @@ graph_label: { step: Step,
 };
 
 /// The picture: a row for each distance from the inputs, a line for each thing read.
-/// `(graph_view & { steps: v.graph }).view` is the drawing, an `svg` element.
-graph_view: Component & {
+/// `(graph_view: { steps: v.graph }).view` is the drawing, an `svg` element.
+graph_view: Component: {
     steps: Steps,
-    rows: (graph_rows & { steps }).rows,
+    rows: (graph_rows: { steps }).rows,
     count: steps.len,
     // a step's place in its row: how many earlier steps share the row
     column: [
-        [row for row & == rows[at] in rows[..at]].len
+        [row for row: == rows[at] in rows[..at]].len
         for at in 0..count
     ],
     px: [60 + column[at] * 130 for at in 0..count],
@@ -750,24 +750,24 @@ graph_view: Component & {
     deepest: [0, ..rows].max,
     // lines first, so the boxes are drawn over them
     lines: [
-        g & { body: [
-            line & { x1: px[read], y1: py[read], x2: px[at], y2: py[at] }
+        g: { body: [
+            line: { x1: px[read], y1: py[read], x2: px[at], y2: py[at] }
             for read in one.reads
         ] }
         for [at, one] in steps.enumerated
     ],
     boxes: [
-        g & { class: one.op, body: [
-            rect & { x: px[at] - 55, y: py[at] - 16, width: 110, height: 32, rx: 6 },
-            svg_text & {
+        g: { class: one.op, body: [
+            rect: { x: px[at] - 55, y: py[at] - 16, width: 110, height: 32, rx: 6 },
+            svg_text: {
                 x:    px[at],
                 y:    py[at] + 4,
-                body: (graph_label & { step: one }).label,
+                body: (graph_label: { step: one }).label,
             },
         ] }
         for [at, one] in steps.enumerated
     ],
-    view: svg & {
+    view: svg: {
         class:   "graph",
         role:    "img",
         viewBox: f"0 0 {120 + widest * 130} {60 + deepest * 70}",

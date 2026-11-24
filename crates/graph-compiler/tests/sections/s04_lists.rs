@@ -32,7 +32,7 @@ fn any_number_of_members() {
 
 #[test]
 fn a_count_that_is_a_set() {
-    let src = "K: [Int32; >= 1 & <= 3];\n";
+    let src = "K: [Int32; >= 1: <= 3];\n";
     holds(&format!("{src}ok: [1, 2] is K;"), "ok");
     shows(&format!("{src}ok: [] is K;"), "ok", "false");
     shows(&format!("{src}ok: [1, 2, 3, 4] is K;"), "ok", "false");
@@ -62,12 +62,12 @@ fn a_repeating_group() {
 fn a_count_from_another_field() {
     let src = "Packet: { count: UInt8, body: [UInt8; count] };\n";
     shows(
-        &format!("{src}b: (Packet & {{ count: 2, body: [5, 6] }}).body;"),
+        &format!("{src}b: (Packet: {{ count: 2, body: [5, 6] }}).body;"),
         "b",
         "[5, 6]",
     );
     fails(
-        &format!("{src}b: (Packet & {{ count: 3, body: [5, 6] }}).body;"),
+        &format!("{src}b: (Packet: {{ count: 3, body: [5, 6] }}).body;"),
         "b",
     );
 }
@@ -121,8 +121,8 @@ fn members_that_vary_or_one_kind_for_all() {
     shows("ok: [1, \"a\"] is ([Int32; _] | [Str; _]);", "ok", "false");
     holds("ok: [1, 2] is ([Int32; _] | [Str; _]);", "ok");
     let src = "same: { k: Int32, xs: [k; _] };\n";
-    shows(&format!("{src}x: (same & {{ k: 7, xs: [7, 7] }}).xs;"), "x", "[7, 7]");
-    fails(&format!("{src}x: (same & {{ k: 7, xs: [7, 8] }}).xs;"), "x");
+    shows(&format!("{src}x: (same: {{ k: 7, xs: [7, 7] }}).xs;"), "x", "[7, 7]");
+    fails(&format!("{src}x: (same: {{ k: 7, xs: [7, 8] }}).xs;"), "x");
 }
 
 // ---------------------------------------------------------------- & of sets of lists
@@ -130,19 +130,19 @@ fn members_that_vary_or_one_kind_for_all() {
 #[test]
 fn combining_sets_of_lists() {
     // Int32s in threes
-    let src = "M: [Int32; _] & [_, _, _; _];\n";
+    let src = "M: [Int32; _]: [_, _, _; _];\n";
     holds(&format!("{src}ok: [1, 2, 3] is M;"), "ok");
     shows(&format!("{src}ok: [1, 2, 3, 4] is M;"), "ok", "false");
     shows(&format!("{src}ok: [1, 2, \"c\"] is M;"), "ok", "false");
     // a group of three narrowed to six members is two groups
     assert_eq!(
-        type_of("t: [Int32, Str, Bool; _] & { len: 6 };", "t"),
+        type_of("t: [Int32, Str, Bool; _]: { len: 6 };", "t"),
         "[Int32, Str, true | false, Int32, Str, true | false]"
     );
     // no list of a group of two has three members
-    does_not_build("E: [Int32, Int64; _] & { len: 3 };");
+    does_not_build("E: [Int32, Int64; _]: { len: 3 };");
     // starts with a text and ends with a number
-    let src = "W: [Str, ..List] & [..List, Int32];\n";
+    let src = "W: [Str, ..List]: [..List, Int32];\n";
     holds(&format!("{src}ok: [\"a\", 2] is W;"), "ok");
     shows(&format!("{src}ok: [2, \"a\"] is W;"), "ok", "false");
 }
@@ -158,44 +158,44 @@ fn match_arms_over_sets_of_lists_are_told_apart() {
 
 // ---------------------------------------------------------------- the bugs it fixed
 
-// `L3: List & { len: 3 }` grew without end in the REPL (more than 1 GB); then it was a set
+// `L3: List: { len: 3 }` grew without end in the REPL (more than 1 GB); then it was a set
 // whose `len` the compiler could not see had a value. It is the lists of three members.
 #[test]
 fn list_narrowed_to_three_members() {
-    let src = "L3: List & { len: 3 };\n";
+    let src = "L3: List: { len: 3 };\n";
     assert_eq!(type_of(&format!("{src}t: L3;"), "t"), "[_, _, _]");
     holds(&format!("{src}ok: [1, 2, 3] is L3;"), "ok");
     shows(&format!("{src}ok: [1, 2] is L3;"), "ok", "false");
     holds(&format!("{src}x: L3;\nok: x.len == 3;"), "ok");
 }
 
-// `B: Ints & { len: <= 2 }; [1, 2] is B` gave `false`.
+// `B: Ints: { len: <= 2 }; [1, 2] is B` gave `false`.
 #[test]
 fn a_name_that_mentions_itself_narrowed_by_len() {
-    let src = "Ints: [] | [Int32, ..Ints];\nB: Ints & { len: <= 2 };\n";
+    let src = "Ints: [] | [Int32, ..Ints];\nB: Ints: { len: <= 2 };\n";
     assert_eq!(type_of(&format!("{src}t: B;"), "t"), "[] | [Int32] | [Int32, Int32]");
     holds(&format!("{src}ok: [1, 2] is B;"), "ok");
     shows(&format!("{src}ok: [1, 2, 3] is B;"), "ok", "false");
-    // inline: the name before `&` in a pattern is a new name, so the set is written after
+    // inline: the name before `:` in a pattern is a new name, so the set is written after
     // `_ &` (section 4)
-    holds(&format!("{src}ok: [1, 2] is (_ & Ints & {{ len: <= 2 }});"), "ok");
+    holds(&format!("{src}ok: [1, 2] is (_: Ints: {{ len: <= 2 }});"), "ok");
 }
 
-// `X: Ints & Triples` was `E-DEPTH`: the two names were unfolded without end.
+// `X: Ints: Triples` was `E-DEPTH`: the two names were unfolded without end.
 #[test]
 fn two_names_that_mention_themselves_combined() {
-    let src = "Ints: [] | [Int32, ..Ints];\nTriples: [] | [_, _, _, ..Triples];\nX: Ints & Triples;\n";
+    let src = "Ints: [] | [Int32, ..Ints];\nTriples: [] | [_, _, _, ..Triples];\nX: Ints: Triples;\n";
     holds(&format!("{src}ok: [1, 2, 3] is X;"), "ok");
     holds(&format!("{src}ok: [1, 2, 3, 4, 5, 6] is X;"), "ok");
     shows(&format!("{src}ok: [1, 2] is X;"), "ok", "false");
     shows(&format!("{src}ok: [1, \"a\", 3] is X;"), "ok", "false");
     // the named form and `[_; _]` forms are the same sets
     holds(
-        "Ints: [] | [Int32, ..Ints];\nok: [1, 2] is ([Int32; _] & Ints);",
+        "Ints: [] | [Int32, ..Ints];\nok: [1, 2] is ([Int32; _]: Ints);",
         "ok",
     );
     // two such names with no list in common but `[]`
-    let src = "Ints: [] | [Int32, ..Ints];\nStrs: [] | [Str, ..Strs];\nE: Ints & Strs;\n";
+    let src = "Ints: [] | [Int32, ..Ints];\nStrs: [] | [Str, ..Strs];\nE: Ints: Strs;\n";
     holds(&format!("{src}ok: [] is E;"), "ok");
     shows(&format!("{src}ok: [1] is E;"), "ok", "false");
 }
@@ -213,7 +213,7 @@ fn a_name_that_mentions_itself_before_the_end_is_still_checked() {
 #[test]
 fn a_large_count_is_not_written_out_between_sets() {
     holds("ok: [1, 2] is [Int32; <= 1000000];", "ok");
-    let src = "Big: [Int32; <= 1000000] & [_, _, ..List];\n";
+    let src = "Big: [Int32; <= 1000000]: [_, _, ..List];\n";
     builds(src);
 }
 
@@ -249,11 +249,11 @@ fn a_set_of_lists_has_the_fields_of_a_list_not_known_yet_everywhere() {
         }
     }
     let src = "w: [UInt16; <= 8];\n";
-    assert_eq!(type_of(&format!("{src}t: w.len;"), "t"), "Int & >= 0 & <= 8");
-    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _] & { len: <= 8 }");
+    assert_eq!(type_of(&format!("{src}t: w.len;"), "t"), "Int: >= 0: <= 8");
+    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _]: { len: <= 8 }");
     assert_eq!(type_of("w: [UInt16; 3];\nt: w.len;", "t"), "3");
     assert_eq!(type_of("w: [UInt16; 3];\nt: w.min;", "t"), "UInt16");
-    assert_eq!(type_of("w: [UInt16; 3];\nt: w.sum;", "t"), "Int & >= 0 & <= 196605");
+    assert_eq!(type_of("w: [UInt16; 3];\nt: w.sum;", "t"), "Int: >= 0: <= 196605");
     // a list that may be empty has no `max` (section 10), here as in a struct
     fails(&format!("{src}t: w.max;"), "t");
     fails("m: { w: [UInt16; <= 8], top: w.max };\nt: m.top;", "t");
@@ -298,8 +298,8 @@ fn sorted_of_members_not_known_keeps_the_length() {
         );
     }
     let src = "w: [UInt16; <= 8];\n";
-    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _] & { len: <= 8 }");
-    assert_eq!(type_of(&format!("{src}t: w.sorted.len;"), "t"), "Int & >= 0 & <= 8");
+    assert_eq!(type_of(&format!("{src}t: w.sorted;"), "t"), "[UInt16; _]: { len: <= 8 }");
+    assert_eq!(type_of(&format!("{src}t: w.sorted.len;"), "t"), "Int: >= 0: <= 8");
     // known members are still sorted while compiling
     shows("t: [3, 1, 2].sorted;", "t", "[1, 2, 3]");
     // a float may not be a number: two members could be `Unordered`
@@ -311,9 +311,9 @@ fn sorted_of_members_not_known_keeps_the_length() {
 #[test]
 fn sum_of_a_list_not_known_is_bounded_by_its_length() {
     for (set, want) in [
-        ("[UInt16; <= 8]", "Int & >= 0 & <= 524280"),
-        ("[Int8; 3]", "Int & >= -384 & <= 381"),
-        ("[Int8; >= 2 & <= 4]", "Int & >= -512 & <= 508"),
+        ("[UInt16; <= 8]", "Int: >= 0: <= 524280"),
+        ("[Int8; 3]", "Int: >= -384: <= 381"),
+        ("[Int8; >= 2: <= 4]", "Int: >= -512: <= 508"),
     ] {
         assert_eq!(type_of(&format!("w: {set};\nt: w.sum;"), "t"), want, "{set}");
         assert_eq!(

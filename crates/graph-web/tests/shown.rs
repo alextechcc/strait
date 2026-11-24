@@ -16,8 +16,8 @@ fn outputs(cells: &[&str]) -> Vec<String> {
 #[test]
 fn a_semicolon_keeps_a_cell_quiet() {
     assert_eq!(
-        outputs(&["x: 3;", "y: x + 1", "x + 10", "x + 100;", "n: Int32 & >= 0", "// a comment\nz: y * 2;\nz"]),
-        ["", "4", "13", "", "Int32 & >= 0", "8"]
+        outputs(&["x: 3;", "y: x + 1", "x + 10", "x + 100;", "n: Int32: >= 0", "// a comment\nz: y * 2;\nz"]),
+        ["", "4", "13", "", "Int32: >= 0", "8"]
     );
 }
 

@@ -997,7 +997,7 @@ impl Ev {
         Ok(None)
     }
 
-    /// `&` where one side is a list value and the other a set of lists this module asks
+    /// `:` where one side is a list value and the other a set of lists this module asks
     /// (`fits_list_forms`): the list when it fits, nothing when it does not.
     pub fn meet_list_forms(&mut self, a: &V, b: &V, span: Span) -> R<Option<V>> {
         let (v, s) = if is_list_value(a) && !is_list_value(b) {
@@ -1009,11 +1009,11 @@ impl Ev {
             if let (Some(x), Some(y)) = (self.list_items(a, span)?, self.list_items(b, span)?) {
                 return Ok(Some(self.meet(list_of(x), list_of(y), span)?));
             }
-            return unsupported(span, "`&` of two lists that do not end");
+            return unsupported(span, "`:` of two lists that do not end");
         } else {
             return Ok(None);
         };
-        // a list value and a set of lists written with `&` (`[Int32; _] &
+        // a list value and a set of lists written with `:` (`[Int32; _] &
         // { len: <= 4 }`): the list when it fits every part
         if let V::Inter(ps) = s {
             if ps.iter().any(|p| matches!(p, V::ListSet(_) | V::Struct(_))) {
@@ -1057,7 +1057,7 @@ pub(crate) fn for_chooses(f: &ast::For) -> bool {
 
 /// The set of a run of whole numbers, each one more than the one before (what `a..b` lists):
 /// the whole numbers from the first to the last, kept as its two ends. `in 0..65536` is then
-/// the same set as `Int & >= 0 & < 65536`, and costs as little to keep and to ask.
+/// the same set as `Int: >= 0: < 65536`, and costs as little to keep and to ask.
 fn whole_run(xs: &[V]) -> Option<V> {
     let num = |v: &V| match v {
         V::Val(Value::Num(n)) if crate::value::is_whole(n) => Some(n.clone()),

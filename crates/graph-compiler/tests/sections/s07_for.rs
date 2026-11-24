@@ -23,7 +23,7 @@ fn for_in_brackets_changes_each_member() {
 
 #[test]
 fn for_pattern_chooses_members() {
-    shows(&format!("{XS}big: [x for x & > 1 in xs];"), "big", "[3, 2]");
+    shows(&format!("{XS}big: [x for x: > 1 in xs];"), "big", "[3, 2]");
 }
 
 #[test]
@@ -46,9 +46,9 @@ fn members_that_do_not_fit_the_pattern_are_left_out() {
 
 #[test]
 fn a_pattern_keeps_members() {
-    shows(&format!("{XS}evens: [x for x & % 2 == 0 in xs];"), "evens", "[2]");
+    shows(&format!("{XS}evens: [x for x: % 2 == 0 in xs];"), "evens", "[2]");
     // a later pattern may read an earlier walked name
-    shows("ys: [1, 2, 3];\nup: [[a, b] for a in ys, b & > a in ys];", "up", "[[1, 2], [1, 3], [2, 3]]");
+    shows("ys: [1, 2, 3];\nup: [[a, b] for a in ys, b: > a in ys];", "up", "[[1, 2], [1, 3], [2, 3]]");
     // a test of several walked names is a pattern on a list that holds its result
     shows(
         "ys: [1, 2, 3];\nsum4: [[a, b] for [a, b, true] in [[a, b, a + b == 4] for a in ys, b in ys]];",
@@ -63,7 +63,7 @@ fn a_condition_after_the_in_parts_is_refused() {
     assert_eq!(e.code, "E-SYNTAX");
     assert!(e.message.contains("keeps the members its pattern fits"), "{}", e.message);
     assert!(
-        e.help.as_deref().unwrap_or("").contains("`for x & % 2 == 0 in xs`"),
+        e.help.as_deref().unwrap_or("").contains("`for x: % 2 == 0 in xs`"),
         "{:?}",
         e.help
     );
@@ -142,15 +142,15 @@ fn walk_the_positions_to_have_them() {
 fn list_of_any_number_of_int32s() {
     let l = "L: [Int32; _];\n";
     holds(
-        &format!("{l}ok: match [1, 2, 3] {{ _ & L => true, _ => false }};"),
+        &format!("{l}ok: match [1, 2, 3] {{ _: L => true, _ => false }};"),
         "ok",
     );
     holds(
-        &format!("{l}ok: match [] {{ _ & L => true, _ => false }};"),
+        &format!("{l}ok: match [] {{ _: L => true, _ => false }};"),
         "ok",
     );
     shows(
-        &format!("{l}ok: match [\"a\"] {{ _ & L => true, _ => false }};"),
+        &format!("{l}ok: match [\"a\"] {{ _: L => true, _ => false }};"),
         "ok",
         "false",
     );

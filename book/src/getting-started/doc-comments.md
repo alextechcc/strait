@@ -28,7 +28,7 @@ an example, and no comment, in it or anywhere else, means anything to the progra
 
 ~~~graph
 /// ```
-/// kitchen: Room & { w: 3, h: 4 };
+/// kitchen: Room: { w: 3, h: 4 };
 /// kitchen.area
 /// ```
 ~~~

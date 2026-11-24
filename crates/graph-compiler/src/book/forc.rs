@@ -214,7 +214,7 @@ impl Ev {
                 }
                 _ => Ok(src),
             },
-            // whole numbers in several runs (`Int & % 2 == 0 & >= 0 & < 10`): from the least
+            // whole numbers in several runs (`Int: % 2 == 0: >= 0: < 10`): from the least
             // up, when they are not too many to lay out
             V::Num(ns) if ns.is_whole() => match ns.members(100_000) {
                 Some(mut ms) => {

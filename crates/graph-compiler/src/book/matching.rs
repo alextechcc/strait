@@ -30,7 +30,7 @@ fn any_list(n: usize, open: bool) -> V {
 
 impl Ev {
     /// The library's shapes a list pattern of `n` items stands for: `Empty` for `[]`,
-    /// `Cons & { first: _, rest: … }` for each item, and `List` after `..`.
+    /// `Cons: { first: _, rest: … }` for each item, and `List` after `..`.
     fn list_pattern_shape(&mut self, n: usize, open: bool, span: Span) -> R<Option<V>> {
         let get = |ev: &mut Self, name: &str| -> R<Option<V>> {
             match ev.lib_by_name.get(name).copied() {
@@ -57,7 +57,7 @@ impl Ev {
 
     /// Takes `v` apart with the pattern `p`: whether it fits, and the names the pattern makes.
     /// In an arm (`arm`), a name is known to be in the arm's set; on the left of a statement,
-    /// a name and a set after `&` are statements, so the set narrows the value (section 4).
+    /// a name and a set after `:` are statements, so the set narrows the value (section 4).
     pub fn walk(
         &mut self,
         v: &V,
@@ -82,7 +82,6 @@ impl Ev {
                         let first = first.clone();
                         return self.fits(v, &first, n.span);
                     }
-                    self.lint_new_slip(n, env);
                 }
                 out.push((n.name.clone(), v.clone()));
                 Ok(Fit::Yes)
@@ -93,8 +92,8 @@ impl Ev {
                 self.fits(v, &s, e.span)
             }
             P::Within { pattern, set } => {
-                // `p & A & B` asks whether the value is in `A & B`: the sets are met first
-                // (so `k & Int32 & > 5` asks `> 5` only of numbers)
+                // `p: A: B` asks whether the value is in `A: B`: the sets are met first
+                // (so `k: Int32: > 5` asks `> 5` only of numbers)
                 let mut s = self.eval(set, env)?;
                 let mut pattern = pattern;
                 while let P::Within {
@@ -121,7 +120,7 @@ impl Ev {
                 } else {
                     self.meet(v.clone(), s, set.span)?
                 };
-                // what is before `&` is a pattern like any other: a name is read or new by
+                // what is before `:` is a pattern like any other: a name is read or new by
                 // the one rule, and a new one names the value narrowed
                 let f2 = self.walk(&nv, pattern, env, out, arm)?;
                 Ok(self.fit_and(f, f2))
@@ -150,9 +149,9 @@ impl Ev {
                 let mut shape = any_list(items.len(), rest.is_some());
                 let mut f = self.fits(v, &shape, p.span)?;
                 if f == Fit::No && !matches!(v, V::List(_) | V::Never) {
-                    // A list written out as a struct (`Cons & { first: 10, rest: Empty }`):
+                    // A list written out as a struct (`Cons: { first: 10, rest: Empty }`):
                     // the pattern is short for the library's shapes, `[]` for `Empty` and
-                    // `[a, ..r]` for `Cons & { first: a, rest: r }` (OPEN_QUESTIONS 6).
+                    // `[a, ..r]` for `Cons: { first: a, rest: r }` (OPEN_QUESTIONS 6).
                     if let Some(s) = self.list_pattern_shape(items.len(), rest.is_some(), p.span)? {
                         f = self.fits(v, &s, p.span)?;
                         shape = s;
@@ -498,7 +497,9 @@ impl Ev {
                 ast::PatternKind::Any => true,
                 ast::PatternKind::Name(n) => {
                     let new = !self.pattern_reads(&n.name, env)?;
-                    if new {
+                    // a new name the arm never reads names nothing: beside a tag or a set of
+                    // that spelling, it is most likely that one misspelt
+                    if new && !super::strict::expr_uses(&a.result, &n.name) {
                         self.lint_new_slip(n, env);
                     }
                     new
@@ -587,28 +588,35 @@ impl Ev {
                 let (a, m) = (arms[d].span.start(), span.start());
                 (a.line, a.column) != (m.line, m.column)
             };
-            if written && self.in_own_file(env) {
-                let a_set = matches!(sv, V::Ty(_) | V::Res(..) | V::Union(_) | V::Any | V::Num(_));
+            let a_set = matches!(sv, V::Ty(_) | V::Res(..) | V::Union(_) | V::Any | V::Num(_));
+            if written && (a_set || yes.is_empty()) && self.in_own_file(env) {
                 let st = arms[d].span.start();
                 let key = (st.line, st.column);
                 let never_here = yes.first().is_some() && a_set;
                 let taken_here = yes.is_empty();
-                let w = match yes.first() {
-                    Some(&k) => super::Error::new(
-                        "W-ARM-NEVER",
-                        arms[d].span,
-                        format!(
-                            "this arm is never taken: the arm on line {} fits every value this `match` is given",
-                            ast::line(arms[others[k]].span)
-                        ),
-                    )
-                    .with_help("remove the arm, or narrow the other one"),
-                    None => super::Error::new("W-ARM-NEVER", arms[d].span, String::new()),
+                let known = self.rest_arms.get(&key).map(|e| (e.0, e.1));
+                // (the warning is written once, the first time it would be true)
+                let w = match (yes.first(), known) {
+                    (Some(&k), None | Some((false, _))) if never_here => Some(
+                        super::Error::new(
+                            "W-ARM-NEVER",
+                            arms[d].span,
+                            format!(
+                                "this arm is never taken: the arm on line {} fits every value this `match` is given",
+                                ast::line(arms[others[k]].span)
+                            ),
+                        )
+                        .with_help("remove the arm, or narrow the other one"),
+                    ),
+                    _ => None,
                 };
-                let e = self.rest_arms.entry(key).or_insert((false, false, w.clone()));
+                let e = self
+                    .rest_arms
+                    .entry(key)
+                    .or_insert_with(|| (false, false, super::Error::new("W-ARM-NEVER", arms[d].span, String::new())));
                 e.0 |= never_here;
                 e.1 |= taken_here;
-                if never_here {
+                if let Some(w) = w {
                     e.2 = w;
                 }
             }
@@ -816,12 +824,19 @@ impl Ev {
         }
     }
 
-    /// Lint: a name a pattern makes new that is a slip of a tag or a set in scope (`Missign`
-    /// beside `Missing`): it fits anything, where the name it is near would have tested.
+    /// Lint: an arm that is only a new name, which the arm never reads, one slip from a tag
+    /// or a set in scope (`Missign => 0` beside `Missing`): it fits anything, where the name
+    /// it is near would have tested.
     /// Whether it is a slip is told by the names around and what they are, never by how a
     /// name is spelt.
     fn lint_new_slip(&mut self, n: &ast::Name, env: &Env) {
         if n.name.chars().count() < 4 {
+            return;
+        }
+        // once for each place, and only in the program's own file (the library's and an
+        // included file's patterns are not the program's to fix)
+        let st = n.span.start();
+        if !self.slips_checked.insert((st.line, st.column, n.name.clone())) || !self.in_own_file(env) {
             return;
         }
         let Some(near) = self.near_name(&n.name, env) else {
@@ -863,6 +878,10 @@ impl Ev {
     /// about it (`item` from `html.graph`): the program may well have meant a new name. (The
     /// library's names are the language's words, and are meant.)
     fn lint_read_from_elsewhere(&mut self, n: &ast::Name, env: &Env) {
+        let st = n.span.start();
+        if !self.slips_checked.insert((st.line, st.column, format!("^{}", n.name))) {
+            return;
+        }
         // the scope the pattern is written in: the program's file, an included one, or the
         // library's
         let mut here: Option<usize> = None;

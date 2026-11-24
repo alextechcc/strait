@@ -34,7 +34,7 @@ fn equals_sign_in_a_statement() {
 #[test]
 fn words_the_language_keeps_say_what_to_write() {
     says("x: if true then 1 else 2;", &["`if`", "`match"]);
-    says("f: fn (x) => x + 1;", &["`fn`", "computed", "`&`"]);
+    says("f: fn (x) => x + 1;", &["`fn`", "computed", "`:`"]);
     // a word with nothing to add keeps the plain message
     let e = error("match: 3;");
     assert!(e.ends_with("cannot be a name"), "{e}");
@@ -109,7 +109,7 @@ fn another_languages_name_for_a_field() {
     says("s: \"abc\"; a: s.length;", &["characters", "`len`"]);
     says("s: \"abc\"; a: s.uppercase;", &["did you mean `upper`?"]);
     says("s: \"abc\"; a: s[0];", &["this text", "`chars`"]);
-    says("s: \"abc\"; a: s.starts_with;", &["`(starts_with & { text: s, this: \"ab\" }).value`"]);
+    says("s: \"abc\"; a: s.starts_with;", &["`(starts_with: { text: s, this: \"ab\" }).value`"]);
     says("n: 3.5; a: n.to_string;", &["`display`"]);
     says("p: { x: 1 }; a: p.keys;", &["`[k for k: _ in s]`"]);
     // a field of texts asked of a number is a field it does not have, not one still to build
@@ -153,9 +153,9 @@ fn statements_that_disagree_are_both_named() {
 
 #[test]
 fn two_sides_of_and_with_nothing_in_common() {
-    says("a: Int8 & 300;", &["`a` has no value", "`300` is not in `Int8`", "`Int8` is `Int & >= -128 & <= 127` (prelude)"]);
-    says("a: Int8 & > 200;", &["`Int8` and `> 200` have nothing in common"]);
-    says("a: (Int8 & 300) + 1;", &["`Int8 & 300` has no value for `+` to work on", "`300` is not in `Int8`"]);
+    says("a: Int8: 300;", &["`a` has no value", "`300` is not in `Int8`", "`Int8` is `Int: >= -128: <= 127` (prelude)"]);
+    says("a: Int8: > 200;", &["`Int8` and `> 200` have nothing in common"]);
+    says("a: (Int8: 300) + 1;", &["`Int8: 300` has no value for `+` to work on", "`300` is not in `Int8`"]);
 }
 
 #[test]
@@ -175,11 +175,11 @@ fn an_operator_with_no_answer_names_the_pair() {
 fn the_field_named_is_the_one_the_emptiness_starts_at() {
     // `area` is empty only because `w` is: `w` is named, with both of its statements
     says(
-        "Room: { w: Int32, h: Int32, area: w * h };\nk: Room & { w: \"wide\", h: 4 };",
+        "Room: { w: Int32, h: Int32, area: w * h };\nk: Room: { w: \"wide\", h: 4 };",
         &["`k.w` has no value", "`\"wide\"` (line 2) is not in `Int32` (line 1)", "`k.area` has no value because `k.w` has none"],
     );
     says(
-        "T: { a: Int8 & 300, b: a + 1, c: b * 2 };",
+        "T: { a: Int8: 300, b: a + 1, c: b * 2 };",
         &["`T.a` has no value", "`300` is not in `Int8`"],
     );
     says("p: { x: 1, x: 2 };", &["`p.x` has no value", "`1` (line 1)", "`2` (line 1)"]);
@@ -195,7 +195,7 @@ fn the_field_named_is_the_one_the_emptiness_starts_at() {
 #[test]
 fn a_type_that_is_false_names_the_rule_and_the_values() {
     says(
-        "Positive: { value: Int32, type: value > 0 };\nmy_number: Positive & { value: -1 };",
+        "Positive: { value: Int32, type: value > 0 };\nmy_number: Positive: { value: -1 };",
         &[
             "`my_number` is not `Sound`",
             "its `type`, `value > 0`, is `-1 > 0`, which is false",
@@ -205,8 +205,8 @@ fn a_type_that_is_false_names_the_rule_and_the_values() {
     );
     // a rule of the program is named by its definition, at any depth of the value
     says(
-        "Deep: { k: (Int & > 5) | Deep for k in Str };\nsmall: Deep & { a: 3 };",
-        &["`small` is not `Deep`", "its `a` is 3", "the set `(Int & > 5) | Deep`"],
+        "Deep: { k: (Int: > 5) | Deep for k in Str };\nsmall: Deep: { a: 3 };",
+        &["`small` is not `Deep`", "its `a` is 3", "the set `(Int: > 5) | Deep`"],
     );
 }
 
@@ -217,7 +217,7 @@ fn a_condition_that_does_not_hold_is_said_with_its_values() {
         &["the condition `used <= limit: true` does not hold", "`used <= limit` is `12 <= 10`, which is false"],
     );
     says(
-        "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S & { lo: 9, hi: 2 };",
+        "S: { lo: Int32, hi: Int32, lo <= hi: true };\ns: S: { lo: 9, hi: 2 };",
         &["`s` has no value: its condition `lo <= hi: true` does not hold", "`9 <= 2`", "written on line 1"],
     );
 }
@@ -226,10 +226,10 @@ fn a_condition_that_does_not_hold_is_said_with_its_values() {
 fn a_value_outside_a_set_names_the_set_and_what_it_is() {
     says(
         "a: Int8;\na: 300;",
-        &["`300` (line 2) is not in `Int8` (line 1)", "`Int8` is `Int & >= -128 & <= 127` (prelude)"],
+        &["`300` (line 2) is not in `Int8` (line 1)", "`Int8` is `Int: >= -128: <= 127` (prelude)"],
     );
     says(
-        "a: Int32 & 2000000000;\nb: Int32 & a + a;",
+        "a: Int32: 2000000000;\nb: Int32: a + a;",
         &["`a + a` is `2000000000 + 2000000000`, that is 4000000000, which is not in `Int32`"],
     );
     says(

@@ -5,8 +5,8 @@ fn units_with(extra: &str) -> String {
     format!("{units}\n{extra}")
 }
 
-const PACE: &str = "pace: { distance: Kilometres & { amount: Float64 },
-        taken:    Hours & { amount: Float64 },
+const PACE: &str = "pace: { distance: Kilometres: { amount: Float64 },
+        taken:    Hours: { amount: Float64 },
         speed:    distance / taken };";
 
 fn squash(s: &str) -> String {
@@ -24,9 +24,9 @@ fn what_is_left_of_pace() {
 pace_speed_unit: { dims: { A: 0, K: 0, cd: 0, kg: 0, m: 1, mol: 0, s: -1 }, offset: 0, scale: 5 / 18, short_name: "km/h" };
 
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    speed: Quantity & { amount: distance.amount / taken.amount, unit: pace_speed_unit },
-    taken: Hours & { amount: Float64 },
+    distance: Kilometres: { amount: Float64 },
+    speed: Quantity: { amount: distance.amount / taken.amount, unit: pace_speed_unit },
+    taken: Hours: { amount: Float64 },
 };
 "#;
     assert_eq!(squash(&left), squash(want));
@@ -35,7 +35,7 @@ pace: {
 #[test]
 fn what_is_left_of_pace_given_its_inputs_is_its_value() {
     let p = crate::support::source(&units_with(&format!(
-        "{PACE}\ngiven: pace & {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }};"
+        "{PACE}\ngiven: pace: {{ distance: {{ amount: 12.5.float }}, taken: {{ amount: 0.25.float }} }};"
     ))).evaluate()
     .expect("builds");
     let left = p.what_is_left("given").expect("written");

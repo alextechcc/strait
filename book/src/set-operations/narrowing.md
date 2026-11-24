@@ -14,15 +14,17 @@ a: > 0;
 a: 3;              // a is 3: it is an Int32, above zero, and 3
 ```
 
-This is the same as writing the sets together with `&`: `a: Int32 & > 0 & 3;`.
+This is the same as writing the sets in one chain: `a: Int32: > 0: 3;`. Each `:` narrows
+what is before it by what is after it, so a chain says the same as its statements one by
+one.
 
 Statements have no order, so there is no "earlier" or "later" statement about a name.
 Wherever in the scope they are written, all of them hold, and every use of the name sees
 the result of all of them.
 
-**A set may be empty. A value may not.** `Int8 & > 200` has nothing in it. It is `never`,
-the empty set. As a pattern it simply fits nothing: `Int32 | (Int8 & > 200)` is `Int32`, and
-`5 is (Int8 & > 200)` is `false`. But a name, a field and a member of a list each hold a value,
+**A set may be empty. A value may not.** `Int8: > 200` has nothing in it. It is `never`,
+the empty set. As a pattern it simply fits nothing: `Int32 | (Int8: > 200)` is `Int32`, and
+`5 is (Int8: > 200)` is `false`. But a name, a field and a member of a list each hold a value,
 and so do what a `match` looks at and what an operator works on. Each of these must be known
 not to be empty. Where one is empty, the program does not build, at that place, whether or
 not anything reads it. Where it is empty only for some of what a struct could be given, those
@@ -31,14 +33,14 @@ refuses them when Rust gives them ([Rust](../rust/README.md)). A `match` therefo
 never looks at an empty value, and only the arms that can be taken are checked.
 
 ```graph
-odd: Int8 & > 200;      // does not build: odd has no value
+odd: Int8: > 200;      // does not build: odd has no value
 ```
 
 Outside its own scope, nothing changes a name. Using a name in another pattern makes a
 new value and leaves the old one as it was:
 
 ```graph
-b: a & Int8;       // b is 3 too. Nothing more has been said about a.
+b: a: Int8;       // b is 3 too. Nothing more has been said about a.
 ```
 
 A name is always a set, and using it in a pattern means that set. `x: y` says `x` lies

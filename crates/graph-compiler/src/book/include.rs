@@ -279,7 +279,6 @@ fn load(
                                 kind: ast::ExprKind::Here,
                                 span: t.name.span,
                             },
-                            arrow: false,
                             span: t.span,
                             doc: t.doc.clone(),
                         })),
@@ -296,7 +295,6 @@ fn load(
                         kind: ast::ExprKind::Struct { entries },
                         span: inc.span,
                     },
-                    arrow: false,
                     span: inc.span,
                     doc: None,
                 }));

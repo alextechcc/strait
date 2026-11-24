@@ -143,11 +143,11 @@ written on its right. `42` is a set with one value in it. `Int` is the set of al
 numbers. So `answer: 42` and `age: Int` are the same kind of statement. One of them happens
 to leave a single value.
 
-Sets are put together with two signs. `&` means "in both", and `|` means "in either":
+Sets are put together with two signs. `:` means "in both", and `|` means "in either":
 
 ```
-Adult: Int & >= 18;         // a whole number, and 18 or more
-Teen:  in 13..=19;          // the whole numbers from 13 to 19
+Adult: Int: >= 18;         // a whole number, and 18 or more
+Teen: in 13..=19;          // the whole numbers from 13 to 19
 Small: 1 | 2 | 3;           // one of these three
 ```
 
@@ -162,7 +162,7 @@ false
 > 2 is Small
 true
 > Adult
-Int & >= 18
+Int: >= 18
 ```
 
 `Adult` is a name like `answer`. Nobody narrowed it down to one value, and that is all a
@@ -192,9 +192,9 @@ age: Adult;
 ```
 $ cargo graph repl examples/tour/02_narrowing.graph
 > age
-Int & >= 18
+Int: >= 18
 > age + 1
-age + 1, where age: Int & >= 18
+age + 1, where age: Int: >= 18
 ```
 
 A set may be empty. No number is both an `Int8` (-128 to 127) and above 200. The empty set is
@@ -202,13 +202,13 @@ written `never`. Asking about it is fine:
 
 ```
 $ cargo graph repl examples/tour/02_narrowing.graph
-> Int8 & > 200
+> (Int8: > 200)
 never
-> 5 is (Int8 & > 200)
+> 5 is (Int8: > 200)
 false
 ```
 
-But a name must have a value. A statement `odd: Int8 & > 200;` does not build
+But a name must have a value. A statement `odd: Int8: > 200;` does not build
 ([When a program does not build](#when-a-program-does-not-build)). This one rule is the
 language's whole error checking: a mistake is a name left with nothing it could be.
 
@@ -234,10 +234,10 @@ Room: { w: Int32, h: Int32, area: w * h };
 follows from the other two. `Room` is a set, like `Adult`: the set of every room there could
 be.
 
-Now narrow it, with the same `&` as in step 2:
+Now narrow it, with the same `:` as in step 2:
 
 ```
-kitchen: Room & { w: 3, h: 4 };
+kitchen: Room: { w: 3, h: 4 };
 ```
 
 "The rooms whose `w` is 3 and whose `h` is 4." There is only one such room, so everything
@@ -249,12 +249,12 @@ $ cargo graph repl examples/tour/03_structs.graph
 { area: 12, h: 4, w: 3 }
 > kitchen.area
 12
-> (Room & { w: 2, h: 2 }).area
+> (Room: { w: 2, h: 2 }).area
 4
 ```
 
 **This is how everything is worked out in the language.** There is nothing else to learn for
-it: write a struct with a computed field, give it the other fields with `&`, and read the
+it: write a struct with a computed field, give it the other fields with `:`, and read the
 computed one. `Room` works out areas. Later steps have structs that work out a factorial, a
 sum of two vectors, a speed. They are all used this same way.
 
@@ -264,8 +264,8 @@ Fields may be given a few at a time, and a struct that still waits for one is a 
 good value:
 
 ```
-wide: Room & { w: 10 };     // still waits for h
-hall: wide & { h: 2 };
+wide: Room: { w: 10 };     // still waits for h
+hall: wide: { h: 2 };
 ```
 
 ```
@@ -304,7 +304,7 @@ room is one of them:
 ```
 HasArea: { area: Int };
 paint:   { wall: HasArea, coats: 2, litres: wall.area * coats / 10 };
-job:     paint & { wall: kitchen };
+job:     paint: { wall: kitchen };
 ```
 
 ```
@@ -418,7 +418,7 @@ step 2, since a range is a list.
 
 ```
 primes: [2, 3, 5, 7];
-Prime:  in primes;
+Prime: in primes;
 ```
 
 ```
@@ -439,8 +439,8 @@ false
 ```
 xs:      [3, 1, 2];
 doubled: [x * 2 for x in xs];           // change every member
-big:     [x for x & > 1 in xs];         // keep the members above 1
-evens:   [x for x & % 2 == 0 in xs];  // keep those for which x % 2 is 0
+big:     [x for x: > 1 in xs];         // keep the members above 1
+evens:   [x for x: % 2 == 0 in xs];  // keep those for which x % 2 is 0
 squares: [i * i for i in 1..=4];        // walk a range to do something 4 times
 ```
 
@@ -458,7 +458,7 @@ $ cargo graph repl examples/tour/05_for.graph
 
 What stands between `for` and `in` is a pattern, like the left of `:` in step 4. A member
 that does not fit it is left out. That is why one form both changes and chooses: in `big`,
-the pattern `x & > 1` fits only the members above 1. It is the only way to choose: any
+the pattern `x: > 1` fits only the members above 1. It is the only way to choose: any
 test is a pattern, as in `evens`, where `% 2 == 0` is a test with its subject left out.
 
 The pattern may take a member apart, and two `in` parts give every combination:
@@ -531,9 +531,9 @@ sign: { n: Int32,
 
 ```
 $ cargo graph repl examples/tour/06_match.graph
-> (sign & { n: 7 }).word
+> (sign: { n: 7 }).word
 "positive"
-> (sign & { n: -5 }).word
+> (sign: { n: -5 }).word
 "negative"
 ```
 
@@ -550,8 +550,8 @@ This is how something wide becomes something narrower:
 
 ```
 clamp: { n: Int32,
-    value: Int8 & match n {
-        m & Int8 => m,
+    value: Int8: match n {
+        m: Int8 => m,
         > 127    => 127,
         _        => -128,
     },
@@ -560,9 +560,9 @@ clamp: { n: Int32,
 
 ```
 $ cargo graph repl examples/tour/06_match.graph
-> (clamp & { n: 5 }).value
+> (clamp: { n: 5 }).value
 5
-> (clamp & { n: 300 }).value
+> (clamp: { n: 300 }).value
 127
 ```
 
@@ -584,9 +584,9 @@ half: { n: Int,
 
 ```
 $ cargo graph repl examples/tour/06_match.graph
-> (half & { n: 10 }).value
+> (half: { n: 10 }).value
 5
-> (half & { n: 7 }).value
+> (half: { n: 7 }).value
 Odd
 ```
 
@@ -650,22 +650,22 @@ And a struct may combine with itself, with a smaller `n` each time:
 
 ```
 fact: { n: Nat,
-    value: Int & match n {
+    value: Int: match n {
         0 | 1   => 1,
-        m & > 1 => m * (fact & { n: m - 1 }).value,
+        m: > 1 => m * (fact: { n: m - 1 }).value,
     },
 };
 ```
 
 ```
 $ cargo graph repl examples/tour/07_self.graph
-> (fact & { n: 5 }).value
+> (fact: { n: 5 }).value
 120
-> (fact & { n: 10 }).value
+> (fact: { n: 10 }).value
 3628800
 ```
 
-`(fact & { n: m - 1 }).value` is step 3 again: `fact` given an `n`, and its `value` read.
+`(fact: { n: m - 1 }).value` is step 3 again: `fact` given an `n`, and its `value` read.
 Prefer the list where what you repeat is a walk along a list; use the struct for a tree or a
 search.
 
@@ -682,7 +682,7 @@ Vec2: { x: Rational, y: Rational };
 
 Vec2: {
     add: { left: Vec2, right: Vec2,
-        value: Vec2 & { x: left.x + right.x, y: left.y + right.y },
+        value: Vec2: { x: left.x + right.x, y: left.y + right.y },
     },
 };
 ```
@@ -693,8 +693,8 @@ keep the two parts apart; all statements about a name hold (step 2), so together
 one definition.
 
 ```
-p: Vec2 & { x: 1, y: 2 };
-q: Vec2 & { x: 10, y: 20 };
+p: Vec2: { x: 1, y: 2 };
+q: Vec2: { x: 10, y: 20 };
 ```
 
 ```
@@ -728,7 +728,7 @@ label: f"{n} of {total}";
 share: f"{n * 100 / total:>5}%";    // `>5`: at least 5 characters wide, to the right
 
 Item: { name: Str, qty: Int32, line: f"{qty} x {name}" };
-tea:  Item & { name: "tea", qty: 2 };
+tea:  Item: { name: "tea", qty: 2 };
 ```
 
 ```
@@ -747,7 +747,7 @@ A regex is a set of texts: the texts it matches, from the first character to the
 used like any other set.
 
 ```
-Word: Str & r"[a-z]+";
+Word: Str: r"[a-z]+";
 ```
 
 ```
@@ -764,7 +764,7 @@ escaped), and the web REPL
 shows a value in `Html` as a page.
 
 ```
-card: Html & t"<p>{n} of <b>{total}</b></p>";
+card: Html: t"<p>{n} of <b>{total}</b></p>";
 ```
 
 ```
@@ -817,7 +817,7 @@ The second struct remembers something from one settle to the next:
 ```
 counter: {
     clicks: [Int32; _],     // given by Rust: what happened since the last settle
-    count:  in 0..=99,      // kept
+    count: in 0..=99,      // kept
     next:   { count: (^count + clicks.len) % 100 },    // after 99 it starts again at 0
     big:    next.count > 50,
 };
@@ -850,15 +850,15 @@ that `next.count` is in `0..=99` whenever the kept `count` is.
 
 The counter started at 95. Three clicks made it 98; four more took it past 99 and round to 2.
 
-The same file still loads in the REPL, where you give the fields with `&` as always. And
+The same file still loads in the REPL, where you give the fields with `:` as always. And
 `cargo graph expand examples/tour/10_rust.graph` prints the Rust that the compiler writes,
 if you want to see `Scale` and `Counter` themselves.
 
 ```
 $ cargo graph repl examples/tour/10_rust.graph
-> (scale & { a: 1.5.float, b: 1.float }).double
+> (scale: { a: 1.5.float, b: 1.float }).double
 3.float
-> (counter & { clicks: [5, 6], count: 99 }).next.count
+> (counter: { clicks: [5, 6], count: 99 }).next.count
 1
 ```
 
@@ -872,9 +872,9 @@ for units of measure, written in the language with nothing but what steps 1 to 9
 ```
 include "../../crates/graph/examples/units/units.graph";
 
-trip: Kilometres & { amount: 12.5 };
-time: Hours & { amount: 1 / 4 };
-walk: Metres & { amount: 500 };
+trip: Kilometres: { amount: 12.5 };
+time: Hours: { amount: 1 / 4 };
+walk: Metres: { amount: 500 };
 
 speed: trip / time;
 whole: trip + walk;
@@ -914,7 +914,7 @@ The library is about a hundred lines. Read it with the tour in mind; nothing in 
 
 ```
 Dims:     { m: Int, kg: Int, s: Int, A: Int, K: Int, mol: Int, cd: Int };
-Unit:     { dims: Dims, scale: Rational & > 0, offset: Rational, short_name: Str };
+Unit:     { dims: Dims, scale: Rational: > 0, offset: Rational, short_name: Str };
 Quantity: { unit: Unit, dims: unit.dims, amount: Rational | Float64 };
 ```
 
@@ -927,11 +927,11 @@ base units one of it is: a kilometre is 1000 metres) and a `short_name`. A `Quan
 
 ```
 kilometre:  { dims: length_dims, scale: 1000, offset: 0, short_name: "km" };
-Length:     Quantity & { dims: length_dims };
-Kilometres: Length & { unit: kilometre };
+Length:     Quantity: { dims: length_dims };
+Kilometres: Length: { unit: kilometre };
 ```
 
-So `Kilometres & { amount: 12.5 }` is a quantity whose unit is known and whose amount is
+So `Kilometres: { amount: 12.5 }` is a quantity whose unit is known and whose amount is
 12.5.
 
 **The operators** are fields of `Quantity` (step 8). Here is `add`, with a `match` on the
@@ -939,9 +939,9 @@ pair because the library's operators take more than one kind of pair:
 
 ```
 add: { left: _, right: _, value: match [left, right] {
-    [a & Quantity, b & Quantity] => Quantity & {
+    [a: Quantity, b: Quantity] => Quantity: {
         ..a,
-        dims:   a.dims & b.dims,       // a length and a time leave nothing
+        dims:   a.dims: b.dims,       // a length and a time leave nothing
         amount: a.amount + (b.amount * b.unit.scale + b.unit.offset - a.unit.offset)
                             / a.unit.scale,
     },
@@ -951,10 +951,10 @@ add: { left: _, right: _, value: match [left, right] {
 
 Read the first arm slowly, and every piece is from the tour:
 
-- `[a & Quantity, b & Quantity]` fits a pair of quantities and names them `a` and `b`
+- `[a: Quantity, b: Quantity]` fits a pair of quantities and names them `a` and `b`
   (step 6).
 - `..a` copies the left side, so the result is in the left side's unit (step 3).
-- `dims: a.dims & b.dims` is the whole check that the two measure the same thing. `&` is
+- `dims: a.dims: b.dims` is the whole check that the two measure the same thing. `:` is
   "in both" (step 2). If `a` is a length and `b` a time, nothing is in both, the field is
   empty, and there is no result. That is why `trip + time` answered `never`.
 - `amount` brings `b` into `a`'s unit and adds.
@@ -969,9 +969,9 @@ Try it:
 
 ```
 $ cargo graph repl crates/graph/examples/units/units.graph
-> ((Kilometres & { amount: 3 }) + (Metres & { amount: 500 })).amount
+> ((Kilometres: { amount: 3 }) + (Metres: { amount: 500 })).amount
 3.5
-> (convert & { from: DegreesC & { amount: 20 }, to: kelvin }).value.amount
+> (convert: { from: DegreesC: { amount: 20 }, to: kelvin }).value.amount
 293.15
 ```
 
@@ -980,8 +980,8 @@ includes the library and exports one struct:
 
 ```
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    taken:    Hours & { amount: Float64 },
+    distance: Kilometres: { amount: Float64 },
+    taken:    Hours: { amount: Float64 },
     speed:    distance / taken,
 };
 export pace;
@@ -1006,9 +1006,9 @@ $ cargo graph repl crates/graph/examples/units_book/pace.graph
 pace_speed_unit: { dims: { A: 0, K: 0, cd: 0, kg: 0, m: 1, mol: 0, s: -1 }, offset: 0, scale: 5 / 18, short_name: "km/h" };
 
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    speed: Quantity & { amount: distance.amount / taken.amount, unit: pace_speed_unit },
-    taken: Hours & { amount: Float64 },
+    distance: Kilometres: { amount: Float64 },
+    speed: Quantity: { amount: distance.amount / taken.amount, unit: pace_speed_unit },
+    taken: Hours: { amount: Float64 },
 };
 ```
 
@@ -1033,7 +1033,7 @@ It has four parts.
 
    ```
    $ cargo graph repl crates/graph/examples/sensor/sensor.graph
-   > (channel & { cal: calibration[0], count: 2111.float }).pressure.amount
+   > (channel: { cal: calibration[0], count: 2111.float }).pressure.amount
    49.82133846028646.float
    ```
 
@@ -1044,7 +1044,7 @@ It has four parts.
    ```
    monitor: {
        samples: Window,                  // given by Rust at each settle
-       sensor:  channel & { cal: calibration[0], count: samples.sum.float / samples.len.float },
+       sensor:  channel: { cal: calibration[0], count: samples.sum.float / samples.len.float },
 
        avg:     Float64,                 // kept: the smoothed pressure
        last:    Float64,                 // kept: the pressure at the settle before
@@ -1055,7 +1055,7 @@ It has four parts.
        rate:    p - last,
        high:    smooth > limit,
 
-       events:  Events & match [high, alarm] { … },
+       events:  Events: match [high, alarm] { … },
 
        next:    { avg: smooth, last: p, alarm: high },
    };
@@ -1119,12 +1119,12 @@ is a page with two inputs, and it is the best one to play with: in the web REPL,
 ```
 page: {
     name:  Str,
-    count: Int32 & >= 0,
+    count: Int32: >= 0,
     …
     twice:   count * 2,
-    heading: Html & t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
+    heading: Html: t"<h1>Hello, <span id=\"name\">{shown_name}</span>!</h1>",
     …
-    html: Html & t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
+    html: Html: t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
 };
 ```
 
@@ -1136,8 +1136,8 @@ out again; the heading is not.
 The larger page has one idea of its own: **give something once, and pass the result down.**
 
 ```
-UserProfile: Component & { db: {}, user_id: Str,
-    user:  (get & { from: db, at: user_id }).value,
+UserProfile: Component: { db: {}, user_id: Str,
+    user:  (get: { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     …
 };
@@ -1149,26 +1149,26 @@ is the field of that name, or the tag `Missing`.
 
 ```
 $ cargo graph repl crates/graph/examples/reactive_page/page.graph
-> (UserProfile & { db: { u1: "Ann" }, user_id: "u1" }).shown
+> (UserProfile: { db: { u1: "Ann" }, user_id: "u1" }).shown
 "Ann"
-> (UserProfile & { db: { u1: "Ann" }, user_id: "u7" }).shown
+> (UserProfile: { db: { u1: "Ann" }, user_id: "u7" }).shown
 "u7"
 ```
 
 The page gives the table once, near the top:
 
 ```
-profile: UserProfile & { db: … },
+profile: UserProfile: { db: … },
 ```
 
 `profile` is a `UserProfile` that waits only for a `user_id`, just as `wide` in step 3 was a
 room that waited only for its `h`. It is an ordinary value, so it is handed down:
 
 ```
-banner: Component & { show_user: UserProfile, current: Str,
-    view: header & { body: [
+banner: Component: { show_user: UserProfile, current: Str,
+    view: header: { body: [
         "Signed in as ",
-        show_user & { user_id: current },
+        show_user: { user_id: current },
     ] },
 };
 ```
@@ -1219,8 +1219,8 @@ report: {
     orders: [Order; _],
     rates:  Rates,
     style:  Style,
-    totals: (summarize & { of: [orders, rates] }).value,
-    table:  (render_table & { of: [totals, style] }).value,
+    totals: (summarize: { of: [orders, rates] }).value,
+    table:  (render_table: { of: [totals, style] }).value,
     …
 };
 export report;
@@ -1244,14 +1244,14 @@ $ cargo graph lint examples/refused/empty_value.graph
 error[E-NEVER]: `odd` has no value: `Int8` and `> 200` have nothing in common
   --> examples/refused/empty_value.graph:18:1
    |
-18 | odd: Int8 & > 200;                                          // does not build: no value
+18 | odd: Int8: > 200;                                          // does not build: no value
    | ^^^
-   = because: `Int8` is `Int & >= -128 & <= 127` (prelude)
+   = because: `Int8` is `Int: >= -128: <= 127` (prelude)
 ```
 
 | File | The mistake | The error |
 | --- | --- | --- |
-| [`empty_value.graph`](refused/empty_value.graph) | `odd: Int8 & > 200;` leaves `odd` nothing to be | `E-NEVER` |
+| [`empty_value.graph`](refused/empty_value.graph) | `odd: Int8: > 200;` leaves `odd` nothing to be | `E-NEVER` |
 | [`missing_field.graph`](refused/missing_field.graph) | `point.z`, and nothing says a point has a `z` | `E-NO-FIELD`, with "did you mean `x`?" |
 | [`unknown_name.graph`](refused/unknown_name.graph) | `width` is not defined anywhere | `E-NAME` |
 | [`two_ways.graph`](refused/two_ways.graph) | `[..a, ..b]: [1, 2, 3];` could cut the list in four places | `E-PATTERN` |
@@ -1269,16 +1269,16 @@ For a program that builds, `lint` prints nothing.
 | --- | --- | --- |
 | A name is a set | `age: Adult;` says `age` is somewhere in `Adult` | 2 |
 | `:` narrows | several statements about one name all hold | 2 |
-| `&` is "in both", `\|` is "in either" | `Int & >= 18`, `1 \| 2 \| 3` | 2 |
+| `:` is "in both", `\|` is "in either" | `Int: >= 18`, `1 \| 2 \| 3` | 2 |
 | A type is a wide name | `Adult` is a name nobody narrowed to one value | 2 |
 | A value is a set of one | `3`, `"hello"` | 1, 2 |
-| A name must have a value | `Int8 & > 200` is `never`; a name narrowed to it does not build | 2 |
-| A struct works things out | `Room & { w: 3, h: 4 }`, then read `.area` | 3 |
-| Fields a few at a time | `wide: Room & { w: 10 };` waits for `h` | 3 |
+| A name must have a value | `Int8: > 200` is `never`; a name narrowed to it does not build | 2 |
+| A struct works things out | `Room: { w: 3, h: 4 }`, then read `.area` | 3 |
+| Fields a few at a time | `wide: Room: { w: 10 };` waits for `h` | 3 |
 | `..` copies | `{ ..kitchen, w: 5 }` | 3 |
 | A set of lists looks like a list | `[Int32; _]`, `[Str, ..Ints, Bool]` | 4 |
 | `in` makes a set from a list | `in primes`, `in 0..=9` | 4 |
-| `for` changes and chooses | `[x * 2 for x & > 1 in xs]` | 5 |
+| `for` changes and chooses | `[x * 2 for x: > 1 in xs]` | 5 |
 | `match` asks which set | arms in no order, covering everything | 6 |
 | Failing is a value | a tag such as `Odd`, matched by whoever uses it | 6 |
 | Repeating is a name that mentions itself | `Ints: [] \| [Int32, ..Ints];` | 7 |

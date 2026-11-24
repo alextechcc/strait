@@ -1,6 +1,6 @@
 //! Operators read from fields (book section 9): `+ - * / %` read `add sub mul div rem` of the
 //! values on both sides, `==` reads `eq`, and `< <= > >=` read `cmp`. `a * b` is short for
-//! `((a.mul | b.mul) & { left: a, right: b }).value`:
+//! `((a.mul | b.mul): { left: a, right: b }).value`:
 //!
 //! - a side whose operator has no value for the pair (its `match` reaches `_ => never`, or
 //!   its answer is a struct with no value) is an empty part of the union, so it leaves nothing;
@@ -135,7 +135,7 @@ impl Ev {
                     NK::Exact | NK::F64 | NK::F32 => Side::Number,
                     NK::Unknown if !may_be_non_number(s) => Side::Number,
                     _ => {
-                        // a text, also one known to match a regex (`Str & r"…"`)
+                        // a text, also one known to match a regex (`Str: r"…"`)
                         if matches!(&**s, V::Ty(d) if matches!(**d, crate::value::Desc::Str))
                             || matches!(&**s, V::Regex(_))
                             || matches!(&*self.cx.term_desc[*t as usize], crate::value::Desc::Str)
@@ -173,10 +173,10 @@ impl Ev {
         // what is written instead, for the habits of other languages
         let instead = match (side, name) {
             (Side::Text, "add") => ". Texts are put together in a text with holes, `f\"{a}{b}\"`, or with the library's `join` (section 10)",
-            (Side::Text, "mul") => ". A text written out several times is `(join & { parts: [s; 3], by: \"\" }).text` (section 10)",
+            (Side::Text, "mul") => ". A text written out several times is `(join: { parts: [s; 3], by: \"\" }).text` (section 10)",
             (Side::List, "add") => ". Two lists one after the other are `[..xs, ..ys]` (section 4)",
             (Side::Bool, "add" | "mul") => ". Bools are combined with `and`, `or` and `not` (section 2)",
-            (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same & { a, b }).value` (sections 9 and 10)",
+            (Side::Fields, "eq") => ". A struct has no `eq` until it gives one: copy the library's in with `..by_fields`, or ask `(same: { a, b }).value` (sections 9 and 10)",
             (Side::Fields, "neg") => ". A struct has no `neg` until it gives one, `neg: { of: _, value: … }` (section 9)",
             (Side::Fields, "cmp") => ". A struct has no `cmp` until it gives one: copy the library's in with `..by_fields` (section 9)",
             _ => "",
@@ -235,7 +235,7 @@ impl Ev {
         ))
     }
 
-    /// `(side.name & { left: a, right: b }).value`, for a side that gives the field itself,
+    /// `(side.name: { left: a, right: b }).value`, for a side that gives the field itself,
     /// or nothing (`never`) where its operator has no value for the pair: an empty part of
     /// the union `a.name | b.name` leaves nothing (section 9).
     fn field_answer(&mut self, side: &V, name: &str, a: &V, b: &V, span: Span) -> R<V> {
@@ -344,7 +344,7 @@ impl Ev {
         })
     }
 
-    /// The two sides' answers put together: `((a.op | b.op) & { left: a, right: b }).value`,
+    /// The two sides' answers put together: `((a.op | b.op): { left: a, right: b }).value`,
     /// with each side's part already given the pair (section 9). A side with no value leaves
     /// nothing; two different answers are either of them.
     ///
@@ -510,7 +510,7 @@ impl Ev {
 
     // ------------------------------------------------------------------ -x
 
-    /// `-x` (section 9): short for `(x.neg & { of: x }).value`. A number's `neg` is provided,
+    /// `-x` (section 9): short for `(x.neg: { of: x }).value`. A number's `neg` is provided,
     /// as its other operators are: it is the number times -1.
     pub fn negate(&mut self, v: V, span: Span) -> R<V> {
         let v = self.need(v, span)?;
@@ -545,7 +545,7 @@ impl Ev {
         }
     }
 
-    /// `(x.neg & { of: x }).value` for a struct, which gives the field itself.
+    /// `(x.neg: { of: x }).value` for a struct, which gives the field itself.
     fn neg_answer(&mut self, x: &V, span: Span) -> R<V> {
         if let V::Struct(sv) = x {
             if sv.has("neg") && !written_field(sv, "neg") {

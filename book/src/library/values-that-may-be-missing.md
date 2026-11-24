@@ -28,7 +28,7 @@ A map's fields are not known, so it is read with `get`, and the answer is the va
 `[k for k: _ in rates]` are its names. Its names are data: a name `add` that arrives is not `+`.
 
 A map may also have fields that are known when the program is compiled:
-`{ unit: "km" } & rates`. The known fields are worked out then and not stored ([Compile time and run time](../compile-and-run-time/README.md));
+`{ unit: "km" }: rates`. The known fields are worked out then and not stored ([Compile time and run time](../compile-and-run-time/README.md));
 only the names that arrive are kept, in the map's store. A name that arrives and is also a
 known field must give it the same value, or the result is `NotUnique`, as for two pairs that
 give one name different values.

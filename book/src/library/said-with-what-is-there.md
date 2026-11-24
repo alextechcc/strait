@@ -10,7 +10,7 @@ field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`
 | every member is above 0 | `xs is [> 0; _]` |
 | some member is above 0 | `xs is [.._, > 0, .._]` |
 | `v` is one of the members | `v is in xs` |
-| how many members are above 0 | `[x for x & > 0 in xs].len` |
+| how many members are above 0 | `[x for x: > 0 in xs].len` |
 | the first three; all but the first three | `xs[..3]`; `xs[3..]` |
 | the last member | `xs[xs.len - 1]`, or taken apart: `[.._, last]: xs;` |
 | the three largest | `xs.sorted.reversed[..3]` |
@@ -20,7 +20,7 @@ field of a list. With `xs`, `ys` lists, `xss` a list of lists, and `a`, `b`, `d`
 | the sum of the squares | `[x * x for x in xs].sum` |
 | every fifth number up to 20 | `[i * 5 for i in 0..=4]` |
 | a whole number from 1 to 6 | `1..=6` |
-| a text three times over | `(join & { parts: [s; 3], by: "" }).text` |
+| a text three times over | `(join: { parts: [s; 3], by: "" }).text` |
 | `v`, or `d` where it is missing | `match v { Missing => d, found => found }` |
 
 The first two are sets of lists ([Data structures](../data/README.md)): "every member is above 0" is being in the set

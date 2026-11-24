@@ -67,14 +67,14 @@ fn rule1_an_input_read_through_one_value_is_kept_as_that_value() {
 
 mod clamp {
     graph::graph! {
-        clamp: { n: Int32, value: Int8 & n };
+        clamp: { n: Int32, value: Int8: n };
         export clamp;
     }
 }
 
 #[test]
 fn rule2_an_input_proven_at_the_door_is_kept_at_its_narrow_type() {
-    let code = expand("clamp: { n: Int32, value: Int8 & n }; export clamp;");
+    let code = expand("clamp: { n: Int32, value: Int8: n }; export clamp;");
     let fields = &code[code.find("pub struct Clamp {").unwrap()..];
     let fields = &fields[..fields.find('}').unwrap()];
     // what the setter gave, as an `i8`, and what the last settle reported; no input, no flag
@@ -137,7 +137,7 @@ fn rule6_a_kept_field_is_not_kept_twice() {
 mod acc {
     graph::graph! {
         acc: { step: Int32, total: Int64, grown: total + step,
-               next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } } };
+               next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };
         export acc;
         room: { w: Int32, h: Int32, left: w % h };
         export room;
@@ -148,7 +148,7 @@ mod acc {
 fn rule6_an_int64_sum_that_may_not_fit_is_rusts_checked_add() {
     let code = expand(
         "acc: { step: Int32, total: Int64, grown: total + step,
-                next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } } };
+                next: { total: Int64: match grown { t: Int64 => t, _ => 0 } } };
          export acc;",
     );
     assert!(code.contains("total . checked_add (step as i64)"), "{code}");

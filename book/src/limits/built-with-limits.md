@@ -12,9 +12,9 @@ What is built, and how far it goes.
   two exactly, with automata).
   Arms it cannot tell apart are refused even when they are in fact apart, and regexes with
   `\b` or look-around cannot be told apart at all.
-- **Sets of lists against each other** (`&`, whether two share a list, whether one lies
+- **Sets of lists against each other** (`:`, whether two share a list, whether one lies
   inside another) are exact when every count repeats from some point on: a number, a range,
-  a list of numbers, and `&` and `|` of these, worked through one copy at a time up to 4096
+  a list of numbers, and `:` and `|` of these, worked through one copy at a time up to 4096
   copies. Past that, for a count such as `in powers`, and for a name that mentions itself
   between other members (`S: [] | [0, ..S, 1];`), the compiler cannot tell, and a question
   it must answer does not build. A known list is always checked exactly. Whether one set
@@ -22,10 +22,10 @@ What is built, and how far it goes.
   the other's (`Int32` and `_`, `Int32` and `Str`); a member set that overlaps another only
   in part (`> 0` and `< 10`) leaves it unseen.
 - **Sets of exact numbers are exact; sets of floats are not yet.** A set of exact numbers is
-  kept in one form (intervals and a step of remainders), and `&`, `|`, "inside" and "apart"
+  kept in one form (intervals and a step of remainders), and `:`, `|`, "inside" and "apart"
   on it are exact, except that a step needing more than 4096 remainders (`% 99991 == 0` with
   `% 99989 == 1`) is kept as its two parts, which the compiler then sees no further into. A
-  float set's bound (`Float64 & > 0`) is kept beside the set, as before.
+  float set's bound (`Float64: > 0`) is kept beside the set, as before.
 - **Exact numbers that are not whole, in Rust**, are a `Ratio` where the compiler can bound
   their numerators and denominators through `+`, `-`, `*`, `/`, negation, `abs` and `match`,
   and a `BigRational` elsewhere: a value read from a struct's field, kept across settles, or
@@ -39,16 +39,16 @@ What is built, and how far it goes.
   the shapes [Patterns](../getting-started/patterns.md) lists; `.len` bounds above 4096 are
   only worked out. Any other test is worked out on a value, and a `match` whose arms are
   such tests needs a `_` arm.
-- **A set that mentions itself with nowhere to start, but not alone** (`X: X & Int32`) is
+- **A set that mentions itself with nowhere to start, but not alone** (`X: X: Int32`) is
   not seen to be `never`, so it builds; asking whether something is in it gives `false`.
 - **The name of the value being defined** ([Naming the value being defined](../names/naming-the-value.md)) is read only
-  inside braces that follow it: `Up: n & Int & > n - 1` is not built (a set of numbers that
+  inside braces that follow it: `Up: n: Int: > n - 1` is not built (a set of numbers that
   mentions its own member). A walk that names the whole pair (`for pair in r`) reads every
   value, the field being worked out among them, so from inside the value it has none; one
   written `[k, v]` reads only the values it uses. Whether a first name is new depends on
   what is in scope: a file that later defines a name of that spelling changes what
-  `name & { … }` means in that file (open question 72).
-- **A list not known when compiling, given some of its fields** (`List & { first: 10 }`)
+  `name: { … }` means in that file (open question 72).
+- **A list not known when compiling, given some of its fields** (`List: { first: 10 }`)
   does not build: the compiler cannot see that the `rest` whose `max` it would read is not
   empty. A list not known that is given nothing (`xs: List`, or a field `xs: List`) builds,
   and its `len` is a whole number.

@@ -9,8 +9,8 @@ Here is `pace` from [Case study: units](../units/README.md), as written and as w
 
 ```graph
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    taken:    Hours & { amount: Float64 },
+    distance: Kilometres: { amount: Float64 },
+    taken:    Hours: { amount: Float64 },
     speed:    distance / taken,
 };
 ```
@@ -24,9 +24,9 @@ km_per_h: {
 };
 
 pace: {
-    distance: Kilometres & { amount: Float64 },
-    taken:    Hours & { amount: Float64 },
-    speed:    Quantity & { unit: km_per_h, amount: distance.amount / taken.amount },
+    distance: Kilometres: { amount: Float64 },
+    taken:    Hours: { amount: Float64 },
+    speed:    Quantity: { unit: km_per_h, amount: distance.amount / taken.amount },
 };
 ```
 

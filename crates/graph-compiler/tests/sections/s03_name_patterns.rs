@@ -35,7 +35,7 @@ fn copy_takes_conditions_along() {
 #[test]
 fn a_copied_condition_keeps_the_names_of_where_it_was_written() {
     // `k` is a name the arm made, not a field: in the copy it still means 5
-    let mk = "mk: { a: Int32, v: match a { k => { x: k, y: k, k > 0: true } } };\np: (mk & { a: 5 }).v;\n";
+    let mk = "mk: { a: Int32, v: match a { k => { x: k, y: k, k > 0: true } } };\np: (mk: { a: 5 }).v;\n";
     shows(&format!("{mk}c: {{ ..p, y: 3 }};\nr: c.x;"), "r", "5");
     shows(&format!("{mk}c: {{ ..p, x: -1 }};\nr: c.y;"), "r", "5");
 }
@@ -46,14 +46,14 @@ fn units_product_can_be_added_after_copying() {
     // condition, and `+` (which copies its left side) works on it
     let units = crate::support::units();
     let src = format!(
-        "{units}\ntrip: Kilometres & {{ amount: 12.5 }};\ntime: Hours & {{ amount: 1 / 4 }};\n\
+        "{units}\ntrip: Kilometres: {{ amount: 12.5 }};\ntime: Hours: {{ amount: 1 / 4 }};\n\
          sp: trip / time;\nr1: (sp + sp).amount;\nr2: (sp + sp).unit.short_name;\n"
     );
     shows(&src, "r1", "100");
     shows(&src, "r2", "\"km/h\"");
     // and 20 °C times a length still has no meaning
     fails(
-        &format!("{units}\ntrip: Kilometres & {{ amount: 12.5 }};\nbad: (DegreesC & {{ amount: 20 }}) * trip;\n"),
+        &format!("{units}\ntrip: Kilometres: {{ amount: 12.5 }};\nbad: (DegreesC: {{ amount: 20 }}) * trip;\n"),
         "bad",
     );
 }
@@ -61,11 +61,11 @@ fn units_product_can_be_added_after_copying() {
 #[test]
 fn caret_in_a_pattern_tests_the_set_it_names() {
     let f = "F: { a: Int8, b: Int32, w: a is ^b };\n";
-    shows(&format!("{f}r: (F & {{ a: 1, b: 2 }}).w;"), "r", "false");
-    shows(&format!("{f}r: (F & {{ a: 2, b: 2 }}).w;"), "r", "true");
+    shows(&format!("{f}r: (F: {{ a: 1, b: 2 }}).w;"), "r", "false");
+    shows(&format!("{f}r: (F: {{ a: 2, b: 2 }}).w;"), "r", "true");
     let g = "G: { a: Int8, b: Int32, w: match a { ^b => 1, _ => 0 } };\n";
-    shows(&format!("{g}r: (G & {{ a: 3, b: 3 }}).w;"), "r", "1");
-    shows(&format!("{g}r: (G & {{ a: 3, b: 4 }}).w;"), "r", "0");
+    shows(&format!("{g}r: (G: {{ a: 3, b: 3 }}).w;"), "r", "1");
+    shows(&format!("{g}r: (G: {{ a: 3, b: 4 }}).w;"), "r", "0");
 }
 
 // ---------------------------------------------------------------- the one rule of patterns
@@ -91,7 +91,7 @@ fn a_name_something_says_something_about_is_read() {
     shows(&format!("{f}x: match 10 {{ limit => 1, _ => 0 }};"), "x", "1");
     shows(&format!("{f}x: match 11 {{ limit => 1, _ => 0 }};"), "x", "0");
     // a field of the braces around
-    shows("s: { k: Int32, v: match 4 { k => 1, _ => 0 } };\nx: (s & { k: 4 }).v;", "x", "1");
+    shows("s: { k: Int32, v: match 4 { k => 1, _ => 0 } };\nx: (s: { k: 4 }).v;", "x", "1");
     // a name an outer pattern made
     shows("x: match [2, 2] { [a, b] => match b { a => \"same\", _ => \"other\" } };", "x", "\"same\"");
     shows("x: match [2, 3] { [a, b] => match b { a => \"same\", _ => \"other\" } };", "x", "\"other\"");
@@ -107,13 +107,13 @@ fn a_name_something_says_something_about_is_read() {
 #[test]
 fn a_name_before_and_after_amp_follows_the_same_rule() {
     // new: names the part, narrowed
-    shows("x: match 7 { n & Int => n + 1, _ => 0 };", "x", "8");
+    shows("x: match 7 { n: Int => n + 1, _ => 0 };", "x", "8");
     // read: the part must be in the name's value and in the set
-    shows("n: 7;\nx: match 7 { n & Int => 1, _ => 0 };", "x", "1");
-    shows("n: 7;\nx: match 8 { n & Int => 1, _ => 0 };", "x", "0");
-    // a set of the library before `&` is read like any other name
-    shows("x: match 300 { Int8 & > 0 => 1, _ => 0 };", "x", "0");
-    shows("x: match 5 { Int8 & > 0 => 1, _ => 0 };", "x", "1");
+    shows("n: 7;\nx: match 7 { n: Int => 1, _ => 0 };", "x", "1");
+    shows("n: 7;\nx: match 8 { n: Int => 1, _ => 0 };", "x", "0");
+    // a set of the library before `:` is read like any other name
+    shows("x: match 300 { Int8: > 0 => 1, _ => 0 };", "x", "0");
+    shows("x: match 5 { Int8: > 0 => 1, _ => 0 };", "x", "1");
 }
 
 #[test]
@@ -139,7 +139,7 @@ fn nested_patterns_read_the_names_outer_ones_made() {
 #[test]
 fn walking_a_struct_names_or_tests_the_field_and_its_value() {
     let p = "point: { x: 3, y: 4, label: \"p\" };\n";
-    shows(&format!("{p}v: {{ k: w * 2 for k: w & Int in point }};"), "v", "{ x: 6, y: 8 }");
+    shows(&format!("{p}v: {{ k: w * 2 for k: w: Int in point }};"), "v", "{ x: 6, y: 8 }");
     // `Int` is read: the fields whose value is in it
     shows(&format!("{p}v: [k for k: Int in point];"), "v", "[\"x\", \"y\"]");
     // a text for the name: that field only
@@ -173,10 +173,13 @@ fn a_new_name_one_slip_from_a_name_in_scope_is_a_warning() {
     assert!(found.message.contains("`Missign`"), "{}", found.message);
     assert!(found.help.as_deref().unwrap_or("").contains("`Missing`"), "{:?}", found.help);
     // the same whatever the spelling: a set's name too
-    let p = program("small: Int & < 10;\nx: match 3 { smal => 1 };");
+    let p = program("small: Int: < 10;\nx: match 3 { smal => 1 };");
     assert!(p.warnings().iter().any(|w| w.code == "W-PATTERN-NEW-NAME"));
     // near a name of one value it is no slip (`word` beside `words`)
-    let p = program("words: [\"a\"];\nx: [word for word in words];");
+    let p = program("words: [\"a\"];\nx: match 3 { word => 1 };");
+    assert!(p.warnings().is_empty(), "{:?}", p.warnings());
+    // a new name the arm reads is meant (`name` beside the library's `Same`)
+    let p = program("tag Missing;\nu: Str | Missing;\nx: { v: u, w: match v { Missing => \"\", name => name } };");
     assert!(p.warnings().is_empty(), "{:?}", p.warnings());
     // a new name near nothing is the usual thing
     let p = program("x: match 3 { n => n };");

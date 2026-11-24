@@ -2,9 +2,9 @@
 //! book/src/page/components-and-styles.md), run from Rust: `crates/graph/tests/components.rs`.
 //!
 //! ```
-//! me: profile_card & { name: "Ada", unread: 2, online: true };
+//! me: profile_card: { name: "Ada", unread: 2, online: true };
 //! me.view.title
-//! (contains & { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value
+//! (contains: { text: me.view.html, this: "<p class=\"font-bold\">Ada</p>" }).value
 //! ```
 
 include "../../../graph-html/html.graph";
@@ -14,20 +14,20 @@ include "../../../graph-html/html.graph";
 /// `html`, the card written out.
 profile_card: {
     name:   Str,                  // what a user typed: escaped where it is written
-    unread: Int32 & >= 0,
+    unread: Int32: >= 0,
     online: Bool,
 
     view: { ..card,
         title: "Profile",
         attrs: { id: "profile" },
         body: [
-            p & { class: "font-bold", body: name },
-            p & { body: [
+            p: { class: "font-bold", body: name },
+            p: { body: [
                 "Unread: ",
                 { ..badge, color: "primary", body: unread },
             ] },
             // a class that arrives while the program runs is an attribute like any other
-            span & {
+            span: {
                 class: match online {
                     true  => "badge badge-success",
                     false => "badge badge-ghost",

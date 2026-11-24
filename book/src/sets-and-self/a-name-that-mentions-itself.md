@@ -20,7 +20,7 @@ Tree: Leaf | { left: Tree, right: Tree };
 holds every list of `Int32`s: it is `[Int32; _]`. A name that mentions itself at the end of
 its brackets, as `Ints` does, says "this, then again", and the compiler sees everything about
 it that it sees about `[items; _]`: what it has in common with another such set, and whether
-that is nothing (`Ints & Triples`, with `Triples: [] | [_, _, _, ..Triples];`, is the lists
+that is nothing (`Ints: Triples`, with `Triples: [] | [_, _, _, ..Triples];`, is the lists
 of `Int32`s whose length is a multiple of 3). A name that mentions itself between other
 members, `S: [] | [0, ..S, 1];` (as many 0s as 1s), still means what this page says, and
 a known list is checked against it; but between it and another set the compiler may not be
@@ -68,12 +68,12 @@ in:
 
 ```graph
 fact: { n: Nat,
-    value: Int & match n {
+    value: Int: match n {
         0 | 1   => 1,
-        m & > 1 => m * (fact & { n: m - 1 }).value,
+        m: > 1 => m * (fact: { n: m - 1 }).value,
     },
 };
-f5: (fact & { n: 5 }).value;                     // 120
+f5: (fact: { n: 5 }).value;                     // 120
 ```
 
 Use this where what is repeated is not a walk along a list: a tree, or a search.

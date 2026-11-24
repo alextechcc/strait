@@ -48,7 +48,7 @@ fn a_set_that_mentions_itself_takes_the_question_as_holding_where_it_comes_back(
     // value does not hold there: `X: Int32 | X` is `Int32`
     shows("X: Int32 | X;\ne: \"s\" is X;", "e", "false");
     shows("X: Int32 | X;\ne: 3 is X;", "e", "true");
-    shows("X: X & Int32;\ne: \"s\" is X;", "e", "false");
+    shows("X: X: Int32;\ne: \"s\" is X;", "e", "false");
 }
 
 // #10: compile time and run time read a number from a text the same way
@@ -64,9 +64,9 @@ fn a_text_spells_a_number_with_a_sign_and_digits_only() {
 
 #[test]
 fn split_with_a_by_that_may_be_empty_does_not_build() {
-    does_not_build("S: { t: Str, b: Str, p: (split & { text: t, by: b }).parts };");
-    builds("S: { t: Str, b: Str & r\"(?s).+\", p: (split & { text: t, by: b }).parts };");
-    builds("S: { t: Str, p: (split & { text: t, by: \",\" }).parts };");
+    does_not_build("S: { t: Str, b: Str, p: (split: { text: t, by: b }).parts };");
+    builds("S: { t: Str, b: Str: r\"(?s).+\", p: (split: { text: t, by: b }).parts };");
+    builds("S: { t: Str, p: (split: { text: t, by: \",\" }).parts };");
 }
 
 #[test]
@@ -79,7 +79,7 @@ fn sorting_floats_that_arrive_needs_them_known_to_be_ordered() {
 #[test]
 fn fields_of_a_struct_with_no_value_do_not_build() {
     fails(
-        "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns: Span & { lo: 9, hi: 2 };\nk: [p for p in s];",
+        "Span: { lo: Int32, hi: Int32, lo <= hi: true };\ns: Span: { lo: 9, hi: 2 };\nk: [p for p in s];",
         "k",
     );
     shows(
@@ -128,21 +128,21 @@ fn library_fields_of_long_lists_are_quick() {
 #[test]
 fn format_width_and_precision_are_at_most_65535() {
     fails(
-        "a: (format & { text: \"{:3000000000}\", with: [1] }).value;",
+        "a: (format: { text: \"{:3000000000}\", with: [1] }).value;",
         "a",
     );
     fails(
-        "a: (format & { text: \"{:.99999}\", with: [1.5.float] }).value;",
+        "a: (format: { text: \"{:.99999}\", with: [1.5.float] }).value;",
         "a",
     );
-    does_not_build("S: { n: Int32, a: (format & { text: \"{:3000000000}\", with: [n] }).value };");
+    does_not_build("S: { n: Int32, a: (format: { text: \"{:3000000000}\", with: [n] }).value };");
 }
 
 // round 2, #8: a precision does not change a whole number, as Rust writes an integer
 #[test]
 fn format_precision_of_a_whole_number() {
     shows(
-        "a: (format & { text: \"{:.1}\", with: [-42] }).value;",
+        "a: (format: { text: \"{:.1}\", with: [-42] }).value;",
         "a",
         "\"-42\"",
     );
@@ -151,10 +151,10 @@ fn format_precision_of_a_whole_number() {
 // round 2, #11: a text known to match a regex is a text
 #[test]
 fn text_fields_of_a_text_narrowed_by_a_regex() {
-    builds("Word: Str & r\"[a-z]+\";\ns: { name: Word, out: name.len, up: name.upper };");
+    builds("Word: Str: r\"[a-z]+\";\ns: { name: Word, out: name.len, up: name.upper };");
 }
 
-// `List & { … }` (an analyst's finding): a struct written with `first` and `rest`, combined
+// `List: { … }` (an analyst's finding): a struct written with `first` and `rest`, combined
 // with `List`, meets each of `List`'s alternatives (a list is a struct, section 4, so a list
 // value may be in an alternative written as a struct). Structs are open (section 3): `{ len: 0
 // }` does not rule out `first`, so both alternatives are left and `len` is `0 | 2`
@@ -162,28 +162,28 @@ fn text_fields_of_a_text_narrowed_by_a_regex() {
 #[test]
 fn list_and_a_struct_written_out() {
     assert_eq!(
-        type_of("a: List & { first: 10, rest: [20] };", "a.len"),
+        type_of("a: List: { first: 10, rest: [20] };", "a.len"),
         "0 | 2"
     );
-    let src = "b: List & { first: 10, rest: [20], len: 2 };\n";
+    let src = "b: List: { first: 10, rest: [20], len: 2 };\n";
     shows(src, "b.len", "2");
     shows(src, "b.sum", "30");
     shows(src, "b.repr", "\"[10, 20]\"");
     // the same with alternatives written by the program
-    let src = "w: ({ len: 0 } | { first: _, rest: List }) & { first: 10, rest: [20] };\n";
+    let src = "w: ({ len: 0 } | { first: _, rest: List }): { first: 10, rest: [20] };\n";
     assert_eq!(
         type_of(src, "w"),
         "{ first: 10, len: 0, rest: [20] } | { first: 10, rest: [20] }"
     );
 }
 
-// The same finding: `List & { first: 10 }` and a set that mentions itself written by the
+// The same finding: `List: { first: 10 }` and a set that mentions itself written by the
 // program overflowed the stack (freeing a long chain of struct values). They are an answer
 // or an error now, never a crash.
 #[test]
 fn list_and_a_struct_with_first_only_does_not_crash() {
     for src in [
-        "c: List & { first: 10 };\n",
+        "c: List: { first: 10 };\n",
         "L: { len: 0 } | { first: _, rest: L, len: rest.len + 1 };\n",
         "xs: List;\n",
     ] {
@@ -208,7 +208,7 @@ fn list_and_a_struct_with_first_only_does_not_crash() {
 // (`a is Rational`), never as an internal term (`TagIs(…)`).
 #[test]
 fn what_is_left_writes_kind_tests_as_language() {
-    let src = "c: { a: Rational | Float64, d: match a { r & Rational => 1, f => 2 } };\n";
+    let src = "c: { a: Rational | Float64, d: match a { r: Rational => 1, f => 2 } };\n";
     let left = program(src).what_is_left("c").unwrap();
     assert!(left.contains("match (a is Rational) {"), "{left}");
     assert!(!left.contains("TagIs"), "{left}");
@@ -225,12 +225,12 @@ fn what_is_left_writes_kind_tests_as_language() {
 // set; both are worked out as sets, for values not known yet.
 #[test]
 fn a_definition_takes_pairs_apart_from_a_set_of_lists() {
-    let t = "T: { ps: [[Str, Int32]; _], ks: [k for [k, _] in ps], big: [k for [k, n & > 3] in ps] };\n";
+    let t = "T: { ps: [[Str, Int32]; _], ks: [k for [k, _] in ps], big: [k for [k, n: > 3] in ps] };\n";
     // (the compiler does not see that every member fits `[k, _]`, so the length is any)
     assert_eq!(type_of(t, "T.ks"), "[Str; _]");
     assert_eq!(type_of(t, "T.big"), "[Str; _]");
     shows(
-        &format!("{t}v: (T & {{ ps: [[\"a\", 5], [\"b\", 1]] }}).big;"),
+        &format!("{t}v: (T: {{ ps: [[\"a\", 5], [\"b\", 1]] }}).big;"),
         "v",
         "[\"a\"]",
     );
@@ -238,10 +238,10 @@ fn a_definition_takes_pairs_apart_from_a_set_of_lists() {
 
 #[test]
 fn get_with_a_name_that_is_any_of_a_set() {
-    let g = "G: { m: { x: 1, y: \"a\" }, at: Str, v: (get & { from: m, at }).value };\n";
+    let g = "G: { m: { x: 1, y: \"a\" }, at: Str, v: (get: { from: m, at }).value };\n";
     assert_eq!(type_of(g, "G.v"), "1 | \"a\" | Missing");
-    shows(&format!("{g}r: (G & {{ at: \"y\" }}).v;"), "r", "\"a\"");
-    shows(&format!("{g}r: (G & {{ at: \"z\" }}).v;"), "r", "Missing");
+    shows(&format!("{g}r: (G: {{ at: \"y\" }}).v;"), "r", "\"a\"");
+    shows(&format!("{g}r: (G: {{ at: \"z\" }}).v;"), "r", "Missing");
 }
 
 // A field that holds a map not known yet (a definition's input, given later in the REPL):
@@ -249,24 +249,24 @@ fn get_with_a_name_that_is_any_of_a_set() {
 #[test]
 fn a_field_that_holds_a_map_takes_a_given_map() {
     let src = "Rates: { k: v for [k, v] in [[Str, Float64]; _] };\n\
-               s: { m: Rates & {}, eur: (get & { from: m, at: \"eur\" }).value };\n";
+               s: { m: Rates: {}, eur: (get: { from: m, at: \"eur\" }).value };\n";
     builds(src);
     shows(
-        &format!("{src}r: (s & {{ m: {{ eur: 1.5.float }} }}).eur;"),
+        &format!("{src}r: (s: {{ m: {{ eur: 1.5.float }} }}).eur;"),
         "r",
         "1.5.float",
     );
     shows(
-        &format!("{src}r: (s & {{ m: {{ usd: 2.0.float }} }}).eur;"),
+        &format!("{src}r: (s: {{ m: {{ usd: 2.0.float }} }}).eur;"),
         "r",
         "Missing",
     );
-    does_not_build(&format!("{src}bad: s & {{ m: {{ eur: \"x\" }} }};"));
+    does_not_build(&format!("{src}bad: s: {{ m: {{ eur: \"x\" }} }};"));
     // pairs that may give one name twice: `NotUnique` is among what it may be
     let t = "Rates: { k: v for [k, v] in [[Str, Float64]; _] };\n\
              t: { m: Rates, n: match m { NotUnique => 0, x => 1 } };\n";
     shows(
-        &format!("{t}u: (t & {{ m: {{ a: 1.0.float }} }}).n;"),
+        &format!("{t}u: (t: {{ m: {{ a: 1.0.float }} }}).n;"),
         "u",
         "1",
     );
@@ -281,7 +281,7 @@ fn a_map_from_the_members_of_a_set_of_texts() {
     assert_eq!(type_of(src, "Seen"), "a map of Str to None");
     let s = "s: { names: [Str; _], seen: { m: None for m in names } };\n";
     shows(
-        &format!("{s}t: (s & {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),
+        &format!("{s}t: (s: {{ names: [\"a\", \"b\", \"a\"] }}).seen;"),
         "t",
         "{ a: None, b: None }",
     );
@@ -302,14 +302,14 @@ fn a_walk_over_a_set_of_lists_reads_the_members_fields() {
     );
     assert_eq!(
         type_of("v: [m.len for m in [Str; _]];", "v"),
-        "[Int & >= 0 & <= 9223372036854775807 for _ in [Str; _]]"
+        "[Int: >= 0: <= 9223372036854775807 for _ in [Str; _]]"
     );
     let p = "P: { x: Int32, y: Int32 };\nv: [p.x + 1 for p in [P; _]];\n";
     builds(p);
     // and with the members given
     let s = "s: { names: [Str; _], up: [n.upper for n in names] };\n";
     shows(
-        &format!("{s}t: (s & {{ names: [\"a\", \"b\"] }}).up;"),
+        &format!("{s}t: (s: {{ names: [\"a\", \"b\"] }}).up;"),
         "t",
         "[\"A\", \"B\"]",
     );

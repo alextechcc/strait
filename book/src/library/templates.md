@@ -6,12 +6,12 @@ The library provides renderable templates as ordinary structs:
 
 ```graph
 Template: { text: Str, with: List,
-    value:   (format & { text, with }).value,
+    value:   (format: { text, with }).value,
     display: value,
 };
 Html: { content_type: "text/html", text: Str, with: List,
-    html: (format & { text, with: [
-        match one { number & Numeric => number, _ => (html_part & { of: one }).html }
+    html: (format: { text, with: [
+        match one { number: Numeric => number, _ => (html_part: { of: one }).html }
         for one in ^with
     ] }).value,
     display: html,
@@ -19,9 +19,9 @@ Html: { content_type: "text/html", text: Str, with: List,
 ```
 
 The notebook renders a `Template` as its formatted text, its `value`, and an `Html` as HTML,
-its `html`. For `page: { name: "hello", html: Html & t"<p>{name}</p>" };`, asking for
-`page` shows the struct; asking for `page.html` previews the HTML. `Html & t"<p>{name}</p>"` is
-`Html & { text: "<p>{}</p>", with: [name] }`. A string, or a struct that
+its `html`. For `page: { name: "hello", html: Html: t"<p>{name}</p>" };`, asking for
+`page` shows the struct; asking for `page.html` previews the HTML. `Html: t"<p>{name}</p>"` is
+`Html: { text: "<p>{}</p>", with: [name] }`. A string, or a struct that
 merely has a field named `html`, has no preview. Runtime always shows the value tree.
 
 `Html` is the set of HTML values, told apart by its `content_type`. A text of HTML with holes
@@ -34,13 +34,13 @@ members side by side:
 
 ```graph
 name: "Tom & Jerry";
-part: Html & t"<b>{name}</b>";           // part.html is "<b>Tom &amp; Jerry</b>"
-whole: Html & t"<p>{part}</p>";          // whole.html is "<p><b>Tom &amp; Jerry</b></p>"
+part: Html: t"<b>{name}</b>";           // part.html is "<b>Tom &amp; Jerry</b>"
+whole: Html: t"<p>{part}</p>";          // whole.html is "<p><b>Tom &amp; Jerry</b></p>"
 ```
 
 So a name a user typed is safe in a hole, and nothing is escaped twice: no program escapes a
 text itself. `esc`, four `replace`s, is the one definition of escaping, and only the library
-uses it. A text written into HTML escaped and nothing else is `Html & t"{name}"`. A
+uses it. A text written into HTML escaped and nothing else is `Html: t"{name}"`. A
 `Template` that is not `Html` keeps its holes as `format` writes them, and so does `f"…"`:
 neither escapes anything.
 

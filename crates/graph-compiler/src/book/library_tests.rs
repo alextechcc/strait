@@ -40,7 +40,7 @@ fn written_len_agrees_with_the_store() {
         "xs: [1, 2, 3];",
         "xs: [\"a\", [1, 2], { x: 1 }, 4];",
         "xs: [n for n in 0..40];",
-        "xs: [n * 2 for n & % 3 == 0 in 0..25];",
+        "xs: [n * 2 for n: % 3 == 0 in 0..25];",
     ] {
         let program = graph_syntax::book::parse_program_str(src).unwrap();
         let mut ev = Ev::new(&program).unwrap();
@@ -94,9 +94,9 @@ fn written_text_structs_agree_with_rust() {
     for (t, by) in cases {
         // as written in `prelude.graph`: what Rust's functions give
         let src = format!(
-            "ps: (split & {{ text: {t:?}, by: {by:?} }}).parts;\n\
-             back: (join & {{ parts: ps, by: {by:?} }}).text;\n\
-             swapped: (replace & {{ text: {t:?}, this: {by:?}, with: \"+\" }}).text_after;"
+            "ps: (split: {{ text: {t:?}, by: {by:?} }}).parts;\n\
+             back: (join: {{ parts: ps, by: {by:?} }}).text;\n\
+             swapped: (replace: {{ text: {t:?}, this: {by:?}, with: \"+\" }}).text_after;"
         );
         let p = program(&src);
         let rust_parts = graph_runtime::text::split(t, by);

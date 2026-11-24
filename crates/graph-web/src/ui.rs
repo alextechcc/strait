@@ -264,7 +264,7 @@ fn struct_text(name: Option<&str>, fields: &[(String, S)], told: Option<(&str, &
     }
     let body = if parts.is_empty() { "{}".to_string() } else { format!("{{ {} }}", parts.join(", ")) };
     Ok(match name {
-        Some(n) => format!("{n} & {body}"),
+        Some(n) => format!("{n}: {body}"),
         None => body,
     })
 }

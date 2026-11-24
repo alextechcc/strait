@@ -10,10 +10,10 @@ mod texty {
             line:  Str,
             n:     Int32,
             shout: line.trim.upper,
-            label: (format & { text: "{} has {:>3}", with: [shout, n] }).value,
+            label: (format: { text: "{} has {:>3}", with: [shout, n] }).value,
             half:  (n / 2).floor,
             up:    (n / 2).ceil,
-            parts: (split & { text: line, by: "," }).parts,
+            parts: (split: { text: line, by: "," }).parts,
             count: parts.len,
         };
         export texty;
@@ -45,9 +45,9 @@ mod walk {
     graph::graph! {
         walk: {
             line:  Str,
-            parts: (split & { text: line, by: " " }).parts,
+            parts: (split: { text: line, by: " " }).parts,
             loud:  [p.upper for p in parts],
-            long:  [p for p & .len > 2 in parts],
+            long:  [p for p: .len > 2 in parts],
             sizes: [p.len for p in parts],
             order: sizes.sorted,
             total: sizes.sum,
@@ -84,7 +84,7 @@ mod three {
             order: [a, b, c].sorted,
             low:   order[0],
             high:  order[2],
-            total: Int16 & [a, b, c].sum,
+            total: Int16: [a, b, c].sum,
         };
         export three;
     }
@@ -104,10 +104,10 @@ fn sorted_of_members_that_arrive_runs() {
 
 mod tri {
     graph::graph! {
-        tri: { n: UInt8, value: UInt16 & match n {
+        tri: { n: UInt8, value: UInt16: match n {
             0       => 0,
-            m & > 0 => match m + (tri & { n: m - 1 }).value {
-                s & UInt16 => s,
+            m: > 0 => match m + (tri: { n: m - 1 }).value {
+                s: UInt16 => s,
                 _          => 0,
             },
         } };
@@ -131,7 +131,7 @@ mod words {
         words: {
             t:     Str,
             ok:    t is r"[a-z]+",
-            kind:  match t {
+            kind: match t {
                 r"[0-9]+" => "digits",
                 r"[a-z]+" => "letters",
                 _         => "other",
@@ -208,15 +208,15 @@ mod rates {
         conv: {
             line:  Str,
             key:   Str,
-            words: (split & { text: line, by: " " }).parts,
+            words: (split: { text: line, by: " " }).parts,
             rates: { w: w.len for w in words },
-            usd:   match rates { NotUnique => 0, m => match (get & { from: m, at: "usd" }).value { Missing => 0, x => x } },
-            some:  match rates { NotUnique => 0, m => match (get & { from: m, at: key }).value { Missing => 0, x => x } },
+            usd:   match rates { NotUnique => 0, m => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x } },
+            some: match rates { NotUnique => 0, m => match (get: { from: m, at: key }).value { Missing => 0, x => x } },
             n:     match rates { NotUnique => 0, m => m.len },
-            km:    match rates { NotUnique => 0, m => match ({ km: 2 } & m) { NotUnique => 99, u => u.km } },
-            clash: match rates { NotUnique => 0, m => match ({ usd: 9 } & m) { NotUnique => 99, u => u.usd } },
-            both:  match rates {
-                r & Pair  => r.usd + r.eur,
+            km:    match rates { NotUnique => 0, m => match ({ km: 2 }: m) { NotUnique => 99, u => u.km } },
+            clash: match rates { NotUnique => 0, m => match ({ usd: 9 }: m) { NotUnique => 99, u => u.usd } },
+            both: match rates {
+                r: Pair  => r.usd + r.eur,
                 NotUnique => 0,
                 _         => 1,
             },
@@ -260,7 +260,7 @@ mod incoming {
             rates:    { k: v for [k, v] in incoming },  // a map, or NotUnique
             usd:      match rates {
                 NotUnique => -1,
-                m         => match (get & { from: m, at: "usd" }).value { Missing => 0, x => x },
+                m         => match (get: { from: m, at: "usd" }).value { Missing => 0, x => x },
             },
         };
         export conv;
@@ -289,8 +289,8 @@ mod flat {
     graph::graph! {
         flat: {
             t:     Str,
-            lines: (split & { text: t, by: ";" }).parts,
-            words: [w.upper for l in lines, w & .len > 1 in (split & { text: l, by: " " }).parts],
+            lines: (split: { text: t, by: ";" }).parts,
+            words: [w.upper for l in lines, w: .len > 1 in (split: { text: l, by: " " }).parts],
             count: words.len,
         };
         export flat;
@@ -311,7 +311,7 @@ fn for_with_several_in_parts_over_lists_from_rust() {
 
 mod quotient {
     graph::graph! {
-        q: { a: Int32, b: Int32 & > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).float };
+        q: { a: Int32, b: Int32: > 0, f: (a / b).floor, c: (a / b).ceil, x: (a / b).float };
         export q;
     }
 }

@@ -7,7 +7,7 @@ set it was said to be in. And where a value is needed, it must be known not to b
 So a wide value does not fit where something narrower is needed:
 
 ```graph
-clamp: { n: Int32, value: Int8 & n };
+clamp: { n: Int32, value: Int8: n };
 ```
 
 Given an `n` that arrives while the program runs, `value` is empty when `n` is not an
@@ -18,8 +18,8 @@ narrows it. An arm names a new value known to be in the arm's set:
 
 ```graph
 clamp: { n: Int32,
-    value: Int8 & match n {
-        m & Int8 => m,
+    value: Int8: match n {
+        m: Int8 => m,
         > 127    => 127,
         _        => -128,
     },
@@ -30,7 +30,7 @@ When `n` is known to the compiler, the compiler picks the arm and the others are
 When it is not, the test happens as the program runs. Either way a value of a set is
 really in it; nothing is assumed.
 
-The same goes for conditions. `Span & { lo: 2, hi: 9 }` is checked by the compiler. A
+The same goes for conditions. `Span: { lo: 2, hi: 9 }` is checked by the compiler. A
 `Span` whose fields arrive later is checked by a `match` you write.
 
 Arithmetic is exact, so the sum of two `Int32`s is an `Int`, which has no size. Anything

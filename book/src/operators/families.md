@@ -55,8 +55,8 @@ field.
 ```graph
 double: { x: Add, value: x + x };
 
-eight: (double & { x: 4 }).value;                       // 8
-twice: (double & { x: Vec2 & { x: 1, y: 2 } }).value;   // { x: 2, y: 4 }
+eight: (double: { x: 4 }).value;                       // 8
+twice: (double: { x: Vec2: { x: 1, y: 2 } }).value;   // { x: 2, y: 4 }
 ```
 
 **Mixed sides.** In Rust, `impl Add<Rhs> for T` says which right sides a `T` adds, and
@@ -68,8 +68,8 @@ vector is written in the vector, and nothing is written in the numbers:
 Vec2: {
     mul: { left: _, right: _,
         value: match [left, right] {
-            [k & Rational, v & Vec2] => Vec2 & { x: k * v.x, y: k * v.y },
-            [v & Vec2, k & Rational] => Vec2 & { x: k * v.x, y: k * v.y },
+            [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
+            [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
             _                        => never,
         },
     },
@@ -91,8 +91,8 @@ A **structure** is a struct that says what holds of the operators of some set of
 is a value of that set not known yet ([Structs say what is
 known](../names/structs-say-what-is-known.md)).
 
-Each family is the one before it with more laws. `&` of two structs has the fields of both,
-so `&` of two families has the laws of both, and the whole tree is written with `&`:
+Each family is the one before it with more laws. `:` of two structs has the fields of both,
+so `:` of two families has the laws of both, and the whole tree is written with `:`:
 
 - `Equivalence`: `==` is true of a value and itself, goes both ways, and goes through a
   third. Rust's `Eq`.
@@ -119,9 +119,9 @@ so `&` of two families has the laws of both, and the whole tree is written with 
                 - `OrderedField`: an `OrderedRing` and a `Field`.
 
 ```graph
-AddSemigroup: Equivalence & { laws: { add_closed: true, add_associative: true } };
-AddMonoid:    AddSemigroup & { zero: _, laws: { add_identity: true } };
-Ring:         Semiring & AbelianGroup;
+AddSemigroup: Equivalence: { laws: { add_closed: true, add_associative: true } };
+AddMonoid:    AddSemigroup: { zero: _, laws: { add_identity: true } };
+Ring:         Semiring: AbelianGroup;
 ```
 
 The names for `+` say `Add` and the names for `*` say `Mul`, because the two are different
@@ -134,11 +134,11 @@ in mathematics an abelian group is written with `+`.
 the law holds of them. `holds` tries every law of a structure on every three of its samples:
 
 ```graph
-one: (law & { name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }).value;
+one: (law: { name: "add_commutative", over: integers, a: 1, b: 2, c: 0 }).value;
                                                // true
 
-all:  (holds & { of: integers }).value;        // true
-none: (holds & { of: integers }).broken;       // []
+all:  (holds: { of: integers }).value;        // true
+none: (holds: { of: integers }).broken;       // []
 ```
 
 `failures` lists what did not hold, each as `[law, a, b, c]`, and `broken` the names of
@@ -174,7 +174,7 @@ when a sample breaks it.
 | `texts` | `Str` | `TotalOrder` |
 
 ```graph
-rationals: OrderedField & EuclideanDomain & {
+rationals: OrderedField: EuclideanDomain: {
     has: { x: _, value: x is Rational }, zero: 0, one: 1,
     samples: [-3, -0.5, 0, 1, 2.5],
 };
@@ -184,9 +184,9 @@ What a set is not can be asked the same way: narrow a copy to the family and see
 laws break.
 
 ```graph
-halves: (holds & { of: Field & { ..integers } }).broken;
+halves: (holds: { of: Field: { ..integers } }).broken;
                                     // ["div_closed"]: 1 / 2 is not whole
-below:  (holds & { of: Ring & { ..naturals } }).broken;
+below:  (holds: { of: Ring: { ..naturals } }).broken;
                                     // ["neg_closed", "sub_closed"]: -2 is below 0
 ```
 
@@ -197,11 +197,11 @@ Three things this says plainly:
   in `Add` … `PartialOrd`, and there is no `floats`.
 
   ```graph
-  floats: Field & {
+  floats: Field: {
       has: { x: _, value: x is Float64 }, zero: 0.float, one: 1.float,
       samples: [0.1.float, 0.2.float, 0.3.float],
   };
-  broken: (holds & { of: floats }).broken;
+  broken: (holds: { of: floats }).broken;
   // ["add_associative", "distributive", "mul_associative"]
   ```
 
@@ -219,30 +219,30 @@ A list has `eq` and `cmp` when its members do.
 
 A quantity of the [units case study](../units/operators.md) is in `Add`, `Sub`, `Mul`,
 `Div`, `Neg` and `PartialOrd`. It has no `eq`, and the laws are written with `==`, so it is given an
-exact one before they are tried (`&` gives a struct the fields of both sides):
+exact one before they are tried (`:` gives a struct the fields of both sides):
 
 ```graph
 exact: {
     eq: { left: _, right: _,
         value: match [left, right] {
-            [a & Quantity, b & Quantity] => (a - b).amount == 0,
+            [a: Quantity, b: Quantity] => (a - b).amount == 0,
             _                            => never,
         },
     },
 };
 
-lengths: VectorSpace & {
+lengths: VectorSpace: {
     has:     { x: _, value: x is Length },
-    zero:    Metres & exact & { amount: 0 },
+    zero:    Metres: exact: { amount: 0 },
     scalars: rationals,
     samples: [
-        Metres & exact & { amount: 3 },
-        Kilometres & exact & { amount: 1.5 },
-        Metres & exact & { amount: -20 },
+        Metres: exact: { amount: 3 },
+        Kilometres: exact: { amount: 1.5 },
+        Metres: exact: { amount: -20 },
     ],
 };
 
-lawful: (holds & { of: lengths }).value;     // true
+lawful: (holds: { of: lengths }).value;     // true
 ```
 
 Lengths keep every law of a `VectorSpace` over the exact numbers, whatever units the
@@ -261,45 +261,45 @@ Vec2: { x: Rational, y: Rational, ..by_fields };
 Vec2: {
     add: { left: _, right: _,
         value: match [left, right] {
-            [a & Vec2, b & Vec2] => Vec2 & { x: a.x + b.x, y: a.y + b.y },
+            [a: Vec2, b: Vec2] => Vec2: { x: a.x + b.x, y: a.y + b.y },
             _                    => never,
         },
     },
     sub: { left: _, right: _,
         value: match [left, right] {
-            [a & Vec2, b & Vec2] => Vec2 & { x: a.x - b.x, y: a.y - b.y },
+            [a: Vec2, b: Vec2] => Vec2: { x: a.x - b.x, y: a.y - b.y },
             _                    => never,
         },
     },
     neg: { of: _,
         value: match of {
-            v & Vec2 => Vec2 & { x: -v.x, y: -v.y },
+            v: Vec2 => Vec2: { x: -v.x, y: -v.y },
             _        => never,
         },
     },
     mul: { left: _, right: _,
         value: match [left, right] {
-            [k & Rational, v & Vec2] => Vec2 & { x: k * v.x, y: k * v.y },
-            [v & Vec2, k & Rational] => Vec2 & { x: k * v.x, y: k * v.y },
+            [k: Rational, v: Vec2] => Vec2: { x: k * v.x, y: k * v.y },
+            [v: Vec2, k: Rational] => Vec2: { x: k * v.x, y: k * v.y },
             _                        => never,
         },
     },
 };
 
-vectors: VectorSpace & {
+vectors: VectorSpace: {
     has:     { x: _, value: x is Vec2 },
-    zero:    Vec2 & { x: 0, y: 0 },
+    zero:    Vec2: { x: 0, y: 0 },
     scalars: rationals,
-    samples: [Vec2 & { x: 1, y: 2 }, Vec2 & { x: -3, y: 0.5 }, Vec2 & { x: 0, y: 0 }],
+    samples: [Vec2: { x: 1, y: 2 }, Vec2: { x: -3, y: 0.5 }, Vec2: { x: 0, y: 0 }],
 };
 
-lawful: true & (holds & { of: vectors }).value;
+lawful: true: (holds: { of: vectors }).value;
 ```
 
-The last line makes the laws part of the program today: `true & false` is `never`, so a `Vec2`
+The last line makes the laws part of the program today: `true: false` is `never`, so a `Vec2`
 whose `sub` forgot a minus sign does not build.
 
-`Vec2` joined nothing by being written. `(Vec2 & { x: 1, y: 2 }) is Add` is `true` because
+`Vec2` joined nothing by being written. `(Vec2: { x: 1, y: 2 }) is Add` is `true` because
 it has the field. `vectors` is in `VectorSpace` because it says so, and `holds` is what
 checks it.
 
@@ -329,14 +329,14 @@ that its `type` is whether its laws hold, and the prelude's rule says a `type` i
 ([Rules](../for/rules.md)):
 
 ```text
-Equivalence: s & { has: { x: _, value: _ }, samples: List,
+Equivalence: s: { has: { x: _, value: _ }, samples: List,
     laws: { eq_reflexive: true, eq_symmetric: true, eq_transitive: true },
-    type: (holds & { of: s }).value,
+    type: (holds: { of: s }).value,
 };
 ```
 
 `s` is the whole structure, with every law a family further down adds and every field a
-program gives. So narrowing with a family is the check: `vectors: VectorSpace & { … }`
+program gives. So narrowing with a family is the check: `vectors: VectorSpace: { … }`
 builds only when the laws of a `VectorSpace` hold of its samples, with no `lawful` line.
-`Field & { ..integers }` then does not build, and the error names the laws that broke
+`Field: { ..integers }` then does not build, and the error names the laws that broke
 (what `broken` holds), where today the program reads `broken` itself.

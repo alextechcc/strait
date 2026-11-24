@@ -3,11 +3,11 @@
 The [reactive page case study](README.md) continued: a component that shows a user's name.
 
 ```graph
-UserProfile: Component & { db: {}, user_id: Str,
-    user:  (get & { from: db, at: user_id }).value,
+UserProfile: Component: { db: {}, user_id: Str,
+    user:  (get: { from: db, at: user_id }).value,
     shown: match user { Missing => user_id, name => name },
     class: match user { Missing => "user missing", _ => "user" },
-    view:  span & { class, body: shown },
+    view:  span: { class, body: shown },
 };
 ```
 
@@ -20,7 +20,7 @@ A **component** is a struct that shows something, its `view`. The library says w
 means in one line:
 
 ```graph
-Component: Html & { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
+Component: Html: { view: { content_type: "text/html", html: Str }, text: "{}", with: [view] };
 ```
 
 A `Component` is an `Html` ([HTML as values](html-as-values.md)) whose text is its `view`'s (its `view` is said to

@@ -88,7 +88,7 @@ fn definition(cells: &[&str], cell: usize, offset: usize) -> Value {
 fn every_use_of_a_field_and_no_use_of_another_of_its_spelling() {
     let cells = [
         "/// What is counted.\nTally: { count: Int32, double: count * 2 };\nOther: { count: Str };",
-        "t: Tally & { count: 3 };\nx: t.count + 1;\no: (Other & { count: \"a\" }).count;",
+        "t: Tally: { count: 3 };\nx: t.count + 1;\no: (Other: { count: \"a\" }).count;",
     ];
     // `count` in `double: count * 2`
     let at = cells[0].find("count * 2").unwrap();
@@ -102,7 +102,7 @@ fn every_use_of_a_field_and_no_use_of_another_of_its_spelling() {
     assert!(uses.contains(&("c0".into(), c0, true)), "its definition: {uses:?}");
     assert!(uses.contains(&("c0".into(), at as u64, false)), "the use clicked: {uses:?}");
     assert!(uses.contains(&("c1".into(), c1_read, false)), "read with `.`: {uses:?}");
-    assert!(uses.contains(&("c1".into(), c1, true)), "given with `&`: {uses:?}");
+    assert!(uses.contains(&("c1".into(), c1, true)), "given with `:`: {uses:?}");
     // `Other`'s `count` is another field
     let other0 = cells[0].rfind("count").unwrap() as u64;
     let other1 = cells[1].rfind("count").unwrap() as u64;
@@ -112,12 +112,12 @@ fn every_use_of_a_field_and_no_use_of_another_of_its_spelling() {
 
 #[test]
 fn a_names_doc_and_what_it_is_worked_out_to() {
-    let cells = ["/// What is counted.\n/// Twice, too.\nTally: { count: Int32, double: count * 2 };\nt: Tally & { count: 3 };", "t.double"];
+    let cells = ["/// What is counted.\n/// Twice, too.\nTally: { count: Int32, double: count * 2 };\nt: Tally: { count: 3 };", "t.double"];
     let v = definition(&cells, 1, 0);
     assert_eq!(v["name"], "t");
     assert_eq!(v["tree"]["kind"], "struct", "{v:#}");
     assert!(v["tree"]["children"].as_array().unwrap().iter().any(|c| c["label"] == "double" && c["text"] == "6"), "{v:#}");
-    let at = cells[0].find("Tally &").unwrap();
+    let at = cells[0].find("t: Tally").unwrap() + 3;
     let v = definition(&cells, 0, at + 1);
     assert_eq!(v["doc"], "What is counted.\nTwice, too.", "{v:#}");
     assert_eq!(v["uses"].as_array().unwrap().len(), 2, "{v:#}");
@@ -147,7 +147,7 @@ fn a_library_opens_its_tabs() {
 
 #[test]
 fn a_cards_fields_each_with_where_it_comes_from() {
-    let cells = ["Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room & { w: 3, h: 4 };\nt: Template & { text: \"{}\", with: [1] };"];
+    let cells = ["Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };\nt: Template: { text: \"{}\", with: [1] };"];
     let at = cells[0].find("kitchen").unwrap();
     let v = definition(&cells, 0, at + 1);
     let fields = v["fields"].as_array().unwrap_or_else(|| panic!("{v:#}"));

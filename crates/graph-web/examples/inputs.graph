@@ -14,7 +14,7 @@ tag Small;
 tag Large;
 
 /// A line of an order: a name and how many, at least one.
-Item: { name: Str, qty: Int32 & >= 1 };
+Item: { name: Str, qty: Int32: >= 1 };
 
 /// A shape: a circle or a square, told apart by `kind`.
 Circle: { kind: "circle", r: Float64 };
@@ -28,12 +28,12 @@ Prices: { k: v for [k, v] in [[Str, Int32]; _] };
 //! Each is a set, and the order below takes it, so each is an input. With Runtime on, each
 //! line gets its editor.
 
-id:     Int32 & > 0;
-code:   Str & r"[A-Z]{3}";      // three capital letters
+id:     Int32: > 0;
+code:   Str: r"[A-Z]{3}";      // three capital letters
 note:   Str | None;             // a text, or nothing
 size:   Small | Large;
 shape:  Circle | Square;
-prices: Prices & {};
+prices: Prices: {};
 rush:   Bool;
 items:  [Item; <= 4];           // up to four lines
 

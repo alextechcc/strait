@@ -63,7 +63,7 @@ fn known_numbers_texts_and_bools_are_constants() {
 mod reading {
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
-        up:      Reading & { x: 0, y: 0, z: 1 };
+        up:      Reading: { x: 0, y: 0, z: 1 };
         export Reading;
         export up;
     }
@@ -86,7 +86,7 @@ mod own_store {
     graph::graph! {
         Reading: { x: Int32, y: Int32, z: Int32 };
         export Reading = crate::own_store::Reading;
-        level:   Reading & { x: 0, y: 0, z: 7 };
+        level:   Reading: { x: 0, y: 0, z: 7 };
         tilt:    { r: Reading, total: r.x + r.y + r.z };
         export Reading;
         export tilt;
@@ -234,7 +234,7 @@ fn a_struct_default_store_holds_only_given_fields_not_known() {
 
 mod checked {
     graph::graph! {
-        positive: { n: Int32 & > 0, twice: n * 2 };
+        positive: { n: Int32: > 0, twice: n * 2 };
         export positive;
     }
 }
@@ -258,8 +258,8 @@ fn units_with(extra: &str) -> String {
 #[test]
 fn pace_is_one_f64_division() {
     let code = expand(&units_with(
-        "pace: { distance: Kilometres & { amount: Float64 },
-                 taken:    Hours & { amount: Float64 },
+        "pace: { distance: Kilometres: { amount: Float64 },
+                 taken:    Hours: { amount: Float64 },
                  speed:    distance / taken };",
     ));
     assert!(!code.contains("compile_error"), "{code}");
@@ -341,8 +341,8 @@ fn navigation_mirrors_the_scopes() {
 
 mod clamp {
     graph::graph! {
-        clamp: { n: Int32, value: Int8 & match n {
-            m & Int8 => m,
+        clamp: { n: Int32, value: Int8: match n {
+            m: Int8 => m,
             > 127    => 127,
             _        => -128,
         } };
@@ -364,9 +364,9 @@ fn a_match_on_a_value_from_rust_is_tested_while_running() {
 #[test]
 fn a_struct_that_combines_with_itself_on_values_from_rust_is_reported() {
     let code = expand(
-        "fact: { n: Nat & <= 20, value: Int64 & match n {
+        "fact: { n: Nat: <= 20, value: Int64: match n {
              0 | 1   => 1,
-             m & > 1 => m * (fact & { n: m - 1 }).value,
+             m: > 1 => m * (fact: { n: m - 1 }).value,
          } };
          export fact;",
     );
@@ -383,7 +383,7 @@ mod acc {
     // sum has a name of its own
     graph::graph! {
         acc: { step: Int32, total: Int64, grown: total + step,
-               next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } },
+               next: { total: Int64: match grown { t: Int64 => t, _ => 0 } },
                big: next.total > 5 };
         export acc;
     }
@@ -428,8 +428,8 @@ mod rust_items {
         extern hypot: fn (Float64, Float64) => Float64 = crate::hypot;
         extern Token = crate::Token;
         extern token_id: fn (Token) => Int32 = crate::token_id;
-        tri: { a: Float64, b: Float64, c: (hypot & { of: [a, b] }).value };
-        held: { t: Token, same: t, id: (token_id & { of: [t] }).value };
+        tri: { a: Float64, b: Float64, c: (hypot: { of: [a, b] }).value };
+        held: { t: Token, same: t, id: (token_id: { of: [t] }).value };
         export held;
         export tri;
     }
@@ -459,7 +459,7 @@ mod lists {
         Small:  [Int32; <= 4];
         export Small = graph::graph_std::PoolVec<i32, 4>;
         stats:  { xs: [Int32; _], n: xs.len };
-        table:  Small & [1, 2, 3];
+        table:  Small: [1, 2, 3];
         pool:   { ys: Small, m: ys.len };
         export pool;
         export stats;
@@ -547,7 +547,7 @@ mod maybe {
         tag Fast;
         tag Slow;
         Mode:   Fast | Slow;
-        maybe:  { x: Int32 | None, y: Int32 & match x { n & Int32 => n, _ => 0 } };
+        maybe:  { x: Int32 | None, y: Int32: match x { n: Int32 => n, _ => 0 } };
         zero:   { n: Int32, v: match n { 0 => None, m => m } };
         speedy: { fast: Bool, mode: match fast { true => Fast, _ => Slow } };
         a:      { k: "a", v: 1 };
@@ -598,11 +598,11 @@ fn an_input_that_is_one_of_some_known_structs_is_an_enum() {
 
 mod doors {
     graph::graph! {
-        Celsius: Float64 & >= -273.15;
+        Celsius: Float64: >= -273.15;
         warm:    { t: Celsius, twice: t * 2.0 };
-        P:       { x: Int32 & > 0, y: Int32 };
+        P:       { x: Int32: > 0, y: Int32 };
         pt:      { p: P, s: p.x + p.y };
-        pos:     { xs: [Int32 & > 0; _], n: xs.len };
+        pos:     { xs: [Int32: > 0; _], n: xs.len };
         export warm;
         export P;
         export pos;
@@ -662,7 +662,7 @@ mod edge {
     graph::graph! {
         extern evens: fn (Int32) => [Int32; _] = crate::evens;
         extern total: fn ([Int32; _]) => Int64 = crate::total;
-        e: { n: Int32, xs: (evens & { of: [n] }).value, k: xs.len, t: (total & { of: [xs] }).value };
+        e: { n: Int32, xs: (evens: { of: [n] }).value, k: xs.len, t: (total: { of: [xs] }).value };
         export e;
     }
 }
@@ -726,7 +726,7 @@ mod choose {
         Inc:  { kind: "inc", x: Int32, result: x + 1 };
         Dbl:  { kind: "dbl", x: Int32, result: x * 2 };
         Step: Inc | Dbl;
-        pick: { n: Int32, big: Bool, step: match big { true => Inc & { x: n }, _ => Dbl & { x: n } } };
+        pick: { n: Int32, big: Bool, step: match big { true => Inc: { x: n }, _ => Dbl: { x: n } } };
         export Dbl;
         export Inc;
         export pick;
@@ -790,7 +790,7 @@ fn a_struct_rust_runs_and_a_set_with_the_same_rust_name() {
 
 mod succ {
     graph::graph! {
-        succ: { o: Int32 | None, value: Int64 & match o { None => 0, v => v + 1 } };
+        succ: { o: Int32 | None, value: Int64: match o { None => 0, v => v + 1 } };
         export succ;
     }
 }
@@ -806,8 +806,8 @@ fn a_match_on_an_input_that_may_be_none() {
 mod units_in {
     graph::graph! {
         Dims: { m: Int32, s: Int32 };
-        m:    { dims: Dims & { m: 1, s: 0 }, scale: 1 };
-        km:   { dims: Dims & { m: 1, s: 0 }, scale: 1000 };
+        m:    { dims: Dims: { m: 1, s: 0 }, scale: 1 };
+        km:   { dims: Dims: { m: 1, s: 0 }, scale: 1000 };
         dist: { unit: in [m, km], amount: Float64, metres: amount * unit.scale.float };
         few:  { k: in [1, 2, 5], twice: k * 2 };
         export dist;
@@ -848,8 +848,8 @@ fn an_input_that_is_a_choice_of_unnamed_structs() {
 mod texts {
     graph::graph! {
         Person: { name: Str, age: Int32 };
-        ann:    Person & { name: "Ann", age: 30 };
-        greet:  { p: Person, line: (format & { text: "{} is {}", with: [p.name, p.age] }).value };
+        ann:    Person: { name: "Ann", age: 30 };
+        greet:  { p: Person, line: (format: { text: "{} is {}", with: [p.name, p.age] }).value };
         export greet;
         export Person;
         export ann;
@@ -877,9 +877,9 @@ fn a_struct_store_keeps_texts() {
 mod lib_running {
     graph::graph! {
         nums: { t: Str, x: Float64,
-                f: Float64 & match t.float { v & Float64 => v, _ => -1.float },
+                f: Float64: match t.float { v: Float64 => v, _ => -1.float },
                 down: x.floor, near: x.round,
-                shown: (format & { text: "{:?} and {:?}", with: [x, t] }).value };
+                shown: (format: { text: "{:?} and {:?}", with: [x, t] }).value };
         export nums;
     }
 }
@@ -907,9 +907,9 @@ fn library_fields_of_values_from_rust() {
 mod listed {
     graph::graph! {
         vowels: in ["a", "e", "i", "e"];
-        small:  in [5, 2, 3];
-        check:  { c: Str, v: match c { _ & vowels => true, _ => false } };
-        member: { names: [Str; _], who: Str, ok: match who { _ & in names => true, _ => false } };
+        small: in [5, 2, 3];
+        check:  { c: Str, v: match c { _: vowels => true, _ => false } };
+        member: { names: [Str; _], who: Str, ok: match who { _: in names => true, _ => false } };
         export check;
         export member;
         export small;
@@ -981,7 +981,7 @@ const STEP_RUN: &str = r#"
 "#;
 const SCALE: &str = "scale: { a: Float64, b: Float64, double: a * 2.0, triple: b * 3.0 };";
 const ACC: &str = "acc: { step: Int32, total: Int64, grown: total + step,
-    next: { total: Int64 & match grown { t & Int64 => t, _ => 0 } }, big: next.total > 5 };";
+    next: { total: Int64: match grown { t: Int64 => t, _ => 0 } }, big: next.total > 5 };";
 
 #[test]
 fn no_run_time_step_reads_only_constants() {
@@ -995,8 +995,8 @@ fn no_run_time_step_reads_only_constants() {
 #[test]
 fn pace_has_no_run_time_step_over_constants() {
     let src = units_with(
-        "pace: { distance: Kilometres & { amount: Float64 },
-                 taken:    Hours & { amount: Float64 },
+        "pace: { distance: Kilometres: { amount: Float64 },
+                 taken:    Hours: { amount: Float64 },
                  speed:    distance / taken };",
     );
     assert_eq!(constant_steps(&src), Vec::<String>::new());
@@ -1006,7 +1006,7 @@ fn pace_has_no_run_time_step_over_constants() {
 
 mod maps {
     graph::graph! {
-        rates: { pairs: [[Str, Int32]; _], m: { k: v for k: v in pairs } };
+        rates: { pairs: [[Str, Int32]; _], m: { k: v for [k, v] in pairs } };
         seen:  { names: [Str; _], set: { n: None for n in names } };
         export rates;
         export seen;
@@ -1057,9 +1057,9 @@ mod pooled {
             smooth: avg + (p - avg) * 0.25,
             rate: p - last,
             high: smooth > limit,
-            events: Events & match [high, alarm] {
-                [true, false] => [Event & { level: "warn", message: (format & { text: "pressure {:.1} kPa is above {} kPa", with: [smooth, limit] }).value }],
-                [false, true] => [Event & { level: "info", message: "pressure is back below the limit" }],
+            events: Events: match [high, alarm] {
+                [true, false] => [Event: { level: "warn", message: (format: { text: "pressure {:.1} kPa is above {} kPa", with: [smooth, limit] }).value }],
+                [false, true] => [Event: { level: "info", message: "pressure is back below the limit" }],
                 _ => [],
             },
             next: { avg: smooth, last: p, alarm: high },
@@ -1112,8 +1112,8 @@ mod nodes {
         Close: { node: "close", kind: Str };
         Node:  Open | Text | Close;
         s: { names: [Str; _], cls: Str,
-             out: [Text & { words: n } for n in names],
-             el: [Open & { kind: "p", attrs: [{ name: "class", value: cls }] }, Text & { words: cls }, Close & { kind: "p" }] };
+             out: [Text: { words: n } for n in names],
+             el: [Open: { kind: "p", attrs: [{ name: "class", value: cls }] }, Text: { words: cls }, Close: { kind: "p" }] };
         export Node;
         export s;
     }
@@ -1167,10 +1167,10 @@ fn lists_that_differ_in_known_members_are_kept_as_their_sets() {
 mod review1 {
     graph::graph! {
         c:    { n: Int32, w: n < 5 / 2, le: n <= 5 / 2, ge: n >= 5 / 2, ng: n > -5 / 2,
-                arm: match n { _ & < 5 / 2 => 1, _ => 0 } };
+                arm: match n { _: < 5 / 2 => 1, _ => 0 } };
         mix:  { a: Int32, f: Float64, le: a <= f, lt: a < f, gt: f < a };
-        remq: { a: Int32, b: Int32, s: match b { 0 => -99, _ => Int32 & match a % b { m & Int32 => m, _ => -1 } } };
-        divq: { a: Int32, b: Int32 & > 0, q: (a / b).floor };
+        remq: { a: Int32, b: Int32, s: match b { 0 => -99, _ => Int32: match a % b { m: Int32 => m, _ => -1 } } };
+        divq: { a: Int32, b: Int32: > 0, q: (a / b).floor };
         export c;
         export mix;
         export remq;
@@ -1226,8 +1226,8 @@ fn remainder_and_quotient_never_overflow() {
 #[test]
 fn pace_expansion_is_only_what_the_program_does() {
     let code = expand(&units_with(
-        "pace: { distance: Kilometres & { amount: Float64 },
-                 taken:    Hours & { amount: Float64 },
+        "pace: { distance: Kilometres: { amount: Float64 },
+                 taken:    Hours: { amount: Float64 },
                  speed:    distance / taken };",
     ));
     let start = code.find("pub struct Pace ").expect(&code);

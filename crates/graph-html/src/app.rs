@@ -25,7 +25,7 @@
 //!   gave. A handler is a struct of fields with their new values; `was: { … }` in it is a
 //!   compare-and-set: the click is refused when those fields are no longer what it says.
 //! - `Reducer`: the state is the model (and, with `keep_messages: true`, the messages). A
-//!   handler is a message; the new model is `(update & { was: model, message }).now`.
+//!   handler is a message; the new model is `(update: { was: model, message }).now`.
 //! - `EventLog`: the state is the list of events; a handler is an event, added at its end.
 //!
 //! # Elements and events
@@ -372,7 +372,7 @@ impl App {
             self.program = compile(&self.source, self.dir.clone())?;
         }
         let given: Vec<String> = self.given.iter().map(|(k, v)| format!("{k}: {v}")).collect();
-        let expr = if given.is_empty() { self.root.clone() } else { format!("({}) & {{ {} }}", self.root, given.join(", ")) };
+        let expr = if given.is_empty() { self.root.clone() } else { format!("({}): {{ {} }}", self.root, given.join(", ")) };
         let placed = self.eval(&expr, &[])?;
         self.draw(Vec::new(), placed)
     }
@@ -520,7 +520,7 @@ impl App {
         if fields.is_empty() {
             return Ok(placed.clone());
         }
-        self.eval(&format!("c & {{ {} }}", fields.join(", ")), &[("c", placed)])
+        self.eval(&format!("c: {{ {} }}", fields.join(", ")), &[("c", placed)])
     }
 
     /// What is inside an element, or a component's view: a text, a number, an element, a
@@ -558,7 +558,7 @@ impl App {
                     self.walk(&view, w, out)?;
                 }
             }
-            // finished HTML: a text of HTML (`Html & t"…"`), put in as its `html`
+            // finished HTML: a text of HTML (`Html: t"…"`), put in as its `html`
             Look::Struct(fields) if self.text_field(h, "content_type")?.as_deref() == Some("text/html") && fields.iter().any(|f| f == "html") => {
                 let html = self.text_field(h, "html")?.ok_or_else(|| AppError::Draw("an `Html` whose `html` is not known".into()))?;
                 out.push(Drawn::Raw(html));
@@ -656,7 +656,7 @@ impl App {
             return Ok((handler, false));
         }
         let text = event.value.clone().unwrap_or_default();
-        self.eval(&format!("h & {{ value: {} }}", text_literal(&text)), &[("h", &handler)])
+        self.eval(&format!("h: {{ value: {} }}", text_literal(&text)), &[("h", &handler)])
             .map(|h| (h, true))
             .map_err(|e| AppError::Refused { event: event.clone(), refusals: vec![(String::new(), format!("the handler does not take `{text}` as its `value`: {e}"))] })
     }
@@ -713,7 +713,7 @@ impl App {
             (Some(Contract::Reducer), Some(State::Reducer { model, mut messages })) => {
                 let given = self.given_state(&c.placed, c.state.as_ref()).map_err(err)?;
                 let now = self
-                    .eval(&format!("(g.update & {{ was: {model}, message: m }}).now"), &[("g", &given), ("m", handler)])
+                    .eval(&format!("(g.update: {{ was: {model}, message: m }}).now"), &[("g", &given), ("m", handler)])
                     .map_err(|e| format!("its `update` has no `now` for this message ({})", err(e)))?;
                 let model = self.literal(&now).map_err(err)?;
                 if let Some(ms) = &mut messages {
@@ -742,7 +742,7 @@ impl App {
             messages.pop();
         }
         let now = self.eval(
-            &format!("(run & {{ update: c.update, start: c.start, messages: [{}] }}).now", messages.join(", ")),
+            &format!("(run: {{ update: c.update, start: c.start, messages: [{}] }}).now", messages.join(", ")),
             &[("c", &placed)],
         )?;
         let model = self.literal(&now)?;

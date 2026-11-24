@@ -298,7 +298,7 @@ pub struct Lit {
 #[derive(Default)]
 pub struct Group {
     pub names: RefCell<BTreeSet<String>>,
-    /// The name the definition gives the value being defined (`e` of `e & { … }`), when it
+    /// The name the definition gives the value being defined (`e` of `e: { … }`), when it
     /// gives one: inside the braces it is `this`, the whole value (`eval.rs`, `value_name`).
     /// It is among `names` too: it is a name of this scope.
     pub value_name: RefCell<Option<String>>,

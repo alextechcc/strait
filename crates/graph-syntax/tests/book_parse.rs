@@ -20,11 +20,6 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
         "m             => …,",
         "`…` stands for an arm's result left out",
     ),
-    // state/README.md: the "+1" button written each way, as bare expressions beside a statement.
-    (
-        "// 1. Fields & { … }: the button holds",
-        "button values written as bare expressions, not statements",
-    ),
     // state/fields.md: one button, a bare expression.
     (
         "onclick: { count: [^count + 1, 999].min, was: { count: ^^count } },",
@@ -32,13 +27,13 @@ const NOT_PROGRAMS: &[(&str, &str)] = &[
     ),
     // style.md: pieces of programs, to show their layout.
     ("  rows: [\n", "a field of a struct, shown for its layout"),
-    ("offset: 0 } },\n   b & Quantity", "the start of an arm"),
-    ("written: (join & {", "a field of a struct, shown for its layout"),
+    ("offset: 0 } },\n   b: Quantity", "the start of an arm"),
+    ("written: (join: {", "a field of a struct, shown for its layout"),
     // getting-started/doc-comments.md: an example inside a doc comment, all comments.
-    ("/// kitchen: Room & { w: 3, h: 4 };", "only doc comments: an example as a doc writes it"),
+    ("/// kitchen: Room: { w: 3, h: 4 };", "only doc comments: an example as a doc writes it"),
     // left/a-repl.md: a REPL session, with prompts and answers.
     (
-        "> Adult: Int & >= 18;",
+        "> Adult: Int: >= 18;",
         "a REPL session with prompts and answers",
     ),
 ];
@@ -197,7 +192,7 @@ fn parse_error(src: &str) -> String {
 
 #[test]
 fn ranks_as_section_2_says() {
-    // `.` most tightly, then `* / %`, then `+ -`, then comparisons, `not`, `and`, `or`, `&`, `|`
+    // `.` most tightly, then `* / %`, then `+ -`, then comparisons, `not`, `and`, `or`, `:`, `|`
     assert_eq!(ex("a + b * c"), "(a + (b * c))");
     assert_eq!(ex("(a + b) * c"), "((a + b) * c)");
     assert_eq!(ex("a * b.c"), "(a * b.c)");
@@ -210,16 +205,16 @@ fn ranks_as_section_2_says() {
     assert_eq!(ex("a or b and c"), "(a or (b and c))");
     assert_eq!(ex("a and b or c"), "((a and b) or c)");
     assert_eq!(ex("a == 0 and b == 0"), "((a == 0) and (b == 0))");
-    assert_eq!(ex("a or b & c"), "((a or b) & c)");
-    assert_eq!(ex("a & b | c & d"), "((a & b) | (c & d))");
+    assert_eq!(ex("a or b: c"), "((a or b): c)");
+    assert_eq!(ex("(a: b) | (c: d)"), "((a: b) | (c: d))");
     assert_eq!(ex("a | b | c"), "((a | b) | c)");
-    assert_eq!(ex("Int & >= 13 & < 20"), "((Int & (>= 13)) & (< 20))");
+    assert_eq!(ex("Int: >= 13: < 20"), "((Int: (>= 13)): (< 20))");
     assert_eq!(ex("1 | 2 | 3"), "((1 | 2) | 3)");
     assert_eq!(
-        ex("gap.amount.abs <= (c & { x: 1 }).value.amount"),
-        "(gap.amount.abs <= (c & { x: 1 }).value.amount)"
+        ex("gap.amount.abs <= (c: { x: 1 }).value.amount"),
+        "(gap.amount.abs <= (c: { x: 1 }).value.amount)"
     );
-    assert_eq!(ex("Room & { w: 3 }.area"), "(Room & { w: 3 }.area)");
+    assert_eq!(ex("Room: { w: 3 }.area"), "(Room: { w: 3 }.area)");
     assert_eq!(ex("a != b"), "(a != b)");
     assert_eq!(ex("a >= b"), "(a >= b)");
 }
@@ -244,7 +239,7 @@ fn minus_signs() {
     // between two values it subtracts
     assert_eq!(ex("a -1"), "(a - 1)");
     assert_eq!(ex("a - -1"), "(a - -1)");
-    assert_eq!(ex("Float64 & >= -273.15"), "(Float64 & (>= -273.15))");
+    assert_eq!(ex("Float64: >= -273.15"), "(Float64: (>= -273.15))");
 }
 
 #[test]
@@ -309,7 +304,7 @@ fn lists_ranges_and_positions() {
     assert_eq!(ex("[x for x in 1..=3]"), "[x for x in (1..4)]");
     assert!(parse_expr_str("1..=").is_err());
     assert_eq!(ex("in powers[..64]"), "(in powers[..64])");
-    assert_eq!(ex("in xs & > 3"), "((in xs) & (> 3))");
+    assert_eq!(ex("in xs: > 3"), "((in xs): (> 3))");
     assert_eq!(ex("[x * x for x in 1..10]"), "[(x * x) for x in (1..10)]");
     assert_eq!(
         ex("[1, ..[p * 2 for p in powers]]"),
@@ -332,7 +327,7 @@ fn lists_ranges_and_positions() {
     // `[items; n]` (section 4): the members written out `n` times over
     assert_eq!(ex("[0; 4]"), "[0; 4]");
     assert_eq!(ex("[Int32, Str; _]"), "[Int32, Str; _]");
-    assert_eq!(ex("[Int32; >= 1 & <= 16]"), "[Int32; ((>= 1) & (<= 16))]");
+    assert_eq!(ex("[Int32; >= 1: <= 16]"), "[Int32; ((>= 1): (<= 16))]");
     assert_eq!(
         ex("[Header, ..[Int32, Int64, Int8; _], Checksum]"),
         "[Header, ..[Int32, Int64, Int8; _], Checksum]"
@@ -371,13 +366,15 @@ fn structs_and_copies() {
 
 #[test]
 fn walks() {
-    let e = parse_expr_str("[x for x & > 1 in xs, y in ys]").unwrap();
+    let e = parse_expr_str("[x for x: > 1 in xs, y in ys]").unwrap();
     let ExprKind::ListFor(f) = e.kind else {
         panic!()
     };
     assert_eq!(f.clauses.len(), 2);
-    let Clause { pattern, list, .. } = &f.clauses[0];
-    assert_eq!(pattern.to_string(), "(x & (> 1))");
+    let Clause { pattern, list, member, .. } = &f.clauses[0];
+    // `x: > 1` is a field's name and value over a struct, the member narrowed over a list
+    assert_eq!(pattern.to_string(), "[x, (> 1)]");
+    assert_eq!(member.as_ref().unwrap().to_string(), "(x: (> 1))");
     assert_eq!(list.to_string(), "xs");
     assert_eq!(
         pattern
@@ -390,10 +387,10 @@ fn walks() {
     // members are chosen by the pattern only: a condition after the `in` parts is refused,
     // and the help writes it as a pattern
     for (src, help) in [
-        ("[x for x in xs, x % 2: 0]", "`for x & % 2 == 0 in xs`"),
-        ("[x for x in xs, x > 2: false]", "`for x & <= 2 in xs`"),
-        ("[p for p in parts, p.len > 2: true]", "`for p & .len > 2 in parts`"),
-        ("[a for a in xs, b in ys, a < b: true]", "`for a in xs, b & > a in ys`"),
+        ("[x for x in xs, x % 2: 0]", "`for x: % 2 == 0 in xs`"),
+        ("[x for x in xs, x > 2: false]", "`for x: <= 2 in xs`"),
+        ("[p for p in parts, p.len > 2: true]", "`for p: .len > 2 in parts`"),
+        ("[a for a in xs, b in ys, a < b: true]", "`for a in xs, b: > a in ys`"),
     ] {
         let e = parse_expr_str(src).err().expect(src);
         assert!(e.message.contains("takes no condition"), "{src}: {}", e.message);
@@ -414,7 +411,7 @@ fn walks() {
 #[test]
 fn matches() {
     let e = parse_expr_str(
-        "match n { 0 => \"zero\", > 0 => \"positive\", m & Int8 => m, [p, ..q] => p, { x: a } => a, 0 | 1 => 1, _ & Str => 2, == Odd => Odd, _ => -128 }",
+        "match n { 0 => \"zero\", > 0 => \"positive\", m: Int8 => m, [p, ..q] => p, { x: a } => a, 0 | 1 => 1, _: Str => 2, == Odd => Odd, _ => -128 }",
     )
     .unwrap();
     let ExprKind::Match { subject, arms } = e.kind else {
@@ -427,11 +424,11 @@ fn matches() {
         [
             "0",
             "(> 0)",
-            "(m & Int8)",
+            "(m: Int8)",
             "[p, ..q]",
             "{ x: a }",
             "(0 | 1)",
-            "(_ & Str)",
+            "(_: Str)",
             "(== Odd)",
             "_"
         ]
@@ -450,10 +447,10 @@ fn matches() {
         "match [left, right] { [a, b] => a }"
     );
     assert_eq!(
-        ex("Int8 & match n { m => m }"),
-        "(Int8 & match n { m => m })"
+        ex("Int8: match n { m => m }"),
+        "(Int8: match n { m => m })"
     );
-    assert!(parse_error("x: match a & { y: 1 } { _ => 1 };").contains("parentheses"));
+    assert!(parse_error("x: match a: { y: 1 } { _ => 1 };").contains("parentheses"));
 }
 
 #[test]
@@ -487,11 +484,17 @@ fn left_sides() {
     ));
     assert!(matches!(stmt("lo <= hi: true;").left, Left::Condition(_)));
     assert!(matches!(stmt("b + 1: 10;").left, Left::Condition(_)));
-    // `value -> name` is the same statement the other way round
-    let s = stmt("answer + 1 -> after;");
-    assert!(s.arrow);
-    assert_eq!(s.left.as_name().unwrap().name, "after");
-    assert_eq!(s.right.to_string(), "(answer + 1)");
+    // `value -> name` and `&` are gone: the help writes them with `:`
+    let e = parse_program_str("answer + 1 -> after;").err().expect("refused");
+    assert!(e.message.contains("`->` is not part of the language"), "{}", e.message);
+    assert_eq!(e.help.as_deref(), Some("write `after: answer + 1`"));
+    let e = parse_program_str("k: Room & { w: 3 };").err().expect("refused");
+    assert!(e.message.contains("`&` is not part of the language"), "{}", e.message);
+    assert!(e.help.as_deref().unwrap_or("").contains("`Room: { w: 3 }`"), "{:?}", e.help);
+    // a chain narrows from left to right, and is looser than `|`
+    assert_eq!(stmt("x: Int32: >= 0;").right.to_string(), "(Int32: (>= 0))");
+    assert_eq!(ex("(Int: >= 0) | Str"), "((Int: (>= 0)) | Str)");
+    assert_eq!(ex("A: B | C"), "(A: (B | C))");
     // several statements about one name stay separate, in order
     let p = prog("a: Int32; a: > 0; b: a; a: 3;");
     let names: Vec<_> = p
@@ -591,60 +594,60 @@ fn dump_book() {
 fn f_texts_are_short_for_format() {
     assert_eq!(
         ex(r#"f"{a} of {b:?}""#),
-        r#"(format & { text: "{} of {:?}", with: [a, b] }).value"#
+        r#"(format: { text: "{} of {:?}", with: [a, b] }).value"#
     );
     assert_eq!(
         ex(r#"t"<p>{name}</p>""#),
         r#"{ text: "<p>{}</p>", with: [name] }"#
     );
     assert_eq!(
-        ex(r#"Html & t"<p>{name}</p>""#),
-        r#"(Html & { text: "<p>{}</p>", with: [name] })"#
+        ex(r#"Html: t"<p>{name}</p>""#),
+        r#"(Html: { text: "<p>{}</p>", with: [name] })"#
     );
     // any expression in a hole; `{{` and `}}` are braces
     assert_eq!(
-        ex(r#"f"{{{c.kind}}} {a * 2 + 1} {xs.len} {(c & { x: 1 }).y} {[x for x in xs]:?}""#),
-        r#"(format & { text: "{{{}}} {} {} {} {:?}", with: [c.kind, ((a * 2) + 1), xs.len, (c & { x: 1 }).y, [x for x in xs]] }).value"#
+        ex(r#"f"{{{c.kind}}} {a * 2 + 1} {xs.len} {(c: { x: 1 }).y} {[x for x in xs]:?}""#),
+        r#"(format: { text: "{{{}}} {} {} {} {:?}", with: [c.kind, ((a * 2) + 1), xs.len, (c: { x: 1 }).y, [x for x in xs]] }).value"#
     );
     // a text inside a hole, its quotes escaped as in any text
     assert_eq!(
-        ex(r#"f"{(join & { parts: xs, by: \", \" }).text}!""#),
-        r#"(format & { text: "{}!", with: [(join & { parts: xs, by: ", " }).text] }).value"#
+        ex(r#"f"{(join: { parts: xs, by: \", \" }).text}!""#),
+        r#"(format: { text: "{}!", with: [(join: { parts: xs, by: ", " }).text] }).value"#
     );
     // an f text inside a hole
     assert_eq!(
         ex(r#"f"<{f\"{a}\"}>""#),
-        r#"(format & { text: "<{}>", with: [(format & { text: "{}", with: [a] }).value] }).value"#
+        r#"(format: { text: "<{}>", with: [(format: { text: "{}", with: [a] }).value] }).value"#
     );
     // Rust's whole spec, after the first `:` outside brackets and texts
     assert_eq!(
         ex(r#"f"{a:+05} {b:#x} {c:*^9.3} {d:#?} {e:.2e} {g:<8}""#),
-        r#"(format & { text: "{:+05} {:#x} {:*^9.3} {:#?} {:.2e} {:<8}", with: [a, b, c, d, e, g] }).value"#
+        r#"(format: { text: "{:+05} {:#x} {:*^9.3} {:#?} {:.2e} {:<8}", with: [a, b, c, d, e, g] }).value"#
     );
     assert_eq!(
         ex(r#"f"{({ x: 1 }).x:>3}""#),
-        r#"(format & { text: "{:>3}", with: [{ x: 1 }.x] }).value"#
+        r#"(format: { text: "{:>3}", with: [{ x: 1 }.x] }).value"#
     );
     // `name$`: a position of a value put after the holes' values, once for each name
     assert_eq!(
         ex(r#"f"{x:>w$.p$} {y:w$}""#),
-        r#"(format & { text: "{:>2$.3$} {:2$}", with: [x, y, w, p] }).value"#
+        r#"(format: { text: "{:>2$.3$} {:2$}", with: [x, y, w, p] }).value"#
     );
     // the same escapes as any text, read before the holes are (as Rust's `format!` reads them)
     assert_eq!(
         ex(r#"f"\t{a}\n\u{7b}\u{7b}""#),
-        r#"(format & { text: "\t{}\n{{", with: [a] }).value"#
+        r#"(format: { text: "\t{}\n{{", with: [a] }).value"#
     );
     // a text with no holes, and `f` and `t` as names
     assert_eq!(
         ex(r#"f"plain""#),
-        r#"(format & { text: "plain", with: [] }).value"#
+        r#"(format: { text: "plain", with: [] }).value"#
     );
     assert_eq!(ex("f + t"), "(f + t)");
     // the parts are read where they are: `.len` of the text
     assert_eq!(
         ex(r#"f"{a}".len"#),
-        r#"(format & { text: "{}", with: [a] }).value.len"#
+        r#"(format: { text: "{}", with: [a] }).value.len"#
     );
 }
 
@@ -653,7 +656,7 @@ fn names_in_a_hole_are_those_where_the_text_is() {
     // `text` and `with` are not the fields of the struct `t"…"` is short for
     assert_eq!(
         ex(r#"f"{text} {with} {^text} {[text for text in xs]} {({ text }).text}""#),
-        r#"(format & { text: "{} {} {} {} {}", with: [^text, ^with, ^^text, [text for text in xs], { text: ^^text }.text] }).value"#
+        r#"(format: { text: "{} {} {} {} {}", with: [^text, ^with, ^^text, [text for text in xs], { text: ^^text }.text] }).value"#
     );
 }
 
@@ -726,7 +729,7 @@ const DOCUMENTED: &str = r#"//! Rooms and what they cost.
 /// A room: its width and height, and the area they make.
 ///
 /// ```
-/// (Room & { w: 3, h: 4 }).area
+/// (Room: { w: 3, h: 4 }).area
 /// ```
 Room: {
     /// The width, in metres.
@@ -757,7 +760,7 @@ fn doc_comments_attach_to_the_statement_or_field_after_them() {
     assert_eq!(room.left.as_name().unwrap().name, "Room");
     let doc = room.doc.as_deref().unwrap();
     assert!(doc.starts_with("A room: its width and height"), "{doc}");
-    assert!(doc.contains("```\n(Room & { w: 3, h: 4 }).area\n```"), "{doc}");
+    assert!(doc.contains("```\n(Room: { w: 3, h: 4 }).area\n```"), "{doc}");
     let ExprKind::Struct { entries } = &room.right.kind else {
         panic!("a struct")
     };
@@ -814,12 +817,12 @@ fn a_block_doc_comment_is_a_doc_too() {
 #[test]
 fn tests_with_their_subject_left_out() {
     // an operator or a field read at the start: the subject is left out
-    for src in ["x: Int & % 2 == 0;", "x: Str & .len <= 80;", "x: Int & * 2 + 1 > 10;"] {
+    for src in ["x: Int: % 2 == 0;", "x: Str: .len <= 80;", "x: Int: * 2 + 1 > 10;"] {
         let p = prog(src);
         assert_eq!(p.items.len(), 1, "{src}");
     }
     // it ends in a comparison
-    assert!(parse_error("x: Int & % 2;").contains("ends in a comparison"));
+    assert!(parse_error("x: Int: % 2;").contains("ends in a comparison"));
     // `.x` alone is a field name
     assert_eq!(ex(".x"), ".x");
 }

@@ -31,11 +31,11 @@ sign: { n: Int32,
   the part. `[a, a]` asks for two equal members.
 - **The arms must cover everything the value is known to be**: its set, narrowed by what
   the struct says about it. A value known to be 5 needs only an arm for 5. To give no
-  result for some values, say so: narrow the input (`n: Int32 & > 0`), or write
+  result for some values, say so: narrow the input (`n: Int32: > 0`), or write
   `_ => never`. Then those values have no struct ([Given and computed fields](../structs/given-and-computed-fields.md)), and Rust's door refuses them
   ([Rust](../rust/README.md)).
 - **An arm does not narrow the value matched.** It names a new value: in
-  `match n { m & Int8 => m, … }`, `m` (a new name) is `n` as an `Int8`, and `n` is still
+  `match n { m: Int8 => m, … }`, `m` (a new name) is `n` as an `Int8`, and `n` is still
   whatever it was.
 
 An arm's pattern is the pattern of [Taking apart](../data/taking-apart.md). It can take the value

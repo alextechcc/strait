@@ -48,7 +48,7 @@ its editor. Only what you do (go to definition, find uses, a node picked in the
 graph, an example tried) scrolls to what it shows.
 
 **A card's fields.** The card shows a value as the view does: its own data fields, those
-its definition writes and those of what it narrows (`kitchen: Room & { w: 3, h: 4 }` shows
+its definition writes and those of what it narrows (`kitchen: Room: { w: 3, h: 4 }` shows
 `w`, `h` and `area`). Left out are the fields that back the language's notation (`add`,
 `sub`, `mul`, `div`, `rem`, `eq`, `cmp`, `repr`, `display`), the fields every value of its
 kind has (a list's `len`, `sum`, …), and the ones the compiler works out (`fields`, `type`,
@@ -97,7 +97,7 @@ end every statement with `;`). Tests: `tests/shown.rs`.
 where its set is, as one more `:` with the value faded: `n: Int32` given 7 reads
 `n: Int32: 7`, `total: price * qty` reads `total: price * qty: 15`, and a field of a struct
 written in braces gets it after its own set (`{ element: Str: "foo" }`). Only runtime state
-is shown: what the program decides by itself (`ann: Adult & 30`, `table: { element:
+is shown: what the program decides by itself (`ann: Adult: 30`, `table: { element:
 "table" }`, `whole: third * 3`) never gets an inline value, in either mode, and while
 writing there are none at all. Which is which is the compiler's: with values given,
 `/api/tree` gives each node its `base`, its value without them; a node whose value differs
@@ -120,8 +120,8 @@ read by a computation (`total: qty * price`, `f"hi {name}"`, a question such as 
 or given whole to a field of a value of the program (`order: { qty, name }`). Once given, its
 value shows after its set; every value it narrows shows after its own, flashing when it
 changes (its old value is in its tooltip), on every line of every cell it reaches. A name
-used only as a set (beside `&` or `|`, as a list's members, in a pattern, or as a field of a
-definition such as `Order: { mode: Mode }` used with `&`) is a definition, not an input; a
+used only as a set (beside `:` or `|`, as a list's members, in a pattern, or as a field of a
+definition such as `Order: { mode: Mode }` used with `:`) is a definition, not an input; a
 name computed from others is not an input either (`values::roles`). The program's inputs
 are plain names, so an example puts them in its first cells and gives them to its structs
 (`examples/inputs.graph`, `plain_page.graph`, and the notebook versions of the book's case

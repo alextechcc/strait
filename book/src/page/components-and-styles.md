@@ -8,7 +8,8 @@ a `view` made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card
 `modal`, `stat` and `stats`, `progress_bar`, `loading`, `divider`.
 
 ```graph
-{ ..card,
+// not in the example: a form made of the library's components
+sign_in: { ..card,
     title: "Sign in",
     body: [
         { ..text_input, name: "email", label: "Email", kind: "email" },
@@ -17,7 +18,7 @@ a `view` made of elements with daisyUI's classes: `btn`, `badge`, `alert`, `card
     actions: [
         { ..btn, color: "primary", body: "Go", attrs: { hx_post: "/login" } },
     ],
-} -> sign_in;
+};
 ```
 
 A component has a usual value for every field, so it is copied with `..` and the fields that
@@ -25,7 +26,7 @@ differ are written ([Copying](../set-operations/copying.md)). A field with a few
 condition of the component says so:
 
 ```graph
-Size:  in ["xs", "sm", "md", "lg", "xl"];
+Size: in ["xs", "sm", "md", "lg", "xl"];
 ```
 
 `{ ..btn, size: "huge" }` has no value, so a program that writes it does not build. `attrs`

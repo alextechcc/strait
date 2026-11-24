@@ -42,7 +42,7 @@ It is named after the program's name for a set of that Rust form (`Cell: Int32 |
 the `enum`, each arm the variant it asks for with the value bound:
 
 ```graph
-one: { x: Int32 & > 0 | Str, n: match x { i & Int32 => i + 1, s & Str => s.len } };
+one: { x: (Int32: > 0) | Str, n: match x { i: Int32 => i + 1, s: Str => s.len } };
 ```
 
 ```rust
@@ -70,7 +70,7 @@ groups, so a half group cannot be there to test, and a choice made once for the 
 costs one tag, not one for each member. What the Rust type cannot say, such as a length of
 at most 64 kept in a `Vec`, or members `> 0`, is tested when Rust gives the value. Two ways
 of writing one set may get different Rust forms (`[Float64, Float64, Float64; _]` is a `Vec`
-of triples, `[Float64; _] & [_, _, _; _]` a `Vec` of numbers whose length is tested): the
+of triples, `[Float64; _]: [_, _, _; _]` a `Vec` of numbers whose length is tested): the
 shape written is how the program says what to keep. The language still sees the list it
 wrote: a `Vec` of triples is a list of numbers whose `len` is three times as many, and
 `[head, ..body, sum]` taking `(Header, Vec<(A, B)>, Checksum)` apart reads the three parts
@@ -90,20 +90,20 @@ An exact number that is not whole keeps its exact value in Rust too: the same nu
 compiler would work out ([Compile time and run time](../compile-and-run-time/README.md)).
 The `Ratio` and `BigRational` types are the `num-rational` crate's, named through
 `graph_std`. The compiler follows the numerators and denominators through the arithmetic:
-`cents / people`, for `cents: Int32 & >= 0` and `people: Int32 & >= 1 & <= 12`, has a
+`cents / people`, for `cents: Int32: >= 0` and `people: Int32: >= 1: <= 12`, has a
 numerator at most `cents` and a denominator at most 12, so it is a `Ratio<i32>` made by
 `Ratio::new(cents, people)`; `a / b` for an `Int64` `a` needs `i128`s (the numerator may be
 2^63); `q + 1 / 7` needs the product of the two denominators. The type is chosen so that no
 step of `Ratio`'s own `+`, `-`, `*`, `/` and comparisons can overflow, so none is tested as
-the program runs. An input in `Rational` (with bounds or not, such as `Rational & >= 0`)
+the program runs. An input in `Rational` (with bounds or not, such as `Rational: >= 0`)
 says nothing of its denominator, so it is a `BigRational`, tested at the door against its
 set, and what is made from it is one too. A number narrowed to a sized set of whole numbers
-(`Int32 & n / 2`) is refused when it is not in it, never cut or wrapped.
+(`Int32: n / 2`) is refused when it is not in it, never cut or wrapped.
 
 ```graph
 THIRD:  1 / 3;
-split:  { cents: Int32 & >= 0, people: Int32 & >= 1 & <= 12, each: cents / people };
-scaled: { amount: Rational & >= 0, by: Int32 & >= 1 & <= 8, out: amount * by / 3 };
+split:  { cents: Int32: >= 0, people: Int32: >= 1: <= 12, each: cents / people };
+scaled: { amount: Rational: >= 0, by: Int32: >= 1: <= 8, out: amount * by / 3 };
 ```
 
 ```rust

@@ -6,7 +6,7 @@
 //! that holds the rule has a field whose name is in `S`, that field is also a `T` (worked out
 //! with `k` the field's name). So
 //!
-//! - `&` narrows the fields that are there (`Deep & { a: 6, b: { c: 7 } }`), and an empty
+//! - `:` narrows the fields that are there (`Deep: { a: 6, b: { c: 7 } }`), and an empty
 //!   one is reported with the rule that emptied it;
 //! - `is` and `match` test the fields that are there (`sets.rs`, `fits_rules`);
 //! - a name nobody gave, read under a rule, is what the rule says such a field is: not known
@@ -240,7 +240,7 @@ impl Ev {
 }
 
 /// Whether `v` is a set of names a rule is about: texts, not a list of them and not one that
-/// can be listed (`Str`, a regex, `Str & r"…"`).
+/// can be listed (`Str`, a regex, `Str: r"…"`).
 fn names_that_cannot_be_listed(v: &V) -> bool {
     match v {
         V::Ty(d) => matches!(**d, crate::value::Desc::Str),

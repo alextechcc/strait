@@ -40,7 +40,7 @@ counter: {
     clicks: [Int32; _],     // what happened since the last settle
     step:   Int32,
     count:  Int64,
-    next:   { count: (wrap & { n: ^count + clicks.len * step, into: Int64 }).value },
+    next:   { count: (wrap: { n: ^count + clicks.len * step, into: Int64 }).value },
     big:    next.count > 5,
 };
 export counter;

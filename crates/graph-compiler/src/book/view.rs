@@ -947,7 +947,7 @@ pub fn gives_repr(v: &V) -> bool {
 }
 
 /// The editor a value given to a struct takes (the web REPL's Runtime pane). What it makes
-/// is written in the language: a list `[a, b]`, a struct `Name & { f: v }`, a map
+/// is written in the language: a list `[a, b]`, a struct `Name: { f: v }`, a map
 /// `{ k: v for [k, v] in [[k1, v1]] }`, a set held as data `{ m: None for m in [m1] }`.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InputShape {
@@ -1030,7 +1030,7 @@ impl InputShape {
                     format!("{{ {} }}", parts.join(", "))
                 };
                 Some(match name {
-                    Some(n) => format!("{n} & {body}"),
+                    Some(n) => format!("{n}: {body}"),
                     None => body,
                 })
             }
@@ -1050,7 +1050,7 @@ impl InputShape {
                 }
                 let body = format!("{{ {} }}", parts.join(", "));
                 Some(match name {
-                    Some(n) => format!("{n} & {body}"),
+                    Some(n) => format!("{n}: {body}"),
                     None => body,
                 })
             }

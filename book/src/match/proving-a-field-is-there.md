@@ -9,7 +9,7 @@ knowledge. This asks whether a value meets an interface, and the answer may be n
 tag NoArea;
 area_of: { thing: _,
     area: match thing {
-        s & HasArea => s.area,
+        s: HasArea => s.area,
         _           => NoArea,
     },
 };

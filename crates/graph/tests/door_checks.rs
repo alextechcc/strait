@@ -5,7 +5,7 @@
 
 mod clamp {
     graph::graph! {
-        clamp: { n: Int32, value: Int8 & n };
+        clamp: { n: Int32, value: Int8: n };
         export clamp;
     }
 }
@@ -35,7 +35,7 @@ fn rule4_room_with_h_zero_is_refused() {
 
 mod both {
     graph::graph! {
-        s: { n: Int32, n > 0: true, small: Int8 & n };
+        s: { n: Int32, n > 0: true, small: Int8: n };
         export s;
     }
 }
@@ -69,8 +69,8 @@ fn rule4_a_setter_that_would_empty_the_struct_is_refused_and_keeps_the_old_value
 mod clamped {
     // section 6: written with a `match`, every `Int32` has a value, so there is no door test
     graph::graph! {
-        clamp: { n: Int32, value: Int8 & match n {
-            m & Int8 => m,
+        clamp: { n: Int32, value: Int8: match n {
+            m: Int8 => m,
             > 127    => 127,
             _        => -128,
         } };
@@ -87,12 +87,12 @@ fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
     assert_eq!(g.settle().value(), -128);
 }
 
-// `Int64 & w / h` is empty when the quotient is not whole: the quotient is a `Ratio<i64>`
+// `Int64: w / h` is empty when the quotient is not whole: the quotient is a `Ratio<i64>`
 // as the program runs, so the test is made at the door (it was an error before exact numbers
 // that are not whole had a Rust form)
 mod quotient {
     graph::graph! {
-        r: { w: Int32, h: Int32, q: Int64 & w / h };
+        r: { w: Int32, h: Int32, q: Int64: w / h };
         export r;
     }
 }
@@ -111,16 +111,16 @@ fn rule4_an_emptiness_of_a_quotient_is_tested_at_the_door() {
 
 mod partial_match {
     graph::graph! {
-        positive: { n: Int32, value: Int32 & match n { m & > 0 => m, _ => never } };
+        positive: { n: Int32, value: Int32: match n { m: > 0 => m, _ => never } };
         export positive;
         // the same gap said as a condition of the struct: the one arm covers what is known
-        by_condition: { n: Int32, n > 0: true, value: Int32 & match n { m & > 0 => m } };
+        by_condition: { n: Int32, n > 0: true, value: Int32: match n { m: > 0 => m } };
         export by_condition;
         // a gap said with two arms: the door tests both
-        sign: { n: Int32, word: Int32 & match n { m & 0 => m, m & > 0 => m, _ => never } };
+        sign: { n: Int32, word: Int32: match n { m: 0 => m, m: > 0 => m, _ => never } };
         export sign;
         // a regex door test: the struct is made, with its test
-        word: { t: Str, k: Int32 & match t { r".*" => 1, _ => never } };
+        word: { t: Str, k: Int32: match t { r".*" => 1, _ => never } };
         export word;
     }
 }
@@ -149,7 +149,7 @@ fn a_gap_said_with_never_or_a_condition_is_tested_at_the_door() {
 #[test]
 fn a_forgotten_arm_does_not_build() {
     let code = graph_compiler::Source::text(
-        "positive: { n: Int32, value: Int32 & match n { m & > 0 => m } }; export positive;",
+        "positive: { n: Int32, value: Int32: match n { m: > 0 => m } }; export positive;",
     )
     .lower()
     .err()
@@ -163,7 +163,7 @@ fn a_kept_field_whose_next_value_may_be_refused_does_not_build() {
     // after the first settle `total` is what `next.total` was: no door tests it then, so a
     // struct that would be empty for some of those values is refused (13, 17, … and the
     // wrap past `i64::MAX` were written without a test)
-    for next in ["Int64 & match grown { t & < 10 => t, _ => never }", "Int64 & grown"] {
+    for next in ["Int64: match grown { t: < 10 => t, _ => never }", "Int64: grown"] {
         let src = format!(
             "acc: {{ step: Int32, total: Int64, grown: total + step, next: {{ total: {next} }} }}; export acc;"
         );
@@ -244,7 +244,7 @@ fn a_kept_field_whose_rust_type_is_its_set_has_no_test() {
     // a `Result`
     for set in ["Int32", "in 0..=255"] {
         let code = expand(&format!(
-            "c: {{ clicks: [Int32; _], count: {set}, next: {{ count: match ^count + clicks.len {{ n & {set} => n, _ => 0 }} }}, out: count }}; export c;"
+            "c: {{ clicks: [Int32; _], count: {set}, next: {{ count: match ^count + clicks.len {{ n: {set} => n, _ => 0 }} }}, out: count }}; export c;"
         ));
         assert!(code.contains("pub struct C "), "{code}");
         assert!(code.contains("fn new (inputs : CInputs) -> Self"), "{code}");
@@ -255,7 +255,7 @@ fn a_kept_field_whose_rust_type_is_its_set_has_no_test() {
 #[test]
 fn a_kept_field_whose_set_leaves_out_0_makes_the_inputs_not_default() {
     let code = expand(
-        "c: { clicks: [Int32; _], count: in 1..=99, next: { count: match ^count + clicks.len { n & in 1..=99 => n, _ => 1 } }, out: count }; export c;",
+        "c: { clicks: [Int32; _], count: in 1..=99, next: { count: match ^count + clicks.len { n: in 1..=99 => n, _ => 1 } }, out: count }; export c;",
     );
     assert!(code.contains("-> Result < Self , Mismatch >"), "{code}");
     assert!(code.contains("door_count"), "{code}");

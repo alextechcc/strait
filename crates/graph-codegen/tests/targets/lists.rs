@@ -272,7 +272,7 @@ mod shapes {
         g: &'a Shapes,
     }
 
-    /// `[Int32 & > 0, Int32 & < 0; _]`: a positive member, then a negative one, again.
+    /// `[Int32: > 0, Int32: < 0; _]`: a positive member, then a negative one, again.
     fn alternating(xs: &VecList<i32>) -> bool {
         let mut want_positive = true;
         for x in xs.as_slice() {

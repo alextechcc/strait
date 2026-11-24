@@ -4,7 +4,7 @@
 //!
 //! A struct is needed (`need_struct`) each time a field of it is read with `.`, and a struct
 //! that is needed has every field worked out (section 3, `strict.rs`). Narrowing makes a new
-//! struct value each time it is written (`render & { of: card }` in two places, `replace & {
+//! struct value each time it is written (`render: { of: card }` in two places, `replace & {
 //! text: name, … }` for every name, `esc & { of: words }` for the same words again), so the
 //! same fields were worked out again for each. Here a struct value, the first time it is
 //! needed, is given a key: the definitions it is made of and the values it is given. When a

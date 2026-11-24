@@ -30,7 +30,7 @@ mod page {
 
     // ---------------------------------------------------------------- the component
 
-    /// `UserProfile & { db, user_id }`: `user` is the lookup (`Missing` is `None`).
+    /// `UserProfile: { db, user_id }`: `user` is the lookup (`Missing` is `None`).
     #[derive(Clone, Copy)]
     struct Who<'a> {
         user_id: &'a str,

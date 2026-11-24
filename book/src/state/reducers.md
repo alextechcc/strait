@@ -3,7 +3,7 @@
 A button holds a **message**: plain data that says what happened, such as `Inc`. A struct
 named `update` says what a message does: given the state as it `was` and a `message`, it
 says what the state is `now`. The host keeps the state (the **model**), and on a click works
-out `(update & { was: model, message }).now`, keeps that, and redraws. Applying `update` to
+out `(update: { was: model, message }).now`, keeps that, and redraws. Applying `update` to
 each message of a list in turn, starting from `start`, is called **folding** the messages
 into the state; a struct that does it is a **reducer** (Elm calls it `update`, Redux a
 reducer). A component's reducer is its field `update`, so it is named for what it is: the
@@ -17,26 +17,26 @@ Count: 0..=999;
 tag Inc;
 tag Reset;
 
-counter: Reducer & {
+counter: Reducer: {
     model:  Count,
     start:  0,
     update: { was: Count, message: Inc | Reset,
-        now: Count & match message {
+        now: Count: match message {
             Inc   => [was + 1, 999].min,
             Reset => 0,
         },
     },
-    view:   div & { class: "counter", body: [
-        span   & { body: f"{model}" },
-        button & { key: "inc",   body: "+1",    onclick: Inc },
-        button & { key: "reset", body: "reset", onclick: Reset },
+    view:   div: { class: "counter", body: [
+        span: { body: f"{model}" },
+        button: { key: "inc",   body: "+1",    onclick: Inc },
+        button: { key: "reset", body: "reset", onclick: Reset },
     ] },
 };
 ```
 
 This is `crates/graph/examples/state/reducer_local.graph`.
 
-`Reducer &` says this component keeps a model. `view` reads `model`, and the host gives it.
+`Reducer:` says this component keeps a model. `view` reads `model`, and the host gives it.
 A message the `update` has no `now` for is not this component's: it goes on outward.
 
 ## What a click does
@@ -48,7 +48,7 @@ A message the `update` has no `now` for is not this component's: it goes on outw
 | reset | `Reset` | 2 | 0 |
 
 The buttons hold the same two messages whatever the count is, so a click that arrives late
-still means "add one". `now: Count & …` makes the compiler prove every new count is in
+still means "add one". `now: Count: …` makes the compiler prove every new count is in
 `Count`, once, not at each click.
 
 ## One reducer for the whole page
@@ -68,40 +68,40 @@ Model:   { a: Count, b: Count };
 
 // what one message does to one count
 step: { was: Count, message: Inc | Reset,
-    now: Count & match message {
+    now: Count: match message {
         Inc   => [was + 1, 999].min,
         Reset => 0,
     },
 };
 
 // a counter that only shows: its count is given, its buttons say which side they are
-tally: Component & { side: Side, count: Count,
-    view: div & { key: side, class: "counter", body: [
-        span   & { body: f"{count}" },
-        button & { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
-        button & { key: "reset", body: "reset", onclick: { side, says: Reset } },
+tally: Component: { side: Side, count: Count,
+    view: div: { key: side, class: "counter", body: [
+        span: { body: f"{count}" },
+        button: { key: "inc",   body: "+1",    onclick: { side, says: Inc } },
+        button: { key: "reset", body: "reset", onclick: { side, says: Reset } },
     ] },
 };
 
-page: Reducer & {
+page: Reducer: {
     model:  Model,
     start:  { a: 0, b: 0 },
     update: { was: Model, message: Message,
-        now: Model & match message.side {
-            // (inside `step & { … }`, `was` is step's own: `^was` is the model's)
+        now: Model: match message.side {
+            // (inside `step: { … }`, `was` is step's own: `^was` is the model's)
             "a" => {
-                a: (step & { was: ^was.a, message: ^message.says }).now,
+                a: (step: { was: ^was.a, message: ^message.says }).now,
                 b: was.b,
             },
             "b" => {
                 a: was.a,
-                b: (step & { was: ^was.b, message: ^message.says }).now,
+                b: (step: { was: ^was.b, message: ^message.says }).now,
             },
         },
     },
-    view: div & { id: "app", body: [
-        tally & { side: "a", count: model.a },
-        tally & { side: "b", count: model.b },
+    view: div: { id: "app", body: [
+        tally: { side: "a", count: model.a },
+        tally: { side: "b", count: model.b },
     ] },
 };
 ```
@@ -109,11 +109,11 @@ page: Reducer & {
 This is `crates/graph/examples/state/reducer_global.graph`: two counters that show a count
 and send a message, and one `page` that keeps both counts. `step` is what one message does to
 one count; the page's `update` hands it the count the message is for. Inside
-`step & { … }`, `was` and `message` are `step`'s own fields, so the page's are `^was` and
+`step: { … }`, `was` and `message` are `step`'s own fields, so the page's are `^was` and
 `^message`. A run of five clicks (`a` +1, `a` +1, `b` +1, `a` reset, `a` +1):
 
 ```graph
-check: (run & {
+check: (run: {
     update:   page.update,
     start:    page.start,
     messages: [
@@ -128,7 +128,7 @@ check: { a: 1, b: 1 };
 ```
 
 A list of rows is kept the same way: a message says which row, and an arm walks the rows and
-hands that one its message. A new row goes at the end: `Model & { todos: [..was.todos, new] }`.
+hands that one its message. A new row goes at the end: `Model: { todos: [..was.todos, new] }`.
 
 `tally` is a `Component` but not a `Reducer`, so its click goes up to `page`, the nearest component that is. Local or global is a choice of where the model sits, not a different idea: a local
 row is short, but its parent cannot read it (the page could not count the rows that are
@@ -143,10 +143,10 @@ message, in order, in the field `messages`:
 // the same counter, keeping its messages: for undo and replay
 kept: { ..counter, keep_messages: true, messages: [Inc | Reset; _] };
 
-page: div & { id: "app", body: [
-    counter & { key: "a" },
-    counter & { key: "b" },
-    kept & { key: "k" },
+page: div: { id: "app", body: [
+    counter: { key: "a" },
+    counter: { key: "b" },
+    kept: { key: "k" },
 ] };
 ```
 
@@ -164,7 +164,7 @@ member. You give `update`, `start` and `messages`, and read `now`; `states` is i
 ```graph
 run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
     states: [start, ..[
-        (update & { was: states[at], message: messages[at] }).now
+        (update: { was: states[at], message: messages[at] }).now
         for at in 0..messages.len
     ]],
     now: states[messages.len],
@@ -184,7 +184,7 @@ run: { update: { was: _, message: _, now: _ }, start: _, messages: List,
 
 ```graph
 // a run of clicks, worked out when compiling
-check: (run & { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
+check: (run: { update: counter.update, start: 0, messages: [Inc, Inc, Reset, Inc] }).now;
 check: 1;
 ```
 
