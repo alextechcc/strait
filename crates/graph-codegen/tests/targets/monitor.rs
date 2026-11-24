@@ -12,6 +12,12 @@
 //! `Event`, `Window` and `Events` are the program's data, at the top; what belongs to
 //! `monitor` is in a private module of that name, re-exported (README, "Where the items go").
 //!
+//! The parts of the sensor known as a whole, its calibration and its quantities' units and
+//! dimensions, are associated `const`s of plain structs with the library's names
+//! (`Monitor::SENSOR_CAL: Calibration`, `SENSOR_PRESSURE_UNIT: Unit`), read through getters
+//! like the other outputs; nothing of them is stored in a `Monitor` or copied into
+//! `MonitorOutputs`.
+//!
 //! What crosses the door (`Event`, `MonitorInputs`, `MonitorOutputs`) also derives
 //! `::graph_ui::Interface`, as a runner's crate has it (`thermostat_ui.rs`), so that the Steps
 //! runner cell (`runners/steps.rs`) runs over this.
@@ -61,12 +67,41 @@ pub const WINDOW_LEN: usize = 8;
 /// The most events an `Events` holds.
 pub const EVENTS_LEN: usize = 2;
 
-pub use monitor::{Monitor, MonitorInputs, MonitorOutputs, MonitorSettled};
+pub use monitor::{Calibration, Dims, Monitor, MonitorInputs, MonitorOutputs, MonitorSettled, Unit};
 
 mod monitor {
     use super::{Event, Events, PoolVec, WINDOW_LEN, Window};
     use core::convert::Infallible;
+    use graph_std::Ratio;
     use std::borrow::Cow;
+
+    /// The library's `Dims`: the power of each SI base unit.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Dims {
+        pub m: i32,
+        pub kg: i32,
+        pub s: i32,
+        pub a: i32,
+        pub k: i32,
+        pub mol: i32,
+        pub cd: i32,
+    }
+
+    /// The library's `Unit`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Unit {
+        pub dims: Dims,
+        pub scale: Ratio<i32>,
+        pub offset: Ratio<i32>,
+        pub short_name: &'static str,
+    }
+
+    /// The program's `Calibration`.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Calibration {
+        pub offset: i32,
+        pub gain: Ratio<i32>,
+    }
 
     // The mean sums the counts as `u32`s: proven exact for a full window.
     const _: () = assert!(WINDOW_LEN as u64 * u16::MAX as u64 <= u32::MAX as u64);
@@ -199,6 +234,46 @@ mod monitor {
     }
 
     impl Monitor {
+        /// `sensor.cal`: `calibration[0]`.
+        pub const SENSOR_CAL: Calibration = Calibration {
+            offset: 12,
+            gain: Ratio::new_raw(10021, 10000),
+        };
+        /// `sensor.pressure.dims`, known.
+        pub const SENSOR_PRESSURE_DIMS: Dims = Dims {
+            m: -1,
+            kg: 1,
+            s: -2,
+            a: 0,
+            k: 0,
+            mol: 0,
+            cd: 0,
+        };
+        /// `sensor.pressure.unit`, known: made by the library's `div`.
+        pub const SENSOR_PRESSURE_UNIT: Unit = Unit {
+            dims: Self::SENSOR_PRESSURE_DIMS,
+            scale: Ratio::new_raw(1000, 1),
+            offset: Ratio::new_raw(0, 1),
+            short_name: "V/V/kPa",
+        };
+        /// `sensor.volts.dims`, known.
+        pub const SENSOR_VOLTS_DIMS: Dims = Dims {
+            m: 2,
+            kg: 1,
+            s: -3,
+            a: -1,
+            k: 0,
+            mol: 0,
+            cd: 0,
+        };
+        /// `sensor.volts.unit`, known.
+        pub const SENSOR_VOLTS_UNIT: Unit = Unit {
+            dims: Self::SENSOR_VOLTS_DIMS,
+            scale: Ratio::new_raw(1, 1),
+            offset: Ratio::new_raw(0, 1),
+            short_name: "V",
+        };
+
         #[must_use]
         pub fn new(inputs: MonitorInputs) -> Self {
             let MonitorInputs { alarm, avg, last, samples } = inputs;
@@ -328,6 +403,9 @@ mod monitor {
         pub const fn rate_changed(self) -> bool {
             self.g.changed.rate
         }
+        pub const fn sensor_cal(self) -> Calibration {
+            Monitor::SENSOR_CAL
+        }
         pub const fn sensor_count(self) -> f64 {
             self.g.out.count
         }
@@ -342,12 +420,24 @@ mod monitor {
         pub const fn sensor_pressure_amount_changed(self) -> bool {
             self.g.changed.p
         }
+        pub const fn sensor_pressure_dims(self) -> Dims {
+            Monitor::SENSOR_PRESSURE_DIMS
+        }
+        pub const fn sensor_pressure_unit(self) -> Unit {
+            Monitor::SENSOR_PRESSURE_UNIT
+        }
         pub const fn sensor_volts_amount(self) -> f64 {
             self.g.out.volts
         }
         /// Whether `sensor_volts_amount` changed in the last settle.
         pub const fn sensor_volts_amount_changed(self) -> bool {
             self.g.changed.volts
+        }
+        pub const fn sensor_volts_dims(self) -> Dims {
+            Monitor::SENSOR_VOLTS_DIMS
+        }
+        pub const fn sensor_volts_unit(self) -> Unit {
+            Monitor::SENSOR_VOLTS_UNIT
         }
         pub const fn smooth(self) -> f64 {
             self.g.out.smooth
@@ -500,4 +590,21 @@ fn the_example_run_is_bit_for_bit_the_programs() {
         assert_eq!(s.events().len(), crossing as usize, "settle {i}");
         (avg, last, alarm) = (smooth, p, 80f64 < smooth);
     }
+}
+
+#[test]
+fn monitor_known_parts_are_constants() {
+    use graph_std::Ratio;
+    const CAL: Calibration = Monitor::SENSOR_CAL;
+    assert_eq!((CAL.offset, CAL.gain), (12, Ratio::new(10021, 10000)));
+    assert_eq!(Monitor::SENSOR_PRESSURE_UNIT.short_name, "V/V/kPa");
+    assert_eq!(Monitor::SENSOR_PRESSURE_UNIT.dims, Monitor::SENSOR_PRESSURE_DIMS);
+    assert_eq!(Monitor::SENSOR_VOLTS_UNIT.dims.a, -1);
+    let mut m = Monitor::new(MonitorInputs::default());
+    let s = m.settle();
+    assert_eq!(s.sensor_cal(), CAL);
+    assert_eq!(s.sensor_volts_unit().short_name, "V");
+    assert_eq!(s.sensor_pressure_dims().kg, 1);
+    assert_eq!(s.sensor_volts_dims(), Monitor::SENSOR_VOLTS_DIMS);
+    assert_eq!(s.sensor_pressure_unit().scale, Ratio::from_integer(1000));
 }

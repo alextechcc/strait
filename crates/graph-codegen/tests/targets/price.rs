@@ -13,9 +13,9 @@
 //! struct is what runs: `t.tax` and `gross`, worked out from `n` with `rate` folded in.
 //!
 //! A known output is read the same way as one worked out as the program runs: a getter on
-//! `PriceSettled` (a `const fn` that returns the constant, no field behind it), and a field of
-//! `PriceOutputs`, filled in from the constant, so that `PriceOutputs` is the whole list of
-//! the struct's outputs. It has no `…_changed`: it never changes.
+//! `PriceSettled` (a `const fn` that returns the constant, no field behind it). It is not a
+//! field of `PriceOutputs`, which holds what each value works out: a constant is read from
+//! the type (the designer, 2026-11-24). It has no `…_changed`: it never changes.
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
@@ -33,13 +33,8 @@ mod price {
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
     pub struct PriceOutputs {
-        pub t_rate: i32,
-        pub t_label: &'static str,
         pub t_tax: Ratio<i64>,
         pub gross: Ratio<i64>,
-        pub double_rate: i32,
-        pub shown: &'static str,
-        pub fixed: i32,
     }
 
     #[derive(Clone, Debug)]
@@ -156,15 +151,7 @@ mod price {
         /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> PriceOutputs {
-            PriceOutputs {
-                t_rate: Price::T_RATE,
-                t_label: Price::T_LABEL,
-                t_tax: self.g.t_tax,
-                gross: self.g.gross,
-                double_rate: Price::DOUBLE_RATE,
-                shown: Price::SHOWN,
-                fixed: Price::FIXED,
-            }
+            PriceOutputs { t_tax: self.g.t_tax, gross: self.g.gross }
         }
     }
 
@@ -197,20 +184,12 @@ fn known_outputs_are_constants_read_like_the_others() {
 }
 
 #[test]
-fn outputs_list_every_output() {
+fn outputs_hold_what_each_value_works_out() {
     use graph_runtime::Graph;
     use graph_std::Ratio;
     let out = Price::eval(PriceInputs { n: 100 }).unwrap();
     assert_eq!(
         out,
-        PriceOutputs {
-            t_rate: 20,
-            t_label: "20%",
-            t_tax: Ratio::from_integer(20),
-            gross: Ratio::from_integer(120),
-            double_rate: 40,
-            shown: "20%",
-            fixed: 10,
-        }
+        PriceOutputs { t_tax: Ratio::from_integer(20), gross: Ratio::from_integer(120) }
     );
 }

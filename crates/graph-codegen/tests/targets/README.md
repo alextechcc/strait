@@ -30,6 +30,11 @@ dev-dependencies (structure round S2).
 | `shares.rs` | `THIRD` (a `const` `Ratio<i32>`), `split` (`cents / people`, a `Ratio<i32>`), `scaled` (`Rational & >= 0`, a `BigRational` tested at the door) | 246 | 222 |
 | `counter.rs` | the counter's `update` (book, State: "Reducers"), `export step;` | — | — |
 
+`pace.rs` and `monitor.rs` then gained their known structs (rust-gaps G2, 2026-11-24): one
+associated `const` per known struct of the plain types `Unit`, `Dims` and `Calibration`, with
+getters. Generated against target: `pace` 170 against 161, `monitor` 398 against 358 (a doc
+of several lines, `/** … */` as `prettyplease` writes it, is not counted).
+
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
@@ -87,7 +92,9 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
    (`0.25`, `2.0`) stays a literal. Whole known event lists are `const` `Events` (`NO_EVENTS`, `BACK_BELOW`, built by
    `PoolVec`'s `const fn`s); every known HTML node is a `const Node` (`SPAN_USER`,
    `SPAN_CLOSE`, `HEADER: [Node; 3]`), so a node list copies five constants and allocates the
-   shown name only; a field known per alternative is an associated `const` (`Inc::KIND`);
+   shown name only; a field known per alternative is an associated `const` (`Inc::KIND`); a whole struct known
+   when compiling is one `const` of a plain struct type named as the program names its set
+   (`Pace::SPEED_UNIT: Unit`), not one per leaf;
    a refusal is an associated `const Mismatch` of its struct, named for what failed
    (`Clamp::VALUE_NOT_INT8`, `Room::LEFT_EMPTY`); a pool size is a `pub const` used as the
    const generic (`Window = PoolVec<u16, WINDOW_LEN>`); the escaping is a `const` table
@@ -185,6 +192,10 @@ mod monitor {
 }
 ```
 
+- The module is named as the program names the struct, in snake case (`mod price` for
+  `Price`, `mod p` for `P`), so a crate with `#![deny(warnings)]` takes it
+  (`crates/graph/tests/no_warnings.rs`); a name another item of the expansion has gets a
+  `_` after it.
 - Inside the module, helpers take plain names (`mean`, `int8`, `LIMIT`, `HTML_ESCAPES`),
   with no prefix, and nothing of the module leaks out.
 - The module imports by name what it reads of the expansion's own items
@@ -244,6 +255,13 @@ is invoked, and the items that use them are now one module deeper. So:
   worked out (`new`, `settle`); no helper `fn` for one operation.
 - Fields: the two amounts, the speed, `stale`, `speed_amount_changed`. The speed is stored
   because `…_changed` must compare it with the new one.
+- The three quantities' units and dimensions are known structs: six associated `const`s
+  (`SPEED_UNIT: Unit`, `SPEED_DIMS: Dims`, …) of two plain struct types named as the
+  library names them, shared by every quantity, with getters on `PaceSettled`. A unit's
+  `dims` equal to a constant written before is that constant (`dims: Self::SPEED_DIMS`).
+  `Unit`'s `scale` and `offset` are `Ratio<i32>`: a field's type holds the values of every
+  known value of the type in the program (the library's Celsius has an `offset` of 273.15).
+  `Dims`'s `A` and `K` are `a` and `k` (snake case, no `#[allow]`).
 - All `const fn`; a test computes a pace in a `const`.
 - Differences from today: none that matter. Round A3 found the generated code to be this
   target, apart from field and derive order and the glob re-export.
@@ -280,6 +298,10 @@ is invoked, and the items that use them are now one module deeper. So:
   its message formatted (the one allocation, once per crossing), or `PoolVec::new()`.
   Recomputed whenever the floats are; a crossing happens once, so the `format!` runs once.
 - `Event` is `Cow` texts with a `Store` impl (`PoolVec` needs it); its `Parts` is `Event`.
+- `sensor.cal` (`Calibration`) and the units and dimensions of `sensor.volts` and
+  `sensor.pressure` are known structs: five associated `const`s of plain structs
+  (`Calibration`, `Unit`, `Dims`), as in `pace`, with getters; nothing of them is stored or
+  in `MonitorOutputs`.
 - Not `const`: `new` and `set_samples` drop a `PoolVec` (its `Drop` is not `const`) and
   the warning formats; `floats`, the float work, is a `const fn`.
 - Differences from today (round A3): the five constants are three literals (`12.0`, `0.2`,
@@ -352,9 +374,9 @@ is invoked, and the items that use them are now one module deeper. So:
 - Outputs known when compiling (rust-gaps G1): `t.rate`, `t.label`, `double_rate`, `shown`
   and `fixed` are associated `const`s named by the path (`Price::T_RATE`), of the narrowest
   exact type (`i32`, `&'static str`); each is read through a `const fn` getter of
-  `PriceSettled` that gives the constant and is a field of `PriceOutputs` filled in from it,
-  so that `…Outputs` lists every output. No `…_changed`: a constant never changes.
-  (Whether a known output belongs in `…Outputs` is the designer's to revise.)
+  `PriceSettled` that gives the constant. No `…_changed`: a constant never changes.
+- Constants are not fields of `PriceOutputs` (the designer, 2026-11-24): `…Outputs` holds
+  what each value works out, and a constant is read from the type.
 - Differences from today: the generator writes the fields of `PriceOutputs` in its own
   order, the integer literals suffixed (`20i32`), helper `fn`s for `t_tax` and `gross`,
   and `to_outputs` as a plain `fn` (a struct with a `Ratio` is not `const` there).

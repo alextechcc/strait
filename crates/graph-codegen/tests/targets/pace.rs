@@ -8,15 +8,45 @@
 //! (`mod pace`), re-exported (README, "Where the items go"). The division is one
 //! operation, so it is written where it is worked out, in `new` and in `settle`, with no
 //! helper `fn` for it.
+//!
+//! The quantities' units and dimensions are known: each is one associated `const` of a
+//! plain struct, `Unit` or `Dims`, the library's own names, one type for every quantity
+//! (`Pace::SPEED_UNIT`, a `Unit` of `short_name: "km/h"`), read through a getter of the
+//! settled view like the other outputs. A constant adds nothing to a `Pace` and is not
+//! copied into `PaceOutputs`. A value equal to a part of one written before is named
+//! (`dims: Self::SPEED_DIMS`).
 
 // The re-exports are the public API; in this test crate nothing outside the file uses them.
 #![allow(unused_imports)]
 
 
-pub use pace::{Pace, PaceInputs, PaceOutputs, PaceSettled};
+pub use pace::{Dims, Pace, PaceInputs, PaceOutputs, PaceSettled, Unit};
 
 mod pace {
     use core::convert::Infallible;
+    use graph_std::Ratio;
+
+    /// The library's `Dims`: the power of each SI base unit.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Dims {
+        pub m: i32,
+        pub kg: i32,
+        pub s: i32,
+        pub a: i32,
+        pub k: i32,
+        pub mol: i32,
+        pub cd: i32,
+    }
+
+    /// The library's `Unit`. `scale` and `offset` are `Rational`s: a `Ratio` holds every
+    /// unit's of the program (a Celsius `offset` is 273.15).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+    pub struct Unit {
+        pub dims: Dims,
+        pub scale: Ratio<i32>,
+        pub offset: Ratio<i32>,
+        pub short_name: &'static str,
+    }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct PaceInputs {
@@ -44,6 +74,58 @@ mod pace {
     }
 
     impl Pace {
+        /// `distance.dims`, known.
+        pub const DISTANCE_DIMS: Dims = Dims {
+            m: 1,
+            kg: 0,
+            s: 0,
+            a: 0,
+            k: 0,
+            mol: 0,
+            cd: 0,
+        };
+        /// `distance.unit`, known.
+        pub const DISTANCE_UNIT: Unit = Unit {
+            dims: Self::DISTANCE_DIMS,
+            scale: Ratio::new_raw(1000, 1),
+            offset: Ratio::new_raw(0, 1),
+            short_name: "km",
+        };
+        /// `taken.dims`, known.
+        pub const TAKEN_DIMS: Dims = Dims {
+            m: 0,
+            kg: 0,
+            s: 1,
+            a: 0,
+            k: 0,
+            mol: 0,
+            cd: 0,
+        };
+        /// `taken.unit`, known.
+        pub const TAKEN_UNIT: Unit = Unit {
+            dims: Self::TAKEN_DIMS,
+            scale: Ratio::new_raw(3600, 1),
+            offset: Ratio::new_raw(0, 1),
+            short_name: "h",
+        };
+        /// `speed.dims`, known: a length over a time.
+        pub const SPEED_DIMS: Dims = Dims {
+            m: 1,
+            kg: 0,
+            s: -1,
+            a: 0,
+            k: 0,
+            mol: 0,
+            cd: 0,
+        };
+        /// `speed.unit`, known: the library's `div` made it from the two units.
+        pub const SPEED_UNIT: Unit = Unit {
+            dims: Self::SPEED_DIMS,
+            scale: Ratio::new_raw(5, 18),
+            offset: Ratio::new_raw(0, 1),
+            short_name: "km/h",
+        };
+
         /// `speed.amount` is `distance.amount / taken.amount`: km / h, both amounts already
         /// in the units of the result.
         #[must_use]
@@ -98,12 +180,30 @@ mod pace {
     }
 
     impl PaceSettled<'_> {
+        pub const fn distance_dims(self) -> Dims {
+            Pace::DISTANCE_DIMS
+        }
+        pub const fn distance_unit(self) -> Unit {
+            Pace::DISTANCE_UNIT
+        }
+        pub const fn taken_dims(self) -> Dims {
+            Pace::TAKEN_DIMS
+        }
+        pub const fn taken_unit(self) -> Unit {
+            Pace::TAKEN_UNIT
+        }
         pub const fn speed_amount(self) -> f64 {
             self.g.speed_amount
         }
         /// Whether `speed_amount` changed in the last settle.
         pub const fn speed_amount_changed(self) -> bool {
             self.g.speed_amount_changed
+        }
+        pub const fn speed_dims(self) -> Dims {
+            Pace::SPEED_DIMS
+        }
+        pub const fn speed_unit(self) -> Unit {
+            Pace::SPEED_UNIT
         }
         /// The outputs by value.
         #[must_use]
@@ -151,4 +251,22 @@ fn pace_through_the_graph_trait() {
     use graph_runtime::Graph;
     let out = Pace::eval(PaceInputs { distance_amount: 3.0, taken_amount: 1.5 }).unwrap();
     assert_eq!(out.speed_amount, 2.0);
+}
+
+#[test]
+fn pace_units_are_constants() {
+    use graph_std::Ratio;
+    const UNIT: Unit = Pace::SPEED_UNIT;
+    assert_eq!(UNIT.short_name, "km/h");
+    assert_eq!(UNIT.scale, Ratio::new(5, 18));
+    assert_eq!(UNIT.dims, Pace::SPEED_DIMS);
+    assert_eq!((UNIT.dims.m, UNIT.dims.s), (1, -1));
+    let mut p = Pace::new(PaceInputs { distance_amount: 1.0, taken_amount: 1.0 });
+    let s = p.settle();
+    assert_eq!(s.distance_unit().short_name, "km");
+    assert_eq!(s.taken_unit().scale, Ratio::from_integer(3600));
+    assert_eq!(s.speed_unit(), UNIT);
+    assert_eq!(s.taken_dims().s, 1);
+    // nothing of them is kept in each value
+    assert_eq!(core::mem::size_of::<Pace>(), 3 * 8 + 8);
 }

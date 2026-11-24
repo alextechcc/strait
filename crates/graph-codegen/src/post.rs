@@ -565,6 +565,7 @@ pub(crate) const SHORT_PATHS: &[(&str, &str, bool)] = &[
     ("::std::collections::HashMap", "HashMap", true),
     ("::std::collections::hash_map::Entry", "Entry", true),
     ("::graph_std::text::CharMap", "CharMap", true),
+    ("::graph_std::Ratio", "Ratio", true),
     ("::core::num::NonZeroI8", "NonZeroI8", true),
     ("::core::num::NonZeroI16", "NonZeroI16", true),
     ("::core::num::NonZeroI32", "NonZeroI32", true),

@@ -28,9 +28,21 @@ fn expand(src: &str, dir: Option<&Path>) -> String {
 }
 
 fn lines(code: &str) -> usize {
+    // (a doc of several lines is a `/** … */` block as `prettyplease` writes it: a comment)
+    let mut in_block = false;
     code.lines()
         .map(str::trim)
-        .filter(|l| !l.is_empty() && !l.starts_with("//"))
+        .filter(|l| {
+            if in_block {
+                in_block = !l.contains("*/");
+                return false;
+            }
+            if l.starts_with("/*") {
+                in_block = !l.contains("*/");
+                return false;
+            }
+            !l.is_empty() && !l.starts_with("//")
+        })
         .count()
 }
 
@@ -389,15 +401,13 @@ fn clamp_against_its_target() {
 // graph-runtime it used before they were dev-dependencies (structure round S2): the ceilings
 // were raised to keep the most lines each generated program may have where it was (`clamp`
 // at 1.136, since 1.14 would allow one line more).
-// `pace` and `monitor` were 1.05 and 1.13 until every output known when compiling became an
-// associated `const`, a getter and a field of `…Outputs` (rust-gaps G1): their quantities'
-// units and dimensions (`speed.unit.short_name`, `speed.dims.m`, …) are such outputs, one
-// `const` per leaf, which their targets do not show yet. The targets wait on the designer's
-// choice of how a known struct part is shown (one `const` per leaf, as now, or one `const`
-// of a plain `Unit` / `Dims` value); the ceilings are where the generator is meanwhile.
-const PACE: f64 = 4.9;
+// `pace` and `monitor` were raised to 4.9 and 1.9 while every known leaf was a `const` of
+// its own (rust-gaps G1); with one `const` of a plain struct per known struct (`SPEED_UNIT:
+// Unit`) and none of them in `…Outputs` (G2), shown in their targets, they are back where
+// they were.
+const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
-const MONITOR: f64 = 1.9;
+const MONITOR: f64 = 1.13;
 const PAGE: f64 = 1.08;
 const CARD: f64 = 1.11;
 const SCALE_COUNTER: f64 = 1.19;
@@ -487,8 +497,9 @@ fn shares_against_their_target() {
         SHARES,
         &[
             "pub const THIRD: ::graph_std::Ratio<i32> = ::graph_std::Ratio::<i32>::new_raw(1, 3);",
-            "each: ::graph_std::Ratio<i32>",
-            "::graph_std::Ratio::new(cents, people)",
+            // (in the struct's module `Ratio` is imported, as the target writes it)
+            "each: Ratio<i32>",
+            "Ratio::new(cents, people)",
             "pub amount: ::graph_std::BigRational",
             "pub const fn out(self) -> &'a ::graph_std::BigRational",
             "pub const AMOUNT_NOT_IN_SET: Mismatch",
