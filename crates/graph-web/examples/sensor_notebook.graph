@@ -121,7 +121,7 @@ monitor: {
 
     // what the settle after keeps (`avg`, `last` and `alarm` above, given again)
     next:    { avg: smooth, last: p, alarm: high },
-};
+};  // quiet: `events` below is what it tells
 
 //! ## What it shows
 //!

@@ -33,7 +33,7 @@ page: {
     results:   Html: t"<p>Count: <output id=\"count\">{count}</output></p><p>Twice: <output id=\"twice\">{twice}</output></p>",
 
     html: Html: t"<main>{heading}<form><p>{name_box}</p><p>{count_box}</p>{results}</form></main>",
-};
+};  // quiet: `view` below is the page
 
 //! ## What it shows
 //!

@@ -4,8 +4,9 @@
 //!
 //! Each is written as a literate notebook (`example_notebook`): its `//!` prose becomes
 //! Markdown cells, and its statements, a few at a time, code cells between them, each
-//! showing the value of its last statement. The files stay programs: doc comments do not
-//! change what they mean, so `cargo graph lint` reads them as they are.
+//! showing the value of its last statement (unless a `// quiet` comment follows its `;`).
+//! The files stay programs: comments do not change what they mean, so `cargo graph lint`
+//! reads them as they are.
 
 /// One example: a name for the menu, where it comes from, and its statements in order.
 pub struct Example {
@@ -187,7 +188,9 @@ impl ExampleCell {
 /// - a code cell shows the value of its last statement, as IPython's rule has it: when that
 ///   statement defines names, it is written without its `;` (which the notebook reads as
 ///   the same statement, shown). A cell that ends with `tag`, `include`, `export` or
-///   `extern` shows nothing.
+///   `extern` shows nothing, and so does one whose last `;` is followed by a `// quiet`
+///   comment (`sidebar: Component: { … };  // quiet: a large struct`): the example keeps
+///   its `;`, as a reader would type it to see nothing.
 ///
 /// An `include` of a library names its file by its name alone: the tab it opens in
 /// (`example_tabs`); an included file that is a part of the example is written in its place.
@@ -420,6 +423,9 @@ fn literate_cells(source: &str) -> Vec<ExampleCell> {
 
 /// A code cell that shows its last statement: written without its `;` when that statement
 /// defines names (not `tag`, `include`, `export` or `extern`, which define no value to show).
+/// A statement whose `;` is followed on its line by a `// quiet` comment keeps its `;`, and
+/// the cell shows nothing: the example's way of not showing a value too large to explain
+/// anything (a component, a big struct).
 fn shown(cell: &str) -> String {
     let Some((_, last)) = statements(cell).pop() else {
         return cell.to_string();
@@ -461,10 +467,15 @@ fn shown(cell: &str) -> String {
         }
         i += 1;
     }
-    match at {
-        Some(i) => cs[..i].iter().chain(&cs[i + 1..]).collect(),
-        None => cell.to_string(),
+    let Some(i) = at else {
+        return cell.to_string();
+    };
+    // `; // quiet…`: the example asks for the cell to be typed as written, showing nothing
+    let after: String = cs[i + 1..].iter().take_while(|c| **c != '\n').collect();
+    if after.trim_start().starts_with("// quiet") {
+        return cell.to_string();
     }
+    cs[..i].iter().chain(&cs[i + 1..]).collect()
 }
 
 /// A program's blocks: its lines, parted at each empty line outside brackets.
@@ -687,6 +698,15 @@ tag Odd;
         ] {
             assert_eq!(shown(quiet), quiet);
         }
+        // a `// quiet` comment after the `;` keeps it: the cell shows nothing
+        for quiet in [
+            "a: 1;\nb: { x: a };  // quiet: a large struct",
+            "b: {\n  x: 1,\n}; // quiet\n// after",
+        ] {
+            assert_eq!(shown(quiet), quiet);
+        }
+        // any other comment there does not
+        assert_eq!(shown("b: 2; // two"), "b: 2 // two");
         // an expression already shown is left as it is
         assert_eq!(shown("a: 1;\na + 1"), "a: 1;\na + 1");
     }
