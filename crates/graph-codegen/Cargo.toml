@@ -13,6 +13,8 @@ num-traits.workspace = true
 num-bigint.workspace = true
 # the expansion tidied as Rust code (parentheses where precedence needs them, literals)
 syn = { version = "2", features = ["full", "visit", "visit-mut"] }
+graph-ui.workspace = true
+prettyplease = "0.2.37"
 
 [dev-dependencies]
 # the hand-written targets (`tests/targets/`) use the stores and the runtime as generated code
@@ -23,3 +25,4 @@ graph-runtime.workspace = true
 graph-html.workspace = true
 # the target with `Interface` derived (`tests/targets/thermostat_ui.rs`)
 graph-ui = { workspace = true, features = ["stores"] }
+graph-compiler.workspace = true

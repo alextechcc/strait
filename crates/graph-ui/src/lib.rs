@@ -382,6 +382,28 @@ impl<T: Interface> Interface for graph_std::VecList<T> {
     }
 }
 
+/// The pool store of generated code: a list of at most `N` members.
+#[cfg(feature = "stores")]
+impl<T: Interface, const N: usize> Interface for graph_std::PoolVec<T, N> {
+    fn interface() -> Ui {
+        Ui::List { item: Box::new(T::interface()), min: None, max: Some(N as u64) }
+    }
+    fn to_json(&self) -> Json {
+        Json::Arr(self.as_slice().iter().map(T::to_json).collect())
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        let xs: Vec<T> = each(v)?;
+        let n = xs.len();
+        let mut out = graph_std::PoolVec::new();
+        for x in xs {
+            if out.try_push(x).is_err() {
+                return Err(Error::new(format!("{n} members, more than {N}")));
+            }
+        }
+        Ok(out)
+    }
+}
+
 fn items(v: &Json) -> Result<&[Json], Error> {
     match v {
         Json::Arr(xs) => Ok(xs),
