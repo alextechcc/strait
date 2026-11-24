@@ -732,7 +732,7 @@ $("panels").onchange = () => {
 // checked and run again a moment after typing stops.
 const runtime = true;
 // the runner cell (its code is further down: "the runner cell")
-const runner = { values:{}, eds:{}, order:"", timer:null, asked:0, last:null, dirty:false, edited:null, folded:store.get("graph.runner.fold", false) === true };
+const runner = { saved:store.get("graph.runner.inputs", {}) || {}, values:{}, eds:{}, order:"", timer:null, asked:0, last:null, dirty:false, edited:null, folded:store.get("graph.runner.fold", false) === true };
 // The tab shown can be written in: not the prelude or a pinned Rust tab (their cells are
 // not the program's: one added there would belong to nothing).
 const fixedTab = () => curTab >= 0 && !!tabs[curTab]?.readonly;
@@ -1193,7 +1193,7 @@ function newNotebook() {
   mainCells = cells = []; tabs = []; curTab = -1; drawTabs(); results = {}; treeGiven = []; givenVersion++; lastTexts = {}; lastEdited = lastRefused = null; edited = false;
   inputEds = {};
   // (the inputs of the notebook before are not this one's: its pane starts empty)
-  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null; runner.last = null; runner.asked++; clearTimeout(runner.timer); refusals = {};
+  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null; runner.last = null; runner.asked++; clearTimeout(runner.timer); refusals = {}; saveInputs();
   rn("rninputs")?.replaceChildren(); rn("rnout")?.replaceChildren(); headerButtons();
   $("status").textContent = "";
   rustWhole = null; rustFocus = null; for (const k of RUST_KINDS) rustPane(k).code.textContent = ""; steps = []; vizShown = ""; drawViz(true); $("vizinfo").textContent = "";
@@ -2139,8 +2139,11 @@ function runnerInputs(d) {
     if (!e || e.key !== key) {
       const ed = makeRoot(ui, () => runnerInput(name));
       // what was given it (the same parameter, drawn anew); else its type's Default
-      const kept = !!e && e.touched && same(e.rust, rust);
-      const start = kept ? [runner.values[name]] : d.starts?.[k];
+      // (or what was typed into it before the page was opened again: kept in the browser,
+      // for an input of the same name and type)
+      const saved = !e && runner.saved[name]?.key === key ? runner.saved[name] : null;
+      const kept = (!!e && e.touched && same(e.rust, rust)) || !!saved;
+      const start = saved ? [saved.value] : kept ? [runner.values[name]] : d.starts?.[k];
       if (start) ed.set(start[0]);
       const inbox = h("span", "inbox"), meta = h("span", "inmeta");
       meta.setAttribute("aria-live", "polite");
@@ -2178,6 +2181,11 @@ function programInputs() {
   if (order.length && !/the inputs are the program's own/.test(rn("rnstate").textContent)) rn("rnstate").textContent += " · the inputs are the program's own, given to it all the same";
   return changed;
 }
+// what was typed into the inputs is kept in the browser (a phone opens the page again often)
+function saveInputs() {
+  runner.saved = Object.fromEntries(Object.entries(runner.eds).filter(([, e]) => e.touched).map(([n, e]) => [n, { key:e.key, value:runner.values[n] }]));
+  store.set("graph.runner.inputs", runner.saved);
+}
 function runnerInput(name) {
   const e = runner.eds[name]; if (!e) return;
   const bad = e.ed.check?.();
@@ -2188,6 +2196,7 @@ function runnerInput(name) {
   if (same(v, runner.values[name])) return;
   e.touched = true;
   runner.values[name] = v; runner.edited = name; lastEdited = name; givenVersion++;
+  saveInputs();
   clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 60);
   clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
 }
@@ -2270,7 +2279,7 @@ function runnerStart() {
 }
 // every input back where it starts
 function runnerClearInputs() {
-  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null;
+  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null; saveInputs();
   if (runner.last?.describe) runnerInputs(runner.last.describe);
   runnerRun(); loadTree();
 }
@@ -3747,7 +3756,9 @@ $("ipynbfile").onchange = async () => {
   drawTabs();
   for (const r of s.results || []) results[r.id] = r;
   if (!cells.length) cells.push({ id:newId(), code:"" });
-  renderCells(); loadTree();
+  // (the runner is asked too: the page opened again has its Inputs pane, and what was typed
+  // into it, as it has its cells)
+  renderCells(); loadTree(); runnerRun();
   if (rustShown()) loadRust();
 })();
 </script>

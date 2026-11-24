@@ -18,7 +18,8 @@
 //   are shown.
 // Then, in a notebook of its own: a name a cell waits for is a button that goes to the
 // input's editor; one input put right leaves the other said to be refused; typing as a
-// phone's keyboard does (a composition) gives the value.
+// phone's keyboard does (a composition) gives the value; the page opened again has its
+// Inputs pane and what was typed into it.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium, devices } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -158,6 +159,18 @@ for (const [label, options] of kinds) {
     await page.waitForTimeout(700); await idle();
     s = await state();
     check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: both given, nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)} ${await hint("pair.twice")})`);
+    // the page opened again (a phone does it often): the Inputs pane is there, with what
+    // was typed into it, and nothing waits
+    await page.reload(); await page.waitForSelector(".cell"); await page.waitForTimeout(800); await idle();
+    s = await state();
+    const typedBack = await page.evaluate(() => [...document.querySelectorAll("#rninputs .row.inp")].map(r => r.dataset.p + "=" + r.querySelector("input.v").value).join());
+    check(typedBack === "low=7,code=ABC", `${label}: the page opened again has its inputs and what was typed (${typedBack})`);
+    check(s.waits.length === 0 && s.refused.length === 0 && await hint("pair.twice") === "14", `${label}: and nothing waits (${JSON.stringify(s.waits)} ${JSON.stringify(s.refused)})`);
+    // a new notebook starts without them
+    await page.click("#reset"); await page.waitForTimeout(500); await idle();
+    await page.locator(".cell textarea").first().fill("low: Int32: > 0;\npair: { low }");
+    await page.waitForTimeout(900); await idle();
+    check(await row("low").locator("input.v").inputValue() === "0", `${label}: a new notebook's inputs start where they start`);
     check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);
   }
   await ctx.close();
