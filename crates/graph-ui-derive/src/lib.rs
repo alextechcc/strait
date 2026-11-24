@@ -162,7 +162,10 @@ pub fn derive_interface(input: TokenStream) -> TokenStream {
     };
     quote! {
         impl #impl_g ::graph_ui::Interface for #ident #ty_g #where_g {
-            fn interface() -> ::graph_ui::Ui { #ui }
+            fn interface() -> ::graph_ui::Ui {
+                // (met again inside itself, it is a reference to itself)
+                ::graph_ui::named(concat!(module_path!(), "::", #name), #name, || #ui)
+            }
             fn to_json(&self) -> ::graph_ui::Json { #to }
             #[allow(unreachable_code, unused_variables)]
             fn from_json(v: &::graph_ui::Json) -> Result<Self, ::graph_ui::Error> { #from }
@@ -258,6 +261,11 @@ pub fn runner(attr: TokenStream, item: TokenStream) -> TokenStream {
         impl #impl_g ::graph_ui::Runner for #self_ty #where_g {
             fn inputs() -> Vec<(&'static str, ::graph_ui::Ui)> {
                 vec![#((#names, <#owned as ::graph_ui::Interface>::interface())),*]
+            }
+            fn starts() -> Vec<Option<::graph_ui::Json>> {
+                #[allow(unused_imports)]
+                use ::graph_ui::start::{ViaDefault as _, ViaNothing as _};
+                vec![#((&&::graph_ui::start::Start::<#owned>::new()).start()),*]
             }
             fn output() -> ::graph_ui::Ui { <#out as ::graph_ui::Interface>::interface() }
             #[allow(unused_mut)]

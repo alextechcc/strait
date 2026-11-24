@@ -9,7 +9,10 @@ graph-ui-derive = { path = "../graph-ui-derive" }
 # Exact numbers: `Ratio<i32>` … and `BigRational`, as generated code names them through graph-std.
 num-rational = { workspace = true, optional = true }
 num-bigint = { workspace = true, optional = true }
+# The stores generated code keeps lists in (`VecList`).
+graph-std = { workspace = true, optional = true }
 
 [features]
 default = []
 num = ["dep:num-rational", "dep:num-bigint"]
+stores = ["dep:graph-std"]

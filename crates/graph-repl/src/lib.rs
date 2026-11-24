@@ -5,3 +5,4 @@
 
 pub mod highlight;
 pub mod repl;
+pub mod runner;

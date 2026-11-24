@@ -733,14 +733,14 @@ error[E-EXPORT]: `export nothing`, but the program does not define `nothing` (a 
 
 ## export of a set of many values
 
-Small: Int32: > 0;
-export Small;
+Big: Int: > 0;
+export Big;
 
-error[E-UNSUPPORTED]: `Small` is exported, but has no Rust form yet: a set of many values has no Rust item of its own (it is used where it is named)
+error[E-UNSUPPORTED]: `Big` is exported, but has no Rust form yet: a set of many values has a Rust item only when its members have one sized Rust type, a number, a Bool or a text (this one is used where it is named)
  --> program.graph:1:1
   |
-1 | Small: Int32: > 0;
-  | ^^^^^
+1 | Big: Int: > 0;
+  | ^^^
 
 
 ## bad regex

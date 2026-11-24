@@ -1294,6 +1294,12 @@ pub struct RustOf {
     pub whole_impls: String,
     /// The Rust names of the items about the name itself.
     pub items: Vec<String>,
+    /// For a set (a name whose Rust form is a type alias): the parts of the structs that
+    /// use it, as if they were exported too: each one's inputs and its door (its refusals,
+    /// `new`, and the setters of the fields that read the set). Empty otherwise.
+    pub uses: String,
+    /// Those fields, `struct.field`.
+    pub used_by: Vec<String>,
 }
 
 /// `RustOf` for `name`, or the compiler's error (why it has no Rust form).
@@ -1330,7 +1336,11 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
     }
     let whole = prettyplease::unparse(&file);
     let camel = graph_compiler::book::lower::upper_camel(name);
-    let (focused, items) = focused_items(&file, &[name.to_string(), camel]);
+    let test = format!("is_{}", graph_compiler::book::lower::snake_case(name));
+    let (focused, items) = focused_items(&file, &[name.to_string(), camel.clone(), test]);
+    // a set: what the structs that use it make of it
+    let is_set = file.items.iter().any(|i| matches!(i, syn::Item::Type(t) if t.ident == camel));
+    let (uses, used_by) = if is_set { set_uses(src, files, name) } else { (String::new(), Vec::new()) };
     let (types, impls) = match syn::parse_file(&focused) {
         Ok(f) => split_kinds(&f),
         Err(_) => (focused.clone(), String::new()),
@@ -1344,7 +1354,159 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
         whole_types,
         whole_impls,
         items,
+        uses,
+        used_by,
     })
+}
+
+/// The structs of the program whose fields read the set `name` (`p: { n, … }` for `n`,
+/// `q: { c: Count, … }` for `Count`), expanded as if they were exported: of each, its inputs'
+/// struct and its door (the refusals, `new`, and the setters of those fields), laid out; and
+/// the fields, `struct.field`. Nothing when no struct reads it or they have no Rust form.
+fn set_uses(src: &str, files: Files, name: &str) -> (String, Vec<String>) {
+    use graph_syntax::book::{Entry, ExprKind, Item};
+    let Ok(parsed) = graph_syntax::book::parse_program_str(src) else {
+        return (String::new(), Vec::new());
+    };
+    let reads = |e: &graph_syntax::book::Expr| {
+        e.to_string()
+            .split(|c: char| !(c.is_alphanumeric() || c == '_'))
+            .any(|w| w == name)
+    };
+    let mut fields: Vec<(String, String)> = Vec::new();
+    for it in &parsed.items {
+        let Item::Statement(st) = it else { continue };
+        let (Some(t), ExprKind::Struct { entries }) = (st.left.as_name(), &st.right.kind) else {
+            continue;
+        };
+        if t.name == name {
+            continue;
+        }
+        // inside the braces a field's name is the field: `twice: count * 2` reads the field
+        // `count`, which `{ count, … }` gave the set's value (`^count`)
+        let own: Vec<&str> = entries
+            .iter()
+            .filter_map(|e| match e {
+                Entry::Statement(f) => f.left.as_name().map(|n| n.name.as_str()),
+                _ => None,
+            })
+            .collect();
+        for e in entries {
+            if let Entry::Statement(f) = e {
+                if let Some(fname) = f.left.as_name() {
+                    let outer = matches!(&f.right.kind, ExprKind::Outer { name: n, .. } if n.name == name);
+                    if outer || (!own.contains(&name) && reads(&f.right)) {
+                        fields.push((t.name.clone(), fname.name.clone()));
+                    }
+                }
+            }
+        }
+    }
+    if fields.is_empty() {
+        return (String::new(), Vec::new());
+    }
+    let mut structs: Vec<String> = fields.iter().map(|(t, _)| t.clone()).collect();
+    structs.dedup();
+    let exported = |n: &str| parsed.items.iter().any(|i| matches!(i, Item::Export(e) if e.name.name == n));
+    let mut program = src.to_string();
+    for t in &structs {
+        if !exported(t) {
+            program.push_str(&format!("\nexport {t};"));
+        }
+    }
+    program.push('\n');
+    let Ok(ts) = program.parse::<proc_macro2::TokenStream>() else {
+        return (String::new(), Vec::new());
+    };
+    let out = graph_codegen::expand(graph_compiler::Source::tokens(ts).files(files), graph_codegen::Tooling::Without);
+    if out.to_string().contains("compile_error") {
+        // one of them has no Rust form: each alone, keeping those that have one
+        if structs.len() > 1 {
+            let mut text = String::new();
+            let mut by = Vec::new();
+            for t in &structs {
+                let one: Vec<&(String, String)> = fields.iter().filter(|(s, _)| s == t).collect();
+                let (u, b) = set_uses_of(src, files, name, t, &one);
+                text.push_str(&u);
+                by.extend(b);
+            }
+            return (text, by);
+        }
+        return (String::new(), Vec::new());
+    }
+    let Ok(file) = syn::parse2::<syn::File>(out) else {
+        return (String::new(), Vec::new());
+    };
+    door_parts(&file, &fields)
+}
+
+/// `set_uses` for one struct `t`, exported alone.
+fn set_uses_of(src: &str, files: Files, _name: &str, t: &str, fields: &[&(String, String)]) -> (String, Vec<String>) {
+    let program = format!("{src}\nexport {t};\n");
+    let Ok(ts) = program.parse::<proc_macro2::TokenStream>() else {
+        return (String::new(), Vec::new());
+    };
+    let out = graph_codegen::expand(graph_compiler::Source::tokens(ts).files(files), graph_codegen::Tooling::Without);
+    if out.to_string().contains("compile_error") {
+        return (String::new(), Vec::new());
+    }
+    let Ok(file) = syn::parse2::<syn::File>(out) else {
+        return (String::new(), Vec::new());
+    };
+    let owned: Vec<(String, String)> = fields.iter().map(|x| (*x).clone()).collect();
+    door_parts(&file, &owned)
+}
+
+/// Of each struct of `fields` in an expansion: its inputs' struct, and the refusals, `new`
+/// and the setters of those fields of its `impl`, in its module.
+fn door_parts(file: &syn::File, fields: &[(String, String)]) -> (String, Vec<String>) {
+    let mut items = Vec::new();
+    let mut used_by = Vec::new();
+    let mut structs: Vec<&String> = fields.iter().map(|(t, _)| t).collect();
+    structs.dedup();
+    for t in structs {
+        let camel = graph_compiler::book::lower::upper_camel(t);
+        let inputs = format!("{camel}Inputs");
+        let setters: Vec<String> = fields.iter().filter(|(s, _)| s == t).map(|(_, f)| format!("set_{f}")).collect();
+        let Some(m) = file.items.iter().find_map(|i| match i {
+            syn::Item::Mod(m) if m.ident == t.as_str() || m.ident == format!("r#{t}") => m.content.as_ref(),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let mut kept = Vec::new();
+        for it in &m.1 {
+            match it {
+                syn::Item::Struct(s) if s.ident == inputs => kept.push(it.clone()),
+                syn::Item::Impl(imp) if imp.trait_.is_none() && matches!(&*imp.self_ty, syn::Type::Path(p) if p.path.is_ident(&camel)) => {
+                    let mut imp = imp.clone();
+                    imp.items.retain(|ii| match ii {
+                        syn::ImplItem::Const(c) => quote::quote!(#c).to_string().contains("Mismatch"),
+                        syn::ImplItem::Fn(f) => {
+                            let n = f.sig.ident.to_string();
+                            n == "new" || setters.contains(&n)
+                        }
+                        _ => false,
+                    });
+                    if !imp.items.is_empty() {
+                        kept.push(syn::Item::Impl(imp));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if kept.is_empty() {
+            continue;
+        }
+        let ident: syn::Ident = syn::parse_str(t).unwrap_or_else(|_| syn::Ident::new_raw(t, proc_macro2::Span::call_site()));
+        items.push(syn::parse_quote! { mod #ident { #(#kept)* } });
+        used_by.extend(fields.iter().filter(|(s, _)| s == t).map(|(s, f)| format!("{s}.{f}")));
+    }
+    if items.is_empty() {
+        return (String::new(), Vec::new());
+    }
+    let f = syn::File { shebang: None, attrs: vec![], items };
+    (prettyplease::unparse(&f), used_by)
 }
 
 /// The name an item defines, and for an `impl` the type it is for.

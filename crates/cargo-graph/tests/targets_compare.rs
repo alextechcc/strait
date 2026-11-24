@@ -155,6 +155,11 @@ fn has(code: &str, want: &str) -> bool {
 /// do no work, and each of `wanted` is in it: what the target has that the generator must
 /// keep writing.
 fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
+    check_code(name, code, ceiling, &[EVERYWHERE, wanted].concat());
+}
+
+/// The same, with only `wanted` asked for (a program with no struct Rust runs).
+fn check_code(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
     for bad in FORBIDDEN {
         assert!(!code.contains(bad), "{name}: `{bad}` in\n{code}");
     }
@@ -168,7 +173,7 @@ fn check_with(name: &str, code: &str, ceiling: f64, wanted: &[&str]) {
             assert!(!l.contains(kw), "{name}: `{kw}` in `{l}`");
         }
     }
-    for want in EVERYWHERE.iter().chain(wanted) {
+    for want in wanted {
         assert!(has(code, want), "{name}: no `{want}` in\n{code}");
     }
     let (got, want) = (lines(code), target(name));
@@ -394,6 +399,7 @@ const CLAMP_CEILING: f64 = 1.136;
 const LISTS: f64 = 1.25;
 const CHOICES: f64 = 1.25;
 const SHARES: f64 = 1.12;
+const SETS: f64 = 1.0;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -481,6 +487,35 @@ fn shares_against_their_target() {
             "pub const fn out(self) -> &'a ::graph_std::BigRational",
             "pub const AMOUNT_NOT_IN_SET: Mismatch",
             "(amount * ::graph_std::BigInt::from(by)) / ::graph_std::BigInt::from(3)",
+        ],
+    );
+}
+
+const SET_FORMS: &str = r#"
+Percent: in 0..=100;
+Byte:    in 0..=255;
+level:   Int32: >= 0;
+Unit:    Float64: >= 0.0: <= 1.0;
+export Percent; export Byte; export level; export Unit;
+"#;
+
+/// An exported set of many values: its Rust type, named for it, and its test when it is
+/// narrower than the type.
+#[test]
+fn sets_against_their_target() {
+    check_code(
+        "sets",
+        &expand(SET_FORMS, None),
+        SETS,
+        &[
+            "/// `Percent`: `in 0..=100`.",
+            "pub type Percent = i32;",
+            "#[must_use] pub const fn is_percent(x: i32) -> bool { matches!(x, 0..=100) }",
+            "/// Every value of the type is in the set. pub type Byte = u8;",
+            "pub type Level = i32;",
+            "pub const fn is_level(x: i32) -> bool { x >= 0 }",
+            "pub type Unit = f64;",
+            "pub const fn is_unit(x: f64) -> bool { x >= 0.0 && x <= 1.0 }",
         ],
     );
 }

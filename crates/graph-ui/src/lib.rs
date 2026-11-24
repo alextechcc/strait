@@ -24,7 +24,7 @@ mod ui;
 
 pub use graph_ui_derive::{runner, Interface};
 pub use json::Json;
-pub use runner::{answer, serve, Runner};
+pub use runner::{answer, serve, serve_main, Runner};
 pub use ui::Ui;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -76,6 +76,54 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
+
+thread_local! {
+    /// The named types whose editor is being worked out, outermost first.
+    static DESCRIBING: std::cell::RefCell<Vec<&'static str>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The editor of a named type (what the derive writes `interface()` with). A type met
+/// again inside its own editor is a [`Ui::Ref`] to it, so that a type that holds itself
+/// has an editor that ends. `key` tells types of one name apart (its module's path).
+pub fn named(key: &'static str, name: &str, ui: impl FnOnce() -> Ui) -> Ui {
+    if DESCRIBING.with(|d| d.borrow().contains(&key)) {
+        return Ui::Ref(name.to_string());
+    }
+    DESCRIBING.with(|d| d.borrow_mut().push(key));
+    let out = ui();
+    DESCRIBING.with(|d| d.borrow_mut().pop());
+    out
+}
+
+/// Where an input starts when it is not given: its type's `Default`, when it has one.
+/// (`(&&Start::<T>::new()).start()` is `Some` exactly when `T: Default`: the method of the
+/// reference is found first.)
+pub mod start {
+    use super::{Interface, Json};
+    pub struct Start<T>(std::marker::PhantomData<T>);
+    impl<T> Start<T> {
+        #[allow(clippy::new_without_default)]
+        pub fn new() -> Self {
+            Start(std::marker::PhantomData)
+        }
+    }
+    pub trait ViaDefault {
+        fn start(&self) -> Option<Json>;
+    }
+    impl<T: Default + Interface> ViaDefault for &Start<T> {
+        fn start(&self) -> Option<Json> {
+            Some(T::default().to_json())
+        }
+    }
+    pub trait ViaNothing {
+        fn start(&self) -> Option<Json>;
+    }
+    impl<T> ViaNothing for Start<T> {
+        fn start(&self) -> Option<Json> {
+            None
+        }
+    }
+}
 
 /// A type the Inputs pane can edit: its editor, and its values as JSON (in the form [`Ui`]
 /// gives for each kind). `from_json` is the door: it takes only values of the type.
@@ -263,6 +311,60 @@ impl<T: Interface> Interface for Option<T> {
             Json::Obj(fs) if fs.len() == 1 && fs[0].0 == "some" => T::from_json(&fs[0].1).map(Some),
             other => Err(Error::expected("null or {\"some\": value}", other)),
         }
+    }
+}
+
+/// A value written in the language, as text: for an input whose set has no Rust type
+/// here. The page shows it as a box to write the value in. JSON: the text.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
+pub struct Written(pub String);
+
+impl Interface for Written {
+    fn interface() -> Ui {
+        Ui::Expr { set: String::new() }
+    }
+    fn to_json(&self) -> Json {
+        Json::Str(self.0.clone())
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        String::from_json(v).map(Written)
+    }
+}
+
+/// JSON: `{"Ok": value}` or `{"Err": error}`.
+impl<T: Interface, E: Interface> Interface for Result<T, E> {
+    fn interface() -> Ui {
+        Ui::Enum {
+            name: "Result".into(),
+            variants: vec![("Ok".into(), T::interface()), ("Err".into(), E::interface())],
+        }
+    }
+    fn to_json(&self) -> Json {
+        match self {
+            Ok(x) => Json::obj([("Ok", x.to_json())]),
+            Err(e) => Json::obj([("Err", e.to_json())]),
+        }
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        match v {
+            Json::Obj(fs) if fs.len() == 1 && fs[0].0 == "Ok" => Ok(Ok(T::from_json(&fs[0].1).map_err(|e| e.in_field("Ok"))?)),
+            Json::Obj(fs) if fs.len() == 1 && fs[0].0 == "Err" => Ok(Err(E::from_json(&fs[0].1).map_err(|e| e.in_field("Err"))?)),
+            other => Err(Error::expected("{\"Ok\": value} or {\"Err\": error}", other)),
+        }
+    }
+}
+
+/// The list store of generated code: a list.
+#[cfg(feature = "stores")]
+impl<T: Interface> Interface for graph_std::VecList<T> {
+    fn interface() -> Ui {
+        Ui::list(T::interface())
+    }
+    fn to_json(&self) -> Json {
+        Json::Arr(self.iter().map(T::to_json).collect())
+    }
+    fn from_json(v: &Json) -> Result<Self, Error> {
+        each(v).map(graph_std::VecList::from_vec)
     }
 }
 

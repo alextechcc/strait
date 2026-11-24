@@ -9,7 +9,7 @@
 //   bare expression's answer too; nothing is under a cell but errors and rich outputs;
 // - a code cell made Markdown (M) and code again (Y), or by the md/code button, keeps one
 //   editor and its comments, and shows what it showed before;
-// - the Runtime play/pause sits left of the tabs, says on/off, makes the text read-only,
+// - there is no Runtime button: the cells are always written in, the inputs always given,
 //   gives each input its editor at the end of its line, and narrows every hint in place;
 //   it is the same editor: hover cards (on words and on values), the menu work in it;
 // - a Markdown cell renders headings, lists, tables, quotes, links and code (as newlang),
@@ -70,45 +70,37 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await settle(page); await settle(page);
   check(/13$/.test(await out()) && (await rows()).length === 0, `${label}: a bare expression's answer is the cell's output (${await out()})`);
 
-  // Runtime: the play/pause left of the tabs
-  const rt = page.locator("#runtime");
-  const box = await rt.boundingBox(), tabs = await page.locator("#tabbar").boundingBox();
-  check(box && box.width >= 34 && box.height >= 34, `${label}: the Runtime button is big (${box && box.width}px)`);
-  check(box && tabs && box.x < tabs.x, `${label}: it is left of the tabs`);
-  const wasOn = (await rt.getAttribute("aria-pressed")) === "true";
-  if (wasOn) { await rt.click(); await settle(page); }
-  check((await rt.getAttribute("aria-label")) === "Runtime: off", `${label}: it says Runtime: off`);
+  // always live: no running and paused; the cells are written in while the inputs are given
+  check((await page.locator("#runtime").count()) === 0, `${label}: there is no Runtime button`);
   await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
-  await settle(page); await settle(page);
-  check((await rows()).length === 0, `${label}: no inline values while writing`);
-  await rt.click(); await settle(page); await settle(page);
-  check((await rt.getAttribute("aria-label")) === "Runtime: on" && (await rt.getAttribute("aria-pressed")) === "true", `${label}: pressed, it says Runtime: on`);
-  check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly), `${label}: in Runtime the text is read-only`);
-  check((await page.locator('.cell').first().locator('.pv .inslot[data-in="n"] input').count()) === 1, `${label}: in Runtime the input n has its editor in the Inputs box on top of its cell`);
-  const nIn = page.locator('.pv .inslot[data-in="n"] input').first();
+  await settle(page); await settle(page); await page.waitForTimeout(2500);
+  check(!(await page.locator(".cell textarea").first().evaluate(t => t.readOnly)), `${label}: the text is never read-only`);
+  check((await page.locator('#rninputs .inslot[data-in="n"] input').count()) === 1, `${label}: the input n has its editor in the Inputs pane of the runner cell`);
+  const nIn = page.locator('#rninputs .inslot[data-in="n"] input').first();
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
   await page.waitForTimeout(2800);
   check(JSON.stringify(await rows()) === JSON.stringify([": is 21", ": is 42"]), `${label}: given n, n and m show their runtime state inline (${JSON.stringify(await rows())})`);
   // Runtime is the same editor: the text is there (read-only), and a word, a value and the
   // right-click menu answer as while writing
   const rta = page.locator(".cell textarea").first();
-  check(await rta.isVisible(), `${label}: in Runtime the editor is the same (its text box is there)`);
+  check(await rta.isVisible(), `${label}: the editor is there with the values shown`);
+  await page.locator(".cell").first().scrollIntoViewIfNeeded();
   const wordAt = await page.evaluate(() => { const pre = document.querySelector(".cell .ed pre"); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { if (n.parentElement.closest(".hint")) continue; const i = n.data.indexOf("m"); if (i >= 0 && n.data.trim() === "m") { const rg = document.createRange(); rg.setStart(n, i); rg.setEnd(n, i + 1); const q = rg.getBoundingClientRect(); return { x:q.left + q.width / 2, y:q.top + q.height / 2 }; } } return null; });
   if (wordAt) {
     await page.mouse.move(wordAt.x, wordAt.y); await page.mouse.move(wordAt.x + 1, wordAt.y); await page.waitForTimeout(1800);
-    check(await page.locator("#hovercard").isVisible(), `${label}: in Runtime hovering a word opens its card`);
+    check(await page.locator("#hovercard").isVisible(), `${label}: hovering a word opens its card`);
     await page.mouse.move(wordAt.x + 1, wordAt.y + 400); await page.waitForTimeout(900);
     check(!(await page.locator("#hovercard").isVisible()), `${label}: and it goes when the pointer leaves`);
     await page.mouse.click(wordAt.x, wordAt.y, { button:"right" }); await page.waitForTimeout(1800);
-    check((await page.locator("#ctxmenu button").allTextContents()).some(t => t.startsWith("Go to definition")), `${label}: in Runtime the right-click menu is there`);
+    check((await page.locator("#ctxmenu button").allTextContents()).some(t => t.startsWith("Go to definition")), `${label}: the right-click menu is there`);
     await page.keyboard.press("Escape");
   } else check(false, `${label}: found the word m`);
   const val = page.locator('.cell').first().locator('.hint .hn[data-p="m"] .hv');
+  await val.scrollIntoViewIfNeeded();
   const vb = await val.boundingBox();
   await page.mouse.move(vb.x + 4, vb.y + vb.height / 2); await page.mouse.move(vb.x + 5, vb.y + vb.height / 2); await page.waitForTimeout(1200);
   check(await page.locator("#hovercard").isVisible() && (await page.locator("#hovercard").textContent()).includes("42"), `${label}: hovering a value opens its card`);
   await page.keyboard.press("Escape");
-  await rt.click(); await settle(page);
 
   // Markdown: typography, safety, editing, code blocks as newlang with "to a cell"
   await page.locator(".cell").first().locator("textarea").fill("");
@@ -150,7 +142,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await pta.press("F12"); await page.waitForTimeout(2500);
   check(await page.locator('#tabbar .tab[aria-selected="true"]').textContent() === "prelude.graph", `${label}: F12 on sorted opens prelude.graph`);
   check(await page.locator(".cell textarea").first().evaluate(t => t.readOnly && t.value.includes("sorted:")), `${label}: there, read-only, with its source`);
-  check((await page.locator("#tabbar .tabtools").count()) === 0, `${label}: it cannot be renamed or closed`);
+  check((await page.locator("#tabbar .tab[aria-selected=\"true\"] .tclose").count()) === 0, `${label}: it cannot be renamed or closed`);
   await page.locator('#tabbar .tab[data-t="-1"]').click(); await page.waitForTimeout(300);
 
   // the page fits the width

@@ -17,7 +17,9 @@ inside the language, and the compiler generates nothing for it.
 An `export` line asks for a Rust item, so a name it exports that cannot have one does not
 build. The error points at the field or statement that is the reason and says why: an input
 `x: Int` has no size, a stored field in `Int32 | Str` or `Inc | Str` has no Rust form yet
-([What is not built](../limits/README.md)), a tag or a set of many values has no Rust item of its own. A name no `export`
+([What is not built](../limits/README.md)), a tag, or a set of many values whose members have no one sized Rust
+type (`Int: > 0`), has no Rust item of its own. A set whose members have one, like `Count: in 0..=99`, is that type
+named, with its test ([What the compiler makes](what-the-compiler-makes.md)). A name no `export`
 line names gets no Rust item when it cannot have one, and that is no error: nothing asked for
 it. An exported struct that only reads such a name's fields that do have a Rust form still
 builds.

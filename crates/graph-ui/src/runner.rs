@@ -22,6 +22,10 @@ use std::io::{BufRead, Write};
 pub trait Runner {
     /// The parameters of `run` after `&mut self`, by name, in order.
     fn inputs() -> Vec<(&'static str, Ui)>;
+    /// Where each input starts when it is not given: its type's `Default`, when it has one.
+    fn starts() -> Vec<Option<Json>> {
+        Vec::new()
+    }
     /// What `run` returns.
     fn output() -> Ui;
     /// `run` with its parameters read from an object of them by name. A value that is not
@@ -56,6 +60,7 @@ pub fn answer<R: Runner + Default>(app: &mut R, line: &str) -> Json {
         Some("describe") => Json::obj([
             ("ok", Json::Bool(true)),
             ("inputs", Json::Arr(R::inputs().into_iter().map(|(n, u)| Json::Arr(vec![Json::str(n), u.to_json()])).collect())),
+            ("starts", Json::Arr(R::starts().into_iter().map(|s| s.map_or(Json::Null, |v| Json::Arr(vec![v]))).collect())),
             ("output", R::output().to_json()),
             ("state", R::state_ui().map_or(Json::Null, |u| u.to_json())),
         ]),
@@ -110,4 +115,20 @@ pub fn serve<R: Runner + Default>(input: impl BufRead, mut output: impl Write) -
         output.flush()?;
     }
     Ok(())
+}
+
+/// A runner's `main`: requests on stdin; answers on the file descriptor the environment
+/// names in `GRAPH_UI_FD` (the notebook gives 3), so that nothing `run` prints on stdout
+/// is taken for an answer; with no such variable, answers go to stdout.
+pub fn serve_main<R: Runner + Default>() -> std::io::Result<()> {
+    let stdin = std::io::stdin().lock();
+    #[cfg(unix)]
+    if let Some(fd) = std::env::var("GRAPH_UI_FD").ok().and_then(|v| v.parse::<i32>().ok()).filter(|fd| *fd > 2) {
+        use std::os::fd::FromRawFd;
+        // SAFETY: the one who started this process opened this descriptor for its answers
+        // and named it; nothing else here uses it.
+        let out = unsafe { std::fs::File::from_raw_fd(fd) };
+        return serve::<R>(stdin, out);
+    }
+    serve::<R>(stdin, std::io::stdout().lock())
 }

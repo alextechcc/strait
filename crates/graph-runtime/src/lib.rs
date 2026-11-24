@@ -104,6 +104,16 @@ pub enum GraphError<I, T> {
     Trap(T),
 }
 
+impl<I: fmt::Display, T: fmt::Display> fmt::Display for GraphError<I, T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            GraphError::Input(e) => e.fmt(f),
+            GraphError::Trap(t) => t.fmt(f),
+        }
+    }
+}
+impl<I: fmt::Debug + fmt::Display, T: fmt::Debug + fmt::Display> std::error::Error for GraphError<I, T> {}
+
 // ---------------------------------------------------------------- failures and traps
 
 /// Where in the program the statement a test comes from is.

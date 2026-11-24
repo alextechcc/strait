@@ -77,7 +77,7 @@ const CORPUS: &[(&str, &str)] = &[
     // ---------------------------------------------------------------- Rust
     ("export of an input with no size", "s: {\n  x: Int, y: x + 1 };\nexport s;\n"),
     ("export of a name not defined", "export nothing;\n"),
-    ("export of a set of many values", "Small: Int32: > 0;\nexport Small;\n"),
+    ("export of a set of many values", "Big: Int: > 0;\nexport Big;\n"),
     ("bad regex", "a: \"x\" is r\"(\";\n"),
 ];
 

@@ -56,6 +56,11 @@ pub(crate) struct Session {
     /// The Rust of one name (`/api/rust_for`), for the program it was made from: kept
     /// while the program stays the same.
     pub(crate) rust_for: Option<(String, HashMap<String, Value>)>,
+    /// The runner cell as written; `None`: the one generated from the program's inputs.
+    pub(crate) runner: Option<String>,
+    /// The Rust a runner is built on (`graph_repl::runner`), for the program it was made
+    /// from (a hash of its text and tabs).
+    pub(crate) runner_rust: Option<(u64, Value)>,
 }
 
 impl Session {
@@ -70,6 +75,8 @@ impl Session {
             markdown: HashMap::new(),
             docs_shown: Default::default(),
             rust_for: None,
+            runner: None,
+            runner_rust: None,
         }
     }
 }
@@ -88,6 +95,8 @@ pub struct App {
     pub(crate) next_id: AtomicUsize,
     /// The program run as a worker for each compile (`<it> --worker`).
     pub(crate) worker: PathBuf,
+    /// The runner cells: where they are built, and those running.
+    pub(crate) runners: crate::runner::Runners,
 }
 
 /// A compile slot, given back when dropped (whatever happens to the compile).
@@ -117,7 +126,14 @@ impl App {
             limits,
             next_id: AtomicUsize::new(1),
             worker: worker.into(),
+            runners: crate::runner::Runners::new(crate::runner::Runners::default_dir(), Default::default()),
         }
+    }
+
+    /// The same app, building its runner cells in `dir`, within `limits`.
+    pub fn with_runner_dir(mut self, dir: impl Into<PathBuf>, limits: crate::RunnerLimits) -> App {
+        self.runners = crate::runner::Runners::new(dir.into(), limits);
+        self
     }
 
     /// Does one job in a child process, within the limits: at most `max_running` at once,

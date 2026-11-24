@@ -120,7 +120,7 @@ impl App {
             path,
             (
                 "POST",
-                "/api/line" | "/api/units" | "/api/reset" | "/api/run" | "/api/notebook"
+                "/api/line" | "/api/units" | "/api/reset" | "/api/run" | "/api/notebook" | "/api/runner"
             )
         );
         let (id, session) = match self.session(req, changes) {
@@ -135,7 +135,12 @@ impl App {
             }
             ("POST", "/api/line") => self.line(&mut s, &form(&req.body)),
             ("POST", "/api/units") => self.units(&mut s, get(&form(&req.body), "on") == Some("1")),
+            ("GET", "/api/runner") => self.runner(id.as_deref(), &mut s, &[]),
+            ("POST", "/api/runner") => self.runner(id.as_deref(), &mut s, &form(&req.body)),
             ("POST", "/api/reset") => {
+                if let Some(id) = &id {
+                    self.runners.forget(id);
+                }
                 *s = Session::new();
                 Response::json(json!({ "ok": true }))
             }

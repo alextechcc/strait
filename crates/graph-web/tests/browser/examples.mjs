@@ -4,9 +4,8 @@
 //   PLAYWRIGHT=/path/to/node_modules/playwright-core CHROMIUM=/usr/bin/chromium \
 //     node crates/graph-web/tests/browser/examples.mjs http://127.0.0.1:8799
 //
-// For each example: the cells and tabs load; with Runtime off and on, no exception reaches
-// the page, every cell is drawn, and in Runtime the cells that define inputs have an Inputs
-// box (on top of the cell) with an editor for each.
+// For each example: the cells and tabs load, no exception reaches the page, every cell is
+// drawn, and the runner cell at the top has an editor for each of its inputs.
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT || "playwright-core");
@@ -24,20 +23,19 @@ for (const [label, viewport] of [["desktop", { width: 1300, height: 900 }], ["ph
   const ids = await page.evaluate(async () => (await (await fetch("/api/examples")).json()).examples.map(e => e.id));
   for (const id of ids) {
     errors = [];
-    if (await page.locator("#runtime").getAttribute("aria-pressed") === "true") { await page.click("#runtime"); await page.waitForTimeout(300); }
     await page.selectOption("#examples", id);
     await page.waitForFunction(() => !document.querySelector("#busy") || document.querySelector("#busy").hidden, null, { timeout: 30000 }).catch(() => {});
     await page.waitForTimeout(2500);
     const cells = await page.locator(".cell").count();
     check(cells > 0 && errors.length === 0, `${label} ${id}: loads (${cells} cells) ${errors.length ? JSON.stringify(errors) : ""}`);
-    errors = [];
-    await page.click("#runtime");
+    // always live: the runner cell is there, built or saying why not, with an editor for
+    // each of run's parameters
     await page.waitForTimeout(3500);
-    const boxes = await page.locator(".pv:not([hidden]) .row.inp").count(), editors = await page.locator(".pv:not([hidden]) .inslot .inbox").count();
-    check(errors.length === 0 && boxes === editors, `${label} ${id}: runs in Runtime (${boxes} inputs, ${editors} editors) ${errors.length ? JSON.stringify(errors) : ""}`);
-    if (id === "inputs" || id === "page") check(boxes > 0, `${label} ${id}: has an Inputs box`);
+    const boxes = await page.locator("#rninputs .row.inp").count(), editors = await page.locator("#rninputs .inslot .inbox").count();
+    const state = (await page.textContent("#rnstate")) || "";
+    check(errors.length === 0 && boxes === editors && /built|not running/.test(state), `${label} ${id}: the runner (${boxes} inputs, ${editors} editors; ${state.slice(0, 60)}) ${errors.length ? JSON.stringify(errors) : ""}`);
+    if (id === "inputs" || id === "page") check(boxes > 0, `${label} ${id}: has inputs`);
     if (process.env.SHOTS && id === "page") await page.screenshot({ path: `${process.env.SHOTS}/example-${id}-${label}.png` });
-    await page.click("#runtime"); await page.waitForTimeout(300);
   }
   await ctx.close();
 }

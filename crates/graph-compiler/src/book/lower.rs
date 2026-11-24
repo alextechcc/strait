@@ -60,6 +60,9 @@ pub struct BookItems {
     /// Known sets made with `in` from a list (`vowels: in ["a", "e"]`): constants of the
     /// library's set store.
     pub known_sets: Vec<KnownSet>,
+    /// Exported sets of many values of one Rust type (`Count: in 0..=99`, `count: Int32 &
+    /// >= 0`): a type alias, and the set's test when the set is narrower than the type.
+    pub sets: Vec<SetItem>,
     pub program: ast::Program,
     /// Names given a store with `extern`, with the path.
     pub externs: Vec<(ast::Name, Option<ast::RustPath>)>,
@@ -156,6 +159,19 @@ pub struct KnownSet {
     pub members: Vec<Value>,
 }
 
+/// An exported set of many values whose members have one Rust type: its Rust form is that
+/// type, named for the set (`pub type Count = u8;`), and, when the set is narrower than the
+/// type, its test (`pub const fn is_count(x: u8) -> bool`), the template `test` whose one
+/// parameter is the value.
+pub struct SetItem {
+    pub name: String,
+    pub span: Span,
+    pub desc: Rc<Desc>,
+    /// The set as the program writes it, in backticks, for the doc of its Rust item.
+    pub text: String,
+    pub test: Option<usize>,
+}
+
 /// A known value of a set that has a store: a constant built with the store's `const` code.
 /// A plain struct type for known values: each field with its Rust type.
 pub struct PlainType {
@@ -194,6 +210,22 @@ pub struct KnownDef {
     pub store: usize,
     /// The stored fields' values, in the store's order.
     pub fields: Vec<Value>,
+}
+
+/// A name as a Rust `fn` names it: `MaxSize` and `max_size` are `max_size`.
+pub fn snake_case(s: &str) -> String {
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if c.is_uppercase() {
+            if i > 0 && !out.ends_with('_') {
+                out.push('_');
+            }
+            out.extend(c.to_lowercase());
+        } else {
+            out.push(c);
+        }
+    }
+    out
 }
 
 pub fn upper_camel(s: &str) -> String {
@@ -261,6 +293,8 @@ pub(crate) fn compile_program(
         knowns: vec![],
         plain: vec![],
         known_sets: vec![],
+        set_items: vec![],
+        exported: export_lines.iter().filter(|e| e.path.is_none()).map(|e| e.name.name.clone()).collect(),
         exports: vec![],
         notes: vec![],
         output_spans: vec![],
@@ -293,6 +327,7 @@ pub(crate) fn compile_program(
         stores,
         knowns,
         known_sets,
+        set_items,
         exports,
         notes,
         output_spans,
@@ -316,6 +351,7 @@ pub(crate) fn compile_program(
             plain_types,
             plain_consts,
             known_sets,
+            sets: set_items,
             program,
             externs,
             notes,
@@ -346,6 +382,9 @@ struct Lower<'a> {
     /// Known structs of no store: (name, span, value with its plain types).
     plain: Vec<(String, Span, PlainVal)>,
     known_sets: Vec<KnownSet>,
+    set_items: Vec<SetItem>,
+    /// The names an `export name;` line asks a Rust item for.
+    exported: BTreeSet<String>,
     exports: Vec<Export>,
     notes: Vec<Note>,
     output_spans: Vec<(Span, Vec<(String, Span)>)>,
@@ -671,6 +710,16 @@ impl Lower<'_> {
                     self.exports.truncate(ne);
                 }
                 V::Union(_) => {}
+                // an exported set of many values of one Rust type: that type, named, and the
+                // set's test
+                v if self.exported.contains(&name)
+                    && !self.ext.contains_key(&name)
+                    && (matches!(v, V::Ty(_) | V::Num(_) | V::Inter(_) | V::Regex(_) | V::Guarded(..))
+                        || matches!(v, V::Listed(l) if matches!(&l.list, V::Gen(..))))
+                    && {
+                        let v = v.clone();
+                        self.set_item(&name, &v, span)?
+                    } => {}
                 // a set made with `in` from a known list: a constant of the set store
                 // a range (`0..=9`): its members laid out, when it ends and is not too long
                 V::Listed(l) if matches!(&l.list, V::Gen(..))
@@ -716,7 +765,7 @@ impl Lower<'_> {
                 _ => self.note(
                     &name,
                     span,
-                    "a set of many values has no Rust item of its own (it is used where it is named)",
+                    "a set of many values has a Rust item only when its members have one sized Rust type, a number, a Bool or a text (this one is used where it is named)",
                 ),
             }
         }
@@ -1467,6 +1516,63 @@ impl Lower<'_> {
             fields: vals,
         });
         Ok(())
+    }
+
+    /// An exported set's Rust form (`SetItem`), when its members have one Rust type that is a
+    /// number, a Bool or a text; `false` (and nothing made) otherwise.
+    fn set_item(&mut self, name: &str, set: &V, span: Span) -> Result<bool, Error> {
+        use crate::graph::Repr;
+        let d = self.ev.to_desc(set);
+        let Ok(r) = self.ev.cx.repr_of(&d, span) else {
+            return Ok(false);
+        };
+        if !matches!(
+            r,
+            Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str
+        ) {
+            return Ok(false);
+        }
+        let b = self.ev.cx.d_bool.clone();
+        let tpl = self.ev.cx.templates.len();
+        self.ev.cx.templates.push(crate::cx::Template {
+            name: format!("is_{}", snake_case(name)),
+            params: vec![d.clone()],
+            body: None,
+            result: b,
+            captured: vec![],
+        });
+        let param = self.ev.cx.term(Term::Param(tpl, 0), d.clone());
+        let test = self.test_on(&d, set, param, span)?;
+        if let Some(c) = test {
+            self.ev.cx.templates[tpl].body = Some(c);
+        }
+        self.set_items.push(SetItem {
+            name: name.to_string(),
+            span,
+            text: self
+                .ev
+                .by_name
+                .get(name)
+                .and_then(|&i| {
+                    self.ev.defs[i].sources.iter().find_map(|src| match src {
+                        // as written, where the text is at hand (the tree writes `0..=99`
+                        // as `0..100`: else the compiler's words)
+                        super::eval::Source::Stmt(st) => st.right.span.source_text().map(|t| {
+                            let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
+                            if t.chars().count() > 60 {
+                                format!("`{}…`", t.chars().take(57).collect::<String>())
+                            } else {
+                                format!("`{t}`")
+                            }
+                        }),
+                        _ => None,
+                    })
+                })
+                .unwrap_or_else(|| format!("`{}`", super::explain::desc_text(&d))),
+            desc: d,
+            test: test.map(|_| tpl),
+        });
+        Ok(true)
     }
 
     /// The test of a value Rust gives against the set it is said to be in, as a template whose

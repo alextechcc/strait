@@ -40,6 +40,9 @@ pub enum Ui {
     Enum { name: String, variants: Vec<(String, Ui)> },
     /// One of a few values of `of`, each in `of`'s JSON form: a set such as `"fast" | "slow"`.
     OneOf { of: Box<Ui>, values: Vec<Json> },
+    /// The struct or enum of this name that this one is inside of: a type that holds itself
+    /// (`struct Tree { kids: Vec<Tree> }`). JSON: as that type's.
+    Ref(String),
     /// A value written in the language, in the set `set`: for a set of the language that has
     /// no editor of its own. JSON: the text written.
     Expr { set: String },
@@ -89,6 +92,7 @@ impl Ui {
                 kind("enum", vec![("name", Json::str(name.as_str())), ("variants", pairs(variants))])
             }
             Ui::OneOf { of, values } => kind("oneof", vec![("of", of.to_json()), ("values", Json::Arr(values.clone()))]),
+            Ui::Ref(name) => kind("ref", vec![("name", Json::str(name.as_str()))]),
             Ui::Expr { set } => kind("expr", vec![("set", Json::str(set.as_str()))]),
         }
     }

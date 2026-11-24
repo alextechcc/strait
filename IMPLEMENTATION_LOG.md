@@ -2158,3 +2158,44 @@ stages, each with the workspace's tests.
   over 300 s (6 s before); it now asks once per place, and only for the program's own file.
   A question that narrows is written in parentheses at the REPL and in a notebook cell
   (`(Room: { w: 3 })`): `Room: { w: 3 }` alone is a statement about `Room`.
+## Runner inputs are Rust's types; a set's Rust form (2026-11-23, branch `rust-pane-sets`)
+
+- **The Inputs pane is `run`'s Rust types, nothing narrower.** The overlay that drew a
+  parameter named as a program input with the program's editor (bounds, a dropdown of a
+  few values, a regex) is gone (`fits`, `runnerUi` in `page.html`): an `i32` takes any
+  `i32`, a `String` any text, an enum its variants, and an input starts at its type's
+  `Default`. The point of the runner is to give what Rust gives, bad values included.
+- **The door's refusal, where it happens.** The generated cell gives the values straight to
+  the structs' doors (`P::eval(PInputs { … })`, as before) and writes the error with
+  `Display` (`GraphError` has one now, in graph-runtime): `p: the input is not in the set
+  said at line 6, column 5`. The server reads that back (`runner::refusal`): the refusal's
+  constant in the notebook's Rust (`P::N_NOT_POSITIVE`) and its doc (what fails), the
+  struct, and the parameter of `run` named at the site. The page shows "refused at the
+  door of p for n: …" under the cell, with the `Err` below it, and marks the input; the
+  evaluator's own "the program does not take it" is shown only where the door said nothing.
+- **An exported set of many values has a Rust form**: the type of its members named for
+  the set, and its test when the set is narrower than the type:
+  `pub type Count = i32; pub const fn is_count(x: i32) -> bool { matches!(x, 0..=99) }`
+  (`lower::SetItem`, `Gen::set_item`). The test is the one a struct's door makes for an
+  input of that set (`test_on`), written as a template. A type alias, not a newtype: a
+  struct's input of that set is a field of the plain type tested at its door, as
+  `Window` names its pool in `monitor`; a newtype would be a second door for the same
+  values and a conversion at every use. Only exported names get one (no template is made
+  for the others, so nothing else's expansion moves). A range (`in 0..=99`) was a
+  `HashSetStore` of its members; it is the alias and its range test now. A set whose
+  members have no one sized Rust type (`Int & > 0`) still has none, and says so.
+- **Target first**: `crates/graph-codegen/tests/targets/sets.rs`; `targets_compare`'s
+  `sets_against_their_target` (ceiling 1.0: the generated code is the target's length).
+  Other targets' ratios unchanged.
+- **The Rust pane of a set** (`/api/rust_for`, as if exported): the alias and its test, and
+  where structs read it (`RustOf::uses`, `used_by`): each such struct expanded as if
+  exported, with its inputs' struct and its door (the refusals, `new`, the setters of the
+  fields that read the set). Inside braces a field's name is the field: `twice: count * 2`
+  in `{ count, … }` reads the field, not the set.
+- **Book**: Rust, "What the compiler makes" (two rows and a section), and the Rust page's
+  rule for what has no Rust item.
+- **Tests**: `graph-web/tests/runner.rs` (the refusal: constant, doc, input, the least
+  `i32`), `rust_for.rs` (a set, a lower-case set, the uses), `tests/browser/runner.mjs`
+  (`level: in 1..=5` is a number box; 9 is refused at the door, said under the cell and on
+  the input; put right, the mark goes), `export_errors.rs` and the error corpus (`Big: Int &
+  > 0` is the set with no Rust form now).
