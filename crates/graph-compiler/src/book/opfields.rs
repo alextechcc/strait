@@ -135,9 +135,9 @@ impl Ev {
                     NK::Exact | NK::F64 | NK::F32 => Side::Number,
                     NK::Unknown if !may_be_non_number(s) => Side::Number,
                     _ => {
-                        // a text, also one known to match a regex (`Str: r"…"`)
-                        if matches!(&**s, V::Ty(d) if matches!(**d, crate::value::Desc::Str))
-                            || matches!(&**s, V::Regex(_))
+                        // a text: one of a set of texts (`Str`, `Str: r"…"`, `"a" | "b"`,
+                        // `in ["a", "b"]`)
+                        if all_texts(s)
                             || matches!(&*self.cx.term_desc[*t as usize], crate::value::Desc::Str)
                         {
                             Side::Text
@@ -1195,6 +1195,21 @@ fn all_tags(s: &V) -> bool {
     match s {
         V::Val(Value::Tag(..)) => true,
         V::Union(xs) => xs.iter().all(all_tags),
+        V::Inter(xs) => xs.iter().any(all_tags),
+        V::Listed(l) => all_tags(&l.members),
+        _ => false,
+    }
+}
+
+/// Whether every member of the set `s` is a text.
+fn all_texts(s: &V) -> bool {
+    match s {
+        V::Val(Value::Str(_)) | V::Regex(_) => true,
+        V::Ty(d) => matches!(**d, crate::value::Desc::Str),
+        V::Union(xs) => xs.iter().all(all_texts),
+        // what is in all of these: texts when one of them is
+        V::Inter(xs) => xs.iter().any(all_texts),
+        V::Listed(l) => all_texts(&l.members),
         _ => false,
     }
 }

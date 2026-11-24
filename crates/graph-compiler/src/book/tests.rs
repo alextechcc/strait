@@ -333,3 +333,18 @@ fn an_f_text_leaves_what_its_format_leaves() {
     assert_eq!(build_error(&s("f\"{1.5:k$}\"")), "builds");
     assert_eq!(show(&s("f\"{1.5:k$}\""), "s.r"), "ERR E-UNSUPPORTED");
 }
+
+#[test]
+fn a_set_of_texts_compares_as_a_text_does() {
+    // `==` reads `eq` of its sides (section 9): a value of a set of texts is a text, so it
+    // has the texts' `eq` and `cmp`, as a value of `Str` has
+    for set in ["\"a\" | \"b\"", "in [\"a\", \"b\"]", "Str: \"a\" | \"b\""] {
+        let src = format!("t: {{ x: {set}, eq: x == \"a\", ne: x != \"b\", lt: x < \"b\" }};");
+        for f in ["eq", "ne", "lt"] {
+            assert_eq!(ty(&src, &format!("t.{f}")), "true | false", "{set}: {f}");
+        }
+        assert_eq!(show(&format!("{src}\nv: (t: {{ x: \"a\" }}).eq;"), "v"), "true", "{set}");
+    }
+    // and a value of a set of tags as a tag does
+    assert_eq!(ty("tag N; tag M;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
+}
