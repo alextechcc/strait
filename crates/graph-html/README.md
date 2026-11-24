@@ -52,8 +52,11 @@ holding anything else is data for the runtime and is not written out:
   worked out from (`was`), and is refused when that no longer holds.
 - **`value`.** A handler that waits for a field `value` (`oninput: { value: Str, draft: value }`,
   or a message `Add` with `value: Str`) is given what the element sends as `value`: the text
-  typed (`input`, `change`), or the first field of a form (`submit`). A `Fields` component
-  that has no field `value` is not given it.
+  typed (`input`, `change`, `focusout`), the first field of a form (`submit`), or the key
+  pressed (`keydown`: `Enter`, `Escape`, `a`). A `Fields` component that has no field
+  `value` is not given it. `graph-patch.js` sends `click`, `dblclick`, `input`, `change`,
+  `submit`, `keydown` and `focusout`, one at a time in the order they happened, and after a
+  change gives the focus to an element drawn with `autofocus` that was not there before.
 
 ```rust
 use graph_html::app::{App, Event};
@@ -64,6 +67,10 @@ let ops = app.handle(&Event::click("a/inc"))?;      // Vec<patch::Op>, for graph
 app.give("watching", "2")?;                         // an input Rust gives the page
 app.undo("k")?; app.replay("k")?;                   // a Reducer that keeps its messages
 app.state("a");                                     // Some(State::Reducer { model: "1", .. })
+let kept = app.states();                            // what every component keeps, by path
+app.restore(&kept)?;                                // given back (a new App, the program changed)
+App::with_files(source, files, "page")?;            // includes read only from `files`
+App::with_program(program, source, files, "page")?; // a program already worked out
 ```
 
 `AppThread` holds an `App` on a thread of its own for a server whose handlers run on many
@@ -117,8 +124,14 @@ acceptable (the notebook, tools, demos).
 
 ## What is not built
 
-- `[..xs, new]` where `xs` is a list not known yet, narrowed to a set of lists (`Model: { items:
-  [..was.items, new] }`), does not build (`E-NOT-LIST`). Putting it first, `[new, ..xs]`, does.
+- An attribute given a `Bool` not known when compiling (`checked: todo.done`) does not
+  build (`E-NOT-LIST` in `attrs_of`): choose between two elements with `match`.
+- A `body` that is a `match` of two lists on a value not known yet runs the compiler out of
+  memory; spread it (`body: [..match x { … }]`). A spread `match` followed by more members
+  (`[..match n { 0 => [], _ => [a] }, b]`) is `E-NOT-LIST`; a single member chosen by
+  `match` works. A `Component` whose `view` is a `match` of two elements overflows the
+  compiler's stack; put the `match` inside an element. (Found writing TodoMVC:
+  `IMPLEMENTATION_LOG.md`.)
 - A `match` over a list not known yet with an arm `[.._, last]` is not seen to cover every
   list (`E-MATCH`); `[0, ..[at + 1 for at in resets]].max` says the same as the event log's
   `since`.

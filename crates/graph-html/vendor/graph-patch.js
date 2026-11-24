@@ -45,6 +45,7 @@
   var LIVE = { value: "value", checked: "checked", selected: "selected" };
 
   function apply(root, ops) {
+    var before = autofocused(root);
     for (var i = 0; i < ops.length; i++) {
       var op = ops[i];
       var node = at(root, op.path);
@@ -84,6 +85,7 @@
     }
     // htmx reads the attributes of what is new
     if (window.htmx && ops.length) window.htmx.process(root);
+    if (ops.length) focusNew(root, before);
   }
 
   function morph(root, html) {
@@ -127,22 +129,35 @@
   // Events for a page whose state the server keeps (graph_html::App). An element with
   // handlers is drawn with `data-graph-key` (its address) and `data-graph-on` (the events it
   // has handlers for). `GraphPatch.events(url)` posts each such event to `url` as a form:
-  // `target` (the address), `name` (the event: click, input, change, submit) and `value`
-  // (for input and change, the element's value; for submit, the value of the form's first
-  // input, select or textarea). The answer is not read: what changed arrives as ops, over
-  // `listen`. A submit is not sent the browser's way, and its form is emptied.
-  function events(url) {
+  // `target` (the address), `name` (the event: click, dblclick, input, change, submit,
+  // keydown, focusout) and `value`: for input, change and focusout the element's value; for
+  // submit the value of the form's first input, select or textarea; for keydown the key
+  // (`Enter`, `Escape`, `a`). The answer is not read: what changed arrives as ops, over
+  // `listen`. A submit is not sent the browser's way, and its form is emptied. Events are
+  // sent one at a time, in the order they happened, so a box left before a click is saved
+  // before the click is read.
+  //
+  // `options.root` is the document listened to (a frame's, say), and `options.send(fields)`
+  // sends one event's fields (a `URLSearchParams`) another way, answering a promise.
+  function events(url, options) {
+    options = options || {};
+    var root = options.root || document;
+    var post = options.send || function (body) {
+      return fetch(url, { method: "POST", body: body }).then(function (answer) {
+        if (!answer.ok) answer.text().then(function (why) { console.warn("graph-patch:", why); });
+      });
+    };
+    var queue = Promise.resolve();
     function send(element, name, value) {
       var body = new URLSearchParams();
       body.set("target", element.getAttribute("data-graph-key"));
       body.set("name", name);
       if (value != null) body.set("value", value);
-      return fetch(url, { method: "POST", body: body }).then(function (answer) {
-        if (!answer.ok) answer.text().then(function (why) { console.warn("graph-patch:", why); });
-      });
+      queue = queue.then(function () { return post(body); }).catch(function (e) { console.warn("graph-patch:", e); });
+      return queue;
     }
     function on(name) {
-      document.addEventListener(name, function (event) {
+      root.addEventListener(name, function (event) {
         var element = event.target.closest && event.target.closest("[data-graph-on]");
         while (element && element.getAttribute("data-graph-on").split(" ").indexOf(name) < 0) {
           element = element.parentElement && element.parentElement.closest("[data-graph-on]");
@@ -154,16 +169,37 @@
           var field = element.querySelector("input, select, textarea");
           value = field ? field.value : "";
           element.reset();
-        } else if (name === "input" || name === "change") {
+        } else if (name === "input" || name === "change" || name === "focusout") {
           value = element.value;
+        } else if (name === "keydown") {
+          value = event.key;
         } else if (name === "click" && element.closest("form")) {
           event.preventDefault();
         }
         send(element, name, value);
       }, true);
     }
-    ["click", "input", "change", "submit"].forEach(on);
+    ["click", "dblclick", "input", "change", "submit", "keydown", "focusout"].forEach(on);
   }
 
-  window.GraphPatch = { apply: apply, morph: morph, receive: receive, listen: listen, events: events };
+  // After a change, an element drawn with `autofocus` that was not there before takes the
+  // focus (a browser does that only when the page loads), with the caret at the end of its
+  // text: the box a double-click opens.
+  function focusNew(root, before) {
+    var all = root.querySelectorAll("[autofocus]");
+    for (var i = 0; i < all.length; i++) {
+      if (before.indexOf(all[i]) >= 0) continue;
+      all[i].focus();
+      if (typeof all[i].setSelectionRange === "function" && typeof all[i].value === "string") {
+        try { all[i].setSelectionRange(all[i].value.length, all[i].value.length); } catch (e) {}
+      }
+      return;
+    }
+  }
+  function autofocused(root) {
+    return Array.prototype.slice.call(root.querySelectorAll("[autofocus]"));
+  }
+
+  window.GraphPatch = { apply: apply, morph: morph, receive: receive, listen: listen, events: events,
+                        focusNew: focusNew, autofocused: autofocused };
 })();

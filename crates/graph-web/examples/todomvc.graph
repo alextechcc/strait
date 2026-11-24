@@ -1,0 +1,319 @@
+//! # TodoMVC
+//!
+//! The classic to-do list of [todomvc.com](https://todomvc.com): type a todo and press
+//! Enter, tick it, tick them all, double-click one to change its words (Enter keeps them,
+//! Escape forgets them, empty words delete the todo), delete one, see how many are left,
+//! show all, the active or the completed ones, and clear the completed ones.
+//!
+//! The page is a program: its elements are data (structs from the HTML library) and its
+//! state is kept with the `Reducer` contract (book, "State"): one **model**, a **message**
+//! for each thing that can happen, and `update`, what a message does to the model. The
+//! notebook keeps the model and gives it each message the page sends, so the page in the
+//! last cell can be clicked. Its look is daisyUI's: a `card`, an `input` joined to buttons,
+//! `checkbox`es, `tabs`, a `badge`, and a `toggle` for the light and dark themes.
+//!
+//! ## The HTML library
+//!
+//! Elements are structs (`li: { class: "…", body: … }`), daisyUI's components too
+//! (`{ ..btn, look: "ghost" }`). It is in a tab of its own.
+
+include "../../graph-html/html.graph";
+
+//! ## The model
+//!
+//! A todo has an `id`, its words and whether it is done. The model is the todos in the
+//! order they were added, the id the next one gets, which of them are shown, the one being
+//! edited, if any, and the theme. `Nobody` is a tag: no todo is being edited.
+
+Id: Int32: >= 1;
+Todo: { id: Id, title: Str, done: Bool };
+Filter: in ["all", "active", "completed"];
+Theme: in ["light", "dark"];
+tag Nobody;
+
+Model: {
+    todos:   [Todo; _],
+    next:    Id,
+    filter:  Filter,
+    editing: Id | Nobody,
+    theme:   Theme,
+};
+
+//! ## The messages
+//!
+//! Plain data, told apart by `kind`. A message with a `value: Str` waits for what the
+//! element sends: the words typed (a form sent, a box left) or the key pressed.
+
+NewTodo:        { kind: "new", value: Str };
+Toggle:         { kind: "toggle", id: Id };
+ToggleAll:      { kind: "toggle_all" };
+StartEdit:      { kind: "edit", id: Id };
+SaveEdit:       { kind: "save", id: Id, value: Str };
+EditKey:        { kind: "key", id: Id, value: Str };
+Destroy:        { kind: "destroy", id: Id };
+ShowOnly:       { kind: "show", filter: Filter };
+ClearCompleted: { kind: "clear" };
+SwitchTheme:    { kind: "theme" };
+
+Message: NewTodo | Toggle | ToggleAll | StartEdit | SaveEdit | EditKey | Destroy
+       | ShowOnly | ClearCompleted | SwitchTheme;
+
+//! ## What each message does
+//!
+//! `step` is the model as it `was`, a `message`, and the model `now`. `now: Model: …` makes
+//! the compiler prove that every arm gives a model. A todo's words are trimmed; empty words
+//! add nothing, and an edit left empty deletes the todo. An edit is kept only while that
+//! todo is the one being edited, so a box that loses the focus after Enter or Escape
+//! changes nothing.
+
+/// The todos with the one whose id is `id` given new words (or taken out, for no words).
+retitled: { todos: [Todo; _], id: Id, words: Str,
+    list: match words {
+        "" => [one for one: .id != id in todos],
+        _  => [match one.id == id {
+                  true  => { id: one.id, title: words, done: one.done },
+                  false => one,
+              } for one in todos],
+    },
+};
+
+step: { was: Model, message: Message, now: Model: match message {
+    typed: NewTodo => match typed.value.trim {
+        ""    => was,
+        words => { ..was,
+                   todos: [..was.todos, { id: was.next, title: words, done: false }],
+                   next:  was.next + 1 },
+    },
+    tick: Toggle => { ..was, todos: [match one.id == tick.id {
+        true  => { id: one.id, title: one.title, done: not one.done },
+        false => one,
+    } for one in was.todos] },
+    ToggleAll => { ..was, todos: [
+        { id: one.id, title: one.title, done: not all_done } for one in was.todos
+    ] },
+    edit: StartEdit => { ..was, editing: edit.id },
+    save: SaveEdit => match was.editing {
+        Nobody => was,
+        at: Id => match at == save.id {
+            false => was,
+            true  => { ..was, editing: Nobody,
+                       todos: (retitled: { todos: was.todos, id: at, words: save.value.trim }).list },
+        },
+    },
+    key: EditKey => match key.value {
+        "Escape" => { ..was, editing: Nobody },
+        _        => was,
+    },
+    gone: Destroy => { ..was, todos: [one for one: .id != gone.id in was.todos] },
+    show: ShowOnly => { ..was, filter: show.filter },
+    ClearCompleted => { ..was, todos: [one for one: { done: false } in was.todos] },
+    SwitchTheme => { ..was, theme: match was.theme { "light" => "dark", _ => "light" } },
+},
+    // whether every todo is done (so "toggle all" undoes them all)
+    all_done: [1 for { done: false } in was.todos].len == 0,
+};
+
+//! A run of messages, worked out when compiling: the result is stated, so a wrong `step`
+//! does not build.
+
+check: (run: { update: step, start: {
+    todos: [], next: 1, filter: "all", editing: Nobody, theme: "light",
+}, messages: [
+    NewTodo: { value: "  Buy milk " },
+    NewTodo: { value: "Walk the dog" },
+    NewTodo: { value: "   " },
+    Toggle: { id: 1 },
+    StartEdit: { id: 2 },
+    SaveEdit: { id: 2, value: "Walk the cat" },
+    ShowOnly: { filter: "active" },
+    NewTodo: { value: "Read" },
+    ToggleAll,
+    Toggle: { id: 3 },
+    ClearCompleted,
+] }).now;
+check: {
+    todos:   [{ id: 3, title: "Read", done: false }],
+    next:    4,
+    filter:  "active",
+    editing: Nobody,
+    theme:   "light",
+};
+
+//! ## One todo
+//!
+//! A row is a `Component` with no contract: its clicks go out to the list. Its `key` is the
+//! todo's id, so a row is known by it when the list changes. Double-click the words to edit
+//! them: the row is then a form with one box, which keeps the words on Enter (the form is
+//! sent) or when it loses the focus, and forgets them on Escape.
+
+/// A daisyUI box to tick (`look`: `checkbox`, `toggle`, …), ticked when `on`. An attribute
+/// is written from `true` or `false` known when the page is written, so a `Bool` that
+/// arrives while the page runs chooses between the two boxes here.
+ticked: Component: { on: Bool, look: { checked: Bool, attrs: {}, view: _ }, attrs: {},
+    view: span: { class: "tm-tick", body: [match on {
+        true  => { ..look, checked: true, attrs: ^attrs },
+        false => { ..look, checked: false, attrs: ^attrs },
+    }] },
+};
+
+todo_row: Component: { todo: Todo, editing: Bool,
+    view: li: {
+        id:    f"todo-{todo.id}",
+        key:   f"{todo.id}",
+        class: match editing {
+            true  => "list-row tm-row tm-editing",
+            false => match todo.done { true => "list-row tm-row tm-done", false => "list-row tm-row" },
+        },
+        // (the parts are spread into a list: a `body` that is itself a `match` of two lists
+        // runs the compiler out of memory, IMPLEMENTATION_LOG "TodoMVC")
+        body: [..match editing {
+            true => [form: {
+                key:      "edit",
+                class:    "list-col-grow",
+                onsubmit: SaveEdit: { id: todo.id },
+                body:     input: {
+                    key:         "box",
+                    class:       "input input-primary tm-edit-box",
+                    name:        "title",
+                    value:       todo.title,
+                    aria_label:  "Edit the todo",
+                    autofocus:   true,
+                    autocomplete: "off",
+                    onkeydown:   EditKey: { id: todo.id },
+                    onfocusout:  SaveEdit: { id: todo.id },
+                },
+            }],
+            false => [
+                ticked: { on: todo.done, look: checkbox,
+                          attrs: { key: "done", aria_label: "Done", onclick: Toggle: { id: todo.id } } },
+                span: { key: "title", class: "list-col-grow tm-title", title: "Double-click to edit",
+                        body: todo.title, ondblclick: StartEdit: { id: todo.id } },
+                { ..btn, look: "ghost", size: "sm", class: "btn-square tm-destroy", body: "✕",
+                  attrs: { key: "destroy", aria_label: "Delete", onclick: Destroy: { id: todo.id } } },
+            ],
+        }],
+    },
+};
+/// A row as it is drawn for one todo that is done.
+sample_row: todo_row: { todo: { id: 7, title: "Water the plants", done: true }, editing: false };
+
+/// One of the filters: a tab, open when it is the one shown.
+filter_tab: Component: { words: Str, filter: Filter, open: Bool,
+    view: button: {
+        key:     filter,
+        role:    "tab",
+        type_:   "button",
+        class:   match open { true => "tab tab-active", false => "tab" },
+        body:    words,
+        onclick: ShowOnly: { filter },
+    },
+};
+
+//! The page's own styles: the layout around daisyUI's components, written with daisyUI's
+//! colours (`--color-base-200`, …) so the two themes change them too.
+
+tm_style: [
+    "body { margin: 0; }",
+    ".tm { background: var(--color-base-200); color: var(--color-base-content); ",
+    "  min-height: 100%; padding: 1.5rem 1rem 2rem; font-family: ui-sans-serif, system-ui, sans-serif; }",
+    ".tm-head { max-width: 36rem; margin: 0 auto 1rem; display: flex; align-items: center; justify-content: space-between; }",
+    ".tm-h1 { font-size: 3rem; font-weight: 200; letter-spacing: .05em; color: var(--color-primary); margin: 0; line-height: 1; }",
+    ".tm-theme { display: flex; gap: .4rem; align-items: center; cursor: pointer; opacity: .8; }",
+    ".tm-card { max-width: 36rem; margin: 0 auto; }",
+    ".tm-card .card-body { gap: .75rem; padding: 1rem; }",
+    ".tm-all { font-weight: 700; }",
+    ".tm-tick { display: inline-flex; }",
+    ".tm-entry { display: flex; width: 100%; }",
+    ".tm-new { min-width: 0; flex: 1; }",
+    ".tm-edit-box { width: 100%; }",
+    ".tm-row { align-items: center; padding: .5rem .25rem; }",
+    ".tm-title { overflow-wrap: anywhere; cursor: text; user-select: none; padding: .25rem 0; }",
+    ".tm-done .tm-title { text-decoration: line-through; opacity: .5; }",
+    ".tm-destroy { opacity: .35; }",
+    ".tm-row:hover .tm-destroy, .tm-destroy:focus { opacity: 1; }",
+    ".tm-foot { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; justify-content: space-between; ",
+    "  border-top: 1px solid var(--color-base-300); padding-top: .75rem; }",
+    ".tm-empty { opacity: .6; text-align: center; padding: .5rem; margin: 0; }",
+    ".tm-info { text-align: center; font-size: .8rem; opacity: .6; margin: 1rem 0 0; }",
+    "@media (max-width: 30rem) { .tm-foot { justify-content: center; } .tm-h1 { font-size: 2.25rem; } }",
+];
+
+//! ## The page
+//!
+//! The `Reducer`: its model, where it starts, and `step` as its `update`. The rest is
+//! worked out from the model: how many are left, which are shown, and the page. Click it:
+//! each click is a message, `step` makes the new model, and the page is drawn again from it.
+
+todomvc: Reducer: {
+    key:    "todos",
+    model:  Model,
+    start:  { todos: [], next: 1, filter: "all", editing: Nobody, theme: "light" },
+    update: step,
+
+    left:      [1 for { done: false } in model.todos].len,
+    completed: model.todos.len - left,
+    shown: match model.filter {
+        "active"    => [one for one: { done: false } in model.todos],
+        "completed" => [one for one: { done: true } in model.todos],
+        _           => model.todos,
+    },
+    editing_id: match model.editing { at: Id => at, Nobody => 0 },
+
+    // the box a new todo is typed in, with "toggle all" before it and "Add" after it
+    entry: form: { key: "new", class: "join tm-entry", onsubmit: NewTodo, body: [
+        // ("toggle all" is there only when there are todos)
+        match model.todos.len {
+            0 => span: { class: "tm-none", body: "" },
+            _ => { ..btn, class: match left { 0 => "join-item tm-all btn-success", _ => "join-item tm-all" },
+                   body: "✓",
+                   attrs: { key: "toggle-all", type_: "button", title: "Mark all as complete",
+                            aria_label: "Mark all as complete", onclick: ToggleAll } },
+        },
+        input: { class: "input join-item tm-new", name: "title",
+                 placeholder: "What needs to be done?", aria_label: "New todo",
+                 autofocus: true, autocomplete: "off" },
+        { ..btn, color: "primary", class: "join-item", body: "Add" },
+    ] },
+
+    rows: ul: { id: "todo-list", class: "list", body: [
+        todo_row: { todo: one, editing: one.id == editing_id } for one in shown
+    ] },
+
+    counter: { ..badge, look: "soft", color: "primary", attrs: { id: "todo-count" },
+               body: f"{left} {match left { 1 => \"item\", _ => \"items\" }} left" },
+
+    filters: div: { key: "filters", role: "tablist", class: "tabs tabs-box tabs-sm", body: [
+        filter_tab: { words: "All", filter: "all",
+                      open: match model.filter { "all" => true, _ => false } },
+        filter_tab: { words: "Active", filter: "active",
+                      open: match model.filter { "active" => true, _ => false } },
+        filter_tab: { words: "Completed", filter: "completed",
+                      open: match model.filter { "completed" => true, _ => false } },
+    ] },
+
+    clear: match completed {
+        0 => span: { class: "tm-spacer", body: "" },
+        _ => { ..btn, look: "ghost", size: "sm", body: f"Clear completed ({completed})",
+               attrs: { key: "clear", onclick: ClearCompleted } },
+    },
+
+    theme_switch: label: { class: "tm-theme", body: [
+        span: { body: "☀" },
+        ticked: { on: match model.theme { "dark" => true, _ => false }, look: { ..toggle, size: "sm" },
+                  attrs: { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme } },
+        span: { body: "☾" },
+    ] },
+
+    view: div: { id: "todoapp", class: "tm", data_theme: model.theme, body: [
+        style: { body: tm_style },
+        header: { class: "tm-head", body: [h1: { class: "tm-h1", body: "todos" }, theme_switch] },
+        { ..card, class: "tm-card", body: [
+            entry,
+            ..match model.todos.len {
+                0 => [p: { class: "tm-empty", body: "Nothing to do yet." }],
+                _ => [rows, div: { class: "tm-foot", body: [counter, filters, clear] }],
+            },
+        ] },
+        p: { class: "tm-info", body: "Double-click a todo to edit it." },
+    ] },
+};

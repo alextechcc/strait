@@ -2199,3 +2199,62 @@ stages, each with the workspace's tests.
   (`level: in 1..=5` is a number box; 9 is refused at the door, said under the cell and on
   the input; put right, the mark goes), `export_errors.rs` and the error corpus (`Big: Int &
   > 0` is the set with no Rust form now).
+
+## TodoMVC in the notebook; pages that keep state are clicked in place (2026-11-23, branch `todomvc`)
+
+- **The example** (`crates/graph-web/examples/todomvc.graph`, Examples menu "TodoMVC"): the
+  todomvc.com app as a literate notebook. One `Reducer` (`todomvc`): the model (todos, the
+  next id, the filter, the todo being edited or `Nobody`, the theme), a message for each
+  action (`NewTodo`, `Toggle`, `ToggleAll`, `StartEdit`, `SaveEdit`, `EditKey`, `Destroy`,
+  `ShowOnly`, `ClearCompleted`, `SwitchTheme`, told apart by `kind`), and `step` as
+  `update`. Rows are `Component`s without a contract keyed by id; daisyUI's card, join,
+  input, btn, checkbox, toggle, tabs, badge and list; a small stylesheet of its own written
+  with daisyUI's colour variables (Tailwind's utilities need its browser script, which the
+  notebook's frame does not run). A `check` runs eleven messages when compiling. The editing
+  state is in the model, not in the row: saving an edit changes the list and closes the row
+  at once, which a row's own `Fields` could not do with one message.
+- **The notebook drives it.** A cell whose answer is a component with a contract is drawn
+  by `graph_html::App` (`notebook::run_keeping`, given the program the notebook already
+  worked out: `App::with_program`); `live.js` sends the frame's events to
+  `/api/page_event`, which gives them to an `App` kept warm in a child process
+  (`graph-web --page`, `live.rs`) and answers the new HTML, morphed into the frame. The
+  session keeps the truth (program, `App::states`); a notebook run draws the page with it
+  again (`App::restore`). Clicks are answered under a lock of their own (`live::Pages`),
+  not the session's, which a runner build holds for minutes. The frame's sandbox has no
+  `allow-forms`, so the browser never fires `submit`: `live.js` fires it for Enter in a
+  form's box and for a submit button.
+- **graph-html**: `App::states`, `App::restore`, `App::with_files`, `App::with_program`;
+  `graph-patch.js` sends `dblclick`, `keydown` (the key as `value`) and `focusout` (the
+  box's text) too, one event at a time in order, takes a `root` and a `send` (a frame, the
+  notebook's endpoint), and focuses an `autofocus` element a change put in.
+- **Persistence**: server memory (the session), not localStorage: the model lives with the
+  `App` on the server, and the page is a frame that runs no script.
+- **Gaps found** (each worked around in the example, said where):
+  1. `==` on a set of texts (`Filter: in ["all", …]`, also `Str: in […]` and `"a" | "b"`)
+     is refused (`E-NO-FIELD`: not known to have `eq`) though `==` on `Str` works.
+     `(same: { a, b }).value` works; the example passes `open: Bool` worked out by `match`.
+  2. An attribute given a `Bool` not known when compiling (`checked: todo.done`) does not
+     build (`E-NOT-LIST` in `attrs_of`): the example's `ticked` chooses between two boxes.
+  3. A `Component` whose `view` is a `match` of two elements on a value not known
+     overflows the compiler's stack (a plain struct, or the match inside an element's
+     `body`, does not).
+  4. A `body` that is a `match` of two lists on a value not known runs the compiler out of
+     memory (more than 3 GB): `li: { body: match editing { true => [a], false => [b] } }`.
+     Spreading it (`body: [..match editing { … }]`) works.
+  5. `[..match n { 0 => [], _ => [x] }, y]` (a spread match followed by more) is
+     `E-NOT-LIST`; a single member chosen by `match` works.
+  6. A component needs a large stack to compile (256 MB, as the notebook's worker has);
+     the test runs on such a thread.
+  7. In a debug build, the notebook takes about 15 s to run this example (each cell that
+     shows a set asks the REPL, which compiles the program again: about 1.4 s each), the
+     limit of a compile; a release build takes a few. The worker's memory (1 GB of address
+     space) is near its limit with the page drawn too.
+  8. `[..xs, new]` inside `Model: …`, which `crates/graph-html/README.md` lists as not
+     built, builds now (the example appends).
+- **Tests**: `crates/graph-web/tests/todomvc.rs` (the App driven with events: add, toggle,
+  toggle all, edit with Enter, Escape, focus left and empty words, filters, delete, clear,
+  theme, a row patched in place; the run in the file and a wrong one refused; the notebook
+  clicked through `/api/page_event` and run again keeping its todos),
+  `crates/graph-web/tests/browser/todomvc.mjs` (headless Chromium at 1300 and 390 px wide:
+  daisyUI's computed styles in light and dark, every action by mouse and keyboard, the page
+  fits a phone).

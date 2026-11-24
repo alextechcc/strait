@@ -187,7 +187,9 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
         }
         "notebook" => {
             let cells = cells_of(&job["cells"]);
-            let run = notebook::run(&text("base"), cells);
+            // the pages that keep state, each with what it kept (by cell id)
+            let kept: notebook::Kept = serde_json::from_value(job["pages"].clone()).unwrap_or_default();
+            let run = notebook::run_keeping(&text("base"), cells, &kept);
             Ok(json!({
                 "cells": run.cells.iter().map(|c| json!({ "id": c.id, "code": c.code })).collect::<Vec<_>>(),
                 "results": run.results.iter().map(cell_result_json).collect::<Vec<_>>(),
@@ -231,7 +233,12 @@ pub(crate) fn cells_of(v: &Value) -> Vec<notebook::Cell> {
 }
 
 pub(crate) fn cell_result_json(r: &notebook::CellResult) -> Value {
-    json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template, "bundle": bundle(r) })
+    let mut v = json!({ "id": r.id, "output": r.output, "error": r.error, "html": r.html, "template": r.template, "bundle": bundle(r) });
+    if let Some(l) = &r.live {
+        // (the server keeps `src` and `states`, and sends the page only `live: true`)
+        v["live"] = json!({ "root": l.root, "src": l.src, "states": l.states });
+    }
+    v
 }
 
 /// A cell's answer as a Jupyter output's MIME bundle: `text/plain` always (the value as the

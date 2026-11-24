@@ -55,6 +55,49 @@ pub struct CellResult {
     pub html: Option<String>,
     /// A plain Template's rendered text. Html is its subtype and uses `html` instead.
     pub template: Option<String>,
+    /// A page that keeps state (a component with a contract: `Fields`, `Reducer` or
+    /// `EventLog`): its `html` is drawn by `graph_html::App`, and its events are given to it.
+    pub live: Option<Live>,
+}
+
+/// A page a cell shows that keeps state: what mounts it again (`src`, the program with the
+/// cell's question asked as `root`) and what its components keep (`graph_html::App::states`).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Live {
+    pub root: String,
+    pub src: String,
+    pub states: Vec<(String, graph_html::app::State)>,
+}
+
+/// What the states of the pages kept are, by the id of the cell that shows each.
+pub type Kept = std::collections::HashMap<String, Vec<(String, graph_html::app::State)>>;
+
+/// Whether the answer `name` of `program` is a component with a contract (its field `state`
+/// is one of the texts `graph_html::App` reads), so that it is shown as a page that keeps state.
+fn keeps_state(program: &graph_compiler::book::BookProgram, name: &str) -> bool {
+    matches!(
+        program.show(&format!("{name}.state")).as_deref(),
+        Ok("\"fields\"" | "\"reducer\"" | "\"log\"")
+    )
+}
+
+/// The page that keeps state at `root` of the program `src`, drawn with the states `kept`
+/// given back (those that no longer fit are left out), or why it cannot be drawn.
+pub fn mount_live(src: &str, root: &str, kept: &[(String, graph_html::app::State)]) -> Result<(String, Live), String> {
+    let app = graph_html::app::App::with_files(src, crate::files(), root).map_err(|e| e.to_string())?;
+    live_of(app, src, root, kept)
+}
+
+fn live_of(
+    mut app: graph_html::app::App,
+    src: &str,
+    root: &str,
+    kept: &[(String, graph_html::app::State)],
+) -> Result<(String, Live), String> {
+    if !kept.is_empty() {
+        app.restore(kept).map_err(|e| e.to_string())?;
+    }
+    Ok((app.html(), Live { root: root.into(), src: src.into(), states: app.states() }))
 }
 
 /// What running the notebook gives: the cells after `:undo`/`:drop`, each one's result, and
@@ -161,6 +204,7 @@ pub(crate) fn answer_questions(
         error: false,
         html: None,
         template: None,
+        live: None,
     };
     let mut lines = Vec::new();
     for name in names {
@@ -222,6 +266,11 @@ fn take_back(cells: Vec<Cell>) -> Vec<Cell> {
 
 /// Runs every cell: the statements of all of them make the program, then each cell's result.
 pub fn run(base: &str, cells: Vec<Cell>) -> Run {
+    run_keeping(base, cells, &Kept::new())
+}
+
+/// The same, a page that keeps state drawn with what it kept (`kept`, by cell id).
+pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
     let cells = take_back(cells);
     let parts: Vec<Vec<Piece>> = cells.iter().map(|c| pieces(&c.code)).collect();
     let stmts = |i: usize| -> Vec<String> {
@@ -296,6 +345,9 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
             .ok()
     };
     let program = compile(format!("{}{asked}", repl.program_text()));
+    let asked_all = asked;
+    // the pages that keep state: where their results are, and the questions they answer
+    let mut pages: Vec<(usize, String)> = Vec::new();
     let mut results = Vec::new();
     for (i, c) in cells.iter().enumerate() {
         if let Some(e) = &errors[i] {
@@ -306,6 +358,7 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
                     error: true,
                     html: None,
                     template: None,
+                    live: None,
                 });
                 continue;
             }
@@ -341,6 +394,16 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
                         }
                         _ => repl.line(q),
                     };
+                    // a component that keeps state is drawn by the runtime that keeps it, once
+                    // every cell is answered (its value as a whole may not be written: it
+                    // waits for its state)
+                    let a = match &program {
+                        Some(p) if keeps_state(p, name) => {
+                            pages.push((results.len(), name.to_string()));
+                            format!("{q}: a page that keeps state")
+                        }
+                        _ => a,
+                    };
                     error |= a.starts_with("error");
                     lines.push(a);
                 }
@@ -357,7 +420,33 @@ pub fn run(base: &str, cells: Vec<Cell>) -> Run {
             error,
             html,
             template,
+            live: None,
         });
+    }
+    // the pages that keep state, each drawn by the runtime from the program with the
+    // questions asked (the first given the program already worked out, the others compile it
+    // again: each keeps its own)
+    let src = format!("{}{asked_all}", repl.program_text());
+    let mut program = program;
+    for (at, root) in pages {
+        let none = Vec::new();
+        let had = kept.get(&results[at].id).unwrap_or(&none);
+        let app = match program.take() {
+            Some(p) => graph_html::app::App::with_program(p, &src, crate::files(), &root),
+            None => graph_html::app::App::with_files(&src, crate::files(), &root),
+        };
+        let r = &mut results[at];
+        match app.map_err(|e| e.to_string()).and_then(|app| live_of(app, &src, &root, had)) {
+            Ok((page, l)) => {
+                r.html = Some(page);
+                r.template = None;
+                r.live = Some(l);
+            }
+            Err(e) => {
+                r.output = format!("error {e}");
+                r.error = true;
+            }
+        }
     }
     Run {
         cells,
