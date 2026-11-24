@@ -475,23 +475,36 @@
   .docside { position:sticky; top:0; align-self:start; max-height:calc(100vh - 140px); overflow:auto; font-size:13.5px; border-right:1px solid var(--line); padding-right:8px; }
   .docside a { display:block; padding:1px 4px; border-radius:4px; text-decoration:none; font-family:ui-monospace, monospace; font-size:13px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .docside a[aria-current] { background:var(--sel); font-weight:600; }
-  .docside .ds-kind { font-weight:600; margin:8px 0 2px; color:var(--fg); }
+  .docside .ds-top { font:700 11px/1 system-ui, sans-serif; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin:14px 0 4px; }
+  .docside .ds-top:first-of-type { margin-top:6px; }
+  .docside .ds-kind { font-weight:600; font-size:12.5px; margin:8px 0 2px; color:var(--fg); }
+  .docside > summary { cursor:pointer; font-weight:600; padding:2px 0 4px; }
+  @media (min-width: 701px) { .docside > summary { display:none; } }
   .docmain { min-width:0; }
   .docmain h1 { font-size:1.35em; margin:.2em 0 .5em; font-family:ui-monospace, monospace; }
   .docmain h1 .note { font-family:system-ui, sans-serif; font-weight:400; margin-right:4px; }
   .docmain h2 { font-size:1.1em; border-bottom:1px solid var(--line); padding-bottom:3px; margin:1.1em 0 .4em; }
+  .docmain h3.doc-sub { font-size:.95em; margin:.9em 0 .2em; color:var(--muted); }
   .doccrumbs { font-size:12.5px; color:var(--muted); margin-bottom:4px; }
   .doc-items { border-collapse:collapse; width:100%; font-size:14px; }
   .doc-items td { padding:4px 8px 4px 0; vertical-align:top; border-bottom:1px solid var(--line); }
   .doc-items td:first-child { font-family:ui-monospace, monospace; white-space:nowrap; width:1%; }
-  .doc-entry .doc-src { margin-left:8px; font-family:system-ui, sans-serif; font-size:11.5px; }
-  @media (max-width: 700px) { .docwrap { grid-template-columns:1fr; } .docside { position:static; max-height:none; border-right:0; border-bottom:1px solid var(--line); padding:0 0 6px; display:flex; flex-wrap:wrap; gap:2px 8px; } .docside .ds-group { display:contents; } .docside .ds-kind, .docside .hc-label { width:100%; } }
-  .doc-entry { border-top:1px solid var(--line); padding:10px 2px; }
-  .doc-entry h3 { margin:0 0 4px; font:700 15px ui-monospace, monospace; }
-  .doc-entry h3 .kind { font:500 11px system-ui, sans-serif; color:var(--muted); margin-left:6px; text-transform:uppercase; letter-spacing:.05em; }
-  .doc-entry pre.doc-def { background:var(--edbg); border:1px solid var(--line); border-radius:6px; padding:6px 10px; margin:4px 0; overflow:auto; max-height:14em; }
-  .doc-entry .doc-fields { margin:6px 0 0 12px; border-left:2px solid var(--line); padding-left:10px; }
-  .doc-entry .doc-field h4 { margin:6px 0 2px; font:600 13.5px ui-monospace, monospace; }
+  .doc-ops td.doc-from { white-space:nowrap; text-align:right; font-size:12.5px; }
+  .doc-ops td.doc-forms { white-space:normal; width:9em; } .doc-ops td.doc-forms code { display:inline-block; margin:0 8px 2px 0; }
+  .doc-ops code.doc-ex { font-size:12.5px; background:var(--edbg); border-radius:4px; padding:0 4px; }
+  .doc-rel h2 { font-size:1.05em; }
+  .doc-rel p { margin:.3em 0; line-height:1.7; }
+  .doc-head { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 8px; margin:2px 0 4px; }
+  .doc-head .doc-name { font:700 15px ui-monospace, monospace; }
+  .doc-badge { font:600 10.5px/1.6 system-ui, sans-serif; letter-spacing:.05em; text-transform:uppercase; padding:0 6px; border-radius:9px; border:1px solid currentColor; }
+  .doc-badge.g-type { color:var(--set); } .doc-badge.g-interface { color:var(--kw); } .doc-badge.g-tag { color:var(--tag); }
+  .doc-badge.g-operation { color:var(--def); } .doc-badge.g-value { color:var(--num); }
+  .doc-entry .doc-src { font-family:system-ui, sans-serif; font-size:11.5px; }
+  @media (max-width: 700px) { .docwrap { grid-template-columns:1fr; } .docside { position:static; max-height:none; border-right:0; border-bottom:1px solid var(--line); padding:0 0 6px; } .docside[open] { display:flex; flex-wrap:wrap; gap:2px 8px; } .docside[open] > summary { width:100%; } .docside .ds-group { display:contents; } .docside .ds-top, .docside .ds-kind { width:100%; } .doc-ops td.doc-from { white-space:normal; text-align:left; } .doc-ops tr { display:grid; grid-template-columns:auto 1fr; } .doc-ops td.doc-from { grid-column:2; border-bottom:1px solid var(--line); } .doc-ops td { border-bottom:0; } }
+  .doc-entry { padding:6px 2px 10px; }
+  .doc-entry + .doc-entry { border-top:1px solid var(--line); }
+  .doc-entry pre.doc-def { background:var(--edbg); border:1px solid var(--line); border-radius:6px; padding:8px 12px; margin:4px 0 8px; overflow:auto; font-size:13.5px; line-height:1.5; }
+  .doc-entry pre.doc-def .fdoc { display:block; white-space:pre-wrap; padding-left:4ch; text-indent:0; font-style:italic; }
   .doc-entry.hl { background:var(--sel); border-radius:6px; }
   .doc-undoc { color:var(--muted); font-size:13px; margin-top:8px; }
   .doc-undoc code { margin-right:6px; }
@@ -1631,10 +1644,12 @@ $("examples").onchange = async () => {
 
 // ---- the Docs pane: the book of every library and of the notebook, from doc comments
 // (`///` documents the statement or field after it, `//!` the file), laid out as rustdoc
-// lays out a crate: a sidebar of the libraries and the items of the one open, a page for a
-// file (its overview and its items, by kind) and a page for an item (its definition as
-// written, its docs, its documented fields), a search over all of them, and back and
-// forward. Clicking a cell shows its items; the notebook's own docs follow its cells.
+// lays out a crate: a sidebar of the libraries and the items of the one open, by group
+// (types first, then operations, then values: the compiler's outline), a page for a file
+// (its overview and its items) and a page for an item (its definition laid out once, its
+// docs, the operations and operators of its values, and what uses it), a search over all of
+// them, and back and forward. Clicking a cell shows its items; the notebook's own docs follow
+// its cells.
 let lastTa = null;
 document.addEventListener("focusin", e => { if (e.target.matches(".cell textarea")) lastTa = e.target; });
 const books = {};                    // a library's book, by file (`library`, `units.graph`, …)
@@ -1660,7 +1675,40 @@ async function book(file) {
   }
   return books[file] ||= await api("GET", "/api/docs?file=" + encodeURIComponent(file));
 }
-const kindOf = e => e.kind === "tag" ? "Tags" : /^[A-Z]/.test(e.name) ? "Sets" : "Names";
+// The outline (`/api/outline`): every name the notebook sees (the library's, the included
+// files', its own), each in its group as the compiler reads its definition (a type, an
+// interface, a tag, an operation or a value), with what narrows by it, copies it in, has it
+// as a part, and uses it; the fields its values have (its operations) and the operators
+// they give. Asked again when the notebook's text changes.
+let outlineAt = { key:null, data:null };
+async function docsOutline(file) {
+  const cells = mainCells.filter(c => c.type !== "markdown").map(c => ({ id:c.id, code:c.code }));
+  const lib = (docsLibs || []).some(l => !l.built_in && l.name === file) ? file : "";
+  const key = JSON.stringify([cells, lib]);
+  if (outlineAt.key === key) return outlineAt.data;
+  const data = await api("POST", "/api/outline", { cells:JSON.stringify(cells), file:lib });
+  outlineAt = { key, data };
+  return data;
+}
+// The groups the pane shows, in order: Types first (the types, then the interfaces and the
+// tags), then the operations (those behind a field of a type, then those reached only by
+// narrowing them), then the values, by what they narrow.
+const GROUP_LABEL = { type:"type", interface:"interface", tag:"tag", operation:"operation", value:"value" };
+function docGroups(items, all) {
+  const out = [];
+  const sub = (top, title, list) => { if (!list.length) return; let t = out.find(g => g.top === top); if (!t) out.push(t = { top, subs:[] }); t.subs.push({ title, items:list }); };
+  // a set of the language first among the types
+  const types = items.filter(it => it.group === "type").sort((a, b) => (a.line === 0 ? 0 : 1) - (b.line === 0 ? 0 : 1));
+  sub("Types", "", types);
+  sub("Types", "Interfaces", items.filter(it => it.group === "interface"));
+  sub("Types", "Tags", items.filter(it => it.group === "tag"));
+  sub("Operations", "Behind a field", items.filter(it => it.group === "operation" && it.behind.length));
+  sub("Operations", "Operations without a field", items.filter(it => it.group === "operation" && !it.behind.length));
+  const values = items.filter(it => it.group === "value"), by = new Map();
+  for (const v of values) { const p = v.narrows.length ? all[v.narrows[0]].name : v.copies.length ? all[v.copies[0]].name : ""; if (!by.has(p)) by.set(p, []); by.get(p).push(v); }
+  for (const [p, vs] of [...by].sort((a, b) => (a[0] ? 1 : 0) - (b[0] ? 1 : 0))) sub("Values", p ? `Values of ${p}` : "", vs);
+  return out;
+}
 const docsTitle = f => f === "library" ? "the library" : f === "notebook" ? "this notebook" : f;
 function docsGo(at, push = true) {
   if (push && docsAt) { docsBack.push(docsAt); docsFwd = []; }
@@ -1672,15 +1720,71 @@ async function loadDocs() {
   if (!docsAt) docsAt = { file:"library" };
   drawDocs();
 }
-// an example of a library's docs, put into a cell: with the library's include when the
-// notebook does not include it yet
-function docEntryHtml(e, file, full) {
-  const id = "doc-" + e.name;
-  const fields = (e.fields || []).filter(f => full || f.doc);
-  return `<section class="doc-entry" id="${esc(id)}"><h3><a href="#" data-item="${esc(e.name)}">${esc(e.name)}</a><span class="kind">${esc(e.kind === "tag" ? "tag" : kindOf(e) === "Sets" ? "set" : "name")}</span><span class="doc-src note">${esc(docsTitle(file))}:${e.line}</span></h3>`
-    + `<pre class="doc-def mono">${hl(e.definition.split("\n").filter(l => !/^\s*\/\/[\/!](?!\/)/.test(l)).join("\n"))}</pre>`
-    + (e.doc ? `<div class="mdview" data-file="${esc(file)}">${markdown(e.doc)}</div>` : '<p class="note">no doc comment: write <code>///</code> lines above it</p>')
-    + (fields.length ? `<div class="doc-fields"><div class="hc-label">fields</div>${fields.map(f => `<div class="doc-field"><h4>${hl(f.definition)}</h4>${f.doc ? `<div class="mdview" data-file="${esc(file)}">${markdown(f.doc)}</div>` : ""}</div>`).join("")}</div>` : "")
+// a link to an item's page
+const itemLink = (it, label) => `<a href="#" data-file="${esc(it.file)}" data-item="${esc(it.name)}">${esc(label ?? it.name)}</a>`;
+const badge = g => `<span class="doc-badge g-${esc(g)}">${esc(GROUP_LABEL[g] || g)}</span>`;
+// The definition laid out (`pretty`), highlighted as a cell is, with each field's doc
+// comment beside the field (its first paragraph; the whole of it on hover), not again below.
+function prettyDef(e, narrow) {
+  const text = (narrow && e.pretty_narrow) || e.pretty || (e.definition || "").split("\n").filter(l => !/^\s*\/\/[\/!](?!\/)/.test(l)).join("\n");
+  const lines = hl(text).split("\n");
+  const plain = text.split("\n");
+  for (const f of (e.fields || []).filter(f => f.doc)) {
+    const k = plain.findIndex(l => new RegExp("^    " + f.name.replace(/[^\w]/g, "") + "\\s*:").test(l));
+    if (k >= 0) lines[k] = `<span class="k-doc fdoc" title="${esc(f.doc)}">/// ${esc(docSummary(f.doc))}</span>` + lines[k];
+  }
+  return lines.join("\n");
+}
+function docSummary(doc) { return (doc.split(/\n\s*\n/).map(p => p.trim()).find(p => p && !p.startsWith("```") && !p.startsWith("#")) || "").replace(/\s*\n\s*/g, " "); }
+// what the outline says of an item: its operations, its operators, what has it and what
+// uses it, each entry a link to that item's page
+function itemRelations(it, all) {
+  const list = ids => ids.map(i => all[i]).filter(Boolean);
+  const links = ids => list(ids).map(x => itemLink(x)).join(", ");
+  const where = x => x.file !== it.file ? ` <span class="note">${esc(docsTitle(x.file))}</span>` : "";
+  const section = (title, html, cls = "") => html ? `<section class="doc-rel ${cls}"><h2>${title}</h2>${html}</section>` : "";
+  let out = "";
+  if (it.operations?.length) {
+    // fields one line of the library is about together (`floor`, `ceil`, `round`) are one row
+    const rows = [];
+    for (const o of it.operations) {
+      const last = rows[rows.length - 1];
+      if (last && o.about && last.about === o.about && last.example === o.example && last.from === o.from) last.fields.push(o.field);
+      else rows.push({ ...o, fields:[o.field] });
+    }
+    out += section("Operations", `<p class="note">The fields its values have, each read with a dot: <code>${hl("x." + it.operations[0].field)}</code>.</p><table class="doc-items doc-ops">${rows.map(o => {
+      const from = o.from != null && o.from !== it.id ? `<span class="note">in ${itemLink(all[o.from])}</span>` : "";
+      const by = (o.by || []).length ? `<span class="note">the answer of ${links(o.by)}</span>` : "";
+      const ex = o.example ? `<code class="doc-ex">${hl(o.example)}</code>` : "";
+      return `<tr><td>${o.fields.map(f => `<code>${hl("." + f)}</code>`).join("<br>")}</td><td>${o.about ? markdownInline(o.about) : ""}${ex ? "<br>" + ex : ""}</td><td class="doc-from">${from}${by}</td></tr>`;
+    }).join("")}</table>`, "ops");
+  }
+  if (it.operators?.length) {
+    out += section("Operators", `<table class="doc-items doc-ops">${it.operators.map(o => {
+      const forms = o.forms.map(f => `<code>${hl(f)}</code>`).join(" ");
+      const from = o.from != null && o.from !== it.id ? `${itemLink(all[o.from])}` : o.provided ? "the compiler" : "";
+      const fam = o.family != null ? ` · ${itemLink(all[o.family])}` : "";
+      return `<tr><td class="doc-forms">${forms}</td><td>short for its field <code>${esc(o.field)}</code><br><span class="note">${from ? "from " + from : ""}${fam}</span></td></tr>`;
+    }).join("")}</table>`, "ops");
+  }
+  if (it.behind?.length) out += section("Behind a field", `<p>Its answer is the field ${it.behind.map(b => `<code>${esc(b.field)}</code> of ${itemLink(all[b.item])}`).join(", ")}: read that field rather than narrowing this one.</p>`);
+  else if (it.group === "operation") out += section("Behind a field", `<p class="note">No type has a field that is its answer: it is used by narrowing it, <code>(${esc(it.name)}: { … })</code>, and reading its answer.</p>`);
+  if (it.has_it?.length) out += section(it.operators_of?.length ? "Every value of these has it" : "Has it", `<p>${list(it.has_it).map(x => itemLink(x) + where(x)).join(", ")}</p>`);
+  if (it.narrowed_by?.length) out += section("Narrowed by", `<p>${list(it.narrowed_by).map(x => itemLink(x) + where(x)).join(", ")}</p>`);
+  if (it.copied_into?.length) out += section("Copied into", `<p>${list(it.copied_into).map(x => itemLink(x) + where(x)).join(", ")}</p>`);
+  if (it.part_of?.length) out += section("Part of", `<p>${list(it.part_of).map(x => itemLink(x) + where(x)).join(", ")}</p>`);
+  if (it.used_in?.length) out += section("Used in", `<p>${list(it.used_in).map(x => itemLink(x) + where(x)).join(", ")}</p>`);
+  return out;
+}
+// whether the pane is too narrow for a definition laid out 72 characters wide
+const docsNarrow = () => ($("docsbody")?.clientWidth || 800) < 640 + (matchMedia("(min-width: 701px)").matches ? 200 : 0);
+// an entry of a file's docs: its definition laid out once, and its doc comment
+function docEntryHtml(e, file, it, heading) {
+  const src = it?.cell != null ? `cell ${mainCells.findIndex(c => c.id === it.cell) + 1}` : e.line ? `${docsTitle(file)}, line ${e.line}` : "a set of the language";
+  return `<section class="doc-entry" id="${esc("doc-" + e.name)}">`
+    + `<div class="doc-head">${heading ? `<a href="#" data-item="${esc(e.name)}" class="doc-name">${esc(e.name)}</a>` : ""}${it ? badge(it.group) : ""}<span class="doc-src note">${esc(src)}</span></div>`
+    + (e.definition != null ? `<pre class="doc-def mono">${prettyDef(e, docsNarrow())}</pre>` : `<pre class="doc-def mono">${hl(e.name)}</pre>`)
+    + (e.doc ? `<div class="mdview" data-file="${esc(file)}">${markdown(e.doc)}</div>` : file === "library" || (docsLibs || []).some(l => l.name === file) ? "" : '<p class="note">no doc comment: write <code>///</code> lines above it</p>')
     + "</section>";
 }
 async function drawDocs() {
@@ -1695,43 +1799,59 @@ async function drawDocs() {
     sel.value = at.file;
   }
   $("docsprev").disabled = !docsBack.length; $("docsnext").disabled = !docsFwd.length;
-  body.innerHTML = '<p class="note">loading…</p>';
+  if (!body.firstChild) body.innerHTML = '<p class="note">loading…</p>';
   // search: every book, names and summaries
   if (q) {
     const files = [...libs, ...mine];
-    const all = await Promise.all(files.map(f => book(f.file).then(b => [f.file, b])));
+    const [all, o] = await Promise.all([Promise.all(files.map(f => book(f.file).then(b => [f.file, b]))), docsOutline(at.file)]);
     if (($("docsq")?.value || "").trim().toLowerCase() !== q) return;
+    const items = o.items || [];
     const hits = [];
     for (const [file, b] of all) for (const e of b.entries || []) {
       const text = (e.name + " " + (e.summary || "") + " " + (e.fields || []).map(f => f.name).join(" ")).toLowerCase();
-      if (text.includes(q)) hits.push([file, e]);
+      if (text.includes(q)) hits.push([file, e, items.find(it => it.name === e.name && it.file === file)]);
     }
-    body.innerHTML = `<div class="docmain"><h2>Results for “${esc(q)}”</h2>` + (hits.length ? `<table class="doc-items">${hits.slice(0, 200).map(([f, e]) => `<tr><td><a href="#" data-file="${esc(f)}" data-item="${esc(e.name)}">${esc(e.name)}</a> <span class="note">${esc(docsTitle(f))}</span></td><td>${e.summary ? markdownInline(e.summary) : ""}</td></tr>`).join("")}</table>` : '<p class="note">nothing matches</p>') + "</div>";
+    for (const it of items) if (it.about && it.name.toLowerCase().includes(q) && !hits.some(h => h[0] === it.file && h[1].name === it.name)) hits.unshift([it.file, { name:it.name, summary:it.about }, it]);
+    // a type whose values have a field of that name (`upper`: `Str`)
+    for (const it of items) {
+      const f = (it.operations || []).find(o => o.field.toLowerCase() === q);
+      if (f && !hits.some(h => h[0] === it.file && h[1].name === it.name)) hits.push([it.file, { name:it.name, summary:`its values have \`.${f.field}\`${f.about ? ": " + f.about : ""}` }, it]);
+    }
+    body.innerHTML = `<div class="docmain"><h2>Results for “${esc(q)}”</h2>` + (hits.length ? `<table class="doc-items">${hits.slice(0, 200).map(([f, e, it]) => `<tr><td><a href="#" data-file="${esc(f)}" data-item="${esc(e.name)}">${esc(e.name)}</a> ${it ? badge(it.group) : ""} <span class="note">${esc(docsTitle(f))}</span></td><td>${e.summary ? markdownInline(e.summary) : ""}</td></tr>`).join("")}</table>` : '<p class="note">nothing matches</p>') + "</div>";
     bindDocs(); return;
   }
-  const b = await book(at.file);
+  const [b, o] = await Promise.all([book(at.file), docsOutline(at.file)]);
   if (docsAt !== at) return;
+  const all = o.items || [];
+  const items = all.filter(it => it.file === at.file);
+  const entryOf = it => (b.entries || []).find(e => e.name === it.name) || { name:it.name, kind:"name", line:it.line, definition:null, doc:it.about, summary:it.about };
   const crumbs = [`<a href="#" data-file="library">libraries</a>`];
   if (at.file) crumbs.push(`<a href="#" data-file="${esc(at.file)}">${esc(docsTitle(at.file))}</a>`);
   if (at.cell) crumbs.push(`<span>cell ${at.cellIndex + 1}</span>`);
-  if (at.item) crumbs.push(`<span>${esc(at.item)}</span>`);
-  const groups = {};
-  for (const e of b.entries || []) (groups[kindOf(e)] ||= []).push(e);
-  const side = `<nav class="docside" aria-label="the items of ${esc(docsTitle(at.file))}"><div class="hc-label">${esc(docsTitle(at.file))}</div>${["Sets", "Names", "Tags"].filter(g => groups[g]).map(g => `<div class="ds-group"><div class="ds-kind">${g}</div>${groups[g].map(e => `<a href="#" data-item="${esc(e.name)}"${e.name === at.item ? ' aria-current="page"' : ""}>${esc(e.name)}</a>`).join("")}</div>`).join("")}</nav>`;
+  const groups = docGroups(items, all);
+  const named = new Set(items.map(it => it.name));
+  // names the docs have that the outline does not (the notebook not building yet)
+  const loose = (b.entries || []).filter(e => !named.has(e.name));
+  const sideList = list => list.map(it => `<a href="#" data-item="${esc(it.name)}"${it.name === at.item ? ' aria-current="page"' : ""}>${esc(it.name)}</a>`).join("");
+  const side = `<details class="docside" aria-label="the items of ${esc(docsTitle(at.file))}"${!at.item || matchMedia("(min-width: 701px)").matches ? " open" : ""}><summary>${esc(docsTitle(at.file))} <span class="note">${items.length + loose.length} names</span></summary>`
+    + groups.map(g => `<div class="ds-top">${g.top}</div>` + g.subs.map(s => `<div class="ds-group">${s.title ? `<div class="ds-kind">${esc(s.title)}</div>` : ""}${sideList(s.items)}</div>`).join("")).join("")
+    + (loose.length ? `<div class="ds-top">Not built yet</div><div class="ds-group">${loose.map(e => `<a href="#" data-item="${esc(e.name)}"${e.name === at.item ? ' aria-current="page"' : ""}>${esc(e.name)}</a>`).join("")}</div>` : "")
+    + `</details>`;
   let main;
-  if (b.error) main = `<p class="bad">${esc(b.error)}</p>`;
+  if (b.error && !items.length) main = `<p class="bad">${esc(b.error)}</p>`;
   else if (at.item) {
-    const e = (b.entries || []).find(x => x.name === at.item);
-    main = e ? `<h1><span class="note">${esc(kindOf(e) === "Sets" ? "Set" : e.kind === "tag" ? "Tag" : "Name")}</span> ${esc(e.name)}</h1>` + docEntryHtml(e, at.file, true) : `<p class="note">${esc(docsTitle(at.file))} has no ${esc(at.item)}</p>`;
+    const it = items.find(x => x.name === at.item);
+    const e = it ? entryOf(it) : (b.entries || []).find(x => x.name === at.item);
+    main = e ? docEntryHtml(e, at.file, it, false) + (it ? itemRelations(it, all) : "") : `<p class="note">${esc(docsTitle(at.file))} has no ${esc(at.item)}</p>`;
   } else if (at.cell) {
     const names = at.names || [];
-    const es = (b.entries || []).filter(e => names.includes(e.name));
-    main = `<h1><span class="note">Cell</span> ${at.cellIndex + 1}</h1>` + (es.length ? es.map(e => docEntryHtml(e, at.file, false)).join("") : '<p class="note">this cell defines no name</p>');
+    const es = items.filter(it => names.includes(it.name));
+    main = `<h1><span class="note">Cell</span> ${at.cellIndex + 1}</h1>` + (es.length ? es.map(it => docEntryHtml(entryOf(it), at.file, it, true)).join("") : '<p class="note">this cell defines no name</p>');
   } else {
-    const table = g => `<h2>${g}</h2><table class="doc-items">${groups[g].map(e => `<tr><td><a href="#" data-item="${esc(e.name)}">${esc(e.name)}</a></td><td>${e.summary ? markdownInline(e.summary) : ""}</td></tr>`).join("")}</table>`;
+    const row = it => { const e = entryOf(it); return `<tr><td><a href="#" data-item="${esc(it.name)}">${esc(it.name)}</a></td><td>${e.summary ? markdownInline(e.summary) : ""}</td></tr>`; };
     main = `<h1><span class="note">${at.file === "library" || (docsLibs || []).some(l => l.name === at.file) ? "Library" : "File"}</span> ${esc(docsTitle(at.file))}</h1>`
       + (b.overview ? `<div class="mdview" data-file="${esc(at.file)}">${markdown(b.overview)}</div>` : '<p class="note">no file doc: write <code>//!</code> lines at its top</p>')
-      + ["Sets", "Names", "Tags"].filter(g => groups[g]).map(table).join("");
+      + groups.map(g => `<h2>${g.top}</h2>` + g.subs.map(s => (s.title ? `<h3 class="doc-sub">${esc(s.title)}</h3>` : "") + `<table class="doc-items">${s.items.map(row).join("")}</table>`).join("")).join("");
   }
   body.innerHTML = `<div class="docwrap">${side}<div class="docmain"><nav class="doccrumbs" aria-label="where this is">${crumbs.join(" › ")}</nav>${main}</div></div>`;
   bindDocs();

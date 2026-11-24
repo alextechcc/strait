@@ -143,6 +143,291 @@ pub fn summary(doc: &str) -> String {
         .join(" ")
 }
 
+/// A definition laid out to be read: each statement on lines of its own, the fields of the
+/// struct it defines one to a line, and any other braces, brackets or `match` arms broken
+/// over lines, indented, when they do not fit in `width` characters. Only whitespace
+/// changes: what is written stays as written, but comments are left out (a field's doc
+/// comment is shown beside it by the Docs pane).
+pub fn layout(src: &str, width: usize) -> String {
+    let toks = lay_tokens(src);
+    let mut out = Vec::new();
+    let mut pos = 0;
+    while pos < toks.len() {
+        let parts = lay_parse(&toks, &mut pos, None);
+        if parts.is_empty() {
+            pos += 1;
+            continue;
+        }
+        let mut line = String::new();
+        lay_render(&parts, 0, 0, width, true, &mut line);
+        // the `;` the statement ended with
+        if toks.get(pos) == Some(&Tok::Semi) {
+            line.push(';');
+            pos += 1;
+        }
+        out.push(line);
+    }
+    out.join("\n")
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Tok {
+    Open(char),
+    Close(char),
+    Comma,
+    Semi,
+    Space,
+    Text(String),
+}
+
+fn lay_tokens(src: &str) -> Vec<Tok> {
+    let cs: Vec<char> = src.chars().collect();
+    let mut out: Vec<Tok> = Vec::new();
+    let mut depth = 0usize;
+    let mut i = 0;
+    let push_text = |out: &mut Vec<Tok>, t: String| match out.last_mut() {
+        Some(Tok::Text(x)) => x.push_str(&t),
+        _ => out.push(Tok::Text(t)),
+    };
+    while i < cs.len() {
+        let c = cs[i];
+        if c == '/' && cs.get(i + 1) == Some(&'/') {
+            while i < cs.len() && cs[i] != '\n' {
+                i += 1;
+            }
+            continue;
+        }
+        if c.is_whitespace() {
+            if out.last() != Some(&Tok::Space) {
+                out.push(Tok::Space);
+            }
+            i += 1;
+            continue;
+        }
+        if c == '"' {
+            // a text, a regex (`r"…"`) or a text with holes (`f"…"`, whose holes may hold texts)
+            let fmt = matches!(out.last(), Some(Tok::Text(t)) if t.ends_with('f'));
+            let start = i;
+            i += 1;
+            let mut hole = 0usize;
+            while i < cs.len() {
+                match cs[i] {
+                    '\\' => i += 1,
+                    '{' if fmt && cs.get(i + 1) == Some(&'{') && hole == 0 => i += 1,
+                    '{' if fmt => hole += 1,
+                    '}' if fmt && hole > 0 => hole -= 1,
+                    '"' if hole > 0 => {
+                        i += 1;
+                        while i < cs.len() && cs[i] != '"' {
+                            if cs[i] == '\\' {
+                                i += 1;
+                            }
+                            i += 1;
+                        }
+                    }
+                    '"' => break,
+                    _ => {}
+                }
+                i += 1;
+            }
+            let end = (i + 1).min(cs.len());
+            push_text(&mut out, cs[start..end].iter().collect());
+            i = end;
+            continue;
+        }
+        match c {
+            '{' | '[' | '(' => {
+                depth += 1;
+                out.push(Tok::Open(c));
+            }
+            '}' | ']' | ')' => {
+                depth = depth.saturating_sub(1);
+                out.push(Tok::Close(c));
+            }
+            ',' if depth > 0 => out.push(Tok::Comma),
+            ';' if depth == 0 => out.push(Tok::Semi),
+            _ => push_text(&mut out, c.to_string()),
+        }
+        i += 1;
+    }
+    out
+}
+
+#[derive(Clone, Debug)]
+enum Lay {
+    Text(String),
+    Group { open: char, close: char, items: Vec<Vec<Lay>> },
+}
+
+/// The parts up to `close` (or, at the top, the end of the statement); the commas of a
+/// group part its items.
+fn lay_parse(toks: &[Tok], pos: &mut usize, close: Option<char>) -> Vec<Lay> {
+    let mut items: Vec<Vec<Lay>> = vec![vec![]];
+    while *pos < toks.len() {
+        match &toks[*pos] {
+            Tok::Semi if close.is_none() => break,
+            Tok::Close(c) if close.is_some() => {
+                let _ = c;
+                *pos += 1;
+                break;
+            }
+            Tok::Open(o) => {
+                let cl = match o {
+                    '{' => '}',
+                    '[' => ']',
+                    _ => ')',
+                };
+                *pos += 1;
+                let inner = lay_parse_items(toks, pos, cl);
+                items.last_mut().unwrap().push(Lay::Group { open: *o, close: cl, items: inner });
+                continue;
+            }
+            Tok::Comma => items.push(vec![]),
+            Tok::Space => items.last_mut().unwrap().push(Lay::Text(" ".into())),
+            Tok::Text(t) => items.last_mut().unwrap().push(Lay::Text(t.clone())),
+            Tok::Semi | Tok::Close(_) => items.last_mut().unwrap().push(Lay::Text(match &toks[*pos] {
+                Tok::Semi => ";".into(),
+                Tok::Close(c) => c.to_string(),
+                _ => String::new(),
+            })),
+        }
+        *pos += 1;
+    }
+    let mut first = items.into_iter().next().unwrap_or_default();
+    lay_trim(&mut first);
+    first
+}
+
+fn lay_parse_items(toks: &[Tok], pos: &mut usize, close: char) -> Vec<Vec<Lay>> {
+    let mut items: Vec<Vec<Lay>> = vec![vec![]];
+    while *pos < toks.len() {
+        match &toks[*pos] {
+            Tok::Close(_) => {
+                *pos += 1;
+                break;
+            }
+            Tok::Open(o) => {
+                let cl = match o {
+                    '{' => '}',
+                    '[' => ']',
+                    _ => ')',
+                };
+                *pos += 1;
+                let inner = lay_parse_items(toks, pos, cl);
+                items.last_mut().unwrap().push(Lay::Group { open: *o, close: cl, items: inner });
+                continue;
+            }
+            Tok::Comma => items.push(vec![]),
+            Tok::Space => items.last_mut().unwrap().push(Lay::Text(" ".into())),
+            Tok::Text(t) => items.last_mut().unwrap().push(Lay::Text(t.clone())),
+            Tok::Semi => items.last_mut().unwrap().push(Lay::Text(";".into())),
+        }
+        *pos += 1;
+    }
+    let _ = close;
+    for it in &mut items {
+        lay_trim(it);
+    }
+    items.retain(|it| !it.is_empty());
+    items
+}
+
+/// Without the spaces at either end, and with one space where several were.
+fn lay_trim(parts: &mut Vec<Lay>) {
+    let mut out: Vec<Lay> = Vec::new();
+    for p in parts.drain(..) {
+        match (&p, out.last_mut()) {
+            (Lay::Text(t), Some(Lay::Text(last))) => last.push_str(t),
+            _ => out.push(p),
+        }
+    }
+    for p in &mut out {
+        if let Lay::Text(t) = p {
+            while t.contains("  ") {
+                *t = t.replace("  ", " ");
+            }
+        }
+    }
+    if let Some(Lay::Text(t)) = out.first_mut() {
+        *t = t.trim_start().to_string();
+    }
+    if let Some(Lay::Text(t)) = out.last_mut() {
+        *t = t.trim_end().to_string();
+    }
+    out.retain(|p| !matches!(p, Lay::Text(t) if t.is_empty()));
+    *parts = out;
+}
+
+fn lay_flat(parts: &[Lay]) -> String {
+    parts
+        .iter()
+        .map(|p| match p {
+            Lay::Text(t) => t.clone(),
+            Lay::Group { open, close, items } => {
+                let inner: Vec<String> = items.iter().map(|it| lay_flat(it)).collect();
+                if inner.is_empty() {
+                    format!("{open}{close}")
+                } else if *open == '{' {
+                    format!("{{ {} }}", inner.join(", "))
+                } else {
+                    format!("{open}{}{close}", inner.join(", "))
+                }
+            }
+        })
+        .collect()
+}
+
+/// Writes `parts` at column `col` of a line indented `indent` levels. `top`: the parts of a
+/// statement, whose own struct puts each field on a line.
+fn lay_render(parts: &[Lay], indent: usize, col: usize, width: usize, top: bool, out: &mut String) {
+    let pad = |n: usize| "    ".repeat(n);
+    let mut col = col;
+    for p in parts {
+        match p {
+            Lay::Text(t) => {
+                out.push_str(t);
+                col += t.chars().count();
+            }
+            Lay::Group { open, close, items } => {
+                let flat = lay_flat(std::slice::from_ref(p));
+                let fits = col + flat.chars().count() <= width;
+                let own = top && *open == '{' && items.len() > 1;
+                if items.is_empty() || *open == '(' || (fits && !own) {
+                    if *open == '(' && !fits {
+                        // parentheses stay on the line; what is in them may break
+                        out.push('(');
+                        col += 1;
+                        for (k, it) in items.iter().enumerate() {
+                            if k > 0 {
+                                out.push_str(", ");
+                                col += 2;
+                            }
+                            lay_render(it, indent, col, width, false, out);
+                            col = out.rsplit('\n').next().map_or(0, |l| l.chars().count());
+                        }
+                        out.push(')');
+                        col += 1;
+                    } else {
+                        out.push_str(&flat);
+                        col += flat.chars().count();
+                    }
+                    continue;
+                }
+                out.push(*open);
+                out.push('\n');
+                for it in items {
+                    out.push_str(&pad(indent + 1));
+                    lay_render(it, indent + 1, (indent + 1) * 4, width, false, out);
+                    out.push_str(",\n");
+                }
+                out.push_str(&pad(indent));
+                out.push(*close);
+                col = indent * 4 + 1;
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -164,5 +449,27 @@ mod tests {
         assert_eq!(d.entries[1].definition, "sq: Sq: { side: 2 };\nsq: Sq;");
         assert_eq!(d.entries[2].kind, "tag");
         assert_eq!(summary("Line one\nline two.\n\nMore."), "Line one line two.");
+    }
+
+    #[test]
+    fn a_definition_laid_out() {
+        let t = "Template: { text: Str, with: List,\n    value: (format: { text, with }).value,\n    display: value };";
+        assert_eq!(
+            layout(t, 72),
+            "Template: {\n    text: Str,\n    with: List,\n    value: (format: { text, with }).value,\n    display: value,\n};"
+        );
+        // short ones stay on their line; comments are left out
+        assert_eq!(layout("Nat: Int: >= 0;  // the naturals", 72), "Nat: Int: >= 0;");
+        assert_eq!(layout("Add: Numeric | { add: Operator };", 72), "Add: Numeric | { add: Operator };");
+        // a `match` too long for its line puts each arm on one
+        let m = "same: { a: _, b: _, value: match [a, b] { [_: Numeric, _: Numeric] => a == b, [_: Str, _: Str] => a == b, other => false } };";
+        let l = layout(m, 72);
+        assert!(l.contains("    value: match [a, b] {\n        [_: Numeric, _: Numeric] => a == b,\n"), "{l}");
+        // texts, regexes and texts with holes are kept whole
+        let f = "j: { p: Str, t: f\"{p}{(join: { parts: [\"a, b\"], by: \";\" }).text}\" };";
+        assert!(layout(f, 72).contains("t: f\"{p}{(join: { parts: [\"a, b\"], by: \";\" }).text}\","), "{}", layout(f, 72));
+        // two statements about one name, each on lines of its own
+        assert_eq!(layout("x: Int32;\nx: 3;", 72), "x: Int32;\nx: 3;");
+        assert_eq!(layout("Steps: [Step; _];", 72), "Steps: [Step; _];");
     }
 }

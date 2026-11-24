@@ -37,6 +37,7 @@ pub(crate) mod maps;
 pub mod numset;
 pub(crate) mod matching;
 pub mod opfields;
+pub mod outline;
 pub(crate) mod ops;
 pub(crate) mod regex;
 pub(crate) mod residual;

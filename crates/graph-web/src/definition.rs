@@ -289,10 +289,17 @@ fn chunks(code: &str) -> Vec<Chunk> {
 }
 
 /// The program the cells make, and where each piece is in it.
-struct Built {
-    src: String,
+pub(crate) struct Built {
+    pub(crate) src: String,
     /// (first line in the program, cell, first line in the cell, lines).
     map: Vec<(usize, usize, usize, usize)>,
+}
+
+/// The program the statements of the cells make after `base` (the questions left out, and
+/// the cells in `bad`, which do not build), for what reads the whole program at once.
+pub(crate) fn statements_program(base: &str, cells: &[Cell], bad: &[String]) -> Built {
+    let parts: Vec<Vec<Chunk>> = cells.iter().map(|c| chunks(&c.code)).collect();
+    build(base, &parts, |ci, _, ch| ch.statement && !bad.contains(&cells[ci].id))
 }
 
 fn build(base: &str, cells: &[Vec<Chunk>], keep: impl Fn(usize, usize, &Chunk) -> bool) -> Built {
@@ -325,7 +332,7 @@ fn build(base: &str, cells: &[Vec<Chunk>], keep: impl Fn(usize, usize, &Chunk) -
 
 impl Built {
     /// The cell and the line in it of a line of the program.
-    fn cell_line(&self, line: usize) -> Option<(usize, usize)> {
+    pub(crate) fn cell_line(&self, line: usize) -> Option<(usize, usize)> {
         self.map
             .iter()
             .find(|(at, _, _, n)| *at <= line && line < at + n)
