@@ -280,6 +280,10 @@
   .inchip { font-size:12px; padding:0 8px; min-height:24px; border-radius:12px; background:var(--card); }
   .inchip.refused { border-color:var(--warn); }
   .inchip .inchipv { color:var(--muted); }
+  /* a pane of medium width: two columns all the same, closer, with their lines */
+  @container (max-width: 620px) {
+    .rp-flow { column-gap:36px; }
+  }
   /* a phone (or a narrow pane): one column, cards stacked, no lines (an output tapped lights
      the inputs it reads) */
   @media (max-width: 900px) {
@@ -287,7 +291,7 @@
     .rp-lines { display:none; }
     .rp-out .rp-reads { display:block; }
   }
-  @container (max-width: 620px) {
+  @container (max-width: 440px) {
     .rp-flow { grid-template-columns:minmax(0, 1fr); row-gap:10px; }
     .rp-lines { display:none; }
     .rp-out .rp-reads { display:block; }
@@ -821,6 +825,8 @@ dock.onDidLayoutChange(() => {
 });
 new ResizeObserver(() => dock.layout($("work").clientWidth, $("work").clientHeight)).observe($("work"));
 function resetLayout() { try { localStorage.removeItem(LAYOUT_KEY); } catch (e) {} defaultLayout(); }
+// the width the Runner tab is given when shown in a narrower pane
+const RUNNER_WIDTH = 660;
 // A panel opened again goes beside the other side panels (or, when only the notebook is
 // open, to its right; on a phone, with the notebook).
 function showTab(p) {
@@ -831,6 +837,12 @@ function showTab(p) {
     panel = dock.addPanel({ id:p, component:p, title:TITLES[p], position });
   }
   panel.api.setActive();
+  // the Runner tab draws its inputs and outputs side by side, with lines between them: a
+  // pane narrower than that is made wider when the tab is shown (up to half the page)
+  if (p === "runner" && !narrow) {
+    const want = Math.min(RUNNER_WIDTH, Math.round($("work").clientWidth * 0.5)), g = panel.group;
+    try { if (g && g.width < want && dock.getPanel("notebook")?.group !== g) g.api.setSize({ width:want }); } catch (e) {}
+  }
 }
 $("panels").onchange = () => {
   const p = $("panels").value; $("panels").value = "";
@@ -2535,7 +2547,7 @@ function changedSoon() {
 }
 // Asks the program about the inputs (and a value being checked): the editors, the choices
 // as they are now, and what is refused where.
-async function flowAsk() {
+async function flowAsk(again = 0) {
   const asked = ++flow.asked, pend = { ...flow.pending };
   let f;
   setBusy(1);
@@ -2543,8 +2555,12 @@ async function flowAsk() {
   catch (e) { f = { error:"the server could not be reached: " + e.message }; }
   finally { setBusy(-1); }
   if (asked !== flow.asked) return;
+  // a server too busy to work it out now is asked again in a moment (a few times)
+  if (busyAnswer(f) && again < 4) { setTimeout(() => { if (asked === flow.asked) flowAsk(again + 1); }, 500 * (again + 1)); return; }
   if (flowApply(f, pend)) changedSoon();
 }
+// an answer the server gave up on for now (too many compiles at once), not about the program
+const busyAnswer = f => typeof f?.error === "string" && /^busy:/.test(f.error);
 // The program's answer about its inputs. A value checked live is taken when the program
 // refuses nothing of it, else it says why, where. An input new to the page starts at the
 // value typed before (kept in the browser), else where its set starts. True when an input
@@ -2584,20 +2600,31 @@ function flowApply(f, pend = {}) {
   return added;
 }
 // run's parameters that are no input of the program (those of a Custom cell, the model a
-// Messages runner starts at): their editors are their Rust types', marked so
+// Messages runner starts at): a struct's own field (`was`) has the editor of its set as the
+// program says it (`/api/flow` gives it, `lang`); any other, its Rust type's, marked so
 function syncRust() {
   const d = runner.last?.describe; if (!d) return;
   const names = new Set();
-  (d.inputs || []).forEach(([name, ui], k) => {
+  // the struct's own field a parameter is (the generated cell names it as the field, or
+  // `struct_field`), when its set gives an editor of the same kind as the Rust type's
+  const ownField = (name, ui) => {
+    for (const s of flow.data?.structs || []) for (const x of s.inputs || [])
+      if (!x.input && x.ui && (x.path === name || `${s.name}_${x.path}` === name) && x.ui.kind === ui.kind) return x;
+    return null;
+  };
+  (d.inputs || []).forEach(([name, rui], k) => {
     if (isMessage(name)) return;
     const i = flow.inputs[name];
     if (i && !i.rust) return;
     names.add(name);
-    const set = "Rust: " + (ui.type || ui.name || ui.kind);
+    const x = ownField(name, rui), ui = x ? x.ui : rui;
+    const set = x ? x.set : "Rust: " + (rui.type || rui.name || rui.kind);
     if (!i || keyOf(i) !== JSON.stringify(ui)) {
-      const start = d.starts?.[k];
-      flow.inputs[name] = { path:name, ui, rust:true, set, start };
-      if (!i) {
+      const start = x?.start ?? d.starts?.[k];
+      flow.inputs[name] = { path:name, ui, rust:true, lang:!!x, set, start };
+      // (new, or its set changed: a Rust type's editor made the set's when the program's
+      // answer came)
+      if (!i || i.set !== set) {
         const sv = flow.saved[name];
         if (sv && sv.set === set) { flow.values[name] = sv.value; flow.touched[name] = true; }
         else { uiDefs = collectDefs(ui); flow.values[name] = start ? start[0] : startOf(ui); }
@@ -2787,7 +2814,8 @@ function applyRunner(r, sent = {}) {
   }
   const $note = $("rpnote"); $note.hidden = !r.note; $note.textContent = r.note || "";
   let again = false;
-  if (r.flow) again = flowApply(r.flow);
+  if (r.flow && busyAnswer(r.flow)) flowAsk();
+  else if (r.flow) again = flowApply(r.flow);
   else { syncRust(); remakeViews(); drawRunnerTab(); drawCellControls(); paintAll(); }
   // run's own parameters, new: given where they start
   if (r.describe && Object.values(flow.inputs).some(i => i.rust && !(before?.describe?.inputs || []).some(x => x[0] === i.path))) again = true;
@@ -2909,9 +2937,9 @@ function drawRunnerTab() {
   const byCell = new Map();
   for (const i of prog.filter(i => !placed.has(i.path))) { const k = i.cell ?? ""; if (!byCell.has(k)) byCell.set(k, []); byCell.get(k).push(i.path); }
   for (const [cell, paths] of byCell) groups.push({ title:cellLabel(cell), sub:"no struct Rust runs takes these", paths, cell });
-  if (rust.length) groups.push({ title:"run's own parameters", sub:"Rust types: no input of the program", paths:rust.map(i => i.path), rust:true });
+  if (rust.length) groups.push({ title:"run's own parameters", sub:rust.every(i => i.lang) ? "fields of a struct Rust runs: no input of the program" : rust.some(i => i.lang) ? "no input of the program: a struct's fields, and Rust types" : "Rust types: no input of the program", paths:rust.map(i => i.path), rust:true });
   const structs = f?.structs || [];
-  const key = JSON.stringify([groups, structs.map(s => [s.name, s.rust, s.outputs.map(o => o.path), s.inputs.map(x => [x.path, x.input, x.kept])]), kind, prog.map(i => [i.path, i.set, i.kept_by])]);
+  const key = JSON.stringify([groups, structs.map(s => [s.name, s.rust, s.outputs.map(o => o.path), s.inputs.map(x => [x.path, x.input, x.kept])]), kind, all.map(i => [i.path, i.set, i.kept_by])]);
   if (key !== flow.tabKey) {
     flow.tabKey = key; dropViews("tab");
     ins.replaceChildren(h("div", "rp-colhead", "Inputs"));
@@ -2923,7 +2951,7 @@ function drawRunnerTab() {
         const i = flow.inputs[p], row = h("div", "row inp rp-in"); row.dataset.p = p;
         const head = h("div", "rp-inhead");
         head.append(h("span", "k-def", esc(p)));
-        if (i.set) head.append(h("code", "rp-set", i.rust ? esc(i.set) : hl(i.set)));
+        if (i.set) head.append(h("code", "rp-set", i.rust && !i.lang ? esc(i.set) : hl(i.set)));
         const badge = kind === "Steps" && i.kept_by?.length ? "kept by Steps" : kind === "Messages" && i.rust && p === "was" ? "kept by Messages" : "";
         if (badge) head.append(h("span", "rp-badge", esc(badge)));
         if (!i.rust && i.cell && i.cell !== g.cell) { const go = h("button", "tiny rp-goto", "cell ↗"); go.type = "button"; go.title = "go to the cell that declares it"; go.onclick = () => goToCell(i.cell, p); head.append(go); }

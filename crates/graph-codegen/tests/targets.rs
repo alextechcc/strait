@@ -101,6 +101,12 @@ mod runners {
         use crate::counter as notebook;
         include!("targets/runners/messages.rs");
     }
+    // (an extra input is only named: it must build with no warning)
+    #[deny(warnings)]
+    pub mod plain_extra {
+        use crate::thermostat_ui as notebook;
+        include!("targets/runners/plain_extra.rs");
+    }
 }
 
 mod runner_cells {
@@ -121,6 +127,19 @@ mod runner_cells {
     fn the_plain_cell_matches_its_target() {
         let r = runs(include_str!("targets/thermostat_ui.rs"));
         same(runner::cell(None, &r, &Facts::default(), &[], ""), include_str!("targets/runners/plain.rs"));
+    }
+
+    /// An input no exported struct takes is a parameter all the same, named once with
+    /// nothing around it (`let _ = (&users);` would warn of its parentheses).
+    #[test]
+    fn the_plain_cell_with_an_extra_input_matches_its_target() {
+        let r = runs(include_str!("targets/thermostat_ui.rs"));
+        let users = runner::Extra { name: "users".into(), ty: "graph_ui::Written".into() };
+        same(runner::cell(None, &r, &Facts::default(), &[users.clone()], ""), include_str!("targets/runners/plain_extra.rs"));
+        // two are named as a tuple, which has its parentheses
+        let ids = runner::Extra { name: "ids".into(), ty: "graph_ui::Written".into() };
+        let two = runner::cell(None, &r, &Facts::default(), &[users, ids], "").unwrap();
+        assert!(two.contains("let _ = (&users, &ids);"), "{two}");
     }
 
     #[test]

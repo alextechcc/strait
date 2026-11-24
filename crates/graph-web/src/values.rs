@@ -734,9 +734,20 @@ pub(crate) struct Roles {
 /// right of a statement (`age: Adult`), on either side of `:` or `|` (`Room: { w: 3 }`,
 /// `Circle | Square`), as the members of a list of sets (`[Item; <= 4]`), copied with `..`,
 /// or in a pattern (`x is Teen`). A question that only names something (`Teen`, `order`)
-/// shows it as written and is no use of it. A name given to a field is taken, unless the struct is itself a definition
-/// (a name the program uses only as a set, such as `Order: { mode: Mode }`): its fields
-/// are the sets its uses narrow. Everything else reads its value.
+/// shows it as written and is no use of it.
+///
+/// A name given whole to a field is taken, unless the struct is itself a definition (a name
+/// the program uses only as a set, such as `Order: { mode: Mode }`): its fields are the sets
+/// its uses narrow. Written `{ name }` (`name: ^name`), the field and the name are one value
+/// (book section 3), so the struct's value is the name's. Written `{ field: name }`, the
+/// field is narrowed by the name. In a struct a computation is given (`{ id: who }` of
+/// `(Card: { id: who }).view`) the name is so taken; in a struct the statement's value is
+/// made of, it is taken only when the program reads that value (`comments: [{ user: author
+/// }; _]`, read by `comments.len`: every comment's user is the author given) and uses the
+/// name as no set elsewhere. So in
+/// the counter's `step: { was: Count, now: Count: … }`, `Count` is a set: it narrows `now`,
+/// and nothing reads `step`'s value (Rust gives it its fields); `was` is any `Count`.
+/// Everything else reads its value.
 pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     use graph_syntax::book::{self as ast, BinOp, Entry, ExprKind, Left, PatternKind};
     use std::collections::{HashMap, HashSet};
@@ -744,7 +755,10 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     #[derive(Clone, Copy, PartialEq)]
     enum Use {
         Set,
+        /// `{ name }` (`name: ^name`): the field and the name around are one value
         Field,
+        /// `{ field: name }`: the field narrowed by the name, given whole
+        Given,
         Value,
     }
     type Marks = HashMap<*const ast::Expr, Use>;
@@ -782,7 +796,36 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     }
     // the names an expression uses, each with how (`Expr::each` visits an expression before
     // what is inside it, so a part is marked before it is visited)
-    fn walk(root: &ast::Expr, m: &mut Marks, uses: &mut Vec<(String, Use)>) {
+    // The structs a statement's value is made of, as written (`step: { … }`, `Card:
+    // Component: { … }`, `[{ … }; _]`, a struct's fields' own structs): not a struct a
+    // computation is given (`(Card: { id: who }).view`).
+    fn own_structs(e: &ast::Expr, out: &mut HashSet<*const ast::Expr>) {
+        match &e.kind {
+            ExprKind::Struct { entries } => {
+                out.insert(e as *const _);
+                for en in entries {
+                    if let Entry::Statement(st) = en {
+                        own_structs(&st.right, out);
+                    }
+                }
+            }
+            ExprKind::Binary { op: BinOp::Both | BinOp::Either, left, right, .. } => {
+                own_structs(left, out);
+                own_structs(right, out);
+            }
+            ExprKind::Repeat { group, .. } => own_structs(group, out),
+            ExprKind::List { items, rest } => {
+                for x in items {
+                    own_structs(x, out);
+                }
+                if let Some(r) = rest {
+                    own_structs(r, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    fn walk(root: &ast::Expr, m: &mut Marks, uses: &mut Vec<(String, Use)>, own: &HashSet<*const ast::Expr>) {
         // The structs each expression is written in, the outermost first, each as the
         // names of its fields: a name a struct around it has as a field is that field
         // (`view: span: { body: shown }` in a struct with a field `shown`), not the name
@@ -854,20 +897,34 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                 ExprKind::Repeat { group, .. } if here == Use::Set => {
                     m.insert(&**group as *const _, Use::Set);
                 }
+                // a pattern's sets (`at: Id => …`, `x is Teen`) are used as sets, not read
+                ExprKind::Is { pattern, .. } => mark_pattern(pattern, m, &mut Vec::new()),
+                ExprKind::Match { arms, .. } => {
+                    for a in arms {
+                        mark_pattern(&a.pattern, m, &mut Vec::new());
+                    }
+                }
+                ExprKind::ListFor(fo) | ExprKind::StructFor(fo) => {
+                    for c in &fo.clauses {
+                        mark_pattern(&c.pattern, m, &mut Vec::new());
+                    }
+                }
                 ExprKind::Struct { entries } => {
                     for en in entries {
                         match en {
                             Entry::Statement(st) => {
-                                // a field given a name whole takes it; any other field
-                                // statement narrows the field
-                                let whole = matches!(
-                                    st.right.kind,
-                                    ExprKind::Name(_) | ExprKind::Outer { .. }
-                                );
-                                m.insert(
-                                    &st.right as *const _,
-                                    if whole { Use::Field } else { Use::Set },
-                                );
+                                // a field given a name whole: one value with it
+                                // (`{ name }`, `^name`), or narrowed by it (`{ f: name }`);
+                                // any other field statement narrows the field
+                                // (in a struct a computation is given, `{ id: who }` of
+                                // `(Card: { id: who }).view`, the value is given: taken)
+                                let u = match st.right.kind {
+                                    ExprKind::Outer { .. } => Use::Field,
+                                    ExprKind::Name(_) if own.contains(&(e as *const _)) => Use::Given,
+                                    ExprKind::Name(_) => Use::Field,
+                                    _ => Use::Set,
+                                };
+                                m.insert(&st.right as *const _, u);
                                 if let Left::Pattern(p) = &st.left {
                                     mark_pattern(p, m, &mut Vec::new());
                                 }
@@ -910,7 +967,9 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
             if let Left::Pattern(pat) = &st.left {
                 mark_pattern(pat, &mut m, &mut Vec::new());
             }
-            walk(&st.right, &mut m, &mut uses);
+            let mut own = HashSet::new();
+            own_structs(&st.right, &mut own);
+            walk(&st.right, &mut m, &mut uses, &own);
             if uses.iter().any(|(_, u)| *u != Use::Set) {
                 if let Some(n) = &owner {
                     computed.insert(n.clone());
@@ -931,7 +990,7 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
                 let mut m = Marks::new();
                 m.insert(&st.right as *const _, Use::Set);
                 let mut uses = Vec::new();
-                walk(&st.right, &mut m, &mut uses);
+                walk(&st.right, &mut m, &mut uses, &HashSet::new());
                 all.extend(uses.into_iter().map(|(n, u)| (n, u, None)));
             }
         }
@@ -939,12 +998,29 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     // the definitions (names used, only as sets), and what is taken; a field of a
     // definition does not take what it is given, which may make more definitions
     let mut defs: HashSet<String> = HashSet::new();
+    // the names the program narrows something with: sets, whatever else gives them to a field
+    let as_set: HashSet<&str> = all
+        .iter()
+        .filter(|(_, u, _)| *u == Use::Set)
+        .map(|(n, _, _)| n.as_str())
+        .collect();
+    // the names whose values the program reads
+    let read: HashSet<&str> = all
+        .iter()
+        .filter(|(_, u, _)| *u == Use::Value)
+        .map(|(n, _, _)| n.as_str())
+        .collect();
     loop {
         let taken: HashSet<String> = all
             .iter()
-            .filter(|(_, u, owner)| {
+            .filter(|(n, u, owner)| {
+                let in_value = !owner.as_ref().is_some_and(|o| defs.contains(o));
                 *u == Use::Value
-                    || (*u == Use::Field && !owner.as_ref().is_some_and(|o| defs.contains(o)))
+                    || (*u == Use::Field && in_value)
+                    || (*u == Use::Given
+                        && in_value
+                        && !as_set.contains(n.as_str())
+                        && owner.as_ref().is_none_or(|o| read.contains(o.as_str())))
             })
             .map(|(n, _, _)| n.clone())
             .collect();
@@ -1018,7 +1094,10 @@ pub fn included_names(src: &str) -> Vec<String> {
 pub fn defined_names(src: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for (_, st) in examples::statements(src) {
-        if let Ok(p) = graph_syntax::book::parse_program_str(&st) {
+        // (a cell's last statement may be written without its `;`, to be shown: it is a
+        // statement all the same)
+        let p = graph_syntax::book::parse_program_str(&st).or_else(|_| graph_syntax::book::parse_program_str(&format!("{};", st.trim_end())));
+        if let Ok(p) = p {
             for i in p.items {
                 if let graph_syntax::book::Item::Statement(s) = i {
                     if let Some(n) = s.left.as_name() {

@@ -349,6 +349,31 @@ fn without_decided(s: &S, decided: &HashMap<String, String>) -> S {
     s
 }
 
+/// The set of a struct's own field that Rust's `run` takes (`was` of `step: { was: Count,
+/// … }`), as written, with the editor it gives and where that starts. A part of the set the
+/// widget does not keep is marked `checked`. `None` when the field is no set the program
+/// can say on its own (its set is said with the struct's other fields).
+fn field_editor(p: &graph_compiler::book::BookProgram, src: &str, name: &str, path: &[String]) -> Option<(String, graph_ui::Ui, Option<Value>)> {
+    let full = format!("{name}.{}", path.join("."));
+    let t = p.tree(&full, 1, 50).ok()?;
+    let shape = t.shape.filter(|_| t.kind == "set")?;
+    let written = statement_of(src, name).and_then(|e| expr_at(&e, &path.join(".")).and_then(|x| span_text(src, x.span)));
+    let set = written.unwrap_or_else(|| t.text.clone());
+    let mut marks = Marks::default();
+    let shown = widget_set(&editor_with(&shape, &marks)).is_some_and(|w| probes_true(src, &[format!("({w}) is ({set})")]).first() == Some(&true));
+    if !shown {
+        marks.checked.insert(String::new(), set.clone());
+    }
+    let ui = editor_with(&shape, &marks);
+    let start = t
+        .default
+        .map(|(t, _)| t)
+        .or_else(|| shape.start())
+        .and_then(|t| crate::ui::shape_value(&shape, &t))
+        .or_else(|| serde_json::from_str(&graph_codegen::runner::start_of(&ui).to_string()).ok());
+    Some((set, ui, start))
+}
+
 /// The `flow` job. `src` is the program; `exported` the program with the `export` lines its
 /// runner adds (the structs Rust runs); `given` the values given so far
 /// (`[[path, value, kind]]`, `kind` `"ui"` for a value in its editor's JSON form, else a
@@ -678,7 +703,18 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
                 if path.len() == 1 && input_names.contains(top) && !taken_by_some.contains(top) {
                     taken_by_some.push(top.clone());
                 }
-                json!({ "path": path.join("."), "kind": kind, "kept": kept, "input": (path.len() == 1 && input_names.contains(top)).then_some(top) })
+                let input = (path.len() == 1 && input_names.contains(top)).then_some(top);
+                let mut x = json!({ "path": path.join("."), "kind": kind, "kept": kept, "input": input });
+                // a field of its own that `run` takes (a Messages runner's `was`): its set
+                // as the program says it, and the editor that set gives
+                if input.is_none() {
+                    if let Some((set, ui, start)) = field_editor(&p0, src, &r.name, path) {
+                        x["set"] = json!(set);
+                        x["ui"] = crate::ui::json_of(&ui);
+                        x["start"] = json!(start.map(|v| json!([v])));
+                    }
+                }
+                x
             })
             .collect();
         let outs: Vec<Value> = r

@@ -728,14 +728,6 @@ impl App {
     pub(crate) fn flow_of(&self, s: &mut Session, given: &Value) -> Value {
         let rust = self.runner_rust_of(s);
         let src = s.repl.program_text();
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (&src, s.runner_rust.as_ref().map(|(k, _)| *k), given.to_string()).hash(&mut h);
-        let key = h.finish();
-        if let Some((k, v)) = &s.flow {
-            if *k == key {
-                return v.clone();
-            }
-        }
         let typed = s.repl.typed().join("\n");
         let valid: Vec<notebook::Cell> = s.cells.iter().filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true)).cloned().collect();
         let cells: Vec<Value> = s.cells.iter().filter(|c| !s.markdown.contains_key(&c.id)).map(|c| json!({ "id": c.id, "code": c.code })).collect();
@@ -743,8 +735,19 @@ impl App {
             "job": "flow", "src": src, "exported": rust["program"], "names": defined_names(&typed),
             "questions": notebook::questions(&valid), "given": given, "cells": cells,
         });
+        // the answer is kept for the same job (the program, its runner, the values given,
+        // the questions and the cells); an answer that is an error is not kept: a job given
+        // up (the worker busy, a time limit) is asked again next time, not answered so
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (job.to_string(), s.runner_rust.as_ref().map(|(k, _)| *k)).hash(&mut h);
+        let key = h.finish();
+        if let Some((k, v)) = &s.flow {
+            if *k == key {
+                return v.clone();
+            }
+        }
         let v = self.job_for(s, job).unwrap_or_else(|e| json!({ "error": e }));
-        s.flow = Some((key, v.clone()));
+        s.flow = v.get("error").is_none().then(|| (key, v.clone()));
         v
     }
 

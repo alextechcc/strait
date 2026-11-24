@@ -167,7 +167,16 @@ Examples menu's **TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/tod
 ## The inputs, and the Runner tab
 
 **One store of the inputs.** An input of the program (a name written as a set and nothing
-more that the program takes as a value) has one value on the page, kept in the browser
+more that the program takes as a value) has one value on the page. A field written
+`{ name }` (`name: ^name`) is one value with the name, which is so taken; one written
+`{ field: name }` is narrowed by the name: in a struct a computation is given
+(`(Card: { id: who }).view`) the name is taken; in a struct a statement's value is made of,
+only when the program reads that value and uses the name as no set elsewhere
+(`values::roles`). So a set used
+as a type is no input: in `step: { was: Count, now: Count: … }` `Count` narrows `now` and
+nothing reads `step`, and so are TodoMVC's `Id`, `Filter`, `Theme` and `Message`; in
+`comments: [{ user: author }; _]`, read by `comments.len`, `author` is an input. The value
+is kept in the browser
 (`graph.flow.inputs`, by path, with the set it was given for). Every editor of it is a view
 of that value: the **control at the cell that declares it** (under the cell's code), and its
 row in the **Runner** tab. Editing one sets the others (not the one being written in). A cell
@@ -193,10 +202,14 @@ first; the Panels menu opens it too) has: a header, "Inputs from the notebook ·
 kept" with **Keep state…** (the kinds of runner, those that do not fit greyed with their
 reason), or "Supplied by: Steps ▾" when a kind is chosen; the inputs, by the struct Rust
 runs that takes them, the rest by the cell that declares them, and `run`'s own parameters
-that are no input of the program (their Rust types, marked so); each struct Rust runs as a
+that are no input of the program (a struct's own field, such as a Messages runner's `was`,
+with the editor of its set as the program says it, `Count`, given by `/api/flow` with the
+struct's inputs; any other with its Rust type's, marked so); each struct Rust runs as a
 card with its outputs and their values; a line from each output to the inputs it reads
 (`reads`), a dashed one from a kept field back to its input. Hovering (tapping) an output
-lights the inputs it reads. On a phone, or in a narrow pane: one column, no lines. The
+lights the inputs it reads. Shown in a pane narrower than 660 px (on a desktop), the tab
+widens it, up to half the page; a pane of medium width keeps the two columns, closer, with
+their lines. On a phone, or in a narrow pane (440 px or less): one column, no lines. The
 runner's errors are at the top; what a run gave, its state and what it printed under the
 outputs; the Rust under a closed curtain, read-only and highlighted, with **Edit** (it
 becomes your own: Custom), **Back to the generated cell**, and, when the generated runner a
@@ -284,9 +297,9 @@ target `crates/graph-codegen/tests/targets/thermostat_ui.rs`, and in a browser
 `tests/browser/runner.mjs`.
 
 Not done: a Custom runner's text is not in a saved `.ipynb` (its kind is) or in the `.graph`
-export; the Assistant does not read or change it; a struct's own fields that `run` takes
-(a Messages runner's `was`) have their Rust type's editor, not their set's; the Page and
-Sources kinds are not built.
+export; the Assistant does not read or change it; a struct's own field whose set no widget
+keeps all of (`% 2 == 0`) is marked `checked`, but what is typed into it is not checked live
+by the evaluator as an input's is; the Page and Sources kinds are not built.
 
 ## The editors of the inputs
 
