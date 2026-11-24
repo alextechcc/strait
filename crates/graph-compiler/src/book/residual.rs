@@ -463,7 +463,7 @@ impl Ev {
         if f.clauses.len() != 1 {
             return unsupported(span, "a `for` with two `in` parts over a walk whose members are structs");
         }
-        let ast::Clause { pattern, .. } = &f.clauses[0];
+        let pattern = self.clause_pattern(&f.clauses[0]);
         let inner = d.f.get();
         let ed = self.to_desc(&d.member);
         let made = made_name(&f.body).unwrap_or("each");
@@ -513,7 +513,7 @@ impl Ev {
         member: &V,
         span: Span,
     ) -> R<(Fit, HashMap<String, V>)> {
-        let ast::Clause { pattern, .. } = &f.clauses[0];
+        let pattern = self.clause_pattern(&f.clauses[0]);
         let xv = self.view(x, member.clone())?;
         let mut binds = Vec::new();
         let fit = self.walk(&xv, pattern, env, &mut binds, true)?;
@@ -1407,7 +1407,7 @@ impl Ev {
     /// `[e for p in xs, q in ys, …]` with `xs` not known when compiling: for each member of
     /// `xs`, the list the other parts give, one after another (`EachKind::FlatMap`).
     fn for_flat(&mut self, f: &ast::For, env: &Env, xs: TermId, member: V, span: Span) -> R<V> {
-        let ast::Clause { pattern, .. } = &f.clauses[0];
+        let pattern = self.clause_pattern(&f.clauses[0]);
         let ed = self.to_desc(&member);
         let mut body_set = V::Any;
         let (tpl, _) = self.build_template(
@@ -1468,12 +1468,8 @@ impl Ev {
         }
         let env2 = push(env, Frame::Local(names.clone()));
         match &f.clauses[k] {
-            ast::Clause {
-                pattern,
-                list,
-                span: ws,
-                ..
-            } => {
+            clause @ ast::Clause { list, span: ws, .. } => {
+                let pattern = self.clause_pattern(clause);
                 let l = self.eval(list, &env2)?;
                 if let V::Res(t, set) = &l {
                     let Some(member) = self.res_member_set(set) else {

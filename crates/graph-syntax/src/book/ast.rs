@@ -474,15 +474,16 @@ pub struct For {
     pub clauses: Vec<Clause>,
 }
 
-/// `pattern in list`: one `in` part of a `for`. `k: v in s` walks the fields of a struct:
+/// `pattern in list`: one `in` part of a `for`. `k: v in s` over a struct walks its fields:
 /// `fields` is set, and `pattern` is the two patterns `[k, v]`, the field's name and its
-/// value.
+/// value. Over a list the same text is a member narrowed, `x: > 1`, kept in `member`.
 #[derive(Debug, Clone)]
 pub struct Clause {
     pub pattern: Pattern,
     pub list: Expr,
     pub span: Span,
     pub fields: bool,
+    pub member: Option<Pattern>,
 }
 
 impl Clause {

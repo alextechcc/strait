@@ -64,10 +64,8 @@ const CORPUS: &[(&str, &str)] = &[
     ("list that needs itself", "xs: [..xs];\n"),
     ("for over a number", "a: [x for x in 3];\n"),
     ("struct walked as a list", "point: { x: 3, y: 4 };\nv: [p for p in point];\n"),
-    ("list walked as a struct", "pairs: [[1, 2]];\nv: [a for a: b in pairs];\n"),
     ("for in braces written as a pair", "zeros: { [k, 0] for k in in [\"a\", \"b\"] };\n"),
     ("misspelt tag in a pattern", "tag Missing;\nfound: Int32 | Missing;\nx: { f: found, v: match f { Missign => 0, n & Int32 => n } };\n"),
-    ("pattern name read from the library", "pairs: [[1, 2], [3, 4]];\nfirsts: [data for [data, _] in pairs];\n"),
     ("arm never taken", "s: { n: Int32, v: match n { Int32 => 1, other => 2 } };\n"),
     ("condition after a for", "xs: [1, 2, 3];\nevens: [x for x in xs, x % 2: 0];\n"),
     // ---------------------------------------------------------------- rules and structs

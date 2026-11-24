@@ -455,9 +455,9 @@ const KW = new Set("match for in is and or not export extern include tag here ne
 // (`inner`, where a quote is written `\"`), its braces and spec as punctuation.
 // In a pattern (an arm's left, between `for` and `in`) a name is read when something says
 // something about it and new otherwise (book: Taking apart). The highlighter knows the
-// names of the cells (`patternNames`); a lowercase name it does not know is drawn as new
-// (`k-bind`), one it knows as read (`k-read`). It does not know fields or the names outer
-// patterns made: the compiler's warnings say what it alone can tell.
+// names of the cells (`patternNames`): a name it does not know is drawn as new (`k-bind`),
+// one it knows as read (`k-read`). It does not know the library's names, fields or the names
+// outer patterns made: the compiler's warnings say what it alone can tell.
 let patternNames = new Set();
 function hl(src, inner) {
   let out = "", i = 0, depth = 0, start = !inner;
@@ -521,9 +521,11 @@ function hl(src, inner) {
       if (w === "for") forAt = depth;
       if (w === "in" && forAt === depth) forAt = -1;
       if (KW.has(w)) k = "kw";
-      else if (inPattern() && /^[a-z]/.test(w) && src[i - 1] !== "." && !(colon && forAt < 0)) k = patternNames.has(w) ? "read" : "bind";
+      else if (inPattern() && w !== "_" && !/^\^/.test(w) && src[i - 1] !== "." && !(colon && forAt < 0)) k = patternNames.has(w) ? "read" : "bind";
       else if (colon && depth === 0 && start) k = "def";
-      else if (colon) k = "fld";
+      // a word before `:` names a field only where an entry of braces starts; elsewhere the
+      // `:` narrows it (`kitchen: Room: { … }`)
+      else if (colon && /[{,]\s*$/.test(src.slice(Math.max(0, i - 200), i))) k = "fld";
       else if (/^\^/.test(w)) k = "op";
       else if (/^[A-Z]/.test(w)) k = /^\s*(&|\||;|,|\}|\)|=>|$)/.test(rest) && !/[a-z]/.test(w.slice(1)) ? "tag" : "set";
       else if (src[i - 1] === ".") k = "fld";

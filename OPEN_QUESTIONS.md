@@ -2819,18 +2819,21 @@ name one scope out.
 **Lints** (warnings, not meaning; shown by `cargo graph lint`, the REPL, the notebook and
 `graph!`):
 
-1. `W-PATTERN-NEW-NAME`: a capitalised name that comes out new ("this makes a new name
-   `Missign`, which fits anything: no set or tag of that spelling exists", help "did you
-   mean `Missing`?").
+1. `W-PATTERN-NEW-NAME`: a new name one slip from a tag or a set in scope ("this makes a new name
+   `Missign`, which fits anything: nothing in scope is called `Missign`", help "did you
+   mean `Missing`?"). Told by the names around, not by capitals: no rule, not even a
+   lint, looks at how a name is spelt (`CLAUDE.md`); names of three letters or fewer are
+   left alone, since every short name is a slip of another.
 2. `W-ARM-NEVER`: the arm that names the rest of a `match` is never taken, because in every
    place the `match` was worked out another arm fit every value it was given. Only the
    arms of the program's own file are judged (a library's `match` serves other uses).
-3. `W-PATTERN-READS`: a lowercase name read only because an included file or the library
-   says something about it ("`item` here tests against `item` from `html.graph`").
+3. `W-PATTERN-READS`: a name read only because an included file says something about it
+   ("`item` here tests against `item` from `html.graph`"). The library's names are the
+   language's words, and are meant.
 
-The notebook draws a lowercase name of a pattern as new (dotted underline) or read (the
-colour of a set), from the names of the cells; fields and outer patterns' names are left to
-the compiler's warnings.
+The notebook draws a name of a pattern as new (dotted underline) or read (the colour of a
+set), from the names of the cells; it does not know the library's names, fields or outer
+patterns' names, which are left to the compiler's warnings.
 
 **What other languages do.** Prolog and miniKanren unify: a variable already bound
 constrains, a fresh one binds, a repeated one must match. Erlang and Elixir do the same in

@@ -638,7 +638,7 @@ impl Parser {
     // ---- statements ----
 
     fn statement(&mut self) -> R<Statement> {
-        let first = self.expr()?;
+        let first = self.head()?;
         self.statement_after(first)
     }
 
@@ -680,7 +680,23 @@ impl Parser {
 
     // ---- expressions, loosest first ----
 
+    /// An expression: a chain `a: b: c`, which narrows `a` by `b` and then by `c`. `:` is
+    /// the loosest operator, looser than `|`: `(Int: >= 0) | Str`.
     fn expr(&mut self) -> R<Expr> {
+        let mut e = self.either()?;
+        loop {
+            let s = self.span();
+            if !self.colon() {
+                return Ok(e);
+            }
+            self.pos += 1;
+            let r = self.either()?;
+            e = Self::binary(BinOp::Both, s, e, r);
+        }
+    }
+
+    /// The thing a statement, a field or a `for` narrows: what stands before its first `:`.
+    fn head(&mut self) -> R<Expr> {
         self.either()
     }
 
@@ -1358,7 +1374,7 @@ impl Parser {
                 let span = join(start, from.span);
                 entries.push(Entry::Copy { from, span });
             } else {
-                let e = self.expr()?;
+                let e = self.head()?;
                 if entries.is_empty() && self.is_word("for") {
                     return err(
                         e.span,
@@ -1450,7 +1466,7 @@ impl Parser {
                 break;
             }
             let start = self.span();
-            let e = self.expr()?;
+            let e = self.head()?;
             // `k: v in s`: the fields of a struct, each its name and its value
             let mut condition = None;
             if self.colon() {
@@ -1460,6 +1476,8 @@ impl Parser {
                     let list = self.expr()?;
                     let span = join(start, list.span);
                     let pspan = join(e.span, v.span);
+                    // over a list, `x: P` is the member `x` narrowed by `P`
+                    let member = to_pattern(Self::binary(BinOp::Both, pspan, e.clone(), v.clone()));
                     clauses.push(Clause {
                         pattern: Pattern {
                             kind: PatternKind::List {
@@ -1471,6 +1489,7 @@ impl Parser {
                         list,
                         span,
                         fields: true,
+                        member: Some(member),
                     });
                     if !self.eat_comma() && !self.at_end() {
                         return err(
@@ -1518,6 +1537,7 @@ impl Parser {
                     list,
                     span,
                     fields: false,
+                    member: None,
                 });
             } else if clauses.is_empty() {
                 return err(
@@ -1715,6 +1735,7 @@ fn spread(parts: Vec<Expr>, span: Span) -> Expr {
         list,
         span,
         fields: false,
+        member: None,
     };
     let f = For {
         fields: false,

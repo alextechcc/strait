@@ -35,7 +35,7 @@ impl Ev {
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
         let clause = &f.clauses[0];
-        let ast::Clause { list, pattern, .. } = clause;
+        let ast::Clause { list, .. } = clause;
         let in_braces = std::mem::take(&mut self.walk_in_braces);
         let src = self.eval(list, env)?;
         let src = match src {
@@ -76,6 +76,7 @@ impl Ev {
             }
         }
         if !is_list_value(&src) {
+            let pattern = self.clause_pattern(clause);
             return self.walk_set(f, pattern, env, src, list.span);
         }
         if self.list_ends(&src)? != Some(true) {
@@ -130,24 +131,32 @@ impl Ev {
         let is_struct = match src {
             V::Struct(sv) => !sv.has("len") && !sv.has("first"),
             V::Map(_) => true,
+            // a value that arrives: a struct or a map when it is not a list
+            V::Res(_, set) => self.res_member_set(set).is_none(),
             _ => false,
         };
-        if is_struct && !clause.fields {
+        let known_struct = is_struct && !matches!(src, V::Res(..));
+        if known_struct && !clause.fields {
             return err(
                 "E-WALK",
                 clause.span,
                 "a struct is walked as its fields, each a name and a value: `for k: v in s`",
             );
         }
-        // (what is not known yet is asked about where it is known)
-        if clause.fields && !is_struct && !matches!(src, V::Never | V::Any | V::Lazy(_) | V::Res(..)) {
-            return err(
-                "E-WALK",
-                clause.span,
-                "`k: v` walks the fields of a struct, and this is not one: a list is walked as its members, `for x in xs`",
-            );
+        if clause.fields {
+            self.walks_struct.insert(clause as *const ast::Clause as usize, is_struct);
         }
         Ok(())
+    }
+
+    /// The pattern an `in` part walks with: `k: v` over a struct is its fields' `[k, v]`;
+    /// over anything else the member `k` narrowed by `v` (`walk_kind` says which).
+    pub(crate) fn clause_pattern<'a>(&self, clause: &'a ast::Clause) -> &'a ast::Pattern {
+        let key = clause as *const ast::Clause as usize;
+        match (&clause.member, self.walks_struct.get(&key)) {
+            (Some(m), None | Some(false)) => m,
+            _ => &clause.pattern,
+        }
     }
 
     pub(crate) fn walk_order(&mut self, src: V, in_braces: bool, span: Span) -> R<V> {
@@ -411,12 +420,7 @@ impl Ev {
             return Ok(());
         }
         match &f.clauses[k] {
-            ast::Clause {
-                pattern,
-                list,
-                span,
-                ..
-            } => {
+            ast::Clause { list, span, .. } => {
                 let members = match first {
                     Some(x) => vec![x],
                     None => {
@@ -456,6 +460,7 @@ impl Ev {
                         }
                     }
                 };
+                let pattern = self.clause_pattern(&f.clauses[k]);
                 for x in members {
                     let env2 = push(env, Frame::Local(names.clone()));
                     let mut binds = Vec::new();

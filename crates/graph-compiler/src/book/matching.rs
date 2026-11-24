@@ -82,7 +82,7 @@ impl Ev {
                         let first = first.clone();
                         return self.fits(v, &first, n.span);
                     }
-                    self.lint_new_capital(n, env);
+                    self.lint_new_slip(n, env);
                 }
                 out.push((n.name.clone(), v.clone()));
                 Ok(Fit::Yes)
@@ -499,7 +499,7 @@ impl Ev {
                 ast::PatternKind::Name(n) => {
                     let new = !self.pattern_reads(&n.name, env)?;
                     if new {
-                        self.lint_new_capital(n, env);
+                        self.lint_new_slip(n, env);
                     }
                     new
                 }
@@ -816,35 +816,53 @@ impl Ev {
         }
     }
 
-    /// Lint: a capitalised name that a pattern makes new. Capitalised names are sets and tags
-    /// by habit, so a new one is most likely a misspelt one (`Missign`).
-    fn lint_new_capital(&mut self, n: &ast::Name, env: &Env) {
-        if !n.name.starts_with(|c: char| c.is_ascii_uppercase()) {
+    /// Lint: a name a pattern makes new that is a slip of a tag or a set in scope (`Missign`
+    /// beside `Missing`): it fits anything, where the name it is near would have tested.
+    /// Whether it is a slip is told by the names around and what they are, never by how a
+    /// name is spelt.
+    fn lint_new_slip(&mut self, n: &ast::Name, env: &Env) {
+        if n.name.chars().count() < 4 {
             return;
         }
-        let near = self.name_hint(&n.name, env);
-        let mut w = super::Error::new(
-            "W-PATTERN-NEW-NAME",
-            n.span,
-            format!(
-                "this makes a new name `{0}`, which fits anything: no set or tag of that spelling exists",
-                n.name
-            ),
-        );
-        w = match near {
-            Some(h) => w.with_help(h),
-            None => w.with_help(format!("to name the part, write a lowercase name; to test it, define `{}`", n.name)),
+        let Some(near) = self.near_name(&n.name, env) else {
+            return;
         };
-        self.warn(w);
+        // only a name that would have tested is a slip: a tag or a set (`Missing`, `Int32`),
+        // not one value (`words`, beside a new `word`)
+        let near_name = ast::Name { name: near.clone(), span: n.span };
+        let tests = match self.lookup(&near_name, env) {
+            Ok(V::Val(crate::value::Value::Tag(..))) => true,
+            Ok(V::Ty(_) | V::Num(_) | V::Cmp(..) | V::Sect(_) | V::Union(_) | V::Inter(_) | V::Rec(_)) => true,
+            _ => false,
+        };
+        if !tests {
+            return;
+        }
+        self.warn(
+            super::Error::new(
+                "W-PATTERN-NEW-NAME",
+                n.span,
+                format!(
+                    "this makes a new name `{0}`, which fits anything: nothing in scope is called `{0}`",
+                    n.name
+                ),
+            )
+            .with_help(format!("did you mean `{near}`? To name the part, choose a name further from it")),
+        );
     }
 
-    /// Lint: a lowercase name of a pattern that is read only because an included file or the
-    /// library says something about it (`item` from `html.graph`). The program may well have
-    /// meant a new name.
+    /// The name in scope one slip from `name`, if there is one.
+    fn near_name(&mut self, name: &str, env: &Env) -> Option<String> {
+        let hint = self.name_hint(name, env)?;
+        let start = hint.find("did you mean `")? + "did you mean `".len();
+        let rest = &hint[start..];
+        Some(rest[..rest.find('`')?].to_string())
+    }
+
+    /// Lint: a name of a pattern that is read only because an included file says something
+    /// about it (`item` from `html.graph`): the program may well have meant a new name. (The
+    /// library's names are the language's words, and are meant.)
     fn lint_read_from_elsewhere(&mut self, n: &ast::Name, env: &Env) {
-        if !n.name.starts_with(|c: char| c.is_ascii_lowercase()) {
-            return;
-        }
         // the scope the pattern is written in: the program's file, an included one, or the
         // library's
         let mut here: Option<usize> = None;
@@ -867,12 +885,10 @@ impl Ev {
         let from = match self.meaning(n, env, 0) {
             super::eval::Meaning::Def { i, .. } => {
                 let d = &self.defs[i];
-                if !d.lib && Some(d.scope) == here {
+                if d.lib || Some(d.scope) == here {
                     return;
                 }
-                if d.lib {
-                    "the library".to_string()
-                } else if d.scope != 0 {
+                if d.scope != 0 {
                     match &self.scope_modules[d.scope] {
                         Some(m) => format!("`{m}.graph`"),
                         None => "an included file".to_string(),

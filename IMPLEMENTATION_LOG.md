@@ -2098,9 +2098,9 @@ Decided by the designer: one rule for every name of every pattern.
   `E-WALK` (`forc.rs`, `walk_kind`). **A `for` in braces is `{ k: v for … }`** (`struct_body`;
   `For::fields`, the body kept as the pair `[k, v]`, so the evaluator, the rules and the
   code generator are unchanged); `{ [k, v] for … }` is refused with that help.
-- **Lints**: `W-PATTERN-NEW-NAME` (a capitalised new name, with the nearest name as help),
-  `W-PATTERN-READS` (a lowercase name read only because an included file or the library
-  has it), `W-ARM-NEVER` (the arm that names the rest, never taken in any place the `match`
+- **Lints**: `W-PATTERN-NEW-NAME` (a new name one slip from a tag or a set in scope; first built on
+  capitals, changed the same day since no rule may look at spelling), `W-PATTERN-READS` (a
+  name read only because an included file has it), `W-ARM-NEVER` (the arm that names the rest, never taken in any place the `match`
   of the program's own file was worked out: `Ev::rest_arms`, gathered by `warnings`).
 - **Notebook** (`page.html`, `hl`): in an arm's pattern and between `for` and `in`, a
   lowercase name the cells define is drawn as read (`k-read`), any other as new (`k-bind`,

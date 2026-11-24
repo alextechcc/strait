@@ -60,9 +60,8 @@ fn a_record_is_walked_as_its_pairs() {
     let e = source(&format!("{point}v: [p for p in point];")).evaluate().err().expect("refused");
     assert_eq!(e.code, "E-WALK");
     assert!(e.message.contains("`for k: v in s`"), "{}", e.message);
-    // and a list as its members
-    let e = source("ps: [[1, 2]];\nv: [a for a: b in ps];").evaluate().err().expect("refused");
-    assert_eq!(e.code, "E-WALK");
+    // and a list as its members: there `x: P` is the member narrowed by `P`
+    shows("xs: [1, 5, 9];\nv: [x for x: > 2 in xs];", "v", "[5, 9]");
     // and a struct can be made from what is walked
     shows(
         &format!("{point}v: {{ k: w * 2 for k: w in point }};"),

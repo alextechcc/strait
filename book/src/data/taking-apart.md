@@ -53,15 +53,15 @@ same, since `b` is a field of the braces around).
 **Choosing a name.** Since what is in scope decides, a name that is meant to be new must be
 one nothing else has. The compiler says so when it may not be:
 
-- a capitalised name that comes out new is most likely a misspelt set or tag:
+- a new name one slip from a tag or a set in scope is most likely that name misspelt:
 
   ```text
-  warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anything: no set or tag of that spelling exists
-    = help: did you mean `Missing`?
+  warning[W-PATTERN-NEW-NAME]: this makes a new name `Missign`, which fits anything: nothing in scope is called `Missign`
+    = help: did you mean `Missing`? To name the part, choose a name further from it
   ```
 
-- a lowercase name that is read only because an included file or the library has it (the
-  HTML library names its elements `a`, `b`, `p`, `item`, …):
+- a name that is read only because an included file has it (the HTML library names its
+  elements `a`, `b`, `p`, `item`, …):
 
   ```text
   warning[W-PATTERN-READS]: `item` here tests against `item` from `html.graph`

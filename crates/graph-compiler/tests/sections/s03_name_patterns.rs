@@ -166,13 +166,19 @@ fn an_included_file_changes_what_a_pattern_reads_and_says_so() {
 }
 
 #[test]
-fn a_capitalised_new_name_is_a_warning() {
+fn a_new_name_one_slip_from_a_name_in_scope_is_a_warning() {
     let p = program("tag Missing;\nx: match 3 { Missign => 1 };");
     let w = p.warnings();
     let found = w.iter().find(|w| w.code == "W-PATTERN-NEW-NAME").expect("warned");
     assert!(found.message.contains("`Missign`"), "{}", found.message);
     assert!(found.help.as_deref().unwrap_or("").contains("`Missing`"), "{:?}", found.help);
-    // a lowercase new name is the usual thing
+    // the same whatever the spelling: a set's name too
+    let p = program("small: Int & < 10;\nx: match 3 { smal => 1 };");
+    assert!(p.warnings().iter().any(|w| w.code == "W-PATTERN-NEW-NAME"));
+    // near a name of one value it is no slip (`word` beside `words`)
+    let p = program("words: [\"a\"];\nx: [word for word in words];");
+    assert!(p.warnings().is_empty(), "{:?}", p.warnings());
+    // a new name near nothing is the usual thing
     let p = program("x: match 3 { n => n };");
     assert!(p.warnings().is_empty(), "{:?}", p.warnings());
 }
