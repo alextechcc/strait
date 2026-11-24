@@ -187,22 +187,115 @@
   .tabrow .inclib:hover { color:var(--fg); background:var(--sel); }
   .tabrow .rtbtn { border-radius:0; }
   .tabrow .tabbar { flex:1 1 auto; min-width:0; border-bottom:0; padding-left:0; }
-  /* the runner cell: always first; its inputs, its Rust, what the compiler says, what a run gave */
-  .runner { background:var(--card); border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:8px; margin:0 0 12px; display:grid; min-width:0; }
-  .runner.bad { border-left-color:var(--warn); }
-  .rn-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; padding:4px 8px; min-width:0; }
-  .rn-head .rn-title { font:600 11px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
-  .rn-head .note { min-width:0; overflow-wrap:anywhere; font-size:12px; }
-  .rn-head .sp { flex:1; }
-  .rn-head button.tiny { padding:0 8px; font-size:12px; min-height:24px; }
-  .runner .rn-inputs { padding:4px 10px 8px; border-top:1px solid var(--line); }
-  /* (its Rust scrolls in a box of its own: the notebook's cells stay near the top) */
-  .runner .ed { border-top:1px solid var(--line); border-radius:0; }
-  .runner .ed textarea { overflow:hidden; }
-  .runner.folded .ed { display:none; }
+  /* the runner: a strip at the top of the notebook (what supplies the inputs, whether it
+     runs), and the Runner tab (the inputs and outputs of the whole program, the Rust) */
+  .rnstrip { display:flex; align-items:center; gap:4px 10px; flex-wrap:wrap; min-width:0; margin:0 0 10px; padding:3px 4px 3px 10px; background:var(--card); border:1px solid var(--line); border-left:3px solid var(--accent); border-radius:8px; font-size:12.5px; }
+  .rnstrip.bad { border-left-color:var(--warn); }
+  .rnstrip .rs-title { font:600 11px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
+  .rnstrip .rs-text { flex:1 1 12em; min-width:0; color:var(--muted); overflow-wrap:anywhere; }
+  .rnstrip .rs-bad { color:var(--warn); }
+  .rnstrip button.tiny { padding:0 10px; font-size:12.5px; min-height:26px; }
+  .runnerpane .rp-head { flex-wrap:wrap; min-height:34px; }
+  .runnerpane .rp-supply { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; min-width:0; flex:0 1 auto; }
+  .runnerpane .rp-supply select { font-size:12.5px; padding:1px 6px; max-width:min(100%, 16em); }
+  .runnerpane button.tiny, .runnerpane .rp-head button { padding:1px 8px; font-size:12px; min-height:24px; }
+  .runnerpane.bad .rp-head { box-shadow:inset 3px 0 0 var(--warn); }
+  .runnerpane .body { display:flex; flex-direction:column; gap:10px; container-type:inline-size; }
+  .runnerpane [hidden] { display:none !important; }
+  .rn-warn { margin:4px 0; padding:6px 8px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--muted); font-size:12px; border:1px solid var(--line); border-radius:6px; max-height:14em; overflow:auto; }
+  .rp-state { font-size:12px; overflow-wrap:anywhere; }
+  .rp-note { color:var(--warn); font-size:12.5px; }
+  .rp-kinds { border:1px solid var(--line); border-radius:8px; padding:6px 10px; display:grid; gap:4px; background:var(--bg); }
+  .rp-kind { display:flex; gap:10px; align-items:baseline; flex-wrap:wrap; }
+  .rp-kind button { min-width:7em; }
+  .rp-kind.nofit button { opacity:.5; cursor:not-allowed; }
+  .rp-kind .note { font-size:12px; min-width:0; overflow-wrap:anywhere; flex:1 1 14em; }
+  .rp-controls { border:1px solid var(--line); border-radius:8px; padding:6px 10px; display:grid; gap:8px; background:color-mix(in srgb, var(--accent) 5%, var(--card)); min-width:0; }
+  .rp-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; min-width:0; }
+  .rp-ctitle { font:600 11px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--accent); }
+  .rp-every { display:inline-flex; align-items:center; gap:4px; font-size:13px; }
+  .rp-every input { width:6em; padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
+  .rp-table { overflow:auto; max-height:16em; }
+  .rp-table table { border-collapse:collapse; font-size:12.5px; }
+  .rp-table th, .rp-table td { border-bottom:1px solid var(--line); padding:2px 10px 2px 0; text-align:left; white-space:nowrap; }
+  .rp-table th { color:var(--muted); font-weight:600; }
+  .rp-msgs { display:grid; gap:8px; min-width:0; }
+  .rp-composer { display:inline-flex; flex-wrap:wrap; gap:6px; min-width:0; }
+  .rp-composer select.v, .rp-composer input.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); }
+  .rp-model pre { margin:2px 0; }
+  .rp-log ol { margin:2px 0; padding-left:2em; font-size:13px; }
+  .rp-log li { margin:2px 0; overflow-wrap:anywhere; }
+  .rp-controls .inhead, .rp-colhead { font:600 10.5px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .rp-flow { position:relative; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); column-gap:72px; align-items:start; min-width:0; }
+  .rp-lines { position:absolute; left:0; top:0; pointer-events:none; overflow:visible; z-index:0; }
+  .rp-col { position:relative; z-index:1; display:grid; gap:10px; min-width:0; align-content:start; }
+  .rp-line { fill:none; stroke:var(--viz-in); stroke-width:1.2; opacity:.35; }
+  .rp-line.kept { stroke:var(--viz-test); stroke-dasharray:4 3; opacity:.6; }
+  .rp-lighting .rp-line { opacity:.12; }
+  .rp-lighting .rp-line.on { opacity:1; stroke-width:2; }
+  .rp-group, .rp-card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:4px 10px 6px; min-width:0; box-shadow:var(--cellshadow); }
+  .rp-group.rp-rust { border-style:dashed; }
+  .rp-ghead, .rp-cardhead { font-size:13px; overflow-wrap:anywhere; padding:2px 0; }
+  .rp-ghead .note, .rp-takes { font-size:12px; }
+  .rp-rt { color:var(--muted); font-size:12px; }
+  .rp-in { display:grid; gap:2px; padding:4px 0; border-top:1px solid var(--line); font-size:12.5px; }
+  .rp-in:first-of-type { border-top:0; }
+  .rp-inhead { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; min-width:0; }
+  .rp-set { color:var(--muted); font-size:12px; overflow-wrap:anywhere; min-width:0; }
+  .rp-badge { font-size:11px; padding:0 6px; border-radius:9px; background:var(--viz-test-bg); color:var(--viz-test); border:1px solid color-mix(in srgb, var(--viz-test) 40%, transparent); }
+  .rp-goto { margin-left:auto; }
+  .rp-in input.v, .rp-in select.v, .rp-compose input.v, .rp-compose select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
+  .rp-in input.vtext { width:min(100%, 18em); }
+  .rp-in input.vnum { width:min(100%, 10em); }
+  .rp-out { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 8px; padding:3px 4px; margin:0 -4px; border-radius:5px; cursor:pointer; font-size:12.5px; min-width:0; }
+  .rp-out:hover, .rp-out:focus-visible { background:var(--sel); outline:none; }
+  .rp-out.rp-name { cursor:default; }
+  .rp-out.rp-name:hover { background:none; }
+  .rp-out .rp-v { overflow-wrap:anywhere; min-width:0; }
+  .rp-out .rp-v.rn-chg { animation:flash 1.2s; }
+  .rp-out .rp-reads { display:none; font-size:11.5px; flex-basis:100%; }
+  .rp-loop { font-size:11.5px; color:var(--viz-test); }
+  .rp-lit { background:var(--sel); box-shadow:0 0 0 1px var(--accent); border-radius:5px; }
+  .rp-in.rp-lit { padding-left:4px; padding-right:4px; }
+  .rn-out:empty { display:none; }
+  .rp-rust > summary { cursor:pointer; font-size:13px; color:var(--muted); padding:2px 0; }
+  .rp-rust[open] > summary { color:var(--fg); }
+  .rp-rusthead { display:flex; flex-wrap:wrap; align-items:center; gap:4px 8px; margin:4px 0; font-size:12px; }
+  .rp-rusthead .sp { flex:1; }
+  .rp-diff { border-left:3px solid var(--viz-test); padding:2px 0 2px 8px; font-size:13px; margin:4px 0; }
+  .rp-difflines { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:4px 0; }
+  .rp-difflines .d-add { color:var(--viz-out); } .rp-difflines .d-del { color:var(--warn); }
+  .rp-rust .ed { border:1px solid var(--line); border-radius:6px; }
+  .rp-rust .ed textarea { overflow:hidden; }
+  .rp-rust .ed textarea[readonly] { caret-color:transparent; }
+  .vdecided { display:inline-flex; gap:5px; align-items:baseline; padding:1px 6px; border:1px dashed var(--line); border-radius:5px; color:var(--muted); }
+  .vdecided .vdv { color:var(--fg); }
+  .vbad > input.v, .vbad > select.v, .vbad input.v:first-of-type { border-color:var(--warn) !important; }
+  .vwhy { display:block; flex-basis:100%; color:var(--warn); font:12px system-ui, sans-serif; }
+  .inbox.checking .inmeta { color:var(--muted); }
+  .inbox.keptnow input.v, .inbox.keptnow select.v, .inbox.keptnow .vbool { opacity:.5; }
+  .inbox .inwhy.innow { color:var(--muted); }
+  .inchips { display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px; padding:2px 0; }
+  .inchips .inhead { margin-right:2px; }
+  .inchip { font-size:12px; padding:0 8px; min-height:24px; border-radius:12px; background:var(--card); }
+  .inchip.refused { border-color:var(--warn); }
+  .inchip .inchipv { color:var(--muted); }
+  /* a phone (or a narrow pane): one column, cards stacked, no lines (an output tapped lights
+     the inputs it reads) */
+  @media (max-width: 900px) {
+    .rp-flow { grid-template-columns:minmax(0, 1fr); row-gap:10px; }
+    .rp-lines { display:none; }
+    .rp-out .rp-reads { display:block; }
+  }
+  @container (max-width: 620px) {
+    .rp-flow { grid-template-columns:minmax(0, 1fr); row-gap:10px; }
+    .rp-lines { display:none; }
+    .rp-out .rp-reads { display:block; }
+  }
   .rn-mark { position:absolute; height:3px; pointer-events:none; background:repeating-linear-gradient(90deg, var(--warn) 0 3px, transparent 3px 5px); }
   .rn-mark.warning { opacity:.55; }
-  .rn-errors { margin:0; padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--warn); font-size:12.5px; border-top:1px solid var(--line); }
+  .rn-errors { margin:0; padding:8px 10px; white-space:pre-wrap; overflow-wrap:anywhere; color:var(--warn); font-size:12.5px; border:1px solid var(--line); border-radius:6px; max-height:18em; overflow:auto; }
+  body.fixedtab .rnstrip, body.filetab .rnstrip { display:none; }
   .rn-errors.warnonly { color:var(--muted); }
   .rn-out { padding:0 10px; min-width:0; }
   .rn-out > * { margin:6px 0; }
@@ -224,7 +317,6 @@
   .rn-refused .rn-value { margin:2px 0 0; color:var(--muted); font-size:12px; }
   .rn-out details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
   .rn-out details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
-  body.fixedtab .runner, body.filetab .runner { display:none; }
   /* a cell being written: its inline values come back when it has been worked out again */
   .cell.typing .ed .hint { display:none; }
   /* a Markdown cell reads as the page's text until it is written */
@@ -484,7 +576,7 @@
   <b>graph</b>
   <select id="examples"><option value="">Examples…</option></select>
   <button id="reset" title="clear every cell and start again">new notebook</button>
-  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="rusttypes">Rust: Types</option><option value="rustimpls">Rust: Impls</option><option value="graph">Graph</option><option value="docs">Docs</option><option value="book">Book</option><option value="assistant">Assistant</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
+  <select id="panels" aria-label="show a panel"><option value="">Panels…</option><option value="notebook">Notebook</option><option value="rusttypes">Rust: Types</option><option value="rustimpls">Rust: Impls</option><option value="graph">Graph</option><option value="docs">Docs</option><option value="book">Book</option><option value="assistant">Assistant</option><option value="runner">Runner</option><option disabled>──────</option><option value="-reset">Reset the layout</option></select>
   <a id="export" href="/api/export" download="session.graph" title="save every cell's statements as one .graph file">export .graph</a>
   <button id="saveipynb" title="save the notebook (its cells, Markdown, outputs and file tabs) as a Jupyter .ipynb file">save .ipynb</button>
   <button id="openipynb" title="open a Jupyter .ipynb notebook">open .ipynb</button><input type="file" id="ipynbfile" accept=".ipynb,application/x-ipynb+json,application/json" hidden>
@@ -495,17 +587,28 @@
 
 <template id="t-notebook"><div class="pane" data-id="notebook">
   <div class="tabrow"><div id="tabbar" class="tabbar" role="tablist" aria-label="the notebook and the files it includes"></div><span class="note busy" id="busy" hidden>working…</span><button id="inputsreset" class="inclib" hidden title="put every input back where it starts">reset inputs</button><button id="inclib" class="inclib" aria-haspopup="dialog" title="include one of the libraries this page has, file by file">+ library</button></div>
-  <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="runner" aria-label="the runner cell: the Rust that runs the notebook">
-      <div class="rn-head"><button id="rnfold" class="tiny" aria-label="show or hide the runner's Rust" aria-expanded="true">▾</button><span class="rn-title">runner</span><span class="note" id="rnstate">…</span><span class="sp"></span><button id="rndefault" class="tiny" hidden title="forget this cell and take the one generated from the program's inputs again">generated cell</button><button id="rnreset" class="tiny" title="make the runner's state its Default again">reset state</button></div>
-      <div class="pv tree rn-inputs" id="rninputs" aria-label="the inputs of run"></div>
-      <div class="ed" id="rned"><pre class="mono" id="rnpre"></pre><textarea id="rnta" spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="the runner cell (Rust)"></textarea></div>
-      <pre class="mono rn-errors" id="rnerrors" hidden></pre>
-      <div class="rn-out" id="rnout" aria-live="polite"></div>
-    </div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
+  <div class="body" id="cellsview"><div id="peek" role="dialog" aria-label="definition" hidden></div><div id="libpick" role="dialog" aria-label="include a library" hidden><div class="lp-head"><input id="libpickq" type="search" placeholder="search the libraries…" aria-label="search the libraries" autocapitalize="off" autocorrect="off" spellcheck="false"><button type="button" id="libpickx" aria-label="close">✕</button></div><div id="libpicklist" role="listbox" aria-label="libraries"></div></div><div id="runnerbox" class="rnstrip" role="status" aria-label="the runner: what supplies the program's inputs"><span class="rs-title">runner</span><span id="rnstrip" class="rs-text">…</span><button type="button" id="rnopen" class="tiny" title="the inputs and outputs of the whole program, and the Rust that runs it">Runner ↗</button></div><div id="cells"></div><div id="chips" role="listbox" aria-label="suggestions"></div><button class="addcell" id="addcell" title="add a cell at the end (B on the last cell)" aria-label="add a cell at the end">+</button>
     <div class="welcome" id="welcome" hidden><p>Write a statement, such as <code>age: Int32: >= 18;</code>, or an expression without <code>;</code>, such as <code>[3, 1, 2].sorted</code>, to see its value. Cells run as you type.</p>
-    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. The runner cell at the top is the Rust that runs the program: its inputs are in the box under it.</p></div></div>
+    <p>New here? Pick one of the <b>Examples</b> above, or browse the <b>Docs</b> panel, or read the <a href="#book-README.md">Book</a>. A cell shows what its last line leaves without a <code>;</code>, as in IPython: <code>x: 3</code> shows 3, <code>x: 3;</code> nothing. Hover a name for its definition and value; right-click it for more. An input's control is under the cell that declares it; the <b>Runner</b> tab (the strip at the top) shows the inputs and outputs of the whole program and the Rust that runs it.</p></div></div>
 </div></template>
 
+<template id="t-runner"><div class="pane runnerpane" data-id="runner">
+  <header class="rp-head"><span id="rpsupply" class="rp-supply"></span><span class="sp"></span><button type="button" id="rnreset" hidden title="start the runner's state again (the steps, the messages)">Reset</button></header>
+  <div class="body" id="rpbody">
+    <div id="rpkinds" class="rp-kinds" hidden></div>
+    <div class="note rp-state" id="rnstate">…</div>
+    <div class="note rp-note" id="rpnote" hidden></div>
+    <pre class="mono rn-errors" id="rnerrors" hidden></pre>
+    <div id="rpcontrols" class="rp-controls" hidden></div>
+    <div id="rpflow" class="rp-flow"><svg id="rplines" class="rp-lines" aria-hidden="true"></svg><div class="rp-col rp-ins" id="rpins" aria-label="the program's inputs"></div><div class="rp-col rp-outs" id="rpouts" aria-label="the structs Rust runs, and their outputs"></div></div>
+    <div class="rn-out" id="rnout" aria-live="polite"></div>
+    <details id="rprust" class="rp-rust"><summary id="rprustsum">Rust the notebook drives (generated)</summary>
+      <div class="rp-rusthead"><span class="note">read-only while it is generated; Edit makes it your own (Custom)</span><span class="sp"></span><button type="button" id="rnedit" class="tiny">Edit</button><button type="button" id="rndefault" class="tiny" hidden title="forget your cell and take the generated one again">Back to the generated cell</button></div>
+      <div id="rpdiff" class="rp-diff" hidden></div>
+      <pre class="mono rn-warn" id="rnwarn" hidden></pre>
+      <div class="ed" id="rned"><pre class="mono" id="rnpre"></pre><textarea id="rnta" readonly spellcheck="false" autocapitalize="off" autocorrect="off" autocomplete="off" aria-label="the runner cell (Rust)"></textarea></div>
+    </details>
+  </div></div></template>
 <template id="t-docs"><div class="pane" data-id="docs"><div class="docstop"><button id="docsprev" title="back (Alt+←)" aria-label="back">←</button><button id="docsnext" title="forward (Alt+→)" aria-label="forward">→</button><select id="docsfile" aria-label="whose docs"></select><input id="docsq" type="search" placeholder="search the docs…" aria-label="search the docs" autocapitalize="off" autocorrect="off" spellcheck="false"><button id="docsbook" title="the book of the language (the Book panel)">Book</button></div>
   <div class="body" id="docsbody"><p class="note">loading…</p></div></div></template>
 <template id="t-book"><div class="pane bookpane" data-id="book"><div class="docstop booktop"><button id="booktoc" aria-controls="booknav" aria-expanded="true" title="show or hide the contents" aria-label="contents">☰</button><button id="bookprev" title="back (Alt+←)" aria-label="back">←</button><button id="booknext" title="forward (Alt+→)" aria-label="forward">→</button><input id="bookq" type="search" placeholder="search the book…" aria-label="search the book" autocapitalize="off" autocorrect="off" spellcheck="false"></div>
@@ -662,8 +765,8 @@ function hlRust(src) {
 // cannot be read gives the default: the notebook, and beside it Rust: Types, Rust: Impls,
 // Graph, Docs and the Assistant as tabs. On a phone the panes are tabs of one group, and are
 // not dragged.
-const PANES = ["notebook", "rusttypes", "rustimpls", "graph", "docs", "book", "assistant"];
-const TITLES = { notebook:"Notebook", rusttypes:"Rust: Types", rustimpls:"Rust: Impls", graph:"Graph", docs:"Docs", book:"Book", assistant:"Assistant" };
+const PANES = ["notebook", "rusttypes", "rustimpls", "graph", "docs", "book", "assistant", "runner"];
+const TITLES = { notebook:"Notebook", rusttypes:"Rust: Types", rustimpls:"Rust: Impls", graph:"Graph", docs:"Docs", book:"Book", assistant:"Assistant", runner:"Runner" };
 const paneEl = {}, paneContainers = {};
 window.graphPaneEl = paneEl;
 for (const p of PANES) {
@@ -734,13 +837,15 @@ $("panels").onchange = () => {
   if (p === "-reset") resetLayout(); else if (p) showTab(p);
 };
 
-// ---- always live: there is no running and paused. The cells are always written in; the
-// Inputs pane (the parameters of the runner's `run`) is always there; a value given runs
-// the runner again and narrows every set that follows from it, at once; a cell edited is
-// checked and run again a moment after typing stops.
+// ---- always live: there is no running and paused. The cells are always written in; each
+// input has its control at the cell that declares it (and in the Runner tab); a value given
+// runs the runner again and narrows every set that follows from it, at once; a cell edited
+// is checked and run again a moment after typing stops.
 const runtime = true;
-// the runner cell (its code is further down: "the runner cell")
-const runner = { saved:store.get("graph.runner.inputs", {}) || {}, values:{}, eds:{}, order:"", timer:null, asked:0, last:null, dirty:false, edited:null, folded:store.get("graph.runner.fold", false) === true };
+// the runner and the store of the inputs (their code is further down: "the inputs, and the
+// runner")
+const runner = { timer:null, asked:0, last:null, dirty:false, chain:Promise.resolve(), steps:[], stepN:0, msgs:[], state:null, stateKey:null, out:null, playing:false, playTimer:null, compose:null, composeKey:null, door:null };
+const flow = { saved:flowSaved(), values:{}, inputs:{}, views:{}, pending:{}, why:{}, typed:{}, touched:{}, data:null, error:null, asked:0, timer:null, tabKey:null, lit:null, hover:null };
 // The tab shown can be written in: not the prelude or a pinned Rust tab (their cells are
 // not the program's: one added there would belong to nothing).
 const fixedTab = () => curTab >= 0 && !!tabs[curTab]?.readonly;
@@ -749,13 +854,13 @@ function runtimeCells() {
   document.querySelectorAll(".cell textarea").forEach(t => { t.readOnly = t.closest(".cell")?.dataset.id === "prelude"; });
 }
 function headerButtons() {
-  $("inputsreset").hidden = !Object.keys(runner.eds).length;
+  $("inputsreset").hidden = !Object.values(flow.inputs).some(i => !i.rust);
 }
 $("inputsreset").onclick = () => {
   treeGiven = []; lastEdited = null; lastRefused = null; givenVersion++;
   inputEds = {};
-  // every editor of the runner's inputs is made again, where it starts
-  runnerClearInputs();
+  // every editor of the inputs is made again, where it starts
+  flowClear();
 };
 
 // ---------------------------------------------------------------- the notebook
@@ -910,22 +1015,18 @@ function cellDiv(id) { return document.querySelector(`.cell[data-id="${id}"]`); 
 function waitingHtml(r) {
   const ws = r.waits_for || [];
   if (!ws.length) return '<span class="note">waiting for its inputs…</span>';
-  const one = ([n, why]) => `<button type="button" class="waitin" data-in="${esc(n)}"${typeof why === "string" && why !== "set" ? ` title="${esc(why)}"` : ""}>${esc(n)}</button> <span class="waitwhy">${why == null ? "(not given)" : why === "set" ? "(what it is given is still a set of many values)" : `(${esc(runner.eds[n] ? shownValue(n) + " is not taken" : "not taken")})`}</span>`;
+  const one = ([n, why]) => `<button type="button" class="waitin" data-in="${esc(n)}"${typeof why === "string" && why !== "set" ? ` title="${esc(why)}"` : ""}>${esc(n)}</button> <span class="waitwhy">${why == null ? "(not given)" : why === "set" ? "(what it is given is still a set of many values)" : `(${esc(flow.values[n] !== undefined ? shownValue(n) + " is not taken" : "not taken")})`}</span>`;
   return `<span class="note">waiting for its inputs… ${ws.map(one).join(", ")}</span>`;
 }
 // what an input's editor holds, written short
 function shownValue(n) {
-  let t; try { t = JSON.stringify(runner.values[n]); } catch { t = ""; }
+  let t; try { t = JSON.stringify(flow.values[n]); } catch { t = ""; }
   t = t ?? "";
   return t.length > 24 ? t.slice(0, 23) + "…" : t;
 }
 document.addEventListener("click", e => {
   const b = e.target.closest?.(".waitin"); if (!b) return;
-  const row = document.querySelector(`#rninputs .row.inp[data-p="${CSS.escape(b.dataset.in)}"]`); if (!row) return;
-  if (runner.folded) rn("rnfold")?.click();
-  row.scrollIntoView({ block:"center", behavior:"smooth" });
-  row.classList.remove("changed"); void row.offsetWidth; row.classList.add("changed");
-  row.querySelector("input, select, textarea, button")?.focus({ preventScroll:true });
+  focusInput(b.dataset.in);
 });
 function showResult(id, flash) {
   const d = cellDiv(id); if (!d) return; const r = results[id]; const out = d.querySelector(".out");
@@ -1234,9 +1335,8 @@ function newNotebook() {
   clearTimeout(notebookTimer); clearTimeout(treeTimer); running++; treeAsked++;
   mainCells = cells = []; tabs = []; curTab = -1; drawTabs(); results = {}; treeGiven = []; givenVersion++; lastTexts = {}; lastEdited = lastRefused = null; edited = false;
   inputEds = {};
-  // (the inputs of the notebook before are not this one's: its pane starts empty)
-  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null; runner.last = null; runner.asked++; clearTimeout(runner.timer); refusals = {}; saveInputs();
-  rn("rninputs")?.replaceChildren(); rn("rnout")?.replaceChildren(); headerButtons();
+  // (the inputs of the notebook before are not this one's: they start empty)
+  clearTimeout(runner.timer); refusals = {}; flowForget(); headerButtons();
   $("status").textContent = "";
   rustWhole = null; rustFocus = null; for (const k of RUST_KINDS) rustPane(k).code.textContent = ""; steps = []; vizShown = ""; drawViz(true); $("vizinfo").textContent = "";
   renderCells(); addCell(0, "");
@@ -1970,10 +2070,8 @@ async function loadTree(focusPath) {
   if (lastRefused?.path && !refusals[lastRefused.path]) refusals[lastRefused.path] = lastRefused;
   // what was taken, each path once, written in the language (unless more was given since)
   // (a value from an editor is given again as the editor sent it)
-  if (r.given && version === givenVersion) treeGiven = r.given.filter(([p]) => !(p in runner.values)).map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
+  if (r.given && version === givenVersion) treeGiven = r.given.filter(([p]) => !(p in flow.inputs)).map(([p, v, j]) => j ? [p, j.ui, "ui"] : [p, v, "value"]);
   treeData = r; patternNames = new Set([...(r.names || []), ...(r.loaded || [])].map(n => n.label));
-  // (no runner: the pane's inputs are the program's, known now; new ones are given at once)
-  if (programInputs()) { headerButtons(); clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 0); }
   drawPreviews(focusPath);
   $("viznames").innerHTML = (r.names || []).map(n => `<option value="${esc(n.label ?? n.path)}">`).join("");
   for (const result of r.results || []) {
@@ -1983,6 +2081,7 @@ async function loadTree(focusPath) {
   }
   // the answers given with the inputs are inline too
   if ((r.results || []).length) drawPreviews();
+  try { drawRunnerTab(); } catch (e) { console.warn("the Runner tab could not be drawn", e); }
 }
 // In Runtime, writes the runtime state inline, as one more `:` right where the set is written,
 // faded: `n: Int32: 7`, `total: price * qty: 15`, a field of a struct after that field's set
@@ -2084,19 +2183,6 @@ function paintHints(d, c, texts = {}) {
   }
   fitHints(d);
 }
-// In Runtime, a cell that defines inputs of the program has an Inputs box under its code:
-// each input by name, with its editor (a list's rows added and taken away, a struct's
-// fields, a choice's alternatives). Its value is then the hint after its set.
-function inputsBox(d, c) {
-  const pv = d.querySelector(".pv"); if (!pv) return;
-  // (the inputs are the runner's, in its pane at the top: a cell has no box of its own)
-  const ins = [];
-  const key = ins.map(n => n.path).join(",");
-  if (pv.dataset.inputs === key) { pv.hidden = !ins.length || !!c.fold; return; }
-  pv.dataset.inputs = key;
-  pv.innerHTML = ins.length ? `<div class="inhead">inputs</div>` + ins.map(n => `<div class="row inp" data-p="${esc(n.path)}"><span class="k-def">${esc(n.label)}</span><span class="inslot" data-in="${esc(n.path)}"></span></div>`).join("") : "";
-  pv.hidden = !ins.length || !!c.fold;
-}
 // a hint written over the text is cut to the room left on its line (an input's editor in
 // it always shows: then the value is what is cut)
 function fitHints(d) {
@@ -2115,23 +2201,14 @@ new ResizeObserver(() => { document.querySelectorAll(".cell").forEach(fitHints);
 function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
   for (const c of cells) { const d = cellDiv(c.id); if (d && d.querySelector("textarea")?.value === c.code) d.classList.remove("typing"); }
-  // a value the program does not take says so beside its input (unless the runner's run
-  // said already where the door refused it)
-  try {
-    for (const [name, e] of Object.entries(runner.eds)) {
-      if (e.inbox.classList.contains("refused") || e.meta.querySelector(".rnwhy")) continue;
-      const no = refusals[name], html = no ? `<span class="inwhy prog" title="${esc(no.full || "")}">the program does not take it: ${esc(no.why)}</span>` : "";
-      // (one the program takes now says so no more)
-      if (no ? e.meta.innerHTML !== html : !!e.meta.querySelector(".inwhy.prog")) e.meta.innerHTML = html;
-      e.inbox.classList.toggle("nottaken", !!no);
-    }
-  } catch (e) { console.warn("the runner's inputs could not be marked", e); }
+  // a value the program does not take says so beside each of its editors
+  try { paintAll(); } catch (e) { console.warn("the inputs could not be marked", e); }
   const texts = {};
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
     // a hint or a box that cannot be drawn is left out, never the notebook
     try { paintHints(d, c, texts); } catch (e) { console.warn("the values of a cell could not be drawn", e); }
-    try { inputsBox(d, c); } catch (e) { console.warn("the inputs of a cell could not be drawn", e); }
+    try { cellControls(d, c); } catch (e) { console.warn("the inputs of a cell could not be drawn", e); }
   }
   // what narrowed (or changed) flashes, like everything else that changes; what it was
   // is kept in its tooltip
@@ -2200,26 +2277,46 @@ function inline(n, room) {
   }
   return n.kind === "list" ? `[${parts.join(", ")}]` : `{ ${parts.join(", ")} }`;
 }
-// ---------------------------------------------------------------- the runner cell
-// The notebook's one Rust cell, always first: a struct `App` and its `run(&mut self, …)`,
-// whose parameters are the run-time inputs. The server builds it on the Rust of the cells
-// and runs it, shut off in a sandbox (`/api/runner`). The Inputs pane above it shows
-// exactly `run`'s parameters, each drawn from its Rust type (`make`); every change of an
-// input runs it again, and what `run` gives is shown under the cell. The same values are
-// given to the program's names of the same name, so the cells show their runtime state.
-// A notebook that has written no cell of its own has the one generated from its program.
-const rn = id => document.getElementById(id);
+// ---------------------------------------------------------------- the inputs, and the runner
+// One store of the program's inputs: `flow.values`, by path, kept in the browser
+// (`graph.flow.inputs`). Every editor of an input is a view of that store: the control at
+// the cell that declares the input, and its row in the Runner tab; editing one sets the
+// others (not the one being written in). Each editor is drawn from the input's whole set as
+// the program says it (`/api/flow`), so that a value outside the set cannot be given: a
+// pick where the set can be listed (`options`, choices said with another input), number
+// boxes within their bounds, a part another value decides shown and not edited
+// (`decided_by`), and a set no widget can keep a value in (`checked`) checked live by the
+// evaluator: what is typed is not used until it is in the set (the editor says the
+// language's reason, and the last good value stays in use). To try a value outside a set,
+// the program says a wider input and takes it apart with `match`.
+//
+// The runner is the Rust that runs the notebook (`/api/runner`): a plain cell that runs at
+// each change, or a kind that keeps state (Steps, Messages), or one's own (Custom). It and
+// the inputs and outputs of the whole program are in the Runner tab; the notebook has a
+// one-line strip of it at the top.
+const rn = $;
 // (a value written in the language is given as that text)
-const runnerGiven = () => Object.entries(runner.values).map(([n, v]) => [n, v, runner.eds[n]?.rust?.kind === "expr" ? "value" : "ui"]);
-// The editor of a parameter of `run` is its Rust type's, and nothing narrower: the Inputs
-// pane gives `run` what Rust would, so a value the program's set refuses can be given on
-// purpose, and the struct's door refuses it where it happens (under the cell, and beside the
-// input it is about).
-// What the program is given: the runner's inputs, and what was given another way (a form
+const givenKind = ui => ui?.kind === "expr" ? "value" : "ui";
+// What the program is given: the inputs' values (`pending`: values being checked, given
+// in place of the ones in use), each written in the language by the server.
+function flowGiven(pending = {}) {
+  const out = [];
+  for (const [p, i] of Object.entries(flow.inputs)) {
+    if (i.rust) continue;
+    const v = p in pending ? pending[p] : flow.values[p];
+    if (v !== undefined) out.push([p, v, givenKind(i.ui)]);
+  }
+  return out;
+}
+// What the cells are worked out with: the inputs, and what was given another way (a form
 // of a page). The input edited last goes last: should the program refuse it, the rest stand.
+const byText = p => !!treeData && !treeData.inputs?.[p]?.ui;
+// (an input whose set another input decides, `[{ author: in users }; _]`, is given to the
+// cells as the language writes the value the program took: its editor is the flow's)
 function mergedGiven() {
-  const out = [...treeGiven.filter(g => !(g[0] in runner.values)), ...runnerGiven()];
-  const k = out.findIndex(g => g[0] === runner.edited);
+  const own = flowGiven().map(g => { const i = flow.inputs[g[0]]; return byText(g[0]) && i.text != null && same(i.value?.[0], g[1]) ? [g[0], i.text, "value"] : g; });
+  const out = [...treeGiven.filter(g => !(g[0] in flow.inputs)), ...own];
+  const k = out.findIndex(g => g[0] === lastEdited);
   if (k >= 0) out.push(...out.splice(k, 1));
   return out;
 }
@@ -2304,147 +2401,432 @@ function valueHtmlDiff(key, ui, v) {
     return hlRust(line.slice(0, a)) + `<span class="rn-chg">${hlRust(line.slice(a, line.length - b))}</span>` + hlRust(line.slice(line.length - b));
   }).join("\n");
 }
-// The answer of the server: the cell, its build, its inputs, a run.
-function applyRunner(r) {
+// ---- the store of the inputs
+// Values typed before are kept in the browser, by path, with the set they were given for
+// (one given to an input of another set is not used). The runner's old key is read once.
+function flowSaved() {
+  let s = store.get("graph.flow.inputs", null);
+  if (!s || typeof s !== "object") {
+    s = {};
+    const old = store.get("graph.runner.inputs", null);
+    if (old && typeof old === "object") for (const [n, e] of Object.entries(old)) if (e && typeof e === "object" && "value" in e) s[n] = { value:e.value };
+    store.set("graph.flow.inputs", s);
+    try { localStorage.removeItem("graph.runner.inputs"); } catch (e) {}
+  }
+  return s;
+}
+function flowSave() {
+  const s = { ...flow.saved };
+  for (const [p, i] of Object.entries(flow.inputs)) {
+    if (flow.touched[p] && flow.values[p] !== undefined) s[p] = { set:i.set ?? null, value:flow.values[p] };
+    else delete s[p];
+  }
+  flow.saved = s; store.set("graph.flow.inputs", s);
+}
+// whether a schema has a part checked live (a set no widget keeps a value in)
+function hasChecked(ui) {
+  if (!ui || typeof ui !== "object") return false;
+  if (ui.checked != null) return true;
+  return [ui.some, ui.item, ui.key, ui.value, ui.of, ...(ui.items || []), ...(ui.fields || []).map(f => f[1]), ...(ui.variants || []).map(v => v[1])].some(hasChecked);
+}
+// Why a value is no value of a schema as far as the page can tell without the program (a
+// number outside its bounds, a text its pattern does not match, too many members): the
+// same as its editor would say. `null`: none.
+function localWhy(ui, v) {
+  if (!ui || v === undefined) return null;
+  switch (ui.kind) {
+    case "int": {
+      try {
+        const x = BigInt(String(v));
+        if (ui.min != null && x < BigInt(ui.min)) return `at least ${ui.min}`;
+        if (ui.max != null && x > BigInt(ui.max)) return `at most ${ui.max}`;
+      } catch (e) { return `${v} is not a whole number`; }
+      return null;
+    }
+    case "str": return ui.pattern != null && !matches(ui.pattern, String(v ?? "")) ? `${quote(String(v ?? ""))} does not match r"${ui.pattern}"` : null;
+    case "option": return v && typeof v === "object" ? localWhy(ui.some, v.some) : null;
+    case "list": {
+      if (!Array.isArray(v)) return null;
+      if (ui.min != null && v.length < ui.min) return `at least ${ui.min} members`;
+      if (ui.max != null && v.length > ui.max) return `at most ${ui.max} members`;
+      for (let k = 0; k < v.length; k++) { const w = localWhy(ui.item, v[k]); if (w) return `[${k}]: ${w}`; }
+      return null;
+    }
+    case "struct": {
+      for (const [f, u] of ui.fields || []) { if (u.decided_by != null) continue; const w = localWhy(u, v?.[f]); if (w) return `${f}: ${w}`; }
+      return null;
+    }
+    default: return null;
+  }
+}
+// a regular expression the whole text matches (as the language reads a pattern; one the
+// browser cannot read lets everything through, and the program says)
+function matches(pattern, t) {
+  try { return new RegExp("^(?:" + pattern + ")$", "u").test(t); } catch (e) { return true; }
+}
+// ---- the views: every editor of an input
+const viewsOf = p => flow.views[p] || [];
+const keyOf = i => JSON.stringify(i?.ui ?? null);
+function makeView(p, owner) {
+  const v = { path:p, owner, box:h("span", "inbox"), meta:h("span", "inmeta") };
+  v.meta.setAttribute("aria-live", "polite");
+  buildView(v, flow.inputs[p]);
+  (flow.views[p] ||= []).push(v);
+  return v;
+}
+function buildView(v, i) {
+  if (!i) return;
+  v.key = keyOf(i);
+  v.ed = makeRoot(i.ui, () => viewChanged(v));
+  if (v.ed.input) v.ed.input.setAttribute("aria-label", v.path);
+  const val = v.path in flow.pending ? flow.pending[v.path] : flow.values[v.path] ?? flow.typed[v.path];
+  if (val !== undefined) v.ed.set(val);
+  v.box.replaceChildren(v.ed.el, v.meta);
+  paintView(v);
+}
+function dropViews(owner) {
+  for (const p of Object.keys(flow.views)) flow.views[p] = flow.views[p].filter(v => v.owner !== owner && (v.owner === "tab" || v.owner === "compose" || v.box.isConnected));
+}
+// a view whose input's set changed is made again (not the one being written in)
+function remakeViews() {
+  for (const [p, vs] of Object.entries(flow.views)) {
+    const i = flow.inputs[p];
+    if (!i) continue;
+    for (const v of vs) if (v.key !== keyOf(i) && !v.box.contains(document.activeElement)) buildView(v, i);
+  }
+}
+// A view edited: the value is the store's when its editor takes it (and, for a set checked
+// live, when the program does); the other views show it.
+function viewChanged(v) {
+  const p = v.path, i = flow.inputs[p]; if (!i) return;
+  delete flow.pending[p];
+  const bad = v.ed.check?.();
+  if (bad) { flow.why[p] = { why:bad, local:true }; flow.typed[p] = undefined; paintPath(p); return; }
+  const val = v.ed.get();
+  flow.typed[p] = val;
+  for (const o of viewsOf(p)) if (o !== v && !o.box.contains(document.activeElement)) o.ed.set(val);
+  paintDecided();
+  if (!i.rust && hasChecked(i.ui) && !same(val, flow.values[p])) {
+    flow.pending[p] = val; flow.why[p] = { checking:true }; paintPath(p);
+    flowAsk();
+    return;
+  }
+  delete flow.why[p];
+  if (same(val, flow.values[p])) { paintPath(p); return; }
+  commit(p, val);
+}
+// a value taken: kept, and what follows from it worked out again
+function commit(p, v) {
+  flow.values[p] = v; flow.touched[p] = true; delete flow.pending[p]; delete flow.why[p]; delete flow.typed[p];
+  for (const o of viewsOf(p)) if (!o.box.contains(document.activeElement) && !same(o.ed.get(), v)) o.ed.set(v);
+  flowSave(); givenVersion++; lastEdited = p;
+  paintPath(p); paintDecided(); drawStrip();
+  changedSoon();
+}
+// (the plain cell and a Custom one run at each change; a kind that keeps state runs when
+// it is told to: a step, a message)
+const runsOnEdit = () => { const r = runner.last; return !!r && (r.kind == null || r.kind === "custom"); };
+function changedSoon() {
+  clearTimeout(flow.timer);
+  flow.timer = setTimeout(() => {
+    if (runsOnEdit()) runnerRun(); else flowAsk();
+    clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 40);
+  }, 60);
+}
+// Asks the program about the inputs (and a value being checked): the editors, the choices
+// as they are now, and what is refused where.
+async function flowAsk() {
+  const asked = ++flow.asked, pend = { ...flow.pending };
+  let f;
+  setBusy(1);
+  try { f = await api("POST", "/api/flow", { given:JSON.stringify(flowGiven(pend)) }); }
+  catch (e) { f = { error:"the server could not be reached: " + e.message }; }
+  finally { setBusy(-1); }
+  if (asked !== flow.asked) return;
+  if (flowApply(f, pend)) changedSoon();
+}
+// The program's answer about its inputs. A value checked live is taken when the program
+// refuses nothing of it, else it says why, where. An input new to the page starts at the
+// value typed before (kept in the browser), else where its set starts. True when an input
+// came with a value (the program is worked out again with it).
+function flowApply(f, pend = {}) {
+  if (!f || f.error) { flow.error = f?.error || "no answer"; drawRunnerTab(); drawStrip(); return false; }
+  flow.error = null; flow.data = f;
+  let added = false;
+  const seen = new Set();
+  for (const i of f.inputs || []) {
+    seen.add(i.path);
+    const was = flow.inputs[i.path];
+    if (was && was.text !== i.text && byText(i.path)) added = true;
+    flow.inputs[i.path] = { ...i, rust:false };
+    if (!was || was.rust) {
+      const sv = flow.saved[i.path];
+      let v = sv && (sv.set == null || sv.set === i.set) ? sv.value : i.start ? i.start[0] : undefined;
+      if (sv && v === sv.value) flow.touched[i.path] = true;
+      // (a start the page can tell is outside the set is no value: it is not given)
+      const why = localWhy(i.ui, v);
+      if (why) { flow.typed[i.path] = v; v = undefined; flow.why[i.path] = { why, local:true }; }
+      if (v !== undefined) { flow.values[i.path] = v; added = true; } else delete flow.values[i.path];
+    }
+  }
+  for (const [p, i] of Object.entries(flow.inputs)) if (!i.rust && !seen.has(p)) { delete flow.inputs[p]; delete flow.values[p]; delete flow.pending[p]; delete flow.why[p]; }
+  for (const [p, v] of Object.entries(pend)) {
+    if (!(p in flow.pending) || !same(flow.pending[p], v)) continue;
+    const i = flow.inputs[p]; if (!i) continue;
+    delete flow.pending[p];
+    if (i.refusal) flow.why[p] = { ...i.refusal, candidate:true };
+    else { delete flow.why[p]; commit(p, v); }
+  }
+  syncRust();
+  remakeViews(); drawRunnerTab(); drawCellControls(); paintAll(); drawStrip(); headerButtons();
+  // the cells are worked out again with the values new inputs came with
+  if (added) { clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 40); }
+  return added;
+}
+// run's parameters that are no input of the program (those of a Custom cell, the model a
+// Messages runner starts at): their editors are their Rust types', marked so
+function syncRust() {
+  const d = runner.last?.describe; if (!d) return;
+  const names = new Set();
+  (d.inputs || []).forEach(([name, ui], k) => {
+    if (isMessage(name)) return;
+    const i = flow.inputs[name];
+    if (i && !i.rust) return;
+    names.add(name);
+    const set = "Rust: " + (ui.type || ui.name || ui.kind);
+    if (!i || keyOf(i) !== JSON.stringify(ui)) {
+      const start = d.starts?.[k];
+      flow.inputs[name] = { path:name, ui, rust:true, set, start };
+      if (!i) {
+        const sv = flow.saved[name];
+        if (sv && sv.set === set) { flow.values[name] = sv.value; flow.touched[name] = true; }
+        else { uiDefs = collectDefs(ui); flow.values[name] = start ? start[0] : startOf(ui); }
+      }
+    }
+  });
+  for (const [p, i] of Object.entries(flow.inputs)) if (i.rust && !names.has(p)) { delete flow.inputs[p]; delete flow.values[p]; }
+}
+// the parameter a Messages runner takes each message in (the prelude's `run.update` is
+// `{ was, message, now }`)
+const isMessage = name => runner.last?.kind === "Messages" && name === "message";
+// ---- refusals, painted on every view of the input, at the place in it they are about
+const plainWhy = w => String(w ?? "").replace(/^E-[A-Z-]+: /, "");
+function whyOf(p) {
+  const i = flow.inputs[p]; if (!i) return null;
+  const w = flow.why[p];
+  if (w) return w;
+  if (i.refusal) return i.refusal;
+  if (refusals[p] && !i.rust) return { path:p, why:refusals[p].why, prog:true };
+  return null;
+}
+// the part of an editor at a path in it (`[1].author`): its list row, then its field
+function partEl(root, rel) {
+  let el = root;
+  for (const m of rel.matchAll(/\[(\d+)\]|\.?([^.\[\]]+)/g)) {
+    const sel = m[1] != null ? `.vrow[data-k="${m[1]}"]` : `.vfield[data-f="${CSS.escape(m[2])}"]`;
+    let level = [...el.children], hit = null;
+    while (level.length && !hit) { hit = level.find(x => x.matches(sel)); level = level.flatMap(x => [...x.children]); }
+    if (!hit) break;
+    el = hit;
+  }
+  return el === root ? null : el;
+}
+const shortJson = (v, n = 28) => { let t; try { t = typeof v === "string" ? quote(v) : JSON.stringify(v); } catch (e) { t = String(v); } t = t ?? "—"; return t.length > n ? t.slice(0, n - 1) + "…" : t; };
+function paintView(v) {
+  if (!v.ed) return;
+  const p = v.path, w = whyOf(p), i = flow.inputs[p];
+  v.box.querySelectorAll(".vbad").forEach(x => x.classList.remove("vbad"));
+  v.box.querySelectorAll(".vwhy").forEach(x => x.remove());
+  v.box.classList.toggle("refused", !!w && !w.checking);
+  v.box.classList.toggle("checking", !!w?.checking);
+  v.box.classList.toggle("unset", flow.values[p] === undefined);
+  let text = "";
+  if (w && !w.checking) {
+    const why = plainWhy(w.why);
+    const rel = w.path && w.path !== p && w.path.startsWith(p) ? w.path.slice(p.length) : "";
+    const part = rel ? partEl(v.ed.el, rel) : null;
+    if (part) { part.classList.add("vbad"); part.append(h("span", "vwhy", esc(rel.replace(/^\./, "") + ": " + why))); }
+    const inUse = flow.values[p] !== undefined && (w.local || w.candidate) ? ` · in use: ${shortJson(flow.values[p])}` : "";
+    text = (w.local || w.candidate ? "not used: " : w.prog ? "the program does not take it: " : "") + why + inUse;
+  } else if (w?.checking) text = "checking…";
+  // a kept field after the first step (a model after the first message): what it is now
+  const now = keptNow(p);
+  const ro = now !== undefined;
+  v.box.classList.toggle("keptnow", ro);
+  v.box.querySelectorAll("input, select, textarea, button").forEach(x => { x.disabled = ro; });
+  if (ro) text = `now ${shortJson(now, 40)} · ${runner.last?.kind === "Steps" ? "kept by Steps: where it starts is read at the first step only" : "the model is kept: this is read before the first message only"}` + (text ? " · " + text : "");
+  if (runner.door?.input === p) text = (text ? text + " · " : "") + `the door refuses it: ${runner.door.why}`;
+  v.meta.innerHTML = text ? `<span class="inwhy${ro && !w ? " innow" : ""}">${esc(text)}</span>` : "";
+  if (i?.rust && v.owner === "tab") v.box.classList.add("rusttype");
+}
+function paintPath(p) { for (const v of viewsOf(p)) paintView(v); drawChips(); }
+function paintAll() { for (const vs of Object.values(flow.views)) for (const v of vs) paintView(v); paintDecided(); drawChips(); }
+// a part another value decides shows that value (`user: author` shows `author`'s)
+function decidedValue(by) {
+  const m = /^\^*([A-Za-z_]\w*)((?:\.\w+|\[\d+\])*)$/.exec(String(by).trim()); if (!m) return undefined;
+  let v = flow.values[m[1]];
+  for (const s of m[2].matchAll(/\.(\w+)|\[(\d+)\]/g)) v = v == null ? undefined : s[1] != null ? v[s[1]] : v[+s[2]];
+  return v;
+}
+function paintDecided() {
+  const els = new Set([...document.querySelectorAll(".vdecided"), ...(paneEl.runner?.querySelectorAll(".vdecided") || [])]);
+  for (const el of els) { const v = decidedValue(el.dataset.by); const t = v === undefined ? "not given" : shortJson(v, 40); const n = el.querySelector(".vdv"); if (n && n.textContent !== t) n.textContent = t; }
+}
+// ---- the runner's state, as the page keeps it
+// Steps: the steps taken (the last 20); Messages: the messages sent, each with what it gave
+function keptNow(p) {
+  const r = runner.last, i = flow.inputs[p]; if (!r || !i) return undefined;
+  if (r.kind === "Steps" && runner.stepN > 0 && i.kept_by?.length) {
+    const out = runner.out?.Ok ?? runner.out;
+    for (const s of i.kept_by) { const v = outValue(out?.[s], p); if (v !== undefined) return v; }
+    return null;
+  }
+  if (r.kind === "Messages" && runner.msgs.length && i.rust && p === "was") return runner.state?.model?.some ?? runner.state?.model ?? null;
+  return undefined;
+}
+// ---- the notebook's strip: what supplies the inputs, how many, whether it runs
+function drawStrip() {
+  const el = $("rnstrip"), box = $("runnerbox"); if (!el) return;
+  const r = runner.last, ins = Object.values(flow.inputs).filter(i => !i.rust), n = ins.length;
+  const count = `${n} input${n === 1 ? "" : "s"}`;
+  const parts = [];
+  if (!r || r.kind == null) parts.push(count, "no state kept");
+  else if (r.kind === "custom") parts.push("Custom runner", count);
+  else {
+    const kept = r.kind === "Steps" ? ins.filter(i => i.kept_by?.length).length : 1;
+    parts.push(`Supplied by ${r.kind}`, `${kept} kept`);
+  }
+  const t = runnerTrouble(r);
+  if (t) parts.push(`<span class="rs-bad">${esc(t.short)}</span>`);
+  el.innerHTML = parts.map((x, k) => k < parts.length - (t ? 1 : 0) ? esc(x) : x).join(" · ");
+  el.title = t?.long || "";
+  box.classList.toggle("bad", !!t && t.bad);
+}
+// what keeps the runner from running: short for the strip, whole for the tab
+function runnerTrouble(r) {
+  if (!r) return { short:"not built", long:"", bad:false };
+  if (r.unavailable) return { short:"not built", long:r.unavailable, bad:false };
+  if (typeof r.program_error === "string") return { short:"not built: the program has no Rust yet", long:r.program_error, bad:false };
+  const b = r.build;
+  if (!b) return { short:"not built", long:"", bad:false };
+  if (!b.ok) return { short:"does not build", long:b.errors || "", bad:true };
+  return null;
+}
+// ---- the runner: asked one question at a time, in order
+// Each answer is shown; a question that a later one would ask again (the values changed
+// again meanwhile) is not sent. A step, a message and a reset are always sent.
+function runnerRun(extra = {}, keep = false) {
+  const asked = ++runner.asked;
+  const p = runner.chain.then(() => runnerSend(extra, asked, keep));
+  runner.chain = p.catch(() => {});
+  return p;
+}
+// whether `run` can be given every parameter (a value checked live may not be one yet)
+function runValues() {
+  const out = {};
+  for (const [name] of runner.last?.describe?.inputs || []) if (flow.values[name] !== undefined) out[name] = flow.values[name];
+  return out;
+}
+const runWaits = () => (runner.last?.describe?.inputs || []).map(i => i[0]).filter(n => !isMessage(n) && flow.values[n] === undefined);
+async function runnerSend(extra, asked, keep) {
+  if (!keep && asked !== runner.asked) return null;
+  const ta = $("rnta"); if (!ta) return null;
+  const data = { ...extra };
+  const sentCell = runner.dirty && !data.default && !data.kind ? ta.value : null;
+  if (sentCell != null) data.cell = sentCell;
+  data.given = JSON.stringify(flowGiven());
+  const plain = runsOnEdit() && !data.kind && !data.default;
+  let auto = false;
+  if (!("run" in data) && !data.reset && !data.restore && plain && runner.last?.describe && !runWaits().length) { data.run = JSON.stringify(runValues()); auto = true; }
+  let r;
+  setBusy(1);
+  try { r = await api("POST", "/api/runner", data); }
+  catch (e) { r = { unavailable:"the server could not be reached: " + e.message, cell:ta.value, default:runner.last?.default, kind:runner.last?.kind ?? null, kinds:runner.last?.kinds }; }
+  finally { setBusy(-1); }
+  if (sentCell != null && ta.value === sentCell) runner.dirty = false;
+  if (data.default || data.kind) runner.dirty = false;
+  // (a run sent at a change, answered by a kind that keeps state, the program having changed
+  // meanwhile, was no step: it is taken back)
+  if (auto && r.run && r.kind != null && r.kind !== "custom") { delete r.run; runnerRun({ reset:"1" }, true); }
+  const again = applyRunner(r, data);
+  // inputs new since (the program or the cell changed): run with them
+  if (again && runsOnEdit() && asked === runner.asked) runnerRun();
+  return r;
+}
+// The answer of the server: the cell, its kind, its build, a run, the inputs' view.
+function applyRunner(r, sent = {}) {
+  const before = runner.last;
   runner.last = r;
-  const ta = rn("rnta"); if (!ta) return;
-  // the generated cell follows the program; a cell of one's own is only ever what was typed
-  if (r.default && !runner.dirty && ta.value !== r.cell) { ta.value = r.cell || ""; }
-  rn("rndefault").hidden = !!r.default;
-  const b = r.build, errs = rn("rnerrors"), state = rn("rnstate");
-  let line = r.default ? "generated from the program's inputs" : "your own";
+  // a kind changed: the state of the one before is gone
+  if (before && (before.kind !== r.kind || before.cell !== r.cell)) { stopPlaying(); if (before.kind !== r.kind) { runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null; } }
+  const ta = $("rnta");
+  // the generated cell follows the program; a cell of one's own is what was typed (the
+  // server's copy, when nothing is being typed: a Custom cell brought back)
+  if (!runner.dirty && typeof r.cell === "string" && ta.value !== r.cell) ta.value = r.cell;
+  ta.readOnly = !!r.default;
+  const b = r.build, errs = $("rnerrors"), state = $("rnstate");
+  let line = r.default ? (r.kind ? `generated: ${r.kind}` : "generated: the plain cell") : "your own (Custom)";
   state.title = (r.skipped || []).map(([n, why]) => `${n} has no Rust form yet: ${why}`).join("\n");
   if (r.default && !(r.runs || []).length && (r.skipped || []).length) line += " · no struct of the program has a Rust form yet (the inputs are given to the program all the same)";
   if (r.exports?.length) line += " · exported for it: " + r.exports.map(x => "`export " + x + ";`").join(" ");
-  let trouble = "";
-  if (r.unavailable) trouble = r.unavailable;
-  else if (typeof r.program_error === "string") trouble = "the program has no Rust to run yet: " + r.program_error;
-  else if (b && !b.ok) trouble = b.errors || "it does not build";
-  else if (b?.warnings) trouble = b.warnings;
-  errs.hidden = !trouble; errs.textContent = trouble; errs.classList.toggle("warnonly", !!(b?.ok && b?.warnings));
+  // what keeps it from running is said at the top; the compiler's warnings are with the Rust
+  const t = runnerTrouble(r);
+  const trouble = t ? t.long || (t.short !== "not built" ? t.short : "") : "";
+  errs.hidden = !trouble; errs.textContent = trouble;
+  const warn = $("rnwarn"); warn.hidden = !(b?.ok && b?.warnings); warn.textContent = b?.ok && b?.warnings ? b.warnings : "";
   if (b?.ok) line += ` · built${b.seconds != null ? " in " + (b.seconds < 10 ? b.seconds.toFixed(2) : Math.round(b.seconds)) + " s" : ""}`;
-  else if (b || r.unavailable || typeof r.program_error === "string") line += " · not running";
+  else line += " · not running";
   state.textContent = line;
-  rn("runnerbox").classList.toggle("bad", !!trouble && !(b?.ok));
+  paneEl.runner.classList.toggle("bad", !!t?.bad);
+  // what a run gave
+  runner.door = null;
+  if (r.run) {
+    if (r.run.ok && r.run.output && !("Err" in (r.run.output || {}))) runner.out = r.run.output;
+    if (r.run.state != null) { runner.state = r.run.state; runner.stateKey = buildKey(r); }
+    if (r.run.refusal?.input) runner.door = { input:r.run.refusal.input, why:r.run.refusal.why };
+  }
+  const $note = $("rpnote"); $note.hidden = !r.note; $note.textContent = r.note || "";
+  let again = false;
+  if (r.flow) again = flowApply(r.flow);
+  else { syncRust(); remakeViews(); drawRunnerTab(); drawCellControls(); paintAll(); }
+  // run's own parameters, new: given where they start
+  if (r.describe && Object.values(flow.inputs).some(i => i.rust && !(before?.describe?.inputs || []).some(x => x[0] === i.path))) again = true;
   paintRunner();
-  let changed = false;
-  if (r.describe) changed = runnerInputs(r.describe);
-  else changed = programInputs();
-  runnerOutput(r);
-  headerButtons();
-  return changed;
-}
-// The editors of run's parameters: each kept while its type stays (what is in it stays),
-// made when it is new, at its type's Default when it has one.
-function runnerInputs(d) {
-  const box = rn("rninputs"), seen = new Set();
-  box.classList.remove("ofprogram");
-  let changed = false;
-  (d.inputs || []).forEach(([name, rust], k) => {
-    seen.add(name);
-    const ui = rust, key = JSON.stringify(ui);
-    let e = runner.eds[name];
-    if (!e || e.key !== key) {
-      const ed = makeRoot(ui, () => runnerInput(name));
-      // what was given it (the same parameter, drawn anew); else its type's Default
-      // (or what was typed into it before the page was opened again: kept in the browser,
-      // for an input of the same name and type)
-      const saved = !e && runner.saved[name]?.key === key ? runner.saved[name] : null;
-      const kept = (!!e && e.touched && same(e.rust, rust)) || !!saved;
-      const start = saved ? [saved.value] : kept ? [runner.values[name]] : d.starts?.[k];
-      if (start) ed.set(start[0]);
-      const inbox = h("span", "inbox"), meta = h("span", "inmeta");
-      meta.setAttribute("aria-live", "polite");
-      if (ed.input) ed.input.setAttribute("aria-label", name);
-      inbox.append(ed.el, meta);
-      e = runner.eds[name] = { ed, key, inbox, meta, rust, touched:kept };
-      runner.values[name] = ed.get();
-      changed = true;
-    }
-  });
-  for (const name of Object.keys(runner.eds)) if (!seen.has(name)) { delete runner.eds[name]; delete runner.values[name]; changed = true; }
-  const order = (d.inputs || []).map(i => i[0]).join(",");
-  if (changed || order !== runner.order || !box.children.length) {
-    runner.order = order;
-    box.replaceChildren(h("div", "inhead", "inputs"), ...(d.inputs || []).map(([name]) => {
-      const row = h("div", "row inp"); row.dataset.p = name;
-      const slot = h("span", "inslot"); slot.dataset.in = name; slot.append(runner.eds[name].inbox);
-      row.append(h("span", "k-def", esc(name)), slot);
-      return row;
-    }));
-    if (!(d.inputs || []).length) box.append(h("div", "note", "run takes no inputs"));
+  drawSupply(); drawRunnerRust(); runnerOutput(r); drawControls(); drawStrip(); headerButtons();
+  // (Messages) a runner started again (a new build, a run stopped for its time) is given
+  // back the model it had
+  if (r.kind === "Messages" && runner.state && runner.msgs.length && (r.run?.restarted || (r.describe && !sent.restore && runner.stateKey !== buildKey(r) && sent.run === undefined))) {
+    runnerRun({ restore:JSON.stringify(runner.state) }, true);
   }
-  return changed;
+  return again;
 }
-// With no runner to say what `run` takes (it does not build, or the server cannot build
-// one), the Inputs pane shows the program's own inputs, each drawn from its set and
-// starting where its set starts: what is given is given to the program all the same. A
-// cell of one's own that does not build for a moment keeps the editors it had.
-function programInputs() {
-  const r = runner.last, ins = treeData?.inputs; if (!r || r.describe || !ins) return false;
-  if (!r.default && Object.keys(runner.eds).length) return false;
-  const order = (treeData.names || []).map(n => n.label).filter(n => ins[n]?.ui);
-  const changed = runnerInputs({ inputs:order.map(n => [n, ins[n].ui]), starts:order.map(n => ins[n].start_value) });
-  rn("rninputs").classList.add("ofprogram");
-  if (order.length && !/the inputs are the program's own/.test(rn("rnstate").textContent)) rn("rnstate").textContent += " · the inputs are the program's own, given to it all the same";
-  return changed;
-}
-// what was typed into the inputs is kept in the browser (a phone opens the page again often)
-function saveInputs() {
-  runner.saved = Object.fromEntries(Object.entries(runner.eds).filter(([, e]) => e.touched).map(([n, e]) => [n, { key:e.key, value:runner.values[n] }]));
-  store.set("graph.runner.inputs", runner.saved);
-}
-function runnerInput(name) {
-  const e = runner.eds[name]; if (!e) return;
-  const bad = e.ed.check?.();
-  e.inbox.classList.toggle("refused", !!bad);
-  e.meta.innerHTML = bad ? `<span class="inwhy">${esc(bad)}</span>` : "";
-  if (bad) return;
-  const v = e.ed.get();
-  if (same(v, runner.values[name])) return;
-  e.touched = true;
-  runner.values[name] = v; runner.edited = name; lastEdited = name; givenVersion++;
-  saveInputs();
-  clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 60);
-  clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 120);
-}
-// what a run gave, under the cell; an input its type refuses says so beside it
+const buildKey = r => JSON.stringify([r?.cell?.length, r?.build?.seconds]);
+// what a run gave, under the outputs: a refusal at a door, a panic, what it keeps, what it printed
 function runnerOutput(r) {
-  const out = rn("rnout"), run = r.run;
-  if (run) for (const e of Object.values(runner.eds)) {
-    if (!e.inbox.classList.contains("refused")) e.meta.querySelector(".rnwhy")?.remove();
-    e.inbox.classList.remove("doorrefused");
-  }
-  if (!run) { if (!r.build?.ok) out.replaceChildren(); return; }
+  const out = $("rnout"), run = r.run;
+  if (!run) { if (!r.build?.ok) out.replaceChildren(); const w = runWaits(); if (r.build?.ok && w.length && runsOnEdit()) out.replaceChildren(h("div", "note", `run waits for ${w.map(esc).join(", ")}: no value in its set is given yet`)); return; }
   const parts = [];
   if (run.ok) {
     const ui = r.describe?.output, v = run.output;
-    // a `Result`: what it holds, or its error as one
     const res = ui?.kind === "enum" && ui.name === "Result" && v && typeof v === "object";
     if (res && "Err" in v) {
-      // a struct's door refused what run gave it: what it refused and why, and the input
-      // it is about marked
-      const no = run.refusal, e = no?.input && runner.eds[no.input];
+      const no = run.refusal;
       if (no) {
         const box = h("div", "rn-refused");
         box.append(h("div", "rn-refused-why", `<b>refused at the door</b> of <code>${esc(no.struct || "the struct")}</code>${no.input ? ` for <code>${esc(no.input)}</code>` : ""}: ${esc(no.why)}`));
         box.append(h("pre", "mono rn-value bad", esc("Err(" + (no.constant ? no.constant + ": " : "") + (typeof v.Err === "string" ? v.Err : "") + ")")));
         parts.push(box);
-        if (e) {
-          e.inbox.classList.add("doorrefused");
-          e.meta.innerHTML = `<span class="inwhy rnwhy" title="${esc(no.why)}">the door refuses it: ${esc(no.why)}</span>`;
-        }
       } else parts.push(h("pre", "mono rn-value bad", esc("Err: " + (typeof v.Err === "string" ? v.Err : valueText(ui.variants[1][1], v.Err)))));
+    } else if (ui && ui.kind !== "unit" && v !== undefined) {
+      const d = h("details", "rn-gave"); d.open = store.get("graph.runner.gave", false) === true;
+      d.ontoggle = () => store.set("graph.runner.gave", d.open);
+      d.append(h("summary", "", "what run gave (Rust)"), h("pre", "mono rn-value", valueHtmlDiff("out", res ? ui.variants[0][1] : ui, res ? v.Ok : v)));
+      parts.push(d);
     }
-    else if (ui && ui.kind !== "unit") parts.push(h("pre", "mono rn-value", valueHtmlDiff("out", res ? ui.variants[0][1] : ui, res ? v.Ok : v)));
   } else if (run.panic != null) parts.push(h("pre", "mono rn-value bad", esc("run panicked: " + run.panic)));
-  else if (run.error) {
-    const path = run.error.path || "", name = path.split(/[.[]/)[0], e = runner.eds[name];
-    if (e) e.meta.innerHTML = `<span class="inwhy rnwhy">${esc((path.length > name.length ? path.slice(name.length).replace(/^\./, "") + ": " : "") + run.error.why)}</span>`;
-    else parts.push(h("pre", "mono rn-value bad", esc((path ? path + ": " : "") + run.error.why)));
-  }
+  else if (run.error) parts.push(h("pre", "mono rn-value bad", esc((run.error.path ? run.error.path + ": " : "") + run.error.why)));
   if (run.restarted) parts.push(h("div", "note", "the runner was started again: its state is at its Default"));
-  if (run.state != null && r.describe?.state) {
+  if (run.state != null && r.describe?.state && r.kind !== "Messages") {
     const d = h("details", "rn-state"); d.open = store.get("graph.runner.state", true) !== false;
     d.ontoggle = () => store.set("graph.runner.state", d.open);
     d.append(h("summary", "", "state"), h("pre", "mono rn-value", valueHtmlDiff("state", r.describe.state, run.state)));
@@ -2453,43 +2835,418 @@ function runnerOutput(r) {
   if (run.log) { const d = h("details", "rn-log"); d.append(h("summary", "", "what the run printed"), h("pre", "mono", esc(run.log))); parts.push(d); }
   out.replaceChildren(...parts);
 }
-// Asks the server: the cell as it is (when it was written in), and a run with the inputs
-// as they are. An answer overtaken by a later question is dropped.
-async function runnerRun(extra) {
-  const asked = ++runner.asked, ta = rn("rnta"); if (!ta) return;
-  const data = { ...(extra || {}) }, sentCell = runner.dirty ? ta.value : null;
-  if (sentCell != null && !data.default) data.cell = sentCell;
-  if (!data.reset) data.run = JSON.stringify(runner.values);
-  let r;
-  setBusy(1);
-  try { r = await api("POST", "/api/runner", data); }
-  catch (e) { r = { unavailable:"the server could not be reached: " + e.message, cell:ta.value, default:runner.last?.default }; }
-  finally { setBusy(-1); }
-  if (asked !== runner.asked) return;
-  if (sentCell != null && ta.value === sentCell) runner.dirty = false;
-  if (data.default) runner.dirty = false;
-  // inputs that are new since (the cell or the program changed): run with them
-  if (applyRunner(r) || data.reset) { clearTimeout(runner.timer); runner.timer = setTimeout(() => { runnerRun(); loadTree(); }, 0); }
+// ---- the Runner tab
+// Its header: what supplies the inputs (none keeps state: "Inputs from the notebook";
+// else the kind, to change), the kinds that do not fit greyed with their reason.
+function drawSupply() {
+  const r = runner.last, el = $("rpsupply"), list = $("rpkinds"); if (!el || !r) return;
+  const kinds = r.kinds || [];
+  const label = k => k.fits ? k.kind : `${k.kind} — ${k.why}`;
+  if (r.kind == null) {
+    el.innerHTML = `<span class="rp-plain">Inputs from the notebook · no state kept</span><button type="button" id="rpkeep" class="tiny" aria-expanded="${!list.hidden}" aria-controls="rpkinds">Keep state…</button>`;
+    $("rpkeep").onclick = () => { list.hidden = !list.hidden; drawSupply(); };
+  } else {
+    list.hidden = true;
+    const opts = kinds.map(k => `<option value="${esc(k.kind)}"${k.fits ? "" : " disabled"}${k.why ? ` title="${esc(k.why)}"` : ""}>${esc(label(k))}</option>`);
+    opts.push(`<option value="plain">no state kept (the plain cell)</option>`);
+    if (r.kind === "custom") opts.push(`<option value="custom">Custom (your own)</option>`);
+    else if (r.custom_saved) opts.push(`<option value="custom">Custom (restore)</option>`);
+    el.innerHTML = `<label class="rp-by">Supplied by: <select id="rpkind" aria-label="what supplies the inputs">${opts.join("")}</select></label>`;
+    $("rpkind").value = r.kind;
+    $("rpkind").onchange = e => pickKind(e.target.value);
+  }
+  list.innerHTML = `<div class="note">A kind of runner keeps state from one run to the next. Those that do not fit this program say why.</div>` +
+    kinds.map(k => `<div class="rp-kind${k.fits ? "" : " nofit"}"><button type="button" data-kind="${esc(k.kind)}"${k.fits ? "" : " disabled"}>${esc(k.kind)}</button><span class="note">${esc(k.fits ? KIND_ABOUT[k.kind] || "" : k.why || "")}</span></div>`).join("") +
+    (r.custom_saved ? `<div class="rp-kind"><button type="button" data-kind="custom">Custom (restore)</button><span class="note">the runner you wrote, put aside</span></div>` : "");
+  list.querySelectorAll("button[data-kind]").forEach(b => b.onclick = () => pickKind(b.dataset.kind));
+  $("rnreset").hidden = r.kind == null;
 }
-function runnerStart() {
-  const ta = rn("rnta"); if (!ta || ta.dataset.wired) return;
-  ta.dataset.wired = "1";
-  ta.oninput = () => { runner.dirty = true; paintRunner(); clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 450); };
-  ta.onkeydown = e => {
-    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); document.execCommand("insertText", false, "    "); }
+const KIND_ABOUT = { Steps:"the structs with kept fields are made once and stepped: Step, Step ×10, every so many ms", Messages:"one message a run; the model is kept", Page:"the page is the control", Sources:"values from outside" };
+async function pickKind(k) {
+  const r = runner.last;
+  if (r?.kind === "custom" && k !== "custom" && !confirm(`Put your own runner aside and take the generated ${k === "plain" ? "plain cell" : k + " runner"}? It stays in the list as “Custom (restore)”.`)) { drawSupply(); return; }
+  $("rpkinds").hidden = true;
+  await runnerRun({ kind:k }, true);
+  runnerRun();
+}
+// The Rust, under a curtain (closed at first): read-only, with Edit (a Custom cell); a
+// Custom cell whose generated base changed says so, with the change.
+function drawRunnerRust() {
+  const r = runner.last; if (!r) return;
+  $("rprustsum").textContent = !r.default ? "Rust runner (Custom)" : r.kind ? `Rust runner (generated: ${r.kind})` : "Rust the notebook drives (generated)";
+  $("rnedit").hidden = !r.default;
+  $("rndefault").hidden = !!r.default;
+  const d = $("rpdiff");
+  const show = !r.default && (r.base_changed || r.base_gone);
+  d.hidden = !show;
+  if (show) {
+    const what = r.base_kind ? `generated ${r.base_kind} runner` : "generated plain cell";
+    d.innerHTML = `<div>${r.base_gone ? esc(r.base_gone) : `The ${esc(what)} changed since you edited it.`} <button type="button" class="tiny" id="rpdiffshow" aria-expanded="false">Show the change</button> <button type="button" class="tiny" id="rptake">Take the generated one</button></div><pre class="mono rp-difflines" hidden>${(r.diff || []).map(l => `<span class="${l[0] === "+" ? "d-add" : l[0] === "-" ? "d-del" : ""}">${esc(l)}</span>`).join("\n")}</pre>`;
+    $("rpdiffshow").onclick = e => { const pre = d.querySelector("pre"); pre.hidden = !pre.hidden; e.target.setAttribute("aria-expanded", String(!pre.hidden)); };
+    $("rptake").onclick = () => { runner.dirty = false; runnerRun({ default:"1" }, true); };
+  }
+}
+// a cell, by its place in the notebook (the cell that declares inputs no struct takes)
+function cellLabel(id) {
+  const k = mainCells.findIndex(c => c.id === id); if (k < 0) return "the program";
+  const first = (mainCells[k].code.split("\n").find(l => l.trim() && !l.trim().startsWith("//")) || "").trim();
+  return `cell ${k + 1}` + (first ? ` · ${first.length > 28 ? first.slice(0, 27) + "…" : first}` : "");
+}
+// The inputs (by the struct that takes them; the rest by the cell that declares them), the
+// structs Rust runs with what each gives, and lines from each output to the inputs it
+// reads; a kept field's line loops back to the input it is next. Made again only when what
+// is in it changes; the values are written in place.
+function drawRunnerTab() {
+  const ins = $("rpins"), outs = $("rpouts"); if (!ins) return;
+  const f = flow.data, kind = runner.last?.kind ?? null;
+  const all = Object.values(flow.inputs), prog = all.filter(i => !i.rust), rust = all.filter(i => i.rust);
+  const groups = [], placed = new Set();
+  for (const s of f?.structs || []) {
+    const mine = s.inputs.filter(x => x.input && flow.inputs[x.input] && !placed.has(x.input)).map(x => x.input);
+    mine.forEach(p => placed.add(p));
+    if (mine.length) groups.push({ title:s.name, sub:"what it takes", paths:mine });
+  }
+  const byCell = new Map();
+  for (const i of prog.filter(i => !placed.has(i.path))) { const k = i.cell ?? ""; if (!byCell.has(k)) byCell.set(k, []); byCell.get(k).push(i.path); }
+  for (const [cell, paths] of byCell) groups.push({ title:cellLabel(cell), sub:"no struct Rust runs takes these", paths, cell });
+  if (rust.length) groups.push({ title:"run's own parameters", sub:"Rust types: no input of the program", paths:rust.map(i => i.path), rust:true });
+  const structs = f?.structs || [];
+  const key = JSON.stringify([groups, structs.map(s => [s.name, s.rust, s.outputs.map(o => o.path), s.inputs.map(x => [x.path, x.input, x.kept])]), kind, prog.map(i => [i.path, i.set, i.kept_by])]);
+  if (key !== flow.tabKey) {
+    flow.tabKey = key; dropViews("tab");
+    ins.replaceChildren(h("div", "rp-colhead", "Inputs"));
+    if (!groups.length) ins.append(h("div", "note", flow.error ? esc("the program's inputs cannot be worked out now: " + plainWhy(flow.error)) : "the program takes no inputs"));
+    for (const g of groups) {
+      const box = h("div", "rp-group" + (g.rust ? " rp-rust" : ""));
+      box.append(h("div", "rp-ghead", `<b>${esc(g.title)}</b> <span class="note">${esc(g.sub)}</span>`));
+      for (const p of g.paths) {
+        const i = flow.inputs[p], row = h("div", "row inp rp-in"); row.dataset.p = p;
+        const head = h("div", "rp-inhead");
+        head.append(h("span", "k-def", esc(p)));
+        if (i.set) head.append(h("code", "rp-set", i.rust ? esc(i.set) : hl(i.set)));
+        const badge = kind === "Steps" && i.kept_by?.length ? "kept by Steps" : kind === "Messages" && i.rust && p === "was" ? "kept by Messages" : "";
+        if (badge) head.append(h("span", "rp-badge", esc(badge)));
+        if (!i.rust && i.cell && i.cell !== g.cell) { const go = h("button", "tiny rp-goto", "cell ↗"); go.type = "button"; go.title = "go to the cell that declares it"; go.onclick = () => goToCell(i.cell, p); head.append(go); }
+        const slot = h("span", "inslot"); slot.dataset.in = p; slot.append(makeView(p, "tab").box);
+        row.append(head, slot); box.append(row);
+      }
+      ins.append(box);
+    }
+    outs.replaceChildren(h("div", "rp-colhead", "Structs Rust runs, and their outputs"));
+    if (!structs.length) {
+      const card = h("div", "rp-card rp-names");
+      card.append(h("div", "rp-cardhead", `<b>the program</b> <span class="note">no struct of it is run by Rust: its names, as the notebook works them out</span>`));
+      card.append(h("div", "rp-namerows"));
+      outs.append(card);
+    }
+    for (const s of structs) {
+      const card = h("div", "rp-card"); card.dataset.s = s.name;
+      const takes = s.inputs.filter(x => x.input).map(x => x.input), own = s.inputs.filter(x => !x.input).map(x => x.path);
+      card.append(h("div", "rp-cardhead", `<b>${esc(s.name)}</b> <code class="rp-rt">${esc(s.rust || "")}</code>`));
+      if (takes.length) card.append(h("div", "note rp-takes", `takes ${takes.map(esc).join(", ")}`));
+      if (own.length) card.append(h("div", "note rp-takes", `${takes.length ? "and its own fields" : "takes its own fields"}: ${own.map(esc).join(", ")}${kind === "Messages" ? " (given by the runner)" : ""}`));
+      const keptOf = new Set(s.inputs.filter(x => x.kept).map(x => x.path));
+      for (const o of s.outputs) {
+        const row = h("div", "row rp-out"); row.dataset.s = s.name; row.dataset.o = o.path; row.tabIndex = 0;
+        row.setAttribute("aria-label", `${s.name}.${o.path}: reads ${(s.reads?.[o.path] || []).join(", ") || "no input"}`);
+        row.append(h("span", "k-fld", esc(o.path)), h("span", "rp-v mono"));
+        if (keptOf.has(o.path)) row.append(h("span", "rp-loop", `↺ kept as the next step's <code>${esc(o.path)}</code>`));
+        const reads = s.reads?.[o.path];
+        if (reads?.length) row.append(h("span", "rp-reads note", "reads " + reads.map(esc).join(", ")));
+        card.append(row);
+      }
+      if (!s.outputs.length) card.append(h("div", "note", "no outputs"));
+      outs.append(card);
+    }
+  }
+  // the values, in place
+  const names = outs.querySelector(".rp-namerows");
+  if (names) {
+    const rows = (treeData?.names || []).filter(n => !flow.inputs[n.label] && n.kind !== "struct" || (n.kind === "struct" && narrowed(n)));
+    const html = rows.length ? rows.slice(0, 40).map(n => `<div class="row rp-out rp-name" data-o="${esc(n.label)}"><span class="k-fld">${esc(n.label)}</span><span class="rp-v mono">${n.kind === "error" || n.kind === "wait" ? esc(hintText(n)) : hl(hintText(n))}</span></div>`).join("") : `<div class="note">no other names</div>`;
+    if (names.innerHTML !== html) names.innerHTML = html;
+  }
+  for (const s of structs) for (const o of s.outputs) {
+    const el = outs.querySelector(`.rp-out[data-s="${CSS.escape(s.name)}"][data-o="${CSS.escape(o.path)}"] .rp-v`); if (!el) continue;
+    const ran = runner.out?.Ok ?? runner.out, rv = outValue(ran?.[s.name], o.path);
+    const useRun = rv !== undefined && (kind === "Steps" || kind === "Messages" || o.value == null);
+    const t = useRun ? shortJson(rv, 60) : o.value ?? "—";
+    const html = useRun ? esc(t) : o.value != null ? hl(o.value) : "—";
+    if (el.dataset.t !== t) { const first = el.dataset.t == null; el.dataset.t = t; el.innerHTML = html; el.title = useRun ? "what the runner's last run gave" : (o.set ? "its set: " + o.set : ""); if (!first) { el.classList.remove("rn-chg"); void el.offsetWidth; el.classList.add("rn-chg"); } }
+  }
+  requestAnimationFrame(drawLines);
+}
+// an output of a run, at a path of the struct's (Rust names a field of a field `a_b`)
+function outValue(v, path) {
+  if (v == null || typeof v !== "object") return undefined;
+  if (path in v) return v[path];
+  const flat = path.replace(/\./g, "_"); if (flat in v) return v[flat];
+  return path.split(".").reduce((x, k) => x?.[k], v);
+}
+// A struct's path read from an input's name (`reads` names the struct's own inputs)
+const inputOfRead = (s, p) => s.inputs.find(x => x.path === p)?.input ?? null;
+const phoneWide = () => innerWidth <= 900;
+function drawLines() {
+  const box = $("rpflow"), svg = $("rplines"); if (!box || !svg) return;
+  svg.replaceChildren();
+  if (phoneWide() || !box.offsetParent || !flow.data) return;
+  // (one column: no lines)
+  if ($("rpouts").getBoundingClientRect().left - $("rpins").getBoundingClientRect().right < 20) return;
+  const b = box.getBoundingClientRect();
+  svg.setAttribute("width", b.width); svg.setAttribute("height", box.scrollHeight);
+  svg.setAttribute("viewBox", `0 0 ${b.width} ${box.scrollHeight}`);
+  const at = (el, side) => { const r = el.getBoundingClientRect(); return [side === "r" ? r.right - b.left : r.left - b.left, r.top - b.top + Math.min(r.height / 2, 14)]; };
+  const NS = "http://www.w3.org/2000/svg";
+  const line = (a, z, cls, s, o, p) => {
+    const dx = Math.max(30, (z[0] - a[0]) / 2);
+    const d = cls === "kept" ? `M${z[0]},${z[1]} C${z[0] - dx},${z[1] + 18} ${a[0] + dx},${a[1] + 18} ${a[0]},${a[1]}` : `M${a[0]},${a[1]} C${a[0] + dx},${a[1]} ${z[0] - dx},${z[1]} ${z[0]},${z[1]}`;
+    const el = document.createElementNS(NS, "path"); el.setAttribute("d", d); el.setAttribute("class", "rp-line " + cls);
+    el.dataset.s = s; el.dataset.o = o; el.dataset.p = p; svg.appendChild(el);
   };
-  rn("rndefault").onclick = () => { runner.dirty = false; runnerRun({ default:"1" }); };
-  rn("rnreset").onclick = () => runnerRun({ reset:"1" });
-  const fold = () => { rn("runnerbox").classList.toggle("folded", runner.folded); rn("rnfold").textContent = runner.folded ? "▸" : "▾"; rn("rnfold").setAttribute("aria-expanded", String(!runner.folded)); if (!runner.folded) paintRunner(); };
-  rn("rnfold").onclick = () => { runner.folded = !runner.folded; store.set("graph.runner.fold", runner.folded); fold(); };
-  fold();
-  new ResizeObserver(() => runnerMarks()).observe(rn("rned"));
+  for (const s of flow.data.structs || []) for (const [o, reads] of Object.entries(s.reads || {})) {
+    const oe = box.querySelector(`.rp-out[data-s="${CSS.escape(s.name)}"][data-o="${CSS.escape(o)}"]`); if (!oe) continue;
+    for (const r of reads) {
+      const p = inputOfRead(s, r); if (!p) continue;
+      const ie = box.querySelector(`.rp-in[data-p="${CSS.escape(p)}"] .rp-inhead`); if (!ie) continue;
+      line(at(ie, "r"), at(oe, "l"), "reads", s.name, o, p);
+    }
+    // a kept field: from the output back to the input it is at the next step
+    const x = s.inputs.find(x => x.kept && x.path === o && x.input);
+    if (x) { const ie = box.querySelector(`.rp-in[data-p="${CSS.escape(x.input)}"] .rp-inhead`); if (ie) line(at(ie, "r"), at(oe, "l"), "kept", s.name, o, x.input); }
+  }
+  lightOutput(flow.lit);
+}
+// An output picked (hovered, or tapped on a phone): the inputs it reads are lit
+function lightOutput(key) {
+  const pane = paneEl.runner; if (!pane) return;
+  pane.querySelectorAll(".rp-lit").forEach(x => x.classList.remove("rp-lit"));
+  pane.querySelectorAll(".rp-line.on").forEach(x => x.classList.remove("on"));
+  pane.classList.toggle("rp-lighting", !!key);
+  if (!key) return;
+  const [s, o] = key, st = flow.data?.structs?.find(x => x.name === s); if (!st) return;
+  pane.querySelector(`.rp-out[data-s="${CSS.escape(s)}"][data-o="${CSS.escape(o)}"]`)?.classList.add("rp-lit");
+  for (const r of st.reads?.[o] || []) { const p = inputOfRead(st, r); if (p) pane.querySelector(`.rp-in[data-p="${CSS.escape(p)}"]`)?.classList.add("rp-lit"); }
+  pane.querySelectorAll(`.rp-line[data-s="${CSS.escape(s)}"][data-o="${CSS.escape(o)}"]`).forEach(x => x.classList.add("on"));
+}
+// ---- the controls of a kind
+function drawControls() {
+  const box = $("rpcontrols"), r = runner.last; if (!box) return;
+  const kind = r?.kind;
+  if (kind !== "Steps") stopPlaying();
+  if (box.dataset.kind !== String(kind)) { box.dataset.kind = String(kind); box.replaceChildren(); dropViews("compose"); runner.compose = null; }
+  if (kind === "Steps") drawSteps(box);
+  else if (kind === "Messages") drawMessages(box, r);
+  else box.replaceChildren();
+  box.hidden = !box.children.length;
+}
+function drawSteps(box) {
+  if (!box.querySelector(".rp-steps")) {
+    box.innerHTML = `<div class="rp-steps rp-bar"><b class="rp-ctitle">Steps</b><button type="button" id="rpstep">Step</button><button type="button" id="rpstep10">Step ×10</button><span class="rp-every">every <input id="rpms" class="v vnum" type="number" min="50" step="50" value="${store.get("graph.runner.ms", 500)}" aria-label="milliseconds between steps"> ms <button type="button" id="rpplay" aria-pressed="false" aria-label="step on its own">▸</button></span><button type="button" id="rpsreset">Reset</button><span class="note" id="rpstepn"></span></div><div class="rp-table"></div>`;
+    $("rpstep").onclick = () => doSteps(1);
+    $("rpstep10").onclick = () => doSteps(10);
+    $("rpsreset").onclick = () => resetRunner();
+    $("rpms").onchange = () => { const ms = Math.max(50, +$("rpms").value || 500); $("rpms").value = ms; store.set("graph.runner.ms", ms); if (runner.playing) { stopPlaying(); play(); } };
+    $("rpplay").onclick = () => runner.playing ? stopPlaying() : play();
+  }
+  $("rpstepn").textContent = runner.stepN ? `step ${runner.stepN}` : "no step yet: the kept fields are where they start";
+  $("rpplay").textContent = runner.playing ? "❚❚" : "▸"; $("rpplay").setAttribute("aria-pressed", String(!!runner.playing));
+  const waits = runWaits(); $("rpstep").disabled = $("rpstep10").disabled = !!waits.length || !runner.last?.build?.ok;
+  $("rpstep").title = waits.length ? "waiting for " + waits.join(", ") : "";
+  // the last 20 steps: what was given, what is kept
+  const structs = (flow.data?.structs || []).filter(s => s.inputs.some(x => x.kept));
+  const given = [...new Set(structs.flatMap(s => s.inputs.filter(x => !x.kept && x.input).map(x => x.input)))];
+  const kept = structs.flatMap(s => s.inputs.filter(x => x.kept).map(x => [s.name, x.path]));
+  const t = box.querySelector(".rp-table");
+  if (!runner.steps.length) { t.replaceChildren(); return; }
+  t.innerHTML = `<table><thead><tr><th>#</th>${given.map(g => `<th>${esc(g)}</th>`).join("")}${kept.map(([, p]) => `<th>${esc(p)} <span class="note">now</span></th>`).join("")}</tr></thead><tbody>${
+    runner.steps.slice().reverse().map(st => `<tr><td>${st.n}</td>${given.map(g => `<td class="mono">${esc(shortJson(st.given[g], 32))}</td>`).join("")}${kept.map(([s, p]) => `<td class="mono">${esc(shortJson(outValue(st.out?.[s], p), 24))}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+}
+async function doSteps(n) {
+  for (let k = 0; k < n; k++) {
+    if (runWaits().length) break;
+    const given = runValues();
+    const r = await runnerRun({ run:JSON.stringify(given) }, true);
+    if (!r?.run?.ok || !r.run.output || "Err" in r.run.output) { stopPlaying(); break; }
+    runner.stepN++;
+    runner.steps.push({ n:runner.stepN, given, out:r.run.output.Ok ?? r.run.output });
+    if (runner.steps.length > 20) runner.steps.shift();
+  }
+  paintAll(); drawControls(); drawRunnerTab(); drawStrip();
+}
+function play() {
+  stopPlaying();
+  runner.playing = true;
+  const tick = async () => { if (!runner.playing) return; await doSteps(1); if (runner.playing) runner.playTimer = setTimeout(tick, Math.max(50, +($("rpms")?.value) || 500)); };
+  tick(); drawControls();
+}
+function stopPlaying() { runner.playing = false; clearTimeout(runner.playTimer); const b = $("rpplay"); if (b) { b.textContent = "▸"; b.setAttribute("aria-pressed", "false"); } }
+async function resetRunner() {
+  stopPlaying();
+  runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null;
+  await runnerRun({ reset:"1" }, true);
+  paintAll(); drawControls(); drawRunnerTab();
+}
+// Messages: a composer for the message set (its variant, then its fields), Send, the model
+// (read-only), and the messages sent: undo the last, or replay to one (reset, then each
+// again)
+function drawMessages(box, r) {
+  const ui = (r.describe?.inputs || []).find(([n]) => isMessage(n))?.[1];
+  if (!box.querySelector(".rp-msgs")) {
+    box.innerHTML = `<div class="rp-msgs"><div class="rp-bar rp-compose"><b class="rp-ctitle">Message</b><span class="rp-composer"></span><button type="button" id="rpsend">Send</button><button type="button" id="rpmreset">Reset</button></div>
+      <div class="rp-model"><div class="inhead">the model</div><pre class="mono rn-value" id="rpmodel"></pre></div>
+      <div class="rp-log"><div class="inhead">messages sent <button type="button" class="tiny" id="rpundo">undo last</button></div><ol id="rplog"></ol></div></div>`;
+    $("rpsend").onclick = () => { if (runner.compose) sendMessage(runner.compose.get()); };
+    $("rpmreset").onclick = () => resetRunner();
+    $("rpundo").onclick = () => replayTo(runner.msgs.length - 2);
+  }
+  const slot = box.querySelector(".rp-composer"), key = JSON.stringify(ui ?? null);
+  if (!ui) { slot.innerHTML = `<span class="note">${r.build?.ok ? "the runner takes no message" : "waiting for the runner to build"}</span>`; runner.compose = null; }
+  else if (runner.composeKey !== key || !runner.compose) {
+    runner.composeKey = key;
+    const ed = makeRoot(ui, () => { const bad = ed.check?.(); $("rpsend").disabled = !!bad; $("rpsend").title = bad || ""; });
+    if (ed.input) ed.input.setAttribute("aria-label", "the message");
+    runner.compose = ed; slot.replaceChildren(ed.el);
+  }
+  $("rpsend").disabled = !ui || !r.build?.ok || !!runWaits().length || !!runner.compose?.check?.();
+  $("rpundo").disabled = !runner.msgs.length;
+  const model = runner.state?.model;
+  const stUi = r.describe?.state?.fields?.find(f => f[0] === "model")?.[1];
+  $("rpmodel").innerHTML = model == null ? `<span class="note">no message yet: the model is where it starts (<code>was</code>)</span>` : stUi ? valueHtml(stUi.kind === "option" ? stUi.some : stUi, model.some !== undefined ? model.some : model) : esc(JSON.stringify(model));
+  const ol = $("rplog");
+  ol.innerHTML = runner.msgs.map((m, k) => `<li><code>${esc(ui ? valueText(ui, m.msg) : JSON.stringify(m.msg))}</code> <span class="note">→ ${esc(shortJson(m.model ?? m.out, 40))}</span> <button type="button" class="tiny" data-replay="${k}"${k === runner.msgs.length - 1 ? " disabled" : ""}>replay to here</button></li>`).join("") || `<li class="note">none yet</li>`;
+  ol.querySelectorAll("button[data-replay]").forEach(b => b.onclick = () => replayTo(+b.dataset.replay));
+}
+async function sendMessage(msg) {
+  const r = await runnerRun({ run:JSON.stringify({ ...runValues(), message:msg }) }, true);
+  if (r?.run?.ok && r.run.output && !("Err" in r.run.output)) {
+    const m = r.run.state?.model;
+    runner.msgs.push({ msg, out:r.run.output.Ok ?? r.run.output, model:m && typeof m === "object" && "some" in m ? m.some : m });
+  }
+  paintAll(); drawControls(); drawRunnerTab(); drawStrip();
+  return r;
+}
+// the messages up to the k-th sent again on a runner made new (k < 0: none)
+async function replayTo(k) {
+  const keep = runner.msgs.slice(0, k + 1).map(m => m.msg);
+  await resetRunner();
+  for (const m of keep) await sendMessage(m);
+}
+// ---- an input's controls at the cell that declares it; a chip at a cell that reads it
+// (a word of its text, not after a `.` and not a field being said: `x:`)
+const reEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function readsName(code, name) {
+  const text = code.replace(/\/\/[^\n]*/g, "").replace(/"(?:[^"\\]|\\.)*"/g, '""');
+  return new RegExp(`(^|[^\\w.^])\\^*${reEsc(name)}(?![\\w])(?!\\s*:(?!:))`).test(text);
+}
+function drawCellControls() { for (const c of cells) { const d = cellDiv(c.id); if (d) try { cellControls(d, c); } catch (e) { console.warn("the inputs of a cell could not be drawn", e); } } }
+function cellControls(d, c) {
+  const pv = d.querySelector(".pv"); if (!pv) return;
+  const owner = "cell:" + c.id, own = [], reads = [];
+  if (c.type !== "markdown" && curTab < 0) for (const i of Object.values(flow.inputs)) {
+    if (i.rust) continue;
+    if (i.cell === c.id) own.push(i.path);
+    else if (readsName(c.code, i.path)) reads.push(i.path);
+  }
+  const key = own.join(",") + "|" + reads.join(",");
+  if (pv.dataset.inputs !== key || (own.length && !pv.querySelector(".inbox"))) {
+    pv.dataset.inputs = key; dropViews(owner);
+    pv.replaceChildren();
+    if (own.length) pv.append(h("div", "inhead", own.length === 1 ? "input" : "inputs"));
+    for (const p of own) {
+      const row = h("div", "row inp"); row.dataset.p = p;
+      const slot = h("span", "inslot"); slot.dataset.in = p; slot.append(makeView(p, owner).box);
+      row.append(h("span", "k-def", esc(p)), slot);
+      pv.append(row);
+    }
+    if (reads.length) {
+      const line = h("div", "inchips"); line.append(h("span", "inhead", "reads"));
+      for (const p of reads) { const b = h("button", "inchip"); b.type = "button"; b.dataset.p = p; b.title = `${p} is given at the cell that declares it: go there`; b.onclick = () => focusInput(p); line.append(b); }
+      pv.append(line);
+    }
+  }
+  pv.hidden = !(own.length || reads.length) || !!c.fold;
+  drawChips(pv);
+}
+function drawChips(root) {
+  const els = root ? root.querySelectorAll(".inchip") : document.querySelectorAll("#cells .inchip");
+  for (const b of els) {
+    const p = b.dataset.p, v = flow.values[p], w = whyOf(p);
+    const html = `<span class="k-def">${esc(p)}</span> <span class="inchipv mono">= ${esc(v === undefined ? "not given" : shortJson(v, 24))}</span>`;
+    if (b.innerHTML !== html) b.innerHTML = html;
+    b.classList.toggle("refused", !!w && !w.checking);
+  }
+}
+// goes to an input's control: at the cell that declares it, else in the Runner tab
+function focusInput(p) {
+  const i = flow.inputs[p]; if (!i) return;
+  let v = viewsOf(p).find(v => v.owner === "cell:" + i.cell && v.box.isConnected);
+  if (!v) { showTab("runner"); v = viewsOf(p).find(v => v.owner === "tab"); }
+  else if (innerWidth <= 900) showTab("notebook");
+  if (!v) return;
+  const row = v.box.closest(".row.inp") || v.box;
+  row.scrollIntoView({ block:"center", behavior:"smooth" });
+  row.classList.remove("changed"); void row.offsetWidth; row.classList.add("changed");
+  (v.ed.input || v.box.querySelector("input, select, textarea, button"))?.focus({ preventScroll:true });
+}
+function goToCell(id, p) {
+  showTab("notebook");
+  const d = cellDiv(id); if (!d) return;
+  if (p) { focusInput(p); return; }
+  d.scrollIntoView({ block:"center", behavior:"smooth" });
 }
 // every input back where it starts
-function runnerClearInputs() {
-  runner.eds = {}; runner.values = {}; runner.order = ""; runner.edited = null; saveInputs();
-  if (runner.last?.describe) runnerInputs(runner.last.describe);
-  runnerRun(); loadTree();
+function flowClear() {
+  flow.saved = {}; flow.touched = {}; flow.pending = {}; flow.why = {}; flow.typed = {};
+  for (const i of Object.values(flow.inputs)) {
+    let v = i.start ? i.start[0] : undefined;
+    if (i.rust && v === undefined) { uiDefs = collectDefs(i.ui); v = startOf(i.ui); }
+    const why = localWhy(i.ui, v);
+    if (why) { flow.typed[i.path] = v; flow.why[i.path] = { why, local:true }; v = undefined; }
+    if (v === undefined) delete flow.values[i.path]; else flow.values[i.path] = v;
+  }
+  store.set("graph.flow.inputs", {});
+  for (const vs of Object.values(flow.views)) for (const v of vs) buildView(v, flow.inputs[v.path]);
+  givenVersion++; paintAll(); changedSoon();
+}
+// a new notebook: nothing of the one before
+function flowForget() {
+  flow.saved = {}; flow.touched = {}; flow.pending = {}; flow.why = {}; flow.typed = {}; flow.values = {}; flow.inputs = {}; flow.views = {}; flow.data = null; flow.tabKey = null; flow.asked++;
+  store.set("graph.flow.inputs", {});
+  stopPlaying(); runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null; runner.last = null; runner.asked++; runner.dirty = false;
+  $("rnout")?.replaceChildren(); $("rpins")?.replaceChildren(); $("rpouts")?.replaceChildren(); $("rplines")?.replaceChildren();
+  drawStrip(); drawControls();
+}
+function runnerStart() {
+  const ta = $("rnta"); if (!ta || ta.dataset.wired) return;
+  ta.dataset.wired = "1";
+  ta.oninput = () => { if (ta.readOnly) return; runner.dirty = true; paintRunner(); clearTimeout(runner.timer); runner.timer = setTimeout(() => runnerRun(), 450); };
+  ta.onkeydown = e => {
+    if (ta.readOnly) return;
+    if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); document.execCommand("insertText", false, "    "); }
+  };
+  // Edit: the generated cell becomes one's own (Custom), to write in
+  $("rnedit").onclick = async () => {
+    $("rprust").open = true; runner.dirty = true;
+    await runnerRun({}, true);
+    ta.focus();
+  };
+  $("rndefault").onclick = () => { runner.dirty = false; runnerRun({ default:"1" }, true); };
+  $("rnreset").onclick = () => resetRunner();
+  $("rnopen").onclick = () => showTab("runner");
+  $("rprust").ontoggle = () => { if ($("rprust").open) paintRunner(); requestAnimationFrame(drawLines); };
+  new ResizeObserver(() => runnerMarks()).observe($("rned"));
+  new ResizeObserver(() => requestAnimationFrame(drawLines)).observe($("rpflow"));
+  // an output hovered (tapped on a phone) lights the inputs it reads
+  const pane = paneEl.runner;
+  pane.addEventListener("mouseover", e => { if (phoneWide()) return; const o = e.target.closest?.(".rp-out:not(.rp-name)"); const key = o ? [o.dataset.s, o.dataset.o] : null; if (JSON.stringify(key) !== JSON.stringify(flow.hover)) { flow.hover = key; lightOutput(key || flow.lit); } });
+  pane.addEventListener("mouseleave", () => { flow.hover = null; lightOutput(flow.lit); });
+  pane.addEventListener("click", e => {
+    const o = e.target.closest?.(".rp-out:not(.rp-name)"); if (!o) return;
+    const key = [o.dataset.s, o.dataset.o];
+    flow.lit = JSON.stringify(flow.lit) === JSON.stringify(key) ? null : key; lightOutput(flow.lit);
+  });
+  pane.addEventListener("keydown", e => { const o = e.target.closest?.(".rp-out"); if (o && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); o.click(); } });
+  drawStrip();
 }
 // ---- the editors of the inputs
 // One renderer, by recursion, over the Ui schema of the crate graph-ui: what a Rust type
@@ -2602,8 +3359,24 @@ const blockKinds = new Set(["struct", "list", "set", "map", "tuple"]);
 // get() (the value it holds, in the schema's JSON form), set(v) (show the value v),
 // check() (why what it holds is no value yet, else null) }. `changed` is called when what
 // it holds changes. Every editor starts at `startOf(ui)`.
+// A part another value decides (`decided_by`, `user: author`) is shown, not edited: the
+// value that decides it. A part checked live (`checked`, the set as written) is its kind's
+// editor; the program checks what it holds (`flow`).
 function make(ui, changed) {
   ui = ui || { kind:"expr", set:"" };
+  if (ui.decided_by != null) {
+    const by = String(ui.decided_by), inner = { ...ui }; delete inner.decided_by;
+    const el = h("span", "vdecided mono"); el.dataset.by = by;
+    el.title = `decided by ${by}: shown, not given`;
+    el.innerHTML = `<span class="k-op">=</span> ${hl(by)} <span class="vdv"></span>`;
+    const v = decidedValue(by); el.querySelector(".vdv").textContent = v === undefined ? "not given" : shortJson(v, 40);
+    return { el, get:() => decidedValue(by) ?? startOf(inner), set() {} };
+  }
+  const e = makeOf(ui, changed);
+  if (ui.checked != null && ui.kind !== "expr") { const el = e.el; el.classList?.add("vchecked"); el.title = (el.title ? el.title + "; " : "") + `checked as it is typed: ${ui.checked}`; }
+  return e;
+}
+function makeOf(ui, changed) {
   switch (ui.kind) {
     case "unit":
       return { el:h("span", "mono fixed vunit", "()"), get:() => null, set() {} };
@@ -2632,10 +3405,19 @@ function make(ui, changed) {
       inp.placeholder = "a whole number"; inp.value = String(startOf(ui));
       typed(inp, changed);
       const t = () => plainNumber(inp.value.trim());
+      // a number outside the bounds is not taken while it is typed, and is brought within
+      // them when the box is left (or Enter)
+      const out = () => { try { const x = BigInt(t()); return lo != null && x < lo ? lo : hi != null && x > hi ? hi : null; } catch (e) { return null; } };
+      inp.onchange = () => { clearTimeout(inp.t); const b = out(); if (b != null) inp.value = String(b); changed(); };
       const wrap = boxed(inp, "", ui.type || "");
       wrap.title = `${ui.type ? ui.type + ": " : ""}${ui.min ?? "…"} ..= ${ui.max ?? "…"}`;
       return { el:wrap, input:inp, get:() => wholeJson(t()), set:v => { inp.value = String(v); },
-        check:() => inp.validity.badInput ? "that is not a number" : !t() ? "give a whole number" : /^-?[0-9]+$/.test(t()) ? null : `${t()} is not a whole number` };
+        check:() => {
+          if (inp.validity.badInput) return "that is not a number";
+          if (!t()) return "give a whole number";
+          if (!/^-?[0-9]+$/.test(t())) return `${t()} is not a whole number`;
+          const b = out(); return b == null ? null : b === lo ? `at least ${lo}` : `at most ${hi}`;
+        } };
     }
     case "float": {
       // a text box, so that NaN and the infinities can be written
@@ -2668,7 +3450,8 @@ function make(ui, changed) {
       const inp = plainBox("v vtext"); inp.type = "text"; typed(inp, changed);
       const wrap = boxed(inp, '"', '"', "vquoted");
       if (ui.pattern) { wrap.title = `a text that matches r"${ui.pattern}"`; inp.placeholder = ui.pattern; }
-      return { el:wrap, input:inp, get:() => inp.value, set:v => { inp.value = String(v ?? ""); } };
+      return { el:wrap, input:inp, get:() => inp.value, set:v => { inp.value = String(v ?? ""); },
+        check:() => ui.pattern != null && !matches(ui.pattern, inp.value) ? `${quote(inp.value)} does not match r"${ui.pattern}"` : null };
     }
     case "option": {
       const wrap = h("span", "veither"), slot = h("span", "vslot"), inner = make(ui.some, changed);
@@ -2722,7 +3505,7 @@ function make(ui, changed) {
       const wrap = h("div", ui.kind === "struct" ? "vstruct" : "vstruct vtuple"), fs = parts.map(([f, u]) => [f, make(u, changed)]);
       if (ui.name) wrap.append(h("div", "vname mono", esc(ui.name)));
       for (const [f, e] of fs) {
-        const row = h("div", "vfield"), lab = h("label", "k-fld", esc(f));
+        const row = h("div", "vfield"), lab = h("label", "k-fld", esc(f)); row.dataset.f = f;
         if (e.input) { e.input.id = "in-" + (++inputIds); lab.htmlFor = e.input.id; }
         row.append(lab, e.el); wrap.append(row);
       }
@@ -2741,7 +3524,7 @@ function make(ui, changed) {
       let rows = Array.from({ length:Math.min(min, 64) }, row);
       const redraw = () => {
         body.replaceChildren(...rows.map((r, k) => {
-          const line = h("div", "vrow"), n = h("span", "vnum-k", String(k));
+          const line = h("div", "vrow"), n = h("span", "vnum-k", String(k)); line.dataset.k = k;
           line.append(n);
           if (isMap) line.append(r.k.el, h("span", "k-op", "→"), r.v.el); else line.append(r.v.el);
           const b = (t, label, f, dis) => { const x = h("button", "tiny", t); x.type = "button"; x.disabled = dis; x.setAttribute("aria-label", label); x.title = label;
@@ -2822,7 +3605,7 @@ function give(p, text, kind) {
 // Puts each input's editor in its place in the preview (made again only when its schema
 // changes), and brings its state up to date.
 function mountInputs() {
-  // (the inputs are the runner's, drawn in its pane: `runnerInputs`)
+  // (the inputs are the store's, drawn at their cells and in the Runner tab: `cellControls`)
   return;
   for (const slot of document.querySelectorAll(".pv .inslot")) try {
     const p = slot.dataset.in, i = treeData?.inputs?.[p]; if (!i) continue;
@@ -3574,7 +4357,9 @@ function showCard(r, rect) {
   placeCard(c, rect);
   c.querySelectorAll("button[data-f]").forEach(b => {
     b.addEventListener("pointerdown", e => e.preventDefault());
-    b.onclick = () => { store.set("graph.card.all", b.dataset.f === "all"); const pinned = c.dataset.pinned; c.innerHTML = cardHtml(r); if (pinned) c.dataset.pinned = pinned; showCard(r, rect); if (pinned) c.dataset.pinned = pinned; };
+    // (a card whose fields were toggled stays, as one opened by a click: drawn again, it
+    // may be placed away from the pointer)
+    b.onclick = () => { store.set("graph.card.all", b.dataset.f === "all"); c.innerHTML = cardHtml(r); showCard(r, rect); c.dataset.pinned = "1"; };
   });
   c.querySelectorAll("button[data-h]").forEach(b => {
     b.addEventListener("pointerdown", e => e.preventDefault());
@@ -3915,7 +4700,9 @@ function toIpynb() {
   return {
     nbformat:4, nbformat_minor:5,
     metadata:{ kernelspec:{ name:"graph", display_name:"graph", language:"graph" }, language_info:{ name:"graph", file_extension:".graph" },
-               graph:{ tabs:tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => c.code) })) } },
+               graph:{ tabs:tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => c.code) })),
+                       // what supplies the inputs (the kind of runner picked: `auto`, `plain`, `Steps`, …)
+                       runner:{ kind:runner.last?.choice ?? "auto" } } },
     cells:mainCells.map(c => c.type === "markdown"
       ? { id:c.id, cell_type:"markdown", metadata:{}, source:sourceLines(c.code) }
       : { id:c.id, cell_type:"code", metadata:c.fold ? { collapsed:true } : {}, execution_count:null, source:sourceLines(c.code), outputs:outputs(c) }),
@@ -3952,7 +4739,11 @@ $("ipynbfile").onchange = async () => {
   mainCells = cells = read;
   if (!cells.length) cells.push({ id:newId(), code:"" });
   tabs = readTabs;
-  curTab = -1; drawTabs(); renderCells(); edited = true; runAll();
+  curTab = -1; drawTabs(); renderCells(); edited = true;
+  await runAll();
+  // the kind of runner the notebook was saved with
+  const kind = nb.metadata?.graph?.runner?.kind;
+  if (typeof kind === "string" && kind !== "auto" && /^[A-Za-z]+$/.test(kind)) { await runnerRun({ kind }, true); runnerRun(); }
 };
 
 // ---------------------------------------------------------------- start

@@ -75,8 +75,8 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.locator(".cell textarea").first().fill("n: Int32;\nm: n * 2;");
   await settle(page); await settle(page); await page.waitForTimeout(2500);
   check(!(await page.locator(".cell textarea").first().evaluate(t => t.readOnly)), `${label}: the text is never read-only`);
-  check((await page.locator('#rninputs .inslot[data-in="n"] input').count()) === 1, `${label}: the input n has its editor in the Inputs pane of the runner cell`);
-  const nIn = page.locator('#rninputs .inslot[data-in="n"] input').first();
+  check((await page.locator('#cells .inslot[data-in="n"] input').count()) === 1, `${label}: the input n has its control at the cell that declares it`);
+  const nIn = page.locator('#cells .inslot[data-in="n"] input').first();
   await nIn.fill("21"); await nIn.press("Enter"); await settle(page); await settle(page);
   await page.waitForTimeout(2800);
   check(JSON.stringify(await rows()) === JSON.stringify([": is 21", ": is 42"]), `${label}: given n, n and m show their runtime state inline (${JSON.stringify(await rows())})`);

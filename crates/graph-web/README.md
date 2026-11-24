@@ -118,20 +118,18 @@ written, in both modes; only what follows from the inputs (a question, or a name
 statements use an input or a name that follows from one) says "waiting for its inputs…"
 until they are given, and which ones: each input it follows from that is not one value yet,
 with why (not given; what its editor holds is not taken by the program; what it was given
-leaves it a set of many values). A name there is a button that goes to the input's editor.
+leaves it a set of many values). A name there is a button that goes to the input's control.
 A name inside a struct that is one of its fields is that field, not the program's name
 spelt the same (`^name` looks one struct further out). Every input whose value the program
 does not take says so beside its editor (`refusals` of `/api/tree`), not only the one
-given last. When the runner cell does not build (or the server cannot build one), the
-Inputs pane shows the program's own inputs, each drawn from its set, and what is given is
-given to the program all the same. Tests: `tests/waiting.rs`, and in a browser, on a phone
+given last. The inputs are the program's own whether or not the runner builds. Tests: `tests/waiting.rs`, and in a browser, on a phone
 and a desktop, every example with every input given: `tests/browser/waiting.mjs`.
 A statement written
 last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
 end every statement with `;`). Tests: `tests/shown.rs`.
 
 **Always live.** There is no running and paused, and no Runtime button. The cells are
-always written in; the Inputs pane is always there; a value given runs the runner again and
+always written in; each input has its control at the cell that declares it; a value given runs the runner again and
 narrows every set that follows from it, at once; a cell edited is checked and run again
 about a third of a second after typing stops, the caret and the scroll where they were.
 
@@ -161,16 +159,62 @@ a child process of the server's own program (`graph-web --page`, memory as a com
 300 s of processor time in all, one per session, started again from what the session keeps
 when it is gone). A notebook run draws the page again with what it kept
 (`App::restore`), so the todos stay while the program around them is edited. The values
-of the Inputs pane are not given to such a page. The first click mounts the page (about
+of the inputs are not given to such a page. The first click mounts the page (about
 1.7 s in a debug build), the next take 30 to 110 ms. `src/live.rs`, `src/live.js`; the
 Examples menu's **TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/todomvc.rs`
 (the example clicked through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`.
 
+## The inputs, and the Runner tab
+
+**One store of the inputs.** An input of the program (a name written as a set and nothing
+more that the program takes as a value) has one value on the page, kept in the browser
+(`graph.flow.inputs`, by path, with the set it was given for). Every editor of it is a view
+of that value: the **control at the cell that declares it** (under the cell's code), and its
+row in the **Runner** tab. Editing one sets the others (not the one being written in). A cell
+that only reads an input has a small read-only chip (`id = 7`) that goes to its control.
+
+**An editor cannot give a value outside the set.** Each editor is drawn from the input's
+whole set as the program says it (`/api/flow`, `src/flow.rs`): a pick where the set can be
+listed (tags, a range of few numbers, `author: in users` as the users given now), number
+boxes that keep their bounds (`> 0`: what is typed below 1 is not taken, and becomes 1 when
+the box is left), a text box that checks a pattern, and a part another value decides
+(`user: author`) shown, not edited. A set no widget keeps a value in (`% 2 == 0`, a
+condition across fields) is marked `checked`: what is typed is checked live by the
+evaluator and not used until it is in the set; the editor says the language's reason and the
+last good value stays in use. A refusal is painted on every view of the input, at its place
+(`comments[0].author`). To try a value outside a set, the program says a wider input
+(`Int32`) and takes it apart with `match`. An input whose set's start is outside it (a text
+matching a pattern) is not given until a value of it is typed.
+
+**The strip and the Runner tab.** At the top of the notebook a one-line strip says what
+supplies the inputs ("3 inputs · no state kept", "Supplied by Steps · 3 kept"), and whether
+the runner is not built or does not build; **Runner ↗** opens the tab. The tab (closed at
+first; the Panels menu opens it too) has: a header, "Inputs from the notebook · no state
+kept" with **Keep state…** (the kinds of runner, those that do not fit greyed with their
+reason), or "Supplied by: Steps ▾" when a kind is chosen; the inputs, by the struct Rust
+runs that takes them, the rest by the cell that declares them, and `run`'s own parameters
+that are no input of the program (their Rust types, marked so); each struct Rust runs as a
+card with its outputs and their values; a line from each output to the inputs it reads
+(`reads`), a dashed one from a kept field back to its input. Hovering (tapping) an output
+lights the inputs it reads. On a phone, or in a narrow pane: one column, no lines. The
+runner's errors are at the top; what a run gave, its state and what it printed under the
+outputs; the Rust under a closed curtain, read-only and highlighted, with **Edit** (it
+becomes your own: Custom), **Back to the generated cell**, and, when the generated runner a
+Custom one was made from changed, the change and **Take the generated one**. Picking a
+kind puts a Custom runner aside: "Custom (restore)" brings it back. The kind is saved in
+the `.ipynb` (`metadata.graph.runner.kind`).
+
+**Kinds.** Plain (no kind): every change runs it. **Steps** (a struct with kept fields):
+Step, Step ×10, every so many ms ▸/❚❚, the last 20 steps in a table, Reset; a kept field is
+where it starts until the first step, then read-only, showing what it is now. **Messages**
+(a struct in the prelude's `run.update`): a composer for the message (its variant, then its
+fields), Send, the model (read-only), the messages sent with undo last and replay to here
+(reset, then each again), Reset; a runner built again is given its model back (`restore`).
+
 ## The runner cell
 
-Every notebook has one Rust cell, first, always there: the **runner**. It is ordinary Rust
-(crate `graph-ui`): a struct `App` you write, which holds whatever is kept from one run to
-the next, with `impl Default` (yours, or derived) and
+The runner is ordinary Rust (crate `graph-ui`): a struct `App`, which holds whatever is kept
+from one run to the next, with `impl Default` (yours, or derived) and
 
 ```rust
 #[runner]
@@ -179,16 +223,12 @@ impl App {
 }
 ```
 
-Every parameter of `run` after `&mut self` is a run-time input. **The Inputs pane**, on top
-of the cell, shows exactly those, each with an editor drawn from its Rust type
-(`Interface::interface()`: integers within their type's bounds, floats, `char`, `String` and
-`&str` between double quotes, `Option`, `Vec` and arrays, tuples, maps, structs, enums as a
-variant to pick and then its fields, types that hold themselves). An input starts at its
-type's `Default` when it has one. Every change runs `run` again; what it gives is shown
-under the cell, drawn from its type too; `#[runner(state)]` (with `App` an `Interface`)
-shows the struct after each run. What `run` prints is its log ("what the run printed"),
-never taken for its answer. **reset state** makes the struct its `Default` again; **reset
-inputs** (the notebook's header) puts every input back where it starts.
+Every parameter of `run` after `&mut self` is a run-time input: one named as an input of the
+program is given that input's value (the program's editor); any other has an editor drawn
+from its Rust type (`Interface::interface()`). What `run` gives is shown in the Runner tab;
+`#[runner(state)]` (with `App` an `Interface`) shows the struct after each run. What `run`
+prints is its log ("what the run printed"), never taken for its answer. **reset inputs**
+(the notebook's header) puts every input back where it starts.
 
 **What it can name.** `use notebook::*;` brings what the cells `export` (book, "Rust"): the
 Rust `graph!` writes for them, with `Interface` derived for the types a caller writes
@@ -204,23 +244,14 @@ their outputs. It also takes the program's inputs that no such struct takes (a t
 name that is a set and nothing more, which the program takes as a value), each with a Rust
 type its set's values fit (`ui::rust_type`: a struct or an enum declared in the cell; a set
 with no such type is `graph_ui::Written`, a value written in the language). It follows the
-program as the cells change. Writing in the cell makes it your own; **generated cell**
+program as the cells change. **Edit** makes it your own; **Back to the generated cell**
 takes the generated one back.
 
-**The program is given the same values.** A parameter of `run` named as an input of the
-program gives that input its value too, so the cells show their runtime state inline, by
-the evaluator, beside what the Rust gave. Its editor is still drawn from the parameter's
-Rust type and nothing narrower: an `i32` takes any `i32`, a `String` any text, an enum its
-variants, as Rust would pass them, so a value the program's set refuses can be given on
-purpose. The generated cell gives the values straight to the structs' doors
-(`Thermo::eval`, no test of its own before), and `run` returns the door's `Mismatch` as its
-error (`thermo: the input is not in the set said at line 5, column 3`). The server reads it
-back (`runner::refusal`): the refusal's constant in the notebook's Rust and what its doc says
-fails, the struct, and the parameter of `run` it is about (the name written at the site the
-`Mismatch` names); the page shows "refused at the door" under the cell and marks that input.
-A value the evaluator does not take says so beside its input too, in the compiler's words,
-unless the door said so already; the other inputs stand (`/api/tree` takes each value given
-on top of those it took, and names the one refused, `refused_path`).
+**The program is given the same values.** The cells are worked out with the same values,
+so they show their runtime state inline. A value from a real Rust caller outside a struct's
+set is refused at its door (`Thermo::eval` returns the door's `Mismatch`; the server reads
+it back, `runner::refusal`, and the page says "refused at the door" and marks the input);
+the page's own editors never send one.
 
 **How it is built and run** (`src/runner.rs`, `POST /api/runner`). For a session the server
 writes a crate: `notebook.rs` (the program's Rust), `cell.rs` (the cell as written) and a
@@ -252,11 +283,10 @@ sandbox shows a runner), `crates/graph-ui/tests`, the tests of `graph_repl::runn
 target `crates/graph-codegen/tests/targets/thermostat_ui.rs`, and in a browser
 `tests/browser/runner.mjs`.
 
-Not done: the runner cell is not in a saved `.ipynb` or in the `.graph` export; the
-Assistant does not read or change it; the generated types of an input's set are not
-bounded as the set is (the program's own door refuses what is outside); a struct that runs
-keeps no state in the generated cell (it is worked out anew each run: write the cell to
-keep one).
+Not done: a Custom runner's text is not in a saved `.ipynb` (its kind is) or in the `.graph`
+export; the Assistant does not read or change it; a struct's own fields that `run` takes
+(a Messages runner's `was`) have their Rust type's editor, not their set's; the Page and
+Sources kinds are not built.
 
 ## The editors of the inputs
 
