@@ -3020,41 +3020,24 @@ the rule for where a list's self-reading starts.
 **Recommendation.** (a) for now, with the book saying that form 1 is how to write it; (c)
 if lists that read their earlier members are wanted elsewhere.
 
-### 81. A list's members given with fewer fields than its member set
+### 81. A list's members given with fewer fields than its member set (decided 2026-11-24: a bug against the book, fixed)
 
-**What it is.** A struct narrowed by a value with fewer fields keeps the others:
-
-```graph
-author: 3;
-c: { user: author, text: Str };
-c: { text: "a" };          // { text: "a", user: 3 }
-```
-
-but a list narrowed so does not:
-
-```graph
-cs: [{ user: author, text: Str }; _];
-cs: [{ text: "a" }];       // E-NEVER: `[{ text: "a" }]` is not in `[{ user: author, text: Str }; _]`
-```
-
-**Why it matters.** An editor does not offer a field that is one value already (nothing to
-give it), so the value it sends for a list of such structs has fewer fields. The Runner
-works round it by writing each decided field back as the program writes it (`user:
-author`), and the notebook's Runtime pane does not yet.
-
-**Other languages.** In TypeScript or Rust a missing field is an error unless it has a
-default; in CUE, which unifies like this language, `[...{user: 3, text: string}] & [{text:
-"a"}]` is `[{user: 3, text: "a"}]`: a list's members unify member by member.
-
-**Options.** (a) A list given a list narrows member by member with `:`, as a struct is
-narrowed field by field (CUE's rule). (b) As today: a list given is checked with `is`, so
-each member must be in the member set as it is written.
-
-**Consequences.** (a) makes a list and a struct behave the same and lets editors leave out
-decided fields everywhere; it means `[{ text: "a" }]` given to a list of structs with a
-known `user` is a list of complete structs. (b) keeps every editor writing decided fields.
-
-**Recommendation.** (a), for one rule over structs and lists.
+`cs: [{ user: author, text: Str }; _]; cs: [{ text: "a" }];` was refused, while the same
+list narrowed by `[P]`, `[P, P]` or the named `Cs: [] | [P, ..Cs]` gave `[{ text: "a",
+user: 3 }]`. The book already decides it: "`:` works position by position, because it works
+field by field" (data/lists.md); `[p; _]` is the set `R: [] | [p, ..R]` (the same page's
+table); "the rules that hold for `[p, p, p]` hold for `[p; 3]`" (data/again-and-again.md);
+and "Fields may be given a few at a time" (set-operations/combining.md). So a list narrowed
+by a set of lists, whatever count it is written with (`[P; _]`, `[P; <= 3]`, `[P; n]`, a
+repeating group, `[P, ..[P; _]]`), has each member narrowed by the set of its position, as
+CUE does (option (a) above). The evaluator tested membership there instead; it now narrows
+(`narrow_list` in `crates/graph-compiler/src/book/listsets.rs`), and a member that
+disagrees (`user: 4`) is refused at that member (`` `cs[0].user` has no value ``) by every
+form alike. `is` stays membership: `[{ text: "a" }] is [P; _]` is false. A rest that has
+nothing in common with the list given, or a member with no value, now makes the statement
+not build where it is written ("Where one is empty, the program does not build, at that
+place", set-operations/narrowing.md). The Runner no longer writes decided fields back into
+each row.
 
 ### 82. Where a Messages runner's model starts
 

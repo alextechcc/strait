@@ -312,10 +312,10 @@ fn refused_part(base: &str, name: &str, s: &S, v: &Value) -> Option<(String, Str
     Some((path.clone(), plain_lines(&format!("{}: {why}", e.code), base.lines().count())))
 }
 
-/// A shape and a value from the page with each part another value decides that is one
-/// value now (so not in the shape) put back, as the program writes it (`user: author`).
-fn with_decided(s: &S, v: &Value, decided: &HashMap<String, String>) -> (S, Value) {
-    fn put(s: &mut S, v: &mut Value, path: &str, by: &str) {
+/// A shape with each part another value decides (`user: author`) left out: the page does
+/// not write it, the program gives it.
+fn without_decided(s: &S, decided: &HashMap<String, String>) -> S {
+    fn drop(s: &mut S, path: &str) {
         let (head, rest) = match path.strip_prefix("[]") {
             Some(r) => ("[]", r.trim_start_matches('.')),
             None => {
@@ -324,44 +324,22 @@ fn with_decided(s: &S, v: &Value, decided: &HashMap<String, String>) -> (S, Valu
             }
         };
         match s {
-            S::Optional(x) => {
-                if let Some(inner) = v.as_object_mut().and_then(|o| o.get_mut("some")) {
-                    put(x, inner, path, by);
-                }
-            }
-            S::List { member, .. } | S::SetData { member } if head == "[]" => {
-                if let Some(xs) = v.as_array_mut() {
-                    for x in xs.iter_mut() {
-                        put(member, x, rest, by);
-                    }
-                }
-                // the shape too, when there are no members to reach it through
-                put(member, &mut Value::Null, rest, by);
-            }
+            S::Optional(x) => drop(x, path),
+            S::List { member, .. } | S::SetData { member } if head == "[]" => drop(member, rest),
+            S::Struct { fields, .. } if rest.is_empty() => fields.retain(|(f, _)| f != head),
             S::Struct { fields, .. } => {
-                if rest.is_empty() {
-                    let written = S::Text { set: by.to_string(), start: Some(by.to_string()) };
-                    match fields.iter_mut().find(|(f, _)| f == head) {
-                        Some((_, x)) => *x = written,
-                        None => fields.push((head.to_string(), written)),
-                    }
-                    if let Some(o) = v.as_object_mut() {
-                        o.insert(head.to_string(), Value::String(by.to_string()));
-                    }
-                } else if let Some((_, x)) = fields.iter_mut().find(|(f, _)| f == head) {
-                    let mut none = Value::Null;
-                    let inner = v.as_object_mut().and_then(|o| o.get_mut(head)).unwrap_or(&mut none);
-                    put(x, inner, rest, by);
+                if let Some((_, x)) = fields.iter_mut().find(|(f, _)| f == head) {
+                    drop(x, rest);
                 }
             }
             _ => {}
         }
     }
-    let (mut s, mut v) = (s.clone(), v.clone());
-    for (path, by) in decided {
-        put(&mut s, &mut v, path, by);
+    let mut s = s.clone();
+    for path in decided.keys() {
+        drop(&mut s, path);
     }
-    (s, v)
+    s
 }
 
 /// The `flow` job. `src` is the program; `exported` the program with the `export` lines its
@@ -442,14 +420,14 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             let Some((_, sh, ..)) = inputs.iter().find(|(n, ..)| *n == path) else { continue };
             let text = match g[2].as_str().unwrap_or("value") {
                 "ui" => {
-                    // a part another value decides is written as the program writes it
-                    // (`user: author`), whatever the page sent for it
+                    // a part another value decides (`user: author`) is the program's to give:
+                    // what the page sent for it is not written, and `:` gives it to each
+                    // member (book: data/lists.md, "`:` works position by position")
                     let mut m = Marks::default();
                     if let Some(e) = statement_of(src, &path) {
                         syntax_marks(&e, "", &cand_names, &path, &[], &mut m);
                     }
-                    let (sh, v) = with_decided(sh, &g[1], &m.decided);
-                    crate::ui::shape_text(&sh, &v)
+                    crate::ui::shape_text(&without_decided(sh, &m.decided), &g[1])
                 }
                 kind => Ok(literal(kind, g[1].as_str().unwrap_or(""))),
             };

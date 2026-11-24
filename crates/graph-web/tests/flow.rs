@@ -93,13 +93,17 @@ fn a_choice_said_with_another_input_lists_its_members_now() {
 }
 
 /// "Every comment has the same user", said with another input: each row's user is decided
-/// by `author`, shown and not edited, and what the page sends for it is not used.
+/// by `author`, shown and not edited, and what the page sends for it is not used. Rows sent
+/// without it get it from the program: `:` narrows each member of the list (book: "`:`
+/// works position by position"), so nothing is written back into them.
 #[test]
 fn a_part_another_input_decides_is_shown_not_edited() {
     let app = app();
-    let program = "author: Int;\ncomments: [{ user: author, text: Str }; _];\ncount: comments.len;\n";
+    let program = "author: Int;\ncomments: [{ user: author, text: Str }; _];\ncount: comments.len;\nusers: [c.user for c in comments];\n";
     let mut sid = notebook(&app, program);
-    for given in [json!([]), json!([["author", 3, "ui"], ["comments", [{ "user": 3, "text": "a" }, { "user": 4, "text": "b" }], "ui"]])] {
+    let rows = json!([["author", 3, "ui"], ["comments", [{ "text": "a" }, { "text": "b" }], "ui"]]);
+    let sent = json!([["author", 3, "ui"], ["comments", [{ "user": 3, "text": "a" }, { "user": 4, "text": "b" }], "ui"]]);
+    for given in [json!([]), rows.clone(), sent] {
         let f = flow(&app, &mut sid, given.clone());
         assert_eq!(input(&f, "author")["ui"]["kind"], "int");
         let c = input(&f, "comments");
@@ -107,6 +111,12 @@ fn a_part_another_input_decides_is_shown_not_edited() {
         assert_eq!(user["decided_by"], "author", "{given}: {c}");
         assert!(c["refusal"].is_null(), "{given}: {c}");
     }
+    // the rows sent without `user` are taken as they are: the program gives each its `user`
+    // (`users` reads it), nothing is written back into them
+    let f = flow(&app, &mut sid, rows);
+    let c = input(&f, "comments");
+    assert!(c["refusal"].is_null(), "{c}");
+    assert_eq!(c["value"], json!([[{ "text": "a" }, { "text": "b" }]]), "{c}");
 }
 
 /// A condition no widget shows (`% 2 == 0`) is kept: the editor is marked `checked` with the
