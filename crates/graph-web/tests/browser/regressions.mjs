@@ -55,12 +55,12 @@ await page.locator("#work .dv-tab", { hasText: "Docs" }).click(); await settle(p
 check(await page.locator("#docsbody a[data-item]").count() > 0, `the Docs pane loads when its tab is clicked (${(await page.locator("#docsbody").innerText()).slice(0, 30).replace(/\n/g, " ")})`);
 // back leaves a search
 await page.locator("#docsbody .docside a[data-item]").first().click(); await settle(page, 700);
-const item = await page.locator("#docsbody h1").innerText();
+const item = await page.locator("#docsbody .doc-def").first().innerText();
 await page.locator("#docsbody .docside a[data-item]").nth(2).click(); await settle(page, 700);
 await page.fill("#docsq", "sort"); await settle(page, 1500);
 check(/Results/.test(await page.locator("#docsbody h2").first().innerText()), "the Docs search shows its results");
 await page.click("#docsprev"); await settle(page, 800);
-check((await page.inputValue("#docsq")) === "" && (await page.locator("#docsbody h1").innerText()) === item, "back leaves the search and shows the page before");
+check((await page.inputValue("#docsq")) === "" && (await page.locator("#docsbody .doc-def").first().innerText()) === item, "back leaves the search and shows the page before");
 await page.locator("#work .dv-tab", { hasText: "Rust: Types" }).click();
 
 // ---- Tab completes a name of the cell being written

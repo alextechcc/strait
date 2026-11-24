@@ -161,3 +161,136 @@ fn a_cards_fields_each_with_where_it_comes_from() {
     assert_eq!((value["origin"].clone(), value["at"]["of"].clone()), (json!("prelude"), json!("Template")), "{v:#}");
     assert!(value["at"]["line"].as_u64().unwrap() > 1);
 }
+
+// ---------------------------------------------------------------- the outline: groups and backlinks
+
+fn outline(cells: &[&str], file: Option<&str>) -> Value {
+    let cs: Vec<Value> = cells.iter().enumerate().map(|(i, c)| json!({ "id": format!("c{i}"), "code": c })).collect();
+    let cells = Value::Array(cs).to_string();
+    let mut body = vec![("cells", cells.as_str())];
+    if let Some(f) = file {
+        body.push(("file", f));
+    }
+    let (b, _) = req(&app(), "POST", "/api/outline", "", &body);
+    serde_json::from_str(&b).unwrap()
+}
+
+fn item<'a>(o: &'a Value, name: &str, file: &str) -> &'a Value {
+    o["items"].as_array().unwrap().iter().find(|i| i["name"] == name && i["file"] == file).unwrap_or_else(|| panic!("no {name} in {file}"))
+}
+
+fn names_of(o: &Value, ids: &Value) -> Vec<String> {
+    ids.as_array().unwrap().iter().map(|i| o["items"][i.as_u64().unwrap() as usize]["name"].as_str().unwrap().to_string()).collect()
+}
+
+#[test]
+fn the_library_grouped_as_types_and_operations() {
+    let o = outline(&[], None);
+    let group = |n: &str| item(&o, n, "library")["group"].as_str().unwrap().to_string();
+    for t in ["Int32", "Nat", "Numeric", "Str", "Bool", "List", "Template", "Html"] {
+        assert_eq!(group(t), "type", "{t}");
+    }
+    for t in ["text_operators", "by_fields", "Add", "PartialOrd", "Ring"] {
+        assert_eq!(group(t), "interface", "{t}");
+    }
+    for t in ["format", "join", "split", "same", "get", "insert", "order"] {
+        assert_eq!(group(t), "operation", "{t}");
+    }
+    assert_eq!(group("None"), "tag");
+}
+
+#[test]
+fn a_number_type_its_operations_and_operators() {
+    let o = outline(&[], None);
+    let int = item(&o, "Int", "library");
+    assert_eq!(int["kind"], "number");
+    assert_eq!(names_of(&o, &int["narrows"]), ["Rational"]);
+    let by = names_of(&o, &int["narrowed_by"]);
+    for n in ["Nat", "Int8", "Int32", "UInt64"] {
+        assert!(by.contains(&n.to_string()), "{by:?}");
+    }
+    let ops: Vec<&str> = int["operations"].as_array().unwrap().iter().map(|x| x["field"].as_str().unwrap()).collect();
+    for f in ["abs", "floor", "round", "float", "repr"] {
+        assert!(ops.contains(&f), "{ops:?}");
+    }
+    let abs = int["operations"].as_array().unwrap().iter().find(|x| x["field"] == "abs").unwrap();
+    assert_eq!(abs["example"], "(2 - 5).abs");
+    let ops: Vec<&Value> = int["operators"].as_array().unwrap().iter().collect();
+    let add = ops.iter().find(|x| x["field"] == "add").unwrap();
+    assert_eq!(add["forms"][0], "a + b");
+    assert_eq!(o["items"][add["from"].as_u64().unwrap() as usize]["name"], "number_operators");
+    assert_eq!(o["items"][add["family"].as_u64().unwrap() as usize]["name"], "Add");
+    let cmp = ops.iter().find(|x| x["field"] == "cmp").unwrap();
+    assert!(cmp["forms"].as_array().unwrap().iter().any(|f| f == "a < b"));
+    // a list's fields are written in the library, each with its doc
+    let list = item(&o, "List", "library");
+    let sorted = list["operations"].as_array().unwrap().iter().find(|x| x["field"] == "sorted").unwrap();
+    assert_eq!(o["items"][sorted["from"].as_u64().unwrap() as usize]["name"], "Cons");
+    assert_eq!(sorted["example"], "[3, 1, 2].sorted");
+}
+
+#[test]
+fn text_operators_lists_what_has_it_and_what_narrows_by_it() {
+    let o = outline(&["P: { x: Int32, ..text_operators };", "Q: text_operators: { };"], None);
+    let t = item(&o, "text_operators", "library");
+    assert_eq!(t["group"], "interface");
+    assert!(names_of(&o, &t["has_it"]).contains(&"Str".to_string()), "{t:#}");
+    assert_eq!(names_of(&o, &t["copied_into"]), ["P"]);
+    assert_eq!(names_of(&o, &t["narrowed_by"]), ["Q"]);
+    let p = item(&o, "P", "notebook");
+    assert_eq!(p["cell"], "c0");
+    // a text's `<` is text_operators' `cmp`
+    let s = item(&o, "Str", "library");
+    let cmp = s["operators"].as_array().unwrap().iter().find(|x| x["field"] == "cmp").unwrap();
+    assert_eq!(o["items"][cmp["from"].as_u64().unwrap() as usize]["name"], "text_operators");
+    let ops: Vec<&str> = s["operations"].as_array().unwrap().iter().map(|x| x["field"].as_str().unwrap()).collect();
+    for f in ["len", "upper", "chars", "trim"] {
+        assert!(ops.contains(&f), "{ops:?}");
+    }
+}
+
+#[test]
+fn format_is_behind_fields_and_used_in_others() {
+    let o = outline(&["t: Template: { text: \"{}\", with: [1] };"], None);
+    let f = item(&o, "format", "library");
+    assert_eq!(f["group"], "operation");
+    let behind: Vec<String> = f["behind"].as_array().unwrap().iter()
+        .map(|b| format!("{}.{}", o["items"][b["item"].as_u64().unwrap() as usize]["name"].as_str().unwrap(), b["field"].as_str().unwrap()))
+        .collect();
+    for b in ["Template.value", "Html.html", "Cons.repr"] {
+        assert!(behind.contains(&b.to_string()), "{behind:?}");
+    }
+    let used = names_of(&o, &f["used_in"]);
+    assert!(used.contains(&"Template".to_string()) && used.contains(&"html_part".to_string()) || used.contains(&"Html".to_string()), "{used:?}");
+    let t = item(&o, "Template", "library");
+    assert!(names_of(&o, &t["narrowed_by"]).contains(&"t".to_string()));
+    // its own fields are in its definition, not listed again
+    assert!(t["operations"].as_array().unwrap().is_empty(), "{t:#}");
+    // an element's `html`, from `Html`, is format's answer
+    let o = outline(&[], Some("html.graph"));
+    let el = item(&o, "Element", "html.graph");
+    let h = el["operations"].as_array().unwrap().iter().find(|x| x["field"] == "html").unwrap();
+    assert_eq!(names_of(&o, &h["by"]), ["format"]);
+    // `join` has no field form
+    assert!(item(&o, "join", "library")["behind"].as_array().unwrap().is_empty());
+    // a tag's `repr` is about any value, not a number
+    let none = item(&o, "None", "library");
+    let repr = none["operations"].as_array().unwrap().iter().find(|x| x["field"] == "repr").unwrap();
+    assert!(!repr["about"].as_str().unwrap().contains("number"), "{repr:#}");
+}
+
+#[test]
+fn an_included_librarys_names() {
+    let o = outline(&[], Some("html.graph"));
+    let el = item(&o, "Element", "html.graph");
+    assert_eq!(el["group"], "type");
+    assert!(names_of(&o, &el["narrowed_by"]).contains(&"div".to_string()));
+    assert_eq!(names_of(&o, &item(&o, "Html", "library")["narrowed_by"]).contains(&"Element".to_string()), true);
+}
+
+#[test]
+fn a_definition_laid_out_once() {
+    let v = get(&app(), "/api/docs", "file=library");
+    let t = v["entries"].as_array().unwrap().iter().find(|e| e["name"] == "Template").unwrap();
+    assert_eq!(t["pretty"], "Template: {\n    text: Str,\n    with: List,\n    value: (format: { text, with }).value,\n    display: value,\n};");
+}

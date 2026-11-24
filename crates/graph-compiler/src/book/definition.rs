@@ -880,15 +880,10 @@ impl Ev {
         // a field every value of its kind has (section 10): written in the library, or
         // provided
         let (kind, _) = self.value_shape(base);
-        let homes: &[&str] = match (kind, f) {
-            ("list", "eq" | "cmp") => &["list_operators"],
-            ("list", _) => &["Empty", "Cons"],
-            ("number", "add" | "sub" | "mul" | "div" | "rem" | "neg" | "eq" | "cmp") => {
-                &["number_operators"]
-            }
-            ("text", "eq" | "cmp") => &["text_operators"],
-            ("bool", "eq" | "cmp") => &["bool_operators"],
-            _ => &[],
+        let homes: Vec<&str> = match (kind, super::library::operator_home(kind, f)) {
+            (_, Some(h)) => vec![h],
+            ("list", None) => vec!["Empty", "Cons"],
+            _ => vec![],
         };
         let items = library_program();
         for h in homes {

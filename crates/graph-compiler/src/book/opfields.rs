@@ -991,12 +991,16 @@ impl Ev {
     pub fn provided_op_field(&mut self, v: &V, name: &str, span: Span) -> R<V> {
         let side = self.side(v);
         // the library's struct of the operator fields of this kind (`prelude.graph`)
-        let set = match side {
-            Side::Number => "number_operators",
-            Side::Text => "text_operators",
-            Side::Bool => "bool_operators",
-            Side::List => "list_operators",
-            _ => {
+        let kind = match side {
+            Side::Number => "number",
+            Side::Text => "text",
+            Side::Bool => "bool",
+            Side::List => "list",
+            _ => "",
+        };
+        let set = match super::library::OPERATOR_FIELDS.iter().find(|(k, _, _)| *k == kind) {
+            Some((_, home, _)) => *home,
+            None => {
                 // a tag's `eq` (a tag is equal only to itself, section 4) has no set to be
                 // written with: the language has no name for "any tag"
                 if side == Side::Tag && name == "eq" {

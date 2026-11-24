@@ -223,6 +223,8 @@ impl App {
                 r
             }
             ("POST", "/api/definition") => self.definition(&s, &form(&req.body)),
+            // every name the notebook sees, each in its group, with what uses it (the Docs pane)
+            ("POST", "/api/outline") => self.outline(&s, &form(&req.body)),
             ("GET", "/api/defs") => self.defs(&s, get(&form(&req.query), "of").unwrap_or("")),
             ("GET", "/api/complete") => {
                 let q = form(&req.query);
@@ -442,6 +444,37 @@ impl App {
             Ok(v) => Response::json(v),
             Err(e) => Response::json(json!({ "found": false, "error": e })),
         }
+    }
+
+    /// The outline of the notebook's program (`docs::outline_json`): the statements of its
+    /// cells after the session's files, with `include "file";` for a library the Docs pane
+    /// shows (`file`) that the notebook does not include, so that its names are among them.
+    pub(crate) fn outline(&self, s: &Session, f: &[(String, String)]) -> Response {
+        let cells = match get(f, "cells").map(serde_json::from_str::<Value>) {
+            Some(Ok(v @ Value::Array(_))) => crate::worker::cells_of(&v),
+            None => vec![],
+            _ => return Response::json(json!({ "error": "cells is a JSON list of { id, code }" })),
+        };
+        let size: usize = cells.iter().map(|c| c.code.len()).sum();
+        if size + s.repl.base().len() > self.limits.max_program {
+            return Response::json(json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }));
+        }
+        let mut base = s.repl.base().to_string();
+        if let Some(file) = get(f, "file").filter(|n| crate::examples::LIBRARIES.contains(n)) {
+            base = format!("include \"{file}\";\n{base}");
+        }
+        let bad: Vec<String> = s.outputs.iter().filter(|(_, r)| r["error"] == true).map(|(id, _)| id.clone()).collect();
+        // the cells that do not build are left out; when the rest does not read either, the
+        // statements of every cell, then the files alone
+        for skip in [vec![], bad, cells.iter().map(|c| c.id.clone()).collect()] {
+            let b = crate::definition::statements_program(&base, &cells, &skip);
+            let cell_of = |l: usize| b.cell_line(l).map(|(ci, cl)| (cells[ci].id.clone(), cl));
+            let v = docs::outline_json(&b.src, &cell_of);
+            if v.get("error").is_none() {
+                return Response::json(v);
+            }
+        }
+        Response::json(docs::outline_json(&base, &|_| None))
     }
 
     /// Runs the notebook: every cell's statements make the program, and each cell's result
