@@ -230,3 +230,33 @@ fn the_inputs_example_says_what_is_missing_until_everything_is_given() {
     assert!(!waits(&t, &order) && !waits(&t, &label), "{t}");
     assert_eq!(result(&t, &label)["output"], "\"ABC x1\"", "{t}");
 }
+
+#[test]
+fn a_question_about_a_definition_waits_for_no_input() {
+    // `Room.area` is not one value, and no input would make it one: it shows what the
+    // notebook showed, as a definition does; a question that uses an input waits for it
+    let app = app();
+    let mut sid = notebook(
+        &app,
+        &[
+            ("def", "Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3 };\nn: Int32;"),
+            ("q1", "Room.area"),
+            ("q2", "kitchen.area"),
+            ("q3", "n + 1"),
+        ],
+    );
+    let r = req(&app, &mut sid, "GET", "/api/notebook", "");
+    let before = |id: &str| r["results"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["output"].clone();
+    for given in [json!([]), json!([["n", 4, "ui"]])] {
+        let t = tree(&app, &mut sid, given.clone());
+        for id in ["q1", "q2"] {
+            assert!(!waits(&t, id), "{id} waits, given {given}: {t}");
+            assert_eq!(result(&t, id)["output"], before(id), "{id}, given {given}");
+        }
+    }
+    let t = tree(&app, &mut sid, json!([]));
+    assert!(waits(&t, "q3"), "{t}");
+    assert_eq!(waits_for(&t, "q3"), ["n"], "{t}");
+    let t = tree(&app, &mut sid, json!([["n", 4, "ui"]]));
+    assert_eq!(result(&t, "q3")["output"], "5", "{t}");
+}

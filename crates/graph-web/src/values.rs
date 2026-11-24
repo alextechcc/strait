@@ -538,7 +538,19 @@ pub(crate) fn tree_job(
             let follows = q[1].as_array().into_iter().flatten().any(|x| {
                 let asked = x[1].as_str().unwrap_or("");
                 if !every_name.iter().any(|n| n == asked) {
-                    return true;
+                    // a question: it follows from the inputs when it uses one, or a name
+                    // that follows from one (`n + 1`, `order.label`); `Room.area` of a
+                    // definition waits for no input, and shows what the notebook showed
+                    let mut uses_one = false;
+                    match graph_syntax::book::parse_expr_str(asked) {
+                        Ok(e) => e.each(&mut |x: &graph_syntax::book::Expr| {
+                            if let graph_syntax::book::ExprKind::Name(n) | graph_syntax::book::ExprKind::Outer { name: n, .. } = &x.kind {
+                                uses_one |= from_inputs.contains(&n.name);
+                            }
+                        }),
+                        Err(_) => uses_one = true,
+                    }
+                    return uses_one;
                 }
                 from_inputs.contains(asked) && !inputs.iter().any(|(p, _, _)| p == asked)
             });
