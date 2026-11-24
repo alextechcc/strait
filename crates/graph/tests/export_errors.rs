@@ -168,3 +168,65 @@ fn a_known_struct_whose_type_name_is_taken() {
         &["`b` is exported, but has no Rust form yet: ", "`P`, which is another item's name"],
     );
 }
+
+// ---------------------------------------------------------------- rust-gaps G0 and G1
+
+/// The message of the error the program is (any place), or `None` when it builds.
+fn refusal(src: &str) -> Option<(&'static str, String)> {
+    refused(src).map(|(c, m, _)| (c, m))
+}
+
+#[test]
+fn a_field_that_needs_itself_in_an_arm_is_refused_not_built_as_a_door() {
+    // inside `fact: { n: n - 1 }` the `n` is the new struct's own, so that arm is empty: the
+    // Rust made from it refused every `n` but 0 at the door. It is refused, naming the field.
+    for src in [
+        "fact: { n: UInt8, out: match n { 0 => 1, _ => n * (fact: { n: n - 1 }).out } };\nexport fact;",
+        "fact: { n: UInt8, out: match n { 0 => 1, _ => n * (fact: { n: n - 1 }).out } };\n\
+         P: { k: UInt8: <= 10, f: (fact: { n: k }).out };\nexport P;",
+    ] {
+        let (code, message) = refusal(src).unwrap_or_else(|| panic!("builds:\n{src}"));
+        assert_eq!(code, "E-UNSUPPORTED", "{message}");
+        assert!(message.contains("is exported, but has no Rust form yet"), "{message}");
+        assert!(message.contains("the field `n` of a struct") && message.contains("needs itself"), "{message}");
+    }
+}
+
+#[test]
+fn an_export_whose_only_output_fails_names_the_field() {
+    // the page is the only output; it has no Rust form, and saying nothing is not an answer
+    for (src, says) in [
+        (
+            "include \"html.graph\";\nP: { names: [Str; _], page: ul: { body: [li: { body: n } for n in names] } };\nexport P;",
+            "the field `page`",
+        ),
+        (
+            "include \"html.graph\";\nP: { done: Bool, page: toggle: { checked: done } };\nexport P;",
+            "the field `page`",
+        ),
+    ] {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../graph-html");
+        let c = graph_compiler::Source::tokens(src.parse().unwrap())
+            .relative_to(Some(dir))
+            .lower();
+        let e = match c {
+            Err(e) => e,
+            Ok(mut c) => graph_codegen::generate(&mut c, graph_codegen::Tooling::With)
+                .err()
+                .unwrap_or_else(|| panic!("builds:\n{src}")),
+        };
+        assert_eq!(e.code, "E-UNSUPPORTED", "{}", e.message);
+        assert!(e.message.contains("`P` is exported, but has no Rust form yet"), "{}", e.message);
+        assert!(e.message.contains(says), "{}", e.message);
+    }
+}
+
+#[test]
+fn a_struct_whose_only_output_is_known_builds() {
+    // `c` is a set of structs (not an output); `ok` is known: the struct is made, with `ok`
+    // its constant
+    assert_eq!(
+        refusal("Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;"),
+        None
+    );
+}

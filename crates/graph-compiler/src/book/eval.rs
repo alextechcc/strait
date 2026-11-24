@@ -235,6 +235,10 @@ pub struct Ev {
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
+    /// The fields found to need themselves (`{ n: n - 1 }`) inside a choice made as the
+    /// program runs, and where: the arm is empty there, which the Rust boundary refuses.
+    /// With the definition whose value was being worked out, once it is known.
+    pub needs_itself: Vec<(String, Span, Option<usize>)>,
     /// The sets that mention themselves being unfolded by `view` (by their alternatives).
     pub expanding_sets: Vec<usize>,
     /// For each template of a struct that combines with itself: the literals of its
@@ -381,6 +385,7 @@ impl Ev {
             arrays: HashMap::new(),
             alt_sets: HashMap::new(),
             field_cycles: 0,
+            needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
             call_texts: HashMap::new(),
             uses: None,
@@ -736,7 +741,11 @@ impl Ev {
         *def.state.borrow_mut() = DefState::Busy;
         let saved = self.save();
         let outer_why = self.never_why.take();
+        let needs_before = self.needs_itself.len();
         let r = self.compute_def(&def);
+        for x in &mut self.needs_itself[needs_before..] {
+            x.2.get_or_insert(i);
+        }
         let why = std::mem::replace(&mut self.never_why, outer_why);
         self.restore(saved);
         match r {
@@ -2042,7 +2051,14 @@ impl Ev {
                 let v = self.field_statements(sv, f, span, true)?;
                 return Ok(match v {
                     V::Val(_) => v,
-                    _ => V::Never,
+                    _ => {
+                        // inside a choice made as the program runs, the arm this is in is
+                        // empty: kept, so that Rust is not made of what is left (rust-gaps G0)
+                        if self.residual > 0 {
+                            self.needs_itself.push((f.to_string(), span, None));
+                        }
+                        V::Never
+                    }
                 });
             }
             None => {}

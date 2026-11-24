@@ -21,12 +21,14 @@ pub use value::*;
 use proc_macro2::Span;
 use std::rc::Rc;
 
+#[derive(Clone)]
 pub struct Output {
     pub name: String,
     pub term: TermId,
     pub desc: Rc<Desc>,
 }
 
+#[derive(Clone)]
 pub struct GraphExport {
     /// The struct's name in the program.
     pub name: String,

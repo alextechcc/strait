@@ -214,6 +214,26 @@ struct Out {
     clauses: BTreeMap<Vec<(TermId, bool)>, Ident>,
     clause_lets: Vec<TokenStream>,
     guards_seen: BTreeMap<Vec<Vec<(TermId, bool)>>, Ident>,
+    /// The outputs of the struct being written that are known when compiling: each an
+    /// associated `const`, read through a getter and `…Outputs` like the others.
+    known: Vec<KnownOut>,
+}
+
+/// An output known when compiling (rust-gaps G1): the associated `const` it is, by its
+/// output's position among the struct's outputs.
+#[derive(Clone)]
+struct KnownOut {
+    at: usize,
+    /// The output's name as Rust writes its getter and its field of `…Outputs`: the path's
+    /// name in snake case (`speed_dims_a` for `speed.dims.A`), unless that is another
+    /// output's name.
+    name: String,
+    cname: Ident,
+    ty: TokenStream,
+    value: TokenStream,
+    float: bool,
+    /// Whether its type is `Copy` (a tag's type need not be).
+    copy: bool,
 }
 
 /// What the first writing of a struct finds out that its values' `fn`s need to know before
@@ -628,6 +648,104 @@ impl<'c> Gen<'c> {
             }
             None => (0, 0),
         }
+    }
+
+    /// A value known when compiling, as a `const` item writes it: its type and its
+    /// expression, and whether a float is in it (no `Eq`, `Hash`). A whole number is the
+    /// narrowest integer that holds it, one that is not whole the narrowest `Ratio`, a text a
+    /// `&'static str` (`&str` in a free `const`, `assoc` false), a known list an array when
+    /// its members have one Rust type and else a tuple.
+    fn known_tokens(
+        &mut self,
+        value: &Value,
+        span: Span,
+        assoc: bool,
+    ) -> G<(TokenStream, TokenStream, bool)> {
+        Ok(match value {
+            Value::Num(n) if !is_whole(n) => {
+                let d = graph_compiler::value::single(value.clone());
+                let r = diag(self.cx.repr_of(&d, span))?;
+                if r == Repr::BigRatio {
+                    return Err(Error::new(
+                        "E-EXPORT",
+                        span,
+                        "an exact number whose numerator or denominator needs \
+                         more than 128 bits has no `const` Rust form",
+                    ));
+                }
+                (self.ty(&r), self.const_expr(value, &r)?, false)
+            }
+            Value::Num(n) => {
+                let d = range(Some(n.clone()), Some(n.clone()), true);
+                let Repr::Int(t) = diag(self.cx.repr_of(&d, span))? else {
+                    return bug("a whole number that is not an integer");
+                };
+                (self.ty(&Repr::Int(t)), int_lit(n, t), false)
+            }
+            // a known list (section 12)
+            Value::Map(m) => {
+                let vals: Vec<Value> = m.values().cloned().collect();
+                let nums: Option<Vec<&Rat>> = vals
+                    .iter()
+                    .map(|v| match v {
+                        Value::Num(n) if is_whole(n) => Some(n),
+                        _ => None,
+                    })
+                    .collect();
+                match nums {
+                    // whole numbers: one integer type for them all
+                    Some(ns) if !ns.is_empty() => {
+                        let lo = ns.iter().min().unwrap();
+                        let hi = ns.iter().max().unwrap();
+                        let d = range(Some((*lo).clone()), Some((*hi).clone()), true);
+                        let Repr::Int(t) = diag(self.cx.repr_of(&d, span))? else {
+                            return bug("whole numbers that are not integers");
+                        };
+                        let ty = self.ty(&Repr::Int(t));
+                        let lits: Vec<TokenStream> = ns.iter().map(|n| int_lit(n, t)).collect();
+                        let len = Literal::usize_unsuffixed(lits.len());
+                        (quote!([#ty; #len]), quote!([#(#lits),*]), false)
+                    }
+                    _ => {
+                        let mut tys = Vec::new();
+                        let mut lits = Vec::new();
+                        let mut float = false;
+                        for v in &vals {
+                            // (a text in a list is `&'static str`, as it always was)
+                            let (t, l, f) = self.known_tokens(v, span, true)?;
+                            tys.push(t);
+                            lits.push(l);
+                            float |= f;
+                        }
+                        let same = tys.iter().all(|t| t.to_string() == tys[0].to_string());
+                        if same && !tys.is_empty() {
+                            let ty = tys[0].clone();
+                            let len = Literal::usize_unsuffixed(lits.len());
+                            (quote!([#ty; #len]), quote!([#(#lits),*]), float)
+                        } else {
+                            (quote!((#(#tys,)*)), quote!((#(#lits,)*)), float)
+                        }
+                    }
+                }
+            }
+            Value::F64(f) => (quote!(f64), quote!(#f), true),
+            Value::F32(f) => (quote!(f32), quote!(#f), true),
+            Value::Str(s) => {
+                let s: &str = s;
+                let ty = if assoc { quote!(&'static str) } else { quote!(&str) };
+                (ty, quote!(#s), false)
+            }
+            other if self.cx.as_bool(other).is_some() => {
+                let b = self.cx.as_bool(other) == Some(true);
+                (quote!(bool), quote!(#b), false)
+            }
+            // a tag: its Rust value
+            other => {
+                let d = graph_compiler::value::single(other.clone());
+                let r = diag(self.cx.repr_of(&d, span))?;
+                (self.ty(&r), self.const_expr(other, &r)?, false)
+            }
+        })
     }
 
     fn const_expr(&mut self, v: &Value, r: &Repr) -> G<TokenStream> {
@@ -2880,6 +2998,49 @@ impl<'c> Gen<'c> {
         let outer = std::mem::take(&mut self.out.helpers);
         self.module_reset();
         self.pre = Prepass::default();
+        // the outputs known when compiling are constants of the struct, not values it works
+        // out: what runs is the struct of the others
+        let mut run = ge.clone();
+        run.outputs.clear();
+        let mut known = Vec::new();
+        for (at, o) in ge.outputs.iter().enumerate() {
+            let mut k = o.term;
+            while let Term::Cast(x) = self.cx.terms[k as usize] {
+                k = x;
+            }
+            match self.cx.terms[k as usize].clone() {
+                Term::Const(v) => {
+                    let (ty, value, float) = self.known_tokens(&v, ge.span, true)?;
+                    let d = graph_compiler::value::single(v.clone());
+                    let copy = match v {
+                        Value::Tag(..) if self.cx.as_bool(&v).is_none() => {
+                            let r = diag(self.cx.repr_of(&d, ge.span))?;
+                            self.is_copy(&r)
+                        }
+                        _ => true,
+                    };
+                    let osp = self.src.output(ge.span, &o.name);
+                    let lower = o.name.to_lowercase();
+                    let name = if lower != o.name && !ge.outputs.iter().any(|x| x.name == lower) {
+                        lower
+                    } else {
+                        o.name.clone()
+                    };
+                    known.push(KnownOut {
+                        at,
+                        name,
+                        cname: Ident::new(&upper_snake(&o.name), osp),
+                        ty,
+                        value,
+                        float,
+                        copy,
+                    });
+                }
+                _ => run.outputs.push(o.clone()),
+            }
+        }
+        let ge = &run;
+        self.out.known = known;
         let r = match self.graph_pass(ge) {
             Ok(Ok(ts)) => Ok(ts),
             Ok(Err(pre)) => {
@@ -2893,6 +3054,7 @@ impl<'c> Gen<'c> {
             Err(e) => Err(e),
         };
         self.pre = Prepass::default();
+        self.out.known.clear();
         let inner = std::mem::replace(&mut self.out.helpers, outer);
         self.module_reset();
         // the program's paths are written from the invocation, one module out
@@ -4949,6 +5111,50 @@ impl<'c> Gen<'c> {
         // outputs
         let (getters, borrows_struct, out_fields, out_inits) =
             self.output_getters(ge, &roots, &out_reprs, &changed);
+        // with the outputs known when compiling, each in its place among the outputs: a
+        // getter that gives the constant, and a field of `…Outputs` filled in from it
+        let (getters, out_fields, out_inits, known_consts) = {
+            let known = self.out.known.clone();
+            let total = ge.outputs.len() + known.len();
+            let (mut g_it, mut f_it, mut i_it) =
+                (getters.into_iter(), out_fields.into_iter(), out_inits.into_iter());
+            let (mut gs, mut fs, mut is, mut cs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+            let mut k_it = known.iter().peekable();
+            for at in 0..total {
+                match k_it.peek() {
+                    Some(k) if k.at == at => {
+                        let osp = self.src.output(ge.span, &k.name);
+                        let (f, c, ty, value) = (Ident::new(&k.name, osp), &k.cname, &k.ty, &k.value);
+                        let doc = format!(" `{}`, known when compiling.", k.name);
+                        cs.push(quote! {
+                            #[doc = #doc]
+                            pub const #c: #ty = #value;
+                        });
+                        // (a path through a field written in capitals, `dims.A`)
+                        let allow = if k.name.chars().any(|c| c.is_uppercase()) {
+                            quote!(#[allow(non_snake_case)])
+                        } else {
+                            quote!()
+                        };
+                        gs.push(quote! {
+                            #allow
+                            pub const fn #f(self) -> #ty {
+                                #name::#c
+                            }
+                        });
+                        fs.push(quote!(pub #f: #ty));
+                        is.push(quote!(#f: #name::#c));
+                        k_it.next();
+                    }
+                    _ => {
+                        gs.extend(g_it.next());
+                        fs.extend(f_it.next());
+                        is.extend(i_it.next());
+                    }
+                }
+            }
+            (gs, fs, is, cs)
+        };
 
         // methods are found at the struct that makes them
         let m = |n: &str| Ident::new(n, ge.span);
@@ -5231,6 +5437,7 @@ impl<'c> Gen<'c> {
         self.out.helpers.push(quote! {
             #(#node_fns)*
             impl #name {
+                #(#known_consts)*
                 #(#refusal_items)*
                 #new_errors
                 #new_must
@@ -5543,6 +5750,9 @@ impl<'c> Gen<'c> {
             out_no_float &= self.no_float(r, 0);
             out_copy &= self.is_copy(r);
         }
+        // (a known output is a constant: `Copy`, and `Eq`, `Hash` unless a float)
+        out_no_float &= self.out.known.iter().all(|k| !k.float);
+        out_copy &= self.out.known.iter().all(|k| k.copy);
         let out_copy = if out_copy { quote!(Copy,) } else { quote!() };
         let outputs_derive = match (out_ours, out_no_float) {
             (true, true) => quote!(#[derive(Clone, #out_copy Debug, PartialEq, Eq, Hash)]),
@@ -7836,102 +8046,8 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
                     quote!(#[allow(non_upper_case_globals)])
                 };
                 g.span = *span;
-                let item = match value {
-                    // an exact number that is not whole: the narrowest `Ratio` that holds its
-                        // numerator and denominator, made when compiling
-                    Value::Num(n) if !is_whole(n) => {
-                        let d = graph_compiler::value::single(value.clone());
-                        let r = diag(g.cx.repr_of(&d, *span))?;
-                        if r == Repr::BigRatio {
-                            return Err(Error::new("E-EXPORT", *span, "an exact number whose numerator or denominator needs \
-                                          more than 128 bits has no `const` Rust form"));
-                        }
-                        let (ty, e) = (g.ty(&r), g.const_expr(value, &r)?);
-                        quote!(#allow pub const #name: #ty = #e;)
-                    }
-                    Value::Num(n) => {
-                        let d = range(Some(n.clone()), Some(n.clone()), true);
-                        let Repr::Int(t) = diag(g.cx.repr_of(&d, *span))? else {
-                            unreachable!()
-                        };
-                        let (ty, lit) = (g.ty(&Repr::Int(t)), int_lit(n, t));
-                        quote!(#allow pub const #name: #ty = #lit;)
-                    }
-                    // a known list (section 12): an array when its members have one Rust type,
-                    // else a tuple
-                    Value::Map(m) => {
-                        let vals: Vec<&Value> = m.values().collect();
-                        let nums: Option<Vec<&Rat>> = vals
-                            .iter()
-                            .map(|v| match v {
-                                Value::Num(n) if is_whole(n) => Some(n),
-                                _ => None,
-                            })
-                            .collect();
-                        let one = |g: &mut Gen, v: &Value| -> G<(TokenStream, TokenStream)> {
-                            Ok(match v {
-                                Value::Num(n) if is_whole(n) => {
-                                    let d = range(Some(n.clone()), Some(n.clone()), true);
-                                    let Repr::Int(t) = diag(g.cx.repr_of(&d, Span::call_site()))? else {
-                                        unreachable!()
-                                    };
-                                    (g.ty(&Repr::Int(t)), int_lit(n, t))
-                                }
-                                Value::F64(f) => (quote!(f64), quote!(#f)),
-                                Value::F32(f) => (quote!(f32), quote!(#f)),
-                                Value::Str(s) => {
-                                    let s: &str = s;
-                                    (quote!(&'static str), quote!(#s))
-                                }
-                                other => {
-                                    let b = g.cx.as_bool(other) == Some(true);
-                                    (quote!(bool), quote!(#b))
-                                }
-                            })
-                        };
-                        match nums {
-                            Some(ns) if !ns.is_empty() => {
-                                let lo = ns.iter().min().unwrap();
-                                let hi = ns.iter().max().unwrap();
-                                let d = range(Some((*lo).clone()), Some((*hi).clone()), true);
-                                let Repr::Int(t) = diag(g.cx.repr_of(&d, *span))? else {
-                                    unreachable!()
-                                };
-                                let ty = g.ty(&Repr::Int(t));
-                                let lits: Vec<TokenStream> = ns.iter().map(|n| int_lit(n, t)).collect();
-                                let len = Literal::usize_unsuffixed(lits.len());
-                                quote!(#allow pub const #name: [#ty; #len] = [#(#lits),*];)
-                            }
-                            _ => {
-                                let mut tys = Vec::new();
-                                let mut lits = Vec::new();
-                                for v in &vals {
-                                    let (t, l) = one(&mut g, v)?;
-                                    tys.push(t);
-                                    lits.push(l);
-                                }
-                                let same = tys.iter().all(|t| t.to_string() == tys[0].to_string());
-                                if same && !tys.is_empty() {
-                                    let ty = tys[0].clone();
-                                    let len = Literal::usize_unsuffixed(lits.len());
-                                    quote!(#allow pub const #name: [#ty; #len] = [#(#lits),*];)
-                                } else {
-                                    quote!(#allow pub const #name: (#(#tys,)*) = (#(#lits,)*);)
-                                }
-                            }
-                        }
-                    }
-                    Value::F64(f) => quote!(#allow pub const #name: f64 = #f;),
-                    Value::F32(f) => quote!(#allow pub const #name: f32 = #f;),
-                    Value::Str(s) => {
-                        let s: &str = s;
-                        quote!(#allow pub const #name: &str = #s;)
-                    }
-                    other => {
-                        let b = g.cx.as_bool(other) == Some(true);
-                        quote!(#allow pub const #name: bool = #b;)
-                    }
-                };
+                let (ty, e, _) = g.known_tokens(value, *span, false)?;
+                let item = quote!(#allow pub const #name: #ty = #e;);
                 keyed.push((book::ItemKey::Value(rust_name.clone()), item));
             }
             Export::Graph(ge) if exported.contains(&ge.name) => {
@@ -7957,11 +8073,23 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         if made {
             continue;
         }
-        if let Some(note) = b.notes.iter().find(|x| &x.name == n) {
+        // the note of the name itself, else one of a field of it (`P.page`): never an export
+        // that gives nothing and says nothing
+        let prefix = format!("{n}.");
+        let note = b
+            .notes
+            .iter()
+            .find(|x| &x.name == n)
+            .or_else(|| b.notes.iter().find(|x| x.name.starts_with(&prefix)));
+        if let Some(note) = note {
             // what is not built has no Rust form yet; an error of the program has none
             let yet = if note.why.code == "E-UNSUPPORTED" { " yet" } else { "" };
             let mut e = note.why.clone();
-            e.message = format!("`{n}` is exported, but has no Rust form{yet}: {}", e.message);
+            let field = match note.name.strip_prefix(&prefix) {
+                Some(f) => format!("the field `{f}`: "),
+                None => String::new(),
+            };
+            e.message = format!("`{n}` is exported, but has no Rust form{yet}: {field}{}", e.message);
             return Err(e);
         }
     }
@@ -8245,7 +8373,7 @@ fn int_bits(t: IntTy) -> (u32, bool) {
 /// Known structs of no store: a plain struct for each of their types, and a constant each.
 fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey, TokenStream)> {
     use graph_compiler::book::lower::{PlainTy, PlainVal};
-    let ty = |t: &PlainTy| -> TokenStream {
+    fn ty(t: &PlainTy) -> TokenStream {
         match t {
             PlainTy::Int(i) => i.name().parse().unwrap(),
             PlainTy::F64 => quote!(f64),
@@ -8253,8 +8381,12 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey
             PlainTy::Str => quote!(&'static str),
             PlainTy::Bool => quote!(bool),
             PlainTy::Named(n) => format_ident!("{}", n).into_token_stream(),
+            PlainTy::Array(e, n) => {
+                let (e, n) = (ty(e), Literal::usize_unsuffixed(*n));
+                quote!([#e; #n])
+            }
         }
-    };
+    }
     fn val(
         v: &PlainVal,
         b: &graph_compiler::book::lower::BookItems,
@@ -8283,6 +8415,10 @@ fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey
                 quote!(#t)
             }
             PlainVal::Scalar(_) => quote!(false),
+            PlainVal::List(xs) => {
+                let xs = xs.iter().map(|x| val(x, b, None));
+                quote!([#(#xs),*])
+            }
             PlainVal::Struct(n, fs) => {
                 let def = b.plain_types.iter().find(|t| &t.name == n);
                 let name = format_ident!("{}", n);

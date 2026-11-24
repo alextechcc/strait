@@ -223,6 +223,7 @@ pub enum PortKind {
     Kept,
 }
 
+#[derive(Clone)]
 pub struct Port {
     pub name: String,
     pub kind: PortKind,

@@ -189,6 +189,8 @@ pub enum PlainTy {
     Bool,
     /// Another plain type, by name.
     Named(String),
+    /// A known list whose members have one plain type: an array of them.
+    Array(Box<PlainTy>, usize),
 }
 
 /// A known value of a plain type.
@@ -196,6 +198,8 @@ pub enum PlainTy {
 pub enum PlainVal {
     Scalar(Value),
     Struct(String, Vec<(String, PlainVal)>),
+    /// A known list (`names: ["a", "b"]`).
+    List(Vec<PlainVal>),
 }
 
 pub struct PlainConst {
@@ -593,7 +597,13 @@ impl Lower<'_> {
                 let span = self.def_span(i);
                 // a struct that cannot be looked at yet gets no Rust item (and a note), as in
                 // step 4; the others are still made
-                let a = match self.analyse(sv, span) {
+                // (what is met looking at it is its own: `needs_itself_in`)
+                let before = self.ev.needs_itself.len();
+                let a = self.analyse(sv, span);
+                for x in &mut self.ev.needs_itself[before..] {
+                    x.2.get_or_insert(i);
+                }
+                let a = match a {
                     Ok(a) => a,
                     Err(d) => {
                         self.note_error(&name, d);
@@ -1077,8 +1087,16 @@ impl Lower<'_> {
         let name = self.ev.defs[i].name.clone();
         self.runner = name.clone();
         self.empty_tests.clear();
+        let needs_itself = self.ev.needs_itself.len();
         let a = self.analyse(sv, span)?;
-        if a.computed.is_empty() {
+        // nothing given and every computed field a known list (`Cfg: { names: ["a", "b"], n:
+        // 3 }`): known as a whole, a constant like any other known struct
+        let all_known = a.given.is_empty()
+            && a.computed.iter().all(|(f, v)| {
+                OPERATOR_FIELDS.contains(&f.as_str())
+                    || matches!(v, V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))))
+            });
+        if a.computed.is_empty() || all_known {
             if a.given.is_empty() {
                 self.known_struct(&name, sv, span)?;
             }
@@ -1134,8 +1152,13 @@ impl Lower<'_> {
                     }
                 }
                 let n0 = outs.len();
+                let known = match &v {
+                    V::Val(_) => true,
+                    V::List(l) => l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))),
+                    _ => false,
+                };
                 self.flatten(vec![k.clone()], v, &mut outs, span, 0)?;
-                if outs.len() != n0 + 1 {
+                if outs.len() != n0 + 1 || known {
                     return Err(Error::new(
                         "E-UNSUPPORTED",
                         span,
@@ -1148,6 +1171,8 @@ impl Lower<'_> {
         // outputs: the computed fields, a number, text or Bool each; a computed struct gives
         // one output for each of its fields not known, named by the path
         self.cur_struct = Some((a.inst, a.given.iter().map(|(g, _)| g.clone()).collect()));
+        // the fields that could not be made outputs, and why
+        let mut left_out: Vec<Error> = Vec::new();
         for (f, v) in a.computed.clone() {
             if f == "next" {
                 continue;
@@ -1180,13 +1205,56 @@ impl Lower<'_> {
                 }
                 outs.truncate(before);
                 let why = Error::new(d.code, d.at, format!("not an output: {}", d.message));
+                left_out.push(Error::new(d.code, d.at, format!("the field `{f}`: {}", d.message)));
                 self.note_error(&format!("{name}.{f}"), why);
             }
             self.cur_list_set = None;
         }
+        // the fields known when compiling are outputs too, each a constant (a known struct
+        // gives one for each of its fields, named by the path)
+        for f in a.known.clone() {
+            if OPERATOR_FIELDS.contains(&f.as_str()) {
+                continue;
+            }
+            let fspan = field_span(&a.this, &f).unwrap_or(span);
+            let v = self.ev.field(&a.this, &f, fspan)?;
+            let before = outs.len();
+            if let Err(d) = self.flatten(vec![f.clone()], v, &mut outs, fspan, 0) {
+                outs.truncate(before);
+                let why = Error::new(d.code, d.at, format!("not an output: {}", d.message));
+                left_out.push(Error::new(d.code, d.at, format!("the field `{f}`: {}", d.message)));
+                self.note_error(&format!("{name}.{f}"), why);
+            }
+        }
+        // a field that needs itself inside a choice made as the program runs (`fact: { n: n
+        // - 1 }` in an arm of `match n`: inside the braces `n` is the new struct's own field,
+        // and nothing is one less than itself): that arm is empty, so the struct would have a
+        // value only for the inputs of the other arms, and Rust would refuse every other
+        // input at the door. Refused instead, naming the field (rust-gaps G0; a struct that
+        // combines with itself on values from Rust is not built yet, G6)
+        let found = self
+            .ev
+            .needs_itself
+            .get(needs_itself)
+            .map(|x| (x.0.clone(), x.1))
+            .or_else(|| self.needs_itself_in(i));
+        if let Some((f, at)) = found {
+            return Err(Error::new(
+                "E-UNSUPPORTED",
+                at,
+                format!("not built yet: in a choice made as the program runs, the field `{f}` of a struct `{name}` reads needs itself (inside braces `{f}` is the new struct's own field), so that arm is empty and Rust would refuse at the door every input that reaches it. Name the outer value in the arm (`m: > 0 => … {{ {f}: m - 1 }}`); a struct that combines with itself on values from Rust has no Rust form yet"),
+            ));
+        }
         if outs.is_empty() {
-            // everything computed is known: nothing to run
-            return Ok(());
+            // no output at all: the struct has no Rust item, and the reason is the field
+            // that could not be made one (never an export that silently gives nothing)
+            return Err(left_out.into_iter().next().unwrap_or_else(|| {
+                Error::new(
+                    "E-UNSUPPORTED",
+                    span,
+                    format!("not built yet: `{name}` has no output Rust could read (every computed field is a struct given whole)"),
+                )
+            }));
         }
         // inputs: the given paths the outputs read
         let mut given: HashMap<Vec<String>, Given> = HashMap::new();
@@ -1438,11 +1506,42 @@ impl Lower<'_> {
             })?;
         }
         for o in &ge.outputs {
+            // (a known output is a constant: the code generator writes its value)
+            if matches!(self.ev.cx.terms[strip_cast(&self.ev.cx, o.term) as usize], Term::Const(_)) {
+                continue;
+            }
             let d = o.desc.clone();
             self.ev.cx.repr_of(&d, span).map_err(|_| Error::new("E-UNBOUNDED", span, format!("the output `{}` is in `{d}`, which has no Rust form (narrow it to a sized set with a `match`)", o.name)))?;
         }
         self.exports.push(Export::Graph(ge));
         Ok(())
+    }
+
+    /// A field that needs itself inside a choice made as the program runs, met while the
+    /// value of definition `i`, or of one it names (by its statements, through any number of
+    /// others), was worked out.
+    fn needs_itself_in(&self, i: usize) -> Option<(String, Span)> {
+        if self.ev.needs_itself.is_empty() {
+            return None;
+        }
+        let mut seen = BTreeSet::new();
+        let mut stack = vec![i];
+        while let Some(d) = stack.pop() {
+            if !seen.insert(d) || d >= self.ev.n_user {
+                continue;
+            }
+            if let Some(x) = self.ev.needs_itself.iter().find(|x| x.2 == Some(d)) {
+                return Some((x.0.clone(), x.1));
+            }
+            for src in &self.ev.defs[d].sources {
+                if let super::eval::Source::Stmt(st) = src {
+                    let mut names = Vec::new();
+                    expr_names(&st.right, &mut names);
+                    stack.extend(names.iter().filter_map(|n| self.ev.by_name.get(n).copied()));
+                }
+            }
+        }
+        None
     }
 
     /// A known list: a constant built by its store in `const` code. The store is that of a
@@ -2365,7 +2464,25 @@ impl Lower<'_> {
                     }
                     V::Val(x) if self.ev.cx.as_bool(&x).is_some() => PlainVal::Scalar(x),
                     V::Struct(s2) => self.plain_value(&s2, &format!("{own}_{f}"), span, depth + 1)?,
-                    _ => return Err(format!("its field `{f}` is not a known number, text, Bool or struct")),
+                    V::List(l) if l.tail.is_none() => {
+                        let mut items = Vec::new();
+                        for x in &l.items {
+                            items.push(match x {
+                                V::Val(Value::Num(r)) if !crate::value::is_whole(r) => {
+                                    return Err(format!(
+                                        "its field `{f}` holds an exact number that is not whole, which has no Rust form"
+                                    ))
+                                }
+                                V::Val(x @ (Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_))) => {
+                                    PlainVal::Scalar(x.clone())
+                                }
+                                V::Val(x) if self.ev.cx.as_bool(x).is_some() => PlainVal::Scalar(x.clone()),
+                                _ => return Err(format!("its field `{f}` is a list of members that are not known numbers, texts or Bools")),
+                            });
+                        }
+                        PlainVal::List(items)
+                    }
+                    _ => return Err(format!("its field `{f}` is not a known number, text, Bool, list or struct")),
                 };
                 fields.push((f, pv));
             }
@@ -2402,6 +2519,26 @@ impl Lower<'_> {
                 PlainVal::Scalar(Value::F32(_)) => Some(PlainTy::F32),
                 PlainVal::Scalar(Value::Str(_)) => Some(PlainTy::Str),
                 PlainVal::Scalar(_) => Some(PlainTy::Bool),
+                // an array of one type for every member (the widest integer of them)
+                PlainVal::List(xs) => {
+                    let mut elem: Option<PlainTy> = None;
+                    for x in xs {
+                        let t = walk(x, span, types, cx, clash)?;
+                        elem = Some(match (elem, t) {
+                            (None, t) => t,
+                            (Some(PlainTy::Int(a)), PlainTy::Int(b)) => {
+                                PlainTy::Int(if a == IntTy::I128 || b == IntTy::I128 { IntTy::I128 } else { a })
+                            }
+                            (Some(a), b) if a == b => a,
+                            _ => {
+                                *clash = true;
+                                return None;
+                            }
+                        });
+                    }
+                    // (an empty list: an array of no `i64`s)
+                    Some(PlainTy::Array(Box::new(elem.unwrap_or(PlainTy::Int(IntTy::I64))), xs.len()))
+                }
                 PlainVal::Struct(name, fs) => {
                     let mut fields = Vec::new();
                     for (f, x) in fs {
@@ -2480,7 +2617,7 @@ impl Lower<'_> {
             // the type of `v` (or of a field in it) whose name is taken
             fn uses<'v>(v: &'v PlainVal, bad: &BTreeSet<String>) -> Option<&'v str> {
                 match v {
-                    PlainVal::Scalar(_) => None,
+                    PlainVal::Scalar(_) | PlainVal::List(_) => None,
                     PlainVal::Struct(n, _) if bad.contains(n) => Some(n),
                     PlainVal::Struct(_, fs) => fs.iter().find_map(|f| uses(&f.1, bad)),
                 }
@@ -2570,7 +2707,31 @@ impl Lower<'_> {
             }
         }
         match &v {
-            V::Val(_) => Ok(()),
+            // known when compiling: still an output, whose term is the constant (the code
+            // generator writes it as an associated `const`, read like the other outputs)
+            V::Val(x) => {
+                let t = self.ev.cx.const_term(x.clone());
+                outs.push((path, t));
+                Ok(())
+            }
+            // a known list (not one kept by a store the field names): one constant
+            V::List(l)
+                if l.tail.is_none()
+                    && self.cur_list_set.is_none()
+                    && l.items.iter().all(|x| matches!(x, V::Val(_))) =>
+            {
+                let vals: Vec<Value> = l
+                    .items
+                    .iter()
+                    .map(|x| match x {
+                        V::Val(v) => v.clone(),
+                        _ => unreachable!(),
+                    })
+                    .collect();
+                let t = self.ev.cx.const_term(Value::vector(vals));
+                outs.push((path, t));
+                Ok(())
+            }
             V::Res(..) | V::Choice(..) => {
                 if let V::Choice(..) = &v {
                     if has_list(&v) {

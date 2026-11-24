@@ -271,6 +271,20 @@ impl Interface for String {
     }
 }
 
+/// A text known when compiling (an output the program works out when it is compiled, kept
+/// as a constant): shown as any text, never given, since a text that arrives is not `'static`.
+impl Interface for &'static str {
+    fn interface() -> Ui {
+        String::interface()
+    }
+    fn to_json(&self) -> Json {
+        Json::Str((*self).to_string())
+    }
+    fn from_json(_: &Json) -> Result<Self, Error> {
+        Err(Error::new("a text known when compiling is not given".to_string()))
+    }
+}
+
 impl Interface for Box<str> {
     fn interface() -> Ui {
         String::interface()

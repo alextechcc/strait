@@ -179,7 +179,12 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
         // what is not built yet for values not known is not a reason in the book: it is
         // reported where such a value is used, not for the definition itself
         let name = ev.defs[i].name.clone();
-        match ev.check(&v, &name, &mut seen) {
+        let needs_before = ev.needs_itself.len();
+        let checked = ev.check(&v, &name, &mut seen);
+        for x in &mut ev.needs_itself[needs_before..] {
+            x.2.get_or_insert(i);
+        }
+        match checked {
             Err(e) if e.code == "E-UNSUPPORTED" => {}
             // an empty field, or a struct whose condition does not hold, is reported at the
             // statement of the name that holds it
