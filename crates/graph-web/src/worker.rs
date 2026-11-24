@@ -189,7 +189,7 @@ pub(crate) fn work(job: &Value) -> Result<Value, String> {
                 Err(e) => json!({ "error": e, "kinds": kinds_json(&graph_codegen::runner::kinds(&[], &Default::default())) }),
             })
         }
-        "flow" => crate::flow::flow_job(&src, &text("exported"), &strs(&job["names"]), &job["questions"], &job["given"], &cells_of(&job["cells"])),
+        "flow" => crate::flow::flow_job(&src, &text("exported"), &strs(&job["names"]), &job["questions"], &job["given"], &cells_of(&job["cells"]), &job["known"]),
         "rust_for" => {
             let name = text("name");
             Ok(match graph_repl::repl::rust_for(&src, crate::files(), &name) {

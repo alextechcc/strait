@@ -217,6 +217,23 @@ Custom one was made from changed, the change and **Take the generated one**. Pic
 kind puts a Custom runner aside: "Custom (restore)" brings it back. The kind is saved in
 the `.ipynb` (`metadata.graph.runner.kind`).
 
+**How long it takes.** `/api/flow` is asked on every edit; it is one worker job
+(`flow_job`) that compiles each program text once (the program alone, with the values
+given, with the other inputs given for a set said with them), asks every probe of a widget
+(`(widget) is (set)`) of one base in one program, and lowers the exported program for the
+structs Rust runs. What stays while the program does (the structs Rust runs, what each
+output reads, the probes answered) comes back as `known`, which the server keeps and gives
+the next job of the same program: an edit of a value costs about one compile (TodoMVC
+0.9 s, the page 0.6 s, the others under 0.1 s in a release build; the first question of a
+program 0.2 to 3 s). The runner's Rust (`runner_rust`) is worked out once for each
+program; it tries the names for an `export` line together, putting aside the one the
+compiler names, and is given four times a job's time (TodoMVC 13 s). One question at a time
+is out from the page: one asked meanwhile is asked when it is back; a slow answer shows
+"still working it out…" over the last one, and one given up (the server busy, a time limit)
+leaves the last one, says why, and is asked again. Errors of that kind are never kept as
+the answer. `tests/flow_speed.rs` times every example (`FLOW_SPEED=1` prints the times;
+`FLOW_TIMES=1` on a worker prints where a `flow` job spends them).
+
 **Kinds.** Plain (no kind): every change runs it. **Steps** (a struct with kept fields):
 Step, Step ×10, every so many ms ▸/❚❚, the last 20 steps in a table, Reset; a kept field is
 where it starts until the first step, then read-only, showing what it is now. **Messages**

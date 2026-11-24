@@ -16,6 +16,31 @@ use graph_codegen::runner::{editor_with, field_path, member_path, widget_set, Ma
 use graph_compiler::book::view::InputShape as S;
 use graph_syntax::book::{self as ast, BinOp, Entry, ExprKind};
 
+thread_local! {
+    /// The programs a job compiled, by their text: the same text (the program with the same
+    /// values, a base two inputs share) is compiled once in a job.
+    static PROGRAMS: std::cell::RefCell<HashMap<String, Result<std::rc::Rc<graph_compiler::book::BookProgram>, graph_compiler::Error>>> = Default::default();
+}
+
+/// The program of this text, compiled once in this job (`PROGRAMS`).
+fn compile(src: &str) -> Result<std::rc::Rc<graph_compiler::book::BookProgram>, graph_compiler::Error> {
+    if let Some(r) = PROGRAMS.with(|m| m.borrow().get(src).cloned()) {
+        return r;
+    }
+    let t = std::time::Instant::now();
+    let r = super::compile(src).map(std::rc::Rc::new);
+    trace(&format!("compile {} bytes: {:?}", src.len(), t.elapsed()));
+    PROGRAMS.with(|m| m.borrow_mut().insert(src.to_string(), r.clone()));
+    r
+}
+
+/// (`FLOW_TIMES` set: where a job spends its time, on stderr)
+fn trace(what: &str) {
+    if std::env::var_os("FLOW_TIMES").is_some() {
+        eprintln!("flow: {what}");
+    }
+}
+
 /// The program with values given to its inputs: a statement each.
 fn with(src: &str, values: &[(String, String)]) -> String {
     let mut out = src.to_string();
@@ -244,12 +269,19 @@ fn probes_true(base: &str, probes: &[String]) -> Vec<bool> {
     };
     let all: Vec<(usize, &String)> = probes.iter().enumerate().collect();
     let read = |p: &graph_compiler::book::BookProgram, k: usize| p.show(&format!("__flow_probe_{k}")).is_ok_and(|t| t == "true");
-    match compile(&text(&all)) {
+    if probes.is_empty() {
+        return Vec::new();
+    }
+    // (each text its own: not kept in `PROGRAMS`)
+    let t = std::time::Instant::now();
+    let all_at_once = super::compile(&text(&all));
+    trace(&format!("probes ({}): {:?}, {}", probes.len(), t.elapsed(), if all_at_once.is_ok() { "together" } else { "each on its own" }));
+    match all_at_once {
         Ok(p) => (0..probes.len()).map(|k| read(&p, k)).collect(),
         Err(_) => all
             .iter()
             .take(24)
-            .map(|one| compile(&text(&[*one])).is_ok_and(|p| read(&p, one.0)))
+            .map(|one| super::compile(&text(&[*one])).is_ok_and(|p| read(&p, one.0)))
             .chain(std::iter::repeat(false))
             .take(probes.len())
             .collect(),
@@ -311,7 +343,7 @@ fn refused_part(base: &str, name: &str, s: &S, v: &Value) -> Option<(String, Str
     for (k, (_, set, given)) in ps.iter().enumerate() {
         text.push_str(&format!("\n__flow_part_{k}: ({set}): ({given});"));
     }
-    let e = compile(&text).err()?;
+    let e = super::compile(&text).err()?;
     let msg = e.one_line();
     let k: usize = msg.split("`__flow_part_").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
     let (path, _, _) = &ps[k];
@@ -350,28 +382,64 @@ fn without_decided(s: &S, decided: &HashMap<String, String>) -> S {
 }
 
 /// The set of a struct's own field that Rust's `run` takes (`was` of `step: { was: Count,
-/// … }`), as written, with the editor it gives and where that starts. A part of the set the
-/// widget does not keep is marked `checked`. `None` when the field is no set the program
-/// can say on its own (its set is said with the struct's other fields).
-fn field_editor(p: &graph_compiler::book::BookProgram, src: &str, name: &str, path: &[String]) -> Option<(String, graph_ui::Ui, Option<Value>)> {
+/// … }`), as written, with its shape, where it starts, and the probe of its widget (`(w) is
+/// (set)`; none when no widget keeps a value of it). `None` when the field is no set the
+/// program can say on its own (its set is said with the struct's other fields).
+fn field_set(p: &graph_compiler::book::BookProgram, src: &str, name: &str, path: &[String]) -> Option<(String, S, Option<(String, bool)>, Option<String>)> {
     let full = format!("{name}.{}", path.join("."));
     let t = p.tree(&full, 1, 50).ok()?;
     let shape = t.shape.filter(|_| t.kind == "set")?;
     let written = statement_of(src, name).and_then(|e| expr_at(&e, &path.join(".")).and_then(|x| span_text(src, x.span)));
     let set = written.unwrap_or_else(|| t.text.clone());
+    let probe = widget_set(&editor_with(&shape, &Marks::default())).map(|w| format!("({w}) is ({set})"));
+    Some((set, shape, t.default, probe))
+}
+
+/// The editor of such a field: a part of its set the widget does not keep (`shown` false) is
+/// marked `checked`.
+fn field_editor(set: &str, shape: &S, default: Option<(String, bool)>, shown: bool) -> (String, graph_ui::Ui, Option<Value>) {
     let mut marks = Marks::default();
-    let shown = widget_set(&editor_with(&shape, &marks)).is_some_and(|w| probes_true(src, &[format!("({w}) is ({set})")]).first() == Some(&true));
     if !shown {
-        marks.checked.insert(String::new(), set.clone());
+        marks.checked.insert(String::new(), set.to_string());
     }
-    let ui = editor_with(&shape, &marks);
-    let start = t
-        .default
+    let ui = editor_with(shape, &marks);
+    let start = default
         .map(|(t, _)| t)
         .or_else(|| shape.start())
-        .and_then(|t| crate::ui::shape_value(&shape, &t))
+        .and_then(|t| crate::ui::shape_value(shape, &t))
         .or_else(|| serde_json::from_str(&graph_codegen::runner::start_of(&ui).to_string()).ok());
-    Some((set, ui, start))
+    (set.to_string(), ui, start)
+}
+
+/// A struct Rust runs, as lowering says it (`graph_compiler`'s `RunnerInfo`): what it is
+/// given (path, kind, kept) and what it gives.
+struct Runner {
+    name: String,
+    rust_name: String,
+    inputs: Vec<(Vec<String>, String, bool)>,
+    outputs: Vec<Vec<String>>,
+}
+
+impl Runner {
+    fn json(&self) -> Value {
+        json!({ "name": self.name, "rust_name": self.rust_name, "inputs": self.inputs, "outputs": self.outputs })
+    }
+    fn of_json(v: &Value) -> Option<Runner> {
+        Some(Runner {
+            name: v["name"].as_str()?.to_string(),
+            rust_name: v["rust_name"].as_str()?.to_string(),
+            inputs: serde_json::from_value(v["inputs"].clone()).ok()?,
+            outputs: serde_json::from_value(v["outputs"].clone()).ok()?,
+        })
+    }
+}
+
+/// A text's hash, to name it short.
+fn text_hash(t: &str) -> u64 {
+    use std::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    t.hash(&mut h);
+    h.finish()
 }
 
 /// The `flow` job. `src` is the program; `exported` the program with the `export` lines its
@@ -379,7 +447,7 @@ fn field_editor(p: &graph_compiler::book::BookProgram, src: &str, name: &str, pa
 /// (`[[path, value, kind]]`, `kind` `"ui"` for a value in its editor's JSON form, else a
 /// value written in the language); `cells` the notebook's cells, to say which declares each
 /// input.
-pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &Value, given: &Value, cells: &[notebook::Cell]) -> Result<Value, String> {
+pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &Value, given: &Value, cells: &[notebook::Cell], known: &Value) -> Result<Value, String> {
     let asked: Vec<String> = questions
         .as_array()
         .into_iter()
@@ -388,6 +456,17 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         .filter_map(|x| x[1].as_str().map(str::to_string))
         .collect();
     let roles = roles(src, &asked);
+    // the runners: which struct takes which input, and which it keeps (lowered first, so
+    // that what lowering takes is given back before the program is compiled)
+    let t = std::time::Instant::now();
+    let runners: Vec<Runner> = match known["runners"].as_array() {
+        Some(rs) => rs.iter().filter_map(Runner::of_json).collect(),
+        None if exported.trim().is_empty() => Vec::new(),
+        None => lowered(exported)
+            .map(|c| c.items.runners.into_iter().map(|r| Runner { name: r.name, rust_name: r.rust_name, inputs: r.inputs, outputs: r.outputs }).collect())
+            .unwrap_or_default(),
+    };
+    trace(&format!("lowered: {:?}", t.elapsed()));
     let p0 = compile(src).map_err(|e| why_of(&e))?;
     // the inputs: names written as a set and nothing more, that the program takes as values.
     // One whose set is said with another input (`in users`) may have no editor until that
@@ -495,9 +574,40 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
     let input_names: Vec<String> = inputs.iter().map(|(n, ..)| n.clone()).collect();
     let p = compile(&with(src, &pairs(&taken))).map_err(|e| why_of(&e))?;
 
-    // the runners: which struct takes which input, and which it keeps
-    let runners = if exported.trim().is_empty() { Vec::new() } else { lowered(exported).map(|c| c.items.runners).unwrap_or_default() };
-    let mut out_inputs = Vec::new();
+    // the probes answered before, of this program (`known`), by their base and text
+    let mut answers: HashMap<(String, String), bool> = HashMap::new();
+    let mut known_probes: HashMap<String, bool> = known["probes"].as_object().map(|m| m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_bool()?))).collect()).unwrap_or_default();
+    let probe_key = |base: &str, text: &str| format!("{:x}|{text}", text_hash(base));
+    // the fields of their own the structs take (a Messages runner's `was`), each with its
+    // set, its shape and the probe of its widget
+    let mut own_fields: HashMap<(String, String), (String, S, Option<(String, bool)>, Option<String>)> = HashMap::new();
+    for r in &runners {
+        for (path, ..) in &r.inputs {
+            if path.len() == 1 && input_names.contains(&path[0]) {
+                continue;
+            }
+            if let Some(f) = field_set(&p0, src, &r.name, path) {
+                own_fields.insert((r.name.clone(), path.join(".")), f);
+            }
+        }
+    }
+    // each input, up to the probes of its widgets
+    struct Prep {
+        name: String,
+        s0: S,
+        default: Option<(String, bool)>,
+        stmt: Option<ast::Expr>,
+        marks: Marks,
+        base: String,
+        shape: S,
+        whole: String,
+        probes: Vec<(String, String, String)>,
+        /// the program the probes are asked of: the program alone, for a set said with no
+        /// other input; else with the other inputs given
+        probe_base: String,
+    }
+    trace(&format!("own fields: {:?}", t.elapsed()));
+    let mut preps: Vec<Prep> = Vec::new();
     for (name, s0, set, default) in &inputs {
         let others: Vec<(String, String, Value)> = taken.iter().filter(|(p, ..)| p != name).cloned().collect();
         let stmt = statement_of(src, name);
@@ -559,9 +669,52 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
                 }
             }
         }
-        let texts: Vec<String> = probes.iter().map(|(_, _, t)| t.clone()).collect();
-        for ((at, lset, _), ok) in probes.iter().zip(probes_true(&base, &texts)) {
-            if !ok {
+        let probe_base = if depends { base.clone() } else { src.to_string() };
+        preps.push(Prep { name: name.clone(), s0: s0.clone(), default: default.clone(), stmt, marks, base, shape, whole, probes, probe_base });
+    }
+    // every probe, asked in one program for each base (the program alone, for most)
+    let mut asked: Vec<(String, Vec<String>)> = Vec::new();
+    let mut ask = |base: &str, text: &str| match asked.iter_mut().find(|(b, _)| b == base) {
+        Some((_, ts)) => {
+            if !ts.iter().any(|t| t == text) {
+                ts.push(text.to_string());
+            }
+        }
+        None => asked.push((base.to_string(), vec![text.to_string()])),
+    };
+    for pr in &preps {
+        for (_, _, t) in &pr.probes {
+            ask(&pr.probe_base, t);
+        }
+    }
+    for (.., w) in own_fields.values() {
+        if let Some(w) = w {
+            ask(src, w);
+        }
+    }
+    for (base, texts) in &asked {
+        // (one answered before, or a widget's set written as the set itself, is known)
+        let mut new: Vec<String> = Vec::new();
+        for t in texts {
+            if let Some(ok) = known_probes.get(&probe_key(base, t)) {
+                answers.insert((base.clone(), t.clone()), *ok);
+            } else if t.strip_prefix('(').and_then(|x| x.split_once(") is (")).is_some_and(|(w, set)| set.strip_suffix(')') == Some(w)) {
+                answers.insert((base.clone(), t.clone()), true);
+            } else {
+                new.push(t.clone());
+            }
+        }
+        for (t, ok) in new.iter().zip(probes_true(base, &new)) {
+            answers.insert((base.clone(), t.clone()), ok);
+            known_probes.insert(probe_key(base, t), ok);
+        }
+    }
+    let answer = |base: &str, text: &str| answers.get(&(base.to_string(), text.to_string())).copied().unwrap_or(false);
+    let mut out_inputs = Vec::new();
+    for Prep { name, s0, default, stmt, mut marks, base, shape, whole, probes, probe_base } in preps {
+        let (name, s0, default) = (&name, &s0, &default);
+        for (at, lset, t) in &probes {
+            if !answer(&probe_base, t) {
                 marks.checked.insert(at.clone(), lset.clone());
             }
         }
@@ -708,7 +861,8 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
                 // a field of its own that `run` takes (a Messages runner's `was`): its set
                 // as the program says it, and the editor that set gives
                 if input.is_none() {
-                    if let Some((set, ui, start)) = field_editor(&p0, src, &r.name, path) {
+                    let f = own_fields.get(&(r.name.clone(), path.join(".")));
+                    if let Some((set, ui, start)) = f.map(|(set, shape, default, w)| field_editor(set, shape, default.clone(), w.as_ref().is_some_and(|w| answer(src, w)))) {
                         x["set"] = json!(set);
                         x["ui"] = crate::ui::json_of(&ui);
                         x["start"] = json!(start.map(|v| json!([v])));
@@ -727,7 +881,9 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
             .collect();
         // each output: the inputs its steps reach
         let mut reads = serde_json::Map::new();
-        if let Ok(steps) = p0.steps(&r.name) {
+        if let Some(r) = known["reads"][&r.name].as_object() {
+            reads = r.clone();
+        } else if let Ok(steps) = p0.steps(&r.name) {
             let prefix = format!("{}.", r.name);
             let ins_of = |k: usize| -> Vec<String> {
                 let mut seen = vec![k];
@@ -760,11 +916,21 @@ pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &
         }
         structs.push(json!({ "name": r.name, "rust": r.rust_name, "inputs": ins, "outputs": outs, "reads": reads }));
     }
+    trace(&format!("structs: {:?}", t.elapsed()));
     let extras: Vec<&String> = input_names.iter().filter(|n| !taken_by_some.contains(n)).collect();
+    // what does not change while the program does not (the structs Rust runs, what each
+    // output reads, the probes answered of the program alone), for the server to give the
+    // next job of this program; a probe asked with values given is kept for those values
+    let reads: serde_json::Map<String, Value> = structs.iter().map(|x| (x["name"].as_str().unwrap_or("").to_string(), x["reads"].clone())).collect();
     Ok(json!({
         "inputs": out_inputs,
         "structs": structs,
         "extras": extras,
         "refusals": refusals.values().map(|(p, w)| json!([p, w])).collect::<Vec<_>>(),
+        "known": {
+            "runners": runners.iter().map(Runner::json).collect::<Vec<_>>(),
+            "reads": reads,
+            "probes": known_probes,
+        },
     }))
 }

@@ -226,6 +226,7 @@
   .rp-log ol { margin:2px 0; padding-left:2em; font-size:13px; }
   .rp-log li { margin:2px 0; overflow-wrap:anywhere; }
   .rp-controls .inhead, .rp-colhead { font:600 10.5px/1.8 system-ui, sans-serif; letter-spacing:.06em; text-transform:uppercase; color:var(--muted); }
+  .rp-working { font-size:12px; margin:0 0 4px; }
   .rp-flow { position:relative; display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); column-gap:72px; align-items:start; min-width:0; }
   .rp-lines { position:absolute; left:0; top:0; pointer-events:none; overflow:visible; z-index:0; }
   .rp-col { position:relative; z-index:1; display:grid; gap:10px; min-width:0; align-content:start; }
@@ -604,6 +605,7 @@
     <div class="note rp-note" id="rpnote" hidden></div>
     <pre class="mono rn-errors" id="rnerrors" hidden></pre>
     <div id="rpcontrols" class="rp-controls" hidden></div>
+    <div id="rpworking" class="note rp-working" role="status" hidden></div>
     <div id="rpflow" class="rp-flow"><svg id="rplines" class="rp-lines" aria-hidden="true"></svg><div class="rp-col rp-ins" id="rpins" aria-label="the program's inputs"></div><div class="rp-col rp-outs" id="rpouts" aria-label="the structs Rust runs, and their outputs"></div></div>
     <div class="rn-out" id="rnout" aria-live="polite"></div>
     <details id="rprust" class="rp-rust"><summary id="rprustsum">Rust the notebook drives (generated)</summary>
@@ -857,7 +859,7 @@ const runtime = true;
 // the runner and the store of the inputs (their code is further down: "the inputs, and the
 // runner")
 const runner = { timer:null, asked:0, last:null, dirty:false, chain:Promise.resolve(), steps:[], stepN:0, msgs:[], state:null, stateKey:null, out:null, playing:false, playTimer:null, compose:null, composeKey:null, door:null };
-const flow = { saved:flowSaved(), values:{}, inputs:{}, views:{}, pending:{}, why:{}, typed:{}, touched:{}, data:null, error:null, asked:0, timer:null, tabKey:null, lit:null, hover:null };
+const flow = { saved:flowSaved(), out:false, queued:false, values:{}, inputs:{}, views:{}, pending:{}, why:{}, typed:{}, touched:{}, data:null, error:null, asked:0, timer:null, tabKey:null, lit:null, hover:null };
 // The tab shown can be written in: not the prelude or a pinned Rust tab (their cells are
 // not the program's: one added there would belong to nothing).
 const fixedTab = () => curTab >= 0 && !!tabs[curTab]?.readonly;
@@ -2547,20 +2549,38 @@ function changedSoon() {
 }
 // Asks the program about the inputs (and a value being checked): the editors, the choices
 // as they are now, and what is refused where.
+// One question at a time: one asked while another is out is asked when that one is back
+// (with the values as they are then), and the answer that came meanwhile is not used. While
+// an answer is slow the tab says it is still working, and shows the last one.
 async function flowAsk(again = 0) {
+  if (flow.out) { flow.queued = true; return; }
+  flow.out = true;
   const asked = ++flow.asked, pend = { ...flow.pending };
+  const slow = setTimeout(() => setWorking(true), 600);
   let f;
   setBusy(1);
   try { f = await api("POST", "/api/flow", { given:JSON.stringify(flowGiven(pend)) }); }
   catch (e) { f = { error:"the server could not be reached: " + e.message }; }
-  finally { setBusy(-1); }
+  finally { setBusy(-1); clearTimeout(slow); flow.out = false; }
+  if (flow.queued) { flow.queued = false; flowAsk(); return; }
+  setWorking(false);
   if (asked !== flow.asked) return;
-  // a server too busy to work it out now is asked again in a moment (a few times)
-  if (busyAnswer(f) && again < 4) { setTimeout(() => { if (asked === flow.asked) flowAsk(again + 1); }, 500 * (again + 1)); return; }
+  // a server too busy to work it out now, or given up for its time, is asked again in a
+  // moment (a few times); the last answer stays meanwhile
+  if (givenUp(f) && again < 4) { setWorking(true); setTimeout(() => { if (asked === flow.asked) flowAsk(again + 1); }, 500 * (again + 1)); return; }
+  if (givenUp(f) && flow.data) { setWorking(false, plainWhy(f.error)); return; }
   if (flowApply(f, pend)) changedSoon();
 }
-// an answer the server gave up on for now (too many compiles at once), not about the program
+// an answer the server gave up on for now (too many compiles at once, its time limit, its
+// memory), not about the program
+const givenUp = f => typeof f?.error === "string" && /^(busy:|this took longer|the compile stopped|the server could not be reached)/.test(f.error);
 const busyAnswer = f => typeof f?.error === "string" && /^busy:/.test(f.error);
+// "still working": the answer shown is the last one (with why the new one is not here)
+function setWorking(on, why = "") {
+  const el = $("rpworking"); if (!el) return;
+  el.hidden = !on && !why;
+  el.textContent = on ? "still working it out… (the last answer is shown)" : why ? `the last answer is shown: ${why}` : "";
+}
 // The program's answer about its inputs. A value checked live is taken when the program
 // refuses nothing of it, else it says why, where. An input new to the page starts at the
 // value typed before (kept in the browser), else where its set starts. True when an input
@@ -2783,6 +2803,13 @@ async function runnerSend(extra, asked, keep) {
 // The answer of the server: the cell, its kind, its build, a run, the inputs' view.
 function applyRunner(r, sent = {}) {
   const before = runner.last;
+  // the program's Rust given up for now (the server busy, its time limit): the last answer
+  // stays, says so, and it is asked again in a moment
+  if (before && !before.program_error && givenUp({ error:r.program_error })) {
+    setWorking(false, plainWhy(r.program_error));
+    clearTimeout(runner.retry); runner.retry = setTimeout(() => runnerRun(), 1500);
+    return false;
+  }
   runner.last = r;
   // a kind changed: the state of the one before is gone
   if (before && (before.kind !== r.kind || before.cell !== r.cell)) { stopPlaying(); if (before.kind !== r.kind) { runner.steps = []; runner.stepN = 0; runner.msgs = []; runner.state = null; runner.out = null; } }
