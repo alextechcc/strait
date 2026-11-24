@@ -249,6 +249,7 @@ impl Ev {
                     let r = self.for_first_member(f.get(), env, x, &mut out);
                     g.busy.set(false);
                     r?;
+                    let out = members_only(out, span)?;
                     g.cursor.set(j + 1);
                     g.memo.borrow_mut().extend(out);
                 }
@@ -393,15 +394,27 @@ impl Ev {
     /// once per list value (or the `r` of `[a, ..r]`, `make_list`), so the same rest is the
     /// same value each time it is read and what is worked out about it is kept.
     pub fn list_rest(&mut self, l: &Rc<ListV>) -> V {
+        // the rest of `[x, ..xs]` is `xs` itself (also a list that arrives while the program
+        // runs, which has no members written out to keep)
+        if let (1, Some(t)) = (l.items.len(), &l.tail) {
+            if matches!(t, V::Res(..)) {
+                return t.clone();
+            }
+        }
         let k = Rc::as_ptr(l) as usize;
-        if let Some((_, r)) = self.rests.get(&k) {
-            return V::List(r.clone());
+        if let Some((held, r)) = self.rests.get(&k) {
+            if held.alive() {
+                return V::List(r.clone());
+            }
         }
         let r = Rc::new(ListV {
             items: l.items[1..].to_vec(),
             tail: l.tail.clone(),
         });
-        self.rests.insert(k, (l.clone(), r.clone()));
+        self.rests.insert(k, (Weakly::List(Rc::downgrade(l)), r.clone()));
+        let mut mark = self.cache_marks[2];
+        prune_dead(&mut self.rests, |(k, _)| k.alive(), &mut mark);
+        self.cache_marks[2] = mark;
         V::List(r)
     }
 
@@ -924,8 +937,10 @@ impl Ev {
                     _ => None,
                 };
                 if let Some(ck) = &ck {
-                    if let Some((_, f)) = self.list_fits.get(ck) {
-                        return Ok(Some(*f));
+                    if let Some((held, f)) = self.list_fits.get(ck) {
+                        if held.alive() {
+                            return Ok(Some(*f));
+                        }
                     }
                 }
                 // the list as a struct: its own fields, and those every list has from the
@@ -937,7 +952,10 @@ impl Ev {
                 };
                 let r = view.and_then(|view| self.fits(&V::Struct(view), s, span))?;
                 if let Some(ck) = ck {
-                    self.list_fits.insert(ck, (v.clone(), r));
+                    self.list_fits.insert(ck, (Weakly::of(v), r));
+                    let mut mark = self.cache_marks[0];
+                    prune_dead(&mut self.list_fits, |(k, _)| k.alive(), &mut mark);
+                    self.cache_marks[0] = mark;
                 }
                 return Ok(Some(r));
             }
@@ -1119,6 +1137,7 @@ impl Ev {
                 let x = self.endless_at(&source, i, span)?;
                 let mut out = Vec::new();
                 self.for_first_member(f.get(), &env, x, &mut out)?;
+                let mut out = members_only(out, span)?;
                 match out.pop() {
                     Some(m) if out.is_empty() => Ok(m),
                     _ => unsupported(span, "a position not known when compiling, in this list"),
@@ -1168,4 +1187,15 @@ impl Ev {
             ),
         }
     }
+}
+
+/// The members a walk gave a member at a time: a list that arrives while the program runs
+/// in their place is not built in a list worked out a member at a time.
+fn members_only(out: Vec<SeqPart>, span: Span) -> R<Vec<V>> {
+    out.into_iter()
+        .map(|p| match p {
+            SeqPart::One(v) => Ok(v),
+            _ => unsupported(span, "a list that arrives while the program runs, in a list worked out a member at a time"),
+        })
+        .collect()
 }

@@ -45,6 +45,8 @@ mod sets;
 
 #[path = "targets/price.rs"]
 mod price;
+#[path = "targets/members.rs"]
+mod members;
 
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]

@@ -168,7 +168,18 @@ struct Writer<'a> {
     computes: HashMap<TermId, String>,
     /// The names given to the members a walk writes (`[m * 2 for m in xs]`), by template.
     params: HashMap<(usize, usize), String>,
+    /// How many steps have been written: a step is written where it is used, so a value
+    /// whose steps are shared many times over can be far too long to write (`WRITTEN_MAX`).
+    written: usize,
+    /// The value being written and the names of its paths, when the paths of its fields are
+    /// looked for as terms are written (`what_is_left`) rather than all at once.
+    lazy_paths: Option<(TermId, HashMap<TermId, String>)>,
 }
+
+/// The most steps written out for one question: past it, what is left is said to be too long
+/// to write (a page of many elements chosen as the program runs can be millions of steps
+/// written out, though each is worked out once).
+const WRITTEN_MAX: usize = 200_000;
 
 fn err_text(e: Error) -> Error {
     e
@@ -407,6 +418,16 @@ impl Writer<'_> {
     fn term(&mut self, t: TermId, prec: u8) -> String {
         if let Some(p) = self.paths.get(&t) {
             return p.clone();
+        }
+        if let Some((i, syms)) = &self.lazy_paths {
+            if let Some(p) = path_text(self.ev, t, *i, syms).filter(|p| !p.is_empty()) {
+                self.paths.insert(t, p.clone());
+                return p;
+            }
+        }
+        self.written += 1;
+        if self.written > WRITTEN_MAX {
+            return "…".into();
         }
         let term = self.ev.cx.terms[t as usize].clone();
         let bin = |w: &mut Self, a: TermId, b: TermId, op: &str, p: u8| {
@@ -880,17 +901,13 @@ impl BookProgram {
             span: Span::call_site(),
             computes: HashMap::new(),
             params: HashMap::new(),
+            written: 0,
+            lazy_paths: None,
         };
+        // every term that is a path of fields of the value is written as that path (asked of
+        // each term as it is written: the evaluator may have made millions)
         if let Some(i) = inst {
-            // every term that is a path of fields of the value is written as that path
-            let n = w.ev.cx.terms.len();
-            for t in 0..n as TermId {
-                if let Some(p) = path_text(w.ev, t, i, &syms) {
-                    if !p.is_empty() {
-                        w.paths.insert(t, p);
-                    }
-                }
-            }
+            w.lazy_paths = Some((i, syms.clone()));
         }
         let name = path.replace('.', "_");
         let body = match &v {
@@ -933,6 +950,13 @@ impl BookProgram {
                 .known(other, 0)
                 .or_else(|_| w.left(other, 0, Some(&name)))?,
         };
+        if w.written > WRITTEN_MAX {
+            return Err(Error::new(
+                "E-UNSUPPORTED",
+                Span::call_site(),
+                format!("what is left of `{path}` is too long to write out: more than {WRITTEN_MAX} steps, each written where it is used (ask for one of its fields)"),
+            ));
+        }
         let mut out = String::new();
         for (n, t) in &w.consts {
             out.push_str(&format!("{n}: {t};\n\n"));
@@ -987,6 +1011,8 @@ impl BookProgram {
             span: Span::call_site(),
             computes,
             params: HashMap::new(),
+            written: 0,
+            lazy_paths: None,
         };
         if let Some(i) = inst {
             let n = w.ev.cx.terms.len();
@@ -1131,6 +1157,8 @@ mod tests {
             span: Span::call_site(),
             computes: HashMap::new(),
             params: HashMap::new(),
+            written: 0,
+            lazy_paths: None,
         };
         for (op, n) in every_op() {
             let t =

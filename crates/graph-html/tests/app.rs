@@ -253,3 +253,38 @@ page: { title: Str, view: div: { body: [h1: { body: title }, counter: { key: "c"
     assert_eq!(shown(&app, "c"), "1");
 }
 
+
+#[test]
+fn a_component_whose_view_is_a_match_of_two_elements() {
+    // a row with no contract whose `view` is one element or another, chosen by a field
+    let src = "row: Component: { open: Bool, view: match open {\n\
+                   true  => p: { key: \"r\", body: \"open\" },\n\
+                   false => span: { key: \"r\", body: \"shut\" },\n\
+               } };\n\
+               tag Flip;\n\
+               page: Reducer: { model: Bool, start: false,\n\
+                   update: { was: Bool, message: Flip, now: Bool: not was },\n\
+                   view: div: { body: [row: { open: model }, button: { key: \"flip\", onclick: Flip }] } };";
+    let mut app = program(src, "page");
+    assert!(app.html().contains("<span>shut</span>") && app.html().contains("data-graph-key=\"flip\""), "{}", app.html());
+    click(&mut app, "flip");
+    assert!(app.html().contains("<p>open</p>"), "{}", app.html());
+}
+
+#[test]
+fn what_an_event_works_out_is_let_go_of_after_it() {
+    // a page kept warm for long: the values each click worked out are freed after it (a
+    // struct's fields are worked out in its own scope, so it holds itself), and the caches
+    // keep only what can be met again, letting go of the rest as they grow: what is alive
+    // stays bounded however many clicks there are
+    let mut app = mount("reducer_global");
+    clicks(&mut app, "a", &["inc"; 10]);
+    let after_ten = app.values_alive();
+    let mut most = 0;
+    for _ in 0..10 {
+        clicks(&mut app, "a", &["inc"; 25]);
+        most = most.max(app.values_alive());
+    }
+    assert!(most <= 3 * after_ten, "{after_ten} values alive after 10 clicks, up to {most} after 260");
+    assert_eq!(shown(&app, "a"), "260");
+}

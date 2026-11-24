@@ -421,7 +421,11 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
                             }
                             v
                         }
-                        _ => repl.line(q),
+                        // the REPL's answer, from the program every question is asked in
+                        _ => match &program {
+                            Some(p) => repl.answer_in(p, name, q),
+                            None => repl.line(q),
+                        },
                     };
                     // a component that keeps state is drawn by the runtime that keeps it, once
                     // every cell is answered (its value as a whole may not be written: it

@@ -184,7 +184,11 @@ impl Ev {
                                 V::Lazy(i)
                             }
                         },
-                        other => other,
+                        // a list chosen as the program runs: a list not known when compiling
+                        other => match self.chosen_list(&other, e.span)? {
+                            Some(l) => l,
+                            None => other,
+                        },
                     };
                     if is_set_of_lists(&v) {
                         a_set = true;
@@ -207,7 +211,7 @@ impl Ev {
     /// `[a, ..xs, b]` where some part is a list not known when compiling: the vectors of the
     /// parts joined in turn (`Op::Concat`), a list whose members are in the union of the
     /// parts' member sets. `None` when every part is known (the walk is worked out).
-    fn concat_residual(&mut self, parts: &[SeqPart], span: Span) -> R<Option<V>> {
+    pub(crate) fn concat_residual(&mut self, parts: &[SeqPart], span: Span) -> R<Option<V>> {
         let arrives = |ev: &Self, v: &V| match v {
             V::Res(_, s) => ev.res_member_set(s).is_some(),
             V::List(l) => {

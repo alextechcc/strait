@@ -236,6 +236,24 @@ pub fn snake_case(s: &str) -> String {
     out
 }
 
+/// A field's name made singular, for the struct of one of its members (`comments` →
+/// `comment`, `entries` → `entry`, `boxes` → `box`); a name that does not end in `s` is
+/// itself.
+pub fn singular(s: &str) -> String {
+    if let Some(stem) = s.strip_suffix("ies") {
+        return format!("{stem}y");
+    }
+    for end in ["sses", "xes", "ches", "shes", "zes"] {
+        if let Some(stem) = s.strip_suffix(end) {
+            return format!("{stem}{}", &end[..end.len() - 2]);
+        }
+    }
+    match s.strip_suffix('s') {
+        Some(stem) if !stem.is_empty() && !stem.ends_with('s') => stem.to_string(),
+        _ => s.to_string(),
+    }
+}
+
 pub fn upper_camel(s: &str) -> String {
     s.split('_')
         .filter(|p| !p.is_empty())
@@ -1413,6 +1431,12 @@ impl Lower<'_> {
                 }
             }
         }
+        // what narrows the members of a given list by another input (`[{ user: in ids, … };
+        // _]`, `user: author`): a condition of the struct, tested when either is given
+        for (csp, c) in self.member_conditions(&a, span)? {
+            let nt = self.subst(&mut sub, c, &[], csp)?;
+            cond_terms.push((nt, csp, None));
+        }
         // a test that reads a kept field: after the first settle that field is what `next`
         // said, worked out by the program and not given by Rust, so no door is there to
         // make the test (rule 4 tests what Rust gives). The struct must have a value for
@@ -2152,6 +2176,9 @@ impl Lower<'_> {
                 });
                 let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
                 match self.test_on(&elem, &set, mparam, span)? {
+                    // a test that reads another input (`user: in ids`, `user: author`): not
+                    // the list's door, but a condition of the struct (`member_conditions`)
+                    Some(c) if !self.ev.cx.captured(mtpl, c).is_empty() => None,
                     Some(c) => {
                         self.ev.cx.templates[mtpl].body = Some(c);
                         Some(self.ev.cx.term(
@@ -2164,6 +2191,54 @@ impl Lower<'_> {
             }
             None => None,
         })
+    }
+
+    /// The conditions on the members of the struct's given lists that read another input:
+    /// for each such list, that every member's fields are in their sets (`Each(All, …)` of a
+    /// member test whose template reads the other inputs), at the first field whose set
+    /// reads one. A member test that reads only the member is the list's door instead.
+    fn member_conditions(&mut self, a: &Analysis, span: Span) -> Result<Vec<(Span, TermId)>, Error> {
+        let b = self.ev.cx.d_bool.clone();
+        let mut out = Vec::new();
+        for (f, _) in &a.given {
+            let Some(V::Res(t, set)) = a.given_vals.get(f) else { continue };
+            let Some(ls) = list_set_of(&V::Res(*t, set.clone())) else { continue };
+            let V::Struct(msv) = &ls.member else { continue };
+            let msv = msv.clone();
+            let place = std::mem::replace(&mut self.cur_field, f.clone());
+            let elem = self.member_store(&ls.member, span);
+            self.cur_field = place;
+            let Some((elem, _)) = elem else { continue };
+            let mtpl = self.ev.cx.templates.len();
+            self.ev.cx.templates.push(crate::cx::Template {
+                name: format!("member_{f}"),
+                params: vec![elem.clone()],
+                body: None,
+                result: b.clone(),
+                captured: vec![],
+            });
+            let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
+            let Some(c) = self.test_on(&elem, &ls.member, mparam, span)? else { continue };
+            let captured = self.ev.cx.captured(mtpl, c);
+            if captured.is_empty() {
+                continue;
+            }
+            // where: the first field of the member whose set reads another input
+            let mut at = field_span(&msv, f).unwrap_or(span);
+            for g in msv.fields() {
+                let Ok(gset) = self.ev.field(&msv, &g, span) else { continue };
+                if self.ev.term_of(&gset).is_some() || matches!(&gset, V::Listed(l) if matches!(l.list, V::Res(..))) {
+                    at = field_span(&msv, &g).unwrap_or(at);
+                    break;
+                }
+            }
+            self.ev.cx.templates[mtpl].body = Some(c);
+            self.ev.cx.templates[mtpl].captured = captured.clone();
+            let mut args = vec![*t];
+            args.extend(captured);
+            out.push((at, self.ev.cx.term(Term::Each(crate::cx::EachKind::All, mtpl, args), b.clone())));
+        }
+        Ok(out)
     }
 
     /// A condition over ports as a template of its own: one parameter for each port it
@@ -2284,6 +2359,46 @@ impl Lower<'_> {
                 if values.len() > 1 {
                     return self.variants_test(&values, &tags, set, at, span);
                 }
+            }
+        }
+        // a struct kept by a store (a member of a list, `[Comment; _]`): each stored field
+        // against what the set says of it (`user: Users`, `user: in ids`)
+        if let Repr::Extern(id) = &r {
+            let kind = self.stores.iter().find(|s| s.ty == *id).map(|s| s.kind.clone());
+            if let Some(StoreKind::Struct { fields }) = kind {
+                let msv = match set {
+                    V::Struct(x) => x.clone(),
+                    V::Res(_, x) => match &**x {
+                        V::Struct(x) => x.clone(),
+                        _ => return Ok(None),
+                    },
+                    _ => return Ok(None),
+                };
+
+                let mut acc: Option<TermId> = None;
+                for f in fields.iter().filter(|f| f.store.is_none()) {
+                    let was = std::mem::replace(&mut self.ev.listed_tested, true);
+                    let fset = self.ev.field(&msv, &f.name, span);
+                    self.ev.listed_tested = was;
+                    let Ok(fset) = fset else {
+                        continue;
+                    };
+                    // a member's own field is a value of what the set says of it: that set
+                    let fset = match &fset {
+                        V::Res(t, s) if msv.inst.get().is_some_and(|i| {
+                            matches!(self.ev.cx.terms[*t as usize], Term::Field(b, _) if b == i)
+                        }) => (**s).clone(),
+                        _ => fset,
+                    };
+                    let fat = self.ev.cx.term(Term::Field(at, Value::kw(&f.name)), f.desc.clone());
+                    if let Some(c) = self.test_on(&f.desc, &fset, fat, span)? {
+                        acc = Some(match acc {
+                            Some(a) => self.ev.cx.and_term(a, c),
+                            None => c,
+                        });
+                    }
+                }
+                return Ok(acc);
             }
         }
         let Some(nat) = nat_of(self, &r) else {
@@ -4266,7 +4381,15 @@ impl Lower<'_> {
             _ => None,
         };
         if let Some(keys) = keys {
-            let s = self.store_of_keys(&keys)?;
+            // a struct written in braces (not a named definition): a store of its own
+            let s = match (self.store_of_keys(&keys), &m) {
+                (Some(s), _) => s,
+                (None, V::Struct(sv)) => {
+                    let sv = sv.clone();
+                    self.braces_store(&sv, span)?
+                }
+                (None, _) => return None,
+            };
             let d = self.store_desc(s);
             let t = self.ev.cx.extern_tys[self.stores[s].ty].tokens.clone();
             return Some((d, t));
@@ -4306,6 +4429,126 @@ impl Lower<'_> {
         let d = self.sized_desc(&d);
         let t = scalar_tokens(&mut self.ev.cx, &d, span)?;
         Some((d, t))
+    }
+
+    /// Whether the term `t` reads the value `of` (a symbol), anywhere inside it.
+    fn reads_term(&self, t: TermId, of: TermId) -> bool {
+        let mut stack = vec![t];
+        let mut seen = HashSet::new();
+        while let Some(x) = stack.pop() {
+            if x == of {
+                return true;
+            }
+            if seen.insert(x) {
+                stack.extend(self.ev.cx.terms[x as usize].children());
+            }
+        }
+        false
+    }
+
+    /// The store of a struct written in braces where a value of it is kept (a member of a
+    /// list, `[{ user: Int32, text: Str }; _]`): its given fields, as a named definition's
+    /// store has, named for the field it is in, made singular (`comments` → `Comment`,
+    /// OPEN_QUESTIONS "Names of structs written in braces"). Two with the same fields of the
+    /// same Rust types are one store (what narrows each is tested where it is given, not
+    /// kept in the type); another of that name with other fields is named with the struct
+    /// it is in too (`ThreadComment`). `None` when a field has no Rust form, or the struct
+    /// works fields out (it is not only data).
+    fn braces_store(&mut self, sv: &Rc<StructV>, span: Span) -> Option<usize> {
+        let keys = sv.lit_keys();
+        if let Some(s) = self.store_by_keys.get(&keys) {
+            return Some(*s);
+        }
+        // (a field `in` a list that arrives is seen as a member of the list's members: the
+        // test that it is in the list is the struct's condition, `member_conditions`)
+        let was = std::mem::replace(&mut self.ev.listed_tested, true);
+        let a = self.analyse(sv, span);
+        self.ev.listed_tested = was;
+        let a = a.ok()?;
+        // a field that is a value from outside the member (`user: author`) is given by Rust
+        // with the member too, and tested against that value where the list is given; one
+        // worked out from the member's own fields makes it more than data
+        let mut outside = Vec::new();
+        for (f, v) in &a.computed {
+            match v {
+                V::Res(t, _) if !self.reads_term(*t, a.inst) => outside.push((f.clone(), self.ev.cx.term_desc[*t as usize].clone())),
+                _ => return None,
+            }
+        }
+        if a.given.is_empty() && outside.is_empty() {
+            return None;
+        }
+        let place = self.cur_field.clone();
+        let mut fields = Vec::new();
+        for (f, d) in outside {
+            let fspan = field_span(sv, &f).unwrap_or(span);
+            if !self.ev.cx.has_repr(&d, fspan) {
+                return None;
+            }
+            fields.push(StoredField { name: f, span: fspan, desc: d, store: None });
+        }
+        for (f, g) in &a.given {
+            let fspan = field_span(sv, f).unwrap_or(span);
+            match g {
+                GivenField::Scalar(_) if a.given_vals.get(f).and_then(list_set_of).is_some() => {
+                    let ls = a.given_vals.get(f).and_then(list_set_of).unwrap();
+                    self.cur_field = format!("{place}_{f}");
+                    let st = self.list_store(&ls, fspan).ok();
+                    self.cur_field = place.clone();
+                    let st = st?;
+                    fields.push(StoredField { name: f.clone(), span: fspan, desc: self.store_desc(st), store: Some(st) });
+                }
+                GivenField::Scalar(d) if self.ev.cx.has_repr(d, fspan) => fields.push(StoredField {
+                    name: f.clone(),
+                    span: fspan,
+                    desc: d.clone(),
+                    store: None,
+                }),
+                GivenField::Struct(keys) | GivenField::Choice(keys) => {
+                    // (a struct in braces inside one: not yet)
+                    let st = self.store_of_keys(keys)?;
+                    fields.push(StoredField { name: f.clone(), span: fspan, desc: self.store_desc(st), store: Some(st) });
+                }
+                _ => return None,
+            }
+        }
+        let name = upper_camel(&singular(place.rsplit('_').next().unwrap_or(&place)));
+        // (the same Rust type: what narrows a field is tested where it is given)
+        let same = |me: &mut Self, x: &StoredField, y: &StoredField| {
+            x.name == y.name
+                && x.store == y.store
+                && match (me.ev.cx.repr_of(&x.desc, span), me.ev.cx.repr_of(&y.desc, span)) {
+                    (Ok(a), Ok(b)) => a == b,
+                    _ => x.desc == y.desc,
+                }
+        };
+        let mut name = name;
+        if let Some(i) = self.stores.iter().position(|st| st.name == name) {
+            let theirs = match &self.stores[i].kind {
+                StoreKind::Struct { fields } if self.stores[i].ext.is_none() => Some(fields.clone()),
+                _ => None,
+            };
+            let mut fields_sorted = fields.clone();
+            fields_sorted.sort_by(|a, b| a.name.cmp(&b.name));
+            let alike = match theirs {
+                Some(mut theirs) if theirs.len() == fields.len() => {
+                    theirs.sort_by(|a, b| a.name.cmp(&b.name));
+                    theirs.iter().zip(&fields_sorted).all(|(x, y)| same(self, x, y))
+                }
+                _ => false,
+            };
+            if alike {
+                self.store_by_keys.insert(keys, i);
+                return Some(i);
+            }
+            name = format!("{}{name}", upper_camel(&self.runner));
+        }
+        if self.stores.iter().any(|st| st.name == name) {
+            return None;
+        }
+        let s = self.new_store(name, span, StoreKind::Struct { fields }, None);
+        self.store_by_keys.insert(keys, s);
+        Some(s)
     }
 
     /// A value of a struct, or a run-time choice of structs, as a term kept by the stores of
@@ -4554,13 +4797,20 @@ impl Lower<'_> {
                             }
                         }
                         _ => {
-                            let t = self.ev.term_of(x).ok_or_else(|| {
-                                Error::new(
-                                    "E-UNSUPPORTED",
-                                    span,
-                                    "not built yet: a member of a list given to Rust",
-                                )
-                            })?;
+                            // (a member of fixed positions, `[a, b]`: the record of them)
+                            let t = match self.ev.term_of(x) {
+                                Some(t) => t,
+                                None if matches!(x, V::List(_)) => self.ev.materialize(x, span).map_err(|_| {
+                                    Error::new("E-UNSUPPORTED", span, "not built yet: a member of a list given to Rust")
+                                })?,
+                                None => {
+                                    return Err(Error::new(
+                                        "E-UNSUPPORTED",
+                                        span,
+                                        "not built yet: a member of a list given to Rust",
+                                    ))
+                                }
+                            };
                             if self.ev.cx.term_desc[t as usize] == *elem {
                                 t
                             } else {
@@ -4680,13 +4930,26 @@ impl Lower<'_> {
 
     /// The store of `List` for these members: the program's `extern List`, or the library's.
     fn default_list_store(&mut self, elem: Rc<Desc>, span: Span) -> Option<usize> {
-        let et = match &*elem {
-            Desc::Str => "::std::string::String".parse().ok()?,
-            Desc::Extern(e) => e.tokens.clone(),
-            _ => scalar_tokens(&mut self.ev.cx, &elem, span)?,
-        };
+        let et = self.member_tokens(&elem, span)?;
         let p = self.list_path()?;
         Some(self.list_store_at("List".into(), p, et, elem, span))
+    }
+
+    /// The Rust type of a list's member of the descriptor `d`: a text, a store, a scalar, or
+    /// a tuple of these (a member of fixed positions, `[a, b]`).
+    fn member_tokens(&mut self, d: &Rc<Desc>, span: Span) -> Option<TokenStream> {
+        match &**d {
+            Desc::Str => "::std::string::String".parse().ok(),
+            Desc::Extern(e) => Some(e.tokens.clone()),
+            Desc::VecT(ds, None) if !ds.is_empty() => {
+                let mut ts = Vec::new();
+                for x in ds.clone() {
+                    ts.push(self.member_tokens(&self.sized_desc(&x), span)?.to_string());
+                }
+                format!("({},)", ts.join(", ")).parse().ok()
+            }
+            _ => scalar_tokens(&mut self.ev.cx, d, span),
+        }
     }
 
     /// The store of a set of lists: the one named with `extern` for a set of the program

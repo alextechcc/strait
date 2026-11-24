@@ -498,11 +498,13 @@ impl Ev {
         }
         // a list not known when compiling, kept by the list store, is in `List`: every list
         // is (section 10). So is every list of a set of lists (`List: [Inc | Reset; _]` is
-        // `[Inc | Reset; _]`, whose members keep their set)
+        // `[Inc | Reset; _]`, whose members keep their set), and every list written out
+        // member by member, which ends (`[Str]`)
         for (x, y) in [(&a, &b), (&b, &a)] {
             let lists = match x {
                 Res(_, s) => matches!(&**s, ListSet(_)),
                 ListSet(_) | Seq(_) => true,
+                List(l) => l.tail.is_none(),
                 _ => false,
             };
             if lists && self.every_list(y)?.is_some() {
@@ -920,7 +922,17 @@ impl Ev {
                 }
                 return r;
             }
+            // every list that ends is in `List`: a list written out member by member, also
+            // one whose rest is chosen as the program runs, without looking at its members
+            Union(_) if ends_written(v) && self.every_list(s)?.is_some() => return Ok(Fit::Yes),
             Union(xs) => {
+                // a value chosen as the program runs: each of the two is in the union or not
+                // (where each lies in a different part, no one part holds the choice)
+                if let Choice(c, a, b) = v {
+                    let fa = self.fits(a, s, span)?;
+                    let fb = self.fits(b, s, span)?;
+                    return Ok(self.fit_select(*c, fa, fb));
+                }
                 let mut acc = Fit::No;
                 for x in xs.iter() {
                     let f = self.fits(v, x, span)?;
@@ -929,9 +941,15 @@ impl Ev {
                         break;
                     }
                 }
-                // a set as wide as the union may lie in it without lying in any one part
+                // a set as wide as the union may lie in it without lying in any one part, and
+                // so may a value not known, whose set does
                 if acc != Fit::Yes && !v.is_value() && self.includes(v, s)? {
                     return Ok(Fit::Yes);
+                }
+                if let (true, Res(_, vs)) = (acc != Fit::Yes, v) {
+                    if self.includes(vs, s)? {
+                        return Ok(Fit::Yes);
+                    }
                 }
                 return Ok(acc);
             }
@@ -2079,5 +2097,18 @@ pub fn question_key(v: &V) -> Option<String> {
         V::Ty(d) => Some(format!("d{d}")),
         V::Num(ns) => Some(format!("n{:p}", Rc::as_ptr(ns))),
         _ => None,
+    }
+}
+
+/// Whether `v` is a list written out member by member that ends: no rest, or a rest that is
+/// such a list, or a choice made as the program runs between such lists.
+fn ends_written(v: &V) -> bool {
+    match v {
+        V::List(l) => match &l.tail {
+            None => true,
+            Some(t) => ends_written(t),
+        },
+        V::Choice(_, a, b) => ends_written(a) && ends_written(b),
+        _ => false,
     }
 }

@@ -32,6 +32,80 @@ pub enum Member {
 }
 
 impl Ev {
+    /// The list a walk gave: its members, and in their places the lists that arrive while
+    /// the program runs (a later `in` part that walks one), joined in turn as it runs.
+    pub(crate) fn walked(&mut self, out: Vec<SeqPart>, span: Span) -> R<V> {
+        // a part chosen as the program runs between lists written out: the list with each
+        // (each of its own known length, as the walk it is part of writes it)
+        if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v))) {
+            let SeqPart::Many(V::Choice(c, a, b)) = &out[i] else { unreachable!() };
+            let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+            let mut with_a = out.clone();
+            with_a[i] = SeqPart::Many(a);
+            let mut with_b = out;
+            with_b[i] = SeqPart::Many(b);
+            let x = self.walked(with_a, span)?;
+            let y = self.walked(with_b, span)?;
+            return Ok(self.choice(c, x, y));
+        }
+        // a part that is a list written out: its members in its place
+        if out.iter().any(|p| matches!(p, SeqPart::Many(V::List(l)) if l.tail.is_none())) {
+            let mut flat = Vec::new();
+            for p in out {
+                match p {
+                    SeqPart::Many(V::List(l)) if l.tail.is_none() => {
+                        flat.extend(l.items.iter().cloned().map(SeqPart::One))
+                    }
+                    other => flat.push(other),
+                }
+            }
+            return self.walked(flat, span);
+        }
+        if out.iter().all(|p| matches!(p, SeqPart::One(_))) {
+            return Ok(list_of(
+                out.into_iter()
+                    .map(|p| match p {
+                        SeqPart::One(v) => v,
+                        _ => unreachable!(),
+                    })
+                    .collect(),
+            ));
+        }
+        match self.concat_residual(&out, span)? {
+            Some(v) => Ok(v),
+            None => unsupported(span, "this walk of a list that arrives while the program runs"),
+        }
+    }
+
+    /// What the `in` parts from `k` on give, with part `k` walking `l`, a list chosen as the
+    /// program runs between lists written out: the choice of what each gives.
+    fn walk_choice(
+        &mut self,
+        f: &ast::For,
+        k: usize,
+        env: &Env,
+        names: &HashMap<String, V>,
+        l: &V,
+        span: Span,
+    ) -> R<V> {
+        match l {
+            V::Choice(c, a, b) => {
+                let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                let x = self.walk_choice(f, k, env, names, &a, span)?;
+                let y = self.walk_choice(f, k, env, names, &b, span)?;
+                Ok(self.choice(c, x, y))
+            }
+            V::List(lv) => {
+                let mut out = Vec::new();
+                for x in lv.items.clone().iter() {
+                    self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), &mut out)?;
+                }
+                self.walked(out, span)
+            }
+            _ => unreachable!("`is_written_choice`"),
+        }
+    }
+
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
         let clause = &f.clauses[0];
@@ -53,9 +127,41 @@ impl Ev {
                 let m = Member::Field(sv.clone(), field);
                 self.for_clauses(f, 0, env, HashMap::new(), Some(m), &mut out)?;
             }
-            return Ok(list_of(out));
+            return self.walked(out, span);
         }
         let src = self.walk_order(src, in_braces, list.span)?;
+        self.walk_list(f, env, src, span)
+    }
+
+    /// `[e for p in xs, …]` with `xs` worked out (in its order).
+    fn walk_list(&mut self, f: &ast::For, env: &Env, src: V, span: Span) -> R<V> {
+        let clause = &f.clauses[0];
+        let ast::Clause { list, .. } = clause;
+        // a list chosen as the program runs: the walk of the list chosen, each worked out
+        // as it is (`[x, ..xs]` with `xs` chosen is `[x, ..a]` or `[x, ..b]`)
+        let src = match &src {
+            V::List(l) if matches!(&l.tail, Some(V::Choice(..))) => {
+                let Some(V::Choice(c, a, b)) = l.tail.clone() else { unreachable!() };
+                let x = self.make_list(l.items.clone(), Some((*a).clone()));
+                let y = self.make_list(l.items.clone(), Some((*b).clone()));
+                self.choice(c, x, y)
+            }
+            _ => src,
+        };
+        if let V::Choice(c, a, b) = &src {
+            let lists = |x: &V| matches!(x, V::List(_) | V::Choice(..));
+            if lists(a) && lists(b) {
+                let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                let x = self.walk_list(f, env, a, span)?;
+                let y = self.walk_list(f, env, b, span)?;
+                return Ok(self.choice(c, x, y));
+            }
+        }
+        // a choice of lists that are not written out: a list not known when compiling
+        let src = match self.chosen_list(&src, list.span)? {
+            Some(l) => l,
+            None => src,
+        };
         match &src {
             V::Never => {
                 return self.empty_needed(span, "`for` walks a list, and this set is empty");
@@ -103,7 +209,7 @@ impl Ev {
         // list that reads itself), or that cannot be worked out, waits until it is read.
         let before = self.busy_seen;
         let saved_lenient = self.lenient;
-        let attempt = (|| -> R<Vec<V>> {
+        let attempt = (|| -> R<Vec<SeqPart>> {
             let items = self.list_items(&src, span)?.unwrap_or_default();
             let mut out = Vec::new();
             for x in items {
@@ -113,7 +219,7 @@ impl Ev {
         })();
         self.lenient = saved_lenient;
         match attempt {
-            Ok(out) if self.busy_seen == before => Ok(list_of(out)),
+            Ok(out) if self.busy_seen == before => self.walked(out, span),
             // a name that is nowhere is wrong however the members are read
             Err(e) if e.code == "E-NAME" => Err(e),
             Ok(_) | Err(_) => Ok(self.lazy_for(f, env, src)),
@@ -358,7 +464,7 @@ impl Ev {
 
     /// What one member of the first `in` part gives: every combination with the other `in`
     /// parts whose patterns fit, each written by the body.
-    pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<V>) -> R<()> {
+    pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<SeqPart>) -> R<()> {
         let names = HashMap::new();
         self.for_clauses(f, 0, env, names, Some(Member::One(x)), out)
     }
@@ -411,12 +517,12 @@ impl Ev {
         env: &Env,
         names: HashMap<String, V>,
         first: Option<Member>,
-        out: &mut Vec<V>,
+        out: &mut Vec<SeqPart>,
     ) -> R<()> {
         if k == f.clauses.len() {
             let env2 = push(env, Frame::Local(names));
             let v = self.eval(&f.body, &env2)?;
-            out.push(v);
+            out.push(SeqPart::One(v));
             return Ok(());
         }
         match &f.clauses[k] {
@@ -435,6 +541,26 @@ impl Ev {
                             return Ok(());
                         }
                         let l = self.walk_order(l, false, *span)?;
+                        // a list chosen as the program runs between lists written out: what
+                        // this part and those after it give for each, chosen in its place
+                        if k > 0 && is_written_choice(&l) {
+                            let part = self.walk_choice(f, k, env, &names, &l, *span)?;
+                            out.push(SeqPart::Many(part));
+                            return Ok(());
+                        }
+                        let l = match self.chosen_list(&l, *span)? {
+                            Some(l) => l,
+                            None => l,
+                        };
+                        // a list that arrives while the program runs: what this part and
+                        // those after it give, as the program runs, in its place
+                        if let V::Res(_, set) = &l {
+                            if k > 0 && self.res_member_set(set).is_some() {
+                                let (t, member) = self.for_rest_vec(f, k, env, names, *span)?;
+                                out.push(SeqPart::Many(self.res_list(t, member)?));
+                                return Ok(());
+                            }
+                        }
                         self.walks_a_list(&l, *span)?;
                         if !is_list_value(&l) {
                             return err(
@@ -689,4 +815,16 @@ pub(crate) fn set_of_member(v: &V) -> V {
         })),
         other => other.clone(),
     }
+}
+
+/// A choice made as the program runs between lists written out that end (or such choices).
+fn is_written_choice(v: &V) -> bool {
+    fn written(v: &V) -> bool {
+        match v {
+            V::List(l) => l.tail.is_none(),
+            V::Choice(_, a, b) => written(a) && written(b),
+            _ => false,
+        }
+    }
+    matches!(v, V::Choice(..)) && written(v)
 }

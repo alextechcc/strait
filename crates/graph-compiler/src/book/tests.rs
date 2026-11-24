@@ -333,3 +333,69 @@ fn an_f_text_leaves_what_its_format_leaves() {
     assert_eq!(build_error(&s("f\"{1.5:k$}\"")), "builds");
     assert_eq!(show(&s("f\"{1.5:k$}\""), "s.r"), "ERR E-UNSUPPORTED");
 }
+
+#[test]
+fn a_set_of_texts_compares_as_a_text_does() {
+    // `==` reads `eq` of its sides (section 9): a value of a set of texts is a text, so it
+    // has the texts' `eq` and `cmp`, as a value of `Str` has
+    for set in ["\"a\" | \"b\"", "in [\"a\", \"b\"]", "Str: \"a\" | \"b\""] {
+        let src = format!("t: {{ x: {set}, eq: x == \"a\", ne: x != \"b\", lt: x < \"b\" }};");
+        for f in ["eq", "ne", "lt"] {
+            assert_eq!(ty(&src, &format!("t.{f}")), "true | false", "{set}: {f}");
+        }
+        assert_eq!(show(&format!("{src}\nv: (t: {{ x: \"a\" }}).eq;"), "v"), "true", "{set}");
+    }
+    // and a value of a set of tags as a tag does
+    assert_eq!(ty("tag N; tag M;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
+}
+
+#[test]
+fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
+    // spread among other members, walked, and walked by a later `in` part (section 4, 7)
+    let s = "t: { n: Int32, x: Int32, y: Int32, on: Bool,\n\
+             spread: [..match n { 0 => [], _ => [x] }, y],\n\
+             walked: [m * 2 for m in match on { true => [x], false => [x, y] }],\n\
+             later: [a + b for a in [1, 2], b in match on { true => [], false => [x] }],\n\
+             joined: (join: { parts: match on { true => [\"a\"], false => [] }, by: \",\" }).text };";
+    assert_eq!(ty(s, "t.spread"), "[Int32; _]");
+    // (a walk of a list chosen is the walk of the one chosen, each of its own length)
+    let m = "Int: >= -4294967296: <= 4294967294";
+    assert_eq!(ty(s, "t.walked"), format!("[{m}] | [{m}, {m}]"));
+    assert_eq!(ty(s, "t.later"), "[] | [Int: >= -2147483647: <= 2147483648, Int: >= -2147483646: <= 2147483649]");
+    assert_eq!(ty(s, "t.joined"), "Str");
+    // known, it is the list chosen
+    assert_eq!(show(&format!("{s}\nv: (t: {{ n: 0, x: 5, y: 7, on: true }}).spread;"), "v"), "[7]");
+}
+
+#[test]
+fn a_value_not_known_is_in_a_union_its_set_lies_in() {
+    // `List` is `Empty | Cons`: a list that arrives is in it though in neither alone, and so
+    // is a list chosen as the program runs between an empty one and one that is not
+    for xs in ["[Str; _]", "match on { true => [\"a\"], false => [] }"] {
+        let src = format!("t: {{ on: Bool, xs: {xs}, b: xs is List, v: match xs {{ l: List => 1, _ => 2 }} }};");
+        assert_eq!(ty(&src, "t.b"), "true", "{xs}");
+        assert_eq!(ty(&src, "t.v"), "1", "{xs}");
+    }
+}
+
+#[test]
+fn a_text_with_holes_of_a_name_that_is_a_set() {
+    // a name said to be a set and used as a value (an input of the notebook) is one value
+    // of it: `[name]` is a list of one text, and is in `List`
+    assert_eq!(ty("name: Str;\ngreeting: f\"hi {name}\";", "greeting"), "Str");
+    assert_eq!(ty("n: Int32;\nw: [n, \"x\"];\ng: f\"{n}{w[1]}\";", "g"), "Str");
+    assert_eq!(show("name: \"Ada\";\ngreeting: f\"hi {name}\";", "greeting"), "\"hi Ada\"");
+}
+
+#[test]
+fn a_list_whose_rest_is_chosen_as_the_program_runs() {
+    // `[a, ..match …]`: its rest is the list chosen; it is in `List`, and what is left of a
+    // struct that holds it can be written out step by step (the graph view)
+    let src = "t: { on: Bool, xs: [\"a\", ..match on { true => [\"b\"], false => [] }],\n\
+               v: match xs { l: List => l.len, _ => 0 } };";
+    assert_eq!(ty(src, "t.xs"), "[\"a\", ..[\"b\"] | []]");
+    assert_eq!(ty(src, "t.v"), "2 | 1");
+    let p = crate::Source::text(src).evaluate().unwrap();
+    assert!(p.steps("t").is_ok());
+    assert_eq!(show(&format!("{src}\nw: (t: {{ on: true }}).xs;"), "w"), "[\"a\", \"b\"]");
+}

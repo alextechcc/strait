@@ -214,6 +214,10 @@ impl Ev {
                 if self.known(&p) && self.known(&b) {
                     return Ok(None);
                 }
+                let p = match self.chosen_list(&p, span)? {
+                    Some(l) => l,
+                    None => p,
+                };
                 if !matches!(p, V::Res(..)) {
                     // a list of a known length: one run-time `format!` with a hole for each
                     // member not known, the known ones written in
@@ -825,8 +829,10 @@ impl Ev {
             V::Gen(g, off) => (Rc::as_ptr(g) as usize, *off),
             _ => return Ok(None),
         };
-        if let Some((_, sv)) = self.list_views.get(&key) {
-            return Ok(Some(sv.clone()));
+        if let Some((held, sv)) = self.list_views.get(&key) {
+            if held.alive() {
+                return Ok(Some(sv.clone()));
+            }
         }
         let Some(li) = self.lib_by_name.get("List").copied() else {
             return Ok(None);
@@ -868,7 +874,10 @@ impl Ev {
             }
         }
         let sv = StructV::new(pieces, None, &self.made);
-        self.list_views.insert(key, (v.clone(), sv.clone()));
+        self.list_views.insert(key, (Weakly::of(v), sv.clone()));
+        let mut mark = self.cache_marks[1];
+        prune_dead(&mut self.list_views, |(k, _)| k.alive(), &mut mark);
+        self.cache_marks[1] = mark;
         Ok(Some(sv))
     }
 

@@ -359,6 +359,15 @@ impl App {
     /// component again, and answers the ops that turn the page as it was into the page as it
     /// is. When no component takes it, nothing changes and the error says why each refused.
     pub fn handle(&mut self, event: &Event) -> R<Vec<Op>> {
+        // what is worked out for this event is let go of after it: the page drawn is kept as
+        // nodes, and the values it was drawn from are not held by themselves
+        let mark = self.program.mark();
+        let r = self.handle_event(event);
+        self.program.let_go_since(mark);
+        r
+    }
+
+    fn handle_event(&mut self, event: &Event) -> R<Vec<Op>> {
         let (owner, handler) = self.find(event)?;
         let (handler, sent) = self.with_value(handler, event)?;
         let mut refusals = Vec::new();
@@ -448,6 +457,12 @@ impl App {
         }
         let placed = self.comps[path].placed.clone();
         self.draw(path.clone(), placed)
+    }
+
+    /// How many struct values the evaluator holds alive now: what an event worked out is
+    /// let go of after it, so this does not grow with the events.
+    pub fn values_alive(&self) -> usize {
+        self.program.values_alive()
     }
 
     /// Whether the evaluator has kept so much that the program is better compiled again.

@@ -260,6 +260,7 @@ pub struct SeqV {
     pub parts: Vec<SeqPart>,
 }
 
+#[derive(Clone)]
 pub enum SeqPart {
     /// One member, in this set.
     One(V),
@@ -375,14 +376,14 @@ pub struct StructV {
 /// done: a memo can hold a value whose scope holds the struct again (a cycle of `Rc`s that
 /// would never be freed).
 #[derive(Default)]
-pub struct Made(RefCell<Vec<std::rc::Weak<StructV>>>);
+pub struct Made(RefCell<Vec<(u64, std::rc::Weak<StructV>)>>, Cell<u64>);
 
 impl Made {
     /// How many struct values made here are alive, after letting go of the record of
     /// those that are not (for the evaluator's budget, `eval::Budget`).
     pub fn alive(&self) -> usize {
         let mut v = self.0.borrow_mut();
-        v.retain(|w| w.strong_count() > 0);
+        v.retain(|(_, w)| w.strong_count() > 0);
         v.len()
     }
 
@@ -401,8 +402,37 @@ impl Made {
     /// that none is freed from inside the freeing of another.
     pub fn forget_memos(&self) {
         let some = std::mem::take(&mut *self.0.borrow_mut());
-        let alive: Vec<Rc<StructV>> = some.iter().filter_map(|w| w.upgrade()).collect();
+        let alive: Vec<Rc<StructV>> = some.iter().filter_map(|(_, w)| w.upgrade()).collect();
         drop(some);
+        forget(alive);
+    }
+
+    /// A mark: the struct values made after it are those `forget_since` empties.
+    pub fn mark(&self) -> u64 {
+        self.1.get()
+    }
+
+    /// Empties the memos of the struct values made since `mark` that are still alive, but
+    /// for those `keep` says to keep: what was worked out for one request (a click on a
+    /// page) and is held only by itself, through a cycle, is then freed. A value still held
+    /// from outside works its fields out again when they are read: a memo only saves work.
+    pub fn forget_since(&self, mark: u64, keep: impl Fn(&Rc<StructV>) -> bool) {
+        let mut v = self.0.borrow_mut();
+        v.retain(|(_, w)| w.strong_count() > 0);
+        let alive: Vec<Rc<StructV>> = v
+            .iter()
+            .filter(|(n, _)| *n >= mark)
+            .filter_map(|(_, w)| w.upgrade())
+            .filter(|sv| !keep(sv))
+            .collect();
+        drop(v);
+        forget(alive);
+    }
+}
+
+/// Empties the memos of `alive`, then lets go of them newest first (see `forget_memos`).
+pub fn forget(alive: Vec<Rc<StructV>>) {
+    {
         let mut taken = Vec::with_capacity(alive.len());
         for sv in &alive {
             taken.push((
@@ -429,7 +459,9 @@ impl StructV {
             twin: RefCell::new(None),
             keyed: Cell::new(false),
         });
-        made.0.borrow_mut().push(Rc::downgrade(&sv));
+        let n = made.1.get();
+        made.1.set(n + 1);
+        made.0.borrow_mut().push((n, Rc::downgrade(&sv)));
         sv
     }
     /// The fields this struct is known to have.
@@ -553,4 +585,51 @@ pub enum Fit {
     Test(TermId),
     /// Some members of a set fit and some do not (a set has no one value to test).
     Partly,
+}
+
+/// A value a cache is kept by (its address), held without keeping it alive: the entry
+/// answers while the value lives, and is let go of after. A cache keyed by a value's
+/// address can never be asked about that value again once it is gone, so holding it would
+/// only keep it, and everything it holds, alive for nothing.
+#[derive(Clone)]
+pub enum Weakly {
+    List(std::rc::Weak<ListV>),
+    Gen(std::rc::Weak<Gen>),
+    Struct(std::rc::Weak<StructV>),
+    /// a value that is not kept by address
+    None,
+}
+
+impl Weakly {
+    pub fn of(v: &V) -> Weakly {
+        match v {
+            V::List(l) => Weakly::List(Rc::downgrade(l)),
+            V::Gen(g, _) => Weakly::Gen(Rc::downgrade(g)),
+            V::Struct(s) => Weakly::Struct(Rc::downgrade(s)),
+            _ => Weakly::None,
+        }
+    }
+
+    /// Whether the value is still alive (so its address is still its own).
+    pub fn alive(&self) -> bool {
+        match self {
+            Weakly::List(w) => w.strong_count() > 0,
+            Weakly::Gen(w) => w.strong_count() > 0,
+            Weakly::Struct(w) => w.strong_count() > 0,
+            Weakly::None => true,
+        }
+    }
+}
+
+/// Lets go of the entries of a cache whose values are gone, when it has grown to twice
+/// what it was after the last time (so a cache costs at most twice what is alive).
+pub fn prune_dead<K: std::hash::Hash + Eq, T>(
+    map: &mut std::collections::HashMap<K, T>,
+    alive: impl Fn(&T) -> bool,
+    mark: &mut usize,
+) {
+    if map.len() > 2 * *mark + 1024 {
+        map.retain(|_, t| alive(t));
+        *mark = map.len();
+    }
 }

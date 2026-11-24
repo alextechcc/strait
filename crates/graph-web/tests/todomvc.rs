@@ -11,15 +11,10 @@ fn mount() -> App {
     App::from_file(&file, "todomvc").unwrap_or_else(|e| panic!("{e}"))
 }
 
-/// Runs `f` on a thread with a large stack, as the notebook's worker does (the compiler goes
-/// deep on a page this size).
-fn big(f: impl FnOnce() + Send + 'static) {
-    std::thread::Builder::new()
-        .stack_size(256 << 20)
-        .spawn(f)
-        .unwrap()
-        .join()
-        .unwrap_or_else(|e| std::panic::resume_unwind(e));
+/// Runs `f` as it is: on the test's own thread, whose stack is Rust's usual 2 MB for a test
+/// (the compiler's deep steps grow their stack as they need, `stacker`).
+fn run(f: impl FnOnce()) {
+    f()
 }
 
 fn send(app: &mut App, target: &str, name: &str, value: Option<&str>) -> Vec<Op> {
@@ -64,7 +59,7 @@ fn count(app: &App) -> String {
 
 #[test]
 fn starts_empty_with_the_daisyui_parts() {
-    big(|| {
+    run(|| {
         let app = mount();
         let html = app.html();
         assert_eq!(model(&app), "{ editing: Nobody, filter: \"all\", next: 1, theme: \"light\", todos: [] }");
@@ -80,7 +75,7 @@ fn starts_empty_with_the_daisyui_parts() {
 
 #[test]
 fn add_toggle_and_count() {
-    big(|| {
+    run(|| {
         let mut app = mount();
         let ops = add(&mut app, "  Buy milk ");
         assert!(!ops.is_empty());
@@ -104,7 +99,7 @@ fn add_toggle_and_count() {
 
 #[test]
 fn toggle_all_then_back() {
-    big(|| {
+    run(|| {
         let mut app = mount();
         add(&mut app, "a1");
         add(&mut app, "a2");
@@ -122,7 +117,7 @@ fn toggle_all_then_back() {
 
 #[test]
 fn edit_keep_cancel_and_empty_deletes() {
-    big(|| {
+    run(|| {
         let mut app = mount();
         add(&mut app, "Walk the dog");
         add(&mut app, "Read");
@@ -157,7 +152,7 @@ fn edit_keep_cancel_and_empty_deletes() {
 
 #[test]
 fn filters_delete_and_clear_completed() {
-    big(|| {
+    run(|| {
         let mut app = mount();
         for w in ["one", "two", "three"] {
             add(&mut app, w);
@@ -185,7 +180,7 @@ fn filters_delete_and_clear_completed() {
 
 #[test]
 fn a_row_that_changes_is_patched_in_place() {
-    big(|| {
+    run(|| {
         let mut app = mount();
         add(&mut app, "one");
         add(&mut app, "two");
@@ -201,7 +196,7 @@ fn a_row_that_changes_is_patched_in_place() {
 
 #[test]
 fn the_theme_switches() {
-    big(|| {
+    run(|| {
         let mut app = mount();
         click(&mut app, "theme");
         assert!(app.html().contains("data-theme=\"dark\""));
@@ -215,7 +210,7 @@ fn the_theme_switches() {
 /// the run's result and the model stated, so it has a value only when they are the same.
 #[test]
 fn the_run_in_the_file_holds() {
-    big(|| {
+    run(|| {
         let file = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("examples/todomvc.graph");
         let text = std::fs::read_to_string(&file).unwrap();
         let program = graph_compiler::Source::text(&text)
@@ -369,7 +364,7 @@ mod notebook {
 #[test]
 #[ignore]
 fn memory_per_event() {
-    big(|| {
+    run(|| {
         let hwm = || {
             std::fs::read_to_string("/proc/self/status").unwrap().lines().find(|l| l.starts_with("VmRSS")).unwrap().to_string()
         };
