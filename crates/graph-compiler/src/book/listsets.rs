@@ -11,6 +11,9 @@ use graph_syntax::book as ast;
 use proc_macro2::Span;
 use std::rc::Rc;
 
+/// The most ways a list may be taken by the parts of a set of lists (`narrow_list`).
+const MAX_WAYS: usize = 1024;
+
 /// The most members `[items; n]` with a known `n` is written out to.
 const MAX_WRITTEN: usize = 10_000_000;
 
@@ -528,6 +531,274 @@ impl Ev {
         let V::Seq(sq) = s else { unreachable!() };
         let sq = sq.clone();
         Ok(Some(self.parts_fit(&items, &sq.parts, span)?))
+    }
+
+    /// `v: s`, where `v` is a list whose members are known and `s` a set of lists that says
+    /// what each position is: the lists a `for` walks (`[p; _]`), parts written with `;` or
+    /// `..` (`[p, q; _]`), or such a set with others (`[p; <= 3]` is `[p; _]` with
+    /// `{ len: <= 3 }`). "`:` works position by position, because it works field by field"
+    /// (section 4): each member is narrowed by the set of its position, for each way the
+    /// parts can take the members, and what is left is the lists so made. A list one of whose
+    /// members is empty is kept, so that the program is refused at that member (section 3:
+    /// "at that place"). `set_first` is whether `s` was the left of `:`. `None` when `s` is
+    /// not such a set or the members are not all known.
+    pub fn narrow_list(&mut self, v: &V, s: &V, set_first: bool, span: Span) -> R<Option<V>> {
+        if !matches!(s, V::ListSet(_) | V::Seq(_) | V::Inter(_)) {
+            return Ok(None);
+        }
+        // a list already in the set is what `:` leaves of it: asking (kept by the list's
+        // address) is cheaper than narrowing each member
+        if self.fits(v, s, span)? == Fit::Yes {
+            return Ok(Some(v.clone()));
+        }
+        match s {
+            V::ListSet(ls) => {
+                let Some(items) = self.list_items(v, span)? else {
+                    return Ok(None);
+                };
+                let ls = ls.clone();
+                // the set walked holds the list as a whole
+                let whole = self.fits(v, &ls.source, span)?;
+                if whole == Fit::No {
+                    return Ok(Some(V::Never));
+                }
+                let mut out = Vec::with_capacity(items.len());
+                let mut same = true;
+                for x in items {
+                    // a member already in the member set is what `:` leaves of it: asking is
+                    // cheaper than narrowing
+                    if x.is_value() && self.fits(&x, &ls.member, span)? == Fit::Yes {
+                        out.push(x);
+                        continue;
+                    }
+                    same = false;
+                    out.push(self.meet_in_order(x, ls.member.clone(), set_first, span)?);
+                }
+                // every member in it already: the list itself, so that what is known of it
+                // (by its address) stays known
+                let l = if same { v.clone() } else { list_of(out) };
+                Ok(Some(match whole {
+                    Fit::Test(c) => super::eval::guard(c, l),
+                    _ => l,
+                }))
+            }
+            V::Seq(sq) => {
+                if self.list_ends(v)? == Some(false) {
+                    return Ok(None);
+                }
+                let Some(items) = self.list_items(v, span)? else {
+                    return Ok(None);
+                };
+                let sq = sq.clone();
+                let mut alts = Vec::new();
+                let mut done = Vec::new();
+                if !self.parts_narrow(&items, &sq.parts, &mut done, &mut alts, set_first, span)? {
+                    return Ok(None);
+                }
+                Ok(Some(self.pick_lists(alts)))
+            }
+            V::Inter(ps) if ps.iter().any(|p| matches!(p, V::ListSet(_) | V::Seq(_))) => {
+                // the sets that say what each position is first, then what is said of the
+                // list as a whole, asked of the narrowed list
+                let (each, whole): (Vec<V>, Vec<V>) = ps
+                    .iter()
+                    .cloned()
+                    .partition(|p| matches!(p, V::ListSet(_) | V::Seq(_)));
+                let mut acc = v.clone();
+                for p in each.into_iter().chain(whole) {
+                    acc = self.meet_in_order(acc, p, set_first, span)?;
+                    if acc.is_never() || self.has_empty_member(&acc) {
+                        break;
+                    }
+                }
+                Ok(Some(acc))
+            }
+            _ => Ok(None),
+        }
+    }
+
+    /// `value: set`, written in the order the statements were (`set_first`), so that a
+    /// message names them in that order.
+    fn meet_in_order(&mut self, value: V, set: V, set_first: bool, span: Span) -> R<V> {
+        if set_first {
+            self.meet(set, value, span)
+        } else {
+            self.meet(value, set, span)
+        }
+    }
+
+    /// Whether `v` is a list written out one of whose members is empty.
+    pub(crate) fn has_empty_member(&mut self, v: &V) -> bool {
+        let V::List(l) = v else {
+            return false;
+        };
+        let l = l.clone();
+        l.items.iter().any(|x| x.is_never() || self.known_empty(x))
+    }
+
+    /// The lists `alts` (each its members) as one set: those whose members all have values;
+    /// when every one has an empty member, the first, refused at that member; `never` when
+    /// there is none.
+    fn pick_lists(&mut self, alts: Vec<Vec<V>>) -> V {
+        let mut full = Vec::new();
+        let mut first_empty = None;
+        for a in alts {
+            let l = list_of(a);
+            if self.has_empty_member(&l) {
+                first_empty.get_or_insert(l);
+            } else {
+                full.push(l);
+            }
+        }
+        if full.is_empty() {
+            return first_empty.unwrap_or(V::Never);
+        }
+        V::union(full)
+    }
+
+    /// The lists in `v` (a set of lists that is a few lists written out), each its members:
+    /// none for `never`. `None` when `v` is not such a set.
+    fn list_choices(&mut self, v: &V, span: Span) -> R<Option<Vec<Vec<V>>>> {
+        let alts: Vec<V> = match v {
+            V::Never => return Ok(Some(vec![])),
+            V::Union(xs) => xs.iter().cloned().collect(),
+            other => vec![other.clone()],
+        };
+        let mut out = Vec::new();
+        for a in alts {
+            if !is_list_value(&a) && !matches!(a, V::List(_)) {
+                return Ok(None);
+            }
+            match self.list_items(&a, span)? {
+                Some(xs) => out.push(xs),
+                None => return Ok(None),
+            }
+        }
+        Ok(Some(out))
+    }
+
+    /// The members `items` narrowed, in turn, by what `parts` say, for each way the parts can
+    /// take them; each way found is pushed on `alts`, after the members `done` already
+    /// narrowed. `false` when a part is a set whose lists cannot be written out.
+    fn parts_narrow(
+        &mut self,
+        items: &[V],
+        parts: &[SeqPart],
+        done: &mut Vec<V>,
+        alts: &mut Vec<Vec<V>>,
+        set_first: bool,
+        span: Span,
+    ) -> R<bool> {
+        if alts.len() > MAX_WAYS {
+            return super::eval::unsupported(
+                span,
+                "a list that a set of lists can take in more than 1024 ways",
+            );
+        }
+        let Some((p, more)) = parts.split_first() else {
+            if items.is_empty() {
+                alts.push(done.clone());
+            }
+            return Ok(true);
+        };
+        match p {
+            SeqPart::One(l) => {
+                let Some((x, rest)) = items.split_first() else {
+                    return Ok(true);
+                };
+                let m = self.meet_in_order(x.clone(), l.clone(), set_first, span)?;
+                done.push(m);
+                let r = self.parts_narrow(rest, more, done, alts, set_first, span);
+                done.pop();
+                r
+            }
+            SeqPart::Many(s) => {
+                for cut in 0..=items.len() {
+                    let m = self.meet_in_order(list_of(items[..cut].to_vec()), s.clone(), set_first, span)?;
+                    let Some(ways) = self.list_choices(&m, span)? else {
+                        return Ok(false);
+                    };
+                    for w in ways {
+                        let n = done.len();
+                        done.extend(w);
+                        let r = self.parts_narrow(&items[cut..], more, done, alts, set_first, span)?;
+                        done.truncate(n);
+                        if !r {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(true)
+            }
+            SeqPart::Rep { group, count } => {
+                for cut in 0..=items.len() {
+                    let Some(ways) = self.copies_narrow(&items[..cut], group, count, 0, set_first, span)?
+                    else {
+                        return Ok(false);
+                    };
+                    for w in ways {
+                        let n = done.len();
+                        done.extend(w);
+                        let r = self.parts_narrow(&items[cut..], more, done, alts, set_first, span)?;
+                        done.truncate(n);
+                        if !r {
+                            return Ok(false);
+                        }
+                    }
+                }
+                Ok(true)
+            }
+        }
+    }
+
+    /// The ways `items` are some number of copies of `group`, each copy narrowed by it,
+    /// `done` copies already read, that number in `count`. `None` when a copy's lists cannot
+    /// be written out, or the count is known only when the program runs.
+    fn copies_narrow(
+        &mut self,
+        items: &[V],
+        group: &V,
+        count: &V,
+        done: usize,
+        set_first: bool,
+        span: Span,
+    ) -> R<Option<Vec<Vec<V>>>> {
+        let mut out = Vec::new();
+        if items.is_empty() {
+            match self.fits(&V::Val(Value::int(done as i64)), count, span)? {
+                Fit::Yes | Fit::Partly => out.push(vec![]),
+                Fit::No => {}
+                Fit::Test(_) => return Ok(None),
+            }
+            return Ok(Some(out));
+        }
+        for cut in 1..=items.len() {
+            let m = self.meet_in_order(list_of(items[..cut].to_vec()), group.clone(), set_first, span)?;
+            let Some(ways) = self.list_choices(&m, span)? else {
+                return Ok(None);
+            };
+            if ways.is_empty() {
+                continue;
+            }
+            let Some(rests) = self.copies_narrow(&items[cut..], group, count, done + 1, set_first, span)?
+            else {
+                return Ok(None);
+            };
+            for w in &ways {
+                for r in &rests {
+                    let mut x = w.clone();
+                    x.extend(r.iter().cloned());
+                    out.push(x);
+                }
+            }
+            if out.len() > MAX_WAYS {
+                return super::eval::unsupported(
+                    span,
+                    "a list that a set of lists can take in more than 1024 ways",
+                );
+            }
+        }
+        Ok(Some(out))
     }
 
     /// Whether the members `items` are, in turn, what `parts` say.
@@ -1143,3 +1414,4 @@ impl Ev {
         Ok(acc.unwrap_or(V::Val(Value::int(0))))
     }
 }
+

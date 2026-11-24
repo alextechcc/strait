@@ -18,6 +18,7 @@ mod s03_names;
 mod s03_narrowing;
 mod s04_data;
 mod s04_lists;
+mod s04_list_narrowing;
 mod s04_ranges;
 mod s05_match;
 mod s05_regex_and_is;

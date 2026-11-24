@@ -695,9 +695,10 @@ impl Ev {
             items: b.items[n..].to_vec(),
             tail: b.tail.clone(),
         }));
-        // A list that ends where the other goes on leaves the `rest` there empty: only that
-        // field is empty (OPEN_QUESTIONS 2 is open; an empty field gives an error where its
-        // value is needed).
+        // The rests are narrowed as the members are. Where they have nothing in common (a
+        // list that ends where the other goes on), the `rest` is empty, and so is the list:
+        // a struct with an empty field is empty (OPEN_QUESTIONS 2), and the program does not
+        // build at that place (section 3)
         let empty = || {
             V::List(Rc::new(ListV {
                 items: vec![],
@@ -709,29 +710,14 @@ impl Ev {
             b.items.len() == n && b.tail.is_none(),
         ) {
             (true, true) => None,
-            (true, false) => {
-                if b.items.len() > n {
-                    Some(V::Never)
-                } else {
-                    let t = self.meet(empty(), b.tail.clone().unwrap(), span)?;
-                    if t.is_never() {
-                        Some(V::Never)
-                    } else {
-                        None
-                    }
+            (true, false) if b.items.len() > n => return Ok(V::Never),
+            (false, true) if a.items.len() > n => return Ok(V::Never),
+            (true, false) | (false, true) => {
+                let t = a.tail.clone().or_else(|| b.tail.clone()).unwrap();
+                if self.meet(t, empty(), span)?.is_never() {
+                    return Ok(V::Never);
                 }
-            }
-            (false, true) => {
-                if a.items.len() > n {
-                    Some(V::Never)
-                } else {
-                    let t = self.meet(a.tail.clone().unwrap(), empty(), span)?;
-                    if t.is_never() {
-                        Some(V::Never)
-                    } else {
-                        None
-                    }
-                }
+                None
             }
             (false, false) => {
                 let ta = if a.items.len() > n {
@@ -744,10 +730,41 @@ impl Ev {
                 } else {
                     b.tail.clone().unwrap()
                 };
-                Some(self.meet(ta, tb, span)?)
+                let t = self.meet(ta, tb, span)?;
+                if t.is_never() {
+                    return Ok(V::Never);
+                }
+                Some(t)
             }
         };
         Ok(self.make_list(items, tail))
+    }
+
+    /// `b` with the alternatives `xs` when none is left: nothing. When exactly one of them
+    /// leaves `b` with its shape and empty only at a part (a member of a list, a field of a
+    /// struct), that one, which is as empty, so that the program is refused at that part
+    /// (section 3: "where one is empty, the program does not build, at that place"), as it is
+    /// when `b` is narrowed by that alternative alone.
+    fn empty_at_a_part(&mut self, xs: &[V], b: &V, span: Span) -> R<V> {
+        let mut found = None;
+        for x in xs.iter() {
+            let saved = self.lenient;
+            self.lenient += 1;
+            let m = self.meet(x.clone(), b.clone(), span);
+            self.lenient = saved;
+            let Ok(m) = m else { continue };
+            if m.is_never() {
+                continue;
+            }
+            if found.is_some() {
+                return Ok(V::Never);
+            }
+            if !(self.has_empty_member(&m) || self.known_empty(&m)) {
+                return Ok(V::Never);
+            }
+            found = Some(m);
+        }
+        Ok(found.unwrap_or(V::Never))
     }
 
     /// `:` of two sets with no one value.
@@ -775,6 +792,9 @@ impl Ev {
                         continue;
                     }
                     out.push(m);
+                }
+                if out.is_empty() {
+                    return self.empty_at_a_part(xs, &b, span);
                 }
                 return Ok(V::union(out));
             }

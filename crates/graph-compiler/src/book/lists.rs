@@ -997,8 +997,11 @@ impl Ev {
         Ok(None)
     }
 
-    /// `:` where one side is a list value and the other a set of lists this module asks
-    /// (`fits_list_forms`): the list when it fits, nothing when it does not.
+    /// `:` where one side is a list value and the other a set of lists: "`:` works position by
+    /// position, because it works field by field" (section 4), so each member is narrowed by
+    /// what the set says of its position (`narrow_list`), as `[p, p]: [x, y]` is
+    /// `[p: x, p: y]`. What the set says of the list as a whole (`{ len: <= 3 }`) is asked of
+    /// it (`fits_list_forms`): the list when it fits, nothing when it does not.
     pub fn meet_list_forms(&mut self, a: &V, b: &V, span: Span) -> R<Option<V>> {
         let (v, s) = if is_list_value(a) && !is_list_value(b) {
             (a, b)
@@ -1013,8 +1016,11 @@ impl Ev {
         } else {
             return Ok(None);
         };
-        // a list value and a set of lists written with `:` (`[Int32; _] &
-        // { len: <= 4 }`): the list when it fits every part
+        if let Some(r) = self.narrow_list(v, s, std::ptr::eq(s, a), span)? {
+            return Ok(Some(r));
+        }
+        // a list value and a set of lists written with `:` (`List: { len: <= 4 }`): the list
+        // when it fits every part
         if let V::Inter(ps) = s {
             if ps.iter().any(|p| matches!(p, V::ListSet(_) | V::Struct(_))) {
                 let f = self.fits(v, s, span)?;

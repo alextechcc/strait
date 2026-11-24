@@ -441,7 +441,15 @@ impl Ev {
                 Ok(())
             }
             V::List(l) => {
+                // a member of a list holds a value, so it may not be empty (section 3)
                 for (k, x) in l.items.iter().enumerate() {
+                    if x.is_never() {
+                        return Err(Error::new(
+                            "E-NEVER",
+                            proc_macro2::Span::call_site(),
+                            format!("`{path}[{k}]` has no value: its set is empty (`never`)"),
+                        ));
+                    }
                     self.check(x, &format!("{path}[{k}]"), seen)?;
                 }
                 Ok(())
