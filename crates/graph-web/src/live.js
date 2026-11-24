@@ -1,6 +1,6 @@
 // Pages that keep state, clicked in a cell's output (`live.rs`).
 //
-// A cell's page is shown in a frame that runs no script. When the page was drawn by the
+// A cell's page is shown in a frame. When the page was drawn by the
 // runtime that keeps state (`graph_html::App`), its elements with handlers carry their
 // address (`data-graph-key`) and the events they take (`data-graph-on`). This listens to
 // those events in the frame, reads each as `graph-patch.js` reads it (`GraphPatch.events`),

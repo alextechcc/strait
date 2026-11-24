@@ -983,11 +983,12 @@ function outputViews(id, out, r, box, rich, kind, folded) {
 // `window.graphOutputs.renderers[mime] = (box, data) => …` and puts it in `order`;
 // `htmlHead` is put in the head of every HTML output's frame (a vendored stylesheet, say).
 // The vendored files (docs/notes/NOTEBOOK_OUTPUTS.md) are served at /assets: an HTML output's
-// frame gets daisyUI's styles (its scripts do not run: the frame is sandboxed without
-// scripts, and is patched from here by morphing, never reloaded), and a plot loads Vega,
+// frame gets daisyUI's styles and Tailwind's browser build, which makes the utility classes
+// the page uses (the frame runs scripts, and is patched from here by morphing, never
+// reloaded; a script the page itself carries runs when the frame is first drawn), and a plot loads Vega,
 // Vega-Lite and vega-embed the first time one is shown.
 const graphOutputs = window.graphOutputs = window.graphOutputs || { renderers:{}, order:[], htmlHead:"" };
-if (!graphOutputs.htmlHead) graphOutputs.htmlHead = '<link rel="stylesheet" href="/assets/daisyui.css">';
+if (!graphOutputs.htmlHead) graphOutputs.htmlHead = '<link rel="stylesheet" href="/assets/daisyui.css"><script src="/assets/tailwind-browser.js"><\/script>';
 const asText = d => Array.isArray(d) ? d.join("") : String(d);
 let vegaLoading = null;
 function loadVega() {
@@ -1645,17 +1646,20 @@ function docsFollow() { if (paneContainers.docs?.visible && docsAt && (docsAt.fi
 // the example goes into a new cell below the one last written in (or at the end), and runs
 
 // ---------------------------------------------------------------- HTML pages
-// A page is shown in a frame that runs no script (`sandbox` allows only same-origin); a new
+// A page is shown in a frame that runs scripts (daisyUI and Tailwind need them) and is
+// same-origin, so this page can patch it and connect its controls; a new
 // page of the same frame is patched into it (keyed by `id`), so scroll and unchanged nodes
 // stay.
 function showPage(box, html) {
   box.latestHtml = html;
   let f = box.querySelector("iframe.page");
   if (!f) {
-    box.insertAdjacentHTML("beforeend", `<iframe class="page" title="HTML preview" sandbox="allow-same-origin"></iframe><div class="previewerror bad" role="status"></div>`);
+    box.insertAdjacentHTML("beforeend", `<iframe class="page" title="HTML preview" sandbox="allow-same-origin allow-scripts"></iframe><div class="previewerror bad" role="status"></div>`);
     f = box.querySelector("iframe.page");
     f.onload = () => {
       morphPage(f, box.latestHtml); bindPage(f);
+      // Tailwind writes the styles of the classes it finds into the head a moment later
+      try { new f.contentWindow.MutationObserver(() => fit(f)).observe(f.contentDocument.head, { childList:true, subtree:true, characterData:true }); } catch (e) {}
       let width = f.clientWidth;
       f.contentWindow.onresize = () => {
         if (f.clientWidth !== width) { width = f.clientWidth; fit(f); }
@@ -1667,9 +1671,16 @@ function showPage(box, html) {
 }
 function fit(f) {
   try {
-    // Measure the contents independently of the previous frame height.
+    // Measure the contents independently of the previous frame height. Shrinking the frame
+    // for a moment shortens what holds it, which would pull a scroll near the bottom up:
+    // every scroll that holds the frame is put back where it was.
+    const held = [];
+    for (let el = f.parentElement; el; el = el.parentElement) if (el.scrollTop) held.push([el, el.scrollTop]);
+    const y = window.scrollY;
     f.style.height = "1px";
     f.style.height = Math.max(60, f.contentDocument.documentElement.scrollHeight + 4) + "px";
+    for (const [el, top] of held) el.scrollTop = top;
+    if (window.scrollY !== y) window.scrollTo(window.scrollX, y);
   } catch (e) {}
 }
 function morphPage(f, html, flash) {
@@ -1687,8 +1698,8 @@ function flashAll(els) {
     try { el.animate([{ backgroundColor:"rgba(250, 204, 21, .55)", outline:"2px solid rgba(250, 204, 21, .9)" }, { backgroundColor:"transparent", outline:"2px solid transparent" }], { duration:1200, easing:"ease-out" }); } catch (e) {}
   }
 }
-// The host connects ordinary form controls to known Graph inputs. The preview itself
-// cannot run scripts. Every derived output still comes from the Graph program.
+// The host connects ordinary form controls to known Graph inputs. Every derived output
+// still comes from the Graph program.
 function bindPage(f) {
   const doc = f.contentDocument; if (!doc?.body) return;
   doc.querySelectorAll("form").forEach(form => form.onsubmit = e => e.preventDefault());
