@@ -61,6 +61,9 @@ pub(crate) struct Session {
     /// The Rust a runner is built on (`graph_repl::runner`), for the program it was made
     /// from (a hash of its text and tabs).
     pub(crate) runner_rust: Option<(u64, Value)>,
+    /// The pages that keep state (`live.rs`): a lock of their own, so that a click is
+    /// answered while the session is busy (a runner being built).
+    pub(crate) live: Arc<Mutex<crate::live::Pages>>,
 }
 
 impl Session {
@@ -77,6 +80,7 @@ impl Session {
             rust_for: None,
             runner: None,
             runner_rust: None,
+            live: Default::default(),
         }
     }
 }
@@ -84,6 +88,8 @@ impl Session {
 /// A session kept: its lock answers its requests one at a time.
 pub(crate) struct Kept {
     pub(crate) session: Arc<Mutex<Session>>,
+    /// The session's pages that keep state (the same as its `live`).
+    pub(crate) live: Arc<Mutex<crate::live::Pages>>,
     pub(crate) client: Option<IpAddr>,
     pub(crate) used: Instant,
 }
@@ -261,6 +267,7 @@ impl App {
         ss.insert(
             id.clone(),
             Kept {
+                live: lock(&s).live.clone(),
                 session: s.clone(),
                 client: req.client,
                 used: Instant::now(),

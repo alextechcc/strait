@@ -518,6 +518,8 @@
 
 <!-- the Assistant panel: its template and window.graphAssistant, before the module below -->
 <script src="/assistant.js"></script>
+<script src="/assets/graph-patch.js"></script>
+<script src="/live.js"></script>
 <!-- the docking panels: Dockview 8.8.3 (src/vendor/dockview) -->
 <script src="/vendor/dockview/dockview-core.min.js"></script>
 <!-- the Visualizer's graph: Cytoscape.js 3.34.4 draws it, elkjs 0.12.0 lays it out (src/vendor) -->
@@ -1660,7 +1662,7 @@ function showPage(box, html) {
       };
     };
     f.srcdoc = "<!doctype html><html><head><meta charset=utf-8>" + (graphOutputs.htmlHead || "") + "</head><body>" + html + "</body></html>";
-  } else { morphPage(f, html, true); bindPage(f); }
+  } else { morphPage(f, html, !f.contentDocument?.graphLive); bindPage(f); }
   box.querySelector(".previewerror").textContent = treeData?.refused ? "not taken: " + treeData.refused : "";
 }
 function fit(f) {
@@ -1712,7 +1714,14 @@ function bindPage(f) {
     };
     el.oninput = change; el.onchange = change;
   });
+  // a page that keeps state sends its events (live.js); what it answers is shown here
+  window.graphLive?.bind(f);
 }
+window.graphPages = { shown(id, html) {
+  const r = results[id]; if (!r) return;
+  r.html = html; if (r.bundle) r.bundle["text/html"] = html;
+  showResult(id);
+} };
 // Makes `from` look like `to`, keeping the nodes that stay: children are matched by `id`,
 // else by position and tag; attributes and texts are set only where they differ.
 // `changed`, when given, collects the elements whose text or attributes changed, and those added.

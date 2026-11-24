@@ -25,6 +25,7 @@ const PLAIN_PAGE: &str = include_str!("../examples/plain_page.graph");
 const PAGE: &str = include_str!("../examples/page_notebook.graph");
 
 const INPUTS: &str = include_str!("../examples/inputs.graph");
+const TODOMVC: &str = include_str!("../examples/todomvc.graph");
 
 // The tour (`examples/tour/` at the root): small programs graded from names up, each one
 // idea. `examples/WALKTHROUGH.md` reads them in order.
@@ -132,6 +133,12 @@ pub const EXAMPLES: &[Example] = &[
         id: "page",
         title: "A reactive page (section 15)",
         source: PAGE,
+        dir: "crates/graph-web/examples",
+    },
+    Example {
+        id: "todomvc",
+        title: "TodoMVC: a page that keeps state, with daisyUI (click it)",
+        source: TODOMVC,
         dir: "crates/graph-web/examples",
     },
     Example {

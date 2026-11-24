@@ -16,6 +16,8 @@ impl App {
         };
         match path {
             ("GET", "/") => return page(PAGE),
+            // a page that keeps state, clicked in a cell's output (`live.rs`)
+            ("GET", "/live.js") => return Response { content_type: JS, ..Response::plain(200, crate::live::SCRIPT) },
             ("GET", path) if path.starts_with("/vendor/") => {
                 return match VENDOR.iter().find(|(p, _, _)| *p == path) {
                     Some((_, content_type, body)) => Response {
@@ -134,6 +136,14 @@ impl App {
             }
             _ => {}
         }
+        // a click on a page that keeps state takes only that page's lock (`live.rs`)
+        if path == ("POST", "/api/page_event") {
+            let live = req.session.as_ref().and_then(|id| lock(&self.sessions).get(id).map(|k| k.live.clone()));
+            return match live {
+                Some(live) => self.page_event(&live, &form(&req.body)),
+                None => Response::json(json!({ "error": "no session: run the notebook" })),
+            };
+        }
         let changes = matches!(
             path,
             (
@@ -177,7 +187,15 @@ impl App {
                     None if s.docs_shown.contains(&c.id) => json!({ "id": c.id, "code": c.code, "docs": true }),
                     None => json!({ "id": c.id, "code": c.code }),
                 }).collect::<Vec<_>>(),
-                "results": s.cells.iter().filter_map(|c| s.outputs.get(&c.id).cloned()).collect::<Vec<_>>(),
+                // (a page that keeps state as it is now)
+                "results": s.cells.iter().filter_map(|c| {
+                    let mut r = s.outputs.get(&c.id).cloned()?;
+                    if let Some(html) = lock(&s.live).pages.get(&c.id).map(|l| l["html"].clone()) {
+                        r["html"] = html.clone();
+                        r["bundle"]["text/html"] = html;
+                    }
+                    Some(r)
+                }).collect::<Vec<_>>(),
                 "tabs": tabs_json(&s.tabs),
             })),
             ("POST", "/api/notebook") => {
@@ -454,7 +472,10 @@ impl App {
                 json!({ "error": format!("the program would be over {} bytes", self.limits.max_program) }),
             );
         }
-        let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells });
+        // each page that keeps state is drawn with what it kept
+        let pages: serde_json::Map<String, Value> =
+            lock(&s.live).pages.iter().map(|(id, l)| (id.clone(), l["states"].clone())).collect();
+        let job = json!({ "job": "notebook", "base": s.repl.base(), "cells": cells, "pages": pages });
         match self.job_for(s, job) {
             Ok(v) => {
                 s.cells = v["cells"]
@@ -470,8 +491,19 @@ impl App {
                     .unwrap_or_default();
                 s.repl = crate::repl_of(s.repl.base(), strs(&v["typed"]));
                 let mut results = Vec::new();
-                for r in v["results"].as_array().cloned().unwrap_or_default() {
+                let live = s.live.clone();
+                let mut live = lock(&live);
+                live.pages.clear();
+                live.tabs = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
+                for mut r in v["results"].as_array().cloned().unwrap_or_default() {
                     let id = r["id"].as_str().unwrap_or("").to_string();
+                    // a page that keeps state: the server keeps what draws it again, the page
+                    // is told only that it is one
+                    if let Some(mut l) = r.get("live").filter(|l| l.is_object()).cloned() {
+                        l["html"] = r["html"].clone();
+                        live.pages.insert(id.clone(), l);
+                        r["live"] = json!(true);
+                    }
                     let changed = s
                         .outputs
                         .get(&id)
@@ -557,6 +589,14 @@ impl App {
                     let no_value = r["error"] == true
                         && r["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"));
                     let shown = r["id"].as_str().and_then(|id| s.outputs.get(id));
+                    // a page that keeps state shows what it keeps, not the values given
+                    let page = r["id"].as_str().and_then(|id| lock(&s.live).pages.get(id).map(|l| l["html"].clone()));
+                    if let (Some(old), Some(html)) = (shown, page) {
+                        *r = old.clone();
+                        r["html"] = html.clone();
+                        r["bundle"]["text/html"] = html;
+                        continue;
+                    }
                     if let (true, false, Some(old)) = (no_value, r["follows"] == true, shown) {
                         if old["error"] != true {
                             *r = old.clone();

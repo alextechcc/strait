@@ -51,6 +51,7 @@
 
 use crate::patch::{self, diff, Op, Rendered};
 use graph_compiler::book::data::{Handle, Look};
+use graph_compiler::book::include::Files;
 use graph_compiler::book::BookProgram;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
@@ -190,6 +191,8 @@ struct Comp {
 pub struct App {
     source: String,
     dir: Option<PathBuf>,
+    /// Which files its `include`s read.
+    files: Files,
     root: String,
     program: BookProgram,
     /// What Rust gives the page itself ([`App::give`]), as the language writes it.
@@ -219,10 +222,32 @@ impl App {
     /// The same, with what Rust gives the page first (as [`App::give`] gives it later): a
     /// page that waits for an input cannot be drawn without it.
     pub fn with_inputs(source: &str, dir: Option<PathBuf>, root: &str, inputs: &[(&str, &str)]) -> R<App> {
-        let program = compile(source, dir.clone())?;
+        App::mount(source, dir, Files::Read, root, inputs)
+    }
+
+    /// The same, with `include`s read only from `files` (a host that reads nothing from disk,
+    /// such as the notebook's worker).
+    pub fn with_files(source: &str, files: Files, root: &str) -> R<App> {
+        App::mount(source, None, files, root, &[])
+    }
+
+    /// The same, with `source` already compiled (`program`, with `include`s read from
+    /// `files`): a host that has worked the program out for something else mounts it without
+    /// compiling it again.
+    pub fn with_program(program: BookProgram, source: &str, files: Files, root: &str) -> R<App> {
+        App::mounted(program, source, None, files, root, &[])
+    }
+
+    fn mount(source: &str, dir: Option<PathBuf>, files: Files, root: &str, inputs: &[(&str, &str)]) -> R<App> {
+        let program = compile(source, dir.clone(), files)?;
+        App::mounted(program, source, dir, files, root, inputs)
+    }
+
+    fn mounted(program: BookProgram, source: &str, dir: Option<PathBuf>, files: Files, root: &str, inputs: &[(&str, &str)]) -> R<App> {
         let mut app = App {
             source: source.to_string(),
             dir,
+            files,
             root: root.to_string(),
             program,
             given: inputs.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect(),
@@ -283,6 +308,45 @@ impl App {
     /// What the component at `path` (`"a/b"`, `""` for the page) keeps.
     pub fn state(&self, path: &str) -> Option<&State> {
         self.comps.get(&split_path(path)).and_then(|c| c.state.as_ref())
+    }
+
+    /// What every component keeps, by its path, in the order of the paths: what a host that
+    /// does not keep the `App` itself keeps, to give back with [`App::restore`].
+    pub fn states(&self) -> Vec<(String, State)> {
+        let mut out: Vec<(String, State)> =
+            self.comps.iter().filter_map(|(p, c)| Some((path_text(p), c.state.clone()?))).collect();
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        out
+    }
+
+    /// Gives the components the states [`App::states`] answered (of this page, or of the same
+    /// page after its program changed), and draws the page again. A component placed inside
+    /// another is drawn only once the one around it has its state, so the states are given
+    /// outside in. A state its component no longer takes (its contract changed, or the
+    /// program does not take its value) is left out, and the component starts again; a path
+    /// no longer drawn is left out. Answers the paths left out.
+    pub fn restore(&mut self, states: &[(String, State)]) -> R<Vec<String>> {
+        let mut left_out = Vec::new();
+        let mut todo: Vec<(Path, State)> = states.iter().map(|(p, s)| (split_path(p), s.clone())).collect();
+        todo.sort_by_key(|(p, _)| p.len());
+        for (path, state) in todo {
+            let fits = match (self.comps.get(&path).and_then(|c| c.contract), &state) {
+                (Some(Contract::Fields), State::Fields(_)) | (Some(Contract::Reducer), State::Reducer { .. }) | (Some(Contract::Log), State::Log(_)) => true,
+                _ => false,
+            };
+            if !fits {
+                left_out.push(path_text(&path));
+                continue;
+            }
+            let old = self.comps.get_mut(&path).unwrap().state.replace(state);
+            if self.redraw(&path).is_err() {
+                self.comps.get_mut(&path).unwrap().state = old;
+                self.redraw(&path)?;
+                left_out.push(path_text(&path));
+            }
+        }
+        self.drawn = self.tree(&[]);
+        Ok(left_out)
     }
 
     /// The paths of the components that keep state, in no order.
@@ -369,7 +433,7 @@ impl App {
     /// again first when it has grown large.
     fn draw_page(&mut self) -> R<()> {
         if self.grown() {
-            self.program = compile(&self.source, self.dir.clone())?;
+            self.program = compile(&self.source, self.dir.clone(), self.files)?;
         }
         let given: Vec<String> = self.given.iter().map(|(k, v)| format!("{k}: {v}")).collect();
         let expr = if given.is_empty() { self.root.clone() } else { format!("({}): {{ {} }}", self.root, given.join(", ")) };
@@ -766,8 +830,8 @@ struct Walk {
     elements: usize,
 }
 
-fn compile(source: &str, dir: Option<PathBuf>) -> R<BookProgram> {
-    graph_compiler::Source::text(source).relative_to(dir).evaluate().map_err(|e| AppError::Program(format!("{e}")))
+fn compile(source: &str, dir: Option<PathBuf>, files: Files) -> R<BookProgram> {
+    graph_compiler::Source::text(source).relative_to(dir).files(files).evaluate().map_err(|e| AppError::Program(format!("{e}")))
 }
 
 fn split_path(p: &str) -> Path {

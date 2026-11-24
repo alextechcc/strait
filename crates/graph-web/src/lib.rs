@@ -42,6 +42,7 @@ pub mod definition;
 pub mod docs;
 pub mod examples;
 pub mod library;
+pub mod live;
 pub mod notebook;
 
 // the server, by what each part does
@@ -58,6 +59,7 @@ pub use routes::{PAGE, VENDOR};
 pub use runner::RunnerLimits;
 pub use session::{App, Limits};
 pub use values::{defined_names, included_names};
+pub use live::page_main;
 pub use worker::worker_main;
 #[allow(unused_imports)]
 use {http::*, routes::*, session::*, values::*, worker::*};

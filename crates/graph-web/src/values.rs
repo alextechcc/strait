@@ -579,6 +579,7 @@ pub(crate) fn tree_job(
                     error: true,
                     html: None,
                     template: None,
+                    live: None,
                 }),
             }
         })

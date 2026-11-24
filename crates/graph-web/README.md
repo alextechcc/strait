@@ -148,6 +148,24 @@ after it. In the cell being typed in, the values are taken away until it has bee
 again. One that changes flashes (its old value is in its tooltip). `/api/tree` gives each
 name's place (`lines`). Tests: `tests/inline.rs`, the unit tests of `definition.rs`.
 
+**Pages that keep state are clicked in place.** A cell whose answer is a component with
+a contract (`Fields`, `Reducer` or `EventLog`, `html.graph`'s state contracts, told apart
+by their field `state` as `graph_html::App` tells them) is drawn by `graph_html::App`, and
+its page in the cell's frame can be clicked, typed into and sent: `live.js` listens to the
+frame's events (the frame still runs no script), reads each as `graph-patch.js` does
+(`GraphPatch.events`, with the frame's document as its root), and posts it to
+`/api/page_event`; the answer is the page drawn again, morphed into the frame (no flash),
+with a box the change opens taking the focus. The session keeps the program the page was
+drawn from and what its components keep (`App::states`); the `App` itself is kept warm in
+a child process of the server's own program (`graph-web --page`, memory as a compile's,
+300 s of processor time in all, one per session, started again from what the session keeps
+when it is gone). A notebook run draws the page again with what it kept
+(`App::restore`), so the todos stay while the program around them is edited. The values
+of the Inputs pane are not given to such a page. The first click mounts the page (about
+1.7 s in a debug build), the next take 30 to 110 ms. `src/live.rs`, `src/live.js`; the
+Examples menu's **TodoMVC** (`examples/todomvc.graph`) is one. Tests: `tests/todomvc.rs`
+(the example clicked through `/api/page_event`, and run again), `tests/browser/todomvc.mjs`.
+
 ## The runner cell
 
 Every notebook has one Rust cell, first, always there: the **runner**. It is ordinary Rust
