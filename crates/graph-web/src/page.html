@@ -113,7 +113,8 @@
   .inbox > .vlist, .inbox > .vstruct, .inbox > .vchoice { margin:2px 0 2px 16px; }
   .inbox .inset { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .inbox .inwhy { display:block; color:var(--warn); }
-  .inbox.refused input.v, .inbox.refused select.v { border-color:var(--warn); }
+  .inbox.refused input.v, .inbox.refused select.v, .inbox.doorrefused input.v, .inbox.doorrefused select.v { border-color:var(--warn); }
+  .inbox.doorrefused input.v, .inbox.doorrefused select.v { box-shadow:0 0 0 1px var(--warn); }
   .inbox.pending .inmeta::after { content:" …"; }
   .pv input.v, .pv select.v { padding:2px 6px; border:1px solid var(--line); border-radius:5px; background:var(--card); color:var(--fg); max-width:100%; }
   .pv input.vtext { width:min(100%, 22em); }
@@ -193,6 +194,10 @@
   .viewtabs button[aria-selected="true"] { color:var(--fg); background:var(--card); box-shadow:inset 0 2px 0 var(--accent); }
   .viewsrc { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:8px 10px; background:var(--card); border:1px solid var(--line); border-radius:0 6px 6px 6px; }
   .rn-value { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
+  .rn-refused { border-left:3px solid var(--warn); padding:2px 0 2px 8px; }
+  .rn-refused-why { font-size:13px; overflow-wrap:anywhere; }
+  .rn-refused-why b { color:var(--warn); font-weight:600; }
+  .rn-refused .rn-value { margin:2px 0 0; color:var(--muted); font-size:12px; }
   .rn-out details > summary { cursor:pointer; color:var(--muted); font-size:12.5px; }
   .rn-out details pre { white-space:pre-wrap; overflow-wrap:anywhere; }
   body.fixedtab .runner, body.filetab .runner { display:none; }
@@ -1786,13 +1791,12 @@ new ResizeObserver(() => { document.querySelectorAll(".cell").forEach(fitHints);
 function drawPreviews(focusPath) {
   const r = treeData; if (!r) return;
   for (const c of cells) { const d = cellDiv(c.id); if (d && d.querySelector("textarea")?.value === c.code) d.classList.remove("typing"); }
-  // the runner's inputs that are the program's are drawn from the program's sets, now known
+  // a value the program does not take says so beside its input (unless the runner's run
+  // said already where the door refused it)
   try {
-    if (runner.last?.describe && runnerInputs(runner.last.describe)) { clearTimeout(runner.timer); runner.timer = setTimeout(() => { runnerRun(); loadTree(); }, 0); }
-    // a value the program does not take says so beside its input
     const e = lastRefused && runner.eds[lastRefused.path];
-    if (e && !e.inbox.classList.contains("refused")) e.meta.innerHTML = `<span class="inwhy" title="${esc(lastRefused.full || "")}">the program does not take it: ${esc(lastRefused.why)}</span>`;
-  } catch (e) { console.warn("the runner's inputs could not be drawn", e); }
+    if (e && !e.inbox.classList.contains("refused") && !e.meta.querySelector(".rnwhy")) e.meta.innerHTML = `<span class="inwhy" title="${esc(lastRefused.full || "")}">the program does not take it: ${esc(lastRefused.why)}</span>`;
+  } catch (e) { console.warn("the runner's inputs could not be marked", e); }
   const texts = {};
   for (const c of cells) {
     const d = cellDiv(c.id); if (!d) continue;
@@ -1878,35 +1882,10 @@ function inline(n, room) {
 const rn = id => document.getElementById(id);
 // (a value written in the language is given as that text)
 const runnerGiven = () => Object.entries(runner.values).map(([n, v]) => [n, v, runner.eds[n]?.rust?.kind === "expr" ? "value" : "ui"]);
-// Whether every value the editor `own` writes is a value of the Rust type `rust` describes
-// (in the JSON form both use).
-function fits(rust, own, defs) {
-  if (!rust || !own) return false;
-  if (rust.kind === "ref") return !!defs[rust.name] && fits(defs[rust.name], own, defs);
-  const all = (xs, f) => xs.every(f);
-  switch (own.kind) {
-    case "oneof": return fits(rust, own.of, defs);
-    case "option": return rust.kind === "option" && fits(rust.some, own.some, defs);
-    case "list": case "set": return (rust.kind === "list" || rust.kind === "set") && fits(rust.item, own.item, defs);
-    case "map":
-      if (rust.kind === "map") return fits(rust.key, own.key, defs) && fits(rust.value, own.value, defs);
-      return rust.kind === "list" && rust.item.kind === "tuple" && rust.item.items.length === 2 && fits(rust.item.items[0], own.key, defs) && fits(rust.item.items[1], own.value, defs);
-    case "struct":
-      return rust.kind === "struct" && rust.fields.length === own.fields.length
-        && all(own.fields, ([f, u]) => { const r = rust.fields.find(x => x[0] === f); return !!r && fits(r[1], u, defs); });
-    case "enum":
-      if (rust.kind === "str") return all(own.variants, v => v[1].kind === "unit");
-      return rust.kind === "enum" && all(own.variants, ([n, u]) => { const r = rust.variants.find(x => x[0] === n); return !!r && fits(r[1], u, defs); });
-    default: return rust.kind === own.kind;
-  }
-}
-// The editor of a parameter of `run`: its Rust type's. A parameter that is an input of the
-// program by name takes the program's own description of that input's set instead (its
-// bounds, its few values, its pattern), when what that editor writes fits the Rust type.
-function runnerUi(name, rust) {
-  const own = treeData?.inputs?.[name]?.ui;
-  return own && fits(rust, own, collectDefs(rust)) ? own : rust;
-}
+// The editor of a parameter of `run` is its Rust type's, and nothing narrower: the Inputs
+// pane gives `run` what Rust would, so a value the program's set refuses can be given on
+// purpose, and the struct's door refuses it where it happens (under the cell, and beside the
+// input it is about).
 // What the program is given: the runner's inputs, and what was given another way (a form
 // of a page). The input edited last goes last: should the program refuse it, the rest stand.
 function mergedGiven() {
@@ -2032,14 +2011,13 @@ function runnerInputs(d) {
   let changed = false;
   (d.inputs || []).forEach(([name, rust], k) => {
     seen.add(name);
-    const ui = runnerUi(name, rust), key = JSON.stringify(ui);
+    const ui = rust, key = JSON.stringify(ui);
     let e = runner.eds[name];
     if (!e || e.key !== key) {
       const ed = makeRoot(ui, () => runnerInput(name));
-      // what was given it (the same parameter, drawn anew); else where the program says its set
-      // could start, for an input of the program; else its type's Default
+      // what was given it (the same parameter, drawn anew); else its type's Default
       const kept = !!e && e.touched && same(e.rust, rust);
-      const start = kept ? [runner.values[name]] : (ui !== rust && treeData?.inputs?.[name]?.start_value) || d.starts?.[k];
+      const start = kept ? [runner.values[name]] : d.starts?.[k];
       if (start) ed.set(start[0]);
       const inbox = h("span", "inbox"), meta = h("span", "inmeta");
       meta.setAttribute("aria-live", "polite");
@@ -2080,14 +2058,31 @@ function runnerInput(name) {
 // what a run gave, under the cell; an input its type refuses says so beside it
 function runnerOutput(r) {
   const out = rn("rnout"), run = r.run;
-  if (run) for (const e of Object.values(runner.eds)) if (!e.inbox.classList.contains("refused")) e.meta.querySelector(".rnwhy")?.remove();
+  if (run) for (const e of Object.values(runner.eds)) {
+    if (!e.inbox.classList.contains("refused")) e.meta.querySelector(".rnwhy")?.remove();
+    e.inbox.classList.remove("doorrefused");
+  }
   if (!run) { if (!r.build?.ok) out.replaceChildren(); return; }
   const parts = [];
   if (run.ok) {
     const ui = r.describe?.output, v = run.output;
     // a `Result`: what it holds, or its error as one
     const res = ui?.kind === "enum" && ui.name === "Result" && v && typeof v === "object";
-    if (res && "Err" in v) parts.push(h("pre", "mono rn-value bad", esc("Err: " + (typeof v.Err === "string" ? v.Err : valueText(ui.variants[1][1], v.Err)))));
+    if (res && "Err" in v) {
+      // a struct's door refused what run gave it: what it refused and why, and the input
+      // it is about marked
+      const no = run.refusal, e = no?.input && runner.eds[no.input];
+      if (no) {
+        const box = h("div", "rn-refused");
+        box.append(h("div", "rn-refused-why", `<b>refused at the door</b> of <code>${esc(no.struct || "the struct")}</code>${no.input ? ` for <code>${esc(no.input)}</code>` : ""}: ${esc(no.why)}`));
+        box.append(h("pre", "mono rn-value bad", esc("Err(" + (no.constant ? no.constant + ": " : "") + (typeof v.Err === "string" ? v.Err : "") + ")")));
+        parts.push(box);
+        if (e) {
+          e.inbox.classList.add("doorrefused");
+          e.meta.innerHTML = `<span class="inwhy rnwhy" title="${esc(no.why)}">the door refuses it: ${esc(no.why)}</span>`;
+        }
+      } else parts.push(h("pre", "mono rn-value bad", esc("Err: " + (typeof v.Err === "string" ? v.Err : valueText(ui.variants[1][1], v.Err)))));
+    }
     else if (ui && ui.kind !== "unit") parts.push(h("pre", "mono rn-value", valueHtmlDiff("out", res ? ui.variants[0][1] : ui, res ? v.Ok : v)));
   } else if (run.panic != null) parts.push(h("pre", "mono rn-value bad", esc("run panicked: " + run.panic)));
   else if (run.error) {
@@ -2990,6 +2985,8 @@ function drawRust() {
     if (rustView === "focused") {
       p.crumbs.innerHTML = `<button type="button" data-c="whole" title="the whole expansion, with ${esc(r.name)} marked">whole expansion</button>›<b>${esc(r.name)}</b>`;
       p.code.innerHTML = (r[k] || "").trim() ? hlRust(r[k]) : `<span class="note">${esc(r.name)} has no ${k === "types" ? "types" : "impls"} of its own; see Rust: ${k === "types" ? "Impls" : "Types"}</span>`;
+      // a set: where the structs that read it take it (their inputs, their doors)
+      if ((r.uses || "").trim() && k === ownKind(r)) p.code.innerHTML += `\n\n<span class="note">// where ${esc(r.name)} is read: ${esc((r.used_by || []).join(", "))}, as if exported (their inputs and their doors)</span>\n` + hlRust(r.uses);
     } else {
       p.crumbs.innerHTML = `<b>whole expansion</b>›<button type="button" data-c="focused">${esc(r.name)}</button>`;
       // the lines of the name's own items are marked, and the first is scrolled to

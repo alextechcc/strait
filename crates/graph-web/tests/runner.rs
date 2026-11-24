@@ -103,8 +103,18 @@ fn the_generated_cell_takes_the_programs_inputs_and_runs() {
     assert_eq!(out["output"]["Ok"]["runs"], 2);
     assert_eq!(out["output"]["Ok"]["p"]["warm"], false);
     // the door of the generated struct: `n` is `Int32 & > 0`
+    // (the Inputs pane is `run`'s Rust types: an `i32` that is not in `n`'s set is given to
+    // the door on purpose, and its refusal says what it refused, and for which input)
     let out = run(&mut sid, json!({ "n": 0, "name": "", "color": "Green", "tags": [] }));
-    assert!(out["output"]["Err"].as_str().unwrap().starts_with("p: "), "{out}");
+    let err = out["output"]["Err"].as_str().unwrap();
+    assert!(err.starts_with("p: the input is not in the set said at line ") && err.ends_with(", column 5"), "{out}");
+    let no = &out["refusal"];
+    assert_eq!(no["input"], "n", "{out}");
+    assert_eq!(no["struct"], "p", "{out}");
+    assert_eq!(no["constant"], "P::N_NOT_POSITIVE", "{out}");
+    assert!(no["why"].as_str().unwrap().contains("`n >= 1` does not hold"), "{out}");
+    let out = run(&mut sid, json!({ "n": -2147483648i64, "name": "", "color": "Green", "tags": [] }));
+    assert_eq!(out["refusal"]["input"], "n", "the least i32 is given too: {out}");
     // the door of the type: not an i32, not a variant; run is not entered
     let out = run(&mut sid, json!({ "n": "many", "name": "", "color": "Green", "tags": [] }));
     assert_eq!(out["ok"], false);

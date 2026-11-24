@@ -290,7 +290,7 @@ pub fn default_cell_with(runs: &[Runs], extras: &[Extra], decls: &str) -> String
             .map(|((f, _), n)| if f == n { format!("{f}: {n}.clone()") } else { format!("{f}: {n}.clone()") })
             .collect();
         s.push_str(&format!(
-            "        let {} = {}::eval({} {{ {} }}).map_err(|e| format!(\"{}: {{e:?}}\"))?;\n",
+            "        let {} = {}::eval({} {{ {} }}).map_err(|e| format!(\"{}: {{e}}\"))?;\n",
             r.name,
             r.ty,
             r.inputs_ty,

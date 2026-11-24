@@ -115,10 +115,10 @@ fn a_set_of_numbers_that_are_not_whole() {
 #[test]
 fn a_set_of_many_values() {
     expect(
-        "Small: Int32 & > 0;\nexport Small;",
+        "Big: Int & > 0;\nexport Big;",
         "E-UNSUPPORTED",
         (1, 0),
-        &["`Small` is exported", "a set of many values has no Rust item of its own"],
+        &["`Big` is exported", "a set of many values has a Rust item only when its members have one sized Rust type"],
     );
 }
 

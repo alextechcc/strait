@@ -622,6 +622,58 @@ fn refused(cell: &str, max: usize) -> Option<String> {
     bad
 }
 
+/// A struct's refusal in an error `run` gave (a `Mismatch` written out, `the input is not in
+/// the set said at line 2, column 5`): where the program says the set (`site`), the refusal's
+/// constant in the notebook's Rust (`constant`, `P::N_NOT_POSITIVE`) and what its doc says
+/// fails (`why`), the struct (`struct`, the word before the first `:` of the error when it is
+/// a name, as the generated cell writes it), and the parameter of `run` it is about
+/// (`input`): the name written at the site, when `run` takes it (or `struct_name` does).
+pub(crate) fn refusal(src: &str, rust: &str, err: &str, describe: &Value) -> Option<Value> {
+    let at = err.find("line ")?;
+    let mut nums = err[at + 5..].split(|c: char| !c.is_ascii_digit()).filter(|w| !w.is_empty());
+    let line: usize = nums.next()?.parse().ok()?;
+    let rest = &err[at..];
+    let col: usize = rest[rest.find("column ")? + 7..].split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    // the constant and its doc, in the notebook's Rust
+    let want = format!("Mismatch::at({line}, {col})");
+    let lines: Vec<&str> = rust.lines().collect();
+    let mut constant = None;
+    let mut why = String::new();
+    if let Some(k) = lines.iter().position(|l| l.contains(&want) && l.contains("pub const ")) {
+        let name = lines[k].split("pub const ").nth(1).and_then(|r| r.split(':').next()).unwrap_or("").trim();
+        let owner = lines[..k].iter().rev().find_map(|l| l.trim().strip_prefix("impl ").and_then(|r| r.strip_suffix(" {")));
+        constant = Some(match owner {
+            Some(o) => format!("{o}::{name}"),
+            None => name.to_string(),
+        });
+        let mut doc = Vec::new();
+        for l in lines[..k].iter().rev() {
+            match l.trim().strip_prefix("///") {
+                Some(d) => doc.push(d.trim()),
+                None => break,
+            }
+        }
+        doc.reverse();
+        why = doc.join(" ");
+    }
+    if why.is_empty() {
+        why = format!("the value is not in the set said at line {line}, column {col}");
+    }
+    let structure = err.split(':').next().map(str::trim).filter(|w| !w.is_empty() && w.chars().all(|c| c.is_alphanumeric() || c == '_'));
+    // the name written at the site
+    let word: String = src
+        .lines()
+        .nth(line.checked_sub(1)?)
+        .map(|l| l.chars().skip(col).take_while(|c| c.is_alphanumeric() || *c == '_').collect())
+        .unwrap_or_default();
+    let takes = |n: &str| describe["inputs"].as_array().is_some_and(|ins| ins.iter().any(|i| i[0] == n));
+    let input = [Some(word.clone()), structure.map(|s| format!("{s}_{word}"))]
+        .into_iter()
+        .flatten()
+        .find(|n| !word.is_empty() && takes(n));
+    Some(json!({ "site": [line, col], "constant": constant, "why": why, "struct": structure, "field": (!word.is_empty()).then_some(word), "input": input }))
+}
+
 impl App {
     /// `/api/runner`: the runner cell of the session, built, and with `run` given, run.
     ///
@@ -757,6 +809,13 @@ impl App {
             }
             if restarted {
                 run["restarted"] = json!(true);
+            }
+            // a door's refusal that `run` gave as its error: what refused it and why, and
+            // the input it is about
+            if let Some(err) = run["output"]["Err"].as_str() {
+                if let Some(no) = refusal(&src, rust["rust"].as_str().unwrap_or(""), err, &st.describe) {
+                    run["refusal"] = no;
+                }
             }
             answer["run"] = run;
         }
