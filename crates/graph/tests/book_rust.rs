@@ -1221,7 +1221,8 @@ fn remainder_and_quotient_never_overflow() {
 }
 
 /// The Rust of `pace`, all of it, laid out one item per line: the two inputs, the speed and
-/// its flags, `new` working it out, setters marking it, `settle` doing the one division.
+/// its flags, `new` working it out, setters marking it, `settle` doing the one division; and
+/// the quantities' units and dimensions, known when compiling, as constants with getters.
 /// Pinned so that nothing that does no work grows back.
 #[test]
 fn pace_expansion_is_only_what_the_program_does() {
@@ -1252,8 +1253,110 @@ pub distance_amount : f64 ,
 pub taken_amount : f64 , } # [derive (Clone , Copy)]
 pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Copy , Debug , PartialEq)]
 pub struct PaceOutputs {
-pub speed_amount : f64 , }
-impl Pace { # [must_use]
+pub distance_dims_a : i32 ,
+pub distance_dims_k : i32 ,
+pub distance_dims_cd : i32 ,
+pub distance_dims_kg : i32 ,
+pub distance_dims_m : i32 ,
+pub distance_dims_mol : i32 ,
+pub distance_dims_s : i32 ,
+pub distance_unit_dims_a : i32 ,
+pub distance_unit_dims_k : i32 ,
+pub distance_unit_dims_cd : i32 ,
+pub distance_unit_dims_kg : i32 ,
+pub distance_unit_dims_m : i32 ,
+pub distance_unit_dims_mol : i32 ,
+pub distance_unit_dims_s : i32 ,
+pub distance_unit_offset : i32 ,
+pub distance_unit_scale : i32 ,
+pub distance_unit_short_name : & 'static str ,
+pub taken_dims_a : i32 ,
+pub taken_dims_k : i32 ,
+pub taken_dims_cd : i32 ,
+pub taken_dims_kg : i32 ,
+pub taken_dims_m : i32 ,
+pub taken_dims_mol : i32 ,
+pub taken_dims_s : i32 ,
+pub taken_unit_dims_a : i32 ,
+pub taken_unit_dims_k : i32 ,
+pub taken_unit_dims_cd : i32 ,
+pub taken_unit_dims_kg : i32 ,
+pub taken_unit_dims_m : i32 ,
+pub taken_unit_dims_mol : i32 ,
+pub taken_unit_dims_s : i32 ,
+pub taken_unit_offset : i32 ,
+pub taken_unit_scale : i32 ,
+pub taken_unit_short_name : & 'static str ,
+pub speed_amount : f64 ,
+pub speed_dims_a : i32 ,
+pub speed_dims_k : i32 ,
+pub speed_dims_cd : i32 ,
+pub speed_dims_kg : i32 ,
+pub speed_dims_m : i32 ,
+pub speed_dims_mol : i32 ,
+pub speed_dims_s : i32 ,
+pub speed_unit_dims_a : i32 ,
+pub speed_unit_dims_k : i32 ,
+pub speed_unit_dims_cd : i32 ,
+pub speed_unit_dims_kg : i32 ,
+pub speed_unit_dims_m : i32 ,
+pub speed_unit_dims_mol : i32 ,
+pub speed_unit_dims_s : i32 ,
+pub speed_unit_offset : i32 ,
+pub speed_unit_scale : :: graph_std :: Ratio < i32 > ,
+pub speed_unit_short_name : & 'static str , }
+impl Pace { # [doc = " `distance_dims_a`, known when compiling."]
+pub const DISTANCE_DIMS_A : i32 = 0i32 ; # [doc = " `distance_dims_k`, known when compiling."]
+pub const DISTANCE_DIMS_K : i32 = 0i32 ; # [doc = " `distance_dims_cd`, known when compiling."]
+pub const DISTANCE_DIMS_CD : i32 = 0i32 ; # [doc = " `distance_dims_kg`, known when compiling."]
+pub const DISTANCE_DIMS_KG : i32 = 0i32 ; # [doc = " `distance_dims_m`, known when compiling."]
+pub const DISTANCE_DIMS_M : i32 = 1i32 ; # [doc = " `distance_dims_mol`, known when compiling."]
+pub const DISTANCE_DIMS_MOL : i32 = 0i32 ; # [doc = " `distance_dims_s`, known when compiling."]
+pub const DISTANCE_DIMS_S : i32 = 0i32 ; # [doc = " `distance_unit_dims_a`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_A : i32 = 0i32 ; # [doc = " `distance_unit_dims_k`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_K : i32 = 0i32 ; # [doc = " `distance_unit_dims_cd`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_CD : i32 = 0i32 ; # [doc = " `distance_unit_dims_kg`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_KG : i32 = 0i32 ; # [doc = " `distance_unit_dims_m`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_M : i32 = 1i32 ; # [doc = " `distance_unit_dims_mol`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_MOL : i32 = 0i32 ; # [doc = " `distance_unit_dims_s`, known when compiling."]
+pub const DISTANCE_UNIT_DIMS_S : i32 = 0i32 ; # [doc = " `distance_unit_offset`, known when compiling."]
+pub const DISTANCE_UNIT_OFFSET : i32 = 0i32 ; # [doc = " `distance_unit_scale`, known when compiling."]
+pub const DISTANCE_UNIT_SCALE : i32 = 1000i32 ; # [doc = " `distance_unit_short_name`, known when compiling."]
+pub const DISTANCE_UNIT_SHORT_NAME : & 'static str = "km" ; # [doc = " `taken_dims_a`, known when compiling."]
+pub const TAKEN_DIMS_A : i32 = 0i32 ; # [doc = " `taken_dims_k`, known when compiling."]
+pub const TAKEN_DIMS_K : i32 = 0i32 ; # [doc = " `taken_dims_cd`, known when compiling."]
+pub const TAKEN_DIMS_CD : i32 = 0i32 ; # [doc = " `taken_dims_kg`, known when compiling."]
+pub const TAKEN_DIMS_KG : i32 = 0i32 ; # [doc = " `taken_dims_m`, known when compiling."]
+pub const TAKEN_DIMS_M : i32 = 0i32 ; # [doc = " `taken_dims_mol`, known when compiling."]
+pub const TAKEN_DIMS_MOL : i32 = 0i32 ; # [doc = " `taken_dims_s`, known when compiling."]
+pub const TAKEN_DIMS_S : i32 = 1i32 ; # [doc = " `taken_unit_dims_a`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_A : i32 = 0i32 ; # [doc = " `taken_unit_dims_k`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_K : i32 = 0i32 ; # [doc = " `taken_unit_dims_cd`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_CD : i32 = 0i32 ; # [doc = " `taken_unit_dims_kg`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_KG : i32 = 0i32 ; # [doc = " `taken_unit_dims_m`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_M : i32 = 0i32 ; # [doc = " `taken_unit_dims_mol`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_MOL : i32 = 0i32 ; # [doc = " `taken_unit_dims_s`, known when compiling."]
+pub const TAKEN_UNIT_DIMS_S : i32 = 1i32 ; # [doc = " `taken_unit_offset`, known when compiling."]
+pub const TAKEN_UNIT_OFFSET : i32 = 0i32 ; # [doc = " `taken_unit_scale`, known when compiling."]
+pub const TAKEN_UNIT_SCALE : i32 = 3600i32 ; # [doc = " `taken_unit_short_name`, known when compiling."]
+pub const TAKEN_UNIT_SHORT_NAME : & 'static str = "h" ; # [doc = " `speed_dims_a`, known when compiling."]
+pub const SPEED_DIMS_A : i32 = 0i32 ; # [doc = " `speed_dims_k`, known when compiling."]
+pub const SPEED_DIMS_K : i32 = 0i32 ; # [doc = " `speed_dims_cd`, known when compiling."]
+pub const SPEED_DIMS_CD : i32 = 0i32 ; # [doc = " `speed_dims_kg`, known when compiling."]
+pub const SPEED_DIMS_KG : i32 = 0i32 ; # [doc = " `speed_dims_m`, known when compiling."]
+pub const SPEED_DIMS_M : i32 = 1i32 ; # [doc = " `speed_dims_mol`, known when compiling."]
+pub const SPEED_DIMS_MOL : i32 = 0i32 ; # [doc = " `speed_dims_s`, known when compiling."]
+pub const SPEED_DIMS_S : i32 = - 1i32 ; # [doc = " `speed_unit_dims_a`, known when compiling."]
+pub const SPEED_UNIT_DIMS_A : i32 = 0i32 ; # [doc = " `speed_unit_dims_k`, known when compiling."]
+pub const SPEED_UNIT_DIMS_K : i32 = 0i32 ; # [doc = " `speed_unit_dims_cd`, known when compiling."]
+pub const SPEED_UNIT_DIMS_CD : i32 = 0i32 ; # [doc = " `speed_unit_dims_kg`, known when compiling."]
+pub const SPEED_UNIT_DIMS_KG : i32 = 0i32 ; # [doc = " `speed_unit_dims_m`, known when compiling."]
+pub const SPEED_UNIT_DIMS_M : i32 = 1i32 ; # [doc = " `speed_unit_dims_mol`, known when compiling."]
+pub const SPEED_UNIT_DIMS_MOL : i32 = 0i32 ; # [doc = " `speed_unit_dims_s`, known when compiling."]
+pub const SPEED_UNIT_DIMS_S : i32 = - 1i32 ; # [doc = " `speed_unit_offset`, known when compiling."]
+pub const SPEED_UNIT_OFFSET : i32 = 0i32 ; # [doc = " `speed_unit_scale`, known when compiling."]
+pub const SPEED_UNIT_SCALE : :: graph_std :: Ratio < i32 > = :: graph_std :: Ratio :: < i32 > :: new_raw (5 , 18) ; # [doc = " `speed_unit_short_name`, known when compiling."]
+pub const SPEED_UNIT_SHORT_NAME : & 'static str = "km/h" ; # [must_use]
 pub const fn new (inputs : PaceInputs) -> Self { let PaceInputs { distance_amount , taken_amount , } = inputs ; Self { distance_amount , taken_amount , speed_amount : distance_amount / taken_amount , stale : false , speed_amount_changed : false , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
 pub const fn set_distance_amount (& mut self , v : f64) { if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . stale = true ; } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
 pub const fn set_taken_amount (& mut self , v : f64) { if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . stale = true ; } } # [doc = r" Would `settle` do any work?"]
@@ -1261,9 +1364,60 @@ pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every 
 pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let speed_amount = self . distance_amount / self . taken_amount ; self . speed_amount_changed = self . speed_amount . to_bits () != speed_amount . to_bits () ; self . speed_amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = " The outputs of the last settle."]
 pub const fn settled (& self) -> PaceSettled < '_ > { PaceSettled { g : self } } }
 impl PaceSettled < '_ > {
+pub const fn distance_dims_a (self) -> i32 { Pace :: DISTANCE_DIMS_A }
+pub const fn distance_dims_k (self) -> i32 { Pace :: DISTANCE_DIMS_K }
+pub const fn distance_dims_cd (self) -> i32 { Pace :: DISTANCE_DIMS_CD }
+pub const fn distance_dims_kg (self) -> i32 { Pace :: DISTANCE_DIMS_KG }
+pub const fn distance_dims_m (self) -> i32 { Pace :: DISTANCE_DIMS_M }
+pub const fn distance_dims_mol (self) -> i32 { Pace :: DISTANCE_DIMS_MOL }
+pub const fn distance_dims_s (self) -> i32 { Pace :: DISTANCE_DIMS_S }
+pub const fn distance_unit_dims_a (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_A }
+pub const fn distance_unit_dims_k (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_K }
+pub const fn distance_unit_dims_cd (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_CD }
+pub const fn distance_unit_dims_kg (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_KG }
+pub const fn distance_unit_dims_m (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_M }
+pub const fn distance_unit_dims_mol (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_MOL }
+pub const fn distance_unit_dims_s (self) -> i32 { Pace :: DISTANCE_UNIT_DIMS_S }
+pub const fn distance_unit_offset (self) -> i32 { Pace :: DISTANCE_UNIT_OFFSET }
+pub const fn distance_unit_scale (self) -> i32 { Pace :: DISTANCE_UNIT_SCALE }
+pub const fn distance_unit_short_name (self) -> & 'static str { Pace :: DISTANCE_UNIT_SHORT_NAME }
+pub const fn taken_dims_a (self) -> i32 { Pace :: TAKEN_DIMS_A }
+pub const fn taken_dims_k (self) -> i32 { Pace :: TAKEN_DIMS_K }
+pub const fn taken_dims_cd (self) -> i32 { Pace :: TAKEN_DIMS_CD }
+pub const fn taken_dims_kg (self) -> i32 { Pace :: TAKEN_DIMS_KG }
+pub const fn taken_dims_m (self) -> i32 { Pace :: TAKEN_DIMS_M }
+pub const fn taken_dims_mol (self) -> i32 { Pace :: TAKEN_DIMS_MOL }
+pub const fn taken_dims_s (self) -> i32 { Pace :: TAKEN_DIMS_S }
+pub const fn taken_unit_dims_a (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_A }
+pub const fn taken_unit_dims_k (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_K }
+pub const fn taken_unit_dims_cd (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_CD }
+pub const fn taken_unit_dims_kg (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_KG }
+pub const fn taken_unit_dims_m (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_M }
+pub const fn taken_unit_dims_mol (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_MOL }
+pub const fn taken_unit_dims_s (self) -> i32 { Pace :: TAKEN_UNIT_DIMS_S }
+pub const fn taken_unit_offset (self) -> i32 { Pace :: TAKEN_UNIT_OFFSET }
+pub const fn taken_unit_scale (self) -> i32 { Pace :: TAKEN_UNIT_SCALE }
+pub const fn taken_unit_short_name (self) -> & 'static str { Pace :: TAKEN_UNIT_SHORT_NAME }
 pub const fn speed_amount (self) -> f64 { self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
-pub const fn speed_amount_changed (self) -> bool { self . g . speed_amount_changed } # [doc = r" The outputs by value."] # [must_use]
-pub const fn to_outputs (self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ; } const _ : () = {
+pub const fn speed_amount_changed (self) -> bool { self . g . speed_amount_changed }
+pub const fn speed_dims_a (self) -> i32 { Pace :: SPEED_DIMS_A }
+pub const fn speed_dims_k (self) -> i32 { Pace :: SPEED_DIMS_K }
+pub const fn speed_dims_cd (self) -> i32 { Pace :: SPEED_DIMS_CD }
+pub const fn speed_dims_kg (self) -> i32 { Pace :: SPEED_DIMS_KG }
+pub const fn speed_dims_m (self) -> i32 { Pace :: SPEED_DIMS_M }
+pub const fn speed_dims_mol (self) -> i32 { Pace :: SPEED_DIMS_MOL }
+pub const fn speed_dims_s (self) -> i32 { Pace :: SPEED_DIMS_S }
+pub const fn speed_unit_dims_a (self) -> i32 { Pace :: SPEED_UNIT_DIMS_A }
+pub const fn speed_unit_dims_k (self) -> i32 { Pace :: SPEED_UNIT_DIMS_K }
+pub const fn speed_unit_dims_cd (self) -> i32 { Pace :: SPEED_UNIT_DIMS_CD }
+pub const fn speed_unit_dims_kg (self) -> i32 { Pace :: SPEED_UNIT_DIMS_KG }
+pub const fn speed_unit_dims_m (self) -> i32 { Pace :: SPEED_UNIT_DIMS_M }
+pub const fn speed_unit_dims_mol (self) -> i32 { Pace :: SPEED_UNIT_DIMS_MOL }
+pub const fn speed_unit_dims_s (self) -> i32 { Pace :: SPEED_UNIT_DIMS_S }
+pub const fn speed_unit_offset (self) -> i32 { Pace :: SPEED_UNIT_OFFSET }
+pub const fn speed_unit_scale (self) -> :: graph_std :: Ratio < i32 > { Pace :: SPEED_UNIT_SCALE }
+pub const fn speed_unit_short_name (self) -> & 'static str { Pace :: SPEED_UNIT_SHORT_NAME } # [doc = r" The outputs by value."] # [must_use]
+pub const fn to_outputs (self) -> PaceOutputs { PaceOutputs { distance_dims_a : Pace :: DISTANCE_DIMS_A , distance_dims_k : Pace :: DISTANCE_DIMS_K , distance_dims_cd : Pace :: DISTANCE_DIMS_CD , distance_dims_kg : Pace :: DISTANCE_DIMS_KG , distance_dims_m : Pace :: DISTANCE_DIMS_M , distance_dims_mol : Pace :: DISTANCE_DIMS_MOL , distance_dims_s : Pace :: DISTANCE_DIMS_S , distance_unit_dims_a : Pace :: DISTANCE_UNIT_DIMS_A , distance_unit_dims_k : Pace :: DISTANCE_UNIT_DIMS_K , distance_unit_dims_cd : Pace :: DISTANCE_UNIT_DIMS_CD , distance_unit_dims_kg : Pace :: DISTANCE_UNIT_DIMS_KG , distance_unit_dims_m : Pace :: DISTANCE_UNIT_DIMS_M , distance_unit_dims_mol : Pace :: DISTANCE_UNIT_DIMS_MOL , distance_unit_dims_s : Pace :: DISTANCE_UNIT_DIMS_S , distance_unit_offset : Pace :: DISTANCE_UNIT_OFFSET , distance_unit_scale : Pace :: DISTANCE_UNIT_SCALE , distance_unit_short_name : Pace :: DISTANCE_UNIT_SHORT_NAME , taken_dims_a : Pace :: TAKEN_DIMS_A , taken_dims_k : Pace :: TAKEN_DIMS_K , taken_dims_cd : Pace :: TAKEN_DIMS_CD , taken_dims_kg : Pace :: TAKEN_DIMS_KG , taken_dims_m : Pace :: TAKEN_DIMS_M , taken_dims_mol : Pace :: TAKEN_DIMS_MOL , taken_dims_s : Pace :: TAKEN_DIMS_S , taken_unit_dims_a : Pace :: TAKEN_UNIT_DIMS_A , taken_unit_dims_k : Pace :: TAKEN_UNIT_DIMS_K , taken_unit_dims_cd : Pace :: TAKEN_UNIT_DIMS_CD , taken_unit_dims_kg : Pace :: TAKEN_UNIT_DIMS_KG , taken_unit_dims_m : Pace :: TAKEN_UNIT_DIMS_M , taken_unit_dims_mol : Pace :: TAKEN_UNIT_DIMS_MOL , taken_unit_dims_s : Pace :: TAKEN_UNIT_DIMS_S , taken_unit_offset : Pace :: TAKEN_UNIT_OFFSET , taken_unit_scale : Pace :: TAKEN_UNIT_SCALE , taken_unit_short_name : Pace :: TAKEN_UNIT_SHORT_NAME , speed_amount : self . g . speed_amount , speed_dims_a : Pace :: SPEED_DIMS_A , speed_dims_k : Pace :: SPEED_DIMS_K , speed_dims_cd : Pace :: SPEED_DIMS_CD , speed_dims_kg : Pace :: SPEED_DIMS_KG , speed_dims_m : Pace :: SPEED_DIMS_M , speed_dims_mol : Pace :: SPEED_DIMS_MOL , speed_dims_s : Pace :: SPEED_DIMS_S , speed_unit_dims_a : Pace :: SPEED_UNIT_DIMS_A , speed_unit_dims_k : Pace :: SPEED_UNIT_DIMS_K , speed_unit_dims_cd : Pace :: SPEED_UNIT_DIMS_CD , speed_unit_dims_kg : Pace :: SPEED_UNIT_DIMS_KG , speed_unit_dims_m : Pace :: SPEED_UNIT_DIMS_M , speed_unit_dims_mol : Pace :: SPEED_UNIT_DIMS_MOL , speed_unit_dims_s : Pace :: SPEED_UNIT_DIMS_S , speed_unit_offset : Pace :: SPEED_UNIT_OFFSET , speed_unit_scale : Pace :: SPEED_UNIT_SCALE , speed_unit_short_name : Pace :: SPEED_UNIT_SHORT_NAME , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ; } const _ : () = {
 "##;
 
 #[test]

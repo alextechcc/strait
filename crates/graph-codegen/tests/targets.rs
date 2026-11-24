@@ -43,6 +43,9 @@ mod thermostat_ui;
 #[path = "targets/sets.rs"]
 mod sets;
 
+#[path = "targets/price.rs"]
+mod price;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

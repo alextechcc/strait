@@ -336,6 +336,18 @@ is invoked, and the items that use them are now one module deeper. So:
   divide-by-zero branch; the door is `condition0(p0)` and then `n as i8`, rather than one
   `int8` that returns the `i8`; `s`'s two tests are two `if`s rather than one `match`.
 
+### `price.rs`
+
+- Outputs known when compiling (rust-gaps G1): `t.rate`, `t.label`, `double_rate`, `shown`
+  and `fixed` are associated `const`s named by the path (`Price::T_RATE`), of the narrowest
+  exact type (`i32`, `&'static str`); each is read through a `const fn` getter of
+  `PriceSettled` that gives the constant and is a field of `PriceOutputs` filled in from it,
+  so that `…Outputs` lists every output. No `…_changed`: a constant never changes.
+  (Whether a known output belongs in `…Outputs` is the designer's to revise.)
+- Differences from today: the generator writes the fields of `PriceOutputs` in its own
+  order, the integer literals suffixed (`20i32`), helper `fn`s for `t_tax` and `gross`,
+  and `to_outputs` as a plain `fn` (a struct with a `Ratio` is not `const` there).
+
 ## Not done here
 
 - Nothing is left out any more: the generator no longer writes `__graph_notes`, and it

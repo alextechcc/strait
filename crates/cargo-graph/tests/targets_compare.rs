@@ -389,9 +389,15 @@ fn clamp_against_its_target() {
 // graph-runtime it used before they were dev-dependencies (structure round S2): the ceilings
 // were raised to keep the most lines each generated program may have where it was (`clamp`
 // at 1.136, since 1.14 would allow one line more).
-const PACE: f64 = 1.05;
+// `pace` and `monitor` were 1.05 and 1.13 until every output known when compiling became an
+// associated `const`, a getter and a field of `…Outputs` (rust-gaps G1): their quantities'
+// units and dimensions (`speed.unit.short_name`, `speed.dims.m`, …) are such outputs, one
+// `const` per leaf, which their targets do not show yet. The targets wait on the designer's
+// choice of how a known struct part is shown (one `const` per leaf, as now, or one `const`
+// of a plain `Unit` / `Dims` value); the ceilings are where the generator is meanwhile.
+const PACE: f64 = 4.9;
 const STEP_RUN: f64 = 1.06;
-const MONITOR: f64 = 1.13;
+const MONITOR: f64 = 1.9;
 const PAGE: f64 = 1.08;
 const CARD: f64 = 1.11;
 const SCALE_COUNTER: f64 = 1.19;
