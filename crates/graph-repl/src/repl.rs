@@ -461,13 +461,27 @@ impl Repl {
             }
             Err(e) => return error_text(&e),
         };
-        let rust = self.waits_for_rust(&parsed);
-        match p.view(ANSWER) {
+        self.answer_with(&p, ANSWER, expr, &parsed)
+    }
+
+    /// The answer to the question `expr`, already asked in the program `p` as the name
+    /// `name` (`name: expr;`): what `line` answers, without compiling the program again (a
+    /// notebook asks all its cells' questions in one program).
+    pub fn answer_in(&self, p: &BookProgram, name: &str, expr: &str) -> String {
+        match ast::parse_expr_str(expr) {
+            Ok(parsed) => self.answer_with(p, name, expr, &parsed),
+            Err(e) => format!("error {}: {}", e.code, e.text()),
+        }
+    }
+
+    fn answer_with(&self, p: &BookProgram, answer: &str, expr: &str, parsed: &ast::Expr) -> String {
+        let rust = self.waits_for_rust(parsed);
+        match p.view(answer) {
             Ok(v) if !rust => return v,
             // a set may be empty (section 3): asked for, it is shown as what it is. Only where
             // its value is needed (`(lo: < 4) + 1`) is it an error, and then the program does
             // not build
-            Err(e) if e.code == "E-NEVER" && p.type_of(ANSWER).is_ok_and(|t| t == "never") => {
+            Err(e) if e.code == "E-NEVER" && p.type_of(answer).is_ok_and(|t| t == "never") => {
                 return "never".into()
             }
             // a struct with an empty field is itself empty (OPEN_QUESTIONS 2, as decided)
@@ -486,7 +500,7 @@ impl Repl {
         // a name alone: a struct with fields still to give is what is left of it; any other
         // name not known is a set, shown as what it is (`Adult` -> `Int: >= 18`)
         if let ast::ExprKind::Name(n) = &parsed.kind {
-            if let Some((left, _)) = struct_left(&p, &n.name) {
+            if let Some((left, _)) = struct_left(p, &n.name) {
                 return left;
             }
             if self.definition(&n.name).is_some() || self.known_of(&n.name, 0) != "_" {
@@ -495,7 +509,7 @@ impl Repl {
         }
         // what it waits for
         let mut names = Vec::new();
-        names_in(&parsed, &mut names);
+        names_in(parsed, &mut names);
         let mut wheres = Vec::new();
         for n in names {
             if wheres
@@ -508,7 +522,7 @@ impl Repl {
             if rust.contains("waiting for its Rust")
                 || (self.definition(&n).is_some()
                     && p.view(&n).is_err()
-                    && struct_left(&p, &n).is_none())
+                    && struct_left(p, &n).is_none())
             {
                 wheres.push(format!("{n}: {rust}"));
             }

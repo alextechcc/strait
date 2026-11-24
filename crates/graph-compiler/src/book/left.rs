@@ -171,6 +171,9 @@ struct Writer<'a> {
     /// How many steps have been written: a step is written where it is used, so a value
     /// whose steps are shared many times over can be far too long to write (`WRITTEN_MAX`).
     written: usize,
+    /// The value being written and the names of its paths, when the paths of its fields are
+    /// looked for as terms are written (`what_is_left`) rather than all at once.
+    lazy_paths: Option<(TermId, HashMap<TermId, String>)>,
 }
 
 /// The most steps written out for one question: past it, what is left is said to be too long
@@ -415,6 +418,12 @@ impl Writer<'_> {
     fn term(&mut self, t: TermId, prec: u8) -> String {
         if let Some(p) = self.paths.get(&t) {
             return p.clone();
+        }
+        if let Some((i, syms)) = &self.lazy_paths {
+            if let Some(p) = path_text(self.ev, t, *i, syms).filter(|p| !p.is_empty()) {
+                self.paths.insert(t, p.clone());
+                return p;
+            }
         }
         self.written += 1;
         if self.written > WRITTEN_MAX {
@@ -893,17 +902,12 @@ impl BookProgram {
             computes: HashMap::new(),
             params: HashMap::new(),
             written: 0,
+            lazy_paths: None,
         };
+        // every term that is a path of fields of the value is written as that path (asked of
+        // each term as it is written: the evaluator may have made millions)
         if let Some(i) = inst {
-            // every term that is a path of fields of the value is written as that path
-            let n = w.ev.cx.terms.len();
-            for t in 0..n as TermId {
-                if let Some(p) = path_text(w.ev, t, i, &syms) {
-                    if !p.is_empty() {
-                        w.paths.insert(t, p);
-                    }
-                }
-            }
+            w.lazy_paths = Some((i, syms.clone()));
         }
         let name = path.replace('.', "_");
         let body = match &v {
@@ -1008,6 +1012,7 @@ impl BookProgram {
             computes,
             params: HashMap::new(),
             written: 0,
+            lazy_paths: None,
         };
         if let Some(i) = inst {
             let n = w.ev.cx.terms.len();
@@ -1153,6 +1158,7 @@ mod tests {
             computes: HashMap::new(),
             params: HashMap::new(),
             written: 0,
+            lazy_paths: None,
         };
         for (op, n) in every_op() {
             let t =
