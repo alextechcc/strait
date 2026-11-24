@@ -330,6 +330,22 @@ vega-embed when the page has `window.vegaEmbed`, else its spec), `image/svg+xml`
 head of every HTML output's frame, for a vendored stylesheet). What a cell's value maps to
 is meant to come from the HTML components' notes (`docs/notes/NOTEBOOK_OUTPUTS.md`).
 
+**Output tabs.** Every way a value can be shown is a tab over its output; the richest is
+picked first, and the tab picked is kept for the cell (by its label) when it runs again. A
+page has **Graph** (its value as the language writes it; for a page that keeps state, what
+its components keep, `state`, which follows each click), **Page** (the frame) and **Source**
+(its HTML laid out one element a line, indented, and highlighted: tags, attribute names,
+values, text, comments; a short element with no block in it stays one line as written, and
+the insides of `<pre>`, `<textarea>`, `<script>` and `<style>` are kept exactly; copying it
+copies the laid-out text). A plot, a picture or Markdown has its view, **Source** and
+**Graph**; a plain template its **Text** and **Graph**. Any other value has **Pretty** (a
+struct of more than one field, and a list that holds structs or lists or is long, an entry
+a line) and **Compact** (the one-line view), when the two differ. With each, the value's own
+**Display** and **Repr**: its `display` and `repr`, read like any field (`views` in a cell's
+result), when they are texts that say something the view does not. One view alone has no
+tabs. The layout is the page's own (`prettyHtml`, `prettyValue`, `hlHtml`): it adds or takes
+away only whitespace that means nothing. Tested by `tests/browser/outputs.mjs`.
+
 **.ipynb.** **save .ipynb** writes the notebook as a Jupyter notebook (nbformat 4.5): code
 and Markdown cells, each code cell's output (`execute_result` with its bundle, or `error`),
 collapsed outputs, and the file tabs in the notebook's metadata (`metadata.graph.tabs`);

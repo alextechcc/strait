@@ -240,8 +240,32 @@ impl App {
             l["states"] = answer["states"].clone();
             l["html"] = answer["html"].clone();
         }
-        Response::json(json!({ "html": answer["html"] }))
+        Response::json(json!({ "html": answer["html"], "state": state_text(&answer["states"]) }))
     }
+}
+
+/// What the components of a page that keeps state keep (`App::states`, as JSON), written in
+/// the language, one component a line: a `Reducer`'s model, a `Fields`' fields, an
+/// `EventLog`'s events. The page shows it as the page's value (its Graph view).
+pub(crate) fn state_text(states: &Value) -> String {
+    let mut lines = Vec::new();
+    for pair in states.as_array().into_iter().flatten() {
+        let path = pair[0].as_str().unwrap_or("");
+        let st = &pair[1];
+        let text = if let Some(r) = st.get("Reducer") {
+            r["model"].as_str().unwrap_or("").to_string()
+        } else if let Some(f) = st.get("Fields").and_then(Value::as_object) {
+            let fields: Vec<String> = f.iter().map(|(k, v)| format!("{k}: {}", v.as_str().unwrap_or(""))).collect();
+            format!("{{ {} }}", fields.join(", "))
+        } else if let Some(l) = st.get("Log").and_then(Value::as_array) {
+            let events: Vec<&str> = l.iter().filter_map(Value::as_str).collect();
+            format!("[{}]", events.join(", "))
+        } else {
+            continue;
+        };
+        lines.push(if path.is_empty() { text } else { format!("{path}: {text}") });
+    }
+    lines.join("\n")
 }
 
 /// The page child's limits: twice a compile's address space (it ends when its resident

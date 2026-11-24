@@ -920,3 +920,28 @@ fn a_name_that_is_still_a_set_is_an_input_of_the_values_view() {
     assert!(t["refused"].is_string(), "{t}");
     assert!(answer(&t).as_str().unwrap().contains("E-NOT-KNOWN"), "{t}");
 }
+
+/// A cell's result carries the value's own `display` and `repr` (read as fields, for the
+/// output's Display and Repr tabs), each only when it is a text other than the view.
+#[test]
+fn a_value_s_display_and_repr_come_with_its_result() {
+    let app = app();
+    let mut sid = None;
+    let r = run(
+        &app,
+        &mut sid,
+        &[
+            ("1", r#"pt: { x: 1, display: "the point 1", repr: "Pt(1)" }"#),
+            ("2", "n: 42"),
+            ("3", "s: \"hi\""),
+        ],
+    );
+    let views = |id: &str| {
+        r["results"].as_array().unwrap().iter().find(|x| x["id"] == id).unwrap()["views"].clone()
+    };
+    assert_eq!(views("1"), json!([["Display", "the point 1"], ["Repr", "Pt(1)"]]));
+    // a number's display and repr are its view: nothing more to show
+    assert_eq!(views("2"), Value::Null);
+    // a text's display is the text itself, its repr its view
+    assert_eq!(views("3"), json!([["Display", "hi"]]));
+}

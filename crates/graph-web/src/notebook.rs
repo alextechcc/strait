@@ -58,6 +58,26 @@ pub struct CellResult {
     /// A page that keeps state (a component with a contract: `Fields`, `Reducer` or
     /// `EventLog`): its `html` is drawn by `graph_html::App`, and its events are given to it.
     pub live: Option<Live>,
+    /// The other ways the value says it is written, as `(label, text)`: its `display` and
+    /// its `repr`, read like any field (book section 10), each when it is a text that differs
+    /// from the view (a number's `display` is its view, and is not said twice). Only for a
+    /// cell that shows one value.
+    pub views: Vec<(String, String)>,
+}
+
+/// The value's `display` and `repr` (read as fields, as `format`'s `{}` and `{:?}` read
+/// them), each when it is a text other than `view`, the view the cell shows already.
+pub(crate) fn own_views(program: &graph_compiler::book::BookProgram, name: &str, view: &str) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for (label, field) in [("Display", "display"), ("Repr", "repr")] {
+        let Ok(written) = program.show(&format!("{name}.{field}")) else { continue };
+        // a text is written in quotes, with JSON's escapes
+        let Some(text) = written.starts_with('"').then(|| serde_json::from_str::<String>(&written).ok()).flatten() else { continue };
+        if text != view && !out.iter().any(|(_, t): &(String, String)| *t == text) {
+            out.push((label.to_string(), text));
+        }
+    }
+    out
 }
 
 /// A page a cell shows that keeps state: what mounts it again (`src`, the program with the
@@ -205,11 +225,15 @@ pub(crate) fn answer_questions(
         html: None,
         template: None,
         live: None,
+        views: Vec::new(),
     };
     let mut lines = Vec::new();
     for name in names {
         match program.view(name) {
-            Ok(text) => lines.push(text),
+            Ok(text) => {
+                result.views = if names.len() == 1 && !keeps_state(program, name) { own_views(program, name, &text) } else { Vec::new() };
+                lines.push(text)
+            }
             Err(e) => {
                 result.error = true;
                 let msg = e.text().replace(&format!("`{name}`"), "this");
@@ -359,6 +383,7 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
                     html: None,
                     template: None,
                     live: None,
+                    views: Vec::new(),
                 });
                 continue;
             }
@@ -367,6 +392,7 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
         let mut error = false;
         let mut html = None;
         let mut template = None;
+        let mut views = Vec::new();
         for (k, p) in parts[i].iter().enumerate() {
             let asked: Vec<(String, String)> = match p {
                 Piece::Question(q) => vec![(format!("__q{i}_{k}"), q.clone())],
@@ -388,6 +414,9 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
                                         .then(|| preview.text.clone());
                                     template = (preview.content_type != "text/html")
                                         .then_some(preview.text);
+                                }
+                                if !keeps_state(p, name) {
+                                    views = own_views(p, name, &v);
                                 }
                             }
                             v
@@ -421,6 +450,8 @@ pub fn run_keeping(base: &str, cells: Vec<Cell>, kept: &Kept) -> Run {
             html,
             template,
             live: None,
+            // (the other ways of one value: a cell of more shows only their views)
+            views: if lines.len() == 1 { views } else { Vec::new() },
         });
     }
     // the pages that keep state, each drawn by the runtime from the program with the

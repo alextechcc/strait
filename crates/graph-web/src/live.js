@@ -4,7 +4,8 @@
 // runtime that keeps state (`graph_html::App`), its elements with handlers carry their
 // address (`data-graph-key`) and the events they take (`data-graph-on`). This listens to
 // those events in the frame, reads each as `graph-patch.js` reads it (`GraphPatch.events`),
-// posts it to `/api/page_event` with the cell's id, and shows the page it answers: the
+// posts it to `/api/page_event` with the cell's id, and shows the page it answers (and what
+// its components keep now, the page's Graph view): the
 // notebook morphs it into the frame (`graphPages.shown`, from the page's own script), so
 // what did not change stays, and a box the change opens takes the focus.
 (function () {
@@ -26,14 +27,15 @@
       send: function (fields) {
         var cell = frame.closest(".cell");
         if (!cell) return Promise.resolve();
-        fields.set("cell", cell.dataset.id);
+        var id = cell.dataset.id;
+        fields.set("cell", id);
         return fetch("/api/page_event", { method: "POST", credentials: "same-origin", body: fields })
           .then(function (answer) { return answer.json(); })
           .then(function (answer) {
             if (answer.error) { console.warn("page:", answer.error); return; }
             var now = frame.contentDocument;
             var before = now ? window.GraphPatch.autofocused(now) : [];
-            if (window.graphPages) window.graphPages.shown(cell.dataset.id, answer.html);
+            if (window.graphPages) window.graphPages.shown(id, answer.html, answer.state);
             now = frame.contentDocument;
             if (now) { settle(now); window.GraphPatch.focusNew(now, before); }
           });

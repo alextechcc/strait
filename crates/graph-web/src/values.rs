@@ -580,6 +580,7 @@ pub(crate) fn tree_job(
                     html: None,
                     template: None,
                     live: None,
+                    views: Vec::new(),
                 }),
             }
         })
