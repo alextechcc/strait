@@ -345,6 +345,23 @@ mod notebook {
         assert!(!html.contains(">Buy milk<") && !html.contains("Nothing to do yet."), "{html}");
         let html = event(&app, &mut sid, &cell, "filters/all", "click", None);
         assert!(html.contains(">Walk the cat<") && html.contains("1 item left"), "{html}");
+        // what the page keeps comes with each answer, written in the language (the output's
+        // Graph view)
+        let a = post(&app, &mut sid, "/api/page_event", &[("cell", &cell), ("target", "theme"), ("name", "click")]);
+        let state = a["state"].as_str().unwrap_or_else(|| panic!("{a}"));
+        assert!(state.contains("title: \"Walk the cat\"") && state.contains("theme: \"dark\""), "{state}");
+        let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
+        let shown = run["results"].as_array().unwrap().iter().find(|r| r["live"] == true).unwrap();
+        assert!(shown["state"].as_str().is_some_and(|s| s.contains("Walk the cat")), "{shown}");
+
+        // a new notebook, and the example again: its page is clicked as before (the pages the
+        // session's clicks reach are the ones its runs draw)
+        post(&app, &mut sid, "/api/reset", &[]);
+        let run = post(&app, &mut sid, "/api/notebook", &[("cells", &cells)]);
+        let (cell, html) = page_of(&run);
+        assert!(html.contains("Nothing to do yet."), "{html}");
+        let html = event(&app, &mut sid, &cell, "new", "submit", Some("After a reset"));
+        assert!(html.contains(">After a reset<"), "{html}");
     }
 }
 

@@ -238,6 +238,9 @@ pub(crate) fn cell_result_json(r: &notebook::CellResult) -> Value {
         // (the server keeps `src` and `states`, and sends the page only `live: true`)
         v["live"] = json!({ "root": l.root, "src": l.src, "states": l.states });
     }
+    if !r.views.is_empty() {
+        v["views"] = json!(r.views.iter().map(|(l, t)| json!([l, t])).collect::<Vec<_>>());
+    }
     v
 }
 

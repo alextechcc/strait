@@ -169,7 +169,12 @@ impl App {
                 if let Some(id) = &id {
                     self.runners.forget(id);
                 }
+                // the pages that keep state stay the ones the session's clicks reach (the
+                // sessions' table holds the same lock): emptied, not made anew
+                let live = s.live.clone();
                 *s = Session::new();
+                lock(&live).pages.clear();
+                s.live = live;
                 Response::json(json!({ "ok": true }))
             }
             ("GET", "/api/runners") => self.runners(&s),
@@ -190,7 +195,8 @@ impl App {
                 // (a page that keeps state as it is now)
                 "results": s.cells.iter().filter_map(|c| {
                     let mut r = s.outputs.get(&c.id).cloned()?;
-                    if let Some(html) = lock(&s.live).pages.get(&c.id).map(|l| l["html"].clone()) {
+                    if let Some((html, states)) = lock(&s.live).pages.get(&c.id).map(|l| (l["html"].clone(), l["states"].clone())) {
+                        r["state"] = json!(crate::live::state_text(&states));
                         r["html"] = html.clone();
                         r["bundle"]["text/html"] = html;
                     }
@@ -501,6 +507,7 @@ impl App {
                     // is told only that it is one
                     if let Some(mut l) = r.get("live").filter(|l| l.is_object()).cloned() {
                         l["html"] = r["html"].clone();
+                        r["state"] = json!(crate::live::state_text(&l["states"]));
                         live.pages.insert(id.clone(), l);
                         r["live"] = json!(true);
                     }
@@ -590,9 +597,10 @@ impl App {
                         && r["output"].as_str().is_some_and(|o| o.starts_with("error E-NOT-KNOWN"));
                     let shown = r["id"].as_str().and_then(|id| s.outputs.get(id));
                     // a page that keeps state shows what it keeps, not the values given
-                    let page = r["id"].as_str().and_then(|id| lock(&s.live).pages.get(id).map(|l| l["html"].clone()));
-                    if let (Some(old), Some(html)) = (shown, page) {
+                    let page = r["id"].as_str().and_then(|id| lock(&s.live).pages.get(id).map(|l| (l["html"].clone(), l["states"].clone())));
+                    if let (Some(old), Some((html, states))) = (shown, page) {
                         *r = old.clone();
+                        r["state"] = json!(crate::live::state_text(&states));
                         r["html"] = html.clone();
                         r["bundle"]["text/html"] = html;
                         continue;

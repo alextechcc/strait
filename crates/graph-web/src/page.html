@@ -71,13 +71,13 @@
   .ed pre { pointer-events:none; min-height:1.5em; }
   .ed textarea::placeholder { color:var(--muted); }
   .ed textarea { position:absolute; inset:0; width:100%; height:100%; resize:none; background:transparent; color:transparent; caret-color:var(--fg); outline:none; overflow:hidden; }
-  .out:empty, .out:not(:has(.restext:not(:empty), .pagebox, .template-result, .rich)) { display:none; }
+  .out:empty, .out:not(:has(.restext:not(:empty), .pagebox, .template-result, .rich, .viewsrc)) { display:none; }
   .out { padding:4px 0 6px; background:var(--outbg); border-radius:0 0 7px 0; }
   .res { padding:2px 10px 0 12px; color:var(--fg); white-space:pre-wrap; word-break:break-word; }
   .res::before { content:"→ "; color:var(--muted); }
   .res.err { color:var(--warn); }
   .withinputs { padding-left:18px; font-size:12px; }
-  .res.changed { animation:flash 1.2s; }
+  .res.changed, .viewsrc.changed { animation:flash 1.2s; }
   @keyframes flash { from { background:var(--chg); } to { background:transparent; } }
   .ctl { position:absolute; right:4px; top:2px; display:none; gap:3px; z-index:2; }
   .cell:hover .ctl, .cell:focus-within .ctl { display:flex; }
@@ -211,6 +211,12 @@
   .viewtabs { margin-top:4px; height:30px; border:1px solid var(--line); border-bottom:0; border-radius:6px 6px 0 0; width:max-content; max-width:100%; }
   .viewsrc { white-space:pre-wrap; overflow-wrap:anywhere; margin:0; padding:8px 10px; background:var(--card); border:1px solid var(--line); border-radius:0 6px 6px 6px; }
   .viewtabs + .pagebox, .viewtabs ~ .rich { margin-top:0; }
+  .viewsrc.single { border:0; background:none; padding:2px 10px 0 12px; border-radius:0; }
+  .viewsrc .vnote { color:var(--muted); font-family:system-ui, sans-serif; font-size:12px; }
+  .viewsrc.htmlsrc { white-space:pre-wrap; overflow-wrap:anywhere; tab-size:2; }
+  /* HTML source: the colours of the code's own (light and dark themes both) */
+  .h-tag { color:var(--def); } .h-attr { color:var(--fld); } .h-val { color:var(--str); }
+  .h-pun { color:var(--op); } .h-cmt { color:var(--cmt); font-style:italic; } .h-txt { color:var(--fg); } .h-raw { color:var(--num); }
   .rn-value { white-space:pre-wrap; overflow-wrap:anywhere; margin:6px 0; }
   .rn-refused { border-left:3px solid var(--warn); padding:2px 0 2px 8px; }
   .rn-refused-why { font-size:13px; overflow-wrap:anywhere; }
@@ -924,58 +930,84 @@ document.addEventListener("click", e => {
 function showResult(id, flash) {
   const d = cellDiv(id); if (!d) return; const r = results[id]; const out = d.querySelector(".out");
   if (!r || (!r.output && r.html == null && r.template == null)) { out.innerHTML = ""; return; }
-  const c = cells.find(x => x.id === id);
+  const c = cells.find(x => x.id === id), folded = !!(c && c.fold);
   // the text is written again; a page already shown is patched in place (a frame moved in
   // the document would load again)
   let tx = out.querySelector(".restext"), box = out.querySelector(".pagebox");
   if (!tx) { tx = document.createElement("div"); tx.className = "restext"; out.prepend(tx); }
-  // an answer that waits for inputs is worked out again with the inputs of the Values view
-  // (that answer follows); one that differs from the program as written says so
+  // an answer that waits for inputs says which; an error is said as it is. Anything else is a
+  // value, shown in each of the views it has (`outputViews`)
   const waits = r.error && /^error E-NOT-KNOWN/.test(r.output);
-  const withInputs = runtime && r.fromInputs && r.base !== undefined && r.output !== r.base && !r.error;
-  // the value of a cell's last line is shown inline at the end of that line (`hintsOf`);
-  // under the cell are only errors, pages, plots and other rich outputs
-  const inlineOnly = false;
-  tx.innerHTML = r.output && !inlineOnly && (r.error || (r.html == null && r.template == null)) ? `<div class="res mono${r.error && !waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${c && c.fold ? " hidden" : ""}>${waits ? waitingHtml(r) : r.error ? esc(r.output) : hl(r.output)}</div>` : "";
-  if (r.html != null && !(c && c.fold)) {
+  tx.innerHTML = r.output && r.error ? `<div class="res mono${!waits ? " err" : ""}${flash && r.changed ? " changed" : ""}"${folded ? " hidden" : ""}>${waits ? waitingHtml(r) : esc(r.output)}</div>` : "";
+  if (r.html != null && !folded) {
     if (!box) { box = document.createElement("div"); box.className = "pagebox"; out.appendChild(box); }
     showPage(box, r.html);
-  } else if (box) box.remove();
+  } else if (box) { box.remove(); box = null; }
   let plain = out.querySelector(".template-result");
-  if (r.template != null && !(c && c.fold)) {
+  if (r.template != null && !folded) {
     if (!plain) { plain = document.createElement("pre"); plain.className = "template-result mono"; out.appendChild(plain); }
     plain.textContent = r.template;
-  } else if (plain) plain.remove();
+  } else if (plain) { plain.remove(); plain = null; }
   // the other kinds of output a value's MIME bundle may carry (`graphOutputs`)
   let rich = out.querySelector(".rich");
-  const kind = r.bundle && !(c && c.fold) ? graphOutputs.order.find(m => m in r.bundle && graphOutputs.renderers[m]) : null;
+  const kind = r.bundle && !folded ? graphOutputs.order.find(m => m in r.bundle && graphOutputs.renderers[m]) : null;
   if (kind) {
     if (!rich) { rich = document.createElement("div"); rich.className = "rich"; out.appendChild(rich); }
     if (rich.dataset.kind !== kind || rich.dataset.data !== JSON.stringify(r.bundle[kind])) {
       rich.dataset.kind = kind; rich.dataset.data = JSON.stringify(r.bundle[kind]);
       rich.replaceChildren(); graphOutputs.renderers[kind](rich, r.bundle[kind]);
     }
-  } else if (rich) rich.remove();
-  outputViews(id, out, r, box, rich, kind, c && c.fold);
+  } else if (rich) { rich.remove(); rich = null; }
+  outputViews(id, out, r, { box, plain, rich, kind, folded, flash });
 }
-// An output that can be shown more than one way (a page and its HTML, a plot and its
-// spec) gets a row of tabs to pick the view; the pick is kept for the cell.
+// Every way a value can be shown is a tab over the output, the richest first picked, and
+// the pick kept for the cell (by its label, so it stays while the views around it change):
+// - a page: Page (the frame), Source (its HTML laid out and highlighted) and Graph (the
+//   value as the language writes it; for a page that keeps state, what it keeps);
+// - a plot, a picture, Markdown: that view, its Source, and Graph;
+// - a plain template: its Text, and Graph;
+// - any other value: Pretty (laid out over lines) and Compact (one line), when they differ;
+// - and with each, the value's own Display and Repr (its `display` and `repr`, read like
+//   any field by the server), when they say something the others do not.
+// One view alone has no tabs.
 const outView = {};
-function outputViews(id, out, r, box, rich, kind, folded) {
+function outputViews(id, out, r, o) {
   let bar = out.querySelector(".viewtabs"), src = out.querySelector(".viewsrc");
+  const { box, plain, rich, kind, folded } = o;
   const views = [];
-  if (box && r.html != null) views.push({ label:"Preview", el:box }, { label:"HTML", text:r.html });
-  else if (rich && kind) views.push({ label:kind === "application/vnd.vegalite.v5+json" ? "Plot" : kind === "image/svg+xml" ? "Picture" : "View", el:rich },
-                                    { label:"Source", text:typeof r.bundle[kind] === "string" ? r.bundle[kind] : JSON.stringify(r.bundle[kind], null, 2) });
-  if (folded || views.length < 2) { bar?.remove(); src?.remove(); if (box) box.hidden = false; if (rich) rich.hidden = false; return; }
-  if (!bar) { bar = document.createElement("div"); bar.className = "viewtabs"; bar.setAttribute("role", "tablist"); out.insertBefore(bar, out.querySelector(".restext")?.nextSibling || out.firstChild); }
-  if (!src) { src = document.createElement("pre"); src.className = "viewsrc mono"; out.appendChild(src); }
-  const pick = Math.min(outView[id] ?? 0, views.length - 1);
-  bar.innerHTML = views.map((v, i) => `<button type="button" role="tab" aria-selected="${i === pick}" data-v="${i}">${esc(v.label)}</button>`).join("");
-  bar.querySelectorAll("button").forEach(b => b.onclick = () => { outView[id] = +b.dataset.v; outputViews(id, out, r, box, rich, kind, folded); });
+  if (!folded && !r.error) {
+    const graph = () => ({ label:"Graph", html:r.state ? `<span class="vnote">what it keeps</span>\n${hl(prettyValue(r.state))}` : hl(prettyValue(r.output)) });
+    if (box) views.push(graph(), { label:"Page", el:box, best:true }, { label:"Source", html:hlHtml(prettyHtml(r.html)), cls:"htmlsrc" });
+    else if (rich && kind) {
+      const spec = typeof r.bundle[kind] === "string" ? r.bundle[kind] : JSON.stringify(r.bundle[kind], null, 2);
+      views.push(graph(), { label:kind === "application/vnd.vegalite.v5+json" ? "Plot" : kind === "image/svg+xml" ? "Picture" : kind === "text/markdown" ? "Markdown" : "View", el:rich, best:true },
+                 { label:"Source", html:kind === "image/svg+xml" ? hlHtml(prettyHtml(asText(spec))) : esc(asText(spec)) });
+    } else if (plain) views.push(graph(), { label:"Text", el:plain, best:true });
+    else if (r.output) {
+      const pretty = prettyValue(r.output);
+      views.push({ label:"Pretty", html:hl(pretty), best:true });
+      if (pretty !== r.output) views.push({ label:"Compact", html:hl(r.output) });
+    }
+    for (const [label, text] of r.views || []) views.push({ label, html:label === "Repr" ? hl(text) : esc(text) });
+  }
+  if (!views.length) { bar?.remove(); src?.remove(); if (box) box.hidden = false; if (rich) rich.hidden = false; if (plain) plain.hidden = false; return; }
+  const best = Math.max(0, views.findIndex(v => v.best));
+  let pick = views.findIndex(v => v.label === outView[id]); if (pick < 0) pick = best;
+  if (views.length < 2) bar?.remove();
+  else {
+    if (!bar) { bar = document.createElement("div"); bar.className = "viewtabs"; bar.setAttribute("role", "tablist"); bar.setAttribute("aria-label", "how the value is shown"); }
+    out.insertBefore(bar, out.querySelector(".restext")?.nextSibling || out.firstChild);
+    bar.innerHTML = views.map((v, i) => `<button type="button" role="tab" aria-selected="${i === pick}" data-v="${esc(v.label)}">${esc(v.label)}</button>`).join("");
+    bar.querySelectorAll("button").forEach(b => b.onclick = () => { outView[id] = b.dataset.v; outputViews(id, out, r, { ...o, flash:false }); });
+  }
+  if (!src) { src = document.createElement("pre"); out.appendChild(src); }
   views.forEach((v, i) => { if (v.el) v.el.hidden = i !== pick; });
   const shown = views[pick];
-  src.hidden = !!shown.el; if (!shown.el) src.textContent = shown.text;
+  // a value with one view is written as a value always was (`→ value`)
+  src.className = "viewsrc mono" + (views.length < 2 ? " res single" : "") + (shown.cls ? " " + shown.cls : "");
+  if (o.flash && r.changed) { void src.offsetWidth; src.classList.add("changed"); }
+  src.dataset.view = shown.label;
+  src.hidden = !!shown.el; if (!shown.el) src.innerHTML = shown.html;
 }
 // The output area's renderers for a MIME bundle's kinds, richest first (text/plain and
 // text/html are shown by `showResult` itself: the text, and the page in a sandboxed frame).
@@ -1645,6 +1677,154 @@ function defined(code) { return [...code.matchAll(/^\s*(?:tag\s+)?([A-Za-z_][A-Z
 function docsFollow() { if (paneContainers.docs?.visible && docsAt && (docsAt.file === "notebook" || tabs.some(t => t.name === docsAt.file))) { clearTimeout(docsTimer); docsTimer = setTimeout(drawDocs, 300); } }
 // the example goes into a new cell below the one last written in (or at the end), and runs
 
+// ---------------------------------------------------------------- pretty printing
+// The views of a value written as text: its HTML laid out and highlighted (a page's Source),
+// and the language's one-line view laid out over lines (a value's Pretty). Both only add or
+// take away whitespace that means nothing; what is written stays as it was.
+//
+// HTML: each element on a line of its own, its children indented, unless it is short and
+// holds no block (`<li><b>a</b> b</li>` stays one line, as written). The insides of `<pre>`,
+// `<textarea>`, `<script>` and `<style>` are kept exactly, and so is the text between tags
+// on a line; only whitespace between tags is laid out again.
+const HTML_VOID = new Set("area base br col embed hr img input link meta param source track wbr".split(" "));
+const HTML_RAW = new Set("pre textarea script style".split(" "));
+const HTML_BLOCK = new Set("address article aside blockquote body details dialog dd div dl dt fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html li main menu nav ol p pre section summary table tbody td tfoot th thead tr ul select option optgroup textarea script style template svg".split(" "));
+// The parts of an HTML text, in order: `<!-- -->`, `<!doctype>`, a tag (open or close,
+// quotes in its attributes respected), the text of a raw element whole, and text.
+function htmlTokens(src) {
+  const out = []; let i = 0; const n = src.length;
+  while (i < n) {
+    if (src.startsWith("<!--", i)) { const e = src.indexOf("-->", i + 4); const j = e < 0 ? n : e + 3; out.push({ t:"comment", raw:src.slice(i, j), at:i }); i = j; continue; }
+    if (src[i] === "<" && /[A-Za-z!\/?]/.test(src[i + 1] || "")) {
+      let j = i + 1, q = null;
+      while (j < n && (q || src[j] !== ">")) { if (q) { if (src[j] === q) q = null; } else if (src[j] === '"' || src[j] === "'") q = src[j]; j++; }
+      j = Math.min(n, j + 1);
+      const raw = src.slice(i, j), m = /^<\/?\s*([A-Za-z][\w:-]*)/.exec(raw);
+      if (raw[1] === "!" || raw[1] === "?") { out.push({ t:"decl", raw, at:i }); i = j; continue; }
+      const name = m ? m[1].toLowerCase() : "";
+      if (raw[1] === "/") { out.push({ t:"close", name, raw, at:i }); i = j; continue; }
+      const self = /\/\s*>$/.test(raw) || HTML_VOID.has(name);
+      out.push({ t:"open", name, raw, self, at:i });
+      i = j;
+      // a raw element's text, up to its own closing tag, is one text
+      if (!self && HTML_RAW.has(name)) {
+        const close = new RegExp("</" + name + "\\s*>", "i"), rest = src.slice(i), k = rest.search(close);
+        const e = k < 0 ? n : i + k;
+        if (e > i) out.push({ t:"text", raw:src.slice(i, e), at:i, raw_el:true });
+        i = e;
+      }
+      continue;
+    }
+    let j = src.indexOf("<", i + 1); if (j < 0) j = n;
+    while (j < n && !/[A-Za-z!\/?]/.test(src[j + 1] || "")) { j = src.indexOf("<", j + 1); if (j < 0) j = n; }
+    out.push({ t:"text", raw:src.slice(i, j), at:i }); i = j;
+  }
+  return out;
+}
+// The tree of the tokens (a closing tag closes the element it names and those open inside
+// it; one that closes nothing open is kept as it is written).
+function htmlTree(src) {
+  const root = { kids:[] }, stack = [root];
+  for (const tk of htmlTokens(src)) {
+    const top = stack[stack.length - 1];
+    if (tk.t === "open") { const el = { ...tk, kids:[], start:tk.at, end:tk.at + tk.raw.length }; top.kids.push(el); if (!tk.self) stack.push(el); }
+    else if (tk.t === "close") {
+      const k = stack.map(x => x.name).lastIndexOf(tk.name);
+      if (k > 0) { for (let x = stack.length - 1; x >= k; x--) stack[x].end = tk.at + tk.raw.length; stack[k].closeRaw = tk.raw; stack.length = k; }
+      else top.kids.push({ t:"text", raw:tk.raw, at:tk.at });
+    } else top.kids.push(tk);
+  }
+  for (let x = stack.length - 1; x > 0; x--) stack[x].end = src.length;
+  return root;
+}
+function prettyHtml(src, width = 100) {
+  src = String(src ?? "");
+  const lines = [], ind = d => "  ".repeat(d);
+  const hasBlock = el => el.kids.some(k => k.t === "open" && (HTML_BLOCK.has(k.name) || hasBlock(k)));
+  const put = (node, d) => {
+    if (node.t !== "open") {
+      // text: kept as written, without the whitespace around it (that the layout gives);
+      // a raw element's text and a comment are kept whole
+      const t = node.raw_el ? node.raw : node.raw.trim();
+      if (t) lines.push(ind(d) + t);
+      return;
+    }
+    const whole = src.slice(node.start, node.end);
+    // a raw element (its insides exactly), a short element with no block in it, or one with
+    // nothing in it: one line, as written
+    if (HTML_RAW.has(node.name) || node.self || !node.kids.length || (!hasBlock(node) && !/\n/.test(whole) && ind(d).length + whole.length <= width)) {
+      lines.push(ind(d) + (HTML_RAW.has(node.name) ? whole : whole.replace(/\s*\n\s*/g, " ")));
+      return;
+    }
+    lines.push(ind(d) + node.raw);
+    for (const k of node.kids) put(k, d + 1);
+    if (node.closeRaw) lines.push(ind(d) + node.closeRaw);
+  };
+  for (const k of htmlTree(src).kids) put(k, 0);
+  return lines.join("\n");
+}
+// HTML highlighted: tags, attribute names, their values, text, comments.
+function hlHtml(src) {
+  let out = "";
+  const span = (k, t) => t ? `<span class="h-${k}">${esc(t)}</span>` : "";
+  for (const tk of htmlTokens(String(src ?? ""))) {
+    if (tk.t === "comment" || tk.t === "decl") { out += span("cmt", tk.raw); continue; }
+    if (tk.t === "text") { out += span(tk.raw_el ? "raw" : "txt", tk.raw); continue; }
+    // a tag: `<` `/`? name, then attributes (name, `=`, value), then `/`? `>`
+    const m = /^(<\/?)(\s*[A-Za-z][\w:-]*)([\s\S]*?)(\/?>)?$/.exec(tk.raw);
+    if (!m) { out += esc(tk.raw); continue; }
+    out += span("pun", m[1]) + span("tag", m[2]);
+    const attrs = m[3];
+    const re = /(\s+)|([^\s=]+)(\s*=\s*)?("[^"]*"?|'[^']*'?|[^\s"'>]+)?/g; let a;
+    while ((a = re.exec(attrs)) && a[0]) {
+      if (a[1]) { out += a[1]; continue; }
+      out += span("attr", a[2]);
+      if (a[3]) out += span("pun", a[3]) + span("val", a[4] || "");
+      else if (a[4]) out += span("val", a[4]);
+    }
+    out += span("pun", m[4] || "");
+  }
+  return out;
+}
+// The language's view of a value (one line: `{ a: 1, b: [1, 2] }`) laid out over lines: a
+// struct of more than one field, and a list that holds a struct or a list or does not fit,
+// put each entry on a line of its own, indented. Texts are kept whole.
+function prettyValue(text, width = 72) {
+  text = String(text ?? "");
+  if (/\n/.test(text)) return text;
+  // parts: a group is { open, close, items: [parts] } (items parted by its commas)
+  let i = 0; const n = text.length;
+  const seq = closer => {
+    const items = [[]]; let atom = "";
+    const flush = () => { if (atom) items[items.length - 1].push(atom); atom = ""; };
+    while (i < n) {
+      const c = text[i];
+      if (c === '"') { let j = i + 1; while (j < n && text[j] !== '"') { if (text[j] === "\\") j++; j++; } atom += text.slice(i, j + 1); i = j + 1; continue; }
+      if (c === closer) { flush(); i++; return items; }
+      if ("{[(".includes(c)) { flush(); i++; const close = { "{":"}", "[":"]", "(":")" }[c]; items[items.length - 1].push({ open:c, close, items:seq(close) }); continue; }
+      if (closer && c === ",") { flush(); items.push([]); i++; continue; }
+      atom += c; i++;
+    }
+    flush(); return items;
+  };
+  const top = seq(null)[0];
+  const trimItem = parts => { const p = parts.slice(); if (typeof p[0] === "string") p[0] = p[0].replace(/^\s+/, ""); if (typeof p[p.length - 1] === "string") p[p.length - 1] = p[p.length - 1].replace(/\s+$/, ""); return p.filter(x => x !== ""); };
+  const items = g => g.items.map(trimItem).filter(p => p.length);
+  const flat = parts => parts.map(p => typeof p === "string" ? p : flatGroup(p)).join("");
+  const flatGroup = g => { const it = items(g); if (!it.length) return g.open + g.close; const inner = it.map(flat).join(", "); return g.open === "{" ? `{ ${inner} }` : g.open + inner + g.close; };
+  const nested = g => items(g).some(p => p.some(x => typeof x !== "string" && items(x).length));
+  const breaks = (g, d) => g.open !== "(" && items(g).length > 0 && ((g.open === "{" && items(g).length > 1) || nested(g) || d * 2 + flatGroup(g).length > width);
+  const fmt = (parts, d) => parts.map(p => typeof p === "string" ? p : group(p, d)).join("");
+  const group = (g, d) => {
+    if (!breaks(g, d)) return flatGroup(g);
+    const pad = "  ".repeat(d + 1);
+    return g.open + "\n" + items(g).map(p => pad + fmt(p, d + 1)).join(",\n") + ",\n" + "  ".repeat(d) + g.close;
+  };
+  return fmt(trimItem(top), 0);
+}
+// (for the browser tests)
+window.graphFormat = { prettyHtml, hlHtml, prettyValue };
+
 // ---------------------------------------------------------------- HTML pages
 // A page is shown in a frame that runs scripts (daisyUI and Tailwind need them) and is
 // same-origin, so this page can patch it and connect its controls; a new
@@ -1728,9 +1908,10 @@ function bindPage(f) {
   // a page that keeps state sends its events (live.js); what it answers is shown here
   window.graphLive?.bind(f);
 }
-window.graphPages = { shown(id, html) {
+window.graphPages = { shown(id, html, state) {
   const r = results[id]; if (!r) return;
   r.html = html; if (r.bundle) r.bundle["text/html"] = html;
+  if (state != null) r.state = state;
   showResult(id);
 } };
 // Makes `from` look like `to`, keeping the nodes that stay: children are matched by `id`,
