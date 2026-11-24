@@ -498,11 +498,13 @@ impl Ev {
         }
         // a list not known when compiling, kept by the list store, is in `List`: every list
         // is (section 10). So is every list of a set of lists (`List: [Inc | Reset; _]` is
-        // `[Inc | Reset; _]`, whose members keep their set)
+        // `[Inc | Reset; _]`, whose members keep their set), and every list written out
+        // member by member, which ends (`[Str]`)
         for (x, y) in [(&a, &b), (&b, &a)] {
             let lists = match x {
                 Res(_, s) => matches!(&**s, ListSet(_)),
                 ListSet(_) | Seq(_) => true,
+                List(l) => l.tail.is_none(),
                 _ => false,
             };
             if lists && self.every_list(y)?.is_some() {
