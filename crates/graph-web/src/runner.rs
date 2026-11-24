@@ -674,24 +674,37 @@ pub(crate) fn refusal(src: &str, rust: &str, err: &str, describe: &Value) -> Opt
     Some(json!({ "site": [line, col], "constant": constant, "why": why, "struct": structure, "field": (!word.is_empty()).then_some(word), "input": input }))
 }
 
+/// A line diff of two texts: each line with ` `, `-` (only in `a`) or `+` (only in `b`).
+pub(crate) fn line_diff(a: &str, b: &str) -> Vec<String> {
+    let (x, y): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+    // the longest common subsequence, by lengths from the ends
+    let mut l = vec![vec![0u32; y.len() + 1]; x.len() + 1];
+    for i in (0..x.len()).rev() {
+        for j in (0..y.len()).rev() {
+            l[i][j] = if x[i] == y[j] { l[i + 1][j + 1] + 1 } else { l[i + 1][j].max(l[i][j + 1]) };
+        }
+    }
+    let (mut i, mut j, mut out) = (0, 0, Vec::new());
+    while i < x.len() || j < y.len() {
+        if i < x.len() && j < y.len() && x[i] == y[j] {
+            out.push(format!(" {}", x[i]));
+            i += 1;
+            j += 1;
+        } else if j < y.len() && (i == x.len() || l[i][j + 1] >= l[i + 1][j]) {
+            out.push(format!("+{}", y[j]));
+            j += 1;
+        } else {
+            out.push(format!("-{}", x[i]));
+            i += 1;
+        }
+    }
+    out
+}
+
 impl App {
-    /// `/api/runner`: the runner cell of the session, built, and with `run` given, run.
-    ///
-    /// Fields: `cell` sets the cell's text (`default=1`: the generated one again); `run` is
-    /// the inputs of one run, an object by name in their editors' JSON form; `reset=1`
-    /// makes the state its `Default` again. The answer: the `cell`, whether it is the
-    /// generated `default` one, the `export` lines added for it (`exports`), `build`
-    /// (`ok`, `errors`, `marks`), `describe` (the inputs of `run`, where they start, the
-    /// shape of its output) and, when asked, `run` (`ok`, `output`, `error`, `panic`,
-    /// `log`).
-    pub(crate) fn runner(&self, sid: Option<&str>, s: &mut Session, f: &[(String, String)]) -> Response {
-        if let Some(text) = get(f, "cell") {
-            s.runner = Some(text.to_string());
-        }
-        if get(f, "default") == Some("1") {
-            s.runner = None;
-        }
-        // the Rust of the program: worked out again only when the program changes
+    /// The Rust a runner of the session's program is built on (`runner_rust` job), worked
+    /// out again only when the program changes.
+    fn runner_rust_of(&self, s: &mut Session) -> Value {
         let src = s.repl.program_text();
         let tabs: Vec<(String, String)> = s.tabs.iter().map(|t| (t.name.clone(), t.text())).collect();
         let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -707,16 +720,170 @@ impl App {
             };
             s.runner_rust = Some((program_key, v));
         }
-        let rust = s.runner_rust.as_ref().map(|(_, v)| v.clone()).unwrap_or_default();
-        let default_cell = rust["default_cell"].as_str().unwrap_or("").to_string();
+        s.runner_rust.as_ref().map(|(_, v)| v.clone()).unwrap_or_default()
+    }
+
+    /// The Runner panel's view of the session's program (`flow` job) with these values
+    /// given (`[[path, value, kind]]`), kept while the program and the values stay the same.
+    pub(crate) fn flow_of(&self, s: &mut Session, given: &Value) -> Value {
+        let rust = self.runner_rust_of(s);
+        let src = s.repl.program_text();
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&src, s.runner_rust.as_ref().map(|(k, _)| *k), given.to_string()).hash(&mut h);
+        let key = h.finish();
+        if let Some((k, v)) = &s.flow {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        let typed = s.repl.typed().join("\n");
+        let valid: Vec<notebook::Cell> = s.cells.iter().filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true)).cloned().collect();
+        let cells: Vec<Value> = s.cells.iter().filter(|c| !s.markdown.contains_key(&c.id)).map(|c| json!({ "id": c.id, "code": c.code })).collect();
+        let job = json!({
+            "job": "flow", "src": src, "exported": rust["program"], "names": defined_names(&typed),
+            "questions": notebook::questions(&valid), "given": given, "cells": cells,
+        });
+        let v = self.job_for(s, job).unwrap_or_else(|e| json!({ "error": e }));
+        s.flow = Some((key, v.clone()));
+        v
+    }
+
+    /// `/api/flow`: the Runner panel's view of the program (`given`: the values given, as
+    /// `/api/tree` takes them).
+    pub(crate) fn flow(&self, s: &mut Session, f: &[(String, String)]) -> Response {
+        let given = get(f, "given").and_then(|g| serde_json::from_str::<Value>(g).ok()).unwrap_or(json!([]));
+        Response::json(self.flow_of(s, &given))
+    }
+
+    /// `/api/runner`: the runner cell of the session, built, and with `run` given, run.
+    ///
+    /// Fields: `kind` picks the runner (`auto`, the first kind that fits; `plain`; `Steps`,
+    /// `Messages`; `custom`, the Custom cell put aside when a kind was picked); `cell` sets
+    /// the cell's text (Custom, made from the generated cell shown); `default=1` goes back
+    /// to the generated cell; `run` is the inputs of one run, an object by name in their
+    /// editors' JSON form; `reset=1` makes the state its `Default` again; `restore` gives the
+    /// runner a state it answered with before (after a rebuild); `flow=1` (or `given`, the
+    /// values given) adds the Runner panel's view (`flow`); `build=0` answers with the cells and
+    /// kinds only, building nothing.
+    ///
+    /// The answer: the `cell`, whether it is the generated one (`default`), the `kind` it is
+    /// (`null` the plain cell, `"custom"`), the `choice` made, every kind with whether it
+    /// fits (`kinds`), the `plain` cell and each fitting kind's (`cells`), for a Custom cell
+    /// whether the generated cell it was made from has changed (`base_changed`, with a line
+    /// `diff`), whether a Custom cell is put aside (`custom_saved`), the `export` lines added
+    /// (`exports`), `build` (`ok`, `errors`, `marks`), `describe` (the inputs of `run`,
+    /// where they start, the shape of its output and state) and, when asked, `run` (`ok`,
+    /// `output`, `error`, `panic`, `log`, `state`) and `flow`.
+    pub(crate) fn runner(&self, sid: Option<&str>, s: &mut Session, f: &[(String, String)]) -> Response {
+        use graph_repl::runner::Kind;
+        let src = s.repl.program_text();
+        let rust = self.runner_rust_of(s);
+        let generated_of = |k: Option<Kind>| -> String {
+            match k {
+                None => rust["default_cell"].as_str().unwrap_or("").to_string(),
+                Some(k) => rust["cells"][k.name()].as_str().unwrap_or("").to_string(),
+            }
+        };
+        let auto = rust["auto"].as_str().and_then(Kind::parse);
+        let effective = |choice: RunnerChoice| -> Option<Kind> {
+            match choice {
+                RunnerChoice::Auto => auto,
+                RunnerChoice::Plain => None,
+                RunnerChoice::Kind(k) => rust["cells"][k.name()].is_string().then_some(k),
+            }
+        };
+        let mut note: Option<String> = None;
+        if let Some(k) = get(f, "kind") {
+            let pick = match k {
+                "auto" => Some(RunnerChoice::Auto),
+                "plain" => Some(RunnerChoice::Plain),
+                "custom" => None,
+                other => match Kind::parse(other) {
+                    Some(k) => Some(RunnerChoice::Kind(k)),
+                    None => {
+                        note = Some(format!("no kind of runner is called `{other}`"));
+                        None
+                    }
+                },
+            };
+            match pick {
+                Some(c) => {
+                    // a Custom cell is put aside, to go back to
+                    if let Some(text) = s.runner.take() {
+                        s.runner_custom_saved = Some(text);
+                    }
+                    s.runner_kind = c;
+                    if let RunnerChoice::Kind(k) = c {
+                        if effective(c).is_none() {
+                            let why = rust["kinds"].as_array().into_iter().flatten().find(|x| x["kind"] == k.name()).and_then(|x| x["why"].as_str()).unwrap_or("it does not fit");
+                            note = Some(format!("{} does not fit: {why}", k.name()));
+                        }
+                    }
+                }
+                None if k == "custom" => match s.runner_custom_saved.take() {
+                    Some(text) => {
+                        s.runner = Some(text);
+                    }
+                    None => note = Some("no Custom cell was put aside".into()),
+                },
+                None => {}
+            }
+        }
+        if let Some(text) = get(f, "cell") {
+            if s.runner.is_none() || s.runner_base.is_none() {
+                let k = effective(s.runner_kind);
+                s.runner_base = Some((k, generated_of(k)));
+            }
+            s.runner = Some(text.to_string());
+        }
+        if get(f, "default") == Some("1") {
+            s.runner = None;
+            s.runner_base = None;
+        }
+        if s.runner.is_none() {
+            s.runner_base = None;
+        }
+        let kind = effective(s.runner_kind);
+        let default_cell = generated_of(kind);
         let is_default = s.runner.is_none();
         let cell = s.runner.clone().unwrap_or_else(|| default_cell.clone());
+        let choice = match s.runner_kind {
+            RunnerChoice::Auto => "auto".to_string(),
+            RunnerChoice::Plain => "plain".to_string(),
+            RunnerChoice::Kind(k) => k.name().to_string(),
+        };
         let mut answer = json!({
             "cell": cell, "default": is_default, "default_cell": default_cell,
+            "kind": if is_default { json!(kind.map(|k| k.name())) } else { json!("custom") },
+            "generated_kind": kind.map(|k| k.name()),
+            "choice": choice, "kinds": rust["kinds"], "auto": rust["auto"],
+            "plain": rust["default_cell"], "cells": rust["cells"],
+            "custom_saved": s.runner_custom_saved.is_some(),
             "exports": rust["exports"], "runs": rust["runs"], "skipped": rust["skipped"],
             "program_error": rust["error"],
         });
-        let Some(sid) = sid else {
+        if let Some(n) = note {
+            answer["note"] = json!(n);
+        }
+        // a Custom cell, when the generated cell it was made from has changed since: said,
+        // with the change; the Custom text is never touched
+        if let (Some(_), Some((k, base))) = (&s.runner, &s.runner_base) {
+            let now = generated_of(*k);
+            let changed = !now.is_empty() && now != *base;
+            answer["base_changed"] = json!(changed);
+            answer["base_kind"] = json!(k.map(|k| k.name()));
+            if changed {
+                answer["diff"] = json!(line_diff(base, &now));
+            }
+        } else {
+            answer["base_changed"] = json!(false);
+        }
+        if get(f, "flow") == Some("1") || get(f, "given").is_some() {
+            let given = get(f, "given").and_then(|g| serde_json::from_str::<Value>(g).ok()).unwrap_or(json!([]));
+            answer["flow"] = self.flow_of(s, &given);
+        }
+        // (`build=0`: the cells and kinds only, nothing built)
+        let Some(sid) = sid.filter(|_| get(f, "build") != Some("0")) else {
             return Response::json(answer);
         };
         if let Err(why) = self.runners.tools() {
@@ -790,6 +957,8 @@ impl App {
         answer["describe"] = st.describe.clone();
         let request = if get(f, "reset") == Some("1") {
             Some(json!({ "op": "reset" }))
+        } else if let Some(state) = get(f, "restore") {
+            Some(json!({ "op": "restore", "state": serde_json::from_str::<Value>(state).unwrap_or(Value::Null) }))
         } else {
             get(f, "run").map(|inputs| json!({ "op": "run", "inputs": serde_json::from_str::<Value>(inputs).unwrap_or(json!({})) }))
         };

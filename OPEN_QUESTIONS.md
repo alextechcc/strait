@@ -2923,3 +2923,168 @@ parentheses, since `:` there starts Rust's format spec: `f"{(x: Int).abs}"`.
 Built: `crates/graph-syntax/src/book/parse.rs` (`expr`, `head`, `both`, `statement_after`),
 `show.rs` (both crates), `tools/colon_migration.py`. Tests: `book_parse.rs` (chains,
 precedence, the refusals), the error corpus.
+
+---
+
+## The Runner panel (2026-11-24)
+
+The notebook's panel that shows a program's inputs and outputs and supplies the inputs (the
+design is `analysis/data-flow-design.md` of the job folder). Most of its questions were
+decided by you on 2026-11-24; they are recorded here as decided, and the ones still open
+follow.
+
+### Decided 2026-11-24
+
+- **Name: "Runner".** The panel is called Runner. The generated Rust is in it, collapsed.
+- **Editors are strict.** An editor never sends a value outside the input's set: a picker
+  where the set can be listed (a few values, a range of few numbers, the members of another
+  input: `author: in users`), bounded number boxes, a text box with its pattern; a part of the
+  set no widget can show (a condition such as `% 2 == 0`, a struct's condition across its
+  fields) is marked "checked live", and the value is checked by the evaluator while it is
+  typed and not sent until it is in the set (the field shows the language's reason, and the
+  last good value stays in use). To try a value outside a set, widen the input (`Int32` in
+  place of `Int`) and handle it with `match`. Rust's door refusals remain only for values from
+  real Rust callers. Built: `flow` job (`crates/graph-web/src/flow.rs`), `Ui::Checked`,
+  `Ui::From`, `Ui::Decided` (crate graph-ui).
+- **Controls** are in the panel and at the cell that declares each input; the cells that
+  only read an input show it as a chip; the notebook's runner box becomes a one-line strip.
+- **The kind of runner is not said in the program.** It is inferred from compiler facts (kept
+  fields; being in the prelude's `run.update`), may be picked in the panel, and is stored in
+  the notebook's metadata, never in the `.graph` file.
+- **One kind per notebook**; the other exported structs run plain beside it.
+- **A Custom runner is never overwritten.** When the program changes, the panel says that the
+  generated cell it was made from changed, with a diff, and offers to take the generated one.
+  No merge.
+- **A page that keeps state runs through the notebook (`live.rs`)**; its Rust is shown
+  read-only until components with handlers have a Rust form.
+- **The kinds live in graph-codegen** (`graph_codegen::runner`), each with a hand-written
+  target first (`tests/targets/runners/`).
+- **The page keeps the input values** (and localStorage), not the session, for now.
+- **The plain cell is always built**, so the check that Rust and the evaluator agree runs
+  for every notebook.
+
+### 80. A list that reads its own first member: `[{ user: comments[0].user, … }; _]`
+
+**What it is.** "Every comment is by the same user" can be said two ways. With another
+input:
+
+```graph
+author: Int;
+comments: [{ user: author, text: Str }; _];
+```
+
+This works: given `author: 3`, a comment with `user: 4` is refused, and the Runner shows
+each row's user read-only ("decided by `author`"). Or with the list itself, without a name
+for the user:
+
+```graph
+comments: [{ user: comments[0].user, text: Str }; _];
+```
+
+Today this second form refuses every list, even one where every user is the same:
+`comments: [{ user: 3, text: "a" }, { user: 3, text: "b" }]` is `E-NEVER: .first reads a
+value that mentions itself`.
+
+**What the book says.** "A name that mentions itself holds what can be built in finitely
+many steps", and "a list may read itself by position: each member is worked out from the
+ones before it" (Sets, and names that mention themselves). The first member's `user` is
+`comments[0].user`, which is itself: it has nowhere to start, like `a: b; b: a;`, so by that
+rule the set builds nothing (`never`). But a value is given to it by another statement, and
+"patterns are unification" (question 75) suggests a name narrowed by a value should be
+checked with that value in place: the given list, put where `comments` is, meets the
+statement.
+
+**Other languages.** Datalog and logic languages accept such a fact when the given value
+satisfies it (it is a constraint, not a definition); spreadsheets refuse a cell that reads
+itself (a circular reference); JSON Schema has no way to say it (it needs `const` on a
+pointer, which it does not have).
+
+**Options.**
+- (a) As today: the set has nowhere to start, so it is `never`, and so is every value given
+  to it. The way to say "the same user" is the first form. Simple, and the rule of the book
+  as it is.
+- (b) A self-mention is checked against a value given: `comments: [{ user: 3, … }, { user:
+  3, … }]` is in the set because it meets the statement with itself put in place. The set
+  alone (nothing given) still has no member to list, so an editor cannot start a row
+  without the first user. This makes a fixpoint check part of narrowing.
+- (c) A member may read the ones before it but not itself: `comments[0].user` in member 0
+  is the member's own field, so member 0's user is free (any `Int`) and the later ones must
+  equal it. This is "each member is worked out from the ones before it" read literally.
+
+**Consequences.** (a) needs nothing; the Runner shows form 2's rows as typed values that are
+always refused. (b) and (c) let the Runner offer "the first row decides the others": the
+first row's user editable, the others read-only (the editor already marks
+`decided_by: "comments[0].user"` from the statement). (c) is the smaller change: it is only
+the rule for where a list's self-reading starts.
+
+**Recommendation.** (a) for now, with the book saying that form 1 is how to write it; (c)
+if lists that read their earlier members are wanted elsewhere.
+
+### 81. A list's members given with fewer fields than its member set
+
+**What it is.** A struct narrowed by a value with fewer fields keeps the others:
+
+```graph
+author: 3;
+c: { user: author, text: Str };
+c: { text: "a" };          // { text: "a", user: 3 }
+```
+
+but a list narrowed so does not:
+
+```graph
+cs: [{ user: author, text: Str }; _];
+cs: [{ text: "a" }];       // E-NEVER: `[{ text: "a" }]` is not in `[{ user: author, text: Str }; _]`
+```
+
+**Why it matters.** An editor does not offer a field that is one value already (nothing to
+give it), so the value it sends for a list of such structs has fewer fields. The Runner
+works round it by writing each decided field back as the program writes it (`user:
+author`), and the notebook's Runtime pane does not yet.
+
+**Other languages.** In TypeScript or Rust a missing field is an error unless it has a
+default; in CUE, which unifies like this language, `[...{user: 3, text: string}] & [{text:
+"a"}]` is `[{user: 3, text: "a"}]`: a list's members unify member by member.
+
+**Options.** (a) A list given a list narrows member by member with `:`, as a struct is
+narrowed field by field (CUE's rule). (b) As today: a list given is checked with `is`, so
+each member must be in the member set as it is written.
+
+**Consequences.** (a) makes a list and a struct behave the same and lets editors leave out
+decided fields everywhere; it means `[{ text: "a" }]` given to a list of structs with a
+known `user` is a list of complete structs. (b) keeps every editor writing decided fields.
+
+**Recommendation.** (a), for one rule over structs and lists.
+
+### 82. Where a Messages runner's model starts
+
+**What it is.** The Messages runner gives a struct in the prelude's `run.update` (`{ was: _,
+message: _, now: _ }`) one message a run and keeps its `now` as the next `was`. Before the
+first message there is no `now`: something must say where the model starts. TodoMVC's
+`todomvc: Reducer: { start: { todos: [], … }, update: step, … }` says it in the HTML
+library's `Reducer`; a bare `step` exported on its own does not.
+
+**Built now.** The runner takes `was` as an input read at the first message only (as the
+Steps runner reads a kept field's input at the first step); the panel's editor for it starts
+where the set starts (`0` for `Count: 0..=999`).
+
+**Options.** (a) As built: an input, and the panel starts it at the set's start. (b) Find a
+`Reducer` whose `update` is the exported struct and start at its `start` (a fact the
+compiler would have to give: which values' `update` field is this struct). (c) Let the
+program say it with the struct (`step: { …, start: … }`), which would make `start` part of
+the `run.update` contract.
+
+**Other languages.** Elm's `init` and Redux's initial state are given beside the update, by
+the program; a debugger (Redux DevTools) lets you edit the state before replaying.
+
+**Recommendation.** (a) now; (b) once the compiler can say which `Reducer` holds a struct,
+with the editor starting at that `start`.
+
+### 83. Kinds read the prelude's `run` by its name
+
+The Messages kind fits a struct for which `name is run.update` is `true`, asked of the
+evaluator. A program that defines its own `run` hides the prelude's (book: Where a name is
+looked for), and the question then asks about the program's `run`. Options: (a) as now (the
+program's `run` is what `run` means in it); (b) ask for the prelude's definition however the
+program names things. Recommendation: (b), when the compiler gives a way to name the
+prelude's own definitions; it changes nothing for programs that do not define `run`.

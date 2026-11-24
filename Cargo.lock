@@ -361,6 +361,7 @@ dependencies = [
 name = "graph-web"
 version = "0.1.0"
 dependencies = [
+ "graph-codegen",
  "graph-compiler",
  "graph-html",
  "graph-repl",

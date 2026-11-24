@@ -8,19 +8,8 @@
 //! (`exports`), so the notebook can show them.
 
 use graph_compiler::book::include::Files;
-
-/// A struct Rust runs, as the expansion writes it.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Runs {
-    /// The exported name (`thermostat`), which is also its module's.
-    pub name: String,
-    /// Its Rust types: the struct, its inputs, its outputs.
-    pub ty: String,
-    pub inputs_ty: String,
-    pub outputs_ty: String,
-    /// Each input: its field, and its Rust type as written.
-    pub inputs: Vec<(String, String)>,
-}
+pub use graph_codegen::runner::{Extra, Facts, Fit, Kind, Runs};
+use graph_codegen::runner::{interfaces_of, runs_of};
 
 #[derive(Clone, Debug)]
 pub struct RunnerRust {
@@ -34,8 +23,21 @@ pub struct RunnerRust {
     pub skipped: Vec<(String, String)>,
     /// The types `Interface` was derived for.
     pub interfaces: Vec<String>,
-    /// The runner cell a notebook starts with: one parameter for each input.
+    /// The plain runner cell: one parameter for each input, nothing kept.
     pub default_cell: String,
+    /// The program with its `export` lines, as the runner's Rust was made from it.
+    pub program: String,
+    /// What the compiler says of the structs Rust runs, which decides the kinds that fit.
+    pub facts: Facts,
+    /// Each kind of runner, with whether it fits (`graph_codegen::runner::kinds`).
+    pub kinds: Vec<(Kind, Fit)>,
+}
+
+impl RunnerRust {
+    /// The runner cell of a kind (`None`: the plain one), with `extras` given too.
+    pub fn cell(&self, kind: Option<Kind>, extras: &[Extra], decls: &str) -> Result<String, String> {
+        graph_codegen::runner::cell(kind, &self.runs, &self.facts, extras, decls)
+    }
 }
 
 fn expansion(program: &str, files: Files) -> Result<syn::File, String> {
@@ -60,94 +62,8 @@ fn expansion(program: &str, files: Files) -> Result<syn::File, String> {
     syn::parse2::<syn::File>(with).map_err(|e| format!("the expansion is not Rust: {e}"))
 }
 
-/// The structs Rust runs in an expansion: each `impl_graph!(G, GInputs, GOutputs, …)`, in
-/// the module named for the export.
-fn runs_of(file: &syn::File) -> Vec<Runs> {
-    fn fields_of(items: &[syn::Item], name: &str) -> Vec<(String, String)> {
-        for it in items {
-            if let syn::Item::Struct(s) = it {
-                if s.ident == name {
-                    return s
-                        .fields
-                        .iter()
-                        .filter_map(|f| {
-                            let ty = &f.ty;
-                            Some((
-                                f.ident.as_ref()?.to_string(),
-                                quote::quote!(#ty).to_string().replace(" :: ", "::").replace(" < ", "<").replace(" >", ">").replace("< ", "<"),
-                            ))
-                        })
-                        .collect();
-                }
-            }
-        }
-        Vec::new()
-    }
-    let mut out = Vec::new();
-    for it in &file.items {
-        let syn::Item::Mod(m) = it else { continue };
-        let Some((_, items)) = &m.content else { continue };
-        for inner in items {
-            let syn::Item::Macro(mac) = inner else { continue };
-            if mac.mac.path.segments.last().map(|s| s.ident.to_string()).as_deref() != Some("impl_graph") {
-                continue;
-            }
-            let args: Vec<String> = mac
-                .mac
-                .tokens
-                .to_string()
-                .split(',')
-                .map(|a| a.trim().to_string())
-                .collect();
-            if args.len() < 3 {
-                continue;
-            }
-            out.push(Runs {
-                name: m.ident.to_string().trim_start_matches("r#").to_string(),
-                ty: args[0].clone(),
-                inputs_ty: args[1].clone(),
-                outputs_ty: args[2].clone(),
-                inputs: fields_of(items, &args[1]),
-            });
-        }
-    }
-    out
-}
-
-fn interfaces_of(file: &syn::File) -> Vec<String> {
-    fn walk(items: &[syn::Item], out: &mut Vec<String>) {
-        for it in items {
-            let (attrs, name) = match it {
-                syn::Item::Struct(s) => (&s.attrs, s.ident.to_string()),
-                syn::Item::Enum(e) => (&e.attrs, e.ident.to_string()),
-                syn::Item::Mod(m) => {
-                    if let Some((_, inner)) = &m.content {
-                        walk(inner, out);
-                    }
-                    continue;
-                }
-                _ => continue,
-            };
-            if quote::quote!(#(#attrs)*).to_string().contains("graph_ui :: Interface") {
-                out.push(name);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    walk(&file.items, &mut out);
-    out
-}
-
 /// The most names tried for an `export` line of their own.
 const MAX_TRIED: usize = 40;
-
-/// An input of the program the generated cell takes although no struct Rust runs takes it:
-/// its name, its Rust type, and whether that type has a `Default`.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Extra {
-    pub name: String,
-    pub ty: String,
-}
 
 /// The Rust a runner of this program is built on.
 pub fn runner_rust(src: &str, files: Files) -> Result<RunnerRust, String> {
@@ -157,6 +73,19 @@ pub fn runner_rust(src: &str, files: Files) -> Result<RunnerRust, String> {
 /// The same, with the generated cell also taking `extras` (the program's inputs that no
 /// exported struct takes), whose types `decls` declares.
 pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) -> Result<RunnerRust, String> {
+    if src.trim().is_empty() {
+        return Ok(RunnerRust {
+            rust: String::new(),
+            exports: Vec::new(),
+            runs: Vec::new(),
+            skipped: Vec::new(),
+            interfaces: Vec::new(),
+            default_cell: default_cell_with(&[], extras, decls),
+            program: String::new(),
+            facts: Facts::default(),
+            kinds: graph_codegen::runner::kinds(&[], &Facts::default()),
+        });
+    }
     let parsed = graph_syntax::book::parse_program_str(src).map_err(|e| format!("{}: {}", e.code, e.one_line()))?;
     let exported = parsed
         .items
@@ -201,10 +130,14 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
     } else {
         (syn::File { shebang: None, attrs: Vec::new(), items: Vec::new() }, Vec::new())
     };
+    let facts = if runs.is_empty() { Facts::default() } else { graph_codegen::runner::facts(&program, files, &runs) };
     Ok(RunnerRust {
         rust: prettyplease::unparse(&file),
         default_cell: default_cell_with(&runs, extras, decls),
         interfaces: interfaces_of(&file),
+        kinds: graph_codegen::runner::kinds(&runs, &facts),
+        facts,
+        program,
         exports,
         skipped,
         runs,
@@ -220,87 +153,9 @@ pub fn default_cell(runs: &[Runs]) -> String {
 
 /// The same; `run` also takes `extras`, inputs of the program that no struct Rust runs
 /// takes: they are given to the program's names by the notebook, and `run` has them to use.
+/// The cell is `graph_codegen::runner::cell` with no kind.
 pub fn default_cell_with(runs: &[Runs], extras: &[Extra], decls: &str) -> String {
-    // the parameters: each input once; one whose name another struct uses for another
-    // type is named for its struct
-    let mut params: Vec<(String, String)> = Vec::new();
-    let mut given: Vec<Vec<String>> = Vec::new();
-    for r in runs {
-        let mut names = Vec::new();
-        for (f, ty) in &r.inputs {
-            let name = match params.iter().find(|(n, _)| n == f) {
-                Some((_, t)) if t == ty => f.clone(),
-                Some(_) => format!("{}_{f}", r.name),
-                None => f.clone(),
-            };
-            if !params.iter().any(|(n, _)| *n == name) {
-                params.push((name.clone(), ty.clone()));
-            }
-            names.push(name);
-        }
-        given.push(names);
-    }
-    let own = params.len();
-    for e in extras {
-        if !params.iter().any(|(n, _)| *n == e.name) {
-            params.push((e.name.clone(), e.ty.clone()));
-        }
-    }
-    let passed: Vec<String> = params[own..].iter().map(|(n, _)| n.clone()).collect();
-    let mut s = String::new();
-    if runs.is_empty() {
-        s.push_str("use graph_ui::{runner, Interface};\n\n");
-    } else {
-        s.push_str("use graph_runtime::Graph;\nuse graph_ui::{runner, Interface};\nuse notebook::*;\n\n");
-    }
-    if !decls.trim().is_empty() {
-        s.push_str("// The types of the program's inputs that no exported struct takes.\n");
-        s.push_str(decls.trim_end());
-        s.push_str("\n\n");
-    }
-    s.push_str("/// The state: what is kept from one run to the next. Add fields, and write\n/// `impl Default` yourself when they need a start of their own.\n#[derive(Default)]\npub struct App {\n    runs: u32,\n}\n\n");
-    s.push_str("/// What a run gives: shown under this cell.\n#[derive(Interface)]\npub struct Out {\n");
-    for r in runs {
-        s.push_str(&format!("    pub {}: {},\n", r.name, r.outputs_ty));
-    }
-    s.push_str("    pub runs: u32,\n}\n\n#[runner]\nimpl App {\n    /// Each parameter is a run-time input: it is what the Inputs pane shows.\n");
-    let list: Vec<String> = params.iter().map(|(n, t)| format!("{n}: {t}")).collect();
-    let sig = format!("    pub fn run(&mut self, {}) -> Result<Out, String> {{\n", list.join(", "));
-    if sig.len() <= 100 || list.is_empty() {
-        s.push_str(&sig.replace("&mut self, )", "&mut self)"));
-    } else {
-        s.push_str("    pub fn run(\n        &mut self,\n");
-        for p in &list {
-            s.push_str(&format!("        {p},\n"));
-        }
-        s.push_str("    ) -> Result<Out, String> {\n");
-    }
-    s.push_str("        self.runs += 1;\n");
-    if runs.is_empty() {
-        s.push_str("        // No struct of the program has a Rust form to run yet (write `export name;` in a\n        // cell to see why). The inputs are given to the program's names all the same.\n");
-    }
-    if !passed.is_empty() {
-        s.push_str(&format!("        let _ = ({});\n", passed.iter().map(|n| format!("&{n}")).collect::<Vec<_>>().join(", ")));
-    }
-    for (r, names) in runs.iter().zip(&given) {
-        let fields: Vec<String> = r
-            .inputs
-            .iter()
-            .zip(names)
-            .map(|((f, _), n)| if f == n { format!("{f}: {n}.clone()") } else { format!("{f}: {n}.clone()") })
-            .collect();
-        s.push_str(&format!(
-            "        let {} = {}::eval({} {{ {} }}).map_err(|e| format!(\"{}: {{e}}\"))?;\n",
-            r.name,
-            r.ty,
-            r.inputs_ty,
-            fields.join(", "),
-            r.name
-        ));
-    }
-    let outs: Vec<String> = runs.iter().map(|r| format!("{}, ", r.name)).collect();
-    s.push_str(&format!("        Ok(Out {{ {}runs: self.runs }})\n    }}\n}}\n", outs.concat()));
-    s
+    graph_codegen::runner::cell(None, runs, &Facts::default(), extras, decls).unwrap_or_else(|e| format!("// {e}\n"))
 }
 
 #[cfg(test)]
@@ -362,8 +217,75 @@ mod extras {
         assert!(!cell.contains("use notebook"), "{cell}");
         syn::parse_file(&cell).unwrap();
         // one a struct takes already is not taken twice
-        let runs = [Runs { name: "p".into(), ty: "P".into(), inputs_ty: "PInputs".into(), outputs_ty: "POutputs".into(), inputs: vec![("n".into(), "i32".into())] }];
+        let runs = [Runs { name: "p".into(), ty: "P".into(), inputs_ty: "PInputs".into(), outputs_ty: "POutputs".into(), inputs: vec![("n".into(), "i32".into())], ..Default::default() }];
         let cell = default_cell_with(&runs, &extras, decls);
         assert!(cell.contains("pub fn run(&mut self, n: i32, size: Size)"), "{cell}");
+    }
+}
+
+/// Which programs of the notebook's examples have a Rust form, and the kinds of runner they
+/// fit (the Runner panel's build plan, step 1).
+#[cfg(test)]
+mod forms {
+    use super::*;
+
+    /// A program with each `include` naming its file by its name, and those files.
+    fn by_name(src: &str) -> String {
+        src.lines()
+            .map(|l| match l.trim_start().strip_prefix("include \"").and_then(|r| r.split_once('"')) {
+                Some((path, after)) => format!("include \"{}\"{after}", path.rsplit('/').next().unwrap_or(path)),
+                None => l.to_string(),
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+    const FILES: &[(&str, &str)] = &[
+        ("units.graph", include_str!("../../graph/examples/units/units.graph")),
+        ("html.graph", include_str!("../../graph-html/html.graph")),
+    ];
+
+    fn fit(r: &RunnerRust, k: Kind) -> bool {
+        r.kinds.iter().any(|(x, f)| *x == k && *f == Fit::Fits)
+    }
+
+    /// The sensor's `monitor` keeps `alarm`, `avg` and `last` (its `next` names them): it
+    /// fits Steps, and the Steps cell is Rust.
+    #[test]
+    fn the_sensor_monitor_keeps_three_fields_and_fits_steps() {
+        let src = by_name(include_str!("../../graph-web/examples/sensor_notebook.graph"));
+        let r = runner_rust(&format!("{src}\nexport monitor;\n"), Files::Given(FILES)).unwrap();
+        assert_eq!(r.facts.kept_of("monitor"), ["alarm", "avg", "last"]);
+        assert!(fit(&r, Kind::Steps) && !fit(&r, Kind::Messages), "{:?}", r.kinds);
+        let cell = r.cell(Some(Kind::Steps), &[], "").unwrap();
+        assert!(cell.contains("monitor: Option<Monitor>"), "{cell}");
+        assert!(cell.contains("g.set_samples(samples)"), "{cell}");
+        syn::parse_file(&cell).unwrap();
+    }
+
+    /// The counter's `update`, exported on its own, has a Rust form and fits Messages.
+    #[test]
+    fn the_counter_update_fits_messages() {
+        let src = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+        let r = runner_rust(src, Files::Refused).unwrap();
+        assert_eq!(r.facts.updates, ["step"]);
+        assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
+        let cell = r.cell(Some(Kind::Messages), &[], "").unwrap();
+        assert!(cell.contains("model: Option<i32>") && cell.contains("#[runner(state)]"), "{cell}");
+        // the same counter inside a `Reducer` of the HTML library: the same facts
+        let page = format!("include \"html.graph\";\n{}\ncounter: Reducer: {{ model: Count, start: 0, update: step, view: div: {{ body: [] }} }};\n", src.replace("export step;\n", ""));
+        let r = runner_rust(&format!("{page}export step;\n"), Files::Given(FILES)).unwrap();
+        assert!(fit(&r, Kind::Messages), "{:?}", r.kinds);
+    }
+
+    /// TodoMVC's `step` is in `run.update`, but has no Rust form yet (its `now` is a `match`
+    /// over a choice of structs the code generator does not write yet): it fits no kind until
+    /// it has one. When it does, it is a Messages runner.
+    #[test]
+    fn todomvc_step_has_no_rust_form_yet() {
+        let src = by_name(include_str!("../../graph-web/examples/todomvc.graph"));
+        match runner_rust(&format!("{src}\nexport step;\n"), Files::Given(FILES)) {
+            Err(e) => assert!(e.contains("no Rust form"), "{e}"),
+            Ok(r) => assert!(fit(&r, Kind::Messages), "{:?}", r.kinds),
+        }
     }
 }

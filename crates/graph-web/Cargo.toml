@@ -6,6 +6,7 @@ description = "A web REPL for the language: compile time, run time, the steps le
 
 [dependencies]
 graph-repl.workspace = true
+graph-codegen.workspace = true
 graph-compiler.workspace = true
 graph-syntax.workspace = true
 # the places of names and fields in a cell (spans), for the inline values

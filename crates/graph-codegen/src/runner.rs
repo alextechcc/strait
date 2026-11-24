@@ -231,9 +231,16 @@ impl Facts {
 /// fields from the lowering, and membership in `run.update` asked of the evaluator.
 pub fn facts(program: &str, files: Files, runs: &[Runs]) -> Facts {
     let mut out = Facts::default();
+    // each struct's name in the program, by its Rust type (its module may be named apart
+    // from it: `step_` beside an included file's `step`)
+    let mut names: Vec<(String, String)> = runs.iter().map(|r| (r.name.clone(), r.name.clone())).collect();
     if let Ok(c) = graph_compiler::Source::text(program).files(files).lower() {
-        for r in &c.items.runners {
-            let kept: Vec<String> = r.inputs.iter().filter(|(p, _, kept)| *kept && p.len() == 1).map(|(p, _, _)| p[0].clone()).collect();
+        for info in &c.items.runners {
+            let Some(r) = runs.iter().find(|r| r.ty == info.rust_name) else { continue };
+            if let Some(n) = names.iter_mut().find(|(m, _)| *m == r.name) {
+                n.1 = info.name.clone();
+            }
+            let kept: Vec<String> = info.inputs.iter().filter(|(p, _, kept)| *kept && p.len() == 1).map(|(p, _, _)| p[0].clone()).collect();
             if !kept.is_empty() {
                 out.kept.push((r.name.clone(), kept));
             }
@@ -243,13 +250,13 @@ pub fn facts(program: &str, files: Files, runs: &[Runs]) -> Facts {
         return out;
     }
     let mut probe = program.to_string();
-    for (k, r) in runs.iter().enumerate() {
-        probe.push_str(&format!("\n__runner_update_{k}: {} is run.update;", r.name));
+    for (k, (_, name)) in names.iter().enumerate() {
+        probe.push_str(&format!("\n__runner_update_{k}: {name} is run.update;"));
     }
     if let Ok(p) = graph_compiler::Source::text(&probe).files(files).evaluate() {
-        for (k, r) in runs.iter().enumerate() {
+        for (k, (module, _)) in names.iter().enumerate() {
             if p.show(&format!("__runner_update_{k}")).is_ok_and(|t| t == "true") {
-                out.updates.push(r.name.clone());
+                out.updates.push(module.clone());
             }
         }
     }

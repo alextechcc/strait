@@ -1,0 +1,703 @@
+//! The Runner panel's view of a program (worker job `flow`): every input with its whole set
+//! and the editor that set gives (`graph_codegen::runner::editor_with`), its current choices
+//! when they depend on other inputs, and the refusal of the value given, at the exact place
+//! in it (`comments[2].author`); and every struct Rust runs, with its inputs, its outputs and
+//! which inputs each output reads.
+//!
+//! What an editor cannot show of a set is not dropped: a part of the set the widget does not
+//! keep a value in (a condition, `% 2 == 0`, a struct's condition across its fields) is
+//! marked `checked` with the set as written, and the value given is checked against it by
+//! the evaluator here. A part whose set is said with another input (`author: in users`) is
+//! marked `from` those inputs, and its choices are the ones those inputs give now. A part
+//! another value decides (`user: author`) is marked `decided_by`, and is shown, not edited.
+
+use super::*;
+use graph_codegen::runner::{editor_with, field_path, member_path, widget_set, Marks};
+use graph_compiler::book::view::InputShape as S;
+use graph_syntax::book::{self as ast, BinOp, Entry, ExprKind};
+
+/// The program with values given to its inputs: a statement each.
+fn with(src: &str, values: &[(String, String)]) -> String {
+    let mut out = src.to_string();
+    for (n, v) in values {
+        out.push_str(&format!("\n{n}: {v};"));
+    }
+    out
+}
+
+fn why_of(e: &graph_compiler::Error) -> String {
+    format!("{}: {}", e.code, e.one_line())
+}
+
+/// The statement that says an input's set: its right side, from the last statement about
+/// the name (the one the notebook's runtime would narrow).
+fn statement_of(src: &str, name: &str) -> Option<ast::Expr> {
+    let p = ast::parse_program_str(src).ok()?;
+    p.items.iter().rev().find_map(|i| match i {
+        ast::Item::Statement(s) if s.left.as_name().is_some_and(|n| n.name == name) => Some(s.right.clone()),
+        _ => None,
+    })
+}
+
+/// Whether an expression says a set at its top (a list of members of a set, a struct of
+/// sets, `in xs`, a bound, a regex, `a: b`, `a | b`), rather than working a value out of
+/// others (a field read, arithmetic, a `match`).
+fn set_form(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ExprKind::Repeat { .. } | ExprKind::Struct { .. } | ExprKind::In(_) | ExprKind::Bound { .. } | ExprKind::Section(_) | ExprKind::Regex(_) | ExprKind::Any => true,
+        ExprKind::List { items, rest: None } => items.iter().all(set_form),
+        ExprKind::Binary { op: BinOp::Both | BinOp::Either, left, right, .. } => set_form(left) || set_form(right),
+        ExprKind::Name(_) => true,
+        _ => false,
+    }
+}
+
+/// The text of a span of `src` (1-based lines, 0-based columns): an expression as written.
+fn span_text(src: &str, sp: proc_macro2::Span) -> Option<String> {
+    let (s, e) = (sp.start(), sp.end());
+    if s.line == 0 {
+        return None;
+    }
+    let lines: Vec<&str> = src.lines().collect();
+    let mut out = String::new();
+    for l in s.line..=e.line {
+        let chars: Vec<char> = lines.get(l - 1)?.chars().collect();
+        let a = if l == s.line { s.column } else { 0 };
+        let b = if l == e.line { e.column.min(chars.len()) } else { chars.len() };
+        if a <= b {
+            out.extend(&chars[a..b]);
+        }
+        if l != e.line {
+            out.push('\n');
+        }
+    }
+    Some(out)
+}
+
+/// Whether a set written as a list of structs, a struct or a list says nothing beyond its
+/// parts that its editor does not show: a list `[m; _]`, a struct of fields with no
+/// conditions and no copies. Its parts' own sets are checked on their own.
+fn plain_form(e: &ast::Expr) -> bool {
+    match &e.kind {
+        ExprKind::Repeat { group, count } => {
+            // `_`, or at most so many (the editor's most)
+            let count_shown = matches!(count.kind, ExprKind::Any | ExprKind::Bound { op: ast::Compare::Le, .. });
+            count_shown && matches!(&group.kind, ExprKind::List { items, rest: None } if items.len() == 1 && (plain_form(&items[0]) || member_of_set(&items[0])))
+        }
+        ExprKind::Struct { entries } => entries.iter().all(|en| match en {
+            Entry::Statement(s) => s.left.as_name().is_some() && (plain_form(&s.right) || !matches!(s.right.kind, ExprKind::Repeat { .. } | ExprKind::Struct { .. })),
+            Entry::Copy { .. } => false,
+        }),
+        _ => false,
+    }
+}
+
+/// A list's members written as a set's name (`[Item; <= 4]`): what that set says of each
+/// member is checked as the members' own set (the probe at `[]`).
+fn member_of_set(e: &ast::Expr) -> bool {
+    matches!(e.kind, ExprKind::Name(_))
+}
+
+/// The names an expression reads (`in users` reads `users`).
+fn names_in(e: &ast::Expr) -> Vec<String> {
+    let mut out = Vec::new();
+    e.each(&mut |x: &ast::Expr| {
+        if let ExprKind::Name(n) | ExprKind::Outer { name: n, .. } = &x.kind {
+            if !out.contains(&n.name) {
+                out.push(n.name.clone());
+            }
+        }
+    });
+    out
+}
+
+/// The name a path of reads starts at (`comments[0].user` starts at `comments`).
+fn root_name(e: &ast::Expr) -> Option<&str> {
+    match &e.kind {
+        ExprKind::Name(n) | ExprKind::Outer { name: n, .. } => Some(&n.name),
+        ExprKind::Field { base, .. } | ExprKind::Index { base, .. } => root_name(base),
+        _ => None,
+    }
+}
+
+/// What the statement of an input says of each part of it, by path: the inputs a part's set
+/// is said with (`from`), and a part another value decides (`decided`).
+fn syntax_marks(e: &ast::Expr, at: &str, inputs: &[String], me: &str, fields: &[String], marks: &mut Marks) {
+    match &e.kind {
+        ExprKind::Binary { op: BinOp::Both, left, right, .. } => {
+            syntax_marks(left, at, inputs, me, fields, marks);
+            syntax_marks(right, at, inputs, me, fields, marks);
+        }
+        ExprKind::Repeat { group, .. } => {
+            if let ExprKind::List { items, rest: None } = &group.kind {
+                if let [m] = items.as_slice() {
+                    syntax_marks(m, &member_path(at), inputs, me, fields, marks);
+                }
+            }
+        }
+        ExprKind::Struct { entries } => {
+            let own: Vec<String> = entries
+                .iter()
+                .filter_map(|en| match en {
+                    Entry::Statement(s) => s.left.as_name().map(|n| n.name.clone()),
+                    _ => None,
+                })
+                .collect();
+            for en in entries {
+                if let Entry::Statement(s) = en {
+                    if let Some(n) = s.left.as_name() {
+                        syntax_marks(&s.right, &field_path(at, &n.name), inputs, me, &own, marks);
+                    }
+                }
+            }
+        }
+        _ => {
+            // a field written as another value (`user: author`, `user: comments[0].user`):
+            // decided by it, when that is an input (or this one) and not a field beside it
+            if !at.is_empty() {
+                if let Some(r) = root_name(e) {
+                    let plain = matches!(e.kind, ExprKind::Name(_) | ExprKind::Outer { .. } | ExprKind::Field { .. } | ExprKind::Index { .. });
+                    let outer = matches!(e.kind, ExprKind::Outer { .. }) || !fields.iter().any(|f| f == r);
+                    if plain && outer && (inputs.iter().any(|i| i == r) || r == me) {
+                        marks.decided.insert(at.to_string(), e.to_string());
+                        return;
+                    }
+                }
+            }
+            let from: Vec<String> = names_in(e).into_iter().filter(|n| n != me && inputs.contains(n) && !fields.contains(n)).collect();
+            if !from.is_empty() {
+                marks.from.insert(at.to_string(), from);
+            }
+        }
+    }
+}
+
+/// Each part of a shape that has a set of its own as the language writes it (a number, a
+/// text, a value typed in the language), by path.
+fn leaf_sets(s: &S, at: &str, out: &mut Vec<(String, S)>) {
+    match s {
+        S::Text { .. } | S::Str { .. } | S::Number { .. } => out.push((at.to_string(), s.clone())),
+        S::Optional(x) => leaf_sets(x, at, out),
+        S::List { member, .. } | S::SetData { member } => leaf_sets(member, &member_path(at), out),
+        S::Tuple(items) => {
+            for (k, x) in items.iter().enumerate() {
+                leaf_sets(x, &format!("{at}[{k}]"), out);
+            }
+        }
+        S::Struct { fields, .. } => {
+            for (f, x) in fields {
+                leaf_sets(x, &field_path(at, f), out);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn set_of(s: &S) -> Option<&str> {
+    match s {
+        S::Text { set, .. } | S::Str { set, .. } | S::Number { set, .. } => Some(set),
+        _ => None,
+    }
+}
+
+/// Of each probe `(widget) is (set)`, whether the program says `true`: every value the
+/// widget lets through is in the set. One program for all of them; if it does not build,
+/// each on its own.
+fn probes_true(base: &str, probes: &[String]) -> Vec<bool> {
+    let text = |ps: &[(usize, &String)]| {
+        let mut t = base.to_string();
+        for (k, p) in ps {
+            t.push_str(&format!("\n__flow_probe_{k}: {p};"));
+        }
+        t
+    };
+    let all: Vec<(usize, &String)> = probes.iter().enumerate().collect();
+    let read = |p: &graph_compiler::book::BookProgram, k: usize| p.show(&format!("__flow_probe_{k}")).is_ok_and(|t| t == "true");
+    match compile(&text(&all)) {
+        Ok(p) => (0..probes.len()).map(|k| read(&p, k)).collect(),
+        Err(_) => all
+            .iter()
+            .take(24)
+            .map(|one| compile(&text(&[*one])).is_ok_and(|p| read(&p, one.0)))
+            .chain(std::iter::repeat(false))
+            .take(probes.len())
+            .collect(),
+    }
+}
+
+/// Where in a value given to an input it is refused: the deepest part whose own set refuses
+/// it (`comments[2].author`), with the compiler's reason; `None` when no part does (the whole
+/// is refused: its length, a condition across its fields).
+fn refused_part(base: &str, name: &str, s: &S, v: &Value) -> Option<(String, String)> {
+    // each part with a set of its own, with what was given there
+    fn parts(s: &S, v: &Value, at: &str, out: &mut Vec<(String, String, String)>) {
+        match (s, v) {
+            (S::Values(vals), _) => {
+                // a value not one of them is written as its kind writes it, to be refused
+                let quoted = vals.iter().any(|x| x.starts_with('"'));
+                let t = crate::ui::shape_text(s, v).ok().or_else(|| match v {
+                    Value::String(t) if quoted => Some(format!("{t:?}")),
+                    Value::String(t) => Some(t.clone()),
+                    Value::Number(n) => Some(n.to_string()),
+                    _ => None,
+                });
+                if let Some(t) = t {
+                    out.push((at.to_string(), vals.join(" | "), t));
+                }
+            }
+            (S::Text { set, .. } | S::Str { set, .. } | S::Number { set, .. }, _) => {
+                if let Ok(t) = crate::ui::shape_text(s, v) {
+                    out.push((at.to_string(), set.clone(), t));
+                }
+            }
+            (S::Optional(x), Value::Object(o)) if o.contains_key("some") => parts(x, &o["some"], at, out),
+            (S::List { member, .. } | S::SetData { member }, Value::Array(xs)) => {
+                for (k, x) in xs.iter().enumerate() {
+                    parts(member, x, &format!("{at}[{k}]"), out);
+                }
+            }
+            (S::Tuple(items), Value::Array(xs)) => {
+                for (k, (i, x)) in items.iter().zip(xs).enumerate() {
+                    parts(i, x, &format!("{at}[{k}]"), out);
+                }
+            }
+            (S::Struct { fields, .. }, Value::Object(o)) => {
+                for (f, x) in fields {
+                    if let Some(y) = o.get(f) {
+                        parts(x, y, &format!("{at}.{f}"), out);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut ps = Vec::new();
+    parts(s, v, name, &mut ps);
+    if ps.is_empty() {
+        return None;
+    }
+    let mut text = base.to_string();
+    for (k, (_, set, given)) in ps.iter().enumerate() {
+        text.push_str(&format!("\n__flow_part_{k}: ({set}): ({given});"));
+    }
+    let e = compile(&text).err()?;
+    let msg = e.one_line();
+    let k: usize = msg.split("`__flow_part_").nth(1)?.split(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
+    let (path, _, _) = &ps[k];
+    let why = msg.replace(&format!("`__flow_part_{k}` has no value: "), "").replace(&format!("`__flow_part_{k}`"), "it");
+    Some((path.clone(), plain_lines(&format!("{}: {why}", e.code), base.lines().count())))
+}
+
+/// A shape and a value from the page with each part another value decides that is one
+/// value now (so not in the shape) put back, as the program writes it (`user: author`).
+fn with_decided(s: &S, v: &Value, decided: &HashMap<String, String>) -> (S, Value) {
+    fn put(s: &mut S, v: &mut Value, path: &str, by: &str) {
+        let (head, rest) = match path.strip_prefix("[]") {
+            Some(r) => ("[]", r.trim_start_matches('.')),
+            None => {
+                let cut = path.find(['.', '[']).unwrap_or(path.len());
+                (&path[..cut], path[cut..].trim_start_matches('.'))
+            }
+        };
+        match s {
+            S::Optional(x) => {
+                if let Some(inner) = v.as_object_mut().and_then(|o| o.get_mut("some")) {
+                    put(x, inner, path, by);
+                }
+            }
+            S::List { member, .. } | S::SetData { member } if head == "[]" => {
+                if let Some(xs) = v.as_array_mut() {
+                    for x in xs.iter_mut() {
+                        put(member, x, rest, by);
+                    }
+                }
+                // the shape too, when there are no members to reach it through
+                put(member, &mut Value::Null, rest, by);
+            }
+            S::Struct { fields, .. } => {
+                if rest.is_empty() {
+                    let written = S::Text { set: by.to_string(), start: Some(by.to_string()) };
+                    match fields.iter_mut().find(|(f, _)| f == head) {
+                        Some((_, x)) => *x = written,
+                        None => fields.push((head.to_string(), written)),
+                    }
+                    if let Some(o) = v.as_object_mut() {
+                        o.insert(head.to_string(), Value::String(by.to_string()));
+                    }
+                } else if let Some((_, x)) = fields.iter_mut().find(|(f, _)| f == head) {
+                    let mut none = Value::Null;
+                    let inner = v.as_object_mut().and_then(|o| o.get_mut(head)).unwrap_or(&mut none);
+                    put(x, inner, rest, by);
+                }
+            }
+            _ => {}
+        }
+    }
+    let (mut s, mut v) = (s.clone(), v.clone());
+    for (path, by) in decided {
+        put(&mut s, &mut v, path, by);
+    }
+    (s, v)
+}
+
+/// The `flow` job. `src` is the program; `exported` the program with the `export` lines its
+/// runner adds (the structs Rust runs); `given` the values given so far
+/// (`[[path, value, kind]]`, `kind` `"ui"` for a value in its editor's JSON form, else a
+/// value written in the language); `cells` the notebook's cells, to say which declares each
+/// input.
+pub(crate) fn flow_job(src: &str, exported: &str, names: &[String], questions: &Value, given: &Value, cells: &[notebook::Cell]) -> Result<Value, String> {
+    let asked: Vec<String> = questions
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|q| q[1].as_array().cloned().unwrap_or_default())
+        .filter_map(|x| x[1].as_str().map(str::to_string))
+        .collect();
+    let roles = roles(src, &asked);
+    let p0 = compile(src).map_err(|e| why_of(&e))?;
+    // the inputs: names written as a set and nothing more, that the program takes as values.
+    // One whose set is said with another input (`in users`) may have no editor until that
+    // one is given: it is looked at again with the others given.
+    let mut inputs: Vec<(String, S, String, Option<(String, bool)>)> = Vec::new();
+    let mut later: Vec<String> = Vec::new();
+    // (a name whose set is said with another input's value, `[{ author: in users }; _]`, is
+    // one `roles` counts as computed from it; it is still a set to give a value of)
+    let candidates: Vec<&String> = names
+        .iter()
+        .filter(|r| roles.taken.contains(*r) && (!roles.computed.contains(*r) || statement_of(src, r).is_some_and(|e| set_form(&e))))
+        .collect();
+    let cand_names: Vec<String> = candidates.iter().map(|n| n.to_string()).collect();
+    for r in &candidates {
+        match p0.tree(r, 1, 50) {
+            Ok(t) if t.kind == "set" => match t.shape {
+                Some(sh) => inputs.push(((*r).clone(), sh, t.text.clone(), t.default.clone())),
+                None => later.push((*r).clone()),
+            },
+            Ok(_) => {}
+            Err(_) => later.push((*r).clone()),
+        }
+    }
+    let mut values: Vec<(String, String, Value)> = Vec::new();
+    let mut refusals: HashMap<String, (String, String)> = HashMap::new();
+    let mut taken: Vec<(String, String, Value)> = Vec::new();
+    let pairs = |vs: &[(String, String, Value)]| -> Vec<(String, String)> { vs.iter().map(|(p, t, _)| (p.clone(), t.clone())).collect() };
+    for round in 0..2 {
+        if round == 1 {
+            if later.is_empty() {
+                break;
+            }
+            let Ok(q) = compile(&with(src, &pairs(&taken))) else { break };
+            for r in &later {
+                if let Ok(t) = q.tree(r, 1, 50) {
+                    if let (true, Some(sh)) = (t.kind == "set", t.shape) {
+                        inputs.push((r.clone(), sh, t.text.clone(), t.default.clone()));
+                    }
+                }
+            }
+        }
+        // the values given to the inputs found in this round: each written in the language,
+        // the last of each path
+        let fresh: Vec<String> = inputs.iter().map(|(n, ..)| n.clone()).filter(|n| (round == 0) != later.contains(n)).collect();
+        let mut these: Vec<(String, String, Value)> = Vec::new();
+        for g in given.as_array().into_iter().flatten() {
+            let path = g[0].as_str().unwrap_or("").to_string();
+            if !fresh.contains(&path) {
+                continue;
+            }
+            let Some((_, sh, ..)) = inputs.iter().find(|(n, ..)| *n == path) else { continue };
+            let text = match g[2].as_str().unwrap_or("value") {
+                "ui" => {
+                    // a part another value decides is written as the program writes it
+                    // (`user: author`), whatever the page sent for it
+                    let mut m = Marks::default();
+                    if let Some(e) = statement_of(src, &path) {
+                        syntax_marks(&e, "", &cand_names, &path, &[], &mut m);
+                    }
+                    let (sh, v) = with_decided(sh, &g[1], &m.decided);
+                    crate::ui::shape_text(&sh, &v)
+                }
+                kind => Ok(literal(kind, g[1].as_str().unwrap_or(""))),
+            };
+            these.retain(|(p, ..)| *p != path);
+            refusals.remove(&path);
+            match text {
+                Ok(t) => these.push((path, t, g[1].clone())),
+                Err(why) => {
+                    refusals.insert(path.clone(), (path, why));
+                }
+            }
+        }
+        // each value taken on top of those taken before it; one the program refuses is not
+        let mut all = taken.clone();
+        all.extend(these.iter().cloned());
+        if compile(&with(src, &pairs(&all))).is_ok() {
+            taken = all;
+        } else {
+            for v in &these {
+                let mut trial = taken.clone();
+                trial.push(v.clone());
+                match compile(&with(src, &pairs(&trial))) {
+                    Ok(_) => taken = trial,
+                    Err(e) => {
+                        refusals.insert(v.0.clone(), (v.0.clone(), plain_lines(&why_of(&e), src.lines().count())));
+                    }
+                }
+            }
+        }
+        values.extend(these);
+    }
+    let input_names: Vec<String> = inputs.iter().map(|(n, ..)| n.clone()).collect();
+    let p = compile(&with(src, &pairs(&taken))).map_err(|e| why_of(&e))?;
+
+    // the runners: which struct takes which input, and which it keeps
+    let runners = if exported.trim().is_empty() { Vec::new() } else { lowered(exported).map(|c| c.items.runners).unwrap_or_default() };
+    let mut out_inputs = Vec::new();
+    for (name, s0, set, default) in &inputs {
+        let others: Vec<(String, String, Value)> = taken.iter().filter(|(p, ..)| p != name).cloned().collect();
+        let stmt = statement_of(src, name);
+        // what the statement says of the parts: their sets said with other inputs, and
+        // parts other values decide
+        let mut marks = Marks::default();
+        if let Some(e) = &stmt {
+            syntax_marks(e, "", &input_names, name, &[], &mut marks);
+        }
+        let depends = !marks.from.is_empty() || !marks.decided.is_empty() || roles.uses.get(name).is_some_and(|u| u.iter().any(|x| x != name && input_names.contains(x)));
+        // the shape as it is now, with the other inputs given: a choice said with them is
+        // the choices they give
+        let base = with(src, &pairs(&others));
+        let shape = if depends && !others.is_empty() {
+            compile(&base).ok().and_then(|q| q.tree(name, 1, 50).ok()).and_then(|t| t.shape).unwrap_or_else(|| s0.clone())
+        } else {
+            s0.clone()
+        };
+        // what a widget cannot show: each part with a set of its own whose widget lets
+        // through more than it, and the whole
+        let mut leaves = Vec::new();
+        leaf_sets(&shape, "", &mut leaves);
+        let mut probes: Vec<(String, String, String)> = Vec::new();
+        for (at, leaf) in &leaves {
+            if marks.decided.contains_key(at) {
+                continue;
+            }
+            let Some(lset) = set_of(leaf) else { continue };
+            let w = widget_set(&editor_with(leaf, &Marks::default()));
+            match w {
+                Some(w) => probes.push((at.clone(), lset.to_string(), format!("({w}) is ({lset})"))),
+                None => {
+                    marks.checked.insert(at.clone(), lset.to_string());
+                }
+            }
+        }
+        let whole = stmt.as_ref().and_then(|e| span_text(src, e.span)).unwrap_or_else(|| set.clone());
+        // a list of a set's members (`[Item; <= 4]`): each member's editor against that set
+        if let Some(ExprKind::Repeat { group, .. }) = stmt.as_ref().map(|e| &e.kind) {
+            if let ExprKind::List { items, rest: None } = &group.kind {
+                if let ([m], S::List { member, .. }) = (items.as_slice(), &shape) {
+                    if member_of_set(m) && !leaves.iter().any(|(at, _)| at == "[]") {
+                        let mset = m.to_string();
+                        match widget_set(&editor_with(member, &Marks::default())) {
+                            Some(w) => probes.push(("[]".into(), mset.clone(), format!("({w}) is ({mset})"))),
+                            None => {
+                                marks.checked.insert("[]".into(), mset);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !leaves.iter().any(|(at, _)| at.is_empty()) && !stmt.as_ref().is_some_and(plain_form) {
+            match widget_set(&editor_with(&shape, &marks)) {
+                Some(w) => probes.push((String::new(), whole.clone(), format!("({w}) is ({whole})"))),
+                None => {
+                    marks.checked.insert(String::new(), whole.clone());
+                }
+            }
+        }
+        let texts: Vec<String> = probes.iter().map(|(_, _, t)| t.clone()).collect();
+        for ((at, lset, _), ok) in probes.iter().zip(probes_true(&base, &texts)) {
+            if !ok {
+                marks.checked.insert(at.clone(), lset.clone());
+            }
+        }
+        let mut ui = editor_with(&shape, &marks);
+        // a part another value decides that is one value now (`user: author`, `author`
+        // given) is not in the shape (nothing to give it): it is shown all the same, with the
+        // editor it had before, marked as decided; what the page sends for it is not used
+        for (at, by) in &marks.decided {
+            if at_path(&shape, at).is_none() {
+                let before = at_path(s0, at).map(|x| editor_with(x, &Marks::default())).unwrap_or(graph_ui::Ui::Expr { set: by.clone() });
+                add_field(&mut ui, at, graph_ui::Ui::Decided { of: Box::new(before), by: by.clone() });
+            }
+        }
+        // the choices of the parts said with other inputs, as they are now
+        let mut options = serde_json::Map::new();
+        fn choices(ui: &graph_ui::Ui) -> Option<Value> {
+            use graph_ui::Ui;
+            match ui {
+                Ui::OneOf { values, .. } => Some(Value::Array(values.iter().map(|v| serde_json::from_str(&v.to_string()).unwrap_or(Value::Null)).collect())),
+                Ui::Enum { variants, .. } if variants.iter().all(|(_, u)| *u == Ui::Unit) => Some(json!(variants.iter().map(|(l, _)| l.clone()).collect::<Vec<_>>())),
+                Ui::Int { min: Some(a), max: Some(b), .. } => {
+                    let (a, b) = (a.parse::<i128>().ok()?, b.parse::<i128>().ok()?);
+                    (b >= a && b - a < 64).then(|| json!((a..=b).map(|x| x as i64).collect::<Vec<_>>()))
+                }
+                Ui::Checked { of, .. } | Ui::From { of, .. } | Ui::Decided { of, .. } | Ui::Option(of) => choices(of),
+                _ => None,
+            }
+        }
+        fn add_field(ui: &mut graph_ui::Ui, path: &str, field: graph_ui::Ui) {
+            use graph_ui::Ui;
+            let (parent, name) = match path.rfind('.') {
+                Some(k) => (&path[..k], &path[k + 1..]),
+                None if path.starts_with("[]") => return,
+                None => ("", path),
+            };
+            fn find<'a>(ui: &'a mut Ui, path: &str) -> Option<&'a mut Ui> {
+                if path.is_empty() {
+                    return match ui {
+                        Ui::Checked { of, .. } | Ui::From { of, .. } | Ui::Option(of) => find(of, path),
+                        other => Some(other),
+                    };
+                }
+                match ui {
+                    Ui::Checked { of, .. } | Ui::From { of, .. } | Ui::Option(of) => find(of, path),
+                    Ui::List { item, .. } | Ui::Set { item } => find(item, path.strip_prefix("[]")?.trim_start_matches('.')),
+                    Ui::Struct { fields, .. } => {
+                        let cut = path.find(['.', '[']).unwrap_or(path.len());
+                        let (head, rest) = (&path[..cut], path[cut..].trim_start_matches('.'));
+                        find(&mut fields.iter_mut().find(|(f, _)| f == head)?.1, rest)
+                    }
+                    _ => None,
+                }
+            }
+            if let Some(Ui::Struct { fields, .. }) = find(ui, parent) {
+                if !fields.iter().any(|(f, _)| f == name) {
+                    fields.push((name.to_string(), field));
+                }
+            }
+        }
+        fn at_path<'a>(s: &'a S, path: &str) -> Option<&'a S> {
+            if path.is_empty() {
+                return Some(s);
+            }
+            let (head, rest) = match path.strip_prefix("[]") {
+                Some(r) => ("[]", r.strip_prefix('.').unwrap_or(r)),
+                None => {
+                    let cut = path.find(['.', '[']).unwrap_or(path.len());
+                    (&path[..cut], path[cut..].strip_prefix('.').unwrap_or(&path[cut..]))
+                }
+            };
+            match (s, head) {
+                (S::List { member, .. } | S::SetData { member }, "[]") => at_path(member, rest),
+                (S::Optional(x), _) => at_path(x, path),
+                (S::Struct { fields, .. }, f) => at_path(&fields.iter().find(|(g, _)| g == f)?.1, rest),
+                _ => None,
+            }
+        }
+        for at in marks.from.keys() {
+            let c = at_path(&shape, at).map(|x| editor_with(x, &Marks::default())).and_then(|u| choices(&u));
+            options.insert(at.clone(), c.unwrap_or(Value::Null));
+        }
+        // the value given: taken, or refused (where, and why); the last one taken stays
+        let given_value = taken.iter().find(|(p, ..)| p == name).map(|(_, _, v)| v.clone());
+        let refusal = refusals.get(name).map(|(_, why)| {
+            let sent = values.iter().find(|(p, ..)| p == name).map(|(_, _, v)| v.clone());
+            let at = sent.as_ref().and_then(|v| refused_part(&base, name, &shape, v));
+            match at {
+                Some((path, w)) => json!({ "path": path, "why": w, "whole": why }),
+                None => json!({ "path": name, "why": why }),
+            }
+        });
+        let start = default
+            .as_ref()
+            .map(|(t, _)| t.clone())
+            .or_else(|| shape.start())
+            .and_then(|t| crate::ui::shape_value(&shape, &t))
+            .or_else(|| serde_json::from_str(&graph_codegen::runner::start_of(&ui).to_string()).ok())
+            .map(|v| json!([v]));
+        let kept_by: Vec<String> = runners
+            .iter()
+            .filter(|r| r.inputs.iter().any(|(p, _, kept)| *kept && p.len() == 1 && p[0] == *name))
+            .map(|r| r.name.clone())
+            .collect();
+        let cell = cells.iter().rev().find(|c| defined_names(&c.code).contains(name)).map(|c| c.id.clone());
+        out_inputs.push(json!({
+            "path": name,
+            "set": whole,
+            "ui": crate::ui::json_of(&ui),
+            "start": start,
+            "value": given_value.map(|v| json!([v])),
+            "kept": !kept_by.is_empty(),
+            "kept_by": kept_by,
+            "cell": cell,
+            "from": marks.from.values().flatten().fold(Vec::<String>::new(), |mut a, n| { if !a.contains(n) { a.push(n.clone()); } a }),
+            "options": options,
+            "refusal": refusal,
+        }));
+    }
+
+    // the structs Rust runs: what each takes and gives, and which inputs each output reads
+    let mut structs = Vec::new();
+    let mut taken_by_some: Vec<String> = Vec::new();
+    for r in &runners {
+        let ins: Vec<Value> = r
+            .inputs
+            .iter()
+            .map(|(path, kind, kept)| {
+                let top = &path[0];
+                if path.len() == 1 && input_names.contains(top) && !taken_by_some.contains(top) {
+                    taken_by_some.push(top.clone());
+                }
+                json!({ "path": path.join("."), "kind": kind, "kept": kept, "input": (path.len() == 1 && input_names.contains(top)).then_some(top) })
+            })
+            .collect();
+        let outs: Vec<Value> = r
+            .outputs
+            .iter()
+            .map(|path| {
+                let full = format!("{}.{}", r.name, path.join("."));
+                json!({ "path": path.join("."), "set": p.type_of(&full).ok(), "value": p.show(&full).ok() })
+            })
+            .collect();
+        // each output: the inputs its steps reach
+        let mut reads = serde_json::Map::new();
+        if let Ok(steps) = p0.steps(&r.name) {
+            let prefix = format!("{}.", r.name);
+            let ins_of = |k: usize| -> Vec<String> {
+                let mut seen = vec![k];
+                let mut found = Vec::new();
+                let mut i = 0;
+                while i < seen.len() {
+                    let st = &steps[seen[i]];
+                    if st.op == "input" {
+                        let at = if st.path.is_empty() { st.text.clone() } else { st.path.clone() };
+                        let at = at.strip_prefix(&prefix).unwrap_or(&at).to_string();
+                        if !found.contains(&at) {
+                            found.push(at);
+                        }
+                    }
+                    for &x in &st.reads {
+                        if x < steps.len() && !seen.contains(&x) {
+                            seen.push(x);
+                        }
+                    }
+                    i += 1;
+                }
+                found
+            };
+            for path in &r.outputs {
+                let want = format!("{prefix}{}", path.join("."));
+                if let Some(k) = steps.iter().rposition(|st| st.path == want) {
+                    reads.insert(path.join("."), json!(ins_of(k)));
+                }
+            }
+        }
+        structs.push(json!({ "name": r.name, "rust": r.rust_name, "inputs": ins, "outputs": outs, "reads": reads }));
+    }
+    let extras: Vec<&String> = input_names.iter().filter(|n| !taken_by_some.contains(n)).collect();
+    Ok(json!({
+        "inputs": out_inputs,
+        "structs": structs,
+        "extras": extras,
+        "refusals": refusals.values().map(|(p, w)| json!([p, w])).collect::<Vec<_>>(),
+    }))
+}

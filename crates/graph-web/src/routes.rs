@@ -173,6 +173,8 @@ impl App {
                 Response::json(json!({ "ok": true }))
             }
             ("GET", "/api/runners") => self.runners(&s),
+            ("GET", "/api/flow") => self.flow(&mut s, &form(&req.query)),
+            ("POST", "/api/flow") => self.flow(&mut s, &form(&req.body)),
             ("POST", "/api/run") => self.run(&mut s, &form(&req.body)),
             ("GET", "/api/steps") => self.steps(&s, get(&form(&req.query), "name").unwrap_or("")),
             ("GET", "/api/rust") => self.rust(&s),

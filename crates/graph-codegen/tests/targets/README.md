@@ -28,6 +28,17 @@ dev-dependencies (structure round S2).
 | `lists.rs` | `tagged` (a tuple), `pairs` (a `Vec` of groups), `shapes` (sets made of parts tested as the program runs) | 340 | 277 |
 | `choices.rs` | `one`, `maybe` (a choice of values of different Rust types), `flags` (`[A \| B; _]`), `column` (`[A; _] \| [B; _]`) | 430 | 362 |
 | `shares.rs` | `THIRD` (a `const` `Ratio<i32>`), `split` (`cents / people`, a `Ratio<i32>`), `scaled` (`Rational & >= 0`, a `BigRational` tested at the door) | 246 | 222 |
+| `counter.rs` | the counter's `update` (book, State: "Reducers"), `export step;` | — | — |
+
+## Runner cells
+
+`runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
+each over one of the targets above, which the test crate includes as the module `notebook`:
+`plain.rs` (no kind, over `thermostat_ui.rs`), `steps.rs` (Steps, over `monitor.rs`: the
+monitor is made at the first step and stepped with `set_samples` and `settle`), and
+`messages.rs` (Messages, over `counter.rs`: the model is kept as the runner's state). Each
+is hand-written first; `the_…_cell_matches_its_target` checks that the generator writes the
+same tokens, and `the_runner_cells_run` runs them.
 
 Every target writes its `graph_runtime::Graph` impl with one `graph_runtime::impl_graph!`
 line, as the generated code does; its last word,
