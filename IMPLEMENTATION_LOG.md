@@ -2286,3 +2286,21 @@ stages, each with the workspace's tests.
   another input a condition of the struct (`member_conditions`). Target:
   `crates/graph-codegen/tests/targets/members.rs`; the generated code and the evaluator agree
   (`crates/graph/tests/door_checks.rs`).
+
+## A page of elements from a list Rust gives: refused, not a panic (2026-11-24, after merging `compiler-gaps`)
+
+- **The panic**: `P: { names: [Str; _], page: ul: { body: [li: { body: n } for n in names] } }`.
+  Since `compiler-gaps` the evaluator works the page out, so lowering made it an output; each
+  `li` keeps its parts (`with`: `"li"`, its attributes `[]`, its body `[n]`), a choice
+  `Str | [] | [Str]` with a store of its own (`PPageItem`). A list's variant is named for
+  its members, and `[]` (Rust's `()`) has none: the name was empty and `Ident::new`
+  panicked. The list of none is now the variant `Empty` (book, "What the compiler makes").
+- **Then the refusal**: the list of `li`s with those parts still has no Rust type, and the
+  code generator said so as `E-PORT-TYPE` with no field named. A type error met while a
+  struct the lowering accepted is generated is a part not built yet: it is refused as
+  `E-UNSUPPORTED`, naming the first output whose values reach a value with no Rust type
+  (`name_the_output`, `graph-codegen/src/lib.rs`).
+- `P: { done: Bool, page: toggle: { checked: done } }` is still refused, by the lowering:
+  `toggle`'s `checked: false` narrowed with `done` leaves `format` a list not known when
+  compiling. (`{ ..toggle, checked: done }.view.html` is the form that builds.) Both stay
+  in `an_export_whose_only_output_fails_names_the_field`.

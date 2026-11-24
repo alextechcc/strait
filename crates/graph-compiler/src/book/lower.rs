@@ -4197,6 +4197,8 @@ impl Lower<'_> {
             Repr::Str => "Str".into(),
             Repr::Unit(k) => self.ev.cx.tags[*k].name.clone(),
             Repr::Vector(e) | Repr::Array(e, _) => self.variant_name(e),
+            // the list of no members (`[]`, Rust's `()`): there is nothing to name it for
+            Repr::Tuple(rs) if rs.is_empty() => "Empty".into(),
             Repr::Tuple(rs) => rs.iter().map(|x| self.variant_name(x)).collect(),
             Repr::Map(..) | Repr::HashMap(..) => "Map".into(),
             Repr::Extern(id) => match self.stores.iter().find(|s| s.ty == *id) {

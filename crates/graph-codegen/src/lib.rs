@@ -301,6 +301,38 @@ fn int_lit(v: &Rat, ty: IntTy) -> TokenStream {
 }
 
 impl<'c> Gen<'c> {
+    /// An exported struct one of whose values has no Rust type (a list of elements, each
+    /// with a list of parts of different kinds, worked out from a list Rust gives): the
+    /// program is sound (the evaluator works it out), so this is a part not built yet, and
+    /// the refusal names the field it is made for. Another error is returned as it is.
+    fn name_the_output(&mut self, ge: &GraphExport, e: Error) -> Error {
+        if e.code != "E-PORT-TYPE" {
+            return e;
+        }
+        for o in &ge.outputs {
+            let mut seen = BTreeSet::new();
+            let mut stack = vec![o.term];
+            while let Some(t) = stack.pop() {
+                if !seen.insert(t) {
+                    continue;
+                }
+                let d = self.cx.term_desc[t as usize].clone();
+                if !self.cx.has_repr(&d, ge.span) {
+                    return Error::new(
+                        "E-UNSUPPORTED",
+                        e.at,
+                        format!(
+                            "`{}` is exported, but has no Rust form yet: the field `{}`: not built yet: a value it is made from has no Rust type ({})",
+                            ge.name, o.name, e.message
+                        ),
+                    );
+                }
+                stack.extend(self.cx.terms[t as usize].children());
+            }
+        }
+        e
+    }
+
     fn repr(&mut self, t: TermId) -> G<Repr> {
         let d = self.cx.term_desc[t as usize].clone();
         let r = diag(self.cx.repr_of(&d, self.span));
@@ -3069,6 +3101,7 @@ impl<'c> Gen<'c> {
             }
             Err(e) => Err(e),
         };
+        let r = r.map_err(|e| self.name_the_output(ge, e));
         self.pre = Prepass::default();
         self.out.known.clear();
         let inner = std::mem::replace(&mut self.out.helpers, outer);
