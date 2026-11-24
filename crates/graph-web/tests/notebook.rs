@@ -368,8 +368,8 @@ fn only_template_values_get_notebook_previews() {
     let t = tree(&app, &mut sid, json!([]));
     assert!(root(&t, "sam")["html"].is_null());
     let page = call(&app, &mut None, "GET", "/", &[]).body;
-    assert!(page.contains("sandbox=\"allow-same-origin\""));
-    assert!(!page.contains("allow-scripts"));
+    // a page's frame runs its scripts (daisyUI, Tailwind) and stays reachable by the notebook
+    assert!(page.contains("sandbox=\"allow-same-origin allow-scripts\""));
     assert!(
         !page.contains("function pageBox("),
         "Runtime renders values, not pages"

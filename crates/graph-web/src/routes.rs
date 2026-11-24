@@ -654,7 +654,6 @@ impl App {
 pub const PAGE: &str = include_str!("page.html");
 
 pub(crate) const JS: &str = "text/javascript; charset=utf-8";
-pub(crate) const CSS: &str = "text/css; charset=utf-8";
 pub(crate) const TEXT: &str = "text/plain; charset=utf-8";
 /// The libraries the page uses, compiled in and served from `/vendor/` (path, type, body),
 /// so the page needs no network beyond this server. Each directory's `README.md` says
