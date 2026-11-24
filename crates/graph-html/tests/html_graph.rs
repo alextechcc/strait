@@ -269,3 +269,25 @@ fn esc_writes_what_the_rust_side_writes() {
         assert_eq!(out, format!("{:?}", graph_html::patch::Escaped(text).to_string()), "{text}");
     }
 }
+
+#[test]
+fn an_attribute_or_a_body_chosen_as_the_page_runs_builds() {
+    // a Bool attribute that arrives (`checked: on`), and a `body` that is a `match` between
+    // two lists of elements on a value that arrives: each is worked out when compiling for
+    // a value not known, and written out for each value
+    let src = "tick: { on: Bool, view: input: { type_: \"checkbox\", checked: on } };\n\
+               row: { editing: Bool, view: li: { body: match editing {\n\
+                   true  => [p: { body: \"a\" }],\n\
+                   false => [span: { body: \"b\" }, b: { body: \"c\" }],\n\
+               } } };\n\
+               both: { on: Bool, view: div: { body: [..match on { true => [], _ => [hr] }, br] } };";
+    let p = program(src).unwrap_or_else(|e| panic!("{e}"));
+    for path in ["tick.view.html", "row.view.html", "both.view.html"] {
+        assert_eq!(p.type_of(path).unwrap(), "Str", "{path}");
+    }
+    assert_eq!(html(src, "(tick: { on: true }).view"), "<input checked type=\"checkbox\">");
+    assert_eq!(html(src, "(tick: { on: false }).view"), "<input type=\"checkbox\">");
+    assert_eq!(html(src, "(row: { editing: true }).view"), "<li><p>a</p></li>");
+    assert_eq!(html(src, "(row: { editing: false }).view"), "<li><span>b</span><b>c</b></li>");
+    assert_eq!(html(src, "(both: { on: false }).view"), "<div><hr><br></div>");
+}

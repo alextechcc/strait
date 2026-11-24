@@ -214,6 +214,10 @@ impl Ev {
                 if self.known(&p) && self.known(&b) {
                     return Ok(None);
                 }
+                let p = match self.chosen_list(&p, span)? {
+                    Some(l) => l,
+                    None => p,
+                };
                 if !matches!(p, V::Res(..)) {
                     // a list of a known length: one run-time `format!` with a hole for each
                     // member not known, the known ones written in

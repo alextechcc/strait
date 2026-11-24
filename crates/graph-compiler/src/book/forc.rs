@@ -32,6 +32,25 @@ pub enum Member {
 }
 
 impl Ev {
+    /// The list a walk gave: its members, and in their places the lists that arrive while
+    /// the program runs (a later `in` part that walks one), joined in turn as it runs.
+    pub(crate) fn walked(&mut self, out: Vec<SeqPart>, span: Span) -> R<V> {
+        if out.iter().all(|p| matches!(p, SeqPart::One(_))) {
+            return Ok(list_of(
+                out.into_iter()
+                    .map(|p| match p {
+                        SeqPart::One(v) => v,
+                        _ => unreachable!(),
+                    })
+                    .collect(),
+            ));
+        }
+        match self.concat_residual(&out, span)? {
+            Some(v) => Ok(v),
+            None => unsupported(span, "this walk of a list that arrives while the program runs"),
+        }
+    }
+
     /// `[e for p in xs, …]`
     pub fn eval_list_for(&mut self, f: &ast::For, env: &Env, span: Span) -> R<V> {
         let clause = &f.clauses[0];
@@ -53,9 +72,14 @@ impl Ev {
                 let m = Member::Field(sv.clone(), field);
                 self.for_clauses(f, 0, env, HashMap::new(), Some(m), &mut out)?;
             }
-            return Ok(list_of(out));
+            return self.walked(out, span);
         }
         let src = self.walk_order(src, in_braces, list.span)?;
+        // a list chosen as the program runs is a list not known when compiling
+        let src = match self.chosen_list(&src, list.span)? {
+            Some(l) => l,
+            None => src,
+        };
         match &src {
             V::Never => {
                 return self.empty_needed(span, "`for` walks a list, and this set is empty");
@@ -103,7 +127,7 @@ impl Ev {
         // list that reads itself), or that cannot be worked out, waits until it is read.
         let before = self.busy_seen;
         let saved_lenient = self.lenient;
-        let attempt = (|| -> R<Vec<V>> {
+        let attempt = (|| -> R<Vec<SeqPart>> {
             let items = self.list_items(&src, span)?.unwrap_or_default();
             let mut out = Vec::new();
             for x in items {
@@ -113,7 +137,7 @@ impl Ev {
         })();
         self.lenient = saved_lenient;
         match attempt {
-            Ok(out) if self.busy_seen == before => Ok(list_of(out)),
+            Ok(out) if self.busy_seen == before => self.walked(out, span),
             // a name that is nowhere is wrong however the members are read
             Err(e) if e.code == "E-NAME" => Err(e),
             Ok(_) | Err(_) => Ok(self.lazy_for(f, env, src)),
@@ -358,7 +382,7 @@ impl Ev {
 
     /// What one member of the first `in` part gives: every combination with the other `in`
     /// parts whose patterns fit, each written by the body.
-    pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<V>) -> R<()> {
+    pub fn for_first_member(&mut self, f: &ast::For, env: &Env, x: V, out: &mut Vec<SeqPart>) -> R<()> {
         let names = HashMap::new();
         self.for_clauses(f, 0, env, names, Some(Member::One(x)), out)
     }
@@ -411,12 +435,12 @@ impl Ev {
         env: &Env,
         names: HashMap<String, V>,
         first: Option<Member>,
-        out: &mut Vec<V>,
+        out: &mut Vec<SeqPart>,
     ) -> R<()> {
         if k == f.clauses.len() {
             let env2 = push(env, Frame::Local(names));
             let v = self.eval(&f.body, &env2)?;
-            out.push(v);
+            out.push(SeqPart::One(v));
             return Ok(());
         }
         match &f.clauses[k] {
@@ -435,6 +459,19 @@ impl Ev {
                             return Ok(());
                         }
                         let l = self.walk_order(l, false, *span)?;
+                        let l = match self.chosen_list(&l, *span)? {
+                            Some(l) => l,
+                            None => l,
+                        };
+                        // a list that arrives while the program runs: what this part and
+                        // those after it give, as the program runs, in its place
+                        if let V::Res(_, set) = &l {
+                            if k > 0 && self.res_member_set(set).is_some() {
+                                let (t, member) = self.for_rest_vec(f, k, env, names, *span)?;
+                                out.push(SeqPart::Many(self.res_list(t, member)?));
+                                return Ok(());
+                            }
+                        }
                         self.walks_a_list(&l, *span)?;
                         if !is_list_value(&l) {
                             return err(

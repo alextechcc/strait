@@ -249,6 +249,7 @@ impl Ev {
                     let r = self.for_first_member(f.get(), env, x, &mut out);
                     g.busy.set(false);
                     r?;
+                    let out = members_only(out, span)?;
                     g.cursor.set(j + 1);
                     g.memo.borrow_mut().extend(out);
                 }
@@ -1113,6 +1114,7 @@ impl Ev {
                 let x = self.endless_at(&source, i, span)?;
                 let mut out = Vec::new();
                 self.for_first_member(f.get(), &env, x, &mut out)?;
+                let mut out = members_only(out, span)?;
                 match out.pop() {
                     Some(m) if out.is_empty() => Ok(m),
                     _ => unsupported(span, "a position not known when compiling, in this list"),
@@ -1162,4 +1164,15 @@ impl Ev {
             ),
         }
     }
+}
+
+/// The members a walk gave a member at a time: a list that arrives while the program runs
+/// in their place is not built in a list worked out a member at a time.
+fn members_only(out: Vec<SeqPart>, span: Span) -> R<Vec<V>> {
+    out.into_iter()
+        .map(|p| match p {
+            SeqPart::One(v) => Ok(v),
+            _ => unsupported(span, "a list that arrives while the program runs, in a list worked out a member at a time"),
+        })
+        .collect()
 }

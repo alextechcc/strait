@@ -54,9 +54,13 @@ impl Ev {
             }
             _ => {}
         }
-        // a list of a fixed length, each member with a term: a record of positions
+        // a list of a fixed length, each member with a term: a record of positions (the
+        // empty list, a record of none)
         if let V::List(l) = v {
-            if l.tail.is_none() && !l.items.is_empty() {
+            if l.items.is_empty() && l.tail.is_none() {
+                return Ok(self.cx.term(Term::MkRecord(vec![]), Rc::new(Desc::VecT(vec![], None))));
+            }
+            if l.tail.is_none() {
                 let l = l.clone();
                 let mut es = Vec::new();
                 for (i, x) in l.items.iter().enumerate() {
@@ -272,6 +276,63 @@ impl Ev {
                 Ok(self.top_ref(v))
             }
             None => Ok(V::Any),
+        }
+    }
+
+    /// A list chosen as the program runs (`match n { 0 => [], _ => [x] }` on a value not
+    /// known): a list not known when compiling, the vector of the list chosen, whose members
+    /// are in the union of the two lists' members. `None` when `v` is not a run-time choice
+    /// between two lists that end.
+    pub fn chosen_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
+        let V::Choice(c, a, b) = v else {
+            return Ok(None);
+        };
+        let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+        let Some((x, ma)) = self.list_vector(&a, span)? else {
+            return Ok(None);
+        };
+        let Some((y, mb)) = self.list_vector(&b, span)? else {
+            return Ok(None);
+        };
+        let member = V::union(vec![ma, mb]);
+        let ed = self.to_desc(&member);
+        let d = Rc::new(Desc::VecT(vec![], Some(ed)));
+        // (an empty list is a vector of the members of the other)
+        let empty = |ev: &mut Self, t: Option<TermId>| {
+            t.unwrap_or_else(|| ev.cx.term(Term::Const(Value::vector(vec![])), d.clone()))
+        };
+        let (x, y) = (empty(self, x), empty(self, y));
+        let t = self.cx.select(c, x, y, d);
+        Ok(Some(self.res_list(t, member)?))
+    }
+
+    /// A list that ends as a run-time vector, and the set its members are in: a list
+    /// written out (each member's term), one not known when compiling, or one chosen as the
+    /// program runs. `None` for anything else.
+    /// (`None` for the term of an empty list, whose members are any set.)
+    fn list_vector(&mut self, v: &V, span: Span) -> R<Option<(Option<TermId>, V)>> {
+        let v = match v {
+            V::Choice(..) => match self.chosen_list(v, span)? {
+                Some(l) => l,
+                None => return Ok(None),
+            },
+            other => other.clone(),
+        };
+        match &v {
+            V::List(l) if l.tail.is_none() => {
+                let items = l.items.clone();
+                let mut ts = Vec::new();
+                let mut members = Vec::new();
+                for x in items.iter() {
+                    ts.push(self.materialize(x, span)?);
+                    members.push(super::forc::set_of_member(x));
+                }
+                let member = V::union(members);
+                let t = if ts.is_empty() { None } else { Some(self.vector_term(ts)) };
+                Ok(Some((t, member)))
+            }
+            V::Res(t, s) => Ok(self.res_member_set(s).map(|m| (Some(*t), m))),
+            _ => Ok(None),
         }
     }
 
@@ -1451,7 +1512,7 @@ impl Ev {
 
     /// The list the `in` parts from `k` on give, as a vector term, and the
     /// set its members are in.
-    fn for_rest_vec(
+    pub(crate) fn for_rest_vec(
         &mut self,
         f: &ast::For,
         k: usize,
@@ -1471,6 +1532,10 @@ impl Ev {
             clause @ ast::Clause { list, span: ws, .. } => {
                 let pattern = self.clause_pattern(clause);
                 let l = self.eval(list, &env2)?;
+                let l = match self.chosen_list(&l, *ws)? {
+                    Some(c) => c,
+                    None => l,
+                };
                 if let V::Res(t, set) = &l {
                     let Some(member) = self.res_member_set(set) else {
                         return unsupported(*ws, "walking this value");

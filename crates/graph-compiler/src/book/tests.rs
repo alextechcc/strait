@@ -348,3 +348,30 @@ fn a_set_of_texts_compares_as_a_text_does() {
     // and a value of a set of tags as a tag does
     assert_eq!(ty("tag N; tag M;\nt: { x: in [N, M], v: x == N };", "t.v"), "true | false");
 }
+
+#[test]
+fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
+    // spread among other members, walked, and walked by a later `in` part (section 4, 7)
+    let s = "t: { n: Int32, x: Int32, y: Int32, on: Bool,\n\
+             spread: [..match n { 0 => [], _ => [x] }, y],\n\
+             walked: [m * 2 for m in match on { true => [x], false => [x, y] }],\n\
+             later: [a + b for a in [1, 2], b in match on { true => [], false => [x] }],\n\
+             joined: (join: { parts: match on { true => [\"a\"], false => [] }, by: \",\" }).text };";
+    assert_eq!(ty(s, "t.spread"), "[Int32; _]");
+    assert_eq!(ty(s, "t.walked"), "[Int: >= -4294967296: <= 4294967294; _]");
+    assert_eq!(ty(s, "t.later"), "[Int: >= -2147483647: <= 2147483649; _]");
+    assert_eq!(ty(s, "t.joined"), "Str");
+    // known, it is the list chosen
+    assert_eq!(show(&format!("{s}\nv: (t: {{ n: 0, x: 5, y: 7, on: true }}).spread;"), "v"), "[7]");
+}
+
+#[test]
+fn a_value_not_known_is_in_a_union_its_set_lies_in() {
+    // `List` is `Empty | Cons`: a list that arrives is in it though in neither alone, and so
+    // is a list chosen as the program runs between an empty one and one that is not
+    for xs in ["[Str; _]", "match on { true => [\"a\"], false => [] }"] {
+        let src = format!("t: {{ on: Bool, xs: {xs}, b: xs is List, v: match xs {{ l: List => 1, _ => 2 }} }};");
+        assert_eq!(ty(&src, "t.b"), "true", "{xs}");
+        assert_eq!(ty(&src, "t.v"), "1", "{xs}");
+    }
+}

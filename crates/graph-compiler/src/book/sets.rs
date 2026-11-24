@@ -901,6 +901,13 @@ impl Ev {
                 return r;
             }
             Union(xs) => {
+                // a value chosen as the program runs: each of the two is in the union or not
+                // (where each lies in a different part, no one part holds the choice)
+                if let Choice(c, a, b) = v {
+                    let fa = self.fits(a, s, span)?;
+                    let fb = self.fits(b, s, span)?;
+                    return Ok(self.fit_select(*c, fa, fb));
+                }
                 let mut acc = Fit::No;
                 for x in xs.iter() {
                     let f = self.fits(v, x, span)?;
@@ -909,9 +916,15 @@ impl Ev {
                         break;
                     }
                 }
-                // a set as wide as the union may lie in it without lying in any one part
+                // a set as wide as the union may lie in it without lying in any one part, and
+                // so may a value not known, whose set does
                 if acc != Fit::Yes && !v.is_value() && self.includes(v, s)? {
                     return Ok(Fit::Yes);
+                }
+                if let (true, Res(_, vs)) = (acc != Fit::Yes, v) {
+                    if self.includes(vs, s)? {
+                        return Ok(Fit::Yes);
+                    }
                 }
                 return Ok(acc);
             }

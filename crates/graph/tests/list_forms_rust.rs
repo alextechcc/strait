@@ -312,3 +312,34 @@ fn a_member_that_is_a_number_or_a_bool_is_matched_by_variant() {
     assert_eq!(s.first(), Flag::Int32(5));
     assert_eq!(s.on().as_slice(), &[5, 1, 0]);
 }
+
+// ---------------------------------------------------------------- a list chosen as it runs
+
+mod chosen {
+    graph::graph! {
+        chosen: { n: Int32, x: Int32, y: Int32, on: Bool,
+            // a list chosen by a `match` on a value that arrives, spread among other members
+            spread: [..match n { 0 => [], _ => [x] }, y],
+            // walked, and a later `in` part that walks one
+            walked: [m * 2 for m in match on { true => [x], false => [x, y] }],
+            later: [[a, b] for a in [1, 2], b in match on { true => [], false => [a + x] }],
+        };
+        export chosen;
+    }
+}
+
+#[test]
+fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
+    use chosen::*;
+    let mut g = Chosen::new(ChosenInputs { n: 0, x: 5, y: 7, on: true });
+    let s = g.settle();
+    assert_eq!(s.spread().as_slice(), &[7]);
+    assert_eq!(s.walked().as_slice(), &[10]);
+    assert_eq!(s.later().len(), 0);
+    g.set_n(3);
+    g.set_on(false);
+    let s = g.settle();
+    assert_eq!(s.spread().as_slice(), &[5, 7]);
+    assert_eq!(s.walked().as_slice(), &[10, 14]);
+    assert_eq!(s.later().iter().cloned().collect::<Vec<_>>(), [(1, 6), (2, 7)]);
+}

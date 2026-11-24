@@ -253,3 +253,20 @@ page: { title: Str, view: div: { body: [h1: { body: title }, counter: { key: "c"
     assert_eq!(shown(&app, "c"), "1");
 }
 
+
+#[test]
+fn a_component_whose_view_is_a_match_of_two_elements() {
+    // a row with no contract whose `view` is one element or another, chosen by a field
+    let src = "row: Component: { open: Bool, view: match open {\n\
+                   true  => p: { key: \"r\", body: \"open\" },\n\
+                   false => span: { key: \"r\", body: \"shut\" },\n\
+               } };\n\
+               tag Flip;\n\
+               page: Reducer: { model: Bool, start: false,\n\
+                   update: { was: Bool, message: Flip, now: Bool: not was },\n\
+                   view: div: { body: [row: { open: model }, button: { key: \"flip\", onclick: Flip }] } };";
+    let mut app = program(src, "page");
+    assert!(app.html().contains("<span>shut</span>") && app.html().contains("data-graph-key=\"flip\""), "{}", app.html());
+    click(&mut app, "flip");
+    assert!(app.html().contains("<p>open</p>"), "{}", app.html());
+}
