@@ -69,6 +69,10 @@ pub(crate) struct Session {
     /// The Runner panel's view of the program (`flow`), for the program and values it was
     /// worked out for (a hash of them).
     pub(crate) flow: Option<(u64, Value)>,
+    /// What the `flow` job worked out that stays while the program and its runner's Rust
+    /// do (the structs Rust runs, what each output reads, the probes answered), by them:
+    /// given to the next `flow` job of the same program.
+    pub(crate) flow_known: Option<(u64, Value)>,
     /// The Rust a runner is built on (`graph_repl::runner`), for the program it was made
     /// from (a hash of its text and tabs).
     pub(crate) runner_rust: Option<(u64, Value)>,
@@ -94,6 +98,7 @@ impl Session {
             runner_base: None,
             runner_custom_saved: None,
             flow: None,
+            flow_known: None,
             runner_rust: None,
             live: Default::default(),
         }
@@ -170,6 +175,12 @@ impl App {
     /// Does one job in a child process, within the limits: at most `max_running` at once,
     /// killed after `timeout`, its memory capped.
     pub(crate) fn job(&self, job: Value) -> Result<Value, String> {
+        self.job_within(job, self.limits.timeout)
+    }
+
+    /// The same, given `timeout` (a job done once for each program, its runner's Rust, is
+    /// given longer than one asked on every edit).
+    pub(crate) fn job_within(&self, job: Value, timeout: Duration) -> Result<Value, String> {
         if self.running.fetch_add(1, Ordering::SeqCst) >= self.limits.max_running {
             self.running.fetch_sub(1, Ordering::SeqCst);
             return Err("busy: too many programs are being compiled; try again in a moment".into());
@@ -180,7 +191,7 @@ impl App {
             .stdin(std::process::Stdio::piped())
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null());
-        limit_child(&mut cmd, self.limits.memory, self.limits.timeout);
+        limit_child(&mut cmd, self.limits.memory, timeout);
         let mut child = cmd
             .spawn()
             .map_err(|_| "cannot start a compile".to_string())?;
@@ -199,7 +210,7 @@ impl App {
             }
             out
         });
-        let deadline = Instant::now() + self.limits.timeout;
+        let deadline = Instant::now() + timeout;
         let status = loop {
             match child.try_wait() {
                 Ok(Some(st)) => break Some(st),
@@ -218,7 +229,7 @@ impl App {
         let Some(status) = status else {
             return Err(format!(
                 "this took longer than {} s, and was given up",
-                self.limits.timeout.as_secs()
+                timeout.as_secs()
             ));
         };
         let answer: Option<Value> = serde_json::from_slice(&out).ok();

@@ -714,11 +714,16 @@ impl App {
             let typed = s.repl.typed().join("\n");
             let valid: Vec<notebook::Cell> = s.cells.iter().filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true)).cloned().collect();
             let job = json!({ "job": "runner_rust", "src": src, "names": defined_names(&typed), "questions": notebook::questions(&valid) });
-            let v = match self.job_for(s, job) {
-                Ok(v) => v,
-                Err(e) => json!({ "error": e }),
-            };
-            s.runner_rust = Some((program_key, v));
+            // (worked out once for each program, and lowering it once for each name tried
+            // for an `export` line: given four times a job's time)
+            let mut job = job;
+            job["tabs"] = json!(s.tabs.iter().map(|t| json!([t.name, t.text()])).collect::<Vec<_>>());
+            match self.job_within(job, self.limits.timeout * 4) {
+                Ok(v) => s.runner_rust = Some((program_key, v)),
+                // a job given up (the server busy, a time limit) is no answer about the
+                // program: it is not kept, and is asked again next time
+                Err(e) => return json!({ "error": e }),
+            }
         }
         s.runner_rust.as_ref().map(|(_, v)| v.clone()).unwrap_or_default()
     }
@@ -728,14 +733,6 @@ impl App {
     pub(crate) fn flow_of(&self, s: &mut Session, given: &Value) -> Value {
         let rust = self.runner_rust_of(s);
         let src = s.repl.program_text();
-        let mut h = std::collections::hash_map::DefaultHasher::new();
-        (&src, s.runner_rust.as_ref().map(|(k, _)| *k), given.to_string()).hash(&mut h);
-        let key = h.finish();
-        if let Some((k, v)) = &s.flow {
-            if *k == key {
-                return v.clone();
-            }
-        }
         let typed = s.repl.typed().join("\n");
         let valid: Vec<notebook::Cell> = s.cells.iter().filter(|c| s.outputs.get(&c.id).is_none_or(|r| r["error"] != true)).cloned().collect();
         let cells: Vec<Value> = s.cells.iter().filter(|c| !s.markdown.contains_key(&c.id)).map(|c| json!({ "id": c.id, "code": c.code })).collect();
@@ -743,8 +740,32 @@ impl App {
             "job": "flow", "src": src, "exported": rust["program"], "names": defined_names(&typed),
             "questions": notebook::questions(&valid), "given": given, "cells": cells,
         });
-        let v = self.job_for(s, job).unwrap_or_else(|e| json!({ "error": e }));
-        s.flow = Some((key, v.clone()));
+        // the answer is kept for the same job (the program, its runner, the values given,
+        // the questions and the cells); an answer that is an error is not kept: a job given
+        // up (the worker busy, a time limit) is asked again next time, not answered so
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (job.to_string(), s.runner_rust.as_ref().map(|(k, _)| *k)).hash(&mut h);
+        let key = h.finish();
+        if let Some((k, v)) = &s.flow {
+            if *k == key {
+                return v.clone();
+            }
+        }
+        // what a job of this program worked out before, that stays while it does
+        let mut h = std::collections::hash_map::DefaultHasher::new();
+        (&job["src"].to_string(), &job["exported"].to_string(), &job["names"].to_string(), &job["questions"].to_string()).hash(&mut h);
+        let program_key = h.finish();
+        let mut job = job;
+        if let Some((k, known)) = &s.flow_known {
+            if *k == program_key {
+                job["known"] = known.clone();
+            }
+        }
+        let mut v = self.job_for(s, job).unwrap_or_else(|e| json!({ "error": e }));
+        if let Some(known) = v.as_object_mut().and_then(|o| o.remove("known")) {
+            s.flow_known = Some((program_key, known));
+        }
+        s.flow = v.get("error").is_none().then(|| (key, v.clone()));
         v
     }
 

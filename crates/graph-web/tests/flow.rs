@@ -238,3 +238,35 @@ fn the_messages_runner_keeps_its_model() {
     let r = run(&mut sid, "Inc");
     assert_eq!(r["run"]["output"], json!({ "Ok": { "step": { "now": 42 } } }), "{r}");
 }
+
+/// A name the program narrows something with is a set, not an input, though a field is
+/// given it whole: `Count` of the counter narrows `now`, so `was: Count` narrows `was` (any
+/// `Count`), and `Count` has no control (giving it a value would narrow the set itself). A
+/// name that narrows a field of a value the program reads, and is used as no set, is an
+/// input (`{ qty: amount }`, with `order.twice` read).
+#[test]
+fn a_set_given_to_a_field_is_no_input() {
+    let app = app();
+    let mut sid = notebook(&app, COUNTER);
+    let f = flow(&app, &mut sid, json!([]));
+    assert!(f["inputs"].as_array().unwrap().iter().all(|i| i["path"] != "Count"), "{f}");
+    let mut sid = notebook(&app, "amount: Int32;\norder: { qty: amount, twice: qty * 2 };\ntotal: order.twice;\n");
+    let f = flow(&app, &mut sid, json!([]));
+    assert_eq!(input(&f, "amount")["ui"]["kind"], "int", "{f}");
+}
+
+/// A struct's own field that `run` takes (the Messages runner's `was`) has its set as the
+/// program says it, and that set's editor (a number from 0 to 999), not its Rust type's.
+#[test]
+fn a_structs_own_field_has_its_sets_editor() {
+    let app = app();
+    let mut sid = notebook(&app, COUNTER);
+    let f = flow(&app, &mut sid, json!([]));
+    let step = f["structs"].as_array().unwrap().iter().find(|s| s["name"] == "step").unwrap_or_else(|| panic!("{f}"));
+    let was = step["inputs"].as_array().unwrap().iter().find(|x| x["path"] == "was").unwrap_or_else(|| panic!("{step}"));
+    assert!(was["input"].is_null(), "{was}");
+    assert_eq!(was["set"], "Count", "{was}");
+    assert_eq!((was["ui"]["kind"].as_str(), was["ui"]["min"].as_str(), was["ui"]["max"].as_str()), (Some("int"), Some("0"), Some("999")), "{was}");
+    assert!(was["ui"]["checked"].is_null(), "the widget keeps all of it: {was}");
+    assert_eq!(was["start"], json!([0]), "{was}");
+}

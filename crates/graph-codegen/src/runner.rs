@@ -403,8 +403,11 @@ pub fn cell(kind: Option<Kind>, runs: &[Runs], facts: &Facts, extras: &[Extra], 
     };
 
     let mut body = Vec::new();
-    if !passed.is_empty() {
-        body.push(quote!(let _ = (#(&#passed),*);));
+    // the extra inputs are only named: one alone, or a tuple of them
+    match passed.as_slice() {
+        [] => {}
+        [one] => body.push(quote!(let _ = &#one;)),
+        many => body.push(quote!(let _ = (#(&#many),*);)),
     }
     for (r, names) in runs.iter().zip(&given) {
         let var = ident(&r.name);

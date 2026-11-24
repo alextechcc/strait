@@ -190,7 +190,10 @@ impl ExampleCell {
 ///   the same statement, shown). A cell that ends with `tag`, `include`, `export` or
 ///   `extern` shows nothing, and so does one whose last `;` is followed by a `// quiet`
 ///   comment (`sidebar: Component: { … };  // quiet: a large struct`): the example keeps
-///   its `;`, as a reader would type it to see nothing.
+///   its `;`, as a reader would type it to see nothing. A cell that ends with an input's
+///   statement (a name written as a set and nothing more that the program takes as a
+///   value: `alarm: Bool;`) shows nothing either: the input has its control at that cell,
+///   and its value is the one given there.
 ///
 /// An `include` of a library names its file by its name alone: the tab it opens in
 /// (`example_tabs`); an included file that is a part of the example is written in its place.
@@ -366,6 +369,7 @@ fn is_file_doc(line: &str) -> bool {
 
 /// The literate cells of a program's text (`example_notebook`).
 fn literate_cells(source: &str) -> Vec<ExampleCell> {
+    let inputs = inputs_of(source);
     let mut out: Vec<ExampleCell> = Vec::new();
     let mut note: Vec<String> = Vec::new();
     // the code cells made since the last Markdown cell
@@ -374,7 +378,7 @@ fn literate_cells(source: &str) -> Vec<ExampleCell> {
     let mut prose = false;
     let flush = |out: &mut Vec<ExampleCell>, code: &mut Vec<String>| {
         out.extend(code.drain(..).map(|c| ExampleCell {
-            code: shown(&c),
+            code: shown(&c, &inputs),
             markdown: false,
         }));
     };
@@ -426,10 +430,14 @@ fn literate_cells(source: &str) -> Vec<ExampleCell> {
 /// A statement whose `;` is followed on its line by a `// quiet` comment keeps its `;`, and
 /// the cell shows nothing: the example's way of not showing a value too large to explain
 /// anything (a component, a big struct).
-fn shown(cell: &str) -> String {
+fn shown(cell: &str, inputs: &[String]) -> String {
     let Some((_, last)) = statements(cell).pop() else {
         return cell.to_string();
     };
+    let names = crate::values::defined_names(&last);
+    if !names.is_empty() && names.iter().all(|n| inputs.contains(n)) {
+        return cell.to_string();
+    }
     let word = last
         .split(|c: char| !c.is_alphanumeric() && c != '_')
         .next()
@@ -476,6 +484,19 @@ fn shown(cell: &str) -> String {
         return cell.to_string();
     }
     cs[..i].iter().chain(&cs[i + 1..]).collect()
+}
+
+/// The inputs of a program, as the notebook in runtime finds them from its text alone
+/// (`values::roles`): the names written as a set and nothing more that it takes as values.
+fn inputs_of(source: &str) -> Vec<String> {
+    // (its prose, `//!` lines, taken out: a program reads them only at its start)
+    let source: String = source.lines().filter(|l| !is_file_doc(l)).collect::<Vec<_>>().join("\n");
+    let source = source.as_str();
+    let roles = crate::values::roles(source, &[]);
+    crate::values::defined_names(source)
+        .into_iter()
+        .filter(|n| roles.taken.contains(n) && !roles.computed.contains(n) && crate::flow::said_as_a_set(source, n))
+        .collect()
 }
 
 /// A program's blocks: its lines, parted at each empty line outside brackets.
@@ -684,10 +705,10 @@ tag Odd;
 
     #[test]
     fn a_cell_shows_its_last_statement() {
-        assert_eq!(shown("a: 1;\nb: a + 1;"), "a: 1;\nb: a + 1");
-        assert_eq!(shown("s: \"x;\"; // a; b;"), "s: \"x;\" // a; b;");
+        assert_eq!(shown("a: 1;\nb: a + 1;", &[]), "a: 1;\nb: a + 1");
+        assert_eq!(shown("s: \"x;\"; // a; b;", &[]), "s: \"x;\" // a; b;");
         assert_eq!(
-            shown("p: {\n  x: 1,\n};\n// after"),
+            shown("p: {\n  x: 1,\n};\n// after", &[]),
             "p: {\n  x: 1,\n}\n// after"
         );
         for quiet in [
@@ -696,18 +717,61 @@ tag Odd;
             "include \"units.graph\";",
             "extern Order;",
         ] {
-            assert_eq!(shown(quiet), quiet);
+            assert_eq!(shown(quiet, &[]), quiet);
         }
         // a `// quiet` comment after the `;` keeps it: the cell shows nothing
         for quiet in [
             "a: 1;\nb: { x: a };  // quiet: a large struct",
             "b: {\n  x: 1,\n}; // quiet\n// after",
         ] {
-            assert_eq!(shown(quiet), quiet);
+            assert_eq!(shown(quiet, &[]), quiet);
         }
         // any other comment there does not
-        assert_eq!(shown("b: 2; // two"), "b: 2 // two");
+        assert_eq!(shown("b: 2; // two", &[]), "b: 2 // two");
         // an expression already shown is left as it is
-        assert_eq!(shown("a: 1;\na + 1"), "a: 1;\na + 1");
+        assert_eq!(shown("a: 1;\na + 1", &[]), "a: 1;\na + 1");
+        // a cell that ends with an input's statement shows nothing: the input's control is there
+        let ins = ["alarm".to_string()];
+        assert_eq!(shown("avg: Float64;\nalarm: Bool;  // a comment", &ins), "avg: Float64;\nalarm: Bool;  // a comment");
+    }
+
+    /// A set the program uses as the set of a field (a type) is no input: TodoMVC's `Id`,
+    /// `Filter`, `Theme` and `Message`, the counter's `Count`. Given a value, it would narrow
+    /// the set itself (every todo's id would be that one).
+    #[test]
+    fn a_set_used_as_a_type_is_no_input() {
+        let ins = inputs_of(include_str!("../examples/todomvc.graph"));
+        for set in ["Id", "Filter", "Theme", "Message", "Model", "Todo"] {
+            assert!(!ins.iter().any(|n| n == set), "{set}: {ins:?}");
+        }
+        let counter = "Count: 0..=999;\ntag Inc;\ntag Reset;\nstep: { was: Count, message: Inc | Reset,\n    now: Count: match message { Inc => [was + 1, 999].min, Reset => 0 } };\nexport step;\n";
+        assert!(inputs_of(counter).is_empty(), "{:?}", inputs_of(counter));
+        // a name the struct and the field are one value with (`{ celsius }`) is an input, and
+        // so is one that narrows a field of a value the program reads (`user: author`)
+        let thermo = "celsius: Float64;\nthermo: { celsius, hot: celsius > 25.0 };\n";
+        assert_eq!(inputs_of(thermo), ["celsius"]);
+        let comments = "author: Int;\ncomments: [{ user: author, text: Str }; _];\ncount: comments.len;\n";
+        assert_eq!(inputs_of(comments), ["author"]);
+        // `{ qty: amount }` in a struct nothing reads narrows `qty`; read, it takes `amount`
+        assert!(inputs_of("amount: Int32;\norder: { qty: amount, twice: qty * 2 };\n").is_empty());
+        assert_eq!(inputs_of("amount: Int32;\norder: { qty: amount, twice: qty * 2 };\ntotal: order.twice;\n"), ["amount"]);
+    }
+
+    /// The sensor's inputs, as the notebook finds them; its first code cell, which declares
+    /// them, ends with `alarm: Bool;` kept (shown, it would be asked as a question), and
+    /// `alarm` is one of the names it defines (its control is at that cell).
+    #[test]
+    fn a_cell_of_inputs_shows_no_question() {
+        let cells = example_notebook("sensor").unwrap();
+        let ins = inputs_of(SENSOR);
+        for n in ["samples", "avg", "last", "alarm"] {
+            assert!(ins.contains(&n.to_string()), "{n}: {ins:?}");
+        }
+        assert!(!ins.iter().any(|n| n == "Window" || n == "limit"), "{ins:?}");
+        let decl = cells.iter().find(|c| !c.markdown && c.code.contains("alarm:")).unwrap();
+        assert!(decl.code.contains("alarm:   Bool;"), "{}", decl.code);
+        assert!(crate::values::defined_names(&decl.code).contains(&"alarm".to_string()));
+        // a last statement written without its `;` is one of the names a cell defines
+        assert_eq!(crate::values::defined_names("a: 1;\nb: Bool  // shown"), ["a", "b"]);
     }
 }

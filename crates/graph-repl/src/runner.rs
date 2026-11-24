@@ -62,6 +62,75 @@ fn expansion(program: &str, files: Files) -> Result<syn::File, String> {
     syn::parse2::<syn::File>(with).map_err(|e| format!("the expansion is not Rust: {e}"))
 }
 
+/// Whether a statement's value may be a struct: anything but a number, a text, a Bool, a
+/// list, a range or bound, a test, or arithmetic (a narrowing or a choice of sets may be one
+/// when a side may).
+fn may_be_a_struct(e: &graph_syntax::book::Expr) -> bool {
+    use graph_syntax::book::{BinOp, ExprKind};
+    match &e.kind {
+        ExprKind::Binary { op: BinOp::Both | BinOp::Either, left, right, .. } => may_be_a_struct(left) || may_be_a_struct(right),
+        ExprKind::Number(_)
+        | ExprKind::Text(_)
+        | ExprKind::Regex(_)
+        | ExprKind::Bool(_)
+        | ExprKind::Binary { .. }
+        | ExprKind::List { .. }
+        | ExprKind::Repeat { .. }
+        | ExprKind::Range { .. }
+        | ExprKind::Neg(_)
+        | ExprKind::Not(_)
+        | ExprKind::Bound { .. }
+        | ExprKind::In(_)
+        | ExprKind::Section(_)
+        | ExprKind::Is { .. }
+        | ExprKind::Concat { .. }
+        | ExprKind::ListFor(_) => false,
+        _ => true,
+    }
+}
+
+/// Of `names`, those that are a struct Rust runs with inputs (`found`), and those with no
+/// Rust form, with why (`skipped`): an expansion with an `export` line for each; when it has
+/// no Rust form, the name the compiler names is put aside and the others tried again (each
+/// half, when it names none).
+fn try_exports(src: &str, files: Files, names: &[String], found: &mut Vec<String>, skipped: &mut Vec<(String, String)>) {
+    if names.is_empty() {
+        return;
+    }
+    let lines: String = names.iter().map(|n| format!("export {n};\n")).collect();
+    match expansion(&format!("{src}\n{lines}"), files) {
+        Ok(file) => {
+            let runs = runs_of(&file);
+            found.extend(names.iter().filter(|n| runs.iter().any(|r| r.name == **n && !r.inputs.is_empty())).cloned());
+        }
+        Err(why) if names.len() == 1 => {
+            // (a set of many values, a tag: nothing that would run)
+            if why.contains("not built yet") || why.contains("no Rust form yet") {
+                skipped.push((names[0].clone(), why));
+            }
+        }
+        Err(why) => {
+            // the name the compiler says has no Rust form (`` `x` is exported, but … ``) is
+            // that name's answer alone; the others are tried again without it
+            let named = why.split('`').nth(1).filter(|n| why.contains(&format!("`{n}` is exported")));
+            match named.and_then(|n| names.iter().position(|m| m == n)) {
+                Some(k) => {
+                    if why.contains("not built yet") || why.contains("no Rust form yet") {
+                        skipped.push((names[k].clone(), why.clone()));
+                    }
+                    let rest: Vec<String> = names.iter().enumerate().filter(|(j, _)| *j != k).map(|(_, n)| n.clone()).collect();
+                    try_exports(src, files, &rest, found, skipped);
+                }
+                None => {
+                    let (a, b) = names.split_at(names.len() / 2);
+                    try_exports(src, files, a, found, skipped);
+                    try_exports(src, files, b, found, skipped);
+                }
+            }
+        }
+    }
+}
+
 /// The most names tried for an `export` line of their own.
 const MAX_TRIED: usize = 40;
 
@@ -100,24 +169,24 @@ pub fn runner_rust_with(src: &str, files: Files, extras: &[Extra], decls: &str) 
         for i in &parsed.items {
             if let graph_syntax::book::Item::Statement(s) = i {
                 if let Some(n) = s.left.as_name() {
-                    if !names.contains(&n.name) {
+                    // (only a name whose value may be a struct: one written as a struct, a
+                    // narrowing, or another name; not a number, a text, a list or a value
+                    // worked out of others)
+                    if !names.contains(&n.name) && may_be_a_struct(&s.right) {
                         names.push(n.name.clone());
                     }
                 }
             }
         }
-        for name in names.into_iter().take(MAX_TRIED) {
-            match expansion(&format!("{src}\nexport {name};\n"), files) {
-                Ok(file) => {
-                    if runs_of(&file).iter().any(|r| r.name == name && !r.inputs.is_empty()) {
-                        exports.push(name);
-                    }
-                }
-                // (a set of many values, a tag: nothing that would run)
-                Err(why) if why.contains("not built yet") || why.contains("no Rust form yet") => skipped.push((name, why)),
-                Err(_) => {}
-            }
-        }
+        // the names tried together, and a group that has no Rust form halved, down to the
+        // names that have none: one expansion when every name has one (each export is
+        // lowered on its own, so a name's answer is the same in a group as alone)
+        let names: Vec<String> = names.into_iter().take(MAX_TRIED).collect();
+        let mut found: Vec<String> = Vec::new();
+        try_exports(src, files, &names, &mut found, &mut skipped);
+        // (in the program's order)
+        exports.extend(names.iter().filter(|n| found.contains(n)).cloned());
+        skipped.sort_by_key(|(n, _)| names.iter().position(|m| m == n));
         for name in &exports {
             program.push_str(&format!("\nexport {name};"));
         }

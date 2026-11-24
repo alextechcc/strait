@@ -26,6 +26,9 @@
 // - the Rust is under a closed curtain, read-only; Edit makes it Custom; picking a kind puts
 //   it aside ("Custom (restore)" brings it back); "Back to the generated cell";
 // - at a phone's width: one column, no lines; a tap on an output lights the inputs it reads;
+// - the counter's `Count` (a set: it narrows `now`) is no input, and `was` has its set's
+//   editor; the sensor's `alarm` has its control at its cell, which asks no question of it;
+// - on a desktop of medium width the tab, opened, is in two columns with its lines;
 // - nothing throws. `SHOTS=dir` saves screenshots (desktop and phone, light and dark).
 import { createRequire } from "node:module";
 const require = createRequire(import.meta.url);
@@ -159,6 +162,10 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => /step 11\b/.test(await page.textContent("#rpstepn"))), `${label}: Step ×10 takes ten`);
   check(await page.locator(".rp-table tbody tr").count() === 11, `${label}: the last steps are in a table`);
   if (shots) await page.screenshot({ path: `${shots}/runner-steps-${label}-${scheme}.png` });
+  // `alarm: Bool;` ends the cell that declares the inputs: its control is there, and the cell
+  // asks no question of it
+  check(await cellRow("alarm").count() === 1, `${label}: the sensor's alarm has its control at the cell that declares it`);
+  check(await page.evaluate(() => { const c = [...document.querySelectorAll("#cells .cell")].find(c => /alarm:\s+Bool;/.test(c.querySelector("textarea")?.value || "")); return !!c && !/→/.test(c.querySelector(".out")?.innerText || ""); }), `${label}: and that cell shows no question of it`);
   await page.click("#rpsreset");
   check(await until(async () => /no step yet/.test(await page.textContent("#rpstepn")) && !(await tabRow("avg").locator("input").first().isDisabled())), `${label}: Reset starts again, the kept fields editable`);
 
@@ -170,6 +177,9 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   await page.click("#rnopen");
   check(await until(async () => !(await page.locator("#rpsend").isDisabled()), 240000), `${label}: Send can be used once the runner is built`);
   for (let k = 0; k < 3; k++) { await page.locator(".rp-composer select").selectOption({ label: "Inc" }); await page.click("#rpsend"); await until(async () => await page.locator("#rplog li button").count() === k + 1); }
+  // `Count` is a set (it narrows `now`), no input; `was` has the editor of its set, `Count`
+  check(await cellRow("Count").count() === 0 && await tabRow("Count").count() === 0, `${label}: the set Count is no input`);
+  check(await until(async () => /Count/.test(await tabRow("was").locator(".rp-set").textContent()) && await tabRow("was").locator("input.vnum").first().getAttribute("max") === "999"), `${label}: was has the editor of its set, Count (${await tabRow("was").locator(".rp-set").textContent().catch(() => "")})`);
   const model = async () => (await page.textContent("#rpmodel")).trim();
   check(await until(async () => await model() === "3"), `${label}: three messages: the model is 3 (${await model()})`);
   await page.click("#rpundo");
@@ -194,6 +204,30 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
 
   if (phone) check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), `${label}: nothing is wider than the phone`);
   check(errors.length === 0, `${label}: nothing throws ${JSON.stringify(errors)}`);
+  await ctx.close();
+}
+// a desktop of medium width: the Runner tab, opened, is given room for its two columns, and
+// draws the lines from each output to the inputs it reads
+{
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await ctx.newPage();
+  const errors = [];
+  page.on("pageerror", e => errors.push(e.message));
+  page.on("dialog", d => d.accept());
+  await page.goto(base + "/"); await page.waitForSelector(".cell textarea");
+  await page.evaluate(() => { for (const k of Object.keys(localStorage)) if (k.startsWith("graph.dockview")) localStorage.removeItem(k); });
+  await page.reload(); await page.waitForSelector(".cell textarea");
+  await page.click("#reset"); await page.waitForTimeout(800);
+  await page.locator(".cell textarea").first().fill(THERMO);
+  await page.waitForTimeout(1500);
+  await page.click("#rnopen");
+  let lines = 0;
+  for (let t = 0; t < 200 && !lines; t++) { await page.waitForTimeout(150); lines = await page.locator("#rplines path").count(); }
+  const w = await page.evaluate(() => document.getElementById("rpflow").getBoundingClientRect().width);
+  check(lines > 0, `medium desktop: the Runner tab draws its lines (${lines} lines, ${Math.round(w)} px wide)`);
+  check(await page.evaluate(() => document.getElementById("rpouts").getBoundingClientRect().left > document.getElementById("rpins").getBoundingClientRect().right), "medium desktop: in two columns");
+  if (shots) await page.screenshot({ path: `${shots}/runner-medium.png` });
+  check(errors.length === 0, `medium desktop: nothing throws ${JSON.stringify(errors)}`);
   await ctx.close();
 }
 // the other two themes, for the screenshots
