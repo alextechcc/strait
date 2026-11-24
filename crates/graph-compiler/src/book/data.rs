@@ -38,6 +38,10 @@ pub enum Look {
     Other(String),
 }
 
+/// How many rounds of a host's work a value kept for its twins stays kept without being met
+/// (`BookProgram::let_go_since`).
+const ROUNDS_KEPT: u64 = 3;
+
 impl BookProgram {
     /// The value of `expr`, read where the program's own names are, with `bound` names
     /// standing for the values given (they hide names of the program of the same spelling).
@@ -144,6 +148,52 @@ impl BookProgram {
         let e = std::rc::Rc::new(graph_syntax::book::parse_expr_str(expr)?);
         self.asked.borrow_mut().insert(expr.to_string(), e.clone());
         Ok(e)
+    }
+
+    /// A mark before the requests of one piece of a host's work (a click on a page), whose
+    /// work is let go of after it (`let_go_since`).
+    pub fn mark(&self) -> u64 {
+        self.ev.borrow().made.mark()
+    }
+
+    /// Lets go of what was worked out since `mark`: the memos of the struct values made
+    /// since then are emptied, but for those kept for the next value with the same
+    /// definition and values (`twins.rs`), so that values held only through themselves (a
+    /// field's scope holds its struct) are freed. A value the host still holds works its
+    /// fields out again when they are read.
+    pub fn let_go_since(&self, mark: u64) {
+        use super::twins::Held;
+        let mut ev = self.ev.borrow_mut();
+        ev.round += 1;
+        let round = ev.round;
+        // a value kept for its twins that was not met in the last few rounds is let go of
+        // too (each round of a page that runs for long meets new values: kept for ever, they
+        // would only grow)
+        let mut gone: Vec<std::rc::Rc<super::val::StructV>> = Vec::new();
+        ev.twins.retain(|_, h| match h {
+            Held::Kept(s, _, used) if used.get() + ROUNDS_KEPT < round => {
+                gone.push(s.clone());
+                false
+            }
+            _ => true,
+        });
+        let kept: std::collections::HashSet<usize> = ev
+            .twins
+            .values()
+            .filter_map(|h| match h {
+                Held::Kept(s, ..) => Some(std::rc::Rc::as_ptr(s) as usize),
+                Held::Weakly(_) => None,
+            })
+            .collect();
+        gone.retain(|s| !kept.contains(&(std::rc::Rc::as_ptr(s) as usize)));
+        super::val::forget(gone);
+        ev.made.forget_since(mark, |sv| kept.contains(&(std::rc::Rc::as_ptr(sv) as usize)));
+    }
+
+    /// How many struct values the evaluator holds alive now (a host that runs for long
+    /// checks that what one request worked out is let go of).
+    pub fn values_alive(&self) -> usize {
+        self.ev.borrow().made.alive()
     }
 
     /// How many expressions a host has asked for (each is kept: see `terms_made`).

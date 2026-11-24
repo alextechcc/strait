@@ -53,6 +53,46 @@ pub enum VKey {
     Gen(usize, usize),
 }
 
+impl VKey {
+    /// Whether the key names a value by its address (a struct, a list worked out a member at
+    /// a time), anywhere inside it.
+    fn by_address(&self) -> bool {
+        match self {
+            VKey::Struct(_) | VKey::Gen(..) => true,
+            VKey::List(xs, tail) => xs.iter().any(VKey::by_address) || tail.as_ref().is_some_and(|t| t.by_address()),
+            _ => false,
+        }
+    }
+}
+
+/// A struct value kept for the next with the same key. A key made only of values (texts,
+/// numbers, …) may be met again at any time, so its struct is kept, with the values it
+/// names. A key that names a value by its address can be met again only while that value
+/// lives, and the struct holds the values it was given: so the struct is held weakly, and
+/// the entry answers while it lives (when it is gone, a value made later at the same
+/// address is not taken for it).
+pub enum Held {
+    /// (the values the key names, kept alive so that their addresses stay theirs)
+    Kept(Rc<StructV>, #[allow(dead_code)] Vec<V>, std::cell::Cell<u64>),
+    Weakly(std::rc::Weak<StructV>),
+}
+
+impl Held {
+    fn get(&self) -> Option<Rc<StructV>> {
+        match self {
+            Held::Kept(s, ..) => Some(s.clone()),
+            Held::Weakly(w) => w.upgrade(),
+        }
+    }
+
+    fn alive(&self) -> bool {
+        match self {
+            Held::Kept(..) => true,
+            Held::Weakly(w) => w.strong_count() > 0,
+        }
+    }
+}
+
 /// One piece of a struct as a key.
 #[derive(Clone, PartialEq, Eq, Hash, Debug, PartialOrd, Ord)]
 enum Part {
@@ -93,7 +133,12 @@ impl Ev {
         let Some((key, keep)) = self.struct_key(&sv, span) else {
             return Ok(sv);
         };
-        if let Some((t, _)) = self.twins.get(&key) {
+        if let Some(held) = self.twins.get(&key) {
+            if let Held::Kept(_, _, used) = held {
+                used.set(self.round);
+            }
+        }
+        if let Some(t) = self.twins.get(&key).and_then(Held::get) {
             // (a value being worked out is not used: what it is still working out would be
             // taken as needing itself)
             let busy = matches!(&*t.state.borrow(), Some(Slot::Busy))
@@ -105,7 +150,15 @@ impl Ev {
             }
             return Ok(sv);
         }
-        self.twins.insert(key, (sv.clone(), keep));
+        let held = if key.values.iter().any(VKey::by_address) {
+            Held::Weakly(Rc::downgrade(&sv))
+        } else {
+            Held::Kept(sv.clone(), keep, std::cell::Cell::new(self.round))
+        };
+        self.twins.insert(key, held);
+        let mut mark = self.cache_marks[3];
+        prune_dead(&mut self.twins, Held::alive, &mut mark);
+        self.cache_marks[3] = mark;
         Ok(sv)
     }
 
