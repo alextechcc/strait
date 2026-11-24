@@ -2258,3 +2258,31 @@ stages, each with the workspace's tests.
   `crates/graph-web/tests/browser/todomvc.mjs` (headless Chromium at 1300 and 390 px wide:
   daisyUI's computed styles in light and dark, every action by mouse and keyboard, the page
   fits a phone).
+
+## The gaps TodoMVC found, fixed in the core (2026-11-24, branch `compiler-gaps`)
+
+- **`==` on a set of texts** (`"a" | "b"`, `in [...]`): a value of a set of texts (or tags)
+  is a text (a tag) for `==` and `<`, as one of `Str` is (`opfields.rs`, `all_texts`).
+- **Lists chosen as the program runs** (`match on { true => [a], false => [b, c] }`): a walk
+  of one is the choice of the two walks; a spread among other members, `join`, and a later
+  `in` part over a choice of lists written out keep the choice (each list of its own known
+  length); one that is not written out is a list that arrives (`chosen_list`). Attributes
+  given a `Bool` that arrives (`checked: todo.done`) are written, by the evaluator and by
+  generated Rust; a `body` that is a `match` of two lists no longer runs out of memory.
+  A value not known whose set lies in a union is in it (`[Str; _]` is in `List`), a choice
+  is tested against a union a side at a time, and a list written out that ends is in
+  `List` without looking at its members.
+- **`f"hi {name}"` with `name: Str` at the top**: `[name]` meets `List` as itself.
+- **The graph view of `todomvc`** (steps): built; what is left written out is refused past
+  200 000 steps (it was 350 KB of text and 75 s).
+- **Memory of a page kept warm**: an event's struct values are let go of after it
+  (`let_go_since`), caches by address hold their values weakly; about 0.9 MB a click
+  (caches doubling) instead of 6 to 15.
+- **Stack**: the TodoMVC tests run on a 2 MB test thread; the evaluator's deep steps grow
+  their stack with `stacker`; nothing needed 256 MB.
+- **Lists of structs written in braces, from Rust** (`[{ user: in ids, text: Str }; _]`):
+  a store named for the field, made singular (`Comment`; OPEN_QUESTIONS 77), one for the
+  same fields; a member test that reads only the member is the list's door, one that reads
+  another input a condition of the struct (`member_conditions`). Target:
+  `crates/graph-codegen/tests/targets/members.rs`; the generated code and the evaluator agree
+  (`crates/graph/tests/door_checks.rs`).

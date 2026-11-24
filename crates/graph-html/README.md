@@ -108,9 +108,9 @@ What blocks the rest (book section 16, "Not built yet"):
 2. **Lists of elements from Rust, kept as state.** A `body` that is `[item: { todo: one }
    for one in model.items]` is written out by generated Rust (the reactive page's comments),
    but its handlers are not (point 5).
-3. **`Bool` attributes given by Rust** (`checked: done`), and a part that is left out when a
-   value from Rust says so (`card`'s `title`): a list part that may be there or not has no
-   Rust form.
+3. **A part that is left out when a value from Rust says so** (`card`'s `title`): a list
+   part that may be there or not has no Rust form. (`Bool` attributes given by Rust,
+   `checked: done`, are written by generated Rust: `crates/graph/tests/components.rs`.)
 4. **A choice of messages as a stored field**: a model or message that is `Inc | Str`, a
    choice of a struct and a value, has no Rust form. `Inc | Reset` and structs told apart by
    a known field (`Add | Toggle`) do.
@@ -124,14 +124,6 @@ acceptable (the notebook, tools, demos).
 
 ## What is not built
 
-- An attribute given a `Bool` not known when compiling (`checked: todo.done`) does not
-  build (`E-NOT-LIST` in `attrs_of`): choose between two elements with `match`.
-- A `body` that is a `match` of two lists on a value not known yet runs the compiler out of
-  memory; spread it (`body: [..match x { … }]`). A spread `match` followed by more members
-  (`[..match n { 0 => [], _ => [a] }, b]`) is `E-NOT-LIST`; a single member chosen by
-  `match` works. A `Component` whose `view` is a `match` of two elements overflows the
-  compiler's stack; put the `match` inside an element. (Found writing TodoMVC:
-  `IMPLEMENTATION_LOG.md`.)
 - A `match` over a list not known yet with an arm `[.._, last]` is not seen to cover every
   list (`E-MATCH`); `[0, ..[at + 1 for at in resets]].max` says the same as the event log's
   `since`.

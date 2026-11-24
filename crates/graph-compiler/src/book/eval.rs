@@ -268,6 +268,10 @@ pub struct Ev {
     /// How many times a host has let go of its work (`BookProgram::let_go_since`): a value
     /// kept for its twins records the last time it was met (`twins.rs`).
     pub round: u64,
+    /// Whether a value said to be `in` a list that arrives may be seen through the set of
+    /// the list's members: only while the Rust boundary looks at a member of a list Rust
+    /// gives, whose test against the list it makes itself (`lower.rs`, `member_conditions`).
+    pub listed_tested: bool,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
 }
@@ -399,6 +403,7 @@ impl Ev {
             twins: HashMap::new(),
             cache_marks: [0; 4],
             round: 0,
+            listed_tested: false,
             key_depth: 0,
             budget: Budget::default(),
             reached_never: None,
@@ -1858,6 +1863,9 @@ impl Ev {
             // runs: the value would have to be tested against that list when it is given,
             // and that test is not built (seeing it only through the set the members are in
             // would let through a value that is not a member)
+            V::Listed(l) if matches!(&l.list, V::Res(..)) && self.listed_tested => {
+                return Ok(V::Res(t, Rc::new(V::Listed(l))));
+            }
             V::Listed(l) if matches!(&l.list, V::Res(..)) => {
                 return unsupported(
                     Span::call_site(),
@@ -2712,6 +2720,15 @@ impl Ev {
         if let Some(k) = self.cx.term_const_bool(c) {
             return if k { a } else { b };
         }
+        // inside the first, `c` holds; inside the second, it does not
+        let a = match a {
+            V::Choice(c2, x, _) if c2 == c => (*x).clone(),
+            other => other,
+        };
+        let b = match b {
+            V::Choice(c2, _, y) if c2 == c => (*y).clone(),
+            other => other,
+        };
         match (&a, &b) {
             (V::Never, V::Never) => V::Never,
             (V::Never, _) => {

@@ -361,7 +361,7 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
     // (a walk of a list chosen is the walk of the one chosen, each of its own length)
     let m = "Int: >= -4294967296: <= 4294967294";
     assert_eq!(ty(s, "t.walked"), format!("[{m}] | [{m}, {m}]"));
-    assert_eq!(ty(s, "t.later"), "[Int: >= -2147483647: <= 2147483649; _]");
+    assert_eq!(ty(s, "t.later"), "[] | [Int: >= -2147483647: <= 2147483648, Int: >= -2147483646: <= 2147483649]");
     assert_eq!(ty(s, "t.joined"), "Str");
     // known, it is the list chosen
     assert_eq!(show(&format!("{s}\nv: (t: {{ n: 0, x: 5, y: 7, on: true }}).spread;"), "v"), "[7]");

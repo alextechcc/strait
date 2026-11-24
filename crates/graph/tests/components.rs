@@ -74,3 +74,29 @@ fn an_unread_count_below_zero_is_refused() {
     assert_eq!(c.set_unread(-1), Err(ProfileCard::UNREAD_NOT_UINT32));
     assert!(!c.is_stale());
 }
+
+/// A Bool attribute given by Rust (`checked: done`): written when it is `true`, left out
+/// when `false`, as the evaluator writes it (`crates/graph-html/tests/html_graph.rs`).
+mod ticked {
+    graph::graph! {
+        include "../graph-html/html.graph";
+        tick: { done: Bool,
+            page:  (input: { type_: "checkbox", checked: done }).html,
+            boxed: { ..checkbox, checked: done }.view.html,
+        };
+        export tick;
+    }
+}
+
+#[test]
+fn a_bool_attribute_given_by_rust_is_written_when_true() {
+    use ticked::*;
+    let mut t = Tick::new(TickInputs { done: true });
+    let s = t.settle();
+    assert_eq!(s.page(), "<input checked type=\"checkbox\">");
+    assert_eq!(s.boxed(), "<input checked class=\"checkbox\" name=\"\" type=\"checkbox\">");
+    t.set_done(false);
+    let s = t.settle();
+    assert_eq!(s.page(), "<input type=\"checkbox\">");
+    assert_eq!(s.boxed(), "<input class=\"checkbox\" name=\"\" type=\"checkbox\">");
+}

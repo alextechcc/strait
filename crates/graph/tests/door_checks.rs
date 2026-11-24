@@ -264,3 +264,80 @@ fn a_kept_field_whose_set_leaves_out_0_makes_the_inputs_not_default() {
     let derive = &inputs[..120];
     assert!(!derive.contains("Default"), "{derive}");
 }
+
+// ---------------------------------------------------------------- members written in braces
+
+/// Lists whose members are structs written in braces, narrowed by a constant set, by another
+/// input, or not at all (`crates/graph-codegen/tests/targets/members.rs`).
+const MEMBERS: &str = "Users: 3 | 5 | 8;
+Plain:    { comments: [{ user: Int32, text: Str }; _], count: comments.len };
+Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
+Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
+Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+export Plain; export Fixed; export Authored; export Thread;";
+
+mod members {
+    graph::graph! {
+        Users: 3 | 5 | 8;
+        Plain:    { comments: [{ user: Int32, text: Str }; _], count: comments.len };
+        Fixed:    { comments: [{ user: Users, text: Str }; _], count: comments.len };
+        Authored: { author: Int32, comments: [{ user: author, text: Str }; _], count: comments.len };
+        Thread:   { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+        export Plain; export Fixed; export Authored; export Thread;
+    }
+}
+
+/// Whether the evaluator gives `name` given these fields (written as the language writes
+/// them) a `count`.
+fn evaluator_takes(name: &str, given: &str) -> bool {
+    let src = format!("{MEMBERS}\nasked: ({name}: {{ {given} }}).count;");
+    match graph_compiler::Source::text(&src).evaluate() {
+        Ok(p) => p.show("asked").is_ok(),
+        Err(_) => false,
+    }
+}
+
+fn comments(users: &[i32]) -> graph_std::VecList<members::Comment> {
+    graph_std::VecList::from_vec(users.iter().map(|&u| members::Comment { user: u, text: "hi".into() }).collect())
+}
+
+fn written(users: &[i32]) -> String {
+    let cs: Vec<String> = users.iter().map(|u| format!("{{ user: {u}, text: \"hi\" }}")).collect();
+    format!("[{}]", cs.join(", "))
+}
+
+#[test]
+fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
+    use members::*;
+    for users in [&[][..], &[3], &[3, 8, 5], &[4], &[3, 4]] {
+        // nothing narrows `Plain`'s members: no test, and every list is taken
+        let mut p = Plain::new(PlainInputs { comments: comments(users) });
+        assert_eq!(p.settle().count(), users.len() as i64);
+        assert!(evaluator_takes("Plain", &format!("comments: {}", written(users))));
+        // `Users`, a constant set: the list's door
+        let rust = Fixed::new(FixedInputs { comments: comments(users) }).is_ok();
+        let lang = evaluator_takes("Fixed", &format!("comments: {}", written(users)));
+        assert_eq!(rust, lang, "Fixed {users:?}");
+        assert_eq!(rust, users.iter().all(|u| [3, 5, 8].contains(u)), "Fixed {users:?}");
+        // another input: a condition of the struct
+        for author in [3, 4] {
+            let rust = Authored::new(AuthoredInputs { author, comments: comments(users) }).is_ok();
+            let lang = evaluator_takes("Authored", &format!("author: {author}, comments: {}", written(users)));
+            assert_eq!(rust, lang, "Authored {author} {users:?}");
+        }
+        for ids in [&[][..], &[3, 4], &[3, 5, 8]] {
+            let rust = Thread::new(ThreadInputs { ids: graph_std::VecList::from_vec(ids.to_vec()), comments: comments(users) }).is_ok();
+            let lang = evaluator_takes("Thread", &format!("ids: {ids:?}, comments: {}", written(users)));
+            assert_eq!(rust, lang, "Thread {ids:?} {users:?}");
+        }
+    }
+    // a setter that would break the condition is refused, and the struct keeps what it had
+    let mut t = Thread::new(ThreadInputs { ids: graph_std::VecList::from_vec(vec![3, 4]), comments: comments(&[4]) }).unwrap();
+    assert!(t.set_ids(graph_std::VecList::from_vec(vec![3])).is_err());
+    assert!(t.set_comments(comments(&[5])).is_err());
+    t.set_comments(comments(&[3, 4, 3])).unwrap();
+    assert_eq!(t.settle().count(), 3);
+    let mut f = Fixed::new(FixedInputs { comments: comments(&[3]) }).unwrap();
+    assert!(f.set_comments(comments(&[7])).is_err());
+    assert_eq!(f.settle().count(), 1);
+}

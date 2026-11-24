@@ -35,6 +35,32 @@ impl Ev {
     /// The list a walk gave: its members, and in their places the lists that arrive while
     /// the program runs (a later `in` part that walks one), joined in turn as it runs.
     pub(crate) fn walked(&mut self, out: Vec<SeqPart>, span: Span) -> R<V> {
+        // a part chosen as the program runs between lists written out: the list with each
+        // (each of its own known length, as the walk it is part of writes it)
+        if let Some(i) = out.iter().position(|p| matches!(p, SeqPart::Many(v) if is_written_choice(v))) {
+            let SeqPart::Many(V::Choice(c, a, b)) = &out[i] else { unreachable!() };
+            let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+            let mut with_a = out.clone();
+            with_a[i] = SeqPart::Many(a);
+            let mut with_b = out;
+            with_b[i] = SeqPart::Many(b);
+            let x = self.walked(with_a, span)?;
+            let y = self.walked(with_b, span)?;
+            return Ok(self.choice(c, x, y));
+        }
+        // a part that is a list written out: its members in its place
+        if out.iter().any(|p| matches!(p, SeqPart::Many(V::List(l)) if l.tail.is_none())) {
+            let mut flat = Vec::new();
+            for p in out {
+                match p {
+                    SeqPart::Many(V::List(l)) if l.tail.is_none() => {
+                        flat.extend(l.items.iter().cloned().map(SeqPart::One))
+                    }
+                    other => flat.push(other),
+                }
+            }
+            return self.walked(flat, span);
+        }
         if out.iter().all(|p| matches!(p, SeqPart::One(_))) {
             return Ok(list_of(
                 out.into_iter()
@@ -48,6 +74,35 @@ impl Ev {
         match self.concat_residual(&out, span)? {
             Some(v) => Ok(v),
             None => unsupported(span, "this walk of a list that arrives while the program runs"),
+        }
+    }
+
+    /// What the `in` parts from `k` on give, with part `k` walking `l`, a list chosen as the
+    /// program runs between lists written out: the choice of what each gives.
+    fn walk_choice(
+        &mut self,
+        f: &ast::For,
+        k: usize,
+        env: &Env,
+        names: &HashMap<String, V>,
+        l: &V,
+        span: Span,
+    ) -> R<V> {
+        match l {
+            V::Choice(c, a, b) => {
+                let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                let x = self.walk_choice(f, k, env, names, &a, span)?;
+                let y = self.walk_choice(f, k, env, names, &b, span)?;
+                Ok(self.choice(c, x, y))
+            }
+            V::List(lv) => {
+                let mut out = Vec::new();
+                for x in lv.items.clone().iter() {
+                    self.for_clauses(f, k, env, names.clone(), Some(Member::One(x.clone())), &mut out)?;
+                }
+                self.walked(out, span)
+            }
+            _ => unreachable!("`is_written_choice`"),
         }
     }
 
@@ -486,6 +541,13 @@ impl Ev {
                             return Ok(());
                         }
                         let l = self.walk_order(l, false, *span)?;
+                        // a list chosen as the program runs between lists written out: what
+                        // this part and those after it give for each, chosen in its place
+                        if k > 0 && is_written_choice(&l) {
+                            let part = self.walk_choice(f, k, env, &names, &l, *span)?;
+                            out.push(SeqPart::Many(part));
+                            return Ok(());
+                        }
                         let l = match self.chosen_list(&l, *span)? {
                             Some(l) => l,
                             None => l,
@@ -753,4 +815,16 @@ pub(crate) fn set_of_member(v: &V) -> V {
         })),
         other => other.clone(),
     }
+}
+
+/// A choice made as the program runs between lists written out that end (or such choices).
+fn is_written_choice(v: &V) -> bool {
+    fn written(v: &V) -> bool {
+        match v {
+            V::List(l) => l.tail.is_none(),
+            V::Choice(_, a, b) => written(a) && written(b),
+            _ => false,
+        }
+    }
+    matches!(v, V::Choice(..)) && written(v)
 }

@@ -2923,3 +2923,46 @@ parentheses, since `:` there starts Rust's format spec: `f"{(x: Int).abs}"`.
 Built: `crates/graph-syntax/src/book/parse.rs` (`expr`, `head`, `both`, `statement_after`),
 `show.rs` (both crates), `tools/colon_migration.py`. Tests: `book_parse.rs` (chains,
 precedence, the refusals), the error corpus.
+
+## 77. Names of structs written in braces, in the Rust a program is made into (proposed default, built 2026-11-24)
+
+**What it is.** A struct written in braces where a value of it is kept, rather than named by
+a definition, needs a Rust type when the program is made into Rust:
+
+```
+Thread: { ids: [Int32; _], comments: [{ user: in ids, text: Str }; _], count: comments.len };
+export Thread;
+```
+
+Rust gives `Thread` its `comments` as a `Vec` of some struct with a `user: i32` and a
+`text: String`. The program names `Thread`, but not the struct of a comment, so the compiler
+must choose a name for it. (With `Comment: { user: Int32, text: Str };` written and
+`comments: [Comment; _]`, the name is the program's: `Comment`.)
+
+**What other languages do.** Rust itself has no anonymous structs; code generators name them.
+`serde`/`typify` (JSON Schema to Rust) name an inline object after the property that holds it
+(`comments` → `Comment`, or `ThreadCommentsItem`); `prost` (protobuf) names a nested message
+by its path (`thread::Comment`); TypeScript's `quicktype` singularises an array property's
+name (`comments` → `Comment`) and adds the parent's name only when two differ.
+
+**Options.**
+
+1. *The field's name, made singular for a list's member* (`comments` → `Comment`, `entries` →
+   `Entry`), with the name of the struct it is in put before it only when another struct of
+   that name with other fields exists (`ThreadComment`). Two such structs with the same fields
+   of the same Rust types are one type: what narrows each (`user: in ids`, `user: Users`) is
+   tested where the value is given, not kept in the type. Short names, as a person writes;
+   a name can change when another struct of that name is added elsewhere.
+2. *The path, always* (`ThreadComments`, `ThreadCommentsItem`). Never changes when the
+   program grows; long, and two identical shapes are two types Rust cannot mix.
+3. *Refuse, and ask the program to name the struct.* No guessing; every program with a
+   struct in braces inside a list must be changed before it is made into Rust.
+
+**Consequences.** Option 1 reads as hand-written Rust and lets Rust code pass one `Comment` to
+several exported structs; the price is that the name of one struct may depend on the others.
+The singular is made by plain English rules (`-ies` → `-y`, `-ses`/`-xes`/`-ches`/`-shes`/`-zes`
+lose `-es`, else a final `s` goes); a name the rules get wrong (`news` → `New`) is fixed by
+naming the struct in the program.
+
+**Recommendation.** Option 1, as built (`lower.rs`, `braces_store`, `singular`): the program
+can always name the struct to choose the name itself. The designer may revise it.

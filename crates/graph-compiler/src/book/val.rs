@@ -260,6 +260,7 @@ pub struct SeqV {
     pub parts: Vec<SeqPart>,
 }
 
+#[derive(Clone)]
 pub enum SeqPart {
     /// One member, in this set.
     One(V),
