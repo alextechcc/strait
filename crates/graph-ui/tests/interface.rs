@@ -222,3 +222,13 @@ fn results() {
     assert_eq!(back(Ok::<u8, String>(3)), r#"{"Ok":3}"#);
     assert_eq!(back(Err::<u8, String>("no".into())), r#"{"Err":"no"}"#);
 }
+
+#[test]
+fn a_text_borrowed_or_owned_is_a_text() {
+    // what generated code keeps a text output as (`Cow<'static, str>`)
+    use std::borrow::Cow;
+    assert_eq!(<Cow<'static, str>>::interface(), String::interface());
+    let known: Cow<'static, str> = Cow::Borrowed("warn");
+    assert_eq!(known.to_json(), String::from("warn").to_json());
+    assert_eq!(<Cow<'static, str>>::from_json(&known.to_json()).unwrap(), "warn");
+}

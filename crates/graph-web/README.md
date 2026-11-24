@@ -116,7 +116,17 @@ directory; its text with the includes resolved, its chapter and the pages before
 (a definition such as `Item: { name: Str }`, an input, a set nothing reads) shows it as
 written, in both modes; only what follows from the inputs (a question, or a name whose
 statements use an input or a name that follows from one) says "waiting for its inputs…"
-until they are given. A statement written
+until they are given, and which ones: each input it follows from that is not one value yet,
+with why (not given; what its editor holds is not taken by the program; what it was given
+leaves it a set of many values). A name there is a button that goes to the input's editor.
+A name inside a struct that is one of its fields is that field, not the program's name
+spelt the same (`^name` looks one struct further out). Every input whose value the program
+does not take says so beside its editor (`refusals` of `/api/tree`), not only the one
+given last. When the runner cell does not build (or the server cannot build one), the
+Inputs pane shows the program's own inputs, each drawn from its set, and what is given is
+given to the program all the same. Tests: `tests/waiting.rs`, and in a browser, on a phone
+and a desktop, every example with every input given: `tests/browser/waiting.mjs`.
+A statement written
 last without its `;` is still a statement: the notebook puts the `;` back (`.graph` files
 end every statement with `;`). Tests: `tests/shown.rs`.
 

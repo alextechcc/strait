@@ -70,6 +70,7 @@ pub(crate) fn shape_json(s: &graph_compiler::book::view::InputShape) -> Value {
         S::List { member, max } => {
             json!({ "kind": "list", "member": shape_json(member), "max": max })
         }
+        S::Tuple(items) => json!({ "kind": "tuple", "items": items.iter().map(shape_json).collect::<Vec<_>>() }),
         S::Struct { name, fields } => json!({
             "kind": "struct", "name": name,
             "fields": fields.iter().map(|(f, x)| json!([f, shape_json(x)])).collect::<Vec<_>>(),
@@ -177,6 +178,13 @@ pub(crate) fn tree_job(
     // written (a number box holding `inf`) is not taken: the last one says why.
     let mut ui_given: HashMap<(String, String), Value> = HashMap::new();
     let mut unwritten: Option<String> = None;
+    // every input whose value is not taken, each with why (the last reason for each): a
+    // value that cannot be written, one that cannot be read, one the program refuses
+    let mut refusals: Vec<(String, String)> = Vec::new();
+    fn refuse(refusals: &mut Vec<(String, String)>, path: &str, why: String) {
+        refusals.retain(|(p, _)| p != path);
+        refusals.push((path.to_string(), why));
+    }
     let count = given.as_array().map_or(0, Vec::len);
     let mut raw: Vec<(String, String)> = given
         .as_array()
@@ -195,6 +203,7 @@ pub(crate) fn tree_job(
                             Some((path, text))
                         }
                         Err(why) => {
+                            refuse(&mut refusals, &path, why.clone());
                             if k + 1 == count {
                                 unwritten = Some(why);
                             }
@@ -215,7 +224,13 @@ pub(crate) fn tree_job(
             unread = Some(format!("{}: {} (give one value)", e.code, e.one_line()));
         }
     }
-    raw.retain(|(_, v)| graph_syntax::book::parse_expr_str(v).is_ok());
+    raw.retain(|(p, v)| match graph_syntax::book::parse_expr_str(v) {
+        Ok(_) => true,
+        Err(e) => {
+            refuse(&mut refusals, p, format!("{}: {} (give one value)", e.code, e.one_line()));
+            false
+        }
+    });
     // Only an input is given a value. A value for any other name (one given before the
     // program changed and the name went, or is an input no more) would be a statement more
     // in the program: a name nobody wrote, kept for as long as the page gives it again.
@@ -280,16 +295,22 @@ pub(crate) fn tree_job(
             let mut why = format!("{}: {}", e.code, e.one_line());
             let mut kept: Vec<(String, String)> = Vec::new();
             let mut not_taken: Option<(String, String)> = None;
+            let mut each_refused: Vec<(String, String, String)> = Vec::new();
             for (path, v) in &raw {
                 let mut trial = kept.clone();
                 trial.retain(|(q, _)| q != path);
                 trial.push((path.clone(), v.clone()));
                 match compile(&with(&trial)) {
-                    Ok(_) => kept = trial,
+                    Ok(_) => {
+                        kept = trial;
+                        each_refused.retain(|(q, _, _)| q != path);
+                    }
                     Err(e) => {
                         // (the one given last is the one said to be refused)
                         why = format!("{}: {}", e.code, e.one_line());
                         not_taken = Some((path.clone(), v.clone()));
+                        each_refused.retain(|(q, _, _)| q != path);
+                        each_refused.push((path.clone(), v.clone(), why.clone()));
                     }
                 }
             }
@@ -303,12 +324,21 @@ pub(crate) fn tree_job(
             };
             refused_path = not_taken.as_ref().map(|(p, _)| p.clone());
             // a list refused for one of its members names that member
+            let taken = with(&values);
+            let said = |path: &str, text: &str, why: &str| -> String {
+                let why = member_refused(&taken, path, text, shapes.get(path))
+                    .or_else(|| input_refused(src, &taken, path, text, why))
+                    .unwrap_or_else(|| why.to_string());
+                plain_lines(&why, src.lines().count())
+            };
+            // (a value refused that has a value taken before it stands at that one: its
+            // refusal is said all the same)
+            for (path, text, w) in &each_refused {
+                let w = said(path, text, w);
+                refuse(&mut refusals, path, w);
+            }
             if let Some((path, text)) = &not_taken {
-                if let Some(w) = member_refused(&with(&values), path, text, shapes.get(path)) {
-                    why = w;
-                } else if let Some(w) = input_refused(src, &with(&values), path, text, &why) {
-                    why = w;
-                }
+                why = said(path, text, &why);
             }
             refused = Some(plain_lines(&why, src.lines().count()));
             p
@@ -438,6 +468,58 @@ pub(crate) fn tree_job(
     } else {
         compile(&query_source(&questions)).ok()
     };
+    // What a cell that has no value yet waits for: the inputs it follows from (through the
+    // names it uses) that are not one value now, each with why: `null` (nothing was given
+    // it), the reason what was given was not taken, or `"set"` (what was given leaves it a
+    // set of many values).
+    let uses_of = |name: &str| -> Vec<String> {
+        let mut seen: Vec<String> = vec![name.to_string()];
+        let mut k = 0;
+        while k < seen.len() {
+            for u in roles.uses.get(&seen[k]).into_iter().flatten() {
+                if !seen.contains(u) {
+                    seen.push(u.clone());
+                }
+            }
+            k += 1;
+        }
+        seen
+    };
+    let waits_for = |q: &Value| -> Vec<Value> {
+        let mut reached: Vec<String> = Vec::new();
+        for x in q[1].as_array().into_iter().flatten() {
+            let asked = x[1].as_str().unwrap_or("");
+            let mut names: Vec<String> = Vec::new();
+            if let Ok(e) = graph_syntax::book::parse_expr_str(asked) {
+                e.each(&mut |x: &graph_syntax::book::Expr| {
+                    if let graph_syntax::book::ExprKind::Name(n) | graph_syntax::book::ExprKind::Outer { name: n, .. } = &x.kind {
+                        names.push(n.name.clone());
+                    }
+                });
+            }
+            for n in names {
+                for u in uses_of(&n) {
+                    if !reached.contains(&u) {
+                        reached.push(u);
+                    }
+                }
+            }
+        }
+        inputs
+            .iter()
+            .filter(|(i, _, _)| reached.contains(i))
+            .filter_map(|(i, _, _)| {
+                let given = values.iter().any(|(p, _)| p == i || p.starts_with(&format!("{i}.")));
+                let why = match refusals.iter().find(|(p, _)| p == i || p.starts_with(&format!("{i}."))) {
+                    Some((_, why)) if !given => json!(why),
+                    _ if !given => Value::Null,
+                    _ if p.tree(i, 1, 50).is_ok_and(|t| t.kind == "set") => json!("set"),
+                    _ => return None,
+                };
+                Some(json!([i, why]))
+            })
+            .collect()
+    };
     let results: Vec<Value> = questions
         .iter()
         .map(|q| {
@@ -456,13 +538,29 @@ pub(crate) fn tree_job(
             let follows = q[1].as_array().into_iter().flatten().any(|x| {
                 let asked = x[1].as_str().unwrap_or("");
                 if !every_name.iter().any(|n| n == asked) {
-                    return true;
+                    // a question: it follows from the inputs when it uses one, or a name
+                    // that follows from one (`n + 1`, `order.label`); `Room.area` of a
+                    // definition waits for no input, and shows what the notebook showed
+                    let mut uses_one = false;
+                    match graph_syntax::book::parse_expr_str(asked) {
+                        Ok(e) => e.each(&mut |x: &graph_syntax::book::Expr| {
+                            if let graph_syntax::book::ExprKind::Name(n) | graph_syntax::book::ExprKind::Outer { name: n, .. } = &x.kind {
+                                uses_one |= from_inputs.contains(&n.name);
+                            }
+                        }),
+                        Err(_) => uses_one = true,
+                    }
+                    return uses_one;
                 }
                 from_inputs.contains(asked) && !inputs.iter().any(|(p, _, _)| p == asked)
             });
             let marked = |r: notebook::CellResult| {
+                let waits = r.error && r.output.starts_with("error E-NOT-KNOWN");
                 let mut v = cell_result_json(&r);
                 v["follows"] = json!(follows);
+                if waits && follows {
+                    v["waits_for"] = json!(waits_for(q));
+                }
                 v
             };
             if let Some(program) = &query_program {
@@ -498,6 +596,8 @@ pub(crate) fn tree_job(
         }).collect::<Vec<_>>(),
         "refused": refused,
         "refused_path": refused_path,
+        // every input whose value was not taken, with why (`refused` is the last of them)
+        "refusals": refusals.iter().map(|(p, w)| json!([p, w])).collect::<Vec<_>>(),
         // the names worked out from others: one still a set waits for its inputs
         "computed": roles.computed.iter().collect::<Vec<_>>(),
         "results": results,
@@ -509,7 +609,7 @@ pub(crate) fn tree_job(
 /// the input (`this struct has no value: its field `code` is empty`) says nothing of the
 /// value typed. Then the reason is the compiler's for the set and the value side by side.
 fn input_refused(src: &str, program: &str, path: &str, text: &str, why: &str) -> Option<String> {
-    if path.contains('.') || why.contains(&format!("`{path}` has no value")) {
+    if path.contains('.') || why.contains(&format!("`{path}` has no value: ")) {
         return None;
     }
     let written = written_once(src).remove(path)?;
@@ -628,6 +728,7 @@ pub(crate) struct Roles {
 pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     use graph_syntax::book::{self as ast, BinOp, Entry, ExprKind, Left, PatternKind};
     use std::collections::{HashMap, HashSet};
+    use std::rc::Rc;
     #[derive(Clone, Copy, PartialEq)]
     enum Use {
         Set,
@@ -670,9 +771,49 @@ pub(crate) fn roles(src: &str, questions: &[String]) -> Roles {
     // the names an expression uses, each with how (`Expr::each` visits an expression before
     // what is inside it, so a part is marked before it is visited)
     fn walk(root: &ast::Expr, m: &mut Marks, uses: &mut Vec<(String, Use)>) {
+        // The structs each expression is written in, the outermost first, each as the
+        // names of its fields: a name a struct around it has as a field is that field
+        // (`view: span: { body: shown }` in a struct with a field `shown`), not the name
+        // of the program spelt the same; `^name` starts looking one struct further out
+        // for each `^`.
+        let mut around: HashMap<*const ast::Expr, Vec<Rc<HashSet<String>>>> = HashMap::new();
+        root.each(&mut |e: &ast::Expr| {
+            let ExprKind::Struct { entries } = &e.kind else { return };
+            let fields: Rc<HashSet<String>> = Rc::new(
+                entries
+                    .iter()
+                    .filter_map(|en| match en {
+                        Entry::Statement(st) => Some(st),
+                        _ => None,
+                    })
+                    .flat_map(|st| match &st.left {
+                        Left::Pattern(p) => p.names().into_iter().map(|n| n.name.clone()).collect(),
+                        Left::Condition(_) => Vec::new(),
+                    })
+                    .collect(),
+            );
+            for en in entries {
+                let inside: &ast::Expr = match en {
+                    Entry::Statement(st) => &st.right,
+                    Entry::Copy { from, .. } => from,
+                };
+                inside.each(&mut |x: &ast::Expr| {
+                    if matches!(x.kind, ExprKind::Name(_) | ExprKind::Outer { .. }) {
+                        around.entry(x as *const _).or_default().push(fields.clone());
+                    }
+                });
+            }
+        });
+        let a_field = |e: &ast::Expr, name: &str, up: usize| {
+            around
+                .get(&(e as *const _))
+                .is_some_and(|structs| structs.iter().rev().skip(up).any(|fields| fields.contains(name)))
+        };
         root.each(&mut |e: &ast::Expr| {
             let here = m.get(&(e as *const _)).copied().unwrap_or(Use::Value);
             match &e.kind {
+                ExprKind::Name(n) if a_field(e, &n.name, 0) => {}
+                ExprKind::Outer { name: n, up } if a_field(e, &n.name, *up as usize) => {}
                 ExprKind::Name(n) | ExprKind::Outer { name: n, .. } => {
                     uses.push((n.name.clone(), here))
                 }

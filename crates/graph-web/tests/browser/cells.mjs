@@ -121,7 +121,7 @@ for (const [label, viewport] of [["desktop", { width: 1280, height: 900 }], ["ph
   await page.locator(".cell").first().locator("textarea").press("Shift+Enter"); await settle(page);
 
   // a card's own fields, and (toggled) all of them with where they come from
-  await page.locator(".cell textarea").last().fill("Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room & { w: 3, h: 4 };"); await settle(page); await settle(page);
+  await page.locator(".cell textarea").last().fill("Room: { w: Int32, h: Int32, area: w * h };\nkitchen: Room: { w: 3, h: 4 };"); await settle(page); await settle(page);
   const kat = await page.evaluate(() => { const pre = [...document.querySelectorAll(".cell .ed pre")].pop(); const w = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT); let n; while ((n = w.nextNode())) { const i = n.data.indexOf("kitchen"); if (i >= 0) { const rg = document.createRange(); rg.setStart(n, i + 2); rg.setEnd(n, i + 3); const q = rg.getBoundingClientRect(); return { x:q.left + 1, y:q.top + q.height / 2 }; } } return null; });
   await page.mouse.move(kat.x, kat.y); await page.mouse.move(kat.x + 1, kat.y); await page.waitForTimeout(2200);
   const card = page.locator("#hovercard");

@@ -107,6 +107,7 @@ pub(crate) fn shape_ui(s: &S) -> Ui {
         },
         S::Optional(x) => Ui::Option(b(x)),
         S::List { member, max } => Ui::List { item: b(member), min: None, max: max.map(|m| m as u64) },
+        S::Tuple(items) => Ui::Tuple(items.iter().map(shape_ui).collect()),
         S::Struct { name, fields } => Ui::Struct {
             name: name.clone().unwrap_or_default(),
             fields: fields.iter().map(|(f, x)| (f.clone(), shape_ui(x))).collect(),
@@ -213,6 +214,17 @@ pub(crate) fn shape_text(s: &S, v: &Value) -> Result<String, String> {
             let mut parts = Vec::new();
             for (k, x) in members(v)?.iter().enumerate() {
                 parts.push(shape_text(member, x).map_err(|e| format!("member {}: {e}", k + 1))?);
+            }
+            Ok(format!("[{}]", parts.join(", ")))
+        }
+        S::Tuple(items) => {
+            let given = members(v)?;
+            if given.len() != items.len() {
+                return Err(format!("expected {} values, got {}", items.len(), given.len()));
+            }
+            let mut parts = Vec::new();
+            for (k, (s, x)) in items.iter().zip(given).enumerate() {
+                parts.push(shape_text(s, x).map_err(|e| format!("place {}: {e}", k + 1))?);
             }
             Ok(format!("[{}]", parts.join(", ")))
         }
@@ -377,6 +389,19 @@ pub(crate) fn rust_type(s: &S, hint: &str, decls: &mut Vec<(String, String)>) ->
             format!("Vec<({}, {})>", rust_type(key, &format!("{hint}_key"), decls).0, rust_type(value, &format!("{hint}_value"), decls).0),
             true,
         ),
+        S::Tuple(items) if (1..=8).contains(&items.len()) => {
+            let mut all_default = true;
+            let parts: Vec<String> = items
+                .iter()
+                .enumerate()
+                .map(|(k, x)| {
+                    let (t, d) = rust_type(x, &format!("{hint}_{}", k + 1), decls);
+                    all_default &= d;
+                    format!("{t},")
+                })
+                .collect();
+            (format!("({})", parts.join(" ")), all_default)
+        }
         S::Struct { name, fields } if fields.iter().all(|(f, _)| ident(f)) => {
             let mut all_default = true;
             let parts: Vec<String> = fields
