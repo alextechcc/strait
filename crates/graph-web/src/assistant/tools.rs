@@ -281,30 +281,7 @@ pub fn cap(s: &str, max: usize) -> String {
 
 // ---------------------------------------------------------------- the book
 
-/// One page of the book: its path under `book/src` (`match/arms-over-structs.md`), its title
-/// as `SUMMARY.md` gives it, and its text.
-pub struct Page {
-    pub path: &'static str,
-    pub title: &'static str,
-    pub text: &'static str,
-}
-
-include!(concat!(env!("OUT_DIR"), "/book_pages.rs"));
-
-impl Page {
-    /// The chapter the page is in: the directory of its path (`match`), empty for the
-    /// book's first page.
-    pub fn chapter(&self) -> &'static str {
-        self.path.rsplit_once('/').map(|(d, _)| d).unwrap_or("")
-    }
-
-    /// What the model writes to read it: `match` for a chapter's first page,
-    /// `match/arms-over-structs` for another.
-    pub fn name(&self) -> String {
-        let p = self.path.trim_end_matches(".md");
-        p.strip_suffix("/README").unwrap_or(p).to_string()
-    }
-}
+pub use crate::book::{Page, PAGES};
 
 /// The book's chapters: each one's name and title, in the book's order.
 fn chapters() -> Vec<(String, &'static str)> {
@@ -315,56 +292,20 @@ fn chapters() -> Vec<(String, &'static str)> {
         .collect()
 }
 
-fn words(s: &str) -> Vec<String> {
-    s.to_lowercase()
-        .split(|c: char| !(c.is_alphanumeric() || c == '_'))
-        .filter(|w| w.len() >= 2)
-        .map(String::from)
-        .collect()
-}
-
-/// The book's pages that mention the query's words most.
+/// The book's pages that mention the query's words most (`book::search`).
 pub fn search_book(query: &str) -> String {
-    let q = words(query);
-    if q.is_empty() {
+    if query.split(|c: char| !(c.is_alphanumeric() || c == '_')).all(|w| w.len() < 2) {
         return "give one or more words to look for".into();
     }
-    let mut scored: Vec<(usize, &Page)> = PAGES
-        .iter()
-        .map(|s| {
-            let title = s.title.to_lowercase();
-            let body = words(s.text);
-            let score: usize = q
-                .iter()
-                .map(|w| {
-                    body.iter().filter(|b| *b == w).count()
-                        + if title.contains(w.as_str()) { 8 } else { 0 }
-                })
-                .sum();
-            let covered = q
-                .iter()
-                .filter(|w| title.contains(w.as_str()) || body.contains(w))
-                .count();
-            (score * covered, s)
-        })
-        .filter(|(n, _)| *n > 0)
-        .collect();
-    scored.sort_by(|a, b| b.0.cmp(&a.0));
-    if scored.is_empty() {
+    let hits = crate::book::search(query, 6);
+    if hits.is_empty() {
         return format!("nothing in the book mentions {query:?}");
     }
     let mut out = String::new();
-    for (_, s) in scored.iter().take(6) {
-        out.push_str(&format!("{}: {}\n", s.name(), s.title));
-        let lines: Vec<&str> = s.text.lines().skip(1).collect();
-        let hit = lines.iter().position(|l| {
-            let l = l.to_lowercase();
-            q.iter().any(|w| l.contains(w.as_str()))
-        });
-        if let Some(h) = hit {
-            let from = h.saturating_sub(1);
-            let snippet: Vec<&str> = lines[from..(h + 3).min(lines.len())].to_vec();
-            out.push_str(&cap(&snippet.join("\n"), 400));
+    for h in hits {
+        out.push_str(&format!("{}: {}\n", h.page.name(), h.page.title));
+        if !h.snippet.is_empty() {
+            out.push_str(&cap(&h.snippet, 400));
             out.push_str("\n\n");
         }
     }

@@ -37,6 +37,7 @@
 //! - A request is read from bytes; nothing it holds makes the server panic.
 
 pub mod assistant;
+pub mod book;
 pub mod definition;
 pub mod docs;
 pub mod examples;
