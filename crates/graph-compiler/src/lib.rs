@@ -44,7 +44,20 @@ pub struct GraphExport {
     /// For each of `checks`, the field (its path joined by `_`) that has no value unless the
     /// test holds (`value: Int8: n`), or `None` for a condition the program states.
     pub check_fields: Vec<Option<String>>,
+    /// The fields that are whole structs known when compiling (`speed.unit`): each one
+    /// constant of a plain struct type, rather than one per leaf.
+    pub known_structs: Vec<KnownStruct>,
     pub span: Span,
+}
+
+/// A field of an exported struct that is a whole struct known when compiling.
+#[derive(Clone)]
+pub struct KnownStruct {
+    /// How many of `outputs` come before it.
+    pub at: usize,
+    /// Its path joined by `_` (`speed_unit`).
+    pub name: String,
+    pub value: book::lower::PlainVal,
 }
 
 pub enum Export {

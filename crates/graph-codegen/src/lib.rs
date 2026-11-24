@@ -86,6 +86,8 @@ struct Gen<'c> {
     /// passed and compared like numbers).
     copy_stores: BTreeSet<usize>,
     names: Names,
+    /// The plain struct types of known values (`Unit`, `Dims`), for writing known structs.
+    plain_types: Vec<graph_compiler::book::lower::PlainType>,
     tpls: Templates,
     locals: Locals,
     refuse: Refusals,
@@ -231,9 +233,6 @@ struct KnownOut {
     cname: Ident,
     ty: TokenStream,
     value: TokenStream,
-    float: bool,
-    /// Whether its type is `Copy` (a tag's type need not be).
-    copy: bool,
 }
 
 /// What the first writing of a struct finds out that its values' `fn`s need to know before
@@ -3003,22 +3002,37 @@ impl<'c> Gen<'c> {
         let mut run = ge.clone();
         run.outputs.clear();
         let mut known = Vec::new();
-        for (at, o) in ge.outputs.iter().enumerate() {
+        // a whole known struct (`speed.unit`) is one constant of its plain type; a struct
+        // value equal to one written before is named by where it is (`Self::SPEED_UNIT.dims`)
+        let mut written: Vec<(String, TokenStream)> = Vec::new();
+        let mut at = 0;
+        for i in 0..=ge.outputs.len() {
+            for ks in ge.known_structs.iter().filter(|k| k.at == i) {
+                let osp = self.src.output(ge.span, &ks.name);
+                let cname = Ident::new(&upper_snake(&ks.name), osp);
+                let graph_compiler::book::lower::PlainVal::Struct(t, _) = &ks.value else {
+                    return bug("a known struct output that is not a struct");
+                };
+                let ty = format_ident!("{}", t, span = osp).into_token_stream();
+                let value = plain_val(&ks.value, &self.plain_types, None, &written);
+                plain_record(&ks.value, &self.plain_types, quote!(Self::#cname), &mut written);
+                known.push(KnownOut {
+                    at,
+                    name: ks.name.to_lowercase(),
+                    cname,
+                    ty,
+                    value,
+                });
+                at += 1;
+            }
+            let Some(o) = ge.outputs.get(i) else { break };
             let mut k = o.term;
             while let Term::Cast(x) = self.cx.terms[k as usize] {
                 k = x;
             }
             match self.cx.terms[k as usize].clone() {
                 Term::Const(v) => {
-                    let (ty, value, float) = self.known_tokens(&v, ge.span, true)?;
-                    let d = graph_compiler::value::single(v.clone());
-                    let copy = match v {
-                        Value::Tag(..) if self.cx.as_bool(&v).is_none() => {
-                            let r = diag(self.cx.repr_of(&d, ge.span))?;
-                            self.is_copy(&r)
-                        }
-                        _ => true,
-                    };
+                    let (ty, value, _) = self.known_tokens(&v, ge.span, true)?;
                     let osp = self.src.output(ge.span, &o.name);
                     let lower = o.name.to_lowercase();
                     let name = if lower != o.name && !ge.outputs.iter().any(|x| x.name == lower) {
@@ -3032,11 +3046,13 @@ impl<'c> Gen<'c> {
                         cname: Ident::new(&upper_snake(&o.name), osp),
                         ty,
                         value,
-                        float,
-                        copy,
                     });
+                    at += 1;
                 }
-                _ => run.outputs.push(o.clone()),
+                _ => {
+                    run.outputs.push(o.clone());
+                    at += 1;
+                }
             }
         }
         let ge = &run;
@@ -3074,15 +3090,16 @@ impl<'c> Gen<'c> {
             .filter(|(_, n, import)| *import && used.contains(*n))
             .map(|(p, _, _)| use_line(p))
             .collect();
-        // (not the name of another item of the expansion: an included file's module)
-        let mut mn = ge.name.clone();
+        // in snake case (`mod price` for `Price`), and not the name of another item of the
+        // expansion (an included file's module)
+        let mut mn = upper_snake(&ge.name).to_lowercase();
         while self.names.mod_taken.contains(&mn) {
             mn.push('_');
         }
         self.names.mod_taken.insert(mn.clone());
         let m = match nav::ident(&mn, ge.span) {
             Some(m) => m,
-            None => format_ident!("{}_", mn),
+            None => format_ident!("{}_", mn, span = ge.span),
         };
         let n = &ge.rust_name;
         // (all of the module's public items: its struct's four types; a re-export a crate does
@@ -5112,7 +5129,8 @@ impl<'c> Gen<'c> {
         let (getters, borrows_struct, out_fields, out_inits) =
             self.output_getters(ge, &roots, &out_reprs, &changed);
         // with the outputs known when compiling, each in its place among the outputs: a
-        // getter that gives the constant, and a field of `…Outputs` filled in from it
+        // getter that gives the constant (not a field of `…Outputs`: a constant is read from
+        // the struct's type, and nothing of it is copied into each value)
         let (getters, out_fields, out_inits, known_consts) = {
             let known = self.out.known.clone();
             let total = ge.outputs.len() + known.len();
@@ -5142,8 +5160,6 @@ impl<'c> Gen<'c> {
                                 #name::#c
                             }
                         });
-                        fs.push(quote!(pub #f: #ty));
-                        is.push(quote!(#f: #name::#c));
                         k_it.next();
                     }
                     _ => {
@@ -5750,9 +5766,6 @@ impl<'c> Gen<'c> {
             out_no_float &= self.no_float(r, 0);
             out_copy &= self.is_copy(r);
         }
-        // (a known output is a constant: `Copy`, and `Eq`, `Hash` unless a float)
-        out_no_float &= self.out.known.iter().all(|k| !k.float);
-        out_copy &= self.out.known.iter().all(|k| k.copy);
         let out_copy = if out_copy { quote!(Copy,) } else { quote!() };
         let outputs_derive = match (out_ours, out_no_float) {
             (true, true) => quote!(#[derive(Clone, #out_copy Debug, PartialEq, Eq, Hash)]),
@@ -7950,6 +7963,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         maps: Maps::default(),
         texts: Texts::default(),
         out: Out::default(),
+        plain_types: c.items.plain_types.clone(),
     };
     // Only what the program exports is written (section 12), with what it needs: each item
     // keyed by the name it is in the program, or by the Rust names (or path) it defines
@@ -8370,82 +8384,181 @@ fn int_bits(t: IntTy) -> (u32, bool) {
     }
 }
 
+/// A plain type's Rust type.
+fn plain_ty(t: &graph_compiler::book::lower::PlainTy) -> TokenStream {
+    use graph_compiler::book::lower::PlainTy;
+    match t {
+        PlainTy::Int(i) => i.name().parse().unwrap(),
+        PlainTy::F64 => quote!(f64),
+        PlainTy::F32 => quote!(f32),
+        PlainTy::Str => quote!(&'static str),
+        PlainTy::Bool => quote!(bool),
+        PlainTy::Named(n) => format_ident!("{}", n).into_token_stream(),
+        PlainTy::Array(e, n) => {
+            let (e, n) = (plain_ty(e), Literal::usize_unsuffixed(*n));
+            quote!([#e; #n])
+        }
+        PlainTy::Ratio(i) => {
+            let i: TokenStream = i.name().parse().unwrap();
+            quote!(::graph_std::Ratio<#i>)
+        }
+    }
+}
+
+/// The Rust name of a plain type's field: in snake case (`a` for `A`) unless another field
+/// of the type has that name.
+fn plain_field(fields: &[(String, graph_compiler::book::lower::PlainTy)], f: &str) -> Ident {
+    let lower = f.to_lowercase();
+    if lower != f && !fields.iter().any(|x| x.0 == lower) {
+        format_ident!("{}", lower)
+    } else {
+        format_ident!("{}", f)
+    }
+}
+
+/// Whether values of a plain type hold no float (so it derives `Eq` and `Hash`).
+fn plain_no_float(
+    t: &graph_compiler::book::lower::PlainTy,
+    types: &[graph_compiler::book::lower::PlainType],
+    depth: u32,
+) -> bool {
+    use graph_compiler::book::lower::PlainTy;
+    match t {
+        PlainTy::F64 | PlainTy::F32 => false,
+        PlainTy::Array(e, _) => plain_no_float(e, types, depth),
+        PlainTy::Named(n) if depth < 16 => types
+            .iter()
+            .find(|x| &x.name == n)
+            .is_none_or(|x| x.fields.iter().all(|f| plain_no_float(&f.1, types, depth + 1))),
+        _ => true,
+    }
+}
+
+/// A known value of a plain type as a `const` expression; a struct value equal to one in
+/// `named` is written as that one's name.
+fn plain_val(
+    v: &graph_compiler::book::lower::PlainVal,
+    types: &[graph_compiler::book::lower::PlainType],
+    want: Option<&graph_compiler::book::lower::PlainTy>,
+    named: &[(String, TokenStream)],
+) -> TokenStream {
+    use graph_compiler::book::lower::{PlainTy, PlainVal};
+    let int = |n: &num_bigint::BigInt| -> TokenStream {
+        let i: i128 = n.try_into().unwrap_or(0);
+        let l = Literal::i128_unsuffixed(i.abs());
+        if i < 0 {
+            quote!(-#l)
+        } else {
+            quote!(#l)
+        }
+    };
+    match v {
+        // a number in a `Ratio` field: made in lowest terms, as it is kept
+        PlainVal::Scalar(Value::Num(n)) if matches!(want, Some(PlainTy::Ratio(_))) || !is_whole(n) => {
+            let (p, q) = (int(n.numer()), int(n.denom()));
+            quote!(::graph_std::Ratio::new_raw(#p, #q))
+        }
+        PlainVal::Scalar(Value::Num(n)) => int(&n.to_integer()),
+        PlainVal::Scalar(Value::F64(f)) => quote!(#f),
+        PlainVal::Scalar(Value::F32(f)) => quote!(#f),
+        PlainVal::Scalar(Value::Str(t)) => {
+            let t: &str = t;
+            quote!(#t)
+        }
+        PlainVal::Scalar(Value::Tag(k, _)) => {
+            let t = k.name == "true";
+            quote!(#t)
+        }
+        PlainVal::Scalar(_) => quote!(false),
+        PlainVal::List(xs) => {
+            let el = match want {
+                Some(PlainTy::Array(e, _)) => Some(&**e),
+                _ => None,
+            };
+            let xs = xs.iter().map(|x| plain_val(x, types, el, named));
+            quote!([#(#xs),*])
+        }
+        PlainVal::Struct(n, fs) => {
+            let key = format!("{v:?}");
+            if let Some((_, e)) = named.iter().find(|x| x.0 == key) {
+                return e.clone();
+            }
+            let def = types.iter().find(|t| &t.name == n);
+            let name = format_ident!("{}", n);
+            let inits = fs.iter().map(|(f, x)| {
+                let want = def
+                    .and_then(|d| d.fields.iter().find(|y| &y.0 == f))
+                    .map(|y| &y.1);
+                let fi = match def {
+                    Some(d) => plain_field(&d.fields, f),
+                    None => format_ident!("{}", f),
+                };
+                let e = plain_val(x, types, want, named);
+                quote!(#fi: #e)
+            });
+            quote!(#name { #(#inits),* })
+        }
+    }
+}
+
+/// Records a struct value written at `at`, and each struct value in it at its field's path,
+/// for `plain_val` to name.
+fn plain_record(
+    v: &graph_compiler::book::lower::PlainVal,
+    types: &[graph_compiler::book::lower::PlainType],
+    at: TokenStream,
+    named: &mut Vec<(String, TokenStream)>,
+) {
+    use graph_compiler::book::lower::PlainVal;
+    let PlainVal::Struct(n, fs) = v else { return };
+    let key = format!("{v:?}");
+    if named.iter().any(|x| x.0 == key) {
+        return;
+    }
+    named.push((key, at.clone()));
+    let def = types.iter().find(|t| &t.name == n);
+    for (f, x) in fs {
+        let fi = match def {
+            Some(d) => plain_field(&d.fields, f),
+            None => format_ident!("{}", f),
+        };
+        plain_record(x, types, quote!(#at.#fi), named);
+    }
+}
+
 /// Known structs of no store: a plain struct for each of their types, and a constant each.
 fn plain_items(b: &graph_compiler::book::lower::BookItems) -> Vec<(book::ItemKey, TokenStream)> {
-    use graph_compiler::book::lower::{PlainTy, PlainVal};
-    fn ty(t: &PlainTy) -> TokenStream {
-        match t {
-            PlainTy::Int(i) => i.name().parse().unwrap(),
-            PlainTy::F64 => quote!(f64),
-            PlainTy::F32 => quote!(f32),
-            PlainTy::Str => quote!(&'static str),
-            PlainTy::Bool => quote!(bool),
-            PlainTy::Named(n) => format_ident!("{}", n).into_token_stream(),
-            PlainTy::Array(e, n) => {
-                let (e, n) = (ty(e), Literal::usize_unsuffixed(*n));
-                quote!([#e; #n])
-            }
-        }
-    }
-    fn val(
-        v: &PlainVal,
-        b: &graph_compiler::book::lower::BookItems,
-        want: Option<&PlainTy>,
-    ) -> TokenStream {
-        match v {
-            PlainVal::Scalar(Value::Num(n)) => {
-                // the field's type says which integer
-                let _ = want;
-                let i: i128 = n.to_integer().try_into().unwrap_or(0);
-                let l = Literal::i128_unsuffixed(i.abs());
-                if i < 0 {
-                    quote!(-#l)
-                } else {
-                    quote!(#l)
-                }
-            }
-            PlainVal::Scalar(Value::F64(f)) => quote!(#f),
-            PlainVal::Scalar(Value::F32(f)) => quote!(#f),
-            PlainVal::Scalar(Value::Str(t)) => {
-                let t: &str = t;
-                quote!(#t)
-            }
-            PlainVal::Scalar(Value::Tag(k, _)) => {
-                let t = k.name == "true";
-                quote!(#t)
-            }
-            PlainVal::Scalar(_) => quote!(false),
-            PlainVal::List(xs) => {
-                let xs = xs.iter().map(|x| val(x, b, None));
-                quote!([#(#xs),*])
-            }
-            PlainVal::Struct(n, fs) => {
-                let def = b.plain_types.iter().find(|t| &t.name == n);
-                let name = format_ident!("{}", n);
-                let inits = fs.iter().map(|(f, x)| {
-                    let want = def
-                        .and_then(|d| d.fields.iter().find(|y| &y.0 == f))
-                        .map(|y| &y.1);
-                    let (f, e) = (format_ident!("{}", f), val(x, b, want));
-                    quote!(#f: #e)
-                });
-                quote!(#name { #(#inits),* })
-            }
-        }
-    }
+    use graph_compiler::book::lower::PlainVal;
+    let ty = plain_ty;
+    let val = |v: &PlainVal, b: &graph_compiler::book::lower::BookItems, want| plain_val(v, &b.plain_types, want, &[]);
     let mut out = Vec::new();
     for t in &b.plain_types {
         let name = Ident::new(&t.name, t.span);
         let fs = t.fields.iter().map(|(f, x)| {
-            let (f, x) = (format_ident!("{}", f), ty(x));
+            let (f, x) = (plain_field(&t.fields, f), ty(x));
             quote!(pub #f: #x)
         });
+        // (a field whose name in snake case is another's keeps its own)
+        let allow = if t
+            .fields
+            .iter()
+            .any(|(f, _)| plain_field(&t.fields, f) == f.as_str() && f.chars().any(|c| c.is_uppercase()))
+        {
+            quote!(#[allow(non_snake_case)])
+        } else {
+            quote!()
+        };
+        let eq = if t.fields.iter().all(|f| plain_no_float(&f.1, &b.plain_types, 0)) {
+            quote!(Eq, Hash,)
+        } else {
+            quote!()
+        };
         out.push((
             book::ItemKey::Defines(vec![t.name.clone()]),
             quote! {
                 /// The type of known values of the program (their fields as written).
-                #[derive(Clone, Copy, Debug, PartialEq)]
-                #[allow(non_snake_case)]
+                #[derive(Clone, Copy, Debug, PartialEq, #eq)]
+                #allow
                 pub struct #name { #(#fs,)* }
             },
         ));

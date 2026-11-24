@@ -174,6 +174,7 @@ pub struct SetItem {
 
 /// A known value of a set that has a store: a constant built with the store's `const` code.
 /// A plain struct type for known values: each field with its Rust type.
+#[derive(Clone, Debug)]
 pub struct PlainType {
     pub name: String,
     pub span: Span,
@@ -191,6 +192,9 @@ pub enum PlainTy {
     Named(String),
     /// A known list whose members have one plain type: an array of them.
     Array(Box<PlainTy>, usize),
+    /// An exact number that is not whole (or a field one of whose values is not): a
+    /// `Ratio` of this integer type.
+    Ratio(crate::graph::IntTy),
 }
 
 /// A known value of a plain type.
@@ -296,6 +300,8 @@ pub(crate) fn compile_program(
         store_by_keys: HashMap::new(),
         knowns: vec![],
         plain: vec![],
+        known_struct_outs: vec![],
+        struct_out_vals: vec![],
         known_sets: vec![],
         set_items: vec![],
         exported: export_lines.iter().filter(|e| e.path.is_none()).map(|e| e.name.name.clone()).collect(),
@@ -385,6 +391,12 @@ struct Lower<'a> {
     knowns: Vec<KnownDef>,
     /// Known structs of no store: (name, span, value with its plain types).
     plain: Vec<(String, Span, PlainVal)>,
+    /// The fields of the struct being lowered that are whole known structs: (how many
+    /// outputs were found before it, its path, its value).
+    known_struct_outs: Vec<(usize, Vec<String>, PlainVal)>,
+    /// Every known struct field of an exported struct (its export and path, span, value),
+    /// whose plain types are made with those of `plain`.
+    struct_out_vals: Vec<(String, Span, PlainVal)>,
     known_sets: Vec<KnownSet>,
     set_items: Vec<SetItem>,
     /// The names an `export name;` line asks a Rust item for.
@@ -694,7 +706,9 @@ impl Lower<'_> {
                         self.output_spans.len(),
                         self.runners.len(),
                     );
+                    let nv = self.struct_out_vals.len();
                     let made = self.struct_item(i, &sv, span);
+                    self.struct_out_vals.truncate(nv);
                     self.notes.truncate(nn);
                     self.output_spans.truncate(no);
                     self.runners.truncate(nr);
@@ -1087,6 +1101,14 @@ impl Lower<'_> {
         let name = self.ev.defs[i].name.clone();
         self.runner = name.clone();
         self.empty_tests.clear();
+        let outer_known = std::mem::take(&mut self.known_struct_outs);
+        let r = self.struct_item_inner(i, sv, span, &name);
+        self.known_struct_outs = outer_known;
+        r
+    }
+
+    fn struct_item_inner(&mut self, i: usize, sv: &Rc<StructV>, span: Span, name: &str) -> Result<(), Error> {
+        let name = name.to_string();
         let needs_itself = self.ev.needs_itself.len();
         let a = self.analyse(sv, span)?;
         // nothing given and every computed field a known list (`Cfg: { names: ["a", "b"], n:
@@ -1245,7 +1267,7 @@ impl Lower<'_> {
                 format!("not built yet: in a choice made as the program runs, the field `{f}` of a struct `{name}` reads needs itself (inside braces `{f}` is the new struct's own field), so that arm is empty and Rust would refuse at the door every input that reaches it. Name the outer value in the arm (`m: > 0 => … {{ {f}: m - 1 }}`); a struct that combines with itself on values from Rust has no Rust form yet"),
             ));
         }
-        if outs.is_empty() {
+        if outs.is_empty() && self.known_struct_outs.is_empty() {
             // no output at all: the struct has no Rust item, and the reason is the field
             // that could not be made one (never an export that silently gives nothing)
             return Err(left_out.into_iter().next().unwrap_or_else(|| {
@@ -1278,7 +1300,19 @@ impl Lower<'_> {
             let g = sub.given.get(&vec![k.clone()]).cloned().unwrap();
             self.port(&mut sub, &[k.clone()], g);
         }
-        for (path, t) in outs {
+        let struct_outs = std::mem::take(&mut self.known_struct_outs);
+        let mut known_structs: Vec<crate::KnownStruct> = Vec::new();
+        let n_outs = outs.len();
+        for (j, (path, t)) in outs.into_iter().enumerate() {
+            for (at, p, v) in &struct_outs {
+                if *at == j {
+                    known_structs.push(crate::KnownStruct {
+                        at: outputs.len(),
+                        name: p.join("_"),
+                        value: v.clone(),
+                    });
+                }
+            }
             self.cur_field = path.join("_");
             let nt = self.subst(&mut sub, t, &[], span)?;
             // a given field of a computed struct is what Rust gave: not an output of its own
@@ -1330,6 +1364,18 @@ impl Lower<'_> {
                 term: nt,
                 desc,
             });
+        }
+        for (at, p, v) in &struct_outs {
+            if *at >= n_outs {
+                known_structs.push(crate::KnownStruct {
+                    at: outputs.len(),
+                    name: p.join("_"),
+                    value: v.clone(),
+                });
+            }
+        }
+        for k in &known_structs {
+            self.struct_out_vals.push((format!("{name}.{}", k.name), span, k.value.clone()));
         }
         // the struct's conditions (`n * 2 < 100: true`): each is tested when Rust gives the
         // inputs it reads, as the evaluator tests it (`fits` of the condition's value)
@@ -1474,6 +1520,7 @@ impl Lower<'_> {
             doors: vec![],
             checks: vec![],
             check_fields: vec![],
+            known_structs,
             span,
         };
         for (t, csp, field) in cond_terms {
@@ -2444,21 +2491,40 @@ impl Lower<'_> {
             }
             found
         };
-        let ty = upper_camel(&narrows.or_else(fits).unwrap_or_else(|| own.to_string()));
+        let def_name = narrows.or_else(fits);
+        // the fields in the order the definition writes them (`m, kg, s, A, …`), then the
+        // value's own
+        let mut order: Vec<String> = Vec::new();
+        let def_sv = def_name
+            .as_ref()
+            .and_then(|n| sets.iter().find(|(x, _)| x == n).map(|x| x.1.clone()));
+        for src in def_sv.iter().chain(std::iter::once(sv)) {
+            for p in &src.pieces {
+                if let Piece::Lit { lit, .. } = p {
+                    for st in &lit.stmts {
+                        if let ast::Left::Pattern(pt) = &st.left {
+                            for n in pt.names() {
+                                if !order.contains(&n.name) {
+                                    order.push(n.name.clone());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut names: Vec<String> = sv.fields().into_iter().collect();
+        names.sort_by_key(|n| order.iter().position(|x| x == n).unwrap_or(usize::MAX));
+        let ty = upper_camel(&def_name.unwrap_or_else(|| own.to_string()));
         self.walking.push(keys);
         let r = (|| {
             let mut fields = Vec::new();
-            for f in sv.fields() {
+            for f in names {
                 if OPERATOR_FIELDS.contains(&f.as_str()) {
                     continue;
                 }
                 let v = self.ev.field(sv, &f, span).map_err(|e| e.message)?;
                 let pv = match v {
-                    V::Val(Value::Num(r)) if !crate::value::is_whole(&r) => {
-                        return Err(format!(
-                            "its field `{f}` is an exact number that is not whole, which has no Rust form"
-                        ))
-                    }
                     V::Val(x @ (Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_))) => {
                         PlainVal::Scalar(x)
                     }
@@ -2468,11 +2534,6 @@ impl Lower<'_> {
                         let mut items = Vec::new();
                         for x in &l.items {
                             items.push(match x {
-                                V::Val(Value::Num(r)) if !crate::value::is_whole(r) => {
-                                    return Err(format!(
-                                        "its field `{f}` holds an exact number that is not whole, which has no Rust form"
-                                    ))
-                                }
                                 V::Val(x @ (Value::Num(_) | Value::F64(_) | Value::F32(_) | Value::Str(_))) => {
                                     PlainVal::Scalar(x.clone())
                                 }
@@ -2505,15 +2566,30 @@ impl Lower<'_> {
             clash: &mut bool,
         ) -> Option<PlainTy> {
             match v {
+                // the narrowest signed integer from `i32` up that holds it (or its numerator
+                // and denominator, in a `Ratio`)
                 PlainVal::Scalar(Value::Num(n)) => {
-                    let fits = |bits: u32| {
-                        *n >= -crate::value::pow2(bits - 1) && *n < crate::value::pow2(bits - 1)
+                    let width = |x: &num_bigint::BigInt| {
+                        let x = crate::value::Rat::from_integer(x.clone());
+                        let fits = |bits: u32| {
+                            x >= -crate::value::pow2(bits - 1) && x < crate::value::pow2(bits - 1)
+                        };
+                        if fits(32) {
+                            Some(IntTy::I32)
+                        } else if fits(64) {
+                            Some(IntTy::I64)
+                        } else if fits(128) {
+                            Some(IntTy::I128)
+                        } else {
+                            None
+                        }
                     };
-                    Some(PlainTy::Int(if fits(64) {
-                        IntTy::I64
+                    if crate::value::is_whole(n) {
+                        Some(PlainTy::Int(width(n.numer())?))
                     } else {
-                        IntTy::I128
-                    }))
+                        let (a, b) = (width(n.numer())?, width(n.denom())?);
+                        Some(PlainTy::Ratio(wider(a, b)))
+                    }
                 }
                 PlainVal::Scalar(Value::F64(_)) => Some(PlainTy::F64),
                 PlainVal::Scalar(Value::F32(_)) => Some(PlainTy::F32),
@@ -2526,18 +2602,17 @@ impl Lower<'_> {
                         let t = walk(x, span, types, cx, clash)?;
                         elem = Some(match (elem, t) {
                             (None, t) => t,
-                            (Some(PlainTy::Int(a)), PlainTy::Int(b)) => {
-                                PlainTy::Int(if a == IntTy::I128 || b == IntTy::I128 { IntTy::I128 } else { a })
-                            }
-                            (Some(a), b) if a == b => a,
-                            _ => {
-                                *clash = true;
-                                return None;
-                            }
+                            (Some(a), b) => match join(&a, &b) {
+                                Some(t) => t,
+                                None => {
+                                    *clash = true;
+                                    return None;
+                                }
+                            },
                         });
                     }
-                    // (an empty list: an array of no `i64`s)
-                    Some(PlainTy::Array(Box::new(elem.unwrap_or(PlainTy::Int(IntTy::I64))), xs.len()))
+                    // (an empty list: an array of no `i32`s)
+                    Some(PlainTy::Array(Box::new(elem.unwrap_or(PlainTy::Int(IntTy::I32))), xs.len()))
                 }
                 PlainVal::Struct(name, fs) => {
                     let mut fields = Vec::new();
@@ -2553,15 +2628,10 @@ impl Lower<'_> {
                                 return None;
                             }
                             for (a, b) in t.fields.iter_mut().zip(fields) {
-                                // the wider of two integer types; any other difference clashes
-                                match (&a.1, &b.1) {
-                                    (PlainTy::Int(x), PlainTy::Int(y)) => {
-                                        if *y == IntTy::I128 || *x == IntTy::I128 {
-                                            a.1 = PlainTy::Int(IntTy::I128);
-                                        }
-                                    }
-                                    (x, y) if x == y => {}
-                                    _ => {
+                                // the wider of two number types; any other difference clashes
+                                match join(&a.1, &b.1) {
+                                    Some(j) => a.1 = j,
+                                    None => {
                                         *clash = true;
                                         return None;
                                     }
@@ -2578,7 +2648,48 @@ impl Lower<'_> {
                 }
             }
         }
+        fn rank(t: IntTy) -> u8 {
+            match t {
+                IntTy::I128 => 3,
+                IntTy::I64 => 2,
+                _ => 1,
+            }
+        }
+        fn wider(a: IntTy, b: IntTy) -> IntTy {
+            if rank(a) >= rank(b) {
+                a
+            } else {
+                b
+            }
+        }
+        /// One type for the values of two: the wider integer, a `Ratio` when either is,
+        /// arrays of one length joined member by member; else none.
+        fn join(a: &PlainTy, b: &PlainTy) -> Option<PlainTy> {
+            Some(match (a, b) {
+                (PlainTy::Int(x), PlainTy::Int(y)) => PlainTy::Int(wider(*x, *y)),
+                (PlainTy::Int(x) | PlainTy::Ratio(x), PlainTy::Int(y) | PlainTy::Ratio(y)) => {
+                    PlainTy::Ratio(wider(*x, *y))
+                }
+                (PlainTy::Array(x, n), PlainTy::Array(y, m)) if n == m => {
+                    PlainTy::Array(Box::new(join(x, y)?), *n)
+                }
+                (x, y) if x == y => x.clone(),
+                _ => return None,
+            })
+        }
         let mut consts = Vec::new();
+        // the known struct fields of exported structs first: their types are those of the
+        // constants too
+        for (name, span, v) in std::mem::take(&mut self.struct_out_vals) {
+            let mut clash = false;
+            if walk(&v, span, &mut types, &self.ev.cx, &mut clash).is_none() || clash {
+                self.note(
+                    &name,
+                    span,
+                    "its fields do not match those of another known value of the same type",
+                );
+            }
+        }
         for (name, span, v) in std::mem::take(&mut self.plain) {
             let mut clash = false;
             let before = types.len();
@@ -2803,6 +2914,18 @@ impl Lower<'_> {
                 outs.push((path, t));
                 Ok(())
             }
+            // a whole struct known when compiling (`speed.unit`): one constant of a plain
+            // struct type, not one per leaf
+            V::Struct(sv) if !self.walking_into(sv) && {
+                let sv = sv.clone();
+                match self.plain_value(&sv, &path.join("_"), span, 0) {
+                    Ok(pv @ PlainVal::Struct(_, _)) if matches!(&pv, PlainVal::Struct(_, fs) if !fs.is_empty()) => {
+                        self.known_struct_outs.push((outs.len(), path.clone(), pv));
+                        true
+                    }
+                    _ => false,
+                }
+            } => Ok(()),
             V::Struct(sv) if !self.walking_into(sv) => {
                 let sv = sv.clone();
                 self.walking.push(sv.lit_keys());

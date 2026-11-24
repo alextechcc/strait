@@ -1,7 +1,8 @@
-//! Outputs known when compiling (rust-gaps G1): each is an associated `const` of the struct
-//! Rust runs, named by its path, read through a `const fn` getter of the settled view like
-//! any other output, and a field of `…Outputs` (filled in from the constant), so that
-//! `…Outputs` lists every output. Each constant is the evaluator's value.
+//! Outputs known when compiling (rust-gaps G1, G2): each is an associated `const` of the
+//! struct Rust runs, named by its path, read through a `const fn` getter of the settled view
+//! like any other output. A whole struct known when compiling (`speed.unit`) is one constant
+//! of a plain struct type with the library's name (`Unit`), not one per leaf. Constants are
+//! not fields of `…Outputs`. Each constant is the evaluator's value.
 
 #[path = "../../graph-compiler/tests/sections/support.rs"]
 mod support;
@@ -57,9 +58,9 @@ fn known_outputs_of_price_are_constants() {
     let s = g.settle();
     assert_eq!(s.gross(), Ratio::new(42, 5));
     assert_eq!((s.t_rate(), s.t_label(), s.double_rate(), s.shown(), s.fixed()), (20, "20%", 40, "20%", 10));
+    // `…Outputs` holds what each value works out, not the constants
     let out = s.to_outputs();
-    assert_eq!((out.t_rate, out.t_label, out.double_rate, out.shown, out.fixed), (20, "20%", 40, "20%", 10));
-    assert_eq!(out.gross, Ratio::new(42, 5));
+    assert_eq!(out, PriceOutputs { t_tax: Ratio::new(7, 5), gross: Ratio::new(42, 5) });
 }
 
 // ---------------------------------------------------------------- two levels deep
@@ -171,4 +172,136 @@ fn a_known_struct_with_a_list_is_a_constant() {
     assert_eq!(C.names, ["a", "b"]);
     assert_eq!(C.n.to_string(), evaluated(CFG, "Cfg.n"));
     assert_eq!(format!("{:?}", C.names), evaluated(CFG, "Cfg.names"));
+}
+
+// ---------------------------------------------------------------- known structs: units
+
+/// The evaluator's exact number at `at` (`5 / 18`, `1.0021`, `1000`) as a `Ratio`.
+fn evaluated_ratio(src: &str, at: &str) -> graph_std::Ratio<i64> {
+    use graph_std::Ratio;
+    let t = evaluated(src, at);
+    let t = t.trim();
+    if let Some((a, b)) = t.split_once('/') {
+        return Ratio::new(a.trim().parse().unwrap(), b.trim().parse().unwrap());
+    }
+    match t.split_once('.') {
+        Some((w, f)) => {
+            let den = 10i64.pow(f.len() as u32);
+            let neg = w.starts_with('-');
+            let w: i64 = w.parse().unwrap();
+            let f: i64 = f.parse().unwrap();
+            Ratio::new(w * den + if neg { -f } else { f }, den)
+        }
+        None => Ratio::from_integer(t.parse().unwrap()),
+    }
+}
+
+/// A `Ratio<i32>` as a `Ratio<i64>`, to compare with the evaluator's.
+fn wide(r: graph_std::Ratio<i32>) -> graph_std::Ratio<i64> {
+    graph_std::Ratio::new(i64::from(*r.numer()), i64::from(*r.denom()))
+}
+
+/// The value of every field of a `Dims` against the evaluator's at `at`.
+fn check_dims(src: &str, at: &str, d: units::Dims) {
+    let fields = [
+        ("m", d.m),
+        ("kg", d.kg),
+        ("s", d.s),
+        ("A", d.a),
+        ("K", d.k),
+        ("mol", d.mol),
+        ("cd", d.cd),
+    ];
+    for (f, v) in fields {
+        assert_eq!(v.to_string(), evaluated(src, &format!("{at}.{f}")), "{at}.{f}");
+    }
+}
+
+/// The same for a `Unit`.
+fn check_unit(src: &str, at: &str, u: units::Unit) {
+    check_dims(src, &format!("{at}.dims"), u.dims);
+    assert_eq!(wide(u.scale), evaluated_ratio(src, &format!("{at}.scale")), "{at}.scale");
+    assert_eq!(wide(u.offset), evaluated_ratio(src, &format!("{at}.offset")), "{at}.offset");
+    assert_eq!(u.short_name, evaluated(src, &format!("{at}.short_name")), "{at}.short_name");
+}
+
+mod units {
+    graph::graph! {
+        include "examples/units_book/pace.graph";
+    }
+}
+
+fn pace_src() -> String {
+    format!(
+        "{}\npace: {{ distance: Kilometres: {{ amount: Float64 }}, taken: Hours: {{ amount: Float64 }}, speed: distance / taken }};\n\
+         run: pace: {{ distance: Kilometres: {{ amount: 10.0.float }}, taken: Hours: {{ amount: 0.5.float }} }};",
+        support::units()
+    )
+}
+
+#[test]
+fn every_known_struct_of_pace_is_the_evaluators() {
+    use graph_std::Ratio;
+    use units::*;
+    let src = pace_src();
+    // one constant per known struct, usable where Rust needs one
+    const SPEED: Unit = Pace::SPEED_UNIT;
+    assert_eq!((SPEED.short_name, SPEED.scale), ("km/h", Ratio::new(5, 18)));
+    check_unit(&src, "run.speed.unit", Pace::SPEED_UNIT);
+    check_dims(&src, "run.speed.dims", Pace::SPEED_DIMS);
+    check_unit(&src, "run.distance.unit", Pace::DISTANCE_UNIT);
+    check_dims(&src, "run.distance.dims", Pace::DISTANCE_DIMS);
+    check_unit(&src, "run.taken.unit", Pace::TAKEN_UNIT);
+    check_dims(&src, "run.taken.dims", Pace::TAKEN_DIMS);
+    // read like the other outputs, through the settled view
+    let mut g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
+    let s = g.settle();
+    assert_eq!(format!("{}.float", s.speed_amount()), evaluated(&src, "run.speed.amount"));
+    assert_eq!(
+        (s.speed_unit(), s.speed_dims(), s.distance_unit(), s.distance_dims(), s.taken_unit(), s.taken_dims()),
+        (Pace::SPEED_UNIT, Pace::SPEED_DIMS, Pace::DISTANCE_UNIT, Pace::DISTANCE_DIMS, Pace::TAKEN_UNIT, Pace::TAKEN_DIMS)
+    );
+    // one `Unit` and one `Dims` type for every quantity, and nothing of them in a value
+    assert_eq!(std::mem::size_of::<Pace>(), 32);
+    assert_eq!(std::mem::size_of::<PaceOutputs>(), 8);
+}
+
+mod sensor {
+    graph::graph! {
+        include "examples/sensor/sensor.graph";
+    }
+}
+
+#[test]
+fn every_known_struct_of_the_monitor_is_the_evaluators() {
+    use graph_std::Ratio;
+    use sensor::*;
+    let text = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/sensor/sensor.graph")).unwrap();
+    let text = text.replace("include \"../units/units.graph\";", &support::units());
+    let src = format!("{text}\nm: monitor: {{ samples: [100, 200], avg: 0.float, last: 0.float, alarm: false }};");
+    const CAL: Calibration = Monitor::SENSOR_CAL;
+    assert_eq!((CAL.offset, CAL.gain), (12, Ratio::new(10021, 10000)));
+    assert_eq!(CAL.offset.to_string(), evaluated(&src, "m.sensor.cal.offset"));
+    assert_eq!(wide(CAL.gain), evaluated_ratio(&src, "m.sensor.cal.gain"));
+    // the units of `sensor` are the same Rust types as `pace`'s, made in this expansion
+    let (pu, pd, vu, vd) = (
+        Monitor::SENSOR_PRESSURE_UNIT,
+        Monitor::SENSOR_PRESSURE_DIMS,
+        Monitor::SENSOR_VOLTS_UNIT,
+        Monitor::SENSOR_VOLTS_DIMS,
+    );
+    let unit = |u: sensor::Unit| units::Unit {
+        dims: units::Dims { m: u.dims.m, kg: u.dims.kg, s: u.dims.s, a: u.dims.a, k: u.dims.k, mol: u.dims.mol, cd: u.dims.cd },
+        scale: u.scale,
+        offset: u.offset,
+        short_name: u.short_name,
+    };
+    check_unit(&src, "m.sensor.pressure.unit", unit(pu));
+    check_dims(&src, "m.sensor.pressure.dims", unit(pu).dims);
+    assert_eq!(pd, pu.dims);
+    check_unit(&src, "m.sensor.volts.unit", unit(vu));
+    assert_eq!(vd, vu.dims);
+    let mut g = Monitor::new(MonitorInputs::default());
+    let s = g.settle();
+    assert_eq!((s.sensor_cal(), s.sensor_pressure_unit(), s.sensor_volts_dims()), (CAL, pu, vd));
 }
