@@ -75,7 +75,34 @@ impl Ev {
             return self.walked(out, span);
         }
         let src = self.walk_order(src, in_braces, list.span)?;
-        // a list chosen as the program runs is a list not known when compiling
+        self.walk_list(f, env, src, span)
+    }
+
+    /// `[e for p in xs, …]` with `xs` worked out (in its order).
+    fn walk_list(&mut self, f: &ast::For, env: &Env, src: V, span: Span) -> R<V> {
+        let clause = &f.clauses[0];
+        let ast::Clause { list, .. } = clause;
+        // a list chosen as the program runs: the walk of the list chosen, each worked out
+        // as it is (`[x, ..xs]` with `xs` chosen is `[x, ..a]` or `[x, ..b]`)
+        let src = match &src {
+            V::List(l) if matches!(&l.tail, Some(V::Choice(..))) => {
+                let Some(V::Choice(c, a, b)) = l.tail.clone() else { unreachable!() };
+                let x = self.make_list(l.items.clone(), Some((*a).clone()));
+                let y = self.make_list(l.items.clone(), Some((*b).clone()));
+                self.choice(c, x, y)
+            }
+            _ => src,
+        };
+        if let V::Choice(c, a, b) = &src {
+            let lists = |x: &V| matches!(x, V::List(_) | V::Choice(..));
+            if lists(a) && lists(b) {
+                let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                let x = self.walk_list(f, env, a, span)?;
+                let y = self.walk_list(f, env, b, span)?;
+                return Ok(self.choice(c, x, y));
+            }
+        }
+        // a choice of lists that are not written out: a list not known when compiling
         let src = match self.chosen_list(&src, list.span)? {
             Some(l) => l,
             None => src,

@@ -284,6 +284,17 @@ impl Ev {
     /// are in the union of the two lists' members. `None` when `v` is not a run-time choice
     /// between two lists that end.
     pub fn chosen_list(&mut self, v: &V, span: Span) -> R<Option<V>> {
+        // `[x, ..xs]` with `xs` chosen as the program runs: `[x, ..a]` or `[x, ..b]`
+        if let V::List(l) = v {
+            if let Some(V::Choice(c, a, b)) = &l.tail {
+                let (c, a, b) = (*c, (**a).clone(), (**b).clone());
+                let x = self.make_list(l.items.clone(), Some(a));
+                let y = self.make_list(l.items.clone(), Some(b));
+                let both = self.choice(c, x, y);
+                return self.chosen_list(&both, span);
+            }
+            return Ok(None);
+        }
         let V::Choice(c, a, b) = v else {
             return Ok(None);
         };

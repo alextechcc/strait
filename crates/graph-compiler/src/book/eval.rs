@@ -196,14 +196,14 @@ pub struct Ev {
     pub n_user: usize,
     /// Whether a list that ends fits a struct set, by (list, position, set): a list is asked
     /// once however often a `match` asks. The list is kept alive with its answer.
-    pub list_fits: HashMap<(usize, usize, Vec<usize>), (V, Fit)>,
+    pub list_fits: HashMap<(usize, usize, Vec<usize>), (Weakly, Fit)>,
     /// The library's names, each to its definition (whether or not the program hides it).
     pub lib_by_name: HashMap<String, usize>,
     /// The library's scope.
     pub lib_env: Env,
     /// A list value seen with the fields the library's `List` writes (`sum`, `sorted`, …),
     /// by (list, position): kept so each field is worked out once per list.
-    pub list_views: HashMap<(usize, usize), (V, Rc<StructV>)>,
+    pub list_views: HashMap<(usize, usize), (Weakly, Rc<StructV>)>,
     /// The regexes read so far (`regex.rs`).
     pub regex_cache: super::regex::RegexCache,
     /// The two arms each `x is P` stands for, by its place in the source.
@@ -225,7 +225,7 @@ pub struct Ev {
     pub of_gens: HashMap<usize, (Rc<ListV>, Rc<Gen>)>,
     /// The `rest` of each list kept as members, by the list (kept alive with it):
     /// `list_rest`.
-    pub rests: HashMap<usize, (Rc<ListV>, Rc<ListV>)>,
+    pub rests: HashMap<usize, (Weakly, Rc<ListV>)>,
     /// Lists written `[T; n]` with `n` known, by the list (kept alive with it): their Rust
     /// form is an array, not a tuple (section 12).
     pub arrays: HashMap<usize, Rc<ListV>>,
@@ -261,7 +261,13 @@ pub struct Ev {
     pub made: Made,
     /// Each struct value needed so far that has a key, by its key, with the values the key
     /// names kept alive (`twins.rs`).
-    pub twins: HashMap<super::twins::SKey, (Rc<StructV>, Vec<V>)>,
+    pub twins: HashMap<super::twins::SKey, super::twins::Held>,
+    /// How large each of the caches kept by address was after it was last let go of what
+    /// is gone (`prune_dead`): `list_fits`, `list_views`, `rests`, `twins`.
+    pub cache_marks: [usize; 4],
+    /// How many times a host has let go of its work (`BookProgram::let_go_since`): a value
+    /// kept for its twins records the last time it was met (`twins.rs`).
+    pub round: u64,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
 }
@@ -391,6 +397,8 @@ impl Ev {
             checking_structs: Vec::new(),
             made: Made::default(),
             twins: HashMap::new(),
+            cache_marks: [0; 4],
+            round: 0,
             key_depth: 0,
             budget: Budget::default(),
             reached_never: None,
@@ -1563,7 +1571,10 @@ impl Ev {
         let list = Rc::new(ListV { items, tail });
         if let Some(r) = rest_is {
             self.rests
-                .insert(Rc::as_ptr(&list) as usize, (list.clone(), r));
+                .insert(Rc::as_ptr(&list) as usize, (Weakly::List(Rc::downgrade(&list)), r));
+            let mut mark = self.cache_marks[2];
+            prune_dead(&mut self.rests, |(k, _)| k.alive(), &mut mark);
+            self.cache_marks[2] = mark;
         }
         V::List(list)
     }
@@ -2811,3 +2822,4 @@ fn article(kind: &str) -> String {
         _ => format!("a {kind}"),
     }
 }
+

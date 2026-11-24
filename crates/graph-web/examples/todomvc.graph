@@ -146,16 +146,6 @@ check: {
 //! them: the row is then a form with one box, which keeps the words on Enter (the form is
 //! sent) or when it loses the focus, and forgets them on Escape.
 
-/// A daisyUI box to tick (`look`: `checkbox`, `toggle`, …), ticked when `on`. An attribute
-/// is written from `true` or `false` known when the page is written, so a `Bool` that
-/// arrives while the page runs chooses between the two boxes here.
-ticked: Component: { on: Bool, look: { checked: Bool, attrs: {}, view: _ }, attrs: {},
-    view: span: { class: "tm-tick", body: [match on {
-        true  => { ..look, checked: true, attrs: ^attrs },
-        false => { ..look, checked: false, attrs: ^attrs },
-    }] },
-};
-
 todo_row: Component: { todo: Todo, editing: Bool,
     view: li: {
         id:    f"todo-{todo.id}",
@@ -164,9 +154,7 @@ todo_row: Component: { todo: Todo, editing: Bool,
             true  => "list-row tm-row tm-editing",
             false => match todo.done { true => "list-row tm-row tm-done", false => "list-row tm-row" },
         },
-        // (the parts are spread into a list: a `body` that is itself a `match` of two lists
-        // runs the compiler out of memory, IMPLEMENTATION_LOG "TodoMVC")
-        body: [..match editing {
+        body: match editing {
             true => [form: {
                 key:      "edit",
                 class:    "list-col-grow",
@@ -184,14 +172,14 @@ todo_row: Component: { todo: Todo, editing: Bool,
                 },
             }],
             false => [
-                ticked: { on: todo.done, look: checkbox,
-                          attrs: { key: "done", aria_label: "Done", onclick: Toggle: { id: todo.id } } },
+                { ..checkbox, checked: todo.done,
+                  attrs: { key: "done", aria_label: "Done", onclick: Toggle: { id: todo.id } } },
                 span: { key: "title", class: "list-col-grow tm-title", title: "Double-click to edit",
                         body: todo.title, ondblclick: StartEdit: { id: todo.id } },
                 { ..btn, look: "ghost", size: "sm", class: "btn-square tm-destroy", body: "✕",
                   attrs: { key: "destroy", aria_label: "Delete", onclick: Destroy: { id: todo.id } } },
             ],
-        }],
+        },
     },
 };
 /// A row as it is drawn for one todo that is done.
@@ -222,7 +210,6 @@ tm_style: [
     ".tm-card { max-width: 36rem; margin: 0 auto; }",
     ".tm-card .card-body { gap: .75rem; padding: 1rem; }",
     ".tm-all { font-weight: 700; }",
-    ".tm-tick { display: inline-flex; }",
     ".tm-entry { display: flex; width: 100%; }",
     ".tm-new { min-width: 0; flex: 1; }",
     ".tm-edit-box { width: 100%; }",
@@ -262,12 +249,12 @@ todomvc: Reducer: {
     // the box a new todo is typed in, with "toggle all" before it and "Add" after it
     entry: form: { key: "new", class: "join tm-entry", onsubmit: NewTodo, body: [
         // ("toggle all" is there only when there are todos)
-        match model.todos.len {
-            0 => span: { class: "tm-none", body: "" },
-            _ => { ..btn, class: match left { 0 => "join-item tm-all btn-success", _ => "join-item tm-all" },
-                   body: "✓",
-                   attrs: { key: "toggle-all", type_: "button", title: "Mark all as complete",
-                            aria_label: "Mark all as complete", onclick: ToggleAll } },
+        ..match model.todos.len {
+            0 => [],
+            _ => [{ ..btn, class: match left { 0 => "join-item tm-all btn-success", _ => "join-item tm-all" },
+                    body: "✓",
+                    attrs: { key: "toggle-all", type_: "button", title: "Mark all as complete",
+                             aria_label: "Mark all as complete", onclick: ToggleAll } }],
         },
         input: { class: "input join-item tm-new", name: "title",
                  placeholder: "What needs to be done?", aria_label: "New todo",
@@ -283,12 +270,9 @@ todomvc: Reducer: {
                body: f"{left} {match left { 1 => \"item\", _ => \"items\" }} left" },
 
     filters: div: { key: "filters", role: "tablist", class: "tabs tabs-box tabs-sm", body: [
-        filter_tab: { words: "All", filter: "all",
-                      open: match model.filter { "all" => true, _ => false } },
-        filter_tab: { words: "Active", filter: "active",
-                      open: match model.filter { "active" => true, _ => false } },
-        filter_tab: { words: "Completed", filter: "completed",
-                      open: match model.filter { "completed" => true, _ => false } },
+        filter_tab: { words: "All", filter: "all", open: model.filter == "all" },
+        filter_tab: { words: "Active", filter: "active", open: model.filter == "active" },
+        filter_tab: { words: "Completed", filter: "completed", open: model.filter == "completed" },
     ] },
 
     clear: match completed {
@@ -299,8 +283,8 @@ todomvc: Reducer: {
 
     theme_switch: label: { class: "tm-theme", body: [
         span: { body: "☀" },
-        ticked: { on: match model.theme { "dark" => true, _ => false }, look: { ..toggle, size: "sm" },
-                  attrs: { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme } },
+        { ..toggle, size: "sm", checked: model.theme == "dark",
+          attrs: { key: "theme", aria_label: "Dark theme", onclick: SwitchTheme } },
         span: { body: "☾" },
     ] },
 

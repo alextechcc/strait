@@ -358,7 +358,9 @@ fn a_list_chosen_as_the_program_runs_is_a_list_that_arrives() {
              later: [a + b for a in [1, 2], b in match on { true => [], false => [x] }],\n\
              joined: (join: { parts: match on { true => [\"a\"], false => [] }, by: \",\" }).text };";
     assert_eq!(ty(s, "t.spread"), "[Int32; _]");
-    assert_eq!(ty(s, "t.walked"), "[Int: >= -4294967296: <= 4294967294; _]");
+    // (a walk of a list chosen is the walk of the one chosen, each of its own length)
+    let m = "Int: >= -4294967296: <= 4294967294";
+    assert_eq!(ty(s, "t.walked"), format!("[{m}] | [{m}, {m}]"));
     assert_eq!(ty(s, "t.later"), "[Int: >= -2147483647: <= 2147483649; _]");
     assert_eq!(ty(s, "t.joined"), "Str");
     // known, it is the list chosen
@@ -383,4 +385,17 @@ fn a_text_with_holes_of_a_name_that_is_a_set() {
     assert_eq!(ty("name: Str;\ngreeting: f\"hi {name}\";", "greeting"), "Str");
     assert_eq!(ty("n: Int32;\nw: [n, \"x\"];\ng: f\"{n}{w[1]}\";", "g"), "Str");
     assert_eq!(show("name: \"Ada\";\ngreeting: f\"hi {name}\";", "greeting"), "\"hi Ada\"");
+}
+
+#[test]
+fn a_list_whose_rest_is_chosen_as_the_program_runs() {
+    // `[a, ..match …]`: its rest is the list chosen; it is in `List`, and what is left of a
+    // struct that holds it can be written out step by step (the graph view)
+    let src = "t: { on: Bool, xs: [\"a\", ..match on { true => [\"b\"], false => [] }],\n\
+               v: match xs { l: List => l.len, _ => 0 } };";
+    assert_eq!(ty(src, "t.xs"), "[\"a\", ..[\"b\"] | []]");
+    assert_eq!(ty(src, "t.v"), "2 | 1");
+    let p = crate::Source::text(src).evaluate().unwrap();
+    assert!(p.steps("t").is_ok());
+    assert_eq!(show(&format!("{src}\nw: (t: {{ on: true }}).xs;"), "w"), "[\"a\", \"b\"]");
 }
