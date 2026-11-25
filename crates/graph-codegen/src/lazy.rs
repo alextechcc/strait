@@ -1,0 +1,588 @@
+//! A struct Rust runs, written demand-driven (the designer, 2026-11-24, OPEN_QUESTIONS 81):
+//! its inputs are kept once, in its `…Inputs`; every step a getter may need is a
+//! `core::cell::OnceCell`, worked out on first read through the getters of the steps it
+//! reads, so that reading one output works out only what it needs; `update` changes the
+//! inputs at once, tests the struct's conditions, and forgets only the steps that read an
+//! input that changed (straight code from the static dependency graph). A struct with kept
+//! fields moves to its next instant with `step`.
+//!
+//! `OnceCell` makes the struct `!Sync`; a `Sync` variant would keep each step in a
+//! `std::sync::OnceLock`, with the same code.
+//!
+//! Structs that may trap or that call templates are written as before (`graph_pass`).
+//! Target: `tests/targets/` (all of them but those).
+
+use super::*;
+
+impl<'c> Gen<'c> {
+    /// The struct, demand-driven: its type items, its `impl` pushed to the helpers. `None`
+    /// when it is one `graph_pass` writes (it may trap, or it calls templates).
+    pub(crate) fn lazy_pass(&mut self, ge: &GraphExport) -> G<Option<TokenStream>> {
+        let rt = rt();
+        let (roots, out_reprs) = self.output_roots(ge)?;
+        if self.can_trap(&roots) || self.uses_templates(&roots) {
+            return Ok(None);
+        }
+        self.span = ge.span;
+        self.out.clauses.clear();
+        self.maps.gets.clear();
+        self.out.guards_seen.clear();
+        self.out.clause_lets.clear();
+        self.refuse.refusals.clear();
+        self.refuse.owner = ge.name.clone();
+        self.out.whole.clear();
+        self.slot_opt.clear();
+        self.nonzero.clear();
+        let name = Ident::new(&ge.rust_name, ge.span);
+        let inputs_name = Ident::new(&format!("{}Inputs", ge.rust_name), ge.span);
+        let outputs_name = Ident::new(&format!("{}Outputs", ge.rust_name), ge.span);
+        let p = self.settle_plan(&roots)?;
+
+        // the inputs' types: a set narrower than its Rust type is a type of its own
+        self.port_nt.clear();
+        let mut no_door: BTreeSet<usize> = BTreeSet::new();
+        for (i, tpl) in ge.doors.clone() {
+            let port = &ge.ports[i];
+            let body = self.cx.templates[tpl].body;
+            if body.is_none_or(|b| self.cx.term_const_bool(b) == Some(true)) {
+                no_door.insert(i);
+                continue;
+            }
+            let named = self
+                .set_of
+                .iter()
+                .find(|x| x.0 == ge.rust_name && !x.1 && x.2 == i)
+                .map(|x| x.3.clone());
+            if let Some(id) = self.newtype(&port.ty, tpl, &port.name, &ge.rust_name, named.as_deref(), port.span)? {
+                self.port_nt.insert(i, id);
+                no_door.insert(i);
+            }
+        }
+        // (a door left is one this way of writing does not take)
+        if ge.doors.iter().any(|d| !no_door.contains(&d.0)) {
+            return Ok(None);
+        }
+        let any_check = !ge.checks.is_empty();
+        self.port_fields = ge.ports.iter().map(|p| Ident::new(&p.name, p.span)).collect();
+        let (checks, _, check_memo) = self.door_conditions(ge)?;
+        if check_memo {
+            return Ok(None);
+        }
+
+        // an output of a set that is a type of its own: made by the struct
+        let upper = graph_compiler::book::lower::upper_camel;
+        let out_nt: Vec<Option<Ident>> = (0..ge.outputs.len())
+            .map(|o| {
+                self.set_of
+                    .iter()
+                    .find(|x| x.0 == ge.rust_name && x.1 && x.2 == o)
+                    .and_then(|x| self.names.newtypes.iter().find(|n| n.1 == upper(&x.3) && n.2))
+                    .map(|n| n.1.clone())
+                    .filter(|_| self.is_copy(&out_reprs[o]))
+            })
+            .collect();
+
+        // names: the struct's methods, the outputs, then the steps
+        let mut taken: BTreeSet<String> = ["inputs", "new", "update", "step", "to_outputs", "check"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        for l in &ge.listed {
+            taken.insert(l.name.clone());
+        }
+        for k in &self.out.known {
+            taken.insert(k.name.clone());
+        }
+        let mut fresh = |want: String, taken: &mut BTreeSet<String>| -> Ident {
+            let mut n = want;
+            while !taken.insert(n.clone()) {
+                n.push('_');
+            }
+            format_ident!("{}", n)
+        };
+        self.names.slot_names.clear();
+        // an output whose getter is its step's own: the step is named as the output
+        let mut public: BTreeMap<TermId, Ident> = BTreeMap::new();
+        for l in &ge.listed {
+            let graph_compiler::Shape::Out(o) = &l.shape else { continue };
+            let r = &out_reprs[*o];
+            let own = out_nt[*o].is_none() && *r != Repr::Str && p.slots.contains(&roots[*o]);
+            if own && !public.contains_key(&roots[*o]) {
+                let id = Ident::new(&l.name, self.src.output(ge.span, &l.name));
+                public.insert(roots[*o], id.clone());
+                self.names.slot_names.insert(roots[*o], id);
+            }
+        }
+        for t in &p.order {
+            if !self.names.slot_names.contains_key(t) {
+                let n = fresh(self.term_name(*t), &mut taken);
+                self.names.slot_names.insert(*t, n);
+            }
+        }
+
+        // the steps: a cell each, worked out on first read
+        self.lazy = true;
+        let cx = Ctx {
+            plan: &p,
+            tpl: None,
+            leaves: &[],
+            ports: &ge.ports,
+            locals: false,
+        };
+        let mut fields = vec![quote!(inputs: #inputs_name)];
+        let mut inits = vec![quote!(inputs)];
+        let mut methods: Vec<TokenStream> = Vec::new();
+        let mut step_body = Vec::new();
+        for t in p.order.clone() {
+            let slot = self.names.slot_names[&t].clone();
+            let tr = self.repr(t)?;
+            let ty = self.ty(&tr);
+            self.out.clauses.clear();
+            self.maps.gets.clear();
+            self.out.guards_seen.clear();
+            let e = match self.expr(t, &cx, true) {
+                Ok(e) => e,
+                Err(e) => {
+                    self.lazy = false;
+                    return Err(e);
+                }
+            };
+            let lets = std::mem::take(&mut self.out.clause_lets);
+            fields.push(quote!(#slot: ::core::cell::OnceCell<#ty>));
+            inits.push(quote!(#slot: ::core::cell::OnceCell::new()));
+            let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
+            let doc = if public.contains_key(&t) {
+                quote!(#[doc = " Worked out on first read, and kept until an input it reads changes."])
+            } else {
+                quote!()
+            };
+            let init = quote!(|| { #(#lets)* #e });
+            methods.push(if self.is_copy(&tr) {
+                quote! {
+                    #doc
+                    #vis fn #slot(&self) -> #ty {
+                        *self.#slot.get_or_init(#init)
+                    }
+                }
+            } else {
+                quote! {
+                    #doc
+                    #vis fn #slot(&self) -> &#ty {
+                        self.#slot.get_or_init(#init)
+                    }
+                }
+            });
+        }
+
+        // the outputs: a step's own getter, or one that lends or wraps it
+        let mut out_fields = Vec::new();
+        let mut out_inits = Vec::new();
+        let mut struct_cells: Vec<(Ident, Vec<TermId>)> = Vec::new();
+        let mut types: Vec<(String, TokenStream)> = Vec::new();
+        for l in &ge.listed {
+            let osp = self.src.output(ge.span, &l.name);
+            let g = Ident::new(&l.name, osp);
+            match &l.shape {
+                graph_compiler::Shape::Out(o) => {
+                    let o = *o;
+                    let r = out_reprs[o].clone();
+                    let ty = self.ty(&r);
+                    let root = roots[o];
+                    let read = if p.slots.contains(&root) {
+                        let s = &self.names.slot_names[&root];
+                        quote!(self.#s())
+                    } else {
+                        self.expr(root, &cx, true)?
+                    };
+                    let copy = self.is_copy(&r);
+                    if let Some(nt) = &out_nt[o] {
+                        out_fields.push(quote!(pub #g: #nt));
+                        out_inits.push(quote!(#g: self.#g()));
+                        methods.push(quote! {
+                            /// Worked out on first read, and kept until an input it reads changes.
+                            pub fn #g(&self) -> #nt {
+                                #nt(#read)
+                            }
+                        });
+                        continue;
+                    }
+                    out_fields.push(quote!(pub #g: #ty));
+                    out_inits.push(if copy { quote!(#g: self.#g()) } else { quote!(#g: self.#g().clone()) });
+                    if public.get(&root) == Some(&g) {
+                        continue;
+                    }
+                    methods.push(match (copy, r == Repr::Str) {
+                        (true, _) => quote! {
+                            pub fn #g(&self) -> #ty { #read }
+                        },
+                        (false, true) if p.slots.contains(&root) => quote! {
+                            /// Worked out on first read, and kept until an input it reads changes.
+                            pub fn #g(&self) -> &str { #read.as_str() }
+                        },
+                        (false, _) if p.slots.contains(&root) => quote! {
+                            pub fn #g(&self) -> &#ty { #read }
+                        },
+                        // (read where it is: an input as it is given)
+                        (false, true) => quote! {
+                            pub fn #g(&self) -> &str { &#read }
+                        },
+                        (false, false) => quote! {
+                            pub fn #g(&self) -> &#ty { &#read }
+                        },
+                    });
+                }
+                graph_compiler::Shape::Struct { .. } => {
+                    let mut flags = Vec::new();
+                    let changed: Vec<Ident> = ge.outputs.iter().map(|o| format_ident!("{}", o.name)).collect();
+                    let (ty, value, copy) =
+                        self.struct_out(ge, &l.name, &l.shape, &roots, &out_reprs, &changed, &mut types, &mut flags);
+                    // the view's reads (`self.g.speed_amount`) are the steps' getters
+                    let value = view_reads_to_getters(value, &self.names.slot_names, &p, &roots);
+                    let mut leaves = Vec::new();
+                    whole_leaves(&l.shape, &mut Vec::new(), &mut |o, _| leaves.push(roots[o]));
+                    let cell = fresh(l.name.clone(), &mut taken);
+                    let cell = if cell == l.name.as_str() { cell } else { cell };
+                    fields.push(quote!(#cell: ::core::cell::OnceCell<#ty>));
+                    inits.push(quote!(#cell: ::core::cell::OnceCell::new()));
+                    out_fields.push(quote!(pub #g: #ty));
+                    out_inits.push(if copy { quote!(#g: *self.#g()) } else { quote!(#g: self.#g().clone()) });
+                    methods.push(quote! {
+                        /// Worked out on first read, and kept until an input it reads changes.
+                        pub fn #g(&self) -> &#ty {
+                            self.#cell.get_or_init(|| #value)
+                        }
+                    });
+                    struct_cells.push((cell, leaves));
+                }
+            }
+        }
+        self.out.types = types;
+        // the outputs known when compiling: constants, read with getters too
+        let mut known_consts = Vec::new();
+        for k in self.out.known.clone() {
+            let osp = self.src.output(ge.span, &k.name);
+            let (f, c, ty, value) = (Ident::new(&k.name, osp), &k.cname, &k.ty, &k.value);
+            let doc = format!(" `{}`, known when compiling.", k.name);
+            known_consts.push(quote! {
+                #[doc = #doc]
+                pub const #c: #ty = #value;
+            });
+            let allow = if k.name.chars().any(|c| c.is_uppercase()) {
+                quote!(#[allow(non_snake_case)])
+            } else {
+                quote!()
+            };
+            methods.push(quote! {
+                #allow
+                pub const fn #f(&self) -> #ty {
+                    #name::#c
+                }
+            });
+        }
+
+        // what each input reaches: the steps that read it, directly or through others
+        let mut reaches: Vec<BTreeSet<TermId>> = vec![BTreeSet::new(); ge.ports.len()];
+        for t in &p.order {
+            let mut ports: BTreeSet<usize> = p.reads_ports[t].clone();
+            for s in &p.reads_slots[t] {
+                for (i, r) in reaches.iter().enumerate() {
+                    if r.contains(s) {
+                        ports.insert(i);
+                    }
+                }
+            }
+            for i in ports {
+                reaches[i].insert(*t);
+            }
+        }
+        // what an input that changed makes forgotten
+        let forget = |g: &Self, i: usize| -> Vec<TokenStream> {
+            let mut out: Vec<TokenStream> = p
+                .order
+                .iter()
+                .filter(|t| reaches[i].contains(t))
+                .map(|t| {
+                    let s = &g.names.slot_names[t];
+                    quote!(self.#s.take();)
+                })
+                .collect();
+            for (cell, leaves) in &struct_cells {
+                if leaves.iter().any(|t| reaches[i].contains(t) || !p.slots.contains(t)) {
+                    out.push(quote!(self.#cell.take();));
+                }
+            }
+            out
+        };
+
+        // the inputs
+        let mut input_fields = Vec::new();
+        let mut changes: Vec<(TokenStream, Vec<TokenStream>)> = Vec::new();
+        let mut all_copy = true;
+        for (i, port) in ge.ports.iter().enumerate() {
+            let user = Ident::new(&port.name, port.span);
+            let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
+            all_copy &= self.is_copy(&pr);
+            let given_ty = match self.port_nt.get(&i) {
+                Some(id) => quote!(#id),
+                None => self.ty(&pr),
+            };
+            input_fields.push(quote!(pub #user: #given_ty));
+            let (a, b) = match self.port_nt.contains_key(&i) {
+                true => (quote!(old.#user.0), quote!(self.inputs.#user.0)),
+                false => (quote!(old.#user), quote!(self.inputs.#user)),
+            };
+            let differs = self.differs_tokens(&pr, a, b)?;
+            let f = forget(self, i);
+            if !f.is_empty() {
+                changes.push((differs, f));
+            }
+        }
+        // one test per set of steps to forget
+        let mut grouped: Vec<(Vec<TokenStream>, Vec<TokenStream>)> = Vec::new();
+        for (d, f) in changes {
+            let key: Vec<String> = f.iter().map(|x| x.to_string()).collect();
+            match grouped.iter_mut().find(|g| g.1.iter().map(|x| x.to_string()).collect::<Vec<_>>() == key) {
+                Some(g) => g.0.push(d),
+                None => grouped.push((vec![d], f)),
+            }
+        }
+        let forgets: Vec<TokenStream> = grouped
+            .into_iter()
+            .map(|(ds, fs)| {
+                quote! {
+                    if #(#ds)||* {
+                        #(#fs)*
+                    }
+                }
+            })
+            .collect();
+
+        // the struct's conditions, tested in `new` and in `update`
+        let nt_names: BTreeSet<String> = self.port_nt.keys().map(|i| ge.ports[*i].name.clone()).collect();
+        let mut checks: Vec<TokenStream> = checks.into_iter().map(|t| unwrap_given(t, &nt_names)).collect();
+        let sites = self.refusal_sites();
+        checks.sort_by_key(|t| refusal_key(t, &sites));
+        let errs = self.errors_doc(&checks, None);
+        let refusal_items: Vec<TokenStream> = self.refuse.refusals.iter().map(|r| r.1.clone()).collect();
+        let check_const = if checks.iter().all(Self::const_body) { quote!(const) } else { quote!() };
+        let (check_fn, new_sig, new_body, update_ret, update_check, update_ok, input_err, new_mode) = if any_check {
+            (
+                quote! {
+                    /// The struct's conditions on these inputs.
+                    #check_const fn check(inputs: &#inputs_name) -> ::core::result::Result<(), #rt::Refusal> {
+                        #(#checks)*
+                        Ok(())
+                    }
+                },
+                quote!(-> ::core::result::Result<Self, #rt::Refusal>),
+                quote! {
+                    if let Err(e) = Self::check(&inputs) {
+                        return Err(e);
+                    }
+                    Ok(Self { #(#inits,)* })
+                },
+                quote!(-> ::core::result::Result<(), #rt::Refusal>),
+                quote! {
+                    if let Err(e) = Self::check(&self.inputs) {
+                        self.inputs = old;
+                        return Err(e);
+                    }
+                },
+                quote!(Ok(())),
+                quote!(#rt::Refusal),
+                format_ident!("result"),
+            )
+        } else {
+            (
+                quote!(),
+                quote!(-> Self),
+                quote!(Self { #(#inits,)* }),
+                quote!(),
+                quote!(),
+                quote!(),
+                quote!(::core::convert::Infallible),
+                format_ident!("ok"),
+            )
+        };
+        let new_const = if any_check { check_const.clone() } else { quote!(const) };
+        let new_must = if any_check { quote!() } else { quote!(#[must_use]) };
+        let copy_old = if all_copy { quote!(self.inputs) } else { quote!(self.inputs.clone()) };
+        let update_doc = if any_check {
+            quote! {
+                /// Changes the inputs at once: `f` changes any of them, the struct's conditions are
+                /// tested on what it leaves, and refused, nothing changes. What reads an input
+                /// that changed is forgotten, and worked out again when it is read.
+                ///
+                #errs
+            }
+        } else {
+            quote! {
+                /// Changes the inputs at once: `f` changes any of them. What reads an input that
+                /// changed is forgotten, and worked out again when it is read.
+            }
+        };
+        // the setters: `update` of one input
+        for port in &ge.ports {
+            if port.kind == PortKind::Kept {
+                continue;
+            }
+            let user = Ident::new(&port.name, port.span);
+            let setter = format_ident!("set_{}", port.name, span = port.span);
+            let i = ge.ports.iter().position(|q| q.name == port.name).unwrap();
+            let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
+            let ty = match self.port_nt.get(&i) {
+                Some(id) => quote!(#id),
+                None => self.ty(&pr),
+            };
+            let doc = format!(" `update(|i| i.{} = v)`.", port.name);
+            methods.push(quote! {
+                #[doc = #doc]
+                pub fn #setter(&mut self, v: #ty) #update_ret {
+                    self.update(|i| i.#user = v)
+                }
+            });
+        }
+        // kept fields: the next instant
+        let kept: Vec<usize> = (0..ge.ports.len()).filter(|i| ge.ports[*i].kind == PortKind::Kept).collect();
+        if !kept.is_empty() {
+            for i in &kept {
+                let port = &ge.ports[*i];
+                let user = Ident::new(&port.name, port.span);
+                let Some(oi) = ge.outputs.iter().position(|o| o.name == port.name) else {
+                    self.lazy = false;
+                    return Ok(None);
+                };
+                let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
+                self.check_narrowing(roots[oi], &out_reprs[oi], &pr)?;
+                let root = roots[oi];
+                let read = if p.slots.contains(&root) {
+                    let s = &self.names.slot_names[&root];
+                    if self.is_copy(&out_reprs[oi]) {
+                        quote!(self.#s())
+                    } else {
+                        quote!(self.#s().clone())
+                    }
+                } else {
+                    self.expr(root, &cx, true)?
+                };
+                let v = self.coerce(read, &out_reprs[oi], &pr)?;
+                let v = match self.port_nt.get(i) {
+                    Some(id) => quote!(#id(#v)),
+                    None => v,
+                };
+                let n = format_ident!("next_{}", port.name);
+                step_body.push((quote!(let #n = #v;), quote!(i.#user = #n;)));
+            }
+            let (lets, sets): (Vec<_>, Vec<_>) = step_body.into_iter().unzip();
+            methods.push(quote! {
+                /// The next instant: each kept field becomes what `next` says of it now, and
+                /// what reads one that changed is forgotten.
+                pub fn step(&mut self) {
+                    #(#lets)*
+                    let _ = self.update(|i| { #(#sets)* });
+                }
+            });
+        }
+        self.lazy = false;
+        let ret_unused = quote!();
+        let _ = ret_unused;
+        // the derives: as before, the struct with `OnceCell`s is `Clone, Debug`
+        let (inputs_derive, outputs_derive, main_derive) = self.type_derives(ge, &out_reprs, false)?;
+        let (a_main, a_in, a_out) = (
+            naming_allow(&name, &fields),
+            naming_allow(&inputs_name, &input_fields),
+            naming_allow(&outputs_name, &out_fields),
+        );
+        let to_outputs_const = quote!();
+        let main_impl = quote! {
+            impl #name {
+                #(#known_consts)*
+                #(#refusal_items)*
+                #errs
+                #new_must
+                pub #new_const fn new(inputs: #inputs_name) #new_sig {
+                    #new_body
+                }
+                #check_fn
+                /// The inputs the outputs are worked out from.
+                pub const fn inputs(&self) -> &#inputs_name {
+                    &self.inputs
+                }
+                #update_doc
+                pub fn update(&mut self, f: impl FnOnce(&mut #inputs_name)) #update_ret {
+                    let old = #copy_old;
+                    f(&mut self.inputs);
+                    #update_check
+                    #(#forgets)*
+                    #update_ok
+                }
+                #(#methods)*
+                /// The outputs by value (each worked out if it is not yet).
+                #[must_use]
+                pub #to_outputs_const fn to_outputs(&self) -> #outputs_name {
+                    #outputs_name { #(#out_inits,)* }
+                }
+            }
+            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #input_err, #new_mode);
+        };
+        self.out.helpers.push(main_impl);
+        let _ = check_const;
+        Ok(Some(quote! {
+            #main_derive
+            #a_main
+            pub struct #name {
+                #(#fields,)*
+            }
+            #inputs_derive
+            #a_in
+            pub struct #inputs_name {
+                #(#input_fields,)*
+            }
+            #outputs_derive
+            #a_out
+            pub struct #outputs_name {
+                #(#out_fields,)*
+            }
+        }))
+    }
+}
+
+/// The view's reads of steps (`self.g.speed_amount`, `self.g.text.clone()`) as the steps'
+/// getters (`self.speed_amount()`, `self.text().clone()`).
+fn view_reads_to_getters(ts: TokenStream, names: &BTreeMap<TermId, Ident>, p: &Plan, roots: &[TermId]) -> TokenStream {
+    use proc_macro2::{Delimiter, Group, Punct, Spacing, TokenTree};
+    let _ = (p, roots);
+    let known: BTreeSet<String> = names.values().map(|i| i.to_string()).collect();
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let mut out: Vec<TokenTree> = Vec::new();
+    let is_dot = |t: Option<&TokenTree>| matches!(t, Some(TokenTree::Punct(p)) if p.as_char() == '.');
+    let mut k = 0;
+    while k < v.len() {
+        match &v[k] {
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), view_reads_to_getters(g.stream(), names, p, roots));
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+                k += 1;
+            }
+            TokenTree::Ident(i)
+                if i == "self"
+                    && is_dot(v.get(k + 1))
+                    && matches!(v.get(k + 2), Some(TokenTree::Ident(g)) if g == "g")
+                    && is_dot(v.get(k + 3))
+                    && matches!(v.get(k + 4), Some(TokenTree::Ident(x)) if known.contains(&x.to_string())) =>
+            {
+                out.push(v[k].clone());
+                out.push(TokenTree::Punct(Punct::new('.', Spacing::Alone)));
+                out.push(v[k + 4].clone());
+                out.push(TokenTree::Group(Group::new(Delimiter::Parenthesis, TokenStream::new())));
+                k += 5;
+            }
+            t => {
+                out.push(t.clone());
+                k += 1;
+            }
+        }
+    }
+    out.into_iter().collect()
+}

@@ -121,6 +121,9 @@ struct Names {
     /// The Rust types of sets narrower than the Rust type of their members, written so far
     /// (`newtype`): the set, its type and whether the type is `Copy`. One type per set.
     newtypes: Vec<(Rc<graph_compiler::value::Desc>, Ident, bool)>,
+    /// The same, by their Rust type and test as written: two sets with both the same are
+    /// the same set.
+    newtype_tests: Vec<(String, Ident)>,
     uid: String,
 }
 
@@ -3276,7 +3279,6 @@ impl<'c> Gen<'c> {
         }
         let id = format_ident!("{}", name, span = site_span);
         let copy = self.is_copy(&r);
-        self.names.newtypes.push((desc.clone(), id.clone(), copy));
         // the test, its parameter `p0`, as an associated `fn` of the type
         let outer = std::mem::take(&mut self.out.helpers);
         self.module_reset();
@@ -3305,6 +3307,13 @@ impl<'c> Gen<'c> {
             .collect();
         test.sig.ident = format_ident!("test");
         test.vis = syn::Visibility::Inherited;
+        // the same Rust type and the same test: the same set, one type
+        let key = format!("{} {} {}", self.ty(&r), quote!(#test), quote!(#(#rest)*));
+        if let Some((_, other)) = self.names.newtype_tests.iter().find(|x| x.0 == key) {
+            return Ok(Some(other.clone()));
+        }
+        self.names.newtype_tests.push((key, id.clone()));
+        self.names.newtypes.push((desc.clone(), id.clone(), copy));
         let test_const = test.sig.constness.is_some();
         let ty = self.ty(&r);
         let shown = self

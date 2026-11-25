@@ -616,7 +616,7 @@ fn a_float_bound_is_tested_when_given() {
     use doors::*;
     assert!(Celsius::new(-300.0).is_err());
     let mut g = Warm::new(WarmInputs { t: Celsius::new(20.0).expect("above absolute zero") });
-    assert_eq!(g.settle().twice(), 40.0);
+    assert_eq!(g.settle().twice().get(), 40.0);
     assert!(Celsius::new(-274.0).is_err());
 }
 

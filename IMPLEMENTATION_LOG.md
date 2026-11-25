@@ -2304,3 +2304,37 @@ stages, each with the workspace's tests.
   `toggle`'s `checked: false` narrowed with `done` leaves `format` a list not known when
   compiling. (`{ ..toggle, checked: done }.view.html` is the form that builds.) Both stay
   in `an_export_whose_only_output_fails_names_the_field`.
+
+## The Rust API: sets as types, `update`, outputs lent (2026-11-24, branch `rust-api`, OPEN_QUESTIONS 80)
+
+- **One name read two ways** (`E-TWO-NAMES`): an export with a field `n` of its own that also
+  reads the file's `n` through another definition is refused, naming both, where each is
+  written and where the file's is read, with the fix (`n`, listing the file's) or the other way
+  out (rename one). `eval.rs` notes the read (`ExportReads::clash`) where a name of the file is
+  taken for the struct's field of that name and the field does not list it (`^n`).
+- **Sets as types** (`graph-codegen`, `newtype`): an input whose set says more than its Rust
+  type is of the set's own type, `pub struct Count(i32)`, private field, `new` testing it with
+  the door's own template (one expression written in `new`, else an associated `test`),
+  `get`/`into_inner`, `REFUSAL`. Named by the program's name for the set (`BookItems::set_of`,
+  worked out in `lower.rs` by `includes` both ways, or by the name the field is written in),
+  else by the field; one type per set, other names `pub type` aliases; written outside the
+  modules when two exports read it. Exported sets are these types too (`set_item`). An output
+  written in a named set (`now: Count: match …`) is of that type. A door that holds for every
+  value is no door.
+- **`Refusal`** replaces `Mismatch` in graph-runtime: set or struct, inputs (in the order the
+  test writes them), reason, site. graph-web finds the constant of a refusal by its site in
+  `Refusal::new(…)` written over several lines.
+- **`to_inputs` and `update`**: a setter that tests something is the setter and a private
+  `put_…`; `update` runs `f` on `to_inputs()`, tests what `new` tests (or, when every test
+  reads one input, calls that setter first with `?`), then gives each input to `put_…` or its
+  setter, and a kept field anew. Inputs reduced at their setter are kept as given too.
+- **Struct outputs kept whole and lent** (`Whole`, `read_whole`): the steps a listed struct is
+  made of are fields of it (`self.speed.amount`), the getter is `&'a Quantity`.
+- graph-ui: a one-field tuple struct marked `#[interface(new)]` is read through its `new`
+  (`with_interface` marks them), so the runner cells take `Count` from JSON and report a
+  refusal.
+- Targets first: every target rewritten (`typed.rs` new); tests ported; ceilings of
+  `targets_compare.rs` raised where the `Refusal::new` constants take lines.
+- **Not done**: a struct type given as an input or a member whose own fields narrow it is not
+  a type with a `new` yet (a list of them is one value of the list's type, `FixedComments`);
+  an enum of tags is still lent by reference where its store is not known `Copy`.

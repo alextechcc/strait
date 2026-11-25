@@ -91,7 +91,7 @@ fn a_lists_length_is_tested_at_the_door() {
     // each struct's `xs` is of the type `SInputs::xs` and `MInputs::xs` name, whose `new`
     // tests the length (and the members) its set says
     let s_xs = |v: Vec<i32>| lens::Xs::new(VecList::from(v));
-    let m_xs = |v: Vec<i32>| lens::Xs::new(VecList::from(v));
+    let m_xs = |v: Vec<i32>| lens::MXs::new(VecList::from(v));
     assert!(s_xs(vec![7; 300]).is_err());
     let mut g = lens::S::new(lens::SInputs { xs: s_xs(vec![7, 8]).unwrap() });
     assert_eq!(g.settle().out(), 2);

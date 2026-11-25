@@ -501,10 +501,10 @@ mod warmer {
 fn s6_warmer_runs() {
     use warmer::*;
     let mut w = Warmer::new(WarmerInputs { t: Celsius::new(20.0).unwrap(), by: 1.5 });
-    assert_eq!(w.settle().value(), 21.5);
+    assert_eq!(w.settle().value().get(), 21.5);
     w.set_by(-400.0);
     assert_eq!(
-        w.settle().value(),
+        w.settle().value().get(),
         20.0,
         "below absolute zero: the old value stays"
     );
