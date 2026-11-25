@@ -678,6 +678,82 @@ impl BookProgram {
             Ok(ev.set_text(&v, 0))
         })
     }
+    /// Whether the compiler proves that two inferred sets contain exactly the same values.
+    /// This inspects their bounds without narrowing either value. A relationship the
+    /// compiler cannot prove is false, rather than an assumption about a run-time value.
+    pub fn same_type(&self, left: &str, right: &str) -> Result<bool, Error> {
+        self.request(|ev| {
+            // Inspect payloads by their inferred field bounds, as `type_of` displays
+            // them, rather than by the particular residual value a field currently holds.
+            fn bounds(ev: &mut Ev, v: &V) -> Result<V, Error> {
+                ev.deep(proc_macro2::Span::call_site(), |ev| match v {
+                    V::Res(_, set) | V::Guarded(_, set) => bounds(ev, set),
+                    V::Choice(_, a, b) => Ok(V::union(vec![bounds(ev, a)?, bounds(ev, b)?])),
+                    V::Union(xs) => Ok(V::union(xs.iter().map(|x| bounds(ev, x)).collect::<Result<_, _>>()?)),
+                    V::Struct(sv) => {
+                        // Keep dependencies and conditions intact. Projecting independent
+                        // payload fields must not erase a relation between sibling fields.
+                        if sv.fields().iter().any(|name| !ev.field_is_given(sv, name))
+                            || sv.pieces.iter().any(|piece| matches!(piece,
+                                val::Piece::Lit { lit, .. } if !lit.conds.is_empty()))
+                        {
+                            return Ok(v.clone());
+                        }
+                        let mut fields = Vec::new();
+                        for name in show::sorted_fields(sv.fields()) {
+                            let value = ev.field(sv, &name, proc_macro2::Span::call_site())?;
+                            fields.push(val::Piece::Given { name, val: bounds(ev, &value)? });
+                        }
+                        fields.extend(sv.pieces.iter().filter(|piece| matches!(piece, val::Piece::Rule(_))).cloned());
+                        Ok(V::Struct(val::StructV::new(fields, None, &ev.made)))
+                    }
+                    V::List(list) => Ok(V::List(Rc::new(val::ListV {
+                        items: list.items.iter().map(|x| bounds(ev, x)).collect::<Result<_, _>>()?,
+                        tail: list.tail.as_ref().map(|x| bounds(ev, x)).transpose()?,
+                    }))),
+                    other => Ok(other.clone()),
+                })
+            }
+            fn alternatives(v: &V, out: &mut Vec<V>) {
+                match v {
+                    V::Res(_, set) | V::Guarded(_, set) => alternatives(set, out),
+                    V::Choice(_, a, b) => {
+                        alternatives(a, out);
+                        alternatives(b, out);
+                    }
+                    V::Union(xs) => {
+                        for x in xs.iter() {
+                            alternatives(x, out);
+                        }
+                    }
+                    V::Never => {}
+                    other => out.push(other.clone()),
+                }
+            }
+            fn within(ev: &mut Ev, from: &[V], into: &[V]) -> Result<bool, Error> {
+                for a in from {
+                    let mut covered = false;
+                    for b in into {
+                        if ev.fits(a, b, proc_macro2::Span::call_site())? == val::Fit::Yes {
+                            covered = true;
+                            break;
+                        }
+                    }
+                    if !covered {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            let mut a = Vec::new();
+            let mut b = Vec::new();
+            let left = ev.read_path(left)?;
+            let right = ev.read_path(right)?;
+            alternatives(&bounds(ev, &left)?, &mut a);
+            alternatives(&bounds(ev, &right)?, &mut b);
+            Ok(within(ev, &a, &b)? && within(ev, &b, &a)?)
+        })
+    }
     /// Notes that do not stop the program building, such as an empty set nothing uses.
     pub fn warnings(&self) -> Vec<Error> {
         let ev = self.ev.borrow();

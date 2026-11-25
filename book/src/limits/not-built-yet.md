@@ -11,8 +11,10 @@ is left out of the Rust items.
   walking such a value with `for`; a choice of sets of lists made of parts
   (`[A, B; _] | [C; _]`), or of two sets whose members Rust keeps alike
   (`[Int32: > 0; _] | [Int32: < 0; _]`), which would have to keep which set beside the list;
-  a stored field of a struct's store that is a choice of values; and a choice of a struct and
-  a value (`Inc | Str`). Each has no Rust form and is refused. A list made of several parts of
+  and a stored field of a struct's store that is a choice of values. Each has no Rust form
+  and is refused. An output may mix a number or text with named structs, such as a parsed
+  number or error records; it is an enum of the alternatives it can produce.
+  A list made of several parts of
   any length (`[..[A; _], Str, ..[B; _]]`) given by Rust is a tuple of its members and a `Vec`
   for each repeat.
 - **Lists that arrive while the program runs**: telling whether one is in a narrower list

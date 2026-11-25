@@ -66,6 +66,9 @@ pub const HELP: &str = "\
 :steps name        the steps left for name, each with the line of its statement
 :rust              the Rust `graph!` would write for the program so far
 :full name         the value of name (or of an expression) written whole, with no bounds
+:type expression   the inferred set of possible values, without evaluating its inputs
+:assert-type expression = set
+                   check that its inferred set is exactly the expected set
 :help              this list";
 
 const ANSWER: &str = "__answer";
@@ -323,6 +326,36 @@ impl Repl {
                 Err(e) => error_text(&e),
             },
             "rust" => self.rust(),
+            "type" => {
+                if rest.is_empty() {
+                    return "`:type` shows an inferred set: `:type expression`".into();
+                }
+                let expr = rest.trim_end_matches(';');
+                let stmt = format!("{ANSWER}: {expr};");
+                match self.build(Some(&stmt)).and_then(|p| p.type_of(ANSWER)) {
+                    Ok(s) => s,
+                    Err(e) => error_text(&e),
+                }
+            }
+            "assert-type" => {
+                let Some((expr, expected)) = rest.split_once(" = ") else {
+                    return "error E-TYPE-ASSERT: use `:assert-type expression = expected_set`".into();
+                };
+                let expected = expected.trim().trim_end_matches(';');
+                let stmt = format!("{ANSWER}: {};\n__expected_type: {expected};", expr.trim());
+                match self.build(Some(&stmt)) {
+                    Ok(p) => match p.same_type(ANSWER, "__expected_type") {
+                        Ok(true) => format!("ok: inferred type is {}", p.type_of(ANSWER).unwrap_or_default()),
+                        Ok(false) => format!(
+                            "error E-TYPE-ASSERT: inferred type does not match the expected set\n  inferred: {}\n  expected: {}",
+                            p.type_of(ANSWER).unwrap_or_default(),
+                            p.type_of("__expected_type").unwrap_or_default(),
+                        ),
+                        Err(e) => error_text(&e),
+                    },
+                    Err(e) => error_text(&e),
+                }
+            }
             "full" => {
                 if rest.is_empty() {
                     return "`:full` writes a value: `:full name`".into();

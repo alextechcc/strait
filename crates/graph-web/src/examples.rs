@@ -5,8 +5,8 @@
 //! Each is written as a literate notebook (`example_notebook`): its `//!` prose becomes
 //! Markdown cells, and its statements, a few at a time, code cells between them, each
 //! showing the value of its last statement (unless a `// quiet` comment follows its `;`).
-//! The files stay programs: comments do not change what they mean, so `cargo graph lint`
-//! reads them as they are.
+//! `.graph` files stay programs: comments do not change what they mean, so `cargo graph lint`
+//! reads them as they are. `.repl` examples may also contain REPL inspection commands.
 
 /// One example: a name for the menu, where it comes from, and its statements in order.
 pub struct Example {
@@ -14,6 +14,8 @@ pub struct Example {
     pub title: &'static str,
     /// Its program text.
     pub source: &'static str,
+    /// When specified, only these named results are shown; other cells keep their semicolons.
+    pub show: Option<&'static [&'static str]>,
     /// The directory of its file, from the repository's root: its `include`s are relative to
     /// it.
     pub dir: &'static str,
@@ -28,6 +30,7 @@ const PAGE: &str = include_str!("../examples/page_notebook.graph");
 const INPUTS: &str = include_str!("../examples/inputs.graph");
 const TODOMVC: &str = include_str!("../examples/todomvc.graph");
 const THERMOSTAT: &str = include_str!("../examples/thermostat.graph");
+const ERROR_SETS: &str = include_str!("../examples/error_sets.repl");
 
 // The tour (`examples/tour/` at the root): small programs graded from names up, each one
 // idea. `examples/WALKTHROUGH.md` reads them in order.
@@ -51,108 +54,133 @@ pub const EXAMPLES: &[Example] = &[
         id: "hello",
         title: "Tour 1: names (sections 1 and 2)",
         source: HELLO,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "narrowing",
         title: "Tour 2: sets and narrowing, `:`, `|`, `is` (sections 2 and 3)",
         source: NARROWING,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "room",
         title: "Tour 3: structs, Room and kitchen (sections 3 and 4)",
         source: STRUCTS,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "lists",
         title: "Tour 4: lists, ranges, `[items; n]`, sets of lists (section 4)",
         source: LISTS,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "ranks",
         title: "Tour 5: walking a list with `for` (sections 7 and 10)",
         source: FOR,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "match",
         title: "Tour 6: match (section 5)",
         source: MATCH,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "self",
         title: "Tour 7: names that mention themselves (section 8)",
         source: SELF,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "vec2",
         title: "Tour 8: operators, Vec2 and `+` (section 9)",
         source: OPERATORS,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "texts",
         title: "Tour 9: texts with holes, f\"…\", regexes, Html (sections 2 and 10)",
         source: TEXTS,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "rust",
         title: "Tour 10: export to Rust, scale and the counter (section 12)",
         source: RUST,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "trip",
         title: "Tour 11: a library included, the units (sections 11 and 12)",
         source: UNITS_TOUR,
+        show: None,
         dir: TOUR,
     },
     Example {
         id: "units",
         title: "Units (section 11)",
         source: crate::UNITS,
+        show: None,
         dir: "",
+    },
+    Example {
+        id: "error-sets",
+        title: "A parser: inferred error sets and type assertions",
+        source: ERROR_SETS,
+        show: Some(&["good", "empty_input", "bad_text", "too_large", "negative"]),
+        dir: "crates/graph-web/examples",
     },
     Example {
         id: "thermostat",
         title: "A thermostat: an application of inputs and outputs",
         source: THERMOSTAT,
+        show: None,
         dir: "crates/graph-web/examples",
     },
     Example {
         id: "sensor",
         title: "A sensor (section 14)",
         source: SENSOR,
+        show: None,
         dir: "crates/graph-web/examples",
     },
     Example {
         id: "plain-page",
         title: "Plain reactive HTML (inputs and outputs)",
         source: PLAIN_PAGE,
+        show: None,
         dir: "crates/graph-web/examples",
     },
     Example {
         id: "page",
         title: "A reactive page (section 15)",
         source: PAGE,
+        show: None,
         dir: "crates/graph-web/examples",
     },
     Example {
         id: "todomvc",
         title: "TodoMVC: a page that keeps state, with daisyUI (click it)",
         source: TODOMVC,
+        show: None,
         dir: "crates/graph-web/examples",
     },
     Example {
         id: "inputs",
         title: "Inputs of many shapes (Runtime)",
         source: INPUTS,
+        show: None,
         dir: "crates/graph-web/examples",
     },
 ];
@@ -202,13 +230,17 @@ impl ExampleCell {
 ///   value: `alarm: Bool;`) shows nothing either: the input has its control at that cell,
 ///   and its value is the one given there.
 ///
+/// An example may select which named results to show with `Example::show`. All other
+/// cells retain their semicolons, without requiring a comment in the displayed source.
+///
 /// An `include` of a library names its file by its name alone: the tab it opens in
 /// (`example_tabs`); an included file that is a part of the example is written in its place.
 pub fn example_notebook(id: &str) -> Option<Vec<ExampleCell>> {
     let ex = EXAMPLES.iter().find(|e| e.id == id)?;
-    Some(literate_cells(&crate::includes_by_name(&inlined(
-        ex.dir, ex.source,
-    ))))
+    Some(literate_cells(
+        &crate::includes_by_name(&inlined(ex.dir, ex.source)),
+        ex.show,
+    ))
 }
 
 /// The code cells of an example (`example_notebook`), in order: what the program is made of
@@ -375,7 +407,7 @@ fn is_file_doc(line: &str) -> bool {
 }
 
 /// The literate cells of a program's text (`example_notebook`).
-fn literate_cells(source: &str) -> Vec<ExampleCell> {
+fn literate_cells(source: &str, show: Option<&[&str]>) -> Vec<ExampleCell> {
     let inputs = inputs_of(source);
     let mut out: Vec<ExampleCell> = Vec::new();
     let mut note: Vec<String> = Vec::new();
@@ -385,7 +417,15 @@ fn literate_cells(source: &str) -> Vec<ExampleCell> {
     let mut prose = false;
     let flush = |out: &mut Vec<ExampleCell>, code: &mut Vec<String>| {
         out.extend(code.drain(..).map(|c| ExampleCell {
-            code: shown(&c, &inputs),
+            code: if show.is_some_and(|selected| {
+                statements(&c).last().is_none_or(|(_, last)| {
+                    !crate::values::defined_names(last).iter().any(|name| selected.contains(&name.as_str()))
+                })
+            }) {
+                c
+            } else {
+                shown(&c, &inputs)
+            },
             markdown: false,
         }));
     };
@@ -497,7 +537,9 @@ fn shown(cell: &str, inputs: &[String]) -> String {
 /// (`values::roles`): the names written as a set and nothing more that it takes as values.
 fn inputs_of(source: &str) -> Vec<String> {
     // (its prose, `//!` lines, taken out: a program reads them only at its start)
-    let source: String = source.lines().filter(|l| !is_file_doc(l)).collect::<Vec<_>>().join("\n");
+    let source: String = source.lines()
+        .filter(|l| !is_file_doc(l) && !l.trim_start().starts_with(':'))
+        .collect::<Vec<_>>().join("\n");
     let source = source.as_str();
     let roles = crate::values::roles(source, &[]);
     crate::values::defined_names(source)
@@ -695,7 +737,7 @@ kitchen: Room: { w: 3, h: 4 };
 tag Odd;
 ";
         assert_eq!(
-            literate_cells(src),
+            literate_cells(src, None),
             [
                 // two runs parted by an empty line are one cell
                 md("# Rooms\n\nA room has an *area*:\n\n```\nkitchen.area\n```\n\nIt is worked out from `w` and `h`."),
@@ -740,6 +782,23 @@ tag Odd;
         // a cell that ends with an input's statement shows nothing: the input's control is there
         let ins = ["alarm".to_string()];
         assert_eq!(shown("avg: Float64;\nalarm: Bool;  // a comment", &ins), "avg: Float64;\nalarm: Bool;  // a comment");
+    }
+
+    #[test]
+    fn only_selected_results_are_shown() {
+        let cells = literate_cells(
+            "Shape: { x: Int32 };\n\nanswer: (Shape: { x: 2 }).x;",
+            Some(&["answer"]),
+        );
+        assert!(cells[0].code.ends_with(';'));
+        assert!(!cells[1].code.ends_with(';'));
+        let cells = cells.into_iter().enumerate().map(|(i, cell)| crate::notebook::Cell {
+            id: format!("c{i}"),
+            code: cell.code,
+        }).collect();
+        let r = crate::notebook::run("", cells);
+        let outputs: Vec<_> = r.results.iter().map(|result| result.output.as_str()).collect();
+        assert_eq!(outputs, ["", "2"]);
     }
 
     /// A set the program uses as the set of a field (a type) is no input: TodoMVC's `Id`,

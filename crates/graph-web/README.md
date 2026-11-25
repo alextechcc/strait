@@ -480,6 +480,12 @@ checks that every comment is kept and every cell builds; a result an example pin
 by a second statement about the same name (`whole: 1;`), which does not build when wrong.
 Tests of the inputs: `tests/inputs.rs`, and in a browser `tests/browser/application.mjs`.
 
+**A parser: inferred error sets and type assertions** (`examples/error_sets.repl`) shows
+three distinct parsing failures, prints the inferred result and error sets with `:type`,
+and checks the exact alternatives with `:assert-type expression = expected_set`. The
+assertions inspect the compiler's inferred sets without narrowing the parser's result.
+The example selects which named results to show; definition cells keep plain semicolons.
+
 ## The Visualizer panel
 
 The graph (the lower half of **Rust · Graph**) draws the steps left when the program runs for a

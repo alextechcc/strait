@@ -1,0 +1,158 @@
+//! # A parser with an inferred error set
+//!
+//! `parse_port` produces a port number or one of three errors. Each error carries
+//! different details. Each error shape is defined once and reused by name.
+//! The parser has **no declared result type or error set**: below,
+//! we print what the compiler inferred, then check it against an independent expectation.
+
+/// Every error has a kind; individual errors add their own details.
+Error: { kind: Str };
+/// Empty input carries a description of what was expected.
+EmptyInput: Error: {
+    kind:     "empty",
+    expected: Str,
+};
+/// A non-integer carries the offending text.
+NotInteger: Error: {
+    kind: "not_integer",
+    text: Str,
+};
+/// An integer outside the port range carries its value and the allowed bounds.
+OutOfRange: Error: {
+    kind:    "out_of_range",
+    number:  Int64,
+    minimum: 0,
+    maximum: 65535,
+};
+/// Other library errors that this parser never produces.
+Timeout:      Error: { kind: "timeout", service: Str };
+AccessDenied: Error: { kind: "denied", resource: Str };
+
+//! These named errors form one shared set. Each is also in the generic `Error` set
+//! because it has a text `kind`; the union below lists the library's particular errors.
+
+ErrorSet: EmptyInput | NotInteger | OutOfRange | Timeout | AccessDenied;
+
+//! ## The parser
+//!
+//! Empty input says what was expected. Non-integer input keeps the offending text.
+//! An out-of-range integer keeps its number and the bounds it failed.
+
+/// A port number, or an error inferred from the branches below.
+parse_port: {
+    text: Str,
+    value: match text {
+        ""     => EmptyInput: { expected: "a port number" },
+        input_ => match input_.int {
+            port_: UInt16 => port_,
+            NotANumber    => NotInteger: { text: input_ },
+            outside_      => OutOfRange: { number: outside_ },
+        },
+    },
+};
+
+//! ## Try it in the Application tab
+//!
+//! `port_text` is left as any text, so its value comes from the editable input control.
+//! `PortParser` exports the raw result: a number or an error with its payload. Try `8080`,
+//! empty text, `hello`, `70000`, and `-1`. The fixed examples below are separate checks;
+//! they do not bind this input.
+
+port_text: Str;
+
+export PortParser: {
+    port_text,
+    result: (parse_port: { text: port_text }).value,
+};
+
+//! ## Print the inferred result type
+//!
+//! The input is still unknown. This prints **all possible results**: `UInt16` and
+//! three error shapes, including the types of their extra fields.
+
+:type parse_port.value
+
+//! Intersect with the shared error set to print just the inferred failures.
+//! Timeout and denied are absent: the parser has no branch that produces them.
+
+:type (parse_port.value: ErrorSet)
+
+//! ## Assert the exact set, including the payloads
+//!
+//! This set is only our test expectation. The parser above never refers to it.
+//! Reuse the named shapes and narrow only the expected description for empty input.
+//! The payload fields come from those shapes; the parser's result set is still inferred.
+
+ExpectedErrors:
+    (EmptyInput: { expected: "a port number" })
+  | NotInteger
+  | OutOfRange;
+
+//! Both assertions must report `ok`. They inspect the inferred types without
+//! annotating or narrowing the parser. Extra or missing cases, wrong payload types,
+//! and wrong bounds make them fail.
+
+:assert-type parse_port.value = UInt16 | ExpectedErrors
+
+:assert-type (parse_port.value: ErrorSet) = ExpectedErrors
+
+//! ## Try each result
+//!
+//! A valid input produces a number:
+
+good: (parse_port: { text: "8080" }).value;
+good: 8080;
+
+//! Empty input carries what was expected:
+
+empty_input: (parse_port: { text: "" }).value;
+empty_input: EmptyInput: { expected: "a port number" };
+
+//! A non-integer carries the original text:
+
+bad_text: (parse_port: { text: "hello" }).value;
+bad_text: NotInteger: { text: "hello" };
+
+//! An integer above the range carries the rejected number and both bounds:
+
+too_large: (parse_port: { text: "70000" }).value;
+too_large: OutOfRange: { number: 70000 };
+
+//! An integer below the range has the same error shape with a different payload:
+
+negative: (parse_port: { text: "-1" }).value;
+negative: OutOfRange: { number: -1 };
+
+//! ## Handle one error; the remaining set shrinks
+//!
+//! Only empty input gets a default. Other errors pass through with all their details.
+
+/// Default an empty input, preserving every other result and its payload.
+with_default: {
+    text: Str,
+    value: match (parse_port: { text }).value {
+        EmptyInput => 8080,
+        remaining  => remaining,
+    },
+};
+
+:type (with_default.value: ErrorSet)
+
+ExpectedRemainingErrors: NotInteger | OutOfRange;
+
+:assert-type (with_default.value: ErrorSet) = ExpectedRemainingErrors
+
+//! ## Make an assertion fail
+//!
+//! In `ExpectedErrors`, replace `OutOfRange` with `{ ..OutOfRange, number: Str }`.
+//! The assertions fail: the inferred payload is a number, not text. The parser's
+//! inferred type stays intact.
+//!
+//! Or add this arm beside the empty-input arm in `parse_port`:
+//!
+//! ```graph
+//! "timeout" => Timeout: { service: "settings" },
+//! ```
+//!
+//! The printed inferred set gains timeout, and the assertions fail. Adding an unused
+//! alternative to the shared `ErrorSet` vocabulary alone changes nothing.

@@ -4980,27 +4980,29 @@ impl Lower<'_> {
     /// their sets: each struct made from its stored fields (`Term::MkRecord`), the choice a
     /// `Select` whose value is the `enum` of the alternatives' stores.
     fn store_value(&mut self, v: &V, span: Span) -> Result<TermId, Error> {
-        fn leaves(v: &V, out: &mut Vec<Rc<StructV>>) -> bool {
+        fn leaves(v: &V, out: &mut Vec<V>) {
             match v {
-                V::Choice(_, a, b) => leaves(a, out) && leaves(b, out),
-                V::Struct(s) => {
-                    out.push(s.clone());
-                    true
+                V::Choice(_, a, b) => {
+                    leaves(a, out);
+                    leaves(b, out);
                 }
-                _ => false,
+                other => out.push(other.clone()),
             }
         }
         let mut ls = Vec::new();
-        if !leaves(v, &mut ls) {
-            return Err(Error::new(
-                "E-UNSUPPORTED",
-                span,
-                "not built yet: a run-time choice of structs and other values",
-            ));
-        }
+        leaves(v, &mut ls);
+        let mixed = ls.iter().any(|leaf| !matches!(leaf, V::Struct(_)));
         // the store of each alternative: a struct definition it is made from
         let mut alt_stores = Vec::new();
+        let mut alternatives = Vec::new();
         for l in &ls {
+            let V::Struct(l) = l else {
+                let term = self.ev.term_of(l).ok_or_else(|| Error::new(
+                    "E-UNSUPPORTED", span, "this alternative has no Rust representation",
+                ))?;
+                alternatives.push(self.ev.cx.term_desc[term as usize].clone());
+                continue;
+            };
             let keys = l.lit_keys();
             let found = self
                 .store_by_keys
@@ -5012,13 +5014,31 @@ impl Lower<'_> {
                 return Err(Error::new("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs that are not of named sets with stores"));
             };
             alt_stores.push(s);
+            alternatives.push(self.store_desc(s));
+        }
+        if mixed {
+            let desc = crate::value::union_of(alternatives);
+            let store = self.choice_store(&desc, "result", span).ok_or_else(|| Error::new(
+                "E-UNSUPPORTED", span, "this choice of values has no Rust representation",
+            ))?;
+            return self.make_choice_term(v, &self.store_desc(store), span);
+        }
+        alt_stores.sort_unstable();
+        alt_stores.dedup();
+        if alt_stores.len() == 1 {
+            return self.make_choice_term(v, &self.store_desc(alt_stores[0]), span);
         }
         let enum_store = self.stores.iter().position(|st| match &st.kind {
-            StoreKind::Enum { alts } => alt_stores.iter().all(|a| alts.iter().any(|x| x.2 == *a)),
+            StoreKind::Enum { alts } => alts.len() == alt_stores.len()
+                && alt_stores.iter().all(|a| alts.iter().any(|x| x.2 == *a)),
             _ => false,
         });
-        let Some(e) = enum_store else {
-            return Err(Error::new("E-UNSUPPORTED", span, "not built yet: a run-time choice of structs with no named choice (`Step: Inc | Dbl`) for its store"));
+        let e = match enum_store {
+            Some(e) => e,
+            // A shared error vocabulary may be wider than this result. Keep exactly the
+            // alternatives this computation can produce, without requiring a named union.
+            None => self.choice_store(&crate::value::union_of(alternatives), "result", span)
+                .ok_or_else(|| Error::new("E-UNSUPPORTED", span, "this choice of records has no Rust representation"))?,
         };
         let ed = self.store_desc(e);
         self.make_choice_term(v, &ed, span)
@@ -5092,10 +5112,8 @@ impl Lower<'_> {
                 let d = self.store_desc(s);
                 Ok(self.ev.cx.term(Term::MkRecord(es), d))
             }
-            _ => Err(Error::new(
-                "E-UNSUPPORTED",
-                span,
-                "not built yet: this value given to Rust",
+            _ => self.ev.term_of(v).ok_or_else(|| Error::new(
+                "E-UNSUPPORTED", span, "not built yet: this value given to Rust",
             )),
         }
     }

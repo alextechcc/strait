@@ -697,7 +697,7 @@ impl<'c> Gen<'c> {
                 Ok(quote!(#e.iter().map(|__x| #inner).collect::<#tt>()))
             }
             (Repr::Unit(_), Repr::Bool) => bug("a lone boolean tag"),
-            _ => bug(format!("a conversion from {from:?} to {to:?}")),
+            _ => bug(format!("a conversion from `{}` ({from:?}) to `{}` ({to:?})", self.ty(from), self.ty(to))),
         }
     }
 

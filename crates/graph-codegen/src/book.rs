@@ -827,6 +827,37 @@ impl Gen<'_> {
                 }
                 Some(Ok(quote!(<#tt as #gs::Store>::make(#parts::#v(#e)))))
             }
+            // A nested branch may already be the enum of its record alternatives.
+            // Widen it into a choice that also contains scalar alternatives.
+            (Some(InfoKind::Enum(alts)), Some(InfoKind::Choice(values, _))) => {
+                if let Some((variant, repr)) = self.choice_variant(&values, from) {
+                    if &repr == from {
+                        let name = self.ty(to);
+                        let variant = Ident::new(&variant, Span::call_site());
+                        return Some(Ok(quote!(#name::#variant(#e))));
+                    }
+                }
+                let Repr::Extern(id) = from else { return None };
+                if !self.stores.get(id)?.plain { return None; }
+                let name = self.ty(from);
+                let mut arms = Vec::new();
+                for (variant, ty) in alts {
+                    let repr = Repr::Extern(ty);
+                    if !values.iter().any(|(_, desc)| self.cx.repr_of(desc, self.span).is_ok_and(|r| r == repr)) {
+                        // Stores may be wider than the value's inferred set. As with a
+                        // scalar narrowing cast, the compiler has proved this alternative
+                        // cannot reach the conversion.
+                        arms.push(quote!(#name::#variant(_) => unreachable!("alternative excluded by the inferred result set"),));
+                        continue;
+                    }
+                    let value = match self.coerce(quote!(__v), &repr, to) {
+                        Ok(value) => value,
+                        Err(error) => return Some(Err(error)),
+                    };
+                    arms.push(quote!(#name::#variant(__v) => #value,));
+                }
+                Some(Ok(quote!(match #e { #(#arms)* })))
+            }
             // a Rust function's `Option` into a value or one tag (`Float64 | NotANumber`)
             (Some(InfoKind::Option(_)), Some(InfoKind::Choice(vs, tags)))
                 if tags.len() == 1 && vs.len() == 1 =>
@@ -881,7 +912,7 @@ impl Gen<'_> {
                 }
                 Some(Ok(quote!(match #e { #(#arms)* })))
             }
-            (Some(InfoKind::Choice(vs, _)), None | Some(InfoKind::List(_))) if !vs.is_empty() => {
+            (Some(InfoKind::Choice(vs, _)), None | Some(InfoKind::List(_) | InfoKind::Struct(_))) if !vs.is_empty() => {
                 // the variant of the value proven to be there
                 let (v, vr) = self.choice_variant(&vs, to)?;
                 let n = self.ty(from);
@@ -890,7 +921,7 @@ impl Gen<'_> {
                 let v = Ident::new(&v, Span::call_site());
                 Some(back.map(|b| quote!(match #e { #n::#v(__v) => #b, _ => unreachable!(#what) })))
             }
-            (None | Some(InfoKind::List(_)), Some(InfoKind::Choice(values, tags))) => {
+            (None | Some(InfoKind::List(_) | InfoKind::Struct(_)), Some(InfoKind::Choice(values, tags))) => {
                 let n = self.ty(to);
                 if let Repr::Unit(k) = from {
                     let (name, _) = tags.iter().find(|t| t.1 == *k)?;

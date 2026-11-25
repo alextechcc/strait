@@ -34,6 +34,9 @@ mod lists;
 #[path = "targets/choices.rs"]
 mod choices;
 
+#[path = "targets/parser_result.rs"]
+mod parser_result;
+
 #[path = "targets/shares.rs"]
 mod shares;
 
