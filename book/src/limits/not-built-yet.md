@@ -31,7 +31,7 @@ is left out of the Rust items.
   build for Rust; a text, a number or a class that arrives does. Known when compiling, or in
   the notebook, all of them build.
 - **What changed on a page worked out by the compiler.** Rust compares the tree of an
-  output before and after a settle ([Case study: a reactive page](../page/README.md)), read back from its `html`; the compiler
+  output before and after an update ([Case study: a reactive page](../page/README.md)), read back from its `html`; the compiler
   giving the ops itself is not wanted now (open question 66).
 - **A plot of data given by Rust** ([The library](../library/README.md)): it is written with `zip`, below.
 - **Doc examples run as tests.** A code block in a doc comment is shown, not run

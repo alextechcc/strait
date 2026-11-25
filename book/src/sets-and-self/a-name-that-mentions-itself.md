@@ -84,5 +84,5 @@ finish. When what it is given arrives while the program runs, the compiler must 
 ends: each time the struct combines with itself, it is given a part of a value it was given
 (a member, a `rest`, a field) or a whole number that is smaller and has a lower bound. A
 search that might not end is given a number of steps it may take, and a tag for running
-out. Repeating without end is Rust's part: Rust settles a struct as often as it likes
+out. Repeating without end is Rust's part: Rust reads a struct's outputs as often as it likes
 ([Rust](../rust/README.md)).

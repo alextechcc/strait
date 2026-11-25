@@ -28,7 +28,7 @@ What is built, and how far it goes.
   float set's bound (`Float64: > 0`) is kept beside the set, as before.
 - **Exact numbers that are not whole, in Rust**, are a `Ratio` where the compiler can bound
   their numerators and denominators through `+`, `-`, `*`, `/`, negation, `abs` and `match`,
-  and a `BigRational` elsewhere: a value read from a struct's field, kept across settles, or
+  and a `BigRational` elsewhere: a value read from a struct's field, kept across steps, or
   given by Rust as `Rational` is not followed, so what is made from it is a `BigRational`
   even when it is in fact small. The bound is the largest any term of the same set needs, so
   one wide term widens the others of that set. A known one whose numerator or denominator

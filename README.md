@@ -11,10 +11,9 @@ graph::graph! {
 }
 
 let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
-g.settle();
-g.set_a(4.0);
-let s = g.settle();                   // works out `double` only
-assert!(s.double_changed() && !s.triple_changed());
+assert_eq!(g.double(), 2.0);          // worked out when read, and kept
+g.update(|i| i.a = 4.0);              // forgets `double` only
+assert_eq!(g.double(), 8.0);
 ```
 
 `a` and `b` are given by Rust; `double` and `triple` follow from them. Inside the language
@@ -55,10 +54,12 @@ struct Rust runs brings the types of its inputs and outputs); nothing else is ge
   fields not known to one value; a choice of structs with a field that tells them apart is
   an `enum`. `export Name = path;` makes a Rust type of your own keep a set.
 - A struct with computed fields left for run time becomes a type that runs it, named in
-  upper camel case (`scale` → `Scale`), implementing `graph::Graph`. Its inputs are the
-  given fields its outputs need (`new`, `set_…`), its outputs the computed fields (getters
-  after `settle`, with `…_changed`). An input whose set has a condition is tested when it is
-  given, and then `new` and the setter return a `Result`. Kept fields are named in `next`.
+  upper camel case (`scale` → `Scale`), implementing `graph::Graph`. Its inputs are what
+  its outputs read that nothing decides (`new`, `update(|i| …)`), its outputs the computed
+  fields (getters, each worked out when first read and kept until an input it reads
+  changes). An input whose set is narrower than its Rust type is of the set's own type
+  (`Count::new(v)`); a condition over several inputs makes `new` and `update` return a
+  `Result`. Kept fields are named in `next`, and `step()` moves to the next instant.
 - `extern name: fn (A, B) => C = path;` names a Rust function; in the language it is a
   struct with `of` and `value`.
 
@@ -98,7 +99,7 @@ each, each building on the one before.
 | [`07_self.graph`](examples/tour/07_self.graph) | names that mention themselves: the one way to repeat | 8 |
 | [`08_operators.graph`](examples/tour/08_operators.graph) | `+` reads the field `add` | 9 |
 | [`09_texts.graph`](examples/tour/09_texts.graph) | `f"…"`, regexes as sets, `t"…"` and `Html` | 2, 10 |
-| [`10_rust.graph`](examples/tour/10_rust.graph) | `export`; inputs, outputs and `settle`; `next` and `^` | 12 |
+| [`10_rust.graph`](examples/tour/10_rust.graph) | `export`; inputs, outputs and `update`; `next` and `^` | 12 |
 | [`11_units.graph`](examples/tour/11_units.graph) | `include`; the units library at work | 11, 12 |
 
 Each file is a literate notebook: `//!` prose between small groups of statements, each
@@ -113,7 +114,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 - `cargo run -p graph --example sensor` runs the sensor case study ([book](book/src/sensor/README.md),
   `crates/graph/examples/sensor/sensor.graph`, which includes the same units library):
   raw counts from Rust in a fixed pool, a calibrated and smoothed pressure kept from one
-  settle to the next, and events when it crosses a limit.
+  step to the next, and events when it crosses a limit.
 - `cargo run -p graph-web -- 0.0.0.0:8790` starts the web REPL. Its panels use
   Golden Layout: drag tabs to dock, resize with splitters, or maximise a panel.
   Use **Panels…** to reopen a closed panel, or **reset layout** to restore the default
@@ -130,7 +131,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
   model server's key file. See `crates/graph-web/README.md`.
 - `cargo run -p graph --example reactive_page` builds an HTML page from a program ([book](book/src/page/README.md),
   `crates/graph/examples/reactive_page/page.graph`): a component given its database once
-  with `:` and passed down a tree of views; `settle` works out only what reads what changed.
+  with `:` and passed down a tree of views; `update` forgets only what reads what changed.
 - `cargo run -p htmx-demo`, then open the address it prints in two windows: a shared to-do
   list served with axum and [htmx](https://htmx.org). The page is a program made of the
   HTML library's elements and daisyUI components (`crates/htmx-demo/src/board.graph`);
@@ -154,7 +155,7 @@ from Rust: `cargo run -p graph --example tour_rust`. Then the case studies:
 | --- | --- |
 | `graph-syntax` | Rust tokens to the syntax tree; `src/book/` is the book's notation |
 | `graph-compiler` | `src/book/`: the evaluator (sets, structs, lists, `for`, `match`, operators, the library), and `lower.rs`, what is left for run time. The prover (`facts.rs`) and the residual terms are shared with the code generator |
-| `graph-codegen` | What is left for run time to Rust: stores, the types that run structs, `settle`, getters |
+| `graph-codegen` | What is left for run time to Rust: stores, the types that run structs, `update`, getters |
 | `graph-macros` | `graph!` |
 | `graph-runtime` | The `Graph` trait, `Vector` and `Map`, the memo of template instances, the input error `Mismatch` and `Trap` |
 | `graph-std` | The stores: the `Store` traits, `VecList`, a fixed pool, text, maps and sets |

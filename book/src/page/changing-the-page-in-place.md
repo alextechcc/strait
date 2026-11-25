@@ -5,10 +5,10 @@ The [reactive page case study](README.md) continued: what a browser is sent when
 A page in a browser should not be sent again each time something changes. What changed is
 known twice over, and nothing new is needed to know it.
 
-First, `settle` works out only what reads what changed, and each output says whether its
-value changed ([Rust](../rust/README.md)). A part of the page nothing reached is not looked at.
+First, `update` forgets only what reads what changed, and a part is worked out again only
+when it is read ([Rust](../rust/README.md)). A part of the page nothing reached is kept as it was.
 
-Second, a part before a settle and after it are two trees of elements, plain data, and
+Second, a part before an update and after it are two trees of elements, plain data, and
 comparing them gives exactly what to change in the browser: this text, this attribute,
 this child moved, put in or taken out. The tree is the page itself, the elements the
 program wrote: the runtime that keeps state (`graph_html::App`, [State](../state/README.md)) keeps the tree it

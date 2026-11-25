@@ -2,7 +2,7 @@
 
 The [sensor case study](README.md) continued: the fixed pools.
 
-The machine has no heap. The samples of one settle, and the events of one settle, are kept
+The machine has no heap. The samples of one step, and the events of one step, are kept
 in fixed pools ([Stores](../library/stores.md)):
 
 ```graph

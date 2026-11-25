@@ -13,7 +13,7 @@ monitor: {
     },
 
     avg:     Float64,                     // kept: the smoothed pressure, kPa
-    last:    Float64,                     // kept: the pressure at the settle before
+    last:    Float64,                     // kept: the pressure at the step before
     alarm:   Bool,                        // kept: whether the pressure is above the limit
 
     p:       sensor.pressure.amount,
@@ -41,10 +41,10 @@ export monitor;
 - **The reading** is the mean of the window, given to channel 0. Which channel is known, so
   its calibration is known too.
 - **Smoothing** moves a quarter of the way from what was kept towards the new pressure.
-  `avg` is a kept field ([Rust](../rust/README.md)): Rust gives its first value, and after each settle it
+  `avg` is a kept field ([Rust](../rust/README.md)): Rust gives its first value, and after each `step()` it
   is what `next.avg` was.
-- **The rate of change** is the difference from the pressure kept from the settle before.
+- **The rate of change** is the difference from the pressure kept from the step before.
 - **Events** are edge-triggered. `alarm` keeps whether the pressure was above the limit at
-  the settle before; an event is written only when `high` differs from it. Both arms that
+  the step before; an event is written only when `high` differs from it. Both arms that
   write an event give a list of one, the other a list of none, so `events` is always a list
   of at most two, and is kept in its pool.
