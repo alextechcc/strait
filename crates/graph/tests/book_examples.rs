@@ -167,6 +167,32 @@ fn s3_a_struct_with_an_empty_field_is_empty() {
     fails(&format!("{src}x: (S: {{ n: 300 }}).n;"), "x");
 }
 
+/// Structs, "Saying a struct has no other fields": each block, with what its comments say.
+#[test]
+fn s3_saying_a_struct_has_no_other_fields() {
+    let first = "Point: (Only: { of: { x: Int32, y: Int32 } }).value;\n\
+                 Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;\n\n\
+                 p:       Point: { x: 1, y: 2 };       // fine\n\
+                 kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12\n";
+    shows(first, "p", "{ x: 1, y: 2 }");
+    shows(first, "kitchen.area", "12");
+    does_not_build(&format!("{first}q: Point: {{ x: 1, yy: 2 }};"));
+    does_not_build(&format!("{first}ps: [Point; _];\nps: [{{ x: 3, z: 4 }}];"));
+    let wider = "Shape: { x: Int32, y: Int32 };\nPoint: (Only: { of: Shape }).value;\n\
+                 Named: (Only: { of: { ..Shape, name: Str } }).value;\n\
+                 n:     Named: { x: 1, y: 2, name: \"start\" };\n";
+    shows(wider, "n.name", "\"start\"");
+    does_not_build(&format!("{wider}m: Point: {{ name: \"a\" }};"));
+    let shapes = "Circle: (Only: { of: { r: Int32 } }).value;\n\
+                  Square: (Only: { of: { side: Int32 } }).value;\n\
+                  area:   { shape: Circle | Square, value: match shape {\n\
+                      c: Circle => c.r * c.r * 3,\n\
+                      s: Square => s.side * s.side,\n\
+                  } };\n";
+    shows(&format!("{shapes}a: (area: {{ shape: {{ r: 2 }} }}).value;"), "a", "12");
+    shows(&format!("{shapes}a: (area: {{ shape: {{ side: 3 }} }}).value;"), "a", "9");
+}
+
 // ---------------------------------------------------------------- 4. Data structures
 
 const DATA: &str = "\

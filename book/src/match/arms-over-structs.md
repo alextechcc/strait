@@ -17,4 +17,5 @@ kind: match c {
 
 A match is refused when a value could fit two arms, as a value known only to be a
 `Circle: Square` would here. To make a choice that can never be both, give each
-alternative a field that differs.
+alternative a field that differs, or say that each has no fields but its own with `Only`
+([Saying a struct has no other fields](../structs/saying-a-struct-has-no-other-fields.md)).

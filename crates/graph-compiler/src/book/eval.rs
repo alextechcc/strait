@@ -2109,9 +2109,12 @@ impl Ev {
     pub fn field(&mut self, sv: &Rc<StructV>, f: &str, span: Span) -> R<V> {
         if !sv.has(f) {
             // a name no one gave, under a rule: what the rule says such a field is, not
-            // known yet (section 7, "Rules")
+            // known yet (section 7, "Rules"). A rule that says such a field is `never` says
+            // there is none: the name is not a field, as without the rule
             if let Some(t) = self.rules_for(sv, f, span)? {
-                return Ok(t);
+                if !t.is_never() {
+                    return Ok(t);
+                }
             }
             return err(
                 "E-NO-FIELD",
@@ -2330,9 +2333,10 @@ impl Ev {
             if let Piece::Rule(r) = p {
                 if let Some(t) = self.rule_value(&r, f, Some(sv), span)? {
                     let before = acc.clone();
+                    let none = t.is_never();
                     acc = self.meet(acc, t, span)?;
                     if acc.is_never() && !before.is_never() {
-                        self.note_rule_refusal(sv, f, &before, &r);
+                        self.note_rule_refusal(sv, f, &before, &r, none);
                     }
                 }
             }

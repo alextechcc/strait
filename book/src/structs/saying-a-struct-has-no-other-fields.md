@@ -1,0 +1,100 @@
+# Saying a struct has no other fields
+
+A struct that says all of its fields, written with the prelude's `Only`.
+
+A struct says nothing about fields it does not write ([Structs say what is
+known](structs-say-what-is-known.md)), so a misspelt field given to it is just one more
+field: `Room: { widht: 3, h: 4 }` builds, and its `area` waits for a `width` nobody gives.
+A struct that should have its own fields and no others says so with `Only`:
+
+```graph
+Point: (Only: { of: { x: Int32, y: Int32 } }).value;
+Room:  (Only: { of: { width: Int32, h: Int32, area: width * h } }).value;
+
+p:       Point: { x: 1, y: 2 };       // fine
+kitchen: Room: { width: 3, h: 4 };    // fine: its area is 12
+```
+
+```text
+q: Point: { x: 1, yy: 2 };
+error[E-NEVER]: `q` is given a field `yy`, and `Point` has no field of that name
+ --> 1:19
+  |
+1 | q: Point: { x: 1, yy: 2 };
+  |                   ^^
+  = because: `Only` (prelude) says there is no member named `yy`
+  = because: its fields are `x`, `y`
+  = help: did you mean `y`?
+```
+
+The error is where the field is given, wherever that is: in a list member
+(`ps: [Point; _]`, then `ps: [{ x: 3, z: 4 }]` names `ps[0]`), in a component, or in a
+struct given as a field. Reading a field that is not there is the usual error
+(`p.colour`: nothing says `p` has a field `colour`).
+
+## What `Only` is
+
+`Only` is written in the [prelude](../library/prelude.md), with a [rule](../for/rules.md):
+
+```graph
+Only: { of: {}, names: [n for n: _ in of],
+    value: of: { k: match k { in names => _, _ => never } for k in Str },
+};
+```
+
+`names` are the names `of` writes, its computed fields included. `value` is `of` narrowed by
+a rule about every name: a member whose name is one of `names` may be anything else `of`
+says, and any other member is `never`. A field that is `never` has no value, so a struct
+given one is empty, and the rule is named in the error. A rule that says a name is `never`
+also says there is no field of that name: reading it is an error, as for any field that is
+not there.
+
+Nothing new is in the core: structs stay open, and `Only` is a definition any program
+could have written. A rule's names may be any set of texts that cannot be listed, `Str`
+narrowed as well: `{ k: never for k in Str: != "x": != "y" }` is the same rule written by
+hand.
+
+**Why `of` is a field of its own.** It would be shorter to narrow by `Only` directly,
+`Point: Only: { x: Int32, y: Int32 }`, with `Only` walking the value it narrows. That cannot
+mean "these fields": `:` does not care about order, so `Only: { x, y }: { x: 1, yy: 2 }` is
+the same set as `Only: { x, y, yy: 2 }`, and a walk of the value finds `yy` among its own
+fields ([Naming the value being defined](../names/naming-the-value.md)). The fields that
+are allowed have to be held apart from the value they are about, and that is `of`.
+
+## Adding fields
+
+A struct narrowed by `Only` has no field it does not write, so `Point: { name: Str }` is
+refused, and so is a copy, `{ ..Point, name: Str }`: a copy holds the rule too. A wider
+struct is `Only` of a wider struct. Keep the open one under a name of its own:
+
+```graph
+Shape: { x: Int32, y: Int32 };
+Point: (Only: { of: Shape }).value;
+Named: (Only: { of: { ..Shape, name: Str } }).value;
+n:     Named: { x: 1, y: 2, name: "start" };
+```
+
+## Choosing between them
+
+Two structs narrowed by `Only` with different fields have no value in common: a value of
+one has a field the other says is `never`. So a `match` between them needs no field that
+tells them apart ([Arms over structs](../match/arms-over-structs.md)):
+
+```graph
+Circle: (Only: { of: { r: Int32 } }).value;
+Square: (Only: { of: { side: Int32 } }).value;
+area:   { shape: Circle | Square, value: match shape {
+    c: Circle => c.r * c.r * 3,
+    s: Square => s.side * s.side,
+} };
+```
+
+Without `Only`, `{ r: 1, side: 2 }` is both a `Circle` and a `Square`, and the `match` is
+refused. Structs with the same fields that compute them differently still need a field
+that differs.
+
+## In Rust
+
+Nothing of the rule is left. An input `p: Point` is `pub struct Point { pub x: i32, pub y:
+i32 }`, as it is without `Only` (a value Rust gives has exactly its type's fields), and
+`shape: Circle | Square` is an `enum` of the two structs, with no tag in the data.

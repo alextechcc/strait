@@ -1701,6 +1701,22 @@ impl Ev {
                 let fx = x.fields();
                 let fy = y.fields();
                 let (vx, vy) = (x.fresh(&self.made), y.fresh(&self.made));
+                // every value of a struct set has each of its fields: a field of one that a
+                // rule of the other says is `never` (no member of that name) is in no value
+                // of both (`Only`)
+                for (a, va, b) in [(&fx, &vy, &fy), (&fy, &vx, &fx)] {
+                    for f in a.difference(b) {
+                        if f == "graph" {
+                            continue;
+                        }
+                        self.lenient += 1;
+                        let t = self.rules_for(va, f, span);
+                        self.lenient -= 1;
+                        if matches!(t, Ok(Some(ref t)) if t.is_never()) {
+                            return Ok(true);
+                        }
+                    }
+                }
                 for f in fx.intersection(&fy) {
                     // a computed field follows from the others: only given fields are
                     // compared (a set that mentions itself, like `List`, would otherwise

@@ -284,6 +284,9 @@ impl Ev {
         for p in &sv.pieces {
             if let val::Piece::Rule(r) = p {
                 if let Some(m) = self.rule_refusals.get(&(Rc::as_ptr(r) as usize, cur.clone())).cloned() {
+                    if m.none {
+                        return chain(self.no_such_member_error(sv, r, &cur, path, &m, &sts));
+                    }
                     let parts = match sts.as_slice() {
                         [(st, env)] => {
                             let st = st.clone();
@@ -344,6 +347,73 @@ impl Ev {
             }
         };
         chain(e)
+    }
+
+    /// A field given to a struct whose rule says there is no member of its name (what the
+    /// rule says of it is `never`, as `Only`'s does of every name but its own): the error
+    /// names the field where it is given, the definition of the program that holds the rule,
+    /// the fields the struct may have, and the nearest of them.
+    fn no_such_member_error(
+        &mut self,
+        sv: &Rc<val::StructV>,
+        r: &Rc<val::RuleV>,
+        cur: &str,
+        path: &str,
+        m: &rules::RuleRefusal,
+        sts: &[(Rc<graph_syntax::book::Statement>, val::Env)],
+    ) -> Error {
+        let at = match sts {
+            [(st, _), ..] => match &st.left {
+                graph_syntax::book::Left::Pattern(p) => p.span,
+                _ => st.span,
+            },
+            [] => proc_macro2::Span::call_site(),
+        };
+        // the fields it may have: those the rule says something other than `never` of
+        let saved = self.lenient;
+        self.lenient += 1;
+        let mut allowed: Vec<String> = Vec::new();
+        for g in sv.fields() {
+            if g == cur || g == "graph" {
+                continue;
+            }
+            match self.rule_value(r, &g, Some(sv), proc_macro2::Span::call_site()) {
+                Ok(Some(t)) if t.is_never() => {}
+                Ok(_) => allowed.push(g),
+                Err(_) => {}
+            }
+        }
+        self.lenient = saved;
+        allowed.sort();
+        // the program's own definition whose value holds the rule (`Point`), other than the
+        // value being looked at; else the rule's own name
+        let root = path.split(['.', '[']).next().unwrap_or(path).to_string();
+        let mut holder = None;
+        for d in &self.defs {
+            if d.name == root || d.lib {
+                continue;
+            }
+            if let eval::DefState::Done(val::V::Struct(x)) = &*d.state.borrow() {
+                if x.pieces.iter().any(|p| matches!(p, val::Piece::Rule(q) if Rc::ptr_eq(q, r))) {
+                    holder = Some(d.name.clone());
+                    break;
+                }
+            }
+        }
+        let whose = match &holder {
+            Some(h) => format!("`{h}` has no field of that name"),
+            None => format!("{} allows no member of that name", m.rule),
+        };
+        let mut e = Error::new("E-NEVER", at, format!("`{path}` is given a field `{cur}`, and {whose}"))
+            .with_because(m.says.clone());
+        if !allowed.is_empty() && allowed.len() <= 12 {
+            let names: Vec<String> = allowed.iter().map(|f| format!("`{f}`")).collect();
+            e = e.with_because(format!("its fields are {}", names.join(", ")));
+        }
+        if let Some(n) = library::closest(cur, &allowed) {
+            e = e.with_help(format!("did you mean `{n}`?"));
+        }
+        e
     }
 
     /// A struct whose condition does not hold: the error, with the condition's values put in.
