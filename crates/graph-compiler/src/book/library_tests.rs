@@ -188,3 +188,52 @@ fn store_answers_of_list_fields_agree_with_the_written_ones() {
         }
     }
 }
+
+/// The names every program sees: the library's (`prelude.graph`) and the four sets the
+/// language itself gives. A pattern reads a name in scope instead of making it (section 4),
+/// so each new name here can turn some program's "name this part `x`" into "is it the
+/// library's `x`?" (OPEN_QUESTIONS 75; it happened with `number`, now `numeral`).
+///
+/// Adding or removing a name fails this test on purpose. Before changing the list: check
+/// the book's examples (`cargo test -p graph --test book_examples`), the libraries
+/// (`html.graph`, `notebook.graph`, the units library, the examples) and the error corpus
+/// for patterns that used the new name as a new one; `E-PATTERN-NEVER` and
+/// `W-PATTERN-READS` find most of them. Then update the list.
+#[test]
+fn the_names_every_program_sees_are_frozen() {
+    const NAMES: &[&str] = &[
+        "AbelianGroup", "Add", "AddGroup", "AddMonoid", "AddSemigroup", "Bool",
+        "BooleanAlgebra", "CommutativeRing", "Cons", "Div", "Empty", "Equivalence",
+        "EuclideanDomain", "Field", "Float32", "Float64", "Greater", "Html", "Int", "Int16",
+        "Int32", "Int64", "Int8", "IntegralDomain", "Lattice", "Less", "List", "Literal",
+        "Missing", "Module", "Mul", "MulMonoid", "MulSemigroup", "Nat", "Neg", "None",
+        "NotANumber", "NotUnique", "Numeric", "Only", "Operator", "OrderedField",
+        "OrderedRing", "PartialEq", "PartialOrd", "PartialOrder", "Rational", "Rem", "Ring",
+        "Same", "Semiring", "Sound", "Str", "Sub", "Template", "TotalOrder", "UInt16",
+        "UInt32", "UInt64", "UInt8", "Unordered", "VectorSpace", "bool_operators", "bools",
+        "by_fields", "contains", "data", "ends_with", "esc", "format", "get", "holds",
+        "html_part", "html_text", "insert", "integers", "join", "law", "list_operators",
+        "naturals", "notation", "number_operators", "numeral", "numeral_digit",
+        "numeral_fraction", "numeral_whole", "order", "rationals", "replace", "run", "same",
+        "split", "split_from", "starts_with", "text_operators", "texts", "zip",
+    ];
+    let program = graph_syntax::book::parse_program_str("").unwrap();
+    let mut ev = Ev::new(&program).unwrap();
+    let mut seen: Vec<String> = ev.lib_by_name.keys().cloned().collect();
+    for n in ["Rational", "Float64", "Float32", "Str"] {
+        if ev.builtin(n).is_some() && !seen.iter().any(|s| s == n) {
+            seen.push(n.to_string());
+        }
+    }
+    seen.sort();
+    let mut frozen: Vec<String> = NAMES.iter().map(|s| s.to_string()).collect();
+    frozen.sort();
+    let added: Vec<&String> = seen.iter().filter(|n| !frozen.contains(n)).collect();
+    let removed: Vec<&String> = frozen.iter().filter(|n| !seen.contains(n)).collect();
+    assert!(
+        added.is_empty() && removed.is_empty(),
+        "the names every program sees changed: added {added:?}, removed {removed:?}. \
+         Recheck the book's examples and the libraries for patterns that meant a new name \
+         (see this test's comment), then update `NAMES`.\nNow: {seen:?}"
+    );
+}

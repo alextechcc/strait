@@ -9519,6 +9519,15 @@ fn plain_ty(t: &graph_compiler::book::lower::PlainTy) -> TokenStream {
 /// The Rust name of a plain type's field: in snake case (`a` for `A`) unless another field
 /// of the type has that name.
 fn plain_field(fields: &[(String, graph_compiler::book::lower::PlainTy)], f: &str) -> Ident {
+    // a name that is a number (`{ i: n for [i, n] in pairs }`) is not a Rust name: `_0`,
+    // with more `_` while another field has that name
+    if f.chars().all(|c| c.is_ascii_digit()) && !f.is_empty() {
+        let mut n = format!("_{f}");
+        while fields.iter().any(|x| x.0 == n) {
+            n.insert(0, '_');
+        }
+        return format_ident!("{}", n);
+    }
     let lower = f.to_lowercase();
     if lower != f && !fields.iter().any(|x| x.0 == lower) {
         format_ident!("{}", lower)
@@ -9602,7 +9611,7 @@ fn plain_val(
                     .map(|y| &y.1);
                 let fi = match def {
                     Some(d) => plain_field(&d.fields, f),
-                    None => format_ident!("{}", f),
+                    None => plain_field(&[], f),
                 };
                 let e = plain_val(x, types, want, named);
                 quote!(#fi: #e)
@@ -9631,7 +9640,7 @@ fn plain_record(
     for (f, x) in fs {
         let fi = match def {
             Some(d) => plain_field(&d.fields, f),
-            None => format_ident!("{}", f),
+            None => plain_field(&[], f),
         };
         plain_record(x, types, quote!(#at.#fi), named);
     }

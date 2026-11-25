@@ -15,7 +15,11 @@ field is to Rust follows from the struct itself:
   same, and is never needed. A field of the struct's own and a name of the file of the same
   spelling, both read, are an error that names both: they would be two values given as one.
   The `left` and `right` inside `pace`'s operator fields are never needed as values, so they
-  are not inputs.
+  are not inputs. A field that holds a computation, a struct still waiting for a field that
+  may be anything (`add: { left: _, right: _, value: … }`), is neither an input nor an
+  output: it is used where something gives it what it waits for. That is told by what the
+  field holds, not by its name, so an input called `add` (`{ add: Int32, b: add + 1 }`) is an
+  input like any other.
 - Each input is of its set's Rust type: a set narrower than the type its members have is a
   type of its own, which only its `new` makes ([What the compiler makes](what-the-compiler-makes.md)),
   so a value outside the set never reaches the struct.

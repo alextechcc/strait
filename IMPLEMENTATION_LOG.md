@@ -2382,3 +2382,30 @@ stages, each with the workspace's tests.
 - Tests: `tests/sections/s09_literals.rs`, `graph/tests/units.rs` (Rust and the evaluator
   agree on `5km + Metres: { amount: metres }`), `book_examples.rs::s9_literals`, three
   entries of the error corpus.
+
+## Pattern names: reads that cannot be meant (2026-11-25, branch `pattern-names`)
+
+- **`E-PATTERN-NEVER`** (book, Taking apart, "Choosing a name"; question K of the
+  postlude analysis): a pattern that can never match whatever it is given does not build.
+  Decided from the pattern alone (`matching.rs`, `never_matches`): `name: Set` where `name`
+  is read and its value is not in `Set`, a value written that is not in its set
+  (`["a": Int, b]`), a set written empty (`5 is (Int8: > 200)`). Only what is the same in
+  every place counts (names of a file, of the library, of the language, values written); a
+  field of a struct around or a name an arm made may fit elsewhere. A `for` over a list
+  passes the error on instead of waiting (`forc.rs`). The `_ => false` of `is` is `_`, so it
+  never trips it.
+- **`W-PATTERN-READS`** also for a name of the file itself whose value is one value (a
+  number, a text, a list, a struct with nothing left to give, a value not known yet, or the
+  name being worked out). A set or a tag is meant. Told by what the value is, not by the
+  name. `== name` tests against one value on purpose.
+- **An input called `add`**: the lowering (`lower.rs`, `left.rs`) skipped every field named
+  `add sub mul div rem neg eq cmp`, so an input of that name had no Rust form. It now skips a
+  field by what it holds: a computation, a struct waiting for a field that may be anything
+  (`left: _`), as operators are (`Ev::is_computation`, `strict.rs`).
+- **Fields named by numbers**: a known struct's field `0` is `_0` in Rust (it panicked in
+  `quote`), and `s[k]` with `k` a whole number not known when compiling reads such a struct
+  as a text name does (`named.rs`).
+- **`[v for "x": v in point]`** is `[3]`; the `[]` seen was `v: [v for …]`, which reads `v`.
+- **Frozen prelude names**: `library_tests.rs::the_names_every_program_sees_are_frozen`.
+- Tests: `s03_name_patterns.rs`, `export_errors.rs`, `fields_by_name_rust.rs`, three corpus
+  entries.

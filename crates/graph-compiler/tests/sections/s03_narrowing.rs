@@ -35,8 +35,9 @@ fn empty_name_does_not_build_even_unread() {
 fn empty_set_does_not_build_while_nothing_reads_it() {
     // section 3 (total): "odd: Int8: > 200; // does not build: odd has no value"
     does_not_build("odd: Int8: > 200;\nc: 7;");
-    // as a pattern, an empty set fits nothing
-    shows("v: 5 is (Int8: > 200);", "v", "false");
+    // inside a set, an empty set adds nothing; a pattern that is empty whatever it is
+    // given does not build (section 4)
+    does_not_build("v: 5 is (Int8: > 200);");
     shows("P: Int32 | (Int8: > 200);\nv: 5 is P;", "v", "true");
 }
 

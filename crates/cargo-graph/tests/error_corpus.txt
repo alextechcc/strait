@@ -630,6 +630,47 @@ warning[W-ARM-NEVER]: this arm is never taken: the arm on line 1 fits every valu
   = help: remove the arm, or narrow the other one
 
 
+## pattern that can never match
+
+number: { text: Str };
+x: match 3 { number: Numeric => number, _ => 0 };
+
+error[E-PATTERN-NEVER]: this pattern can never match: `number` here is read: it is this file's `number` (a struct), which is not in `Numeric`
+ --> program.graph:2:14
+  |
+2 | x: match 3 { number: Numeric => number, _ => 0 };
+  |              ^^^^^^^^^^^^^^^
+  = because: a name something in scope says something about is read in a pattern, not made (section 4)
+  = help: to name the part, choose a name nothing else has (`number_`, say): `number_: …`
+
+
+## for pattern that can never match
+
+mode: "fast";
+xs: [0 for mode: Int in [1, 2]];
+
+error[E-PATTERN-NEVER]: this pattern can never match: `mode` here is read: it is this file's `mode` (`"fast"`), which is not in `Int`
+ --> program.graph:2:12
+  |
+2 | xs: [0 for mode: Int in [1, 2]];
+  |            ^^^^^^^^^
+  = because: a name something in scope says something about is read in a pattern, not made (section 4)
+  = help: to name the part, choose a name nothing else has (`mode_`, say): `mode_: …`
+
+
+## pattern that reads a value of the file
+
+xs: [name for name in [1, 2]];
+name: xs.len;
+
+warning[W-PATTERN-READS]: `name` here tests against `name` of this file, the name being worked out
+ --> program.graph:1:15
+  |
+1 | xs: [name for name in [1, 2]];
+  |               ^^^^
+  = help: a name something says something about is read in a pattern; to name the part, choose a name nothing else has (`name_`, say); to test against the value on purpose, write `== name`
+
+
 ## narrowing written with &
 
 Room: { w: Int32, h: Int32 };
