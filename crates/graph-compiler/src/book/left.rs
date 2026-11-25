@@ -668,6 +668,7 @@ impl Writer<'_> {
             (Op::List(ListOp::Sort), [x]) => format!("{x}.sorted"),
             (Op::List(ListOp::Enumerated), [x]) => format!("{x}.enumerated"),
             (Op::List(ListOp::Pairs), [x]) => format!("{x}.pairs"),
+            (Op::List(ListOp::IsUnique), [x]) => format!("{x}.is_unique"),
             (Op::List(ListOp::Distinct), [_]) => format!("(in {}).members", a0[0]),
             (Op::List(ListOp::Contains), [_, _]) => paren(format!("{} is in {}", a0[1], a0[0])),
             (Op::List(ListOp::ToMap), [_]) => format!("{{ k: v for [k, v] in {} }}", a0[0]),
@@ -1085,6 +1086,7 @@ mod tests {
             Op::List(ListOp::UniqueKeys),
             Op::List(ListOp::Enumerated),
             Op::List(ListOp::Pairs),
+            Op::List(ListOp::IsUnique),
             Op::List(ListOp::Range),
             Op::List(ListOp::Slice),
             Op::Format,
@@ -1129,7 +1131,8 @@ mod tests {
                         | ListOp::ToMap
                         | ListOp::UniqueKeys
                         | ListOp::Enumerated
-                        | ListOp::Pairs => 1,
+                        | ListOp::Pairs
+                        | ListOp::IsUnique => 1,
                         ListOp::Contains | ListOp::Range => 2,
                         ListOp::Slice => 3,
                     },

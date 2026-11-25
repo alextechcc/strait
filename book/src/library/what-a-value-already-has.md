@@ -8,7 +8,7 @@ Something computed from one value alone is a field of that value:
 | --- | --- |
 | any value | `graph` |
 | a number | `abs` `floor` `ceil` `round` `float` `float32`, and `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr` `display` |
-| a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
+| a list | `sum` `min` `max` `sorted` `reversed` `enumerated` `pairs` `is_unique`, and `repr` when its members have one (`first`, `rest` and `len` are its own) |
 | a text | `len` `trim` `upper` `lower` `chars` `int` `float`, and `repr` `display` |
 | a Bool | `repr` `display` |
 | a tag | `repr` |
@@ -90,3 +90,19 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   place:  { name: i for [i, name] in names.enumerated }; // from name to position
   rises:  [b - a for [a, b] in readings.pairs];
   ```
+- `is_unique` is `true` when no two members are equal: each member is compared with `==` to
+  the members after it, so the members need an `eq` (a struct of yours compares field by
+  field once it copies in `..by_fields`). It is how a list is said to hold no repeat, as a
+  condition of the struct that holds it ([Conditions](../set-operations/conditions.md)):
+
+  ```graph
+  Users: { ids: [Int32; _], ids.is_unique: true };
+  fine:  Users: { ids: [3, 1, 2] };
+  ```
+
+  `Users: { ids: [3, 1, 3] }` is `never`, and the refusal names the list
+  (`` `ids.is_unique: true` `` does not hold). Rust given a list with a repeat refuses it in `new`
+  and `update`, with a `HashSet` (or, for floats, a sort) that stops at the first repeat.
+  The condition is written on the struct, not on the list's set: inside `xs: { … }` the name
+  `xs` is the struct being written, so a set of lists cannot read the list it narrows
+  (OPEN_QUESTIONS 88).

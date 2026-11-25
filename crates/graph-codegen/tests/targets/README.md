@@ -71,6 +71,16 @@ Reading a field by its name (OPEN_QUESTIONS 87, 2026-11-24), written first:
 | --- | --- | ---: | ---: |
 | `fields_by_name.rs` | `pick`: `p[k]` with `k: "x" \| "y" \| "z"` (a `match` on the text), `p["y"]` (the field), `{ n: p[n] for n in in ["x", "z"] }` (a plain struct), `get` from a map (one `get`) | 144 | 82 |
 
+A list with no member twice (OPEN_QUESTIONS 88, 2026-11-25), written first:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `unique.rs` | `Users` (`ids.is_unique: true`, a `HashSet`), `Tags` (`type: names.is_unique`, texts), `Samples` (floats: a sort by `total_cmp` and a scan) | — | — |
+
+The generator now gives a plain condition the inputs it reads that are not `Copy` borrowed
+(`condition(&inputs.ids)`), so a check does not copy the list; `members.rs`' `Authored` and
+`Thread` are read the same way.
+
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),

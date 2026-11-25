@@ -188,3 +188,73 @@ fn store_answers_of_list_fields_agree_with_the_written_ones() {
         }
     }
 }
+
+/// `is_unique` as written in `List` (`Cons`: no member of the rest is `==` to the first, and
+/// the rest is unique): `==` is the language's, so numbers compare by value, lists member by
+/// member, and structs by their `eq` (`..by_fields`: field by field).
+#[test]
+fn is_unique_compares_with_eq() {
+    let p = "P: { ..by_fields, a: Int32, b: Int32 };\n";
+    for (list, unique) in [
+        ("[]", true),
+        ("[7]", true),
+        ("[3, 1, 2]", true),
+        ("[3, 1, 3]", false),
+        ("[1, 2, 3, 4, 5, 1]", false),
+        ("[1, 1.0]", false),
+        ("[1 / 2, 2 / 4]", false),
+        ("[\"a\", \"b\", \"A\"]", true),
+        ("[\"a\", \"b\", \"a\"]", false),
+        ("[[1, 2], [2, 1]]", true),
+        ("[[1, 2], [1, 2]]", false),
+        ("[true, false]", true),
+        ("[None, Missing, None]", false),
+        ("[P: { a: 1, b: 2 }, P: { a: 1, b: 3 }]", true),
+        ("[P: { a: 1, b: 2 }, P: { a: 2, b: 1 }, P: { a: 1, b: 2 }]", false),
+    ] {
+        let src = format!("{p}r: {list}.is_unique;");
+        assert_eq!(show(&program(&src), "r"), unique.to_string(), "{list}");
+    }
+    // a struct with no `eq` has no `==`, so no `is_unique`
+    let Err(e) = crate::Source::text("r: [{ a: 1 }, { a: 2 }].is_unique;").evaluate() else {
+        panic!("a list of structs with no `eq` has no `is_unique`")
+    };
+    assert_eq!(e.code, "E-NO-FIELD", "{e}");
+    assert!(e.message.contains("eq"), "{e}");
+}
+
+/// A list with no repeat, said as a condition of the struct that holds it: a list with a
+/// repeat is refused, and the refusal names the list. The `type` form refuses the same lists.
+#[test]
+fn a_list_with_no_repeat_is_a_condition_of_its_struct() {
+    for def in [
+        "Users: { ids: [Int32; _], ids.is_unique: true };",
+        "Users: { ids: [Int32; _], type: ids.is_unique };",
+    ] {
+        let ok = program(&format!("{def}\nu: Users: {{ ids: [3, 1, 2] }};\nn: u.ids.len;"));
+        assert_eq!(show(&ok, "n"), "3");
+        let Err(e) = crate::Source::text(&format!("{def}\nu: Users: {{ ids: [3, 1, 3] }};")).evaluate()
+        else {
+            panic!("{def}: a list with a repeat is refused")
+        };
+        assert_eq!(e.code, "E-NEVER", "{def}: {e}");
+        assert!(e.to_string().contains("ids.is_unique"), "{def}: {e}");
+    }
+}
+
+/// `is_unique` of a few hundred members is worked out within the budget: each member is
+/// compared with those after it, a walk with a pattern (`[m for m: == first in rest]`).
+#[test]
+fn is_unique_of_a_few_hundred_members() {
+    let p = "P: { ..by_fields, a: Int32, b: Int32 };\n";
+    // each member made from `i`; the second list ends with the member of `i` 0 again
+    for (n, member) in [(300, "i"), (300, "f\"u{i}\""), (300, "[i, 1]"), (200, "P: { a: i, b: 1 }")] {
+        let again = member.replace("{i}", "0").replace('i', "0");
+        let src = format!(
+            "{p}xs: [{member} for i in 0..{n}];\nr: xs.is_unique;\nq: [..xs, {again}].is_unique;"
+        );
+        let pr = program(&src);
+        assert_eq!(show(&pr, "r"), "true", "{n} of {member}");
+        assert_eq!(show(&pr, "q"), "false", "{n} of {member} and {again}");
+    }
+}

@@ -348,3 +348,24 @@ fn a_structs_own_field_has_its_sets_editor() {
     assert!(was["ui"]["checked"].is_null(), "the widget keeps all of it: {was}");
     assert_eq!(was["start"], json!([0]), "{was}");
 }
+
+/// A list the program asks to hold no repeat (`ids.is_unique: true`, a condition of the
+/// struct that reads it, OPEN_QUESTIONS 88): a list with a repeat is refused at the list,
+/// with the condition that fails. (The list's editor does not mark the repeated member:
+/// nothing in the list's own set, `[Int32; _]`, says "no repeat", and the page is told that
+/// set and the refusal.)
+#[test]
+fn a_list_with_a_repeat_is_refused_with_its_condition() {
+    let app = app();
+    let program = "ids: [Int32; _];\nusers: { ids, ids.is_unique: true, count: ids.len };\n";
+    let mut sid = notebook(&app, program);
+    let f = flow(&app, &mut sid, json!([["ids", [3, 1, 2], "ui"]]));
+    let ids = input(&f, "ids");
+    assert!(ids["refusal"].is_null(), "{ids}");
+    assert_eq!(ids["value"], json!([[3, 1, 2]]), "{ids}");
+    assert_eq!(ids["ui"]["kind"], "list", "{ids}");
+    let f = flow(&app, &mut sid, json!([["ids", [3, 1, 3], "ui"]]));
+    let ids = input(&f, "ids");
+    assert_eq!(ids["refusal"]["path"], "ids", "{ids}");
+    assert!(ids["refusal"]["why"].as_str().unwrap().contains("is_unique"), "{ids}");
+}
