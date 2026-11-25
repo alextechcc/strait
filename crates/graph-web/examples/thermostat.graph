@@ -33,4 +33,4 @@ export Thermostat: { celsius, mode, level,
 //!
 //! Whether it is on, once the inputs are given.
 
-heating: Thermostat.on
+heating: Thermostat.on;

@@ -317,16 +317,16 @@ mod forms {
         r.kinds.iter().any(|(x, f)| *x == k && *f == Fit::Fits)
     }
 
-    /// The sensor's `monitor` keeps `alarm`, `avg` and `last` (its `next` names them): it
-    /// fits Steps, and the Steps cell is Rust.
+    /// The sensor's exported `Sensor` keeps `alarm`, `avg` and `last` (its `next` names
+    /// them): it fits Steps, and the Steps cell is Rust.
     #[test]
-    fn the_sensor_monitor_keeps_three_fields_and_fits_steps() {
+    fn the_sensor_keeps_three_fields_and_fits_steps() {
         let src = by_name(include_str!("../../graph-web/examples/sensor_notebook.graph"));
-        let r = runner_rust(&format!("{src}\nexport monitor;\n"), Files::Given(FILES)).unwrap();
-        assert_eq!(r.facts.kept_of("monitor"), ["alarm", "avg", "last"]);
+        let r = runner_rust(&src, Files::Given(FILES)).unwrap();
+        assert_eq!(r.facts.kept_of("Sensor"), ["alarm", "avg", "last"]);
         assert!(fit(&r, Kind::Steps) && !fit(&r, Kind::Messages), "{:?}", r.kinds);
         let cell = r.cell(Some(Kind::Steps), &[], "").unwrap();
-        assert!(cell.contains("monitor: Option<Monitor>"), "{cell}");
+        assert!(cell.contains("Option<Sensor>"), "{cell}");
         assert!(cell.contains("g.set_samples(samples)"), "{cell}");
         syn::parse_file(&cell).unwrap();
     }

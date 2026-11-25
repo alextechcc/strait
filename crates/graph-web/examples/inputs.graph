@@ -48,7 +48,7 @@ order: {
     count: items.len,
     label: f"{code} x{count}",
 };
-export order;
+// `order` is not exported: its `prices`, a map of numbers, has no Rust form yet (book/src/limits).
 
 //! The label waits for `code` and `items`; give them and it is known.
 
