@@ -1147,7 +1147,8 @@ fn drop_rebindings(b: &mut syn::Block) {
     }
 }
 
-/// Whether tokens assign to `self.f`, or call a method of `self` (which might).
+/// Whether tokens assign to `self.f`, lend it as `&mut`, or call a method of `self` (which
+/// might).
 fn sets_self_field(ts: &TokenStream, f: &str) -> bool {
     use proc_macro2::TokenTree;
     let v: Vec<TokenTree> = ts.clone().into_iter().collect();
@@ -1172,6 +1173,10 @@ fn sets_self_field(ts: &TokenStream, f: &str) -> bool {
         }
         if m != f {
             continue;
+        }
+        // lent to be changed (`f(&mut self.inputs)`)
+        if i > 0 && matches!(&v[i - 1], TokenTree::Ident(x) if x == "mut") {
+            return true;
         }
         let assign = matches!(after, Some(TokenTree::Punct(p)) if p.as_char() == '=' && p.spacing() == proc_macro2::Spacing::Alone)
             || matches!((after, v.get(i + 4)), (Some(TokenTree::Punct(a)), Some(TokenTree::Punct(b)))
