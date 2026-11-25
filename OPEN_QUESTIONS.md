@@ -3630,3 +3630,95 @@ when everything is a struct: then `_` can become sugar for `Any`, as `1.5` becam
 (Question 49 is decided, 2026-11-24: structs stay open, so "and any other fields" needs no
 spelling; `..Any` is not taken for it. A struct with no other fields is narrowed by the
 prelude's `Only`.)
+
+## 87. Reading a field by a name held in a value: `s[k]` (decided 2026-11-24 with plain defaults, built)
+
+**The designer's decision:** "we should be able to read fields by computed names, that's a
+basic dynamic feature." What was left to settle was how it is written, what it means for each
+kind of name, and what reading a name that is not there gives. The defaults below are built;
+each can be changed in one place if you choose otherwise. Book: [Reading a field by its
+name](book/src/data/reading-a-field-by-its-name.md).
+
+**What it is.** `s.x` reads a field whose name is written in the program. A program that
+holds the name in a value (walked from a table, given by Rust, worked out) had no way to read
+the field except the library's `get`, which always answers "the field or `Missing`", even
+where the name is certainly there. The motivating program, a syntax table:
+
+```
+binary_ops: { k: v for [k, v] in [["+", "add"], ["*", "mul"]] };
+binary: { op: { ..Binary, value: ((left[f] | right[f]): { left, right }).value }
+          for op: f in binary_ops };
+```
+
+**1. Spelling: `x[k]`, the brackets of a position.** One rule: *`x[k]` reads the member of
+`x` that `k` names.* A text names a field (`s["x"]` is `s.x`, on any value that has fields: a
+number's `add`, a list's `len`); a whole number names a position of a list, and the field of
+that name of a struct whose names are numbers. Which one a number reads on a value is what
+`for` already tells apart (a list is walked as its members, a struct as its fields), so no new
+distinction is made. Considered and not taken: saying that positions *are* a list's field
+names (`0`, `1`, …) and so a single "field named k" rule. A list's fields are `first`, `rest`,
+`len` and the library's; walking a list does not give positions as names; and a list would
+then have fields no walk shows. Also not taken: a new mark (`s.(k)` as OCaml-like, `s.[k]`),
+which would be a second spelling for what brackets already mean.
+
+**2. What it means for each kind of name.**
+
+| `k` | `s[k]` | Rust |
+| --- | --- | --- |
+| a known text | exactly `s.k`, with its errors | the field |
+| one of some names, `"a" \| "b"` | the union of those fields; each read must build | `match k.as_str() { "a" => …, _ => … }` |
+| any text (`Str`) | must be known to be one of `s`'s names (narrowed by a `match`, `n: ("a" \| "b") => s[n]`), or it does not build | the same `match` |
+| a map's name not known when compiling | does not build; help: `get` | `get` is one `HashMap::get` |
+
+**3. A name that is not there.** *It must be known to be there, as `s.x` and `xs[i]` must*:
+where the compiler cannot see that every name `k` may be is a field, the program does not build
+(`E-NO-FIELD`, naming the field, "the name may be `"q"`", and the help: narrow with a `match`,
+or use `get`). `get` stays as it is and is the read that asks: the field, or `Missing`. The
+two are one idea with two answers for "not there", not two ways of doing one thing: `s[k]` says
+the name is there, `get` asks.
+
+What other languages do: Python's `d[k]` raises `KeyError` and `d.get(k)` gives `None`; Rust's
+`map[&k]` panics and `map.get(&k)` gives `Option`; JavaScript's `o[k]` gives `undefined`;
+TypeScript types `o[k]` by `keyof`, and with `k: string` either refuses or (with
+`noUncheckedIndexedAccess`) adds `undefined`; CUE's `s[k]` is an error when the field is
+absent. The default here is Rust's and Python's pair, with the panic or exception moved to
+the compiler, which this language can do because it sees the names.
+
+Options for "not there" and their consequences:
+- **(a) Refused unless known (built).** Agrees with `.name` and with positions ("A position can
+  be read only when the list is known to have it"); no run-time failure; static = dynamic
+  without a new tag. Cost: on a map from Rust, `m[k]` with `k: Str` never builds; it is
+  `(get: { from: m, at: k }).value`, which is longer.
+- **(b) `Missing` where it is decided as the program runs.** `m[k]` on a map would be
+  `get`, and `s[k]` with `k: Str` on a struct with known fields would be its fields or
+  `Missing` (a `match` with `_ => Missing` in Rust). Shorter for maps; but then positions of a
+  list whose length arrives would for consistency also give `Missing`, which changes lists,
+  or lists and fields differ (a special case).
+- **(c) `never` as the program runs, refused at Rust's door.** A struct reading `m[k]` would
+  refuse, in `new`, inputs whose map lacks `k`. Matches question 54's way 2, but it puts a test
+  of data at the door that most programs would rather match on.
+
+Recommended and built: (a). If you prefer (b) for maps only, it is one arm in
+`graph-compiler/src/book/named.rs` (a map's name not known: `map_get`), but the book would then
+have to say why lists differ.
+
+**4. Static = dynamic.** The compiler's set for `s[k]` is the union of the fields `k` may name,
+each chosen exactly when `k` is its name: the same as what the evaluator gives for any one
+`k`. Closed (`Only`) and open structs behave the same, since a value has the fields it is known
+to have; a name it is not known to have is refused in both.
+
+**What was built.** `named.rs` (the evaluator: a known name is `get_field`; a set of names that
+can be listed is a choice on `k`, each field read as `.name` reads it; any text needs a proof
+that it is one of the names; a name chosen by a run-time choice reads each side); the error
+names the value as `.name`'s does; the generator writes a chain of `x == "a"` choices on one
+text as a `match` on `x.as_str()` (any `match` on a text gains this), and a `get` from a map
+outside a clause as one `get` in place of `contains_key` and `get().expect()`. Target
+`fields_by_name.rs` (hand-written), conformance tests `s04_fields_by_name.rs`, the Rust
+agreement test `crates/graph/tests/fields_by_name_rust.rs`.
+
+**Left open.**
+- Fields named by numbers (`{ i: n for [i, n] in pairs }`) are half built today, before this
+  question: such a struct is not shown, and `get` from it is "not built". `s[1]` on one reads
+  the field `"1"` as `.name` would, and fails where `.name` fails.
+- Whether a walk with a text pattern (`[v for "x": v in point]`) gives `[3]` as the book says:
+  it gives `[]` today (found while testing; not touched here).

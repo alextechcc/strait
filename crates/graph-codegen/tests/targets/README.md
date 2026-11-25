@@ -65,6 +65,12 @@ Lines (generated against target) after it: `pace` 177/169, `card` 146/130, `clam
 difference is each `Refusal::new(set, inputs, reason, line, column)`, which `prettyplease` lays
 out one argument a line.
 
+Reading a field by its name (OPEN_QUESTIONS 87, 2026-11-24), written first:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `fields_by_name.rs` | `pick`: `p[k]` with `k: "x" \| "y" \| "z"` (a `match` on the text), `p["y"]` (the field), `{ n: p[n] for n in in ["x", "z"] }` (a plain struct), `get` from a map (one `get`) | 144 | 82 |
+
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),

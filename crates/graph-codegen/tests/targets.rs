@@ -57,6 +57,9 @@ mod file_inputs;
 #[path = "targets/overlap.rs"]
 mod overlap;
 
+#[path = "targets/fields_by_name.rs"]
+mod fields_by_name;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

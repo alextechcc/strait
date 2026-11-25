@@ -1447,7 +1447,24 @@ impl Ev {
             K::Index { base, index } => {
                 let b = self.eval(base, env)?;
                 let i = self.eval(index, env)?;
-                self.index(b, i, e.span)
+                // a field read by its name is named as the program writes the value, as
+                // `.name` is: "nothing says `s` (a struct) has a field `z`"
+                // (a position keeps its own words: a field named by a text is the one named)
+                let by_text = matches!(i, V::Val(Value::Str(_))) || matches!(&i, V::Res(_, s) if matches!(&**s, V::Union(_) | V::Ty(_)) && self.value_shape(&i).0 != "number");
+                self.index(b, i, e.span).map_err(|mut e| {
+                    let lead = "nothing says this ";
+                    let mid = " has a field `";
+                    if by_text && e.code == "E-NO-FIELD" && e.message.starts_with(lead) {
+                        if let Some(at) = e.message.find(mid) {
+                            let kind = e.message[lead.len()..at].to_string();
+                            let q = quoted(base);
+                            if !q.ends_with("…`") {
+                                e.message = format!("nothing says {q} ({}){}", article(&kind), &e.message[at..]);
+                            }
+                        }
+                    }
+                    e
+                })
             }
             K::Slice { base, from, to } => {
                 let b = self.eval(base, env)?;
@@ -2686,9 +2703,13 @@ impl Ev {
         }
     }
 
-    /// `xs[i]`: `rest` `i` times, then `first`.
+    /// `x[k]`: the member of `x` that `k` names. A name (a text) is the field of that name
+    /// (`named.rs`); a position of a list is `rest` `i` times, then `first`.
     pub fn index(&mut self, b: V, i: V, span: Span) -> R<V> {
         let i = self.need(i, span)?;
+        if let Some(v) = self.read_by_name(&b, &i, span)? {
+            return Ok(v);
+        }
         // a list not known when compiling: a position read as the program runs
         if let V::Res(t, set) = &b {
             if self.res_member_set(set).is_some() {
