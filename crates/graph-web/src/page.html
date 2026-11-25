@@ -133,6 +133,7 @@
   .inbox .inset { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .inbox .inwhy { display:block; color:var(--warn); }
   .inbox.refused input.v, .inbox.refused select.v, .inbox.doorrefused input.v, .inbox.doorrefused select.v { border-color:var(--warn); }
+  select.v.refused { border-color:var(--warn); }
   .inbox.doorrefused input.v, .inbox.doorrefused select.v { box-shadow:0 0 0 1px var(--warn); }
   .inbox.nottaken input.v, .inbox.nottaken select.v { border-color:var(--warn); }
   /* an input a cell waits for, named in the cell: a tap goes to its editor */
@@ -3834,7 +3835,8 @@ function pick(labels, changed) {
   const sel = h("select", "v");
   labels.forEach((t, k) => sel.add(new Option(t, k)));
   sel.onchange = changed;
-  return { el:sel, input:sel, index:() => +sel.value, setIndex:k => { if (k >= 0 && k < labels.length) sel.value = String(k); } };
+  return { el:sel, input:sel, index:() => +sel.value, setIndex:k => { if (k >= 0 && k < labels.length) sel.value = String(k); },
+    keep:t => { const o = new Option(t, -1); o.className = "refusedopt"; sel.add(o, 0); sel.value = "-1"; sel.classList.add("refused"); sel.addEventListener("change", () => { if (+sel.value >= 0) { o.remove(); sel.classList.remove("refused"); } }, { once:true }); } };
 }
 // a box with marks around it (a text's double quotes, a character's single ones) or a
 // type's name after it
@@ -3988,8 +3990,13 @@ function makeOf(ui, changed) {
       return { get el() { need(); return wrap; }, get input() { return inner?.input; }, get:() => need().get(), set:v => need().set(v), check:() => need().check?.() ?? null };
     }
     case "oneof": {
+      // a value given that is no longer among the choices (the ids there are now) stays,
+      // marked, until another is picked: it is not changed to one of them behind the user's
+      // back (an empty text is what a box starts at, not a value given)
       const p = pick(ui.values.map(v => shown(ui.of, v)), changed);
-      return { el:p.el, input:p.input, get:() => ui.values[p.index()], set:v => p.setIndex(ui.values.findIndex(x => same(x, v))) };
+      let gone;
+      return { el:p.el, input:p.input, get:() => p.index() < 0 ? gone : ui.values[p.index()],
+        set:v => { const k = ui.values.findIndex(x => same(x, v)); if (k >= 0 || v == null || v === "" || !p.keep) p.setIndex(k); else { gone = v; p.keep(shown(ui.of, v) + " — not one of these now"); } } };
     }
     case "struct": case "tuple": {
       const parts = ui.kind === "struct" ? ui.fields : ui.items.map((u, k) => [String(k), u]);

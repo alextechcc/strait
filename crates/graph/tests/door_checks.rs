@@ -352,6 +352,96 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
     assert_eq!(f.count(), 2);
 }
 
+// ---------------------------------------------------------------- `in` a list another input gives
+
+/// Inputs said to be `in` a list or the names of a map that another input gives
+/// (`crates/graph-codegen/tests/targets/picks.rs`): a condition of the struct.
+const PICKS: &str = "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
+Viewer: {
+    users:    { id: Str for id in Str },
+    selected: in [k for k: _ in users],
+    comments: [{ author: in [k for k: _ in users], words: Str }; _],
+    shown:    selected,
+    count:    comments.len,
+};
+export Pick; export Viewer;";
+
+mod picks {
+    graph::graph! {
+        Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };
+        Viewer: {
+            users:    { id: Str for id in Str },
+            selected: in [k for k: _ in users],
+            comments: [{ author: in [k for k: _ in users], words: Str }; _],
+            shown:    selected,
+            count:    comments.len,
+        };
+        export Pick; export Viewer;
+    }
+}
+
+/// The evaluator's answer for `field` of `name` given these fields, or `None` when it
+/// refuses them (with its message).
+fn evaluator_gives(name: &str, given: &str, field: &str) -> Result<String, String> {
+    let src = format!("{PICKS}\nasked: ({name}: {{ {given} }}).{field};");
+    let p = graph_compiler::Source::text(&src).evaluate().map_err(|e| e.message.clone())?;
+    p.show("asked").map_err(|e| e.message.clone())
+}
+
+#[test]
+fn a_member_of_a_list_another_input_gives_is_tested_as_the_evaluator_tests_it() {
+    use picks::*;
+    for ids in [&[][..], &[1], &[1, 2, 3], &[3, 3]] {
+        for sel in [0, 1, 2, 3] {
+            let rust = Pick::new(PickInputs { sel, ids: graph_std::VecList::from_vec(ids.to_vec()) });
+            let lang = evaluator_gives("Pick", &format!("ids: {ids:?}, sel: {sel}"), "twice");
+            assert_eq!(rust.is_ok(), lang.is_ok(), "Pick {ids:?} {sel}: {lang:?}");
+            assert_eq!(rust.is_ok(), ids.contains(&sel));
+            if let (Ok(r), Ok(l)) = (&rust, &lang) {
+                assert_eq!(r.twice().to_string(), *l);
+            }
+            // the evaluator names the field
+            if let Err(why) = &lang {
+                assert!(why.contains("`sel`"), "{why}");
+            }
+        }
+    }
+    let mut p = Pick::new(PickInputs { sel: 1, ids: vec![1, 2].into() }).unwrap();
+    assert!(p.set_ids(graph_std::VecList::from_vec(vec![2])).is_err());
+    assert!(p.set_sel(5).is_err());
+    p.update(|i| {
+        i.ids = vec![5].into();
+        i.sel = 5;
+    })
+    .unwrap();
+    assert_eq!(p.twice(), 10);
+}
+
+#[test]
+fn a_name_of_a_map_another_input_gives_is_tested_as_the_evaluator_tests_it() {
+    use picks::*;
+    let maps: [&[(&str, &str)]; 3] = [&[], &[("u1", "Ann")], &[("u1", "Ann"), ("u2", "Bo")]];
+    for users in maps {
+        for selected in ["u1", "u2", "u3"] {
+            for authors in [&[][..], &["u1"], &["u2", "u1"], &["u3"]] {
+                let map: graph_runtime::Map<String, String> = users.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
+                let cs: Vec<Comment> = authors.iter().map(|a| Comment { author: (*a).into(), words: "hi".into() }).collect();
+                let rust = Viewer::new(ViewerInputs { users: map, selected: selected.into(), comments: cs.into() });
+                let written_users: Vec<String> = users.iter().map(|(k, v)| format!("{k}: {v:?}")).collect();
+                let written_cs: Vec<String> = authors.iter().map(|a| format!("{{ author: {a:?}, words: \"hi\" }}")).collect();
+                let given = format!("users: {{ {} }}, selected: {selected:?}, comments: [{}]", written_users.join(", "), written_cs.join(", "));
+                let lang = evaluator_gives("Viewer", &given, "shown");
+                assert_eq!(rust.is_ok(), lang.is_ok(), "Viewer {given}: {lang:?}");
+                let has = |k: &str| users.iter().any(|(u, _)| *u == k);
+                assert_eq!(rust.is_ok(), has(selected) && authors.iter().all(|a| has(a)), "{given}");
+                if let (Ok(r), Ok(l)) = (&rust, &lang) {
+                    assert_eq!(format!("{:?}", r.shown()), *l);
+                }
+            }
+        }
+    }
+}
+
 // ---------------------------------------------------------------- sets as types
 
 /// A named set, an inline set and a set that is all of its Rust type, as one struct's inputs

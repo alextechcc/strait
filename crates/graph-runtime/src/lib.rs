@@ -484,10 +484,14 @@ impl<K: Ord + Hash + Clone, V: Clone> Map<K, V> {
     pub fn is_empty(&self) -> bool {
         self.root.is_none()
     }
-    pub fn get(&self, k: &K) -> Option<&V> {
+    /// The value at `k`, looked up by anything the keys borrow as (`&str` for `String`).
+    pub fn get<Q: ?Sized + Ord>(&self, k: &Q) -> Option<&V>
+    where
+        K: std::borrow::Borrow<Q>,
+    {
         let mut cur = &self.root;
         while let Some(n) = cur {
-            match k.cmp(&n.key) {
+            match k.cmp(std::borrow::Borrow::borrow(&n.key)) {
                 std::cmp::Ordering::Less => cur = &n.left,
                 std::cmp::Ordering::Greater => cur = &n.right,
                 std::cmp::Ordering::Equal => return Some(&n.val),
@@ -495,7 +499,10 @@ impl<K: Ord + Hash + Clone, V: Clone> Map<K, V> {
         }
         None
     }
-    pub fn contains_key(&self, k: &K) -> bool {
+    pub fn contains_key<Q: ?Sized + Ord>(&self, k: &Q) -> bool
+    where
+        K: std::borrow::Borrow<Q>,
+    {
         self.get(k).is_some()
     }
     /// Split into keys below `k`, the entry at `k`, and keys above.

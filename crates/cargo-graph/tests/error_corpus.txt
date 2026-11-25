@@ -824,11 +824,10 @@ error[E-SYNTAX]: `1e5` is not a number the language knows: an exponent is not wr
 half: { ..Literal, suffix: "h", value: number / 0 };
 x: 3h;
 
-error[E-NEVER]: this struct has no value: its field `value` is empty
- --> program.graph:2:4
+error[E-NEVER]: `half.value` has no value: `number / 0` divides by zero, and that has no value (section 2)
+ --> program.graph:1:1
   |
-2 | x: 3h;
-  |    ^^
-  = because: `3h` is made by `half`, whose `suffix` is "h"
+1 | half: { ..Literal, suffix: "h", value: number / 0 };
+  | ^^^^
 
 

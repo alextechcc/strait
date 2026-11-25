@@ -68,18 +68,29 @@ fn a_range_whose_end_arrives_while_the_program_runs() {
     assert_eq!(run(0, 0), (false, 0));
 }
 
+mod window {
+    graph::graph! {
+        w: { n: UInt8, i: in 0..n, twice: i * 2 };
+        export w;
+    }
+}
+
 #[test]
-fn an_input_in_a_range_whose_end_arrives_is_refused_not_let_through() {
-    // given by Rust, `i` would have to be tested against `n` at the door. That is not built,
-    // and it is said so: it used to be tested against the largest `n` could be, which let
-    // 200 in under an `n` of 4
-    let src = "w: { n: UInt8, i: in 0..n, twice: i * 2 }; export w;";
-    let code = graph_codegen::expand(
-        graph_compiler::Source::tokens(src.parse().unwrap()).relative_to(None),
-        graph_codegen::Tooling::With,
-    )
-    .to_string();
-    assert!(code.contains("E-UNSUPPORTED"), "{code}");
+fn an_input_in_a_range_whose_end_arrives_is_a_condition_not_let_through() {
+    // given by Rust, `i` is tested against `n` as a condition of the struct (`0 <= i < n`,
+    // OPEN_QUESTIONS 89): it once was tested against the largest `n` could be, which let 200
+    // in under an `n` of 4
+    use window::*;
+    let i = |v| I::new(v).unwrap();
+    assert!(W::new(WInputs { n: 4, i: i(3) }).is_ok());
+    let refused = W::new(WInputs { n: 4, i: i(4) }).err().expect("4 is not below 4");
+    assert_eq!((refused.inputs, refused.reason), ("i, n", "`i >= 0 && i < n: true` does not hold"));
+    assert!(W::new(WInputs { n: 4, i: i(200) }).is_err());
+    assert!(W::new(WInputs { n: 0, i: i(0) }).is_err());
+    let mut g = W::new(WInputs { n: 4, i: i(2) }).unwrap();
+    assert!(g.set_n(2).is_err());
+    g.update(|x| { x.n = 9; x.i = i(8); }).unwrap();
+    assert_eq!(g.twice(), 16);
 }
 
 mod byte {

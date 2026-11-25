@@ -55,10 +55,13 @@ is left out of the Rust items.
   does not build if it cannot finish.
 - **A set built from itself by arithmetic** (`Pow2: 1 | Pow2 * 2`): the statement itself
   does not build, so asking whether a number is in it does not come up.
-- **An input whose set depends on another input** (`{ n: UInt8, i: in 0..n }`, the
-  `Window` of [Conditions](../set-operations/conditions.md) with `from: Int32: <= to`), given by Rust: Rust's door tests each input against
-  its own set, not against another input. Such a struct is refused. Known to the compiler,
-  both are checked; and `i is in 0..n` in a `match` or as a Bool is built.
+- **An input whose set compares it with another input** (the `Window` of
+  [Conditions](../set-operations/conditions.md) with `from: Int32: <= to`), given by Rust: Rust's door tests each input against
+  its own set, not against another input. Such a struct is refused; write the condition
+  `from <= to: true` instead. An input `in` a list another input gives (`sel: in ids`,
+  `i: in 0..n`, `selected: in [k for k: _ in users]`) is built: it is a condition of the
+  struct ([Values that may be missing](../library/values-that-may-be-missing.md#a-set-that-depends-on-an-input)). A value seen as a member of such a set anywhere
+  but a field Rust gives (`x: (in ids) + 1`) is refused.
 - **`enumerated`, `pairs` and `zip` of lists that arrive while the program runs**
   ([The library](../library/README.md)): each is written with a range as long as the list, and a range whose end
   arrives has no run-time step yet. Walking the positions has the same limit.

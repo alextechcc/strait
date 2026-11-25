@@ -331,6 +331,7 @@ pub(crate) fn compile_program(
     })?;
     let warnings = bp.warnings();
     let mut ev = bp.into_ev();
+    ev.for_rust = true;
     let mut lw = Lower {
         ev: &mut ev,
         stores: vec![],
@@ -1078,6 +1079,7 @@ impl Lower<'_> {
             this: fresh.clone(),
             given: vec![],
             given_vals: HashMap::new(),
+            listed: vec![],
             known: vec![],
             computed: vec![],
         };
@@ -1102,7 +1104,15 @@ impl Lower<'_> {
             if let Some(er) = &mut self.ev.export_reads {
                 er.through = f.clone();
             }
-            let v = self.ev.field(&fresh, &f, span)?;
+            // a given field `in` a list that arrives (`sel: in ids`) is seen as a member of
+            // the list's members: the test that it is in the list is a condition of the
+            // struct (`listed_conditions`); one seen that way anywhere else is refused below
+            let was = std::mem::replace(&mut self.ev.listed_tested, true);
+            let seen = self.ev.listed_seen.len();
+            let v = self.ev.field(&fresh, &f, span);
+            self.ev.listed_tested = was;
+            let v = v?;
+            let listed_here: Vec<(TermId, Rc<ListedV>)> = self.ev.listed_seen.drain(seen..).collect();
             // a map Rust gives under a rule (`rules.rs`): a `HashMap` of the Rust types; a
             // rule that says more than the types say would be checked at the door, which
             // is not built
@@ -1137,11 +1147,21 @@ impl Lower<'_> {
                     ));
                 }
             }
-            let own = self
-                .ev
-                .cx
-                .term(Term::Field(inst, Value::kw(&f)), crate::types::any());
             let class = self.classify(&v, inst, &f, 0, span);
+            let own = match class {
+                Class::GivenScalar(t) => Some(t),
+                _ => None,
+            };
+            if listed_here.iter().any(|(t, _)| Some(*t) != own) {
+                return Err(Error::new(
+                    "E-UNSUPPORTED",
+                    span,
+                    "not built yet: a value said to be `in` a list that arrives while the program runs, other than a field Rust gives (say the set the value is in, and ask `v is in xs` in a `match`)",
+                ));
+            }
+            for (t, l) in listed_here {
+                a.listed.push((f.clone(), t, l));
+            }
             match class {
                 Class::Known => a.known.push(f),
                 Class::GivenScalar(_) if made_of_parts(&v) && super::listsets::layout_of(&v).is_none() && super::listsets::parts_of(&v).is_none() && list_set_of(&v).is_none() => {
@@ -1162,7 +1182,6 @@ impl Lower<'_> {
                 Class::Computed if self.ev.is_computation(&v, span) => {}
                 Class::Computed => a.computed.push((f, v)),
             }
-            let _ = own;
         }
         Ok(a)
     }
@@ -1586,6 +1605,12 @@ impl Lower<'_> {
         // what narrows the members of a given list by another input (`[{ user: in ids, … };
         // _]`, `user: author`): a condition of the struct, tested when either is given
         for (csp, c) in self.member_conditions(&a, span)? {
+            let nt = self.subst(&mut sub, c, &[], csp)?;
+            cond_terms.push((nt, csp, None));
+        }
+        // a given field `in` a list another input decides (`sel: in ids`): that it is a
+        // member of the list, tested when either is given
+        for (csp, c) in self.listed_conditions(&a, span)? {
             let nt = self.subst(&mut sub, c, &[], csp)?;
             cond_terms.push((nt, csp, None));
         }
@@ -2520,6 +2545,30 @@ impl Lower<'_> {
         Ok(out)
     }
 
+    /// The conditions that the struct's given fields said to be `in` a list that arrives
+    /// (`sel: in ids`, `sel: in [k for k: _ in users]`, `i: in 0..n`) are members of it, as
+    /// the evaluator tests a value against a set made with `in` (`fits_listed_res`).
+    fn listed_conditions(&mut self, a: &Analysis, span: Span) -> Result<Vec<(Span, TermId)>, Error> {
+        let mut out = Vec::new();
+        for (f, t, l) in &a.listed {
+            let at = field_span(&a.this, f).unwrap_or(span);
+            let member = V::Res(*t, Rc::new(l.members.clone()));
+            match self.ev.fits_listed_res(&member, l, at)? {
+                Fit::Test(c) => out.push((at, c)),
+                Fit::Yes => {}
+                Fit::No => return Err(Error::new("E-NEVER", at, format!("no value of `{f}` is in its list"))),
+                Fit::Partly => {
+                    return Err(Error::new(
+                        "E-UNSUPPORTED",
+                        at,
+                        format!("not built yet: testing that `{f}` is in its list as the program runs"),
+                    ))
+                }
+            }
+        }
+        Ok(out)
+    }
+
     /// A condition over ports as a template of its own: one parameter for each port it
     /// reads, so Rust can test it on inputs not yet given to the struct.
     fn check_template(
@@ -2656,17 +2705,24 @@ impl Lower<'_> {
 
                 let mut acc: Option<TermId> = None;
                 for f in fields.iter().filter(|f| f.store.is_none()) {
+                    // (the test is made here: what is seen through the members is let go)
                     let was = std::mem::replace(&mut self.ev.listed_tested, true);
+                    let seen = self.ev.listed_seen.len();
                     let fset = self.ev.field(&msv, &f.name, span);
                     self.ev.listed_tested = was;
+                    let listed: Vec<(TermId, Rc<ListedV>)> = self.ev.listed_seen.drain(seen..).collect();
                     let Ok(fset) = fset else {
                         continue;
                     };
                     // a member's own field is a value of what the set says of it: that set
+                    // (for one `in` a list that arrives, the set made with `in`)
                     let fset = match &fset {
                         V::Res(t, s) if msv.inst.get().is_some_and(|i| {
                             matches!(self.ev.cx.terms[*t as usize], Term::Field(b, _) if b == i)
-                        }) => (**s).clone(),
+                        }) => match listed.iter().find(|(x, _)| x == t) {
+                            Some((_, l)) => V::Listed(l.clone()),
+                            None => (**s).clone(),
+                        },
                         _ => fset,
                     };
                     let fat = self.ev.cx.term(Term::Field(at, Value::kw(&f.name)), f.desc.clone());
@@ -5561,6 +5617,9 @@ struct Analysis {
     this: Rc<StructV>,
     given: Vec<(String, GivenField)>,
     given_vals: HashMap<String, V>,
+    /// The given fields said to be `in` a list that arrives (`sel: in ids`): each field,
+    /// its term and the set (`listed_conditions`).
+    listed: Vec<(String, TermId, Rc<ListedV>)>,
     #[allow(dead_code)]
     known: Vec<String>,
     computed: Vec<(String, V)>,

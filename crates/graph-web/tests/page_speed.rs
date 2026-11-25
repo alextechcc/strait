@@ -73,9 +73,9 @@ fn the_reactive_page_runs_in_the_web_repl_within_its_limits() {
         .map(|(i, code)| json!({ "id": format!("c{i}"), "code": code }))
         .collect();
     // users by id, comments by author id, the user looked at by id (`UserId` is `u` and
-    // digits); an author nobody is (`u9`)
+    // digits), each author one of them
     let users = r#"{ u1: "Ann", u2: "Bo", u3: "Cy" }"#;
-    let comments = format!(r#"[{{ author: "u2", words: "{LONG}" }}, {{ author: "u9", words: "Who? <b>bold</b> & more" }}]"#);
+    let comments = format!(r#"[{{ author: "u2", words: "{LONG}" }}, {{ author: "u3", words: "Who? <b>bold</b> & more" }}]"#);
 
     // the notebook: every cell, then one giving the page's inputs, and the page's HTML
     let mut given_cells = cells.clone();

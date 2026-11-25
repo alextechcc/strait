@@ -71,6 +71,16 @@ Reading a field by its name (OPEN_QUESTIONS 87, 2026-11-24), written first:
 | --- | --- | ---: | ---: |
 | `fields_by_name.rs` | `pick`: `p[k]` with `k: "x" \| "y" \| "z"` (a `match` on the text), `p["y"]` (the field), `{ n: p[n] for n in in ["x", "z"] }` (a plain struct), `get` from a map (one `get`) | 144 | 82 |
 
+Inputs said to be `in` a list another input gives (rust-gaps G8, 2026-11-25), written first:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `picks.rs` | `Pick`: `sel: in ids` (`ids.as_slice().contains(&sel)`, a condition); `Viewer`: `selected: in [k for k: _ in users]` and each comment's `author` likewise (`users.contains_key(…)`, the names never listed) | 213 | 137 |
+
+The generator writes the tests as the target does (`contains`, `contains_key`); what it does
+not yet: `get(…).is_some()` for `contains_key`, the member test's key made a `String` (`author.to_string()`), and the comments'
+refusal reads "`the test: true`" (as `members.rs`'s `Thread` does).
+
 A list with no member twice (OPEN_QUESTIONS 88, 2026-11-25), written first:
 
 | target | program | generated | target |
