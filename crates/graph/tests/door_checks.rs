@@ -1,7 +1,8 @@
 //! Rule 4 (the analysis "total" design, accepted): Rust's inputs are checked at the door for
 //! every reason. A struct with a field that may have no value for some inputs builds; `new`
 //! and `set_…` test that every such field has a value for the inputs given, and return
-//! `Err(Mismatch)` otherwise (a refused setter keeps the old value).
+//! `Err(Refusal)` otherwise (a refused setter keeps the old value). An input whose set is
+//! narrower than its Rust type is a type of its own, tested by its `new` (question 80).
 
 mod clamp {
     graph::graph! {
@@ -211,13 +212,14 @@ fn a_kept_fields_first_value_is_tested_at_the_door() {
         count,
         clicks: VecList::from(vec![1, 1, 1]),
     };
-    // 500 is not in `count: in 0..=99`: refused, with the reason the program states
-    let refused = Counter::new(given(500)).err().expect("500 is refused");
-    assert_eq!(refused, Counter::COUNT_OUT_OF_RANGE);
-    assert!(Counter::new(given(-1)).is_err());
-    assert!(Counter::new(given(100)).is_err());
+    // 500 is not in `count: in 0..=99`: refused by the set's type, with the reason the
+    // program states
+    let refused = Count::new(500).err().expect("500 is refused");
+    assert_eq!(refused, Count::REFUSAL);
+    assert!(Count::new(-1).is_err());
+    assert!(Count::new(100).is_err());
     // 5 is in the set, and so is every count after it
-    let mut c = Counter::new(given(5)).expect("5 is in 0..=99");
+    let mut c = Counter::new(given(Count::new(5).expect("5 is in 0..=99")));
     assert_eq!(c.count(), 5, "before a settle: the first value");
     let s = c.settle();
     assert_eq!((s.count(), s.big()), (8, false));
@@ -225,8 +227,8 @@ fn a_kept_fields_first_value_is_tested_at_the_door() {
     let s = c.settle();
     assert_eq!((s.count(), s.big()), (3, false), "(8 + 95) % 100");
     // the ends of the set
-    assert!(Counter::new(given(0)).is_ok());
-    assert!(Counter::new(given(99)).is_ok());
+    assert!(Count::new(0).is_ok());
+    assert!(Count::new(99).is_ok());
 }
 
 /// The Rust a program becomes, as text.
@@ -257,12 +259,16 @@ fn a_kept_field_whose_set_leaves_out_0_makes_the_inputs_not_default() {
     let code = expand(
         "c: { clicks: [Int32; _], count: in 1..=99, next: { count: match ^count + clicks.len { n: in 1..=99 => n, _ => 1 } }, out: count }; export c;",
     );
-    assert!(code.contains("-> Result < Self , Mismatch >"), "{code}");
-    assert!(code.contains("door_count"), "{code}");
-    // `count: 0` is not in the set, so `CInputs` has no `Default`
-    let inputs = &code[code.find("pub struct CInputs").unwrap() - 120..];
-    let derive = &inputs[..120];
-    assert!(!derive.contains("Default"), "{derive}");
+    // the set is a type whose `new` tests it; the struct has nothing left to test
+    assert!(code.contains("pub struct Count (i32)"), "{code}");
+    assert!(code.contains("fn new (v : i32) -> Result < Self , Refusal >"), "{code}");
+    assert!(code.contains("fn new (inputs : CInputs) -> Self"), "{code}");
+    // `count: 0` is not in the set, so neither `Count` nor `CInputs` has a `Default`
+    for name in ["pub struct Count", "pub struct CInputs"] {
+        let at = code.find(name).unwrap();
+        let derive = &code[code[..at].rfind("# [derive").unwrap()..at];
+        assert!(!derive.contains("Default"), "{derive}");
+    }
 }
 
 // ---------------------------------------------------------------- members written in braces
@@ -314,11 +320,15 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
         let mut p = Plain::new(PlainInputs { comments: comments(users) });
         assert_eq!(p.settle().count(), users.len() as i64);
         assert!(evaluator_takes("Plain", &format!("comments: {}", written(users))));
-        // `Users`, a constant set: the list's door
-        let rust = Fixed::new(FixedInputs { comments: comments(users) }).is_ok();
+        // `Users`, a constant set: the list is of the set's type, tested by its `new`
+        let typed = Comments::new(comments(users));
         let lang = evaluator_takes("Fixed", &format!("comments: {}", written(users)));
-        assert_eq!(rust, lang, "Fixed {users:?}");
-        assert_eq!(rust, users.iter().all(|u| [3, 5, 8].contains(u)), "Fixed {users:?}");
+        assert_eq!(typed.is_ok(), lang, "Fixed {users:?}");
+        assert_eq!(typed.is_ok(), users.iter().all(|u| [3, 5, 8].contains(u)), "Fixed {users:?}");
+        if let Ok(comments) = typed {
+            let mut f = Fixed::new(FixedInputs { comments });
+            assert_eq!(f.settle().count(), users.len() as i64);
+        }
         // another input: a condition of the struct
         for author in [3, 4] {
             let rust = Authored::new(AuthoredInputs { author, comments: comments(users) }).is_ok();
@@ -337,7 +347,81 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
     assert!(t.set_comments(comments(&[5])).is_err());
     t.set_comments(comments(&[3, 4, 3])).unwrap();
     assert_eq!(t.settle().count(), 3);
-    let mut f = Fixed::new(FixedInputs { comments: comments(&[3]) }).unwrap();
-    assert!(f.set_comments(comments(&[7])).is_err());
-    assert_eq!(f.settle().count(), 1);
+    let mut f = Fixed::new(FixedInputs { comments: Comments::new(comments(&[3])).unwrap() });
+    assert!(Comments::new(comments(&[7])).is_err());
+    f.set_comments(Comments::new(comments(&[5, 8])).unwrap());
+    assert_eq!(f.settle().count(), 2);
+}
+
+// ---------------------------------------------------------------- sets as types
+
+/// A named set, an inline set and a set that is all of its Rust type, as one struct's inputs
+/// (question 80: a set narrower than its Rust type is a type only its `new` makes).
+const TALLY: &str = "Count: Int32: >= 0: <= 999;
+Tally: { c: Count, n: Int32: > 0, m: Int32, total: c + n + m };
+export Tally;";
+
+mod tally {
+    graph::graph! {
+        Count: Int32: >= 0: <= 999;
+        Tally: { c: Count, n: Int32: > 0, m: Int32, total: c + n + m };
+        export Tally;
+    }
+}
+
+/// The evaluator's `total` of `Tally` given these inputs, or `None` when it refuses them.
+fn evaluator_total(c: i32, n: i32, m: i32) -> Option<String> {
+    let src = format!("{TALLY}\nasked: (Tally: {{ c: {c}, n: {n}, m: {m} }}).total;");
+    graph_compiler::Source::text(&src).evaluate().ok()?.show("asked").ok()
+}
+
+#[test]
+fn a_named_set_and_an_inline_set_are_types_that_refuse_what_the_evaluator_refuses() {
+    use tally::*;
+    for c in [-1000, -1, 0, 1, 500, 999, 1000, i32::MIN, i32::MAX] {
+        for n in [i32::MIN, -1, 0, 1, 7, i32::MAX] {
+            let m = -3;
+            let rust = match (Count::new(c), N::new(n)) {
+                (Ok(c), Ok(n)) => {
+                    let mut t = Tally::new(TallyInputs { c, n, m });
+                    Some(t.settle().total().to_string())
+                }
+                _ => None,
+            };
+            assert_eq!(rust, evaluator_total(c, n, m), "c = {c}, n = {n}");
+        }
+    }
+    // the refusal names the set: the program's name for it, else the field's
+    let e = Count::new(1000).unwrap_err();
+    assert_eq!(e.set, "Count", "{e}");
+    assert_eq!(e.inputs, "", "a set's own type reads no other input");
+    assert_eq!(e, Count::REFUSAL);
+    assert!(e.to_string().starts_with("not in `Count`: "), "{e}");
+    let e = N::new(0).unwrap_err();
+    assert_eq!(e.set, "n", "{e}");
+    assert!(e.to_string().starts_with("not in `n`: "), "{e}");
+    // what is made gives its value back
+    assert_eq!(Count::new(42).unwrap().get(), 42);
+    assert_eq!(N::new(i32::MAX).unwrap().get(), i32::MAX);
+}
+
+#[test]
+fn a_set_that_is_all_of_its_rust_type_has_no_wrapper() {
+    use tally::*;
+    // `m: Int32` is every `i32`: the input is a plain `i32`, and the struct has nothing to
+    // test, so `new` and the setters cannot fail
+    let m: i32 = i32::MIN;
+    let mut t = Tally::new(TallyInputs { c: Count::new(1).unwrap(), n: N::new(1).unwrap(), m });
+    assert_eq!(t.settle().total(), 2 + i64::from(i32::MIN));
+    t.set_m(i32::MAX);
+    t.set_c(Count::new(999).unwrap());
+    assert_eq!(t.settle().total(), 1000 + i64::from(i32::MAX));
+    let inputs: TallyInputs = t.to_inputs();
+    let plain: i32 = inputs.m;
+    assert_eq!((inputs.c.get(), inputs.n.get(), plain), (999, 1, i32::MAX));
+    let code = expand(TALLY);
+    assert!(code.contains("pub m : i32"), "{code}");
+    assert!(code.contains("pub c : Count"), "{code}");
+    assert!(code.contains("pub n : N"), "{code}");
+    assert!(!code.contains("pub struct M "), "{code}");
 }

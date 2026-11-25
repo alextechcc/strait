@@ -6,7 +6,10 @@ An exported struct with fields still to give becomes a Rust type that runs it. W
 field is to Rust follows from the struct itself:
 
 - **Inputs** are the fields the struct lists that nothing decides. Rust gives them, to
-  `new` and with `set_…(…)`. A struct lists every input it needs: in `pace` of the
+  `new`, with `set_…(…)`, or several at once with `update`. Each is of its set's Rust type:
+  a set narrower than the type its members have is a type of its own, which only its `new`
+  makes ([What the compiler makes](what-the-compiler-makes.md)), so a value outside the set
+  never reaches the struct. A struct lists every input it needs: in `pace` of the
   [units case study](../units/at-run-time.md), `speed` needs `distance.amount` and
   `taken.amount`, and both are written in `pace`. A name of the file that nothing decides
   (`n: Int32;`) and that a field reads, through any other name, is listed with `{ n }`
@@ -19,7 +22,8 @@ field is to Rust follows from the struct itself:
 - **Outputs** are exactly the fields the struct lists that the program works out. Rust
   reads them after `settle`. A field that holds a struct is one output, a Rust struct
   named by its definition, of the fields of it worked out as the program runs: `pace`'s
-  `speed` is a `Quantity` of its `amount`. Its known fields are constants of the struct
+  `speed` is a `Quantity` of its `amount`, kept whole and lent (`fn speed(self) ->
+  &Quantity`); a text is lent as a `&str`, a number or a Bool given by value. Its known fields are constants of the struct
   that runs it (`Pace::SPEED_UNIT`), read with getters too, and a field Rust gave is not
   given back. What no listed field needs is not worked out: to read only `speed.amount`,
   list `amount: speed.amount` instead of `speed`.
@@ -88,9 +92,35 @@ test: a program builds only if `next.count` is in `count`'s set whenever `count`
 A source is asked for the names the program reads with `get`, and `get` gives `Missing`
 until Rust has provided that one.
 
-Rust's inputs, and the first values of kept fields, are tested when they are given, for
-every reason the struct could be left without a value: a condition that does not hold, an
-input outside its set, or a computed
-field that would be empty for these inputs. Then `new` returns a `Result`, and a setter that
-would empty the struct is refused and keeps the old value. An output that is a value or one
-of some tags is an `enum`.
+What a struct tests is what no single value can know: a condition over its inputs
+(`lo <= hi`), a computed field that would be empty for these inputs (`small: Int8: n`), or
+a member's set that reads another input (`user: in ids`). The first values of kept fields
+are tested with them. A struct that has any of these has a `new` that returns a `Result`,
+and its setters and `update` return one too; refused, the struct keeps what it had. One with
+none of them returns the struct, and its setters return nothing.
+
+Several inputs that are valid only together are given together with `update`: it gives a
+closure the inputs as they are (`to_inputs`), tests every condition on what the closure
+leaves, and then gives each input to what its setter does, so that only what an input that
+changed reaches is worked out at the next settle. A setter is `update` of one input.
+
+```graph
+Count: Int32: >= 0: <= 999;
+Span:  { lo: Count, hi: Count, lo <= hi: true, width: hi - lo };
+export Span;
+```
+
+```rust
+let c = |v| Count::new(v).unwrap();          // `Count::new(1000)` is an `Err` naming `Count`
+let mut g = Span::new(SpanInputs { lo: c(2), hi: c(9) })?;
+assert!(g.set_lo(c(20)).is_err());           // 20 > 9: refused, nothing changes
+g.update(|i| {
+    i.lo = c(20);
+    i.hi = c(30);
+})?;                                          // tested together: it goes through
+assert_eq!(g.settle().width(), 10);
+```
+
+A refusal is a `graph_runtime::Refusal`: the set or struct that refuses (`Span`), the inputs
+the failing test reads (`lo, hi`), why (`` `lo <= hi: true` does not hold ``), and where the
+test is written. An output that is a value or one of some tags is an `enum`.

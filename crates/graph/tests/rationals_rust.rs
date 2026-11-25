@@ -77,7 +77,7 @@ const WIDE: &str = "wide: { a: Int64, b: Int64: >= 1: <= 1000, q: a / b, r: q + 
 fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
     use bounded::*;
     for servings in [1, 2, 3, 13, 14, 99, 100] {
-        let mut g = Recipe::new(RecipeInputs { servings }).unwrap();
+        let mut g = Recipe::new(RecipeInputs { servings: Servings::new(servings).unwrap() });
         let s = g.settle();
         let flour: Ratio<i32> = s.flour();
         let src = format!("{RECIPE}\nr: recipe: {{ servings: {servings} }};");
@@ -88,9 +88,12 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
         assert_eq!(s.opposite().to_string(), evaluated(&src, "r.opposite"));
         assert_eq!(s.big().to_string(), evaluated(&src, "r.big"));
     }
-    assert!(Recipe::new(RecipeInputs { servings: 0 }).is_err());
+    assert!(Servings::new(0).is_err());
     for (cents, people) in [(0, 1), (100, 3), (1000, 7), (i32::MAX, 12), (i32::MAX, 1), (3600, 12)] {
-        let mut g = Split::new(SplitInputs { cents, people }).unwrap();
+        let mut g = Split::new(SplitInputs {
+            cents: Cents::new(cents).unwrap(),
+            people: People::new(people).unwrap(),
+        });
         let s = g.settle();
         let src = format!("{SPLIT}\nr: split: {{ cents: {cents}, people: {people} }};");
         let each: Ratio<i32> = s.each();
@@ -99,7 +102,7 @@ fn a_bounded_number_is_a_ratio_and_agrees_with_the_evaluator() {
         assert!(s.whole());
     }
     for (a, b) in [(i64::MAX, 1000), (i64::MIN, 999), (-7, 3), (0, 5)] {
-        let mut g = Wide::new(WideInputs { a, b }).unwrap();
+        let mut g = Wide::new(WideInputs { a, b: B::new(b).unwrap() });
         let s = g.settle();
         let src = format!("{WIDE}\nr: wide: {{ a: {a}, b: {b} }};");
         assert_eq!(s.q().to_string(), evaluated(&src, "r.q"), "{a} {b}");
@@ -125,17 +128,24 @@ fn an_unbounded_number_is_a_big_rational_tested_at_the_door() {
     use unbounded::*;
     let big = |n: i64, d: i64| BigRational::new(BigInt::from(n), BigInt::from(d));
     for ((n, d), by) in [((3, 2), 4), ((1, 3), 1), ((0, 1), 8), ((i64::MAX, 7), 8)] {
-        let mut g = Scaled::new(ScaledInputs { amount: big(n, d), by }).unwrap();
+        let mut g = Scaled::new(ScaledInputs {
+            amount: Amount::new(big(n, d)).unwrap(),
+            by: By::new(by).unwrap(),
+        });
         let s = g.settle();
         let src = format!("{SCALED}\nr: scaled: {{ amount: {n} / {d}, by: {by} }};");
         assert_eq!(s.out().to_string(), evaluated(&src, "r.out"), "{n}/{d} {by}");
         assert_eq!(s.two().to_string(), evaluated(&src, "r.two"));
         assert_eq!(s.more().to_string(), evaluated(&src, "r.more"));
     }
-    // the door tests the set: a number below 0 is refused, and the struct keeps the old one
-    assert!(Scaled::new(ScaledInputs { amount: big(-1, 3), by: 1 }).is_err());
-    let mut g = Scaled::new(ScaledInputs { amount: big(3, 1), by: 2 }).unwrap();
-    assert!(g.set_amount(big(-1, 2)).is_err());
+    // the set's type tests the set: a number below 0 is refused before any struct sees it
+    assert!(Amount::new(big(-1, 3)).is_err());
+    assert!(Amount::new(big(-1, 2)).is_err());
+    assert!(By::new(9).is_err());
+    let mut g = Scaled::new(ScaledInputs {
+        amount: Amount::new(big(3, 1)).unwrap(),
+        by: By::new(2).unwrap(),
+    });
     assert_eq!(g.settle().out(), &big(2, 1));
 }
 

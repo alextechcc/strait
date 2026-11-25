@@ -45,11 +45,14 @@ pub fn run() -> String {
         writeln!(out, "  kept:    {:?}", app.state(kept).unwrap()).unwrap();
     }
     // the reducer's step as generated Rust: +1, +1, reset, +1 from 0
-    let mut model = 0;
+    // `Count` is narrower than `i32`, so it is a type of its own: `was` is given as one and
+    // `now` comes back as one, and `step` has nothing left to test
+    let mut model = Count::new(0).expect("a count");
     for message in [StepMessage::Inc, StepMessage::Inc, StepMessage::Reset, StepMessage::Inc] {
-        let mut s = Step::new(StepInputs { was: model, message }).expect("a count");
+        let mut s = Step::new(StepInputs { was: model, message });
         model = s.settle().now();
     }
+    let model = model.get();
     writeln!(out, "== the same run through `step`, as Rust `graph!` generated: {model}").unwrap();
     out
 }

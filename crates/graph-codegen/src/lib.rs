@@ -90,6 +90,8 @@ struct Gen<'c> {
     plain_types: Vec<graph_compiler::book::lower::PlainType>,
     /// The program's names of sets (`Count`, `Age: Count`), for the types of sets.
     named_sets: Vec<graph_compiler::book::lower::NamedSet>,
+    /// The inputs and outputs whose set the program names (`BookItems::set_of`).
+    set_of: Vec<(String, bool, usize, String)>,
     /// The inputs of the struct being written whose set is a type of its own (`newtype`),
     /// by port: the type.
     port_nt: BTreeMap<usize, Ident>,
@@ -3218,7 +3220,7 @@ impl<'c> Gen<'c> {
     /// else `hint` in UpperCamel (the field's name), with `owner` before it if another type
     /// has that name. `None` when the test holds for every value (nothing to check) or the
     /// test reads the value at another Rust type.
-    fn newtype(&mut self, desc: &Rc<graph_compiler::value::Desc>, tpl: usize, hint: &str, owner: &str, span: Span) -> G<Option<Ident>> {
+    fn newtype(&mut self, desc: &Rc<graph_compiler::value::Desc>, tpl: usize, hint: &str, owner: &str, named: Option<&str>, span: Span) -> G<Option<Ident>> {
         let Some(body) = self.cx.templates[tpl].body else { return Ok(None) };
         if self.cx.term_const_bool(body) == Some(true) {
             return Ok(None);
@@ -3228,17 +3230,36 @@ impl<'c> Gen<'c> {
         if seen != r {
             return Ok(None);
         }
-        if let Some((_, id, _)) = self.names.newtypes.iter().find(|x| *x.0 == **desc) {
+        let upper = graph_compiler::book::lower::upper_camel;
+        // the same set: by its name, or (for a set of numbers, Bools or texts, whose
+        // description says all of it) by what it is
+        let scalar = matches!(r, Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str);
+        if let Some((_, id, _)) = self
+            .names
+            .newtypes
+            .iter()
+            .find(|x| (scalar && *x.0 == **desc) || named.is_some_and(|n| x.1 == upper(n)))
+        {
             return Ok(Some(id.clone()));
         }
-        let upper = graph_compiler::book::lower::upper_camel;
         // the program's names of this set: the first written as itself, then the others
-        let names: Vec<graph_compiler::book::lower::NamedSet> =
-            self.named_sets.iter().filter(|n| *n.desc == **desc).cloned().collect();
-        let own = names.iter().find(|n| n.alias_of.is_none()).or(names.first()).cloned();
+        let names: Vec<graph_compiler::book::lower::NamedSet> = self
+            .named_sets
+            .iter()
+            .filter(|n| (scalar && *n.desc == **desc) || named == Some(n.name.as_str()) || named.is_some_and(|m| n.alias_of.as_deref() == Some(m)))
+            .cloned()
+            .collect();
+        let own = names
+            .iter()
+            .find(|n| named == Some(n.name.as_str()))
+            .or_else(|| names.iter().find(|n| n.alias_of.is_none()))
+            .or(names.first())
+            .cloned();
+        // (a name of the program is the program's to give: its own set takes it)
+        let program_name = own.as_ref().map(|n| upper(&n.name));
         let taken = |g: &Self, n: &str| {
             g.names.newtypes.iter().any(|x| x.1 == n)
-                || g.names.mod_taken.contains(n)
+                || (g.names.mod_taken.contains(n) && program_name.as_deref() != Some(n))
                 || g.names.out_types.iter().any(|x| x.0 == n)
                 || g.plain_types.iter().any(|t| t.name == n)
                 || g.stores.values().any(|s| s.name == n)
@@ -3274,7 +3295,9 @@ impl<'c> Gen<'c> {
         if fns.is_empty() {
             return bug("a set's test with no `fn`");
         }
-        let mut test = fns.remove(0);
+        let own = self.tpl_ident(tpl).to_string();
+        let at = fns.iter().position(|f| f.sig.ident == own).unwrap_or(0);
+        let mut test = fns.remove(at);
         let rest: Vec<TokenStream> = inner
             .iter()
             .filter(|t| syn::parse2::<syn::ItemFn>((*t).clone()).map_or(true, |f| f.sig.ident != test.sig.ident))
@@ -3320,6 +3343,11 @@ impl<'c> Gen<'c> {
         let rdoc = format!(" A value is refused when it is not in `{set_name}`.");
         let edoc = format!(" [`Self::REFUSAL`] when `v` is not in `{set_name}`.");
         let nconst = if test_const && copy { quote!(const) } else { quote!() };
+        // a test of one expression is written in `new`; a longer one is a `fn` of the type
+        let one_expr = match test.block.stmts.as_slice() {
+            [syn::Stmt::Expr(e, None)] if copy => Some(e.clone()),
+            _ => None,
+        };
         let (call, get) = if copy {
             (
                 quote!(Self::test(v)),
@@ -3354,6 +3382,13 @@ impl<'c> Gen<'c> {
                 quote!(#[doc = #adoc] pub type #a = #id;)
             })
             .collect();
+        let (call, test) = match one_expr {
+            Some(e) => (
+                rename_ident(quote!(#e), "p0", Some(&format_ident!("v"))),
+                quote!(),
+            ),
+            None => (call, quote!(#test)),
+        };
         let item = quote! {
             #[doc = #doc]
             #[derive(#(#ds),*)]
@@ -3397,6 +3432,15 @@ impl<'c> Gen<'c> {
                 pub type #alias = #ty;
             });
         };
+        // a set narrower than its Rust type is a type of its own (`newtype`), written here
+        // unless a struct's input made it already
+        let before = self.names.out_types.len();
+        if self.newtype(&st.desc, tpl, &st.name, "", Some(&st.name), st.span)?.is_some() {
+            if self.names.out_types.len() > before {
+                return Ok(self.names.out_types.pop().unwrap().1);
+            }
+            return Ok(quote!());
+        }
         let outer = std::mem::take(&mut self.out.helpers);
         self.module_reset();
         let span = self.span;
@@ -3682,7 +3726,12 @@ impl<'c> Gen<'c> {
                 no_door.insert(i);
                 continue;
             }
-            if let Some(id) = self.newtype(&port.ty, tpl, &port.name, &ge.rust_name, port.span)? {
+            let named = self
+                .set_of
+                .iter()
+                .find(|x| x.0 == ge.rust_name && !x.1 && x.2 == i)
+                .map(|x| x.3.clone());
+            if let Some(id) = self.newtype(&port.ty, tpl, &port.name, &ge.rust_name, named.as_deref(), port.span)? {
                 self.port_nt.insert(i, id);
                 no_door.insert(i);
             }
@@ -5581,18 +5630,18 @@ impl<'c> Gen<'c> {
                 quote!(inputs.#user)
             };
             if let Some((_, body)) = kept_puts.iter().find(|k| k.0 == i) {
-                update_calls.push(quote! {
+                update_calls.push((i, quote! {
                     {
                         let v = #inner;
                         #body
                     }
-                });
+                }));
             } else if let Some(put) = put_names.get(&i) {
                 let arg = if self.nonzero.contains_key(&i) { quote!(#pf) } else { inner };
-                update_calls.push(quote!(self.#put(#arg);));
+                update_calls.push((i, quote!(self.#put(#arg);)));
             } else if let Some(pp) = put_parts.iter().find(|p| p.port == i) {
                 let setter = &pp.setter;
-                update_calls.push(quote!(self.#setter(inputs.#user);));
+                update_calls.push((i, quote!(self.#setter(inputs.#user);)));
             }
         }
         let (update_ret, update_ok, update_errors) = if any_door {
@@ -5612,6 +5661,29 @@ impl<'c> Gen<'c> {
         } else {
             quote!()
         };
+        // where every test reads one input, its setter tests them all: it goes first, and
+        // refused, nothing has changed; the others follow (no test written twice)
+        let tested: BTreeSet<usize> = ge
+            .checks
+            .iter()
+            .flat_map(|c| c.1.iter().copied())
+            .chain(ge.doors.iter().filter(|d| !no_door.contains(&d.0)).map(|d| d.0))
+            .collect();
+        let one_tested = match tested.iter().collect::<Vec<_>>().as_slice() {
+            [i] if put_names.contains_key(i) && !kept_puts.iter().any(|k| k.0 == **i) && !door_memo => Some(**i),
+            _ => None,
+        };
+        let (checks_in_update, update_calls) = match one_tested {
+            Some(i) => {
+                let port = &ge.ports[i];
+                let user = Ident::new(&port.name, port.span);
+                let setter = &put_parts.iter().find(|p| p.port == i).unwrap().setter;
+                let mut calls = vec![quote!(self.#setter(inputs.#user)?;)];
+                calls.extend(update_calls.into_iter().filter(|c| c.0 != i).map(|c| c.1));
+                (Vec::new(), calls)
+            }
+            None => (new_checks_sorted.clone(), update_calls.into_iter().map(|c| c.1).collect()),
+        };
         let update_fns = quote! {
             /// The inputs the next `settle` works from, as Rust gives them.
             pub #to_inputs_const fn to_inputs(&self) -> #inputs_name {
@@ -5622,11 +5694,11 @@ impl<'c> Gen<'c> {
             /// is given to what its setter does (only what changed is worked out again).
             /// Refused, nothing changes.
             #update_errors
-            pub fn update(&mut self, f: impl ::core::ops::FnOnce(&mut #inputs_name)) #update_ret {
+            pub fn update(&mut self, f: impl FnOnce(&mut #inputs_name)) #update_ret {
                 let mut inputs = self.to_inputs();
                 f(&mut inputs);
                 #update_door_store
-                #(#new_checks_sorted)*
+                #(#checks_in_update)*
                 #(#update_calls)*
                 #update_ok
             }
@@ -6335,10 +6407,37 @@ impl<'c> Gen<'c> {
                 }
             };
             let ty = self.ty(&out_reprs[o]);
-            out_fields.push((o, quote!(pub #g: #ty)));
             let slot = self.names.slot_names[&roots[o]].clone();
             let opt = self.slot_opt.contains(&roots[o]);
             let copy = self.is_copy(&out_reprs[o]);
+            // an output in a set that is a type of its own is one of that type (made by
+            // the struct: the compiler proved it is in the set)
+            let upper = graph_compiler::book::lower::upper_camel;
+            let nt = self
+                .set_of
+                .iter()
+                .find(|x| x.0 == ge.rust_name && x.1 && x.2 == o)
+                .and_then(|x| self.names.newtypes.iter().find(|n| n.1 == upper(&x.3) && n.2))
+                .map(|n| n.1.clone());
+            if let (Some(nt), true, false) = (&nt, copy, opt) {
+                out_fields.push((o, quote!(pub #g: #nt)));
+                out_inits.push((o, quote!(#g: #nt(self.g.#slot))));
+                let c = &changed[o];
+                getters.push((
+                    o,
+                    quote! {
+                        pub const fn #g(self) -> #nt {
+                            #nt(self.g.#slot)
+                        }
+                        /// Whether this output changed in the last settle.
+                        pub const fn #gc(self) -> bool {
+                            self.g.#c
+                        }
+                    },
+                ));
+                continue;
+            }
+            out_fields.push((o, quote!(pub #g: #ty)));
             out_inits.push((
                 o,
                 match (copy, opt) {
@@ -8160,7 +8259,20 @@ impl<'c> Gen<'c> {
             Literal::u32_unsuffixed(line),
             Literal::u32_unsuffixed(column),
         );
-        let (owner, inputs) = (self.refuse.owner.clone(), params.join(", "));
+        // the inputs in the order the test writes them
+        let mut ordered: Vec<String> = params.to_vec();
+        ordered.sort_by_key(|p| {
+            shown
+                .match_indices(p.as_str())
+                .find(|(i, _)| {
+                    let before = shown[..*i].chars().next_back();
+                    let after = shown[i + p.len()..].chars().next();
+                    !before.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                        && !after.is_some_and(|c| c.is_alphanumeric() || c == '_')
+                })
+                .map_or(usize::MAX, |(i, _)| i)
+        });
+        let (owner, inputs) = (self.refuse.owner.clone(), ordered.join(", "));
         let reason = doc.trim().trim_end_matches('.').to_string();
         self.refuse.refusals.push((
             unique,
@@ -8531,7 +8643,9 @@ fn read_whole(ts: TokenStream, wholes: &[Whole]) -> TokenStream {
                     (Some(TokenTree::Ident(g)), _) if g == "g" && is_dot(v.get(k + 3)) => (true, k + 4),
                     _ => (false, k + 2),
                 };
-                if let Some(TokenTree::Ident(x)) = v.get(at) {
+                // (not a method: `self.last()` is a kept field's)
+                let call = matches!(v.get(at + 1), Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Parenthesis);
+                if let (Some(TokenTree::Ident(x)), false) = (v.get(at), call) {
                     if let Some((field, path)) = find(&x.to_string()) {
                         out.push(v[k].clone());
                         out.push(dot());
@@ -8819,6 +8933,7 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         out: Out::default(),
         plain_types: c.items.plain_types.clone(),
         named_sets: c.items.named_sets.clone(),
+        set_of: c.items.set_of.clone(),
         port_nt: BTreeMap::new(),
     };
     // Only what the program exports is written (section 12), with what it needs: each item

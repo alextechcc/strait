@@ -287,7 +287,7 @@ fn errors_reach_the_user_as_compile_errors() {
     // an output said to be an Int32 that may not be one: Rust's inputs are tested where they
     // are given (rule 4), and `new` returns a `Result`
     let out = expand("f: { a: Int32, b: Int32, value: Int32: a + b };\nexport f;");
-    assert!(out.contains("Result < Self , Mismatch >"), "{out}");
+    assert!(out.contains("Result < Self , Refusal >"), "{out}");
     // an `Int` with no size the compiler can show has no Rust form: `f` is exported by its
     // own line, so that is an error, not a note (section 12)
     let out = expand("f: { x: Int32, value: x * x * x * x * x };\nexport f;");
@@ -382,14 +382,10 @@ mod levels {
 #[test]
 fn events_are_tested_at_the_door() {
     // was `Events` of `Level`; now a list input whose members are tested when it is given
-    assert!(levels::Sum::new(levels::SumInputs {
-        levels: vec![-1].into()
-    })
-    .is_err());
+    assert!(levels::Levels::new(vec![-1].into()).is_err());
     let mut g = levels::Sum::new(levels::SumInputs {
-        levels: vec![4, 5].into(),
-    })
-    .unwrap();
+        levels: levels::Levels::new(vec![4, 5].into()).unwrap(),
+    });
     assert_eq!(g.settle().value(), 9);
 }
 

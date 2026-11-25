@@ -80,7 +80,7 @@ fn an_input_in_a_struct_of_the_file_is_named_by_its_path() {
     use struct_of_the_file::*;
     let mut g = Out::new(OutInputs { foo_n: 4 });
     let s = g.settle();
-    assert_eq!((s.a(), s.foo()), (8, Foo { a: 8, junk: 104 }));
+    assert_eq!((s.a(), s.foo()), (8, &Foo { a: 8, junk: 104 }));
     g.set_foo_n(5);
     assert_eq!(g.settle().a(), 10);
 }

@@ -27,7 +27,7 @@ How an exported name looks in Rust is the compiler's choice, unless you choose i
 | `Int32 \| Str`, `Int32 \| Str \| None`: values of different Rust types | `enum { Int32(i32), Str(String), None }`: a variant for each kind of value, named for its type, and one for each tag |
 | a `Template`, such as an `Html` | its `value`, a `String` |
 | a choice of tags, like `Mode: Fast \| Slow` | `enum Mode { Fast, Slow }` |
-| an exported set of many values of one Rust type, like `Count: in 0..=99` or `level: Int32: >= 0` | that type, named for the set (`pub type Count = i32;`, `pub type Level = i32;`), and its test when the set is narrower than the type (`pub const fn is_count(x: i32) -> bool`) |
+| an exported set of many values of one Rust type narrower than it, like `Count: in 0..=99` or `level: Int32: >= 0` | a type of its own, named for the set, that only its `new` makes (`pub struct Count(i32);`, `Count::new(v) -> Result<Count, Refusal>`); another name of the same set is an alias (`pub type Age = Count;`) |
 | an exported set that is all of its Rust type, like `Byte: in 0..=255` | the type, named: `pub type Byte = u8;`, and no test |
 | a choice of structs with a field that tells them apart, like `Step` ([Compile time and run time](../compile-and-run-time/README.md)) | `enum Step { Inc(Inc), Dbl(Dbl) }` |
 
@@ -82,14 +82,16 @@ compiler reasons about it: the members are read once, front to back, each asked 
 of the set's member sets it is in; a test that only counts members (`[_, _, _; _]`) reads
 only the length.
 
-An exported set of many values has no one value to be a constant: its Rust form is the
-type of its members, under the set's name in UpperCamel, as a program's name for a pool
-is (`pub type Window = PoolVec<u16, WINDOW_LEN>;`). When the set says more than the type,
-its test comes with it, named `is_` and the set's name in snake case, a `const fn` when it
-only compares numbers; a text is tested borrowed (`x: &str`). It is no newtype: a struct's
-input of that set is a field of the plain type, tested at the struct's door, and a value
-the test refuses is refused there too (`Mismatch`). Rust code asks the test before it
-gives a value, or gives it and reads the refusal.
+An exported set of many values has no one value to be a constant. When it is all of its
+members' Rust type, its Rust form is that type, named for the set in UpperCamel, as a
+program's name for a pool is (`pub type Window = PoolVec<u16, WINDOW_LEN>;`). When the set
+says more than the type, it is a type of its own: a struct of one private field that only
+its `new` makes, and `new` refuses a value not in the set with a `Refusal` that names the
+set. Whatever holds a `Count` holds a number in `0..=99`, and has nothing left to test ("parse,
+don't validate"). `get` gives the value back. The same set is one type whatever names it
+(`Age: Count;` is `pub type Age = Count;`), and an input of a struct Rust runs whose set is
+narrower than its Rust type is of that set's type, so a value passes from one struct to
+another as it is.
 
 ```graph
 Count: in 0..=99;
@@ -99,14 +101,15 @@ export Count; export level; export Byte;
 ```
 
 ```rust
-pub type Count = i32;
-pub const fn is_count(x: i32) -> bool {
-    matches!(x, 0..=99)
+pub struct Count(i32);
+impl Count {
+    pub const REFUSAL: Refusal = Refusal::new("Count", "", "`x >= 0 && x <= 99` does not hold", 1, 0);
+    pub const fn new(v: i32) -> Result<Self, Refusal> {
+        if matches!(v, 0..=99) { Ok(Self(v)) } else { Err(Self::REFUSAL) }
+    }
+    pub const fn get(self) -> i32 { self.0 }
 }
-pub type Level = i32;
-pub const fn is_level(x: i32) -> bool {
-    x >= 0
-}
+pub struct Level(i32);   // the same, with `v >= 0`
 pub type Byte = u8;
 ```
 
@@ -130,8 +133,8 @@ numerator at most `cents` and a denominator at most 12, so it is a `Ratio<i32>` 
 2^63); `q + 1 / 7` needs the product of the two denominators. The type is chosen so that no
 step of `Ratio`'s own `+`, `-`, `*`, `/` and comparisons can overflow, so none is tested as
 the program runs. An input in `Rational` (with bounds or not, such as `Rational: >= 0`)
-says nothing of its denominator, so it is a `BigRational`, tested at the door against its
-set, and what is made from it is one too. A number narrowed to a sized set of whole numbers
+says nothing of its denominator, so it is a `BigRational`, of its set's own type
+(`Amount(BigRational)`, tested by `Amount::new`), and what is made from it is one too. A number narrowed to a sized set of whole numbers
 (`Int32: n / 2`) is refused when it is not in it, never cut or wrapped.
 
 ```graph

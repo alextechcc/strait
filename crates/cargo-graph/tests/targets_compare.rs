@@ -104,9 +104,9 @@ const FORBIDDEN: &[&str] = &[
     "mix(",
     "clone().0",
     "clone().1",
-    // a refusal is a named constant, not a `Mismatch` made where it is returned
-    "Err(Mismatch::at(",
-    "Err(::graph_runtime::Mismatch::at(",
+    // a refusal is a named constant, not a `Refusal` made where it is returned
+    "Err(Refusal::new(",
+    "Err(::graph_runtime::Refusal::new(",
     // a range test is a range pattern
     "(i8::MIN as i32) <=",
     // a set the program names and exports has a Rust item: its alias
@@ -210,8 +210,12 @@ fn pace_against_its_target() {
             // the struct's items in its module, re-exported
             "pub use pace::*; mod pace {",
             // the view's getters take the view by value; no lifetime where none is returned
-            "impl PaceSettled<'_> {",
-            "pub const fn speed(self) -> Quantity",
+            // (a struct output is lent: the view's lifetime is named)
+            "impl<'a> PaceSettled<'a> {",
+            "pub const fn speed(self) -> &'a Quantity",
+            // several inputs at once, each given to its setter
+            "pub fn update(&mut self, f: impl FnOnce(&mut PaceInputs)) {",
+            "pub const fn to_inputs(&self) -> PaceInputs",
             "pub const fn to_outputs(self) -> PaceOutputs",
             "pub const fn new(inputs: PaceInputs) -> Self",
             "The outputs of the last settle.",
@@ -292,7 +296,8 @@ fn card_against_its_target() {
             "CharMap(name, REPLACEMENTS), unread,",
             // a class that arrives is a choice of two known texts
             "{ \"badge badge-success\" } else { \"badge badge-ghost\" }",
-            "pub const UNREAD_NOT_UINT32: Mismatch",
+            // a set narrower than its Rust type is a type of its own
+            "pub struct Unread(i32);",
             "pub const fn view(self) -> &'a str",
         ],
     );
@@ -339,7 +344,7 @@ fn scale_counter_against_its_target() {
         &[
             "#[derive(Clone, Copy, Debug, PartialEq, Default)] pub struct ScaleInputs",
             // a one-operation value is written where it is worked out
-            "pub const fn set_a(&mut self, v: f64) { self.next_double = v * 2.0; }",
+            "pub const fn set_a(&mut self, v: f64) { self.a = v; self.next_double = v * 2.0; }",
             // the literal the program writes, on its side
             "total > 5",
             // the program's pattern name; `&&` inside `||` shown
@@ -357,22 +362,25 @@ fn clamp_against_its_target() {
         CLAMP_CEILING,
         &[
             // refusals named for what fails, written once
-            "pub const VALUE_NOT_INT8: Mismatch = Mismatch::at(",
-            "pub const LEFT_EMPTY: Mismatch",
-            "pub const SMALL_NOT_INT8: Mismatch",
-            "pub const N_NOT_POSITIVE: Mismatch",
+            "pub const VALUE_NOT_INT8: Refusal = Refusal::new(\"clamp\", \"n\",",
+            "pub const LEFT_EMPTY: Refusal",
+            "pub const SMALL_NOT_INT8: Refusal",
+            "pub const N_NOT_POSITIVE: Refusal",
             "return Err(Self::VALUE_NOT_INT8);",
             // a fallible `fn` says what it returns
             "/// # Errors",
             "/// [`Self::LEFT_EMPTY`] when `h != 0` does not hold; the struct keeps the old `h`.",
-            "pub const fn new(inputs: ClampInputs) -> Result<Self, Mismatch>",
+            "pub const fn new(inputs: ClampInputs) -> Result<Self, Refusal>",
+            // the conditions tested on the inputs `update` leaves, then each given
+            // (one input tested: its setter first, refused before anything changed)
+            "-> Result<(), Refusal> { let mut inputs = self.to_inputs(); f(&mut inputs); self.set_h(inputs.h)?; self.set_w(inputs.w); Ok(()) }",
             // a range test is a range pattern, a match on ranges range arms
             "const fn int8(p0: i32) -> bool { matches!(p0, -128..=127) }",
             "if !int8(inputs.n) {",
             // the program's literal, not `i8::MIN`
             "_ => -128,",
             // a setter's summary, a blank line, then `# Errors`
-            "hold; what reads it is worked out again by `settle`. /// /// # Errors",
+            "what reads it is worked out again by `settle`. /// /// # Errors",
             "-128..=127 => n as i8,",
             "128.. => 127,",
             // an input proven not 0 at the door is a `NonZeroI32`: the remainder has no
@@ -405,17 +413,22 @@ fn clamp_against_its_target() {
 // its own (rust-gaps G1); with one `const` of a plain struct per known struct (`SPEED_UNIT:
 // Unit`) and none of them in `…Outputs` (G2), shown in their targets, they are back where
 // they were.
+// With the Rust API of question 80 (sets as types, `to_inputs` and `update`, struct outputs
+// lent), generated and targets both grew; `card`, `clamp`, `monitor`, `sets`, `scale_counter`
+// and `shares` were raised to where the generator is: most of the difference is each
+// `Refusal::new(set, inputs, reason, line, column)` constant, which `prettyplease` lays out
+// one argument a line where the targets write it on two.
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
-const MONITOR: f64 = 1.13;
+const MONITOR: f64 = 1.15;
 const PAGE: f64 = 1.08;
-const CARD: f64 = 1.11;
-const SCALE_COUNTER: f64 = 1.19;
-const CLAMP_CEILING: f64 = 1.136;
+const CARD: f64 = 1.13;
+const SCALE_COUNTER: f64 = 1.2;
+const CLAMP_CEILING: f64 = 1.25;
 const LISTS: f64 = 1.25;
 const CHOICES: f64 = 1.25;
-const SHARES: f64 = 1.12;
-const SETS: f64 = 1.0;
+const SHARES: f64 = 1.19;
+const SETS: f64 = 1.37;
 
 const LIST_FORMS: &str = r#"
 tagged: { p: [Str, Int32: > 0], label: p[0], after: p[1] + 1 };
@@ -435,8 +448,11 @@ fn lists_against_their_target() {
         &expand(LIST_FORMS, None),
         LISTS,
         &[
-            "pub struct TaggedInputs { pub p: (String, i32), }",
-            "pub struct PairsInputs { pub xs: graph_std::VecList<(i32, String)>, }",
+            // a list narrower than its Rust type is a type of its own
+            "pub struct TaggedInputs { pub p: P, }",
+            "pub struct P((String, i32));",
+            "pub struct PairsInputs { pub xs: Xs, }",
+            "pub struct Xs(graph_std::VecList<(i32, String)>);",
             "xs.len() as i32 * 2",
             "const NEXT: [u32;",
             "for x in items.iter()",
@@ -500,9 +516,10 @@ fn shares_against_their_target() {
             // (in the struct's module `Ratio` is imported, as the target writes it)
             "each: Ratio<i32>",
             "Ratio::new(cents, people)",
-            "pub amount: ::graph_std::BigRational",
+            "pub amount: Amount",
+            "pub struct Amount(::graph_std::BigRational);",
             "pub const fn out(self) -> &'a ::graph_std::BigRational",
-            "pub const AMOUNT_NOT_IN_SET: Mismatch",
+            "pub struct People(i32);",
             "(amount * ::graph_std::BigInt::from(by)) / ::graph_std::BigInt::from(3)",
         ],
     );
@@ -525,14 +542,15 @@ fn sets_against_their_target() {
         &expand(SET_FORMS, None),
         SETS,
         &[
-            "/// `Percent`: `in 0..=100`.",
-            "pub type Percent = i32;",
-            "#[must_use] pub const fn is_percent(x: i32) -> bool { matches!(x, 0..=100) }",
+            // a set narrower than its Rust type is a type of its own, made by its `new`
+            "pub struct Percent(i32);",
+            "pub const fn new(v: i32) -> ::core::result::Result<Self, ::graph_runtime::Refusal> { if matches!(v, 0..= 100) { Ok(Self(v)) } else { Err(Self::REFUSAL) } }",
+            // a set of every value of its Rust type is that type
             "/// Every value of the type is in the set. pub type Byte = u8;",
-            "pub type Level = i32;",
-            "pub const fn is_level(x: i32) -> bool { x >= 0 }",
-            "pub type Unit = f64;",
-            "pub const fn is_unit(x: f64) -> bool { x >= 0.0 && x <= 1.0 }",
+            "pub struct Level(i32);",
+            "if v >= 0 { Ok(Self(v)) }",
+            "pub struct Unit(f64);",
+            "if v >= 0.0 && v <= 1.0 { Ok(Self(v)) }",
         ],
     );
 }

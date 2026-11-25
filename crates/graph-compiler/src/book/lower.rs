@@ -65,6 +65,10 @@ pub struct BookItems {
     pub sets: Vec<SetItem>,
     /// The program's names of sets of many values that were worked out (`NamedSet`).
     pub named_sets: Vec<NamedSet>,
+    /// The inputs and outputs of the structs Rust runs whose set is one the program names,
+    /// the same set by what the compiler knows of both: (the struct's Rust name, whether it
+    /// is an output, the index of the input or output, the set's name).
+    pub set_of: Vec<(String, bool, usize, String)>,
     pub program: ast::Program,
     /// Names given a store with `extern`, with the path.
     pub externs: Vec<(ast::Name, Option<ast::RustPath>)>,
@@ -367,7 +371,7 @@ pub(crate) fn compile_program(
         return Err(e);
     }
     r?;
-    let named_sets = lw.named_sets();
+    let (named_sets, set_of) = lw.named_sets();
     let (plain_types, plain_consts) = lw.plain_items();
     let Lower {
         stores,
@@ -399,6 +403,7 @@ pub(crate) fn compile_program(
             known_sets,
             sets: set_items,
             named_sets,
+            set_of,
             program,
             externs,
             notes,
@@ -2890,8 +2895,9 @@ impl Lower<'_> {
     }
     /// The program's names of sets of many values (`NamedSet`), each worked out already (a
     /// name nothing read is not worked out for this).
-    fn named_sets(&mut self) -> Vec<NamedSet> {
+    fn named_sets(&mut self) -> (Vec<NamedSet>, Vec<(String, bool, usize, String)>) {
         let mut out = Vec::new();
+        let mut values: Vec<V> = Vec::new();
         for i in 0..self.ev.defs.len() {
             let def = self.ev.defs[i].clone();
             if def.lib {
@@ -2901,11 +2907,15 @@ impl Lower<'_> {
                 super::eval::DefState::Done(v) => v.clone(),
                 _ => continue,
             };
-            if !super::eval::is_value_set(&v) {
+            if matches!(v, V::Struct(_) | V::Val(_) | V::Never | V::Any) {
                 continue;
             }
             let desc = self.ev.to_desc(&v);
-            if self.ev.cx.repr_of(&desc, def.span).is_err() {
+            use crate::graph::Repr;
+            if !matches!(
+                self.ev.cx.repr_of(&desc, def.span),
+                Ok(Repr::Int(_) | Repr::Ratio(_) | Repr::BigRatio | Repr::F64 | Repr::F32 | Repr::Bool | Repr::Str)
+            ) {
                 continue;
             }
             let alias_of = match def.sources.as_slice() {
@@ -2915,9 +2925,72 @@ impl Lower<'_> {
                 },
                 _ => None,
             };
+            values.push(V::Ty(desc.clone()));
             out.push(NamedSet { name: def.name.clone(), span: def.span, desc, alias_of });
         }
-        out
+        // the inputs and outputs in one of these sets: the first written as itself
+        let mut order: Vec<usize> = (0..out.len()).collect();
+        order.sort_by_key(|k| out[*k].alias_of.is_some());
+        let mut set_of = Vec::new();
+        let exports: Vec<(String, Vec<Rc<Desc>>, Vec<Rc<Desc>>)> = self
+            .exports
+            .iter()
+            .filter_map(|e| match e {
+                Export::Graph(g) => Some((
+                    g.rust_name.clone(),
+                    g.ports.iter().map(|p| p.ty.clone()).collect(),
+                    g.outputs.iter().map(|o| o.desc.clone()).collect(),
+                )),
+                _ => None,
+            })
+            .collect();
+        // an output whose field the program writes in a named set (`now: Count: match …`)
+        // is of that set
+        let names_of: Vec<String> = out.iter().map(|n| n.name.clone()).collect();
+        for e in &self.exports {
+            let Export::Graph(g) = e else { continue };
+            let Some(&di) = self.ev.by_name.get(&g.name) else { continue };
+            for src in &self.ev.defs[di].sources {
+                let super::eval::Source::Stmt(st) = src else { continue };
+                let ast::ExprKind::Struct { entries } = &st.right.kind else { continue };
+                for en in entries {
+                    let ast::Entry::Statement(fst) = en else { continue };
+                    let ast::Left::Pattern(pt) = &fst.left else { continue };
+                    let mut x = &fst.right;
+                    while let ast::ExprKind::Binary { op: ast::BinOp::Both, left, .. } = &x.kind {
+                        x = left;
+                    }
+                    let ast::ExprKind::Name(n) = &x.kind else { continue };
+                    if !names_of.contains(&n.name) {
+                        continue;
+                    }
+                    for f in pt.names() {
+                        if let Some(k) = g.outputs.iter().position(|o| o.name == f.name) {
+                            set_of.push((g.rust_name.clone(), true, k, n.name.clone()));
+                        }
+                    }
+                }
+            }
+        }
+        for (rust, ins, outs) in exports {
+            for (is_out, descs) in [(false, ins), (true, outs)] {
+                for (k, d) in descs.iter().enumerate() {
+                    if set_of.iter().any(|x| x.0 == rust && x.1 == is_out && x.2 == k) {
+                        continue;
+                    }
+                    let dv = V::Ty(d.clone());
+                    for &n in &order {
+                        let same = self.ev.includes(&dv, &values[n]).unwrap_or(false)
+                            && self.ev.includes(&values[n], &dv).unwrap_or(false);
+                        if same {
+                            set_of.push((rust.clone(), is_out, k, out[n].name.clone()));
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        (out, set_of)
     }
 
 

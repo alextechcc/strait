@@ -11,16 +11,17 @@ mod slot {
 
 #[test]
 fn an_input_in_a_range_is_tested_against_its_two_ends() {
-    let mut g = slot::Slot::new(slot::SlotInputs { day: 31 }).expect("31 is a day");
+    let day = |v| slot::Day::new(v);
+    let mut g = slot::Slot::new(slot::SlotInputs { day: day(31).expect("31 is a day") });
     let s = g.settle();
     assert_eq!(s.twice(), 62);
     assert!(s.late());
-    assert!(slot::Slot::new(slot::SlotInputs { day: 1 }).is_ok());
-    assert!(slot::Slot::new(slot::SlotInputs { day: 0 }).is_err());
-    assert!(slot::Slot::new(slot::SlotInputs { day: 32 }).is_err());
-    // a setter that would leave the range is refused and keeps the old value
-    assert!(g.set_day(40).is_err());
-    assert!(g.set_day(5).is_ok());
+    assert!(day(1).is_ok());
+    assert!(day(0).is_err());
+    assert!(day(32).is_err());
+    // a value that would leave the range is refused by `Day`'s `new`, so no setter sees it
+    assert!(day(40).is_err());
+    g.set_day(day(5).unwrap());
     let s = g.settle();
     assert_eq!(s.twice(), 10);
     assert!(!s.late());
@@ -39,8 +40,7 @@ mod grade {
 #[test]
 fn arms_that_are_ranges() {
     let pass = |score| {
-        grade::Grade::new(grade::GradeInputs { score })
-            .expect("a score")
+        grade::Grade::new(grade::GradeInputs { score: grade::Score::new(score).expect("a score") })
             .settle()
             .pass()
     };
@@ -48,7 +48,7 @@ fn arms_that_are_ranges() {
     assert!(pass(100));
     assert!(!pass(49));
     assert!(!pass(0));
-    assert!(grade::Grade::new(grade::GradeInputs { score: 101 }).is_err());
+    assert!(grade::Score::new(101).is_err());
 }
 
 mod within {

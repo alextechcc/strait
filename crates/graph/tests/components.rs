@@ -9,7 +9,7 @@ graph::graph! {
 use graph_html::patch::{diff, parse, Dom, Node, Op, Rendered};
 
 fn card() -> ProfileCard {
-    ProfileCard::new(ProfileCardInputs { name: "Ann <ann@example.com>".into(), unread: 3, online: true }).unwrap()
+    ProfileCard::new(ProfileCardInputs { name: "Ann <ann@example.com>".into(), unread: Unread::new(3).unwrap(), online: true })
 }
 
 #[test]
@@ -47,7 +47,7 @@ fn a_settle_gives_the_ops_that_change_the_card_in_place() {
     // nothing given: nothing changed, and nothing to compare
     assert!(!c.settle().view_changed());
     // one number: one text
-    c.set_unread(4).unwrap();
+    c.set_unread(Unread::new(4).unwrap());
     let s = c.settle();
     assert!(s.view_changed());
     let now = parse(s.view());
@@ -70,8 +70,11 @@ fn a_settle_gives_the_ops_that_change_the_card_in_place() {
 
 #[test]
 fn an_unread_count_below_zero_is_refused() {
-    let mut c = card();
-    assert_eq!(c.set_unread(-1), Err(ProfileCard::UNREAD_NOT_UINT32));
+    let c = card();
+    let e = Unread::new(-1).unwrap_err();
+    assert_eq!(e, Unread::REFUSAL);
+    assert_eq!(e.set, "unread");
+    assert!(Unread::new(0).is_ok());
     assert!(!c.is_stale());
 }
 

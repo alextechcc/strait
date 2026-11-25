@@ -56,7 +56,7 @@ fn parts_of_a_list_with_no_end() {
     // a position and a length that arrive: worked out from the description, as the
     // compiler would
     for k in [0, 1, 7, 30] {
-        let mut g = Pick::new(PickInputs { k }).unwrap();
+        let mut g = Pick::new(PickInputs { k: K::new(k).unwrap() });
         let s = g.settle();
         assert_eq!(i64::from(s.one()), i64::from(k) * i64::from(k));
         let want: Vec<i32> = (0..k).map(|n| n * n).collect();

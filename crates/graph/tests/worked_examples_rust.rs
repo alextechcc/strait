@@ -278,10 +278,10 @@ mod grader {
 #[test]
 fn s18_6() {
     use grader::*;
-    assert!(Grader::new(GraderInputs { p: 101 }).is_err());
-    let mut g = Grader::new(GraderInputs { p: 70 }).unwrap();
+    assert!(Percent::new(101).is_err());
+    let mut g = Grader::new(GraderInputs { p: Percent::new(70).unwrap() });
     assert_eq!(*g.settle().value(), Grade::High);
-    assert!(g.set_p(-1).is_err());
-    g.set_p(10).unwrap();
+    assert!(Percent::new(-1).is_err());
+    g.set_p(Percent::new(10).unwrap());
     assert_eq!(*g.settle().value(), Grade::Low);
 }

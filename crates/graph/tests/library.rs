@@ -427,23 +427,21 @@ mod data_types {
 #[test]
 fn types_are_data() {
     use data_types::*;
+    // `p: Above5` says more than the Rust struct `Above5` (`value > 5`): its type is made by
+    // its `new`, which tests it
     assert!(
-        Again::new(AgainInputs {
-            p: Above5 { value: 3 }
-        })
-        .is_err(),
+        P::new(Above5 { value: 3 }).is_err(),
         "3 is not above 5: refused when given"
     );
+    assert!(P::new(Above5 { value: 6 }).is_ok());
     let mut g = Again::new(AgainInputs {
-        p: Above5 { value: 9 },
-    })
-    .unwrap();
+        p: P::new(Above5 { value: 9 }).unwrap(),
+    });
     assert_eq!(g.settle().value(), 9);
     let mut g = Moved::new(MovedInputs {
-        p: Above5 { value: 9 },
+        p: P::new(Above5 { value: 9 }).unwrap(),
         d: 1,
-    })
-    .unwrap();
+    });
     assert_eq!(g.settle().value(), 10);
     g.set_d(-9);
     assert_eq!(
@@ -466,11 +464,10 @@ mod struct_output {
 fn a_struct_output_is_its_store() {
     use struct_output::*;
     let mut g = Again::new(AgainInputs {
-        p: Above5 { value: 9 },
-    })
-    .unwrap();
-    // a listed field that holds a struct is one output, of its store's type
-    assert_eq!(g.settle().value(), Above5 { value: 9 });
+        p: P::new(Above5 { value: 9 }).unwrap(),
+    });
+    // a listed field that holds a struct is one output, of its store's type, lent
+    assert_eq!(g.settle().value(), &Above5 { value: 9 });
 }
 
 mod pick {
@@ -511,7 +508,7 @@ fn a_value_that_is_not_of_its_type_does_not_build() {
     // an output that may be empty: `new` tests `n` where Rust gives it (rule 4)
     let code = expand("Above5: { value: Int32: > 5 };\nf: { n: Int32, value: (Above5: { value: n }).value };\nexport f;");
     assert!(
-        code.contains("pub const fn new (inputs : FInputs) -> Result < Self , Mismatch >"),
+        code.contains("pub const fn new (inputs : FInputs) -> Result < Self , Refusal >"),
         "{code}"
     );
 }

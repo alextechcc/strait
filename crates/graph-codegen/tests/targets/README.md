@@ -49,6 +49,22 @@ Generated against target after it: `pace` 169 against 165, `price` 124 against 1
 | `file_inputs.rs` | `Out: { n, m, a: foo.a, b: baz.r }` over names of the file: `OutInputs { n, m }`, `OutOutputs { a, b }`, nothing for `foo.junk` or `baz.other` | 86 | 95 |
 | `overlap.rs` | `A: { n, p: Pair: { x: n }, twice: p.d }`, `B: { n, q: Pair: { x: n } }`: two structs, each its own `n`; one `Pair` type and one `fn` for the text, outside both modules | 188 | 174 |
 
+The Rust API of question 80 (the designer, 2026-11-24): a set narrower than its Rust type is
+a type of its own (`Count(i32)`, made by `Count::new`, refusing with a `graph_runtime::Refusal`
+that names the set), the same set is one type (`pub type Age = Count;`), a struct tests only its
+conditions, `to_inputs` and `update(|i| …)` change several inputs at once and test them
+together, and a field that holds a struct is kept whole and lent (`&'a Quantity`). Every target
+was rewritten to it first; `typed.rs` is new:
+
+| target | program | generated | target |
+| --- | --- | ---: | ---: |
+| `typed.rs` | `Count`, `Age: Count`, `Small: Count: < 10`, `Span` (`lo <= hi`), `Ages` | — | — |
+
+Lines (generated against target) after it: `pace` 177/169, `card` 146/130, `clamp` 412/331,
+`monitor` 427/374, `sets` 52/38, `scale_counter` 249/209, `shares` 308/259. Most of the
+difference is each `Refusal::new(set, inputs, reason, line, column)`, which `prettyplease` lays
+out one argument a line.
+
 ## Runner cells
 
 `runners/` holds the cells a notebook runs its program with (`graph_codegen::runner::cell`),
@@ -66,7 +82,10 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
 
 ## The rules the targets follow
 
-1. **Keep what the program reads, not what Rust gave.** An input read only through one
+1. **Keep what the program reads, and what Rust gave.** (Since question 80 the struct keeps
+   each input as given too, so that `to_inputs` gives it back and `update` can compare with
+   it; where it can be got back exactly from what is kept, as `clamp`'s `n` from its `i8`,
+   only that is kept.) Before: An input read only through one
    reduction is reduced at the door and the reduction is kept: `monitor` keeps the mean of
    its samples (an `f64`), not the `PoolVec`; `page` keeps the users as the map it reads them
    through, built by moving the `String`s out of the list, not the list and a copy of it. A
@@ -162,7 +181,9 @@ always has a last settle), which the macro wraps in `Some` for `Graph::last_sett
     or `Missing` is an `Option` (`Who::user`); a two-way test with no data a `bool`. No `dyn`
     was needed anywhere: every choice in these programs is closed, so dispatch is a `match`
     and everything else is monomorphic.
-13. **API.** Setters of `Copy` inputs take the type itself (`set_a(v: f64)`, which `const fn`
+13. **API.** (Question 80: an input of a set narrower than its Rust type takes the set's
+    type, `set_was(v: Count)`; `to_inputs` and `update` beside the setters; a struct output is
+    lent, `fn speed(self) -> &'a Quantity`.) Setters of `Copy` inputs take the type itself (`set_a(v: f64)`, which `const fn`
     needs); setters of `String` and list inputs keep `impl Into<…>`. Getters return `Copy`
     values by value and texts as `&str`. The view is `Copy`, so its getters take `self`, and
     a borrowed output borrows from the struct, not from the view: `fn html(self) -> &'a str`,

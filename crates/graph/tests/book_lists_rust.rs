@@ -319,7 +319,7 @@ mod quotient {
 #[test]
 fn floor_ceil_and_float_of_a_quotient_by_a_run_time_divisor() {
     use quotient::*;
-    let mut g = Q::new(QInputs { a: -7, b: 2 }).unwrap();
+    let mut g = Q::new(QInputs { a: -7, b: B::new(2).unwrap() });
     {
         let s = g.settle();
         assert_eq!((s.f() as i64, s.c() as i64, s.x()), (-4, -3, -3.5));

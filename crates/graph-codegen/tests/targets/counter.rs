@@ -22,6 +22,7 @@ export step;
 
 /// `Count`: `0..=999`. A value of it is one of the set: `new` tests it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Default, ::graph_ui::Interface)]
+#[interface(new)]
 pub struct Count(i32);
 impl Count {
     /// A value is refused when it is not in `Count`.

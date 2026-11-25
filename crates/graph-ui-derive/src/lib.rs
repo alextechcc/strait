@@ -98,7 +98,7 @@ fn body(fields: &Fields, path: Ts, struct_name: Option<&str>) -> Body {
     }
 }
 
-#[proc_macro_derive(Interface)]
+#[proc_macro_derive(Interface, attributes(interface))]
 pub fn derive_interface(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     let ident = &input.ident;
@@ -109,12 +109,15 @@ pub fn derive_interface(input: TokenStream) -> TokenStream {
     }
     let (impl_g, ty_g, where_g) = generics.split_for_impl();
     let (ui, to, from) = match &input.data {
-        // a value of a checked set (`pub struct Count(i32)`, its field private): edited and
-        // written as the value it holds, and read through its `new`, which refuses a value
-        // not in the set
+        // a value of a checked set (`#[interface(new)] pub struct Count(i32)`, its field
+        // private): edited and written as the value it holds, and read through its `new`,
+        // which refuses a value not in the set
         Data::Struct(s)
-            if matches!(&s.fields, Fields::Unnamed(u) if u.unnamed.len() == 1
-                && matches!(u.unnamed[0].vis, syn::Visibility::Inherited)) =>
+            if matches!(&s.fields, Fields::Unnamed(u) if u.unnamed.len() == 1)
+                && input.attrs.iter().any(|a| {
+                    a.path().is_ident("interface")
+                        && a.parse_args::<syn::Ident>().is_ok_and(|i| i == "new")
+                }) =>
         {
             let ty = &s.fields.iter().next().unwrap().ty;
             (

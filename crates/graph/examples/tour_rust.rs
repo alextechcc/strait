@@ -38,20 +38,17 @@ pub fn run() -> String {
     .unwrap();
 
     // `counter`: Rust gives the first `count`, and after that only the clicks. The first
-    // count is tested like any input: `count` is `in 0..=99`, so 500 is refused, with the
-    // reason (`COUNT_OUT_OF_RANGE`, where `count` is said), and `new` returns a `Result`.
-    let refused = Counter::new(CounterInputs {
-        count: 500,
-        clicks: VecList::from(vec![]),
-    });
-    let why = refused.err().map(|e| e == Counter::COUNT_OUT_OF_RANGE);
+    // count is tested like any input: `count` is `in 0..=99`, a set narrower than `i32`, so
+    // it is a type of its own, `Count`, that only `Count::new` makes. 500 is refused there,
+    // with the reason (`Count::REFUSAL`, where `count` is said); `Counter::new` has nothing
+    // left to test.
+    let why = Count::new(500).err().map(|e| e == Count::REFUSAL);
     writeln!(out, "a first count of 500: refused as out of range: {why:?}").unwrap();
     // 95 is in the set. `count()` is the count after the clicks: what `next` wrote.
     let mut counter = Counter::new(CounterInputs {
-        count: 95,
+        count: Count::new(95).expect("95 is in 0..=99"),
         clicks: VecList::from(vec![]),
-    })
-    .expect("95 is in 0..=99");
+    });
     for clicks in [vec![1, 1, 1], vec![], vec![1, 1, 1, 1]] {
         let n = clicks.len();
         counter.set_clicks(VecList::from(clicks));

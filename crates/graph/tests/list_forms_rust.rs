@@ -15,13 +15,13 @@ mod tuple {
 #[test]
 fn a_list_of_fixed_positions_is_a_tuple() {
     use tuple::*;
-    let mut g = Tagged::new(TaggedInputs { p: ("a".to_string(), 4) }).unwrap();
+    let mut g = Tagged::new(TaggedInputs { p: P::new(("a".to_string(), 4)).unwrap() });
     let s = g.settle();
     assert_eq!(s.label(), "a");
     assert_eq!(s.after(), 5);
-    // the member's set is tested where Rust gives it
-    assert!(g.set_p(("b".to_string(), 0)).is_err());
-    assert!(Tagged::new(TaggedInputs { p: ("a".to_string(), -1) }).is_err());
+    // the member's set is tested where Rust gives it: by the type of `p`
+    assert!(P::new(("b".to_string(), 0)).is_err());
+    assert!(P::new(("a".to_string(), -1)).is_err());
 }
 
 mod array {
@@ -35,11 +35,13 @@ mod array {
 fn a_counted_list_is_an_array() {
     use array::*;
     let xs: [i32; 3] = [1, 2, 3];
-    let mut g = Corners::new(CornersInputs { xs }).unwrap();
+    let mut g = Corners::new(CornersInputs { xs: Xs::new(xs).unwrap() });
     let s = g.settle();
     assert_eq!(s.first(), 1);
     assert_eq!(s.total(), 6);
-    assert!(g.set_xs([1, -2, 3]).is_err());
+    assert!(Xs::new([1, -2, 3]).is_err());
+    g.set_xs(Xs::new([0, 0, 7]).unwrap());
+    assert_eq!(g.settle().total(), 7);
 }
 
 // ---------------------------------------------------------------- a repeating group
@@ -55,13 +57,13 @@ mod groups {
 fn a_repeating_group_is_a_vec_of_tuples() {
     use groups::*;
     let xs: VecList<(i32, String)> = VecList::from_vec(vec![(1, "a".into()), (2, "b".into())]);
-    let mut g = Pairs::new(PairsInputs { xs }).unwrap();
+    let mut g = Pairs::new(PairsInputs { xs: Xs::new(xs).unwrap() });
     // the language sees the flat list: two groups of two are four members
     assert_eq!(g.settle().n(), 4);
     // a member outside its set, and more groups than the count allows, are refused
-    assert!(g.set_xs(VecList::from_vec(vec![(0, "a".into())])).is_err());
+    assert!(Xs::new(VecList::from_vec(vec![(0, "a".into())])).is_err());
     let four = (1..=4).map(|i| (i, "x".to_string())).collect::<Vec<_>>();
-    assert!(g.set_xs(VecList::from_vec(four)).is_err());
+    assert!(Xs::new(VecList::from_vec(four)).is_err());
 }
 
 // ---------------------------------------------------------------- members around a repeat
@@ -119,8 +121,9 @@ fn a_list_from_rust_is_checked_against_a_set_made_of_parts() {
     g.set_xs(VecList::from_vec(vec![]));
     assert!(g.settle().alternating());
     // the length that is a multiple of 3, tested where Rust gives the list
-    assert!(Threes::new(ThreesInputs { ys: VecList::from_vec(vec![1, 2, 3]) }).is_ok());
-    assert!(Threes::new(ThreesInputs { ys: VecList::from_vec(vec![1, 2]) }).is_err());
+    let ys = Ys::new(VecList::from_vec(vec![1, 2, 3])).unwrap();
+    assert_eq!(Threes::new(ThreesInputs { ys }).settle().n(), 3);
+    assert!(Ys::new(VecList::from_vec(vec![1, 2])).is_err());
 }
 
 // ---------------------------------------------------------------- lists the program works out
@@ -182,12 +185,12 @@ fn several_parts_of_any_length_are_a_tuple_of_the_parts() {
         "mid".to_string(),
         VecList::from_vec(vec![("a".to_string(), true)]),
     );
-    let mut g = Two::new(TwoInputs { xs }).unwrap();
+    let mut g = Two::new(TwoInputs { xs: Xs::new(xs).unwrap() });
     let s = g.settle();
     assert_eq!(s.n(), 5);
     assert_eq!(s.name(), "mid");
     let bad = (VecList::from_vec(vec![0]), "m".to_string(), VecList::from_vec(vec![]));
-    assert!(g.set_xs(bad).is_err());
+    assert!(Xs::new(bad).is_err());
 }
 
 // ---------------------------------------------------------------- a choice of several values
@@ -243,14 +246,14 @@ mod mixed {
 fn a_list_whose_members_vary_is_a_vec_of_an_enum() {
     use mixed::*;
     let xs = VecList::from_vec(vec![Cell::Int32(1), Cell::Str("a".into()), Cell::Int32(2)]);
-    let mut g = Mixed::new(MixedInputs { xs }).unwrap();
+    let mut g = Mixed::new(MixedInputs { xs: Xs::new(xs).unwrap() });
     let s = g.settle();
     assert_eq!(s.n(), 3);
     assert_eq!(s.first(), &Cell::Int32(1));
-    g.set_xs(VecList::from_vec(vec![])).unwrap();
+    g.set_xs(Xs::new(VecList::from_vec(vec![])).unwrap());
     assert_eq!(g.settle().first(), &Cell::Str("none".into()));
     // each member is tested where Rust gives it
-    assert!(g.set_xs(VecList::from_vec(vec![Cell::Int32(0)])).is_err());
+    assert!(Xs::new(VecList::from_vec(vec![Cell::Int32(0)])).is_err());
 }
 
 // ---------------------------------------------------------------- `[A; _] | [B; _]`: an enum of Vecs
@@ -271,23 +274,23 @@ mod one_kind {
 fn one_kind_for_the_whole_list_is_an_enum_of_vecs() {
     use one_kind::*;
     let xs = OneKindXs::Int32(VecList::from_vec(vec![1, 2, 3]));
-    let mut g = OneKind::new(OneKindInputs { xs }).unwrap();
+    let mut g = OneKind::new(OneKindInputs { xs: Xs::new(xs).unwrap() });
     let s = g.settle();
     assert_eq!(s.n(), 3);
     assert_eq!(s.first(), &OneKindFirst::Int32(1));
     assert_eq!(s.total(), 6);
-    g.set_xs(OneKindXs::Str(VecList::from_vec(vec!["a".into(), "b".into()]))).unwrap();
+    g.set_xs(Xs::new(OneKindXs::Str(VecList::from_vec(vec!["a".into(), "b".into()]))).unwrap());
     let s = g.settle();
     assert_eq!(s.n(), 2);
     assert_eq!(s.first(), &OneKindFirst::Str("a".into()));
     // the empty list is in both sets: either variant gives it
-    g.set_xs(OneKindXs::Str(VecList::from_vec(vec![]))).unwrap();
+    g.set_xs(Xs::new(OneKindXs::Str(VecList::from_vec(vec![]))).unwrap());
     assert_eq!(g.settle().n(), 0);
-    g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![]))).unwrap();
+    g.set_xs(Xs::new(OneKindXs::Int32(VecList::from_vec(vec![]))).unwrap());
     assert_eq!(g.settle().first(), &OneKindFirst::Int32(0));
     // each variant's list is tested against its own set where Rust gives it
-    assert!(g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![1, 0]))).is_err());
-    assert!(g.set_xs(OneKindXs::Int32(VecList::from_vec(vec![1, 2, 3, 4]))).is_err());
+    assert!(Xs::new(OneKindXs::Int32(VecList::from_vec(vec![1, 0]))).is_err());
+    assert!(Xs::new(OneKindXs::Int32(VecList::from_vec(vec![1, 2, 3, 4]))).is_err());
 }
 
 mod flags {

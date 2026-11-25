@@ -242,10 +242,10 @@ mod checked {
 #[test]
 fn an_input_with_a_condition_is_tested_when_given() {
     use checked::*;
-    assert!(Positive::new(PositiveInputs { n: 0 }).is_err());
-    let mut g = Positive::new(PositiveInputs { n: 5 }).expect("5 is above 0");
+    assert!(N::new(0).is_err());
+    let mut g = Positive::new(PositiveInputs { n: N::new(5).expect("5 is above 0") });
     assert_eq!(g.settle().twice(), 10);
-    assert!(g.set_n(-1).is_err());
+    assert!(N::new(-1).is_err());
 }
 
 // ---------------------------------------------------------------- section 11's pace
@@ -614,23 +614,21 @@ mod doors {
 #[test]
 fn a_float_bound_is_tested_when_given() {
     use doors::*;
-    assert!(Warm::new(WarmInputs { t: -300.0 }).is_err());
-    let mut g = Warm::new(WarmInputs { t: 20.0 }).expect("above absolute zero");
+    assert!(Celsius::new(-300.0).is_err());
+    let mut g = Warm::new(WarmInputs { t: Celsius::new(20.0).expect("above absolute zero") });
     assert_eq!(g.settle().twice(), 40.0);
-    assert!(g.set_t(-274.0).is_err());
+    assert!(Celsius::new(-274.0).is_err());
 }
 
 #[test]
 fn a_stored_field_with_a_narrower_set_is_tested_when_given() {
     use doors::*;
-    assert!(Pt::new(PtInputs {
-        p: P { x: 0, y: 1 }
-    })
-    .is_err());
+    // `pt`'s `p` is of a type of its own (`PtP`: the field's name, after the struct's, as
+    // the set's `P` is taken), whose `new` tests `x > 0`
+    assert!(PtP::new(P { x: 0, y: 1 }).is_err());
     let mut g = Pt::new(PtInputs {
-        p: P { x: 2, y: 3 },
-    })
-    .expect("x above 0");
+        p: PtP::new(P { x: 2, y: 3 }).expect("x above 0"),
+    });
     assert_eq!(g.settle().s(), 5);
 }
 
@@ -638,14 +636,10 @@ fn a_stored_field_with_a_narrower_set_is_tested_when_given() {
 fn the_members_of_a_list_are_tested_when_given() {
     use doors::*;
     use graph::graph_std::VecList;
-    assert!(Pos::new(PosInputs {
-        xs: VecList::from(vec![1, 0])
-    })
-    .is_err());
+    assert!(Xs::new(VecList::from(vec![1, 0])).is_err());
     let mut g = Pos::new(PosInputs {
-        xs: VecList::from(vec![1, 2]),
-    })
-    .expect("all above 0");
+        xs: Xs::new(VecList::from(vec![1, 2])).expect("all above 0"),
+    });
     assert_eq!(g.settle().n(), 2);
 }
 
@@ -765,7 +759,7 @@ fn an_exact_bound_is_compared_with_a_float_exactly() {
     ] {
         let exact = !t.is_nan()
             && (t.is_infinite() && t > 0.0 || !t.is_infinite() && f64_to_rat(t).unwrap() >= c);
-        let given = doors::Warm::new(doors::WarmInputs { t }).is_ok();
+        let given = doors::Celsius::new(t).is_ok();
         assert_eq!(given, exact, "t = {t:e}");
     }
 }
@@ -1249,7 +1243,7 @@ fn pace_expansion_is_only_what_the_program_does() {
 }
 
 const PACE_EXPANSION: &str = r##"
-pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed_amount : f64 , stale : bool , speed_amount_changed : bool , } # [derive (Clone , Copy , Debug , PartialEq , Default)]
+pub struct Pace { distance_amount : f64 , taken_amount : f64 , speed : Quantity , stale : bool , speed_amount_changed : bool , } # [derive (Clone , Copy , Debug , PartialEq , Default)]
 pub struct PaceInputs {
 pub distance_amount : f64 ,
 pub taken_amount : f64 , } # [derive (Clone , Copy)]
@@ -1263,14 +1257,17 @@ pub const TAKEN_DIMS : Dims = Dims { m : 0 , kg : 0 , s : 1 , a : 0 , k : 0 , mo
 pub const TAKEN_UNIT : Unit = Unit { dims : Self :: TAKEN_DIMS , scale : Ratio :: new_raw (3600 , 1) , offset : Ratio :: new_raw (0 , 1) , short_name : "h" } ; # [doc = " `speed_dims`, known when compiling."]
 pub const SPEED_DIMS : Dims = Dims { m : 1 , kg : 0 , s : - 1 , a : 0 , k : 0 , mol : 0 , cd : 0 } ; # [doc = " `speed_unit`, known when compiling."]
 pub const SPEED_UNIT : Unit = Unit { dims : Self :: SPEED_DIMS , scale : Ratio :: new_raw (5 , 18) , offset : Ratio :: new_raw (0 , 1) , short_name : "km/h" } ; # [must_use]
-pub const fn new (inputs : PaceInputs) -> Self { let PaceInputs { distance_amount , taken_amount , } = inputs ; Self { distance_amount , taken_amount , speed_amount : distance_amount / taken_amount , stale : false , speed_amount_changed : false , } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
-pub const fn set_distance_amount (& mut self , v : f64) { if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . stale = true ; } } # [doc = r" Set this input; what reads it is worked out again by `settle`."]
+pub const fn new (inputs : PaceInputs) -> Self { let PaceInputs { distance_amount , taken_amount , } = inputs ; Self { distance_amount , taken_amount , speed : Quantity { amount : distance_amount / taken_amount } , stale : false , speed_amount_changed : false , } } # [doc = r" The inputs the next `settle` works from, as Rust gives them."]
+pub const fn to_inputs (& self) -> PaceInputs { PaceInputs { distance_amount : self . distance_amount , taken_amount : self . taken_amount , } } # [doc = r" Changes several inputs at once: `f` is given the inputs as they are; the"] # [doc = r" struct's conditions are tested on all of them as `f` leaves them, and then each"] # [doc = r" is given to what its setter does (only what changed is worked out again)."] # [doc = r" Refused, nothing changes."]
+pub fn update (& mut self , f :
+impl FnOnce (& mut PaceInputs)) { let mut inputs = self . to_inputs () ; f (& mut inputs) ; self . set_distance_amount (inputs . distance_amount) ; self . set_taken_amount (inputs . taken_amount) ; } # [doc = " Set this input; what reads it is worked out again by `settle`."]
+pub const fn set_distance_amount (& mut self , v : f64) { if self . distance_amount . to_bits () != v . to_bits () { self . distance_amount = v ; self . stale = true ; } } # [doc = " Set this input; what reads it is worked out again by `settle`."]
 pub const fn set_taken_amount (& mut self , v : f64) { if self . taken_amount . to_bits () != v . to_bits () { self . taken_amount = v ; self . stale = true ; } } # [doc = r" Would `settle` do any work?"]
 pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every output up to date with the current inputs."]
-pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let speed_amount = self . distance_amount / self . taken_amount ; self . speed_amount_changed = self . speed_amount . to_bits () != speed_amount . to_bits () ; self . speed_amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = " The outputs of the last settle."]
+pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let speed_amount = self . distance_amount / self . taken_amount ; self . speed_amount_changed = self . speed . amount . to_bits () != speed_amount . to_bits () ; self . speed . amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = " The outputs of the last settle."]
 pub const fn settled (& self) -> PaceSettled < '_ > { PaceSettled { g : self } } }
-impl PaceSettled < '_ > {
-pub const fn speed (self) -> Quantity { Quantity { amount : self . g . speed_amount } } # [doc = r" Whether this output changed in the last settle."]
+impl < 'a > PaceSettled < 'a > {
+pub const fn speed (self) -> & 'a Quantity { & self . g . speed } # [doc = r" Whether this output changed in the last settle."]
 pub const fn speed_changed (self) -> bool { self . g . speed_amount_changed }
 pub const fn distance_dims (self) -> Dims { Pace :: DISTANCE_DIMS }
 pub const fn distance_unit (self) -> Unit { Pace :: DISTANCE_UNIT }
@@ -1278,7 +1275,7 @@ pub const fn taken_dims (self) -> Dims { Pace :: TAKEN_DIMS }
 pub const fn taken_unit (self) -> Unit { Pace :: TAKEN_UNIT }
 pub const fn speed_dims (self) -> Dims { Pace :: SPEED_DIMS }
 pub const fn speed_unit (self) -> Unit { Pace :: SPEED_UNIT } # [doc = r" The outputs by value."] # [must_use]
-pub const fn to_outputs (self) -> PaceOutputs { PaceOutputs { speed : self . speed () , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ; } const _ : () = { 
+pub const fn to_outputs (self) -> PaceOutputs { PaceOutputs { speed : self . g . speed , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ; } const _ : () = {
 "##;
 
 #[test]
@@ -1334,4 +1331,84 @@ fn extern_for_a_defined_name_is_export_now() {
         code.contains("E-EXPORT") && code.contains("does not define `y`"),
         "{code}"
     );
+}
+
+// ---------------------------------------------------------------- a condition over two inputs
+
+const SPAN: &str = "Span: { lo: Int32, hi: Int32, lo <= hi: true, width: hi - lo };";
+
+mod span {
+    graph::graph! {
+        Span: { lo: Int32, hi: Int32, lo <= hi: true, width: hi - lo };
+        Pt:    { x: Int32, y: Int32 };
+        moved: { a: Int16, p: Pt: { x: a * 2, y: a + 1 }, both: p.x + p.y };
+        export Span;
+        export Pt;
+        export moved;
+    }
+}
+
+/// The `width` the evaluator gives `Span` of these inputs, or `None` when it refuses them.
+fn evaluated_width(lo: i32, hi: i32) -> Option<String> {
+    let src = format!("{SPAN}\nasked: (Span: {{ lo: {lo}, hi: {hi} }}).width;");
+    graph_compiler::Source::text(&src).evaluate().ok()?.show("asked").ok()
+}
+
+#[test]
+fn a_condition_over_two_inputs_agrees_with_the_evaluator() {
+    use span::*;
+    for (lo, hi) in [(2, 9), (0, 0), (-5, 5), (9, 2), (1, 0), (i32::MIN, i32::MAX)] {
+        let rust = Span::new(SpanInputs { lo, hi }).map(|mut g| g.settle().width().to_string());
+        assert_eq!(rust.as_ref().ok(), evaluated_width(lo, hi).as_ref(), "({lo}, {hi})");
+        if let Err(e) = rust {
+            assert_eq!(e.set, "Span", "{e}");
+        }
+    }
+    // a refused update changes nothing: not the inputs, not the outputs of the last settle
+    let mut g = Span::new(SpanInputs { lo: 2, hi: 9 }).unwrap();
+    g.settle();
+    let e = g
+        .update(|i| {
+            i.lo = 50;
+            i.hi = 40;
+        })
+        .unwrap_err();
+    assert_eq!(evaluated_width(50, 40), None, "the evaluator refuses (50, 40) too");
+    assert_eq!(g.to_inputs(), SpanInputs { lo: 2, hi: 9 });
+    assert!(!g.is_stale());
+    assert_eq!(g.settled().width(), 7);
+    assert_eq!(g.settled().to_outputs(), g.settle().to_outputs());
+    // the refusal names the struct and the inputs its test reads, as they are written
+    assert_eq!((e.set, e.inputs), ("Span", "lo, hi"), "{e}");
+}
+
+#[test]
+fn two_inputs_valid_only_together_are_given_together() {
+    use span::*;
+    let mut g = Span::new(SpanInputs { lo: 2, hi: 9 }).unwrap();
+    assert_eq!(g.settle().width(), 7);
+    // one at a time, the first is refused (20 > 9), and the struct keeps `lo`
+    assert!(g.set_lo(20).is_err());
+    assert_eq!(g.to_inputs(), SpanInputs { lo: 2, hi: 9 });
+    // together, they are tested together
+    g.update(|i| {
+        i.lo = 20;
+        i.hi = 30;
+    })
+    .unwrap();
+    assert_eq!(g.to_inputs(), SpanInputs { lo: 20, hi: 30 });
+    assert_eq!(g.settle().width().to_string(), evaluated_width(20, 30).unwrap());
+}
+
+#[test]
+fn a_struct_output_is_lent() {
+    use span::*;
+    let mut g = Moved::new(MovedInputs { a: 4 });
+    // checked when compiling: the getter gives a reference into the struct
+    let p: &Pt = g.settle().p();
+    assert_eq!(p, &Pt { x: 8, y: 5 });
+    assert_eq!(*g.settled().p(), Pt { x: 8, y: 5 });
+    assert_eq!(g.settled().both(), 13);
+    // `to_outputs` still gives the outputs by value
+    assert_eq!(g.settled().to_outputs().p, Pt { x: 8, y: 5 });
 }

@@ -44,6 +44,10 @@ impl VisitMut for Add {
             }
             syn::Item::Struct(s) if crosses_the_door(&s.vis, &s.generics, Some(&s.fields)) => {
                 s.attrs.push(derive);
+                // a value of a checked set is read through its `new`
+                if matches!(&s.fields, syn::Fields::Unnamed(_)) {
+                    s.attrs.push(syn::parse_quote!(#[interface(new)]));
+                }
                 self.0.push(s.ident.to_string());
             }
             _ => {}

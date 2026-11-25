@@ -88,28 +88,18 @@ mod lens {
 #[test]
 fn a_lists_length_is_tested_at_the_door() {
     use graph::graph_std::VecList;
-    assert!(lens::S::new(lens::SInputs {
-        xs: VecList::from(vec![7; 300])
-    })
-    .is_err());
-    let mut g = lens::S::new(lens::SInputs {
-        xs: VecList::from(vec![7, 8]),
-    })
-    .unwrap();
+    // each struct's `xs` is of the type `SInputs::xs` and `MInputs::xs` name, whose `new`
+    // tests the length (and the members) its set says
+    let s_xs = |v: Vec<i32>| lens::Xs::new(VecList::from(v));
+    let m_xs = |v: Vec<i32>| lens::Xs::new(VecList::from(v));
+    assert!(s_xs(vec![7; 300]).is_err());
+    let mut g = lens::S::new(lens::SInputs { xs: s_xs(vec![7, 8]).unwrap() });
     assert_eq!(g.settle().out(), 2);
-    assert!(g.set_xs(VecList::from(vec![1, 2, 3])).is_err());
-    assert!(lens::M::new(lens::MInputs {
-        xs: VecList::from(vec![])
-    })
-    .is_err());
-    assert!(lens::M::new(lens::MInputs {
-        xs: VecList::from(vec![1, -1])
-    })
-    .is_err());
-    let mut g = lens::M::new(lens::MInputs {
-        xs: VecList::from(vec![1, 2]),
-    })
-    .unwrap();
+    assert!(s_xs(vec![1, 2, 3]).is_err());
+    assert!(m_xs(vec![]).is_err(), "`m`'s `xs` has at least one member");
+    assert!(m_xs(vec![1, -1]).is_err(), "`m`'s members are above 0");
+    assert!(m_xs(vec![1, 2, 3, 4]).is_ok(), "`m`'s `xs` has no upper length");
+    let mut g = lens::M::new(lens::MInputs { xs: m_xs(vec![1, 2]).unwrap() });
     assert_eq!(g.settle().n(), 2);
 }
 
@@ -196,9 +186,8 @@ mod counter {
 fn a_kept_field_proven_to_fit_runs() {
     let mut g = counter::Counter::new(counter::CounterInputs {
         count: i32::MAX - 1,
-        step: 1,
-    })
-    .unwrap();
+        step: counter::Step::new(1).unwrap(),
+    });
     assert_eq!(g.settle().total(), i32::MAX);
     assert_eq!(g.settle().total(), 0, "past `Int32`, the match gives 0");
 }
