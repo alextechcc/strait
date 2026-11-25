@@ -57,19 +57,20 @@ fn a_set_gets_its_type_and_its_test_and_where_structs_read_it() {
     let (app, mut sid) = with_cells(&["count: Int32: >= 0;\nCount: in 0..=99;", "p: { count, twice: count * 2 };\nq: { c: Count, d: Int32, total: c + d };"]);
     let v = call(&app, &mut sid, "GET", "/api/rust_for", "name=Count", String::new());
     let focused = v["focused"].as_str().unwrap_or_else(|| panic!("{v:#}"));
-    assert!(focused.contains("pub type Count = i32;"), "{focused}");
-    assert!(focused.contains("pub const fn is_count(x: i32) -> bool"), "{focused}");
-    assert!(focused.replace(' ', "").contains("matches!(x,0..=99)"), "{focused}");
+    // a set narrower than its Rust type is a type of its own, made by its `new`
+    assert!(focused.contains("pub struct Count(i32);"), "{focused}");
+    assert!(focused.contains("pub const fn new(v: i32)"), "{focused}");
+    assert!(focused.replace(' ', "").contains("matches!(v,0..=99)"), "{focused}");
     // `q` reads it: its inputs and its door, as if exported
     assert_eq!(v["used_by"], json!(["q.c"]), "{v:#}");
     let uses = v["uses"].as_str().unwrap();
     assert!(uses.contains("mod q") && uses.contains("pub struct QInputs"), "{uses}");
     assert!(uses.contains("pub const fn new(inputs: QInputs)") && uses.contains("fn set_c("), "{uses}");
     assert!(!uses.contains("fn set_d("), "only the setters of the fields that read it: {uses}");
-    // a lower-case name: its type in UpperCamel, its test in snake case
+    // a lower-case name: its type in UpperCamel
     let v = call(&app, &mut sid, "GET", "/api/rust_for", "name=count", String::new());
     let focused = v["focused"].as_str().unwrap_or_else(|| panic!("{v:#}"));
-    assert!(focused.contains("pub type Count = i32;") && focused.contains("x >= 0"), "{focused}");
+    assert!(focused.contains("pub struct Count(i32);") && focused.contains("v >= 0"), "{focused}");
     assert_eq!(v["used_by"], json!(["p.count"]), "{v:#}");
     // a struct is no set: nothing of the kind
     let v = call(&app, &mut sid, "GET", "/api/rust_for", "name=q", String::new());

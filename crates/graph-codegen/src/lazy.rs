@@ -172,7 +172,9 @@ impl<'c> Gen<'c> {
                 && !in_struct.contains(t)
                 && !read_elsewhere_but_steps(&ge, &roots, t)
                 && guard_is_true(&p.guards[t])
+                && self.is_cheap(*t, &p)
             {
+                // (a costly step keeps a cell: its reader may be worked out again alone)
                 hosted.insert(*t);
             }
         }
@@ -229,7 +231,19 @@ impl<'c> Gen<'c> {
             let (lets, e) = (pre, body);
             let lets: Vec<TokenStream> = lets;
             if inline.contains(&t) {
-                inline_exprs.insert(slot.to_string(), quote!({ #(#lets)* #e }));
+                let whole = quote!(#(#lets)* #e);
+                let made = match self.free_step(&whole, &ge.ports) {
+                    Some((params, args, body)) if !self.is_copy(&tr) => {
+                        self.out.helpers.push(quote! {
+                            fn #slot(#(#params),*) -> #ty {
+                                #body
+                            }
+                        });
+                        quote!(#slot(#(#args),*))
+                    }
+                    _ => quote!({ #whole }),
+                };
+                inline_exprs.insert(slot.to_string(), made);
                 continue;
             }
             let vis = if public.contains_key(&t) { quote!(pub) } else { quote!() };
@@ -252,7 +266,20 @@ impl<'c> Gen<'c> {
             } else {
                 quote!()
             };
-            let init = quote!(|| { #(#lets)* #e });
+            // a step that reads only inputs is a `fn` of them (two structs that make it the
+            // same way share it: `share_steps`)
+            let whole = quote!(#(#lets)* #e);
+            let init = match self.free_step(&whole, &ge.ports) {
+                Some((params, args, body)) if !self.is_copy(&tr) => {
+                    self.out.helpers.push(quote! {
+                        fn #slot(#(#params),*) -> #ty {
+                            #body
+                        }
+                    });
+                    quote!(|| #slot(#(#args),*))
+                }
+                _ => quote!(|| { #whole }),
+            };
             methods.push(if tr == Repr::Str {
                 quote! {
                     #doc
@@ -529,11 +556,14 @@ impl<'c> Gen<'c> {
         // inputs that are not `Clone` (a Rust type of the program's): no copy to compare with,
         // so every cell is forgotten; with conditions to test, no copy to go back to either
         let (inputs_derive, outputs_derive, main_derive) = self.type_derives(ge, &out_reprs, false)?;
-        let cloned = inputs_derive.to_string().contains("Clone");
-        if !cloned && any_check {
-            self.lazy = false;
-            return Ok(None);
-        }
+        // (a Rust type of the program's is compared with `==` when it is given, as before,
+        // and copied to be compared: it is asked to be `Clone` as well)
+        let inputs_derive = if inputs_derive.to_string().contains("Clone") {
+            inputs_derive
+        } else {
+            quote!(#[derive(Clone)] #inputs_derive)
+        };
+        let cloned = true;
         let forgets = if cloned {
             forgets
         } else {
@@ -705,6 +735,101 @@ impl<'c> Gen<'c> {
             }
         }))
     }
+}
+
+impl<'c> Gen<'c> {
+    /// A step's work as a `fn` of the inputs it reads (`self.inputs.n` read as `n`, a `Copy`
+    /// one by value, another by reference): its parameters, the arguments that give them,
+    /// and the body; `None` when it reads anything else of the struct.
+    fn free_step(&mut self, body: &TokenStream, ports: &[Port]) -> Option<(Vec<TokenStream>, Vec<TokenStream>, TokenStream)> {
+        let mut read: BTreeSet<String> = BTreeSet::new();
+        let replaced = inputs_as_params(body.clone(), &mut read)?;
+        let mut copies: BTreeMap<String, bool> = BTreeMap::new();
+        let (mut params, mut args) = (Vec::new(), Vec::new());
+        for (i, port) in ports.iter().enumerate() {
+            if !read.contains(&port.name) {
+                continue;
+            }
+            let x = Ident::new(&port.name, port.span);
+            let pr = self.cx.repr_of(&port.ty, port.span).ok()?;
+            let ty = match self.port_nt.get(&i) {
+                Some(id) => quote!(#id),
+                None => self.ty(&pr),
+            };
+            let copy = self.is_copy(&pr);
+            copies.insert(port.name.clone(), copy);
+            if copy {
+                params.push(quote!(#x: #ty));
+                args.push(quote!(self.inputs.#x));
+            } else {
+                params.push(quote!(#x: &#ty));
+                args.push(quote!(&self.inputs.#x));
+            }
+        }
+        let body = deref_params(replaced, &copies);
+        Some((params, args, body))
+    }
+}
+
+/// `self.inputs.x` as `x`, noting each; `None` when anything else of `self` is read.
+fn inputs_as_params(ts: TokenStream, read: &mut BTreeSet<String>) -> Option<TokenStream> {
+    use proc_macro2::{Group, TokenTree};
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    let is_dot = |t: Option<&TokenTree>| matches!(t, Some(TokenTree::Punct(p)) if p.as_char() == '.');
+    let mut out: Vec<TokenTree> = Vec::new();
+    let mut k = 0;
+    while k < v.len() {
+        match &v[k] {
+            TokenTree::Group(g) => {
+                let mut ng = Group::new(g.delimiter(), inputs_as_params(g.stream(), read)?);
+                ng.set_span(g.span());
+                out.push(TokenTree::Group(ng));
+                k += 1;
+            }
+            TokenTree::Ident(i) if i == "self" => {
+                let inputs = is_dot(v.get(k + 1))
+                    && matches!(v.get(k + 2), Some(TokenTree::Ident(n)) if n == "inputs")
+                    && is_dot(v.get(k + 3));
+                let Some(TokenTree::Ident(x)) = v.get(k + 4).filter(|_| inputs) else { return None };
+                read.insert(x.to_string());
+                // (marked, to be read by value or through the reference)
+                out.push(TokenTree::Ident(format_ident!("__param_{}", x)));
+                k += 5;
+            }
+            t => {
+                out.push(t.clone());
+                k += 1;
+            }
+        }
+    }
+    Some(out.into_iter().collect())
+}
+
+/// The marked parameters as they are passed: a `Copy` one by name, another through its
+/// reference (`(*xs)`).
+fn deref_params(ts: TokenStream, copies: &BTreeMap<String, bool>) -> TokenStream {
+    use proc_macro2::{Group, TokenTree};
+    ts.into_iter()
+        .flat_map(|t| -> Vec<TokenTree> {
+            match t {
+                TokenTree::Group(g) => {
+                    let mut ng = Group::new(g.delimiter(), deref_params(g.stream(), copies));
+                    ng.set_span(g.span());
+                    vec![TokenTree::Group(ng)]
+                }
+                TokenTree::Ident(i) if i.to_string().starts_with("__param_") => {
+                    let n = i.to_string()["__param_".len()..].to_string();
+                    let x = format_ident!("{}", n);
+                    if copies.get(&n).copied().unwrap_or(true) {
+                        vec![TokenTree::Ident(x)]
+                    } else {
+                        quote!((*#x)).into_iter().collect()
+                    }
+                }
+                t => vec![t],
+            }
+        })
+        .collect()
 }
 
 /// The view's reads of steps (`self.g.speed_amount`, `self.g.text.clone()`) as the steps'

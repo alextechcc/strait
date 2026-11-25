@@ -318,8 +318,8 @@ fn child_html<N: AsNode>(c: &Child<'_, N>) -> String {
 /// roots past the first is not looked at); when the two are not the same element, the one op
 /// is to replace it.
 ///
-/// Call it for the outputs whose `…_changed()` is true: the struct already knows which parts
-/// of the page nothing reached, and those are not looked at.
+/// Call it with the part a reader kept and the part read again: a part nothing changed is
+/// the same value, and need not be asked.
 pub fn diff<N: AsNode, M: AsNode>(old: &[N], new: &[M]) -> Vec<Op> {
     let mut ops = Vec::new();
     let (o, n) = (children(old), children(new));

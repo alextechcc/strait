@@ -81,7 +81,7 @@ fn a_rule_over_names_that_arrive_is_a_hashmap() {
     prices = prices.insert("pear".to_string(), 3);
     let mut g = Inv::new(InvInputs { prices, at: "pear".into() });
     assert_eq!(g.found(), 3);
-    g.set_at("kiwi".into());
+    g.set_at("kiwi");
     assert_eq!(g.found(), -1);
 }
 

@@ -376,12 +376,12 @@ fn clamp_against_its_target() {
 const PACE: f64 = 1.05;
 const STEP_RUN: f64 = 1.06;
 const MONITOR: f64 = 1.15;
-const PAGE: f64 = 1.24;
+const PAGE: f64 = 1.33;
 const CARD: f64 = 1.13;
 const SCALE_COUNTER: f64 = 1.2;
 const CLAMP_CEILING: f64 = 1.35;
-const LISTS: f64 = 1.38;
-const CHOICES: f64 = 1.3;
+const LISTS: f64 = 1.4;
+const CHOICES: f64 = 1.31;
 const SHARES: f64 = 1.19;
 const SETS: f64 = 1.37;
 

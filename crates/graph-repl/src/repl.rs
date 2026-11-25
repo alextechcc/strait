@@ -1357,7 +1357,12 @@ pub fn rust_for(src: &str, files: Files, name: &str) -> Result<RustOf, String> {
     let test = format!("is_{}", graph_compiler::book::lower::snake_case(name));
     let (focused, items) = focused_items(&file, &[name.to_string(), camel.clone(), test]);
     // a set: what the structs that use it make of it
-    let is_set = file.items.iter().any(|i| matches!(i, syn::Item::Type(t) if t.ident == camel));
+    // (a type alias, or a set's own type: `pub struct Count(i32)`)
+    let is_set = file.items.iter().any(|i| match i {
+        syn::Item::Type(t) => t.ident == camel,
+        syn::Item::Struct(s) => s.ident == camel && matches!(&s.fields, syn::Fields::Unnamed(u) if u.unnamed.len() == 1),
+        _ => false,
+    });
     let (uses, used_by) = if is_set { set_uses(src, files, name) } else { (String::new(), Vec::new()) };
     let (types, impls) = match syn::parse_file(&focused) {
         Ok(f) => split_kinds(&f),

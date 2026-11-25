@@ -2345,6 +2345,11 @@ stages, each with the workspace's tests.
   that may trap or call templates are still written by `graph_pass`, settled. The Graph
   trait is `try_new` and `outputs(&mut self)`. tidy's `drop_rebindings` no longer folds a
   copy taken before `&mut self.f` is lent.
+- A step that reads only inputs and is not `Copy` is a free `fn` of them (`share_steps`
+  writes it once for two exports); a costly step keeps its cell even with one reader; inputs
+  holding a Rust type of the program's are asked to be `Clone` (they were already compared
+  with `==`). The runner's facts give kept fields by the struct's module and by its name in
+  the program (`Sensor`, module `sensor`): the Steps fit of the sensor notebook.
 - **Inputs implied again** (question 78 revised): `E-IMPLIED` (internal) names the names of
   the file an export reads; `struct_item` writes `n: ^n` into its braces and lowers it again;
   what was added is not an output (`drop_listed`). `E-UNLISTED`, `E-UNUSED-INPUT` are gone.

@@ -241,7 +241,12 @@ pub fn facts(program: &str, files: Files, runs: &[Runs]) -> Facts {
                 n.1 = info.name.clone();
             }
             let kept: Vec<String> = info.inputs.iter().filter(|(p, _, kept)| *kept && p.len() == 1).map(|(p, _, _)| p[0].clone()).collect();
+            // by the struct's module (`sensor`, as the cell names it) and by the program's
+            // name for it (`Sensor`)
             if !kept.is_empty() {
+                if info.name != r.name {
+                    out.kept.push((info.name.clone(), kept.clone()));
+                }
                 out.kept.push((r.name.clone(), kept));
             }
         }

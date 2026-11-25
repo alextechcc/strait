@@ -428,6 +428,6 @@ fn sets_of_numbers_are_written_as_a_rust_programmer_would() {
         "Gap: Int: ((>= 1: <= 3) | (>= 7: <= 9));\nEven: Int: % 2 == 0;\ncheck: { d: Int32, gap: d is Gap, even: d is Even };\nexport check;",
     );
     let flat: String = code.split_whitespace().collect();
-    assert!(flat.contains("matches!(d,1..=3|7..=9)"), "{code}");
-    assert!(flat.contains("d%2==0"), "{code}");
+    assert!(flat.contains("matches!(self.inputs.d,1..=3|7..=9)"), "{code}");
+    assert!(flat.contains("self.inputs.d%2==0"), "{code}");
 }

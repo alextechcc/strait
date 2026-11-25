@@ -60,20 +60,20 @@ fn a_struct_narrowed_by_only_is_a_plain_rust_struct() {
 fn the_evaluator_and_rust_agree() {
     use shapes::*;
     for (x, y) in [(3, 4), (-2, 7), (0, 0)] {
-        let mut g = Norm::new(NormInputs { p: Point { x, y } });
+        let g = Norm::new(NormInputs { p: Point { x, y } });
         let want = value(&format!("{SHAPES} v: (norm: {{ p: {{ x: {x}, y: {y} }} }}).n;"), "v");
-        assert_eq!(g.settle().n().to_string(), want, "{x} {y}");
+        assert_eq!(g.n().to_string(), want, "{x} {y}");
     }
     let ps = vec![Point { x: 1, y: 2 }, Point { x: 3, y: 4 }];
-    let mut t = Total::new(TotalInputs { ps: graph::graph_std::VecList::from(ps) });
+    let t = Total::new(TotalInputs { ps: graph::graph_std::VecList::from(ps) });
     let want = value(&format!("{SHAPES} v: (total: {{ ps: [{{ x: 1, y: 2 }}, {{ x: 3, y: 4 }}] }}).n;"), "v");
-    assert_eq!(t.settle().n().to_string(), want);
+    assert_eq!(t.n().to_string(), want);
     let mut a = Area::new(AreaInputs { shape: AreaShape::V0(Circle { r: 2 }) });
     let want = value(&format!("{SHAPES} v: (area: {{ shape: {{ r: 2 }} }}).value;"), "v");
-    assert_eq!(a.settle().value().to_string(), want);
+    assert_eq!(a.value().to_string(), want);
     a.set_shape(AreaShape::V1(Square { side: 5 }));
     let want = value(&format!("{SHAPES} v: (area: {{ shape: {{ side: 5 }} }}).value;"), "v");
-    assert_eq!(a.settle().value().to_string(), want);
+    assert_eq!(a.value().to_string(), want);
 }
 
 mod badge {
@@ -95,6 +95,6 @@ fn a_component_narrowed_by_only_writes_what_the_evaluator_writes() {
          v: (card: {{ label: \"a<b\" }}).page;"
     );
     let want = value(&src, "v");
-    let mut c = badge::Card::new(badge::CardInputs { label: "a<b".into() });
-    assert_eq!(format!("{:?}", c.settle().page()), want);
+    let c = badge::Card::new(badge::CardInputs { label: "a<b".into() });
+    assert_eq!(format!("{:?}", c.page()), want);
 }
