@@ -677,7 +677,9 @@ impl Lower<'_> {
                         continue;
                     }
                 };
-                if a.computed.is_empty() && !a.given.is_empty() {
+                // (an exported one with conditions is a struct Rust runs: its `new` tests
+                // them, as for any struct with conditions)
+                if a.computed.is_empty() && !a.given.is_empty() && !self.runs_conditions(&name, &a)? {
                     store_defs.insert(i);
                 }
             }
@@ -1296,7 +1298,8 @@ impl Lower<'_> {
             && a.computed.iter().all(|(_, v)| {
                 matches!(v, V::List(l) if l.tail.is_none() && l.items.iter().all(|x| matches!(x, V::Val(_))))
             });
-        if a.computed.is_empty() || all_known {
+        let conditions = self.runs_conditions(&name, &a)?;
+        if (a.computed.is_empty() || all_known) && !conditions {
             if a.given.is_empty() {
                 self.known_struct(&name, sv, span)?;
             }
@@ -1452,7 +1455,7 @@ impl Lower<'_> {
                 format!("not built yet: in a choice made as the program runs, the field `{f}` of a struct `{name}` reads needs itself (inside braces `{f}` is the new struct's own field), so that arm is empty and Rust would refuse at the door every input that reaches it. Name the outer value in the arm (`m: > 0 => … {{ {f}: m - 1 }}`); a struct that combines with itself on values from Rust has no Rust form yet"),
             ));
         }
-        if outs.is_empty() && self.known_struct_outs.is_empty() {
+        if outs.is_empty() && self.known_struct_outs.is_empty() && !conditions {
             // no output at all: the struct has no Rust item, and the reason is the field
             // that could not be made one (never an export that silently gives nothing)
             return Err(left_out.into_iter().next().unwrap_or_else(|| {
@@ -1786,6 +1789,14 @@ impl Lower<'_> {
         }
         self.exports.push(Export::Graph(ge));
         Ok(())
+    }
+
+    /// Whether an exported struct with fields Rust gives has conditions (`lo <= hi: true`):
+    /// then it is a struct Rust runs, whose `new` tests them, even with nothing to work out.
+    fn runs_conditions(&mut self, name: &str, a: &Analysis) -> Result<bool, Error> {
+        Ok(self.exported.contains(name)
+            && !a.given.is_empty()
+            && !self.ev.struct_conditions(&a.this)?.is_empty())
     }
 
     /// The names of the file an exported struct reads as values that are not fields of it:
@@ -2522,13 +2533,19 @@ impl Lower<'_> {
                 captured: vec![],
             });
             let mparam = self.ev.cx.term(Term::Param(mtpl, 0), elem.clone());
-            let Some(c) = self.test_on(&elem, &ls.member, mparam, span)? else { continue };
+            // (the members' set is read as a set: a name of the file in it, `user: Users`,
+            // is not a value the struct reads)
+            let reads = self.ev.export_reads.take();
+            let c = self.test_on(&elem, &ls.member, mparam, span);
+            self.ev.export_reads = reads;
+            let Some(c) = c? else { continue };
             let captured = self.ev.cx.captured(mtpl, c);
             if captured.is_empty() {
                 continue;
             }
             // where: the first field of the member whose set reads another input
             let mut at = field_span(&msv, f).unwrap_or(span);
+            let reads = self.ev.export_reads.take();
             for g in msv.fields() {
                 let Ok(gset) = self.ev.field(&msv, &g, span) else { continue };
                 if self.ev.term_of(&gset).is_some() || matches!(&gset, V::Listed(l) if matches!(l.list, V::Res(..))) {
@@ -2536,6 +2553,7 @@ impl Lower<'_> {
                     break;
                 }
             }
+            self.ev.export_reads = reads;
             self.ev.cx.templates[mtpl].body = Some(c);
             self.ev.cx.templates[mtpl].captured = captured.clone();
             let mut args = vec![*t];
@@ -3998,12 +4016,25 @@ impl Lower<'_> {
                 }
                 // a struct of the file an exported struct reads, with a field nothing
                 // decides: an input it does not list
+                // a set of maps of the file (`users: { id: name for [id, name] in … }: {}`,
+                // its value a symbol of its own): the value of that name, wherever it is
+                // read, so the input of that name when the struct has one
+                if let Some(n) = self.ev.map_set_name(t) {
+                    let path = vec![n.clone()];
+                    if let Some(g) = sub.given.get(&path).cloned() {
+                        return Ok(self.port(sub, &path, g));
+                    }
+                }
                 if let Some(er) = &self.ev.export_reads {
+                    // a set of maps of the file it reads: an input it does not list
+                    if let Some(n) = self.ev.map_set_name(t) {
+                        self.implied_pending.push(n);
+                        return Err(Error::new("E-IMPLIED", span, "an input it reads, to be given to it"));
+                    }
                     let through = er
                         .structs
                         .iter()
                         .find(|(_, t)| self.cur_field == *t || self.cur_field.starts_with(&format!("{t}_")))
-                        .or(er.structs.first())
                         .cloned();
                     if let Some((n, _)) = &through {
                         self.implied_pending.push(n.clone());
@@ -4399,7 +4430,11 @@ impl Lower<'_> {
                 let e = self.list_elem(a[0]).unwrap();
                 Rc::new(Desc::VecT(vec![], Some(e)))
             }
-            Term::Prim(crate::cx::Op::Len, a) if self.list_elem(a[0]).is_some() => {
+            // the length of a list Rust keeps (a `Vec`, or a list kept by a store): a `usize`
+            Term::Prim(crate::cx::Op::Len, a)
+                if self.list_elem(a[0]).is_some()
+                    || matches!(&*self.ev.cx.term_desc[a[0] as usize], Desc::VecT(_, Some(_))) =>
+            {
                 crate::value::range(
                     Some(crate::value::rat(0)),
                     Some(crate::value::pow2(63) - crate::value::rat(1)),

@@ -1104,6 +1104,13 @@ impl Ev {
         for a in args {
             match a {
                 V::Res(..) | V::Val(_) | V::Choice(..) => ts.push(self.materialize(a, span)?),
+                // a set where a text is needed (an arm of a choice that reads a name of the
+                // file anew, `match name { "" => "World", _ => name }` with `name: Str`): one
+                // of its members, as anywhere a value is needed
+                _ if !a.is_value() => match self.need(a.clone(), span)? {
+                    m @ (V::Res(..) | V::Val(_)) => ts.push(self.materialize(&m, span)?),
+                    _ => return unsupported(span, "a text step on a value of this kind"),
+                },
                 _ => return unsupported(span, "a text step on a value of this kind"),
             }
         }

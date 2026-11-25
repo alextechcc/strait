@@ -37,11 +37,8 @@ const REFUSED: &[(&str, &str, usize)] = &[
     ("examples/refused/empty_value.graph", "E-NEVER", 18),
     ("examples/refused/missing_field.graph", "E-NO-FIELD", 18),
     ("examples/refused/two_ways.graph", "E-PATTERN", 18),
-    // not built yet: a map given by pairs (`prices`) and a list read from the file without
-    // being listed (`items`) have no Rust form; this flips when they do (book/src/limits)
-    ("crates/graph-web/examples/inputs.graph", "E-UNSUPPORTED", 46),
-    // not built yet: the users, a map given by pairs (so no id is there twice), have no
-    // Rust form, nor do the comments, a list read from the file without being listed
+    // not built yet: the users, a map given by pairs whose ids are `UserId`s (a regex) and
+    // names `UserName`s, would be tested entry by entry at the door (book/src/limits)
     ("crates/graph-web/examples/page_notebook.graph", "E-UNSUPPORTED", 104),
     // not built yet: a page that keeps state (a `Reducer`) has no Rust form; this flips
     // when it does (book/src/limits)

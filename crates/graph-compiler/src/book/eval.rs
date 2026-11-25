@@ -126,6 +126,15 @@ pub struct ExportReads {
     /// The structs of the file it reads that are not fields of it, each with the field that
     /// reads it (a field of one that nothing decides is an input it does not list).
     pub structs: Vec<(String, String)>,
+    /// The values of the structs of the file it reads (`structs`), each as read: a field
+    /// of one is that struct's field (`foo_s` of `foo: { s: Pos }`), not a member made
+    /// where it is read.
+    pub struct_values: Vec<Rc<StructV>>,
+    /// The terms given to structs made where they are read, as their fields are read
+    /// (`inst`): a field of one is not a field of anything Rust gives (`anonymous`).
+    pub made_insts: Vec<TermId>,
+    /// The names of the file it reads whose values are sets of maps (`map_set_name`).
+    pub map_reads: Vec<String>,
     /// Its fields that list a name of the file (`n` of `{ n }`, `n: ^n`): the others of
     /// those names are fields of its own.
     pub listing: Vec<String>,
@@ -269,6 +278,12 @@ pub struct Ev {
     /// The alternative each test `TagIs(_, Alt(i))` asks about, by the test's term: what is
     /// left writes the test as `x is <alternative>` (`left.rs`).
     pub alt_sets: HashMap<TermId, V>,
+    /// The sets of names of the file read where no exported struct is being lowered, by
+    /// where each is in memory: the name's index (`need` names the value it makes of one).
+    pub top_reads: HashMap<usize, usize>,
+    /// A value made of a name of the file where one was needed (`n` of `n: Int32;` read as
+    /// a number), by its term: the name, for the steps to show it as that input.
+    pub sym_names: HashMap<TermId, String>,
     /// How many times a field was asked for while it was being worked out (a field that needs
     /// itself): `check` tells an empty field apart from one it cannot work out.
     pub field_cycles: u64,
@@ -439,6 +454,8 @@ impl Ev {
             rests: HashMap::new(),
             arrays: HashMap::new(),
             alt_sets: HashMap::new(),
+            top_reads: HashMap::new(),
+            sym_names: HashMap::new(),
             field_cycles: 0,
             needs_itself: Vec::new(),
             expanding_sets: Vec::new(),
@@ -1048,7 +1065,15 @@ impl Ev {
                 // where a value is needed without being one of its fields, it is noted
                 // (`need`): the set is given as a copy of its own, which says which name
                 // it is
-                if self.export_reads.is_some() && !self.defs[i].lib && is_value_set(&v) {
+                // (read where no exported struct is being lowered: noted, for `need` to name
+                // the value it makes of it)
+                if self.export_reads.is_none() && !self.defs[i].lib && is_value_set(&v) && !matches!(v, V::Ty(_)) {
+                    if let Some(p) = own_ptr(&v) {
+                        self.top_reads.insert(p, i);
+                    }
+                }
+                let maps = if self.export_reads.is_some() { self.map_sets(&v) } else { vec![] };
+                if self.export_reads.is_some() && !self.defs[i].lib && (is_value_set(&v) || !maps.is_empty()) {
                     let er = self.export_reads.as_ref().unwrap();
                     if er.fields.contains(&name.name) {
                         // a field of its own of that name (not one listing it): the name is
@@ -1062,12 +1087,23 @@ impl Ev {
                         let inst = er.inst;
                         return self.make_member(v, Origin::Field(inst, Value::kw(&name.name)));
                     }
+                    // a set of maps is read by `get` and `for`, not where a value is
+                    // needed: its symbol is found where the struct is lowered
+                    // (`map_set_name`)
+                    if !maps.is_empty() {
+                        let er = self.export_reads.as_mut().unwrap();
+                        if !er.map_reads.contains(&name.name) {
+                            er.map_reads.push(name.name.clone());
+                        }
+                        return Ok(self.top_ref(v));
+                    }
                     if let Some((own, at)) = own_copy(&v) {
                         let er = self.export_reads.as_mut().unwrap();
                         er.sets.push((at, i, own.clone(), v.clone()));
                         return Ok(own);
                     }
                 }
+                let mut file_struct = false;
                 if let (Some(er), V::Struct(_), false) = (&mut self.export_reads, &v, self.defs[i].lib) {
                     // (not itself: a struct that reads its own definition is worked out by
                     // that recursion)
@@ -1076,9 +1112,14 @@ impl Ev {
                         if !er.structs.contains(&x) {
                             er.structs.push(x);
                         }
+                        file_struct = true;
                     }
                 }
-                return Ok(self.top_ref(v));
+                let r = self.top_ref(v);
+                if let (true, V::Struct(sv), Some(er)) = (file_struct, &r, &mut self.export_reads) {
+                    er.struct_values.push(sv.clone());
+                }
+                return Ok(r);
             }
             Meaning::Outside => {}
         }
@@ -1878,6 +1919,9 @@ impl Ev {
         }
         let t = self.fresh_sym(crate::types::any());
         sv.inst.set(Some(t));
+        if let Some(er) = &mut self.export_reads {
+            er.made_insts.push(t);
+        }
         t
     }
 
@@ -1897,6 +1941,22 @@ impl Ev {
     /// One member of the set `s`, standing for a value not known: the value of a field
     /// given as a set, or something a set is used as where a value is needed.
     pub fn make_member(&mut self, s: V, o: Origin) -> R<V> {
+        // a name of the file an exported struct reads, made a member of a struct made where
+        // it is read (`{ text: "{}", with: [code] }` of `f"{code}"`): a value needed, as in
+        // `need`, so the struct's field of that name
+        if let Some(i) = self.export_read_of(&s) {
+            if self.anonymous(&o) {
+                let er = self.export_reads.as_mut().unwrap();
+                let (orig, through) = (er.sets.iter().find(|x| x.1 == i).unwrap().3.clone(), er.through.clone());
+                let name = self.defs[i].name.clone();
+                let er = self.export_reads.as_mut().unwrap();
+                if !er.unlisted.iter().any(|x| x.0 == name && x.1 == through) {
+                    er.unlisted.push((name.clone(), through, Span::call_site()));
+                }
+                let inst = er.inst;
+                return self.make_member(orig, Origin::Field(inst, Value::kw(&name)));
+            }
+        }
         Ok(match s {
             // a set of maps (a definition: its term a symbol of its own): this value's map,
             // read from where it is
@@ -2861,7 +2921,12 @@ impl Ev {
                         return self.make_member(orig, Origin::Field(inst, Value::kw(&name)));
                     }
                 }
-                self.make_member(other, Origin::Sym)
+                let name = own_ptr(&other).and_then(|p| self.top_reads.get(&p)).map(|i| self.defs[*i].name.clone());
+                let m = self.make_member(other, Origin::Sym)?;
+                if let (Some(n), Some(t)) = (name, self.term_of(&m)) {
+                    self.sym_names.insert(t, n);
+                }
+                Ok(m)
             }
         }
     }
@@ -2993,23 +3058,84 @@ fn article(kind: &str) -> String {
 
 
 /// A value of a name of the file that an exported struct reads as one value of it: a set of
-/// numbers, texts, Bools or tags (`n: Int32;`), not a struct, a list or a value known.
+/// many values (`n: Int32;`, `xs: [UInt16; <= 8]`, `level: in 1..=5`, `shape: Circle |
+/// Square`), not a struct definition or a value known.
 pub fn is_value_set(v: &V) -> bool {
     match v {
-        V::Ty(_) | V::Num(_) | V::Cmp(..) | V::Regex(_) => true,
-        V::Inter(xs) | V::Union(xs) => xs.iter().all(|x| is_value_set(x) || matches!(x, V::Val(_))),
+        V::Ty(_) | V::Num(_) | V::Cmp(..) | V::Sect(_) | V::Regex(_) | V::Listed(_) | V::ListSet(_) | V::Seq(_) | V::Rec(_) => true,
+        V::Inter(xs) | V::Union(xs) => xs.iter().all(|x| is_value_set(x) || matches!(x, V::Val(_) | V::Struct(_) | V::List(_))),
         _ => false,
+    }
+}
+
+impl Ev {
+    /// The name of the file whose copy (`own_copy`) `v` is, read by the exported struct
+    /// being lowered.
+    pub fn export_read_of(&self, v: &V) -> Option<usize> {
+        let er = self.export_reads.as_ref()?;
+        let at = own_ptr(v)?;
+        er.sets.iter().find(|x| x.0 == at).map(|x| x.1)
+    }
+
+    /// Whether a member made with this origin is of a struct made where it is read: one
+    /// given a term of its own as its fields were read (`inst`), not a struct of the file
+    /// (a field of one is its own), the struct being lowered, a member of what Rust gives,
+    /// nor a member of a list walked (a parameter).
+    fn anonymous(&self, o: &Origin) -> bool {
+        let Origin::Field(mut t, _) = o else { return false };
+        while let Term::Field(b, _) = &self.cx.terms[t as usize] {
+            t = *b;
+        }
+        if !matches!(self.cx.terms[t as usize], Term::Sym(_)) {
+            return false;
+        }
+        let Some(er) = &self.export_reads else { return false };
+        er.made_insts.contains(&t) && !er.struct_values.iter().any(|sv| sv.inst.get() == Some(t))
+    }
+
+    /// The name of the file whose value is a set of maps of the symbol `t`
+    /// (`{ k: v for [k, v] in [[Str, Int32]; _] }`, a map whose term is a symbol of its own).
+    /// Of several names of one such set (`prices: Prices: {}`), the one the exported struct
+    /// being lowered reads.
+    pub fn map_set_name(&self, t: TermId) -> Option<String> {
+        let names: Vec<String> = self
+            .defs
+            .iter()
+            .filter_map(|d| match &*d.state.borrow() {
+                DefState::Done(v) if !d.lib && self.map_sets(v).contains(&t) => Some(d.name.clone()),
+                _ => None,
+            })
+            .collect();
+        let read = self.export_reads.as_ref().map(|er| er.map_reads.clone()).unwrap_or_default();
+        names.iter().find(|n| read.contains(n)).or(names.first()).cloned()
+    }
+
+    /// The symbols of the sets of maps in `v` (a map whose term is a symbol of its own, alone
+    /// or among the members of a union: `{ k: v for [k, v] in [[Str, Int32]; _] }`).
+    fn map_sets(&self, v: &V) -> Vec<TermId> {
+        match v {
+            V::Map(m) if matches!(self.cx.terms[m.term as usize], Term::Sym(_)) => vec![m.term],
+            V::Union(xs) => xs.iter().flat_map(|x| self.map_sets(x)).collect(),
+            _ => vec![],
+        }
     }
 }
 
 /// A copy of a set of its own (a new place in memory, the same set), and that place.
 fn own_copy(v: &V) -> Option<(V, usize)> {
     let c = match v {
-        V::Ty(_) => V::Union(Rc::new(vec![v.clone()])),
         V::Union(xs) => V::Union(Rc::new((**xs).clone())),
         V::Inter(xs) => V::Inter(Rc::new((**xs).clone())),
         V::Cmp(c, x) => V::Cmp(c.clone(), Rc::new((**x).clone())),
-        _ => return None,
+        V::Ty(_) => V::Union(Rc::new(vec![v.clone()])),
+        // each in its own form (a test that reads the form, as the door's of `3 | 5 | 8`,
+        // still sees it)
+        V::Num(n) => V::Num(Rc::new((**n).clone())),
+        V::Listed(l) => V::Listed(Rc::new(super::val::ListedV { list: l.list.clone(), members: l.members.clone() })),
+        V::ListSet(l) => V::ListSet(Rc::new(ListSetV { source: l.source.clone(), member: l.member.clone(), source_name: l.source_name.clone() })),
+        V::Rec(fs) => V::Rec(Rc::new((**fs).clone())),
+        // any other set: a union of it alone
+        _ => V::Union(Rc::new(vec![v.clone()])),
     };
     let at = own_ptr(&c)?;
     Some((c, at))
@@ -3022,6 +3148,10 @@ fn own_ptr(v: &V) -> Option<usize> {
         V::Union(xs) => Rc::as_ptr(xs) as *const u8 as usize,
         V::Inter(xs) => Rc::as_ptr(xs) as *const u8 as usize,
         V::Cmp(_, x) => Rc::as_ptr(x) as *const u8 as usize,
+        V::Listed(l) => Rc::as_ptr(l) as *const u8 as usize,
+        V::Num(n) => Rc::as_ptr(n) as *const u8 as usize,
+        V::ListSet(l) => Rc::as_ptr(l) as *const u8 as usize,
+        V::Rec(fs) => Rc::as_ptr(fs) as *const u8 as usize,
         _ => return None,
     })
 }

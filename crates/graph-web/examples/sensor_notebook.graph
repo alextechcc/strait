@@ -95,12 +95,10 @@ limit: 80.float;
 //! kept; an event is made once per crossing of the limit, only when `high` differs from what
 //! was kept. It is exported: Rust (the **Application** tab) steps it, keeping what `next`
 //! says. It lists the fields it keeps, since `next` names its own fields; the samples it
-//! reads are an input of it without being listed, but a list read so has no Rust form yet,
-//! so they are listed too.
+//! reads are an input of it without being listed.
 
 export Sensor: {
     avg, last, alarm,                   // kept: `next` gives them again
-    samples,                            // listed: see above
     pressure: (channel: {
         cal:   calibration[0],
         count: samples.sum.float / samples.len.float,
