@@ -3765,9 +3765,67 @@ or a map made from pairs), as the reactive page now does for its users.
 carry the default rule (a cost for every list). (B) needs a prelude field of lists and
 sections over a whole value; Rust's door check is a `HashSet` length compare. (C) works for
 a key with a value; it cannot say "a list of ids with no repeat" when there is nothing to
-key, and `in` over the names of such a struct (to pick one of the ids) is not built
-(`E-UNSUPPORTED: in on something that is not a list of known members`).
+key. (`in` over the names of such a struct, to pick one of the ids, is built as
+`in [k for k: _ in users]`: question 89.)
 
 **Recommendation.** (B): it adds one field written in the prelude, no new meaning for names,
 and the editor can refuse a repeat as it is typed (the list editor already marks a set's
 member given twice).
+
+---
+
+## 89. An input `in` a list that other inputs decide (built 2026-11-25 with the defaults below; one point open)
+
+**What it is.** A set made with `in` from a list that is only known once other inputs are
+given. The reactive page's users are a map from id to name, and the user looked at and each
+comment's author must be one of the ids there are, not any well-formed id:
+
+```graph
+users:    { id: name for [id, name] in [[UserId, Str]; _] }: {};
+selected: in [id for id: _ in users];
+comments: [{ author: in [id for id: _ in users], words: Str }; _];
+Pick:     { ids: [Int32; _], sel: in ids, twice: sel * 2 };    // the same in a struct Rust runs
+```
+
+Before, `in` on a list not known yet was refused at the top of a file (`ids: [Str; _]` written
+as a set) and in a struct Rust runs (rust-gaps G8), so `selected` was typed `UserId` and
+checked only by its pattern.
+
+**What other languages do.** Type systems mostly cannot say it: TypeScript and Rust check a
+foreign key at run time (`ids.contains(&sel)`, `map.contains_key`); databases say it as a
+foreign key checked when a row is written, all of a transaction together; form libraries
+offer a `<select>` of the current options and mark a value no longer among them.
+
+**What was decided (the defaults built).**
+1. *The meaning is the book's own.* `in xs` is the set of the members of `xs`; when `xs`
+   depends on inputs, the set is the members it has once they are given. A set of lists used
+   where a list is needed is some member of it (as any set is, `make_member`), so `in ids` with
+   `ids: [Str; _]` not given yet builds, its members' set (`Str`) being all the compiler knows.
+   Given, a value outside is refused, naming the value and the set (`"u7"` is not in
+   `in [k for k: _ in users]`). No new rule: the evaluator already tested a value against a set
+   made with `in` from a list not known (`fits_listed_res`); what was missing was a list *set*
+   standing for its member, and Rust's test.
+2. *Rust tests it as a condition of the struct*, as `lo <= hi` (question 80): `new` and
+   `update` refuse the inputs together, so removing a user together with their comments goes
+   through. The test is `ids.as_slice().contains(&sel)` (one walk: a `HashSet` built for one
+   lookup costs more), `0 <= i && i < n` for a range, and `users.contains_key(&selected)` for
+   the names of a map: the list `[k for k: _ in m]` is never made, since asking whether `m`
+   has `k` gives exactly what walking its names would. A value seen as a member of such a set
+   anywhere but a field Rust gives (`x: (in ids) + 1`) is still refused, since nothing would test it.
+3. *The editors* (`/api/flow`): such an input is a dropdown of the members as they are now,
+   following the other inputs; a value no longer among them is kept and marked refused, not
+   changed. (This was already built for `in users` with a list; it now works for the walk form.)
+
+**Open point: is `in s` on a struct the set of its names?** `in users` with `users` a map is
+refused (`E-NOT-LIST`, pointing at `in [k for k: _ in users]`). Options: (a) as built, `in`
+takes lists only; (b) `in s` of a struct is its names, as Python's `in dict` asks the keys;
+(c) `in s` of a struct is its `[name, value]` pairs, which is what `for` walks. (b) is short
+and familiar but gives `in` a second meaning for one kind of value, against "no special
+cases"; (c) is consistent with `for` but rarely what is meant. **Recommendation: (a)**; the
+walk form says what it means, and costs nothing in Rust.
+
+**Still not built.** An input whose set compares it with another input (`from: Int32: <= to`)
+stays refused (write the condition `from <= to: true`); the generated condition `fn`s take
+clones of the inputs they read, and a comment's key is made a `String` to look it up
+(`crates/graph-codegen/tests/targets/picks.rs` is the target).
+

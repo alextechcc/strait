@@ -230,8 +230,11 @@ fn the_page_example_waits_for_nothing_once_its_inputs_are_given() {
     let shown = cells.iter().find(|(_, c)| c.starts_with("shown:")).unwrap().0.clone();
     let html = result(&t, &shown)["html"].as_str().unwrap_or_default().to_string();
     assert!(html.contains("<li><span class=\"user\">Bo</span>hello</li>"), "{html}");
-    // an id that is no `UserId` is refused, and said
-    let t = tree(&app, &mut sid, json!([["selected", "a", "ui"]]));
+    // an id that is no user's is refused, and said (`selected` is one of the users' ids)
+    let mut wrong = given.clone();
+    wrong.retain(|g| g[0] != "selected");
+    wrong.push(json!(["selected", "\"u7\"", "value"]));
+    let t = tree(&app, &mut sid, json!(wrong));
     assert_eq!(t["refusals"][0][0], "selected", "{t}");
 }
 

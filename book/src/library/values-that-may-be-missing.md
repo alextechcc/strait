@@ -49,3 +49,36 @@ loud:  [u.upper for u in users.members];   // ["ANN", "BO"]
 It is the same kind of thing as the sets of [The idea](../getting-started/README.md), which say what a name could be: a
 set of names is a set, whether it is used as a type or held as data. The library keeps it
 in a `HashSet` (see [Stores](stores.md)), which answers `is` and `len` quickly.
+
+## A set that depends on an input
+
+The list `in` is given may be worked out from inputs, and so be known only when they are
+given. The set is then the members the list has once they are:
+
+```graph
+UserId:   Str: r"u[0-9]+";
+users:    { id: name for [id, name] in [[UserId, Str]; _] }: {};   // given later
+selected: in [id for id: _ in users];       // one of the ids there are
+ids:      [Int32; _];                       // given later
+pick:     in ids;                           // one of its members
+```
+
+Before `users` is given, `selected` is a member of the list of the users' ids, which the
+compiler knows only as a `UserId`. Once it is given, `selected` is one of them: given
+`users: { u1: "Ann", u2: "Bo" }`, `selected: "u7"` does not build, and says that `"u7"` is
+not in `in [id for id: _ in users]`. It is one rule: `in xs` is the set of the members of
+`xs`, whatever `xs` is when it is known, and the compiler before the inputs are given and the
+running program after agree on it. A set of lists used where a list is needed is some member
+of it, as any set is ([Sets, and names that mention themselves](../sets-and-self/README.md)), so
+`in ids` with `ids` not given yet is "a member of whatever list `ids` will be".
+
+`in` takes a list. A map is a struct, and its names are walked out of it with `for`:
+`in users` does not build, `in [id for id: _ in users]` is the set of its names.
+
+A struct Rust runs tests such a field as one of its conditions, as it tests `lo <= hi`
+([Structs Rust runs](../rust/structs-rust-runs.md)): `new` and `update` refuse inputs whose `pick` is
+not among `ids`, and taking a user away together with the comments that name them, in one
+`update`, goes through. For a list Rust walks it (`ids.as_slice().contains(&pick)`); for the
+names of a map it asks the map (`users.contains_key(&selected)`), and the list of names is never
+made.
+

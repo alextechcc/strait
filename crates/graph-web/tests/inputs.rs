@@ -413,7 +413,7 @@ fn a_refusal_is_about_the_value_given_also_when_a_struct_takes_the_input() {
     req(&app, &mut sid, "POST", "/api/notebook", &format!("cells={}", enc(&json!(cells).to_string())));
     for (path, text, kind, set, value) in [
         ("code", "abc", "Str", "r\"[A-Z]{3}\"", "\"abc\""),
-        ("id", "0", "value", "Int32: (> 0)", "`0`"),
+        ("id", "0", "value", "Int32: > 0", "`0`"),
         ("size", "\"big\"", "value", "Small | Large", "\"big\""),
     ] {
         let t = tree(&app, &mut sid, json!([[path, text, kind]]));

@@ -22,6 +22,9 @@
 //   now; a comment whose author is no user any more is refused at `comments[0].author`, on
 //   every view; and "every comment by the same user" (`user: author`) shows the user, not
 //   editable;
+// - `selected: in [id for id: _ in users]` with `users` a map: a pick of the ids there are
+//   now, in the cell and the tab; a user added is one more choice, and the output follows the
+//   pick; the user picked taken away, the pick is marked refused and keeps its value;
 // - an export's inputs are those it lists and those its fields read (`Out: { total: n + m }`
 //   takes n and m);
 // - the sensor is kept by steps: Step, ×10, the step in the header, the last steps in a
@@ -163,6 +166,29 @@ for (const [label, viewport, scheme] of [["desktop", { width: 1900, height: 1100
   check(await until(async () => await cellRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad').count() === 1), `${label}: a comment whose author is no user any more is refused at comments[0].author`);
   await toApp();
   check(await until(async () => await tabRow("comments").locator('.vrow[data-k="0"] .vfield[data-f="author"].vbad .vwhy').count() === 1), `${label}: on every view of it`);
+  // ---- one of the ids a map has now (the reactive page's `selected`; named `people`, since
+  // the `users` given above, a list, is kept for that name)
+  await program('people: { id: name for [id, name] in [[Str, Str]; _] }: {};\nselected: in [id for id: _ in people];\nexport Look: { people, selected, shown: (get: { from: people, at: selected }).value };\nLook.shown');
+  check(await until(async () => await cellRow("people").count() === 1 && await cellRow("selected").count() === 1), `${label}: people and selected have their controls`);
+  const addUser = async (id, name) => {
+    const row = cellRow("people").locator(".vrow.vnew");
+    await row.locator("input").first().fill(id);
+    const k = await cellRow("people").locator(".vrow[data-k]").count();
+    await cellRow("people").locator(`.vrow[data-k="${k - 1}"] input`).nth(1).fill(name);
+  };
+  await addUser("u1", "Ann"); await addUser("u2", "Bo");
+  const ids = () => cellRow("selected").locator("select option").allInnerTexts();
+  check(await until(async () => (await ids()).join() === '"u1","u2"'), `${label}: selected is a pick of the users' ids (${await ids()})`);
+  await addUser("u3", "Cy");
+  check(await until(async () => (await ids()).join() === '"u1","u2","u3"'), `${label}: a user added is one more choice (${await ids()})`);
+  await cellRow("selected").locator("select").selectOption({ label: '"u3"' });
+  check(await until(async () => /Cy/.test(await out())), `${label}: the page follows the pick (${await out()})`);
+  await toApp();
+  check(await until(async () => (await tabRow("selected").locator("select option").allInnerTexts()).join() === '"u1","u2","u3"'), `${label}: the Application tab's pick is the same`);
+  await toNotebook();
+  await cellRow("people").locator('.vrow[data-k="2"]').locator('button[aria-label^="remove"]').click();
+  check(await until(async () => await cellRow("selected").locator("select.refused, .refused select, .doorrefused select").count() >= 1 || /refused|not in/.test(await cellRow("selected").innerText())), `${label}: an id no longer among them is marked refused (${await cellRow("selected").innerText()})`);
+  check(await until(async () => /u3/.test(await cellRow("selected").locator("select").evaluate(s => s.options[s.selectedIndex]?.text || ""))), `${label}: and is not changed to another (${await cellRow("selected").locator("select").evaluate(s => s.options[s.selectedIndex]?.text || "")})`);
   await program("author: Int;\ncomments: [{ user: author, text: Str }; _];\ncount: comments.len;\ncount");
   check(await until(async () => await cellRow("author").count() === 1 && await cellRow("comments").count() === 1), `${label}: "every comment by the same user": author and comments`);
   await cellRow("author").locator("input.vnum").fill("7"); await cellRow("author").locator("input.vnum").press("Enter");

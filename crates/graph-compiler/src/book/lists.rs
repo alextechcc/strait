@@ -736,6 +736,22 @@ impl Ev {
                 "`in` needs a list, and this one mentions itself",
             ),
             V::Never => self.empty_needed(span, "`in` needs a list, and this set is empty"),
+            // a set of lists where a list is needed (`ids: [Str; _]` written as a set, given
+            // later): some member of it, a list not known yet, as anything a set is used as
+            // where a value is needed (`make_member`)
+            _ if self.res_member_set(&v).is_some() => {
+                let m = self.make_member(v.clone(), super::eval::Origin::Sym)?;
+                match &m {
+                    V::Res(..) => self.members_in(m, span),
+                    _ => unsupported(span, "`in` on a set of lists whose member is not a list Rust gives"),
+                }
+            }
+            // a struct is not a list: its names are walked out of it
+            V::Struct(_) | V::Map(_) => err(
+                "E-NOT-LIST",
+                span,
+                "`in` takes a list, and this is a struct: the set of its names is `in [k for k: _ in s]`",
+            ),
             _ => unsupported(
                 span,
                 "`in` on something that is not a list of known members",
@@ -852,6 +868,13 @@ impl Ev {
                     .term(crate::cx::Term::Prim(crate::cx::Op::Lt, vec![x, *to]), b);
                 return Ok(Fit::Test(self.cx.and_term(lo, hi)));
             }
+        }
+        // the names of a map, walked out of it (`in [k for k: _ in m]`): whether the map has
+        // the name, which is what the walk gives, asked of the map (`m` has `k` exactly when
+        // `k` is one of the names the walk lists)
+        if let Some(m) = names_walked(&self.cx, *t) {
+            let has = self.cx.term(crate::cx::Term::Prim(crate::cx::Op::Has, vec![m, x]), b);
+            return Ok(Fit::Test(has));
         }
         let c = self.cx.term(
             crate::cx::Term::Prim(
@@ -1198,4 +1221,27 @@ fn members_only(out: Vec<SeqPart>, span: Span) -> R<Vec<V>> {
             _ => unsupported(span, "a list that arrives while the program runs, in a list worked out a member at a time"),
         })
         .collect()
+}
+
+/// The map whose names the list `t` is, when `t` is those names walked out of it
+/// (`[k for k: _ in m]`: each name with its value, `[k, m[k]]`, then the first of each).
+fn names_walked(cx: &crate::Cx, t: crate::value::TermId) -> Option<crate::value::TermId> {
+    use crate::cx::{EachKind, Op, Term};
+    let zero = |v: &Value| v.as_num().is_some_and(|n| n == &rat(0));
+    let Term::Each(EachKind::Map, first, args) = &cx.terms[t as usize] else { return None };
+    let fb = cx.templates[*first].body?;
+    let Term::Field(p, k) = &cx.terms[fb as usize] else { return None };
+    if !(matches!(cx.terms[*p as usize], Term::Param(q, 0) if q == *first) && zero(k)) {
+        return None;
+    }
+    let Term::Each(EachKind::Map, made, margs) = &cx.terms[*args.first()? as usize] else { return None };
+    let Term::MkRecord(es) = &cx.terms[cx.templates[*made].body? as usize] else { return None };
+    let (k0, e0) = es.first()?;
+    if !(zero(k0) && matches!(cx.terms[*e0 as usize], Term::Param(q, 0) if q == *made)) {
+        return None;
+    }
+    match &cx.terms[*margs.first()? as usize] {
+        Term::Prim(Op::Keys, m) => Some(m[0]),
+        _ => None,
+    }
 }

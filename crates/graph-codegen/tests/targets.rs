@@ -48,6 +48,9 @@ mod price;
 #[path = "targets/members.rs"]
 mod members;
 
+#[path = "targets/picks.rs"]
+mod picks;
+
 #[path = "targets/listed_struct.rs"]
 mod listed_struct;
 

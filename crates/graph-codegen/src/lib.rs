@@ -2372,6 +2372,24 @@ impl<'c> Gen<'c> {
                 use graph_compiler::value::ListOp as L;
                 // whether a list has a member equal to a value (a set made with `in`)
                 if matches!(op, L::Contains) {
+                    // a list kept as Rust gave it (a copy made member by member is the
+                    // list): its members compared where they are
+                    let mut src = a[0];
+                    if let Term::Each(EachKind::Map, tpl, args) = self.cx.terms[src as usize].clone() {
+                        if args.len() == 1 && self.tpl_is_identity(tpl) {
+                            src = args[0];
+                        }
+                    }
+                    let sr = self.repr(src)?;
+                    if self.default_list_repr(&sr) {
+                        if let Repr::Vector(el) = &reprs[0] {
+                            if self.repr(a[1])? == **el {
+                                let xe = self.expr_ref(src, cx)?;
+                                let x = self.expr_ref(a[1], cx)?;
+                                return Ok(quote!((#xe).as_slice().contains(#x)));
+                            }
+                        }
+                    }
                     let el = match &reprs[0] {
                         Repr::Vector(e) => (**e).clone(),
                         other => return bug(format!("a list operation on {other:?}")),
@@ -3037,6 +3055,8 @@ impl<'c> Gen<'c> {
             }
         }
         let be = self.expr(body, &cx, true)?;
+        // (what the body named on the way, `__found0`, before it)
+        lets.append(&mut self.out.clause_lets);
         let br = self.repr(body)?;
         let be = self.coerce(be, &br, &rr)?;
         let name = self.tpl_ident(tpl);
@@ -8596,6 +8616,20 @@ impl<'c> Gen<'c> {
                     Term::Const(Value::Str(re)) => format!("{} is r\"{re}\"", sh(v[0])?),
                     _ => return None,
                 }
+            }
+            // a member of a list (`sel: in ids`), the list seen through a copy of it
+            Term::Prim(Op::List(graph_compiler::value::ListOp::Contains), v) if v.len() == 2 => {
+                let mut l = v[0];
+                if let Term::Each(EachKind::Map, tpl, args) = &self.cx.terms[l as usize] {
+                    if args.len() == 1 && self.tpl_is_identity(*tpl) {
+                        l = args[0];
+                    }
+                }
+                format!("{} is in {}", sh(v[1])?, sh(l)?)
+            }
+            // a name of a map (`sel: in [k for k: _ in users]`)
+            Term::Prim(Op::Has, v) if v.len() == 2 => {
+                format!("{} is in [k for k: _ in {}]", sh(v[1])?, sh(v[0])?)
             }
             _ => return None,
         })

@@ -111,11 +111,74 @@ pub(crate) fn compile_parsed(
     })
 }
 
+/// What `check_names` asks of each name: that it has a value, that a list it holds ends, and
+/// that nothing in it is empty.
+fn check_one(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
+    let v = ev.name_value(i)?;
+    // a name holds a value, so it may not be empty, whether or not anything reads it
+    // (section 3)
+    if v.is_never() {
+        return Err(never_error(ev, i));
+    }
+    // a list described with no end is a value when each read of it ends: it has a first
+    // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
+    // with nothing written first (`xs: [..xs]`) has no value (section 8)
+    if ev.list_ends(&v)? == Some(false)
+        && !matches!(ev.list_at(&v, 0, ev.defs[i].span), Ok(Some(x)) if x.is_value())
+    {
+        let d = &ev.defs[i];
+        return Err(Error::new("E-NEVER", d.span, format!(
+                "`{}` has no value: asking for its first member never ends, since the list starts with itself",
+                d.name
+            ))
+            .with_because("every read of a list ends (section 8)")
+            .with_help("write its first member before the rest: `ones: [1, ..ones]`"));
+    }
+    // what is not built yet for values not known is not a reason in the book: it is
+    // reported where such a value is used, not for the definition itself
+    let name = ev.defs[i].name.clone();
+    let needs_before = ev.needs_itself.len();
+    let checked = ev.check(&v, &name, seen);
+    for x in &mut ev.needs_itself[needs_before..] {
+        x.2.get_or_insert(i);
+    }
+    match checked {
+        Err(e) if e.code == "E-UNSUPPORTED" => {}
+        // an empty field, or a struct whose condition does not hold, is reported at the
+        // statement of the name that holds it
+        Err(mut e) if e.code == "E-NEVER" && !e.has_place() => {
+            e.at = ev.defs[i].span;
+            return Err(e);
+        }
+        other => other?,
+    }
+    Ok(())
+}
+
+/// `name` has no value, and why.
+fn never_error(ev: &Ev, i: usize) -> Error {
+    let d = &ev.defs[i];
+    // an operator neither of whose sides has a value for its pair says which
+    let why = match ev.never_why_of.get(&i) {
+        Some(w) => w.clone(),
+        None => "its set is empty (`never`)".to_string(),
+    };
+    because_lines(Error::new("E-NEVER", d.span, format!("`{}` has no value: {why}", d.name)))
+}
+
 /// Every name of the program worked out and checked (`compile_parsed`).
 fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) -> Result<(), Error> {
     setup(ev)?;
     for i in 0..ev.n_user {
-        ev.name_value(i)?;
+        if let Err(e) = ev.name_value(i) {
+            // a name written before this one that has no value is the reason to give: what
+            // reads it fails because of it (`page` reading a `selected` outside its set)
+            let mut seen = HashSet::new();
+            for j in 0..i {
+                check_one(ev, j, &mut seen)?;
+            }
+            return Err(e);
+        }
     }
     // conditions written at the top of the file
     for (ci, c) in ev.conds.clone().into_iter().enumerate() {
@@ -149,54 +212,7 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
     }
     let mut seen = HashSet::new();
     for i in 0..ev.n_user {
-        let v = ev.name_value(i)?;
-        // a name holds a value, so it may not be empty, whether or not anything reads it
-        // (section 3)
-        if v.is_never() {
-            let d = &ev.defs[i];
-            // an operator neither of whose sides has a value for its pair says which
-            let why = match ev.never_why_of.get(&i) {
-                Some(w) => w.clone(),
-                None => "its set is empty (`never`)".to_string(),
-            };
-            return Err(because_lines(Error::new(
-                "E-NEVER",
-                d.span,
-                format!("`{}` has no value: {why}", d.name),
-            )));
-        }
-        // a list described with no end is a value when each read of it ends: it has a first
-        // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
-        // with nothing written first (`xs: [..xs]`) has no value (section 8)
-        if ev.list_ends(&v)? == Some(false)
-            && !matches!(ev.list_at(&v, 0, ev.defs[i].span), Ok(Some(x)) if x.is_value())
-        {
-            let d = &ev.defs[i];
-            return Err(Error::new("E-NEVER", d.span, format!(
-                    "`{}` has no value: asking for its first member never ends, since the list starts with itself",
-                    d.name
-                ))
-                .with_because("every read of a list ends (section 8)")
-                .with_help("write its first member before the rest: `ones: [1, ..ones]`"));
-        }
-        // what is not built yet for values not known is not a reason in the book: it is
-        // reported where such a value is used, not for the definition itself
-        let name = ev.defs[i].name.clone();
-        let needs_before = ev.needs_itself.len();
-        let checked = ev.check(&v, &name, &mut seen);
-        for x in &mut ev.needs_itself[needs_before..] {
-            x.2.get_or_insert(i);
-        }
-        match checked {
-            Err(e) if e.code == "E-UNSUPPORTED" => {}
-            // an empty field, or a struct whose condition does not hold, is reported at the
-            // statement of the name that holds it
-            Err(mut e) if e.code == "E-NEVER" && !e.has_place() => {
-                e.at = ev.defs[i].span;
-                return Err(e);
-            }
-            other => other?,
-        }
+        check_one(ev, i, &mut seen)?;
     }
     Ok(())
 }
