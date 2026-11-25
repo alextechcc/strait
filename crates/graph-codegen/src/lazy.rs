@@ -472,7 +472,18 @@ impl<'c> Gen<'c> {
         checks.sort_by_key(|t| refusal_key(t, &sites));
         let errs = self.errors_doc(&checks, None);
         let refusal_items: Vec<TokenStream> = self.refuse.refusals.iter().map(|r| r.1.clone()).collect();
-        let check_const = if checks.iter().all(Self::const_body) { quote!(const) } else { quote!() };
+        // `const` when every `fn` the tests call is (`matches!` and operators are)
+        let helpers_text: Vec<String> = self.out.helpers.iter().map(|h| h.to_string()).collect();
+        let calls_const = |ts: &TokenStream| -> bool {
+            let mut ids = BTreeSet::new();
+            called_fns(ts.clone(), &mut ids);
+            ids.iter().all(|f| {
+                // (`Ok`, `Some` and the like build values; a test's own `fn` must be `const`)
+                f.starts_with(|c: char| c.is_uppercase())
+                    || helpers_text.iter().any(|h| h.contains(&format!("const fn {f} (")))
+            })
+        };
+        let check_const = if checks.iter().all(|c| Self::const_body(c) && calls_const(c)) { quote!(const) } else { quote!() };
         let (check_fn, new_sig, new_body, update_ret, update_check, update_ok, input_err, new_mode) = if any_check {
             (
                 quote! {
@@ -515,6 +526,31 @@ impl<'c> Gen<'c> {
         let new_const = if any_check { check_const.clone() } else { quote!(const) };
         let new_must = if any_check { quote!() } else { quote!(#[must_use]) };
         let copy_old = if all_copy { quote!(self.inputs) } else { quote!(self.inputs.clone()) };
+        // inputs that are not `Clone` (a Rust type of the program's): no copy to compare with,
+        // so every cell is forgotten; with conditions to test, no copy to go back to either
+        let (inputs_derive, outputs_derive, main_derive) = self.type_derives(ge, &out_reprs, false)?;
+        let cloned = inputs_derive.to_string().contains("Clone");
+        if !cloned && any_check {
+            self.lazy = false;
+            return Ok(None);
+        }
+        let forgets = if cloned {
+            forgets
+        } else {
+            let all: Vec<TokenStream> = p
+                .order
+                .iter()
+                .filter(|t| celled.contains(t))
+                .map(|t| {
+                    let s = &self.names.slot_names[t];
+                    quote!(self.#s.take();)
+                })
+                .chain(struct_cells.iter().map(|(c, _)| quote!(self.#c.take();)))
+                .collect();
+            all
+        };
+        let keep_old = !forgets.is_empty() && cloned || any_check;
+        let take_old = if keep_old { quote!(let old = #copy_old;) } else { quote!() };
         let update_doc = if any_check {
             quote! {
                 /// Changes the inputs at once: `f` changes any of them, the struct's conditions are
@@ -538,14 +574,23 @@ impl<'c> Gen<'c> {
             let setter = format_ident!("set_{}", port.name, span = port.span);
             let i = ge.ports.iter().position(|q| q.name == port.name).unwrap();
             let pr = diag(self.cx.repr_of(&port.ty, port.span))?;
-            let ty = match self.port_nt.get(&i) {
-                Some(id) => quote!(#id),
-                None => self.ty(&pr),
+            // a list or a text as anything that becomes one
+            let (arg, conv) = match self.port_nt.get(&i) {
+                Some(id) => (quote!(v: #id), quote!()),
+                None if self.is_copy(&pr) => {
+                    let t = self.ty(&pr);
+                    (quote!(v: #t), quote!())
+                }
+                None => {
+                    let t = self.ty(&pr);
+                    (quote!(v: impl Into<#t>), quote!(let v = v.into();))
+                }
             };
             let doc = format!(" `update(|i| i.{} = v)`.", port.name);
             methods.push(quote! {
                 #[doc = #doc]
-                pub fn #setter(&mut self, v: #ty) #update_ret {
+                pub fn #setter(&mut self, #arg) #update_ret {
+                    #conv
                     self.update(|i| i.#user = v)
                 }
             });
@@ -603,7 +648,6 @@ impl<'c> Gen<'c> {
         let ret_unused = quote!();
         let _ = ret_unused;
         // the derives: as before, the struct with `OnceCell`s is `Clone, Debug`
-        let (inputs_derive, outputs_derive, main_derive) = self.type_derives(ge, &out_reprs, false)?;
         let (a_main, a_in, a_out) = (
             naming_allow(&name, &fields),
             naming_allow(&inputs_name, &input_fields),
@@ -626,7 +670,7 @@ impl<'c> Gen<'c> {
                 }
                 #update_doc
                 pub fn update(&mut self, f: impl FnOnce(&mut #inputs_name)) #update_ret {
-                    let old = #copy_old;
+                    #take_old
                     f(&mut self.inputs);
                     #update_check
                     #(#forgets)*
@@ -786,4 +830,23 @@ fn use_locals(ts: TokenStream, locals: &BTreeMap<String, bool>) -> TokenStream {
         }
     }
     out.into_iter().collect()
+}
+
+/// The `fn`s these tokens call by a plain name (`int8(…)`), not methods or macros.
+fn called_fns(ts: TokenStream, out: &mut BTreeSet<String>) {
+    use proc_macro2::{Delimiter, TokenTree};
+    let v: Vec<TokenTree> = ts.into_iter().collect();
+    for (k, t) in v.iter().enumerate() {
+        match t {
+            TokenTree::Group(g) => called_fns(g.stream(), out),
+            TokenTree::Ident(i) => {
+                let call = matches!(v.get(k + 1), Some(TokenTree::Group(g)) if g.delimiter() == Delimiter::Parenthesis);
+                let method = k > 0 && matches!(&v[k - 1], TokenTree::Punct(p) if p.as_char() == '.' || p.as_char() == ':');
+                if call && !method {
+                    out.insert(i.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
 }

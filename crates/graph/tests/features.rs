@@ -30,7 +30,7 @@ fn makes_rust(src: &str, name: &str) {
 // ---------------------------------------------------------------- kept fields and events
 
 /// Was `counter` with `Events` and `Kept`; now section 12's `counter`: a list input of what
-/// happened since the last settle, and a kept field named in `next`.
+/// happened since the instant before, and a kept field named in `next`.
 const COUNTER: &str = "main: {
     clicks: [Int32; _],
     step:   Int32,
@@ -41,16 +41,16 @@ const COUNTER: &str = "main: {
 };";
 
 #[test]
-#[ignore = "OPEN_QUESTIONS #11: `total` is an `Int`, and whether `clicks` is reset after each settle; and #1 (`wrap`'s `into`)"]
+#[ignore = "OPEN_QUESTIONS #11: `total` is an `Int`, and whether `clicks` is reset at each step; and #1 (`wrap`'s `into`)"]
 fn events_and_kept_state() {
     makes_rust(COUNTER, "main");
-    // Run: `Main::new(MainInputs { step: 2, count: 0 })`; two clicks then settle gives
-    // count 4; the next settle has no clicks and keeps 4 with `big` false; one click of 7
+    // Run: `Main::new(MainInputs { step: 2, count: 0 })`; two clicks give
+    // count 4; the next step has no clicks and keeps 4 with `big` false; one click of 7
     // makes `big` true and `count` 6.
 }
 
 mod kept {
-    // a kept field without a list input: `total` is what `next.total` was at the settle
+    // a kept field without a list input: `count` is what `next.count` was at the instant
     // before (book_rust.rs has the same shape; here it carries a count of steps)
     graph::graph! {
         main: { step: Int32, count: Int64, grown: count + step,
@@ -63,11 +63,12 @@ mod kept {
 #[test]
 fn kept_state_is_what_next_said() {
     let mut g = kept::Main::new(kept::MainInputs { step: 2, count: 0 });
-    assert_eq!(g.settle().count(), 2);
-    assert_eq!(g.settle().count(), 4);
-    let s = g.settle();
-    assert_eq!(s.count(), 6);
-    assert!(s.big());
+    assert_eq!(g.count(), 2);
+    g.step();
+    assert_eq!((g.inputs().count, g.count()), (2, 4));
+    g.step();
+    assert_eq!(g.count(), 6);
+    assert!(g.big());
 }
 
 // ---------------------------------------------------------------- sources
@@ -137,12 +138,12 @@ fn a_match_passes_failures_up() {
     use failures::*;
     // an output that is a value or a tag is an `enum` (section 12)
     let mut g = AddLimited::new(AddLimitedInputs { a: 1, b: 2 });
-    assert_eq!(*g.settle().value(), AddLimitedValue::Value(3));
+    assert_eq!(*g.value(), AddLimitedValue::Value(3));
     g.set_b(500);
-    assert_eq!(*g.settle().value(), AddLimitedValue::TooBig);
+    assert_eq!(*g.value(), AddLimitedValue::TooBig);
     g.set_a(500);
     g.set_b(1);
-    assert_eq!(*g.settle().value(), AddLimitedValue::TooBig);
+    assert_eq!(*g.value(), AddLimitedValue::TooBig);
 }
 
 // ---------------------------------------------------------------- lists walked with `for`
@@ -183,14 +184,11 @@ fn collections() {
         xs: vec![1, 5, 20].into(),
         k: 3,
     });
-    {
-        let s = g.settle();
-        assert_eq!(s.scaled().as_slice(), [3, 15, 60]);
-        assert_eq!(s.total(), 75);
-        assert_eq!(s.count(), 2);
-    }
-    g.set_xs(vec![1, 5, 20, 4]);
-    assert_eq!(g.settle().total(), 87);
+    assert_eq!(g.scaled().as_slice(), [3, 15, 60]);
+    assert_eq!(g.total(), 75);
+    assert_eq!(g.count(), 2);
+    g.set_xs(graph::graph_std::VecList::from(vec![1, 5, 20, 4]));
+    assert_eq!(g.total(), 87);
 }
 
 #[test]
@@ -229,9 +227,9 @@ fn options() {
     makes_rust(SUCC, "succ");
     // `Int32 | None` is an `Option<i32>` (section 12)
     let mut g = options::Succ::new(options::SuccInputs { o: Some(4) });
-    assert_eq!(g.settle().value(), 5);
+    assert_eq!(g.value(), 5);
     g.set_o(None);
-    assert_eq!(g.settle().value(), 0);
+    assert_eq!(g.value(), 0);
 }
 
 #[test]
@@ -275,11 +273,11 @@ fn s18_3_generated_code_is_one_multiplication() {
         !code.contains("Quantity") && !code.contains("Unit"),
         "no unit or quantity remains: {code}"
     );
-    // the struct itself, its settle and its outputs: one multiplication where the value is
-    // worked out (in `new` and in the setter: one operation is written where it is used)
+    // the struct itself and its outputs: one multiplication, in the getter that works the
+    // value out when it is read
     let code = &code[..code.find("# [cfg (rust_analyzer)]").unwrap_or(code.len())];
-    assert_eq!(code.matches(" * ").count(), 2, "{code}");
-    assert_eq!(code.matches(" * 1000.0").count(), 2, "{code}");
+    assert_eq!(code.matches(" * ").count(), 1, "{code}");
+    assert_eq!(code.matches(" * 1000.0").count(), 1, "{code}");
 }
 
 #[test]
@@ -383,10 +381,10 @@ mod levels {
 fn events_are_tested_at_the_door() {
     // was `Events` of `Level`; now a list input whose members are tested when it is given
     assert!(levels::Levels::new(vec![-1].into()).is_err());
-    let mut g = levels::Sum::new(levels::SumInputs {
+    let g = levels::Sum::new(levels::SumInputs {
         levels: levels::Levels::new(vec![4, 5].into()).unwrap(),
     });
-    assert_eq!(g.settle().value(), 9);
+    assert_eq!(g.value(), 9);
 }
 
 // ---------------------------------------------------------------- any graph through the trait
@@ -409,8 +407,8 @@ mod generic {
     fn graphs_implement_a_trait() {
         assert_eq!(once::<Area>(AreaInputs { a: 2.0, b: 3.0 }).value, 6.0);
         // this graph cannot trap and its inputs cannot be refused: no Result anywhere
-        let mut g = Area::new(AreaInputs { a: 1.0, b: 1.0 });
-        let v: f64 = g.settle().value();
+        let g = Area::new(AreaInputs { a: 1.0, b: 1.0 });
+        let v: f64 = g.value();
         assert_eq!(v, 1.0);
     }
 }
@@ -443,7 +441,7 @@ mod twice {
 #[test]
 fn a_struct_is_used_inside_another_at_run_time() {
     use twice::*;
-    assert_eq!(Twice::new(TwiceInputs { x: 1, y: 2 }).settle().value(), 6);
+    assert_eq!(Twice::new(TwiceInputs { x: 1, y: 2 }).value(), 6);
 }
 
 // ---------------------------------------------------------------- lists: rest patterns, member tests, lengths
@@ -554,10 +552,10 @@ mod rust_functions_and_types {
 #[test]
 fn types_come_in_any_order() {
     use rust_functions_and_types::*;
-    let mut g = Inner::new(InnerInputs {
+    let g = Inner::new(InnerInputs {
         b: B { a: A { v: 9 } },
     });
-    assert_eq!(g.settle().value(), 9);
+    assert_eq!(g.value(), 9);
 }
 
 mod rust_functions {
@@ -570,8 +568,8 @@ mod rust_functions {
 
 #[test]
 fn rust_functions_are_used() {
-    let mut g = rust_functions::Count::new(rust_functions::CountInputs { k: 4 });
-    assert_eq!(g.settle().value(), 4);
+    let g = rust_functions::Count::new(rust_functions::CountInputs { k: 4 });
+    assert_eq!(g.value(), 4);
 }
 
 // ---------------------------------------------------------------- structs given structs

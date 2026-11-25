@@ -31,19 +31,18 @@ fn page() -> Page {
 
 #[test]
 fn the_page_shows_each_user_by_name() {
-    let mut p = page();
-    let s = p.settle();
+    let p = page();
     assert_eq!(
-        s.top(),
+        p.top(),
         "<header>Signed in as <span class=\"user\">Ann</span></header>"
     );
     assert_eq!(
-        s.side(),
+        p.side(),
         "<aside class=\"profile\">Profile: <span class=\"user\">Ann</span></aside>"
     );
     // each comment's author looked up by id; an unknown id is shown as it is; text escaped
     assert_eq!(
-        s.talk(),
+        p.talk(),
         "<ul class=\"comments\">\
          <li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>\
          <li><span class=\"user\">Ann</span>Thanks.</li>\
@@ -51,77 +50,67 @@ fn the_page_shows_each_user_by_name() {
     );
     // the whole page is the top element's `html`, each part written once
     assert_eq!(
-        s.view(),
-        format!("<main>{}<div class=\"body\">{}{}</div></main>", s.top(), s.side(), s.talk())
+        p.view(),
+        format!("<main>{}<div class=\"body\">{}{}</div></main>", p.top(), p.side(), p.talk())
     );
     // read back by graph-html, the header is the same tree, written out the same
-    let tree = graph_html::patch::parse(s.top());
-    assert_eq!(graph_html::patch::Rendered(&tree).to_string(), s.top());
+    let tree = graph_html::patch::parse(p.top());
+    assert_eq!(graph_html::patch::Rendered(&tree).to_string(), p.top());
+}
+
+/// The four parts as read now, to compare with what they are after a change.
+fn parts(p: &Page) -> [String; 4] {
+    [p.top().to_string(), p.side().to_string(), p.talk().to_string(), p.view().to_string()]
+}
+
+/// Which of the parts (`top`, `side`, `talk`, `view`) differ between two readings.
+fn differ(before: &[String; 4], now: &[String; 4]) -> [bool; 4] {
+    [0, 1, 2, 3].map(|i| before[i] != now[i])
 }
 
 #[test]
-fn settle_recomputes_only_what_reads_what_changed() {
+fn a_change_reaches_only_the_parts_that_show_it() {
     let mut p = page();
-    p.settle();
+    let mut before = parts(&p);
     // a user with no comment and not selected: nothing shown changes
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
-    {
-        let s = p.settle();
-        assert!(!s.top_changed() && !s.side_changed() && !s.talk_changed() && !s.view_changed());
-    }
+    let now = parts(&p);
+    assert_eq!(differ(&before, &now), [false, false, false, false]);
+    before = now;
     // the author of a comment: the comments change, the header does not
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
-    {
-        let s = p.settle();
-        assert!(s.talk_changed() && s.view_changed());
-        assert!(!s.top_changed() && !s.side_changed());
-        assert!(s.talk().contains("Bob"));
-    }
+    let now = parts(&p);
+    assert_eq!(differ(&before, &now), [false, false, true, true]);
+    assert!(p.talk().contains("Bob"));
+    before = now;
     // another user selected: the header and the sidebar change, the comments do not
-    p.set_selected("u2");
-    let s = p.settle();
-    assert!(s.top_changed() && s.side_changed() && s.view_changed());
-    assert!(!s.talk_changed());
-    assert!(s.top().contains("Bob"));
+    p.set_selected(String::from("u2"));
+    let now = parts(&p);
+    assert_eq!(differ(&before, &now), [true, true, false, true]);
+    assert!(p.top().contains("Bob"));
 }
 
 #[test]
-fn rule1_the_users_are_kept_as_the_map_the_page_reads() {
+fn rule1_the_users_are_read_as_the_map_the_page_reads() {
     let mut p = page();
-    p.settle();
-    // the same users in another order, one given twice: the same map, nothing to do
+    let before = parts(&p);
+    // the same users in another order, one given twice: the same map, the same page
     p.set_users(pairs(&[
         ("u3", "Cy"),
         ("u2", "Bo"),
         ("u1", "Ann"),
         ("u2", "Bo"),
     ]));
-    assert!(!p.is_stale());
+    assert_eq!(parts(&p), before);
     p.set_users(pairs(&[("u1", "Ann")]));
-    assert!(p.is_stale());
-    assert!(p.settle().talk().contains("user missing\">u2<"));
-}
-
-#[test]
-fn rule4_a_new_name_reaches_only_what_shows_that_user() {
-    let mut p = page();
-    p.settle();
-    // `u3` is neither selected nor the author of a comment: nothing to do
-    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
-    assert!(!p.is_stale());
-    // `u2` wrote a comment: the comments only
-    p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bob"), ("u3", "Cyrus")]));
-    assert!(p.is_stale());
-    let s = p.settle();
-    assert!(s.talk_changed() && !s.top_changed() && !s.side_changed());
+    assert!(p.talk().contains("user missing\">u2<"));
 }
 
 #[test]
 fn an_id_given_twice_with_two_names_leaves_nobody_known() {
     let mut p = page();
     p.set_users(pairs(&[("u1", "Ann"), ("u1", "Annie")]));
-    let s = p.settle();
-    assert!(s.top().contains("user missing"));
+    assert!(p.top().contains("user missing"));
 }
 
 #[test]
@@ -140,36 +129,33 @@ fn nothing_left_for_run_time_could_have_been_worked_out_while_compiling() {
     assert_eq!(steps, Vec::<String>::new());
 }
 
-/// A borrowed output borrows the struct, not the view: it outlives the view it came from
-/// (`fn top(self) -> &'a str`; with `&self` this was E0716, a temporary dropped while
-/// borrowed).
+/// A text output is lent by the struct (`fn top(&self) -> &str`): several can be held at
+/// once.
 #[test]
-fn an_output_outlives_the_view() {
-    let mut p = page();
-    let top = p.settle().top();
+fn outputs_are_lent_by_the_struct() {
+    let p = page();
+    let top = p.top();
     assert!(top.contains("Ann"), "{top}");
-    // and two views' outputs at once
-    let (top, whole) = (p.settled().top(), p.settled().view());
+    // and two outputs at once
+    let (top, whole) = (p.top(), p.view());
     assert!(whole.contains(top), "{whole}");
     assert!(whole.starts_with("<main><header>"), "{whole}");
 }
 
-/// The page in a browser is changed where it changed: a part before and after a settle,
+/// The page in a browser is changed where it changed: a part before and after a change,
 /// read back as its tree of elements (`graph_html::patch::parse`), gives the ops
-/// (`graph_html::patch::diff`), and a part nothing reached is not looked at.
+/// (`graph_html::patch::diff`).
 #[test]
-fn a_settle_gives_the_ops_that_change_the_page_in_place() {
+fn a_change_gives_the_ops_that_change_the_page_in_place() {
     use graph_html::patch::{diff, parse, Dom, Op};
     let mut p = page();
-    let before = parse(p.settle().top());
-    // nothing shown changed: the settle says so, and there is nothing to compare
+    let before = parse(p.top());
+    // nothing shown changed: no ops
     p.set_users(pairs(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cyrus")]));
-    assert!(!p.settle().top_changed());
+    assert_eq!(diff(&before, &parse(p.top())), []);
     // another user: one text of the header changes, and that is the one op
-    p.set_selected("u2");
-    let s = p.settle();
-    assert!(s.top_changed());
-    let now = parse(s.top());
+    p.set_selected(String::from("u2"));
+    let now = parse(p.top());
     let ops = diff(&before, &now);
     assert_eq!(ops, [Op::Text { path: vec![1, 0], text: "Bo".into() }]);
     // done to the page as it was, the ops give the page as it is
@@ -177,9 +163,8 @@ fn a_settle_gives_the_ops_that_change_the_page_in_place() {
     shown.apply(&ops);
     assert_eq!(shown, Dom::of(&now));
     // a user nobody knows: the class of the `span` and its text, two ops
-    p.set_selected("u9");
-    let s = p.settle();
-    let unknown = parse(s.top());
+    p.set_selected(String::from("u9"));
+    let unknown = parse(p.top());
     assert_eq!(
         diff(&now, &unknown),
         [

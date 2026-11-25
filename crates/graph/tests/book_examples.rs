@@ -376,9 +376,9 @@ mod sign {
 #[test]
 fn s5_sign_runs() {
     let mut g = sign::Sign::new(sign::SignInputs { n: -4 });
-    assert_eq!(g.settle().word(), "negative");
+    assert_eq!(g.word(), "negative");
     g.set_n(0);
-    assert_eq!(g.settle().word(), "zero");
+    assert_eq!(g.word(), "zero");
 }
 
 const ARMS: &str = "\
@@ -474,16 +474,16 @@ mod run_time {
 fn s6_what_arrives_while_the_program_runs() {
     use run_time::*;
     let mut c = Clamp::new(ClampInputs { n: 300 });
-    assert_eq!(c.settle().value(), 127);
+    assert_eq!(c.value(), 127);
     c.set_n(-5);
-    assert_eq!(c.settle().value(), -5);
+    assert_eq!(c.value(), -5);
 
     let mut r = Run::new(RunInputs {
         step: Step::Dbl(Dbl { x: 21 }),
     });
-    assert_eq!(r.settle().out(), 42);
+    assert_eq!(r.out(), 42);
     r.set_step(Step::Inc(Inc { x: 21 }));
-    assert_eq!(r.settle().out(), 22);
+    assert_eq!(r.out(), 22);
 }
 
 mod warmer {
@@ -501,10 +501,10 @@ mod warmer {
 fn s6_warmer_runs() {
     use warmer::*;
     let mut w = Warmer::new(WarmerInputs { t: Celsius::new(20.0).unwrap(), by: 1.5 });
-    assert_eq!(w.settle().value().get(), 21.5);
+    assert_eq!(w.value().get(), 21.5);
     w.set_by(-400.0);
     assert_eq!(
-        w.settle().value().get(),
+        w.value().get(),
         20.0,
         "below absolute zero: the old value stays"
     );
@@ -854,10 +854,10 @@ mod scale {
 fn s12_scale() {
     use scale::*;
     let mut g = Scale::new(ScaleInputs { a: 1.0, b: 1.0 });
-    g.settle();
-    g.set_a(4.0);
-    let s = g.settle(); // only `double` is recomputed
-    assert!(s.double_changed() && !s.triple_changed());
+    let (double, triple) = (g.double(), g.triple());
+    g.set_a(4.0); // only `double` reads `a`
+    assert!(g.double() != double && g.triple() == triple);
+    assert_eq!(g.double(), 8.0);
 }
 
 #[test]

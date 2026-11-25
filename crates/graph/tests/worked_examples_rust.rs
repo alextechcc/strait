@@ -122,29 +122,23 @@ fn s18_2() {
         rates: 1,
         style: "plain",
     });
-    // `new` works everything out: each Rust function runs once, and nothing is left to do
-    {
-        let s = g.settled();
-        assert_eq!(s.table(), "plain:50");
-        assert!(!*s.alerts());
-    }
-    assert_eq!(take(), [1, 1, 1]);
-    assert!(!g.is_stale());
-    g.settle();
-    assert_eq!(take(), [0, 0, 0], "nothing is set");
+    // `new` works nothing out; reading an output runs the Rust functions it needs, once
+    assert_eq!(take(), [0, 0, 0], "`new` runs nothing");
+    assert_eq!(g.table(), "plain:50");
+    assert_eq!(take(), [1, 1, 0], "the table needs the totals, not the alerts");
+    assert!(!*g.alerts());
+    assert_eq!(take(), [0, 0, 1], "the totals are kept");
+    assert_eq!((g.table().as_str(), *g.alerts()), ("plain:50", false));
+    assert_eq!(take(), [0, 0, 0], "nothing is set: what was read is kept");
     g.set_style("bold");
-    {
-        let s = g.settle();
-        assert_eq!(s.table(), "bold:50");
-        assert!(s.table_changed() && !s.alerts_changed());
-    }
+    assert_eq!((g.table().as_str(), *g.alerts()), ("bold:50", false));
     assert_eq!(
         take(),
         [0, 1, 0],
         "a different style runs render_table only"
     );
     g.set_style("bold");
-    g.settle();
+    assert_eq!((g.table().as_str(), *g.alerts()), ("bold:50", false));
     assert_eq!(take(), [0, 0, 0], "an equal style runs nothing");
     let mut more = orders.clone();
     more.push(Order {
@@ -152,18 +146,16 @@ fn s18_2() {
         comment: "c",
     });
     g.set_orders(more);
-    assert!(*g.settle().alerts());
+    assert_eq!((g.table().as_str(), *g.alerts()), ("bold:120", true));
     assert_eq!(take(), [1, 1, 1], "different totals run everything");
     let mut same_total = orders.clone();
     same_total[0].amount = 90;
     same_total[1].comment = "edited";
     g.set_orders(same_total);
-    g.settle();
-    assert_eq!(
-        take(),
-        [1, 0, 0],
-        "equal totals stop the change at summarize"
-    );
+    assert_eq!((g.table().as_str(), *g.alerts()), ("bold:120", true));
+    // what an input reaches is forgotten by the program's dependencies, not by the values
+    // (OPEN_QUESTIONS 81): equal totals do not stop the change at summarize
+    assert_eq!(take(), [1, 1, 1], "different orders run everything they reach");
 }
 
 mod units {
@@ -185,8 +177,8 @@ mod units {
 
 #[test]
 fn s18_3() {
-    let mut g = units::KmToM::new(units::KmToMInputs { d: 2.5 });
-    assert_eq!(g.settle().value(), 2500.0);
+    let g = units::KmToM::new(units::KmToMInputs { d: 2.5 });
+    assert_eq!(g.value(), 2500.0);
 }
 
 mod flows {
@@ -199,12 +191,11 @@ mod flows {
 #[test]
 fn s18_4() {
     let mut g = flows::ScaleBoth::new(flows::ScaleBothInputs { a: 1.0, b: 1.0 });
-    g.settle();
+    let (double, triple) = (g.double(), g.triple());
     g.set_a(4.0);
-    let s = g.settle();
-    assert_eq!((s.double(), s.triple()), (8.0, 3.0));
-    assert!(s.double_changed());
-    assert!(!s.triple_changed());
+    assert_eq!((g.double(), g.triple()), (8.0, 3.0));
+    assert!(g.double() != double);
+    assert!(g.triple() == triple);
 }
 
 mod numbers {
@@ -229,18 +220,12 @@ mod numbers {
 fn s18_5() {
     let (a, b) = (i32::MAX, 1);
     // OPEN_QUESTIONS #11: the sum of two Int32s is an `Int`; today it is given an i64
-    let v: i64 = numbers::sum::F::new(numbers::sum::FInputs { a, b })
-        .settle()
-        .value();
+    let v: i64 = numbers::sum::F::new(numbers::sum::FInputs { a, b }).value();
     assert_eq!(v, 2147483648);
     // was `check`: whether the sum fits is a `match`
-    let v: i32 = numbers::narrowed::F::new(numbers::narrowed::FInputs { a, b })
-        .settle()
-        .value();
+    let v: i32 = numbers::narrowed::F::new(numbers::narrowed::FInputs { a, b }).value();
     assert_eq!(v, 0);
-    let v: i32 = numbers::narrowed::F::new(numbers::narrowed::FInputs { a: 2, b: 3 })
-        .settle()
-        .value();
+    let v: i32 = numbers::narrowed::F::new(numbers::narrowed::FInputs { a: 2, b: 3 }).value();
     assert_eq!(v, 5);
 }
 
@@ -280,8 +265,8 @@ fn s18_6() {
     use grader::*;
     assert!(Percent::new(101).is_err());
     let mut g = Grader::new(GraderInputs { p: Percent::new(70).unwrap() });
-    assert_eq!(*g.settle().value(), Grade::High);
+    assert_eq!(*g.value(), Grade::High);
     assert!(Percent::new(-1).is_err());
     g.set_p(Percent::new(10).unwrap());
-    assert_eq!(*g.settle().value(), Grade::Low);
+    assert_eq!(*g.value(), Grade::Low);
 }

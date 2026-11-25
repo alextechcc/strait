@@ -13,18 +13,16 @@ mod slot {
 fn an_input_in_a_range_is_tested_against_its_two_ends() {
     let day = |v| slot::Day::new(v);
     let mut g = slot::Slot::new(slot::SlotInputs { day: day(31).expect("31 is a day") });
-    let s = g.settle();
-    assert_eq!(s.twice(), 62);
-    assert!(s.late());
+    assert_eq!(g.twice(), 62);
+    assert!(g.late());
     assert!(day(1).is_ok());
     assert!(day(0).is_err());
     assert!(day(32).is_err());
     // a value that would leave the range is refused by `Day`'s `new`, so no setter sees it
     assert!(day(40).is_err());
     g.set_day(day(5).unwrap());
-    let s = g.settle();
-    assert_eq!(s.twice(), 10);
-    assert!(!s.late());
+    assert_eq!(g.twice(), 10);
+    assert!(!g.late());
 }
 
 mod grade {
@@ -41,7 +39,6 @@ mod grade {
 fn arms_that_are_ranges() {
     let pass = |score| {
         grade::Grade::new(grade::GradeInputs { score: grade::Score::new(score).expect("a score") })
-            .settle()
             .pass()
     };
     assert!(pass(50));
@@ -61,9 +58,8 @@ mod within {
 #[test]
 fn a_range_whose_end_arrives_while_the_program_runs() {
     let run = |n, i| {
-        let mut g = within::Within::new(within::WithinInputs { n, i });
-        let s = g.settle();
-        (s.ok(), s.total())
+        let g = within::Within::new(within::WithinInputs { n, i });
+        (g.ok(), g.total())
     };
     assert_eq!(run(4, 0), (true, 10));
     assert_eq!(run(4, 3), (true, 10));
@@ -97,6 +93,6 @@ mod byte {
 fn a_range_a_rust_integer_holds_exactly_needs_no_test() {
     // `in 0..=255` is a `u8`: the type says the range, so `new` cannot fail
     let v: u8 = 200;
-    let mut g = byte::Byte::new(byte::ByteInputs { v });
-    assert!(g.settle().high());
+    let g = byte::Byte::new(byte::ByteInputs { v });
+    assert!(g.high());
 }

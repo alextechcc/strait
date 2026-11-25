@@ -1,6 +1,6 @@
 //! Outputs known when compiling (rust-gaps G1, G2): each is an associated `const` of the
-//! struct Rust runs, named by its path, read through a `const fn` getter of the settled view
-//! like any other output. A whole struct known when compiling (`speed.unit`) is one constant
+//! struct Rust runs, named by its path, read through a `const fn` getter of the struct like
+//! any other output. A whole struct known when compiling (`speed.unit`) is one constant
 //! of a plain struct type with the library's name (`Unit`), not one per leaf. Constants are
 //! not fields of `…Outputs`. Each constant is the evaluator's value.
 
@@ -54,12 +54,11 @@ fn known_outputs_of_price_are_constants() {
     assert_eq!((RATE, LABEL, DOUBLE, SHOWN, FIXED), (20, "20%", 40, "20%", 10));
 
     // read like the outputs worked out as the program runs
-    let mut g = Price::new(PriceInputs { n: 7 });
-    let s = g.settle();
-    assert_eq!(s.gross(), Ratio::new(42, 5));
-    assert_eq!((s.t_rate(), s.t_label(), s.double_rate(), s.shown(), s.fixed()), (20, "20%", 40, "20%", 10));
+    let g = Price::new(PriceInputs { n: 7 });
+    assert_eq!(g.gross(), Ratio::new(42, 5));
+    assert_eq!((g.t_rate(), g.t_label(), g.double_rate(), g.shown(), g.fixed()), (20, "20%", 40, "20%", 10));
     // `…Outputs` holds what each value works out, not the constants
-    let out = s.to_outputs();
+    let out = g.to_outputs();
     assert_eq!(out, PriceOutputs { t: Tax { tax: Ratio::new(7, 5) }, gross: Ratio::new(42, 5) });
 }
 
@@ -88,10 +87,9 @@ fn known_values_two_levels_deep() {
     assert_eq!(Top::LBL, evaluated(&src, "t.lbl"));
     assert_eq!(Top::M_KK.to_string(), evaluated(&src, "t.m.kk"));
     assert_eq!(Top::M_I_K.to_string(), evaluated(&src, "t.m.i.k"));
-    let mut g = Top::new(TopInputs { z: 5 });
-    let s = g.settle();
-    assert_eq!(s.w().to_string(), evaluated(&src, "t.w"));
-    assert_eq!((s.kn(), s.lbl(), s.m_kk(), s.m_i_k()), (40, "4-3", 4, 3));
+    let g = Top::new(TopInputs { z: 5 });
+    assert_eq!(g.w().to_string(), evaluated(&src, "t.w"));
+    assert_eq!((g.kn(), g.lbl(), g.m_kk(), g.m_i_k()), (40, "4-3", 4, 3));
 }
 
 // ---------------------------------------------------------------- a known tag-match result
@@ -117,10 +115,9 @@ fn a_known_match_on_a_tag_is_a_constant() {
     let src = format!("{MODE}p: P: {{ v: 3 }};");
     assert_eq!(P::S.to_string(), evaluated(&src, "p.s"));
     assert_eq!(P::MD_SPEED.to_string(), evaluated(&src, "p.md.speed"));
-    let mut g = P::new(PInputs { v: 3 });
-    let s = g.settle();
-    assert_eq!((s.s(), s.md_speed()), (10, 10));
-    assert_eq!(s.o().to_string(), evaluated(&src, "p.o"));
+    let g = P::new(PInputs { v: 3 });
+    assert_eq!((g.s(), g.md_speed()), (10, 10));
+    assert_eq!(g.o().to_string(), evaluated(&src, "p.o"));
 }
 
 // ---------------------------------------------------------------- a known `join` across structs
@@ -149,9 +146,8 @@ fn a_known_join_across_structs_is_a_constant() {
     const NAMES: [&str; 3] = P::C_NAMES;
     assert_eq!(NAMES, ["a", "b", "c"]);
     assert_eq!(P::C_SEP, evaluated(&src, "p.c.sep"));
-    let mut g = P::new(PInputs { q: 1 });
-    let s = g.settle();
-    assert_eq!((s.joined(), s.c_names(), s.tot()), ("a, b, c", ["a", "b", "c"], 2));
+    let g = P::new(PInputs { q: 1 });
+    assert_eq!((g.joined(), g.c_names(), g.tot()), ("a, b, c", ["a", "b", "c"], 2));
 }
 
 // ---------------------------------------------------------------- a known struct with a list
@@ -253,12 +249,11 @@ fn every_known_struct_of_pace_is_the_evaluators() {
     check_dims(&src, "run.distance.dims", Pace::DISTANCE_DIMS);
     check_unit(&src, "run.taken.unit", Pace::TAKEN_UNIT);
     check_dims(&src, "run.taken.dims", Pace::TAKEN_DIMS);
-    // read like the other outputs, through the settled view
-    let mut g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
-    let s = g.settle();
-    assert_eq!(format!("{}.float", s.speed().amount), evaluated(&src, "run.speed.amount"));
+    // read like the other outputs, through a getter of the struct
+    let g = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
+    assert_eq!(format!("{}.float", g.speed().amount), evaluated(&src, "run.speed.amount"));
     assert_eq!(
-        (s.speed_unit(), s.speed_dims(), s.distance_unit(), s.distance_dims(), s.taken_unit(), s.taken_dims()),
+        (g.speed_unit(), g.speed_dims(), g.distance_unit(), g.distance_dims(), g.taken_unit(), g.taken_dims()),
         (Pace::SPEED_UNIT, Pace::SPEED_DIMS, Pace::DISTANCE_UNIT, Pace::DISTANCE_DIMS, Pace::TAKEN_UNIT, Pace::TAKEN_DIMS)
     );
     // one `Unit` and one `Dims` type for every quantity, and nothing of them in a value
@@ -301,7 +296,6 @@ fn every_known_struct_of_the_monitor_is_the_evaluators() {
     assert_eq!(pd, pu.dims);
     check_unit(&src, "m.sensor.volts.unit", unit(vu));
     assert_eq!(vd, vu.dims);
-    let mut g = Monitor::new(MonitorInputs::default());
-    let s = g.settle();
-    assert_eq!((s.sensor_cal(), s.sensor_pressure_unit(), s.sensor_volts_dims()), (CAL, pu, vd));
+    let g = Monitor::new(MonitorInputs::default());
+    assert_eq!((g.sensor_cal(), g.sensor_pressure_unit(), g.sensor_volts_dims()), (CAL, pu, vd));
 }

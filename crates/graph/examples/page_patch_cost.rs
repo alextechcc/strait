@@ -53,7 +53,7 @@ fn main() {
     let mut flip = false;
     let parts = nanos(|| {
         flip = !flip;
-        page.set_selected(if flip { "u2" } else { "u1" });
+        page.set_selected(String::from(if flip { "u2" } else { "u1" }));
         page.top().len() + page.side().len()
     });
     let part_bytes = page.top().len() + page.side().len();
@@ -67,7 +67,7 @@ fn main() {
     let mut ops_bytes = 0;
     let patch = nanos(|| {
         flip = !flip;
-        page.set_selected(if flip { "u2" } else { "u1" });
+        page.set_selected(String::from(if flip { "u2" } else { "u1" }));
         let now = (parse(page.top()), parse(page.side()));
         let (top, side) = (diff(&before.0, &now.0), diff(&before.1, &now.1));
         let sent = OpsJson(&top).to_string().len() + OpsJson(&side).to_string().len();
@@ -77,9 +77,9 @@ fn main() {
     });
 
     // the reading back, the comparing alone, and writing a tree out
-    page.set_selected("u1");
+    page.set_selected(String::from("u1"));
     let was = parse(page.top());
-    page.set_selected("u2");
+    page.set_selected(String::from("u2"));
     let text = page.top().to_string();
     let read = nanos(|| parse(&text).len());
     let now = parse(&text);

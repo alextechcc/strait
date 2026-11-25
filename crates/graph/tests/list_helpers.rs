@@ -82,15 +82,13 @@ fn enumerated_and_pairs_run_on_lists_from_rust() {
     let mut g = Helpers::new(HelpersInputs {
         xs: VecList::from(vec![3, 1, 4]),
     });
-    let s = g.settle();
-    let w: Vec<i128> = s.weighted().iter().map(|x| *x as i128).collect();
+    let w: Vec<i128> = g.weighted().iter().map(|x| *x as i128).collect();
     assert_eq!(w, [0, 1, 8]);
-    let r: Vec<i128> = s.rises().iter().map(|x| *x as i128).collect();
+    let r: Vec<i128> = g.rises().iter().map(|x| *x as i128).collect();
     assert_eq!(r, [-2, 3]);
     g.set_xs(VecList::from(vec![5]));
-    let s = g.settle();
-    assert_eq!(s.weighted().len(), 1);
-    assert!(s.rises().is_empty());
+    assert_eq!(g.weighted().len(), 1);
+    assert!(g.rises().is_empty());
 }
 
 // `zip` of lists that arrive: a range whose end arrives (the shorter length), each position
@@ -111,9 +109,9 @@ fn zip_runs_on_lists_from_rust() {
         xs: VecList::from(vec![3, 1, 4]),
         ys: VecList::from(vec![10, 20]),
     });
-    let z: Vec<i64> = g.settle().sums().iter().map(|x| *x as i64).collect();
+    let z: Vec<i64> = g.sums().iter().map(|x| *x as i64).collect();
     assert_eq!(z, [13, 21]);
     g.set_ys(VecList::from(vec![1, 1, 1, 1]));
-    let z: Vec<i64> = g.settle().sums().iter().map(|x| *x as i64).collect();
+    let z: Vec<i64> = g.sums().iter().map(|x| *x as i64).collect();
     assert_eq!(z, [4, 2, 5]);
 }

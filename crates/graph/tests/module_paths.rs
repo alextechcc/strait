@@ -31,15 +31,14 @@ pub mod outer {
 #[test]
 fn a_relative_extern_path_reads_from_the_invocation() {
     use outer::inner::*;
-    let mut g = D::new(DInputs { n: 5 });
-    let s = g.settle();
-    assert_eq!((s.out(), s.out3()), (10, 15));
+    let g = D::new(DInputs { n: 5 });
+    assert_eq!((g.out(), g.out3()), (10, 15));
     let h = Held {
         t: outer::helpers::Token(1),
         n: 4,
     };
-    let mut k = K::new(KInputs { h });
-    assert_eq!(k.settle().m(), 5);
+    let k = K::new(KInputs { h });
+    assert_eq!(k.m(), 5);
 }
 
 mod alias {
@@ -61,8 +60,8 @@ mod alias {
 #[test]
 fn a_users_result_does_not_reach_the_module() {
     use alias::*;
-    let mut g = C::new(CInputs { n: 3 }).unwrap();
-    assert_eq!(g.settle().out(), 6);
+    let g = C::new(CInputs { n: 3 }).unwrap();
+    assert_eq!(g.out(), 6);
     assert!(C::new(CInputs { n: 300 }).is_err());
 }
 
@@ -76,8 +75,8 @@ fn graph_inside_a_function_body() {
         export run;
         export Step;
     }
-    let mut g = Run::new(RunInputs {
+    let g = Run::new(RunInputs {
         step: Step::Dbl(Dbl { x: 4 }),
     });
-    assert_eq!(g.settle().out(), 8);
+    assert_eq!(g.out(), 8);
 }

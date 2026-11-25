@@ -84,7 +84,7 @@ pub fn run() -> String {
 
     // another user is selected: the header and the sidebar change, the comments do not
     let header_before = graph_html::patch::parse(page.top());
-    page.set_selected("u2");
+    page.set_selected(String::from("u2"));
     writeln!(out, "selected u2: changed {}", changed(&page, &mut before)).unwrap();
     writeln!(out, "  header: {}", page.top()).unwrap();
     // what a browser showing the page is sent: the one text that changed, found by reading

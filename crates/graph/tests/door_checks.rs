@@ -13,8 +13,8 @@ mod clamp {
 
 #[test]
 fn rule4_clamp_from_rust() {
-    let mut g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).expect("5 is an Int8");
-    assert_eq!(g.settle().value(), 5);
+    let g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).expect("5 is an Int8");
+    assert_eq!(g.value(), 5);
     assert!(clamp::Clamp::new(clamp::ClampInputs { n: 300 }).is_err());
     assert!(clamp::Clamp::new(clamp::ClampInputs { n: -128 }).is_ok());
     assert!(clamp::Clamp::new(clamp::ClampInputs { n: -129 }).is_err());
@@ -30,8 +30,8 @@ mod room {
 #[test]
 fn rule4_room_with_h_zero_is_refused() {
     assert!(room::Room::new(room::RoomInputs { w: 7, h: 0 }).is_err());
-    let mut g = room::Room::new(room::RoomInputs { w: 7, h: 2 }).unwrap();
-    assert_eq!(g.settle().left(), 1);
+    let g = room::Room::new(room::RoomInputs { w: 7, h: 2 }).unwrap();
+    assert_eq!(g.left(), 1);
 }
 
 mod both {
@@ -51,20 +51,20 @@ fn rule4_a_condition_and_a_computed_emptiness_together() {
         both::S::new(both::SInputs { n: 300 }).is_err(),
         "the empty field"
     );
-    let mut g = both::S::new(both::SInputs { n: 5 }).unwrap();
-    assert_eq!(g.settle().small(), 5);
+    let g = both::S::new(both::SInputs { n: 5 }).unwrap();
+    assert_eq!(g.small(), 5);
 }
 
 #[test]
 fn rule4_a_setter_that_would_empty_the_struct_is_refused_and_keeps_the_old_value() {
     let mut g = clamp::Clamp::new(clamp::ClampInputs { n: 5 }).unwrap();
     assert!(g.set_n(300).is_err());
-    assert_eq!(g.settle().value(), 5);
+    assert_eq!(g.value(), 5);
     g.set_n(-7).unwrap();
-    assert_eq!(g.settle().value(), -7);
+    assert_eq!(g.value(), -7);
     let mut r = room::Room::new(room::RoomInputs { w: 7, h: 3 }).unwrap();
     assert!(r.set_h(0).is_err());
-    assert_eq!(r.settle().left(), 1);
+    assert_eq!(r.left(), 1);
 }
 
 mod clamped {
@@ -83,9 +83,9 @@ mod clamped {
 fn rule4_the_books_clamp_with_a_match_builds_without_a_door_test() {
     // `new` returns the struct itself, not a `Result`
     let mut g: clamped::Clamp = clamped::Clamp::new(clamped::ClampInputs { n: 300 });
-    assert_eq!(g.settle().value(), 127);
+    assert_eq!(g.value(), 127);
     g.set_n(-1000);
-    assert_eq!(g.settle().value(), -128);
+    assert_eq!(g.value(), -128);
 }
 
 // `Int64: w / h` is empty when the quotient is not whole: the quotient is a `Ratio<i64>`
@@ -102,12 +102,12 @@ mod quotient {
 fn rule4_an_emptiness_of_a_quotient_is_tested_at_the_door() {
     use quotient::*;
     let mut g = R::new(RInputs { w: 12, h: 4 }).unwrap();
-    assert_eq!(g.settle().q(), 3);
+    assert_eq!(g.q(), 3);
     assert!(g.set_w(13).is_err());
     assert!(g.set_h(0).is_err());
     assert!(R::new(RInputs { w: 1, h: 2 }).is_err());
     g.set_h(-6).unwrap();
-    assert_eq!(g.settle().q(), -2);
+    assert_eq!(g.q(), -2);
 }
 
 mod partial_match {
@@ -129,17 +129,17 @@ mod partial_match {
 #[test]
 fn a_gap_said_with_never_or_a_condition_is_tested_at_the_door() {
     use partial_match::*;
-    let mut g = ByCondition::new(ByConditionInputs { n: 5 }).unwrap();
-    assert_eq!(g.settle().value(), 5);
+    let g = ByCondition::new(ByConditionInputs { n: 5 }).unwrap();
+    assert_eq!(g.value(), 5);
     assert!(ByCondition::new(ByConditionInputs { n: 0 }).is_err());
     let mut s = Sign::new(SignInputs { n: 0 }).unwrap();
-    assert_eq!(s.settle().word(), 0);
+    assert_eq!(s.word(), 0);
     assert!(s.set_n(7).is_ok());
-    assert_eq!(s.settle().word(), 7);
+    assert_eq!(s.word(), 7);
     assert!(s.set_n(-1).is_err());
     assert!(Sign::new(SignInputs { n: -3 }).is_err());
-    let mut w = Word::new(WordInputs { t: "ab".into() }).unwrap();
-    assert_eq!(w.settle().k(), 1);
+    let w = Word::new(WordInputs { t: "ab".into() }).unwrap();
+    assert_eq!(w.k(), 1);
     assert!(Word::new(WordInputs { t: "a\nb".into() }).is_err());
     // the refusal points at the field that would be empty (line 1 of the macro, column 37
     // is `value`), not at the start of the statement
@@ -161,7 +161,7 @@ fn a_forgotten_arm_does_not_build() {
 
 #[test]
 fn a_kept_field_whose_next_value_may_be_refused_does_not_build() {
-    // after the first settle `total` is what `next.total` was: no door tests it then, so a
+    // after a `step` `total` is what `next.total` was: no door tests it then, so a
     // struct that would be empty for some of those values is refused (13, 17, … and the
     // wrap past `i64::MAX` were written without a test)
     for next in ["Int64: match grown { t: < 10 => t, _ => never }", "Int64: grown"] {
@@ -186,13 +186,13 @@ fn a_kept_field_whose_next_value_may_be_refused_does_not_build() {
 fn a_partial_match_checks_its_domain_at_the_rust_boundary() {
     use partial_match::*;
     let mut g = Positive::new(PositiveInputs { n: 5 }).unwrap();
-    assert_eq!(g.settle().value(), 5);
+    assert_eq!(g.value(), 5);
     assert!(Positive::new(PositiveInputs { n: 0 }).is_err());
     assert!(Positive::new(PositiveInputs { n: -1 }).is_err());
     assert!(g.set_n(0).is_err());
-    assert_eq!(g.settle().value(), 5);
+    assert_eq!(g.value(), 5);
     g.set_n(9).unwrap();
-    assert_eq!(g.settle().value(), 9);
+    assert_eq!(g.value(), 9);
 }
 
 // A kept field (book section 12) is given by Rust once, as its first value, and the program
@@ -220,12 +220,11 @@ fn a_kept_fields_first_value_is_tested_at_the_door() {
     assert!(Count::new(100).is_err());
     // 5 is in the set, and so is every count after it
     let mut c = Counter::new(given(Count::new(5).expect("5 is in 0..=99")));
-    assert_eq!(c.count(), 5, "before a settle: the first value");
-    let s = c.settle();
-    assert_eq!((s.count(), s.big()), (8, false));
+    assert_eq!(c.inputs().count.get(), 5, "the kept value: the first value");
+    assert_eq!((c.count(), c.big()), (8, false), "what `next` says of it");
+    c.step();
     c.set_clicks(VecList::from(vec![1; 95]));
-    let s = c.settle();
-    assert_eq!((s.count(), s.big()), (3, false), "(8 + 95) % 100");
+    assert_eq!((c.count(), c.big()), (3, false), "(8 + 95) % 100");
     // the ends of the set
     assert!(Count::new(0).is_ok());
     assert!(Count::new(99).is_ok());
@@ -317,8 +316,8 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
     use members::*;
     for users in [&[][..], &[3], &[3, 8, 5], &[4], &[3, 4]] {
         // nothing narrows `Plain`'s members: no test, and every list is taken
-        let mut p = Plain::new(PlainInputs { comments: comments(users) });
-        assert_eq!(p.settle().count(), users.len() as i64);
+        let p = Plain::new(PlainInputs { comments: comments(users) });
+        assert_eq!(p.count(), users.len() as i64);
         assert!(evaluator_takes("Plain", &format!("comments: {}", written(users))));
         // `Users`, a constant set: the list is of the set's type, tested by its `new`
         let typed = Comments::new(comments(users));
@@ -326,8 +325,8 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
         assert_eq!(typed.is_ok(), lang, "Fixed {users:?}");
         assert_eq!(typed.is_ok(), users.iter().all(|u| [3, 5, 8].contains(u)), "Fixed {users:?}");
         if let Ok(comments) = typed {
-            let mut f = Fixed::new(FixedInputs { comments });
-            assert_eq!(f.settle().count(), users.len() as i64);
+            let f = Fixed::new(FixedInputs { comments });
+            assert_eq!(f.count(), users.len() as i64);
         }
         // another input: a condition of the struct
         for author in [3, 4] {
@@ -346,11 +345,11 @@ fn members_written_in_braces_are_tested_as_the_evaluator_tests_them() {
     assert!(t.set_ids(graph_std::VecList::from_vec(vec![3])).is_err());
     assert!(t.set_comments(comments(&[5])).is_err());
     t.set_comments(comments(&[3, 4, 3])).unwrap();
-    assert_eq!(t.settle().count(), 3);
+    assert_eq!(t.count(), 3);
     let mut f = Fixed::new(FixedInputs { comments: Comments::new(comments(&[3])).unwrap() });
     assert!(Comments::new(comments(&[7])).is_err());
     f.set_comments(Comments::new(comments(&[5, 8])).unwrap());
-    assert_eq!(f.settle().count(), 2);
+    assert_eq!(f.count(), 2);
 }
 
 // ---------------------------------------------------------------- sets as types
@@ -383,8 +382,8 @@ fn a_named_set_and_an_inline_set_are_types_that_refuse_what_the_evaluator_refuse
             let m = -3;
             let rust = match (Count::new(c), N::new(n)) {
                 (Ok(c), Ok(n)) => {
-                    let mut t = Tally::new(TallyInputs { c, n, m });
-                    Some(t.settle().total().to_string())
+                    let t = Tally::new(TallyInputs { c, n, m });
+                    Some(t.total().to_string())
                 }
                 _ => None,
             };
@@ -412,11 +411,11 @@ fn a_set_that_is_all_of_its_rust_type_has_no_wrapper() {
     // test, so `new` and the setters cannot fail
     let m: i32 = i32::MIN;
     let mut t = Tally::new(TallyInputs { c: Count::new(1).unwrap(), n: N::new(1).unwrap(), m });
-    assert_eq!(t.settle().total(), 2 + i64::from(i32::MIN));
+    assert_eq!(t.total(), 2 + i64::from(i32::MIN));
     t.set_m(i32::MAX);
     t.set_c(Count::new(999).unwrap());
-    assert_eq!(t.settle().total(), 1000 + i64::from(i32::MAX));
-    let inputs: TallyInputs = t.to_inputs();
+    assert_eq!(t.total(), 1000 + i64::from(i32::MAX));
+    let inputs: TallyInputs = t.inputs().clone();
     let plain: i32 = inputs.m;
     assert_eq!((inputs.c.get(), inputs.n.get(), plain), (999, 1, i32::MAX));
     let code = expand(TALLY);

@@ -14,10 +14,9 @@ fn card() -> ProfileCard {
 
 #[test]
 fn the_card_is_written_with_its_classes_and_its_name_escaped() {
-    let mut c = card();
-    let s = c.settle();
+    let c = card();
     assert_eq!(
-        s.view(),
+        c.view(),
         "<div class=\"card bg-base-100 shadow-sm\" id=\"profile\"><div class=\"card-body\">\
          <h2 class=\"card-title\">Profile</h2><p class=\"font-bold\">Ann &lt;ann@example.com&gt;</p>\
          <p>Unread: <span class=\"badge badge-primary\">3</span></p>\
@@ -25,14 +24,13 @@ fn the_card_is_written_with_its_classes_and_its_name_escaped() {
          <button class=\"btn btn-primary btn-sm\" hx-post=\"/message\" hx-swap=\"none\">Message</button></div></div></div>"
     );
     // read back as its tree of elements and written out by the Rust side: the same page
-    assert_eq!(Rendered(&parse(s.view())).to_string(), s.view());
+    assert_eq!(Rendered(&parse(c.view())).to_string(), c.view());
 }
 
 #[test]
 fn the_card_is_known_by_its_id() {
-    let mut c = card();
-    let s = c.settle();
-    let tree = parse(s.view());
+    let c = card();
+    let tree = parse(c.view());
     let Node::El { kind, key, children, .. } = &tree[0] else { panic!("an element") };
     assert_eq!((kind.as_ref(), key.as_ref()), ("div", "profile"));
     // an element with no `id` is known by its place
@@ -41,16 +39,12 @@ fn the_card_is_known_by_its_id() {
 }
 
 #[test]
-fn a_settle_gives_the_ops_that_change_the_card_in_place() {
+fn a_change_gives_the_ops_that_change_the_card_in_place() {
     let mut c = card();
-    let before = parse(c.settle().view());
-    // nothing given: nothing changed, and nothing to compare
-    assert!(!c.settle().view_changed());
+    let before = parse(c.view());
     // one number: one text
     c.set_unread(Unread::new(4).unwrap());
-    let s = c.settle();
-    assert!(s.view_changed());
-    let now = parse(s.view());
+    let now = parse(c.view());
     let ops = diff(&before, &now);
     assert_eq!(ops, [Op::Text { path: vec![0, 2, 1, 0], text: "4".into() }]);
     let mut shown = Dom::of(&before);
@@ -58,9 +52,8 @@ fn a_settle_gives_the_ops_that_change_the_card_in_place() {
     assert_eq!(shown, Dom::of(&now));
     // a class that arrives and the words beside it: an attribute and a text
     c.set_online(false);
-    let s = c.settle();
     assert_eq!(
-        diff(&now, &parse(s.view())),
+        diff(&now, &parse(c.view())),
         [
             Op::SetAttr { path: vec![0, 3], name: "class".into(), value: "badge badge-ghost".into() },
             Op::Text { path: vec![0, 3, 0], text: "away".into() },
@@ -70,12 +63,10 @@ fn a_settle_gives_the_ops_that_change_the_card_in_place() {
 
 #[test]
 fn an_unread_count_below_zero_is_refused() {
-    let c = card();
     let e = Unread::new(-1).unwrap_err();
     assert_eq!(e, Unread::REFUSAL);
     assert_eq!(e.set, "unread");
     assert!(Unread::new(0).is_ok());
-    assert!(!c.is_stale());
 }
 
 /// A Bool attribute given by Rust (`checked: done`): written when it is `true`, left out
@@ -95,11 +86,9 @@ mod ticked {
 fn a_bool_attribute_given_by_rust_is_written_when_true() {
     use ticked::*;
     let mut t = Tick::new(TickInputs { done: true });
-    let s = t.settle();
-    assert_eq!(s.page(), "<input checked type=\"checkbox\">");
-    assert_eq!(s.boxed(), "<input checked class=\"checkbox\" name=\"\" type=\"checkbox\">");
+    assert_eq!(t.page(), "<input checked type=\"checkbox\">");
+    assert_eq!(t.boxed(), "<input checked class=\"checkbox\" name=\"\" type=\"checkbox\">");
     t.set_done(false);
-    let s = t.settle();
-    assert_eq!(s.page(), "<input type=\"checkbox\">");
-    assert_eq!(s.boxed(), "<input class=\"checkbox\" name=\"\" type=\"checkbox\">");
+    assert_eq!(t.page(), "<input type=\"checkbox\">");
+    assert_eq!(t.boxed(), "<input class=\"checkbox\" name=\"\" type=\"checkbox\">");
 }

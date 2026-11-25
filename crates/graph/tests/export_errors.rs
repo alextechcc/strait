@@ -240,6 +240,6 @@ fn a_struct_whose_only_output_is_known_still_takes_its_inputs() {
     // 78; once `E-UNUSED-INPUT`)
     let src = "Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;";
     assert_eq!(refusal(src), None);
-    let g = known_output::Thread::new(known_output::ThreadInputs { ids: vec![1, 2] });
-    assert_eq!(g.inputs().ids, [1, 2]);
+    let g = known_output::Thread::new(known_output::ThreadInputs { ids: vec![1, 2].into() });
+    assert_eq!(g.inputs().ids.as_slice(), [1, 2]);
 }

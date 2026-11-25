@@ -83,27 +83,24 @@ mod six {
 fn every_expansion_builds_and_runs() {
     assert_eq!(
         one::Tri::new(one::TriInputs { a: 3.0, b: 4.0 })
-            .settle()
             .c(),
         5.0
     );
-    let mut h = two::Held::new(two::HeldInputs { t: Token(7) });
-    assert_eq!(h.settle().id(), 7);
-    let mut b = three::Both::new(three::BothInputs { x: 21, f: 1.0 });
-    let s = b.settle();
-    assert_eq!(s.y(), 42);
-    assert_eq!(s.d(), 2f64.sqrt());
-    let mut p = four::Pair::new(four::PairInputs { t: Token(5) });
-    assert_eq!(p.settle().n(), 10);
-    assert_eq!(five::Plain::new(five::PlainInputs { x: 1 }).settle().y(), 2);
+    let h = two::Held::new(two::HeldInputs { t: Token(7) });
+    assert_eq!(h.id(), 7);
+    let b = three::Both::new(three::BothInputs { x: 21, f: 1.0 });
+    assert_eq!(b.y(), 42);
+    assert_eq!(b.d(), 2f64.sqrt());
+    let p = four::Pair::new(four::PairInputs { t: Token(5) });
+    assert_eq!(p.n(), 10);
+    assert_eq!(five::Plain::new(five::PlainInputs { x: 1 }).y(), 2);
     assert_eq!(
         six::Tri::new(six::TriInputs { a: 6.0, b: 8.0 })
-            .settle()
             .c(),
         10.0
     );
-    let mut k = six::Kept::new(six::KeptInputs { t: Token(3) });
-    assert_eq!(*k.settle().same(), Token(3));
+    let k = six::Kept::new(six::KeptInputs { t: Token(3) });
+    assert_eq!(*k.same(), Token(3));
 }
 
 /// A crate whose first `graph!` is refused (with `extern` items), followed by more: rustc

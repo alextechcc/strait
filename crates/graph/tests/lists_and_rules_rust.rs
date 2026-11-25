@@ -15,11 +15,10 @@ mod appended {
 fn members_added_at_the_end_of_a_list_from_rust() {
     use appended::*;
     let mut g = App::new(AppInputs { xs: VecList::from_vec(vec![4, 5]), new: 9 });
-    let s = g.settle();
-    assert_eq!(s.all().as_slice(), &[0, 4, 5, 9]);
-    assert_eq!(s.n(), 4);
+    assert_eq!(g.all().as_slice(), &[0, 4, 5, 9]);
+    assert_eq!(g.n(), 4);
     g.set_xs(VecList::from_vec(vec![]));
-    assert_eq!(g.settle().all().as_slice(), &[0, 9]);
+    assert_eq!(g.all().as_slice(), &[0, 9]);
 }
 
 mod last {
@@ -33,9 +32,9 @@ mod last {
 fn the_last_member_of_a_list_from_rust() {
     use last::*;
     let mut g = Last::new(LastInputs { xs: VecList::from_vec(vec![]) });
-    assert_eq!(g.settle().out(), 0);
+    assert_eq!(g.out(), 0);
     g.set_xs(VecList::from_vec(vec![3, 8]));
-    assert_eq!(g.settle().out(), 9);
+    assert_eq!(g.out(), 9);
 }
 
 mod endless {
@@ -56,12 +55,11 @@ fn parts_of_a_list_with_no_end() {
     // a position and a length that arrive: worked out from the description, as the
     // compiler would
     for k in [0, 1, 7, 30] {
-        let mut g = Pick::new(PickInputs { k: K::new(k).unwrap() });
-        let s = g.settle();
-        assert_eq!(i64::from(s.one()), i64::from(k) * i64::from(k));
+        let g = Pick::new(PickInputs { k: K::new(k).unwrap() });
+        assert_eq!(i64::from(g.one()), i64::from(k) * i64::from(k));
         let want: Vec<i32> = (0..k).map(|n| n * n).collect();
-        assert_eq!(s.some().as_slice(), want.as_slice());
-        assert_eq!(s.total() as i64, want.iter().map(|x| i64::from(*x)).sum::<i64>());
+        assert_eq!(g.some().as_slice(), want.as_slice());
+        assert_eq!(g.total() as i64, want.iter().map(|x| i64::from(*x)).sum::<i64>());
     }
 }
 
@@ -82,9 +80,9 @@ fn a_rule_over_names_that_arrive_is_a_hashmap() {
     let mut prices = graph_runtime::Map::new();
     prices = prices.insert("pear".to_string(), 3);
     let mut g = Inv::new(InvInputs { prices, at: "pear".into() });
-    assert_eq!(g.settle().found(), 3);
-    g.set_at("kiwi");
-    assert_eq!(g.settle().found(), -1);
+    assert_eq!(g.found(), 3);
+    g.set_at("kiwi".into());
+    assert_eq!(g.found(), -1);
 }
 
 #[test]

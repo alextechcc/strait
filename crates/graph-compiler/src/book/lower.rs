@@ -1615,10 +1615,26 @@ impl Lower<'_> {
         }
         // what an exported struct reads, it lists (the designer, 2026-11-24): a name of the
         // file read as a value is its field of that name, and each field Rust gives is read
-        if let Some(er) = self.ev.export_reads.clone() {
-            let _ = (&sub, &kept);
-            let _ = er;
+        // a field Rust gives that nothing reads is an input all the same (question 78)
+        if self.ev.export_reads.is_some() {
+            let mut paths: Vec<(Vec<String>, Given)> =
+                sub.given.iter().map(|(p, g)| (p.clone(), g.clone())).collect();
+            paths.sort_by(|a, b| a.0.cmp(&b.0));
+            let all: Vec<Vec<String>> = paths.iter().map(|x| x.0.clone()).collect();
+            for (path, g) in paths {
+                let parent = all.iter().any(|q| q.len() > path.len() && q.starts_with(&path));
+                let under_port = sub.port_of.keys().any(|q| path.starts_with(q));
+                // (one with no Rust form is left out: nothing needs it)
+                let sized = match &g {
+                    Given::Scalar(d) => self.ev.cx.repr_of(&self.sized_desc(d), span).is_ok(),
+                    Given::Store(_) => true,
+                };
+                if !parent && !under_port && sized && a.given.iter().any(|(f, _)| *f == path[0]) {
+                    self.port(&mut sub, &path, g);
+                }
+            }
         }
+        let _ = &kept;
         let mut ports = Vec::new();
         for (path, g) in &sub.ports {
             let ty = match g {

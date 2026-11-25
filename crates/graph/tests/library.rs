@@ -61,16 +61,16 @@ mod partial {
 #[test]
 fn fields_a_few_at_a_time_and_ranges() {
     use partial::*;
-    let mut g = Triple::new(TripleInputs {
+    let g = Triple::new(TripleInputs {
         xs: vec![1, 2].into(),
     });
-    assert_eq!(g.settle().value().as_slice(), [3, 6]);
+    assert_eq!(g.value().as_slice(), [3, 6]);
     let mut s = Size::new(SizeInputs { x: 11 });
-    assert_eq!(s.settle().value(), "big");
+    assert_eq!(s.value(), "big");
     s.set_x(4);
-    assert_eq!(s.settle().value(), "medium");
+    assert_eq!(s.value(), "medium");
     s.set_x(0);
-    assert_eq!(s.settle().value(), "small");
+    assert_eq!(s.value(), "small");
 }
 
 // ---------------------------------------------------------------- show
@@ -379,9 +379,9 @@ fn a_rust_type_keeps_a_set() {
         p: Point { x: 1.0, y: 2.0 },
         up: true,
     });
-    assert_eq!(g.settle().value(), 2.0);
+    assert_eq!(g.value(), 2.0);
     g.set_up(false);
-    assert_eq!(g.settle().value(), 1.0);
+    assert_eq!(g.value(), 1.0);
 }
 
 // ---------------------------------------------------------------- types are sets of data
@@ -434,18 +434,18 @@ fn types_are_data() {
         "3 is not above 5: refused when given"
     );
     assert!(P::new(Above5 { value: 6 }).is_ok());
-    let mut g = Again::new(AgainInputs {
+    let g = Again::new(AgainInputs {
         p: P::new(Above5 { value: 9 }).unwrap(),
     });
-    assert_eq!(g.settle().value(), 9);
+    assert_eq!(g.value(), 9);
     let mut g = Moved::new(MovedInputs {
         p: P::new(Above5 { value: 9 }).unwrap(),
         d: 1,
     });
-    assert_eq!(g.settle().value(), 10);
+    assert_eq!(g.value(), 10);
     g.set_d(-9);
     assert_eq!(
-        g.settle().value(),
+        g.value(),
         9,
         "0 is not above 5, so the old value stays"
     );
@@ -463,11 +463,11 @@ mod struct_output {
 #[test]
 fn a_struct_output_is_its_store() {
     use struct_output::*;
-    let mut g = Again::new(AgainInputs {
+    let g = Again::new(AgainInputs {
         p: P::new(Above5 { value: 9 }).unwrap(),
     });
     // a listed field that holds a struct is one output, of its store's type, lent
-    assert_eq!(g.settle().value(), &Above5 { value: 9 });
+    assert_eq!(g.value(), &Above5 { value: 9 });
 }
 
 mod pick {
@@ -493,9 +493,9 @@ fn pick_a_shape_at_run_time() {
         big: true,
         size: 2.0,
     });
-    assert_eq!(g.settle().value(), 12.0);
+    assert_eq!(g.value(), 12.0);
     g.set_big(false);
-    assert_eq!(g.settle().value(), 4.0);
+    assert_eq!(g.value(), 4.0);
 }
 
 #[test]
@@ -540,9 +540,9 @@ mod everything_has_a_type {
 #[test]
 fn types_are_sets_to_match_on_at_run_time() {
     let mut g = everything_has_a_type::F::new(everything_has_a_type::FInputs { n: 300 });
-    assert!(!g.settle().small());
+    assert!(!g.small());
     g.set_n(3);
-    assert!(g.settle().small());
+    assert!(g.small());
 }
 
 // ---------------------------------------------------------------- sameness
@@ -653,9 +653,9 @@ fn stored_as_which_of_them() {
     let mut g = Run::new(RunInputs {
         op: Op::Inc(Inc { x: 5 }),
     });
-    assert_eq!(g.settle().out(), 6);
+    assert_eq!(g.out(), 6);
     g.set_op(Op::Dbl(Dbl { x: 5 }));
-    assert_eq!(g.settle().out(), 10);
+    assert_eq!(g.out(), 10);
 }
 
 #[test]
@@ -685,11 +685,10 @@ mod number_sets {
 #[test]
 fn sets_of_numbers_are_tested_in_rust() {
     for d in -12..=12 {
-        let mut g = number_sets::Check::new(number_sets::CheckInputs { d });
-        let s = g.settle();
-        assert_eq!(s.gap(), (1..=3).contains(&d) || (7..=9).contains(&d), "{d}");
-        assert_eq!(s.even(), d % 2 == 0, "{d}");
-        assert_eq!(s.not_three(), d != 3, "{d}");
+        let g = number_sets::Check::new(number_sets::CheckInputs { d });
+        assert_eq!(g.gap(), (1..=3).contains(&d) || (7..=9).contains(&d), "{d}");
+        assert_eq!(g.even(), d % 2 == 0, "{d}");
+        assert_eq!(g.not_three(), d != 3, "{d}");
     }
 }
 
@@ -706,7 +705,7 @@ mod checked_by_type {
 /// Rust's door, the inputs that make it `false`.
 #[test]
 fn a_type_is_checked_at_the_door() {
-    let mut g = checked_by_type::Span::new(checked_by_type::SpanInputs { lo: 2, hi: 9 }).expect("2 <= 9");
-    assert_eq!(g.settle().width(), 7);
+    let g = checked_by_type::Span::new(checked_by_type::SpanInputs { lo: 2, hi: 9 }).expect("2 <= 9");
+    assert_eq!(g.width(), 7);
     assert!(checked_by_type::Span::new(checked_by_type::SpanInputs { lo: 9, hi: 2 }).is_err());
 }
