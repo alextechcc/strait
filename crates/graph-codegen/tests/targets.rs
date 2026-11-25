@@ -48,6 +48,15 @@ mod price;
 #[path = "targets/members.rs"]
 mod members;
 
+#[path = "targets/listed_struct.rs"]
+mod listed_struct;
+
+#[path = "targets/file_inputs.rs"]
+mod file_inputs;
+
+#[path = "targets/overlap.rs"]
+mod overlap;
+
 /// The generator derives `Interface` for the same types as the target does by hand.
 #[test]
 fn derives_match_the_generator() {

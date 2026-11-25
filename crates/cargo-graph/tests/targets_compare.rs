@@ -211,7 +211,7 @@ fn pace_against_its_target() {
             "pub use pace::*; mod pace {",
             // the view's getters take the view by value; no lifetime where none is returned
             "impl PaceSettled<'_> {",
-            "pub const fn speed_amount(self) -> f64",
+            "pub const fn speed(self) -> Quantity",
             "pub const fn to_outputs(self) -> PaceOutputs",
             "pub const fn new(inputs: PaceInputs) -> Self",
             "The outputs of the last settle.",

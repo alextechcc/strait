@@ -266,7 +266,8 @@ fn pace_is_one_f64_division() {
     // the inputs are the two amounts, the output the amount of `speed`
     assert!(code.contains("pub distance_amount : f64"), "{code}");
     assert!(code.contains("pub taken_amount : f64"), "{code}");
-    assert!(code.contains("pub speed_amount : f64"), "{code}");
+    assert!(code.contains("pub speed : Quantity"), "{code}");
+    assert!(code.contains("pub amount : f64"), "{code}");
     // one division where the speed is worked out (in `new` and in `settle`: one operation
     // is written where it is used, not in a `fn` of its own), and no operator chosen while
     // running
@@ -325,7 +326,7 @@ fn a_given_struct_gives_its_fields_and_a_computed_struct_its_fields_not_known() 
         leg_km: 10.0,
         hours: 4.0,
     });
-    assert_eq!(g.settle().speed_per_hour(), 2.5);
+    assert_eq!(g.settle().speed().per_hour, 2.5);
 }
 
 #[test]
@@ -1254,7 +1255,7 @@ pub distance_amount : f64 ,
 pub taken_amount : f64 , } # [derive (Clone , Copy)]
 pub struct PaceSettled < 'a > { g : & 'a Pace , } # [derive (Clone , Copy , Debug , PartialEq)]
 pub struct PaceOutputs {
-pub speed_amount : f64 , }
+pub speed : Quantity , }
 impl Pace { # [doc = " `distance_dims`, known when compiling."]
 pub const DISTANCE_DIMS : Dims = Dims { m : 1 , kg : 0 , s : 0 , a : 0 , k : 0 , mol : 0 , cd : 0 } ; # [doc = " `distance_unit`, known when compiling."]
 pub const DISTANCE_UNIT : Unit = Unit { dims : Self :: DISTANCE_DIMS , scale : Ratio :: new_raw (1000 , 1) , offset : Ratio :: new_raw (0 , 1) , short_name : "km" } ; # [doc = " `taken_dims`, known when compiling."]
@@ -1269,15 +1270,15 @@ pub const fn is_stale (& self) -> bool { self . stale } # [doc = r" Bring every 
 pub const fn settle (& mut self) -> PaceSettled < '_ > { self . speed_amount_changed = false ; if self . stale { let speed_amount = self . distance_amount / self . taken_amount ; self . speed_amount_changed = self . speed_amount . to_bits () != speed_amount . to_bits () ; self . speed_amount = speed_amount ; self . stale = false ; } PaceSettled { g : self } } # [doc = " The outputs of the last settle."]
 pub const fn settled (& self) -> PaceSettled < '_ > { PaceSettled { g : self } } }
 impl PaceSettled < '_ > {
+pub const fn speed (self) -> Quantity { Quantity { amount : self . g . speed_amount } } # [doc = r" Whether this output changed in the last settle."]
+pub const fn speed_changed (self) -> bool { self . g . speed_amount_changed }
 pub const fn distance_dims (self) -> Dims { Pace :: DISTANCE_DIMS }
 pub const fn distance_unit (self) -> Unit { Pace :: DISTANCE_UNIT }
 pub const fn taken_dims (self) -> Dims { Pace :: TAKEN_DIMS }
 pub const fn taken_unit (self) -> Unit { Pace :: TAKEN_UNIT }
-pub const fn speed_amount (self) -> f64 { self . g . speed_amount } # [doc = r" Whether this output changed in the last settle."]
-pub const fn speed_amount_changed (self) -> bool { self . g . speed_amount_changed }
 pub const fn speed_dims (self) -> Dims { Pace :: SPEED_DIMS }
 pub const fn speed_unit (self) -> Unit { Pace :: SPEED_UNIT } # [doc = r" The outputs by value."] # [must_use]
-pub const fn to_outputs (self) -> PaceOutputs { PaceOutputs { speed_amount : self . g . speed_amount , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ; } const _ : () = { 
+pub const fn to_outputs (self) -> PaceOutputs { PaceOutputs { speed : self . speed () , } } } :: graph_runtime :: impl_graph ! (Pace , PaceInputs , PaceOutputs , PaceSettled , Infallible , ok , Infallible , ok , view) ; } const _ : () = { 
 "##;
 
 #[test]

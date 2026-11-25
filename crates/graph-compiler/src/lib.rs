@@ -47,7 +47,29 @@ pub struct GraphExport {
     /// The fields that are whole structs known when compiling (`speed.unit`): each one
     /// constant of a plain struct type, rather than one per leaf.
     pub known_structs: Vec<KnownStruct>,
+    /// The fields the struct lists that the program works out, in order: what Rust reads
+    /// (`…Outputs` and the getters). A field that holds a struct is one output, a Rust
+    /// struct of its fields worked out as the program runs; the steps of `outputs` are what
+    /// they are made of.
+    pub listed: Vec<Listed>,
     pub span: Span,
+}
+
+/// A field an exported struct lists, as Rust reads it.
+#[derive(Clone, Debug)]
+pub struct Listed {
+    pub name: String,
+    pub shape: Shape,
+}
+
+#[derive(Clone, Debug)]
+pub enum Shape {
+    /// One of the struct's `outputs`, by its index (a known one is a constant).
+    Out(usize),
+    /// A struct: the Rust type named `ty` (its definition's name in UpperCamel), of the fields
+    /// of it worked out as the program runs; its known fields are constants, and a field
+    /// Rust gives is not given back.
+    Struct { ty: String, fields: Vec<(String, Shape)> },
 }
 
 /// A field of an exported struct that is a whole struct known when compiling.

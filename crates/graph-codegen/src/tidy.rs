@@ -939,7 +939,7 @@ const SCALARS: &[&str] = &[
 /// A free `fn` of a module that is one operation (or one call) on its parameters, with a
 /// number or a Bool for a result, written where it is called; dropped when nothing else
 /// calls it. A person names work worth a name, not `a * 2.0`.
-fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
+pub(crate) fn inline_small_fns(items: &mut Vec<syn::Item>) -> bool {
     let mut small: Vec<(String, Vec<String>, Expr)> = Vec::new();
     for it in items.iter() {
         let syn::Item::Fn(f) = it else { continue };

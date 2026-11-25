@@ -5,6 +5,7 @@ The language lives inside Rust's `graph! { … }`. Rust sees only what the progr
 ```graph
 export pace;                              // the compiler makes its Rust form
 export Reading = crate::Reading;          // your Rust type keeps its values
+export total: { a: Int32, b: Int32, sum: a + b };   // defined and exported at once
 ```
 
 An exported name becomes a Rust item of the same name, and go-to-definition from the Rust

@@ -227,11 +227,12 @@ fn an_export_whose_only_output_fails_names_the_field() {
 }
 
 #[test]
-fn a_struct_whose_only_output_is_known_builds() {
-    // `c` is a set of structs (not an output); `ok` is known: the struct is made, with `ok`
-    // its constant
-    assert_eq!(
-        refusal("Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;"),
-        None
-    );
+fn a_struct_whose_only_output_is_known_has_no_input_to_give() {
+    // `c` is a set of structs (not an output) and `ok` is known: nothing reads `ids`, which
+    // the struct lists for Rust to give, so it is an input given for nothing (OPEN_QUESTIONS
+    // 78); without it the struct is known whole, a constant
+    let r = refusal("Thread: { ids: [Int32; _], c: { user: in ids, text: Str }, ok: true };\nexport Thread;");
+    let (code, message) = r.expect("refused");
+    assert_eq!(code, "E-UNUSED-INPUT", "{message}");
+    assert!(message.contains("lists the input `ids`"), "{message}");
 }

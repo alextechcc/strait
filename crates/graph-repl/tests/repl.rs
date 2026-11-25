@@ -338,8 +338,13 @@ fn completes_the_fields_still_to_give() {
     assert_eq!(cs, ["h"]);
     assert_eq!(r.complete("(Room: { ", 10).1, ["h", "w"]);
     assert_eq!(r.complete("k: Room: { ", 11).1, ["h", "w"]);
-    // a statement's own braces are not `Room`'s
+    // a statement's own braces are not `Room`'s, also one exported where it is written
     assert!(r.complete("Room: { ", 8).1.is_empty());
+    assert!(r.complete("export Room: { ", 15).1.is_empty());
+    assert_eq!(r.complete("export k: Room: { ", 18).1, ["h", "w"]);
+    // and a definition exported where it is written is a definition of the session
+    assert_eq!(r.line("export Box: { s: Int32, v: s * s };"), "");
+    assert_eq!(r.complete("(Box: { ", 8).1, ["s"]);
 }
 
 #[test]

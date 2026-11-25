@@ -20,7 +20,7 @@
 #![allow(unused_imports)]
 
 
-pub use pace::{Dims, Pace, PaceInputs, PaceOutputs, PaceSettled, Unit};
+pub use pace::{Dims, Pace, PaceInputs, PaceOutputs, PaceSettled, Quantity, Unit};
 
 mod pace {
     use core::convert::Infallible;
@@ -48,6 +48,13 @@ mod pace {
         pub short_name: &'static str,
     }
 
+    /// The fields of a `Quantity` worked out as the program runs: its `unit` and `dims` are
+    /// known, constants of `Pace`.
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    pub struct Quantity {
+        pub amount: f64,
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq)]
     pub struct PaceInputs {
         pub distance_amount: f64,
@@ -56,7 +63,7 @@ mod pace {
 
     #[derive(Clone, Copy, Debug, PartialEq)]
     pub struct PaceOutputs {
-        pub speed_amount: f64,
+        pub speed: Quantity,
     }
 
     #[derive(Clone, Debug)]
@@ -192,11 +199,11 @@ mod pace {
         pub const fn taken_unit(self) -> Unit {
             Pace::TAKEN_UNIT
         }
-        pub const fn speed_amount(self) -> f64 {
-            self.g.speed_amount
+        pub const fn speed(self) -> Quantity {
+            Quantity { amount: self.g.speed_amount }
         }
-        /// Whether `speed_amount` changed in the last settle.
-        pub const fn speed_amount_changed(self) -> bool {
+        /// Whether `speed` changed in the last settle.
+        pub const fn speed_changed(self) -> bool {
             self.g.speed_amount_changed
         }
         pub const fn speed_dims(self) -> Dims {
@@ -208,7 +215,7 @@ mod pace {
         /// The outputs by value.
         #[must_use]
         pub const fn to_outputs(self) -> PaceOutputs {
-            PaceOutputs { speed_amount: self.g.speed_amount }
+            PaceOutputs { speed: self.speed() }
         }
     }
 
@@ -221,19 +228,19 @@ mod pace {
 #[test]
 fn pace_runs_the_units_book_example() {
     let mut pace = Pace::new(PaceInputs { distance_amount: 12.5, taken_amount: 0.25 });
-    assert_eq!(pace.settle().speed_amount(), 50.0);
+    assert_eq!(pace.settle().speed().amount, 50.0);
     pace.set_taken_amount(0.5);
     {
         let s = pace.settle();
-        assert_eq!(s.speed_amount(), 25.0);
-        assert!(s.speed_amount_changed());
+        assert_eq!(s.speed().amount, 25.0);
+        assert!(s.speed_changed());
     }
     pace.set_distance_amount(42.195);
     pace.set_taken_amount(2.0);
-    assert_eq!(pace.settle().speed_amount(), 42.195 / 2.0);
+    assert_eq!(pace.settle().speed().amount, 42.195 / 2.0);
     // nothing given: nothing changes
     assert!(!pace.is_stale());
-    assert!(!pace.settle().speed_amount_changed());
+    assert!(!pace.settle().speed_changed());
 }
 
 #[test]
@@ -241,7 +248,7 @@ fn pace_is_const_capable() {
     const SPEED: f64 = {
         let mut p = Pace::new(PaceInputs { distance_amount: 10.0, taken_amount: 0.5 });
         p.set_taken_amount(0.25);
-        p.settle().speed_amount()
+        p.settle().speed().amount
     };
     assert_eq!(SPEED, 40.0);
 }
@@ -250,7 +257,7 @@ fn pace_is_const_capable() {
 fn pace_through_the_graph_trait() {
     use graph_runtime::Graph;
     let out = Pace::eval(PaceInputs { distance_amount: 3.0, taken_amount: 1.5 }).unwrap();
-    assert_eq!(out.speed_amount, 2.0);
+    assert_eq!(out.speed.amount, 2.0);
 }
 
 #[test]

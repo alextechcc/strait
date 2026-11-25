@@ -3113,3 +3113,93 @@ naming the struct in the program.
 
 **Recommendation.** Option 1, as built (`lower.rs`, `braces_store`, `singular`): the program
 can always name the struct to choose the name itself. The designer may revise it.
+
+## 78. What an exported struct takes and gives (decided 2026-11-24, built)
+
+**What it is.** An exported struct becomes a Rust type that runs it: Rust gives it inputs and
+reads outputs. Which fields are which was implicit. A computed field that holds a struct was
+flattened into one output per leaf, and a struct reading names of the file was refused:
+
+```
+Foo: { n: Int32, a: n * 2, junk: n + 100 };
+Out: { n: Int32, f: Foo: { n }, a: f.a };
+export Out;            // gave OutOutputs { f_a, f_junk, a }
+
+n: Int32;  m: Int32;
+foo: { a: n * 2, junk: n + 100 };
+baz: { r: m - 1, other: f"{m}" };
+Out: { a: foo.a, b: baz.r };
+export Out;            // refused ("a value the evaluator leaves as a symbol")
+```
+
+**What other languages do.** An Elm port, a Rust `#[wasm_bindgen]` struct or a protobuf
+message lists its fields; nothing is exported because a function happens to read it. Spreadsheet
+"named outputs" are the cells named, not the cells they depend on. Svelte/React components
+list their props (inputs) and what they render (outputs) in one place.
+
+**Options.** For outputs: (a) every computed field, nested ones flattened by path (as it
+was); (b) exactly the fields the struct lists, a field that holds a struct one output of a
+Rust struct type. For inputs: (A) derived from what the outputs read, wherever it is
+declared; (B) the struct lists every input it needs, and a needed input it does not list, or
+a listed one nothing reads, is an error; (C) derived unless some are listed.
+
+**Decided (the designer, 2026-11-24): (b) and (B).**
+
+- What Rust reads is exactly the fields the struct lists that the program works out, one
+  `…Outputs` per export. A field that holds a struct is one output whose Rust type is a
+  plain struct named by its definition (`Foo`; one not of a definition is named by the
+  export and the path, `OutF`), of the fields of it worked out as the program runs. Its
+  known fields stay constants of the running struct with getters (`Pace::SPEED_UNIT`), and
+  a field Rust gives is not given back. A step no listed field needs is not made: above,
+  `junk` costs something only because `f` is listed.
+- An exported struct lists every input it needs: a field nothing decides (`n: Int32`), or
+  `{ n }`, short for `n: ^n`, for a name of the file. A name of the file that it reads as a
+  value (through any other name) is its field of that name, one value. Not listing one is an
+  error naming it and the field that needs it (`` `Out` reads `m` (through `b`), which it
+  does not list: add `m` ``); listing one nothing reads is an error too. Each carries the
+  edit that mends it (`Error::fix`: the text to insert and where, or the field to remove),
+  which the REPL can offer as one click. A struct of the file with a field nothing decides
+  (`foo: { n: Int32, a: n * 2 }`) is listed whole, `{ foo }`: Rust gives `foo.n` and reads
+  `foo` back.
+- Two exports that read the same input or the same definition are two Rust structs, each
+  with its own inputs and state; what they share is written once: a struct type both output,
+  and a step whose `fn` is the same in both (`targets/overlap.rs`).
+
+**Proposed defaults built with it (the designer may revise them).**
+
+1. *An input inside a listed struct is named by its path joined with `_`*: `foo.n` is
+   `OutInputs::foo_n` and `set_foo_n`, as `distance.amount` is `distance_amount` in `pace`.
+   The alternative, a nested `OutInputs { foo: FooInputs { n } }`, reads better when a struct
+   has many inputs, but costs a type per listed struct and a path at each setter.
+2. *A struct output's Rust type holds only its fields worked out as the program runs.* A
+   field Rust gave is left out (Rust has it), a known one is a constant. The alternative,
+   every field, gives Rust one type per definition whatever is known, at the cost of copying
+   constants and inputs into every value.
+3. *A struct output that holds a `String` is built where it is read*, copying its texts
+   (`fn p(self) -> Pair`), since the struct keeps each field on its own with its own flag.
+   Keeping such a struct whole and lending it (`-> &Pair`) is cheaper to read and needs a
+   flag per struct; not built yet.
+
+## 79. `export App: { … };` (decided 2026-11-24, built)
+
+**What it is.** A struct written only to be exported is written twice: once to define it and
+once to export it.
+
+```
+App: { db, page: render: { db } };
+export App;
+```
+
+**What other languages do.** Rust writes `pub struct`; JavaScript `export function f` and
+`export const x = …`; Python and Elm list exports apart (`__all__`, `module X exposing (..)`).
+
+**Options.** (1) Keep the two statements. (2) `export App: { … };` as a shorthand for the
+two, `export App;` unchanged. (3) Make every name of the file exported unless marked.
+
+**Consequences.** Option 2 adds no meaning, only a spelling: the parser makes the two items,
+and everything after it (errors, the listing of inputs, the REPL) sees a definition and an
+export. Option 3 would make every name a Rust item, against "pay for what you use".
+
+**Decided (the designer, 2026-11-24): option 2.** `export App: { … };` is exactly
+`App: { … }; export App;`. `export Name = rust::Path;`, which chooses the Rust type that
+keeps a set's values, is a different item and unchanged.

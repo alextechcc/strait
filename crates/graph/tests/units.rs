@@ -38,9 +38,9 @@ fn pace_runs_with_the_amounts_from_rust() {
         distance_amount: 12.5,
         taken_amount: 0.25,
     });
-    assert_eq!(g.settle().speed_amount(), 50.0);
+    assert_eq!(g.settle().speed().amount, 50.0);
     g.set_taken_amount(0.5);
-    assert_eq!(g.settle().speed_amount(), 25.0);
+    assert_eq!(g.settle().speed().amount, 25.0);
 }
 
 #[test]

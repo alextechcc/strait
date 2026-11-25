@@ -104,7 +104,33 @@ pub struct Ctx {
     pub active: Vec<(usize, String)>,
 }
 
+/// An exported struct being lowered (`lower.rs`): the names of the file it reads as values
+/// (`n` of `n: Int32;`, read by `foo: { a: n * 2 }`) are its inputs, one value each,
+/// the field of the struct of the same name (`Out: { n, a: foo.a }`).
+#[derive(Clone, Default)]
+pub struct ExportReads {
+    /// The name of the struct being lowered.
+    pub name: String,
+    /// The term of the struct being lowered.
+    pub inst: TermId,
+    /// Its fields.
+    pub fields: Vec<String>,
+    /// The field being worked out, which the reads below are made through.
+    pub through: String,
+    /// The names of the file it reads as values that are not fields of it, each with the
+    /// field that reads it and where.
+    pub unlisted: Vec<(String, String, Span)>,
+    /// The copies of the sets of names of the file given to it (`own_copy`): where each is,
+    /// the name's index, the copy (kept, so that its place is not another's) and the set.
+    pub sets: Vec<(usize, usize, V, V)>,
+    /// The structs of the file it reads that are not fields of it, each with the field that
+    /// reads it (a field of one that nothing decides is an input it does not list).
+    pub structs: Vec<(String, String)>,
+}
+
 pub struct Ev {
+    /// An exported struct being lowered, and what it reads of the file (`ExportReads`).
+    pub export_reads: Option<ExportReads>,
     /// Whether a struct of a definition that does not depend on the place it is written has
     /// a value, by its pieces (`strict.rs`): `None` it has, `Some(why)` it is empty.
     pub strict_memo: HashMap<Vec<(usize, Vec<String>)>, Option<String>>,
@@ -389,6 +415,7 @@ impl Ev {
             expanding: Vec::new(),
             show_depth: 0,
             of_gens: HashMap::new(),
+            export_reads: None,
             strict_memo: HashMap::new(),
             open_memo: HashMap::new(),
             rests: HashMap::new(),
@@ -995,6 +1022,33 @@ impl Ev {
                     self.defs[i].used.set(true);
                 }
                 let v = self.name_value(i)?;
+                // read by an exported struct being lowered: a name of the file that is a
+                // value not known is one value, the struct's field of that name. Read
+                // where a value is needed without being one of its fields, it is noted
+                // (`need`): the set is given as a copy of its own, which says which name
+                // it is
+                if self.export_reads.is_some() && !self.defs[i].lib && is_value_set(&v) {
+                    let er = self.export_reads.as_ref().unwrap();
+                    if er.fields.contains(&name.name) {
+                        let inst = er.inst;
+                        return self.make_member(v, Origin::Field(inst, Value::kw(&name.name)));
+                    }
+                    if let Some((own, at)) = own_copy(&v) {
+                        let er = self.export_reads.as_mut().unwrap();
+                        er.sets.push((at, i, own.clone(), v.clone()));
+                        return Ok(own);
+                    }
+                }
+                if let (Some(er), V::Struct(_), false) = (&mut self.export_reads, &v, self.defs[i].lib) {
+                    // (not itself: a struct that reads its own definition is worked out by
+                    // that recursion)
+                    if !er.fields.contains(&name.name) && er.name != name.name {
+                        let x = (name.name.clone(), er.through.clone());
+                        if !er.structs.contains(&x) {
+                            er.structs.push(x);
+                        }
+                    }
+                }
                 return Ok(self.top_ref(v));
             }
             Meaning::Outside => {}
@@ -2727,7 +2781,23 @@ impl Ev {
             V::List(_) if super::lists::is_list_value(&v) => self.need_list(v, span),
             // a list described with no end: each member is worked out where it is read
             V::Gen(..) if self.list_ends(&v)? == Some(false) => Ok(v),
-            other => self.make_member(other, Origin::Sym),
+            other => {
+                // a name of the file an exported struct reads as a value (`ExportReads`)
+                if let Some(er) = &mut self.export_reads {
+                    let at = own_ptr(&other);
+                    if let Some((_, i, _, orig)) = er.sets.iter().find(|x| Some(x.0) == at).cloned() {
+                        let name = self.defs[i].name.clone();
+                        let er = self.export_reads.as_mut().unwrap();
+                        let through = er.through.clone();
+                        if !er.unlisted.iter().any(|x| x.0 == name && x.1 == through) {
+                            er.unlisted.push((name.clone(), through, span));
+                        }
+                        let inst = er.inst;
+                        return self.make_member(orig, Origin::Field(inst, Value::kw(&name)));
+                    }
+                }
+                self.make_member(other, Origin::Sym)
+            }
         }
     }
 
@@ -2856,3 +2926,37 @@ fn article(kind: &str) -> String {
     }
 }
 
+
+/// A value of a name of the file that an exported struct reads as one value of it: a set of
+/// numbers, texts, Bools or tags (`n: Int32;`), not a struct, a list or a value known.
+pub fn is_value_set(v: &V) -> bool {
+    match v {
+        V::Ty(_) | V::Num(_) | V::Cmp(..) | V::Regex(_) => true,
+        V::Inter(xs) | V::Union(xs) => xs.iter().all(|x| is_value_set(x) || matches!(x, V::Val(_))),
+        _ => false,
+    }
+}
+
+/// A copy of a set of its own (a new place in memory, the same set), and that place.
+fn own_copy(v: &V) -> Option<(V, usize)> {
+    let c = match v {
+        V::Ty(_) => V::Union(Rc::new(vec![v.clone()])),
+        V::Union(xs) => V::Union(Rc::new((**xs).clone())),
+        V::Inter(xs) => V::Inter(Rc::new((**xs).clone())),
+        V::Cmp(c, x) => V::Cmp(c.clone(), Rc::new((**x).clone())),
+        _ => return None,
+    };
+    let at = own_ptr(&c)?;
+    Some((c, at))
+}
+
+/// The place in memory of a set `own_copy` makes.
+fn own_ptr(v: &V) -> Option<usize> {
+    Some(match v {
+        V::Ty(d) => Rc::as_ptr(d) as *const u8 as usize,
+        V::Union(xs) => Rc::as_ptr(xs) as *const u8 as usize,
+        V::Inter(xs) => Rc::as_ptr(xs) as *const u8 as usize,
+        V::Cmp(_, x) => Rc::as_ptr(x) as *const u8 as usize,
+        _ => return None,
+    })
+}

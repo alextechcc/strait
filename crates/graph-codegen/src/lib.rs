@@ -108,6 +108,9 @@ struct Names {
     aliases: BTreeMap<usize, (Ident, Option<Ident>)>,
     /// The named constants of the module being written: name, and its type and literal.
     named_consts: BTreeMap<String, String>,
+    /// The Rust struct types of listed fields that hold a struct, written so far by any
+    /// struct Rust runs: (name, item). One type, whichever structs output it.
+    out_types: Vec<(String, TokenStream)>,
     uid: String,
 }
 
@@ -219,13 +222,13 @@ struct Out {
     /// The outputs of the struct being written that are known when compiling: each an
     /// associated `const`, read through a getter and `…Outputs` like the others.
     known: Vec<KnownOut>,
+    /// The Rust struct types the struct being written outputs (`output_getters`).
+    types: Vec<(String, TokenStream)>,
 }
 
-/// An output known when compiling (rust-gaps G1): the associated `const` it is, by its
-/// output's position among the struct's outputs.
+/// An output known when compiling (rust-gaps G1): the associated `const` it is.
 #[derive(Clone)]
 struct KnownOut {
-    at: usize,
     /// The output's name as Rust writes its getter and its field of `…Outputs`: the path's
     /// name in snake case (`speed_dims_a` for `speed.dims.A`), unless that is another
     /// output's name.
@@ -3033,11 +3036,12 @@ impl<'c> Gen<'c> {
         // out: what runs is the struct of the others
         let mut run = ge.clone();
         run.outputs.clear();
+        // each output's index among those that run (none for a known one)
+        let mut run_index: Vec<Option<usize>> = Vec::new();
         let mut known = Vec::new();
         // a whole known struct (`speed.unit`) is one constant of its plain type; a struct
         // value equal to one written before is named by where it is (`Self::SPEED_UNIT.dims`)
         let mut written: Vec<(String, TokenStream)> = Vec::new();
-        let mut at = 0;
         for i in 0..=ge.outputs.len() {
             for ks in ge.known_structs.iter().filter(|k| k.at == i) {
                 let osp = self.src.output(ge.span, &ks.name);
@@ -3049,13 +3053,11 @@ impl<'c> Gen<'c> {
                 let value = plain_val(&ks.value, &self.plain_types, None, &written);
                 plain_record(&ks.value, &self.plain_types, quote!(Self::#cname), &mut written);
                 known.push(KnownOut {
-                    at,
                     name: ks.name.to_lowercase(),
                     cname,
                     ty,
                     value,
                 });
-                at += 1;
             }
             let Some(o) = ge.outputs.get(i) else { break };
             let mut k = o.term;
@@ -3073,20 +3075,41 @@ impl<'c> Gen<'c> {
                         o.name.clone()
                     };
                     known.push(KnownOut {
-                        at,
                         name,
                         cname: Ident::new(&upper_snake(&o.name), osp),
                         ty,
                         value,
                     });
-                    at += 1;
+                    run_index.push(None);
                 }
                 _ => {
+                    run_index.push(Some(run.outputs.len()));
                     run.outputs.push(o.clone());
-                    at += 1;
                 }
             }
         }
+        // the listed fields as they run: a known field is a constant, and a struct of known
+        // fields only is none
+        fn runs(s: &graph_compiler::Shape, ix: &[Option<usize>]) -> Option<graph_compiler::Shape> {
+            use graph_compiler::Shape;
+            match s {
+                Shape::Out(o) => ix.get(*o).copied().flatten().map(Shape::Out),
+                Shape::Struct { ty, fields } => {
+                    let fields: Vec<(String, Shape)> = fields
+                        .iter()
+                        .filter_map(|(f, x)| runs(x, ix).map(|x| (f.clone(), x)))
+                        .collect();
+                    (!fields.is_empty()).then(|| Shape::Struct { ty: ty.clone(), fields })
+                }
+            }
+        }
+        run.listed = ge
+            .listed
+            .iter()
+            .filter_map(|l| {
+                runs(&l.shape, &run_index).map(|shape| graph_compiler::Listed { name: l.name.clone(), shape })
+            })
+            .collect();
         let ge = &run;
         self.out.known = known;
         let r = match self.graph_pass(ge) {
@@ -3104,6 +3127,12 @@ impl<'c> Gen<'c> {
         let r = r.map_err(|e| self.name_the_output(ge, e));
         self.pre = Prepass::default();
         self.out.known.clear();
+        // the struct types it outputs: one item each, for every struct that outputs it
+        for t in std::mem::take(&mut self.out.types) {
+            if !self.names.out_types.iter().any(|x| x.0 == t.0) {
+                self.names.out_types.push(t);
+            }
+        }
         let inner = std::mem::replace(&mut self.out.helpers, outer);
         self.module_reset();
         // the program's paths are written from the invocation, one module out
@@ -5159,49 +5188,40 @@ impl<'c> Gen<'c> {
         }
 
         // outputs
-        let (getters, borrows_struct, out_fields, out_inits) =
+        let (getters, borrows_struct, out_fields, out_inits, out_types) =
             self.output_getters(ge, &roots, &out_reprs, &changed);
+        self.out.types = out_types;
         // with the outputs known when compiling, each in its place among the outputs: a
         // getter that gives the constant (not a field of `…Outputs`: a constant is read from
         // the struct's type, and nothing of it is copied into each value)
         let (getters, out_fields, out_inits, known_consts) = {
             let known = self.out.known.clone();
-            let total = ge.outputs.len() + known.len();
-            let (mut g_it, mut f_it, mut i_it) =
-                (getters.into_iter(), out_fields.into_iter(), out_inits.into_iter());
-            let (mut gs, mut fs, mut is, mut cs) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
-            let mut k_it = known.iter().peekable();
-            for at in 0..total {
-                match k_it.peek() {
-                    Some(k) if k.at == at => {
-                        let osp = self.src.output(ge.span, &k.name);
-                        let (f, c, ty, value) = (Ident::new(&k.name, osp), &k.cname, &k.ty, &k.value);
-                        let doc = format!(" `{}`, known when compiling.", k.name);
-                        cs.push(quote! {
-                            #[doc = #doc]
-                            pub const #c: #ty = #value;
-                        });
-                        // (a path through a field written in capitals, `dims.A`)
-                        let allow = if k.name.chars().any(|c| c.is_uppercase()) {
-                            quote!(#[allow(non_snake_case)])
-                        } else {
-                            quote!()
-                        };
-                        gs.push(quote! {
-                            #allow
-                            pub const fn #f(self) -> #ty {
-                                #name::#c
-                            }
-                        });
-                        k_it.next();
+            // the listed fields in the order the struct writes them, then the known ones
+            let mut gs: Vec<TokenStream> = getters.into_iter().map(|x| x.1).collect();
+            let (mut fs, mut is, mut cs) = (Vec::new(), Vec::new(), Vec::new());
+            for k in &known {
+                let osp = self.src.output(ge.span, &k.name);
+                let (f, c, ty, value) = (Ident::new(&k.name, osp), &k.cname, &k.ty, &k.value);
+                let doc = format!(" `{}`, known when compiling.", k.name);
+                cs.push(quote! {
+                    #[doc = #doc]
+                    pub const #c: #ty = #value;
+                });
+                // (a path through a field written in capitals, `dims.A`)
+                let allow = if k.name.chars().any(|c| c.is_uppercase()) {
+                    quote!(#[allow(non_snake_case)])
+                } else {
+                    quote!()
+                };
+                gs.push(quote! {
+                    #allow
+                    pub const fn #f(self) -> #ty {
+                        #name::#c
                     }
-                    _ => {
-                        gs.extend(g_it.next());
-                        fs.extend(f_it.next());
-                        is.extend(i_it.next());
-                    }
-                }
+                });
             }
+            fs.extend(out_fields.into_iter().map(|x| x.1));
+            is.extend(out_inits.into_iter().map(|x| x.1));
             (gs, fs, is, cs)
         };
 
@@ -5815,37 +5835,77 @@ impl<'c> Gen<'c> {
         Ok((inputs_derive, outputs_derive, main_derive))
     }
 
-    /// The getters of the settled view, one per output with its `…_changed`, and the
-    /// outputs' struct: its fields and how the view fills them; and whether a getter borrows
-    /// the struct (an output that is not `Copy`).
+    /// The getters of the settled view, one per field the struct lists with its
+    /// `…_changed`, and the outputs' struct: its fields and how the view fills them, each
+    /// with the index of the first output it is made of (where it goes among the known
+    /// ones); whether a getter borrows the struct (an output that is not `Copy`); and the
+    /// Rust struct types of the listed fields that hold a struct (name, item).
+    #[allow(clippy::type_complexity)]
     fn output_getters(
-        &self,
+        &mut self,
         ge: &GraphExport,
         roots: &[TermId],
         out_reprs: &[Repr],
         changed: &[Ident],
-    ) -> (Vec<TokenStream>, bool, Vec<TokenStream>, Vec<TokenStream>) {
+    ) -> (
+        Vec<(usize, TokenStream)>,
+        bool,
+        Vec<(usize, TokenStream)>,
+        Vec<(usize, TokenStream)>,
+        Vec<(String, TokenStream)>,
+    ) {
+        use graph_compiler::Shape;
         let mut getters = Vec::new();
         let mut borrows_struct = false;
         let mut out_fields = Vec::new();
         let mut out_inits = Vec::new();
-        for (o, out) in ge.outputs.iter().enumerate() {
-            let osp = self.src.output(ge.span, &out.name);
+        let mut types: Vec<(String, TokenStream)> = Vec::new();
+        for l in &ge.listed {
+            let osp = self.src.output(ge.span, &l.name);
             let (g, gc) = (
-                Ident::new(&out.name, osp),
-                Ident::new(&format!("{}_changed", out.name), osp),
+                Ident::new(&l.name, osp),
+                Ident::new(&format!("{}_changed", l.name), osp),
             );
+            let o = match &l.shape {
+                Shape::Out(o) => *o,
+                Shape::Struct { .. } => {
+                    let first = first_out(&l.shape).unwrap_or(0);
+                    let mut flags: Vec<Ident> = Vec::new();
+                    let (ty, value, copy) = self.struct_out(ge, &l.name, &l.shape, roots, out_reprs, changed, &mut types, &mut flags);
+                    out_fields.push((first, quote!(pub #g: #ty)));
+                    out_inits.push((first, quote!(#g: self.#g())));
+                    // a struct of `Copy` values by value (as one is read: its fields are
+                    // the struct's own); else a copy of each field
+                    let gconst = if copy { quote!(const) } else { quote!() };
+                    getters.push((
+                        first,
+                        quote! {
+                            pub #gconst fn #g(self) -> #ty {
+                                #value
+                            }
+                            /// Whether this output changed in the last settle.
+                            pub const fn #gc(self) -> bool {
+                                #(self.g.#flags)||*
+                            }
+                        },
+                    ));
+                    continue;
+                }
+            };
             let ty = self.ty(&out_reprs[o]);
-            out_fields.push(quote!(pub #g: #ty));
+            out_fields.push((o, quote!(pub #g: #ty)));
             let slot = self.names.slot_names[&roots[o]].clone();
             let opt = self.slot_opt.contains(&roots[o]);
             let copy = self.is_copy(&out_reprs[o]);
-            out_inits.push(match (copy, opt) {
-                (true, false) => quote!(#g: self.g.#slot),
-                (true, true) => quote!(#g: self.g.#slot.expect("output settled")),
-                (false, false) => quote!(#g: self.g.#slot.clone()),
-                (false, true) => quote!(#g: self.g.#slot.clone().expect("output settled")),
-            });
+            out_inits.push((
+                o,
+                match (copy, opt) {
+                    (true, false) => quote!(#g: self.g.#slot),
+                    (true, true) => quote!(#g: self.g.#slot.expect("output settled")),
+                    (false, false) => quote!(#g: self.g.#slot.clone()),
+                    (false, true) => quote!(#g: self.g.#slot.clone().expect("output settled")),
+                },
+            ));
             // a `Copy` value by value, a text as a `&str`, anything else by reference
             // (a borrow of the struct, not of the view: it outlives the view)
             borrows_struct |= !copy;
@@ -5870,17 +5930,152 @@ impl<'c> Gen<'c> {
             } else {
                 quote!(const)
             };
-            getters.push(quote! {
-                pub #gconst fn #g(self) -> #ret {
-                    #read
-                }
-                /// Whether this output changed in the last settle.
-                pub const fn #gc(self) -> bool {
-                    self.g.#c
-                }
-            });
+            getters.push((
+                o,
+                quote! {
+                    pub #gconst fn #g(self) -> #ret {
+                        #read
+                    }
+                    /// Whether this output changed in the last settle.
+                    pub const fn #gc(self) -> bool {
+                        self.g.#c
+                    }
+                },
+            ));
         }
-        (getters, borrows_struct, out_fields, out_inits)
+        (getters, borrows_struct, out_fields, out_inits, types)
+    }
+
+    /// A listed field that holds a struct: its Rust type, the type named by the compiler (its
+    /// definition's) unless an item of another shape has that name already, then named by
+    /// the export and the path (`OutF`); its item (and those of the structs in it), added to
+    /// `types` once; its value as the settled view reads it from the steps it is made of;
+    /// the change flags of those steps (each once); and whether every field is `Copy`.
+    #[allow(clippy::too_many_arguments)]
+    fn struct_out(
+        &mut self,
+        ge: &GraphExport,
+        path: &str,
+        shape: &graph_compiler::Shape,
+        roots: &[TermId],
+        out_reprs: &[Repr],
+        changed: &[Ident],
+        types: &mut Vec<(String, TokenStream)>,
+        flags: &mut Vec<Ident>,
+    ) -> (Ident, TokenStream, bool) {
+        use graph_compiler::Shape;
+        let Shape::Struct { ty, fields } = shape else {
+            return (format_ident!("_"), quote!(), true);
+        };
+        let mut fs = Vec::new();
+        let mut inits = Vec::new();
+        let (mut copy, mut no_float, mut ours) = (true, true, true);
+        let mut upper = false;
+        for (f, s) in fields {
+            let fi = format_ident!("{}", f);
+            upper |= f.chars().any(|c| c.is_uppercase());
+            match s {
+                Shape::Out(o) => {
+                    let r = &out_reprs[*o];
+                    let c = self.is_copy(r);
+                    copy &= c;
+                    no_float &= self.no_float(r, 0);
+                    ours &= self.has_default(r, 0)
+                        || matches!(r, Repr::Extern(id) if self.stores.get(id).is_some_and(|s| s.plain));
+                    let t = self.ty(r);
+                    fs.push(quote!(pub #fi: #t));
+                    let slot = self.names.slot_names[&roots[*o]].clone();
+                    let opt = self.slot_opt.contains(&roots[*o]);
+                    inits.push(match (c, opt) {
+                        (true, false) => quote!(#fi: self.g.#slot),
+                        (true, true) => quote!(#fi: self.g.#slot.expect("output settled")),
+                        (false, false) => quote!(#fi: self.g.#slot.clone()),
+                        (false, true) => quote!(#fi: self.g.#slot.clone().expect("output settled")),
+                    });
+                    if !flags.contains(&changed[*o]) {
+                        flags.push(changed[*o].clone());
+                    }
+                }
+                Shape::Struct { .. } => {
+                    let (t, v, c) = self.struct_out(ge, &format!("{path}_{f}"), s, roots, out_reprs, changed, types, flags);
+                    copy &= c;
+                    // (what the inner struct derives, this one can)
+                    let inner = types.iter().chain(&self.names.out_types).find(|x| x.0 == t.to_string()).map(|x| x.1.to_string()).unwrap_or_default();
+                    no_float &= inner.contains("Hash");
+                    ours &= inner.contains("PartialEq");
+                    fs.push(quote!(pub #fi: #t));
+                    inits.push(quote!(#fi: #v));
+                }
+            }
+        }
+        let mut ds = vec![quote!(Clone)];
+        if copy {
+            ds.push(quote!(Copy));
+        }
+        ds.push(quote!(Debug));
+        if ours {
+            ds.push(quote!(PartialEq));
+            if no_float {
+                ds.extend([quote!(Eq), quote!(Hash)]);
+            }
+        }
+        let allow = if upper { quote!(#[allow(non_snake_case)]) } else { quote!() };
+        let item = |name: &Ident| {
+            let doc = format!(" The fields of a `{ty}` worked out as the program runs: its known fields are constants of the struct that runs it, and a field Rust gives is not given back.");
+            quote! {
+                #[doc = #doc]
+                #[derive(#(#ds),*)]
+                #allow
+                pub struct #name { #(#fs,)* }
+            }
+        };
+        // a plain store of the definition with these fields, of these types: that store's
+        // type (`Above5`, a struct Rust gives and is given back)
+        let store = self.stores.iter().find_map(|(id, st)| {
+            let book::InfoKind::Struct(sf) = &st.kind else { return None };
+            if !st.plain || st.name != *ty || sf.len() != fields.len() {
+                return None;
+            }
+            for (f, s) in fields {
+                let Shape::Out(o) = s else { return None };
+                let d = st.field_descs.get(f)?;
+                if self.cx.repr_of(d, ge.span).ok()? != out_reprs[*o] {
+                    return None;
+                }
+            }
+            Some(*id)
+        });
+        if let Some(id) = store {
+            let _ = id;
+            let n = format_ident!("{}", ty);
+            return (n.clone(), quote!(#n { #(#inits),* }), copy);
+        }
+        // the definition's name, unless something else is called so
+        let same = |n: &str, types: &[(String, TokenStream)]| -> Option<bool> {
+            let mine = item(&format_ident!("{}", n)).to_string();
+            if let Some(x) = types.iter().chain(&self.names.out_types).find(|x| x.0 == n) {
+                return Some(x.1.to_string() == mine);
+            }
+            if self.names.mod_taken.contains(n)
+                || self.plain_types.iter().any(|t| t.name == n)
+                || self.stores.values().any(|s| s.name == n)
+            {
+                return Some(false);
+            }
+            None
+        };
+        let mut name = ty.clone();
+        if same(&name, types) == Some(false) {
+            name = format!("{}{}", ge.rust_name, graph_compiler::book::lower::upper_camel(path));
+            while same(&name, types) == Some(false) {
+                name.push('_');
+            }
+        }
+        let id = format_ident!("{}", name);
+        if same(&name, types).is_none() {
+            types.push((name, item(&id)));
+        }
+        (id.clone(), quote!(#id { #(#inits),* }), copy)
     }
 
     /// The Rust name of a template's `fn`: what it is (`each`, `member_xs`, `condition`),
@@ -8062,7 +8257,9 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
     g.choose_hash_maps(&out_terms);
     for e in &exports {
         if let Export::Graph(ge) = e {
-            g.names.mod_taken.insert(ge.rust_name.clone());
+            if exported.contains(&ge.name) {
+                g.names.mod_taken.insert(ge.rust_name.clone());
+            }
         }
     }
     for (k, t) in &keyed {
@@ -8102,6 +8299,10 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
             }
             Export::Graph(_) => {}
         }
+    }
+    // the struct types of listed fields, one item each (beside its one user, or shared)
+    for (n, item) in std::mem::take(&mut g.names.out_types) {
+        keyed.push((book::ItemKey::Defines(vec![n]), item));
     }
     // an exported set of many values: its Rust type, named, and its test
     for st in &c.items.sets {
@@ -8295,7 +8496,10 @@ fn generate_items(c: &mut Compiled, tooling: Tooling) -> Result<TokenStream, Err
         });
     }
     // what no struct's module holds (the structs' helpers are in their modules)
-    let helpers = dedup_fns(std::mem::take(&mut g.out.helpers));
+    let mut helpers = dedup_fns(std::mem::take(&mut g.out.helpers));
+    // a step two structs make the same way, written once for both
+    let (items, shared) = post::share_steps(items);
+    helpers.extend(shared);
     let _ = std::mem::take(&mut g.out.emitted);
     c.exports = exports;
     // only for Rust tooling (`cfg(rust_analyzer)`): the navigation, and what got no Rust
@@ -8381,6 +8585,14 @@ fn range_pattern((lo, hi): (Option<i128>, Option<i128>), _t: IntTy) -> TokenStre
             quote!(..=#h)
         }
         (None, None) => quote!(_),
+    }
+}
+
+/// The first output a listed field is made of.
+fn first_out(s: &graph_compiler::Shape) -> Option<usize> {
+    match s {
+        graph_compiler::Shape::Out(o) => Some(*o),
+        graph_compiler::Shape::Struct { fields, .. } => fields.iter().filter_map(|f| first_out(&f.1)).min(),
     }
 }
 

@@ -469,8 +469,8 @@ fn a_struct_output_is_its_store() {
         p: Above5 { value: 9 },
     })
     .unwrap();
-    // a struct output gives Rust its fields that are not known, by path
-    assert_eq!(g.settle().value_value(), 9);
+    // a listed field that holds a struct is one output, of its store's type
+    assert_eq!(g.settle().value(), Above5 { value: 9 });
 }
 
 mod pick {
