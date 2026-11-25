@@ -243,20 +243,27 @@ fn minus_signs() {
 }
 
 #[test]
-fn numbers_are_exact() {
-    use num_rational::BigRational;
+fn numbers_keep_what_was_written() {
+    // the parser reads the shape only; the value is made by a literal maker (book, "Literals")
     let n = |s: &str| match parse_expr_str(s).unwrap().kind {
-        ExprKind::Number(r) => r,
+        ExprKind::Number(n) => (n.text, n.suffix.map(|s| s.name)),
         k => panic!("{s}: {k:?}"),
     };
-    assert_eq!(n("1609.344"), BigRational::new(1609344.into(), 1000.into()));
-    assert_eq!(n("273.15"), BigRational::new(27315.into(), 100.into()));
-    assert_eq!(n("-128"), BigRational::from_integer((-128).into()));
-    assert_eq!(n("1_000"), BigRational::from_integer(1000.into()));
+    assert_eq!(n("1609.344"), ("1609.344".into(), None));
+    assert_eq!(n("-128"), ("-128".into(), None));
+    assert_eq!(n("1_000"), ("1_000".into(), None));
+    assert_eq!(n("5km"), ("5".into(), Some("km".into())));
+    assert_eq!(n("-2.5h"), ("-2.5".into(), Some("h".into())));
+    assert_eq!(n("1.5f64"), ("1.5".into(), Some("f64".into())));
+    assert_eq!(n("3em"), ("3".into(), Some("em".into())));
     assert_eq!(ex("1.float"), "1.float");
     assert_eq!(ex("12.5.float"), "12.5.float");
     assert_eq!(ex("0.25.float32"), "0.25.float32");
-    assert!(parse_expr_str("1.5f64").is_err());
+    assert_eq!(ex("5km.amount"), "5km.amount");
+    // exponents and other bases are not numbers here, and a text takes no suffix
+    for s in ["1e5", "2.5E-3", "1e5km", "0x1F", "0b101", "0o17", r#""abc"sql"#] {
+        assert!(parse_expr_str(s).is_err(), "{s}");
+    }
 }
 
 #[test]
@@ -295,13 +302,13 @@ fn lists_ranges_and_positions() {
         }
     ));
     // `a..=b` is short for `a..b + 1`
-    assert_eq!(ex("1..=10"), "(1..11)");
+    assert_eq!(ex("1..=10"), "(1..(10 + 1))");
     assert_eq!(ex("0..=n"), "(0..(n + 1))");
     assert_eq!(ex("0..=n - 1"), "(0..((n - 1) + 1))");
-    assert_eq!(ex("xs[..=2]"), "xs[..3]");
+    assert_eq!(ex("xs[..=2]"), "xs[..(2 + 1)]");
     assert_eq!(ex("xs[1..=i]"), "xs[1..(i + 1)]");
-    assert_eq!(ex("in 1..=16"), "(in (1..17))");
-    assert_eq!(ex("[x for x in 1..=3]"), "[x for x in (1..4)]");
+    assert_eq!(ex("in 1..=16"), "(in (1..(16 + 1)))");
+    assert_eq!(ex("[x for x in 1..=3]"), "[x for x in (1..(3 + 1))]");
     assert!(parse_expr_str("1..=").is_err());
     assert_eq!(ex("in powers[..64]"), "(in powers[..64])");
     assert_eq!(ex("in xs: > 3"), "((in xs): (> 3))");

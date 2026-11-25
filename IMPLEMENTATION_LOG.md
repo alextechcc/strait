@@ -2304,3 +2304,28 @@ stages, each with the workspace's tests.
   `toggle`'s `checked: false` narrowed with `done` leaves `format` a list not known when
   compiling. (`{ ..toggle, checked: done }.view.html` is the form that builds.) Both stay
   in `an_export_whose_only_output_fails_names_the_field`.
+
+## Literals are sugar for narrowing a literal maker (2026-11-24, branch `literals`)
+
+- **The design** (book, "Literals", `book/src/operators/literals.md`; OPEN_QUESTIONS,
+  "Decided 2026-11-24: a literal is sugar …"): `1.5` is `(numeral: { text: "1.5" }).value`,
+  and `5km` is `(m: { text: "5" }).value` for the maker `m` whose braces write
+  `suffix: "km"`. A suffix is seen in the maker's file and the files that include it; a
+  file's own maker hides an included one there only; two included makers of one suffix, or
+  none, are `E-SUFFIX` at the literal.
+- **Parser**: `ExprKind::Number` keeps what was written (`NumberLit { text, suffix }`, the
+  minus sign written straight before in the text); exponents, `0x`/`0o`/`0b` and a suffix
+  after a text are refused. `a..=b` is now always `a..b + 1` (the parser added 1 to a
+  written end itself).
+- **Prelude**: `numeral` (with `numeral_whole`, `numeral_fraction`, `numeral_digit`) reads the
+  digits in the language, writing no number itself (a digit's value is the length of a
+  text); `Literal` is the shape a maker copies (`{ ..Literal, suffix: "km", value: … }`);
+  `suffix` joins `notation`.
+- **Evaluator** (`literals.rs`): a literal is the synthetic expression
+  `(maker: { text }).value`, evaluated apart from the place it is written, and kept per
+  maker and text. The library's `numeral` is found in the library's scope, so a program's
+  `numeral` does not change `1.5`.
+- **Units**: `in_metres`, `in_kilometres`, `in_seconds`, `in_hours` (`5km + 300m`, `2h`).
+- Tests: `tests/sections/s09_literals.rs`, `graph/tests/units.rs` (Rust and the evaluator
+  agree on `5km + Metres: { amount: metres }`), `book_examples.rs::s9_literals`, three
+  entries of the error corpus.

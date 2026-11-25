@@ -79,6 +79,9 @@ const CORPUS: &[(&str, &str)] = &[
     ("export of a name not defined", "export nothing;\n"),
     ("export of a set of many values", "Big: Int: > 0;\nexport Big;\n"),
     ("bad regex", "a: \"x\" is r\"(\";\n"),
+    ("suffix no maker has", "a: 1;\nb: 5km;\n"),
+    ("number with an exponent", "a: 1e5;\n"),
+    ("error inside a literal maker", "half: { ..Literal, suffix: \"h\", value: number / 0 };\nx: 3h;\n"),
 ];
 
 fn lint(file: &Path) -> String {

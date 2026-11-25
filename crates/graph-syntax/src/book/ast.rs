@@ -5,7 +5,6 @@
 //! another construct. Joining the statements about one name, looking names up and working
 //! things out are left to the evaluator.
 
-use num_rational::BigRational;
 use proc_macro2::{Span, TokenStream};
 
 /// The 1-based line a span starts on.
@@ -295,6 +294,27 @@ impl<T> Part<T> {
     }
 }
 
+/// A number as written (book, "Literals"): `-1_609.344` is the text `-1_609.344` and no
+/// suffix; `5.2km` is the text `5.2` and the suffix `km`. The minus sign written straight
+/// before the digits is part of the text.
+#[derive(Debug, Clone)]
+pub struct NumberLit {
+    pub text: String,
+    /// The word written straight after the digits, naming the literal maker; `None` for a
+    /// plain number, which the prelude's `numeral` makes.
+    pub suffix: Option<Name>,
+}
+
+impl NumberLit {
+    /// The literal as written: its text, then its suffix.
+    pub fn written(&self) -> String {
+        match &self.suffix {
+            Some(s) => format!("{}{}", self.text, s.name),
+            None => self.text.clone(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Expr {
     pub kind: ExprKind,
@@ -303,8 +323,10 @@ pub struct Expr {
 
 #[derive(Debug, Clone)]
 pub enum ExprKind {
-    /// A number written out, exact: `42`, `1609.344`, `-128`.
-    Number(BigRational),
+    /// A number written out: `42`, `1609.344`, `-128`, `5km`. Its value is made by a literal
+    /// maker narrowed with what was written (book, "Literals"): the parser only recognises
+    /// the shape and keeps the text.
+    Number(NumberLit),
     /// Text in double quotes.
     Text(String),
     /// `r"[a-z]+"`: the texts the regex matches, the whole text (Rust's regex syntax).

@@ -58,6 +58,10 @@ What is built, and how far it goes.
   value is known does not build: a value that may be a number, a text, a Bool, a list or a
   struct is not compared yet. `is PartialOrd` and the others, asked of a known value, are
   built ([Operators and their families](../operators/families.md)).
+- **A literal maker is found by the `suffix` written in its own braces**
+  ([Literals](../operators/literals.md)), as a text: `{ ..Literal, suffix: "km", … }`. A
+  maker that has its `suffix` only from a copy or a narrowing, or works it out, is not
+  found. A number written out with no suffix is the library's `numeral` in every case.
 - **Laws are tried on samples**, by `holds`, when the program is compiled; nothing proves a
   law of every value. `law` knows the laws the prelude names, and no others.
 - **Solving backwards.** `b + 1: 10` is a condition that must hold. The compiler does not

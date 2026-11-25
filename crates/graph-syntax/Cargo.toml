@@ -6,6 +6,3 @@ description = "Rust tokens to the syntax tree of the book's notation"
 
 [dependencies]
 proc-macro2.workspace = true
-num-bigint.workspace = true
-num-rational.workspace = true
-num-traits.workspace = true

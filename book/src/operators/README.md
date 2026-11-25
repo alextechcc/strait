@@ -70,3 +70,7 @@ for itself, and with both sides in the pattern one `match` covers either order.
 The prelude names the set of everything that has each of these fields (`Add` is
 everything with `add`), and what holds of the operators of a set of values (the whole
 numbers are a `Ring`): [Operators and their families](families.md).
+
+A number written out is short for narrowing a definition with data in the same way, and a
+word after its digits, `5km`, names a maker of values of another kind:
+[Literals](literals.md).

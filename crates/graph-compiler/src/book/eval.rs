@@ -185,6 +185,8 @@ pub struct Ev {
     /// Unions made of two sides' different answers to one operator (by the address of the
     /// union's alternatives), with which side gave which: said where such a value is used
     /// as one value (`opfields.rs`, `combine_answers`).
+    /// Numbers written out, and the literal makers of suffixes (`literals.rs`).
+    pub literals: super::literals::Literals,
     pub two_answers: HashMap<usize, String>,
     /// How many times a name being worked out was read (a list that reads itself waits).
     pub busy_seen: u64,
@@ -416,6 +418,7 @@ impl Ev {
             never_why: None,
             never_why_of: HashMap::new(),
             two_answers: HashMap::new(),
+            literals: Default::default(),
         };
         ev.scope_envs.push(ev.file.clone());
         ev.load_items(&program.items, 0)?;
@@ -1331,7 +1334,7 @@ impl Ev {
     fn eval_inner(&mut self, e: &ast::Expr, env: &Env) -> R<V> {
         use ast::ExprKind as K;
         match &e.kind {
-            K::Number(r) => Ok(V::Val(Value::Num(r.clone()))),
+            K::Number(n) => self.literal_value(n, e.span, env),
             K::Text(s) => Ok(V::Val(Value::Str(Rc::from(s.as_str())))),
             K::Regex(r) => self.regex_value(r, e.span),
             K::Is { value, pattern } => self.eval_is(e, value, pattern, env),
@@ -1524,8 +1527,14 @@ impl Ev {
                     Some(format!("{}.{}", path(base, env, true)?, name.name))
                 }
                 K::Index { base, index } => match &index.kind {
-                    K::Number(r) if r.is_integer() => {
-                        Some(format!("{}_{}", path(base, env, true)?, r))
+                    K::Number(n)
+                        if n.suffix.is_none()
+                            && n.text.bytes().all(|b| b.is_ascii_digit() || b == b'_') =>
+                    {
+                        let digits: String = n.text.chars().filter(|c| *c != '_').collect();
+                        let digits = digits.trim_start_matches('0');
+                        let digits = if digits.is_empty() { "0" } else { digits };
+                        Some(format!("{}_{}", path(base, env, true)?, digits))
                     }
                     _ => None,
                 },
