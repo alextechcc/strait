@@ -58,36 +58,25 @@ pub fn mix(a: u128, b: u128) -> u128 {
 
 // ---------------------------------------------------------------- the graph trait
 
-/// What every struct Rust runs implements (book section 12): its outputs worked out from its
-/// `Inputs`, kept up to date as the inputs change.
+/// What every struct Rust runs implements (book, "Structs Rust runs"): made from its
+/// `Inputs`, it gives its `Outputs`, each worked out when it is read.
 ///
 /// The two error types say what can go wrong, in the type. A struct with no condition over
 /// its inputs (a set narrower than its Rust type is the input's own type) has
-/// `InputError = Infallible`, and one with no run-time
-/// recursion has `Trap = Infallible`; for those, the inherent `new` and `settle` return their
-/// values directly, with no `Result` to unwrap.
+/// `InputError = Infallible`, and one with no run-time recursion has `Trap = Infallible`;
+/// for those, the inherent `new` returns the struct directly.
 pub trait Graph: Sized {
     /// One field for each input.
     type Inputs;
     /// One field per output, owned.
     type Outputs;
-    /// A borrowed view of the outputs of the last settle.
-    type Settled<'a>
-    where
-        Self: 'a;
     /// `Refusal` if the struct has conditions over its inputs, otherwise `Infallible`.
     type InputError;
-    /// `Trap` if settling can stop at a failure, otherwise `Infallible`.
+    /// `Trap` if working an output out can stop at a failure, otherwise `Infallible`.
     type Trap;
 
     fn try_new(inputs: Self::Inputs) -> Result<Self, Self::InputError>;
-    /// One propagation: bring the outputs up to date with the current inputs.
-    fn try_settle(&mut self) -> Result<Self::Settled<'_>, Self::Trap>;
-    /// The outputs of the last successful settle, if any.
-    fn last_settled(&self) -> Option<Self::Settled<'_>>;
-    /// Would settling do any work?
-    fn needs_settle(&self) -> bool;
-    /// Settle, and return the outputs by value.
+    /// Every output, by value (each worked out if it is not yet).
     fn outputs(&mut self) -> Result<Self::Outputs, Self::Trap>;
     /// The outputs for these inputs, worked out once.
     fn eval(
@@ -732,41 +721,41 @@ pub mod text {
     }
 }
 
-/// The `Graph` impl of a struct Rust runs, in one line: its name, its inputs, outputs and
-/// settled view, and for `new` and `settle` the error type and whether the inherent method
-/// returns a `Result` already (`result`) or its value (`ok`).
+/// The `Graph` impl of a struct Rust runs, in one line: its name, its inputs and outputs, the
+/// error type of `new` and whether the inherent `new` returns a `Result` already (`result`)
+/// or the struct (`ok`). A struct that may trap is settled before its outputs are read
+/// (`settle`: its view, the trap type and whether `settle` returns a `Result`).
 #[macro_export]
 macro_rules! impl_graph {
     (@new ok, $g:ident, $i:expr) => { ::core::result::Result::Ok($g::new($i)) };
     (@new result, $g:ident, $i:expr) => { $g::new($i) };
     (@settle ok, $s:expr) => { ::core::result::Result::Ok($s.settle()) };
     (@settle result, $s:expr) => { $s.settle() };
-    (@settled view, $s:expr) => { ::core::option::Option::Some($s.settled()) };
-    (@settled option, $s:expr) => { $s.settled() };
-    ($g:ident, $i:ident, $o:ident, $st:ident, $ie:ty, $new:ident, $te:ty, $settle:ident) => {
-        $crate::impl_graph!($g, $i, $o, $st, $ie, $new, $te, $settle, option);
-    };
-    ($g:ident, $i:ident, $o:ident, $st:ident, $ie:ty, $new:ident, $te:ty, $settle:ident, $settled:ident) => {
+    ($g:ident, $i:ident, $o:ident, $ie:ty, $new:ident) => {
         impl $crate::Graph for $g {
             type Inputs = $i;
             type Outputs = $o;
-            type Settled<'a> = $st<'a>;
+            type InputError = $ie;
+            type Trap = ::core::convert::Infallible;
+            fn try_new(inputs: $i) -> ::core::result::Result<Self, $ie> {
+                $crate::impl_graph!(@new $new, $g, inputs)
+            }
+            fn outputs(&mut self) -> ::core::result::Result<$o, ::core::convert::Infallible> {
+                ::core::result::Result::Ok(self.to_outputs())
+            }
+        }
+    };
+    ($g:ident, $i:ident, $o:ident, $ie:ty, $new:ident, settle $te:ty, $settle:ident) => {
+        impl $crate::Graph for $g {
+            type Inputs = $i;
+            type Outputs = $o;
             type InputError = $ie;
             type Trap = $te;
             fn try_new(inputs: $i) -> ::core::result::Result<Self, $ie> {
                 $crate::impl_graph!(@new $new, $g, inputs)
             }
-            fn try_settle(&mut self) -> ::core::result::Result<$st<'_>, $te> {
-                $crate::impl_graph!(@settle $settle, self)
-            }
-            fn last_settled(&self) -> ::core::option::Option<$st<'_>> {
-                $crate::impl_graph!(@settled $settled, self)
-            }
-            fn needs_settle(&self) -> bool {
-                self.is_stale()
-            }
             fn outputs(&mut self) -> ::core::result::Result<$o, $te> {
-                $crate::Graph::try_settle(self).map(|s| s.to_outputs())
+                $crate::impl_graph!(@settle $settle, self).map(|s| s.to_outputs())
             }
         }
     };

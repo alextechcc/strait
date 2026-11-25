@@ -5925,7 +5925,7 @@ impl<'c> Gen<'c> {
         };
         let _ = settle_ret;
         // a struct that cannot trap always has a last settle: the view itself
-        let (settled_ret, settled_body, settled_mode) = if eager {
+        let (settled_ret, settled_body, _settled_mode) = if eager {
             (
                 quote!(#settled_name<'_>),
                 quote!(#settled_name { g: self }),
@@ -6024,7 +6024,7 @@ impl<'c> Gen<'c> {
                     #outputs_name { #(#out_inits,)* }
                 }
             }
-            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #settled_name, #input_err, #new_mode, #trap_ty, #settle_mode, #settled_mode);
+            #rt::impl_graph!(#name, #inputs_name, #outputs_name, #input_err, #new_mode, settle #trap_ty, #settle_mode);
         };
         self.out.helpers.push(read_whole(main_impl, &wholes));
         // the inputs: `Default` when each has one (`X::new(Default::default())`)
