@@ -3203,3 +3203,209 @@ export. Option 3 would make every name a Rust item, against "pay for what you us
 **Decided (the designer, 2026-11-24): option 2.** `export App: { … };` is exactly
 `App: { … }; export App;`. `export Name = rust::Path;`, which chooses the Rust type that
 keeps a set's values, is a different item and unchanged.
+## Decided 2026-11-24: a literal is sugar for narrowing a literal maker (built)
+
+**What it is.** The designer: "add the custom literals and literal sugar so that primitives
+can also be structs with a certain style … and then you can literally parse it like a
+compiler to make compiler additions using pure data", and "`MyNumberType: {..Literal,
+tag: "df"}` means `1.0df` makes a custom literal"; "this feels much more 'global' than
+op". Book page: [Literals](book/src/operators/literals.md).
+
+**Decided.**
+
+- **A literal is sugar,** like `a + b` (`((a.add | b.add): { left: a, right: b }).value`)
+  and `f"…"` (`(format: t"…").value`): `1.5` is `(numeral: { text: "1.5" }).value`, and
+  `5km` is `(km: { text: "5" }).value` for the maker whose `suffix` is `"km"`. The data
+  given is what was written, as text; a minus sign written straight before the digits is
+  part of it (`-128` is `{ text: "-128" }`).
+- **The base case is in the language.** The prelude's `numeral` reads the digits, `_`, the
+  `.` and the minus sign. It writes no number itself (every number written out is made by
+  it): a digit's value is how many digits come before it, the length of a text, and ten
+  is `"0123456789".len`. Literals are known when compiling, so each folds to a constant;
+  the evaluator keeps the value of each maker and text once worked out (`literals.rs`)
+  and never answers a literal natively. Generated Rust is unchanged: the constants it was.
+- **A suffix is data, scoped like a name.** A maker is a definition at the top of a file
+  whose braces (in the chain of `:`s on its right) write `suffix: "…"` as a text. Its name
+  plays no part. `Literal: { suffix: Str, text: Str, number: (numeral: { text }).value,
+  value: _ };` in the prelude is the shape, copied as the designer sketched it:
+  `in_kilometres: { ..Literal, suffix: "km", value: Kilometres: { amount: number } };`
+  (a copy, not `Literal: { … }`, because a field a narrowing adds cannot be read by its
+  bare name in the braces, while a copied one can). A suffix is seen in the maker's file and the files
+  that include it; a file's own maker hides an included one in that file only; two
+  included files with makers of one suffix make the literal an error naming both
+  (`E-SUFFIX`); a suffix no maker has is an error at the literal (`E-SUFFIX`). `suffix`
+  joins the names of notation (`notation`, `NOTATION`): a field of that name is behaviour.
+- **Plain literals always mean the prelude's `numeral`,** looked for in the library's own
+  scope: a program's own `numeral` does not change what `1.5` is, for that program or any
+  other.
+- **The grammar stays fixed:** the parser recognises the shapes (`ast::NumberLit`, the text
+  and the suffix) and never reads the program to do it.
+
+**Sub-points settled with plain defaults (each can be revised):**
+
+1. *Exponents and other bases.* `1e5`, `2.5E-3` and `0x1F`, `0o17`, `0b101` are refused
+   by the parser, as before ("not a number the language knows"). So a suffix never starts
+   with `e` and a digit (Rust's lexer reads that as an exponent; `5em` is the suffix `em`).
+   Rust and C++ read `1e5` as a float; an exact reading (`100000`) would be the natural one
+   here, written in `numeral`, if wanted later.
+2. *Texts take no suffix.* `"select"sql` is refused with a message. A text written out is
+   the leaf the data of every literal is written in, so it is not sugar for anything (the
+   regress stops there, as the "everything is a struct" decision says). **Recommended for
+   later:** a *prefix* before a text, as `f"…"` and `t"…"` are, rather than a suffix after
+   it: `sql"select * from t where id = {id}"` would be the maker whose `prefix` is `"sql"`
+   given what `t"…"` gives (`{ text: "select * from t where id = {}", with: [id] }`). That
+   is Scala's string interpolators (`sql"…"`, `json"…"`), keeps the holes, and makes `f`
+   the prelude's prefix maker (`format`) instead of a word of the parser. Not built: it
+   changes how `f"…"` is found, so it waits for you.
+3. *Numbers of the everything-is-a-struct decision.* Not built, and not needed: a maker's
+   `value` is whatever the maker says, so `numeral` gives the number values the compiler
+   has today, and `5km` gives a `Kilometres` struct.
+
+**Why `numeral` and not `number`.** Patterns unify with the names in scope (question 75),
+so a library name is also a test in every pattern that writes it as a bare name. Named
+`number`, the maker turned the prelude's own `match one { number: Numeric => number, … }`
+(in `Html` and `html_part`) from "call the number `number`" into "is it the maker", and the
+HTML library stopped building. `numeral` (a text that names a number) is rarely a name a
+pattern makes. The same holds of every name the prelude adds: this is a cost of question
+75's rule worth knowing, not a special case of literals.
+
+**Cost** (release build, best of 5, before and after): TodoMVC notebook 2.308 s and
+2.334 s; the reactive page 0.293 s and 0.299 s; `html.graph` 0.125 s and 0.126 s; the units
+library as it was 0.113 s and 0.114 s; the tour's match 0.039 s both. Each literal text is
+worked out once, so numbers written out cost about 1 %. What costs is a maker: its
+definition is checked with a text not known, and working `numeral` out over such a text
+takes about 16 ms, so the units library with its four makers is 0.177 s (the units, trip
+and sensor notebooks 0.039 s to 0.077 s). Open point: check a maker's definition once per
+shape (the four differ only in `suffix` and the quantity), or let `Literal`'s `numeral`
+wait until a text is given; recommended: the first, in the evaluator, if it matters.
+
+**Limits.** A maker's suffix is read where it is written as a text in its own braces; a
+maker that gets its `suffix` only by `..` copying another struct is not found. Errors in a
+maker's working point at the literal, with a `because` line naming the maker.
+
+## 84. The operator table as data: a prelude struct the parser reads?
+
+**What it is.** `a + b` is short for narrowing `add`, `a * b` for `mul` (the decision
+above, and [Operators](book/src/operators/README.md)). Which token reads which field, how
+tightly each binds and which way a chain of them groups are written in the parser
+(`graph-syntax`), not in the language: `*` binds tighter than `+`, `a - b - c` is
+`(a - b) - c`. The designer's direction ("compiler additions using pure data") raises the
+next level: write that table in the prelude, as data, and have the parser read it.
+
+```
+operators: [
+    { token: "+", field: "add", binds: 6, groups: "left" },
+    { token: "*", field: "mul", binds: 7, groups: "left" },
+    { token: "==", field: "eq", binds: 4, groups: "none" },
+    …
+];
+```
+
+**What other languages do.** Haskell (`infixl 6 +`) and Swift (`precedencegroup
+AdditionPrecedence { associativity: left; higherThan: …}`) declare fixity in the library,
+and the parser reads it after names are known (Haskell parses operators flat and
+re-associates them once fixities are known). Rust, C, Python and Go fix the table in the
+grammar. Agda and Lean 4 let notation and its precedence be declared in libraries.
+
+**Options.**
+
+1. *Keep the table in the parser* (today). The grammar never depends on the program; a
+   program can be parsed with no prelude at hand (the REPL, the notebook, highlighting,
+   error recovery); the book states the table once.
+2. *The table is a prelude struct, read by the parser before any program.* The prelude is
+   fixed, so the grammar still does not depend on the program; the table becomes something
+   a reader can find and `show`. The parser then needs the prelude parsed and that struct
+   worked out first (a two-stage start), and the prelude cannot use operators until the
+   table is read (it is written without them, as `numeral` is written without numbers).
+3. *As 2, and programs may change it.* That is question 85.
+
+**Consequences.** Option 2 changes nothing a program can write; it moves a fact from Rust
+into the language, which is the "no magic" direction. Its cost is the start-up order and a
+parser that is given a table rather than knowing one, which makes error messages about
+operators harder to keep good.
+
+**Recommendation.** 1 for now; 2 when the prelude is read before parsing for another reason.
+Nothing waits on it.
+
+## 85. May a program add operators or notation of its own?
+
+**What it is.** With literals as data (decided above), a program can add a new *literal*
+(`5km`) without touching the parser. The next step would be a program adding a new
+*operator* (`a <+> b`, `v ⋅ w`) or new notation (a `sql { … }` block).
+
+**What other languages do.** Haskell, Swift, Scala, OCaml and F# let a library define new
+operator symbols with a precedence; Haskell code is known for operator soup (`<$>`, `<*>`,
+`>>=`, `.:`). Lean 4 and Racket let libraries add whole syntax (`notation`, `macro`,
+`syntax`), which makes a file unreadable without its imports, and tools (highlighting,
+formatting) need to run the library to parse. Rust allows none: a fixed set of operators,
+each a trait (`std::ops`), and macros (`sql!{…}`) for anything else, marked by `!` so a
+reader sees where the grammar is not the usual one. C++ allows overloading the fixed set,
+and user-defined literals (`5_km`) but no new operators.
+
+**Options.**
+
+1. *No:* the operators are fixed (question 84, option 1 or 2); a program adds behaviour to
+   them through fields (`add`) and new literals through makers. What a file means can be
+   parsed without reading any other file.
+2. *New operator symbols from a fixed set of characters,* each declared as data in the file
+   that defines it (`operator: { token: "<+>", field: "combine", binds: 6 }`), scoped like
+   suffixes. The parser must then read declarations first, so a file is parsed in two
+   steps, and a symbol means different things in different files.
+3. *New syntax* (blocks, keywords). Racket's power and Racket's cost.
+
+**Consequences.** Every option beyond 1 makes the grammar depend on the program, which the
+literal design was careful not to do; tools that read one file (the notebook's
+highlighting, the formatter, the book's own parse test) would need the files it includes.
+
+**Recommendation.** 1. Rust's trade: a fixed, readable set of operators, with fields for
+meaning and literal makers for new values written out. Revisit if a case study needs an
+operator the set does not have.
+
+## 86. `*` alone as "anything", and `Any` written as a struct
+
+**What it is.** `_` is "anything" (the set of every value) and a pattern that keeps no
+name. Two proposals from the designer:
+
+- **`*` in place of `_`,** told apart from multiplication by where it stands, as a minus
+  sign is told apart from subtraction: `x: *;`, `{ a: Int32, b: * }`, `match p { [*, 0] =>
+  … }`, and `[..*]` for "a list of anything".
+- **`Any` as a definition in the prelude,** `Any: { k: Any for k in Str };` (a struct
+  whose every field, of any name, is again `Any`), with `_` as sugar for it and `..Any` in
+  braces for "and any other fields": `{ id: Int32, ..Any }`.
+
+**What other languages do.** `_` is the wildcard in Rust, Haskell, OCaml, Scala, Swift,
+Python's `match` and C#. `*` is "anything" in globs, SQL's `select *`, Kotlin's star
+projection (`List<*>`) and Python's `*rest`. TypeScript has `any` and `unknown` as types;
+`{ [k: string]: unknown }` is its "any object", and an open object type
+(`{ id: number; [k: string]: unknown }`) is its `{ id: Int32, ..Any }`. JSON Schema writes
+`additionalProperties: true`.
+
+**Options for `*`.**
+
+1. *Keep `_`* only. One spelling, the one most languages use; `*` stays multiplication.
+2. *`*` as well as `_`.* Two ways to say one thing (against "one obvious way", question 74).
+3. *`*` instead of `_`.* `*` reads as "any" to people who know globs and SQL; but `[*, 0]`
+   next to `[x * 2, 0]`, and `{ b: * }` next to `{ b: a * 2 }`, ask the reader to tell
+   the two apart by position, and `_` already means "no name" in patterns, which `*` does
+   not say.
+
+**Options for `Any`.**
+
+1. *Keep `_` as a word of the parser* for "anything".
+2. *`Any: { k: Any for k in Str };` in the prelude, `_` short for `Any`.* `_` becomes
+   ordinary: a definition a reader can look up. But that `Any` is every *struct*, not every
+   value: numbers, texts, Bools, lists and tags are not structs today. It is "anything"
+   only once everything is a struct (the decision of 2026-11-23, not built), and even then
+   its definition mentions itself without end, which the compiler must take as a set
+   (section 8) rather than work out.
+3. *`..Any` only,* for "and any other fields" in a struct pattern, without changing `_`.
+   This is question 49 (does a struct say all of its fields?): `{ id: Int32, ..Any }` is
+   its "open struct" spelling. It reads well, and needs `Any` to be a struct of every field.
+
+**Consequences.** `*` in place of `_` changes every program and the book for a spelling,
+and makes `*` mean two things. `Any` as a prelude struct is the "no magic" direction, but
+only true once everything is a struct; before that it would make `_` mean less than it does.
+
+**Recommendation.** Keep `_` (option 1 of both), and take `..Any` up with question 49 and
+when everything is a struct: then `_` can become sugar for `Any`, as `1.5` became sugar for
+`numeral`.

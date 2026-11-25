@@ -30,6 +30,7 @@ pub(crate) mod forc;
 pub mod include;
 pub(crate) mod left;
 pub mod library;
+mod literals;
 pub(crate) mod lists;
 pub(crate) mod listsets;
 pub mod lower;

@@ -621,7 +621,8 @@ impl<'a> Outliner<'a> {
     fn kind_expr(&mut self, i: usize, e: &ast::Expr) -> Option<&'static str> {
         use ast::ExprKind as K;
         match &e.kind {
-            K::Number(_) => Some("number"),
+            K::Number(n) if n.suffix.is_none() => Some("number"),
+            K::Number(_) => None,
             K::Text(_) | K::Regex(_) => Some("text"),
             K::Bool(_) => Some("bool"),
             K::List { .. } | K::Repeat { .. } | K::ListFor(_) | K::Range { .. } | K::Concat { .. } => {

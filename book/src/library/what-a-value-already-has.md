@@ -69,8 +69,8 @@ also when the program runs: the Rust made from a program may use Rust's own `str
   it. Names that are numbers come first, in order, then the others in alphabetical order.
   The names alone are `[k for k: _ in s]`.
 - **Data and notation.** The fields named `add` `sub` `mul` `div` `rem` `neg` `eq` `cmp` `repr`
-  `display` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), and the
-  holes of `format`. Every other field is data, `members` and `items` included. The library's
+  `display` `suffix` back the language's notation: the operators and comparisons ([Operators](../operators/README.md)), the
+  holes of `format`, and the suffix of a literal maker ([Literals](../operators/literals.md)). Every other field is data, `members` and `items` included. The library's
   `data` gives the pairs a `for` walks that are data:
   `(data: { of: s }).value`. `same` and `by_fields` compare data, and the view writes it.
 - `min` and `max`, like `first`, need a list known not to be empty: one in `Cons`.

@@ -673,6 +673,21 @@ fn s9_vec2() {
 }
 
 #[test]
+fn s9_literals() {
+    // book/src/operators/literals.md
+    let src = "a: 1_609.344;\nb: (numeral: { text: \"1_609.344\" }).value;    // the same exact number\nsame: a == b;";
+    shows(src, "same", "true");
+    let src = "percent: { ..Literal, suffix: \"pct\", value: number / 100 };\nrate: 12pct;";
+    shows(&format!("{src}\nok: rate == 3 / 25;"), "ok", "true");
+    let src = format!(
+        "{UNITS}\ntrip: 5km + 300m;                            // 5.3 km\ntime: 2h;\nspeed: trip / time;                          // 2.65 km/h\n"
+    );
+    shows(&src, "trip.amount", "5.3");
+    shows(&src, "speed.amount", "2.65");
+    shows(&src, "speed.unit.short_name", "\"km/h\"");
+}
+
+#[test]
 fn s9_by_fields() {
     // OPEN_QUESTIONS 7, decided: `by_fields` compares the data fields
     let src = "Point: { ..by_fields, x: Int32, y: Int32 };\n";

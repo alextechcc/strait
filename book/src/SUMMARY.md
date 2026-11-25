@@ -46,6 +46,7 @@
 - [Operators](operators/README.md)
     - [Comparisons](operators/comparisons.md)
     - [Operators and their families](operators/families.md)
+    - [Literals](operators/literals.md)
 - [The library](library/README.md)
     - [The prelude](library/prelude.md)
     - [What a value already has](library/what-a-value-already-has.md)
