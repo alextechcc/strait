@@ -3418,7 +3418,6 @@ side. When requesting a value from the outputs in rust, the minimum is recompute
 - A struct whose steps may trap (a recursion as the program runs) or call templates is still
   written settled (`settle`, its view): its getters would need `&mut self` for the templates'
   memo. Rare; the Graph trait covers both (`outputs(&mut self)`).
-||||||| fe718fe
 
 ## Decided 2026-11-24: a literal is sugar for narrowing a literal maker (built)
 

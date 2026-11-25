@@ -2356,7 +2356,6 @@ stages, each with the workspace's tests.
 - **Not done**: a struct type given as an input or a member whose own fields narrow it is not
   a type with a `new` yet (a list of them is one value of the list's type, `FixedComments`);
   an enum of tags is still lent by reference where its store is not known `Copy`.
-||||||| fe718fe
 
 ## Literals are sugar for narrowing a literal maker (2026-11-24, branch `literals`)
 
