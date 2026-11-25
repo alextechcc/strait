@@ -133,6 +133,7 @@
   .inbox .inset { font-family:ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
   .inbox .inwhy { display:block; color:var(--warn); }
   .inbox.refused input.v, .inbox.refused select.v, .inbox.doorrefused input.v, .inbox.doorrefused select.v { border-color:var(--warn); }
+  select.v.refused { border-color:var(--warn); }
   .inbox.doorrefused input.v, .inbox.doorrefused select.v { box-shadow:0 0 0 1px var(--warn); }
   .inbox.nottaken input.v, .inbox.nottaken select.v { border-color:var(--warn); }
   /* an input a cell waits for, named in the cell: a tap goes to its editor */
@@ -225,6 +226,9 @@
   .ap-h .sp { flex:1; }
   .ap-h select { font-size:12px; padding:1px 4px; max-width:min(100%, 13em); }
   .ap-bad { color:var(--warn); font-size:12.5px; overflow-wrap:anywhere; min-width:0; }
+  .ap-diagnostic { margin:2px 0 8px; min-width:0; }
+  .ap-diagnostic summary { cursor:pointer; }
+  .ap-diagnostic pre { margin:6px 0 0; padding:8px; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:12px; }
   .ap-bar { display:flex; flex-wrap:wrap; align-items:center; gap:6px 8px; padding:5px 8px; margin:2px 0 6px; border-radius:7px; background:color-mix(in srgb, var(--accent) 6%, var(--bg)); min-width:0; }
   .ap-bar button { padding:1px 10px; font-size:12.5px; min-height:26px; }
   .ap-bar .note { font-size:12px; }
@@ -1314,6 +1318,7 @@ async function runAll() {
 const cellsJson = cs => JSON.stringify(cs.map(c => c.type === "markdown" ? { id:c.id, code:c.code, type:"markdown" } : { id:c.id, code:c.code }));
 const tabsJson = () => JSON.stringify(tabs.filter(t => !t.readonly).map(t => ({ name:t.name, cells:t.cells.map(c => ({ id:c.id, code:c.code })) })));
 async function runNotebook() {
+  runner.program = null; runner.out = null;
   const sent = cellsJson(mainCells), sentTabs = tabsJson();
   const asked = ++running;
   setBusy(1);
@@ -2285,10 +2290,20 @@ function morph(from, to, doc, changed) {
 let refusals = {};
 let treeFor = null, givenVersion = 0, lastEdited = null, lastRefused = null, treeGiven = [], lastTexts = {}, treeData = null, treeOpen = store.get("graph.open", {}), treeTimer = null, treeAsked = 0;
 // what is being worked out on the server, shown in the notebook's header
-let busy = 0;
+let busy = 0, treeFlight = null, treePending = null;
 function setBusy(d) { busy = Math.max(0, busy + d); $("busy").hidden = !busy; }
-async function loadTree(focusPath) {
-  const asked = ++treeAsked, version = givenVersion;
+function loadTree(focusPath) {
+  treePending = { focusPath, asked:++treeAsked };
+  if (!treeFlight) treeFlight = (async () => {
+    while (treePending) {
+      const next = treePending; treePending = null;
+      await readTree(next.focusPath, next.asked);
+    }
+  })().finally(() => { treeFlight = null; });
+  return treeFlight;
+}
+async function readTree(focusPath, asked) {
+  const version = givenVersion;
   let r;
   setBusy(1);
   // the runner's inputs, and what was given another way
@@ -2296,7 +2311,7 @@ async function loadTree(focusPath) {
   try { r = await api("GET", "/api/tree?given=" + encodeURIComponent(JSON.stringify(given)) + "&asks=" + encodeURIComponent(JSON.stringify(appAsks()))); }
   catch (e) { r = { error:"the server could not be reached: " + e.message, names:[] }; }
   finally { setBusy(-1); }
-  if (asked !== treeAsked) return;
+  if (asked !== treeAsked || version !== givenVersion) return;
   if (r.error) $("status").textContent = r.error;
   // a value the program refuses is not taken: the editor shows the refusal, the preview what
   // was (the compiler's words, without their code, which stays in the title)
@@ -2767,9 +2782,32 @@ const runsOnEdit = () => { const r = runner.last; return !!r && (r.kind == null 
 function changedSoon() {
   clearTimeout(flow.timer);
   flow.timer = setTimeout(() => {
+    const compiled = compiledEdits();
     if (runsOnEdit()) runnerRun(); else flowAsk();
-    clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 40);
-  }, 60);
+    if (!compiled) { clearTimeout(treeTimer); treeTimer = setTimeout(() => loadTree(), 0); }
+  }, 0);
+}
+// The compiled graph already validates and updates its inputs. Static editors need no
+// evaluator round trip; dependent editors and notebook questions without a compiled
+// output still use the interpreter. This decision is about the program, not its inputs.
+function compiledEdits() {
+  const r = runner.last;
+  if (!r?.default || r.kind != null || !r.build?.ok || r.program_error || !treeData || runner.program !== programNow()) return false;
+  const dynamic = ui => ui && typeof ui === "object" && (ui.checked || ui.kind === "expr" || ui.from?.length || Object.values(ui).some(v => Array.isArray(v) ? v.some(dynamic) : typeof v === "object" && dynamic(v)));
+  if (Object.values(flow.inputs).some(i => dynamic(i.ui))) return false;
+  const parameters = new Set((r.describe?.inputs || []).map(([p]) => paramInput(p) ?? p));
+  if (Object.keys(flow.inputs).some(p => !parameters.has(p)) || treeGiven.length) return false;
+  const xs = appExports();
+  if (!xs.length || xs.some(x => !x.s || x.outs.some(o => !runOutUi(x.name, o) || interpretedView(results[appId(x.name, o)])))) return false;
+  return !Object.entries(results).some(([id, result]) => !id.startsWith("app:") && result.follows && !compiledQuestion(id));
+}
+const programNow = () => cellsJson(mainCells) + tabsJson();
+const interpretedView = r => r && (r.html != null || r.template != null || r.live || richKind(r) || r.views?.length);
+// A notebook question that reads an exported output shares the answer already produced
+// by that graph. Other questions keep the evaluator path.
+function compiledQuestion(id) {
+  const code = mainCells.find(c => c.id === id)?.code.trim();
+  return appExports().flatMap(x => x.outs.map(o => [x.name, o])).find(([x, o]) => code === `${x}.${o}`);
 }
 // Asks the program about the inputs (and a value being checked): the editors, the choices
 // as they are now, and what is refused where.
@@ -3024,9 +3062,10 @@ async function runnerSend(extra, asked, keep) {
   if (!keep && asked !== runner.asked) return null;
   const ta = $("rnta"); if (!ta) return null;
   const data = { ...extra };
+  const program = programNow(), version = givenVersion;
   const sentCell = runner.dirty && !data.default && !data.kind ? ta.value : null;
   if (sentCell != null) data.cell = sentCell;
-  data.given = JSON.stringify(flowGiven());
+  if (!compiledEdits() || data.kind || data.default || sentCell != null) data.given = JSON.stringify(flowGiven());
   const plain = runsOnEdit() && !data.kind && !data.default;
   let auto = false;
   if (!("run" in data) && !data.reset && !data.restore && plain && runner.last?.describe && !runWaits().length) { data.run = JSON.stringify(runValues()); auto = true; }
@@ -3035,12 +3074,16 @@ async function runnerSend(extra, asked, keep) {
   try { r = await api("POST", "/api/runner", data); }
   catch (e) { r = { unavailable:"the server could not be reached: " + e.message, cell:ta.value, default:runner.last?.default, kind:runner.last?.kind ?? null, kinds:runner.last?.kinds }; }
   finally { setBusy(-1); }
+  if (program !== programNow()) return r;
   if (sentCell != null && ta.value === sentCell) runner.dirty = false;
   if (data.default || data.kind) runner.dirty = false;
   // (a run sent at a change, answered by a kind that keeps state, the program having changed
   // meanwhile, was no step: it is taken back)
   if (auto && r.run && r.kind != null && r.kind !== "custom") { delete r.run; runnerRun({ reset:"1" }, true); }
+  if (auto && version !== givenVersion) delete r.run;
+  runner.program = program;
   const again = applyRunner(r, data);
+  if (r.run?.ok && !r.run.output?.Err && compiledEdits()) compiledPreviews();
   // inputs new since (the program or the cell changed): run with them
   if (again && runsOnEdit() && asked === runner.asked) runnerRun();
   return r;
@@ -3197,13 +3240,55 @@ function runOutUi(x, o) {
   return (f?.fields || []).find(([n]) => n === o || n === o.replace(/\./g, "_"))?.[1] || null;
 }
 const keepsNow = () => { const k = runner.last?.kind; return (k === "Steps" && runner.stepN > 0) || (k === "Messages" && runner.msgs.length > 0); };
-// an output's answer: the notebook's, or what the last step (message) gave
+// Compiled values are written as language values. A choice's scalar alternatives need
+// no Rust variant wrapper; a record alternative names the set supplying its known fields.
+function compiledText(ui, v) {
+  if (ui?.kind === "ref") return uiDefs[ui.name] ? compiledText(uiDefs[ui.name], v) : JSON.stringify(v);
+  if (ui?.kind === "enum") {
+    if (typeof v === "string") return v;
+    const name = Object.keys(v ?? {})[0], body = ui.variants.find(x => x[0] === name)?.[1];
+    if (!body) return JSON.stringify(v);
+    const text = compiledText(body, v[name]);
+    return body.kind === "struct" ? `${name}: ${text}` : text;
+  }
+  if (ui?.kind === "struct") return `{ ${ui.fields.map(([f, u]) => `${f}: ${compiledText(u, v?.[f])}`).join(", ")} }`;
+  if (["list", "set", "tuple"].includes(ui?.kind)) return `[${(v || []).map((x, k) => compiledText(ui.kind === "tuple" ? ui.items[k] : ui.item, x)).join(", ")}]`;
+  return valueText(ui, v);
+}
+function compiledResult(x, o) {
+  const v = outValue(runOut(x), o), ui = runOutUi(x, o);
+  if (v === undefined || !ui) return null;
+  uiDefs = collectDefs(runner.last.describe.output);
+  return { output:compiledText(ui, v), fromRun:true };
+}
+// an output's answer: the compiled graph's, or the interpreter's when it cannot run
 function appResult(x, o) {
   if (keepsNow()) {
     const v = outValue(runOut(x), o);
     if (v !== undefined) { const ui = runOutUi(x, o); return { output:ui ? valueText(ui, v) : JSON.stringify(v), fromRun:true }; }
   }
+  if (runner.last?.default && runner.last.kind == null && runner.program === programNow() && !interpretedView(results[appId(x, o)])) {
+    const r = compiledResult(x, o); if (r) return r;
+  }
   return results[appId(x, o)];
+}
+// Update the known input/output decorations without evaluating the notebook. The
+// compiled graph is the source of these values, including its cached output steps.
+function compiledPreviews() {
+  const put = (path, text) => {
+    const n = nodeAt(path); if (!n) return;
+    if (n.base == null) n.base = n.text;
+    n.text = text; n.kind = "value"; n.children = [];
+  };
+  for (const [p, i] of Object.entries(flow.inputs)) if (flow.values[p] !== undefined) put(p, compiledText(i.ui, flow.values[p]));
+  for (const x of appExports()) for (const o of x.outs) { const r = compiledResult(x.name, o); if (r) put(`${x.name}.${o}`, r.output); }
+  for (const [id, old] of Object.entries(results)) {
+    const q = !id.startsWith("app:") && compiledQuestion(id);
+    if (!q) continue;
+    const r = compiledResult(...q); if (!r) continue;
+    results[id] = { ...old, ...r, error:false, waits_for:null, changed:old.output !== r.output }; showResult(id, true);
+  }
+  drawPreviews();
 }
 // a number written with more digits than are read at a glance, rounded (the whole value is
 // in the tooltip)
@@ -3239,9 +3324,12 @@ function appSection(x, first) {
   const head = h("header", "ap-h"), title = h("h3");
   const nb = h("button", "ap-n ap-title", esc(x.name)); nb.type = "button"; nb.title = "go to it in its cell"; nb.onclick = () => goToName(x.name);
   title.append(nb);
-  head.append(title, h("span", "ap-sub note"), h("span", "ap-bad"), h("span", "sp"));
+  head.append(title, h("span", "ap-sub note"), h("span", "sp"));
   if (first) { const k = h("span", "ap-kindslot"); k.id = "apkind"; head.append(k); }
   sec.append(head);
+  const diagnostic = h("details", "ap-diagnostic"); diagnostic.hidden = true;
+  diagnostic.append(h("summary", "ap-bad"), h("pre", "mono"));
+  sec.append(diagnostic);
   if (first) { const bar = h("div", "ap-bar"); bar.id = "apbar"; bar.hidden = true; sec.append(bar); }
   // the inputs and the outputs, one form: the names in a column, each control or value beside its name
   const form = h("div", "ap-form");
@@ -3285,7 +3373,7 @@ function appInput(x, i) {
   return row;
 }
 // each export's header: the kind and how far it is (the first), and what keeps it from
-// running, short (the whole of it is in the Rust)
+// running, short with the full diagnostic available underneath
 function appHeads() {
   const r = runner.last, kind = r?.kind, t = runnerTrouble(r);
   document.querySelectorAll("#apexports .ap-x").forEach((sec, k) => {
@@ -3302,6 +3390,8 @@ function appHeads() {
     } else if (t?.bad && k === 0) { b = "doesn't build: " + (String(t.long || "").split("\n").find(l => l.trim()) || "see the Rust below"); title = t.long || ""; }
     if (b.length > 90) b = b.slice(0, 89) + "…";
     bad.textContent = b; bad.title = title; bad.classList.toggle("note", muted); bad.style.color = muted ? "var(--muted)" : "";
+    const diagnostic = sec.querySelector(".ap-diagnostic");
+    diagnostic.hidden = !b; diagnostic.querySelector("pre").textContent = title || b;
   });
 }
 // the outputs' values, each drawn as a cell draws its result
@@ -3694,7 +3784,7 @@ function plainNumber(t) {
 }
 const h = (tag, cls, html) => { const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; };
 const plainBox = (cls) => { const i = h("input", cls || "v"); i.spellcheck = false; i.autocapitalize = "off"; i.setAttribute("autocorrect", "off"); i.setAttribute("autocomplete", "off"); return i; };
-const typed = (inp, changed) => { inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 150); }; inp.onchange = () => { clearTimeout(inp.t); changed(); }; };
+const typed = (inp, changed) => { inp.oninput = () => { clearTimeout(inp.t); inp.t = setTimeout(changed, 0); }; inp.onchange = () => { clearTimeout(inp.t); changed(); }; };
 // a whole number in JSON: a number when a browser keeps it exactly, else its digits as a text
 const SAFE = 2 ** 53;
 const wholeJson = t => Math.abs(Number(t)) < SAFE ? Number(t) : String(t);
@@ -3745,7 +3835,8 @@ function pick(labels, changed) {
   const sel = h("select", "v");
   labels.forEach((t, k) => sel.add(new Option(t, k)));
   sel.onchange = changed;
-  return { el:sel, input:sel, index:() => +sel.value, setIndex:k => { if (k >= 0 && k < labels.length) sel.value = String(k); } };
+  return { el:sel, input:sel, index:() => +sel.value, setIndex:k => { if (k >= 0 && k < labels.length) sel.value = String(k); },
+    keep:t => { const o = new Option(t, -1); o.className = "refusedopt"; sel.add(o, 0); sel.value = "-1"; sel.classList.add("refused"); sel.addEventListener("change", () => { if (+sel.value >= 0) { o.remove(); sel.classList.remove("refused"); } }, { once:true }); } };
 }
 // a box with marks around it (a text's double quotes, a character's single ones) or a
 // type's name after it
@@ -3899,8 +3990,13 @@ function makeOf(ui, changed) {
       return { get el() { need(); return wrap; }, get input() { return inner?.input; }, get:() => need().get(), set:v => need().set(v), check:() => need().check?.() ?? null };
     }
     case "oneof": {
+      // a value given that is no longer among the choices (the ids there are now) stays,
+      // marked, until another is picked: it is not changed to one of them behind the user's
+      // back (an empty text is what a box starts at, not a value given)
       const p = pick(ui.values.map(v => shown(ui.of, v)), changed);
-      return { el:p.el, input:p.input, get:() => ui.values[p.index()], set:v => p.setIndex(ui.values.findIndex(x => same(x, v))) };
+      let gone;
+      return { el:p.el, input:p.input, get:() => p.index() < 0 ? gone : ui.values[p.index()],
+        set:v => { const k = ui.values.findIndex(x => same(x, v)); if (k >= 0 || v == null || v === "" || !p.keep) p.setIndex(k); else { gone = v; p.keep(shown(ui.of, v) + " — not one of these now"); } } };
     }
     case "struct": case "tuple": {
       const parts = ui.kind === "struct" ? ui.fields : ui.items.map((u, k) => [String(k), u]);

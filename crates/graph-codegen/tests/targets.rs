@@ -34,6 +34,9 @@ mod lists;
 #[path = "targets/choices.rs"]
 mod choices;
 
+#[path = "targets/parser_result.rs"]
+mod parser_result;
+
 #[path = "targets/shares.rs"]
 mod shares;
 
@@ -47,6 +50,9 @@ mod sets;
 mod price;
 #[path = "targets/members.rs"]
 mod members;
+
+#[path = "targets/picks.rs"]
+mod picks;
 
 #[path = "targets/listed_struct.rs"]
 mod listed_struct;

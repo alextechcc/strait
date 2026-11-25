@@ -5,7 +5,8 @@
 //!
 //! A cell holds statements, and may end with a question (an expression, written without
 //! `;`), or hold REPL commands, one a line (`:left name`, `:steps name`, `:defs`, `:rust`,
-//! `:full name`). What a cell shows follows IPython's rule: only what its last line leaves
+//! `:full name`, `:type expression`, `:assert-type expression = set`). What a cell shows
+//! follows IPython's rule: only what its last line leaves
 //! without a `;`. A statement ending in `;` shows nothing (an error shows); a statement
 //! written last without its `;` (`x: 3`) is a statement all the same (the notebook puts the
 //! `;` in the program; the language is not changed) and shows the value of the names it

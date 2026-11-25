@@ -328,6 +328,12 @@ pub struct Ev {
     /// the list's members: only while the Rust boundary looks at a member of a list Rust
     /// gives, whose test against the list it makes itself (`lower.rs`, `member_conditions`).
     pub listed_tested: bool,
+    /// The values seen that way, by their terms: whoever set `listed_tested` makes the test
+    /// for each (`lower.rs`, `analyse`), or refuses.
+    pub listed_seen: Vec<(TermId, Rc<ListedV>)>,
+    /// Whether the program is being made into Rust (`lower.rs`): a value said to be `in` a
+    /// list not known is then seen through the list's members only where its test is made.
+    pub for_rust: bool,
     /// How deep `twins.rs` is in structs given to structs.
     pub key_depth: u32,
 }
@@ -465,6 +471,8 @@ impl Ev {
             cache_marks: [0; 4],
             round: 0,
             listed_tested: false,
+            listed_seen: Vec::new(),
+            for_rust: false,
             key_depth: 0,
             budget: Budget::default(),
             reached_never: None,
@@ -2031,7 +2039,12 @@ impl Ev {
             // and that test is not built (seeing it only through the set the members are in
             // would let through a value that is not a member)
             V::Listed(l) if matches!(&l.list, V::Res(..)) && self.listed_tested => {
-                return Ok(V::Res(t, Rc::new(V::Listed(l))));
+                self.listed_seen.push((t, l.clone()));
+                return self.view(t, l.members.clone());
+            }
+            // (asked of the program alone, nothing runs: a member of the list's members)
+            V::Listed(l) if matches!(&l.list, V::Res(..)) && !self.for_rust => {
+                return self.view(t, l.members.clone());
             }
             V::Listed(l) if matches!(&l.list, V::Res(..)) => {
                 return unsupported(

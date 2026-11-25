@@ -355,6 +355,15 @@ impl Ev {
                 Ok(Some(x)) => self.input_shape(&x, depth, span),
                 _ => text(self, s),
             },
+            // a set made with `in` from a list known now: one of its members (each once)
+            V::Listed(l) if !matches!(l.list, V::Res(..)) => match &l.members {
+                V::Val(x) => InputShape::Values(vec![fmt_value(x)]),
+                V::Never => InputShape::Values(vec![]),
+                m => {
+                    let m = m.clone();
+                    self.input_shape(&m, depth, span)
+                }
+            },
             // one of two, chosen while the program runs: the same as either
             V::Choice(_, a, b) => {
                 let mut alts = Vec::new();

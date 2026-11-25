@@ -37,3 +37,9 @@ age + 1, where age: Int: >= 18
   the REPL. A Rust function named with `extern`, or a store that is your own Rust type,
   needs that Rust compiled first and loaded, so a REPL that only has the language itself
   shows such names as waiting.
+
+To inspect an inferred result set without giving a computation its inputs, use the REPL
+command `:type expression`. `:assert-type expression = expected_set` checks that the compiler
+can prove the inferred and expected sets contain the same values; it reports an error when
+they differ or the compiler cannot prove the relationship. These are REPL commands, not
+fields or annotations in the language: checking the inferred set does not narrow the result.

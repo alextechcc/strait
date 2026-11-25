@@ -19,7 +19,7 @@ fn the_reactive_page_renders_in_the_notebook() {
         .collect();
     cells.push(Cell {
         id: "ask".into(),
-        code: "users: { u1: \"Ann\", u2: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u9\", words: \"Who?\" }];\nselected: \"u1\";\npage.view"
+        code: "users: { u1: \"Ann\", u2: \"Bo\" };\ncomments: [{ author: \"u2\", words: \"Nice <b>page</b>!\" }, { author: \"u1\", words: \"Who?\" }];\nselected: \"u1\";\npage.view"
             .into(),
     });
     let r = run("", cells);
@@ -32,12 +32,31 @@ fn the_reactive_page_renders_in_the_notebook() {
         "{}",
         last.output
     );
-    // an author nobody is is shown as the id, marked missing
     let html = last.html.as_deref().expect("`page.view` previews");
-    assert!(html.contains("<li><span class=\"user missing\">u9</span>Who?</li>"), "{html}");
+    assert!(html.contains("<li><span class=\"user\">Ann</span>Who?</li>"), "{html}");
     assert!(html.contains("<li><span class=\"user\">Bo</span>Nice &lt;b&gt;page&lt;/b&gt;!</li>"), "{html}");
     // every cell of the example builds, `page` itself included
     assert!(r.typed.iter().any(|t| t.starts_with("page:")));
+}
+
+/// An author or a selected user is one of the users' ids: an id nobody has is refused, and
+/// the reason given is that (the Runtime and Application editors say where: `tests/flow.rs`).
+#[test]
+fn an_id_nobody_has_is_refused() {
+    for given in ["comments: [{ author: \"u9\", words: \"Who?\" }];\nselected: \"u1\";", "comments: [];\nselected: \"u9\";"] {
+        let mut cells: Vec<Cell> = example_cells("page")
+            .expect("the example")
+            .into_iter()
+            .enumerate()
+            .map(|(i, code)| Cell { id: format!("c{i}"), code })
+            .collect();
+        cells.push(Cell { id: "ask".into(), code: format!("users: {{ u1: \"Ann\", u2: \"Bo\" }};\n{given}\npage.view") });
+        let r = run("", cells);
+        let last = r.results.last().unwrap();
+        assert!(last.error, "{given}");
+        // the reason given is the id and the set, not the page that reads them
+        assert!(last.output.contains("\"u9\"") && last.output.contains("in [id for id: _ in users]"), "{}", last.output);
+    }
 }
 
 /// The example's cells, then one cell giving the inputs (a hostile name among the users)

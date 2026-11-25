@@ -35,6 +35,9 @@ A choice of values whose Rust types differ is an `enum` with a variant for each 
 named for its type (`Int32(i32)`, `Float64(f64)`, `Str(String)`, `Bool(bool)`, a struct's
 name, a list's for its members, `Empty` for the list of none, `[]`), and a variant for each
 tag, as a programmer would write it.
+An output can mix a success value with error structs: `UInt16 | EmptyInput | NotInteger`
+keeps a number or one of those records. Its inferred enum includes only the alternatives
+the output can produce, even when a shared error set names more errors.
 The variants come in one order, whatever order the set is written in: numbers, Bools, texts,
 lists (by their members), values of stores, then the tags.
 Values whose Rust types join into one are one kind: `Int8 | Int32` is an `i32`, and one kind

@@ -244,6 +244,22 @@ fn a_struct_whose_only_output_is_known_still_takes_its_inputs() {
     assert_eq!(g.inputs().ids.as_slice(), [1, 2]);
 }
 
+#[test]
+fn a_field_in_a_list_another_input_gives_is_a_condition_rust_tests() {
+    // the list's members, the map's names, a range's ends (`door_checks.rs` runs the first two)
+    for src in [
+        "Pick: { ids: [Int32; _], sel: in ids, twice: sel * 2 };\nexport Pick;",
+        "V: { users: { id: Str for id in Str }, selected: in [k for k: _ in users], shown: selected };\nexport V;",
+        "B: { n: UInt8, i: in 0..n, j: i + 1 };\nexport B;",
+    ] {
+        assert_eq!(refusal(src), None, "{src}");
+    }
+    // seen through the members anywhere else, nothing would test it: refused
+    let (code, message) = refusal("P: { ids: [Int32; _], x: (in ids) + 1 };\nexport P;").expect("builds");
+    assert_eq!(code, "E-UNSUPPORTED", "{message}");
+    assert!(message.contains("other than a field Rust gives"), "{message}");
+}
+
 /// What a field is to Rust is told by what it holds, never by its name: an input called
 /// `add`, the name `+` reads, is an input like any other; a field that holds a computation
 /// waiting for anything (`left: _`), as an operator does, is neither input nor output.

@@ -66,10 +66,10 @@ fn a_choice_said_with_another_input_lists_its_members_now() {
     let app = app();
     let program = "users: [Str; _];\ncomments: [{ author: in users, words: Str }; _];\ncount: comments.len;\n";
     let mut sid = notebook(&app, program);
-    // before the users are given, the author is typed in the language and checked live
+    // before the users are given, the author is a text (a member of a list of texts)
     let f = flow(&app, &mut sid, json!([]));
     let author = field(&input(&f, "comments")["ui"]["item"], "author").clone();
-    assert_eq!((author["from"].clone(), author["kind"].as_str(), author["checked"].as_str()), (json!(["users"]), Some("expr"), Some("in users")), "{author}");
+    assert_eq!((author["from"].clone(), author["kind"].as_str()), (json!(["users"]), Some("str")), "{author}");
     let f = flow(&app, &mut sid, json!([["users", ["ann", "bo"], "ui"], ["comments", [{ "author": "ann", "words": "hi" }, { "author": "cy", "words": "yo" }], "ui"]]));
     let c = input(&f, "comments");
     assert_eq!(c["set"], "[{ author: in users, words: Str }; _]", "the set as written: {c}");
@@ -163,6 +163,45 @@ fn a_set_a_map_is_made_from_is_no_input() {
     assert_eq!(input(&f, "users")["ui"]["key"]["pattern"], "u[0-9]+");
     assert_eq!(input(&f, "selected")["ui"]["pattern"], "u[0-9]+");
     assert_eq!(field(&input(&f, "comments")["ui"]["item"], "author")["pattern"], "u[0-9]+");
+}
+
+/// A pick of one of the ids a map has now (`selected: in [id for id: _ in users]`, the
+/// reactive page's): before the users are given it is typed as an id; once they are, a
+/// dropdown of their ids that follows them; an id no longer among them is refused, not changed.
+#[test]
+fn a_pick_of_the_names_a_map_has_now_follows_the_map() {
+    let app = app();
+    let program = "UserId: Str: r\"u[0-9]+\";\nusers: { id: name for [id, name] in [[UserId, Str]; _] }: {};\n\
+                   selected: in [id for id: _ in users];\ncomments: [{ author: in [id for id: _ in users], words: Str }; _];\n\
+                   shown: (get: { from: users, at: selected }).value;\ncount: comments.len;\n";
+    let mut sid = notebook(&app, program);
+    let f = flow(&app, &mut sid, json!([]));
+    let sel = input(&f, "selected");
+    assert_eq!(sel["from"], json!(["users"]), "{sel}");
+    // until the users are given: a text box of the ids' pattern, no choices yet
+    assert_eq!((sel["ui"]["kind"].as_str(), sel["ui"]["pattern"].as_str()), (Some("str"), Some("u[0-9]+")), "{sel}");
+    assert!(sel["options"][""].is_null(), "{sel}");
+    let users = |names: &[(&str, &str)]| json!(names.iter().map(|(k, v)| json!([k, v])).collect::<Vec<_>>());
+    let given = |us: Value, selected: &str| json!([["users", us, "ui"], ["selected", selected, "ui"], ["comments", [{ "author": "u1", "words": "hi" }], "ui"]]);
+    let f = flow(&app, &mut sid, given(users(&[("u1", "Ann"), ("u2", "Bo")]), "u2"));
+    let sel = input(&f, "selected");
+    assert_eq!(sel["options"][""], json!(["u1", "u2"]), "{sel}");
+    assert!(sel["refusal"].is_null(), "{sel}");
+    assert_eq!(sel["value"], json!(["u2"]), "{sel}");
+    let c = input(&f, "comments");
+    assert_eq!(c["options"]["[].author"], json!(["u1", "u2"]), "{c}");
+    // a user added: the choices follow
+    let f = flow(&app, &mut sid, given(users(&[("u1", "Ann"), ("u2", "Bo"), ("u3", "Cy")]), "u3"));
+    let sel = input(&f, "selected");
+    assert_eq!(sel["options"][""], json!(["u1", "u2", "u3"]), "{sel}");
+    assert_eq!(sel["value"], json!(["u3"]), "{sel}");
+    // the user taken away: `u3` is refused where it is, naming the id and the ids there are
+    let f = flow(&app, &mut sid, given(users(&[("u1", "Ann"), ("u2", "Bo")]), "u3"));
+    let sel = input(&f, "selected");
+    assert_eq!(sel["options"][""], json!(["u1", "u2"]), "{sel}");
+    let why = sel["refusal"]["why"].as_str().unwrap_or_else(|| panic!("refused: {sel}"));
+    // (the set as it is now: the ids there are)
+    assert!(why.contains("`\"u3\"` is not in `\"u1\" | \"u2\"`"), "{why}");
 }
 
 /// A name in a hole of `f"…"` is read: it is an input (the holes are the values given to

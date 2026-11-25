@@ -111,11 +111,74 @@ pub(crate) fn compile_parsed(
     })
 }
 
+/// What `check_names` asks of each name: that it has a value, that a list it holds ends, and
+/// that nothing in it is empty.
+fn check_one(ev: &mut Ev, i: usize, seen: &mut HashSet<Vec<usize>>) -> Result<(), Error> {
+    let v = ev.name_value(i)?;
+    // a name holds a value, so it may not be empty, whether or not anything reads it
+    // (section 3)
+    if v.is_never() {
+        return Err(never_error(ev, i));
+    }
+    // a list described with no end is a value when each read of it ends: it has a first
+    // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
+    // with nothing written first (`xs: [..xs]`) has no value (section 8)
+    if ev.list_ends(&v)? == Some(false)
+        && !matches!(ev.list_at(&v, 0, ev.defs[i].span), Ok(Some(x)) if x.is_value())
+    {
+        let d = &ev.defs[i];
+        return Err(Error::new("E-NEVER", d.span, format!(
+                "`{}` has no value: asking for its first member never ends, since the list starts with itself",
+                d.name
+            ))
+            .with_because("every read of a list ends (section 8)")
+            .with_help("write its first member before the rest: `ones: [1, ..ones]`"));
+    }
+    // what is not built yet for values not known is not a reason in the book: it is
+    // reported where such a value is used, not for the definition itself
+    let name = ev.defs[i].name.clone();
+    let needs_before = ev.needs_itself.len();
+    let checked = ev.check(&v, &name, seen);
+    for x in &mut ev.needs_itself[needs_before..] {
+        x.2.get_or_insert(i);
+    }
+    match checked {
+        Err(e) if e.code == "E-UNSUPPORTED" => {}
+        // an empty field, or a struct whose condition does not hold, is reported at the
+        // statement of the name that holds it
+        Err(mut e) if e.code == "E-NEVER" && !e.has_place() => {
+            e.at = ev.defs[i].span;
+            return Err(e);
+        }
+        other => other?,
+    }
+    Ok(())
+}
+
+/// `name` has no value, and why.
+fn never_error(ev: &Ev, i: usize) -> Error {
+    let d = &ev.defs[i];
+    // an operator neither of whose sides has a value for its pair says which
+    let why = match ev.never_why_of.get(&i) {
+        Some(w) => w.clone(),
+        None => "its set is empty (`never`)".to_string(),
+    };
+    because_lines(Error::new("E-NEVER", d.span, format!("`{}` has no value: {why}", d.name)))
+}
+
 /// Every name of the program worked out and checked (`compile_parsed`).
 fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) -> Result<(), Error> {
     setup(ev)?;
     for i in 0..ev.n_user {
-        ev.name_value(i)?;
+        if let Err(e) = ev.name_value(i) {
+            // a name written before this one that has no value is the reason to give: what
+            // reads it fails because of it (`page` reading a `selected` outside its set)
+            let mut seen = HashSet::new();
+            for j in 0..i {
+                check_one(ev, j, &mut seen)?;
+            }
+            return Err(e);
+        }
     }
     // conditions written at the top of the file
     for (ci, c) in ev.conds.clone().into_iter().enumerate() {
@@ -149,54 +212,7 @@ fn check_names(ev: &mut Ev, setup: impl FnOnce(&mut Ev) -> Result<(), Error>) ->
     }
     let mut seen = HashSet::new();
     for i in 0..ev.n_user {
-        let v = ev.name_value(i)?;
-        // a name holds a value, so it may not be empty, whether or not anything reads it
-        // (section 3)
-        if v.is_never() {
-            let d = &ev.defs[i];
-            // an operator neither of whose sides has a value for its pair says which
-            let why = match ev.never_why_of.get(&i) {
-                Some(w) => w.clone(),
-                None => "its set is empty (`never`)".to_string(),
-            };
-            return Err(because_lines(Error::new(
-                "E-NEVER",
-                d.span,
-                format!("`{}` has no value: {why}", d.name),
-            )));
-        }
-        // a list described with no end is a value when each read of it ends: it has a first
-        // member written down (`ones: [1, ..ones]`, `0..`). One that comes back to itself
-        // with nothing written first (`xs: [..xs]`) has no value (section 8)
-        if ev.list_ends(&v)? == Some(false)
-            && !matches!(ev.list_at(&v, 0, ev.defs[i].span), Ok(Some(x)) if x.is_value())
-        {
-            let d = &ev.defs[i];
-            return Err(Error::new("E-NEVER", d.span, format!(
-                    "`{}` has no value: asking for its first member never ends, since the list starts with itself",
-                    d.name
-                ))
-                .with_because("every read of a list ends (section 8)")
-                .with_help("write its first member before the rest: `ones: [1, ..ones]`"));
-        }
-        // what is not built yet for values not known is not a reason in the book: it is
-        // reported where such a value is used, not for the definition itself
-        let name = ev.defs[i].name.clone();
-        let needs_before = ev.needs_itself.len();
-        let checked = ev.check(&v, &name, &mut seen);
-        for x in &mut ev.needs_itself[needs_before..] {
-            x.2.get_or_insert(i);
-        }
-        match checked {
-            Err(e) if e.code == "E-UNSUPPORTED" => {}
-            // an empty field, or a struct whose condition does not hold, is reported at the
-            // statement of the name that holds it
-            Err(mut e) if e.code == "E-NEVER" && !e.has_place() => {
-                e.at = ev.defs[i].span;
-                return Err(e);
-            }
-            other => other?,
-        }
+        check_one(ev, i, &mut seen)?;
     }
     Ok(())
 }
@@ -676,6 +692,82 @@ impl BookProgram {
         self.request(|ev| {
             let v = ev.read_path(path)?;
             Ok(ev.set_text(&v, 0))
+        })
+    }
+    /// Whether the compiler proves that two inferred sets contain exactly the same values.
+    /// This inspects their bounds without narrowing either value. A relationship the
+    /// compiler cannot prove is false, rather than an assumption about a run-time value.
+    pub fn same_type(&self, left: &str, right: &str) -> Result<bool, Error> {
+        self.request(|ev| {
+            // Inspect payloads by their inferred field bounds, as `type_of` displays
+            // them, rather than by the particular residual value a field currently holds.
+            fn bounds(ev: &mut Ev, v: &V) -> Result<V, Error> {
+                ev.deep(proc_macro2::Span::call_site(), |ev| match v {
+                    V::Res(_, set) | V::Guarded(_, set) => bounds(ev, set),
+                    V::Choice(_, a, b) => Ok(V::union(vec![bounds(ev, a)?, bounds(ev, b)?])),
+                    V::Union(xs) => Ok(V::union(xs.iter().map(|x| bounds(ev, x)).collect::<Result<_, _>>()?)),
+                    V::Struct(sv) => {
+                        // Keep dependencies and conditions intact. Projecting independent
+                        // payload fields must not erase a relation between sibling fields.
+                        if sv.fields().iter().any(|name| !ev.field_is_given(sv, name))
+                            || sv.pieces.iter().any(|piece| matches!(piece,
+                                val::Piece::Lit { lit, .. } if !lit.conds.is_empty()))
+                        {
+                            return Ok(v.clone());
+                        }
+                        let mut fields = Vec::new();
+                        for name in show::sorted_fields(sv.fields()) {
+                            let value = ev.field(sv, &name, proc_macro2::Span::call_site())?;
+                            fields.push(val::Piece::Given { name, val: bounds(ev, &value)? });
+                        }
+                        fields.extend(sv.pieces.iter().filter(|piece| matches!(piece, val::Piece::Rule(_))).cloned());
+                        Ok(V::Struct(val::StructV::new(fields, None, &ev.made)))
+                    }
+                    V::List(list) => Ok(V::List(Rc::new(val::ListV {
+                        items: list.items.iter().map(|x| bounds(ev, x)).collect::<Result<_, _>>()?,
+                        tail: list.tail.as_ref().map(|x| bounds(ev, x)).transpose()?,
+                    }))),
+                    other => Ok(other.clone()),
+                })
+            }
+            fn alternatives(v: &V, out: &mut Vec<V>) {
+                match v {
+                    V::Res(_, set) | V::Guarded(_, set) => alternatives(set, out),
+                    V::Choice(_, a, b) => {
+                        alternatives(a, out);
+                        alternatives(b, out);
+                    }
+                    V::Union(xs) => {
+                        for x in xs.iter() {
+                            alternatives(x, out);
+                        }
+                    }
+                    V::Never => {}
+                    other => out.push(other.clone()),
+                }
+            }
+            fn within(ev: &mut Ev, from: &[V], into: &[V]) -> Result<bool, Error> {
+                for a in from {
+                    let mut covered = false;
+                    for b in into {
+                        if ev.fits(a, b, proc_macro2::Span::call_site())? == val::Fit::Yes {
+                            covered = true;
+                            break;
+                        }
+                    }
+                    if !covered {
+                        return Ok(false);
+                    }
+                }
+                Ok(true)
+            }
+            let mut a = Vec::new();
+            let mut b = Vec::new();
+            let left = ev.read_path(left)?;
+            let right = ev.read_path(right)?;
+            alternatives(&bounds(ev, &left)?, &mut a);
+            alternatives(&bounds(ev, &right)?, &mut b);
+            Ok(within(ev, &a, &b)? && within(ev, &b, &a)?)
         })
     }
     /// Notes that do not stop the program building, such as an empty set nothing uses.
